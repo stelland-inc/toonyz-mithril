@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2, AlertTriangle, ArrowLeft } from "lucide-react";
+import { Loader2, AlertTriangle, ArrowLeft, Users, Clapperboard } from "lucide-react";
 import { CostProvider } from "../CostContext";
 import { StageSidebarProvider } from "../StageSidebarContext";
 import { MithrilProvider, useMithril } from "../MithrilContext";
@@ -17,17 +17,22 @@ import { useGuidedFrames } from "./hooks/useGuidedFrames";
 import { GUIDED_STYLE_ORDER } from "./styleConfig";
 
 /**
- * Headless bridge for the homepage "quick start" flow (#homepage-chatbox):
- * the project + pipeline settings already exist in Firestore (written by the
- * homepage before navigating here), and the original text is staged in
- * sessionStorage under `mithril_quickstart_text_{projectId}`. This page picks
- * it up and headlessly drives the ENTIRE guided pipeline — upload → glossary →
- * ID conversion → story split → adaptation → character design → storyboard →
- * prop/bg design → frame images — reusing the same hooks the guided Studio
- * steps use, then lands the user directly on Stage 8 (Video Gen). No
- * intermediate review screens; video generation itself is NOT auto-triggered
- * (it costs money per render, so that stays an explicit user action).
+ * Headless bridge for the homepage / "New Project → Trailer" quick-start flow:
+ * the project + pipeline settings already exist in Firestore, and the original
+ * text is staged in sessionStorage under `mithril_quickstart_text_{projectId}`.
+ *
+ * Before running anything, it asks the user to choose a landing spot (mirrors
+ * the homepage's Trailer/Series intro card pattern):
+ *   - "Set Up Characters"    → ingest → adaptation → design, then lands on
+ *                              Stage 3 (Character Sheet); Prop/BG are reachable
+ *                              from there via the stage's own hub sidebar.
+ *   - "Generate Video Directly" → runs the full pipeline (ingest → adaptation →
+ *                              design → storyboard → prop/bg → frame images)
+ *                              and lands on Stage 8 (Video Gen), unattended.
+ * Video generation itself is never auto-triggered (it costs money per render).
  */
+
+type ChoiceMode = "character-setup" | "direct-video";
 
 type PipelineStep =
   | "ingest"
@@ -38,7 +43,7 @@ type PipelineStep =
   | "frames"
   | "done";
 
-const STEP_ORDER: PipelineStep[] = [
+const DIRECT_VIDEO_STEP_ORDER: PipelineStep[] = [
   "ingest",
   "adaptation",
   "design",
@@ -46,6 +51,8 @@ const STEP_ORDER: PipelineStep[] = [
   "propbg",
   "frames",
 ];
+
+const CHARACTER_SETUP_STEP_ORDER: PipelineStep[] = ["ingest", "adaptation", "design"];
 
 const STEP_LABEL_KEYS: Record<PipelineStep, TranslationKey> = {
   ingest: "mithril_quickstart_step_ingest",
@@ -79,11 +86,12 @@ function QuickstartIngestContent() {
   const propBg = useGuidedPropBgDesign();
   const frames = useGuidedFrames();
 
+  // Nothing runs until the user picks a landing spot.
+  const [mode, setMode] = useState<ChoiceMode | null>(null);
   const [step, setStep] = useState<PipelineStep>("ingest");
-  // The staged text (written by the homepage into sessionStorage before it
-  // navigated here) can legitimately be gone — a different tab, a cleared
-  // session, or the quota guard in `page.tsx` refusing to write it. Surface
-  // that as a recoverable error instead of leaving the spinner running forever.
+  // The staged text (written before navigating here) can legitimately be gone —
+  // a different tab, a cleared session, or a quota guard refusing to write it.
+  // Surface that as a recoverable error instead of leaving the spinner running.
   const [missingStagedText, setMissingStagedText] = useState(false);
 
   const ingestStartedRef = useRef(false);
@@ -93,14 +101,13 @@ function QuickstartIngestContent() {
   const storyboardStartedRef = useRef(false);
   const framesStartedRef = useRef(false);
 
-  // The visual/character style chosen in the homepage quick-start settings
-  // (or a sane default when the user left it unset) — same registry as the
-  // guided Style & Design step, so it's directly usable here.
+  // The visual/character style chosen in the quick-start settings (or a sane
+  // default when left unset) — same registry as the guided Style & Design step.
   const resolvedStyleId = currentProject?.styleId ?? GUIDED_STYLE_ORDER[0];
 
   // ── Step 1: ingest (upload → glossary → ID conversion → story split) ──────
   useEffect(() => {
-    if (!currentProjectId || ingestStartedRef.current) return;
+    if (!mode || !currentProjectId || ingestStartedRef.current) return;
     const key = `mithril_quickstart_text_${currentProjectId}`;
     let staged: { text: string; fileName: string } | null = null;
     try {
@@ -117,7 +124,7 @@ function QuickstartIngestContent() {
     ingestStartedRef.current = true;
     void ingest.run(staged.text, { fileName: staged.fileName });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentProjectId]);
+  }, [mode, currentProjectId]);
 
   useEffect(() => {
     if (ingest.phase !== "done" || !currentProjectId) return;
@@ -150,11 +157,18 @@ function QuickstartIngestContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, design.hydrating]);
 
+  // "Set Up Characters" stops here — Stage 3 has its own hub sidebar to reach
+  // Prop (Items) / BG (Background). "Generate Video Directly" keeps going.
   useEffect(() => {
-    if (step === "design" && design.phase === "done") setStep("storyboard");
-  }, [step, design.phase]);
+    if (step !== "design" || design.phase !== "done") return;
+    if (mode === "character-setup") {
+      void setCurrentStage(3);
+    } else if (mode === "direct-video") {
+      setStep("storyboard");
+    }
+  }, [step, design.phase, mode, setCurrentStage]);
 
-  // ── Step 4: storyboard ──────────────────────────────────────────────────────
+  // ── Step 4: storyboard (direct-video only) ─────────────────────────────────
   useEffect(() => {
     if (step !== "storyboard" || storyboardStartedRef.current) return;
     storyboardStartedRef.current = true;
@@ -166,7 +180,7 @@ function QuickstartIngestContent() {
     if (step === "storyboard" && storyboard.phase === "done") setStep("propbg");
   }, [step, storyboard.phase]);
 
-  // ── Step 5: prop & background design (mirrors StoryboardStep's auto-trigger) ─
+  // ── Step 5: prop & background design (direct-video only) ───────────────────
   useEffect(() => {
     if (step !== "propbg" || propBg.phase !== "idle" || propBg.hydrating) return;
     void propBg.run();
@@ -176,7 +190,7 @@ function QuickstartIngestContent() {
     if (step === "propbg" && propBg.phase === "done") setStep("frames");
   }, [step, propBg.phase]);
 
-  // ── Step 6: frame images ────────────────────────────────────────────────────
+  // ── Step 6: frame images (direct-video only) ────────────────────────────────
   useEffect(() => {
     if (step !== "frames" || framesStartedRef.current || frames.hydrating) return;
     if (!frames.items.some((it) => it.status === "pending")) {
@@ -277,7 +291,8 @@ function QuickstartIngestContent() {
     }
   };
 
-  const stepIndex = STEP_ORDER.indexOf(step);
+  const stepOrder = mode === "direct-video" ? DIRECT_VIDEO_STEP_ORDER : CHARACTER_SETUP_STEP_ORDER;
+  const stepIndex = stepOrder.indexOf(step);
   const statusLabel =
     step === "ingest" && ingest.phase === "uploading"
       ? t("mithril_quickstart_status_uploading")
@@ -286,6 +301,42 @@ function QuickstartIngestContent() {
         : step === "ingest" && ingest.phase === "splitting"
           ? t("mithril_quickstart_status_splitting")
           : t(STEP_LABEL_KEYS[step]);
+
+  // ── Choice screen — nothing has started yet ─────────────────────────────────
+  if (!mode) {
+    return (
+      <div className="min-h-screen bg-[#0A0A0A] text-white flex items-center justify-center px-6">
+        <div className="w-full max-w-2xl text-center">
+          <h1 className="text-[22px] font-semibold mb-2">{t("mithril_quickstart_choice_heading")}</h1>
+          <p className="text-[13px] text-white/50 mb-8">{t("mithril_quickstart_choice_subheading")}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-left">
+            <button
+              type="button"
+              onClick={() => setMode("character-setup")}
+              className="group p-7 rounded-xl border border-white/[0.14] hover:border-[#619CD1]/60 bg-white/[0.02] hover:bg-[#619CD1]/[0.06] transition-colors duration-150"
+            >
+              <div className="w-11 h-11 rounded-lg bg-[#619CD1]/15 flex items-center justify-center mb-4 text-[#619CD1]">
+                <Users size={20} />
+              </div>
+              <p className="text-[16px] font-semibold text-white mb-1.5">{t("mithril_quickstart_choice_character_title")}</p>
+              <p className="text-[13px] text-white/50 leading-[1.5]">{t("mithril_quickstart_choice_character_desc")}</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("direct-video")}
+              className="group p-7 rounded-xl border border-white/[0.14] hover:border-[#619CD1]/60 bg-white/[0.02] hover:bg-[#619CD1]/[0.06] transition-colors duration-150"
+            >
+              <div className="w-11 h-11 rounded-lg bg-[#619CD1]/15 flex items-center justify-center mb-4 text-[#619CD1]">
+                <Clapperboard size={20} />
+              </div>
+              <p className="text-[16px] font-semibold text-white mb-1.5">{t("mithril_quickstart_choice_video_title")}</p>
+              <p className="text-[13px] text-white/50 leading-[1.5]">{t("mithril_quickstart_choice_video_desc")}</p>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (missingStagedText) {
     return (
@@ -350,7 +401,7 @@ function QuickstartIngestContent() {
               )}
               {stepIndex >= 0 && (
                 <p className="font-mono text-[12px] text-white/30 mt-1">
-                  {stepIndex + 1} / {STEP_ORDER.length}
+                  {stepIndex + 1} / {stepOrder.length}
                 </p>
               )}
               <p className="text-[13px] text-white/40 mt-1">{t("mithril_quickstart_footer_wait")}</p>

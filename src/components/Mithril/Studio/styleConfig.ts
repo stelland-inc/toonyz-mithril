@@ -34,7 +34,9 @@ export type GuidedStyleId =
   | 'piccoma-ryokuin'
   | 'piccoma-daredare'
   | 'piccoma-jamamono'
-  | 'piccoma-osusume';
+  | 'piccoma-osusume'
+  | 'vintage'
+  | 'watercolor';
 
 export interface GuidedStyleConfig {
   /** Preset key. */
@@ -45,6 +47,8 @@ export interface GuidedStyleConfig {
   description: string;
   /** Resolved internal Mithril style-prompt string injected into generators. */
   stylePrompt: string;
+  /** Optional preview thumbnail (public/ path) shown on the picker card. */
+  thumbnail?: string;
 }
 
 export const GUIDED_STYLES: Record<GuidedStyleId, GuidedStyleConfig> = {
@@ -146,6 +150,20 @@ export const GUIDED_STYLES: Record<GuidedStyleId, GuidedStyleConfig> = {
     description: 'Ultra-fast omnibus of signature cuts, each title keeping its palette.',
     stylePrompt: resolveStyle('piccoma-osusume', { projectFormat: 'landscape' }).stylePrompt,
   },
+  vintage: {
+    id: 'vintage',
+    label: 'Vintage',
+    description: 'Aged film-print look — warm sepia grade, soft grain, faded contrast.',
+    stylePrompt: 'Vintage Film Style, Warm Sepia Tone, Soft Grain, Faded Contrast, Retro Aesthetic, High Quality',
+    thumbnail: '/images/빈티지.png',
+  },
+  watercolor: {
+    id: 'watercolor',
+    label: 'Watercolor',
+    description: 'Hand-painted watercolor illustration with soft washes and bleeding edges.',
+    stylePrompt: 'Watercolor Illustration Style, Soft Color Wash, Bleeding Edges, Textured Paper, High Quality',
+    thumbnail: '/images/수채화.png',
+  },
 };
 
 /** Ordered list of style presets for rendering the selector grid. */
@@ -166,6 +184,8 @@ export const GUIDED_STYLE_ORDER: GuidedStyleId[] = [
   'piccoma-daredare',
   'piccoma-jamamono',
   'piccoma-osusume',
+  'vintage',
+  'watercolor',
 ];
 
 /**

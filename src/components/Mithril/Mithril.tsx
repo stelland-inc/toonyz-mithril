@@ -285,6 +285,17 @@ function MithrilContent() {
 
   const showCostTracker = isTextToVideo && currentStage === 7;
 
+  // Character (3) / Item=Prop (5) / Background (6) hub switcher — lets the
+  // "Set Up Characters" quick-start path (and anyone else) jump freely between
+  // the three instead of stepping through Prev/Next. Character Sheet is a
+  // tool-only stage (excluded from the main rail), so this is its only
+  // sidebar-driven entry point back once you've navigated away from it.
+  const CHARACTER_HUB_TYPES = ['webnovel-trailer', 'webnovel-trailer-nsfw'] as const;
+  const CHARACTER_HUB_STAGES = [3, 5, 6] as const;
+  const showCharacterHub =
+    (CHARACTER_HUB_TYPES as readonly string[]).includes(projectType) &&
+    (CHARACTER_HUB_STAGES as readonly number[]).includes(currentStage);
+
   // The Settings panel renders only when it has something in it. Prev/Next used to be its
   // one piece of always-present content; that now lives in StageRail, so on most stages the
   // panel would otherwise be an empty 280px card.
@@ -293,7 +304,7 @@ function MithrilContent() {
   // (StageSidebarContext.tsx) currently has no consumers — if a stage starts portalling
   // controls into the slot below, add a flag for it here, or the panel will stay unmounted
   // and the portal will silently render nothing.
-  const showSidebar = !hideSidebar && (showCostTracker || showAssetSection);
+  const showSidebar = !hideSidebar && (showCostTracker || showAssetSection || showCharacterHub);
 
   const prevLabel = phrase(dictionary, "mithril_previous", language);
   const nextLabel = phrase(dictionary, "mithril_next", language);
@@ -338,6 +349,28 @@ function MithrilContent() {
           {/* Left panel: Settings — mounted only when it has content (see showSidebar) */}
           {showSidebar && <PanelCard title={settingsLabel} className="w-[280px] shrink-0">
             <div className="flex flex-col gap-4 p-4 flex-1 overflow-y-auto">
+              {showCharacterHub && (
+                <div className="flex flex-col gap-1">
+                  {([
+                    { id: 3, labelKey: 'mithril_hub_character' as const },
+                    { id: 5, labelKey: 'mithril_hub_item' as const },
+                    { id: 6, labelKey: 'mithril_hub_background' as const },
+                  ]).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setCurrentStage(item.id)}
+                      className={`text-left px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                        currentStage === item.id
+                          ? 'bg-[#619CD1]/15 text-[#619CD1]'
+                          : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800'
+                      }`}
+                    >
+                      {t(item.labelKey)}
+                    </button>
+                  ))}
+                </div>
+              )}
               {showCostTracker && <CostTrackerDashboard />}
               <div ref={setSidebarNode} />
               {showAssetSection && <SidebarAssetSection />}
@@ -375,6 +408,29 @@ function MithrilContent() {
             description={currentStageDescription}
           />
         </div>
+
+        {showCharacterHub && (
+          <div className="flex gap-2 px-4 pt-3">
+            {([
+              { id: 3, labelKey: 'mithril_hub_character' as const },
+              { id: 5, labelKey: 'mithril_hub_item' as const },
+              { id: 6, labelKey: 'mithril_hub_background' as const },
+            ]).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setCurrentStage(item.id)}
+                className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  currentStage === item.id
+                    ? 'bg-[#619CD1]/15 text-[#619CD1]'
+                    : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
+                }`}
+              >
+                {t(item.labelKey)}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Mobile content */}
         <div className="flex-1 flex flex-col p-4 gap-4">

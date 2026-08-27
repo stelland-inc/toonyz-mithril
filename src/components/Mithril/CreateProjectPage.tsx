@@ -2,12 +2,34 @@
 
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Image from 'next/image';
 import { BookText, ImagePlay, Shell, TvMinimalPlay, ScrollText, Clapperboard, ArrowLeft, Loader2 } from 'lucide-react';
 import { Input } from '@/components/shadcnUI/Input';
 import { Button } from '@/components/shadcnUI/Button';
 import { createProject, getProject } from './services/firestore';
+import { savePipelineSettings } from './services/firestore/pipelineSettings';
+import { updateProject } from './services/firestore/projects';
 import { useMithrilAuth } from './auth/MithrilAuthContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { ProjectType } from './config/projectTypes';
+import { ASPECT_RATIOS } from './VideoGenerator/types';
+import type { AspectRatio } from './VideoGenerator/providers/types';
+import { getStyleEntry, ALL_STYLE_IDS } from '@/lib/ai/directing-style';
+import { GUIDED_STYLES, GUIDED_STYLE_ORDER, type GuidedStyleId } from './Studio/styleConfig';
+
+// Mirrors the homepage quick-start form (src/app/page.tsx) — same fields, same
+// pipelineSettings/sessionStorage contract, reused here so "New Project → Trailer"
+// gets the same story-input step instead of dropping into an empty editor.
+const QUICKSTART_DURATIONS = [
+  { value: '30s', label: '30s' },
+  { value: '60s', label: '60s' },
+  { value: '90s', label: '90s' },
+] as const;
+const QUICKSTART_EPISODE_DEFAULT = 8;
+const MODEL_OPTIONS = [
+  { value: 'seedance', label: 'Seedance 2.5' },
+  { value: 'veo3', label: 'Veo 3' },
+] as const;
 
 type CategoryId = 'novel-to-video' | 'manga-to-video' | 'webtoon-to-video' | 'webnovel-trailer' | 'manga-to-webtoon' | 'video-to-video';
 
@@ -114,6 +136,7 @@ export default function CreateProjectPage() {
 function CreateProjectPageContent() {
   const router = useRouter();
   const { user } = useMithrilAuth();
+  const { t } = useLanguage();
   const searchParams = useSearchParams();
 
   // Arriving with ?category=... (e.g. from a category-filtered /projects page)
@@ -130,6 +153,22 @@ function CreateProjectPageContent() {
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // ── Trailer quick-start fields (story text + settings) ───────────────────
+  // Shown inline on the same screen for the 'webnovel-trailer' category —
+  // other categories create the project and land straight in the empty
+  // Stage 1 editor as before.
+  const [storyText, setStoryText] = useState('');
+  const [selectedModel, setSelectedModel] = useState<typeof MODEL_OPTIONS[number]['value']>(MODEL_OPTIONS[0].value);
+  const [targetDuration, setTargetDuration] = useState<typeof QUICKSTART_DURATIONS[number]['value']>(QUICKSTART_DURATIONS[0].value);
+  const [uploadType, setUploadType] = useState<'novel' | 'chapter'>('novel');
+  const [episodeCount, setEpisodeCount] = useState(QUICKSTART_EPISODE_DEFAULT);
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
+  const [directingStyleId, setDirectingStyleId] = useState<string | undefined>(undefined);
+  const [visualStyleId, setVisualStyleId] = useState<GuidedStyleId | undefined>(undefined);
+  const [customInstruction, setCustomInstruction] = useState('');
+  const visualStylePackOptions = GUIDED_STYLE_ORDER.filter((id) => GUIDED_STYLES[id].thumbnail);
+  const isTrailer = selectedCategory === 'webnovel-trailer';
 
   function handleCategorySelect(category: CategoryCard) {
     setSelectedCategory(category.id);
@@ -166,6 +205,10 @@ function CreateProjectPageContent() {
       setError('Please select a project type');
       return;
     }
+    if (isTrailer && !storyText.trim()) {
+      setError('Please paste your story text first');
+      return;
+    }
     if (!user) {
       setError('You must be logged in to create a project');
       return;
@@ -176,9 +219,40 @@ function CreateProjectPageContent() {
       setError(null);
       const projectId = await createProject({ name: name.trim(), projectType: selectedType, ownerId: user.id });
       const newProject = await getProject(projectId);
-      if (newProject) {
+      if (!newProject) return;
+
+      if (!isTrailer) {
         router.push('/mithril?project=' + projectId);
+        return;
       }
+
+      // Trailer: also stage the story text + settings, same contract as the
+      // homepage quick-start flow, then land on the auto ingest→character-sheet
+      // pipeline instead of an empty editor.
+      await savePipelineSettings(projectId, {
+        targetDuration,
+        videoProvider: selectedModel,
+        aspectRatio,
+        ...(uploadType === 'novel' ? { episodeCount } : {}),
+        ...(customInstruction.trim() ? { customInstruction: customInstruction.trim() } : {}),
+      });
+      if (directingStyleId) {
+        await updateProject(projectId, { styleId: directingStyleId });
+      } else if (visualStyleId) {
+        await updateProject(projectId, { styleId: visualStyleId });
+      }
+      try {
+        sessionStorage.setItem(
+          `mithril_quickstart_text_${projectId}`,
+          JSON.stringify({ text: storyText, fileName: 'Story text' })
+        );
+      } catch (storageErr) {
+        console.error('Failed to stage quickstart text in sessionStorage:', storageErr);
+        setError('Could not stage your story text. Please try again.');
+        setLoading(false);
+        return;
+      }
+      router.push(`/mithril/quickstart?project=${projectId}`);
     } catch (err) {
       console.error('Failed to create project:', err);
       setError('Failed to create project. Please try again.');
@@ -290,11 +364,191 @@ function CreateProjectPageContent() {
                 )}
               </div>
 
+              {/* Trailer-only: story text + video composition settings, inline */}
+              {isTrailer && (
+                <div className="space-y-5 mb-6">
+                  <div>
+                    <p className="text-sm text-gray-400 mb-2">Story text</p>
+                    <textarea
+                      value={storyText}
+                      onChange={(e) => setStoryText(e.target.value)}
+                      placeholder="Paste your webnovel text here..."
+                      rows={5}
+                      className="w-full resize-none rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-3 text-[13px] text-white placeholder:text-white/25 outline-none focus:border-[#619CD1]/60"
+                    />
+                  </div>
+
+                  <div>
+                <p className="text-sm text-gray-400 mb-2">Video model</p>
+                <div className="flex gap-2">
+                  {MODEL_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setSelectedModel(opt.value)}
+                      className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors ${
+                        selectedModel === opt.value
+                          ? 'border-[#619CD1] bg-[#619CD1]/15 text-white'
+                          : 'border-white/10 text-white/60 hover:text-white hover:border-white/30'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <p className="text-sm text-gray-400 mb-2">Upload type</p>
+                <div className="flex items-center rounded-[10px] border border-white/10 p-0.5 w-fit">
+                  {([
+                    { value: 'novel', label: 'Full Novel' },
+                    { value: 'chapter', label: 'Single Chapter' },
+                  ] as const).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setUploadType(opt.value)}
+                      className={`px-3.5 py-[7px] rounded-[8px] text-[13px] font-medium whitespace-nowrap transition-colors ${
+                        uploadType === opt.value ? 'bg-[#619CD1] text-white' : 'text-white/50 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {uploadType === 'novel' && (
+                <div>
+                  <p className="text-sm text-gray-400 mb-2">Episode count</p>
+                  <input
+                    type="number"
+                    min={2}
+                    max={50}
+                    value={episodeCount}
+                    onChange={(e) => {
+                      const parsed = parseInt(e.target.value, 10);
+                      if (!Number.isNaN(parsed)) setEpisodeCount(Math.max(2, Math.min(50, parsed)));
+                    }}
+                    className="w-24 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[14px] text-white outline-none focus:border-[#619CD1]/60"
+                  />
+                </div>
+              )}
+
+              <div>
+                <p className="text-sm text-gray-400 mb-2">Duration</p>
+                <div className="flex gap-2">
+                  {QUICKSTART_DURATIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setTargetDuration(opt.value)}
+                      className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors ${
+                        targetDuration === opt.value
+                          ? 'border-[#619CD1] bg-[#619CD1]/15 text-white'
+                          : 'border-white/10 text-white/60 hover:text-white hover:border-white/30'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <p className="text-sm text-gray-400 mb-2">Aspect ratio</p>
+                <div className="flex gap-2">
+                  {ASPECT_RATIOS.map((ar) => (
+                    <button
+                      key={ar.value}
+                      type="button"
+                      onClick={() => setAspectRatio(ar.value)}
+                      className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors ${
+                        aspectRatio === ar.value
+                          ? 'border-[#619CD1] bg-[#619CD1]/15 text-white'
+                          : 'border-white/10 text-white/60 hover:text-white hover:border-white/30'
+                      }`}
+                    >
+                      {ar.value}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <p className="text-sm text-gray-400 mb-2">Directing style</p>
+                <select
+                  value={directingStyleId ?? ''}
+                  onChange={(e) => {
+                    setDirectingStyleId(e.target.value || undefined);
+                    if (e.target.value) setVisualStyleId(undefined);
+                  }}
+                  className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[13px] text-white outline-none focus:border-[#619CD1]/60"
+                >
+                  <option value="" className="bg-[#0E0E0E]">Style: None</option>
+                  {ALL_STYLE_IDS.map((id) => {
+                    const entry = getStyleEntry(id);
+                    if (!entry) return null;
+                    return (
+                      <option key={id} value={id} className="bg-[#0E0E0E]">
+                        {entry.preset.displayName} / {t(entry.card.titleKey)}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              {visualStylePackOptions.length > 0 && (
+                <div>
+                  <p className="text-sm text-gray-400 mb-2">Visual style pack</p>
+                  <div className="grid grid-cols-4 gap-2">
+                    {visualStylePackOptions.map((id) => {
+                      const style = GUIDED_STYLES[id];
+                      const selected = visualStyleId === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            setVisualStyleId(id);
+                            setDirectingStyleId(undefined);
+                          }}
+                          title={style.description}
+                          className={`relative h-16 rounded-lg overflow-hidden border transition-colors ${
+                            selected ? 'border-[#619CD1] ring-1 ring-[#619CD1]' : 'border-white/10 hover:border-white/30'
+                          }`}
+                        >
+                          <Image src={style.thumbnail!} alt={style.label} fill className="object-cover" unoptimized />
+                          <span className="absolute bottom-0 left-0 right-0 px-1 py-0.5 text-[9px] font-bold text-white text-center bg-black/60">
+                            {style.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <p className="text-sm text-gray-400 mb-2">Instructions <span className="text-white/30">(optional)</span></p>
+                <textarea
+                  value={customInstruction}
+                  onChange={(e) => setCustomInstruction(e.target.value)}
+                  placeholder="Any extra direction for adaptation..."
+                  rows={2}
+                  className="w-full resize-none rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[13px] text-white placeholder:text-white/25 outline-none focus:border-[#619CD1]/60"
+                />
+              </div>
+
+                </div>
+              )}
+
               {/* Actions */}
               <div className="flex items-center gap-3">
                 <Button
                   onClick={() => void handleCreate()}
-                  disabled={loading || !name.trim()}
+                  disabled={loading || !name.trim() || (isTrailer && !storyText.trim())}
                   className="bg-[#619CD1] hover:bg-[#4A84BA] text-white"
                 >
                   {loading ? (

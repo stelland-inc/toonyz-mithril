@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import Image from "next/image";
 import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -30,6 +31,7 @@ import { getClips } from "../services/firestore/storyboard";
 import { useProject } from "@/contexts/ProjectContext";
 import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { updateProject } from "../services/firestore/projects";
+import { GUIDED_STYLES, GUIDED_STYLE_ORDER, resolveStylePrompt, type GuidedStyleId } from "../Studio/styleConfig";
 import type { WebnovelTrailerFrame, WebnovelTrailerColumnMapping } from "./types";
 import { DEFAULT_WEBNOVEL_MAPPING } from "./types";
 import { parseCSV, autoDetectMapping, applyMapping } from "./utils/csvHelpers";
@@ -678,6 +680,13 @@ export default function WebnovelTrailer() {
     setSelectedStyleId(undefined);
     if (currentProjectId) void updateProject(currentProjectId, { styleId: null });
   }, [currentProjectId]);
+
+  // ── Visual style pack (art-look reference cards, e.g. Vintage / Watercolor) ──
+  // Kept separate from `selectedStyleId` above (camera/directing-grammar preset)
+  // — the two are different concepts and resolve through different registries.
+  const [selectedVisualStyleId, setSelectedVisualStyleId] = useState<GuidedStyleId | undefined>(undefined);
+  const visualStylePackOptions = GUIDED_STYLE_ORDER.filter((id) => GUIDED_STYLES[id].thumbnail);
+
   const { t } = useLanguage();
 
   // ── Loading ──────────────────────────────────────────────
@@ -1993,9 +2002,12 @@ export default function WebnovelTrailer() {
         const movementTokens = selectedStyleId
           ? resolveStyle(selectedStyleId, { projectFormat: aspectRatio === '9:16' ? 'portrait' : 'landscape' }).movementTokens
           : [];
-        const prompt = movementTokens.length > 0
-          ? `${movementTokens.join("; ")}. ${basePrompt}`
+        const styledBasePrompt = selectedVisualStyleId
+          ? `${resolveStylePrompt(selectedVisualStyleId)}. ${basePrompt}`
           : basePrompt;
+        const prompt = movementTokens.length > 0
+          ? `${movementTokens.join("; ")}. ${styledBasePrompt}`
+          : styledBasePrompt;
 
         const response = await submitJob({
           projectId:   currentProjectId,
@@ -2045,7 +2057,7 @@ export default function WebnovelTrailer() {
         }
       }
     },
-    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId]
+    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId, selectedVisualStyleId]
   );
 
   const regenerateFrame = useCallback(
@@ -2481,6 +2493,45 @@ export default function WebnovelTrailer() {
               })}
             </select>
           </div>
+
+          {visualStylePackOptions.length > 0 && (
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">{t("trailer_visual_style_pack")}</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedVisualStyleId(undefined)}
+                  className={`flex flex-col items-center justify-center h-14 rounded-lg border text-[9px] font-bold uppercase transition-colors ${
+                    !selectedVisualStyleId
+                      ? "border-purple-400 bg-purple-500/10 text-purple-300"
+                      : "border-slate-700 bg-slate-900 text-slate-500 hover:border-slate-600"
+                  }`}
+                >
+                  {t("trailer_style_none")}
+                </button>
+                {visualStylePackOptions.map((id) => {
+                  const style = GUIDED_STYLES[id];
+                  const selected = selectedVisualStyleId === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setSelectedVisualStyleId(id)}
+                      title={style.description}
+                      className={`relative h-14 rounded-lg overflow-hidden border transition-colors ${
+                        selected ? "border-purple-400 ring-1 ring-purple-400" : "border-slate-700 hover:border-slate-600"
+                      }`}
+                    >
+                      <Image src={style.thumbnail!} alt={style.label} fill className="object-cover" unoptimized />
+                      <span className="absolute bottom-0 left-0 right-0 px-1 py-0.5 text-[8px] font-bold text-white text-center bg-black/60">
+                        {style.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div>
             <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">{t("trailer_aspect_ratio")}</label>

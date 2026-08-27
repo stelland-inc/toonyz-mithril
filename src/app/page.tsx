@@ -48,6 +48,9 @@ const ITEM_H = 192
 // Marketing assets served from the public videos CloudFront distribution
 const VIDEOS_CDN = process.env.NEXT_PUBLIC_VIDEOS_CLOUDFRONT || 'd3uvbun1kv4j3g.cloudfront.net'
 const HOW_IT_WORKS_VIDEO = `https://${VIDEOS_CDN}/marketing/how-it-works/${encodeURIComponent('미스릴 가이드 영상.mp4')}`
+// Local static frame — the source video is ~120MB, so without this the demo
+// player sits blank for several seconds while it buffers before first paint.
+const HOW_IT_WORKS_POSTER = '/marketing/how-it-works-poster.jpg'
 
 function ScrollColumn({ indices, duration, reversed }: { indices: number[]; duration: number; reversed?: boolean }) {
   const totalH = indices.length * (ITEM_H + 8)
@@ -281,7 +284,7 @@ function Cadence({ children }: { children: React.ReactNode }) {
 
 export default function HomePage() {
   const router = useRouter()
-  const { user, isAuthenticated, login } = useMithrilAuth()
+  const { user, isAuthenticated, login, register } = useMithrilAuth()
   const heroRef = useRef<HTMLDivElement>(null)
   const { scrollYProgress } = useScroll({ target: heroRef, offset: ['start start', 'end start'] })
   const heroOpacity = useTransform(scrollYProgress, [0, 0.8], [1, 0])
@@ -289,6 +292,7 @@ export default function HomePage() {
   const [mounted, setMounted] = useState(false)
   const [uploadedFile, setUploadedFile] = useState<File | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const [isDragOver, setIsDragOver] = useState(false)
   const heroPlaceholder = useHeroChatPlaceholder()
   // Active feature card whose preview slider is revealed (hover on desktop, tap on mobile)
   const [activeFeature, setActiveFeature] = useState<number | null>(null)
@@ -334,10 +338,47 @@ export default function HomePage() {
   const [loginSubmitting, setLoginSubmitting] = useState(false)
   const pendingSubmitRef = useRef(false)
 
+  // ── Inline sign-up: same modal, toggled from the login form ──────────────
+  // Registration always lands in pendingApproval (see /api/mithril/auth/register) —
+  // there's no self-serve instant account, so success shows a message instead of
+  // logging the user in or continuing any pending quick-start submit.
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
+  const [registerName, setRegisterName] = useState('')
+  const [registerSubmitted, setRegisterSubmitted] = useState(false)
+
+  // ── First-visit intro: trailer vs series choice, over a blurred homepage ──
+  // Shown once per browser (localStorage-gated) so a first-time visitor picks
+  // their path immediately instead of having to find it in the page below.
+  const [introOpen, setIntroOpen] = useState(false)
+  const [introStep, setIntroStep] = useState<'choice' | 'series'>('choice')
+
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem('mithril_intro_seen')) setIntroOpen(true)
+    } catch {
+      // Storage unavailable (e.g. private browsing) — just skip the intro.
+    }
+  }, [])
+
+  function dismissIntro() {
+    setIntroOpen(false)
+    setIntroStep('choice')
+    try {
+      localStorage.setItem('mithril_intro_seen', '1')
+    } catch {
+      // Non-fatal — worst case the intro reappears next visit.
+    }
+  }
+
+  function chooseTrailerIntro() {
+    dismissIntro()
+    setQuickstartOpen(true)
+  }
+
   // ── Page language: defaults to English regardless of the site-wide auto-detected
   // language, so this stays a manual EN/KO toggle rather than flipping on IP/browser
   // detection. Shares the same localStorage key as the rest of the site.
-  const [pageLanguage, setPageLanguage] = useState<Language>('en')
+  const [pageLanguage, setPageLanguage] = useState<Language>('ko')
   const t = (key: TranslationKey) => translate(key, pageLanguage)
 
   useEffect(() => {
@@ -405,6 +446,10 @@ export default function HomePage() {
   }
 
   function handleQuickstartSubmit() {
+    if (!storyText.trim()) {
+      setSubmitError(t('mithril_home_error_no_text'))
+      return
+    }
     if (!isAuthenticated) {
       pendingSubmitRef.current = true
       setLoginOpen(true)
@@ -436,6 +481,49 @@ export default function HomePage() {
     }
   }
 
+  async function handleRegisterSubmit() {
+    if (!loginEmail.trim() || !loginPassword || !registerName.trim()) {
+      setLoginError(t('mithril_home_error_register_fields'))
+      return
+    }
+    if (loginPassword.length < 8) {
+      setLoginError(t('mithril_home_error_register_password_length'))
+      return
+    }
+    setLoginSubmitting(true)
+    setLoginError(null)
+    try {
+      const result = await register(loginEmail.trim(), loginPassword, registerName.trim())
+      if (!result.success) {
+        setLoginError(result.error || t('mithril_home_error_register_failed'))
+        return
+      }
+      // Always pendingApproval — there's no instant account, so just show the
+      // confirmation state instead of closing the modal or logging in.
+      setRegisterSubmitted(true)
+    } catch {
+      setLoginError(t('mithril_home_error_register_failed'))
+    } finally {
+      setLoginSubmitting(false)
+    }
+  }
+
+  function closeAuthModal() {
+    setLoginOpen(false)
+    setAuthMode('login')
+    setLoginEmail('')
+    setLoginPassword('')
+    setRegisterName('')
+    setLoginError(null)
+    setRegisterSubmitted(false)
+  }
+
+  function switchAuthMode(mode: 'login' | 'register') {
+    setAuthMode(mode)
+    setLoginError(null)
+    setRegisterSubmitted(false)
+  }
+
   // Once login succeeds while a submit was pending, continue automatically.
   useEffect(() => {
     if (isAuthenticated && pendingSubmitRef.current) {
@@ -454,6 +542,13 @@ export default function HomePage() {
     } catch {
       // Non-text files (e.g. images) are left for the user to describe via the textarea.
     }
+  }
+
+  function handleTextDrop(e: React.DragEvent<HTMLDivElement>) {
+    e.preventDefault()
+    setIsDragOver(false)
+    const file = e.dataTransfer.files?.[0]
+    if (file) void handleFileSelected(file)
   }
 
   return (
@@ -596,7 +691,7 @@ export default function HomePage() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 1, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
             className={`${exo2.className} leading-[0.92] ${pageLanguage === 'ko' ? 'font-bold' : 'font-extrabold'} text-white mb-6`}
-            style={{ fontSize: 'clamp(56px, 10vw, 108px)', letterSpacing: '-0.03em' }}
+            style={{ fontSize: 'clamp(40px, 7vw, 76px)', letterSpacing: '-0.03em' }}
           >
             {t('mithril_home_hero_title_line1')}<br />
             <em style={{ color: '#619CD1', fontStyle: 'italic' }}>{t('mithril_home_hero_title_emphasis')}</em>
@@ -606,7 +701,10 @@ export default function HomePage() {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.38, ease: [0.16, 1, 0.3, 1] }}
-            className={`${dmSans.className} text-[17px] md:text-[19px] text-[#8A8480] max-w-2xl mx-auto mb-10 leading-[1.3] font-light`}
+            className={`${dmSans.className} ${
+              pageLanguage === 'en' ? 'whitespace-nowrap' : 'text-[14px] md:text-[16px] max-w-2xl'
+            } text-[#8A8480] mx-auto mb-10 leading-[1.3] font-light`}
+            style={pageLanguage === 'en' ? { fontSize: 'clamp(10px, 2.5vw, 16px)' } : undefined}
           >
             {t('mithril_home_hero_subtitle')}
           </motion.p>
@@ -815,6 +913,101 @@ export default function HomePage() {
         </motion.div>
       </section>
 
+      {/* ── First-visit intro: trailer vs series choice over a blurred homepage ──
+          Portalled to <body> — several ancestor motion.divs in the hero apply a CSS
+          transform (for scroll fade/parallax), which would trap a plain
+          `position: fixed` overlay inside their box instead of the viewport (same
+          issue the model dropdown menu above solves the same way). z-[200] keeps it
+          above the homepage, but still below the quickstart/login modals (z-100/110)
+          it can hand off to, so a mid-transition crossfade never shows the intro
+          overlay covering the modal it just opened. */}
+      {mounted && createPortal(
+      <AnimatePresence>
+        {introOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[90] flex items-center justify-center bg-[#080808]/70 backdrop-blur-xl px-6"
+            onClick={dismissIntro}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 16, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 16, scale: 0.98 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-3xl rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
+            >
+              <button
+                onClick={dismissIntro}
+                aria-label="Close"
+                className="absolute top-5 right-5 w-9 h-9 flex items-center justify-center rounded-full text-white/40 hover:text-white hover:bg-white/[0.06] transition-colors"
+              >
+                ✕
+              </button>
+
+              {introStep === 'choice' ? (
+                <div className="px-10 pt-11 pb-10">
+                  <h3 className={`${exo2.className} text-[26px] font-semibold text-white mb-2`}>{t('mithril_home_intro_heading')}</h3>
+                  <p className={`${dmSans.className} text-[14px] text-[#8A8480] mb-8`}>{t('mithril_home_intro_subheading')}</p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <button
+                      onClick={chooseTrailerIntro}
+                      className="group text-left p-7 rounded-xl border border-white/[0.14] hover:border-[#619CD1]/60 bg-white/[0.02] hover:bg-[#619CD1]/[0.06] transition-colors duration-150"
+                    >
+                      <div className="w-11 h-11 rounded-lg bg-[#619CD1]/15 flex items-center justify-center mb-4 text-[#619CD1]">
+                        <SideNavIconSvg icon="play" />
+                      </div>
+                      <p className={`${dmSans.className} text-[18px] font-semibold text-white mb-1.5`}>{t('mithril_home_intro_trailer_title')}</p>
+                      <p className={`${dmSans.className} text-[13px] text-[#8A8480] leading-[1.5]`}>{t('mithril_home_intro_trailer_desc')}</p>
+                    </button>
+
+                    <button
+                      onClick={() => setIntroStep('series')}
+                      className="group text-left p-7 rounded-xl border border-white/[0.14] hover:border-[#619CD1]/60 bg-white/[0.02] hover:bg-[#619CD1]/[0.06] transition-colors duration-150"
+                    >
+                      <div className="w-11 h-11 rounded-lg bg-[#619CD1]/15 flex items-center justify-center mb-4 text-[#619CD1]">
+                        <SideNavIconSvg icon="layers" />
+                      </div>
+                      <p className={`${dmSans.className} text-[18px] font-semibold text-white mb-1.5`}>{t('mithril_home_intro_series_title')}</p>
+                      <p className={`${dmSans.className} text-[13px] text-[#8A8480] leading-[1.5]`}>{t('mithril_home_intro_series_desc')}</p>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="px-10 pt-11 pb-10">
+                  <button
+                    onClick={() => setIntroStep('choice')}
+                    className="flex items-center gap-1.5 text-[13px] text-white/40 hover:text-white transition-colors mb-5"
+                  >
+                    ← {t('mithril_home_intro_back')}
+                  </button>
+                  <h3 className={`${exo2.className} text-[26px] font-semibold text-white mb-6`}>{t('mithril_home_intro_series_pick')}</h3>
+
+                  <div className="flex flex-col gap-2">
+                    {SIDE_NAV_ITEMS.filter(item => item.icon !== 'play').map(item => (
+                      <Link
+                        key={item.labelKey}
+                        href={item.href}
+                        onClick={dismissIntro}
+                        className="flex items-center gap-3 px-4 py-3 rounded-xl border border-white/[0.14] hover:border-[#619CD1]/60 bg-white/[0.02] hover:bg-[#619CD1]/[0.06] text-white/80 hover:text-white transition-colors duration-150"
+                      >
+                        <SideNavIconSvg icon={item.icon} />
+                        <span className={`${dmSans.className} text-[14px] font-medium`}>{t(item.labelKey)}</span>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>,
+      document.body
+      )}
+
       {/* ── Quick-start popup: Stage 1 inputs before creating the project ── */}
       <AnimatePresence>
         {quickstartOpen && (
@@ -839,6 +1032,108 @@ export default function HomePage() {
               </div>
 
               <div className="px-6 py-5 flex flex-col gap-5 max-h-[60vh] overflow-y-auto">
+                <div>
+                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_text_label')}</p>
+
+                  {uploadedFile ? (
+                    <div className="flex items-center gap-3 px-3.5 py-3 rounded-lg border border-white/[0.14] bg-white/[0.03]">
+                      <div className="w-8 h-8 rounded-md bg-[#619CD1]/15 flex items-center justify-center text-[#619CD1] flex-shrink-0">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                          <polyline points="14 2 14 8 20 8" />
+                        </svg>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className={`${dmSans.className} text-[13px] text-white truncate`}>{uploadedFile.name}</p>
+                        <p className={`${dmSans.className} text-[11px] text-white/40`}>{(uploadedFile.size / 1024).toFixed(0)} KB</p>
+                      </div>
+                      <button
+                        onClick={() => { setUploadedFile(null); setStoryText(''); if (fileInputRef.current) fileInputRef.current.value = '' }}
+                        className="text-white/40 hover:text-white flex-shrink-0 p-1"
+                        aria-label={t('mithril_home_quickstart_remove_file')}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      onDragOver={(e) => { e.preventDefault(); setIsDragOver(true) }}
+                      onDragLeave={() => setIsDragOver(false)}
+                      onDrop={handleTextDrop}
+                      className={`relative rounded-lg border transition-colors duration-150 ${
+                        isDragOver ? 'border-[#619CD1] bg-[#619CD1]/[0.06]' : 'border-white/[0.14] bg-white/[0.03] focus-within:border-[#619CD1]/60'
+                      }`}
+                    >
+                      <textarea
+                        value={storyText}
+                        onChange={(e) => setStoryText(e.target.value)}
+                        placeholder={t('mithril_home_quickstart_text_placeholder')}
+                        rows={3}
+                        className={`${dmSans.className} w-full resize-none bg-transparent px-3.5 pt-3 pb-2 text-[13px] text-white placeholder:text-white/25 outline-none`}
+                      />
+                      <div className="flex items-center justify-between px-3.5 pb-2.5 pt-1 border-t border-white/[0.06]">
+                        <span className={`${dmSans.className} text-[11px] text-white/25`}>{t('mithril_home_quickstart_dropzone_hint')}</span>
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className={`${dmSans.className} flex items-center gap-1.5 text-[12px] text-white/50 hover:text-white transition-colors`}
+                        >
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                            <polyline points="17 8 12 3 7 8" />
+                            <line x1="12" y1="3" x2="12" y2="15" />
+                          </svg>
+                          {t('mithril_home_quickstart_upload_file')}
+                        </button>
+                      </div>
+                      {isDragOver && (
+                        <div className="absolute inset-0 rounded-lg flex items-center justify-center bg-[#0E0E0E]/90 pointer-events-none">
+                          <p className={`${dmSans.className} text-[13px] text-[#619CD1] font-medium`}>{t('mithril_home_quickstart_drop_here')}</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_model_label')}</p>
+                  <div className="flex gap-2">
+                    {MODEL_OPTIONS.map(opt => (
+                      <button
+                        key={opt.value}
+                        onClick={() => setSelectedModel(opt.value)}
+                        className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors duration-150 ${
+                          selectedModel === opt.value
+                            ? 'border-[#619CD1] bg-[#619CD1]/15 text-white'
+                            : 'border-white/[0.14] text-white/60 hover:text-white hover:border-white/30'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_upload_type_label')}</p>
+                  <div className="flex items-center rounded-[10px] border border-white/[0.14] p-0.5 w-fit">
+                    {([
+                      { value: 'novel', labelKey: 'mithril_home_upload_type_novel' },
+                      { value: 'chapter', labelKey: 'mithril_home_upload_type_chapter' },
+                    ] as const).map(opt => (
+                      <button
+                        key={opt.value}
+                        onClick={() => setUploadType(opt.value)}
+                        className={`px-3.5 py-[7px] rounded-[8px] text-[13px] font-medium whitespace-nowrap transition-colors duration-150 ${
+                          uploadType === opt.value ? 'bg-[#619CD1] text-white' : 'text-white/50 hover:text-white'
+                        }`}
+                      >
+                        {t(opt.labelKey)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <div>
                   <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_duration_label')}</p>
                   <div className="flex gap-2">
@@ -984,7 +1279,7 @@ export default function HomePage() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 backdrop-blur-sm px-6"
-            onClick={() => !loginSubmitting && setLoginOpen(false)}
+            onClick={() => !loginSubmitting && closeAuthModal()}
           >
             <motion.div
               initial={{ opacity: 0, y: 16, scale: 0.98 }}
@@ -994,46 +1289,104 @@ export default function HomePage() {
               onClick={(e) => e.stopPropagation()}
               className="w-full max-w-sm rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
             >
-              <div className="px-6 pt-6 pb-5 border-b border-white/[0.08]">
-                <h3 className={`${exo2.className} text-[18px] font-semibold text-white`}>{t('mithril_home_login_title')}</h3>
-                <p className={`${dmSans.className} text-[13px] text-[#8A8480] mt-1`}>{t('mithril_home_login_subtitle')}</p>
-              </div>
+              {registerSubmitted ? (
+                <div className="px-6 pt-8 pb-7 text-center">
+                  <div className="w-11 h-11 rounded-full bg-[#619CD1]/15 flex items-center justify-center mx-auto mb-4 text-[#619CD1]">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                      <polyline points="22 4 12 14.01 9 11.01" />
+                    </svg>
+                  </div>
+                  <h3 className={`${exo2.className} text-[17px] font-semibold text-white mb-1.5`}>{t('mithril_home_register_pending_title')}</h3>
+                  <p className={`${dmSans.className} text-[13px] text-[#8A8480] mb-6`}>{t('mithril_home_register_pending_body')}</p>
+                  <button
+                    onClick={() => switchAuthMode('login')}
+                    className="w-full py-3 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] text-white text-[14px] font-semibold transition-colors duration-150"
+                  >
+                    {t('mithril_home_login_submit')}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="px-6 pt-6 pb-5 border-b border-white/[0.08]">
+                    <h3 className={`${exo2.className} text-[18px] font-semibold text-white`}>
+                      {authMode === 'login' ? t('mithril_home_login_title') : t('mithril_home_register_title')}
+                    </h3>
+                    <p className={`${dmSans.className} text-[13px] text-[#8A8480] mt-1`}>
+                      {authMode === 'login' ? t('mithril_home_login_subtitle') : t('mithril_home_register_subtitle')}
+                    </p>
+                  </div>
 
-              <div className="px-6 py-5 flex flex-col gap-3">
-                <input
-                  type="email"
-                  value={loginEmail}
-                  onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder={t('mithril_home_login_email_placeholder')}
-                  className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[14px] text-white placeholder:text-white/30 outline-none focus:border-[#619CD1]/60"
-                />
-                <input
-                  type="password"
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter' && !loginSubmitting) void handleLoginSubmit() }}
-                  placeholder={t('mithril_home_login_password_placeholder')}
-                  className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[14px] text-white placeholder:text-white/30 outline-none focus:border-[#619CD1]/60"
-                />
-                {loginError && <p className={`${dmSans.className} text-[12px] text-red-400`}>{loginError}</p>}
-              </div>
+                  <div className="px-6 py-5 flex flex-col gap-3">
+                    {authMode === 'register' && (
+                      <input
+                        type="text"
+                        value={registerName}
+                        onChange={(e) => setRegisterName(e.target.value)}
+                        placeholder={t('mithril_home_register_name_placeholder')}
+                        className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[14px] text-white placeholder:text-white/30 outline-none focus:border-[#619CD1]/60"
+                      />
+                    )}
+                    <input
+                      type="email"
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      placeholder={t('mithril_home_login_email_placeholder')}
+                      className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[14px] text-white placeholder:text-white/30 outline-none focus:border-[#619CD1]/60"
+                    />
+                    <input
+                      type="password"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter' || loginSubmitting) return
+                        if (authMode === 'login') void handleLoginSubmit()
+                        else void handleRegisterSubmit()
+                      }}
+                      placeholder={t('mithril_home_login_password_placeholder')}
+                      className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[14px] text-white placeholder:text-white/30 outline-none focus:border-[#619CD1]/60"
+                    />
+                    {loginError && <p className={`${dmSans.className} text-[12px] text-red-400`}>{loginError}</p>}
 
-              <div className="px-6 pb-6 pt-1 flex items-center gap-3">
-                <button
-                  onClick={() => void handleLoginSubmit()}
-                  disabled={loginSubmitting}
-                  className="flex-1 py-3 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[14px] font-semibold transition-colors duration-150"
-                >
-                  {loginSubmitting ? t('mithril_home_login_submitting') : t('mithril_home_login_submit')}
-                </button>
-                <button
-                  onClick={() => setLoginOpen(false)}
-                  disabled={loginSubmitting}
-                  className="px-5 py-3 rounded-xl border border-white/[0.14] text-white/60 hover:text-white hover:border-white/30 text-[14px] transition-colors duration-150 disabled:opacity-60"
-                >
-                  {t('mithril_home_cancel')}
-                </button>
-              </div>
+                    <p className={`${dmSans.className} text-[12px] text-white/40`}>
+                      {authMode === 'login' ? (
+                        <>
+                          {t('mithril_home_register_prompt')}{' '}
+                          <button onClick={() => switchAuthMode('register')} className="text-[#619CD1] hover:text-[#8AB6E0] font-medium transition-colors">
+                            {t('mithril_home_register_cta')}
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          {t('mithril_home_login_prompt')}{' '}
+                          <button onClick={() => switchAuthMode('login')} className="text-[#619CD1] hover:text-[#8AB6E0] font-medium transition-colors">
+                            {t('mithril_home_login_cta')}
+                          </button>
+                        </>
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="px-6 pb-6 pt-1 flex items-center gap-3">
+                    <button
+                      onClick={() => void (authMode === 'login' ? handleLoginSubmit() : handleRegisterSubmit())}
+                      disabled={loginSubmitting}
+                      className="flex-1 py-3 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[14px] font-semibold transition-colors duration-150"
+                    >
+                      {loginSubmitting
+                        ? t('mithril_home_login_submitting')
+                        : authMode === 'login' ? t('mithril_home_login_submit') : t('mithril_home_register_submit')}
+                    </button>
+                    <button
+                      onClick={closeAuthModal}
+                      disabled={loginSubmitting}
+                      className="px-5 py-3 rounded-xl border border-white/[0.14] text-white/60 hover:text-white hover:border-white/30 text-[14px] transition-colors duration-150 disabled:opacity-60"
+                    >
+                      {t('mithril_home_cancel')}
+                    </button>
+                  </div>
+                </>
+              )}
             </motion.div>
           </motion.div>
         )}
@@ -1286,6 +1639,7 @@ export default function HomePage() {
                     loop
                     playsInline
                     preload="metadata"
+                    poster={HOW_IT_WORKS_POSTER}
                   >
                     <source src={HOW_IT_WORKS_VIDEO} type="video/mp4" />
                   </video>
