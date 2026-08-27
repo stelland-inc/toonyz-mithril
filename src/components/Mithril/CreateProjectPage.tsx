@@ -11,7 +11,7 @@ import { savePipelineSettings } from './services/firestore/pipelineSettings';
 import { updateProject } from './services/firestore/projects';
 import { useMithrilAuth } from './auth/MithrilAuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { ProjectType } from './config/projectTypes';
+import { ProjectType, isTextToVideoType } from './config/projectTypes';
 import { ASPECT_RATIOS } from './VideoGenerator/types';
 import type { AspectRatio } from './VideoGenerator/providers/types';
 import { getStyleEntry, ALL_STYLE_IDS } from '@/lib/ai/directing-style';
@@ -154,10 +154,11 @@ function CreateProjectPageContent() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // ── Trailer quick-start fields (story text + settings) ───────────────────
-  // Shown inline on the same screen for the 'webnovel-trailer' category —
-  // other categories create the project and land straight in the empty
-  // Stage 1 editor as before.
+  // ── Quick-start fields (story text + settings) ────────────────────────────
+  // Shown inline on the same screen for any text-to-video pipeline variant
+  // (Trailer and Novel to Video, general or NSFW) so the user supplies every
+  // input the pipeline needs before it starts — other categories still create
+  // the project and land straight in the empty Stage 1 editor as before.
   const [storyText, setStoryText] = useState('');
   const [selectedModel, setSelectedModel] = useState<typeof MODEL_OPTIONS[number]['value']>(MODEL_OPTIONS[0].value);
   const [targetDuration, setTargetDuration] = useState<typeof QUICKSTART_DURATIONS[number]['value']>(QUICKSTART_DURATIONS[0].value);
@@ -168,7 +169,7 @@ function CreateProjectPageContent() {
   const [visualStyleId, setVisualStyleId] = useState<GuidedStyleId | undefined>(undefined);
   const [customInstruction, setCustomInstruction] = useState('');
   const visualStylePackOptions = GUIDED_STYLE_ORDER.filter((id) => GUIDED_STYLES[id].thumbnail);
-  const isTrailer = selectedCategory === 'webnovel-trailer';
+  const showFullSettings = Boolean(selectedType && isTextToVideoType(selectedType));
 
   function handleCategorySelect(category: CategoryCard) {
     setSelectedCategory(category.id);
@@ -205,7 +206,7 @@ function CreateProjectPageContent() {
       setError('Please select a project type');
       return;
     }
-    if (isTrailer && !storyText.trim()) {
+    if (showFullSettings && !storyText.trim()) {
       setError('Please paste your story text first');
       return;
     }
@@ -221,7 +222,7 @@ function CreateProjectPageContent() {
       const newProject = await getProject(projectId);
       if (!newProject) return;
 
-      if (!isTrailer) {
+      if (!showFullSettings) {
         router.push('/mithril?project=' + projectId);
         return;
       }
@@ -364,8 +365,8 @@ function CreateProjectPageContent() {
                 )}
               </div>
 
-              {/* Trailer-only: story text + video composition settings, inline */}
-              {isTrailer && (
+              {/* Text-to-video only: story text + video composition settings, inline */}
+              {showFullSettings && (
                 <div className="space-y-5 mb-6">
                   <div>
                     <p className="text-sm text-gray-400 mb-2">Story text</p>
@@ -515,7 +516,7 @@ function CreateProjectPageContent() {
                             setDirectingStyleId(undefined);
                           }}
                           title={style.description}
-                          className={`relative h-16 rounded-lg overflow-hidden border transition-colors ${
+                          className={`relative h-20 rounded-lg overflow-hidden border transition-colors ${
                             selected ? 'border-[#619CD1] ring-1 ring-[#619CD1]' : 'border-white/10 hover:border-white/30'
                           }`}
                         >
@@ -548,7 +549,7 @@ function CreateProjectPageContent() {
               <div className="flex items-center gap-3">
                 <Button
                   onClick={() => void handleCreate()}
-                  disabled={loading || !name.trim() || (isTrailer && !storyText.trim())}
+                  disabled={loading || !name.trim() || (showFullSettings && !storyText.trim())}
                   className="bg-[#619CD1] hover:bg-[#4A84BA] text-white"
                 >
                   {loading ? (

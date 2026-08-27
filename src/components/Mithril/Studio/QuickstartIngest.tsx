@@ -315,7 +315,7 @@ function QuickstartIngestContent() {
               onClick={() => setMode("character-setup")}
               className="group p-7 rounded-xl border border-white/[0.14] hover:border-[#619CD1]/60 bg-white/[0.02] hover:bg-[#619CD1]/[0.06] transition-colors duration-150"
             >
-              <div className="w-11 h-11 rounded-lg bg-[#619CD1]/15 flex items-center justify-center mb-4 text-[#619CD1]">
+              <div className="w-11 h-11 rounded-lg bg-[#619CD1]/15 flex items-center justify-center mb-4 mx-auto text-[#619CD1]">
                 <Users size={20} />
               </div>
               <p className="text-[16px] font-semibold text-white mb-1.5">{t("mithril_quickstart_choice_character_title")}</p>
@@ -326,7 +326,7 @@ function QuickstartIngestContent() {
               onClick={() => setMode("direct-video")}
               className="group p-7 rounded-xl border border-white/[0.14] hover:border-[#619CD1]/60 bg-white/[0.02] hover:bg-[#619CD1]/[0.06] transition-colors duration-150"
             >
-              <div className="w-11 h-11 rounded-lg bg-[#619CD1]/15 flex items-center justify-center mb-4 text-[#619CD1]">
+              <div className="w-11 h-11 rounded-lg bg-[#619CD1]/15 flex items-center justify-center mb-4 mx-auto text-[#619CD1]">
                 <Clapperboard size={20} />
               </div>
               <p className="text-[16px] font-semibold text-white mb-1.5">{t("mithril_quickstart_choice_video_title")}</p>
