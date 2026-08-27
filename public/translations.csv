@@ -655,6 +655,16 @@ storyboard_edit_reset_hint,원래대로 되돌리기,,Reset to original
 storyboard_edit_button,편집,,Edit
 storyboard_edit_modified,수정됨,,Modified
 storyboard_edit_empty,비어있음,,Empty
+prompt_translate_badge,한→영,,KO→EN
+prompt_translate_reveal_korean,한국어 원문 보기,,View Korean source
+prompt_translate_keep_korean,한국어로 유지,,Keep Korean
+prompt_translate_translating,번역 중...,,Translating...
+prompt_translate_failed_toast,번역 실패,,Translation failed
+prompt_translate_failed_toast_desc,한국어 원문이 저장되었습니다. 프롬프트가 영어로 번역되지 않았습니다.,,The Korean text was saved as-is. It was not translated to English.
+prompt_reading_badge,번역됨,,Translated
+prompt_reading_show_english,영어 원문 보기,,Show English original
+prompt_reading_show_originals,원문 보기,,Show originals
+prompt_reading_show_translations,번역 보기,,Show translations
 storyboard_edit_video_prompt_placeholder,비디오 프롬프트 입력...,,Enter video prompt...
 storyboard_edit_dialogue_placeholder,대사 입력...,,Enter dialogue...
 storyboard_edit_dialogue_en_placeholder,대사(영어) 입력...,,Enter dialogue (English)...
@@ -1675,6 +1685,7 @@ direction_analysis_static_description,정적 묘사,,Static Description
 direction_analysis_lighting,조명,,Lighting
 direction_analysis_avoid,제외 요소,,Avoid
 direction_analysis_audio_notes,오디오 노트,,Audio Notes
+direction_analysis_narrative_action,서사적 행동,,Narrative Action
 direction_analysis_video_prompt_a,비디오 프롬프트 (A),,Video Prompt (A)
 direction_analysis_archetype_pursuit,추격,,Pursuit
 direction_analysis_archetype_duel,대결,,Duel

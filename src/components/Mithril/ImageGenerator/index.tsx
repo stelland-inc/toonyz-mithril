@@ -54,6 +54,7 @@ import {
   deleteImageGenReplacementAsset,
 } from "../services/s3/images";
 import FrameCard from "./FrameCard";
+import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import ImageModal from "./ImageModal";
 import { parseCsvData, parseCellReference, colLetterToIndex } from "@/utils/csvHelper";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
@@ -119,6 +120,10 @@ const { t } = useLanguage();
   const { currentProject } = useProject();
   const { toast } = useToast();
   const { trackImageGeneration, isClockedIn } = useCostTracker();
+  // #804: one reading-layer instance for the whole frames grid, so the
+  // IntersectionObserver and the request batching are shared across cards.
+  const readTranslation = usePromptReadingTranslation(currentProjectId);
+
   const { isBackgroundStale } = useGlossaryStaleness(currentProjectId);
 
   // Local state
@@ -588,6 +593,7 @@ const { t } = useLanguage();
                 frameNumber: sf.frameNumber,
                 shotGroup: sf.shotGroup,
                 prompt: sf.prompt,
+                promptSourceKo: sf.promptSourceKo ?? null,
                 story: sf.story || "",
                 backgroundId: sf.backgroundId,
                 refFrame: sf.refFrame,
@@ -1325,6 +1331,7 @@ const { t } = useLanguage();
           frameNumber: f.frameNumber,
           shotGroup: f.shotGroup,
           prompt: f.prompt,
+          ...(f.promptSourceKo !== undefined && { promptSourceKo: f.promptSourceKo }),
           backgroundId: f.backgroundId,
           refFrame: f.refFrame,
           ...(f.attentionLabel !== undefined && { attentionLabel: f.attentionLabel }),
@@ -1436,6 +1443,7 @@ const { t } = useLanguage();
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
             prompt: f.prompt,
+            ...(f.promptSourceKo !== undefined && { promptSourceKo: f.promptSourceKo }),
             backgroundId: f.backgroundId,
             refFrame: f.refFrame,
             imageRef: "",
@@ -1477,6 +1485,12 @@ const { t } = useLanguage();
   // Frame handlers
   const handlePromptChange = useCallback((id: string, value: string) => {
     setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, prompt: value } : f)));
+  }, []);
+
+  // #804: the Korean the director typed, kept beside the canonical English so
+  // reopening the editor shows their own words rather than a fresh round-trip.
+  const handlePromptSourceKoChange = useCallback((id: string, value: string | null) => {
+    setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, promptSourceKo: value } : f)));
   }, []);
 
   const handleRemixPromptChange = useCallback((id: string, value: string) => {
@@ -2568,6 +2582,9 @@ const { t } = useLanguage();
                       isBatchRunning={isBatchRunning}
                       globalIdx={frames.indexOf(frame)}
                       characterAssets={characterAssets}
+                      readTranslation={readTranslation}
+                      onPromptSourceKoChange={handlePromptSourceKoChange}
+                      projectId={currentProjectId ?? undefined}
                     />
                   ))}
                 </div>

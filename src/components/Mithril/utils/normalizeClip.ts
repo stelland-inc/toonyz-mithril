@@ -46,6 +46,7 @@ export interface RawClip {
   trailerScriptKo?: string;
   trailerScriptEn?: string;
   directionAnalysis?: import("../services/firestore/types").DirectionAnalysis;
+  promptSourceKo?: Record<string, string>;
 }
 
 /**
@@ -97,5 +98,6 @@ export function normalizeClip(clip: RawClip): Scene["clips"][number] {
     trailerScriptKo: clip.trailerScriptKo || "",
     trailerScriptEn: clip.trailerScriptEn || "",
     directionAnalysis: clip.directionAnalysis || undefined,
+    promptSourceKo: clip.promptSourceKo || undefined,
   };
 }

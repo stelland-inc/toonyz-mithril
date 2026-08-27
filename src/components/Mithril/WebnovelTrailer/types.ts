@@ -82,6 +82,10 @@ export interface WebnovelTrailerFrame extends CsvFrame {
   bgmEn?: string;
   // Loaded from storyboard clip; used for on-demand Seedance prompt assembly (in-memory only, not persisted)
   directionAnalysis?: DirectionAnalysis;
+  // Korean source text for translate-on-save video prompt fields, keyed by
+  // field name (#803). English stays canonical; this holds what the
+  // director typed (currently only videoPromptA-D are wired).
+  promptSourceKo?: Record<string, string>;
 }
 
 // ============================================================

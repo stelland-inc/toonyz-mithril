@@ -4,11 +4,17 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { DirectionAnalysis } from "../../services/firestore/types";
+import type { PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
+import PromptReadingBadge from "../../shared/PromptReadingBadge";
 import { ArchetypeBadge } from "./ArchetypeBadge";
 
 interface DirectionAnalysisPanelProps {
   directionAnalysis: DirectionAnalysis;
   videoPrompt?: string;
+  /** #804 reading-layer translation, shared per-table by the caller. */
+  readTranslation: PromptReadingTranslation;
+  /** Table-level "show originals" toggle — always renders raw English when true. */
+  showOriginals: boolean;
 }
 
 // Backend field identifiers, not UI copy — deliberately untranslated so the label
@@ -20,9 +26,45 @@ const VARIANT_LABELS: Record<string, string> = {
   D: "attention_mood",
 };
 
-export function DirectionAnalysisPanel({ directionAnalysis, videoPrompt }: DirectionAnalysisPanelProps) {
+/** Renders `text` translated to Korean when active, with a hover marker to reveal the English original. Read-only — never persisted. */
+function TranslatedField({
+  text,
+  readTranslation,
+  showOriginals,
+  className,
+}: {
+  text: string;
+  readTranslation: PromptReadingTranslation;
+  showOriginals: boolean;
+  className?: string;
+}) {
+  const readActive = readTranslation.active && !showOriginals;
+  const display = readActive
+    ? readTranslation.getDisplay(text, null)
+    : { text, isTranslated: false, isLoading: false };
+
+  return (
+    <div
+      ref={(el) => readTranslation.registerNode(el, text, "video")}
+    >
+      <p className={className}>{display.text}</p>
+      {display.isTranslated && (
+        <div className="mt-0.5">
+          <PromptReadingBadge englishText={text} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function DirectionAnalysisPanel({ directionAnalysis, videoPrompt, readTranslation, showOriginals }: DirectionAnalysisPanelProps) {
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
+
+  const styleMoodReadActive = readTranslation.active && !showOriginals;
+  const styleMoodDisplay = styleMoodReadActive
+    ? readTranslation.getDisplay(directionAnalysis.styleMood, null)
+    : { text: directionAnalysis.styleMood, isTranslated: false, isLoading: false };
 
   const variants = [
     { key: "A", desc: directionAnalysis.dynamicDescriptionA || directionAnalysis.dynamicDescription || "" },
@@ -39,7 +81,12 @@ export function DirectionAnalysisPanel({ directionAnalysis, videoPrompt }: Direc
       >
         {open ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-gray-500" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-gray-500" />}
         <ArchetypeBadge archetype={directionAnalysis.sceneArchetype} />
-        <span className="truncate text-gray-600 dark:text-gray-300">{directionAnalysis.styleMood}</span>
+        <span
+          className="truncate text-gray-600 dark:text-gray-300"
+          ref={(el) => readTranslation.registerNode(el, directionAnalysis.styleMood, "video")}
+        >
+          {styleMoodDisplay.text}
+        </span>
       </button>
 
       {open && (
@@ -59,27 +106,59 @@ export function DirectionAnalysisPanel({ directionAnalysis, videoPrompt }: Direc
                 <p className="mb-0.5 text-xs font-semibold text-gray-500 dark:text-gray-400">
                   {t("direction_analysis_dynamic")} {key} <span className="font-normal">({VARIANT_LABELS[key]})</span>
                 </p>
-                <p className="text-xs leading-relaxed text-gray-700 dark:text-gray-300">{desc}</p>
+                <TranslatedField
+                  text={desc}
+                  readTranslation={readTranslation}
+                  showOriginals={showOriginals}
+                  className="text-xs leading-relaxed text-gray-700 dark:text-gray-300"
+                />
               </div>
             ) : null)}
           </div>
 
           <div>
             <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">{t("direction_analysis_static_description")}</p>
-            <p className="text-xs leading-relaxed text-gray-600 dark:text-gray-400">{directionAnalysis.staticDescription}</p>
+            <TranslatedField
+              text={directionAnalysis.staticDescription}
+              readTranslation={readTranslation}
+              showOriginals={showOriginals}
+              className="text-xs leading-relaxed text-gray-600 dark:text-gray-400"
+            />
           </div>
+
+          {directionAnalysis.narrativeAction && (
+            <div>
+              <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">{t("direction_analysis_narrative_action")}</p>
+              <TranslatedField
+                text={directionAnalysis.narrativeAction}
+                readTranslation={readTranslation}
+                showOriginals={showOriginals}
+                className="text-xs leading-relaxed text-gray-600 dark:text-gray-400"
+              />
+            </div>
+          )}
 
           {directionAnalysis.lightingNotes && (
             <div>
               <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">{t("direction_analysis_lighting")}</p>
-              <p className="text-xs leading-relaxed text-gray-600 dark:text-gray-400">{directionAnalysis.lightingNotes}</p>
+              <TranslatedField
+                text={directionAnalysis.lightingNotes}
+                readTranslation={readTranslation}
+                showOriginals={showOriginals}
+                className="text-xs leading-relaxed text-gray-600 dark:text-gray-400"
+              />
             </div>
           )}
 
           {directionAnalysis.negativeConstraints && (
             <div>
               <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">{t("direction_analysis_avoid")}</p>
-              <p className="text-xs text-gray-600 dark:text-gray-400">{directionAnalysis.negativeConstraints}</p>
+              <TranslatedField
+                text={directionAnalysis.negativeConstraints}
+                readTranslation={readTranslation}
+                showOriginals={showOriginals}
+                className="text-xs text-gray-600 dark:text-gray-400"
+              />
             </div>
           )}
 

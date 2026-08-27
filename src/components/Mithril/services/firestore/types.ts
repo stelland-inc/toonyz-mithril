@@ -843,7 +843,8 @@ export interface BgSheetDocument {
 export interface BackgroundAngleImage {
   angle: string; // Can be standard angle name or storyboard ID like "1-3"
   imageRef: string; // S3 URL
-  prompt: string;
+  prompt: string; // Canonical English — submitted to the provider as-is (#803)
+  promptSourceKo?: string; // Korean the director typed, for redisplay only
 }
 
 export interface BackgroundReferenceAnalysis {
@@ -878,6 +879,9 @@ export interface BackgroundDocument {
   matchedLocationUnresolved?: boolean;
   // Glossary version at the time this background was generated (#771 B2-c).
   glossaryVersion?: number;
+  // Korean source text for the translate-on-save visual description field
+  // (#803). English (`description`) stays canonical.
+  descriptionSourceKo?: string;
 }
 
 // ============================================
@@ -916,6 +920,13 @@ export interface PropDocument {
   appearingClips: string[];
   contextPrompts: PropContextDocument[];
   designSheetPrompt: string;
+  /**
+   * The Korean the director typed, when `designSheetPrompt` is a translation of
+   * it (#803). Empty/absent means the prompt was authored in English (or built
+   * from a template) and has no Korean source. Its presence also marks the
+   * prompt as director-authored, which suppresses the identity-sheet rebuild.
+   */
+  designSheetPromptSourceKo?: string;
   designSheetImageRef: string; // S3 URL
   headlessSheetImageRef?: string; // S3 URL — head-cropped variant from the opt-in backend pass
   referenceImageRef?: string; // S3 URL (legacy single reference)
@@ -971,6 +982,13 @@ export interface SavePropInput {
   appearingClips: string[];
   contextPrompts?: PropContextDocument[];
   designSheetPrompt?: string;
+  /**
+   * The Korean the director typed, when `designSheetPrompt` is a translation of
+   * it (#803). Empty/absent means the prompt was authored in English (or built
+   * from a template) and has no Korean source. Its presence also marks the
+   * prompt as director-authored, which suppresses the identity-sheet rebuild.
+   */
+  designSheetPromptSourceKo?: string;
   designSheetImageRef?: string;
   headlessSheetImageRef?: string; // S3 URL — head-cropped variant from the opt-in backend pass
   referenceImageRef?: string; // Legacy single reference
@@ -1008,6 +1026,13 @@ export interface UpdatePropInput {
   appearingClips?: string[];
   contextPrompts?: PropContextDocument[];
   designSheetPrompt?: string;
+  /**
+   * The Korean the director typed, when `designSheetPrompt` is a translation of
+   * it (#803). Empty/absent means the prompt was authored in English (or built
+   * from a template) and has no Korean source. Its presence also marks the
+   * prompt as director-authored, which suppresses the identity-sheet rebuild.
+   */
+  designSheetPromptSourceKo?: string;
   designSheetImageRef?: string;
   headlessSheetImageRef?: string; // S3 URL — head-cropped variant from the opt-in backend pass
   referenceImageRef?: string; // Legacy single reference
@@ -1151,6 +1176,9 @@ export interface ClipDocument {
   selectedBgId: string | null;
   // Direction analysis (Stage 4c — optional, filled after direction analysis job completes)
   directionAnalysis?: DirectionAnalysis;
+  // Korean source text for translate-on-save prompt fields, keyed by field
+  // name (#803). English stays canonical; this holds what the director typed.
+  promptSourceKo?: Record<string, string>;
 }
 
 // ============================================
@@ -1174,6 +1202,9 @@ export interface ImageGenDocument {
   }>;
   charNameOverrides?: Record<string, string>;
   styleId?: string; // Directing style preset id (e.g. "wkw-itmfl")
+  // Korean source text for the translate-on-save style prompt field (#803).
+  // `stylePrompt` stays canonical (English).
+  stylePromptSourceKo?: string;
 }
 
 export interface ImageGenFrameDocument {
@@ -1185,6 +1216,13 @@ export interface ImageGenFrameDocument {
   frameNumber: string;
   shotGroup: number;
   prompt: string;
+  /**
+   * #804: the director's own Korean for `prompt`, when they edited this frame
+   * in Korean. `prompt` stays the canonical English that reaches the provider;
+   * this is kept only so reopening the editor shows what they actually wrote
+   * instead of a fresh machine round-trip.
+   */
+  promptSourceKo?: string | null;
   /** #597: narration/story text carried from the storyboard clip, shown in the card's 스토리 box */
   story?: string;
   backgroundId: string;
@@ -1211,6 +1249,8 @@ export interface SaveImageGenFrameInput {
   frameNumber: string;
   shotGroup: number;
   prompt: string;
+  /** #804 — see `ImageGenFrameDocument.promptSourceKo`. */
+  promptSourceKo?: string | null;
   story?: string;
   backgroundId: string;
   refFrame: string;
@@ -1230,6 +1270,8 @@ export interface SaveImageGenFrameInput {
 
 export interface UpdateImageGenFrameInput {
   prompt?: string;
+  /** #804 — see `ImageGenFrameDocument.promptSourceKo`. */
+  promptSourceKo?: string | null;
   story?: string;
   backgroundId?: string;
   refFrame?: string;
@@ -1419,6 +1461,7 @@ export interface UpdateBackgroundInput {
   matchedLocationId?: string;
   locationNumber?: string;
   glossaryVersion?: number;
+  descriptionSourceKo?: string | null;
 }
 
 export interface SaveSceneInput {
@@ -1469,6 +1512,7 @@ export interface SaveClipInput {
   imageRef?: string;
   selectedBgId?: string | null;
   directionAnalysis?: DirectionAnalysis;
+  promptSourceKo?: Record<string, string>;
 }
 
 export interface UpdateClipInput {
@@ -1514,6 +1558,7 @@ export interface UpdateClipInput {
   imageRef?: string;
   selectedBgId?: string | null;
   directionAnalysis?: DirectionAnalysis;
+  promptSourceKo?: Record<string, string>;
 }
 
 export interface SaveVideoClipInput {

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
 import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { FrameCardProps } from "./types";
@@ -44,6 +45,9 @@ export default function FrameCard({
   isInpainting,
   globalIdx,
   characterAssets,
+  readTranslation,
+  onPromptSourceKoChange,
+  projectId,
 }: FrameCardProps) {
   const { t } = useLanguage();
   // #597: the prompt sits collapsed until clicked, then expands downward for editing.
@@ -68,11 +72,72 @@ export default function FrameCard({
     };
   }, [isRegenMenuOpen]);
 
+  // #804. The collapsed bar is always the canonical English, so a director can
+  // see at a glance what the provider will actually receive. Korean lives in
+  // the editor, which follows the UI language.
+  const koEditing = !!readTranslation?.active && !!projectId && !!onPromptSourceKoChange;
+  const { save: translateOnSave, isTranslating } = useTranslateOnSave();
+
+  // Only a frame whose editor is open needs a rendering, so registration
+  // happens on the panel — not the card. A collapsed grid costs nothing.
+  const rendering = koEditing
+    ? readTranslation!.getDisplay(frame.prompt, frame.promptSourceKo)
+    : { text: frame.prompt, isTranslated: false, isLoading: false };
+
+  const setPanelNode = useCallback(
+    (el: HTMLDivElement | null) => {
+      readTranslation?.registerNode(el, frame.prompt, "image");
+    },
+    [readTranslation, frame.prompt]
+  );
+
+  // Draft for the Korean editor. `isDirty` keeps a late-arriving rendering
+  // from overwriting what the director has already started typing.
+  const [koDraft, setKoDraft] = useState<string | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
+
+  useEffect(() => {
+    if (!isPromptOpen || !koEditing || isDirty) return;
+    if (rendering.isTranslated) setKoDraft(rendering.text);
+  }, [isPromptOpen, koEditing, isDirty, rendering.isTranslated, rendering.text]);
+
+  // Closing the panel drops an uncommitted draft: the canonical prompt is the
+  // source of truth, and a stale draft would silently reappear on reopen.
+  useEffect(() => {
+    if (isPromptOpen) return;
+    setKoDraft(null);
+    setIsDirty(false);
+  }, [isPromptOpen]);
+
+  // The English-UI editor writes straight to the canonical prompt, so a
+  // director typing Korean here would otherwise reach the provider untranslated
+  // — there is no Korean draft to save and no reading layer to route through.
+  // Blur is the commit: the hook short-circuits non-Korean input before any
+  // network call, so an English edit costs nothing.
+  const handleEnPromptBlur = async () => {
+    if (koEditing || !projectId || !frame.prompt.trim()) return;
+    const result = await translateOnSave(frame.prompt, "image", projectId);
+    if (!result.translated) return;
+    onPromptChange(frame.id, result.finalValue);
+    onPromptSourceKoChange?.(frame.id, result.sourceKo);
+  };
+
+  const handleKoSave = async () => {
+    if (koDraft === null || !projectId) return;
+    const result = await translateOnSave(koDraft, "image", projectId);
+    onPromptChange(frame.id, result.finalValue);
+    onPromptSourceKoChange?.(frame.id, result.sourceKo);
+    setIsDirty(false);
+    setIsPromptOpen(false);
+  };
+
   // The dropdown only makes sense once there is an image to partially rewrite,
   // and only where an inpaint handler is actually wired up.
   const canRegenerate = !!frame.imageUrl;
   const canPartialRegenerate = canRegenerate && !!onInpaint;
-  const isBusy = isBatchRunning || frame.isLoading || !!isInpainting;
+  // `isTranslating` belongs here: until a commit lands, `frame.prompt` is still
+  // the pre-edit English, so generating now would silently use the stale prompt.
+  const isBusy = isBatchRunning || frame.isLoading || !!isInpainting || isTranslating;
 
   return (
     <div
@@ -226,16 +291,59 @@ export default function FrameCard({
 
       {/* 프롬프트 수정 — expands downward from the prompt bar */}
       {isPromptOpen && (
-        <div className="p-2 bg-slate-900/40 border border-slate-700 rounded space-y-2">
+        <div ref={setPanelNode} className="p-2 bg-slate-900/40 border border-slate-700 rounded space-y-2">
           <span className="text-[9px] font-bold text-slate-500 uppercase">
             {t("imagegen_prompt_edit")}
           </span>
-          <textarea
-            value={frame.prompt}
-            onChange={(e) => onPromptChange(frame.id, e.target.value)}
-            className="w-full text-[11px] text-slate-300 bg-slate-900/60 p-2 rounded border border-slate-700 focus:border-cyan-500 outline-none resize-none no-scrollbar"
-            rows={6}
-          />
+          {koEditing ? (
+            // Korean editor. Edits are committed explicitly rather than on
+            // every keystroke, because saving has to round-trip KO->EN before
+            // the canonical prompt can be replaced.
+            <>
+              <textarea
+                value={koDraft ?? rendering.text}
+                onChange={(e) => {
+                  setKoDraft(e.target.value);
+                  setIsDirty(true);
+                }}
+                disabled={rendering.isLoading || isTranslating}
+                className="w-full text-[11px] text-slate-300 bg-slate-900/60 p-2 rounded border border-slate-700 focus:border-cyan-500 outline-none resize-none no-scrollbar disabled:opacity-60"
+                rows={6}
+              />
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleKoSave}
+                  disabled={!isDirty || isTranslating || rendering.isLoading}
+                  className="px-2 py-1 text-[10px] font-bold bg-[#619CD1] text-white rounded hover:bg-[#4A84BA] transition-colors disabled:opacity-50"
+                >
+                  {isTranslating
+                    ? t("prompt_translate_translating")
+                    : t("storyboard_edit_save")}
+                </button>
+                {rendering.isLoading && (
+                  <span className="text-[9px] text-slate-500">
+                    {t("prompt_translate_translating")}
+                  </span>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <textarea
+                value={frame.prompt}
+                onChange={(e) => onPromptChange(frame.id, e.target.value)}
+                onBlur={handleEnPromptBlur}
+                disabled={isTranslating}
+                className="w-full text-[11px] text-slate-300 bg-slate-900/60 p-2 rounded border border-slate-700 focus:border-cyan-500 outline-none resize-none no-scrollbar disabled:opacity-60"
+                rows={6}
+              />
+              {isTranslating && (
+                <span className="text-[9px] text-slate-500">
+                  {t("prompt_translate_translating")}
+                </span>
+              )}
+            </>
+          )}
 
           <div className="flex items-center gap-2">
             <input
