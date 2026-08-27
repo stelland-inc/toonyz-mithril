@@ -193,6 +193,7 @@ const WEBNOVEL_TRAILER_STAGES: StageDefinition[] = [
   { id: 6, key: 'bg-sheet',        labelKey: 'mithril_stage5',             component: 'WebnovelTrailerBgSheetGenerator' },
   { id: 7, key: 'image-gen',       labelKey: 'mithril_stage6',             component: 'WebnovelTrailerImageGenerator' },
   { id: 8, key: 'video-gen',       labelKey: 'mithril_stage7',             component: 'WebnovelTrailer' },
+  { id: 39, key: 'timeline-review', labelKey: 'mithril_stage_timeline_review', component: 'WebnovelTrailerTimelineReview' },
 ];
 
 // Project type configurations
@@ -368,6 +369,7 @@ const STAGE_DESCRIPTION_KEYS: Record<string, string> = {
   mithril_stage5_3d_bg: 'mithril_stage5_3d_bg_desc',
   mithril_stage6: 'mithril_stage6_desc',
   mithril_stage7: 'mithril_stage7_desc',
+  mithril_stage_timeline_review: 'mithril_stage_timeline_review_desc',
   mithril_i2v_stage1: 'mithril_i2v_stage1_desc',
   mithril_i2v_stage2: 'mithril_i2v_stage2_desc',
   mithril_i2v_stage2_colorizer: 'mithril_i2v_stage2_colorizer_desc',

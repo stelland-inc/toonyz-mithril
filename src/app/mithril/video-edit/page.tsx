@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/mithrilAuth";
-import VideoInpaintEditor from "@/components/Mithril/VideoInpaint/VideoInpaintEditor";
+import VideoEditTabs from "@/components/Mithril/VideoEdit/VideoEditTabs";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +40,7 @@ export default async function VideoEditPage({
           </div>
         }
       >
-        <VideoInpaintEditor projectId={projectId ?? "default"} />
+        <VideoEditTabs projectId={projectId ?? "default"} />
       </Suspense>
     </main>
   );

@@ -542,6 +542,7 @@ mithril_stage5,배경 시트 생성기,,BG Sheet Generator
 mithril_stage5_3d_bg,3D 배경 스튜디오,,3D BG Studio
 mithril_stage6,이미지 생성기,,Image Generator
 mithril_stage7,비디오 생성기,,Video Generator
+mithril_stage_timeline_review,타임라인 편집,,Timeline Editor
 mithril_i2v_stage1,패널 스플리터,,Panel Splitter
 mithril_i2v_stage2,패널 편집기,,Panel Editor
 mithril_i2v_stage2_colorizer,패널 컬러라이저,,Panel Colorizer
@@ -567,6 +568,7 @@ mithril_stage5_desc,장면 배경 이미지를 생성합니다.,,Generate backgr
 mithril_stage5_3d_bg_desc,3D 배경을 만들고 카메라 각도를 잡습니다.,,Build a 3D background and set the camera angle.
 mithril_stage6_desc,클립별 프레임 이미지를 생성합니다.,,Generate frame images for each clip.
 mithril_stage7_desc,프레임을 영상으로 만들고 이어붙입니다.,,Turn the frames into video and assemble the cut.
+mithril_stage_timeline_review_desc,생성된 클립을 순서대로 배치하고 다듬습니다.,,Arrange and trim the generated clips.
 mithril_i2v_stage1_desc,원본 이미지를 패널 단위로 분리합니다.,,Split the source images into panels.
 mithril_i2v_stage2_desc,패널을 다듬고 잘린 부분을 보정합니다.,,Clean up the panels and fix cropped areas.
 mithril_i2v_stage2_colorizer_desc,흑백 패널에 색을 입힙니다.,,Add color to black-and-white panels.
