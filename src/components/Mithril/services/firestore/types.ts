@@ -234,6 +234,13 @@ export interface RagReference {
 }
 
 export interface AdaptedClip {
+  /**
+   * Stable per-clip identity (#806), backfilled by `saveStoryAdaptation` and by both
+   * backend adaptation write paths on every write. Survives reorder and delete, unlike
+   * the positional `clipIndex` and the `clip_{index}` Firestore path `getClipRef` builds.
+   * Absent on documents that have not been saved since this field landed.
+   */
+  clipUid?: string;
   clipIndex: number;
   // Narrative
   action: string;

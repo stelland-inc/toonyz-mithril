@@ -4,6 +4,7 @@ import logging
 
 from app.config import get_settings
 from app.core.clip_duration import apply_clip_durations
+from app.core.clip_uids import backfill_scene_and_clip_uids
 from app.core.clip_splitting import (
     _MAX_MULTI_SHOTS,
     _MAX_SPLIT_SHOTS,
@@ -1016,6 +1017,11 @@ async def process_story_adaptation(
             logger.warning(f"[STORY-ADAPTATION] {job_id} - QA harness failed to build report", exc_info=True)
             qa_report = None
         result["qaReport"] = qa_report
+
+        # #806: mint stable scene/clip identities before either write. Done here rather
+        # than only in the per-part doc so the job document carries the same uids —
+        # downstream provenance reads them off `job.adapted_scenes`.
+        result["adaptedScenes"] = backfill_scene_and_clip_uids(result["adaptedScenes"])
 
         # Save result to job document
         await job_queue_service.update_story_adaptation_result(job_id, result)

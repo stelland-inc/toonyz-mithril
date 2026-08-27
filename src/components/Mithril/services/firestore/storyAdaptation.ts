@@ -81,13 +81,27 @@ type FrozenOriginal = Pick<
   'originalScenes' | 'originalJobId' | 'originalCapturedAt'
 >;
 
-/** #734: every scene gets a stable id that survives reorder and delete. Backfilled here
- *  rather than at the call sites, because `saveStoryAdaptation` is a `setDoc` *without*
- *  merge — a field threaded through callers would be wiped by whichever caller omits it
- *  (the JSON-import path passes only six fields). */
-function withSceneUids(scenes: AdaptedScene[] | undefined): AdaptedScene[] | undefined {
+/** #734 / #806: every scene and every clip gets a stable id that survives reorder and
+ *  delete. Backfilled here rather than at the call sites, because `saveStoryAdaptation`
+ *  is a `setDoc` *without* merge — a field threaded through callers would be wiped by
+ *  whichever caller omits it (the JSON-import path passes only six fields).
+ *
+ *  Existing uids are preserved at both levels: minting on every write would hand a
+ *  reordered or partly deleted scene a fresh set of ids, which is the exact failure the
+ *  field exists to prevent. */
+function withSceneAndClipUids(scenes: AdaptedScene[] | undefined): AdaptedScene[] | undefined {
   if (!Array.isArray(scenes)) return scenes;
-  return scenes.map((scene) => (scene?.sceneUid ? scene : { ...scene, sceneUid: nanoid() }));
+  return scenes.map((scene) => {
+    const withClips = Array.isArray(scene?.clips)
+      ? {
+          ...scene,
+          clips: scene.clips.map((clip) =>
+            clip?.clipUid ? clip : { ...clip, clipUid: nanoid() }
+          ),
+        }
+      : scene;
+    return withClips?.sceneUid ? withClips : { ...withClips, sceneUid: nanoid() };
+  });
 }
 
 /** #734: decide whether this write seeds a new frozen AI original, carries the existing
@@ -250,7 +264,7 @@ function carryForward(
   return carried;
 }
 
-/** Returns the document as written — with `sceneUid`s backfilled and the frozen original
+/** Returns the document as written — with `sceneUid`s and `clipUid`s backfilled and the frozen original
  *  resolved. Callers need that version rather than their own input: pair capture (#736)
  *  joins on `sceneUid` and diffs against `originalScenes`, and neither field exists on
  *  what the caller passed in. */
@@ -263,8 +277,8 @@ export async function saveStoryAdaptation(
   const existing = await getDoc(docRef);
   const prev = existing.exists() ? (existing.data() as StoryAdaptationDocument) : null;
 
-  const adaptedScenes = withSceneUids(data.adaptedScenes);
-  // Seeded from the backfilled array so original and edited scenes share sceneUids.
+  const adaptedScenes = withSceneAndClipUids(data.adaptedScenes);
+  // Seeded from the backfilled array so original and edited scenes share scene/clip uids.
   const frozenOriginal = resolveFrozenOriginal(data.jobId, adaptedScenes, prev);
   const splitProvenance = await resolveSplitProvenance(projectId, data.jobId, prev, data);
 

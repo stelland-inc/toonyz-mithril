@@ -1923,6 +1923,8 @@ class JobQueueService:
         """
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
+        from app.core.clip_uids import backfill_scene_and_clip_uids
+
         adaptation_ref = (
             self.db.collection("projects")
             .document(project_id)
@@ -1931,10 +1933,15 @@ class JobQueueService:
             .collection("parts")
             .document(f"part_{part_index}")
         )
+        # #806: `merge=True` merges keys, not array elements, so this replaces
+        # `adaptedScenes` wholesale. The regen job's result normally already carries uids
+        # (the handler backfills before writing the job doc); this covers a result
+        # produced before that landed.
+        adapted_scenes = backfill_scene_and_clip_uids(result["adaptedScenes"])
         adaptation_doc = {
             "projectId": project_id,
             "partIndex": part_index,
-            "adaptedScenes": result["adaptedScenes"],
+            "adaptedScenes": adapted_scenes,
             "shotPlan": result.get("shotPlan", []),
             "targetDurationSeconds": result.get("targetDurationSeconds"),
             "totalDurationSeconds": result.get("totalDurationSeconds"),
