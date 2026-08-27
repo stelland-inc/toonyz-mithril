@@ -21,6 +21,7 @@ import {
   joinConvertedText,
 } from "../../IdConverter/idConverterChunks";
 import type { IdConverterChunk } from "../../services/firestore/types";
+import { isMockPipelineEnabled, mockDelay } from "../mockPipeline";
 
 /**
  * Default number of story-splitter parts for guided mode = 1 (the WHOLE story
@@ -365,6 +366,42 @@ export function useGuidedIngest(): UseGuidedIngest {
       numPartsRef.current =
         opts?.numParts ?? pipelineSettings?.episodeCount ?? DEFAULT_NUM_PARTS;
 
+      if (isMockPipelineEnabled()) {
+        try {
+          setPhase("uploading");
+          await mockDelay();
+
+          // Skip the real glossary/ID-conversion job entirely — the mocked
+          // pipeline has no ID entities to assign, so the original text
+          // passes straight through as the "converted" text.
+          setPhase("converting");
+          await saveIdConverter(projectId, {
+            fileName: fileNameRef.current,
+            glossary: [],
+            chunks: [],
+            currentStep: "completed",
+            uploadType: "novel",
+          });
+          await saveChapter(projectId, {
+            content: text,
+            filename: fileNameRef.current,
+            uploadType: "novel",
+          });
+          await deleteStorySplits(projectId);
+          await mockDelay();
+
+          // Story split still runs for real — numParts=1 (the guided default)
+          // is already a local-only fast path with no backend call.
+          setPhase("splitting");
+          splittingRef.current = true;
+          await startStorySplit(text, "", numPartsRef.current);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Failed to start ingest.");
+          setPhase("error");
+        }
+        return;
+      }
+
       try {
         // 1. Upload text to S3 (avoids Firestore 1MB limit).
         setPhase("uploading");
@@ -403,7 +440,7 @@ export function useGuidedIngest(): UseGuidedIngest {
         setPhase("error");
       }
     },
-    [currentProjectId, resetRefs, submitGlossaryJob, pipelineSettings],
+    [currentProjectId, resetRefs, submitGlossaryJob, pipelineSettings, startStorySplit],
   );
 
   return { phase, error, progress, run, reset };

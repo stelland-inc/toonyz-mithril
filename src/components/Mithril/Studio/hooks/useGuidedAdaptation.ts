@@ -11,6 +11,7 @@ import type {
   StoryAdaptationDocument,
 } from "../../services/firestore/types";
 import { formatDurationSeconds } from "../guidedConfig";
+import { isMockPipelineEnabled, mockDelay, buildMockAdaptedScenes, MOCK_CHARACTER_NAMES } from "../mockPipeline";
 
 /**
  * Guided step 3 (adaptation). Headless hook mirroring useGuidedIngest.ts:
@@ -170,6 +171,20 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
     runningRef.current = true;
     setPhase("running");
     setStoryAdaptationGenerating(true);
+
+    if (isMockPipelineEnabled()) {
+      await mockDelay(800);
+      await saveStoryAdaptationResult({
+        partIndex: GUIDED_PART_INDEX,
+        adaptedScenes: buildMockAdaptedScenes(),
+        genre: genreHint || "fantasy",
+        adaptationNotes: "Mock preview data — no real adaptation ran.",
+        estimatedTotalDuration: targetDuration || "0:30",
+        characterSummary: MOCK_CHARACTER_NAMES,
+        jobId: `mock-${Date.now()}`,
+      });
+      return;
+    }
 
     const response = await submitJob({
       text: sourceText,

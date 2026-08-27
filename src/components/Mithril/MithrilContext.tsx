@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, useCallback, useEffect, useMemo, ReactNode, useRef } from "react";
+import { createContext, useContext, useState, useCallback, useEffect, useMemo, ReactNode, useRef, Dispatch, SetStateAction } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { Scene, VoicePrompt, CharacterIdSummary } from "./StoryboardGenerator/types";
 import type { BgSheetResultMetadata } from "./BgSheetGenerator/types";
@@ -317,6 +317,7 @@ interface MithrilContextProps {
 
   // Storyboard Generator (Stage 5)
   storyboardGenerator: StoryboardGeneratorState;
+  setStoryboardGenerator: Dispatch<SetStateAction<StoryboardGeneratorState>>;
   startStoryboardGeneration: (params: GenerateStoryboardParams, partIndex?: number) => Promise<void>;
   splitStartEndFrames: () => Promise<void>;
   importStoryboard: (scenes: Scene[], voicePrompts: VoicePrompt[], characterIdSummary?: CharacterIdSummary[], genre?: string, partIndex?: number) => Promise<void>;
@@ -2501,6 +2502,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         setStoryAdaptationActivePartIndex,
         // Storyboard Generator
         storyboardGenerator,
+        setStoryboardGenerator,
         startStoryboardGeneration,
         splitStartEndFrames,
         importStoryboard,

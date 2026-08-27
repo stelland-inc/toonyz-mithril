@@ -5,6 +5,7 @@ import {
   mapJobToClipUpdate,
   JobQueueDocument,
 } from '../services/firestore/jobQueue';
+import { isMockPipelineEnabled, mockDelay, MOCK_VIDEO_URL } from '../Studio/mockPipeline';
 
 interface SubmitJobParams {
   projectId: string;
@@ -176,6 +177,24 @@ export function useVideoOrchestrator({
    * Submit a single video generation job
    */
   const submitJob = useCallback(async (params: SubmitJobParams): Promise<SubmitJobResponse> => {
+    if (isMockPipelineEnabled()) {
+      const jobId = `mock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      void (async () => {
+        await mockDelay(1200);
+        onClipUpdateRef.current?.({
+          sceneIndex: params.sceneIndex,
+          clipIndex: params.clipIndex,
+          jobId,
+          status: 'completed',
+          videoUrl: MOCK_VIDEO_URL,
+          s3FileName: null,
+          providerId: params.providerId,
+          progress: 100,
+        });
+      })();
+      return { jobId, status: 'pending', createdAt: new Date().toISOString() };
+    }
+
     const response = await fetch('/api/video/orchestrator/submit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -195,6 +214,27 @@ export function useVideoOrchestrator({
    * Submit multiple video generation jobs as a batch
    */
   const submitBatch = useCallback(async (params: SubmitBatchParams): Promise<SubmitBatchResponse> => {
+    if (isMockPipelineEnabled()) {
+      const jobs = params.jobs.map((job) => {
+        const jobId = `mock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        void (async () => {
+          await mockDelay(1200);
+          onClipUpdateRef.current?.({
+            sceneIndex: job.sceneIndex,
+            clipIndex: job.clipIndex,
+            jobId,
+            status: 'completed',
+            videoUrl: MOCK_VIDEO_URL,
+            s3FileName: null,
+            providerId: job.providerId,
+            progress: 100,
+          });
+        })();
+        return { jobId, status: 'pending', createdAt: new Date().toISOString() };
+      });
+      return { batchId: `mock-batch-${Date.now()}`, jobs, totalCount: jobs.length };
+    }
+
     const response = await fetch('/api/video/orchestrator/submit-batch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
