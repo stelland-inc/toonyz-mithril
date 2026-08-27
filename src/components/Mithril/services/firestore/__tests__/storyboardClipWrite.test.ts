@@ -69,6 +69,20 @@ describe.each([
     expect(written().sceneUid).toBe('s-1');
   });
 
+  it('carries the generation provenance through (#809)', async () => {
+    await save(
+      input({
+        provider: 'gemini',
+        providerModelVersion: 'gemini-2.5-pro',
+        generationParams: { mode: 'single', promptVersion: 'v7' },
+      })
+    );
+
+    expect(written().provider).toBe('gemini');
+    expect(written().providerModelVersion).toBe('gemini-2.5-pro');
+    expect(written().generationParams).toEqual({ mode: 'single', promptVersion: 'v7' });
+  });
+
   /** The defect the whitelist collapse fixes: `pixAiPrompt` is on `SaveClipInput` and was
    *  passed by the subscription, but `savePartClip` never listed it. */
   it('reaches Firestore with a field the old whitelist omitted', async () => {

@@ -3,6 +3,11 @@ export interface Continuity {
    *  Absent on clips produced before this landed. */
   clipUid?: string;
   sceneUid?: string;
+  /** Generation provenance (#809), stamped by the producer. Carried through the save path
+   *  so a director edit does not erase what produced the clip. */
+  provider?: string;
+  providerModelVersion?: string;
+  generationParams?: import('../../services/firestore/types').ClipGenerationParams;
   story: string;
   imagePrompt: string;
   imagePromptEnd?: string; // End frame prompt for Vidu (motion-heavy clips only)

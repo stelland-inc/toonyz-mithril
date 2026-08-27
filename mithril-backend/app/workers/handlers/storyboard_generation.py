@@ -16,6 +16,10 @@ import anyio
 
 from app.config import get_settings
 from app.core.clip_duration import snap_to_grid
+from app.core.clip_provenance import (
+    attach_generation_provenance,
+    build_generation_provenance,
+)
 from app.core.direction_grammar import get_pattern
 from app.core.production_context import (
     build_production_context,
@@ -1559,10 +1563,18 @@ async def process_storyboard(
                     "falling back to free-form path"
                 )
 
+        # #809: which path produced the clips, and which prompt template it rendered.
+        # Set in each branch beside the call that answers, so a new path cannot quietly
+        # inherit another's identity — an unset mode is a bug, not a default.
+        generation_mode: str | None = None
+        generation_prompt_version: str | None = None
+
         if template:
             # Template-driven: one shot per slot, in order
             logger.info(f"[STORYBOARD] {job_id} - Starting template-driven storyboard generation...")
             result, _usage = await _generate_template_storyboard_with_gemini(job, api_key, template)
+            generation_mode = "template"
+            generation_prompt_version = ACTIVE_STORYBOARD_SLOT_PROMPT.version
             validate_storyboard_output(result)
             logger.info(
                 f"[STORYBOARD] {job_id} - Template generation complete: "
@@ -1627,6 +1639,8 @@ async def process_storyboard(
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
 
             result = _merge_batch_results(batch_results)
+            generation_mode = "batched"
+            generation_prompt_version = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version
             logger.info(f"[STORYBOARD] {job_id} - Merged: {len(result.get('scenes', []))} scenes total")
             validate_storyboard_output(result)
 
@@ -1655,6 +1669,8 @@ async def process_storyboard(
             if job.is_trailer_mode and job.selected_trailer_script:
                 logger.info(f"[STORYBOARD] {job_id} - Trailer mode: non-sequential storyboard generation...")
                 result, _usage = await _generate_trailer_storyboard_with_gemini(job, api_key)
+                generation_mode = "trailer"
+                generation_prompt_version = ACTIVE_STORYBOARD_TRAILER_PROMPT.version
             else:
                 logger.info(f"[STORYBOARD] {job_id} - Calling Gemini API for storyboard generation...")
                 result, _usage = await _generate_storyboard_with_gemini(
@@ -1662,6 +1678,8 @@ async def process_storyboard(
                     continuation_context=job.prev_part_context or None,
                     prompt_variant=prompt_variant,
                 )
+                generation_mode = "single"
+                generation_prompt_version = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version
 
             validate_storyboard_output(result)
             logger.info(f"[STORYBOARD] {job_id} - Generated {len(result.get('scenes', []))} scenes")
@@ -1719,6 +1737,26 @@ async def process_storyboard(
         # clip that specified them. Positional join, guarded on a count mismatch.
         attached_uids = _attach_stage_05_uids(result, getattr(job, "adapted_scenes", None))
         logger.info(f"[STORYBOARD] {job_id} - Attached stage-05 uids to {attached_uids} clip(s)")
+
+        # #809: stamp what produced these clips onto the clips themselves, before either
+        # write, so the storyboard document and `job.storyboard_result` agree. A model
+        # version that rolls mid-batch is then findable by query instead of by eye.
+        # The derive identity is recorded only on the paths that actually make that second
+        # call — trailer mode never does, so claiming it there would be a lie.
+        if generation_mode:
+            derives = settings.storyboard_two_stage_enabled and generation_mode != "trailer"
+            stamped = attach_generation_provenance(result, build_generation_provenance(
+                provider=settings.storyboard_llm_provider,
+                model=settings.storyboard_llm_model,
+                mode=generation_mode,
+                prompt_version=generation_prompt_version,
+                derive_provider=settings.storyboard_derive_llm_provider if derives else None,
+                derive_model=settings.storyboard_derive_llm_model if derives else None,
+            ))
+            logger.info(
+                f"[STORYBOARD] {job_id} - Stamped generation provenance on {stamped} clip(s) "
+                f"(mode={generation_mode} model={settings.storyboard_llm_model})"
+            )
 
         # Overwrite backgroundPrompt for any clip reusing a previous-part background ID
         patched = _apply_cross_part_background_consistency(result, job.prev_part_context)

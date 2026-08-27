@@ -1141,6 +1141,25 @@ export interface SceneDocument {
   sceneUid?: string;
 }
 
+/**
+ * Generation provenance (#809): what produced one artifact, stamped by the producer.
+ *
+ * `promptProvenance` records which prompt version a *job* ran; it cannot say which clip is
+ * poisoned when a model version rolls mid-batch. These fields are the per-artifact half —
+ * written where the asset is produced, not where it is requested, because only the producer
+ * knows what answered.
+ */
+export interface ClipGenerationParams {
+  /** Which of the storyboard handler's generation paths produced the clip. */
+  mode?: 'template' | 'batched' | 'single' | 'trailer' | string;
+  /** Declared version of the prompt template that path rendered. */
+  promptVersion?: string;
+  /** The two-stage derive call (#613), present only when it actually ran — it authors
+   *  `imagePromptA-D` / `backgroundIdA-D`, so it has its own blast radius. */
+  deriveProvider?: string;
+  deriveModelVersion?: string;
+}
+
 export interface ClipDocument {
   clipIndex: number;
   partIndex?: number;
@@ -1207,6 +1226,15 @@ export interface ClipDocument {
   // Korean source text for translate-on-save prompt fields, keyed by field
   // name (#803). English stays canonical; this holds what the director typed.
   promptSourceKo?: Record<string, string>;
+  /**
+   * Generation provenance (#809): which provider, model version and parameters produced
+   * this clip. Stamped by the storyboard handler onto the result before it is written, so
+   * a model version that rolled mid-batch is findable by query rather than by eye. Absent
+   * on clips written before this landed, and on any writer that is not the producer.
+   */
+  provider?: string;
+  providerModelVersion?: string;
+  generationParams?: ClipGenerationParams;
 }
 
 // ============================================
@@ -1556,6 +1584,15 @@ export interface SaveClipInput {
   selectedBgId?: string | null;
   directionAnalysis?: DirectionAnalysis;
   promptSourceKo?: Record<string, string>;
+  /**
+   * Generation provenance (#809): which provider, model version and parameters produced
+   * this clip. Stamped by the storyboard handler onto the result before it is written, so
+   * a model version that rolled mid-batch is findable by query rather than by eye. Absent
+   * on clips written before this landed, and on any writer that is not the producer.
+   */
+  provider?: string;
+  providerModelVersion?: string;
+  generationParams?: ClipGenerationParams;
 }
 
 export interface UpdateClipInput {

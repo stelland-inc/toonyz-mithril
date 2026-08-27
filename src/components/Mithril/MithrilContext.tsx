@@ -1596,6 +1596,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
               // #807: preserved when the imported JSON carries them; absent otherwise.
               clipUid: clip.clipUid,
               sceneUid: clip.sceneUid ?? scene.sceneUid,
+              // #809: same — an import carries the producer identity when it has one.
+              provider: clip.provider,
+              providerModelVersion: clip.providerModelVersion,
+              generationParams: clip.generationParams,
               story: clip.story || "",
               attentionDevice: clip.attentionDevice || "",
               attentionAction: clip.attentionAction || "",

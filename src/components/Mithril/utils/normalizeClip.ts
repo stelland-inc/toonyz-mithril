@@ -8,6 +8,9 @@ import type { Scene } from "../StoryboardGenerator/types/index";
 export interface RawClip {
   clipUid?: string;
   sceneUid?: string;
+  provider?: string;
+  providerModelVersion?: string;
+  generationParams?: import("../services/firestore/types").ClipGenerationParams;
   story: string;
   attentionDevice?: string;
   attentionAction?: string;
@@ -64,6 +67,11 @@ export function normalizeClip(clip: RawClip): Scene["clips"][number] {
     // predates them, which the save path then omits rather than writing as null.
     clipUid: clip.clipUid,
     sceneUid: clip.sceneUid,
+    // #809: same pass-through for generation provenance, so a re-save keeps the producer
+    // identity the handler stamped instead of blanking it.
+    provider: clip.provider,
+    providerModelVersion: clip.providerModelVersion,
+    generationParams: clip.generationParams,
     story: clip.story,
     attentionDevice: clip.attentionDevice || "",
     attentionAction: clip.attentionAction || "",

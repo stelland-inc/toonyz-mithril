@@ -721,10 +721,22 @@ export async function migrateOldStoryboardToPartZero(projectId: string): Promise
 
   // Copy scenes and clips
   for (const scene of oldScenes) {
-    await savePartScene(projectId, 0, scene.sceneIndex, { sceneTitle: scene.sceneTitle });
+    await savePartScene(projectId, 0, scene.sceneIndex, {
+      sceneTitle: scene.sceneTitle,
+      sceneUid: scene.sceneUid,
+    });
     const clips = await getClips(projectId, scene.sceneIndex);
     for (const clip of clips) {
       await savePartClip(projectId, 0, scene.sceneIndex, clip.clipIndex, {
+        // Provenance is copied, not re-derived: this migration moves an existing document,
+        // it does not produce one. Both are absent on the legacy flat-path data this runs
+        // against (#807 / #809 postdate it), but dropping them here would be the same
+        // hand-listed-whitelist hole `buildClipDocument` exists to close.
+        clipUid: clip.clipUid,
+        sceneUid: clip.sceneUid,
+        provider: clip.provider,
+        providerModelVersion: clip.providerModelVersion,
+        generationParams: clip.generationParams,
         story: clip.story,
         imagePrompt: clip.imagePrompt,
         imagePromptEnd: clip.imagePromptEnd,

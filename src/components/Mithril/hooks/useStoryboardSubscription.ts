@@ -179,6 +179,11 @@ export function useStoryboardSubscription({
                   await savePartClip(currentProjectId, partIdx, sceneIndex, clipIndex, {
                     clipUid: clip.clipUid,
                     sceneUid: clip.sceneUid ?? scene.sceneUid,
+                    // #809: re-passed on every write — both clip writers are setDoc
+                    // without merge, so an omitted field erases the producer identity.
+                    provider: clip.provider,
+                    providerModelVersion: clip.providerModelVersion,
+                    generationParams: clip.generationParams,
                     story: clip.story || "",
                     attentionDevice: clip.attentionDevice || "",
                     attentionAction: clip.attentionAction || "",
@@ -241,6 +246,11 @@ export function useStoryboardSubscription({
                   await saveClip(currentProjectId, sceneIndex, clipIndex, {
                     clipUid: clip.clipUid,
                     sceneUid: clip.sceneUid ?? scene.sceneUid,
+                    // #809: re-passed on every write — both clip writers are setDoc
+                    // without merge, so an omitted field erases the producer identity.
+                    provider: clip.provider,
+                    providerModelVersion: clip.providerModelVersion,
+                    generationParams: clip.generationParams,
                     story: clip.story || "",
                     attentionDevice: clip.attentionDevice || "",
                     attentionAction: clip.attentionAction || "",

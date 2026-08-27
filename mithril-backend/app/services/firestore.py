@@ -17,6 +17,7 @@ from google.cloud.firestore_v1 import DocumentReference
 from google.oauth2 import service_account
 
 from app.config import get_settings
+from app.core.clip_provenance import GENERATION_PROVENANCE_KEYS
 from app.core.judge_rollup import rollup_judge_verdicts
 from app.core.qa_rollup import rollup_qa_reports
 from app.models.job import (
@@ -3281,6 +3282,11 @@ class StoryboardService:
                     # clip-count guard skipped, so it is written only when present.
                     **({"clipUid": clip["clipUid"]} if clip.get("clipUid") else {}),
                     **({"sceneUid": clip["sceneUid"]} if clip.get("sceneUid") else {}),
+                    # #809: generation provenance — which provider/model/params produced
+                    # this clip. Stamped on the result by the storyboard handler; written
+                    # only when present so a legacy or non-storyboard writer leaves the
+                    # field missing rather than claiming an unknown producer.
+                    **{k: clip[k] for k in GENERATION_PROVENANCE_KEYS if clip.get(k)},
                     "story": clip.get("story", ""),
                     "imagePrompt": clip.get("imagePrompt", ""),
                     "attentionDevice": clip.get("attentionDevice", ""),
