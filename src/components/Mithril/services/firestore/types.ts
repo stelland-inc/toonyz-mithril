@@ -1128,11 +1128,28 @@ export interface SceneDocument {
   sceneTitle: string;
   partIndex?: number;
   styleId?: string;
+  /**
+   * Stage-05 provenance (#807): which `AdaptedScene` specified this document. Attached by
+   * the storyboard handler by position, then carried through the save path. Mirrors the
+   * per-clip `sceneUid` on `ClipDocument`, which is what downstream provenance joins on.
+   * Absent on scenes written before this landed.
+   */
+  sceneUid?: string;
 }
 
 export interface ClipDocument {
   clipIndex: number;
   partIndex?: number;
+  /**
+   * Stage-05 provenance (#807): which `AdaptedClip` (and its scene) specified this
+   * document. Attached by the storyboard handler by position, then carried through the
+   * save path. Document paths stay positional — these ride along as fields, so a
+   * stage-05 reorder or delete is detectable instead of silently repointing the path.
+   * Absent on clips written before this landed, and on any scene whose adapted/result
+   * clip counts diverged.
+   */
+  clipUid?: string;
+  sceneUid?: string;
   // Story content
   story: string;
   attentionDevice?: string;
@@ -1474,10 +1491,25 @@ export interface UpdateBackgroundInput {
 export interface SaveSceneInput {
   sceneTitle: string;
   styleId?: string | null;
+  /**
+   * Stage-05 provenance (#807). Both scene writers are `setDoc` *without* merge, so every
+   * caller must pass it or the write clears an id the storyboard handler already stamped.
+   */
+  sceneUid?: string;
 }
 
 export interface SaveClipInput {
   partIndex?: number;
+  /**
+   * Stage-05 provenance (#807): which `AdaptedClip` (and its scene) specified this
+   * document. Attached by the storyboard handler by position, then carried through the
+   * save path. Document paths stay positional — these ride along as fields, so a
+   * stage-05 reorder or delete is detectable instead of silently repointing the path.
+   * Absent on clips written before this landed, and on any scene whose adapted/result
+   * clip counts diverged.
+   */
+  clipUid?: string;
+  sceneUid?: string;
   story: string;
   attentionDevice?: string;
   attentionAction?: string;

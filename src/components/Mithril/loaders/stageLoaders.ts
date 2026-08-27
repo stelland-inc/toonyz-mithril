@@ -358,6 +358,9 @@ export async function loadStoryboard(
         loadedParts[partIdx] = {
           scenes: partData.scenes.map((scene, si) => ({
             sceneTitle: scene.sceneTitle,
+            // #807: the scene writers are setDoc without merge, so a loaded scene that
+            // drops its uid clears the field on the next style edit.
+            sceneUid: scene.sceneUid,
             clips: (partData.clips[si] || []).map((clip) => normalizeClip(clip)),
           })),
           voicePrompts: partData.voicePrompts.map((vp) => ({

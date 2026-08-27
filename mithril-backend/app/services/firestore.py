@@ -3265,6 +3265,9 @@ class StoryboardService:
             scene_data = {
                 "sceneIndex": scene_index,
                 "sceneTitle": scene.get("sceneTitle", ""),
+                # #807: stage-05 scene identity, attached to the result by the storyboard
+                # handler. Same write-only-when-present rule as the clip uids below.
+                **({"sceneUid": scene["sceneUid"]} if scene.get("sceneUid") else {}),
             }
             await self._scene_ref(project_id, scene_index).set(scene_data)
 
@@ -3273,6 +3276,11 @@ class StoryboardService:
             for clip_index, clip in enumerate(clips):
                 clip_data = {
                     "clipIndex": clip_index,
+                    # #807: stage-05 identity, attached to the result by the storyboard
+                    # handler. Absent on legacy runs and on any scene the handler's
+                    # clip-count guard skipped, so it is written only when present.
+                    **({"clipUid": clip["clipUid"]} if clip.get("clipUid") else {}),
+                    **({"sceneUid": clip["sceneUid"]} if clip.get("sceneUid") else {}),
                     "story": clip.get("story", ""),
                     "imagePrompt": clip.get("imagePrompt", ""),
                     "attentionDevice": clip.get("attentionDevice", ""),

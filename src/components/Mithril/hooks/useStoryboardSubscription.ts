@@ -104,6 +104,8 @@ export function useStoryboardSubscription({
         // Normalize scenes to ensure optional fields have default values
         const normalizedScenes: Scene[] = update.scenes.map((scene) => ({
           sceneTitle: scene.sceneTitle,
+          // #807: the handler stamps sceneUid on the scene and on every clip under it.
+          sceneUid: scene.sceneUid,
           clips: scene.clips.map((clip) => normalizeClip(clip)),
         }));
 
@@ -169,11 +171,14 @@ export function useStoryboardSubscription({
                 const scene = normalizedScenes[sceneIndex];
                 await savePartScene(currentProjectId, partIdx, sceneIndex, {
                   sceneTitle: scene.sceneTitle,
+                  sceneUid: scene.sceneUid,
                 });
 
                 for (let clipIndex = 0; clipIndex < scene.clips.length; clipIndex++) {
                   const clip = scene.clips[clipIndex];
                   await savePartClip(currentProjectId, partIdx, sceneIndex, clipIndex, {
+                    clipUid: clip.clipUid,
+                    sceneUid: clip.sceneUid ?? scene.sceneUid,
                     story: clip.story || "",
                     attentionDevice: clip.attentionDevice || "",
                     attentionAction: clip.attentionAction || "",
@@ -227,10 +232,15 @@ export function useStoryboardSubscription({
               await saveVoicePrompts(currentProjectId, normalizedVoicePrompts);
               for (let sceneIndex = 0; sceneIndex < normalizedScenes.length; sceneIndex++) {
                 const scene = normalizedScenes[sceneIndex];
-                await saveScene(currentProjectId, sceneIndex, { sceneTitle: scene.sceneTitle });
+                await saveScene(currentProjectId, sceneIndex, {
+                  sceneTitle: scene.sceneTitle,
+                  sceneUid: scene.sceneUid,
+                });
                 for (let clipIndex = 0; clipIndex < scene.clips.length; clipIndex++) {
                   const clip = scene.clips[clipIndex];
                   await saveClip(currentProjectId, sceneIndex, clipIndex, {
+                    clipUid: clip.clipUid,
+                    sceneUid: clip.sceneUid ?? scene.sceneUid,
                     story: clip.story || "",
                     attentionDevice: clip.attentionDevice || "",
                     attentionAction: clip.attentionAction || "",

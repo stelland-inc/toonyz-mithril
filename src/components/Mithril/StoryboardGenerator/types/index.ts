@@ -1,4 +1,8 @@
 export interface Continuity {
+  /** Stage-05 provenance (#807), attached by the storyboard handler by position.
+   *  Absent on clips produced before this landed. */
+  clipUid?: string;
+  sceneUid?: string;
   story: string;
   imagePrompt: string;
   imagePromptEnd?: string; // End frame prompt for Vidu (motion-heavy clips only)
@@ -86,6 +90,8 @@ export interface CharacterIdSummary {
 export interface Scene {
   sceneTitle: string;
   styleId?: string;
+  /** Stage-05 provenance (#807). Mirrors the per-clip `sceneUid`. */
+  sceneUid?: string;
   clips: Continuity[];
 }
 

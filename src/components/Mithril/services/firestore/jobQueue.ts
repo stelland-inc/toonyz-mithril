@@ -1676,9 +1676,13 @@ export type StoryboardJobStatus =
  */
 export interface StoryboardScene {
   sceneTitle: string;
+  /** Stage-05 provenance (#807), attached by the storyboard handler. */
+  sceneUid?: string;
   /** Continuous action-line prose emitted by the Pass A action-script pass (#647, I2V only). */
   actionScript?: string;
   clips: Array<{
+    clipUid?: string;
+    sceneUid?: string;
     story: string;
     attentionDevice?: string;
     attentionAction?: string;

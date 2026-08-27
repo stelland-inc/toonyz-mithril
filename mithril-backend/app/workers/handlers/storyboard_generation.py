@@ -1111,6 +1111,56 @@ def _build_shot_count_lookup(result: dict, adapted_scenes: list[dict] | None) ->
     return lookup
 
 
+def _attach_stage_05_uids(result: dict, adapted_scenes: list[dict] | None) -> int:
+    """Carry `clipUid`/`sceneUid` from the stage-05 adapted scenes onto the storyboard
+    result scenes and clips, joined deterministically by (scene_idx, clip_idx) (#807).
+
+    Storyboard documents are addressed positionally (`scenes/scene_{i}/clips/clip_{j}`),
+    so a stage-05 delete or reorder silently repoints them at different content. The uids
+    minted in #806 ride along as fields so the stage-05 clip and the stage-06 document it
+    produced stay joinable by something other than their slot.
+
+    The model is deliberately not asked to echo the ids — clip count is already enforced
+    by `exact_clip_count`, so position is the reliable join and the model is not a
+    trustworthy id carrier. Same per-scene clip-count mismatch guard as
+    `_build_shot_count_lookup`: when the counts diverge the indices no longer line up, so
+    that scene is skipped rather than mis-attributed.
+
+    Returns the number of clips that received a `clipUid`.
+    """
+    if not adapted_scenes:
+        return 0
+
+    attached = 0
+    sb_scenes = result.get("scenes") or []
+    for scene_idx, adapted in enumerate(adapted_scenes):
+        if scene_idx >= len(sb_scenes) or not isinstance(adapted, dict):
+            continue
+        adapted_clips = adapted.get("clips") or []
+        sb_scene = sb_scenes[scene_idx] or {}
+        sb_clips = sb_scene.get("clips") or []
+        if len(sb_clips) != len(adapted_clips):
+            continue
+
+        scene_uid = adapted.get("sceneUid")
+        # Stamp the scene as well as its clips. The per-clip copy is what downstream
+        # provenance joins on, but `SceneDocument` and `storyboard_result.scenes[]` both
+        # declare the field, and a declared-but-never-written field reads as built.
+        if scene_uid and isinstance(sb_scenes[scene_idx], dict):
+            sb_scene["sceneUid"] = scene_uid
+        for clip_idx, adapted_clip in enumerate(adapted_clips):
+            sb_clip = sb_clips[clip_idx]
+            if not isinstance(adapted_clip, dict) or not isinstance(sb_clip, dict):
+                continue
+            clip_uid = adapted_clip.get("clipUid")
+            if clip_uid:
+                sb_clip["clipUid"] = clip_uid
+                attached += 1
+            if scene_uid:
+                sb_clip["sceneUid"] = scene_uid
+    return attached
+
+
 def _snap_clip_lengths_to_grid(result: dict, adapted_scenes: list[dict] | None = None) -> int:
     """Force every clip's `length` (and `estimatedDurationSeconds`, if present)
     onto the Seedance grid. Returns the number of clips whose length string
@@ -1663,6 +1713,12 @@ async def process_storyboard(
         )
         if snapped_lengths:
             logger.info(f"[STORYBOARD] {job_id} - Snapped {snapped_lengths} clip length(s) to Seedance grid")
+
+        # #807: carry the stage-05 identities onto the result clips before either write,
+        # so both the storyboard document and `job.storyboard_result` name the adapted
+        # clip that specified them. Positional join, guarded on a count mismatch.
+        attached_uids = _attach_stage_05_uids(result, getattr(job, "adapted_scenes", None))
+        logger.info(f"[STORYBOARD] {job_id} - Attached stage-05 uids to {attached_uids} clip(s)")
 
         # Overwrite backgroundPrompt for any clip reusing a previous-part background ID
         patched = _apply_cross_part_background_consistency(result, job.prev_part_context)
