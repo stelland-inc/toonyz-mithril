@@ -285,13 +285,13 @@ function MithrilContent() {
 
   const showCostTracker = isTextToVideo && currentStage === 7;
 
-  // Character (3) / Item=Prop (5) / Background (6) hub switcher — lets the
-  // "Set Up Characters" quick-start path (and anyone else) jump freely between
-  // the three instead of stepping through Prev/Next. Character Sheet is a
-  // tool-only stage (excluded from the main rail), so this is its only
-  // sidebar-driven entry point back once you've navigated away from it.
+  // Character (3) / Item=Prop (5) / Background (6) / Image (7) hub switcher —
+  // lets the "Set Up Characters" quick-start path (and anyone else) jump freely
+  // between them instead of stepping through Prev/Next. All four are tool-only
+  // stages (excluded from the reduced 3-step main rail — see
+  // WEBNOVEL_TRAILER_STAGES), so this is their only sidebar-driven entry point.
   const CHARACTER_HUB_TYPES = ['webnovel-trailer', 'webnovel-trailer-nsfw'] as const;
-  const CHARACTER_HUB_STAGES = [3, 5, 6] as const;
+  const CHARACTER_HUB_STAGES = [3, 5, 6, 7] as const;
   const showCharacterHub =
     (CHARACTER_HUB_TYPES as readonly string[]).includes(projectType) &&
     (CHARACTER_HUB_STAGES as readonly number[]).includes(currentStage);
@@ -355,6 +355,7 @@ function MithrilContent() {
                     { id: 3, labelKey: 'mithril_hub_character' as const },
                     { id: 5, labelKey: 'mithril_hub_item' as const },
                     { id: 6, labelKey: 'mithril_hub_background' as const },
+                    { id: 7, labelKey: 'mithril_hub_image' as const },
                   ]).map((item) => (
                     <button
                       key={item.id}
@@ -415,6 +416,7 @@ function MithrilContent() {
               { id: 3, labelKey: 'mithril_hub_character' as const },
               { id: 5, labelKey: 'mithril_hub_item' as const },
               { id: 6, labelKey: 'mithril_hub_background' as const },
+              { id: 7, labelKey: 'mithril_hub_image' as const },
             ]).map((item) => (
               <button
                 key={item.id}

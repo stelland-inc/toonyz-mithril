@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus, Pencil, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eye } from "lucide-react";
+import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus, Pencil, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eye, Play, X } from "lucide-react";
 import { getProviderConstraints, getDefaultProviderId, getProviderOptions, isValidProviderId } from "../VideoGenerator/providers";
 import { compressBase64Image } from "../ImageToVideo/ImageToScriptWriter/utils/imageCompression";
 import { ASPECT_RATIOS, isValidAspectRatio } from "../VideoGenerator/types";
@@ -24,6 +24,7 @@ import {
   getImageGenFrames,
   resolvePredecessorFinalClip,
   loadStoryboardPart,
+  type WebnovelTrailerClipDocument,
 } from "../services/firestore";
 import { useVideoOrchestrator, type ClipUpdate } from "../VideoGenerator/useVideoOrchestrator";
 import { assembleSeedanceVariantPrompt } from "../VideoGenerator/utils/assembleSeedancePrompt";
@@ -155,6 +156,24 @@ function getVariantS3FileName(frame: WebnovelTrailerFrame, v: VariantKey): strin
   const variantS3FileName = { A: frame.s3FileNameA, B: frame.s3FileNameB, C: frame.s3FileNameC, D: frame.s3FileNameD }[v];
   if (usesPerVariantVideoState(frame)) return variantS3FileName;
   return variantS3FileName ?? frame.s3FileName;
+}
+
+/**
+ * Resolves the completed, selected-variant video URL straight off a raw Firestore
+ * clip document (as opposed to the mapped WebnovelTrailerFrame the rest of this file
+ * works with) — used by the final-preview modal, which reads clips across every part
+ * rather than just the currently loaded one.
+ */
+function resolveCompletedClipVideoUrl(clip: WebnovelTrailerClipDocument): string | null {
+  const variant = clip.selectedVariant ?? 'A';
+  const usesPerVariant = Boolean(clip.videoRefA || clip.videoRefB || clip.videoRefC || clip.videoRefD);
+  const url = usesPerVariant
+    ? { A: clip.videoRefA, B: clip.videoRefB, C: clip.videoRefC, D: clip.videoRefD }[variant]
+    : clip.videoRef;
+  const status = usesPerVariant
+    ? ({ A: clip.statusA, B: clip.statusB, C: clip.statusC, D: clip.statusD }[variant] ?? clip.status)
+    : clip.status;
+  return status === 'completed' && url ? url : null;
 }
 
 /**
@@ -2261,6 +2280,70 @@ export default function WebnovelTrailer() {
     );
   }, [currentProjectId, requestDelete, clearPart, t, selectedPartIndex]);
 
+  // ── Final video preview (UI-only) ─────────────────────────
+  // Plays every completed clip across every part back-to-back in one <video>
+  // element, advancing on `onEnded`, so it looks and feels like a single merged
+  // trailer. There is no server-side stitching behind this — it's a client-side
+  // sequencing trick for previewing what a merged export would look like.
+  interface FinalPreviewClip { url: string; partIndex: number; sceneIndex: number; clipIndex: number }
+  const [isFinalPreviewOpen, setIsFinalPreviewOpen] = useState(false);
+  const [isLoadingFinalPreview, setIsLoadingFinalPreview] = useState(false);
+  const [finalPreviewClips, setFinalPreviewClips] = useState<FinalPreviewClip[]>([]);
+  const [finalPreviewIndex, setFinalPreviewIndex] = useState(0);
+
+  const handleOpenFinalPreview = useCallback(async () => {
+    if (!currentProjectId) return;
+    setIsFinalPreviewOpen(true);
+    setIsLoadingFinalPreview(true);
+    setFinalPreviewClips([]);
+    setFinalPreviewIndex(0);
+
+    try {
+      const partIndices = [...availablePartIndices].sort((a, b) => a - b);
+      const clipsByPart = await Promise.all(
+        partIndices.map((partIndex) => getWebnovelTrailerClipsByPart(currentProjectId, partIndex))
+      );
+
+      const ordered: FinalPreviewClip[] = [];
+      clipsByPart.forEach((clips, i) => {
+        const partIndex = partIndices[i];
+        [...clips]
+          .sort((a, b) => a.sceneIndex - b.sceneIndex || a.clipIndex - b.clipIndex)
+          .forEach((clip) => {
+            const url = resolveCompletedClipVideoUrl(clip);
+            if (url) ordered.push({ url, partIndex, sceneIndex: clip.sceneIndex, clipIndex: clip.clipIndex });
+          });
+      });
+
+      setFinalPreviewClips(ordered);
+      if (ordered.length === 0) {
+        toast({
+          title: t("sora_toast_error"),
+          description: t("trailer_preview_empty"),
+          variant: 'destructive',
+        });
+      }
+    } catch (error) {
+      console.error('Final preview load error:', error);
+      toast({
+        title: t("sora_toast_error"),
+        description: t("trailer_preview_load_failed"),
+        variant: 'destructive',
+      });
+    } finally {
+      setIsLoadingFinalPreview(false);
+    }
+  }, [currentProjectId, availablePartIndices, toast, t]);
+
+  const handleFinalPreviewEnded = useCallback(() => {
+    setFinalPreviewIndex((i) => (i + 1 < finalPreviewClips.length ? i + 1 : i));
+  }, [finalPreviewClips.length]);
+
+  const handleCloseFinalPreview = useCallback(() => {
+    setIsFinalPreviewOpen(false);
+    setFinalPreviewIndex(0);
+  }, []);
+
   // ── ZIP download ────────────────────────────────────────
   const [isDownloadingZip, setIsDownloadingZip] = useState(false);
 
@@ -2929,6 +3012,15 @@ export default function WebnovelTrailer() {
               </button>
 
               <button
+                onClick={handleOpenFinalPreview}
+                className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors"
+                title={t("trailer_preview_final_tooltip")}
+              >
+                <Play className="h-4 w-4" />
+                {t("trailer_preview_final")}
+              </button>
+
+              <button
                 onClick={handleClear}
                 className="flex items-center justify-center py-2 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white transition-colors"
                 title={t("trailer_clear_tooltip")}
@@ -2955,6 +3047,54 @@ export default function WebnovelTrailer() {
               aspectRatio={aspectRatio}
               onClose={() => setIsReviewOpen(false)}
             />
+          )}
+
+          {/* ── Final video preview (UI-only sequential playback, see handleOpenFinalPreview) ── */}
+          {isFinalPreviewOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4">
+              <div className="relative w-full max-w-xl">
+                <button
+                  onClick={handleCloseFinalPreview}
+                  className="absolute -top-10 right-0 text-white/60 hover:text-white transition-colors"
+                  aria-label="Close"
+                >
+                  <X className="h-6 w-6" />
+                </button>
+
+                <div className="rounded-xl border border-white/10 bg-[#0a0a0a] overflow-hidden">
+                  <div
+                    className="relative w-full bg-black flex items-center justify-center"
+                    style={{ aspectRatio: aspectRatio.replace(':', ' / ') }}
+                  >
+                    {isLoadingFinalPreview ? (
+                      <div className="w-8 h-8 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+                    ) : finalPreviewClips.length === 0 ? (
+                      <p className="text-sm text-white/50 px-6 text-center">{t("trailer_preview_empty")}</p>
+                    ) : (
+                      <video
+                        key={finalPreviewIndex}
+                        src={finalPreviewClips[finalPreviewIndex]?.url}
+                        className="w-full h-full object-contain"
+                        autoPlay
+                        onEnded={handleFinalPreviewEnded}
+                        controls
+                      />
+                    )}
+                  </div>
+
+                  {finalPreviewClips.length > 0 && (
+                    <div className="flex items-center justify-between px-4 py-3 text-xs text-white/60">
+                      <span>
+                        {t("trailer_preview_clip_label")} {finalPreviewIndex + 1} / {finalPreviewClips.length}
+                        {' · '}
+                        {t("trailer_preview_part_label")} {finalPreviewClips[finalPreviewIndex].partIndex + 1}
+                      </span>
+                      <span className="text-white/30">{t("trailer_preview_disclaimer")}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
           )}
 
           {/* Clip cards */}
