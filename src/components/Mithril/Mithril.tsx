@@ -37,6 +37,7 @@ import ModelsLabStyleConverter from "./ModelsLabStyleConverter";
 import AnimeBgStudio from "./AnimeBgStudio";
 import NsfwTextToVideoGenerator from "./NsfwTextToVideoGenerator";
 import WebnovelTrailer from "./WebnovelTrailer";
+import WebnovelTrailerTimelineReview from "./WebnovelTrailerTimelineReview";
 import WebnovelStoryboardGenerator from "./WebnovelStoryboardGenerator";
 import StoryAdaptation from "./StoryAdaptation";
 import VideoScript from "./VideoScript";
@@ -82,6 +83,7 @@ const STAGE_COMPONENTS: Record<string, ComponentType> = {
   'AnimeBgStudio': AnimeBgStudio,
   'NsfwTextToVideoGenerator': NsfwTextToVideoGenerator,
   'WebnovelTrailer': WebnovelTrailer,
+  'WebnovelTrailerTimelineReview': WebnovelTrailerTimelineReview,
   'WebnovelStoryboardGenerator': WebnovelStoryboardGenerator,
   'StoryAdaptation': StoryAdaptation,
   'VideoScript': VideoScript,
