@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { useScriptWriter } from "./useScriptWriter";
 import { StoryboardTable } from "./StoryboardTable";
-import { GENRE_PRESETS } from "./constants";
+import { GENRE_PRESETS, GENRE_PRESET_LABEL_KEYS } from "./constants";
 import type { GenrePreset } from "./types";
 import { getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { useProject } from "@/contexts/ProjectContext";
@@ -37,7 +37,18 @@ export default function ImageToScriptWriter() {
   const [presetOptions, setPresetOptions] = useState<GenrePreset[]>(GENRE_PRESETS);
 
   // Directing style
-  const { language, dictionary } = useLanguage();
+  const { language, dictionary, t } = useLanguage();
+
+  /** Built-in presets carry a translated label; a `custom-*` name is user data, so it renders raw. */
+  const presetLabel = useCallback(
+    (preset: GenrePreset) => {
+      const keys = GENRE_PRESET_LABEL_KEYS[preset.id];
+      return keys
+        ? `${t(keys.name)} - ${t(keys.description)}`
+        : `${preset.name} - ${preset.description}`;
+    },
+    [t]
+  );
   const { currentProjectId, currentProject } = useProject();
   const [selectedStyleId, setSelectedStyleId] = useState<string | undefined>(currentProject?.styleId ?? undefined);
   useEffect(() => { setSelectedStyleId(currentProject?.styleId ?? undefined); }, [currentProject?.styleId]);
@@ -309,7 +320,7 @@ export default function ImageToScriptWriter() {
           >
             {presetOptions.map((preset) => (
               <option key={preset.id} value={preset.id}>
-                {preset.name} - {preset.description}
+                {presetLabel(preset)}
               </option>
             ))}
           </select>
@@ -417,7 +428,7 @@ export default function ImageToScriptWriter() {
             onClick={() => document.getElementById('source-text-file-input')?.click()}
             className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-600"
           >
-            원본 텍스트 파일 업로드 (.txt)
+            {t("i2v_source_text_upload")}
           </button>
           <input
             id="source-text-file-input"
@@ -444,7 +455,7 @@ export default function ImageToScriptWriter() {
           <textarea
             value={config.instructions.custom}
             onChange={(e) => setInstructions({ custom: e.target.value })}
-            placeholder="강조하거나 누락하고 싶은 흐름을 적어주세요..."
+            placeholder={t("i2v_custom_instructions_placeholder")}
             rows={3}
             className="w-full p-2 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
           />

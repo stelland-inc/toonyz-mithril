@@ -41,6 +41,7 @@ export interface JobQueueDocument {
   provider_id: string;
   prompt: string;
   image_url?: string;  // Video: source image for video generation; Image/Bg/Prop: generated image result
+  headless_image_url?: string;  // Prop character sheets: head-cropped variant from the opt-in second pass
   duration?: number;   // Video only
   aspect_ratio: string;
   status: JobStatus;
@@ -758,6 +759,7 @@ export interface PropUpdate {
   jobId: string;
   status: PropStatus;
   imageUrl: string | null;
+  headlessImageUrl?: string | null;
   s3FileName: string | null;
   error?: string;
   progress: number;
@@ -847,6 +849,7 @@ export function mapPropJobToPropUpdate(job: JobQueueDocument): PropUpdate {
     jobId: job.id,
     status: mapJobStatusToPropStatus(job.status, job.retry_count),
     imageUrl: job.image_url || null,  // Backend uses image_url for generated image result
+    headlessImageUrl: job.headless_image_url || null,
     s3FileName: job.s3_file_name || null,
     error: job.error_message,
     progress: job.progress,

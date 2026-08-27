@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/mithrilAuth";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 
+import * as Sentry from "@sentry/nextjs";
 const AWS_S3_ACCESS_KEY = process.env.AWS_S3_ACCESS_KEY;
 const AWS_S3_SECRET_ACCESS_KEY = process.env.AWS_S3_SECRET_ACCESS_KEY;
 const S3_BUCKET = process.env.AWS_S3_BUCKET || "toonyzbucket";
@@ -68,6 +69,7 @@ export async function POST(request: NextRequest) {
     const url = `https://${S3_BUCKET}.s3.amazonaws.com/${s3Key}`;
     return NextResponse.json({ url });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("[StyleAnchorUpload] Error:", error);
     if (error instanceof Error) {
       return NextResponse.json({ error: error.message }, { status: 500 });

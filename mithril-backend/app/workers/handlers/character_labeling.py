@@ -21,6 +21,7 @@ from app.services.credits import get_credits_service, get_text_cost
 from app.services.gemini import call_gemini
 from app.services.firestore import get_db, get_job_queue_service
 from app.services.prompt_provenance import record_prompt_call
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -73,6 +74,7 @@ async def process_character_labeling(
         logger.error(f"[CHARACTER-LABELING] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     logger.info(
         f"[CHARACTER-LABELING] Job {job_id} loaded: "
         f"project={job.project_id}, series={job.series_id}, status={job.status}"

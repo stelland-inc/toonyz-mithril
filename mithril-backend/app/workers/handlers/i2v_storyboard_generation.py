@@ -33,6 +33,7 @@ from app.prompts.i2v_video_prompt import (
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service
 from app.services.prompt_provenance import record_prompt_call
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -968,6 +969,7 @@ async def process_i2v_storyboard(
         logger.error(f"[I2V-STORYBOARD] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     logger.info(f"[I2V-STORYBOARD] Job {job_id} loaded: project={job.project_id}, panels={len(job.panel_urls)}")
     logger.info(f"[I2V-STORYBOARD] Target duration: {job.target_duration}")
 

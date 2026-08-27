@@ -54,6 +54,7 @@ from app.services.prompt_provenance import record_prompt_call
 from app.workers.handlers.series_video_guide import load_series_video_guide
 from app.providers.llm import Usage, get_llm_provider
 from app.services.gemini import _is_transient_gemini_error
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -1461,6 +1462,7 @@ async def process_storyboard(
         logger.error(f"[STORYBOARD] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     logger.info(f"[STORYBOARD] Job {job_id} loaded: project={job.project_id}, status={job.status}")
     logger.info(f"[STORYBOARD] Text length: {len(job.source_text or '')} chars")
     logger.info(f"[STORYBOARD] Clip count: {job.clip_count}, Target time: {job.target_time}")

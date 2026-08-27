@@ -10,6 +10,7 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
+from app.core.head_crop_guard import check_silhouette_intact
 from app.core.judge_sampling import should_sample
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
@@ -17,9 +18,11 @@ from app.core.style_scorer import StyleScore, score_style_consistency
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
+from app.prompts.prop_head_crop import ACTIVE_PROP_HEAD_CROP_PROMPT
 from app.services.firestore import get_job_queue_service, get_prop_design_sheet_service
 from app.services.image_processor import make_blank_page
 from app.services.s3 import download_image, generate_prop_design_sheet_filename, upload_image
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -79,6 +82,7 @@ async def process_prop_design_sheet_generation(
         logger.error(f"[PROP-GEN] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     logger.info(f"[PROP-GEN] Job {job_id} loaded: type={job.type}, project={job.project_id}, prop={job.prop_id}, status={job.status}")
     logger.info(f"[PROP-GEN] Prop name: {job.prop_name}, Category: {job.prop_category}")
     logger.info(f"[PROP-GEN] Prompt: {job.prompt[:100]}...")
@@ -151,6 +155,17 @@ async def process_prop_design_sheet_generation(
                 ErrorCode.STYLE_DRIFT,
                 f"Style drift after {job.max_style_retries} retries: {style_score.drift_description}",
             )
+
+        # === Stage 3.6: Head-crop repair pass (opt-in, additive, never destructive) ===
+        # Placed after the style branches on purpose: the style scorer is calibrated on sheets
+        # WITH heads, and a retry fired on a headless artifact would chase drift that isn't there.
+        edited, head_crop_reason = await _stage_head_crop(job, image_bytes, api_key)
+        if edited is not None:
+            headless_url = await _upload_head_crop(job, edited)
+            if headless_url:
+                result["headless_image_url"] = headless_url
+        elif head_crop_reason not in ("disabled", "not a character sheet"):
+            logger.info(f"[PROP-GEN] {job_id} - head crop produced nothing: {head_crop_reason}")
 
         # === Stage 4: Complete ===
         await _stage_complete(job, result, state_machine, style_score)
@@ -399,6 +414,61 @@ async def _generate_with_gemini(
         raise classify_exception(e)
 
 
+async def _stage_head_crop(
+    job: JobDocument,
+    image_bytes: bytes,
+    api_key: str,
+) -> tuple[bytes | None, str]:
+    """Stage 3.6: second pass that reframes the sheet's body panels from the neck down.
+
+    Additive and fail-open. Returns (edited_bytes | None, reason) — the caller uploads the result
+    as a SECOND object and never replaces the original, because this pass is an unverified edit
+    over the only copy of a finished sheet.
+
+    Runs once per job rather than once per attempt: it sits after the style-retry branches, so a
+    job that retries three times still pays for exactly one head-crop call.
+    """
+    if not settings.head_crop_pass_enabled:
+        return None, "disabled"
+    if job.prop_category != "character":
+        return None, "not a character sheet"
+
+    logger.info(f"[PROP-GEN] {job.id} - Stage 3.6: HEAD CROP pass ({ACTIVE_PROP_HEAD_CROP_PROMPT.id} {ACTIVE_PROP_HEAD_CROP_PROMPT.version})")
+    request = ImageGenerateRequest(
+        prompt=ACTIVE_PROP_HEAD_CROP_PROMPT.render(),
+        edit_image=image_bytes,
+        aspect_ratio=job.aspect_ratio,
+        subject_is_character=True,
+        stage="prop_head_crop",
+    )
+    try:
+        edited = await gemini_image_provider.generate_image(request, api_key)
+    except Exception as e:
+        # An optional post-process must never fail the job.
+        logger.warning(f"[PROP-GEN] {job.id} - head crop pass failed, keeping original: {type(e).__name__}: {e}")
+        return None, f"error: {type(e).__name__}"
+
+    verdict = check_silhouette_intact(image_bytes, edited)
+    if not verdict.ok:
+        logger.warning(f"[PROP-GEN] {job.id} - head crop REJECTED: {verdict.reason}")
+        return None, f"rejected: {verdict.reason}"
+
+    logger.info(f"[PROP-GEN] {job.id} - head crop accepted ({verdict.reason}, {len(edited)} bytes)")
+    return edited, "ok"
+
+
+async def _upload_head_crop(job: JobDocument, edited: bytes) -> str | None:
+    """Upload the head-cropped sheet alongside the original. Never raises."""
+    try:
+        name = generate_prop_design_sheet_filename(job.project_id, f"{job.prop_id or job.id}_headless")
+        url = await upload_image(edited, name, "image/png")
+        logger.info(f"[PROP-GEN] {job.id} - headless sheet uploaded: {name}")
+        return url
+    except Exception as e:
+        logger.warning(f"[PROP-GEN] {job.id} - headless sheet upload failed: {type(e).__name__}: {e}")
+        return None
+
+
 async def _stage_upload(
     job: JobDocument,
     image_bytes: bytes,
@@ -537,6 +607,7 @@ async def _stage_complete(
         image_url=result["image_url"],
         s3_file_name=result["s3_file_name"],
         progress=1.0,
+        **({"headless_image_url": result["headless_image_url"]} if result.get("headless_image_url") else {}),
         **style_updates,
     )
     logger.info(f"[PROP-GEN] {job.id} - ✓ Job queue updated")
@@ -553,6 +624,7 @@ async def _stage_complete(
             s3FileName=result["s3_file_name"],
             jobId=job.id,
             error=None,  # Clear any previous errors
+            headlessSheetImageRef=result.get("headless_image_url"),
         )
         logger.info(f"[PROP-GEN] {job.id} - ✓ Prop design sheet updated")
     else:

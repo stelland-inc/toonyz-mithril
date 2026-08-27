@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { submitToSora, validateSoraRequest } from "../providers/sora";
 import { submitToVeo3, validateVeo3Request } from "../providers/veo3";
 
+import * as Sentry from "@sentry/nextjs";
 export const maxDuration = 300; // Allow up to 5 minutes for job submission
 
 interface VideoSubmitRequest {
@@ -44,6 +45,7 @@ export async function POST(request: NextRequest) {
           }, customApiKey);
           return NextResponse.json(result);
         } catch (error) {
+          Sentry.captureException(error);
           if (error instanceof Error) {
             // Check for specific OpenAI errors
             if (error.message.includes("rate limit")) {
@@ -88,6 +90,7 @@ export async function POST(request: NextRequest) {
           }, customApiKey);
           return NextResponse.json(result);
         } catch (error) {
+          Sentry.captureException(error);
           if (error instanceof Error) {
             // Check for specific Google API errors
             if (error.message.includes("rate limit") || error.message.includes("RATE_LIMIT")) {

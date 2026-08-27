@@ -6,6 +6,7 @@ import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { randomUUID } from "crypto";
 
+import * as Sentry from "@sentry/nextjs";
 export const dynamic = "force-dynamic";
 
 const VIDEOS_BUCKET = process.env.VIDEOS_BUCKET_NAME || "toonyzvideosbucket";
@@ -51,6 +52,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ presignedUrl, s3VideoUrl });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("[video-splitter presign] Error:", error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to generate presigned URL" },

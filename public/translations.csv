@@ -1458,6 +1458,20 @@ trailer_add_clip,클립 추가,,Add Clip
 trailer_add_clip_tooltip,빈 클립 추가,,Add a blank clip
 trailer_download_zip_tooltip,모든 영상을 ZIP으로 다운로드,,Download all videos as ZIP
 trailer_clear_tooltip,모든 클립을 지우고 처음부터 시작,,Clear all clips and start over
+trailer_review,리뷰,,Review
+trailer_review_tooltip,모든 클립 이미지를 한 번에 보기,,View all clip images at once
+trailer_review_title,클립 리뷰,,Clip Review
+trailer_review_clips,개 클립,,clips
+trailer_review_missing,개 이미지 없음,,missing
+trailer_review_variant_selected,선택됨,,Selected
+trailer_review_grid,그리드,,Grid
+trailer_review_slideshow,슬라이드쇼,,Slideshow
+trailer_review_play,재생,,Play
+trailer_review_pause,일시정지,,Pause
+trailer_review_no_image,이미지 없음,,No image
+trailer_review_prev,이전 클립,,Previous clip
+trailer_review_next,다음 클립,,Next clip
+trailer_review_close,리뷰 닫기,,Close review
 trailer_edit_video_title,영상 편집,,Edit Video
 trailer_inpaint_warning_prefix,영상 인페인팅은 현재 ,,Video inpainting currently only supports 
 trailer_inpaint_warning_strong,8초 클립,,8-second clips
@@ -1941,3 +1955,171 @@ mithril_assets_objects,오브젝트,,Objects
 mithril_assets_backgrounds,배경,,Backgrounds
 mithril_asset_rename,에셋 이름 변경,,Rename asset
 mithril_asset_remove,에셋에서 제거,,Remove from assets
+mithril_mg_scene_i01,감정선 컷 (표정),,Emotion beat cut (expression)
+mithril_mg_scene_i02,액션선(집중선),,Action lines (speed lines)
+mithril_mg_scene_i03,말풍선 대사,,Speech bubble dialogue
+mithril_mg_scene_i04,침묵 컷(무대사),,Silent cut (no dialogue)
+mithril_mg_scene_i05,다중분할 컷,,Multi-panel split cut
+mithril_mg_scene_i06,배경 전환 컷,,Background transition cut
+mithril_mg_scene_i07,크기변화 컷(원근),,Scale change cut (perspective)
+mithril_mg_scene_i08,효과음 텍스트,,Sound effect text
+mithril_mg_scene_n01,내레이션(1인칭),,Narration (first person)
+mithril_mg_scene_n02,서술(3인칭 관찰),,Narration (third-person observer)
+mithril_mg_scene_n03,대사(직접화법),,Dialogue (direct speech)
+mithril_mg_scene_n04,감정 서술 절정,,Emotional narration climax
+mithril_mg_scene_n06,공간묘사,,Spatial description
+mithril_mg_scene_n07,내적독백(이탤릭체),,Inner monologue (italics)
+mithril_mg_scene_n08,복선/암시 문장,,Foreshadowing / hint line
+i2v_preset_modern_romance_name,현대 로맨스,,Modern Romance
+i2v_preset_modern_romance_desc,감정선과 관계 변화를 중심으로 한 현대 로맨스,,Modern romance centred on emotional beats and shifting relationships
+i2v_preset_medieval_fantasy_name,중세 액션 판타지,,Medieval Action Fantasy
+i2v_preset_medieval_fantasy_desc,중세 배경의 전투와 마법이 있는 액션 판타지,,Action fantasy with medieval combat and magic
+i2v_preset_modern_action_fantasy_name,현대 액션 판타지,,Modern Action Fantasy
+i2v_preset_modern_action_fantasy_desc,현대 도시 배경의 게이트/헌터 액션 판타지,,Gate/hunter action fantasy set in a modern city
+i2v_source_text_upload,원본 텍스트 파일 업로드 (.txt),,Upload source text file (.txt)
+i2v_custom_instructions_placeholder,강조하거나 누락하고 싶은 흐름을 적어주세요...,,Note any beats you want emphasised or left out...
+i2v_csv_video_platform_detected,감지 — 플랫폼에서 생성 ↗,,detected — generate on the platform ↗
+storyboard_pending_direction_analysis,연출 분석 후 생성됨,,Generated after direction analysis
+styleconverter_image_weight,이미지 가중치,,Image weight
+
+mithril_home_nav_features,기능,,Features,,,,,,
+mithril_home_nav_how,이용 방법,,How it works,,,,,,
+mithril_home_nav_for_who,이용 대상,,Who it's for,,,,,,
+mithril_home_nav_pricing,가격,,Pricing,,,,,,
+mithril_home_nav_sign_in,로그인,,Sign In,,,,,,
+mithril_home_studio_badge,스튜디오,,Studio,,,,,,
+mithril_home_side_novel,웹소설 → 영상,,Novel to Video,,,,,,
+mithril_home_side_manga,만화 → 영상,,Manga to Video,,,,,,
+mithril_home_side_webtoon,웹툰 → 영상,,Webtoon to Video,,,,,,
+mithril_home_side_trailer,트레일러,,Trailer,,,,,,
+mithril_home_hero_badge,프리프로덕션 워크플로우,,Pre-Production Workflow,,,,,,
+mithril_home_hero_title_line1,"원작에서 초안까지,",,"Original to draft,",,,,,,
+mithril_home_hero_title_emphasis,몇 시간 만에.,,in hours.,,,,,,
+mithril_home_hero_subtitle,"웹소설, 웹툰, 만화를 체계적인 숏폼 애니메이션 초안으로 변환하는 내부 워크플로우입니다 — 다음 제작 단계로 바로 넘어갈 준비가 됩니다.",,"An internal workflow that converts webnovels, webtoons, and manga into structured short animation drafts — ready for the next stage of production.",,,,,,
+mithril_home_chat_mode_trailer,트레일러,,Trailer,,,,,,
+mithril_home_upload_type_novel,전체 소설,,Full Novel,,,,,,
+mithril_home_upload_type_chapter,단일 챕터,,Single Chapter,,,,,,
+mithril_home_cta_get_started,시작하기,,Get Started,,,,,,
+mithril_home_cta_how_it_works,이용 방법 보기,,See how it works,,,,,,
+mithril_home_quickstart_title,영상 설정,,Video Settings,,,,,,
+mithril_home_quickstart_subtitle,몇 가지만 정하면 미쓰릴이 바로 캐릭터 디자인까지 준비해둘게요.,,"Just a few settings, and Mithril will get character designs ready right away.",,,,,,
+mithril_home_quickstart_duration_label,목표 길이,,Target Length,,,,,,
+mithril_home_quickstart_episode_label,화수,,Episodes,,,,,,
+mithril_home_quickstart_instruction_label,추가 지시사항,,Additional Instructions,,,,,,
+mithril_home_optional,(선택),,(optional),,,,,,
+mithril_home_quickstart_instruction_placeholder,예: 감성적이고 잔잔한 톤으로 연출해줘,,"e.g. Direct it with an emotional, quiet tone",,,,,,
+mithril_home_quickstart_submitting,생성하는 중...,,Creating...,,,,,,
+mithril_home_quickstart_start,시작하기,,Start,,,,,,
+mithril_home_cancel,취소,,Cancel,,,,,,
+mithril_home_duration_30s,30초,,30s,,,,,,
+mithril_home_duration_60s,60초,,60s,,,,,,
+mithril_home_duration_90s,90초,,90s,,,,,,
+mithril_home_duration_180s,180초,,180s,,,,,,
+mithril_home_login_title,로그인하고 계속하기,,Sign in to continue,,,,,,
+mithril_home_login_subtitle,"입력하신 내용은 그대로 유지되고, 로그인하면 바로 이어서 진행됩니다.",,What you entered stays as-is — sign in and it'll continue right where you left off.,,,,,,
+mithril_home_login_email_placeholder,이메일,,Email,,,,,,
+mithril_home_login_password_placeholder,비밀번호,,Password,,,,,,
+mithril_home_login_submitting,로그인하는 중...,,Signing in...,,,,,,
+mithril_home_login_submit,로그인,,Sign In,,,,,,
+mithril_home_error_project_create,프로젝트 생성에 실패했습니다. 다시 시도해주세요.,,Failed to create the project. Please try again.,,,,,,
+mithril_home_error_no_text,원고 텍스트를 입력하거나 파일을 업로드해주세요.,,Please enter your story text or upload a file.,,,,,,
+mithril_home_error_login_fields,이메일과 비밀번호를 입력해주세요.,,Please enter your email and password.,,,,,,
+mithril_home_error_login_failed,로그인에 실패했습니다.,,Sign in failed.,,,,,,
+mithril_quickstart_step_ingest,원고를 준비하는 중...,,Preparing your manuscript...,,,,,,
+mithril_quickstart_step_adaptation,스토리를 각색하는 중...,,Adapting the story...,,,,,,
+mithril_quickstart_step_design,캐릭터를 디자인하는 중...,,Designing characters...,,,,,,
+mithril_quickstart_step_storyboard,스토리보드를 만드는 중...,,Building the storyboard...,,,,,,
+mithril_quickstart_step_propbg,소품·배경을 만드는 중...,,Creating props and backgrounds...,,,,,,
+mithril_quickstart_step_frames,이미지를 생성하는 중...,,Generating images...,,,,,,
+mithril_quickstart_step_done,영상 생성 단계로 이동하는 중...,,Moving to video generation...,,,,,,
+mithril_quickstart_step_error_ingest,원고 준비,,manuscript preparation,,,,,,
+mithril_quickstart_step_error_adaptation,스토리 각색,,story adaptation,,,,,,
+mithril_quickstart_step_error_design,캐릭터 디자인,,character design,,,,,,
+mithril_quickstart_step_error_storyboard,스토리보드 생성,,storyboard generation,,,,,,
+mithril_quickstart_step_error_propbg,소품·배경 생성,,prop and background generation,,,,,,
+mithril_quickstart_step_error_frames,이미지 생성,,image generation,,,,,,
+mithril_quickstart_status_uploading,원고를 업로드하는 중...,,Uploading your manuscript...,,,,,,
+mithril_quickstart_status_converting,캐릭터 ID를 분석하는 중...,,Analyzing character IDs...,,,,,,
+mithril_quickstart_status_splitting,스토리를 분할하는 중...,,Splitting the story...,,,,,,
+mithril_quickstart_error_step_failed,{step} 단계에서 실패했어요,,Something went wrong during {step},,,,,,
+mithril_quickstart_error_unknown,알 수 없는 오류가 발생했습니다.,,An unknown error occurred.,,,,,,
+mithril_quickstart_retry,다시 시도,,Retry,,,,,,
+mithril_quickstart_go_home,홈으로,,Go home,,,,,,
+mithril_quickstart_footer_wait,잠시만 기다려주세요 — 자동으로 다음 단계로 이동합니다.,,Please wait — moving to the next step automatically.,,,,,,
+mithril_quickstart_missing_text_title,원고를 찾을 수 없어요,,We couldn't find your manuscript,,,,,,
+mithril_quickstart_missing_text_body,브라우저 저장소에서 원본 텍스트를 불러오지 못했습니다. 홈으로 돌아가 다시 시도해주세요.,,We couldn't load your original text from browser storage. Please go back home and try again.,,,,,,
+mithril_home_features_eyebrow,무엇을 하나요,,What it does,,,,,,
+mithril_home_features_heading_1,"완전한 파이프라인,",,"A complete pipeline,",,,,,,
+mithril_home_features_heading_2,원작에서 초안까지.,,from source to draft.,,,,,,
+mithril_home_feature1_title,원본 구조화,,Source Structuring,,,,,,
+mithril_home_feature1_desc,"텍스트든 이미지든 원본 콘텐츠에서 캐릭터, 소품, 배경, 씬 단위를 자동으로 추출하고 정리합니다.",,"Automatically extracts and organizes characters, props, backgrounds, and scene units from your original content — text or image.",,,,,,
+mithril_home_feature1_fmt1,캐릭터,,Characters,,,,,,
+mithril_home_feature1_fmt2,소품,,Props,,,,,,
+mithril_home_feature1_fmt3,씬,,Scenes,,,,,,
+mithril_home_feature1_fmt4,배경,,Backgrounds,,,,,,
+mithril_home_feature2_title,씬 스크립트 파이프라인,,Scene Script Pipeline,,,,,,
+mithril_home_feature2_desc,"씬 단위로 완전한 스크립트를 생성합니다 — 스토리 분해, 샷 구성, 대사, AI용 이미지·영상 프롬프트까지.",,"Generates complete scene scripts per unit — story breakdown, shot configuration, dialogue, and AI-ready image and video prompts.",,,,,,
+mithril_home_feature2_fmt1,스토리,,Story,,,,,,
+mithril_home_feature2_fmt2,샷 구성,,Shot Config,,,,,,
+mithril_home_feature2_fmt3,대사,,Dialogue,,,,,,
+mithril_home_feature2_fmt4,프롬프트,,Prompts,,,,,,
+mithril_home_feature3_title,애니메이션 초안 출력,,Draft Animation Output,,,,,,
+mithril_home_feature3_desc,"캐릭터 시트, 소품 레퍼런스, 생성된 배경, 프레임 이미지를 만들어 숏폼 애니메이션 초안으로 조립합니다.",,"Produces character sheets, prop references, generated backgrounds, and frame images — assembled into a short animation draft.",,,,,,
+mithril_home_feature3_fmt1,캐릭터 시트,,Character Sheets,,,,,,
+mithril_home_feature3_fmt2,배경,,Backgrounds,,,,,,
+mithril_home_feature3_fmt3,프레임 이미지,,Frame Images,,,,,,
+mithril_home_feature3_fmt4,영상 초안,,Video Draft,,,,,,
+mithril_home_preview_label,미리보기 — {name},,Preview — {name},,,,,,
+mithril_home_process_eyebrow,진행 과정,,The Process,,,,,,
+mithril_home_process_heading_1,간단한 단계로,,Simple steps to,,,,,,
+mithril_home_process_heading_2,애니메이션 스토리 완성까지.,,your animated story.,,,,,,
+mithril_home_watch_pipeline,파이프라인 보기,,Watch the pipeline,,,,,,
+mithril_home_step1_title,원본 가져오기,,Import Original,,,,,,
+mithril_home_step1_desc,웹소설 회차를 텍스트로 업로드하거나 웹툰·만화 페이지를 이미지로 가져오세요. 두 형식 모두 지원합니다.,,"Upload your webnovel chapters as text, or import webtoon and manga pages as images. Both formats are supported.",,,,,,
+mithril_home_step2_title,원본 데이터 구조화,,Structure Source Data,,,,,,
+mithril_home_step2_desc,"플랫폼이 캐릭터, 소품, 배경을 식별하고 정리한 뒤 콘텐츠를 패널과 씬 단위로 분리합니다.",,"The platform identifies and organizes characters, props, backgrounds, and separates the content into panel and scene units.",,,,,,
+mithril_home_step3_title,씬 스크립트 생성,,Generate Scene Scripts,,,,,,
+mithril_home_step3_desc,"각 씬 단위마다 완전한 스크립트가 생성됩니다: 스토리 비트, 샷 구성, 대사, AI용 이미지·영상 프롬프트.",,"Each scene unit gets a full script: story beat, shot configuration, dialogue, and AI-ready image and video prompts.",,,,,,
+mithril_home_step4_title,제작 에셋 생성,,Create Production Assets,,,,,,
+mithril_home_step4_desc,"모든 씬에 대해 캐릭터 시트, 소품 레퍼런스, 스타일 가이드, 애니메이션풍 배경이 생성됩니다.",,"Character sheets, prop references, style guides, and anime-style backgrounds are generated for every scene.",,,,,,
+mithril_home_step5_title,애니메이션 초안 출력,,Output Animation Draft,,,,,,
+mithril_home_step5_desc,프레임 이미지가 숏폼 애니메이션 초안으로 조립됩니다 — 다음 제작 단계로 이어질 준비된 출발점입니다.,,Frame images are assembled into a short animation draft — a structured starting point ready for the next production stage.,,,,,,
+mithril_home_forwho_eyebrow,이용 대상,,Who it's for,,,,,,
+mithril_home_forwho_heading_1,모든 크리에이터들을 위해,,Built for every,,,,,,
+mithril_home_forwho_heading_2,만들어졌습니다.,,kind of storyteller.,,,,,,
+mithril_home_audience1_label,아티스트,,Artists,,,,,,
+mithril_home_audience1_desc,"패널에서 체계적인 애니메이션 초안까지, 처음부터 다시 만들지 않고 빠르게 가고 싶은 웹툰·만화 작가.",,Webtoon and manga creators who need a fast path from their panels to a structured animation draft — without starting from scratch.,,,,,,
+mithril_home_audience2_label,작가,,Authors,,,,,,
+mithril_home_audience2_desc,자신의 스토리를 애니메이션 숏폼으로 시각화하고 피칭이나 제작 과정을 앞당기고 싶은 웹소설 작가.,,Web novel writers who want to visualize their story as an animated short and accelerate the pitch or production process.,,,,,,
+mithril_home_audience3_label,퍼블리셔 & 스튜디오,,Publishers & Studios,,,,,,
+mithril_home_audience3_desc,"IP를 애니메이션 콘텐츠로 각색하며, 원작에서 제작 준비가 된 초안까지 빠른 프리프로덕션 파이프라인이 필요한 팀.",,Teams adapting IP into animated content who need a rapid pre-production pipeline from source material to production-ready drafts.,,,,,,
+mithril_home_pricing_eyebrow,가격,,Pricing,,,,,,
+mithril_home_pricing_heading_1,"결과물 단위로 지불하거나,",,"Pay by the delivery,",,,,,,
+mithril_home_pricing_heading_2,"월 단위, 연 단위로도 가능합니다.",,"the month, or the year.",,,,,,
+mithril_home_cadence_delivery,건당,,Per delivery,,,,,,
+mithril_home_cadence_month,월간,,Per month,,,,,,
+mithril_home_cadence_year,연간,,Per year,,,,,,
+mithril_home_prod_title,애니메이션 제작,,Animation Production,,,,,,
+mithril_home_prod_desc,저희가 파이프라인을 운영하고 완성된 초안을 전달합니다. 건당 요금입니다.,,We run the pipeline and hand back the finished draft. Priced per piece.,,,,,,
+mithril_home_b2b1_name,티저,,Teaser,,,,,,
+mithril_home_b2b1_desc,원작을 기반으로 한 짧은 홍보 컷입니다.,,A short promotional cut from your source material.,,,,,,
+mithril_home_b2b2_name,숏폼,,Short-form,,,,,,
+mithril_home_b2b2_desc,완전한 숏폼 애니메이션 초안입니다.,,A full short-form animation draft.,,,,,,
+mithril_home_creator_title,크리에이터,,Creator,,,,,,
+mithril_home_creator_desc,직접 스튜디오를 운영하세요. 개인 아티스트와 작가를 위한 요금제입니다.,,Run the studio yourself. For individual artists and authors.,,,,,,
+mithril_home_per_month,/ 월,,/ month,,,,,,
+mithril_home_oem_title,OEM 라이선싱,,OEM Licensing,,,,,,
+mithril_home_oem_desc,여러분의 스튜디오와 브랜드 안에서 파이프라인을 사용할 수 있도록 라이선스를 제공합니다.,,"License the pipeline to run inside your own studio, under your own brand.",,,,,,
+mithril_home_per_year,/ 년,,/ year,,,,,,
+mithril_home_contact_eyebrow,문의,,Contact,,,,,,
+mithril_home_contact_heading,스튜디오에 문의하세요.,,Reach the studio.,,,,,,
+mithril_home_contact_call,전화,,Call,,,,,,
+mithril_home_contact_email,이메일,,Email,,,,,,
+mithril_home_contact_office,사무실,,Office,,,,,,
+mithril_home_final_cta_eyebrow,지금 시작하세요,,Get Started Today,,,,,,
+mithril_home_final_cta_heading_1,당신의,,Start your,,,,,,
+mithril_home_final_cta_heading_2,첫 초안을 시작하세요.,,first draft.,,,,,,
+mithril_home_final_cta_desc,"원작을 체계적인 숏폼 애니메이션 초안으로, 전통적인 프리프로덕션 파이프라인보다 빠르게 완성하세요.",,Turn your original into a structured short animation draft — faster than any traditional pre-production pipeline.,,,,,,
+mithril_home_footer_copyright,© 2026 Rivell · 웹소설 숏폼 애니메이션 플랫폼,,© 2026 Rivell · Web Novel Short-Form Animation Platform,,,,,,
+mithril_home_footer_studio,스튜디오,,Studio,,,,,,
+mithril_home_footer_projects,프로젝트,,Projects,,,,,,

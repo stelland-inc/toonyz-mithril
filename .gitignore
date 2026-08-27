@@ -27,6 +27,12 @@ yarn-error.log*
 
 # local env files
 .env*.local
+.env.development
+# local env files — every .env variant is ignored, only *.example is committed.
+# .env.development used to be tracked and had picked up INTERNAL_SERVICE_SECRET
+# and five provider keys in the working tree; keep new ones out by default.
+.env*
+!.env*.example
 
 # vercel
 .vercel
@@ -36,7 +42,6 @@ yarn-error.log*
 next-env.d.ts
 
 *storybook.log
-.env
 .qodo
 
 # references
@@ -64,3 +69,13 @@ docs/
 public/references
 .gstack/
 public/samples/thumbnails.zip
+
+# generated bubble-matte test artifacts (see mithril-backend/tests/test_irregular_bubble_matte.py)
+references/**/*.matte.png
+references/**/*.cropped.png
+references/**/*.preview.png
+outputs
+.probe
+
+# Sentry Config File
+.env.sentry-build-plugin

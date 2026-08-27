@@ -24,6 +24,7 @@ from app.prompts.storyboard_editor import (
 from app.providers.llm.gemini import log_ai_call
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import download_image, upload_image
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -103,6 +104,7 @@ async def process_storyboard_editor_generation(
         logger.error(f"[STORYBOARD-EDITOR] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     logger.info(
         f"[STORYBOARD-EDITOR] Job {job_id}: operation={job.operation}, "
         f"frame_type={job.frame_type}, scene={job.scene_index}, clip={job.clip_index}"

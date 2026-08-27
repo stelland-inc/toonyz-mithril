@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertSafePathSegment } from "@/utils/urlSafety";
 
+import * as Sentry from "@sentry/nextjs";
 const WORLDLABS_BASE = "https://api.worldlabs.ai/marble/v1";
 
 export async function GET(req: NextRequest) {
@@ -74,6 +75,7 @@ export async function GET(req: NextRequest) {
       meshUrl: r.assets?.mesh?.collider_mesh_url,
     });
   } catch (err) {
+    Sentry.captureException(err);
     console.error("[WorldLabs status]", err);
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Internal error" },

@@ -6,6 +6,7 @@ import {
   setDoc,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
+import type { TranslationKey } from '@/lib/i18n';
 
 /**
  * Production template service.
@@ -48,6 +49,13 @@ export interface ProductionTemplate {
 // ---------------------------------------------------------------------------
 // MG/hook dropdowns are populated from these tables so PDs can only pick valid
 // IDs. Keep keys + Korean labels in sync with the backend taxonomy.
+//
+// The Korean below is NOT UI copy and must not be localized: it is a verbatim
+// mirror of the backend table, whose strings are injected into the story
+// adaptation prompt (`app/prompts/story_adaptation.py`). Translating them would
+// desync the two tables and change model input. Only `mg_scene_type` is ever
+// rendered, and the editor renders it through `MG_SCENE_LABEL_KEYS` instead of
+// reading the field — see ProductionTemplateEditor.tsx.
 
 export interface MGEntry {
   mg_scene_type: string;
@@ -59,6 +67,7 @@ export interface HookEntry {
   hook_definition: string;
 }
 
+/* eslint-disable mithril/no-raw-hangul -- backend prompt data mirror, not UI copy (see note above). */
 export const MG_TAXONOMY: Record<string, MGEntry> = {
   MG_I01: { mg_scene_type: '감정선 컷 (표정)', mg_direction: 'ECU 정지화면 → 천천히 줌인 또는 팬' },
   MG_I02: { mg_scene_type: '액션선(집중선)', mg_direction: '카메라 셰이크 + 모션블러' },
@@ -87,6 +96,35 @@ export const HOOK_TAXONOMY: Record<string, HookEntry> = {
   H07: { hook_type_en: 'Tension Build Hook', hook_definition: '위기감·공포·긴박감을 즉시 조성' },
   H08: { hook_type_en: 'Character Impact Hook', hook_definition: '강렬한 캐릭터 첫 등장 또는 퍼스널리티 충격' },
   none: { hook_type_en: 'No Hook', hook_definition: '훅 없음' },
+};
+/* eslint-enable mithril/no-raw-hangul */
+
+/**
+ * Display labels for the MG dropdown. `MG_TAXONOMY[id].mg_scene_type` is prompt
+ * data pinned to the backend table, so the editor renders this typed key map
+ * instead. An explicit map (rather than a `mithril_mg_scene_${id}` template)
+ * keeps `TranslationKey` checking intact — same convention as
+ * `GENRE_LABEL_KEYS` in StorySplitter.tsx.
+ *
+ * A new MG id added to `MG_TAXONOMY` needs a row here plus a row in
+ * public/translations.csv; the editor falls back to the raw id if it is absent.
+ */
+export const MG_SCENE_LABEL_KEYS: Record<string, TranslationKey> = {
+  MG_I01: 'mithril_mg_scene_i01',
+  MG_I02: 'mithril_mg_scene_i02',
+  MG_I03: 'mithril_mg_scene_i03',
+  MG_I04: 'mithril_mg_scene_i04',
+  MG_I05: 'mithril_mg_scene_i05',
+  MG_I06: 'mithril_mg_scene_i06',
+  MG_I07: 'mithril_mg_scene_i07',
+  MG_I08: 'mithril_mg_scene_i08',
+  MG_N01: 'mithril_mg_scene_n01',
+  MG_N02: 'mithril_mg_scene_n02',
+  MG_N03: 'mithril_mg_scene_n03',
+  MG_N04: 'mithril_mg_scene_n04',
+  MG_N06: 'mithril_mg_scene_n06',
+  MG_N07: 'mithril_mg_scene_n07',
+  MG_N08: 'mithril_mg_scene_n08',
 };
 
 /**

@@ -19,6 +19,7 @@ from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
 from app.services.firestore import get_job_queue_service, get_image_frame_service
 from app.services.s3 import download_image, generate_image_filename, upload_image
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -85,6 +86,7 @@ async def process_image_generation(
         logger.error(f"[IMAGE-GEN] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     logger.info(f"[IMAGE-GEN] Job {job_id} loaded: type={job.type}, project={job.project_id}, frame={job.frame_id}, status={job.status}")
     logger.info(f"[IMAGE-GEN] Prompt:\n{job.prompt}")
     logger.info(f"[IMAGE-GEN] Reference URLs: {len(job.reference_urls or [])} images")

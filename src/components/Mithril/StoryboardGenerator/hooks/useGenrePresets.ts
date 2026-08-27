@@ -18,7 +18,12 @@ export interface GenrePreset extends GenrePresetData {
 
 const STORAGE_KEY = "mithril_genre_presets";
 
-// System preset data — these are always force-overwritten on load
+// System preset data — these are always force-overwritten on load.
+//
+// The Korean in `story`/`image`/`video`/`sound` is prompt text submitted verbatim to
+// the storyboard model, not UI copy; translating it would change model output. Preset
+// display names are localized separately through `nameKey`.
+/* eslint-disable mithril/no-raw-hangul */
 const SYSTEM_PRESETS: GenrePreset[] = [
   {
     id: "modern_romance",
@@ -273,6 +278,7 @@ Background Choice: 단순 색상(Gradient, Solid등)으로도 충분히 감정 �
 6. 효과음과 배경음악은 각자의 필드에 정확히 기입한다.`,
   },
 ];
+/* eslint-enable mithril/no-raw-hangul */
 
 function getNextCustomId(presets: GenrePreset[]): string {
   const customIds = presets

@@ -1325,9 +1325,12 @@ export function useImageSplitter() {
 
     // Collect storyboard scripts for export
     const scriptLines: string[] = [];
-    // Notice header (required)
+    // Notice header (required). These two lines are instructions read by the script
+    // generator prompt, not UI copy — the exported file is model input.
+    /* eslint-disable mithril/no-raw-hangul */
     scriptLines.push(`총 분석된 패널 수: ${totalPanelCount}개`);
     scriptLines.push('**스크립트 생성기 는 해당 패널수를 엄격히 준수하여 만들어내지말고 패널별로 총 갯수 맞춰 생성해야 함.');
+    /* eslint-enable mithril/no-raw-hangul */
     scriptLines.push('');
 
     // Global panel counter (001, 002, 003, ...)

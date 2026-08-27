@@ -64,6 +64,7 @@ from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.examples import query_examples
 from app.services.firestore import get_job_queue_service
 from app.services.prompt_provenance import record_prompt_call
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -689,6 +690,7 @@ async def process_story_adaptation(
         logger.error(f"[STORY-ADAPTATION] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     # Load source text from S3
     source_text = ""
     if job.story_adaptation_text_s3_key:

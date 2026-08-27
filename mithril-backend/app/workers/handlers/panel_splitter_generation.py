@@ -24,6 +24,7 @@ from app.prompts.panel_splitter import ACTIVE_PANEL_SPLITTER_DETECT_PROMPT
 from app.providers.llm.gemini import log_ai_call
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import upload_image
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -360,6 +361,7 @@ async def _process_panel_splitter_impl(
         logger.error(f"[PANEL-SPLITTER] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     logger.info(f"[PANEL-SPLITTER] Job {job_id} loaded: project={job.project_id}, page={job.page_id}")
     logger.info(f"[PANEL-SPLITTER] Reading direction: {job.reading_direction}")
 

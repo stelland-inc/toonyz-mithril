@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertAllowedUrl } from "@/utils/urlSafety";
 
+import * as Sentry from "@sentry/nextjs";
 /**
  * Image Proxy API
  *
@@ -83,6 +84,7 @@ export async function GET(request: NextRequest) {
       contentType,
     });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("Image proxy error:", error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to proxy image" },

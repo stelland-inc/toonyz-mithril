@@ -19,6 +19,7 @@ from app.core.errors import classify_exception
 from app.models.job import JobDocument, JobStatus
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import upload_video
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -134,6 +135,7 @@ async def process_video_assemble_generation(job_id: str, worker_id: str) -> dict
         if not job:
             raise RuntimeError(f"Job {job_id} not found")
 
+        bind_job_context(job)
         restyle_job_ids = job.restyle_job_ids or []
         if not restyle_job_ids:
             raise ValueError("video_assemble job has no restyle_job_ids")

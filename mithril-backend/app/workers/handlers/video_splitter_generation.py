@@ -27,6 +27,7 @@ from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import upload_video
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -313,6 +314,7 @@ async def process_video_splitter_generation(
         logger.error(f"[VIDEO-SPLITTER-HANDLER] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     logger.info(
         f"[VIDEO-SPLITTER-HANDLER] Job {job_id}: project={job.project_id}, "
         f"audio_mode={job.audio_mode}"

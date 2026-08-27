@@ -20,8 +20,10 @@ import {
   SelectValue,
 } from '@/components/shadcnUI/Select';
 import { useMithrilAuth } from '@/components/Mithril/auth';
+import { useLanguage } from '@/contexts/LanguageContext';
 import {
   MG_TAXONOMY,
+  MG_SCENE_LABEL_KEYS,
   HOOK_TAXONOMY,
   emptySlot,
   getProductionTemplate,
@@ -31,11 +33,7 @@ import {
   type TemplateSlot,
 } from '@/components/Mithril/services/firestore/productionTemplates';
 
-const MG_OPTIONS = Object.entries(MG_TAXONOMY).map(([id, entry]) => ({
-  id,
-  label: `${id} · ${entry.mg_scene_type}`,
-}));
-
+// `hook_type_en` is already English, so the hook dropdown needs no lookup.
 const HOOK_OPTIONS = Object.entries(HOOK_TAXONOMY).map(([id, entry]) => ({
   id,
   label: `${id} · ${entry.hook_type_en}`,
@@ -50,6 +48,17 @@ function reorder<T>(list: T[], from: number, to: number): T[] {
 
 export default function ProductionTemplateEditor() {
   const { user } = useMithrilAuth();
+  const { t } = useLanguage();
+
+  // Built inside the component so the labels re-resolve when the language changes.
+  const mgOptions = useMemo(
+    () =>
+      Object.keys(MG_TAXONOMY).map((id) => ({
+        id,
+        label: MG_SCENE_LABEL_KEYS[id] ? `${id} · ${t(MG_SCENE_LABEL_KEYS[id])}` : id,
+      })),
+    [t]
+  );
 
   const [genres, setGenres] = useState<string[]>([]);
   const [selectedGenre, setSelectedGenre] = useState<string>('');
@@ -260,7 +269,7 @@ export default function ProductionTemplateEditor() {
                             <SelectValue placeholder="Select MG" />
                           </SelectTrigger>
                           <SelectContent>
-                            {MG_OPTIONS.map((o) => (
+                            {mgOptions.map((o) => (
                               <SelectItem key={o.id} value={o.id}>
                                 {o.label}
                               </SelectItem>

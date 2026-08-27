@@ -11,6 +11,7 @@ import ProviderSelector from "./ProviderSelector";
 import {
   getProviderConstraints,
   getDefaultProviderId,
+  isValidProviderId,
 } from "./providers";
 import type {
   VideoClip,
@@ -18,7 +19,7 @@ import type {
   VideoSubmitResponse,
   VideoStatusResponse,
 } from "./types";
-import { ASPECT_RATIOS } from "./types";
+import { ASPECT_RATIOS, isValidAspectRatio } from "./types";
 import type { AspectRatio } from "./providers/types";
 import type { Scene } from "../StoryboardGenerator/types";
 import {
@@ -60,6 +61,7 @@ export default function VideoGenerator() {
     videoApiKey,
     isLoading: isContextLoading,
     storyboardGenerator,
+    pipelineSettings,
   } = useMithril();
   const { currentProject } = useProject();
   const { toast } = useToast();
@@ -209,9 +211,18 @@ export default function VideoGenerator() {
             savedVideoClips = await getVideoClips(currentProjectId);
             if (savedVideoMeta?.aspectRatio) {
               setAspectRatio(savedVideoMeta.aspectRatio);
+            } else if (isValidAspectRatio(pipelineSettings.aspectRatio)) {
+              // No aspect ratio chosen yet at this stage — fall back to the quick-start pick.
+              setAspectRatio(pipelineSettings.aspectRatio);
             }
             if (savedVideoMeta?.providerId) {
               setSelectedProvider(savedVideoMeta.providerId);
+            } else if (
+              pipelineSettings.videoProvider &&
+              isValidProviderId(pipelineSettings.videoProvider)
+            ) {
+              // No provider chosen yet at this stage — fall back to the quick-start pick.
+              setSelectedProvider(pipelineSettings.videoProvider);
             }
           } catch {
             // Ignore errors, start fresh
@@ -263,6 +274,8 @@ export default function VideoGenerator() {
                   videoPrompt: storyboardClip.videoPrompt || "",
                   soraVideoPrompt: storyboardClip.soraVideoPrompt || "",
                   veoVideoPrompt: storyboardClip.veoVideoPrompt || "",
+                  // `Clip.length` is persisted as "4초" — a stored data format, not a label.
+                  // eslint-disable-next-line mithril/no-raw-hangul
                   length: storyboardClip.length || "4초",
                   imageBase64: imageUrl, // May be null if image not generated yet
                   videoUrl: savedClip?.videoRef || null,
@@ -311,6 +324,8 @@ export default function VideoGenerator() {
                   videoPrompt: clip.videoPrompt || "",
                   soraVideoPrompt: clip.soraVideoPrompt || "",
                   veoVideoPrompt: clip.veoVideoPrompt || "",
+                  // `Clip.length` is persisted as "4초" — a stored data format, not a label.
+                  // eslint-disable-next-line mithril/no-raw-hangul
                   length: clip.length || "4초",
                   imageBase64: imageUrl,
                   videoUrl: savedClip?.videoRef || null,
@@ -335,6 +350,8 @@ export default function VideoGenerator() {
                 videoPrompt: savedClip.videoPrompt || "",
                 soraVideoPrompt: "",
                 veoVideoPrompt: "",
+                // `Clip.length` is persisted as "4초" — a stored data format, not a label.
+                // eslint-disable-next-line mithril/no-raw-hangul
                 length: savedClip.length || "4초",
                 imageBase64: imageUrl,
                 videoUrl: savedClip.videoRef || null,
