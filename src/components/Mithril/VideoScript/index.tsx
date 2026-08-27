@@ -137,9 +137,11 @@ function ScenePanel({
             </div>
           )}
 
-          {/* Shot breakdown (§7 Part C) — only present when clip splitting produced one
-              for this scene; scenes without a split render without a breakdown (normal,
-              not degraded — CLIP_SPLITTING_ENABLED ships OFF). */}
+          {/* Shot breakdown (§7 Part C). #808 made the shot plan dense — every scene with
+              clips carries one shot per clip, whether or not clip splitting ran — so this
+              renders for every scene on a freshly adapted document. Still guarded: legacy
+              documents adapted before #808 hold a sparse plan and scenes missing from it
+              render without a breakdown. */}
           {shots.length > 0 && (
             <div>
               <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-500">
@@ -174,7 +176,7 @@ function ScenePanel({
             </div>
           )}
 
-          {!directingIntent && !emotion && !rhythm && !cameraStrategy && actionScript.length === 0 && dialogue.length === 0 && (
+          {!directingIntent && !emotion && !rhythm && !cameraStrategy && actionScript.length === 0 && dialogue.length === 0 && shots.length === 0 && (
             <p className="text-xs italic text-gray-400 dark:text-gray-500">
               {t("video_script_no_fields")}
             </p>

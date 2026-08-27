@@ -501,7 +501,11 @@ export interface StoryAdaptationDocument {
   ragReferences?: RagReference[];
   ragSkipped?: boolean;
   directionValidation?: DirectionValidationMessage[];
-  /** #705 (epic #686): shot structure recorded when a clip splits on subject change. */
+  /** #705 (epic #686): the scene's shot structure, one entry per scene, joined by
+   *  positional `sceneId`. #808 made it dense — one shot per clip on every scene with
+   *  clips, not only scenes whose clips split on subject change. Documents adapted
+   *  before #808 still hold the sparse (split-only) form; consumers must tolerate a
+   *  scene having no entry. */
   shotPlan?: { sceneId: string; shots: { shotId: string; size: string | null; durationSec: number | null; content: string | null; transitionOut: string | null }[] }[];
   /** #708: target_duration is advisory — split clips are pinned and excluded from
    * rebalancing, so the sequence can land over target with no lever left to pull. */

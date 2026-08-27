@@ -928,6 +928,8 @@ async def process_story_adaptation(
         # #705 (C.1): persist the shot structure expand_clip_shots would otherwise
         # discard. Built after durations are final and clipIndex is renumbered
         # (both already done above) so shotId/durationSec are authoritative.
+        # #808: covers every clip, not only split ones — shotPlan is dense (one
+        # entry per scene with clips) regardless of CLIP_SPLITTING_ENABLED.
         result["shotPlan"] = build_shot_plan(result["adaptedScenes"])
 
         # Pass A (issue #584) — weave each scene's ordered clips into a continuous action-line
