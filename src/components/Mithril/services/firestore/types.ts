@@ -1154,10 +1154,17 @@ export interface ClipGenerationParams {
   mode?: 'template' | 'batched' | 'single' | 'trailer' | string;
   /** Declared version of the prompt template that path rendered. */
   promptVersion?: string;
+  /** Which variant of that template rendered. The variant swaps a block *inside* one
+   *  template, so `promptVersion` is identical across both arms of the A/B and this is the
+   *  only field that separates them. Absent means the path has no variant lever — not the
+   *  same as `'default'`. */
+  promptVariant?: 'default' | 'reference' | string;
   /** The two-stage derive call (#613), present only when it actually ran — it authors
-   *  `imagePromptA-D` / `backgroundIdA-D`, so it has its own blast radius. */
+   *  `imagePromptA-D` / `backgroundIdA-D`, so it has its own blast radius, and its own
+   *  prompt version: a bad derive prompt can ship while the derive model stays put. */
   deriveProvider?: string;
   deriveModelVersion?: string;
+  derivePromptVersion?: string;
 }
 
 export interface ClipDocument {

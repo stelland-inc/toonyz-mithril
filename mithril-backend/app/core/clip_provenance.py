@@ -25,8 +25,10 @@ def build_generation_provenance(
     model: str,
     mode: str,
     prompt_version: str | None = None,
+    prompt_variant: str | None = None,
     derive_provider: str | None = None,
     derive_model: str | None = None,
+    derive_prompt_version: str | None = None,
 ) -> dict:
     """Build the generation-provenance block stamped onto each clip of one job's result.
 
@@ -37,10 +39,18 @@ def build_generation_provenance(
             ``"template"`` | ``"batched"`` | ``"single"`` | ``"trailer"``. A clip's text
             differs materially by path, so the path is part of what produced it.
         prompt_version: Declared version of the prompt template used for that path.
-        derive_provider / derive_model: The second-stage derive call (#613), when
-            `STORYBOARD_TWO_STAGE_ENABLED` made one. `imagePromptA-D` / `backgroundIdA-D`
-            come from that model rather than the creative one, so a bad derive version has
-            its own blast radius and needs its own recorded identity.
+        prompt_variant: Which variant of that template rendered — ``"default"`` or
+            ``"reference"``. The variant swaps a block *inside* one template, so the
+            template version does not move between the two arms of the A/B
+            (`process_storyboard_reference`) and this is the only field that tells them
+            apart. Pass it only on paths that actually consume the variant; absent means
+            the path has no variant lever, which is not the same as ``"default"``.
+        derive_provider / derive_model / derive_prompt_version: The second-stage derive
+            call (#613), when `STORYBOARD_TWO_STAGE_ENABLED` made one.
+            `imagePromptA-D` / `backgroundIdA-D` come from that call rather than the
+            creative one, so it carries its own blast radius and needs its own identity —
+            model *and* prompt version, since a bad derive prompt can ship while the
+            derive model stays put.
 
     Returns a dict of the three `GENERATION_PROVENANCE_KEYS`. `generationParams` holds
     only flat scalars — it is written to Firestore as-is.
@@ -48,10 +58,14 @@ def build_generation_provenance(
     params: dict = {"mode": mode}
     if prompt_version:
         params["promptVersion"] = prompt_version
+    if prompt_variant:
+        params["promptVariant"] = prompt_variant
     if derive_model:
         params["deriveModelVersion"] = derive_model
         if derive_provider:
             params["deriveProvider"] = derive_provider
+        if derive_prompt_version:
+            params["derivePromptVersion"] = derive_prompt_version
 
     return {
         "provider": provider,

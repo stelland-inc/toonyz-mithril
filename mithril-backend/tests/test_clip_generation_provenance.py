@@ -32,13 +32,51 @@ def test_build_records_the_derive_call_when_it_ran():
     prov = build_generation_provenance(
         provider="gemini", model="gemini-2.5-pro", mode="template", prompt_version="v2",
         derive_provider="gemini", derive_model="gemini-2.5-flash",
+        derive_prompt_version="v3",
     )
     assert prov["generationParams"] == {
         "mode": "template",
         "promptVersion": "v2",
         "deriveModelVersion": "gemini-2.5-flash",
         "deriveProvider": "gemini",
+        "derivePromptVersion": "v3",
     }
+
+
+def test_build_ties_the_derive_prompt_version_to_the_derive_call():
+    """No derive call means no derive prompt version, even if one is passed — the fields
+    describe one call and must appear or vanish together."""
+    prov = build_generation_provenance(
+        provider="gemini", model="m", mode="trailer", derive_prompt_version="v3",
+    )
+    assert prov["generationParams"] == {"mode": "trailer"}
+
+
+def test_build_separates_the_ab_arms_by_variant():
+    """The A/B arms swap a block inside one template, so promptVersion is identical across
+    both and promptVariant is the only field that tells them apart."""
+    default = build_generation_provenance(
+        provider="gemini", model="m", mode="single", prompt_version="v7",
+        prompt_variant="default",
+    )
+    reference = build_generation_provenance(
+        provider="gemini", model="m", mode="single", prompt_version="v7",
+        prompt_variant="reference",
+    )
+
+    assert default["generationParams"]["promptVersion"] == reference["generationParams"]["promptVersion"]
+    assert default["generationParams"]["promptVariant"] == "default"
+    assert reference["generationParams"]["promptVariant"] == "reference"
+    assert default["generationParams"] != reference["generationParams"]
+
+
+def test_build_omits_the_variant_on_paths_that_have_no_lever():
+    """Template and trailer render their own prompts and never see `prompt_variant`.
+    Absent is the honest record — it is not the same claim as "default"."""
+    prov = build_generation_provenance(
+        provider="gemini", model="m", mode="template", prompt_version="v2",
+    )
+    assert "promptVariant" not in prov["generationParams"]
 
 
 def test_build_omits_the_derive_call_when_it_did_not_run():
@@ -103,7 +141,8 @@ def test_generation_params_are_flat_scalars():
     """The block is written to Firestore as-is, so nested containers would be a hazard."""
     prov = build_generation_provenance(
         provider="gemini", model="m", mode="batched", prompt_version="v1",
-        derive_provider="gemini", derive_model="flash",
+        prompt_variant="reference",
+        derive_provider="gemini", derive_model="flash", derive_prompt_version="v3",
     )
     assert all(
         isinstance(v, str) for v in prov["generationParams"].values()

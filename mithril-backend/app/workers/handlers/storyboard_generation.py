@@ -1568,6 +1568,10 @@ async def process_storyboard(
         # inherit another's identity — an unset mode is a bug, not a default.
         generation_mode: str | None = None
         generation_prompt_version: str | None = None
+        # Only the free-form paths take `prompt_variant`; template and trailer render their
+        # own prompts and ignore it. Recording it on those would name a lever that was
+        # never pulled, so it stays None there.
+        generation_prompt_variant: str | None = None
 
         if template:
             # Template-driven: one shot per slot, in order
@@ -1641,6 +1645,7 @@ async def process_storyboard(
             result = _merge_batch_results(batch_results)
             generation_mode = "batched"
             generation_prompt_version = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version
+            generation_prompt_variant = prompt_variant
             logger.info(f"[STORYBOARD] {job_id} - Merged: {len(result.get('scenes', []))} scenes total")
             validate_storyboard_output(result)
 
@@ -1680,6 +1685,7 @@ async def process_storyboard(
                 )
                 generation_mode = "single"
                 generation_prompt_version = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version
+                generation_prompt_variant = prompt_variant
 
             validate_storyboard_output(result)
             logger.info(f"[STORYBOARD] {job_id} - Generated {len(result.get('scenes', []))} scenes")
@@ -1742,7 +1748,9 @@ async def process_storyboard(
         # write, so the storyboard document and `job.storyboard_result` agree. A model
         # version that rolls mid-batch is then findable by query instead of by eye.
         # The derive identity is recorded only on the paths that actually make that second
-        # call — trailer mode never does, so claiming it there would be a lie.
+        # call — trailer mode never does, so claiming it there would be a lie. Its prompt
+        # version rides along with it: a bad derive prompt can ship while the derive model
+        # stays put, and then the model string alone finds nothing.
         if generation_mode:
             derives = settings.storyboard_two_stage_enabled and generation_mode != "trailer"
             stamped = attach_generation_provenance(result, build_generation_provenance(
@@ -1750,8 +1758,10 @@ async def process_storyboard(
                 model=settings.storyboard_llm_model,
                 mode=generation_mode,
                 prompt_version=generation_prompt_version,
+                prompt_variant=generation_prompt_variant,
                 derive_provider=settings.storyboard_derive_llm_provider if derives else None,
                 derive_model=settings.storyboard_derive_llm_model if derives else None,
+                derive_prompt_version=ACTIVE_STORYBOARD_DERIVE_PROMPT.version if derives else None,
             ))
             logger.info(
                 f"[STORYBOARD] {job_id} - Stamped generation provenance on {stamped} clip(s) "
