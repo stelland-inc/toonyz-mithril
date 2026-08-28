@@ -436,6 +436,16 @@ def _build_clip_spec_block(
         "",
     ]
 
+    # Beat-tagging contract, emitted once per prompt rather than once per scene — the
+    # shared paragraph is ~400 chars and a long episode carries 30 patterned scenes.
+    # Guarded so a run with no resolvable pattern renders byte-identically to before.
+    if any(
+        scene.get("clips") and get_pattern(scene.get("directionPatternId"))
+        for scene in adapted_scenes
+    ):
+        lines.append(DIRECTION_PATTERN_TAGGING_INSTRUCTION)
+        lines.append("")
+
     for scene_idx, scene in enumerate(adapted_scenes, 1):
         scene_title = scene.get("sceneTitle") or ""
         lines.append(f"Scene {scene_idx}: {scene_title}")
@@ -1879,12 +1889,31 @@ async def process_storyboard(
         }
 
 
-def build_direction_pattern_block(pattern_id: str | None) -> str:
-    """Build an advisory composition-guidance block for a Layer-1 direction pattern.
+DIRECTION_PATTERN_TAGGING_INSTRUCTION = """\
+**[DIRECTION GRAMMAR — BEAT TAGGING (Layer 1)]**
+Some scenes below carry a direction pattern: a named beat vocabulary describing how that
+scene discloses its information. For every clip in such a scene, set `patternBeat` to the
+beat name whose narrative function best matches that clip's content, and `patternBeatIndex`
+to that beat's 0-based ordinal in the scene's list.
 
-    Advisory, not a hard constraint (#811): the beat sequence is ordering guidance and
-    the scene's clip count — fixed upstream by stage 05 — wins. Rendered once per scene
-    by `_build_clip_spec_block`, which indents it into the scene body.
+This is labelling only. The clips are already written, ordered, and fixed — do not reorder,
+merge, split, or rewrite a clip to fit a beat. Beats may be skipped, and several clips may
+share one beat. A clip that matches no beat leaves both fields empty.
+"""
+
+
+def build_direction_pattern_block(pattern_id: str | None) -> str:
+    """Build the per-scene beat vocabulary for a Layer-1 direction pattern.
+
+    Labelling only. The beat sequence is *not* a lever on clip order at this stage: by the
+    time the storyboard runs, stage 05 has already fixed each scene's clips and their order,
+    and this prompt's translation mode forbids reordering, merging or splitting them. All
+    this block can do is let the model tag each fixed clip with its nearest beat, so
+    `patternBeat` reaches DirectionAnalysis, which does act on it.
+
+    The shared explanation lives once per prompt in `DIRECTION_PATTERN_TAGGING_INSTRUCTION`;
+    this returns only the scene-specific vocabulary. Rendered once per scene by
+    `_build_clip_spec_block`, which indents it into the scene body.
 
     Returns an empty string when no pattern is set or the id is unknown, so the
     prompt is byte-identical to the legacy path in that case.
@@ -1895,17 +1924,13 @@ def build_direction_pattern_block(pattern_id: str | None) -> str:
     if not pattern:
         return ""
     sequence_lines = "\n".join(
-        f"  {i + 1}. {beat}" for i, beat in enumerate(pattern["sequence"])
+        f"  {i}. {beat}" for i, beat in enumerate(pattern["sequence"])
     )
     return f"""
-**[DIRECTION GRAMMAR — COMPOSITION GUIDANCE (Layer 1)]**
-Pattern: {pattern['id']} "{pattern['patternName']}"
-Instruction: {pattern['mithrilUsage']}
-
-This scene's clips should follow this beat sequence, in order — regardless of source chronology:
+Direction pattern: {pattern['id']} "{pattern['patternName']}"
+Intent: {pattern['mithrilUsage']}
+Beats (tag `patternBeat` / `patternBeatIndex` per clip; labelling only, do not reorder):
 {sequence_lines}
-
-This is ordering guidance, not a clip count. The scene's clip count is fixed elsewhere and wins — distribute these beats across however many clips the scene has, folding multiple beats into one clip where needed. Tag each clip's `patternBeat` with the beat name (or names, if folded) closest to its content, and `patternBeatIndex` with the 0-based ordinal of the first beat it covers.
 """
 
 
