@@ -33,6 +33,16 @@ def _get_redis() -> aioredis.Redis:
     return _redis_pool
 
 
+def get_redis() -> aioredis.Redis:
+    """Public handle on the shared async Redis pool.
+
+    Exposed so other modules that need a small piece of cross-worker
+    coordination (e.g. the TTS prewarm lock in `app.core.dialogue_mux`) reuse
+    this pool instead of opening a second one against the same Redis.
+    """
+    return _get_redis()
+
+
 # ---------------------------------------------------------------------------
 # Provider-specific configuration
 # ---------------------------------------------------------------------------
@@ -54,6 +64,13 @@ PROVIDER_RATE_CONFIGS: dict[str, dict] = {
     # the same Gemini project quota and fire together during batch generation.
     "gemini": {
         "max_concurrent": 6,
+        "cooldown_seconds": 0,
+    },
+    # Creator tier allows 5 concurrent TTS requests; ELEVENLABS_MAX_CONCURRENT
+    # keeps it env-driven so a tier upgrade needs no code change. This is the
+    # whole-account cap, so it is shared across every process (API + workers).
+    "elevenlabs": {
+        "max_concurrent": get_settings().elevenlabs_max_concurrent,
         "cooldown_seconds": 0,
     },
 }

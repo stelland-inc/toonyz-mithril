@@ -20,6 +20,8 @@ from app.config import get_settings
 from app.core.judge_rollup import rollup_judge_verdicts
 from app.core.qa_rollup import rollup_qa_reports
 from app.models.job import (
+    AudioEmbedJobSubmitRequest,
+    AudioExportJobSubmitRequest,
     BgJobSubmitRequest,
     CharacterLabelingJobSubmitRequest,
     IdConverterBatchJobSubmitRequest,
@@ -206,6 +208,12 @@ class JobQueueService:
             batch_id=batch_id,
             correlation_id=request.correlation_id or current_correlation_id(),
             is_trailer_mode=request.is_trailer_mode,
+            # #799 re-voice inputs. Persisted unconditionally; the worker decides
+            # whether to act on them based on the seedance_revoice_enabled gate,
+            # so flipping the gate does not require resubmitting clips.
+            revoice_dialogue=request.revoice_dialogue,
+            revoice_voice_id=request.revoice_voice_id,
+            revoice_dialogue_hash=request.revoice_dialogue_hash,
         )
 
         # Store in Firestore
@@ -2189,6 +2197,124 @@ class JobQueueService:
         logger.info(
             f"Created video assemble job {job_id} for project {request.project_id} "
             f"restyle_count={len(request.restyle_job_ids)}"
+        )
+        return job
+
+    async def create_audio_export_job(
+        self,
+        request: AudioExportJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new audio export job in the queue.
+
+        Args:
+            request: AudioExportJobSubmitRequest
+            user_id: ID of the user creating the job
+
+        Returns:
+            Created JobDocument
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.AUDIO_EXPORT,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="elevenlabs",
+            prompt="",
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            # Audio export-specific fields
+            audio_export_clips=[c.model_dump() for c in request.clips],
+            audio_export_completed_count=0,
+            max_retries=1,
+            correlation_id=current_correlation_id(),
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(
+            f"Created audio export job {job_id} for project {request.project_id} "
+            f"clip_count={len(request.clips)}"
+        )
+        return job
+
+    async def update_audio_export_job(
+        self,
+        job_id: str,
+        *,
+        completed_count: int | None = None,
+        audio_export_url: str | None = None,
+        progress: float | None = None,
+    ) -> None:
+        """Update audio export progress fields on a job document."""
+        updates: dict[str, Any] = {}
+        if completed_count is not None:
+            updates["audio_export_completed_count"] = completed_count
+        if audio_export_url is not None:
+            updates["audio_export_url"] = audio_export_url
+        if progress is not None:
+            updates["progress"] = progress
+        if updates:
+            await self.update_job(job_id, **updates)
+
+    async def create_audio_embed_job(
+        self,
+        request: AudioEmbedJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new single-clip audio embed job in the queue (#801).
+
+        Args:
+            request: AudioEmbedJobSubmitRequest
+            user_id: ID of the user creating the job
+
+        Returns:
+            Created JobDocument
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.AUDIO_EMBED,
+            project_id=request.project_id,
+            scene_index=request.scene_index,
+            clip_index=request.clip_index,
+            provider_id="elevenlabs",
+            prompt="",
+            aspect_ratio="16:9",
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            # Audio embed-specific fields
+            audio_embed_scene_index=request.scene_index,
+            audio_embed_clip_index=request.clip_index,
+            audio_embed_variant=request.variant,
+            audio_embed_video_s3_file_name=request.video_s3_file_name,
+            audio_embed_dialogue=request.dialogue,
+            audio_embed_voice_id=request.voice_id,
+            audio_embed_dialogue_hash=request.dialogue_hash,
+            audio_embed_cached_audio_s3_key=request.cached_audio_s3_key,
+            audio_embed_prewarm_only=request.prewarm_only,
+            max_retries=1,
+            correlation_id=current_correlation_id(),
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(
+            f"Created audio embed job {job_id} for project {request.project_id} "
+            f"scene={request.scene_index} clip={request.clip_index} "
+            f"variant={request.variant}"
         )
         return job
 

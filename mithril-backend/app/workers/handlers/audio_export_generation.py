@@ -1,0 +1,201 @@
+"""Audio export handler — ElevenLabs TTS + ffmpeg mux + zip (#795).
+
+Moved off the blocking Next.js route (`/api/audio/export-with-audio`), which
+ran the whole multi-clip pipeline inside one 300s request. One job document per
+export click; progress is written to Firestore after each clip.
+"""
+
+import asyncio
+import logging
+import os
+import shutil
+import tempfile
+import zipfile
+
+from app.config import get_settings
+from app.core.dialogue import spoken_text
+from app.core.dialogue_mux import (
+    download_s3_object as _download_s3_object,
+    record_tts_credit as _record_tts_credit,
+    run_ffmpeg as _run_ffmpeg,
+    synthesize_and_mux,
+)
+from app.core.errors import classify_exception
+from app.models.job import JobStatus
+from app.observability import bind_job_context
+from app.services.firestore import get_job_queue_service
+from app.services.s3 import upload_video
+
+logger = logging.getLogger(__name__)
+settings = get_settings()
+
+
+class CancellationRequested(Exception):
+    """Raised when job cancellation is detected."""
+
+    pass
+
+
+async def _check_cancellation(job_id: str) -> None:
+    """Check if cancellation has been requested for a job."""
+    svc = get_job_queue_service()
+    job = await svc.get_job(job_id)
+    if job and job.cancellation_requested:
+        logger.info(f"[AUDIO-EXPORT-HANDLER] Cancellation detected for job {job_id}")
+        raise CancellationRequested(f"Job {job_id} was cancelled by user")
+
+
+async def process_audio_export_generation(
+    job_id: str,
+    worker_id: str,
+    api_key: str | None = None,
+) -> dict:
+    """
+    Export a project's clips as a zip, muxing synthesized dialogue where present.
+
+    Steps:
+    1. GENERATING: per clip — TTS, ffmpeg mux, stage the mp4 (progress per clip)
+    2. UPLOADING → COMPLETED: zip the staged clips, upload, write audio_export_url
+    """
+    svc = get_job_queue_service()
+    tmpdir = tempfile.mkdtemp(prefix="audio_export_")
+
+    logger.info(
+        f"[AUDIO-EXPORT-HANDLER] ========== Starting audio export job {job_id} =========="
+    )
+
+    try:
+        await svc.update_job(job_id, worker_id=worker_id)
+
+        job = await svc.get_job(job_id)
+        if not job:
+            raise RuntimeError(f"Job {job_id} not found")
+
+        bind_job_context(job)
+        clips = job.audio_export_clips or []
+        if not clips:
+            raise ValueError("audio_export job has no clips")
+
+        project_id = job.project_id
+        tts_key = api_key or settings.elevenlabs_api_key
+
+        await svc.update_job_status(job_id, JobStatus.GENERATING, progress=0.05)
+
+        staged_dir = os.path.join(tmpdir, "staged")
+        os.makedirs(staged_dir, exist_ok=True)
+
+        staged: list[tuple[str, str]] = []  # (archive_name, local_path)
+        completed = 0
+
+        for i, clip in enumerate(clips):
+            await _check_cancellation(job_id)
+
+            scene_index = int(clip.get("sceneIndex", 0))
+            clip_index = int(clip.get("clipIndex", 0))
+            video_key = clip.get("videoS3FileName") or ""
+            # Speaker id and acting note are metadata — synthesizing them made
+            # the voice read the tags out loud.
+            dialogue = spoken_text(clip.get("dialogue") or "")
+            voice_id = clip.get("voiceId") or ""
+
+            if not video_key:
+                logger.warning(
+                    f"[AUDIO-EXPORT-HANDLER] {job_id}: clip "
+                    f"s{scene_index}c{clip_index} has no video, skipping"
+                )
+                continue
+
+            video_path = os.path.join(tmpdir, f"video_{i:03d}.mp4")
+            await _download_s3_object(video_key, video_path)
+            output_path = os.path.join(staged_dir, f"out_{i:03d}.mp4")
+
+            if dialogue and voice_id and tts_key:
+                try:
+                    await synthesize_and_mux(
+                        video_path=video_path,
+                        output_path=output_path,
+                        dialogue=dialogue,
+                        voice_id=voice_id,
+                        tts_key=tts_key,
+                        tmpdir=tmpdir,
+                        label=f"s{scene_index}c{clip_index}_{i:03d}",
+                    )
+                    await _record_tts_credit(job, len(dialogue))
+                except Exception as exc:
+                    # A single clip's TTS/mux failure must not sink the export —
+                    # the original video ships instead, same as the old route.
+                    logger.warning(
+                        f"[AUDIO-EXPORT-HANDLER] {job_id}: TTS/mux failed for "
+                        f"s{scene_index}c{clip_index}, falling back to original: {exc}"
+                    )
+                    shutil.copy2(video_path, output_path)
+            else:
+                shutil.copy2(video_path, output_path)
+
+            staged.append(
+                (f"scene_{scene_index + 1}_clip_{clip_index + 1}.mp4", output_path)
+            )
+            completed += 1
+
+            progress = 0.05 + (i + 1) / len(clips) * 0.8
+            await svc.update_job_status(job_id, JobStatus.GENERATING, progress=progress)
+            await svc.update_audio_export_job(job_id, completed_count=completed)
+
+        await _check_cancellation(job_id)
+
+        if not staged:
+            raise ValueError("No clips could be exported")
+
+        await svc.update_job_status(job_id, JobStatus.UPLOADING, progress=0.9)
+
+        zip_path = os.path.join(tmpdir, f"{project_id}_audio_export.zip")
+
+        def _write_zip() -> bytes:
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as zf:
+                for archive_name, local_path in staged:
+                    zf.write(local_path, arcname=archive_name)
+            with open(zip_path, "rb") as f:
+                return f.read()
+
+        zip_bytes = await asyncio.to_thread(_write_zip)
+
+        s3_key = f"projects/{project_id}/audio-export/{job_id}.zip"
+        cloudfront_url = await upload_video(zip_bytes, s3_key, "application/zip")
+
+        await svc.update_job_status(
+            job_id,
+            JobStatus.COMPLETED,
+            progress=1.0,
+            audio_export_url=cloudfront_url,
+            audio_export_completed_count=completed,
+        )
+
+        logger.info(
+            f"[AUDIO-EXPORT-HANDLER] {job_id}: completed {completed}/{len(clips)} "
+            f"clips → {cloudfront_url}"
+        )
+        return {
+            "job_id": job_id,
+            "status": "completed",
+            "audio_export_url": cloudfront_url,
+        }
+
+    except CancellationRequested:
+        logger.info(f"[AUDIO-EXPORT-HANDLER] {job_id} - Job was cancelled")
+        await svc.update_job_status(job_id, JobStatus.CANCELLED, progress=0.0)
+        return {"job_id": job_id, "status": "cancelled"}
+
+    except Exception as exc:
+        logger.exception(f"[AUDIO-EXPORT-HANDLER] {job_id}: failed — {exc}")
+        err = classify_exception(exc)
+        await svc.update_job_status(
+            job_id,
+            JobStatus.FAILED,
+            error_code=err.code.value,
+            error_message=err.message,
+            error_retryable=err.retryable,
+        )
+        return {"job_id": job_id, "status": "failed", "error": str(exc)}
+
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)

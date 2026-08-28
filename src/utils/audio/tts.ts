@@ -10,15 +10,15 @@ export interface TtsResult {
 }
 
 /**
- * Synthesize dialogue text to MP3 via OpenAI TTS and upload to S3.
+ * Synthesize dialogue text to MP3 via ElevenLabs TTS and upload to S3.
  * Returns the S3 file name and a CloudFront URL.
  *
  * @param text        - Dialogue text to synthesize
- * @param voiceId     - OpenAI voice ID (alloy, echo, fable, onyx, nova, shimmer)
+ * @param voiceId     - ElevenLabs voice ID
  * @param projectId   - Project ID (used as S3 path prefix)
  * @param sceneIndex  - Scene index (used in S3 key)
  * @param clipIndex   - Clip index (used in S3 key)
- * @param apiKey      - OpenAI API key (falls back to SORA_API_KEY env var)
+ * @param apiKey      - ElevenLabs API key (falls back to ELEVENLABS_API_KEY env var)
  */
 export async function synthesizeDialogue(
   text: string,
@@ -28,27 +28,29 @@ export async function synthesizeDialogue(
   clipIndex: number,
   apiKey?: string
 ): Promise<TtsResult> {
-  const key = apiKey ?? process.env.SORA_API_KEY;
+  const key = apiKey ?? process.env.ELEVENLABS_API_KEY;
   if (!key) {
-    throw new Error('No OpenAI API key available for TTS synthesis');
+    throw new Error('No ElevenLabs API key available for TTS synthesis');
   }
 
-  const ttsRes = await fetch('https://api.openai.com/v1/audio/speech', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${key}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: 'tts-1',
-      input: text,
-      voice: voiceId,
-    }),
-  });
+  const ttsRes = await fetch(
+    `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`,
+    {
+      method: 'POST',
+      headers: {
+        'xi-api-key': key,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        text,
+        model_id: 'eleven_multilingual_v2',
+      }),
+    }
+  );
 
   if (!ttsRes.ok) {
     const errText = await ttsRes.text();
-    throw new Error(`OpenAI TTS error ${ttsRes.status}: ${errText}`);
+    throw new Error(`ElevenLabs TTS error ${ttsRes.status}: ${errText}`);
   }
 
   const audioBuffer = Buffer.from(await ttsRes.arrayBuffer());

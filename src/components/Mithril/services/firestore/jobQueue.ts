@@ -13,7 +13,7 @@ import type { AdaptedClip, DirectionAnalysis, RagReference, EvalScoreDoc } from 
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
  */
-export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'character_labeling' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'video_inpaint' | 'krea_style_converter' | 'modelslab_style_converter' | 'story_adaptation' | 'direction_analysis' | 'webtoon_bubble_detect' | 'webtoon_panel' | 'video_splitter' | 'video_restyle' | 'video_assemble';
+export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'character_labeling' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'video_inpaint' | 'krea_style_converter' | 'modelslab_style_converter' | 'story_adaptation' | 'direction_analysis' | 'webtoon_bubble_detect' | 'webtoon_panel' | 'video_splitter' | 'video_restyle' | 'video_assemble' | 'audio_export' | 'audio_embed';
 
 /**
  * Job status from the orchestrator
@@ -50,6 +50,9 @@ export interface JobQueueDocument {
   video_url?: string;  // Video result
   result_image_url?: string;  // Image result (named differently to avoid confusion with source image_url)
   s3_file_name?: string;
+  // #799: true when the video was generated already speaking its dialogue via
+  // Seedance reference_audio, so the audio-embed mux must be skipped for it.
+  revoice_applied?: boolean;
   error_code?: string;
   error_message?: string;
   error_retryable?: boolean;
@@ -215,6 +218,16 @@ export interface JobQueueDocument {
   // Video Assemble-specific fields
   assembled_video_url?: string;
   restyle_job_ids?: string[];
+  // Audio Export-specific fields
+  audio_export_url?: string;      // Final zip of dialogue-muxed clips (set on completion)
+  // Audio Embed-specific fields (single-clip auto-embed, #801)
+  audio_embed_scene_index?: number;
+  audio_embed_clip_index?: number;
+  audio_embed_variant?: 'A' | 'B' | 'C' | 'D';
+  audio_embed_muxed_s3_file_name?: string;
+  audio_embed_result_audio_s3_key?: string;
+  audio_embed_dialogue_hash?: string;
+  audio_embed_cache_hit?: boolean;
   // Story Adaptation-specific fields
   story_adaptation_result?: {
     adaptedScenes: Array<{
@@ -395,6 +408,9 @@ export function mapJobToClipUpdate(job: JobQueueDocument) {
     error: job.error_message,
     providerId: job.provider_id,
     progress: job.progress,
+    // #799: set by the worker when the clip was generated already speaking its
+    // dialogue, which means the audio-embed mux must be skipped for it.
+    revoiceApplied: job.revoice_applied ?? false,
   };
 }
 

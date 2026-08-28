@@ -1434,6 +1434,8 @@ export const TRANSLATIONS = {
   trailer_directing_style: { ko: "연출 스타일", en: "Directing Style" },
   trailer_style_none: { ko: "스타일: 없음", en: "Style: None" },
   trailer_aspect_ratio: { ko: "화면 비율", en: "Aspect Ratio" },
+  trailer_dialogue_language: { ko: "대사 음성 언어", en: "Dialogue Audio Language" },
+  trailer_dialogue_language_hint: { ko: "이미 생성된 클립의 음성은 바뀌지 않습니다", en: "Already-generated clips keep their existing audio" },
   trailer_export: { ko: "내보내기", en: "Export" },
   trailer_import_images_csv: { ko: "이미지 / CSV 불러오기", en: "Import Images / CSV" },
   trailer_variant_images: { ko: "베리에이션 이미지", en: "Variant Images" },

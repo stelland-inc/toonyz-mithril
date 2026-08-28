@@ -55,6 +55,19 @@ export interface WebnovelTrailerFrame extends CsvFrame {
   s3FileNameB?: string | null;
   s3FileNameC?: string | null;
   s3FileNameD?: string | null;
+  // Dialogue-audio embed fields (#801)
+  dialogueAudioHashA?: string | null;
+  dialogueAudioHashB?: string | null;
+  dialogueAudioHashC?: string | null;
+  dialogueAudioHashD?: string | null;
+  dialogueAudioS3KeyA?: string | null;
+  dialogueAudioS3KeyB?: string | null;
+  dialogueAudioS3KeyC?: string | null;
+  dialogueAudioS3KeyD?: string | null;
+  silentS3FileNameA?: string | null;
+  silentS3FileNameB?: string | null;
+  silentS3FileNameC?: string | null;
+  silentS3FileNameD?: string | null;
   // Provider-specific video prompts
   soraPrompt?: string;
   veoPromptOverride?: string;  // Veo-specific (overrides generic veoPrompt for Veo)

@@ -1,0 +1,126 @@
+"""Single-clip TTS preview endpoint.
+
+Moved off the Next.js route `/api/audio/tts/synthesize`, which called ElevenLabs
+directly and therefore bypassed both the account-wide concurrency cap and credit
+recording. Preview is a seconds-long operation, so it stays a synchronous request
+rather than a job type — only the export path needs the queue.
+"""
+
+import hashlib
+import logging
+
+from fastapi import APIRouter, HTTPException, status
+
+from app.api.deps import AuthenticatedUser
+from app.config import get_settings
+from app.core.dialogue import parse_dialogue
+from app.models.job import AudioTtsPreviewRequest, AudioTtsPreviewResponse
+from app.services.s3 import upload_video
+from app.services.tts import synthesize_dialogue
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/audio-tts", tags=["audio-tts"])
+
+# Preview usage is recorded under its own job_type so dashboards can separate
+# voice auditioning from shipped exports; there is no job document to attach to.
+PREVIEW_JOB_TYPE = "audio_tts_preview"
+
+MAX_PREVIEW_CHARS = 5000
+
+
+@router.post("/preview", response_model=AudioTtsPreviewResponse)
+async def preview_dialogue_tts(
+    request: AudioTtsPreviewRequest,
+    user: AuthenticatedUser,
+) -> AudioTtsPreviewResponse:
+    """Synthesize one clip's dialogue, upload it, and record the credit spend."""
+    settings = get_settings()
+
+    text = request.text.strip()
+    if not text or not request.voice_id or not request.project_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="project_id, text, and voice_id are required",
+        )
+
+    if len(text) > MAX_PREVIEW_CHARS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"text exceeds the {MAX_PREVIEW_CHARS} character preview limit",
+        )
+
+    api_key = request.api_key or settings.elevenlabs_api_key
+    if not api_key:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No ElevenLabs API key available for TTS synthesis",
+        )
+
+    # Strip the speaker id and acting note — they are metadata, and sending them
+    # verbatim made the voice read "C_YOON_TAESEOB_PRESENT [속삭이며]:" out loud.
+    parsed = parse_dialogue(text)
+    spoken = parsed.text
+
+    try:
+        audio_bytes = await synthesize_dialogue(spoken, request.voice_id, api_key)
+    except RuntimeError as exc:
+        logger.warning(
+            f"[AUDIO-TTS-PREVIEW] Synthesis failed for project "
+            f"{request.project_id} s{request.scene_index}c{request.clip_index}: {exc}"
+        )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)
+        ) from exc
+
+    # The key covers voice AND a hash of the text, so re-previewing the same clip
+    # with a different voice, a different dialogue language, or edited text writes
+    # a new object rather than overwriting one CloudFront has already cached.
+    # Keying on voice alone silently served the previously cached audio.
+    text_digest = hashlib.sha256(spoken.encode("utf-8")).hexdigest()[:12]
+    s3_file_name = (
+        f"projects/{request.project_id}/audio/preview/"
+        f"s{request.scene_index}_c{request.clip_index}_"
+        f"{request.voice_id}_{text_digest}.mp3"
+    )
+    audio_url = await upload_video(audio_bytes, s3_file_name, "audio/mpeg")
+
+    await _record_preview_credit(
+        user_id=user.uid,
+        project_id=request.project_id,
+        character_count=len(spoken),
+    )
+
+    logger.info(
+        f"[AUDIO-TTS-PREVIEW] user={user.uid} project={request.project_id} "
+        f"s{request.scene_index}c{request.clip_index} chars={len(spoken)}"
+    )
+
+    return AudioTtsPreviewResponse(
+        s3_file_name=s3_file_name,
+        audio_url=audio_url,
+        character_count=len(spoken),
+    )
+
+
+async def _record_preview_credit(
+    user_id: str, project_id: str, character_count: int
+) -> None:
+    """Record preview spend. Never fails the request — the audio already exists."""
+    try:
+        from app.services.credits import get_credits_service, get_tts_cost
+
+        await get_credits_service().record_credit(
+            user_id=user_id,
+            project_id=project_id,
+            job_id="",
+            job_type=PREVIEW_JOB_TYPE,
+            provider_id="elevenlabs",
+            cost_usd=get_tts_cost(character_count),
+            update_job_doc=False,
+        )
+    except Exception:
+        logger.warning(
+            f"Failed to record TTS preview credit for project {project_id}",
+            exc_info=True,
+        )
