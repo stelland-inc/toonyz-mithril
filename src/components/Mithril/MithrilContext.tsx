@@ -313,6 +313,9 @@ interface MithrilContextProps {
   /** Resolves to the document as written (backfilled `sceneUid`s, frozen `originalScenes`),
    *  or null when the save was skipped or failed. */
   saveStoryAdaptationResult: (data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>) => Promise<StoryAdaptationDocument | null>;
+  /** Put an already-persisted part document into state without writing it back. Used when
+   *  a completed job turns out to be the one Firestore already holds. */
+  adoptStoryAdaptationPart: (partIndex: number, doc: StoryAdaptationDocument) => void;
   clearStoryAdaptation: (partIndex?: number) => Promise<void>;
   setStoryAdaptationGenerating: (isGenerating: boolean, error?: string | null) => void;
   setStoryAdaptationActivePartIndex: (partIndex: number) => void;
@@ -1175,6 +1178,20 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       return null;
     }
   }, [currentProjectId, storyAdaptation.activePartIndex]);
+
+  /** State-only counterpart to `saveStoryAdaptationResult`: adopt a document Firestore
+   *  already holds. The backend handler writes the part doc before flipping the job to
+   *  `completed`, so the frontend has nothing to write on that path — but it still has to
+   *  leave the generating state and show the result. */
+  const adoptStoryAdaptationPart = useCallback((partIndex: number, doc: StoryAdaptationDocument) => {
+    setStoryAdaptation(prev => ({
+      ...prev,
+      result: prev.activePartIndex === partIndex ? doc : prev.result,
+      parts: { ...prev.parts, [partIndex]: doc },
+      isGenerating: false,
+      error: null,
+    }));
+  }, []);
 
   const clearStoryAdaptation = useCallback(async (partIndex?: number) => {
     const targetPartIndex = partIndex ?? storyAdaptation.activePartIndex;
@@ -2555,6 +2572,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         // Story Adaptation (Stage 4a)
         storyAdaptation,
         saveStoryAdaptationResult,
+        adoptStoryAdaptationPart,
         clearStoryAdaptation,
         setStoryAdaptationGenerating,
         setStoryAdaptationActivePartIndex,

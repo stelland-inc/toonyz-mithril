@@ -67,6 +67,21 @@ export async function getStoryAdaptations(
   };
 }
 
+/** One part's document, or null when it has never been written.
+ *
+ *  Reads the part directly rather than going through `getStoryAdaptations`, which fetches
+ *  every part and falls back to the legacy root document. Callers that need to know what a
+ *  single part currently holds — the replay guard in `StoryAdaptation/utils/jobReplay.ts`
+ *  — must not have a legacy root doc stand in for a part that does not exist. */
+export async function getStoryAdaptationPart(
+  projectId: string,
+  partIndex: number
+): Promise<StoryAdaptationDocument | null> {
+  const docSnap = await getDoc(getPartRef(projectId, partIndex));
+  if (!docSnap.exists()) return null;
+  return docSnap.data() as StoryAdaptationDocument;
+}
+
 /** Firestore's setDoc rejects any field whose value is literally `undefined`.
  *  Callers frequently pass optional fields (ragReferences, ragSkipped,
  *  directionValidation) as undefined, so drop those keys before writing. */
