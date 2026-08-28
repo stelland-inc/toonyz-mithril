@@ -211,6 +211,9 @@ export function useStoryboardSubscription({
                     accumulatedTime: clip.accumulatedTime || "",
                     trailerScriptKo: clip.trailerScriptKo || "",
                     trailerScriptEn: clip.trailerScriptEn || "",
+                    patternBeat: clip.patternBeat ?? null,
+                    patternBeatIndex: clip.patternBeatIndex ?? null,
+                    directionRuleIds: clip.directionRuleIds ?? null,
                   });
                 }
               }
@@ -268,6 +271,9 @@ export function useStoryboardSubscription({
                     accumulatedTime: clip.accumulatedTime || "",
                     trailerScriptKo: clip.trailerScriptKo || "",
                     trailerScriptEn: clip.trailerScriptEn || "",
+                    patternBeat: clip.patternBeat ?? null,
+                    patternBeatIndex: clip.patternBeatIndex ?? null,
+                    directionRuleIds: clip.directionRuleIds ?? null,
                   });
                 }
               }

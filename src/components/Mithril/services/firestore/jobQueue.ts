@@ -1742,6 +1742,10 @@ export interface StoryboardScene {
     trailerScriptKo?: string;
     trailerScriptEn?: string;
     directionAnalysis?: DirectionAnalysis;
+    // Direction grammar Layer 1 (#813 3/3).
+    patternBeat?: string;
+    patternBeatIndex?: number;
+    directionRuleIds?: string[];
   }>;
 }
 

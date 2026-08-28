@@ -1219,6 +1219,7 @@ class StoryboardClip(BaseModel):
     storyGroupSize: int | None = None
     patternBeat: str | None = None        # e.g. 'consequence_shown_first'
     patternBeatIndex: int | None = None   # ordinal within the scene's sequence
+    directionRuleIds: list[str] | None = None  # e.g. ['S-04'] — rule trace (#813 3/3)
     cameraComposition: dict | None = None  # Structured per-panel camera composition (I2V)
 
 

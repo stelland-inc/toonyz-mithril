@@ -2266,8 +2266,34 @@ async def _generate_storyboard_with_gemini(
         derive_usage = await _derive_clip_variants(result, job, api_key)
         usage_metadata = _merge_usage(usage_metadata, derive_usage)
     _postprocess_storyboard_result(result)
+    if is_v2:
+        _attach_direction_rule_trace(result, adapted_scenes_list)
     result["_exactClipCount"] = exact_clip_count
     return result, usage_metadata
+
+
+def _attach_direction_rule_trace(result: dict, adapted_scenes: list[dict]) -> None:
+    """Stamp `directionRuleIds` onto every clip the model tagged with a `patternBeat`
+    (#813 3/3) — the record of which Layer-1 rule produced that shot.
+
+    Joined by position — (sceneIndex, clipIndex) — the same deterministic join
+    `_derive_clip_variants` uses for imagePrompt/backgroundId variants: clip count and
+    order are already locked by `exact_clip_count` and translation mode forbids
+    reordering, so position is reliable. The model is not asked to echo the pattern id
+    back — it is not a trustworthy id carrier.
+
+    A clip whose scene has no resolvable pattern, or which the model left untagged,
+    is unchanged.
+    """
+    result_scenes = result.get("scenes", [])
+    for scene_idx, scene in enumerate(result_scenes):
+        adapted_scene = adapted_scenes[scene_idx] if scene_idx < len(adapted_scenes) else None
+        pattern_id = adapted_scene.get("directionPatternId") if adapted_scene else None
+        if not pattern_id or not get_pattern(pattern_id):
+            continue
+        for clip in scene.get("clips", []):
+            if clip.get("patternBeat"):
+                clip["directionRuleIds"] = [pattern_id]
 
 
 def _postprocess_storyboard_result(result: dict) -> None:

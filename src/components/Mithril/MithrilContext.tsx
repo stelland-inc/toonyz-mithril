@@ -1625,6 +1625,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
               accumulatedTime: clip.accumulatedTime || "",
               trailerScriptKo: clip.trailerScriptKo || "",
               trailerScriptEn: clip.trailerScriptEn || "",
+              patternBeat: clip.patternBeat ?? null,
+              patternBeatIndex: clip.patternBeatIndex ?? null,
+              directionRuleIds: clip.directionRuleIds ?? null,
             });
           }
         }

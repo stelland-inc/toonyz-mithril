@@ -584,6 +584,9 @@ export async function savePartClip(
     trailerScriptEn: input.trailerScriptEn ?? null,
     imageRef: input.imageRef ?? '',
     selectedBgId: input.selectedBgId ?? null,
+    patternBeat: input.patternBeat ?? null,
+    patternBeatIndex: input.patternBeatIndex ?? null,
+    directionRuleIds: input.directionRuleIds ?? null,
   });
 }
 

@@ -1179,6 +1179,12 @@ export interface ClipDocument {
   // Korean source text for translate-on-save prompt fields, keyed by field
   // name (#803). English stays canonical; this holds what the director typed.
   promptSourceKo?: Record<string, string>;
+  // Direction grammar Layer 1 (#813 3/3) — beat tag from the storyboard model, joined
+  // by position to the scene's directionPatternId, plus the rule trace itself. Nullable
+  // (not just optional) to match how the write path stores an absent tag.
+  patternBeat?: string | null;
+  patternBeatIndex?: number | null;
+  directionRuleIds?: string[] | null;
 }
 
 // ============================================
@@ -1513,6 +1519,9 @@ export interface SaveClipInput {
   selectedBgId?: string | null;
   directionAnalysis?: DirectionAnalysis;
   promptSourceKo?: Record<string, string>;
+  patternBeat?: string | null;
+  patternBeatIndex?: number | null;
+  directionRuleIds?: string[] | null;
 }
 
 export interface UpdateClipInput {
