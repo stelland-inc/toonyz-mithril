@@ -414,6 +414,130 @@ describe('saveStoryAdaptation — backend-derived carry-forward', () => {
     expect(written.targetDurationSeconds).toBe(90);
     expect(written).not.toHaveProperty('shotPlan');
   });
+
+  describe('clip granularity (#810)', () => {
+    /** Two scenes, the first holding three identified clips — the shape a clip edit in the
+     *  scene-detail panel operates on. */
+    function docWithClips() {
+      return {
+        ...generatedDoc(),
+        adaptedScenes: [
+          scene({
+            sceneUid: 'u1',
+            clips: [
+              clip({ clipIndex: 0, clipUid: 'c-a' }),
+              clip({ clipIndex: 1, clipUid: 'c-b' }),
+              clip({ clipIndex: 2, clipUid: 'c-c' }),
+            ],
+          }),
+          scene({ sceneUid: 'u2' }),
+        ],
+      };
+    }
+
+    /** Every scene uid intact — only the clip array inside scene 0 differs. */
+    function editClips(clips: AdaptedClip[]) {
+      return editInput([scene({ sceneUid: 'u1', clips }), scene({ sceneUid: 'u2' })]);
+    }
+
+    it('drops the five when a clip is deleted inside an otherwise untouched scene', async () => {
+      existingDoc(docWithClips());
+      await saveStoryAdaptation(
+        'p1',
+        editClips([clip({ clipUid: 'c-a' }), clip({ clipUid: 'c-c' })])
+      );
+
+      const written = writtenPartDoc();
+      expect(written).not.toHaveProperty('shotPlan');
+      expect(written).not.toHaveProperty('episodeVideoScript');
+      expect(written).not.toHaveProperty('totalClipCount');
+      expect(written).not.toHaveProperty('totalDurationSeconds');
+      expect(written).not.toHaveProperty('budgetOvershoot');
+    });
+
+    it('drops the five when a clip is added', async () => {
+      existingDoc(docWithClips());
+      await saveStoryAdaptation(
+        'p1',
+        editClips([
+          clip({ clipUid: 'c-a' }),
+          clip({ clipUid: 'c-b' }),
+          clip({ clipUid: 'c-c' }),
+          clip(),
+        ])
+      );
+
+      expect(writtenPartDoc()).not.toHaveProperty('shotPlan');
+    });
+
+    it('drops the five when clips are reordered', async () => {
+      existingDoc(docWithClips());
+      await saveStoryAdaptation(
+        'p1',
+        editClips([
+          clip({ clipUid: 'c-c' }),
+          clip({ clipUid: 'c-b' }),
+          clip({ clipUid: 'c-a' }),
+        ])
+      );
+
+      expect(writtenPartDoc()).not.toHaveProperty('shotPlan');
+    });
+
+    it('keeps them when only a clip’s content changed', async () => {
+      existingDoc(docWithClips());
+      await saveStoryAdaptation(
+        'p1',
+        editClips([
+          clip({ clipUid: 'c-a', action: 'rewritten' }),
+          clip({ clipUid: 'c-b' }),
+          clip({ clipUid: 'c-c' }),
+        ])
+      );
+
+      const written = writtenPartDoc();
+      expect(written.shotPlan).toEqual(shotPlan);
+      expect(written.totalClipCount).toBe(7);
+    });
+
+    it('keeps settings even when a clip sequence changed', async () => {
+      existingDoc(docWithClips());
+      await saveStoryAdaptation('p1', editClips([clip({ clipUid: 'c-a' })]));
+
+      expect(writtenPartDoc().targetDurationSeconds).toBe(90);
+    });
+
+    it('carries on a content edit of a legacy doc whose clips have no clipUid', async () => {
+      existingDoc({
+        ...generatedDoc(),
+        adaptedScenes: [
+          scene({ sceneUid: 'u1', clips: [clip({ clipIndex: 0 }), clip({ clipIndex: 1 })] }),
+          scene({ sceneUid: 'u2' }),
+        ],
+      });
+      await saveStoryAdaptation(
+        'p1',
+        editClips([clip({ clipIndex: 0, action: 'edited' }), clip({ clipIndex: 1 })])
+      );
+
+      const written = writtenPartDoc();
+      expect(written.shotPlan).toEqual(shotPlan);
+      expect(written.totalClipCount).toBe(7);
+    });
+
+    it('still drops on a legacy doc when the clip count changes', async () => {
+      existingDoc({
+        ...generatedDoc(),
+        adaptedScenes: [
+          scene({ sceneUid: 'u1', clips: [clip({ clipIndex: 0 }), clip({ clipIndex: 1 })] }),
+          scene({ sceneUid: 'u2' }),
+        ],
+      });
+      await saveStoryAdaptation('p1', editClips([clip({ clipIndex: 0 })]));
+
+      expect(writtenPartDoc()).not.toHaveProperty('shotPlan');
+    });
+  });
 });
 
 describe('saveStoryAdaptation — source split provenance (#764)', () => {

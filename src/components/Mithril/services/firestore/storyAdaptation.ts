@@ -11,7 +11,7 @@ import {
 } from 'firebase/firestore';
 import { nanoid } from 'nanoid';
 import { db } from '@/lib/firestore';
-import { StoryAdaptationDocument, AdaptedScene } from './types';
+import { StoryAdaptationDocument, AdaptedScene, AdaptedClip } from './types';
 import { getStorySplitsDocument } from './storySplitter';
 
 export type { AdaptedScene };
@@ -221,15 +221,16 @@ const CARRY_ALWAYS = [
   'emotionCurve',
 ] as const satisfies readonly CarryKey[];
 
-/** Backend-derived fields keyed to scene *position*, carried only when the scene sequence
- *  is untouched.
+/** Backend-derived fields keyed to scene and clip *position*, carried only when both
+ *  sequences are untouched.
  *
  *  `VideoScript/index.tsx` joins `episodeVideoScript.scenes[i]` by array index and looks up
  *  `shotPlan` by that entry's positional `sceneId`. Carried across a delete or reorder they
  *  mis-join, rendering one scene's directing intent under another — worse than absent,
  *  since the component falls back to the raw scene fields when they are missing. The three
- *  totals are likewise recomputed from the scene array and go stale the moment it changes.
- *  The backend rewrites all five on the next generation. */
+ *  totals are likewise recomputed from the clip array and go stale the moment it changes.
+ *  Since #808 every clip owns a `shotPlan` entry, so a clip edit alone is enough to stale
+ *  all five (#810). The backend rewrites them on the next generation. */
 const CARRY_IF_SEQUENCE_UNCHANGED = [
   'shotPlan',
   'episodeVideoScript',
@@ -238,18 +239,49 @@ const CARRY_IF_SEQUENCE_UNCHANGED = [
   'budgetOvershoot',
 ] as const satisfies readonly CarryKey[];
 
-/** Same scenes in the same order — no delete, no reorder, no insert. Compared on
- *  `sceneUid` (#734), which is why a stable id had to exist before this was decidable.
- *  A doc predating the backfill has no uids to compare, so it is treated as changed. */
-function sceneSequenceUnchanged(
+/** Same clips in the same order within one scene. Compared on `clipUid` (#806).
+ *
+ *  A clip the previous document carries with no `clipUid` predates that backfill and is
+ *  matched on position alone. Treating it as changed — the convention `sequenceUnchanged`
+ *  uses for a missing `sceneUid` — would drop the five carried fields on every edit of a
+ *  legacy document, which is worse than the staleness the check exists to prevent. The
+ *  length comparison still catches an add or a delete there; only a same-count
+ *  add-plus-delete slips through, and only until the backend regenerates the document. */
+function clipSequenceUnchanged(
+  next: AdaptedClip[] | undefined,
+  prev: AdaptedClip[] | undefined
+): boolean {
+  const nextClips = Array.isArray(next) ? next : [];
+  const prevClips = Array.isArray(prev) ? prev : [];
+  if (nextClips.length !== prevClips.length) return false;
+  return nextClips.every((clip, index) => {
+    const before = prevClips[index]?.clipUid;
+    if (!before) return true;
+    return before === clip?.clipUid;
+  });
+}
+
+/** Same scenes in the same order *and* the same clips inside each of them — no delete, no
+ *  reorder, no insert at either level. Compared on `sceneUid` (#734) and `clipUid` (#806),
+ *  which is why stable ids had to exist before this was decidable. A doc predating the
+ *  scene backfill has no uids to compare, so it is treated as changed.
+ *
+ *  Clip granularity is load-bearing (#810). A clip added, deleted, or reordered *inside* a
+ *  scene leaves every `sceneUid` intact, so a scene-only check reads the sequence as
+ *  unchanged and carries a `shotPlan` holding a shot for a clip that no longer exists,
+ *  alongside three totals that no longer count the array they describe. That was invisible
+ *  while `shotPlan` only covered scenes with split clips; #808 made it dense — one shot per
+ *  clip on every scene — so the stale entry now renders. */
+function sequenceUnchanged(
   next: AdaptedScene[] | undefined,
   prev: AdaptedScene[] | undefined
 ): boolean {
   if (!Array.isArray(next) || !Array.isArray(prev)) return false;
   if (next.length !== prev.length) return false;
   return next.every((scene, index) => {
-    const before = prev[index]?.sceneUid;
-    return Boolean(before) && before === scene?.sceneUid;
+    const before = prev[index];
+    if (!before?.sceneUid || before.sceneUid !== scene?.sceneUid) return false;
+    return clipSequenceUnchanged(scene?.clips, before.clips);
   });
 }
 
@@ -263,10 +295,7 @@ function carryForward(
 ): Partial<StoryAdaptationDocument> {
   if (!prev) return {};
 
-  const keys: readonly CarryKey[] = sceneSequenceUnchanged(
-    adaptedScenes,
-    prev.adaptedScenes
-  )
+  const keys: readonly CarryKey[] = sequenceUnchanged(adaptedScenes, prev.adaptedScenes)
     ? [...CARRY_ALWAYS, ...CARRY_IF_SEQUENCE_UNCHANGED]
     : CARRY_ALWAYS;
 
