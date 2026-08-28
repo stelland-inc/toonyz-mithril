@@ -50,6 +50,11 @@ export interface ProjectMetadata {
   /** Continuity behavior for this episode's opening relative to its
    *  predecessor. Absent = independent episode, no anchor (#557). */
   continuity?: 'continues' | 'recap';
+  /** S3/CDN URL of the most recently merged single-file export (real ffmpeg
+   *  concat, not a client-side preview). Set by the video-gen "Merge (real)"
+   *  action and by the Timeline Review's "Export" action; read by the
+   *  /mithril/export completion page. */
+  finalVideoUrl?: string;
 }
 
 export interface CreateProjectInput {
@@ -78,6 +83,7 @@ export interface UpdateProjectInput {
   episodeNumber?: number | null;
   predecessorId?: string | null;
   continuity?: 'continues' | 'recap' | null;
+  finalVideoUrl?: string | null;
 }
 
 // ============================================

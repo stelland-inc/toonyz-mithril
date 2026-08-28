@@ -1474,8 +1474,11 @@ export default function IdConverter() {
           {/* Split result review (#699). Deliberately does not auto-advance:
               the episode count and its cliffhangers are the thing the user is
               most likely to want to reroll, and once StoryAdaptation runs on
-              them a reroll is far more expensive to undo. */}
-          {splitParts.length > 0 && (
+              them a reroll is far more expensive to undo.
+              Hidden from the frontend for now — splitting still runs (it's
+              what clears nextStageBlockedReason below), just without a review
+              step; the global Next button advances once it completes. */}
+          {false && splitParts.length > 0 && (
             <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
               <div className="flex items-center justify-between px-4 py-3 bg-gray-50 dark:bg-gray-800/50">
                 <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">

@@ -57,22 +57,32 @@ export interface ProjectTypeConfig {
 }
 
 // Stage configurations for Text-to-Video (existing pipeline)
+// Reduced to the same 4 visible steps as WEBNOVEL_TRAILER_STAGES (id-converter
+// → character-sheet → image-gen → video-gen) — story-splitter, story-adaptation,
+// storyboard and prop/bg design run in the background between steps 2 and 3,
+// reachable via the character hub sidebar (see CHARACTER_HUB_STAGES/TYPES in
+// Mithril.tsx) instead of their own numbered step.
 const TEXT_TO_VIDEO_STAGES: StageDefinition[] = [
   { id: 1, key: 'id-converter', labelKey: 'mithril_stage_id_converter', component: 'IdConverter' },
   // Tool-only (#699): the split is launched from Stage 1's 영상 구성 panel, so the
   // stepper drops this screen while direct navigation still reaches it.
   { id: 2, key: 'story-splitter', labelKey: 'mithril_stage2', component: 'StorySplitter', visibility: 'tool' },
-  // Tool-only: kept for backwards compatibility + on-demand usage, but removed from the pipeline stepper.
-  { id: 3, key: 'character-sheet', labelKey: 'mithril_stage3', component: 'CharacterSheetGenerator', visibility: 'tool' },
+  { id: 3, key: 'character-sheet', labelKey: 'mithril_stage3', component: 'CharacterSheetGenerator' },
   { id: 37, key: 'character-labeling', labelKey: 'mithril_stage_character_labeling', component: 'CharacterLabeling', visibility: 'tool' },
-  { id: 35, key: 'story-adaptation', labelKey: 'mithril_stage_story_adaptation', component: 'StoryAdaptation' },
+  { id: 35, key: 'story-adaptation', labelKey: 'mithril_stage_story_adaptation', component: 'StoryAdaptation', visibility: 'tool' },
   { id: 38, key: 'video-script', labelKey: 'mithril_stage_video_script', component: 'VideoScript', visibility: 'tool' },
   { id: 4, key: 'storyboard', labelKey: 'mithril_stage4', component: 'WebnovelStoryboardGenerator', visibility: 'tool' },
   { id: 36, key: 'direction-analysis', labelKey: 'mithril_stage_direction_analysis', component: 'DirectionAnalysis', visibility: 'tool' },
-  { id: 5, key: 'prop-designer', labelKey: 'mithril_stage5_prop', component: 'PropDesigner' },
-  { id: 6, key: 'bg-sheet', labelKey: 'mithril_stage5', component: 'BgSheetGenerator' },
+  { id: 5, key: 'prop-designer', labelKey: 'mithril_stage5_prop', component: 'PropDesigner', visibility: 'tool' },
+  { id: 6, key: 'bg-sheet', labelKey: 'mithril_stage5', component: 'BgSheetGenerator', visibility: 'tool' },
   { id: 7, key: 'image-gen', labelKey: 'mithril_stage6', component: 'ImageGenerator' },
   { id: 8, key: 'video-gen', labelKey: 'mithril_stage7', component: 'WebnovelTrailer' },
+  // Tool-only: folded into the "video generation" step (8) rather than getting its
+  // own numbered step — reachable via the video-gen stage's Next button (see the
+  // stage-39-aware chaining in MithrilContext's pipelineStageIds and Mithril.tsx's
+  // lastStageId). Safe to share with webnovel-trailer: this pipeline's video-gen
+  // stage is the same WebnovelTrailer component, writing to the same clip store.
+  { id: 39, key: 'timeline-review', labelKey: 'mithril_stage_timeline_review', component: 'WebnovelTrailerTimelineReview', visibility: 'tool' },
 ];
 
 // Stage configurations for Text-to-Video NSFW (mirrors TEXT_TO_VIDEO_STAGES)
@@ -81,16 +91,18 @@ const TEXT_TO_VIDEO_NSFW_STAGES: StageDefinition[] = [
   // Tool-only (#699): the split is launched from Stage 1's 영상 구성 panel, so the
   // stepper drops this screen while direct navigation still reaches it.
   { id: 2, key: 'story-splitter', labelKey: 'mithril_stage2', component: 'StorySplitter', visibility: 'tool' },
-  { id: 3, key: 'character-sheet', labelKey: 'mithril_stage3', component: 'CharacterSheetGenerator', visibility: 'tool' },
+  { id: 3, key: 'character-sheet', labelKey: 'mithril_stage3', component: 'CharacterSheetGenerator' },
   { id: 37, key: 'character-labeling', labelKey: 'mithril_stage_character_labeling', component: 'CharacterLabeling', visibility: 'tool' },
-  { id: 35, key: 'story-adaptation', labelKey: 'mithril_stage_story_adaptation', component: 'StoryAdaptation' },
+  { id: 35, key: 'story-adaptation', labelKey: 'mithril_stage_story_adaptation', component: 'StoryAdaptation', visibility: 'tool' },
   { id: 38, key: 'video-script', labelKey: 'mithril_stage_video_script', component: 'VideoScript', visibility: 'tool' },
   { id: 4, key: 'storyboard', labelKey: 'mithril_stage4', component: 'WebnovelStoryboardGenerator', visibility: 'tool' },
   { id: 36, key: 'direction-analysis', labelKey: 'mithril_stage_direction_analysis', component: 'DirectionAnalysis', visibility: 'tool' },
-  { id: 5, key: 'prop-designer', labelKey: 'mithril_stage5_prop', component: 'PropDesigner' },
-  { id: 6, key: 'bg-sheet', labelKey: 'mithril_stage5', component: 'BgSheetGenerator' },
+  { id: 5, key: 'prop-designer', labelKey: 'mithril_stage5_prop', component: 'PropDesigner', visibility: 'tool' },
+  { id: 6, key: 'bg-sheet', labelKey: 'mithril_stage5', component: 'BgSheetGenerator', visibility: 'tool' },
   { id: 7, key: 'image-gen', labelKey: 'mithril_stage6', component: 'NsfwImageGenerator' },
   { id: 8, key: 'video-gen', labelKey: 'mithril_stage7', component: 'WebnovelTrailer' },
+  // See TEXT_TO_VIDEO_STAGES above — same reasoning, same shared video-gen component.
+  { id: 39, key: 'timeline-review', labelKey: 'mithril_stage_timeline_review', component: 'WebnovelTrailerTimelineReview', visibility: 'tool' },
 ];
 
 // Stage configurations for Text-to-Video with 3D BG (replaces BgSheetGenerator with AnimeBgStudio)
@@ -180,11 +192,13 @@ const VIDEO_TO_VIDEO_STAGES: StageDefinition[] = [
 ];
 
 // Stage configurations for Webnovel Trailer pipeline
-// The main stepper is intentionally reduced to 3 steps (settings → character sheet →
-// video) even though every stage below still runs for real — story-splitter,
-// story-adaptation, storyboard, prop/bg design and image-gen just execute in the
-// background between steps 2 and 3, reachable via the character hub sidebar
-// (see CHARACTER_HUB_STAGES in Mithril.tsx) instead of their own numbered step.
+// The main stepper is intentionally reduced (settings → character sheet →
+// image gen → video) even though every stage below still runs for real —
+// story-splitter, story-adaptation, storyboard and prop/bg design just execute
+// in the background between steps 2 and 3, reachable via the character hub
+// sidebar (see CHARACTER_HUB_STAGES in Mithril.tsx) instead of their own
+// numbered step. image-gen (7) is the exception: it's a visible step in its
+// own right, between character-sheet and video-gen.
 const WEBNOVEL_TRAILER_STAGES: StageDefinition[] = [
   { id: 1, key: 'id-converter',    labelKey: 'mithril_stage_id_converter',      component: 'IdConverter' },
   { id: 2, key: 'story-splitter',  labelKey: 'mithril_stage2',                  component: 'StorySplitter',           visibility: 'tool' },
@@ -196,9 +210,13 @@ const WEBNOVEL_TRAILER_STAGES: StageDefinition[] = [
   { id: 36, key: 'direction-analysis', labelKey: 'mithril_stage_direction_analysis', component: 'DirectionAnalysis', visibility: 'tool' },
   { id: 5, key: 'prop-designer',   labelKey: 'mithril_stage5_prop',        component: 'PropDesigner', visibility: 'tool' },
   { id: 6, key: 'bg-sheet',        labelKey: 'mithril_stage5',             component: 'WebnovelTrailerBgSheetGenerator', visibility: 'tool' },
-  { id: 7, key: 'image-gen',       labelKey: 'mithril_stage6',             component: 'WebnovelTrailerImageGenerator', visibility: 'tool' },
+  { id: 7, key: 'image-gen',       labelKey: 'mithril_stage6',             component: 'WebnovelTrailerImageGenerator' },
   { id: 8, key: 'video-gen',       labelKey: 'mithril_stage7',             component: 'WebnovelTrailer' },
-  { id: 39, key: 'timeline-review', labelKey: 'mithril_stage_timeline_review', component: 'WebnovelTrailerTimelineReview' },
+  // Tool-only: folded into the "video generation" step (3) of the reduced trailer
+  // flow rather than getting its own numbered step — reachable via the video-gen
+  // stage's Next button (see the trailer-specific chaining in MithrilContext's
+  // pipelineStageIds and Mithril.tsx's lastStageId).
+  { id: 39, key: 'timeline-review', labelKey: 'mithril_stage_timeline_review', component: 'WebnovelTrailerTimelineReview', visibility: 'tool' },
 ];
 
 // Project type configurations

@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2, AlertTriangle, ArrowLeft, Users, Clapperboard } from "lucide-react";
+import Link from "next/link";
+import Image from "next/image";
+import { useRouter } from "next/navigation";
+import { Loader2, AlertTriangle, ArrowLeft } from "lucide-react";
 import { CostProvider } from "../CostContext";
 import { StageSidebarProvider } from "../StageSidebarContext";
 import { MithrilProvider, useMithril } from "../MithrilContext";
@@ -73,6 +76,28 @@ const STEP_ERROR_LABEL_KEYS: Record<Exclude<PipelineStep, "done">, TranslationKe
   propbg: "mithril_quickstart_step_error_propbg",
   frames: "mithril_quickstart_step_error_frames",
 };
+
+// Fixed top-left bar: Mithril logo (→ home) + a back arrow (→ previous page)
+// shown on every screen this headless bridge renders, so the worker is never
+// stuck without a way out of the quick-start flow.
+function QuickstartTopBar() {
+  const router = useRouter();
+  return (
+    <div className="fixed top-6 left-6 z-20 flex items-center gap-4">
+      <button
+        onClick={() => router.back()}
+        className="flex items-center justify-center w-8 h-8 rounded-full text-white/60 hover:text-white hover:bg-white/10 transition-colors"
+        title="이전으로"
+        aria-label="이전으로"
+      >
+        <ArrowLeft size={16} />
+      </button>
+      <Link href="/" className="opacity-90 hover:opacity-100 transition-opacity">
+        <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="h-4 w-auto" priority />
+      </Link>
+    </div>
+  );
+}
 
 function QuickstartIngestContent() {
   const { currentProjectId, setCurrentStage } = useMithril();
@@ -306,31 +331,47 @@ function QuickstartIngestContent() {
   if (!mode) {
     return (
       <div className="min-h-screen bg-[#0A0A0A] text-white flex items-center justify-center px-6">
-        <div className="w-full max-w-2xl text-center">
+        <QuickstartTopBar />
+        <div className="w-full max-w-4xl text-center">
           <h1 className="text-[22px] font-semibold mb-2">{t("mithril_quickstart_choice_heading")}</h1>
           <p className="text-[13px] text-white/50 mb-8">{t("mithril_quickstart_choice_subheading")}</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-left">
+          <div className="flex flex-wrap justify-center gap-4 text-left">
             <button
               type="button"
               onClick={() => setMode("character-setup")}
-              className="group p-7 rounded-xl border border-white/[0.14] hover:border-[#619CD1]/60 bg-white/[0.02] hover:bg-[#619CD1]/[0.06] transition-colors duration-150"
+              className="group w-[380px] rounded-xl border border-white/[0.14] hover:border-[#619CD1]/60 bg-white/[0.02] hover:bg-[#619CD1]/[0.06] transition-colors duration-150 overflow-hidden flex flex-col"
             >
-              <div className="w-11 h-11 rounded-lg bg-[#619CD1]/15 flex items-center justify-center mb-4 mx-auto text-[#619CD1]">
-                <Users size={20} />
+              <div className="w-full aspect-[4/3] bg-black/40 overflow-hidden">
+                <img
+                  src="/images/quickstart-character-sheet-preview.png"
+                  alt=""
+                  className="w-full h-full object-cover"
+                />
               </div>
-              <p className="text-[16px] font-semibold text-white mb-1.5">{t("mithril_quickstart_choice_character_title")}</p>
-              <p className="text-[13px] text-white/50 leading-[1.5]">{t("mithril_quickstart_choice_character_desc")}</p>
+              <div className="p-7 text-left">
+                <p className="text-[16px] font-semibold text-white mb-1.5">{t("mithril_quickstart_choice_character_title")}</p>
+                <p className="text-[13px] text-white/50 leading-[1.5]">{t("mithril_quickstart_choice_character_desc")}</p>
+              </div>
             </button>
             <button
               type="button"
               onClick={() => setMode("direct-video")}
-              className="group p-7 rounded-xl border border-white/[0.14] hover:border-[#619CD1]/60 bg-white/[0.02] hover:bg-[#619CD1]/[0.06] transition-colors duration-150"
+              className="group w-[380px] rounded-xl border border-white/[0.14] hover:border-[#619CD1]/60 bg-white/[0.02] hover:bg-[#619CD1]/[0.06] transition-colors duration-150 overflow-hidden flex flex-col"
             >
-              <div className="w-11 h-11 rounded-lg bg-[#619CD1]/15 flex items-center justify-center mb-4 mx-auto text-[#619CD1]">
-                <Clapperboard size={20} />
+              <div className="w-full aspect-[4/3] bg-black/40 overflow-hidden">
+                <video
+                  src="/images/quickstart-direct-video-preview.mp4"
+                  className="w-full h-full object-cover"
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                />
               </div>
-              <p className="text-[16px] font-semibold text-white mb-1.5">{t("mithril_quickstart_choice_video_title")}</p>
-              <p className="text-[13px] text-white/50 leading-[1.5]">{t("mithril_quickstart_choice_video_desc")}</p>
+              <div className="p-7 text-left">
+                <p className="text-[16px] font-semibold text-white mb-1.5">{t("mithril_quickstart_choice_video_title")}</p>
+                <p className="text-[13px] text-white/50 leading-[1.5]">{t("mithril_quickstart_choice_video_desc")}</p>
+              </div>
             </button>
           </div>
         </div>
@@ -341,6 +382,7 @@ function QuickstartIngestContent() {
   if (missingStagedText) {
     return (
       <div className="min-h-screen bg-[#0A0A0A] text-white flex items-center justify-center px-6">
+        <QuickstartTopBar />
         <div className="w-full max-w-md flex flex-col items-center gap-5 text-center">
           <div className="w-12 h-12 rounded-full bg-red-500/10 flex items-center justify-center">
             <AlertTriangle className="text-red-400" size={22} />
@@ -362,6 +404,7 @@ function QuickstartIngestContent() {
 
   return (
     <div className="min-h-screen bg-[#0A0A0A] text-white flex items-center justify-center px-6">
+      <QuickstartTopBar />
       <div className="w-full max-w-md flex flex-col items-center gap-5 text-center">
         {errorStep ? (
           <>

@@ -90,6 +90,23 @@ export interface WebnovelTrailerClipDocument {
   s3FileNameD?: string | null;
 }
 
+/**
+ * Resolves the completed, selected-variant video URL straight off a raw clip
+ * document — pure/Node-safe (no browser APIs), so it works both client-side
+ * (WebnovelTrailer's preview) and server-side (the trailer concat API route).
+ */
+export function resolveCompletedClipVideoUrl(clip: WebnovelTrailerClipDocument): string | null {
+  const variant = clip.selectedVariant ?? 'A';
+  const usesPerVariant = Boolean(clip.videoRefA || clip.videoRefB || clip.videoRefC || clip.videoRefD);
+  const url = usesPerVariant
+    ? { A: clip.videoRefA, B: clip.videoRefB, C: clip.videoRefC, D: clip.videoRefD }[variant]
+    : clip.videoRef;
+  const status = usesPerVariant
+    ? ({ A: clip.statusA, B: clip.statusB, C: clip.statusC, D: clip.statusD }[variant] ?? clip.status)
+    : clip.status;
+  return status === 'completed' && url ? url : null;
+}
+
 export interface SaveWebnovelTrailerClipInput {
   clipIndex: number;
   sceneIndex: number;

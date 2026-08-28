@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { BookText, ImagePlay, Shell, TvMinimalPlay, ScrollText, Clapperboard, ArrowLeft, Loader2 } from 'lucide-react';
@@ -26,6 +26,10 @@ const QUICKSTART_DURATIONS = [
   { value: '90s', label: '90s' },
 ] as const;
 const QUICKSTART_EPISODE_DEFAULT = 8;
+// Short demo manuscript (see public/samples) — prefilled for Trailer so a user
+// coming from the sidebar's "Trailer" shortcut can hit Start immediately.
+const SAMPLE_TRAILER_TEXT_URL = '/samples/sample1.txt';
+const SAMPLE_TRAILER_NAME = 'Sample Trailer';
 const MODEL_OPTIONS = [
   { value: 'seedance', label: 'Seedance 2.5' },
   { value: 'veo3', label: 'Veo 3' },
@@ -170,6 +174,20 @@ function CreateProjectPageContent() {
   const [customInstruction, setCustomInstruction] = useState('');
   const visualStylePackOptions = GUIDED_STYLE_ORDER.filter((id) => GUIDED_STYLES[id].thumbnail);
   const showFullSettings = Boolean(selectedType && isTextToVideoType(selectedType));
+
+  // Trailer: prefill a sample manuscript + project name so the sidebar's
+  // "Trailer" shortcut lands on a screen where Start is immediately clickable.
+  // Only fills in fields the user hasn't already touched.
+  useEffect(() => {
+    if (selectedCategory !== 'webnovel-trailer') return;
+    setName((prev) => prev || SAMPLE_TRAILER_NAME);
+    fetch(SAMPLE_TRAILER_TEXT_URL)
+      .then((res) => res.text())
+      .then((text) => setStoryText((prev) => prev || text))
+      .catch(() => {
+        // Sample fetch failed — leave the field empty, same as before.
+      });
+  }, [selectedCategory]);
 
   function handleCategorySelect(category: CategoryCard) {
     setSelectedCategory(category.id);

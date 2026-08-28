@@ -1050,7 +1050,7 @@ export default function PropListView({
             <div
               key={prop.id}
               onClick={() => { if (isEasyMode && isCharacter) setActivePropId(prop.id); }}
-              className={`bg-gray-800 border rounded-lg p-3 flex flex-col md:flex-row gap-4 shadow-sm min-h-[350px] transition-colors ${
+              className={`bg-gray-800 border rounded-lg p-3 flex flex-col md:flex-row gap-4 shadow-sm items-start transition-colors ${
                 isEasyMode && isCharacter && activePropId === prop.id
                   ? "border-green-700 border-l-2 border-l-green-500"
                   : "border-gray-700"

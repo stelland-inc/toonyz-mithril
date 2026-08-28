@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Play, Pause } from "lucide-react";
 import type { TimelineClip } from "./mockClips";
 import type { ClipLocation } from "./useTimelinePlayback";
 
@@ -176,9 +177,11 @@ export default function PreviewPlayer({
         <button
           onClick={onTogglePlay}
           disabled={clips.length === 0}
-          className="rounded bg-white px-4 py-1.5 text-sm font-medium text-black transition-colors hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-40"
+          title={isPlaying ? "Pause" : "Play"}
+          aria-label={isPlaying ? "Pause" : "Play"}
+          className="flex items-center justify-center rounded-full bg-white w-8 h-8 text-black transition-colors hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          {isPlaying ? "Pause" : "Play"}
+          {isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" className="ml-0.5" />}
         </button>
         <span className="text-xs text-white/40">
           {formatTime(playheadSec)} / {formatTime(totalDuration)}

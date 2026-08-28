@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
-import { FolderOpen, Shield, Globe, LogOut } from "lucide-react";
+import { FolderOpen, Shield, Globe, LogOut, Pencil } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useProject } from "@/contexts/ProjectContext";
@@ -31,16 +31,18 @@ import { listProjects } from "@/components/Mithril/services/firestore";
 import type { ProjectMetadata } from "@/components/Mithril/services/firestore";
 import { TYPE_CATEGORY_MAP, CATEGORY_CONFIG } from "@/components/Mithril/ProjectListPage";
 import type { TypeCategory } from "@/components/Mithril/ProjectListPage";
+import RenameProjectModal from "@/components/Mithril/RenameProjectModal";
 
 export default function MithrilHeader() {
   const { user, logout, isAuthenticated, isAdmin } = useMithrilAuth();
   const { language, dictionary, setLanguageOverride } = useLanguage();
-  const { currentProject } = useProject();
+  const { currentProject, setCurrentProject } = useProject();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [openLanguageDialog, setOpenLanguageDialog] = useState(false);
   const [projects, setProjects] = useState<ProjectMetadata[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(false);
+  const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
 
   // UI mode toggle. MithrilHeader is rendered both inside and outside
   // MithrilProvider, so we use the provider-independent localStorage bridge
@@ -80,6 +82,11 @@ export default function MithrilHeader() {
     setLanguageOverride(lang);
     setOpenLanguageDialog(false);
   };
+
+  function handleProjectRenamed(updated: ProjectMetadata) {
+    setCurrentProject(updated);
+    setIsRenameModalOpen(false);
+  }
 
   async function handleProjectsDropdownOpen(open: boolean) {
     if (!open || !user) return;
@@ -146,17 +153,27 @@ export default function MithrilHeader() {
               )}
             </DropdownMenuContent>
           </DropdownMenu>
+          {currentProject?.name && pathname.startsWith('/mithril') && (
+            <button
+              onClick={() => setIsRenameModalOpen(true)}
+              title="Rename project"
+              className="group flex items-center gap-1.5 ml-1 px-2 py-1 rounded-lg text-white/70 hover:text-white hover:bg-white/[0.06] transition-colors min-w-0"
+            >
+              <span className="text-sm font-medium truncate max-w-[240px] hidden sm:block">
+                {currentProject.name}
+              </span>
+              <Pencil size={13} className="opacity-0 group-hover:opacity-60 transition-opacity flex-shrink-0 hidden sm:block" />
+            </button>
+          )}
         </div>
-        {currentProject?.name && pathname.startsWith('/mithril') && (
-          <span className="absolute left-1/2 -translate-x-1/2 text-sm font-medium text-white/70 truncate max-w-[240px] hidden sm:block">
-            {currentProject.name}
-          </span>
-        )}
         <div className="flex items-center gap-1">
           {isAuthenticated && user && (
-            <span className="text-[13px] text-white/60 mr-2 hidden sm:block truncate max-w-[180px]">
-              {user.email}
-            </span>
+            <div
+              className="hidden sm:flex mr-2 w-7 h-7 rounded-full bg-[#619CD1]/20 text-[#619CD1] items-center justify-center text-xs font-bold uppercase flex-shrink-0"
+              title={user.displayName || user.email}
+            >
+              {(user.displayName || user.email || "?").charAt(0)}
+            </div>
           )}
           {isAuthenticated && (
             <label
@@ -222,6 +239,13 @@ export default function MithrilHeader() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <RenameProjectModal
+        open={isRenameModalOpen}
+        onOpenChange={setIsRenameModalOpen}
+        project={currentProject}
+        onProjectRenamed={handleProjectRenamed}
+      />
     </>
   );
 }

@@ -50,6 +50,7 @@ import {
   getCustomMannequinTemplates,
   type CustomMannequinTemplate,
 } from "../services/firestore/mannequinTemplates";
+import { isMockPipelineEnabled, mockDelay, MOCK_IMAGE_URL } from "../Studio/mockPipeline";
 
 const Loader: React.FC<{ label: string }> = ({ label }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
@@ -634,6 +635,28 @@ export default function CharacterSheetGenerator() {
     // Build profile prompt
     const prompt = buildProfilePrompt(character, { genre, styleKeyword });
 
+    // Dev-only escape hatch (see mockPipeline.ts): skip the real image
+    // generation call and S3 upload, writing MOCK_IMAGE_URL straight to
+    // Firestore instead — same pattern as useGuidedFrames.
+    if (isMockPipelineEnabled()) {
+      await mockDelay(500);
+      const urlWithCacheBust = `${MOCK_IMAGE_URL}?t=${Date.now()}`;
+      if (currentProjectId) {
+        await updateCharacterProfileImage(currentProjectId, characterId, MOCK_IMAGE_URL, prompt);
+      }
+      setCharacters((prev) => {
+        const updatedCharacters = prev.map((c) =>
+          c.id === characterId
+            ? { ...c, profileImageUrl: urlWithCacheBust, profileImageBase64: "", profileIsGenerating: false, profilePrompt: prompt }
+            : c
+        );
+        if (currentProjectId) syncContextResult(updatedCharacters);
+        return updatedCharacters;
+      });
+      setIsSaved(false);
+      return;
+    }
+
     try {
       // Check if this character references protagonist and protagonist has profile
       let protagonistRefBase64: string | undefined;
@@ -863,6 +886,39 @@ export default function CharacterSheetGenerator() {
       promptOverride?.trim() ||
       buildMasterSheetDetails(character, { characterBasePrompt, genre, styleKeyword });
 
+    // Dev-only escape hatch (see mockPipeline.ts): skip the real image
+    // generation call and S3 upload, writing MOCK_IMAGE_URL straight to
+    // Firestore instead — same pattern as useGuidedFrames.
+    if (isMockPipelineEnabled()) {
+      await mockDelay(500);
+      const urlWithCacheBust = `${MOCK_IMAGE_URL}?t=${Date.now()}`;
+      if (currentProjectId) {
+        await updateCharacterMasterSheetImage(currentProjectId, characterId, MOCK_IMAGE_URL, prompt);
+        await updateCharacter(currentProjectId, characterId, { identitySheetSource: "local" });
+      }
+      setCharacters((prev) => {
+        const updatedCharacters = prev.map((c) =>
+          c.id === characterId
+            ? {
+                ...c,
+                masterSheetImageUrl: urlWithCacheBust,
+                masterSheetImageBase64: "",
+                masterSheetIsGenerating: false,
+                masterSheetPrompt: prompt,
+                imageUrl: urlWithCacheBust,
+                imageBase64: "",
+                imagePrompt: prompt,
+                identitySheetSource: "local" as const,
+              }
+            : c
+        );
+        if (currentProjectId) syncContextResult(updatedCharacters);
+        return updatedCharacters;
+      });
+      setIsSaved(false);
+      return;
+    }
+
     try {
       // Convert images to base64 if they're URLs
       const profileRefBase64 = await getBase64FromImageSrc(profileSrc);
@@ -1074,6 +1130,33 @@ export default function CharacterSheetGenerator() {
           : c
       )
     );
+
+    // Dev-only escape hatch (see mockPipeline.ts): skip the real image
+    // generation call and S3 upload, writing MOCK_IMAGE_URL straight to
+    // Firestore instead — same pattern as useGuidedFrames.
+    if (isMockPipelineEnabled()) {
+      await mockDelay(500);
+      const urlWithCacheBust = `${MOCK_IMAGE_URL}?t=${Date.now()}`;
+      if (currentProjectId) {
+        await updateModeImage(currentProjectId, characterId, modeId, MOCK_IMAGE_URL);
+      }
+      setCharacters((prev) => {
+        const updatedCharacters = prev.map((c) =>
+          c.id === characterId
+            ? {
+                ...c,
+                modes: c.modes.map((m) =>
+                  m.id === modeId ? { ...m, imageUrl: urlWithCacheBust, imageBase64: "", isGenerating: false } : m
+                ),
+              }
+            : c
+        );
+        if (currentProjectId) syncContextResult(updatedCharacters);
+        return updatedCharacters;
+      });
+      setIsSaved(false);
+      return;
+    }
 
     try {
       // Convert images to base64 if they're URLs
@@ -1667,31 +1750,49 @@ export default function CharacterSheetGenerator() {
 
       {/* Global Configuration */}
       {!isLoadingData && (
-        <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg space-y-4">
+        <div className="p-3 bg-gray-100 dark:bg-gray-700 rounded-lg space-y-2.5">
           <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 flex items-center gap-2">
             <span className="w-1 h-4 bg-[#619CD1] rounded-full"></span>
             {t("charsheet_global_config")}
           </h3>
 
-          {/* Genre Selector */}
-          <div>
-            <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-              {t("charsheet_genre_label")}
-            </label>
-            <select
-              value={genre}
-              onChange={(e) => {
-                setGenre(e.target.value);
-                setIsSaved(false);
-              }}
-              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm"
-            >
-              {GENRE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {t(opt.labelKey)}
-                </option>
-              ))}
-            </select>
+          <div className="grid grid-cols-2 gap-2.5">
+            {/* Genre Selector */}
+            <div>
+              <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
+                {t("charsheet_genre_label")}
+              </label>
+              <select
+                value={genre}
+                onChange={(e) => {
+                  setGenre(e.target.value);
+                  setIsSaved(false);
+                }}
+                className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm"
+              >
+                {GENRE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {t(opt.labelKey)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
+                {t("charsheet_style_keywords")}
+              </label>
+              <input
+                type="text"
+                value={styleKeyword}
+                onChange={(e) => {
+                  setStyleKeyword(e.target.value);
+                  setIsSaved(false);
+                }}
+                placeholder={t("charsheet_style_placeholder")}
+                className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm"
+              />
+            </div>
           </div>
 
           <div>
@@ -1704,25 +1805,9 @@ export default function CharacterSheetGenerator() {
                 setCharacterBasePrompt(e.target.value);
                 setIsSaved(false);
               }}
-              rows={2}
+              rows={1}
               className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm resize-none"
               placeholder={t("charsheet_base_prompt_placeholder")}
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-              {t("charsheet_style_keywords")}
-            </label>
-            <input
-              type="text"
-              value={styleKeyword}
-              onChange={(e) => {
-                setStyleKeyword(e.target.value);
-                setIsSaved(false);
-              }}
-              placeholder={t("charsheet_style_placeholder")}
-              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm"
             />
           </div>
 

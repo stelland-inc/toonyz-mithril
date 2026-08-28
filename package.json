@@ -6,7 +6,7 @@
     "node": ">=21.0.0"
   },
   "scripts": {
-    "dev": "next dev",
+    "dev": "concurrently \"next dev\" \"npx firebase emulators:start --only firestore --import=./firebase-data --export-on-exit=./firebase-data\"",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
@@ -179,6 +179,7 @@
     "@types/react-dom": "^18",
     "@types/react-slick": "^0.23.13",
     "autoprefixer": "^10.4.19",
+    "concurrently": "^10.0.5",
     "eslint": "^8",
     "eslint-config-next": "14.2.4",
     "eslint-plugin-mithril": "file:eslint-plugin-mithril",

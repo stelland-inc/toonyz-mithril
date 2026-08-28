@@ -8,6 +8,7 @@ import type { CharacterSheetResultMetadata, Character } from "./CharacterSheetGe
 import type { PropDesignerResultMetadata, Prop, DetectedId, PropDesignerSettings } from "./PropDesigner/types";
 import { useProject } from "@/contexts/ProjectContext";
 import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, isPipelineStage, getStageConfig } from "./config/projectTypes";
+import { isMockPipelineEnabled, mockDelay, MOCK_CHARACTER_NAMES, MOCK_IMAGE_URL } from "./Studio/mockPipeline";
 import { useUiMode } from "./hooks/useUiMode";
 
 
@@ -656,9 +657,20 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // Compute ordered list of pipeline stage IDs (excluding tool-only), respecting skipped stages
   const pipelineStageIds = useMemo(() => {
-    return getPipelineStages(projectType)
+    const ids = getPipelineStages(projectType)
       .map(s => s.id)
       .filter(id => !isStageSkipped(id));
+
+    // Timeline Review (39) is tool-only — folded into the "video generation"
+    // step (8) instead of getting its own numbered step — but Next/Prev still
+    // need to chain through it right after video-gen. Data-driven off the stage
+    // config (not a hardcoded project-type list) so any project type wired to
+    // stage 39 gets this for free.
+    if (ids.includes(8) && !ids.includes(39) && getStageConfig(projectType, 39)) {
+      ids.splice(ids.indexOf(8) + 1, 0, 39);
+    }
+
+    return ids;
   }, [projectType, isStageSkipped]);
 
   // Load data from Firestore when projectId changes
@@ -1051,6 +1063,21 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           error: null,
           result,
         });
+        return;
+      }
+
+      if (isMockPipelineEnabled()) {
+        await mockDelay(600);
+        const partCount = options?.autoEpisodes ? 3 : Math.max(1, numParts);
+        const chunkSize = Math.max(1, Math.ceil(text.length / partCount));
+        const parts = Array.from({ length: partCount }, (_, i) => ({
+          text: text.slice(i * chunkSize, (i + 1) * chunkSize) || text,
+          cliffhangers: [],
+        }));
+        const result = { parts };
+
+        await saveStorySplits(currentProjectId, { guidelines, parts });
+        setStorySplitter({ isLoading: false, error: null, result });
         return;
       }
 
@@ -2115,20 +2142,43 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     });
 
     try {
-      const response = await fetch("/api/generate_character_sheet/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-      });
+      // Dev-only escape hatch (see mockPipeline.ts): skip the real analysis
+      // call and hand the rest of this function plausible placeholder
+      // characters instead, via the exact same Firestore save path below.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mirrors response.json()'s implicit `any` in the real branch below
+      let data: any;
+      if (isMockPipelineEnabled()) {
+        await mockDelay(600);
+        data = {
+          characters: MOCK_CHARACTER_NAMES.map((name, idx) => ({
+            name,
+            role: idx === 0 ? "protagonist" : "supporting",
+            isProtagonist: idx === 0,
+            age: "20",
+            gender: idx === 0 ? "female" : "male",
+            traits: "determined, resourceful",
+            appearance: "Mock preview appearance — no real analysis ran.",
+            clothing: "Mock preview outfit.",
+            personality: "Mock preview personality.",
+            backgroundStory: "Mock preview background story.",
+          })),
+        };
+      } else {
+        const response = await fetch("/api/generate_character_sheet/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
 
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "API request failed");
+        data = await response.json();
+        if (!response.ok) throw new Error(data.error || "API request failed");
 
-      // #712 — direct routes are the only unversioned edge of the pipeline
-      // (logAICall is a prod no-op), so record which prompt produced this.
-      // Best-effort inside the helper; never throws.
-      if (currentProjectId) {
-        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+        // #712 — direct routes are the only unversioned edge of the pipeline
+        // (logAICall is a prod no-op), so record which prompt produced this.
+        // Best-effort inside the helper; never throws.
+        if (currentProjectId) {
+          await recordPromptProvenance(currentProjectId, data.promptProvenance);
+        }
       }
 
       // Create characters without IDs first

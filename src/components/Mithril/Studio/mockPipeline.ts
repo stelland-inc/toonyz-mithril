@@ -22,6 +22,11 @@ export function mockDelay(ms = 500): Promise<void> {
 
 export const MOCK_CHARACTER_NAMES = ["여름", "도현"];
 
+/** Matches the two locations used by buildMockAdaptedScenes below (opening
+ *  alley encounter, dead-end chase), so a background sheet mock stays
+ *  consistent with the rest of the mocked story. */
+export const MOCK_BACKGROUND_NAMES = ["골목길", "막다른 길"];
+
 export const MOCK_IMAGE_URL =
   "https://placehold.co/768x1024/1a1c23/e2ded8?text=Mock+Preview";
 

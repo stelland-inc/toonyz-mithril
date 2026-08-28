@@ -29,6 +29,7 @@ yarn-error.log*
 firebase-debug.log
 firestore-debug.log
 .firebase/
+/firebase-data/
 
 # local env files
 .env*.local

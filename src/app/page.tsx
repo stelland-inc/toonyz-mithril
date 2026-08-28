@@ -12,9 +12,11 @@ import { createProject } from '@/components/Mithril/services/firestore'
 import { savePipelineSettings } from '@/components/Mithril/services/firestore/pipelineSettings'
 import { translate, interpolate, type TranslationKey } from '@/lib/i18n'
 import type { Language } from '@/components/Types'
+import { isMockPipelineEnabled } from '@/components/Mithril/Studio/mockPipeline'
 import { ASPECT_RATIOS } from '@/components/Mithril/VideoGenerator/types'
 import type { AspectRatio } from '@/components/Mithril/VideoGenerator/providers/types'
 import { ALL_STYLE_IDS, getStyleEntry } from '@/lib/ai/directing-style'
+import { GUIDED_STYLES, GUIDED_STYLE_ORDER, type GuidedStyleId } from '@/components/Mithril/Studio/styleConfig'
 
 const instrumentSans = Instrument_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], style: ['normal', 'italic'] })
 const cinzel = instrumentSans
@@ -237,13 +239,24 @@ function useHeroChatPlaceholder() {
 
 // ── Side menu ─────────────────────────────────────────────────────────────
 
-type SideNavIcon = 'book' | 'image' | 'layers' | 'play'
+type SideNavIcon = 'book' | 'image' | 'layers' | 'play' | 'video' | 'folder'
 
 const SIDE_NAV_ITEMS: { labelKey: TranslationKey; href: string; icon: SideNavIcon }[] = [
   { labelKey: 'mithril_home_side_novel', href: '/projects?category=novel-to-video', icon: 'book' },
   { labelKey: 'mithril_home_side_manga', href: '/projects?category=manga-to-video', icon: 'image' },
   { labelKey: 'mithril_home_side_webtoon', href: '/projects?category=webtoon-to-video', icon: 'layers' },
   { labelKey: 'mithril_home_side_trailer', href: '/projects?category=webnovel-trailer', icon: 'play' },
+]
+
+// Sidebar-only nav: Novel/Manga/Webtoon → Video collapse into one "Video
+// Generation" entry that scrolls back up to the hero quickstart chat box
+// instead of jumping into a category's project list (see #quickstart-chat).
+// Trailer stays a separate, direct entry. The intro modal's series-picker
+// step still reads the full SIDE_NAV_ITEMS above unchanged.
+const ASIDE_NAV_ITEMS: { labelKey: TranslationKey; href: string; icon: SideNavIcon }[] = [
+  { labelKey: 'mithril_home_side_my_projects', href: '/projects', icon: 'folder' },
+  { labelKey: 'mithril_home_side_video_gen', href: '/mithril/video', icon: 'video' },
+  { labelKey: 'mithril_home_side_trailer', href: '/mithril/new-project?category=webnovel-trailer', icon: 'play' },
 ]
 
 function SideNavIconSvg({ icon }: { icon: SideNavIcon }) {
@@ -264,6 +277,13 @@ function SideNavIconSvg({ icon }: { icon: SideNavIcon }) {
         <polyline points="2 12 12 17 22 12" />
       </>}
       {icon === 'play' && <polygon points="5 3 19 12 5 21 5 3" />}
+      {icon === 'video' && <>
+        <polygon points="23 7 16 12 23 17 23 7" />
+        <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+      </>}
+      {icon === 'folder' && (
+        <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" />
+      )}
     </svg>
   )
 }
@@ -328,6 +348,12 @@ export default function HomePage() {
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9')
   const [aspectPreview, setAspectPreview] = useState<AspectRatio | null>(null)
   const [selectedStyleId, setSelectedStyleId] = useState<string | undefined>(undefined)
+  // ── Visual style pack (art-look reference cards, e.g. Vintage / Watercolor) ──
+  // Separate from `selectedStyleId` above (camera/directing-grammar preset) —
+  // different concepts, different registries, but both resolve to the same
+  // project.styleId field, so only one can be active at a time.
+  const [visualStyleId, setVisualStyleId] = useState<GuidedStyleId | undefined>(undefined)
+  const visualStylePackOptions = GUIDED_STYLE_ORDER.filter((id) => GUIDED_STYLES[id].pack)
   const [customInstruction, setCustomInstruction] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -353,6 +379,12 @@ export default function HomePage() {
   const [introStep, setIntroStep] = useState<'choice' | 'series'>('choice')
 
   useEffect(() => {
+    // Local UI/UX preview: always reopen the intro on load so it's easy to
+    // re-check repeatedly, instead of the normal once-per-browser gate.
+    if (isMockPipelineEnabled()) {
+      setIntroOpen(true)
+      return
+    }
     try {
       if (!localStorage.getItem('mithril_intro_seen')) setIntroOpen(true)
     } catch {
@@ -372,6 +404,7 @@ export default function HomePage() {
 
   function chooseTrailerIntro() {
     dismissIntro()
+    setSubmitError(null)
     setQuickstartOpen(true)
   }
 
@@ -400,9 +433,15 @@ export default function HomePage() {
     try {
       const projectId = await createProject({
         name: storyText.trim().slice(0, 40) || 'New project',
-        projectType: 'text-to-video',
+        // This is the homepage's "Make a trailer" entry point — it belongs on
+        // the reduced webnovel-trailer pipeline (3-step stage rail, character
+        // hub sidebar, video-gen → timeline export), not the full text-to-video
+        // stepper. useGuidedAdaptation already branches on this projectType to
+        // pick 'trailer' adaptation mode, so the rest of the guided flow (in
+        // QuickstartIngest.tsx) already expects it.
+        projectType: 'webnovel-trailer',
         ownerId: user.id,
-        ...(selectedStyleId ? { styleId: selectedStyleId } : {}),
+        ...(selectedStyleId ? { styleId: selectedStyleId } : visualStyleId ? { styleId: visualStyleId } : {}),
       })
       // Firestore's setDoc rejects explicit `undefined` field values, so only
       // include the optional ones when they actually have a value.
@@ -623,7 +662,7 @@ export default function HomePage() {
       {/* ── Side menu ── */}
       <aside className="fixed left-0 top-16 bottom-0 z-40 hidden md:flex md:flex-col w-[220px] bg-[#0A0A0A] border-r border-white/[0.08] px-3 py-5">
         <nav className="flex flex-col gap-1">
-          {SIDE_NAV_ITEMS.map(item => (
+          {ASIDE_NAV_ITEMS.map(item => (
             <Link
               key={item.labelKey}
               href={item.href}
@@ -709,142 +748,6 @@ export default function HomePage() {
             {t('mithril_home_hero_subtitle')}
           </motion.p>
 
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8, delay: 0.44, ease: [0.16, 1, 0.3, 1] }}
-            className="w-full max-w-[1000px] mx-auto mb-10 text-left"
-          >
-            <div className="border border-white/[0.14] rounded-2xl bg-[#0E0E0E]/90 backdrop-blur-xl overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.55)]">
-              <div className="flex items-center gap-4 px-5 py-3.5 border-b border-white/[0.08]">
-                <span className={`${exo2.className} text-[14px] font-semibold text-white`}>Mithril</span>
-
-                <span className="text-[14px] text-[#7A7672]">{t('mithril_home_chat_mode_trailer')}</span>
-              </div>
-
-              <div className="px-[22px] h-[80px] flex items-center">
-                <textarea
-                  value={storyText}
-                  onChange={(e) => setStoryText(e.target.value)}
-                  placeholder={heroPlaceholder || ' '}
-                  rows={2}
-                  className={`${dmSans.className} w-full resize-none bg-transparent min-w-0 text-[16px] md:text-[17px] leading-[1.5] text-white placeholder:text-[#8A8480] outline-none focus:outline-none focus:ring-0 focus:shadow-none border-0`}
-                  style={{ outline: 'none', boxShadow: 'none' }}
-                />
-              </div>
-
-              {uploadedFile && (
-                <div className="px-[22px] pb-2">
-                  <span className={`${dmSans.className} inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-white/[0.14] bg-white/[0.04] text-[12px] text-white/70 max-w-full`}>
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0">
-                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                      <polyline points="14 2 14 8 20 8" />
-                    </svg>
-                    <span className="truncate max-w-[220px]">{uploadedFile.name}</span>
-                    <button onClick={() => { setUploadedFile(null); if (fileInputRef.current) fileInputRef.current.value = '' }} className="text-white/40 hover:text-white flex-shrink-0">✕</button>
-                  </span>
-                </div>
-              )}
-
-              {submitError && (
-                <div className="px-[22px] pb-2">
-                  <p className={`${dmSans.className} text-[12px] text-red-400`}>{submitError}</p>
-                </div>
-              )}
-
-              <div className="flex items-center gap-2.5 px-4 pb-4 pt-3.5 flex-wrap">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  className="hidden"
-                  onChange={(e) => void handleFileSelected(e.target.files?.[0] ?? null)}
-                />
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex items-center justify-center w-[38px] h-[38px] border border-white/[0.14] rounded-[10px] text-[19px] font-light text-white/70 hover:text-white hover:border-white/[0.3] transition-colors duration-150 flex-shrink-0"
-                >
-                  +
-                </button>
-                <div className="relative">
-                  <button
-                    ref={modelButtonRef}
-                    type="button"
-                    onClick={toggleModelMenu}
-                    className="flex items-center gap-2 px-4 py-2.5 border border-white/[0.14] rounded-[10px] text-[14px] text-white/80 hover:text-white hover:border-white/[0.3] transition-colors duration-150 whitespace-nowrap"
-                  >
-                    {MODEL_OPTIONS.find(m => m.value === selectedModel)?.label}
-                    <svg
-                      width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"
-                      className={`text-white/40 transition-transform duration-200 ${modelMenuOpen ? 'rotate-180' : ''}`}
-                    >
-                      <polyline points="6 9 12 15 18 9" />
-                    </svg>
-                  </button>
-
-                  {mounted && createPortal(
-                    <AnimatePresence>
-                      {modelMenuOpen && modelMenuPos && (
-                        <>
-                          <div className="fixed inset-0 z-[60]" onClick={() => setModelMenuOpen(false)} />
-                          <motion.div
-                            initial={{ opacity: 0, y: -6 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -6 }}
-                            transition={{ duration: 0.15 }}
-                            style={{ position: 'fixed', top: modelMenuPos.top, left: modelMenuPos.left }}
-                            className="w-40 rounded-xl border border-white/[0.14] bg-[#141416] backdrop-blur-xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.5)] z-[70]"
-                          >
-                            {MODEL_OPTIONS.map(opt => (
-                              <button
-                                key={opt.value}
-                                type="button"
-                                onClick={() => { setSelectedModel(opt.value); setModelMenuOpen(false) }}
-                                className={`${dmSans.className} w-full text-left px-4 py-2.5 text-[13px] transition-colors duration-150 ${
-                                  opt.value === selectedModel ? 'text-white bg-white/[0.06]' : 'text-[#9A9490] hover:text-white hover:bg-white/[0.06]'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            ))}
-                          </motion.div>
-                        </>
-                      )}
-                    </AnimatePresence>,
-                    document.body
-                  )}
-                </div>
-                <span className="flex-1" />
-
-                {/* 전체 소설 / 단일 챕터 — mirrors Stage 1's upload-type toggle */}
-                <div className="flex items-center rounded-[10px] border border-white/[0.14] p-0.5">
-                  {([
-                    { value: 'novel', labelKey: 'mithril_home_upload_type_novel' },
-                    { value: 'chapter', labelKey: 'mithril_home_upload_type_chapter' },
-                  ] as const).map(opt => (
-                    <button
-                      key={opt.value}
-                      onClick={() => setUploadType(opt.value)}
-                      className={`px-3 py-[7px] rounded-[8px] text-[12px] font-medium whitespace-nowrap transition-colors duration-150 ${
-                        uploadType === opt.value ? 'bg-[#619CD1] text-white' : 'text-white/50 hover:text-white'
-                      }`}
-                    >
-                      {t(opt.labelKey)}
-                    </button>
-                  ))}
-                </div>
-
-                <button
-                  onClick={handleSendClick}
-                  className="group flex items-center justify-center w-[38px] h-[38px] rounded-full bg-[#619CD1] hover:bg-[#4A85BA] transition-colors duration-200 flex-shrink-0"
-                >
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="group-hover:-translate-y-0.5 transition-transform duration-200">
-                    <path d="M12 19V5M12 5L5.5 11.5M12 5L18.5 11.5" stroke="white" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-          </motion.div>
-
           {/* ── Cover art marquee (visual break) with Get Started overlaid on top ── */}
           {/* Full-bleed: breaks out of the max-w-6xl hero container to span the full viewport width */}
           <div className="relative left-1/2 -translate-x-1/2 w-screen py-4 overflow-hidden">
@@ -928,7 +831,7 @@ export default function HomePage() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[90] flex items-center justify-center bg-[#080808]/70 backdrop-blur-xl px-6"
+            className="fixed inset-0 z-[90] flex items-center justify-center bg-[#080808]/50 backdrop-blur-sm px-6"
             onClick={dismissIntro}
           >
             <motion.div
@@ -937,8 +840,10 @@ export default function HomePage() {
               exit={{ opacity: 0, y: 16, scale: 0.98 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="relative w-full max-w-3xl rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
+              className="relative w-full max-w-5xl rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
             >
+              <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="absolute top-5 left-6 h-4 w-auto z-10" />
+
               <button
                 onClick={dismissIntro}
                 aria-label="Close"
@@ -952,27 +857,41 @@ export default function HomePage() {
                   <h3 className={`${exo2.className} text-[26px] font-semibold text-white mb-2`}>{t('mithril_home_intro_heading')}</h3>
                   <p className={`${dmSans.className} text-[14px] text-[#8A8480] mb-8`}>{t('mithril_home_intro_subheading')}</p>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                     <button
                       onClick={chooseTrailerIntro}
-                      className="group text-left p-7 rounded-xl border border-white/[0.14] hover:border-[#619CD1]/60 bg-white/[0.02] hover:bg-[#619CD1]/[0.06] transition-colors duration-150"
+                      className="group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_28px_rgba(97,156,209,0.35)] hover:scale-[1.02] transition-all duration-300 ease-out overflow-hidden"
                     >
-                      <div className="w-11 h-11 rounded-lg bg-[#619CD1]/15 flex items-center justify-center mb-4 text-[#619CD1]">
-                        <SideNavIconSvg icon="play" />
+                      <video
+                        src="/images/동물센터.mp4"
+                        className="w-full aspect-video object-cover bg-black"
+                        autoPlay
+                        muted
+                        loop
+                        playsInline
+                      />
+                      <div className="p-7">
+                        <p className={`${dmSans.className} text-[18px] font-semibold text-white mb-1.5`}>{t('mithril_home_intro_trailer_title')}</p>
+                        <p className={`${dmSans.className} text-[13px] text-[#8A8480] leading-[1.5]`}>{t('mithril_home_intro_trailer_desc')}</p>
                       </div>
-                      <p className={`${dmSans.className} text-[18px] font-semibold text-white mb-1.5`}>{t('mithril_home_intro_trailer_title')}</p>
-                      <p className={`${dmSans.className} text-[13px] text-[#8A8480] leading-[1.5]`}>{t('mithril_home_intro_trailer_desc')}</p>
                     </button>
 
                     <button
                       onClick={() => setIntroStep('series')}
-                      className="group text-left p-7 rounded-xl border border-white/[0.14] hover:border-[#619CD1]/60 bg-white/[0.02] hover:bg-[#619CD1]/[0.06] transition-colors duration-150"
+                      className="group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_28px_rgba(97,156,209,0.35)] hover:scale-[1.02] transition-all duration-300 ease-out overflow-hidden"
                     >
-                      <div className="w-11 h-11 rounded-lg bg-[#619CD1]/15 flex items-center justify-center mb-4 text-[#619CD1]">
-                        <SideNavIconSvg icon="layers" />
+                      <video
+                        src="/images/팔찌의%20주인.mp4"
+                        className="w-full aspect-video object-cover bg-black"
+                        autoPlay
+                        muted
+                        loop
+                        playsInline
+                      />
+                      <div className="p-7">
+                        <p className={`${dmSans.className} text-[18px] font-semibold text-white mb-1.5`}>{t('mithril_home_intro_series_title')}</p>
+                        <p className={`${dmSans.className} text-[13px] text-[#8A8480] leading-[1.5]`}>{t('mithril_home_intro_series_desc')}</p>
                       </div>
-                      <p className={`${dmSans.className} text-[18px] font-semibold text-white mb-1.5`}>{t('mithril_home_intro_series_title')}</p>
-                      <p className={`${dmSans.className} text-[13px] text-[#8A8480] leading-[1.5]`}>{t('mithril_home_intro_series_desc')}</p>
                     </button>
                   </div>
                 </div>
@@ -992,7 +911,7 @@ export default function HomePage() {
                         key={item.labelKey}
                         href={item.href}
                         onClick={dismissIntro}
-                        className="flex items-center gap-3 px-4 py-3 rounded-xl border border-white/[0.14] hover:border-[#619CD1]/60 bg-white/[0.02] hover:bg-[#619CD1]/[0.06] text-white/80 hover:text-white transition-colors duration-150"
+                        className="flex items-center gap-3 px-4 py-3 rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_20px_rgba(97,156,209,0.3)] text-white/80 hover:text-white transition-all duration-300 ease-out"
                       >
                         <SideNavIconSvg icon={item.icon} />
                         <span className={`${dmSans.className} text-[14px] font-medium`}>{t(item.labelKey)}</span>
@@ -1024,7 +943,7 @@ export default function HomePage() {
               exit={{ opacity: 0, y: 16, scale: 0.98 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
+              className="w-full max-w-[600px] rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
             >
               <div className="px-6 pt-6 pb-5 border-b border-white/[0.08]">
                 <h3 className={`${exo2.className} text-[18px] font-semibold text-white`}>{t('mithril_home_quickstart_title')}</h3>
@@ -1200,7 +1119,10 @@ export default function HomePage() {
                   <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('trailer_directing_style')}</p>
                   <select
                     value={selectedStyleId ?? ''}
-                    onChange={(e) => setSelectedStyleId(e.target.value || undefined)}
+                    onChange={(e) => {
+                      setSelectedStyleId(e.target.value || undefined)
+                      if (e.target.value) setVisualStyleId(undefined)
+                    }}
                     className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[13px] text-white outline-none focus:border-[#619CD1]/60"
                   >
                     <option value="" className="bg-[#0E0E0E]">{t('trailer_style_none')}</option>
@@ -1215,6 +1137,50 @@ export default function HomePage() {
                     })}
                   </select>
                 </div>
+
+                {visualStylePackOptions.length > 0 && (
+                  <div>
+                    <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('trailer_visual_style_pack')}</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {visualStylePackOptions.map((id) => {
+                        const style = GUIDED_STYLES[id]
+                        const selected = visualStyleId === id
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => {
+                              setVisualStyleId(id)
+                              setSelectedStyleId(undefined)
+                            }}
+                            title={style.description}
+                            className={`relative flex flex-col items-center justify-center gap-1 h-24 rounded-lg overflow-hidden border px-2 text-center transition-colors ${
+                              selected
+                                ? 'border-[#619CD1] ring-1 ring-[#619CD1] bg-[#619CD1]/10'
+                                : style.thumbnail
+                                  ? 'border-white/[0.14] hover:border-white/30'
+                                  : 'border-white/[0.14] border-dashed bg-white/[0.02] hover:border-white/30'
+                            }`}
+                          >
+                            {style.thumbnail ? (
+                              <>
+                                <Image src={style.thumbnail} alt={style.label} fill className="object-cover" unoptimized />
+                                <span className="absolute bottom-0 left-0 right-0 px-1 py-0.5 text-[9px] font-bold text-white text-center bg-black/60">
+                                  {style.label}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <span className={`${dmSans.className} text-[12px] font-semibold text-white/80 leading-snug`}>{style.label}</span>
+                                <span className={`${dmSans.className} text-[10px] text-white/35 leading-snug line-clamp-2`}>{style.description}</span>
+                              </>
+                            )}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {uploadType === 'novel' && (
                   <div>

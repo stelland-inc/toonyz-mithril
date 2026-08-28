@@ -38,6 +38,7 @@ import type { Background, BgSheetResultMetadata, ReferenceAnalysis } from "./typ
 import { getBackgroundSlotNumber, getBackgroundLocationNumber } from "../shared/backgroundResolution";
 import { useLocationRegistry } from "../hooks/useLocationRegistry";
 import { useGlossaryStaleness } from "../hooks/useGlossaryStaleness";
+import { isMockPipelineEnabled, mockDelay, MOCK_BACKGROUND_NAMES, MOCK_IMAGE_URL } from "../Studio/mockPipeline";
 
 // 9 specialized camera angles matching storyboard production workflow
 const BACKGROUND_ANGLES = [
@@ -2514,77 +2515,101 @@ export default function BgSheetGenerator() {
   const handleImportFromStoryboard = useCallback(async () => {
     const scenes = selectedPartScenes;
 
-    if (!scenes || scenes.length === 0) {
-      toast({
-        variant: "destructive",
-        title: t("bgsheet_import_failed"),
-        description: t("bgsheet_no_storyboard"),
-      });
-      return;
-    }
+    // Dev-only escape hatch (see mockPipeline.ts): with no real storyboard to
+    // import from, drop in two finished mock backgrounds — all 9 angles
+    // pre-filled — instead of the real detect → per-angle generate flow.
+    let newBackgrounds: Background[];
 
-    // Parse storyboard clips to extract background names and descriptions only
-    const bgMap = new Map<string, { name: string; description: string; locationNumber: string }>();
-    const bgOrder: string[] = [];
-
-    for (const scene of scenes) {
-      for (const clip of scene.clips) {
-        const bgIdRaw = clip.backgroundId?.trim() || "";
-        const bgPrompt = clip.backgroundPrompt?.trim() || "";
-
-        if (!bgIdRaw) continue;
-
-        // Extract background prefix (e.g., "1" from "1-1", "1-2")
-        const match = bgIdRaw.match(/^(\d+)/);
-        if (!match) continue;
-
-        const bgPrefix = match[1];
-        const bgName = `Background ${bgPrefix}`;
-
-        if (!bgMap.has(bgName)) {
-          // locationNumber is the slot key frames resolve against (#768) — keep
-          // it on the sheet so a rename can't break the link.
-          bgMap.set(bgName, { name: bgName, description: "", locationNumber: bgPrefix });
-          bgOrder.push(bgName);
-        }
-
-        const bgData = bgMap.get(bgName)!;
-
-        // Update description if we have a better one (longer)
-        if (bgPrompt && bgPrompt.length > bgData.description.length) {
-          bgData.description = bgPrompt;
-        }
-      }
-    }
-
-    if (bgMap.size === 0) {
-      toast({
-        variant: "destructive",
-        title: t("bgsheet_import_failed"),
-        description: t("bgsheet_no_backgrounds_found"),
-      });
-      return;
-    }
-
-    // Create backgrounds with the 9 standard perspective angles
-    const newBackgrounds: Background[] = bgOrder.map(bgName => {
-      const bgData = bgMap.get(bgName)!;
-      return {
-        id: `bg-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        name: bgData.name,
-        description: bgData.description,
-        locationNumber: bgData.locationNumber,
+    if ((!scenes || scenes.length === 0) && isMockPipelineEnabled()) {
+      await mockDelay(500);
+      newBackgrounds = MOCK_BACKGROUND_NAMES.map((name, idx) => ({
+        id: `bg-mock-${idx}-${Date.now()}`,
+        name,
+        description: "Mock preview background — no real detection ran.",
+        locationNumber: String(idx + 1),
         partIndex: selectedPartIndex,
         images: BACKGROUND_ANGLES.map(angle => ({
           angle,
           prompt: "",
           imageBase64: "",
-          imageUrl: undefined,
+          imageUrl: MOCK_IMAGE_URL,
           isGenerating: false,
           isActive: true,
         })),
-      };
-    });
+      }));
+    } else {
+      if (!scenes || scenes.length === 0) {
+        toast({
+          variant: "destructive",
+          title: t("bgsheet_import_failed"),
+          description: t("bgsheet_no_storyboard"),
+        });
+        return;
+      }
+
+      // Parse storyboard clips to extract background names and descriptions only
+      const bgMap = new Map<string, { name: string; description: string; locationNumber: string }>();
+      const bgOrder: string[] = [];
+
+      for (const scene of scenes) {
+        for (const clip of scene.clips) {
+          const bgIdRaw = clip.backgroundId?.trim() || "";
+          const bgPrompt = clip.backgroundPrompt?.trim() || "";
+
+          if (!bgIdRaw) continue;
+
+          // Extract background prefix (e.g., "1" from "1-1", "1-2")
+          const match = bgIdRaw.match(/^(\d+)/);
+          if (!match) continue;
+
+          const bgPrefix = match[1];
+          const bgName = `Background ${bgPrefix}`;
+
+          if (!bgMap.has(bgName)) {
+            // locationNumber is the slot key frames resolve against (#768) — keep
+            // it on the sheet so a rename can't break the link.
+            bgMap.set(bgName, { name: bgName, description: "", locationNumber: bgPrefix });
+            bgOrder.push(bgName);
+          }
+
+          const bgData = bgMap.get(bgName)!;
+
+          // Update description if we have a better one (longer)
+          if (bgPrompt && bgPrompt.length > bgData.description.length) {
+            bgData.description = bgPrompt;
+          }
+        }
+      }
+
+      if (bgMap.size === 0) {
+        toast({
+          variant: "destructive",
+          title: t("bgsheet_import_failed"),
+          description: t("bgsheet_no_backgrounds_found"),
+        });
+        return;
+      }
+
+      // Create backgrounds with the 9 standard perspective angles
+      newBackgrounds = bgOrder.map(bgName => {
+        const bgData = bgMap.get(bgName)!;
+        return {
+          id: `bg-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          name: bgData.name,
+          description: bgData.description,
+          locationNumber: bgData.locationNumber,
+          partIndex: selectedPartIndex,
+          images: BACKGROUND_ANGLES.map(angle => ({
+            angle,
+            prompt: "",
+            imageBase64: "",
+            imageUrl: undefined,
+            isGenerating: false,
+            isActive: true,
+          })),
+        };
+      });
+    }
 
     // Replace only this part's backgrounds, keeping other parts intact
     const updatedBackgrounds = [

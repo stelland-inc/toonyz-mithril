@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, ComponentType } from "react";
+import { useMemo, useState, ComponentType } from "react";
 import { useRouter } from "next/navigation";
-import { Clock, Download, RotateCcw } from "lucide-react";
+import { Clock, Download, RotateCcw, ChevronLeft, ChevronRight, Settings } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import MithrilHeader from "./MithrilHeader";
 import GuidedFlow from "./GuidedFlow";
@@ -179,29 +179,31 @@ function PrevNextButtons({ currentStage, lastStageId, onPrev, onNext, onFinish, 
   const isLastStage = currentStage === lastStageId;
   const isNextBlocked = !!nextBlockedReason;
   return (
-    <div className={stacked ? "flex flex-col gap-2 w-full" : "flex gap-4 justify-center"}>
+    <div className={stacked ? "flex flex-col gap-2 w-full" : "flex items-center gap-2"}>
       <button
         onClick={onPrev}
         disabled={currentStage === 1}
-        className={`px-6 py-2 rounded-md font-medium transition-all duration-200 ${stacked ? "w-full" : ""} ${
+        className={`flex items-center gap-0.5 px-3 py-1.5 rounded-lg text-sm font-medium border border-transparent transition-colors duration-150 ${stacked ? "w-full justify-center" : ""} ${
           currentStage === 1
-            ? "bg-gray-200 dark:bg-gray-700 text-gray-400 dark:text-gray-500 cursor-not-allowed"
-            : "bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-300 dark:hover:bg-gray-600"
+            ? "text-gray-300 dark:text-gray-600 cursor-not-allowed"
+            : "text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800"
         }`}
       >
+        <ChevronLeft className="w-4 h-4" />
         {prevLabel}
       </button>
       <button
         onClick={isLastStage ? onFinish : onNext}
         disabled={isNextBlocked}
         title={nextBlockedReason ?? undefined}
-        className={`px-6 py-2 rounded-md font-medium transition-all duration-200 ${stacked ? "w-full" : ""} ${
+        className={`flex items-center gap-0.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors duration-150 ${stacked ? "w-full justify-center" : ""} ${
           isNextBlocked
-            ? "bg-gray-200 dark:bg-gray-700 text-gray-400 dark:text-gray-500 cursor-not-allowed"
+            ? "bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-500 cursor-not-allowed"
             : "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
         }`}
       >
         {isLastStage ? finishLabel : nextLabel}
+        <ChevronRight className="w-4 h-4" />
       </button>
     </div>
   );
@@ -209,12 +211,13 @@ function PrevNextButtons({ currentStage, lastStageId, onPrev, onNext, onFinish, 
 
 // Reusable panel card wrapper. The header is omitted when `title` is unset — the centre
 // panel no longer repeats the stage name now that StageRail carries it.
-function PanelCard({ title, children, className = "" }: { title?: string; children: React.ReactNode; className?: string }) {
+function PanelCard({ title, headerAction, children, className = "" }: { title?: string; headerAction?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <div className={`bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 shadow-sm flex flex-col overflow-hidden ${className}`}>
-      {title && (
-        <div className="flex items-center px-4 h-12 border-b border-gray-200 dark:border-gray-800 shrink-0">
+      {(title || headerAction) && (
+        <div className="flex items-center justify-between px-4 h-12 border-b border-gray-200 dark:border-gray-800 shrink-0">
           <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">{title}</span>
+          {headerAction}
         </div>
       )}
       {children}
@@ -248,8 +251,18 @@ function MithrilContent() {
   );
   const lastStageId = useMemo(() => {
     const unskipped = stages.filter(stage => !isStageSkipped(stage.id));
-    return unskipped[unskipped.length - 1]?.id ?? stages[stages.length - 1]?.id ?? 1;
-  }, [stages, isStageSkipped]);
+    let last = unskipped[unskipped.length - 1]?.id ?? stages[stages.length - 1]?.id ?? 1;
+    // Timeline Review (39) is tool-only (folded into the "video generation" step
+    // instead of its own numbered step) for any project type that defines it, but
+    // it's still one more screen after video-gen — so the Next button on video-gen
+    // must not show "Finish" yet. Data-driven off the stage config (not a
+    // hardcoded project-type list) so any project type wired to stage 39 gets this
+    // for free.
+    if (last === 8 && getStageConfig(projectType, 39)) {
+      last = 39;
+    }
+    return last;
+  }, [stages, isStageSkipped, projectType]);
   const handleFinish = () => {
     const category = TYPE_CATEGORY_MAP[projectType];
     router.push(category ? `/projects?category=${category}` : "/projects");
@@ -279,6 +292,10 @@ function MithrilContent() {
     return descriptionKey ? phrase(dictionary, descriptionKey, language) : "";
   }, [projectType, currentStage, dictionary, language]);
 
+  // PropDesigner renders its own title/subtitle in its own header — showing
+  // StageRail's copy above it would just duplicate the same line twice.
+  const hasOwnHeader = currentStageConfig?.component === 'PropDesigner';
+
   const isTextToVideo = isTextToVideoType(projectType);
   const ASSET_SECTION_TYPES = ['text-to-video', 'text-to-video-nsfw', 'webnovel-trailer', 'webnovel-trailer-nsfw'] as const;
   const showAssetSection = (ASSET_SECTION_TYPES as readonly string[]).includes(projectType);
@@ -287,13 +304,17 @@ function MithrilContent() {
 
   const showCostTracker = isTextToVideo && currentStage === 7;
 
-  // Character (3) / Item=Prop (5) / Background (6) / Image (7) hub switcher —
-  // lets the "Set Up Characters" quick-start path (and anyone else) jump freely
-  // between them instead of stepping through Prev/Next. All four are tool-only
-  // stages (excluded from the reduced 3-step main rail — see
-  // WEBNOVEL_TRAILER_STAGES), so this is their only sidebar-driven entry point.
-  const CHARACTER_HUB_TYPES = ['webnovel-trailer', 'webnovel-trailer-nsfw'] as const;
-  const CHARACTER_HUB_STAGES = [3, 5, 6, 7] as const;
+  // Character (3) / Item=Prop (5) / Background (6) hub switcher — lets the
+  // "Set Up Characters" quick-start path (and anyone else) jump freely between
+  // them instead of stepping through Prev/Next. Item/Background are tool-only
+  // stages on all four of these types (excluded from the reduced main rail —
+  // see WEBNOVEL_TRAILER_STAGES / TEXT_TO_VIDEO_STAGES), so this is their only
+  // sidebar-driven entry point; Character is also a visible top-level step,
+  // same as on webnovel-trailer. Image (7) used to be a fourth hub tab, but
+  // it's now a visible top-level step in its own right (between character-sheet
+  // and video-gen), so it no longer needs one here.
+  const CHARACTER_HUB_TYPES = ['webnovel-trailer', 'webnovel-trailer-nsfw', 'text-to-video', 'text-to-video-nsfw'] as const;
+  const CHARACTER_HUB_STAGES = [3, 5, 6] as const;
   const showCharacterHub =
     (CHARACTER_HUB_TYPES as readonly string[]).includes(projectType) &&
     (CHARACTER_HUB_STAGES as readonly number[]).includes(currentStage);
@@ -307,6 +328,11 @@ function MithrilContent() {
   // controls into the slot below, add a flag for it here, or the panel will stay unmounted
   // and the portal will silently render nothing.
   const showSidebar = !hideSidebar && (showCostTracker || showAssetSection || showCharacterHub);
+  // Lets the worker collapse the settings panel to give the center stage (e.g.
+  // the video-gen clip grid) the full width. Resets are unnecessary — this is
+  // a pure viewing preference, not tied to stage/project state. Defaults
+  // collapsed so the center stage gets the extra width from the first render.
+  const [isSettingsCollapsed, setIsSettingsCollapsed] = useState(true);
 
   const prevLabel = phrase(dictionary, "mithril_previous", language);
   const nextLabel = phrase(dictionary, "mithril_next", language);
@@ -342,43 +368,73 @@ function MithrilContent() {
           onSelect={setCurrentStage}
           isStageSkipped={isStageSkipped}
           skippedHint={t("mithril_stage_skipped_single_chapter")}
-          title={currentStageConfig?.label ?? ""}
-          description={currentStageDescription}
+          title={hasOwnHeader ? "" : (currentStageConfig?.label ?? "")}
+          description={hasOwnHeader ? "" : currentStageDescription}
           nav={stageNav}
         />
 
         <div className="flex flex-1 min-h-0 gap-3">
-          {/* Left panel: Settings — mounted only when it has content (see showSidebar) */}
-          {showSidebar && <PanelCard title={settingsLabel} className="w-[280px] shrink-0">
-            <div className="flex flex-col gap-4 p-4 flex-1 overflow-y-auto">
-              {showCharacterHub && (
-                <div className="flex flex-col gap-1">
-                  {([
-                    { id: 3, labelKey: 'mithril_hub_character' as const },
-                    { id: 5, labelKey: 'mithril_hub_item' as const },
-                    { id: 6, labelKey: 'mithril_hub_background' as const },
-                    { id: 7, labelKey: 'mithril_hub_image' as const },
-                  ]).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setCurrentStage(item.id)}
-                      className={`text-left px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                        currentStage === item.id
-                          ? 'bg-[#619CD1]/15 text-[#619CD1]'
-                          : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800'
-                      }`}
-                    >
-                      {t(item.labelKey)}
-                    </button>
-                  ))}
+          {/* Left panel: Settings — mounted only when it has content (see showSidebar).
+              Collapsible so stages that want the full width (e.g. video-gen's clip
+              grid) can free up the 280px it normally takes. */}
+          {showSidebar && (
+            isSettingsCollapsed ? (
+              <button
+                type="button"
+                onClick={() => setIsSettingsCollapsed(false)}
+                title={settingsLabel}
+                aria-label={settingsLabel}
+                className="w-8 shrink-0 flex flex-col items-center gap-2 pt-3 bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 shadow-sm text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+              >
+                <Settings className="w-4 h-4" />
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            ) : (
+              <PanelCard
+                title={settingsLabel}
+                className="w-[280px] shrink-0"
+                headerAction={
+                  <button
+                    type="button"
+                    onClick={() => setIsSettingsCollapsed(true)}
+                    title={settingsLabel}
+                    aria-label={settingsLabel}
+                    className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                }
+              >
+                <div className="flex flex-col gap-4 p-4 flex-1 overflow-y-auto">
+                  {showCharacterHub && (
+                    <div className="flex flex-col gap-1">
+                      {([
+                        { id: 3, labelKey: 'mithril_hub_character' as const },
+                        { id: 5, labelKey: 'mithril_hub_item' as const },
+                        { id: 6, labelKey: 'mithril_hub_background' as const },
+                      ]).map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setCurrentStage(item.id)}
+                          className={`text-left px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                            currentStage === item.id
+                              ? 'bg-[#619CD1]/25 text-[#619CD1]'
+                              : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800'
+                          }`}
+                        >
+                          {t(item.labelKey)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {showCostTracker && <CostTrackerDashboard />}
+                  <div ref={setSidebarNode} />
+                  {showAssetSection && <SidebarAssetSection />}
                 </div>
-              )}
-              {showCostTracker && <CostTrackerDashboard />}
-              <div ref={setSidebarNode} />
-              {showAssetSection && <SidebarAssetSection />}
-            </div>
-          </PanelCard>}
+              </PanelCard>
+            )
+          )}
 
           {/* Center panel: Stage content. No header — StageRail carries the stage name. */}
           <PanelCard className="flex-1 min-w-0">
@@ -426,7 +482,7 @@ function MithrilContent() {
                 onClick={() => setCurrentStage(item.id)}
                 className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                   currentStage === item.id
-                    ? 'bg-[#619CD1]/15 text-[#619CD1]'
+                    ? 'bg-[#619CD1]/25 text-[#619CD1]'
                     : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
                 }`}
               >
