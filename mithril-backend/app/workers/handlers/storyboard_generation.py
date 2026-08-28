@@ -5,6 +5,7 @@ import functools
 import json
 import logging
 import re
+import textwrap
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
@@ -451,9 +452,15 @@ def _build_clip_spec_block(
             _scene_ctx = build_production_context(clips[0], scene, global_ctx, series_guide)
             lines.append(f"  Pacing: {_scene_ctx['sceneFlow']['pacing']}")
 
-        pattern_block = build_direction_pattern_block(scene.get("directionPatternId"))
-        if pattern_block:
-            lines.append(pattern_block)
+        # Indented to the scene body's level (same as `Pacing:` above) so the block reads
+        # as scoped to this scene — flush-left it parses as a new top-level prompt section
+        # and the model applies it prompt-wide, which is exactly what #811's per-scene
+        # rephrasing was for. Guarded on `clips` for the same reason `Pacing:` is: beat
+        # guidance for a clip-less scene has nothing to attach to.
+        if clips:
+            pattern_block = build_direction_pattern_block(scene.get("directionPatternId"))
+            if pattern_block:
+                lines.append(textwrap.indent(pattern_block, "  "))
 
         for clip_idx, clip in enumerate(clips, 1):
             lines.append(f"  Clip {clip_idx}:")
@@ -1873,7 +1880,11 @@ async def process_storyboard(
 
 
 def build_direction_pattern_block(pattern_id: str | None) -> str:
-    """Build a hard composition-constraint block for a Layer-1 direction pattern.
+    """Build an advisory composition-guidance block for a Layer-1 direction pattern.
+
+    Advisory, not a hard constraint (#811): the beat sequence is ordering guidance and
+    the scene's clip count — fixed upstream by stage 05 — wins. Rendered once per scene
+    by `_build_clip_spec_block`, which indents it into the scene body.
 
     Returns an empty string when no pattern is set or the id is unknown, so the
     prompt is byte-identical to the legacy path in that case.

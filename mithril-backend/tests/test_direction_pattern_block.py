@@ -80,3 +80,39 @@ def test_clip_spec_block_omits_pattern_block_for_unknown_pattern() -> None:
     block = _build_clip_spec_block([scene])
 
     assert "DIRECTION GRAMMAR" not in block
+
+
+def test_each_scene_gets_its_own_pattern_block() -> None:
+    # Per-scene, not once per prompt: two scenes with different patterns render two
+    # blocks, each carrying only its own beats.
+    scene_a = _scene(direction_pattern_id="S-04", clip_count=2)
+    scene_b = dict(_scene(direction_pattern_id="S-06", clip_count=2), sceneTitle="Second")
+
+    block = _build_clip_spec_block([scene_a, scene_b])
+
+    assert block.count("DIRECTION GRAMMAR") == 2
+    assert block.count('Pattern: S-04 "result_first_bookend"') == 1
+    assert block.count('Pattern: S-06 "emotion_first_cause_assembled"') == 1
+    # S-04's block must precede scene 2's header, i.e. it is scoped to scene 1.
+    assert block.index("S-04") < block.index("Scene 2:") < block.index("S-06")
+
+
+def test_pattern_block_is_indented_into_the_scene_body() -> None:
+    # Flush-left, the header parses as a new top-level prompt section and the model
+    # applies it prompt-wide instead of to this scene.
+    scene = _scene(direction_pattern_id="S-04", clip_count=2)
+
+    block = _build_clip_spec_block([scene])
+
+    header = next(ln for ln in block.splitlines() if "DIRECTION GRAMMAR" in ln)
+    assert header.startswith("  **[")
+    beat = next(ln for ln in block.splitlines() if "consequence_shown_first" in ln)
+    assert beat.startswith("  ")
+
+
+def test_clipless_scene_renders_no_pattern_block() -> None:
+    scene = _scene(direction_pattern_id="S-04", clip_count=0)
+
+    block = _build_clip_spec_block([scene])
+
+    assert "DIRECTION GRAMMAR" not in block
