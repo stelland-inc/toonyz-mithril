@@ -451,6 +451,10 @@ def _build_clip_spec_block(
             _scene_ctx = build_production_context(clips[0], scene, global_ctx, series_guide)
             lines.append(f"  Pacing: {_scene_ctx['sceneFlow']['pacing']}")
 
+        pattern_block = build_direction_pattern_block(scene.get("directionPatternId"))
+        if pattern_block:
+            lines.append(pattern_block)
+
         for clip_idx, clip in enumerate(clips, 1):
             lines.append(f"  Clip {clip_idx}:")
 
@@ -2182,7 +2186,6 @@ async def _generate_storyboard_with_gemini(
 
     cinematic_palette_block = _build_cinematic_palette_block(job)
     character_appearances_block = format_character_appearances_block(job.character_appearances)
-    direction_pattern_block = build_direction_pattern_block(job.direction_pattern_id)
 
     two_stage_derive = settings.storyboard_two_stage_enabled
 
@@ -2202,7 +2205,6 @@ async def _generate_storyboard_with_gemini(
         camera_purpose_block=camera_purpose_block,
         cinematic_palette_block=cinematic_palette_block,
         character_appearances_block=character_appearances_block,
-        direction_pattern_block=direction_pattern_block,
         two_stage_derive=two_stage_derive,
         series_guide_block=series_guide_block,
     )
