@@ -1883,14 +1883,14 @@ def build_direction_pattern_block(pattern_id: str | None) -> str:
         f"  {i + 1}. {beat}" for i, beat in enumerate(pattern["sequence"])
     )
     return f"""
-**[DIRECTION GRAMMAR — COMPOSITION CONSTRAINT (Layer 1)]**
+**[DIRECTION GRAMMAR — COMPOSITION GUIDANCE (Layer 1)]**
 Pattern: {pattern['id']} "{pattern['patternName']}"
 Instruction: {pattern['mithrilUsage']}
 
-The clips in this scene MUST follow this exact beat sequence — regardless of source chronology:
+This scene's clips should follow this beat sequence, in order — regardless of source chronology:
 {sequence_lines}
 
-Each clip corresponds to one beat. Tag each clip's `patternBeat` with the beat name (e.g. "{pattern['sequence'][0]}") and `patternBeatIndex` with its 0-based ordinal. This ordering is a HARD CONSTRAINT — the disclosure structure of the scene depends on it.
+This is ordering guidance, not a clip count. The scene's clip count is fixed elsewhere and wins — distribute these beats across however many clips the scene has, folding multiple beats into one clip where needed. Tag each clip's `patternBeat` with the beat name (or names, if folded) closest to its content, and `patternBeatIndex` with the 0-based ordinal of the first beat it covers.
 """
 
 

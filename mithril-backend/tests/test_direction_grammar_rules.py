@@ -82,12 +82,12 @@ def test_empty_triggers_do_not_warn() -> None:
     assert validate_direction_sequence([_scene(triggers=[])]).messages == []
 
 
-def test_clip_count_vs_sequence_warns_when_clip_count_is_too_low() -> None:
+def test_clip_count_vs_sequence_is_info_when_clip_count_is_too_low() -> None:
     result = validate_direction_sequence([_scene(pattern_id="S-06", clip_count=1)])
 
     assert result.is_valid is True
     assert [(msg.rule_id, msg.severity, msg.scene_index) for msg in result.messages] == [
-        ("DG_CLIP_COUNT_VS_SEQUENCE", Severity.WARNING, 0)
+        ("DG_CLIP_COUNT_VS_SEQUENCE", Severity.INFO, 0)
     ]
 
 
