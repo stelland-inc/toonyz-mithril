@@ -49,8 +49,10 @@ def test_unknown_pattern_id_is_unchanged() -> None:
     assert "directionRuleIds" not in result["scenes"][0]["clips"][0]
 
 
-def test_scene_index_beyond_adapted_scenes_is_safe() -> None:
-    # More result scenes than adapted scenes shouldn't raise.
+def test_extra_result_scene_skips_the_whole_trace() -> None:
+    # Scene axes diverged, so position no longer identifies a scene. Stamping scene 0
+    # and skipping scene 1 would be a guess; a wrong rule id is worse than a missing
+    # one, so nothing is stamped at all.
     adapted_scenes = [_scene(direction_pattern_id="S-04", clips=[{}])]
     result = {"scenes": [
         _result_scene([{"patternBeat": "consequence_shown_first"}]),
@@ -59,8 +61,35 @@ def test_scene_index_beyond_adapted_scenes_is_safe() -> None:
 
     _attach_direction_rule_trace(result, adapted_scenes)
 
-    assert result["scenes"][0]["clips"][0]["directionRuleIds"] == ["S-04"]
+    assert "directionRuleIds" not in result["scenes"][0]["clips"][0]
     assert "directionRuleIds" not in result["scenes"][1]["clips"][0]
+
+
+def test_dropped_result_scene_skips_the_whole_trace() -> None:
+    # The dangerous direction: the model merges scenes 0-1, so result scene 1 is really
+    # adapted scene 2. Without the guard it would be stamped with scene 1's pattern.
+    adapted_scenes = [
+        _scene(direction_pattern_id="S-04", clips=[{}]),
+        _scene(direction_pattern_id="S-06", clips=[{}]),
+        _scene(direction_pattern_id="S-04", clips=[{}]),
+    ]
+    result = {"scenes": [
+        _result_scene([{"patternBeat": "consequence_shown_first"}]),
+        _result_scene([{"patternBeat": "consequence_shown_first"}]),
+    ]}
+
+    _attach_direction_rule_trace(result, adapted_scenes)
+
+    for scene in result["scenes"]:
+        assert "directionRuleIds" not in scene["clips"][0]
+
+
+def test_empty_result_scenes_is_safe() -> None:
+    result: dict = {"scenes": []}
+
+    _attach_direction_rule_trace(result, [])
+
+    assert result["scenes"] == []
 
 
 def test_multiple_patterned_scenes_each_get_their_own_rule_id() -> None:

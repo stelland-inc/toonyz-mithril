@@ -2276,19 +2276,31 @@ def _attach_direction_rule_trace(result: dict, adapted_scenes: list[dict]) -> No
     """Stamp `directionRuleIds` onto every clip the model tagged with a `patternBeat`
     (#813 3/3) — the record of which Layer-1 rule produced that shot.
 
-    Joined by position — (sceneIndex, clipIndex) — the same deterministic join
-    `_derive_clip_variants` uses for imagePrompt/backgroundId variants: clip count and
-    order are already locked by `exact_clip_count` and translation mode forbids
-    reordering, so position is reliable. The model is not asked to echo the pattern id
-    back — it is not a trustworthy id carrier.
+    Joined by scene position: the model is told the scene count and order and is not
+    asked to echo the pattern id back, since it is not a trustworthy id carrier. All
+    tagged clips in a scene take that scene's pattern, so the clip axis is not joined
+    and the transformation-scene clip-count divergence that
+    `build_clip_narrative_lookup` guards against does not reach here.
+
+    The *scene* axis can still diverge if the model merges or drops a scene, and then
+    every scene after the divergence would be stamped with a neighbour's pattern. A
+    wrong rule id is worse than a missing one — the whole point of this field is a
+    trace you can trust — so a scene-count mismatch skips the trace entirely, the same
+    "skip rather than mis-join" rule `build_clip_narrative_lookup` applies to its axis.
 
     A clip whose scene has no resolvable pattern, or which the model left untagged,
     is unchanged.
     """
     result_scenes = result.get("scenes", [])
+    if len(result_scenes) != len(adapted_scenes):
+        logger.warning(
+            "[STORYBOARD] direction rule trace skipped: %d result scenes vs %d adapted "
+            "scenes — positional join unsafe",
+            len(result_scenes), len(adapted_scenes),
+        )
+        return
     for scene_idx, scene in enumerate(result_scenes):
-        adapted_scene = adapted_scenes[scene_idx] if scene_idx < len(adapted_scenes) else None
-        pattern_id = adapted_scene.get("directionPatternId") if adapted_scene else None
+        pattern_id = adapted_scenes[scene_idx].get("directionPatternId")
         if not pattern_id or not get_pattern(pattern_id):
             continue
         for clip in scene.get("clips", []):
