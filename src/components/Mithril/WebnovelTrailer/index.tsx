@@ -82,6 +82,7 @@ interface TrailerClipCardProps {
   onUpdateDuration: (id: string, duration: string) => void;
   onUpdateVideoApi: (id: string, videoApi: string) => void;
   onSelectVariant: (id: string, variant: 'A' | 'B' | 'C' | 'D') => void;
+  onRemoveVariant: (id: string, variant: 'B' | 'C' | 'D') => void;
   onEdit: (frameId: string, variant: 'A' | 'B' | 'C' | 'D', videoUrl: string) => void;
   /** #598: every destructive action inside the card confirms before it runs. */
   requestDelete: (action: () => void, options?: ConfirmDeleteOptions) => void;
@@ -210,6 +211,7 @@ function TrailerClipCard({
   onUpdateDuration,
   onUpdateVideoApi,
   onSelectVariant,
+  onRemoveVariant,
   onEdit,
   requestDelete,
   hookType,
@@ -307,6 +309,22 @@ function TrailerClipCard({
     setPromptDraft(null);
   }, [selectedVariant]);
 
+  // Generation state for a directing-style variant — used both by the single
+  // reference-image box (A) and the add/remove chips for B/C/D below.
+  const getVariantMeta = (v: typeof VARIANT_DEFS[number]) => {
+    const status = getVariantStatus(frame, v.key);
+    const videoUrl = getVariantVideoUrl(frame, v.key);
+    const isGenerating = status === 'generating' || status === 'pending' || status === 'retrying';
+    const isDone = status === 'completed' && !!videoUrl;
+    const isFailed = status === 'failed';
+    const hasContent = isGenerating || isDone || isFailed || !!frame[v.imageKey];
+    return { status, videoUrl, isGenerating, isDone, isFailed, hasContent };
+  };
+
+  const directingVariantDefs = VARIANT_DEFS.filter((v) => v.key !== 'A');
+  const addedDirectingVariants = directingVariantDefs.filter((v) => getVariantMeta(v).hasContent);
+  const addableDirectingVariants = directingVariantDefs.filter((v) => !getVariantMeta(v).hasContent);
+
   return (
     <div className="bg-gray-900 rounded-lg border border-gray-700 overflow-hidden flex flex-col shadow-md hover:shadow-xl transition-all duration-300">
       {/* Header — scene number + hook type on the left, API / duration / delete on the right (#598) */}
@@ -398,70 +416,28 @@ function TrailerClipCard({
 
         {/* Right column: reference-image strip on top, prompt panel below */}
         <div className="sm:w-1/2 flex flex-col gap-3 min-w-0">
-        {/* Section 1: one shared reference image (A) + 3 directing-style quick-generate
-            buttons (B/C/D = Action/Expression/Mood). B/C/D reuse A's image (see
-            generateFrame's fallback) — only the camera/attention clause of the
-            prompt differs between them (assembleSeedanceVariantPrompt). */}
-        <div className="grid grid-cols-4 gap-1.5">
-          {VARIANT_DEFS.map((v) => {
-            // #598: legacy frames carry a single start image instead of per-variant
-            // URLs. It shows in slot A so the mockup needs no separate upload box.
-            const isLegacyStartImage = v.key === 'A' && !frame.imageUrlA && !!startImageSrc;
-            const url = frame[v.imageKey] || (isLegacyStartImage ? startImageSrc : null);
-            const isSelected = (frame.selectedVariant ?? 'A') === v.key;
-            const attentionLabel = frame[v.attentionKey];
-            const isUploading = uploadingVariant === v.key;
-            const vStatus = getVariantStatus(frame, v.key);
-            const vVideoUrl = getVariantVideoUrl(frame, v.key);
-            const vGenerating = vStatus === 'generating' || vStatus === 'pending' || vStatus === 'retrying';
-            const vDone = vStatus === 'completed' && !!vVideoUrl;
-            const vFailed = vStatus === 'failed';
-
-            if (v.key !== 'A') {
-              // Style pick — clicking a not-yet-generated one selects it AND starts
-              // generation immediately. A done/generating one just selects it, so
-              // viewing or stopping happens through the Action row below rather
-              // than silently re-billing a regeneration on every click.
-              return (
-                <button
-                  key={v.key}
-                  onClick={() => {
-                    onSelectVariant(frame.id, v.key);
-                    if (!vGenerating && !vDone) onGenerate(frame.id, v.key);
-                  }}
-                  className={`relative rounded overflow-hidden border-2 transition-all flex flex-col items-center justify-center gap-1 px-1 text-center ${
-                    isSelected ? 'border-blue-500 bg-blue-500/10' : 'border-gray-700 hover:border-gray-500 bg-gray-800'
-                  }`}
-                  style={{ aspectRatio: '4/3' }}
-                  title={vDone ? t("trailer_regenerate_video") : t("trailer_generate_video")}
-                >
-                  {vGenerating ? (
-                    <div className="w-4 h-4 rounded-full border-2 border-[#619CD1] border-t-transparent animate-spin" />
-                  ) : vDone ? (
-                    <div className="w-4 h-4 rounded-full bg-green-500 flex items-center justify-center">
-                      <svg className="w-2.5 h-2.5 text-white" viewBox="0 0 12 12" fill="currentColor"><path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth={1.5} fill="none" strokeLinecap="round" strokeLinejoin="round"/></svg>
-                    </div>
-                  ) : vFailed ? (
-                    <div className="w-4 h-4 rounded-full bg-red-500 flex items-center justify-center"><span className="text-white text-[8px] font-bold">!</span></div>
-                  ) : (
-                    <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4 text-gray-500" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                  )}
-                  <span className={`text-[10px] font-bold truncate w-full ${isSelected ? 'text-blue-300' : 'text-gray-400'}`}>
-                    {attentionLabel || v.label}
-                  </span>
-                </button>
-              );
-            }
+        {/* Section 1: single shared reference image (A). Directing-style variants
+            (B/C/D = Action/Expression/Mood) are added/removed from the dropdown
+            and chips next to the prompt label below instead of living here as
+            fixed always-visible tiles. */}
+        <div className="w-28 shrink-0">
+          {(() => {
+            const v = VARIANT_DEFS[0];
+            const isLegacyStartImage = !frame.imageUrlA && !!startImageSrc;
+            const url = frame.imageUrlA || (isLegacyStartImage ? startImageSrc : null);
+            const isSelected = (frame.selectedVariant ?? 'A') === 'A';
+            const attentionLabel = frame.attentionDevice;
+            const isUploading = uploadingVariant === 'A';
+            const { isGenerating: vGenerating, isDone: vDone, isFailed: vFailed } = getVariantMeta(v);
 
             return (
               <button
-                key={v.key}
-                onClick={() => onSelectVariant(frame.id, v.key)}
-                onDragOver={(e) => { e.preventDefault(); setDragOverVariant(v.key); }}
-                onDragLeave={() => setDragOverVariant((prev) => (prev === v.key ? null : prev))}
-                onDrop={handleVariantImageDrop(v.key)}
-                className={`relative rounded overflow-hidden border-2 transition-all group ${
-                  dragOverVariant === v.key ? 'border-[#619CD1] ring-2 ring-[#619CD1]/50' : isSelected ? 'border-blue-500' : 'border-gray-700 hover:border-gray-500'
+                onClick={() => onSelectVariant(frame.id, 'A')}
+                onDragOver={(e) => { e.preventDefault(); setDragOverVariant('A'); }}
+                onDragLeave={() => setDragOverVariant((prev) => (prev === 'A' ? null : prev))}
+                onDrop={handleVariantImageDrop('A')}
+                className={`relative w-full rounded overflow-hidden border-2 transition-all group ${
+                  dragOverVariant === 'A' ? 'border-[#619CD1] ring-2 ring-[#619CD1]/50' : isSelected ? 'border-blue-500' : 'border-gray-700 hover:border-gray-500'
                 }`}
                 style={{ aspectRatio: '4/3' }}
               >
@@ -470,13 +446,13 @@ function TrailerClipCard({
                     <span className="text-gray-500 text-[10px]">...</span>
                   </div>
                 ) : url ? (
-                  <img src={url} alt={`${t("trailer_variant")} ${v.key}`} className="w-full h-full object-cover" />
+                  <img src={url} alt={`${t("trailer_variant")} A`} className="w-full h-full object-cover" />
                 ) : (
                   <div className="w-full h-full bg-gray-800 flex flex-col items-center justify-center gap-0.5">
                     <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5 text-gray-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M16 8l-4-4-4 4M12 4v12" />
                     </svg>
-                    <span className="text-gray-600 text-xs font-bold">{v.key}</span>
+                    <span className="text-gray-600 text-xs font-bold">A</span>
                   </div>
                 )}
 
@@ -497,7 +473,7 @@ function TrailerClipCard({
                     onClick={(e) => e.stopPropagation()}
                     title={url ? t("trailer_replace_image") : t("trailer_upload_image")}
                   >
-                    <input type="file" accept="image/*" className="hidden" onChange={handleVariantImageUpload(v.key)} />
+                    <input type="file" accept="image/*" className="hidden" onChange={handleVariantImageUpload('A')} />
                     <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M16 8l-4-4-4 4M12 4v12" />
                     </svg>
@@ -506,7 +482,7 @@ function TrailerClipCard({
                   {url && (
                     vGenerating ? (
                       <button
-                        onClick={(e) => { e.stopPropagation(); onCancel(frame.id, v.key); }}
+                        onClick={(e) => { e.stopPropagation(); onCancel(frame.id, 'A'); }}
                         className="flex items-center justify-center w-4 h-4 bg-red-700/80 hover:bg-red-600 rounded text-white"
                         title={t("trailer_cancel_generation")}
                       >
@@ -514,7 +490,7 @@ function TrailerClipCard({
                       </button>
                     ) : (
                       <button
-                        onClick={(e) => { e.stopPropagation(); vDone ? onRegenerate(frame.id, v.key) : onGenerate(frame.id, v.key); }}
+                        onClick={(e) => { e.stopPropagation(); vDone ? onRegenerate(frame.id, 'A') : onGenerate(frame.id, 'A'); }}
                         className="flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-[#619CD1] rounded text-white"
                         title={vDone ? t("trailer_regenerate_video") : t("trailer_generate_video")}
                       >
@@ -530,8 +506,8 @@ function TrailerClipCard({
                         requestDelete(
                           () => isLegacyStartImage
                             ? onUpdateStartImage(frame.id, null)
-                            : onUpdateVariantImage(frame.id, v.key, null),
-                          { title: `${t("trailer_confirm_delete_image_prefix")}${v.key}${t("trailer_confirm_delete_image_suffix")}` }
+                            : onUpdateVariantImage(frame.id, 'A', null),
+                          { title: `${t("trailer_confirm_delete_image_prefix")}A${t("trailer_confirm_delete_image_suffix")}` }
                         );
                       }}
                       className="flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-red-600 rounded text-white"
@@ -549,21 +525,84 @@ function TrailerClipCard({
                 </div>
               </button>
             );
-          })}
+          })()}
         </div>
 
         {/* Section 2: Prompt — always visible and directly editable (Higgsfield-style side panel) */}
         <div className="flex flex-col flex-1 min-h-0">
-          <div className="flex items-center justify-between gap-2 mb-1.5">
+          <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
             <span className="text-sm font-semibold text-gray-100 truncate">{promptFieldLabel}</span>
-            {(frame.dialogue || frame.sfx || frame.story) && (
-              <button
-                onClick={() => setShowContext((v) => !v)}
-                className="text-[10px] text-gray-500 hover:text-gray-300 transition-colors flex-shrink-0"
-              >
-                {showContext ? t("trailer_hide_context") : t("trailer_context")}
-              </button>
-            )}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {/* Added directing-style variants (B/C/D) — click to view, × to remove */}
+              {addedDirectingVariants.map((v) => {
+                const meta = getVariantMeta(v);
+                const isSelected = (frame.selectedVariant ?? 'A') === v.key;
+                const label = frame[v.attentionKey] || v.label;
+                return (
+                  <span
+                    key={v.key}
+                    className={`inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-[10px] font-bold border ${
+                      isSelected ? 'border-blue-500 bg-blue-500/10 text-blue-300' : 'border-gray-700 bg-gray-800 text-gray-400'
+                    }`}
+                  >
+                    <button type="button" onClick={() => onSelectVariant(frame.id, v.key)} className="flex items-center gap-1">
+                      {meta.isGenerating ? (
+                        <span className="w-2 h-2 rounded-full border border-[#619CD1] border-t-transparent animate-spin shrink-0" />
+                      ) : meta.isDone ? (
+                        <span className="w-2 h-2 rounded-full bg-green-500 shrink-0" />
+                      ) : meta.isFailed ? (
+                        <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
+                      ) : null}
+                      {label}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        requestDelete(
+                          () => onRemoveVariant(frame.id, v.key),
+                          { title: `${t("trailer_confirm_delete_image_prefix")}${label}${t("trailer_confirm_delete_image_suffix")}` }
+                        );
+                      }}
+                      className="hover:text-red-400 transition-colors"
+                      title={t("trailer_remove_image")}
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  </span>
+                );
+              })}
+
+              {/* Add another directing-style variant */}
+              {addableDirectingVariants.length > 0 && (
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const key = e.target.value as 'B' | 'C' | 'D' | '';
+                    if (!key) return;
+                    onSelectVariant(frame.id, key);
+                    onGenerate(frame.id, key);
+                  }}
+                  className="text-[10px] font-bold bg-gray-800 border border-gray-700 rounded-full px-2 py-0.5 text-gray-400 hover:border-gray-500 focus:outline-none focus:ring-1 focus:ring-[#619CD1] transition-colors"
+                >
+                  <option value="">+ {t("trailer_add_directing_style")}</option>
+                  {addableDirectingVariants.map((v) => (
+                    <option key={v.key} value={v.key}>{v.label}</option>
+                  ))}
+                </select>
+              )}
+
+              {(frame.dialogue || frame.sfx || frame.story) && (
+                <button
+                  onClick={() => setShowContext((v) => !v)}
+                  className="text-[10px] text-gray-500 hover:text-gray-300 transition-colors flex-shrink-0"
+                >
+                  {showContext ? t("trailer_hide_context") : t("trailer_context")}
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-col flex-1 min-h-0 p-3 bg-gray-950/60 border border-gray-800 rounded-lg">
@@ -762,6 +801,9 @@ export default function WebnovelTrailer() {
   const [selectedProvider, setSelectedProvider] = useState(getDefaultProviderId());
   const [isGeneratingAll, setIsGeneratingAll] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  // Save + ZIP download merged into one dropdown (#toolbar cleanup).
+  const [isSaveMenuOpen, setIsSaveMenuOpen] = useState(false);
+  const saveMenuRef = useRef<HTMLDivElement>(null);
 
   const shouldStopRef             = useRef(false);
   const isMountedRef              = useRef(true);
@@ -2146,6 +2188,52 @@ export default function WebnovelTrailer() {
     }
   }, [frames, cancelJob]);
 
+  // Fully clears a directing-style variant (B/C/D) — image, video, status, and
+  // job — so it goes back to "not added" instead of just losing its thumbnail.
+  // A is the shared reference image and isn't removable this way.
+  const removeVariant = useCallback(async (id: string, variant: 'B' | 'C' | 'D') => {
+    const frame = frames.find((f) => f.id === id);
+    if (!frame) return;
+
+    const jobIdKey = `jobId${variant}` as keyof WebnovelTrailerFrame;
+    const existingJobId = frame[jobIdKey] as string | null | undefined;
+    if (existingJobId) {
+      cancelJob({ jobId: existingJobId }).catch(console.error);
+      activeJobsRef.current.delete(existingJobId);
+      variantJobMapRef.current.delete(existingJobId);
+    }
+
+    const wasSelected = (frame.selectedVariant ?? 'A') === variant;
+
+    setFrames((prev) =>
+      prev.map((f) => (f.id === id ? {
+        ...f,
+        [`imageUrl${variant}`]: null,
+        [`videoUrl${variant}`]: null,
+        [`status${variant}`]: 'idle',
+        [`jobId${variant}`]: null,
+        [`s3FileName${variant}`]: null,
+        ...(wasSelected ? { selectedVariant: 'A' as const } : {}),
+      } : f))
+    );
+
+    if (currentProjectId) {
+      const updates: Record<string, unknown> = {
+        [`imageUrl${variant}`]: null,
+        [`videoRef${variant}`]: null,
+        [`status${variant}`]: 'idle',
+        [`jobId${variant}`]: null,
+        [`s3FileName${variant}`]: null,
+      };
+      if (wasSelected) updates.selectedVariant = 'A';
+      await updateWebnovelTrailerClipStatus(
+        currentProjectId,
+        buildClipId(frame),
+        updates as Parameters<typeof updateWebnovelTrailerClipStatus>[2]
+      ).catch(console.error);
+    }
+  }, [frames, currentProjectId, cancelJob]);
+
   const generateAllVariants = useCallback(async (frameId: string) => {
     for (const variant of ['A', 'B', 'C', 'D'] as const) {
       if (shouldStopRef.current || !isMountedRef.current) break;
@@ -2471,6 +2559,22 @@ export default function WebnovelTrailer() {
       setIsDownloadingZip(false);
     }
   }, [filteredFrames, toast, t]);
+
+  useEffect(() => {
+    if (!isSaveMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (!saveMenuRef.current?.contains(e.target as Node)) setIsSaveMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsSaveMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isSaveMenuOpen]);
 
   // ── Project export/import ───────────────────────────────
   const handleExportProject = useCallback(() => {
@@ -3054,28 +3158,50 @@ export default function WebnovelTrailer() {
                 </button>
               )}
 
-              <button
-                onClick={handleSave}
-                disabled={isSaving}
-                className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-50"
-              >
-                <Save className="h-4 w-4" />
-                {isSaving ? t("sora_saving") : t("sora_save")}
-              </button>
+              <div className="relative" ref={saveMenuRef}>
+                <button
+                  onClick={() => setIsSaveMenuOpen((open) => !open)}
+                  disabled={isSaving || isDownloadingZip}
+                  aria-haspopup="menu"
+                  aria-expanded={isSaveMenuOpen}
+                  className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-50"
+                >
+                  {isSaving || isDownloadingZip ? (
+                    <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-900 rounded-full animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  {isSaving ? t("sora_saving") : t("sora_save")}
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </button>
 
-              <button
-                onClick={handleDownloadAll}
-                disabled={isDownloadingZip || completedCount === 0}
-                className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                title={t("trailer_download_zip_tooltip")}
-              >
-                {isDownloadingZip ? (
-                  <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-900 rounded-full animate-spin" />
-                ) : (
-                  <Download className="h-4 w-4" />
+                {isSaveMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full mt-1 z-20 w-48 bg-gray-800 border border-gray-600 rounded-lg shadow-xl overflow-hidden"
+                  >
+                    <button
+                      role="menuitem"
+                      onClick={() => { setIsSaveMenuOpen(false); handleSave(); }}
+                      disabled={isSaving}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-left text-[13px] font-medium text-gray-200 hover:bg-gray-700 transition-colors disabled:opacity-50"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      {isSaving ? t("sora_saving") : t("sora_save")}
+                    </button>
+                    <button
+                      role="menuitem"
+                      onClick={() => { setIsSaveMenuOpen(false); handleDownloadAll(); }}
+                      disabled={isDownloadingZip || completedCount === 0}
+                      title={t("trailer_download_zip_tooltip")}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-left text-[13px] font-medium text-gray-200 hover:bg-gray-700 transition-colors border-t border-gray-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      {isDownloadingZip ? t("sora_saving") : "ZIP"}
+                    </button>
+                  </div>
                 )}
-                ZIP
-              </button>
+              </div>
 
               <button
                 onClick={handleOpenFinalPreview}
@@ -3246,6 +3372,7 @@ export default function WebnovelTrailer() {
                 onUpdateDuration={updateDuration}
                 onUpdateVideoApi={updateVideoApi}
                 onSelectVariant={selectVariant}
+                onRemoveVariant={removeVariant}
                 onEdit={(frameId, variant, videoUrl) => setInpaintModal({ frameId, variant, videoUrl })}
                 requestDelete={requestDelete}
               />
