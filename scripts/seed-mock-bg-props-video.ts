@@ -21,7 +21,16 @@ import {
 } from "firebase/firestore";
 
 const MOCK_IMAGE_URL = "https://placehold.co/768x1024/1a1c23/e2ded8?text=Mock+Preview";
-const MOCK_VIDEO_URL = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4";
+
+// Distinct sample clips per scene (matching VideoTimeline/mockClips.ts) so the
+// timeline doesn't show the same single video repeated for every clip.
+const TEST_VIDEOS_BASE = "https://test-videos.co.uk/vids";
+const MOCK_VIDEO_URLS = [
+  `${TEST_VIDEOS_BASE}/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4`,
+  `${TEST_VIDEOS_BASE}/sintel/mp4/h264/360/Sintel_360_10s_1MB.mp4`,
+  `${TEST_VIDEOS_BASE}/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4`,
+  "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+];
 
 const BACKGROUND_ANGLES = [
   "Front View",
@@ -119,8 +128,9 @@ async function main() {
   ];
 
   const VARIANTS = ["A", "B", "C", "D"] as const;
-  for (const clip of clips) {
+  for (const [clipOrder, clip] of clips.entries()) {
     const clipId = `${clip.sceneIndex}_${clip.clipIndex}`;
+    const clipVideoUrl = MOCK_VIDEO_URLS[clipOrder % MOCK_VIDEO_URLS.length];
     const ref = doc(clipsCol, clipId);
     const data: Record<string, unknown> = {
       clipIndex: clip.clipIndex,
@@ -142,7 +152,7 @@ async function main() {
       data[`imageUrl${v}`] = MOCK_IMAGE_URL;
       data[`imagePrompt${v}`] = clip.prompt;
       data[`videoPrompt${v}`] = clip.prompt;
-      data[`videoRef${v}`] = MOCK_VIDEO_URL;
+      data[`videoRef${v}`] = clipVideoUrl;
       data[`status${v}`] = "completed";
     }
     await setDoc(ref, data);
