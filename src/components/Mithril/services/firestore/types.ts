@@ -234,6 +234,13 @@ export interface RagReference {
 }
 
 export interface AdaptedClip {
+  /**
+   * Stable per-clip identity (#806), backfilled by `saveStoryAdaptation` and by both
+   * backend adaptation write paths on every write. Survives reorder and delete, unlike
+   * the positional `clipIndex` and the `clip_{index}` Firestore path `getClipRef` builds.
+   * Absent on documents that have not been saved since this field landed.
+   */
+  clipUid?: string;
   clipIndex: number;
   // Narrative
   action: string;
@@ -494,7 +501,11 @@ export interface StoryAdaptationDocument {
   ragReferences?: RagReference[];
   ragSkipped?: boolean;
   directionValidation?: DirectionValidationMessage[];
-  /** #705 (epic #686): shot structure recorded when a clip splits on subject change. */
+  /** #705 (epic #686): the scene's shot structure, one entry per scene, joined by
+   *  positional `sceneId`. #808 made it dense — one shot per clip on every scene with
+   *  clips, not only scenes whose clips split on subject change. Documents adapted
+   *  before #808 still hold the sparse (split-only) form; consumers must tolerate a
+   *  scene having no entry. */
   shotPlan?: { sceneId: string; shots: { shotId: string; size: string | null; durationSec: number | null; content: string | null; transitionOut: string | null }[] }[];
   /** #708: target_duration is advisory — split clips are pinned and excluded from
    * rebalancing, so the sequence can land over target with no lever left to pull. */
@@ -1121,11 +1132,54 @@ export interface SceneDocument {
   sceneTitle: string;
   partIndex?: number;
   styleId?: string;
+  /**
+   * Stage-05 provenance (#807): which `AdaptedScene` specified this document. Attached by
+   * the storyboard handler by position, then carried through the save path. Mirrors the
+   * per-clip `sceneUid` on `ClipDocument`, which is what downstream provenance joins on.
+   * Absent on scenes written before this landed.
+   */
+  sceneUid?: string;
+}
+
+/**
+ * Generation provenance (#809): what produced one artifact, stamped by the producer.
+ *
+ * `promptProvenance` records which prompt version a *job* ran; it cannot say which clip is
+ * poisoned when a model version rolls mid-batch. These fields are the per-artifact half —
+ * written where the asset is produced, not where it is requested, because only the producer
+ * knows what answered.
+ */
+export interface ClipGenerationParams {
+  /** Which of the storyboard handler's generation paths produced the clip. */
+  mode?: 'template' | 'batched' | 'single' | 'trailer' | string;
+  /** Declared version of the prompt template that path rendered. */
+  promptVersion?: string;
+  /** Which variant of that template rendered. The variant swaps a block *inside* one
+   *  template, so `promptVersion` is identical across both arms of the A/B and this is the
+   *  only field that separates them. Absent means the path has no variant lever — not the
+   *  same as `'default'`. */
+  promptVariant?: 'default' | 'reference' | string;
+  /** The two-stage derive call (#613), present only when it actually ran — it authors
+   *  `imagePromptA-D` / `backgroundIdA-D`, so it has its own blast radius, and its own
+   *  prompt version: a bad derive prompt can ship while the derive model stays put. */
+  deriveProvider?: string;
+  deriveModelVersion?: string;
+  derivePromptVersion?: string;
 }
 
 export interface ClipDocument {
   clipIndex: number;
   partIndex?: number;
+  /**
+   * Stage-05 provenance (#807): which `AdaptedClip` (and its scene) specified this
+   * document. Attached by the storyboard handler by position, then carried through the
+   * save path. Document paths stay positional — these ride along as fields, so a
+   * stage-05 reorder or delete is detectable instead of silently repointing the path.
+   * Absent on clips written before this landed, and on any scene whose adapted/result
+   * clip counts diverged.
+   */
+  clipUid?: string;
+  sceneUid?: string;
   // Story content
   story: string;
   attentionDevice?: string;
@@ -1179,6 +1233,15 @@ export interface ClipDocument {
   // Korean source text for translate-on-save prompt fields, keyed by field
   // name (#803). English stays canonical; this holds what the director typed.
   promptSourceKo?: Record<string, string>;
+  /**
+   * Generation provenance (#809): which provider, model version and parameters produced
+   * this clip. Stamped by the storyboard handler onto the result before it is written, so
+   * a model version that rolled mid-batch is findable by query rather than by eye. Absent
+   * on clips written before this landed, and on any writer that is not the producer.
+   */
+  provider?: string;
+  providerModelVersion?: string;
+  generationParams?: ClipGenerationParams;
 }
 
 // ============================================
@@ -1467,10 +1530,25 @@ export interface UpdateBackgroundInput {
 export interface SaveSceneInput {
   sceneTitle: string;
   styleId?: string | null;
+  /**
+   * Stage-05 provenance (#807). Both scene writers are `setDoc` *without* merge, so every
+   * caller must pass it or the write clears an id the storyboard handler already stamped.
+   */
+  sceneUid?: string;
 }
 
 export interface SaveClipInput {
   partIndex?: number;
+  /**
+   * Stage-05 provenance (#807): which `AdaptedClip` (and its scene) specified this
+   * document. Attached by the storyboard handler by position, then carried through the
+   * save path. Document paths stay positional — these ride along as fields, so a
+   * stage-05 reorder or delete is detectable instead of silently repointing the path.
+   * Absent on clips written before this landed, and on any scene whose adapted/result
+   * clip counts diverged.
+   */
+  clipUid?: string;
+  sceneUid?: string;
   story: string;
   attentionDevice?: string;
   attentionAction?: string;
@@ -1513,6 +1591,15 @@ export interface SaveClipInput {
   selectedBgId?: string | null;
   directionAnalysis?: DirectionAnalysis;
   promptSourceKo?: Record<string, string>;
+  /**
+   * Generation provenance (#809): which provider, model version and parameters produced
+   * this clip. Stamped by the storyboard handler onto the result before it is written, so
+   * a model version that rolled mid-batch is findable by query rather than by eye. Absent
+   * on clips written before this landed, and on any writer that is not the producer.
+   */
+  provider?: string;
+  providerModelVersion?: string;
+  generationParams?: ClipGenerationParams;
 }
 
 export interface UpdateClipInput {

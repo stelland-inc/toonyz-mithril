@@ -7,6 +7,7 @@ from app.core.clip_splitting import (
     cap_shots,
     expand_clip_shots,
     renumber_clip_indices,
+    scene_id,
     subjects_differ,
 )
 
@@ -143,10 +144,10 @@ def test_build_shot_plan_groups_split_clips_by_scene():
             {"clipSplit": True, "shotType": "Close-up", "action": "raises his head",
              "transitionOut": "dissolve", "estimatedDurationSeconds": 5},
         ]},
-        {"clips": [{"action": "ordinary clip"}]},  # no split clips -> no shot_plan entry
+        {"clips": [{"action": "ordinary clip"}]},
     ]
     plan = build_shot_plan(scenes)
-    assert len(plan) == 1
+    # #808: the all-split scene's ids are byte-identical to the split-only build.
     assert plan[0]["sceneId"] == "S01"
     assert plan[0]["shots"] == [
         {"shotId": "S01-01", "size": "Extreme Close-up", "durationSec": 5,
@@ -156,9 +157,57 @@ def test_build_shot_plan_groups_split_clips_by_scene():
     ]
 
 
-def test_build_shot_plan_empty_when_no_clips_split():
-    scenes = [{"clips": [{"action": "ordinary"}]}]
-    assert build_shot_plan(scenes) == []
+def test_build_shot_plan_covers_unsplit_clips():
+    """#808: a scene with no split clips still gets a shot id per clip."""
+    scenes = [{"clips": [
+        {"shotType": "Wide", "action": "ordinary", "transitionOut": "cut",
+         "estimatedDurationSeconds": 8},
+    ]}]
+    plan = build_shot_plan(scenes)
+    assert plan == [{"sceneId": "S01", "shots": [
+        {"shotId": "S01-01", "size": "Wide", "durationSec": 8,
+         "content": "ordinary", "transitionOut": "cut"},
+    ]}]
+
+
+def test_build_shot_plan_numbers_mixed_scene_by_full_clip_position():
+    """#808: an unsplit clip ahead of split ones shifts the split ids — deliberate.
+
+    The old split-only build numbered these "S01-01"/"S01-02"; the id has to address
+    the clip a person actually sees, so it counts every clip in the scene.
+    """
+    scenes = [{"clips": [
+        {"action": "establishing"},
+        {"clipSplit": True, "action": "dragon's eye"},
+        {"clipSplit": True, "action": "raises his head"},
+    ]}]
+    plan = build_shot_plan(scenes)
+    assert [s["shotId"] for s in plan[0]["shots"]] == ["S01-01", "S01-02", "S01-03"]
+    assert [s["content"] for s in plan[0]["shots"]] == [
+        "establishing", "dragon's eye", "raises his head",
+    ]
+
+
+def test_build_shot_plan_multi_shot_clip_is_one_entry():
+    """A shotCount>1 clip keeps its sub-shots internal (#667/#668) — one shot, not two."""
+    scenes = [{"clips": [{"shotCount": 2, "action": "reframe"}]}]
+    plan = build_shot_plan(scenes)
+    assert [s["shotId"] for s in plan[0]["shots"]] == ["S01-01"]
+
+
+def test_build_shot_plan_skips_scenes_without_clips():
+    scenes = [{"clips": []}, {}, {"clips": [{"action": "ordinary"}]}]
+    plan = build_shot_plan(scenes)
+    assert [entry["sceneId"] for entry in plan] == ["S03"]
+
+
+def test_build_shot_plan_scene_id_prefix_is_single_sourced():
+    """The EVS projection joins on scene_id()'s exact string — never inline the format."""
+    scenes = [{"clips": [{"action": "a"}]} for _ in range(3)]
+    plan = build_shot_plan(scenes)
+    for idx, entry in enumerate(plan):
+        assert entry["sceneId"] == scene_id(idx)
+        assert entry["shots"][0]["shotId"].startswith(f"{scene_id(idx)}-")
 
 
 def test_apply_clip_durations_end_to_end_pinning_survives_rebalance():

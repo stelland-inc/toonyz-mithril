@@ -167,6 +167,26 @@ export async function getScenes(projectId: string): Promise<SceneDocument[]> {
 }
 
 /**
+ * Build the Firestore payload for one scene. The single place that decides the shape of a
+ * `SceneDocument`, shared by `saveScene` (flat path) and `savePartScene` (per-part path) —
+ * the same reasoning as `buildClipDocument` below.
+ *
+ * Both writers are `setDoc` *without* merge, so an omitted key is a cleared field, not an
+ * untouched one. Absent optionals are left out rather than written as null.
+ */
+function buildSceneDocument(
+  sceneIndex: number,
+  input: SaveSceneInput,
+  partIndex?: number
+): Record<string, unknown> {
+  const data: Record<string, unknown> = { sceneIndex, sceneTitle: input.sceneTitle };
+  if (partIndex !== undefined) data.partIndex = partIndex;
+  if (input.styleId !== undefined) data.styleId = input.styleId; // null clears, string sets
+  if (input.sceneUid !== undefined) data.sceneUid = input.sceneUid; // #807
+  return data;
+}
+
+/**
  * Save a scene
  */
 export async function saveScene(
@@ -174,11 +194,7 @@ export async function saveScene(
   sceneIndex: number,
   input: SaveSceneInput
 ): Promise<void> {
-  const docRef = getSceneRef(projectId, sceneIndex);
-
-  const data: Record<string, unknown> = { sceneIndex, sceneTitle: input.sceneTitle };
-  if (input.styleId !== undefined) data.styleId = input.styleId; // null clears, string sets
-  await setDoc(docRef, data);
+  await setDoc(getSceneRef(projectId, sceneIndex), buildSceneDocument(sceneIndex, input));
 }
 
 /**
@@ -196,6 +212,40 @@ export async function getClips(
 }
 
 /**
+ * Build the Firestore payload for one clip. The single place that decides the shape of a
+ * `ClipDocument`, shared by `saveClip` (flat path) and `savePartClip` (per-part path).
+ *
+ * `savePartClip` used to hand-list its fields, which meant a new field on `SaveClipInput`
+ * silently never reached the per-part path — every clip field is optional, so the
+ * omission was a runtime hole rather than a compile error (`pixAiPrompt` was already
+ * being dropped that way). Spreading `input` closes that class of bug: a field added to
+ * `SaveClipInput` reaches Firestore without touching either writer.
+ *
+ * Absent optionals are omitted rather than written as explicit `null` — the flat path's
+ * existing behaviour. Firestore distinguishes missing from null on read, so this is a
+ * deliberate pick, not an accident; nothing reads clip fields with a null-vs-missing
+ * test, and both are falsy to every current consumer. Keys whose value is literally
+ * `undefined` are stripped, because `setDoc` rejects them.
+ */
+function buildClipDocument(
+  clipIndex: number,
+  input: SaveClipInput,
+  partIndex?: number
+): Record<string, unknown> {
+  const defined = Object.fromEntries(
+    Object.entries(input).filter(([, value]) => value !== undefined)
+  );
+
+  return {
+    ...defined,
+    clipIndex,
+    ...(partIndex !== undefined ? { partIndex } : {}),
+    imageRef: input.imageRef || '',
+    selectedBgId: input.selectedBgId || null,
+  };
+}
+
+/**
  * Save a clip
  */
 export async function saveClip(
@@ -206,12 +256,7 @@ export async function saveClip(
 ): Promise<void> {
   const docRef = getClipRef(projectId, sceneIndex, clipIndex);
 
-  await setDoc(docRef, {
-    clipIndex,
-    ...input,
-    imageRef: input.imageRef || '',
-    selectedBgId: input.selectedBgId || null,
-  });
+  await setDoc(docRef, buildClipDocument(clipIndex, input));
 }
 
 /**
@@ -527,9 +572,10 @@ export async function savePartScene(
   sceneIndex: number,
   input: SaveSceneInput
 ): Promise<void> {
-  const data: Record<string, unknown> = { sceneIndex, sceneTitle: input.sceneTitle, partIndex };
-  if (input.styleId !== undefined) data.styleId = input.styleId; // null clears, string sets
-  await setDoc(getPartSceneRef(projectId, partIndex, sceneIndex), data);
+  await setDoc(
+    getPartSceneRef(projectId, partIndex, sceneIndex),
+    buildSceneDocument(sceneIndex, input, partIndex)
+  );
 }
 
 /**
@@ -542,49 +588,10 @@ export async function savePartClip(
   clipIndex: number,
   input: SaveClipInput
 ): Promise<void> {
-  await setDoc(getPartClipRef(projectId, partIndex, sceneIndex, clipIndex), {
-    clipIndex,
-    partIndex,
-    story: input.story,
-    attentionDevice: input.attentionDevice ?? null,
-    attentionAction: input.attentionAction ?? null,
-    attentionExpression: input.attentionExpression ?? null,
-    attentionMood: input.attentionMood ?? null,
-    imagePromptA: input.imagePromptA ?? null,
-    imagePromptB: input.imagePromptB ?? null,
-    imagePromptC: input.imagePromptC ?? null,
-    imagePromptD: input.imagePromptD ?? null,
-    imagePrompt: input.imagePrompt,
-    imagePromptEnd: input.imagePromptEnd ?? null,
-    videoPrompt: input.videoPrompt,
-    soraVideoPrompt: input.soraVideoPrompt,
-    veoVideoPrompt: input.veoVideoPrompt,
-    videoPromptA: input.videoPromptA ?? null,
-    videoPromptB: input.videoPromptB ?? null,
-    videoPromptC: input.videoPromptC ?? null,
-    videoPromptD: input.videoPromptD ?? null,
-    backgroundPrompt: input.backgroundPrompt,
-    backgroundId: input.backgroundId,
-    backgroundIdA: input.backgroundIdA ?? null,
-    backgroundIdB: input.backgroundIdB ?? null,
-    backgroundIdC: input.backgroundIdC ?? null,
-    backgroundIdD: input.backgroundIdD ?? null,
-    characterInfo: input.characterInfo ?? null,
-    dialogue: input.dialogue,
-    dialogueEn: input.dialogueEn,
-    narration: input.narration ?? null,
-    narrationEn: input.narrationEn ?? null,
-    sfx: input.sfx,
-    sfxEn: input.sfxEn,
-    bgm: input.bgm,
-    bgmEn: input.bgmEn,
-    length: input.length,
-    accumulatedTime: input.accumulatedTime,
-    trailerScriptKo: input.trailerScriptKo ?? null,
-    trailerScriptEn: input.trailerScriptEn ?? null,
-    imageRef: input.imageRef ?? '',
-    selectedBgId: input.selectedBgId ?? null,
-  });
+  await setDoc(
+    getPartClipRef(projectId, partIndex, sceneIndex, clipIndex),
+    buildClipDocument(clipIndex, input, partIndex)
+  );
 }
 
 /**
@@ -714,10 +721,22 @@ export async function migrateOldStoryboardToPartZero(projectId: string): Promise
 
   // Copy scenes and clips
   for (const scene of oldScenes) {
-    await savePartScene(projectId, 0, scene.sceneIndex, { sceneTitle: scene.sceneTitle });
+    await savePartScene(projectId, 0, scene.sceneIndex, {
+      sceneTitle: scene.sceneTitle,
+      sceneUid: scene.sceneUid,
+    });
     const clips = await getClips(projectId, scene.sceneIndex);
     for (const clip of clips) {
       await savePartClip(projectId, 0, scene.sceneIndex, clip.clipIndex, {
+        // Provenance is copied, not re-derived: this migration moves an existing document,
+        // it does not produce one. Both are absent on the legacy flat-path data this runs
+        // against (#807 / #809 postdate it), but dropping them here would be the same
+        // hand-listed-whitelist hole `buildClipDocument` exists to close.
+        clipUid: clip.clipUid,
+        sceneUid: clip.sceneUid,
+        provider: clip.provider,
+        providerModelVersion: clip.providerModelVersion,
+        generationParams: clip.generationParams,
         story: clip.story,
         imagePrompt: clip.imagePrompt,
         imagePromptEnd: clip.imagePromptEnd,
