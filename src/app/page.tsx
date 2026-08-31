@@ -1,6 +1,6 @@
 'use client'
 
-import { motion, AnimatePresence, useInView, useScroll, useTransform } from 'framer-motion'
+import { motion, AnimatePresence, useInView, useScroll, useTransform, useMotionTemplate } from 'framer-motion'
 import Link from 'next/link'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
@@ -17,6 +17,7 @@ import { ASPECT_RATIOS } from '@/components/Mithril/VideoGenerator/types'
 import type { AspectRatio } from '@/components/Mithril/VideoGenerator/providers/types'
 import { ALL_STYLE_IDS, getStyleEntry } from '@/lib/ai/directing-style'
 import { GUIDED_STYLES, GUIDED_STYLE_ORDER, type GuidedStyleId } from '@/components/Mithril/Studio/styleConfig'
+import type { ProjectType } from '@/components/Mithril/config/projectTypes'
 
 const instrumentSans = Instrument_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], style: ['normal', 'italic'] })
 const cinzel = instrumentSans
@@ -248,6 +249,13 @@ const SIDE_NAV_ITEMS: { labelKey: TranslationKey; href: string; icon: SideNavIco
   { labelKey: 'mithril_home_side_trailer', href: '/projects?category=webnovel-trailer', icon: 'play' },
 ]
 
+// Series picker (intro modal): which project type each icon creates directly.
+const SERIES_ICON_TO_TYPE: Partial<Record<SideNavIcon, ProjectType>> = {
+  book: 'text-to-video',
+  image: 'manga-to-video',
+  layers: 'webtoon-to-video',
+}
+
 // Sidebar-only nav: Novel/Manga/Webtoon → Video collapse into one "Video
 // Generation" entry that scrolls back up to the hero quickstart chat box
 // instead of jumping into a category's project list (see #quickstart-chat).
@@ -309,6 +317,13 @@ export default function HomePage() {
   const { scrollYProgress } = useScroll({ target: heroRef, offset: ['start start', 'end start'] })
   const heroOpacity = useTransform(scrollYProgress, [0, 0.8], [1, 0])
   const heroY = useTransform(scrollYProgress, [0, 1], [0, 60])
+  // The header is fixed over every section, not just the hero — without this it
+  // stays on its hero-only transparent gradient and scrolled content shows
+  // through/collides with the nav bar. Solidify it as the hero scrolls away.
+  const headerBgOpacity = useTransform(scrollYProgress, [0, 1], [0, 0.96])
+  const headerBg = useMotionTemplate`rgba(8,8,8,${headerBgOpacity})`
+  const headerBorderOpacity = useTransform(scrollYProgress, [0, 1], [0, 0.08])
+  const headerBorderColor = useMotionTemplate`rgba(255,255,255,${headerBorderOpacity})`
   const [mounted, setMounted] = useState(false)
   const [uploadedFile, setUploadedFile] = useState<File | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -363,6 +378,7 @@ export default function HomePage() {
   const [loginError, setLoginError] = useState<string | null>(null)
   const [loginSubmitting, setLoginSubmitting] = useState(false)
   const pendingSubmitRef = useRef(false)
+  const pendingSeriesTypeRef = useRef<ProjectType | null>(null)
 
   // ── Inline sign-up: same modal, toggled from the login form ──────────────
   // Registration always lands in pendingApproval (see /api/mithril/auth/register) —
@@ -406,6 +422,26 @@ export default function HomePage() {
     dismissIntro()
     setSubmitError(null)
     setQuickstartOpen(true)
+  }
+
+  // Series picker (Novel/Manga/Webtoon → Video): unlike Trailer, these
+  // pipelines start on the normal Stage 1 (ID Converter) rather than the
+  // Trailer-only quickstart bridge, so there's no story text to collect here —
+  // just create the project and land straight on its Stage 1.
+  async function chooseSeriesCategory(projectType: ProjectType) {
+    if (!isAuthenticated || !user) {
+      pendingSeriesTypeRef.current = projectType
+      dismissIntro()
+      setLoginOpen(true)
+      return
+    }
+    dismissIntro()
+    try {
+      const projectId = await createProject({ name: 'New project', projectType, ownerId: user.id })
+      router.push('/mithril?project=' + projectId)
+    } catch (err) {
+      console.error('Failed to create series project:', err)
+    }
   }
 
   // ── Page language: defaults to English regardless of the site-wide auto-detected
@@ -565,9 +601,14 @@ export default function HomePage() {
 
   // Once login succeeds while a submit was pending, continue automatically.
   useEffect(() => {
-    if (isAuthenticated && pendingSubmitRef.current) {
+    if (!isAuthenticated) return
+    if (pendingSubmitRef.current) {
       pendingSubmitRef.current = false
       void createQuickstartProject()
+    } else if (pendingSeriesTypeRef.current) {
+      const projectType = pendingSeriesTypeRef.current
+      pendingSeriesTypeRef.current = null
+      void chooseSeriesCategory(projectType)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated])
@@ -618,7 +659,10 @@ export default function HomePage() {
       `}</style>
 
       {/* ── Navbar ── */}
-      <header className="fixed top-0 left-0 right-0 z-50" style={{ background: 'linear-gradient(to bottom, rgba(8,8,8,0.96) 0%, transparent 100%)' }}>
+      <motion.header
+        className="fixed top-0 left-0 right-0 z-50 backdrop-blur-md border-b"
+        style={{ background: headerBg, borderColor: headerBorderColor }}
+      >
         <div className="max-w-7xl mx-auto pl-3 pr-6 md:pl-5 md:pr-10 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5 hover:opacity-80 transition-opacity">
             <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="h-4 w-auto" priority />
@@ -657,7 +701,7 @@ export default function HomePage() {
             </Link>
           </div>
         </div>
-      </header>
+      </motion.header>
 
       {/* ── Side menu ── */}
       <aside className="fixed left-0 top-16 bottom-0 z-40 hidden md:flex md:flex-col w-[220px] bg-[#0A0A0A] border-r border-white/[0.08] px-3 py-5">
@@ -907,15 +951,18 @@ export default function HomePage() {
 
                   <div className="flex flex-col gap-2">
                     {SIDE_NAV_ITEMS.filter(item => item.icon !== 'play').map(item => (
-                      <Link
+                      <button
                         key={item.labelKey}
-                        href={item.href}
-                        onClick={dismissIntro}
-                        className="flex items-center gap-3 px-4 py-3 rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_20px_rgba(97,156,209,0.3)] text-white/80 hover:text-white transition-all duration-300 ease-out"
+                        type="button"
+                        onClick={() => {
+                          const projectType = SERIES_ICON_TO_TYPE[item.icon]
+                          if (projectType) void chooseSeriesCategory(projectType)
+                        }}
+                        className="flex items-center gap-3 px-4 py-3 rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_20px_rgba(97,156,209,0.3)] text-white/80 hover:text-white transition-all duration-300 ease-out text-left"
                       >
                         <SideNavIconSvg icon={item.icon} />
                         <span className={`${dmSans.className} text-[14px] font-medium`}>{t(item.labelKey)}</span>
-                      </Link>
+                      </button>
                     ))}
                   </div>
                 </div>
