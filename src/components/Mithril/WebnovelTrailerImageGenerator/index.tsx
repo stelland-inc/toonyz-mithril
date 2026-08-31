@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { v4 as uuidv4 } from "uuid";
-import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles } from "lucide-react";
+import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles, LayoutGrid, List as ListIcon, Kanban, ArrowLeft, Check } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { StageSidebarPortal } from "../StageSidebarContext";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -126,6 +126,10 @@ export default function ImageGenerator() {
 
   // CSV Import state
   const [isCsvPanelOpen, setIsCsvPanelOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<"grid" | "list" | "kanban">("grid");
+  // Grid mode: clicking a thumbnail opens a focused single-cut editor with a
+  // scrollable cut navigator on the left, instead of editing inline in the grid.
+  const [detailFrameId, setDetailFrameId] = useState<string | null>(null);
   const [parsedCsvData, setParsedCsvData] = useState<Record<string, string>[] | null>(null);
   const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
   const [csvPromptStart, setCsvPromptStart] = useState("H2");
@@ -582,16 +586,36 @@ export default function ImageGenerator() {
     loadData();
   }, [currentStage, currentProjectId, isContextLoading, hasLoaded, loadAssets, loadFramesFromStoryboard, setStageResult, settings, t]);
 
-  // Group frames by shotGroup for display
-  const groupedFrames = useMemo(() => {
-    const groups: Record<number, ImageGenFrame[]> = {};
+  // Group frames by scene, with cuts flattened and numbered sequentially within
+  // the scene (matching the storyboard's 씬 / 컷 hierarchy) rather than by the
+  // old per-clip shotGroup + A/B pairing.
+  const groupedByScene = useMemo(() => {
+    const byScene = new Map<number, ImageGenFrame[]>();
     frames.forEach((frame) => {
-      const group = frame.shotGroup || 0;
-      if (!groups[group]) groups[group] = [];
-      groups[group].push(frame);
+      const arr = byScene.get(frame.sceneIndex) ?? [];
+      arr.push(frame);
+      byScene.set(frame.sceneIndex, arr);
     });
-    return Object.entries(groups).sort((a, b) => Number(a[0]) - Number(b[0]));
+    return Array.from(byScene.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([sceneIndex, sceneFrames]) => {
+        const sorted = [...sceneFrames].sort(
+          (a, b) => a.clipIndex - b.clipIndex || a.frameLabel.localeCompare(b.frameLabel)
+        );
+        return {
+          sceneIndex,
+          synopsis: sorted.find((f) => f.prompt?.trim())?.prompt?.trim() || '',
+          cuts: sorted.map((frame, i) => ({ cutNumber: i + 1, frame })),
+        };
+      });
   }, [frames]);
+
+  // Flat scene/cut order for the detail-view cut navigator (left column).
+  const flatCuts = useMemo(
+    () => groupedByScene.flatMap((scene) => scene.cuts.map((c) => ({ ...c, sceneIndex: scene.sceneIndex }))),
+    [groupedByScene]
+  );
+  const detailFrame = detailFrameId ? frames.find((f) => f.id === detailFrameId) ?? null : null;
 
   // Generate image for a single frame
   const generateFrame = useCallback(
@@ -1734,6 +1758,85 @@ export default function ImageGenerator() {
     );
   }
 
+  const renderFrame = (frame: ImageGenFrame, cutNumber?: number) => (
+    <div
+      key={frame.id}
+      className={`relative rounded-xl overflow-hidden transition-shadow ${finalizedImages.has(frame.id) ? 'ring-2 ring-green-500' : ''}`}
+      onClick={(e: any) => {
+        const target = e.target as HTMLElement;
+        if (target.closest('button') || target.closest('input') || target.closest('textarea') || target.closest('a')) {
+          return;
+        }
+        toggleFinalizedImage(frame.id);
+      }}
+      title={finalizedImages.has(frame.id) ? t('imagegen_unfinalize') : t('imagegen_finalize')}
+    >
+      {cutNumber !== undefined && (
+        <span className="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-semibold text-slate-300 pointer-events-none">
+          {t("imagegen_cut")} {cutNumber}
+        </span>
+      )}
+      <FrameCard
+        frame={frame}
+        onPromptChange={handlePromptChange}
+        onRemixPromptChange={handleRemixPromptChange}
+        onBgChange={handleBgChange}
+        onRefChange={handleRefChange}
+        onGenerate={generateFrame}
+        onRemix={() => {}}
+        onEdit={() => {}}
+        onDownload={handleDownload}
+        onOpenModal={setSelectedImageUrl}
+        isBatchRunning={isBatchRunning}
+        globalIdx={frames.indexOf(frame)}
+        characterAssets={characterAssets}
+      />
+      {finalizedImages.has(frame.id) && (
+        <div className="absolute inset-0 bg-green-500/10 pointer-events-none" />
+      )}
+    </div>
+  );
+
+  // Grid mode: image-only thumbnail. Click opens the focused single-cut
+  // editor (detailFrameId) instead of editing inline.
+  const renderThumbnail = (frame: ImageGenFrame, cutNumber: number) => (
+    <button
+      key={frame.id}
+      type="button"
+      onClick={() => setDetailFrameId(frame.id)}
+      className={`relative rounded-xl overflow-hidden border text-left transition-colors ${
+        finalizedImages.has(frame.id) ? 'ring-2 ring-green-500 border-transparent' : 'border-white/10 hover:border-white/25'
+      }`}
+    >
+      <div className="aspect-video bg-black/30 flex items-center justify-center">
+        {frame.isLoading ? (
+          <Loader2 className={`w-5 h-5 animate-spin ${frame.status === 'retrying' ? 'text-orange-400' : 'text-[#619CD1]'}`} />
+        ) : frame.imageUrl ? (
+          <img
+            src={frame.imageUrl.startsWith("data:") ? frame.imageUrl : `${frame.imageUrl}${frame.imageUpdatedAt ? `?t=${frame.imageUpdatedAt}` : ""}`}
+            alt={`Cut ${cutNumber}`}
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <ImageIcon className="w-6 h-6 text-slate-700" strokeWidth={1.25} />
+        )}
+      </div>
+      <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-semibold text-slate-300 pointer-events-none">
+        {t("imagegen_cut")} {cutNumber}
+      </span>
+      <span
+        role="button"
+        onClick={(e) => { e.stopPropagation(); toggleFinalizedImage(frame.id); }}
+        title={finalizedImages.has(frame.id) ? t('imagegen_unfinalize') : t('imagegen_finalize')}
+        className={`absolute top-2 right-2 w-5 h-5 rounded-full flex items-center justify-center transition-colors ${
+          finalizedImages.has(frame.id) ? 'bg-green-500 text-white' : 'bg-black/70 text-slate-400 hover:text-white'
+        }`}
+      >
+        <Check className="w-3 h-3" />
+      </span>
+    </button>
+  );
+
   return (
     <div className="flex flex-col lg:flex-row gap-6 w-full">
       {/* Settings now render into the pipeline's own left sidebar instead of a
@@ -2222,15 +2325,36 @@ export default function ImageGenerator() {
       </StageSidebarPortal>
 
       {/* Storyboard — now the sole column since settings moved to the pipeline sidebar */}
-      <div className="flex-1 min-w-0 bg-slate-900/40 rounded-2xl border border-slate-800 h-[calc(100vh-6rem)] flex flex-col">
+      <div className="flex-1 min-w-0 bg-[#0B0B0D] rounded-2xl border border-white/10 h-[calc(100vh-6rem)] flex flex-col">
         {/* Sticky Header */}
-        <div className="flex-shrink-0 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-5 py-3.5">
+        <div className="flex-shrink-0 bg-[#0B0B0D]/95 backdrop-blur-md border-b border-white/10 px-5 py-3.5">
           <div className="flex justify-between items-center gap-3">
             <h2 className="text-base font-semibold text-slate-100">
               {t("imagegen_storyboard")}
             </h2>
             <div className="flex items-center gap-2.5">
-              <div className="flex items-center gap-1.5 bg-slate-800/50 p-1 rounded-lg border border-slate-700/50">
+              <div className="flex items-center gap-0.5 bg-white/5 p-1 rounded-lg border border-white/10">
+                {([
+                  { mode: "grid" as const, icon: LayoutGrid, labelKey: "imagegen_view_grid" as const },
+                  { mode: "list" as const, icon: ListIcon, labelKey: "imagegen_view_list" as const },
+                  { mode: "kanban" as const, icon: Kanban, labelKey: "imagegen_view_kanban" as const },
+                ]).map((v) => (
+                  <button
+                    key={v.mode}
+                    type="button"
+                    onClick={() => setViewMode(v.mode)}
+                    title={t(v.labelKey)}
+                    className={`p-1.5 rounded-md transition-colors ${
+                      viewMode === v.mode
+                        ? "bg-[#619CD1] text-white"
+                        : "text-slate-500 hover:text-slate-200 hover:bg-white/5"
+                    }`}
+                  >
+                    <v.icon className="w-3.5 h-3.5" />
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5 bg-white/5 p-1 rounded-lg border border-white/10">
                 <input
                   type="text"
                   placeholder={t("imagegen_bulk_bg_id_placeholder")}
@@ -2260,8 +2384,67 @@ export default function ImageGenerator() {
         </div>
 
         {/* Frames Content */}
+        {detailFrame ? (
+          <div className="flex flex-1 min-h-0">
+            {/* Cut navigator — scroll through every cut while staying in the editor */}
+            <div className="w-56 shrink-0 border-r border-white/10 flex flex-col min-h-0">
+              <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between shrink-0">
+                <span className="text-xs font-semibold text-slate-300">{t("imagegen_all_cuts")}</span>
+                <span className="text-[11px] text-slate-600">
+                  {flatCuts.findIndex((c) => c.frame.id === detailFrame.id) + 1}/{flatCuts.length}
+                </span>
+              </div>
+              <div className="flex-1 overflow-y-auto no-scrollbar p-2 space-y-1.5">
+                {flatCuts.map(({ sceneIndex, cutNumber, frame }) => (
+                  <button
+                    key={frame.id}
+                    type="button"
+                    onClick={() => setDetailFrameId(frame.id)}
+                    className={`w-full flex flex-col gap-1 rounded-lg p-1.5 border text-left transition-colors ${
+                      frame.id === detailFrame.id ? 'border-[#619CD1] bg-[#619CD1]/10' : 'border-transparent hover:bg-white/5'
+                    }`}
+                  >
+                    <span className="text-[10px] font-medium text-slate-400 px-0.5">
+                      {t("imagegen_scene")} {sceneIndex + 1}/{t("imagegen_cut")} {cutNumber}
+                    </span>
+                    <div className="aspect-video rounded overflow-hidden bg-black/30 flex items-center justify-center">
+                      {frame.imageUrl ? (
+                        <img
+                          src={frame.imageUrl.startsWith("data:") ? frame.imageUrl : `${frame.imageUrl}${frame.imageUpdatedAt ? `?t=${frame.imageUpdatedAt}` : ""}`}
+                          alt={`Cut ${cutNumber}`}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <ImageIcon className="w-4 h-4 text-slate-700" strokeWidth={1.25} />
+                      )}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Focused single-cut editor */}
+            <div className="flex-1 min-w-0 flex flex-col min-h-0">
+              <div className="px-4 py-3 border-b border-white/10 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setDetailFrameId(null)}
+                  className="flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-white transition-colors"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  {t("imagegen_back_to_grid")}
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto no-scrollbar p-6">
+                <div className="max-w-xl mx-auto">
+                  {renderFrame(detailFrame)}
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="p-6 space-y-6 overflow-y-auto flex-1 no-scrollbar">
-          {groupedFrames.length === 0 ? (
+          {groupedByScene.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20">
               <ImageIcon className="w-14 h-14 text-slate-700" strokeWidth={1.25} />
               <h2 className="text-sm font-semibold text-slate-400 mt-4">
@@ -2284,59 +2467,56 @@ export default function ImageGenerator() {
                 </p>
               )}
             </div>
+          ) : viewMode === "kanban" ? (
+            <div className="flex gap-4 overflow-x-auto h-full pb-2 no-scrollbar">
+              {groupedByScene.map((scene, sceneIdx) => (
+                <div
+                  key={scene.sceneIndex}
+                  className="w-72 shrink-0 flex flex-col rounded-xl bg-white/[0.03] border border-white/10 overflow-hidden"
+                >
+                  <div className={`flex flex-col gap-1 px-4 py-2.5 border-b border-white/10 border-l-2 shrink-0 ${getShotColor(sceneIdx)}`}>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-slate-300">{t("imagegen_scene")} {scene.sceneIndex + 1}</span>
+                      <span className="text-[11px] text-slate-600 ml-auto">{scene.cuts.length}</span>
+                    </div>
+                    {scene.synopsis && (
+                      <p className="text-[11px] text-slate-500 line-clamp-2">{scene.synopsis}</p>
+                    )}
+                  </div>
+                  <div className="flex flex-col gap-3 p-3 overflow-y-auto no-scrollbar">
+                    {scene.cuts.map(({ cutNumber, frame }) => renderFrame(frame, cutNumber))}
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : (
-            groupedFrames.map(([groupId, groupFrames], shotIdx) => (
+            groupedByScene.map((scene, sceneIdx) => (
               <div
-                key={groupId}
-                className="rounded-xl bg-slate-900/50 border border-slate-800 overflow-hidden"
+                key={scene.sceneIndex}
+                className="rounded-xl bg-white/[0.03] border border-white/10 overflow-hidden"
               >
-                {/* Sequence Header */}
-                <div className={`flex items-center gap-2 px-4 py-2.5 border-b border-slate-800 border-l-2 ${getShotColor(shotIdx)}`}>
-                  <span className="text-xs font-semibold text-slate-300">{t("imagegen_sequence")} {groupId}</span>
-                  <span className="text-[11px] text-slate-600">·</span>
-                  <span className="text-[11px] text-slate-500">{groupFrames.length}</span>
+                {/* Scene Header */}
+                <div className={`flex flex-col gap-1 px-4 py-2.5 border-b border-white/10 border-l-2 ${getShotColor(sceneIdx)}`}>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-slate-300">{t("imagegen_scene")} {scene.sceneIndex + 1}</span>
+                    <span className="text-[11px] text-slate-600 ml-auto">{scene.cuts.length}</span>
+                  </div>
+                  {scene.synopsis && (
+                    <p className="text-[11px] text-slate-500 truncate">{scene.synopsis}</p>
+                  )}
                 </div>
 
-                {/* Frames Grid */}
-                <div className="grid grid-cols-2 gap-3 p-4">
-                  {groupFrames.map((frame, idx) => (
-                    <div
-                      key={frame.id}
-                      className={`relative rounded-xl overflow-hidden transition-shadow ${finalizedImages.has(frame.id) ? 'ring-2 ring-green-500' : ''}`}
-                      onClick={(e: any) => {
-                        const target = e.target as HTMLElement;
-                        if (target.closest('button') || target.closest('input') || target.closest('textarea') || target.closest('a')) {
-                          return;
-                        }
-                        toggleFinalizedImage(frame.id);
-                      }}
-                      title={finalizedImages.has(frame.id) ? t('imagegen_unfinalize') : t('imagegen_finalize')}
-                    >
-                      <FrameCard
-                        frame={frame}
-                        onPromptChange={handlePromptChange}
-                        onRemixPromptChange={handleRemixPromptChange}
-                        onBgChange={handleBgChange}
-                        onRefChange={handleRefChange}
-                        onGenerate={generateFrame}
-                        onRemix={() => {}}
-                        onEdit={() => {}}
-                        onDownload={handleDownload}
-                        onOpenModal={setSelectedImageUrl}
-                        isBatchRunning={isBatchRunning}
-                        globalIdx={frames.indexOf(frame)}
-                        characterAssets={characterAssets}
-                      />
-                      {finalizedImages.has(frame.id) && (
-                        <div className="absolute inset-0 bg-green-500/10 pointer-events-none" />
-                      )}
-                    </div>
-                  ))}
+                {/* Cuts */}
+                <div className={`grid gap-3 p-4 ${viewMode === "list" ? "grid-cols-1" : "grid-cols-3 xl:grid-cols-4"}`}>
+                  {scene.cuts.map(({ cutNumber, frame }) =>
+                    viewMode === "grid" ? renderThumbnail(frame, cutNumber) : renderFrame(frame, cutNumber)
+                  )}
                 </div>
               </div>
             ))
           )}
         </div>
+        )}
       </div>
 
       {/* Image Modal */}

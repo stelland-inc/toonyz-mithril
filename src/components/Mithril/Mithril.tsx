@@ -268,6 +268,19 @@ function MithrilContent() {
     }
     return last;
   }, [stages, isStageSkipped, projectType]);
+  // StageRail only knows about visible `stages` — a tool-only stage folded in
+  // after the last one (e.g. Timeline Review, 39, folded into video-gen) isn't
+  // among them, so its step-completion math (`steps.findIndex(currentStage)`)
+  // comes back -1 and every step renders unfilled. Substitute the last visible
+  // stage's id so the rail shows it as active/completed instead.
+  const railCurrentStage = useMemo(() => {
+    if (stages.some((s) => s.id === currentStage)) return currentStage;
+    if (currentStage === lastStageId) {
+      const unskipped = stages.filter((s) => !isStageSkipped(s.id));
+      return unskipped[unskipped.length - 1]?.id ?? stages[stages.length - 1]?.id ?? currentStage;
+    }
+    return currentStage;
+  }, [stages, currentStage, lastStageId, isStageSkipped]);
   const handleFinish = () => {
     const category = TYPE_CATEGORY_MAP[projectType];
     router.push(category ? `/projects?category=${category}` : "/projects");
@@ -371,7 +384,7 @@ function MithrilContent() {
 
         <StageRail
           steps={stages}
-          currentStage={currentStage}
+          currentStage={railCurrentStage}
           onSelect={setCurrentStage}
           isStageSkipped={isStageSkipped}
           skippedHint={t("mithril_stage_skipped_single_chapter")}
@@ -470,7 +483,7 @@ function MithrilContent() {
           <StageRail
             compact
             steps={stages}
-            currentStage={currentStage}
+            currentStage={railCurrentStage}
             onSelect={setCurrentStage}
             isStageSkipped={isStageSkipped}
             skippedHint={t("mithril_stage_skipped_single_chapter")}

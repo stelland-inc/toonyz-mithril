@@ -540,8 +540,8 @@ mithril_stage_direction_analysis,연출 분석,,Direction Analysis
 mithril_stage5_prop,프롭 디자이너,,Prop Designer
 mithril_stage5,배경 시트 생성기,,BG Sheet Generator
 mithril_stage5_3d_bg,3D 배경 스튜디오,,3D BG Studio
-mithril_stage6,이미지 생성기,,Image Generator
-mithril_stage7,비디오 생성기,,Video Generator
+mithril_stage6,이미지 생성,,Image Generation
+mithril_stage7,비디오 생성,,Video Generation
 mithril_stage_timeline_review,타임라인 편집,,Timeline Editor
 mithril_i2v_stage1,패널 스플리터,,Panel Splitter
 mithril_i2v_stage2,패널 편집기,,Panel Editor
@@ -1005,6 +1005,12 @@ imagegen_apply_from_storyboard,스토리보드에서 적용,,Apply From Storyboa
 imagegen_apply_disabled_hint,5단계(스토리보드)를 완료하면 사용할 수 있습니다,,Complete Stage 5 (Storyboard) to enable this option
 imagegen_apply_disabled_hint_orch,스토리보드 단계를 완료하거나 사이드바의 CSV 가져오기를 사용하세요,,"Complete Storyboard stage to enable this, or use CSV Import in the sidebar"
 imagegen_sequence,시퀀스,,Sequence
+imagegen_view_grid,그리드,,Grid
+imagegen_view_list,리스트,,List
+imagegen_view_kanban,칸반,,Kanban
+imagegen_cut,컷,,Cut
+imagegen_all_cuts,전체 컷,,All Cuts
+imagegen_back_to_grid,그리드로 돌아가기,,Back to Grid
 imagegen_scene,장면,,Scene
 imagegen_close_settings,설정 패널 닫기,,Close settings panel
 imagegen_open_settings,설정 패널 열기,,Open settings panel
@@ -1350,6 +1356,7 @@ trailer_generate_video,영상 생성,,Generate video
 trailer_confirm_delete_image_prefix,이미지 ,,Delete image 
 trailer_confirm_delete_image_suffix, 을(를) 삭제할까요?,,?
 trailer_remove_image,이미지 삭제,,Remove image
+trailer_add_directing_style,연출 추가,,Add directing style
 trailer_done_editing,편집 완료,,Done editing
 trailer_edit_prompt,프롬프트 편집,,Edit prompt
 trailer_hide_context,컨텍스트 숨기기,,Hide context
@@ -2006,6 +2013,7 @@ mithril_home_side_manga,만화 → 영상,,Manga to Video,,,,,,
 mithril_home_side_webtoon,웹툰 → 영상,,Webtoon to Video,,,,,,
 mithril_home_side_trailer,트레일러,,Trailer,,,,,,
 mithril_home_side_video_gen,비디오 생성,,Video Generation,,,,,,
+mithril_home_side_my_projects,내 프로젝트,,My Projects,,,,,,
 mithril_home_hero_badge,프리프로덕션 워크플로우,,Pre-Production Workflow,,,,,,
 mithril_home_hero_title_line1,"Story In,",,"Story In,",,,,,,
 mithril_home_hero_title_emphasis,Moving Out.,,Moving Out.,,,,,,

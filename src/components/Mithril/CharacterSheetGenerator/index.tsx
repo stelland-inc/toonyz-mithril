@@ -1728,16 +1728,6 @@ export default function CharacterSheetGenerator() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="text-center flex-1">
-          <h2 className="text-2xl font-bold mb-2">{t("charsheet_title")}</h2>
-          <p className="text-gray-500 dark:text-gray-400 text-sm">
-            {t("charsheet_subtitle")}
-          </p>
-        </div>
-      </div>
-
       {/* Loading State */}
       {isLoadingData && (
         <div className="flex flex-col items-center justify-center space-y-4 py-12">
