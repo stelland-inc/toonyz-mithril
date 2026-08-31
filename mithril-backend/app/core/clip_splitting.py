@@ -101,19 +101,30 @@ def scene_id(scene_index: int) -> str:
 def build_shot_plan(scenes: list[dict]) -> list[dict]:
     """#705 (C.1): persist the shot structure `expand_clip_shots` otherwise discards.
 
-    One entry per scene that owns split clips, shots ordered by clipIndex. Only
-    covers the split path (`clipSplit: True`) — a split clip IS one shot, so its
-    own shotType/action/transitionOut/estimatedDurationSeconds are the shot's
-    data with nothing extra to track. The multi-shot path (#667/#668) keeps its
-    sub-shot breakdown internal to one clip; not persisted here.
+    #808: one entry per scene that owns any clip, shots ordered by clipIndex —
+    was one entry per scene owning *split* clips (`clipSplit: True`). Shot ids are
+    the human-facing handle ("regenerate S03-02"), and gating them on the split
+    path left almost every clip without one, since `CLIP_SPLITTING_ENABLED`
+    defaults OFF. Every clip is now one shot regardless of how it was produced:
+    its own shotType/action/transitionOut/estimatedDurationSeconds are the shot's
+    data with nothing extra to track. The multi-shot path (#667/#668) still keeps
+    its sub-shot breakdown internal to one clip; not persisted here, so a
+    `shotCount: 2` clip is one shot-plan entry, not two.
+
+    Numbering is positional over all of the scene's clips. For a scene whose clips
+    are all split (the common case — splitting is decided per clip and a scene that
+    splits usually splits throughout) the ids are unchanged. For a *mixed* scene
+    holding both split and unsplit clips, split clips that sit after an unsplit one
+    shift: previously `S03-01, S03-02` counting only the split clips, now numbered
+    by full-clip position. Deliberate — the id must address the clip a person sees.
 
     Call after `apply_clip_durations` so `durationSec` is authoritative, and
     after `renumber_clip_indices` so shotId ordering is stable.
     """
     plan: list[dict] = []
     for scene_idx, scene in enumerate(scenes):
-        split_clips = [c for c in (scene.get("clips") or []) if c.get("clipSplit")]
-        if not split_clips:
+        clips = [c for c in (scene.get("clips") or []) if isinstance(c, dict)]
+        if not clips:
             continue
         sid = scene_id(scene_idx)
         shots = [
@@ -124,7 +135,7 @@ def build_shot_plan(scenes: list[dict]) -> list[dict]:
                 "content": clip.get("action"),
                 "transitionOut": clip.get("transitionOut"),
             }
-            for i, clip in enumerate(split_clips)
+            for i, clip in enumerate(clips)
         ]
         plan.append({"sceneId": sid, "shots": shots})
     return plan

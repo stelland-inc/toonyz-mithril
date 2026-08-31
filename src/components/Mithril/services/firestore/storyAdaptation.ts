@@ -11,7 +11,7 @@ import {
 } from 'firebase/firestore';
 import { nanoid } from 'nanoid';
 import { db } from '@/lib/firestore';
-import { StoryAdaptationDocument, AdaptedScene } from './types';
+import { StoryAdaptationDocument, AdaptedScene, AdaptedClip } from './types';
 import { getStorySplitsDocument } from './storySplitter';
 
 export type { AdaptedScene };
@@ -67,6 +67,21 @@ export async function getStoryAdaptations(
   };
 }
 
+/** One part's document, or null when it has never been written.
+ *
+ *  Reads the part directly rather than going through `getStoryAdaptations`, which fetches
+ *  every part and falls back to the legacy root document. Callers that need to know what a
+ *  single part currently holds — the replay guard in `StoryAdaptation/utils/jobReplay.ts`
+ *  — must not have a legacy root doc stand in for a part that does not exist. */
+export async function getStoryAdaptationPart(
+  projectId: string,
+  partIndex: number
+): Promise<StoryAdaptationDocument | null> {
+  const docSnap = await getDoc(getPartRef(projectId, partIndex));
+  if (!docSnap.exists()) return null;
+  return docSnap.data() as StoryAdaptationDocument;
+}
+
 /** Firestore's setDoc rejects any field whose value is literally `undefined`.
  *  Callers frequently pass optional fields (ragReferences, ragSkipped,
  *  directionValidation) as undefined, so drop those keys before writing. */
@@ -81,13 +96,27 @@ type FrozenOriginal = Pick<
   'originalScenes' | 'originalJobId' | 'originalCapturedAt'
 >;
 
-/** #734: every scene gets a stable id that survives reorder and delete. Backfilled here
- *  rather than at the call sites, because `saveStoryAdaptation` is a `setDoc` *without*
- *  merge — a field threaded through callers would be wiped by whichever caller omits it
- *  (the JSON-import path passes only six fields). */
-function withSceneUids(scenes: AdaptedScene[] | undefined): AdaptedScene[] | undefined {
+/** #734 / #806: every scene and every clip gets a stable id that survives reorder and
+ *  delete. Backfilled here rather than at the call sites, because `saveStoryAdaptation`
+ *  is a `setDoc` *without* merge — a field threaded through callers would be wiped by
+ *  whichever caller omits it (the JSON-import path passes only six fields).
+ *
+ *  Existing uids are preserved at both levels: minting on every write would hand a
+ *  reordered or partly deleted scene a fresh set of ids, which is the exact failure the
+ *  field exists to prevent. */
+function withSceneAndClipUids(scenes: AdaptedScene[] | undefined): AdaptedScene[] | undefined {
   if (!Array.isArray(scenes)) return scenes;
-  return scenes.map((scene) => (scene?.sceneUid ? scene : { ...scene, sceneUid: nanoid() }));
+  return scenes.map((scene) => {
+    const withClips = Array.isArray(scene?.clips)
+      ? {
+          ...scene,
+          clips: scene.clips.map((clip) =>
+            clip?.clipUid ? clip : { ...clip, clipUid: nanoid() }
+          ),
+        }
+      : scene;
+    return withClips?.sceneUid ? withClips : { ...withClips, sceneUid: nanoid() };
+  });
 }
 
 /** #734: decide whether this write seeds a new frozen AI original, carries the existing
@@ -192,15 +221,16 @@ const CARRY_ALWAYS = [
   'emotionCurve',
 ] as const satisfies readonly CarryKey[];
 
-/** Backend-derived fields keyed to scene *position*, carried only when the scene sequence
- *  is untouched.
+/** Backend-derived fields keyed to scene and clip *position*, carried only when both
+ *  sequences are untouched.
  *
  *  `VideoScript/index.tsx` joins `episodeVideoScript.scenes[i]` by array index and looks up
  *  `shotPlan` by that entry's positional `sceneId`. Carried across a delete or reorder they
  *  mis-join, rendering one scene's directing intent under another — worse than absent,
  *  since the component falls back to the raw scene fields when they are missing. The three
- *  totals are likewise recomputed from the scene array and go stale the moment it changes.
- *  The backend rewrites all five on the next generation. */
+ *  totals are likewise recomputed from the clip array and go stale the moment it changes.
+ *  Since #808 every clip owns a `shotPlan` entry, so a clip edit alone is enough to stale
+ *  all five (#810). The backend rewrites them on the next generation. */
 const CARRY_IF_SEQUENCE_UNCHANGED = [
   'shotPlan',
   'episodeVideoScript',
@@ -209,18 +239,49 @@ const CARRY_IF_SEQUENCE_UNCHANGED = [
   'budgetOvershoot',
 ] as const satisfies readonly CarryKey[];
 
-/** Same scenes in the same order — no delete, no reorder, no insert. Compared on
- *  `sceneUid` (#734), which is why a stable id had to exist before this was decidable.
- *  A doc predating the backfill has no uids to compare, so it is treated as changed. */
-function sceneSequenceUnchanged(
+/** Same clips in the same order within one scene. Compared on `clipUid` (#806).
+ *
+ *  A clip the previous document carries with no `clipUid` predates that backfill and is
+ *  matched on position alone. Treating it as changed — the convention `sequenceUnchanged`
+ *  uses for a missing `sceneUid` — would drop the five carried fields on every edit of a
+ *  legacy document, which is worse than the staleness the check exists to prevent. The
+ *  length comparison still catches an add or a delete there; only a same-count
+ *  add-plus-delete slips through, and only until the backend regenerates the document. */
+function clipSequenceUnchanged(
+  next: AdaptedClip[] | undefined,
+  prev: AdaptedClip[] | undefined
+): boolean {
+  const nextClips = Array.isArray(next) ? next : [];
+  const prevClips = Array.isArray(prev) ? prev : [];
+  if (nextClips.length !== prevClips.length) return false;
+  return nextClips.every((clip, index) => {
+    const before = prevClips[index]?.clipUid;
+    if (!before) return true;
+    return before === clip?.clipUid;
+  });
+}
+
+/** Same scenes in the same order *and* the same clips inside each of them — no delete, no
+ *  reorder, no insert at either level. Compared on `sceneUid` (#734) and `clipUid` (#806),
+ *  which is why stable ids had to exist before this was decidable. A doc predating the
+ *  scene backfill has no uids to compare, so it is treated as changed.
+ *
+ *  Clip granularity is load-bearing (#810). A clip added, deleted, or reordered *inside* a
+ *  scene leaves every `sceneUid` intact, so a scene-only check reads the sequence as
+ *  unchanged and carries a `shotPlan` holding a shot for a clip that no longer exists,
+ *  alongside three totals that no longer count the array they describe. That was invisible
+ *  while `shotPlan` only covered scenes with split clips; #808 made it dense — one shot per
+ *  clip on every scene — so the stale entry now renders. */
+function sequenceUnchanged(
   next: AdaptedScene[] | undefined,
   prev: AdaptedScene[] | undefined
 ): boolean {
   if (!Array.isArray(next) || !Array.isArray(prev)) return false;
   if (next.length !== prev.length) return false;
   return next.every((scene, index) => {
-    const before = prev[index]?.sceneUid;
-    return Boolean(before) && before === scene?.sceneUid;
+    const before = prev[index];
+    if (!before?.sceneUid || before.sceneUid !== scene?.sceneUid) return false;
+    return clipSequenceUnchanged(scene?.clips, before.clips);
   });
 }
 
@@ -234,10 +295,7 @@ function carryForward(
 ): Partial<StoryAdaptationDocument> {
   if (!prev) return {};
 
-  const keys: readonly CarryKey[] = sceneSequenceUnchanged(
-    adaptedScenes,
-    prev.adaptedScenes
-  )
+  const keys: readonly CarryKey[] = sequenceUnchanged(adaptedScenes, prev.adaptedScenes)
     ? [...CARRY_ALWAYS, ...CARRY_IF_SEQUENCE_UNCHANGED]
     : CARRY_ALWAYS;
 
@@ -250,7 +308,7 @@ function carryForward(
   return carried;
 }
 
-/** Returns the document as written — with `sceneUid`s backfilled and the frozen original
+/** Returns the document as written — with `sceneUid`s and `clipUid`s backfilled and the frozen original
  *  resolved. Callers need that version rather than their own input: pair capture (#736)
  *  joins on `sceneUid` and diffs against `originalScenes`, and neither field exists on
  *  what the caller passed in. */
@@ -263,8 +321,8 @@ export async function saveStoryAdaptation(
   const existing = await getDoc(docRef);
   const prev = existing.exists() ? (existing.data() as StoryAdaptationDocument) : null;
 
-  const adaptedScenes = withSceneUids(data.adaptedScenes);
-  // Seeded from the backfilled array so original and edited scenes share sceneUids.
+  const adaptedScenes = withSceneAndClipUids(data.adaptedScenes);
+  // Seeded from the backfilled array so original and edited scenes share scene/clip uids.
   const frozenOriginal = resolveFrozenOriginal(data.jobId, adaptedScenes, prev);
   const splitProvenance = await resolveSplitProvenance(projectId, data.jobId, prev, data);
 

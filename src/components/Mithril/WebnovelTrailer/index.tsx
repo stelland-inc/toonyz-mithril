@@ -16,6 +16,7 @@ import {
   saveWebnovelTrailerClip,
   saveWebnovelTrailerClipsBatch,
   updateWebnovelTrailerClipStatus,
+  updateWebnovelTrailerClipPromptSourceKo,
   deleteWebnovelTrailerClip,
   clearWebnovelTrailerPart,
   mapJobToClipUpdate,
@@ -25,6 +26,14 @@ import {
   loadStoryboardPart,
 } from "../services/firestore";
 import { useVideoOrchestrator, type ClipUpdate } from "../VideoGenerator/useVideoOrchestrator";
+import { useAudioEmbedOrchestrator, type AudioEmbedUpdate } from "./useAudioEmbedOrchestrator";
+import { computeDialogueAudioHash } from "@/utils/dialogueAudioHash";
+import { getVideoUrl } from "@/utils/urls";
+import { buildVoiceMap, TTS_VOICES } from "@/utils/voiceAssignment";
+import { getVoiceConfig, saveVoiceConfig } from "../services/firestore/voiceConfig";
+import { LANGUAGE_OPTIONS } from "../audio/AudioExportPanel";
+import { getCharacters } from "../services/firestore/characterSheet";
+import type { CharacterVoiceAssignment, CharacterDocument, ClipDocument, DialogueLanguage } from "../services/firestore/types";
 import { assembleSeedanceVariantPrompt } from "../VideoGenerator/utils/assembleSeedancePrompt";
 import { getClips } from "../services/firestore/storyboard";
 import { useProject } from "@/contexts/ProjectContext";
@@ -32,12 +41,17 @@ import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-s
 import { updateProject } from "../services/firestore/projects";
 import type { WebnovelTrailerFrame, WebnovelTrailerColumnMapping } from "./types";
 import { DEFAULT_WEBNOVEL_MAPPING } from "./types";
+import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
+import TranslationBadge from "../shared/TranslationBadge";
+import PromptReadingBadge from "../shared/PromptReadingBadge";
+import { usePromptReadingTranslation, type PromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { parseCSV, autoDetectMapping, applyMapping } from "./utils/csvHelpers";
 import { buildFramesFromStoryboardClips } from "./utils/storyboardImport";
 import { detectSeedanceAlert, requiresBgmStripping, stripBgmFromPrompt } from "./utils/apiSelector";
 import VideoInpaintEditor from "@/components/Mithril/VideoInpaint/VideoInpaintEditor";
 import { useConfirmDelete, type ConfirmDeleteOptions } from "../shared/ConfirmDeleteDialog";
 import AssetSidebar from "./AssetSidebar";
+import AudioExportPanel from "../audio/AudioExportPanel";
 import ClipReviewModal from "./ClipReviewModal";
 import { HookTypeBadge } from "../StoryAdaptation/components/HookTypeBadge";
 import { getStoryAdaptations } from "../services/firestore/storyAdaptation";
@@ -70,6 +84,10 @@ interface TrailerClipCardProps {
   onGenerateAllVariants: (id: string) => void;
   onDelete: (id: string) => void;
   onUpdatePrompt: (id: string, field: PromptField, value: string) => void;
+  /** Fired when an edit session ends — translates the value (#803). */
+  onCommitPrompt: (frame: WebnovelTrailerFrame, field: VariantPromptField, value: string) => void;
+  /** "Keep Korean" (#803) — only applies to `videoPromptA`-`D`. */
+  onKeepKoreanPrompt: (id: string, field: VariantPromptField) => void;
   onUpdateStartImage: (id: string, data: string | null) => void;
   onUpdateVariantImage: (id: string, variant: 'A' | 'B' | 'C' | 'D', data: string | null) => void;
   onUpdateDuration: (id: string, duration: string) => void;
@@ -80,6 +98,17 @@ interface TrailerClipCardProps {
   requestDelete: (action: () => void, options?: ConfirmDeleteOptions) => void;
   /** #598: the mockup labels each card with its scene number and hook type. */
   hookType?: AdaptedScene['hookType'];
+  /**
+   * #804 reading layer. Instantiated once by the parent for the whole clip
+   * grid so the IntersectionObserver and request batching are shared across
+   * cards. Omit to keep the prompt panel in English.
+   */
+  readTranslation?: PromptReadingTranslation;
+  /**
+   * A commit for this clip is still round-tripping KO->EN. Generating now would
+   * submit the pre-edit prompt, so every entry point is held until it lands.
+   */
+  isPromptTranslating?: boolean;
 }
 
 const VARIANT_DEFS = [
@@ -106,15 +135,18 @@ function getVariantPromptField(variant: VariantKey): VariantPromptField {
 }
 
 function getEffectivePromptValue(frame: WebnovelTrailerFrame, provider: string, variant: VariantKey): string {
-  // DirectionAnalysis is the authoritative prompt source (per-variant) when present —
-  // it authors the final motion-rich Seedance prompt. Storyboard no longer emits
-  // videoPrompt(A-D), so these remain only as manual-edit / CSV-import fallbacks
-  // for frames that have no DirectionAnalysis.
+  // videoPrompt(A-D) holds a manual edit or a CSV import, and an explicit edit outranks
+  // everything: the prompt textarea is controlled by this value, so if DirectionAnalysis
+  // won here every keystroke would be reverted on the next render and the field would
+  // read as uneditable. Editing seeds this field from the DA text (see beginPromptEdit),
+  // so the DA branch below is the source only until the director touches the prompt.
+  const variantPrompt = frame[getVariantPromptField(variant)]?.trim();
+  if (variantPrompt) return variantPrompt;
+  // DirectionAnalysis authors the final motion-rich Seedance prompt; storyboard no
+  // longer emits videoPrompt(A-D), so untouched clips fall through to here.
   if (frame.directionAnalysis) {
     return assembleSeedanceVariantPrompt(frame.directionAnalysis, variant);
   }
-  const variantPrompt = frame[getVariantPromptField(variant)]?.trim();
-  if (variantPrompt) return variantPrompt;
   const field = getEffectivePromptField(provider);
   if (field !== 'veoPrompt' && frame[field]?.trim()) return frame[field]!;
   return frame.veoPrompt;
@@ -183,7 +215,12 @@ function parseBulkVariantFilename(fileName: string): { sequenceNumber: string; v
   };
 }
 
-function TrailerClipCard({
+/**
+ * Exported for tests only — the stage renders it internally. Kept in this
+ * module rather than split out so the card stays beside the prompt-field
+ * helpers it depends on.
+ */
+export function TrailerClipCard({
   frame,
   globalProvider,
   onGenerate,
@@ -192,6 +229,8 @@ function TrailerClipCard({
   onGenerateAllVariants,
   onDelete,
   onUpdatePrompt,
+  onCommitPrompt,
+  onKeepKoreanPrompt,
   onUpdateStartImage,
   onUpdateVariantImage,
   onUpdateDuration,
@@ -200,6 +239,8 @@ function TrailerClipCard({
   onEdit,
   requestDelete,
   hookType,
+  readTranslation,
+  isPromptTranslating,
 }: TrailerClipCardProps) {
   const { t } = useLanguage();
   const [showContext, setShowContext] = useState(false);
@@ -207,6 +248,15 @@ function TrailerClipCard({
   // pencil switches the expanded panel from reading to editing.
   const [isPromptOpen, setIsPromptOpen] = useState(false);
   const [isPromptEditing, setIsPromptEditing] = useState(false);
+  // While editing, the textarea is driven by this local draft rather than by the
+  // resolved prompt — otherwise clearing the field (or deleting every line) would
+  // fall back to the DirectionAnalysis text mid-edit and undo the deletion.
+  const [promptDraft, setPromptDraft] = useState<string | null>(null);
+  // #804: whether the director has actually typed in this edit session. In the
+  // Korean reading mode the textarea opens pre-filled with a *translation*, so
+  // committing an untouched draft would round-trip KO->EN and rewrite the
+  // canonical prompt with a paraphrase of itself.
+  const [isPromptDirty, setIsPromptDirty] = useState(false);
   const [uploadingVariant, setUploadingVariant] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
   // #598: regenerate is a dropdown once a video exists — full regeneration rebuilds
   // the clip from the prompt, partial opens the video inpaint editor for a region.
@@ -233,12 +283,20 @@ function TrailerClipCard({
   const selectedVariant = frame.selectedVariant ?? 'A';
   const promptField = getVariantPromptField(selectedVariant);
   const promptValue = getEffectivePromptValue(frame, effectiveProvider, selectedVariant);
+  // #804. Machine-authored video prompts (DirectionAnalysis output) are English;
+  // this renders them in Korean for reading and editing while `promptValue`
+  // stays the canonical text that is persisted and sent to the provider.
+  const koReading = !!readTranslation?.active;
+  const promptSourceKo = frame.promptSourceKo?.[promptField];
+  const promptRendering = koReading
+    ? readTranslation!.getDisplay(promptValue, promptSourceKo)
+    : { text: promptValue, isTranslated: false, isLoading: false };
   const selectedImageUrl = getSelectedImageUrl(frame);
   const startImageSrc = frame.imageData || selectedImageUrl;
 
   const selectedVideoUrl = getVariantVideoUrl(frame, selectedVariant);
   const selectedStatus = getVariantStatus(frame, selectedVariant);
-  const canGenerate = !!((frame[`imageUrl${selectedVariant}` as keyof WebnovelTrailerFrame] as string | null) || frame.imageData) && !!promptValue.trim();
+  const canGenerate = !!((frame[`imageUrl${selectedVariant}` as keyof WebnovelTrailerFrame] as string | null) || frame.imageData) && !!promptValue.trim() && !isPromptTranslating;
   const isProcessing = selectedStatus === 'pending' || selectedStatus === 'generating' || selectedStatus === 'retrying';
   const isDone = selectedStatus === 'completed' && !!selectedVideoUrl;
   const isError = selectedStatus === 'failed';
@@ -257,7 +315,62 @@ function TrailerClipCard({
     e.target.value = '';
   };
 
+  // Only a clip whose panel is open needs a rendering, so registration happens
+  // on the expanded panel — not the card. A collapsed grid costs nothing.
+  const setPromptPanelNode = useCallback(
+    (el: HTMLDivElement | null) => {
+      readTranslation?.registerNode(el, promptValue, "video");
+    },
+    [readTranslation, promptValue]
+  );
+
+  // A rendering that lands after the editor opened replaces the English
+  // placeholder, but never what the director has already started typing.
+  useEffect(() => {
+    if (!isPromptEditing || !koReading || isPromptDirty) return;
+    if (promptRendering.isTranslated) setPromptDraft(promptRendering.text);
+  }, [isPromptEditing, koReading, isPromptDirty, promptRendering.isTranslated, promptRendering.text]);
+
   const promptFieldLabel = `${t("trailer_video_prompt")} (${selectedVariant})`;
+
+  // Editing starts from whatever is on screen: if the clip has no manual prompt yet the
+  // DirectionAnalysis text is copied into videoPrompt(A-D) so the box opens populated and
+  // every later keystroke persists to that field instead of being recomputed away.
+  const beginPromptEdit = () => {
+    if (!frame[promptField]?.trim() && promptValue.trim()) {
+      onUpdatePrompt(frame.id, promptField, promptValue);
+    }
+    setPromptDraft(koReading ? promptRendering.text : promptValue);
+    setIsPromptDirty(false);
+    setIsPromptEditing(true);
+  };
+
+  // Ending an edit session is what triggers translation (#803). Blur fires
+  // this too, so switching variant or clicking away commits as well; a second
+  // commit of already-English text costs nothing (the hook short-circuits
+  // non-Korean input before any network call).
+  const commitPromptEdit = () => {
+    // Nothing typed in Korean mode means the draft is still the machine
+    // rendering — committing it would translate the prompt back into a
+    // paraphrase of the English it came from.
+    if (koReading && !isPromptDirty) return;
+    const current = promptDraft ?? promptValue;
+    if (current.trim()) onCommitPrompt(frame, promptField, current);
+    setIsPromptDirty(false);
+  };
+
+  const endPromptEdit = () => {
+    commitPromptEdit();
+    setPromptDraft(null);
+    setIsPromptEditing(false);
+  };
+
+  // Switching variant switches prompt field — drop the draft so the new one is shown.
+  useEffect(() => {
+    setPromptDraft(null);
+    setIsPromptDirty(false);
+    setIsPromptEditing(false);
+  }, [selectedVariant]);
 
   return (
     <div className="bg-gray-900 rounded-lg border border-gray-700 overflow-hidden flex flex-col shadow-md hover:shadow-xl transition-all duration-300">
@@ -428,10 +541,18 @@ function TrailerClipCard({
                 : <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />}
               <span className="text-sm font-semibold text-gray-100 truncate">{promptFieldLabel}</span>
             </button>
+            {promptSourceKo ? (
+              <TranslationBadge
+                sourceKo={promptSourceKo}
+                onKeepKorean={() => onKeepKoreanPrompt(frame.id, promptField)}
+              />
+            ) : promptRendering.isTranslated ? (
+              <PromptReadingBadge englishText={promptValue} />
+            ) : null}
             {isPromptOpen && (
               <button
                 type="button"
-                onClick={() => setIsPromptEditing((editing) => !editing)}
+                onClick={() => (isPromptEditing ? endPromptEdit() : beginPromptEdit())}
                 aria-pressed={isPromptEditing}
                 className={`p-1 rounded transition-colors ${isPromptEditing ? 'text-[#619CD1]' : 'text-gray-400 hover:text-gray-200'}`}
                 title={isPromptEditing ? t("trailer_done_editing") : t("trailer_edit_prompt")}
@@ -443,7 +564,7 @@ function TrailerClipCard({
 
           {/* Expanded prompt details — read by default, editable via the pencil */}
           {isPromptOpen && (
-            <div className="mt-2 p-3 bg-gray-950/60 border border-gray-800 rounded-lg">
+            <div ref={setPromptPanelNode} className="mt-2 p-3 bg-gray-950/60 border border-gray-800 rounded-lg">
               {(frame.dialogue || frame.sfx || frame.story) && (
                 <div className="flex justify-end mb-1">
                   <button
@@ -458,17 +579,36 @@ function TrailerClipCard({
                 <textarea
                   autoFocus
                   className="w-full min-h-[120px] bg-gray-950 border border-gray-700 rounded p-2 text-xs text-gray-300 focus:outline-none focus:ring-0 resize-vertical"
-                  value={promptValue}
-                  onChange={(e) => onUpdatePrompt(frame.id, promptField, e.target.value)}
+                  value={promptDraft ?? promptValue}
+                  onChange={(e) => {
+                    setPromptDraft(e.target.value);
+                    setIsPromptDirty(true);
+                    // Korean mode keeps the keystrokes local: the canonical
+                    // field must not hold Korean, or a Generate before the
+                    // commit would send it straight to the provider.
+                    if (!koReading) onUpdatePrompt(frame.id, promptField, e.target.value);
+                  }}
+                  disabled={promptRendering.isLoading}
+                  onBlur={() => {
+                    commitPromptEdit();
+                    // Release the draft so the textarea shows the translated
+                    // value once it lands. An empty field keeps its draft —
+                    // dropping it there would fall back to the
+                    // DirectionAnalysis text and undo the deletion.
+                    if ((promptDraft ?? promptValue).trim()) setPromptDraft(null);
+                  }}
                   placeholder={`${promptFieldLabel}...`}
                 />
               ) : (
                 <p
                   className="text-xs leading-relaxed text-gray-300 whitespace-pre-wrap cursor-text"
-                  onClick={() => setIsPromptEditing(true)}
+                  onClick={beginPromptEdit}
                 >
-                  {promptValue || <span className="text-gray-600">{`${promptFieldLabel}...`}</span>}
+                  {promptRendering.text || <span className="text-gray-600">{`${promptFieldLabel}...`}</span>}
                 </p>
+              )}
+              {promptRendering.isLoading && (
+                <p className="text-[9px] text-gray-500 mt-1">{t("prompt_translate_translating")}</p>
               )}
               {frame.veoPrompt && (
                 <p className="text-[9px] text-gray-600 mt-0.5 truncate">{t("trailer_fallback")}: {frame.veoPrompt.slice(0, 80)}{frame.veoPrompt.length > 80 ? '…' : ''}</p>
@@ -603,7 +743,7 @@ function TrailerClipCard({
           )}
           <button
             onClick={() => onGenerateAllVariants(frame.id)}
-            disabled={!promptValue.trim() || isProcessing}
+            disabled={!promptValue.trim() || isProcessing || !!isPromptTranslating}
             title={t("trailer_generate_all_variants")}
             className={`text-sm font-bold py-2 px-5 rounded-lg transition-colors ${
               promptValue.trim() && !isProcessing ? 'bg-gray-700 hover:bg-gray-600 text-white' : 'bg-gray-800 text-gray-600 cursor-not-allowed'
@@ -621,6 +761,10 @@ function TrailerClipCard({
 // Main Component
 // ============================================================
 
+// Hangul syllables. Presence in a clip's authored `dialogue` column is what
+// marks a project as Korean-scripted; `dialogueEn` holds the translation.
+const HANGUL_RE = /[가-힣]/;
+
 export default function WebnovelTrailer() {
   const {
     currentProjectId,
@@ -632,6 +776,9 @@ export default function WebnovelTrailer() {
   } = useMithril();
   const { currentProject } = useProject();
   const { toast } = useToast();
+  const { save: translatePromptOnSave } = useTranslateOnSave();
+  // #804: one reading layer for the whole clip grid — shared observer + batching.
+  const readTranslation = usePromptReadingTranslation(currentProjectId);
 
   // ── Directing style ──────────────────────────────────────
   const [selectedStyleId, setSelectedStyleId] = useState<string | undefined>(currentProject?.styleId ?? undefined);
@@ -691,6 +838,7 @@ export default function WebnovelTrailer() {
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
   const [selectedProvider, setSelectedProvider] = useState(getDefaultProviderId());
   const [isGeneratingAll, setIsGeneratingAll] = useState(false);
+  const [translatingFrameIds, setTranslatingFrameIds] = useState<Set<string>>(new Set());
   const [isSaving, setIsSaving] = useState(false);
 
   const shouldStopRef             = useRef(false);
@@ -698,7 +846,25 @@ export default function WebnovelTrailer() {
   const activeJobsRef             = useRef<Set<string>>(new Set());
   const pendingCancellationsRef   = useRef<Set<string>>(new Set()); // frame IDs cancelled before jobId was known
   const editDebounceRef           = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  // Per-field commit counter for #803 translation — guards against two
+  // in-flight translations resolving out of order.
+  const translateSeqRef           = useRef<Map<string, number>>(new Map());
+  // In-flight prompt commits, keyed by frame id. `generateFrame` awaits the
+  // entry before reading the prompt, so a Generate clicked while a commit is
+  // still round-tripping uses the translated text rather than the pre-edit
+  // value. The state mirror only drives the disabled affordance.
+  const pendingTranslationsRef    = useRef<Map<string, Promise<void>>>(new Map());
   const framesRef                 = useRef<WebnovelTrailerFrame[]>([]); // mirrors `frames` for sync reads inside callbacks
+  // Voice assignments for dialogue-audio auto-embed (#801) — same source as
+  // AudioExportPanel/useAudioExport, loaded independently since that hook is a
+  // separate, self-contained instance mounted lower in the tree.
+  const voiceAssignmentsRef       = useRef<CharacterVoiceAssignment[]>([]);
+  // Project-level dialogue language, same persisted field the ExportStep picker
+  // writes. The ref is what resolveDialogueAndVoice reads (it runs outside
+  // render, from job callbacks); the state exists so the inline toggle can show
+  // the value. They are written together and must never diverge.
+  const dialogueLanguageRef       = useRef<DialogueLanguage>('en');
+  const [dialogueLanguage, setDialogueLanguage] = useState<DialogueLanguage>('en');
   // Maps jobId → { frameId, variant } so handleClipUpdate can route per-variant jobs
   const variantJobMapRef          = useRef<Map<string, { frameId: string; variant: 'A' | 'B' | 'C' | 'D' }>>(new Map());
   // Keep framesRef current on every render so handleClipUpdate can read the latest
@@ -742,6 +908,178 @@ export default function WebnovelTrailer() {
 
     return () => { cancelled = true; };
   }, [currentProjectId]);
+
+  // Persist the picker's value to the same doc AudioExportPanel writes, so the
+  // trailer toggle, the export panel and the ZIP export can never disagree.
+  // The ref is updated synchronously: resolveDialogueAndVoice runs from job
+  // callbacks, and a clip submitted right after the click must use the new value.
+  const handleDialogueLanguageChange = useCallback(
+    (language: DialogueLanguage) => {
+      dialogueLanguageRef.current = language;
+      setDialogueLanguage(language);
+      if (!currentProjectId) return;
+      void saveVoiceConfig(currentProjectId, { dialogueLanguage: language }).catch(
+        console.error
+      );
+    },
+    [currentProjectId]
+  );
+
+  // Voice assignments for dialogue-audio auto-embed (#801) — same lookup
+  // useAudioExport.ts does, loaded independently here since the auto-embed
+  // trigger fires from handleClipUpdate rather than from AudioExportPanel.
+  useEffect(() => {
+    if (!currentProjectId) return;
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const [savedConfig, chars] = await Promise.all([
+          getVoiceConfig(currentProjectId),
+          getCharacters(currentProjectId),
+        ]);
+        if (cancelled) return;
+
+        if (savedConfig?.dialogueLanguage) {
+          dialogueLanguageRef.current = savedConfig.dialogueLanguage;
+          setDialogueLanguage(savedConfig.dialogueLanguage);
+        } else {
+          // No saved choice. Defaulting to 'en' here left Korean-authored
+          // projects narrating in English with no visible reason, since the
+          // only picker lived on another stage. Derive it from the script
+          // instead: `dialogue` is the authored column and `dialogueEn` its
+          // translation, so Hangul in `dialogue` means the project is Korean.
+          // Projects WITH a saved choice are untouched, so nothing regresses.
+          let detected: DialogueLanguage = 'en';
+          try {
+            const { clips } = await loadStoryboardPart(currentProjectId, 0);
+            outer: for (const sceneClips of clips) {
+              for (const clip of sceneClips ?? []) {
+                if (HANGUL_RE.test(clip.dialogue ?? '')) {
+                  detected = 'ko';
+                  break outer;
+                }
+              }
+            }
+          } catch {
+            // Non-fatal: fall through to the historical 'en' default.
+          }
+          if (cancelled) return;
+          dialogueLanguageRef.current = detected;
+          setDialogueLanguage(detected);
+        }
+
+        if (savedConfig?.voiceAssignments?.length) {
+          voiceAssignmentsRef.current = savedConfig.voiceAssignments;
+        } else if (chars.length > 0) {
+          voiceAssignmentsRef.current = buildVoiceMap(
+            chars.map((c: CharacterDocument) => ({ id: c.id, name: c.name }))
+          );
+        }
+      } catch {
+        // Non-fatal: auto-embed simply skips voice resolution for this project
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [currentProjectId]);
+
+  // The single source of a frame's storyboard coordinates for audio embed (#800/#801).
+  // NOT `(0, frame.rowIndex)` — that pair is the video job's own addressing scheme.
+  // `rowIndex` is the frame's position in this stage's list, while sceneIndex/clipIndex
+  // are the real storyboard coords parsed from `frameNumber` on restore, so the two
+  // diverge for any restored or multi-scene project. Both the #800 prewarm and the
+  // #801 mux must derive dialogue from the SAME pair or their `dialogueHash` values
+  // differ, the prewarmed TTS cache never hits, and every clip gets billed twice.
+  const audioEmbedCoords = useCallback(
+    (frame: WebnovelTrailerFrame): { partIndex: number; sceneIndex: number; clipIndex: number } => ({
+      partIndex: frame.partIndex ?? 0,
+      sceneIndex: frame.sceneIndex ?? 0,
+      clipIndex: frame.clipIndex ?? frame.rowIndex,
+    }),
+    []
+  );
+
+  // Storyboard clips for dialogue lookup, cached per part and keyed by the real
+  // `${sceneIndex}_${clipIndex}` rather than by array position (`loadStoryboardPart`
+  // returns clips positionally per scene, and neither array position is guaranteed
+  // to equal the stored index — the restore path at buildFramesFromStoryboardClips
+  // re-keys them for the same reason).
+  const clipsByPartRef = useRef<Map<number, Map<string, ClipDocument>>>(new Map());
+
+  useEffect(() => {
+    clipsByPartRef.current = new Map();
+  }, [currentProjectId]);
+
+  // Loads (once per part) the storyboard clips the auto-embed reads dialogue from.
+  // Deliberately NOT `storyboardGenerator.scenes`: that accessor always reflects the
+  // context's *active* part, while these frames are scoped to `frame.partIndex`. On a
+  // multi-part project the two diverge and the clip gets another part's line muxed
+  // onto it.
+  const ensurePartClips = useCallback(
+    async (partIndex: number): Promise<Map<string, ClipDocument>> => {
+      const cached = clipsByPartRef.current.get(partIndex);
+      if (cached) return cached;
+
+      const byCoords = new Map<string, ClipDocument>();
+      if (!currentProjectId) return byCoords;
+
+      try {
+        const { scenes, clips } = await loadStoryboardPart(currentProjectId, partIndex);
+        scenes.forEach((scene, i) => {
+          (clips[i] ?? []).forEach((clip) => {
+            byCoords.set(`${scene.sceneIndex}_${clip.clipIndex}`, clip);
+          });
+        });
+      } catch {
+        // Non-fatal: auto-embed skips this clip and the silent video stands.
+        return byCoords;
+      }
+
+      clipsByPartRef.current.set(partIndex, byCoords);
+      return byCoords;
+    },
+    [currentProjectId]
+  );
+
+  // Resolves the dialogue text + assigned voice for a real story scene/clip —
+  // same join useAudioExport.ts's buildClipList() does, reading the same
+  // persisted `dialogueLanguage` the ExportStep picker writes.
+  const resolveDialogueAndVoice = useCallback(
+    async (
+      partIndex: number,
+      sceneIndex: number,
+      clipIndex: number
+    ): Promise<{ dialogue: string; voiceId: string | null }> => {
+      const clip = (await ensurePartClips(partIndex)).get(`${sceneIndex}_${clipIndex}`);
+      if (!clip) return { dialogue: '', voiceId: null };
+
+      // ClipDocument keeps the authored Korean in `dialogue` and its translation
+      // in `dialogueEn`. Falling back to the other column matters: a Korean-authored
+      // project that was never translated has an empty `dialogueEn`, and reading
+      // only that column left auto-embed silently doing nothing on every clip.
+      const preferred = dialogueLanguageRef.current === 'ko' ? clip.dialogue : clip.dialogueEn;
+      const alternate = dialogueLanguageRef.current === 'ko' ? clip.dialogueEn : clip.dialogue;
+      const dialogue = ((preferred ?? '').trim() ? preferred : alternate) ?? '';
+
+      const characterInfo = clip.characterInfo ?? '';
+      const firstCharId = characterInfo.split('=')[0]?.trim() ?? '';
+      const voiceAssignments = voiceAssignmentsRef.current;
+      const speakerAssignment = firstCharId
+        ? (voiceAssignments.find(
+            (a) => a.characterId === firstCharId || a.characterName === firstCharId
+          ) ?? null)
+        : null;
+      const voiceId =
+        speakerAssignment?.voiceId ?? voiceAssignments[0]?.voiceId ?? TTS_VOICES[0]?.id ?? null;
+
+      return { dialogue, voiceId };
+    },
+    [ensurePartClips]
+  );
+
+  const { submitEmbedJob, pendingUpdates: audioEmbedPendingUpdates, clearPendingUpdates: clearAudioEmbedPendingUpdates } =
+    useAudioEmbedOrchestrator(currentProjectId);
 
   // ── Orchestrator hook ────────────────────────────────────
   const handleClipUpdate = useCallback((update: ClipUpdate) => {
@@ -814,6 +1152,48 @@ export default function WebnovelTrailer() {
           [`jobId${variant}`]: update.jobId,
           [`status${variant}`]: 'completed',
         } as Parameters<typeof updateWebnovelTrailerClipStatus>[2]).catch(console.error);
+
+        // Auto-embed dialogue audio into the freshly generated clip video (#801).
+        // Fire-and-forget: any failure here must never affect the silent video
+        // that was just written above.
+        //
+        // Skipped when #799 re-voicing produced the clip already speaking its
+        // line — muxing on top of that would play the dialogue twice. The flag
+        // is only true when the provider actually accepted the reference audio;
+        // every soft-fail path leaves it false and the mux runs as normal.
+        const videoS3FileName = update.s3FileName ?? null;
+        if (videoS3FileName && !update.revoiceApplied) {
+          const coords = audioEmbedCoords(syncTarget);
+          const storedHashKey = `dialogueAudioHash${variant}` as keyof WebnovelTrailerFrame;
+          const storedAudioKeyKey = `dialogueAudioS3Key${variant}` as keyof WebnovelTrailerFrame;
+          const storedHash = (syncTarget[storedHashKey] as string | null | undefined) ?? null;
+          const storedAudioKey = (syncTarget[storedAudioKeyKey] as string | null | undefined) ?? null;
+
+          void (async () => {
+            try {
+              const { dialogue, voiceId } = await resolveDialogueAndVoice(
+                coords.partIndex,
+                coords.sceneIndex,
+                coords.clipIndex
+              );
+              if (!dialogue.trim() || !voiceId) return;
+
+              const hash = await computeDialogueAudioHash(dialogue, voiceId);
+              await submitEmbedJob({
+                sceneIndex: coords.sceneIndex,
+                clipIndex: coords.clipIndex,
+                variant,
+                videoS3FileName,
+                dialogue,
+                voiceId,
+                dialogueHash: hash,
+                cachedAudioS3Key: hash === storedHash ? storedAudioKey : null,
+              });
+            } catch (err) {
+              console.error('Failed to submit audio embed job', err);
+            }
+          })();
+        }
       }
       return;
     }
@@ -882,7 +1262,7 @@ export default function WebnovelTrailer() {
         providerId: update.providerId,
       }).catch(console.error);
     }
-  }, [currentProjectId]);
+  }, [currentProjectId, audioEmbedCoords, resolveDialogueAndVoice, submitEmbedJob]);
 
   const { submitJob, cancelJob, pendingUpdates, clearPendingUpdates } =
     useVideoOrchestrator({
@@ -899,6 +1279,80 @@ export default function WebnovelTrailer() {
     });
     clearPendingUpdates();
   }, [isLoadingData, hasLoaded, pendingUpdates, handleClipUpdate, clearPendingUpdates]);
+
+  // ── Apply auto-embed results (#801) ───────────────────────
+  // A completed job with `muxedS3FileName === null` means no-op or soft-fail —
+  // the silent video stands, nothing to do here.
+  const handleAudioEmbedUpdate = useCallback((update: AudioEmbedUpdate) => {
+    if (!isMountedRef.current || !currentProjectId) return;
+    if (update.status !== 'completed' || !update.muxedS3FileName) return;
+
+    const variant = update.variant;
+    const s3FileNameKey = `s3FileName${variant}` as keyof WebnovelTrailerFrame;
+    const videoUrlKey = `videoUrl${variant}` as keyof WebnovelTrailerFrame;
+    const hashKey = `dialogueAudioHash${variant}` as keyof WebnovelTrailerFrame;
+    const audioKeyKey = `dialogueAudioS3Key${variant}` as keyof WebnovelTrailerFrame;
+    const silentKey = `silentS3FileName${variant}` as keyof WebnovelTrailerFrame;
+
+    // The player reads `videoUrl${variant}` (and Firestore's `videoRef${variant}`
+    // on restore), not `s3FileName${variant}` — repointing only the S3 key would
+    // leave preview + the ClipReviewModal playing the silent original forever.
+    const muxedVideoUrl = getVideoUrl(update.muxedS3FileName);
+
+    const currentFrames = framesRef.current;
+    const frame = currentFrames.find(
+      (f) => f.sceneIndex === update.sceneIndex && f.clipIndex === update.clipIndex
+    );
+    if (!frame) return;
+
+    const previousSilentVideo = (frame[s3FileNameKey] as string | null) ?? null;
+    const existingSilentBackup = (frame[silentKey] as string | null | undefined) ?? null;
+    // Never overwrite an already-stored silent backup with a later (already
+    // muxed) s3FileName value.
+    const silentBackupToWrite = existingSilentBackup ?? previousSilentVideo;
+
+    setFrames((prev) => {
+      const idx = prev.findIndex(
+        (f) => f.sceneIndex === update.sceneIndex && f.clipIndex === update.clipIndex
+      );
+      if (idx === -1) return prev;
+      const next = [...prev];
+      const target = next[idx];
+      next[idx] = {
+        ...target,
+        [s3FileNameKey]: update.muxedS3FileName,
+        [videoUrlKey]: muxedVideoUrl,
+        [hashKey]: update.dialogueHash ?? target[hashKey],
+        [audioKeyKey]: update.resultAudioS3Key ?? target[audioKeyKey],
+        ...(existingSilentBackup ? {} : { [silentKey]: silentBackupToWrite }),
+      } as WebnovelTrailerFrame;
+      return next;
+    });
+
+    const firestoreUpdates: Record<string, unknown> = {
+      [`s3FileName${variant}`]: update.muxedS3FileName,
+      [`videoRef${variant}`]: muxedVideoUrl,
+      [`dialogueAudioHash${variant}`]: update.dialogueHash ?? undefined,
+      [`dialogueAudioS3Key${variant}`]: update.resultAudioS3Key ?? undefined,
+    };
+    // Only ever set the silent backup once — omit it entirely if already stored,
+    // so a later mux rerun can never overwrite it with the muxed file.
+    if (!existingSilentBackup && silentBackupToWrite) {
+      firestoreUpdates[`silentS3FileName${variant}`] = silentBackupToWrite;
+    }
+
+    updateWebnovelTrailerClipStatus(
+      currentProjectId,
+      buildClipId(frame),
+      firestoreUpdates as Parameters<typeof updateWebnovelTrailerClipStatus>[2]
+    ).catch(console.error);
+  }, [currentProjectId]);
+
+  useEffect(() => {
+    if (isLoadingData || !hasLoaded || audioEmbedPendingUpdates.length === 0) return;
+    audioEmbedPendingUpdates.forEach(handleAudioEmbedUpdate);
+    clearAudioEmbedPendingUpdates();
+  }, [isLoadingData, hasLoaded, audioEmbedPendingUpdates, handleAudioEmbedUpdate, clearAudioEmbedPendingUpdates]);
 
   // ── Load persisted state on mount ────────────────────────
   useEffect(() => {
@@ -998,6 +1452,18 @@ export default function WebnovelTrailer() {
           s3FileNameB: clip.s3FileNameB ?? null,
           s3FileNameC: clip.s3FileNameC ?? null,
           s3FileNameD: clip.s3FileNameD ?? null,
+          dialogueAudioHashA: clip.dialogueAudioHashA ?? null,
+          dialogueAudioHashB: clip.dialogueAudioHashB ?? null,
+          dialogueAudioHashC: clip.dialogueAudioHashC ?? null,
+          dialogueAudioHashD: clip.dialogueAudioHashD ?? null,
+          dialogueAudioS3KeyA: clip.dialogueAudioS3KeyA ?? null,
+          dialogueAudioS3KeyB: clip.dialogueAudioS3KeyB ?? null,
+          dialogueAudioS3KeyC: clip.dialogueAudioS3KeyC ?? null,
+          dialogueAudioS3KeyD: clip.dialogueAudioS3KeyD ?? null,
+          silentS3FileNameA: clip.silentS3FileNameA ?? null,
+          silentS3FileNameB: clip.silentS3FileNameB ?? null,
+          silentS3FileNameC: clip.silentS3FileNameC ?? null,
+          silentS3FileNameD: clip.silentS3FileNameD ?? null,
           imagePromptA: clip.imagePromptA ?? undefined,
           imagePromptB: clip.imagePromptB ?? undefined,
           imagePromptC: clip.imagePromptC ?? undefined,
@@ -1683,7 +2149,10 @@ export default function WebnovelTrailer() {
   // ── Frame updaters ───────────────────────────────────────
   const debounceSaveClip = useCallback((frame: WebnovelTrailerFrame, updates: Parameters<typeof updateWebnovelTrailerClipStatus>[2]) => {
     if (!currentProjectId) return;
-    const key = frame.id;
+    // Key by clip *and* field set: keying by clip id alone means editing two
+    // different fields on the same clip within the debounce window cancels
+    // the first field's pending timer and silently drops that save.
+    const key = `${frame.id}:${Object.keys(updates).sort().join(',')}`;
     const existing = editDebounceRef.current.get(key);
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
@@ -1702,16 +2171,97 @@ export default function WebnovelTrailer() {
           field === 'soraPrompt' ? { soraPrompt: value } :
           field === 'veoPromptOverride' ? { veoPromptOverride: value } :
           field === 'pixaiPrompt' ? { pixaiPrompt: value } :
-          field === 'videoPromptA' ? { videoPromptA: value } :
-          field === 'videoPromptB' ? { videoPromptB: value } :
-          field === 'videoPromptC' ? { videoPromptC: value } :
-          field === 'videoPromptD' ? { videoPromptD: value } :
-          { videoPrompt: value };
+          field === 'veoPrompt' ? { videoPrompt: value } :
+          // videoPromptA-D: persist the raw keystrokes here. Translation is
+          // deferred to commitVariantPrompt (blur / done-editing) — see #803.
+          { [field]: value } as Parameters<typeof updateWebnovelTrailerClipStatus>[2];
         debounceSaveClip(frame, firestoreField);
       }
       return updated;
     });
   }, [debounceSaveClip]);
+
+  // Variant video prompts (#803): translate when the director *finishes*
+  // editing, never on a typing pause. A debounce-triggered translation fires
+  // mid-sentence, swaps the text under the cursor, and lets two in-flight
+  // calls resolve out of order — the older one then clobbers the newer text.
+  // This commits once per edit session, and a sequence number per field drops
+  // any response that a later commit has already superseded.
+  const commitVariantPrompt = useCallback((frame: WebnovelTrailerFrame, field: VariantPromptField, value: string) => {
+    if (!currentProjectId) return;
+    const projectId = currentProjectId;
+
+    // Drop the pending raw save for this field — this commit supersedes it,
+    // and letting it land after the translated write would restore the Korean.
+    const debounceKey = `${frame.id}:${field}`;
+    const pending = editDebounceRef.current.get(debounceKey);
+    if (pending) {
+      clearTimeout(pending);
+      editDebounceRef.current.delete(debounceKey);
+    }
+
+    const seq = (translateSeqRef.current.get(debounceKey) ?? 0) + 1;
+    translateSeqRef.current.set(debounceKey, seq);
+
+    setTranslatingFrameIds((prev) => new Set(prev).add(frame.id));
+
+    const commit = (async () => {
+      const result = await translatePromptOnSave(value, 'video', projectId);
+      // A newer commit for this field started while we were awaiting — its
+      // result is authoritative, so discard this one entirely.
+      if (translateSeqRef.current.get(debounceKey) !== seq) return;
+
+      setFrames((prev) =>
+        prev.map((f) => {
+          if (f.id !== frame.id) return f;
+          const nextSourceKo = { ...(f.promptSourceKo || {}) };
+          if (result.sourceKo) nextSourceKo[field] = result.sourceKo;
+          else delete nextSourceKo[field];
+          return { ...f, [field]: result.finalValue, promptSourceKo: nextSourceKo };
+        })
+      );
+
+      const clipId = buildClipId(frame);
+      updateWebnovelTrailerClipStatus(projectId, clipId, { [field]: result.finalValue } as Parameters<typeof updateWebnovelTrailerClipStatus>[2]).catch(console.error);
+      // `null` clears any stale source from a previous translated edit.
+      updateWebnovelTrailerClipPromptSourceKo(projectId, clipId, field, result.sourceKo).catch(console.error);
+    })();
+
+    // Resolved or rejected, the clip must not stay blocked. A rejection is
+    // already surfaced by the hook's toast.
+    const settled = commit.catch(() => {}).finally(() => {
+      if (pendingTranslationsRef.current.get(frame.id) === settled) {
+        pendingTranslationsRef.current.delete(frame.id);
+      }
+      setTranslatingFrameIds((prev) => {
+        const next = new Set(prev);
+        next.delete(frame.id);
+        return next;
+      });
+    });
+    pendingTranslationsRef.current.set(frame.id, settled);
+  }, [currentProjectId, translatePromptOnSave]);
+
+  // "Keep Korean" (#803): writes the Korean source back as the canonical
+  // field value and clears the stored source, bypassing translation. This is
+  // the simplified version of the issue's suggested behavior — it does not
+  // persist a separate translation-exempt flag, so a later edit of the same
+  // field is translated again.
+  const keepKoreanPrompt = useCallback((id: string, field: VariantPromptField) => {
+    if (!currentProjectId) return;
+    const projectId = currentProjectId;
+    setFrames((prev) => {
+      const frame = prev.find((f) => f.id === id);
+      const koreanValue = frame?.promptSourceKo?.[field];
+      if (!frame || koreanValue == null) return prev;
+      const nextSourceKo = { ...(frame.promptSourceKo || {}) };
+      delete nextSourceKo[field];
+      const clipId = buildClipId(frame);
+      updateWebnovelTrailerClipStatus(projectId, clipId, { [field]: koreanValue } as Parameters<typeof updateWebnovelTrailerClipStatus>[2]).catch(console.error);
+      updateWebnovelTrailerClipPromptSourceKo(projectId, clipId, field, null).catch(console.error);
+      return prev.map((f) => (f.id === id ? { ...f, [field]: koreanValue, promptSourceKo: nextSourceKo } : f));
+    });
+  }, [currentProjectId]);
 
   const handleInpaintComplete = useCallback(async (editedVideoUrl: string, editedS3FileName?: string | null) => {
     if (!inpaintModal) return;
@@ -1897,7 +2447,16 @@ export default function WebnovelTrailer() {
     async (frameId: string, variant: 'A' | 'B' | 'C' | 'D') => {
       if (!currentProjectId) return;
 
-      const frame = frames.find((f) => f.id === frameId);
+      // A prompt commit for this clip may still be in flight (clicking Generate
+      // blurs the textarea, which starts one). Awaiting it here is what keeps a
+      // director's last edit from being dropped in favour of the pre-edit text,
+      // and covers the programmatic callers — generateAllVariants, bulk — too.
+      const pendingTranslation = pendingTranslationsRef.current.get(frameId);
+      if (pendingTranslation) await pendingTranslation;
+
+      // Re-read after the await: `frames` is the pre-commit snapshot from this
+      // callback's closure, while framesRef tracks every render.
+      const frame = framesRef.current.find((f) => f.id === frameId);
       if (!frame) return;
 
       const statusKey = `status${variant}` as keyof WebnovelTrailerFrame;
@@ -1965,6 +2524,31 @@ export default function WebnovelTrailer() {
           ? `${movementTokens.join("; ")}. ${basePrompt}`
           : basePrompt;
 
+        // #799: resolve the line BEFORE submitting, so the worker can hand it to
+        // Seedance as a reference_audio input. Sent unconditionally — the backend
+        // gate (seedance_revoice_enabled) decides whether to act on it, so the
+        // flag can be flipped without resubmitting clips. Never blocks the video:
+        // a failure here just means the clip is generated silent and the #801 mux
+        // handles the dialogue as it does today.
+        const revoiceCoords = audioEmbedCoords(frame);
+        let revoice: { dialogue: string; voiceId: string; dialogueHash: string } | null = null;
+        try {
+          const { dialogue, voiceId } = await resolveDialogueAndVoice(
+            revoiceCoords.partIndex,
+            revoiceCoords.sceneIndex,
+            revoiceCoords.clipIndex
+          );
+          if (dialogue.trim() && voiceId) {
+            revoice = {
+              dialogue,
+              voiceId,
+              dialogueHash: await computeDialogueAudioHash(dialogue, voiceId),
+            };
+          }
+        } catch (err) {
+          console.error('Failed to resolve dialogue for re-voice', err);
+        }
+
         const response = await submitJob({
           projectId:   currentProjectId,
           sceneIndex:  0,
@@ -1976,6 +2560,9 @@ export default function WebnovelTrailer() {
           aspectRatio,
           apiKey:      videoApiKey || undefined,
           isTrailerMode: true,
+          revoiceDialogue:     revoice?.dialogue,
+          revoiceVoiceId:      revoice?.voiceId,
+          revoiceDialogueHash: revoice?.dialogueHash,
         });
 
         // If the user cancelled while submitJob was in-flight, cancel immediately and bail out
@@ -1988,6 +2575,41 @@ export default function WebnovelTrailer() {
 
         activeJobsRef.current.add(response.jobId);
         variantJobMapRef.current.set(response.jobId, { frameId, variant });
+
+        // #800: fire TTS synth now, in parallel with video generation, instead
+        // of waiting for the video to land first — dialogue/voiceId are already
+        // known. The mux job (fired later, on video completion) picks the
+        // synthesized audio up from the content-addressed cache, so only the
+        // fast ffmpeg mux is left on the critical path once the video arrives.
+        {
+          // Same coords the #801 mux job will use — see audioEmbedCoords.
+          const prewarmCoords = audioEmbedCoords(frame);
+          void (async () => {
+            try {
+              const { dialogue: prewarmDialogue, voiceId: prewarmVoiceId } =
+                await resolveDialogueAndVoice(
+                  prewarmCoords.partIndex,
+                  prewarmCoords.sceneIndex,
+                  prewarmCoords.clipIndex
+                );
+              if (!prewarmDialogue.trim() || !prewarmVoiceId) return;
+
+              const hash = await computeDialogueAudioHash(prewarmDialogue, prewarmVoiceId);
+              await submitEmbedJob({
+                sceneIndex: prewarmCoords.sceneIndex,
+                clipIndex: prewarmCoords.clipIndex,
+                variant,
+                dialogue: prewarmDialogue,
+                voiceId: prewarmVoiceId,
+                dialogueHash: hash,
+                cachedAudioS3Key: null,
+                prewarmOnly: true,
+              });
+            } catch (err) {
+              console.error('Failed to submit TTS prewarm job', err);
+            }
+          })();
+        }
 
         setFrames((prev) =>
           prev.map((f) => (f.id === frameId ? { ...f, [jobIdKey]: response.jobId } : f))
@@ -2013,7 +2635,7 @@ export default function WebnovelTrailer() {
         }
       }
     },
-    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId]
+    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId, audioEmbedCoords, resolveDialogueAndVoice, submitEmbedJob]
   );
 
   const regenerateFrame = useCallback(
@@ -2465,6 +3087,30 @@ export default function WebnovelTrailer() {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div>
+            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
+              {t("trailer_dialogue_language")}
+            </label>
+            <div className="bg-slate-900 rounded-lg p-1 flex text-xs font-bold">
+              {LANGUAGE_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  onClick={() => handleDialogueLanguageChange(option.value)}
+                  className={`flex-1 px-2 py-1 rounded ${
+                    dialogueLanguage === option.value
+                      ? 'bg-slate-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[9px] text-slate-500 mt-1 leading-snug">
+              {t("trailer_dialogue_language_hint")}
+            </p>
           </div>
 
           <button
@@ -2920,6 +3566,8 @@ export default function WebnovelTrailer() {
                 onGenerateAllVariants={generateAllVariants}
                 onDelete={deleteFrame}
                 onUpdatePrompt={updatePrompt}
+                onCommitPrompt={commitVariantPrompt}
+                onKeepKoreanPrompt={keepKoreanPrompt}
                 onUpdateStartImage={updateStartImage}
                 onUpdateVariantImage={updateVariantImage}
                 onUpdateDuration={updateDuration}
@@ -2927,8 +3575,15 @@ export default function WebnovelTrailer() {
                 onSelectVariant={selectVariant}
                 onEdit={(frameId, variant, videoUrl) => setInpaintModal({ frameId, variant, videoUrl })}
                 requestDelete={requestDelete}
+                readTranslation={readTranslation}
+                isPromptTranslating={translatingFrameIds.has(frame.id)}
               />
             ))}
+          </div>
+
+          {/* Dialogue audio export — muxes TTS into the generated clips */}
+          <div className="mt-6">
+            <AudioExportPanel />
           </div>
         </div>
       )}

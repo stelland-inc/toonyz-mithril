@@ -55,6 +55,19 @@ export interface WebnovelTrailerFrame extends CsvFrame {
   s3FileNameB?: string | null;
   s3FileNameC?: string | null;
   s3FileNameD?: string | null;
+  // Dialogue-audio embed fields (#801)
+  dialogueAudioHashA?: string | null;
+  dialogueAudioHashB?: string | null;
+  dialogueAudioHashC?: string | null;
+  dialogueAudioHashD?: string | null;
+  dialogueAudioS3KeyA?: string | null;
+  dialogueAudioS3KeyB?: string | null;
+  dialogueAudioS3KeyC?: string | null;
+  dialogueAudioS3KeyD?: string | null;
+  silentS3FileNameA?: string | null;
+  silentS3FileNameB?: string | null;
+  silentS3FileNameC?: string | null;
+  silentS3FileNameD?: string | null;
   // Provider-specific video prompts
   soraPrompt?: string;
   veoPromptOverride?: string;  // Veo-specific (overrides generic veoPrompt for Veo)
@@ -69,6 +82,10 @@ export interface WebnovelTrailerFrame extends CsvFrame {
   bgmEn?: string;
   // Loaded from storyboard clip; used for on-demand Seedance prompt assembly (in-memory only, not persisted)
   directionAnalysis?: DirectionAnalysis;
+  // Korean source text for translate-on-save video prompt fields, keyed by
+  // field name (#803). English stays canonical; this holds what the
+  // director typed (currently only videoPromptA-D are wired).
+  promptSourceKo?: Record<string, string>;
 }
 
 // ============================================================

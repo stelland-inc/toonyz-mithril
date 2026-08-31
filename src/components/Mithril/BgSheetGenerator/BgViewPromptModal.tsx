@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
+import PromptReadingBadge from "../shared/PromptReadingBadge";
 
 interface BgViewPromptModalProps {
   isOpen: boolean;
@@ -10,12 +11,24 @@ interface BgViewPromptModalProps {
   slotLabel: string;
   backgroundName: string;
   imageSrc: string | null;
+  /** Canonical English — the text the provider receives. */
   prompt: string;
   /** Persists the edited prompt back onto the image slot. */
   onPromptChange: (prompt: string) => void;
   /** Regenerates this one slot with the edited prompt. */
   onRegenerate: (prompt: string) => void;
   isGenerating: boolean;
+  /**
+   * #804 reading layer. When present the editor shows `reading.text` — a Korean
+   * rendering of `prompt` — and an edit is translated back on the way out.
+   * Both callbacks still receive English unless the director actually typed.
+   */
+  reading?: {
+    text: string;
+    isLoading: boolean;
+    isTranslated: boolean;
+    registerNode: (el: HTMLElement | null) => void;
+  };
 }
 
 /**
@@ -36,26 +49,47 @@ export default function BgViewPromptModal({
   onPromptChange,
   onRegenerate,
   isGenerating,
+  reading,
 }: BgViewPromptModalProps) {
   const { t } = useLanguage();
   const [draft, setDraft] = useState(prompt);
+  // Whether the director actually typed. Without this, opening the dialog on a
+  // Korean rendering and pressing Regenerate would translate that rendering
+  // back into English — replacing the prompt with a paraphrase of itself.
+  const [isDirty, setIsDirty] = useState(false);
 
-  // Re-seed whenever the dialog opens on a different slot.
+  const displaySource = reading ? reading.text : prompt;
+
+  // Re-seed whenever the dialog opens on a different slot, and again if the
+  // Korean rendering lands after opening — but never over live typing.
   useEffect(() => {
-    if (isOpen) setDraft(prompt);
-  }, [isOpen, prompt, slotLabel]);
+    if (!isOpen || isDirty) return;
+    setDraft(displaySource);
+  }, [isOpen, isDirty, displaySource, slotLabel]);
+
+  // A fresh dialog is never dirty, even when it reuses the same mounted node.
+  useEffect(() => {
+    setIsDirty(false);
+  }, [isOpen, slotLabel]);
 
   if (!isOpen) return null;
 
-  // The prompt is passed through as well as stored: the caller's state update has not
-  // landed yet when the regenerate fires.
+  // An untouched draft is the rendering, not an edit — hand back the canonical
+  // English so nothing round-trips. Only a real edit goes out as typed, for the
+  // caller to translate.
+  const outgoingPrompt = () => (isDirty ? draft : prompt);
+
+  // Only `onRegenerate` fires here. It commits the draft itself — a Korean
+  // draft has to round-trip to English before it can be generated from, and
+  // calling `onPromptChange` as well would start a second, redundant commit.
   const handleRegenerate = () => {
-    onPromptChange(draft);
-    onRegenerate(draft);
+    onRegenerate(outgoingPrompt());
   };
 
   const handleSave = () => {
-    onPromptChange(draft);
+    // Nothing typed means nothing to persist; the canonical prompt already
+    // holds what this dialog was showing.
+    if (isDirty) onPromptChange(draft);
     onClose();
   };
 
@@ -106,14 +140,24 @@ export default function BgViewPromptModal({
           </div>
 
           {/* Prompt editor */}
-          <div className="flex flex-col gap-3">
-            <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{t("bgsheet_prompt")}</label>
+          <div className="flex flex-col gap-3" ref={reading?.registerNode}>
+            <div className="flex items-center gap-2">
+              <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{t("bgsheet_prompt")}</label>
+              {reading?.isTranslated && <PromptReadingBadge englishText={prompt} />}
+              {reading?.isLoading && (
+                <span className="text-[10px] text-gray-500">{t("prompt_translate_translating")}</span>
+              )}
+            </div>
             <textarea
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                setIsDirty(true);
+              }}
+              disabled={!!reading?.isLoading}
               rows={10}
               placeholder={t("bgsheet_view_prompt_placeholder")}
-              className="flex-1 w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-[#619CD1] resize-none"
+              className="flex-1 w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-[#619CD1] resize-none disabled:opacity-60"
             />
 
             <div className="flex gap-2">
