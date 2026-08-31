@@ -1637,8 +1637,8 @@ propdesigner_status_failed,실패,,Failed
 propdesigner_status_cancelled,취소됨,,Cancelled
 propdesigner_status_retrying,재시도 중,,Retrying
 propdesigner_characters_and_items,캐릭터 & 아이템,,Characters & Items
-propdesigner_page_title,캐릭터 & 프롭 디자이너,,Character & Prop Designer
-propdesigner_page_subtitle,스토리보드에서 캐릭터와 프롭을 감지하고 디자인합니다,,Detect and design characters and props from your storyboard
+propdesigner_page_title,프롭 디자이너,,Prop Designer
+propdesigner_page_subtitle,스토리보드에서 프롭을 감지하고 디자인합니다,,Detect and design props from your storyboard
 propdesigner_import_csv,CSV 가져오기,,Import CSV
 propdesigner_export_session_title,세션을 JSON으로 내보내기,,Export session as JSON
 propdesigner_export,내보내기,,Export
@@ -1657,6 +1657,7 @@ propdesigner_using_imported_csv_prefix,가져온 CSV 데이터 사용 중 (클�
 propdesigner_using_imported_csv_suffix,개),, clips)
 propdesigner_clear_import,가져오기 해제,,Clear Import
 propdesigner_detect_all_hint,모든 캐릭터와 아이템에 대해 감지를 실행합니다,,Run detection for all characters and objects
+propdesigner_stop_analyzing,분석 중지,,Stop analyzing
 propdesigner_generate_sheets,시트 생성,,Generate Sheets
 propdesigner_clear_all_confirm,프롭 디자이너 데이터를 모두 삭제할까요? Firestore 프롭과 S3 이미지가 삭제됩니다.,,Clear all PropDesigner data? This deletes Firestore props and S3 images.
 propdesigner_clear_all_title,프롭 디자이너 데이터 전체 삭제 (Firestore + S3),,Clear all PropDesigner data (Firestore + S3)

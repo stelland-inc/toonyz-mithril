@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/shadcnUI/Button';
-import { Plus, Folder, Trash2, Pencil, Palette, Copy, BookText, ArrowLeft, LayoutGrid, LayoutList, Hash, Scissors, User, Users, Film, Box, Image, Video, SplitSquareHorizontal, PanelLeft, ScrollText, Layers, Wand2, Clapperboard, TvMinimalPlay, ImagePlay, Shell } from 'lucide-react';
+import { Plus, Folder, Trash2, Pencil, Palette, Copy, BookText, LayoutGrid, LayoutList, Hash, Scissors, User, Users, Film, Box, Image, Video, SplitSquareHorizontal, PanelLeft, ScrollText, Layers, Wand2, Clapperboard, TvMinimalPlay, ImagePlay, Shell } from 'lucide-react';
 import MithrilHeader from './MithrilHeader';
 import { listProjects, deleteProject, copyProject, ProjectMetadata } from './services/firestore';
 import { clearAllProjectFiles, copyAllProjectFiles } from './services/s3';
@@ -39,6 +39,8 @@ export const TYPE_CATEGORY_MAP: Partial<Record<ProjectType, TypeCategory>> = {
 
 interface CategoryConfig {
   label: string;
+  /** Shorter form for tabs/badges, where the full "(T2A)"-style suffix is noise. */
+  shortLabel: string;
   icon: React.ReactNode;
   accent: string;
   iconBg: string;
@@ -47,36 +49,42 @@ interface CategoryConfig {
 export const CATEGORY_CONFIG: Record<TypeCategory, CategoryConfig> = {
   'novel-to-video': {
     label: 'Novel to Video (T2A)',
+    shortLabel: '노벨 투 비디오',
     icon: <BookText className="w-8 h-8" />,
     accent: 'text-blue-400',
     iconBg: 'bg-blue-500/10',
   },
   'manga-to-video': {
     label: 'Manga to Video (M2A)',
+    shortLabel: '망가 투 비디오',
     icon: <ImagePlay className="w-8 h-8" />,
     accent: 'text-purple-400',
     iconBg: 'bg-purple-500/10',
   },
   'webtoon-to-video': {
     label: 'Webtoon to Video (W2A)',
+    shortLabel: '웹툰 투 비디오',
     icon: <Shell className="w-8 h-8" />,
     accent: 'text-indigo-400',
     iconBg: 'bg-indigo-500/10',
   },
   'webnovel-trailer': {
     label: 'Trailer',
+    shortLabel: '트레일러',
     icon: <TvMinimalPlay className="w-8 h-8" />,
     accent: 'text-teal-400',
     iconBg: 'bg-teal-500/10',
   },
   'manga-to-webtoon': {
     label: 'Manga to Webtoon (M2W)',
+    shortLabel: '망가 투 웹툰',
     icon: <ScrollText className="w-8 h-8" />,
     accent: 'text-rose-400',
     iconBg: 'bg-rose-500/10',
   },
   'video-to-video': {
     label: 'Video to Video (V2V)',
+    shortLabel: '비디오 투 비디오',
     icon: <Clapperboard className="w-8 h-8" />,
     accent: 'text-amber-400',
     iconBg: 'bg-amber-500/10',
@@ -84,6 +92,8 @@ export const CATEGORY_CONFIG: Record<TypeCategory, CategoryConfig> = {
 };
 
 const CATEGORY_ORDER: TypeCategory[] = ['novel-to-video', 'manga-to-video', 'webtoon-to-video', 'webnovel-trailer', 'manga-to-webtoon', 'video-to-video'];
+// Tab bar order/visibility — manga-to-webtoon and video-to-video are hidden for now.
+const TAB_CATEGORY_ORDER: TypeCategory[] = ['webnovel-trailer', 'novel-to-video', 'webtoon-to-video', 'manga-to-video'];
 
 const STAGE_ICON_MAP: Record<string, React.ReactNode> = {
   'mithril_stage_id_converter': <Hash className="w-6 h-6" />,
@@ -219,7 +229,7 @@ export default function ProjectListPage() {
   async function handleDeleteProject(e: React.MouseEvent, projectId: string) {
     e.stopPropagation();
     if (!user) return;
-    if (!confirm('Are you sure you want to delete this project? This will permanently delete all data including images and videos.')) {
+    if (!confirm('이 프로젝트를 삭제하시겠습니까? 이미지와 영상을 포함한 모든 데이터가 영구적으로 삭제됩니다.')) {
       return;
     }
     try {
@@ -233,7 +243,7 @@ export default function ProjectListPage() {
       setProjects((prev) => prev.filter((p) => p.id !== projectId));
     } catch (error) {
       console.error('Failed to delete project:', error);
-      alert('Failed to delete project. Please try again.');
+      alert('프로젝트 삭제에 실패했습니다. 다시 시도해주세요.');
     } finally {
       setDeletingId(null);
     }
@@ -280,13 +290,13 @@ export default function ProjectListPage() {
       setProjects((prev) => [copiedProject, ...prev]);
       setIsCopyModalOpen(false);
       setProjectToCopy(null);
-      toast({ variant: 'success', title: 'Project copied', description: `"${copiedProject.name}" is ready.` });
+      toast({ variant: 'success', title: '프로젝트가 복사되었습니다', description: `"${copiedProject.name}" 프로젝트가 준비되었습니다.` });
     } catch (error) {
       console.error('Failed to copy project:', error);
       toast({
         variant: 'destructive',
-        title: 'Copy failed',
-        description: error instanceof Error ? error.message : 'Failed to copy project. Please try again.',
+        title: '복사 실패',
+        description: error instanceof Error ? error.message : '프로젝트 복사에 실패했습니다. 다시 시도해주세요.',
       });
     } finally {
       setCopyingId(null);
@@ -296,37 +306,37 @@ export default function ProjectListPage() {
   function formatDate(timestamp: any) {
     if (!timestamp) return '';
     const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
-    return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+    return date.toLocaleDateString('ko-KR', { year: 'numeric', month: 'short', day: 'numeric' });
   }
 
   function getStageLabel(projectType: ProjectType, stageId: number): string {
     const stageConfig = getStageConfig(projectType, stageId);
-    if (!stageConfig) return `Stage ${stageId}`;
+    if (!stageConfig) return `${stageId}단계`;
     const labelMap: Record<string, string> = {
-      'mithril_stage1': 'Upload',
-      'mithril_stage_id_converter': 'ID Converter',
-      'mithril_stage2': 'Story Split',
-      'mithril_stage3': 'Characters',
-      'mithril_stage4': 'Storyboard',
-      'mithril_stage5_prop': 'Assets',
-      'mithril_stage5': 'Backgrounds',
-      'mithril_stage5_3d_bg': '3D BG Studio',
-      'mithril_stage6': 'Image Clips',
-      'mithril_stage7': 'Videos',
-      'mithril_i2v_stage1': 'Panel Splitter',
-      'mithril_i2v_stage2': 'Panel Editor',
-      'mithril_i2v_stage2_colorizer': 'Panel Colorizer',
-      'mithril_i2v_stage_character_designer': 'Character Designer',
-      'mithril_i2v_stage3': 'Script Writer',
-      'mithril_i2v_stage4': 'Storyboard Editor',
-      'mithril_i2v_stage_style_converter': 'Style Converter',
-      'mithril_i2v_stage5': 'Video Generation',
-      'mithril_i2v_stage_webtoon_reframe': 'Webtoon Reframe',
-      'mithril_i2v_stage_webtoon_composer': 'Webtoon Composer',
-      'mithril_v2v_stage1': 'Clip Upload',
-      'mithril_v2v_stage2': 'Restyle Review',
+      'mithril_stage1': '업로드',
+      'mithril_stage_id_converter': 'ID 변환',
+      'mithril_stage2': '스토리 분할',
+      'mithril_stage3': '캐릭터',
+      'mithril_stage4': '스토리보드',
+      'mithril_stage5_prop': '에셋',
+      'mithril_stage5': '배경',
+      'mithril_stage5_3d_bg': '3D 배경 스튜디오',
+      'mithril_stage6': '이미지 클립',
+      'mithril_stage7': '비디오',
+      'mithril_i2v_stage1': '패널 분할',
+      'mithril_i2v_stage2': '패널 편집기',
+      'mithril_i2v_stage2_colorizer': '패널 채색',
+      'mithril_i2v_stage_character_designer': '캐릭터 디자이너',
+      'mithril_i2v_stage3': '대본 작성',
+      'mithril_i2v_stage4': '스토리보드 편집기',
+      'mithril_i2v_stage_style_converter': '스타일 변환기',
+      'mithril_i2v_stage5': '비디오 생성',
+      'mithril_i2v_stage_webtoon_reframe': '웹툰 리프레임',
+      'mithril_i2v_stage_webtoon_composer': '웹툰 편집기',
+      'mithril_v2v_stage1': '클립 업로드',
+      'mithril_v2v_stage2': '리스타일 검토',
     };
-    return labelMap[stageConfig.labelKey] || `Stage ${stageId}`;
+    return labelMap[stageConfig.labelKey] || `${stageId}단계`;
   }
 
   function getStageIcon(projectType: ProjectType, stageId: number): React.ReactNode {
@@ -335,49 +345,7 @@ export default function ProjectListPage() {
     return STAGE_ICON_MAP[stageConfig.labelKey] ?? <Folder className="w-6 h-6" />;
   }
 
-  // ── Category Cards (Level 1) ──────────────────────────────────────────────
-
-  function renderCategoryCards() {
-    if (loading) {
-      return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-40 bg-[#211F21] border border-[#272727] rounded-xl animate-pulse" />
-          ))}
-        </div>
-      );
-    }
-
-    return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {CATEGORY_ORDER.map((cat) => {
-          const config = CATEGORY_CONFIG[cat];
-          const count = projectCountByCategory[cat];
-          return (
-            <button
-              key={cat}
-              onClick={() => handleCategorySelect(cat)}
-              className="flex flex-col items-start gap-4 p-6 bg-[#211F21] border border-[#272727] rounded-xl hover:border-[#619CD1] transition-colors text-left group"
-            >
-              <div className={`p-3 rounded-lg ${config.iconBg} ${config.accent}`}>
-                {config.icon}
-              </div>
-              <div>
-                <p className="text-[15px] font-semibold text-[#E8E8E8] group-hover:text-white transition-colors">
-                  {config.label}
-                </p>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  {count} {count === 1 ? 'project' : 'projects'}
-                </p>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-    );
-  }
-
-  // ── Project List Rows (Level 2) ───────────────────────────────────────────
+  // ── Project List Rows ─────────────────────────────────────────────────────
 
   function renderProjectList() {
     if (loading) {
@@ -398,10 +366,10 @@ export default function ProjectListPage() {
       return (
         <div className="flex flex-col items-center gap-4 py-20 bg-[#211F21] border border-[#272727] rounded-xl">
           <Folder className="w-12 h-12 text-gray-600" />
-          <p className="text-gray-500 text-sm">No projects in this category</p>
+          <p className="text-gray-500 text-sm">{selectedCategory ? '이 카테고리에 프로젝트가 없습니다' : '아직 프로젝트가 없습니다'}</p>
           <Button onClick={handleNewProject} className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white mt-2">
             <Plus className="w-6 h-6" />
-            New Project
+            새 프로젝트
           </Button>
         </div>
       );
@@ -412,19 +380,30 @@ export default function ProjectListPage() {
         {/* Table header */}
         <div className="flex items-center gap-3 px-6 py-3 border-b border-[#272727] bg-[#1A1A1C]">
           <div className="w-4 flex-shrink-0" />
-          <span className="flex-1 text-xs font-medium text-gray-500 uppercase tracking-widest">Name</span>
-          <span className="text-xs font-medium text-gray-500 uppercase tracking-widest flex-shrink-0 mr-4 hidden sm:block">Stage</span>
-          <span className="text-xs font-medium text-gray-500 uppercase tracking-widest flex-shrink-0 w-28 text-right hidden lg:block">Created</span>
-          <span className="text-xs font-medium text-gray-500 uppercase tracking-widest flex-shrink-0 w-28 text-right hidden md:block">Last Updated</span>
+          <span className="w-32 flex-shrink-0 text-xs font-medium text-gray-500 uppercase tracking-widest hidden sm:block">유형</span>
+          <span className="flex-1 text-xs font-medium text-gray-500 uppercase tracking-widest">이름</span>
+          <span className="text-xs font-medium text-gray-500 uppercase tracking-widest flex-shrink-0 mr-4 hidden sm:block">단계</span>
+          <span className="text-xs font-medium text-gray-500 uppercase tracking-widest flex-shrink-0 w-28 text-right hidden lg:block">생성일</span>
+          <span className="text-xs font-medium text-gray-500 uppercase tracking-widest flex-shrink-0 w-28 text-right hidden md:block">수정일</span>
           <div className="w-[82px] flex-shrink-0" />
         </div>
-        {filteredProjects.map((project, idx) => (
+        {filteredProjects.map((project, idx) => {
+          const cat = TYPE_CATEGORY_MAP[project.projectType];
+          const config = cat ? CATEGORY_CONFIG[cat] : null;
+          return (
           <div
             key={project.id}
             onClick={() => handleProjectClick(project)}
             className={`flex items-center gap-3 px-6 py-4 cursor-pointer hover:bg-[#1A1A1C] transition-colors group ${idx < filteredProjects.length - 1 ? 'border-b border-[#272727]' : ''}`}
           >
             <Folder className="w-4 h-4 text-gray-500 flex-shrink-0" />
+            <span className="w-32 flex-shrink-0 hidden sm:block">
+              {config && (
+                <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium truncate max-w-full ${config.iconBg} ${config.accent}`}>
+                  {config.shortLabel}
+                </span>
+              )}
+            </span>
             <span className="flex-1 text-[14px] text-[#E8E8E8] truncate">{project.name}</span>
             <span className="text-xs text-gray-500 flex-shrink-0 mr-4 hidden sm:block">
               {getStageLabel(project.projectType, project.currentStage)}
@@ -459,12 +438,13 @@ export default function ProjectListPage() {
               </button>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
     );
   }
 
-  // ── Project Grid Cards (Level 2 alternate) ───────────────────────────────
+  // ── Project Grid Cards (view alternate) ──────────────────────────────────
 
   function renderProjectGrid() {
     if (loading) {
@@ -481,10 +461,10 @@ export default function ProjectListPage() {
       return (
         <div className="flex flex-col items-center gap-4 py-20 bg-[#211F21] border border-[#272727] rounded-xl">
           <Folder className="w-12 h-12 text-gray-600" />
-          <p className="text-gray-500 text-sm">No projects in this category</p>
+          <p className="text-gray-500 text-sm">{selectedCategory ? '이 카테고리에 프로젝트가 없습니다' : '아직 프로젝트가 없습니다'}</p>
           <Button onClick={handleNewProject} className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white mt-2">
             <Plus className="w-6 h-6" />
-            New Project
+            새 프로젝트
           </Button>
         </div>
       );
@@ -505,10 +485,10 @@ export default function ProjectListPage() {
                 {getStageIcon(project.projectType, project.currentStage)}
               </div>
               <p className="text-[14px] font-semibold text-[#E8E8E8] truncate">{project.name}</p>
-              <p className="text-xs text-gray-500">Created {formatDate(project.createdAt)}</p>
-              <p className="text-xs text-gray-500">Updated {formatDate(project.updatedAt)}</p>
+              <p className="text-xs text-gray-500">생성일 {formatDate(project.createdAt)}</p>
+              <p className="text-xs text-gray-500">수정일 {formatDate(project.updatedAt)}</p>
               <div className="mt-auto pt-3 border-t border-[#272727] flex flex-col gap-0.5">
-                <span className="text-[11px] text-gray-600">Stage: {getStageLabel(project.projectType, project.currentStage)}</span>
+                <span className="text-[11px] text-gray-600">단계: {getStageLabel(project.projectType, project.currentStage)}</span>
               </div>
               <div className="absolute top-3 right-3 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                 <button
@@ -541,66 +521,76 @@ export default function ProjectListPage() {
 
   // ── Render ────────────────────────────────────────────────────────────────
 
-  const currentCategoryConfig = selectedCategory ? CATEGORY_CONFIG[selectedCategory] : null;
-
   return (
     <div className="min-h-screen bg-[#0F0F0F] text-[#E8E8E8]">
       <MithrilHeader />
       <div className="w-full px-4 sm:px-8 lg:px-12 py-6 pt-20">
 
         {/* Header */}
-        <div className="flex flex-wrap justify-between items-center gap-4 mb-8">
-          <div className="flex items-center gap-3">
-            {selectedCategory && (
-              <button
-                onClick={() => handleCategorySelect(null)}
-                className="p-1.5 rounded-lg text-gray-500 hover:text-[#E8E8E8] hover:bg-[#211F21] transition-colors"
-              >
-                <ArrowLeft className="w-5 h-5" />
-              </button>
-            )}
-            <div>
-              <h1 className="text-3xl font-bold tracking-tight">
-                {selectedCategory && currentCategoryConfig ? currentCategoryConfig.label : 'Mithril Projects'}
-              </h1>
-              {!selectedCategory && (
-                <p className="text-gray-500 text-sm mt-1">
-                  Create and manage your story-to-video projects
-                </p>
-              )}
-            </div>
+        <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight">내 프로젝트</h1>
+            <p className="text-gray-500 text-sm mt-1">
+              스토리를 영상으로 만드는 프로젝트를 생성하고 관리하세요
+            </p>
           </div>
           <div className="flex items-center gap-3">
-            {selectedCategory && (
-              <div className="flex items-center gap-1 bg-[#211F21] border border-[#272727] rounded-lg p-1">
-                <button
-                  onClick={() => toggleViewMode('list')}
-                  className={`p-1.5 rounded transition-colors ${viewMode === 'list' ? 'bg-[#272727] text-[#E8E8E8]' : 'text-gray-500 hover:text-[#E8E8E8]'}`}
-                >
-                  <LayoutList className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => toggleViewMode('grid')}
-                  className={`p-1.5 rounded transition-colors ${viewMode === 'grid' ? 'bg-[#272727] text-[#E8E8E8]' : 'text-gray-500 hover:text-[#E8E8E8]'}`}
-                >
-                  <LayoutGrid className="w-4 h-4" />
-                </button>
-              </div>
-            )}
+            <div className="flex items-center gap-1 bg-[#211F21] border border-[#272727] rounded-lg p-1">
+              <button
+                onClick={() => toggleViewMode('list')}
+                className={`p-1.5 rounded transition-colors ${viewMode === 'list' ? 'bg-[#272727] text-[#E8E8E8]' : 'text-gray-500 hover:text-[#E8E8E8]'}`}
+              >
+                <LayoutList className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => toggleViewMode('grid')}
+                className={`p-1.5 rounded transition-colors ${viewMode === 'grid' ? 'bg-[#272727] text-[#E8E8E8]' : 'text-gray-500 hover:text-[#E8E8E8]'}`}
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+            </div>
             <Button
               onClick={handleNewProject}
               className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white"
             >
               <Plus className="w-4 h-4" />
-              New Project
+              새 프로젝트
             </Button>
           </div>
         </div>
 
+        {/* Category filter tabs */}
+        <div className="flex items-center gap-6 border-b border-[#272727] mb-6 overflow-x-auto no-scrollbar">
+          <button
+            onClick={() => handleCategorySelect(null)}
+            className={`shrink-0 pb-3 text-[14px] font-medium border-b-2 transition-colors ${
+              !selectedCategory
+                ? 'text-white border-white'
+                : 'text-gray-500 border-transparent hover:text-gray-300'
+            }`}
+          >
+            전체 ({projects.length})
+          </button>
+          {TAB_CATEGORY_ORDER.map((cat) => {
+            const config = CATEGORY_CONFIG[cat];
+            return (
+              <button
+                key={cat}
+                onClick={() => handleCategorySelect(cat)}
+                className={`shrink-0 pb-3 text-[14px] font-medium border-b-2 transition-colors ${
+                  selectedCategory === cat
+                    ? 'text-white border-white'
+                    : 'text-gray-500 border-transparent hover:text-gray-300'
+                }`}
+              >
+                {config.shortLabel} ({projectCountByCategory[cat]})
+              </button>
+            );
+          })}
+        </div>
+
         {/* Content */}
-        {selectedCategory
-          ? (viewMode === 'grid' ? renderProjectGrid() : renderProjectList())
-          : renderCategoryCards()}
+        {viewMode === 'grid' ? renderProjectGrid() : renderProjectList()}
 
       </div>
 
