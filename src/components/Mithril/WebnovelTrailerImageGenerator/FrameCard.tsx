@@ -1,26 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
+import { ChevronDown, Download, ImageOff, Loader2, Pencil, RefreshCw, Wand2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { FrameCardProps } from "./types";
-
-const ImageIcon = () => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    className="h-12 w-12 text-slate-700"
-    fill="none"
-    viewBox="0 0 24 24"
-    stroke="currentColor"
-    strokeWidth={1}
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
-    />
-  </svg>
-);
 
 export default function FrameCard({
   frame,
@@ -42,20 +25,20 @@ export default function FrameCard({
 
   return (
     <div
-      className={`bg-slate-800/80 rounded-lg p-3 flex flex-col gap-2 shadow-lg border border-slate-700/50 ${
-        frame.isLoading ? "ring-2 ring-cyan-500 animate-pulse" : ""
+      className={`bg-slate-900/60 rounded-xl overflow-hidden border transition-colors ${
+        frame.isLoading ? "border-[#619CD1] ring-1 ring-[#619CD1]/40" : "border-slate-800 hover:border-slate-700"
       }`}
     >
       {/* Image Preview */}
       <div
-        className="relative group aspect-video bg-slate-900 flex items-center justify-center rounded overflow-hidden cursor-pointer"
+        className="relative group aspect-video bg-black/30 flex items-center justify-center cursor-pointer"
         onClick={() => frame.imageUrl && onOpenModal(frame.imageUrl)}
       >
         {frame.isLoading && !frame.remixImageUrl ? (
           <div className="flex flex-col items-center gap-2">
-            <Loader2 className={`w-8 h-8 animate-spin ${frame.status === 'retrying' ? 'text-orange-500' : 'text-cyan-500'}`} />
+            <Loader2 className={`w-6 h-6 animate-spin ${frame.status === 'retrying' ? 'text-orange-400' : 'text-[#619CD1]'}`} />
             {frame.status === 'retrying' && (
-              <span className="text-[10px] text-orange-400 font-bold">{t("imagegen_retrying")}</span>
+              <span className="text-[11px] text-orange-400 font-medium">{t("imagegen_retrying")}</span>
             )}
           </div>
         ) : frame.imageUrl ? (
@@ -65,131 +48,133 @@ export default function FrameCard({
             className="w-full h-full object-contain"
           />
         ) : (
-          <ImageIcon />
+          <ImageOff className="w-8 h-8 text-slate-700" strokeWidth={1.25} />
         )}
       </div>
 
       {/* Controls */}
-      <div className="space-y-2">
+      <div className="p-3 space-y-2.5">
         {/* Header Row */}
-        <div className="flex justify-between items-center">
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-black text-cyan-400 bg-cyan-900/40 px-2 py-0.5 rounded">
-              {frame.frameLabel}
-            </span>
-            <span className="text-[10px] font-black text-yellow-500">
-              #{frame.frameNumber}
-            </span>
+        <div className="flex justify-between items-center gap-2">
+          <div className="flex items-center gap-1.5 text-xs text-slate-400 min-w-0">
+            <span className="font-semibold text-slate-200 shrink-0">{frame.frameLabel}</span>
+            <span className="text-slate-700 shrink-0">·</span>
+            <span className="shrink-0">#{frame.frameNumber}</span>
             {frame.status === 'retrying' && (
-              <span className="text-[10px] font-black text-orange-400 bg-orange-900/40 px-2 py-0.5 rounded animate-pulse">
+              <span className="text-[10px] font-medium text-orange-400 bg-orange-500/10 px-1.5 py-0.5 rounded animate-pulse shrink-0">
                 {t("imagegen_retrying_badge")}
               </span>
             )}
           </div>
-          <div className="flex gap-1">
+          <div className="flex items-center gap-1 shrink-0">
             {frame.imageUrl && (
               <button
                 onClick={() => onDownload(frame.id)}
-                className="px-2 py-0.5 text-[10px] bg-slate-700 text-white rounded font-bold hover:bg-slate-600 transition-colors"
+                className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-md transition-colors"
                 title={t("imagegen_download")}
               >
-                ⬇️
+                <Download className="w-3.5 h-3.5" />
               </button>
             )}
             <button
               onClick={() => onGenerate(frame.id)}
               disabled={isBatchRunning || frame.isLoading}
-              className="px-2 py-0.5 text-[10px] bg-cyan-600 text-white rounded font-bold hover:bg-cyan-500 transition-colors disabled:opacity-50 min-w-[50px]"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium bg-[#619CD1] text-white rounded-md hover:bg-[#4A84BA] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              {frame.isLoading && !frame.remixImageUrl ? "..." : frame.imageUrl ? t("imagegen_regenerate") : t("imagegen_generate")}
+              {frame.isLoading && !frame.remixImageUrl ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : frame.imageUrl ? (
+                <RefreshCw className="w-3.5 h-3.5" />
+              ) : (
+                <Wand2 className="w-3.5 h-3.5" />
+              )}
+              {frame.imageUrl ? t("imagegen_regenerate") : t("imagegen_generate")}
             </button>
           </div>
         </div>
 
         {/* Original Prompt */}
         <div className="space-y-1">
-          <label className="text-[9px] font-bold text-slate-500 uppercase">
+          <label className="text-[10px] font-medium text-slate-500 uppercase tracking-wide">
             {t("imagegen_original_prompt")}
           </label>
           <textarea
             value={frame.prompt}
             onChange={(e) => onPromptChange(frame.id, e.target.value)}
-            className="w-full text-[11px] text-slate-300 bg-slate-900/50 p-2 rounded border border-slate-700 focus:border-cyan-500 outline-none resize-none no-scrollbar"
+            className="w-full text-xs text-slate-300 bg-slate-950/60 p-2 rounded-md border border-slate-800 focus:border-[#619CD1] outline-none resize-none no-scrollbar"
             rows={2}
           />
         </div>
 
         {/* Remix Section - Only show if image exists */}
         {frame.imageUrl && (
-          <div className="pt-1">
+          <div>
             <button
               onClick={() => setIsRemixOpen(!isRemixOpen)}
-              className={`w-full py-1 text-[10px] font-black uppercase rounded border transition-all ${
+              className={`w-full flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium rounded-md border transition-colors ${
                 isRemixOpen
-                  ? "bg-purple-600 border-purple-400 text-white"
-                  : "bg-slate-900/40 border-slate-700 text-purple-400 hover:bg-slate-700"
+                  ? "bg-purple-500/15 border-purple-500/40 text-purple-300"
+                  : "bg-transparent border-slate-800 text-slate-400 hover:border-slate-700 hover:text-purple-300"
               }`}
             >
+              <Wand2 className="w-3.5 h-3.5" />
               {isRemixOpen ? t("imagegen_close_remix") : t("imagegen_open_remix")}
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isRemixOpen ? "rotate-180" : ""}`} />
             </button>
 
             {isRemixOpen && (
-              <div className="mt-2 p-2 bg-purple-900/20 border border-purple-500/30 rounded space-y-2">
+              <div className="mt-2 p-2.5 bg-purple-500/5 border border-purple-500/20 rounded-lg space-y-2">
                 {/* Remix Image Preview */}
                 {frame.remixImageUrl && (
                   <div
-                    className="relative group aspect-video bg-black rounded overflow-hidden cursor-pointer mb-2 border border-purple-500/50"
+                    className="relative group aspect-video bg-black/40 rounded-md overflow-hidden cursor-pointer border border-purple-500/30"
                     onClick={() => onOpenModal(frame.remixImageUrl!)}
                   >
                     {frame.isLoading ? (
-                      <div className="absolute inset-0 flex items-center justify-center bg-black/60 z-10">
-                        <div className="w-6 h-6 border-2 border-purple-400 border-t-transparent animate-spin rounded-full"></div>
+                      <div className="absolute inset-0 flex items-center justify-center bg-black/50 z-10">
+                        <Loader2 className="w-5 h-5 text-purple-300 animate-spin" />
                       </div>
                     ) : (
-                      <div className="absolute top-1 right-1 z-10 flex gap-1">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDownload(frame.id, true);
-                          }}
-                          className="w-6 h-6 bg-slate-800/80 rounded flex items-center justify-center text-[10px] hover:bg-slate-700"
-                          title={t("imagegen_download_remix")}
-                        >
-                          ⬇️
-                        </button>
-                      </div>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDownload(frame.id, true);
+                        }}
+                        className="absolute top-1.5 right-1.5 z-10 p-1.5 bg-slate-900/80 rounded-md hover:bg-slate-800 transition-colors"
+                        title={t("imagegen_download_remix")}
+                      >
+                        <Download className="w-3.5 h-3.5 text-white" />
+                      </button>
                     )}
                     <img
                       src={frame.remixImageUrl}
                       alt={`Remix ${frame.frameLabel}`}
                       className="w-full h-full object-contain"
                     />
-                    <div className="absolute bottom-0 left-0 right-0 bg-purple-600/80 py-0.5 text-center">
-                      <span className="text-[8px] font-black text-white uppercase tracking-widest">
+                    <div className="absolute bottom-0 left-0 right-0 bg-purple-600/70 py-0.5 text-center">
+                      <span className="text-[9px] font-semibold text-white uppercase tracking-wide">
                         {t("imagegen_remix_result")}
                       </span>
                     </div>
                   </div>
                 )}
 
-                <label className="text-[9px] font-bold text-purple-400 uppercase">
+                <label className="text-[10px] font-medium text-purple-300/80 uppercase tracking-wide">
                   {t("imagegen_remix_prompt")}
                 </label>
                 <textarea
                   value={frame.remixPrompt || ""}
                   onChange={(e) => onRemixPromptChange(frame.id, e.target.value)}
                   placeholder={t("imagegen_remix_placeholder")}
-                  className="w-full text-[11px] text-purple-100 bg-slate-900/80 p-2 rounded border border-purple-500/30 focus:border-purple-400 outline-none resize-none no-scrollbar"
+                  className="w-full text-xs text-purple-100 bg-slate-950/60 p-2 rounded-md border border-purple-500/20 focus:border-purple-400 outline-none resize-none no-scrollbar"
                   rows={3}
                 />
                 <button
                   onClick={() => onRemix(frame.id)}
                   disabled={frame.isLoading || !frame.remixPrompt}
-                  className="w-full py-1.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-[10px] font-bold rounded shadow-lg transition-all uppercase flex items-center justify-center gap-2"
+                  className="w-full flex items-center justify-center gap-1.5 py-1.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-medium rounded-md transition-colors"
                 >
-                  {frame.isLoading ? (
-                    <div className="w-3 h-3 border-2 border-white border-t-transparent animate-spin rounded-full"></div>
-                  ) : null}
+                  {frame.isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   {frame.isLoading ? t("imagegen_remixing") : t("imagegen_run_remix")}
                 </button>
               </div>
@@ -198,38 +183,36 @@ export default function FrameCard({
         )}
 
         {/* Bottom Controls Row */}
-        <div className="grid grid-cols-2 gap-1">
+        <div className="flex items-center gap-1.5 pt-0.5">
           <input
             type="text"
             value={frame.backgroundId}
             onChange={(e) => onBgChange(frame.id, e.target.value)}
-            className="text-[10px] bg-slate-900/50 p-1.5 rounded border border-slate-700 text-slate-300 focus:border-cyan-500 outline-none"
+            className="flex-1 min-w-0 text-[11px] bg-slate-950/60 px-2 py-1.5 rounded-md border border-slate-800 text-slate-300 focus:border-[#619CD1] outline-none"
             placeholder={t("imagegen_bg_id_placeholder")}
             title={t("imagegen_bg_id_tooltip")}
           />
-          <div className="flex gap-1">
-            <input
-              type="text"
-              value={frame.refFrame}
-              onChange={(e) => onRefChange(frame.id, e.target.value)}
-              className="w-12 text-[10px] bg-slate-900/50 p-1.5 rounded border border-slate-700 text-slate-300 focus:border-cyan-500 outline-none"
-              placeholder={t("imagegen_ref")}
-              title={t("imagegen_ref_tooltip")}
-            />
-            <button
-              onClick={() => onEdit(frame.id)}
-              className="flex-1 py-1 bg-slate-700 text-[10px] text-slate-300 rounded hover:bg-slate-600 transition-colors"
-              title={t("imagegen_edit")}
-            >
-              ✏️
-            </button>
-          </div>
+          <input
+            type="text"
+            value={frame.refFrame}
+            onChange={(e) => onRefChange(frame.id, e.target.value)}
+            className="w-14 shrink-0 text-[11px] bg-slate-950/60 px-2 py-1.5 rounded-md border border-slate-800 text-slate-300 focus:border-[#619CD1] outline-none"
+            placeholder={t("imagegen_ref")}
+            title={t("imagegen_ref_tooltip")}
+          />
+          <button
+            onClick={() => onEdit(frame.id)}
+            className="shrink-0 p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-md transition-colors"
+            title={t("imagegen_edit")}
+          >
+            <Pencil className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
 
       {/* Error Display */}
       {frame.error && (
-        <p className="text-[10px] text-rose-400 mt-1">{frame.error}</p>
+        <p className="text-[11px] text-rose-400 px-3 pb-2.5">{frame.error}</p>
       )}
     </div>
   );

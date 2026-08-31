@@ -2,7 +2,7 @@
 
 import { useMemo, useState, ComponentType } from "react";
 import { useRouter } from "next/navigation";
-import { Clock, Download, RotateCcw, ChevronLeft, ChevronRight, Settings } from "lucide-react";
+import { Clock, Download, RotateCcw, ChevronLeft, ChevronRight, Settings, User, Package, Image as ImageIcon } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import MithrilHeader from "./MithrilHeader";
 import GuidedFlow from "./GuidedFlow";
@@ -211,12 +211,17 @@ function PrevNextButtons({ currentStage, lastStageId, onPrev, onNext, onFinish, 
 
 // Reusable panel card wrapper. The header is omitted when `title` is unset — the centre
 // panel no longer repeats the stage name now that StageRail carries it.
-function PanelCard({ title, headerAction, children, className = "" }: { title?: string; headerAction?: React.ReactNode; children: React.ReactNode; className?: string }) {
+function PanelCard({ title, headerAction, children, className = "", tone = "light" }: { title?: string; headerAction?: React.ReactNode; children: React.ReactNode; className?: string; tone?: "light" | "dark" }) {
+  const toneClasses = tone === "dark"
+    ? "bg-[#0B0B0D] border-white/10"
+    : "bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-800";
+  const headerBorderClasses = tone === "dark" ? "border-white/10" : "border-gray-200 dark:border-gray-800";
+  const titleClasses = tone === "dark" ? "text-gray-100" : "text-gray-700 dark:text-gray-200";
   return (
-    <div className={`bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 shadow-sm flex flex-col overflow-hidden ${className}`}>
+    <div className={`${toneClasses} rounded-xl border shadow-sm flex flex-col overflow-hidden ${className}`}>
       {(title || headerAction) && (
-        <div className="flex items-center justify-between px-4 h-12 border-b border-gray-200 dark:border-gray-800 shrink-0">
-          <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">{title}</span>
+        <div className={`flex items-center justify-between px-4 h-12 border-b ${headerBorderClasses} shrink-0`}>
+          <span className={`text-sm font-semibold ${titleClasses}`}>{title}</span>
           {headerAction}
         </div>
       )}
@@ -324,9 +329,11 @@ function MithrilContent() {
   // panel would otherwise be an empty 280px card.
   //
   // NOTE: this condition must list every source of sidebar content. `StageSidebarPortal`
-  // (StageSidebarContext.tsx) currently has no consumers — if a stage starts portalling
-  // controls into the slot below, add a flag for it here, or the panel will stay unmounted
-  // and the portal will silently render nothing.
+  // (StageSidebarContext.tsx) is used by WebnovelTrailerImageGenerator (relies on
+  // showAssetSection already being true for its project types) and AnimeBgStudioPage —
+  // if a new stage starts portalling controls into the slot below and none of the
+  // existing flags cover it, add one, or the panel will stay unmounted and the portal
+  // will silently render nothing.
   const showSidebar = !hideSidebar && (showCostTracker || showAssetSection || showCharacterHub);
   // Lets the worker collapse the settings panel to give the center stage (e.g.
   // the video-gen clip grid) the full width. Resets are unnecessary — this is
@@ -384,7 +391,7 @@ function MithrilContent() {
                 onClick={() => setIsSettingsCollapsed(false)}
                 title={settingsLabel}
                 aria-label={settingsLabel}
-                className="w-8 shrink-0 flex flex-col items-center gap-2 pt-3 bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 shadow-sm text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+                className="w-8 shrink-0 flex flex-col items-center gap-2 pt-3 bg-[#0B0B0D] rounded-xl border border-white/10 shadow-sm text-gray-500 hover:text-gray-200 transition-colors"
               >
                 <Settings className="w-4 h-4" />
                 <ChevronRight className="w-4 h-4" />
@@ -392,6 +399,7 @@ function MithrilContent() {
             ) : (
               <PanelCard
                 title={settingsLabel}
+                tone="dark"
                 className="w-[280px] shrink-0"
                 headerAction={
                   <button
@@ -399,7 +407,7 @@ function MithrilContent() {
                     onClick={() => setIsSettingsCollapsed(true)}
                     title={settingsLabel}
                     aria-label={settingsLabel}
-                    className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+                    className="text-gray-500 hover:text-gray-200 transition-colors"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
@@ -409,28 +417,31 @@ function MithrilContent() {
                   {showCharacterHub && (
                     <div className="flex flex-col gap-1">
                       {([
-                        { id: 3, labelKey: 'mithril_hub_character' as const },
-                        { id: 5, labelKey: 'mithril_hub_item' as const },
-                        { id: 6, labelKey: 'mithril_hub_background' as const },
+                        { id: 3, labelKey: 'mithril_hub_character' as const, icon: User },
+                        { id: 5, labelKey: 'mithril_hub_item' as const, icon: Package },
+                        { id: 6, labelKey: 'mithril_hub_background' as const, icon: ImageIcon },
                       ]).map((item) => (
                         <button
                           key={item.id}
                           type="button"
                           onClick={() => setCurrentStage(item.id)}
-                          className={`text-left px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                          className={`flex items-center gap-2.5 text-left px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                             currentStage === item.id
-                              ? 'bg-[#619CD1]/25 text-[#619CD1]'
-                              : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800'
+                              ? 'bg-[#619CD1]/15 text-[#619CD1]'
+                              : 'text-gray-400 hover:bg-white/5 hover:text-gray-100'
                           }`}
                         >
+                          <item.icon className="w-4 h-4 shrink-0" />
                           {t(item.labelKey)}
                         </button>
                       ))}
                     </div>
                   )}
-                  {showCostTracker && <CostTrackerDashboard />}
-                  <div ref={setSidebarNode} />
-                  {showAssetSection && <SidebarAssetSection />}
+                  <div className={`flex flex-col gap-4 ${showCharacterHub ? 'border-t border-white/10 pt-4' : ''}`}>
+                    {showCostTracker && <CostTrackerDashboard />}
+                    <div ref={setSidebarNode} />
+                    {showAssetSection && <SidebarAssetSection />}
+                  </div>
                 </div>
               </PanelCard>
             )

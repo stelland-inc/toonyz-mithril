@@ -172,7 +172,12 @@ function CreateProjectPageContent() {
   const [directingStyleId, setDirectingStyleId] = useState<string | undefined>(undefined);
   const [visualStyleId, setVisualStyleId] = useState<GuidedStyleId | undefined>(undefined);
   const [customInstruction, setCustomInstruction] = useState('');
-  const visualStylePackOptions = GUIDED_STYLE_ORDER.filter((id) => GUIDED_STYLES[id].thumbnail);
+  // Row 1: real thumbnails (padded to 3 with a blank spacer). Row 2: the next
+  // 3 not-yet-illustrated packs, shown as label-only mockup placeholders.
+  const packOptions = GUIDED_STYLE_ORDER.filter((id) => GUIDED_STYLES[id].pack);
+  const realStylePackOptions = packOptions.filter((id) => GUIDED_STYLES[id].thumbnail);
+  const mockStylePackOptions = packOptions.filter((id) => !GUIDED_STYLES[id].thumbnail).slice(0, 3);
+  const visualStylePackSlots: (GuidedStyleId | null)[] = [...realStylePackOptions, null, ...mockStylePackOptions];
   const showFullSettings = Boolean(selectedType && isTextToVideoType(selectedType));
 
   // Trailer: prefill a sample manuscript + project name so the sidebar's
@@ -518,11 +523,20 @@ function CreateProjectPageContent() {
                 </select>
               </div>
 
-              {visualStylePackOptions.length > 0 && (
+              {realStylePackOptions.length > 0 && (
                 <div>
                   <p className="text-sm text-gray-400 mb-2">Visual style pack</p>
-                  <div className="grid grid-cols-4 gap-2">
-                    {visualStylePackOptions.map((id) => {
+                  <div className="grid grid-cols-3 gap-3">
+                    {visualStylePackSlots.map((id, index) => {
+                      if (id === null) {
+                        return (
+                          <div
+                            key={`spacer-${index}`}
+                            aria-hidden
+                            className="h-36 rounded-lg border border-white/10 border-dashed bg-white/[0.02]"
+                          />
+                        );
+                      }
                       const style = GUIDED_STYLES[id];
                       const selected = visualStyleId === id;
                       return (
@@ -534,14 +548,27 @@ function CreateProjectPageContent() {
                             setDirectingStyleId(undefined);
                           }}
                           title={style.description}
-                          className={`relative h-20 rounded-lg overflow-hidden border transition-colors ${
-                            selected ? 'border-[#619CD1] ring-1 ring-[#619CD1]' : 'border-white/10 hover:border-white/30'
+                          className={`relative flex flex-col items-center justify-center gap-1 h-36 rounded-lg overflow-hidden border px-2 text-center transition-colors ${
+                            selected
+                              ? 'border-[#619CD1] ring-1 ring-[#619CD1] bg-[#619CD1]/10'
+                              : style.thumbnail
+                                ? 'border-white/10 hover:border-white/30'
+                                : 'border-white/10 border-dashed bg-white/[0.02] hover:border-white/30'
                           }`}
                         >
-                          <Image src={style.thumbnail!} alt={style.label} fill className="object-cover" unoptimized />
-                          <span className="absolute bottom-0 left-0 right-0 px-1 py-0.5 text-[9px] font-bold text-white text-center bg-black/60">
-                            {style.label}
-                          </span>
+                          {style.thumbnail ? (
+                            <>
+                              <Image src={style.thumbnail} alt={style.label} fill className="object-cover" unoptimized />
+                              <span className="absolute bottom-0 left-0 right-0 px-1.5 py-1 text-[11px] font-bold text-white text-center bg-black/60">
+                                {style.label}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="text-[12px] font-semibold text-white/80 leading-snug">{style.label}</span>
+                              <span className="text-[10px] text-white/35 leading-snug line-clamp-3">{style.description}</span>
+                            </>
+                          )}
                         </button>
                       );
                     })}

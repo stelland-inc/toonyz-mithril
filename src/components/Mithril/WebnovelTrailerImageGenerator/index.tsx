@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles } from "lucide-react";
 import { useMithril } from "../MithrilContext";
+import { StageSidebarPortal } from "../StageSidebarContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
 import { useToast } from "@/hooks/use-toast";
@@ -48,15 +49,16 @@ import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
 import { getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame } from "../shared/backgroundResolution";
+import { isMockPipelineEnabled, MOCK_IMAGE_URL } from "../Studio/mockPipeline";
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
   const colors = [
-    "border-l-cyan-500/50 bg-cyan-500/5",
-    "border-l-purple-500/50 bg-purple-500/5",
-    "border-l-amber-500/50 bg-amber-500/5",
-    "border-l-emerald-500/50 bg-emerald-500/5",
-    "border-l-indigo-500/50 bg-indigo-500/5",
+    "border-l-cyan-500",
+    "border-l-purple-500",
+    "border-l-amber-500",
+    "border-l-emerald-500",
+    "border-l-indigo-500",
   ];
   return colors[index % colors.length];
 };
@@ -212,6 +214,38 @@ export default function ImageGenerator() {
   const loadFramesFromStoryboard = useCallback(() => {
     const storyboardData = getStageResult(4) as { scenes: Scene[] } | null;
     if (!storyboardData?.scenes || storyboardData.scenes.length === 0) {
+      // Dev-only escape hatch (see mockPipeline.ts): with no real storyboard,
+      // hand back four already-"generated" mock frames (two scenes, two clips
+      // each — matches buildMockAdaptedScenes) instead of erroring out, so the
+      // guided preview stays walkable without a live backend.
+      if (isMockPipelineEnabled()) {
+        const mockClips: { sceneIndex: number; clipIndex: number; prompt: string }[] = [
+          { sceneIndex: 0, clipIndex: 0, prompt: "골목에서 마주치다 — 여름이 놀란 얼굴로 도현을 바라본다." },
+          { sceneIndex: 0, clipIndex: 1, prompt: "서로를 알아보다 — 도현이 천천히 다가온다." },
+          { sceneIndex: 1, clipIndex: 0, prompt: "뒤쫓기 시작 — 여름이 골목을 따라 달린다." },
+          { sceneIndex: 1, clipIndex: 1, prompt: "막다른 길 — 도현이 막다른 벽 앞에 멈춰 선다." },
+        ];
+        return mockClips.map((clip, i) => ({
+          id: uuidv4(),
+          sceneIndex: clip.sceneIndex,
+          clipIndex: clip.clipIndex,
+          frameLabel: `${i + 1}`,
+          frameNumber: `${String(clip.sceneIndex + 1).padStart(2, "0")}${String(clip.clipIndex + 1).padStart(2, "0")}`,
+          shotGroup: i + 1,
+          prompt: clip.prompt,
+          backgroundId: "",
+          refFrame: "",
+          imageUrl: MOCK_IMAGE_URL,
+          imageBase64: null,
+          status: "completed" as const,
+          isLoading: false,
+          remixPrompt: "",
+          remixImageUrl: null,
+          remixImageBase64: null,
+          hasDrawingEdits: false,
+          editedImageUrl: null,
+        }));
+      }
       setError(t("imagegen_error_no_storyboard"));
       return [];
     }
@@ -1702,8 +1736,10 @@ export default function ImageGenerator() {
 
   return (
     <div className="flex flex-col lg:flex-row gap-6 w-full">
-      {/* Left Sidebar - Settings Panel */}
-      <div className="w-full lg:w-80 flex-shrink-0 space-y-4 h-[calc(100vh-6rem)] overflow-y-auto no-scrollbar">
+      {/* Settings now render into the pipeline's own left sidebar instead of a
+          second, redundant sidebar-shaped column inside this stage. */}
+      <StageSidebarPortal>
+      <div className="space-y-4">
         {/* Style Section */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50">
           <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-2">
@@ -2183,27 +2219,28 @@ export default function ImageGenerator() {
           </div>
         )}
       </div>
+      </StageSidebarPortal>
 
-      {/* Right Side - Storyboard */}
-      <div className="flex-1 min-w-0 bg-slate-900/40 rounded-2xl border border-slate-700/50 shadow-inner h-[calc(100vh-6rem)] flex flex-col">
+      {/* Storyboard — now the sole column since settings moved to the pipeline sidebar */}
+      <div className="flex-1 min-w-0 bg-slate-900/40 rounded-2xl border border-slate-800 h-[calc(100vh-6rem)] flex flex-col">
         {/* Sticky Header */}
-        <div className="flex-shrink-0 bg-slate-900/95 backdrop-blur-md border-b border-slate-700/50 p-4">
-          <div className="flex justify-between items-center">
-            <h2 className="text-xl font-black text-cyan-400 uppercase tracking-widest">
+        <div className="flex-shrink-0 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-5 py-3.5">
+          <div className="flex justify-between items-center gap-3">
+            <h2 className="text-base font-semibold text-slate-100">
               {t("imagegen_storyboard")}
             </h2>
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-3 bg-slate-800/80 p-1.5 rounded-xl border border-slate-700">
+            <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-1.5 bg-slate-800/50 p-1 rounded-lg border border-slate-700/50">
                 <input
                   type="text"
                   placeholder={t("imagegen_bulk_bg_id_placeholder")}
                   value={bulkBackgroundId}
                   onChange={(e) => setBulkBackgroundId(e.target.value)}
-                  className="p-1.5 text-[10px] bg-slate-900 border border-slate-700 rounded-lg w-24 outline-none text-slate-300 placeholder-slate-500"
+                  className="px-2.5 py-1.5 text-[13px] bg-slate-900/80 border border-slate-700 rounded-md w-28 outline-none text-slate-200 placeholder-slate-500 focus:border-[#619CD1] transition-colors"
                 />
                 <button
                   onClick={handleApplyBulkBg}
-                  className="px-3 py-1.5 text-[10px] bg-purple-600 text-white rounded-lg font-black hover:bg-purple-500 transition-all"
+                  className="px-3 py-1.5 text-[13px] font-medium bg-[#619CD1] text-white rounded-md hover:bg-[#4A84BA] transition-colors"
                 >
                   {t("imagegen_apply_all")}
                 </button>
@@ -2213,7 +2250,7 @@ export default function ImageGenerator() {
                   setFrames([]);
                   setStageResult(7, null);
                 }}
-                className="p-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors"
+                className="p-2 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors"
                 title={t("imagegen_clear_all_frames")}
               >
                 <Trash2 className="w-4 h-4" />
@@ -2223,28 +2260,26 @@ export default function ImageGenerator() {
         </div>
 
         {/* Frames Content */}
-        <div className="p-6 space-y-10 overflow-y-auto flex-1 no-scrollbar">
+        <div className="p-6 space-y-6 overflow-y-auto flex-1 no-scrollbar">
           {groupedFrames.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20">
-              <div className="opacity-30">
-                <ImageIcon className="w-20 h-20 text-slate-600 mx-auto" />
-                <h2 className="text-xl font-black text-slate-500 uppercase tracking-widest mt-4">
-                  {t("imagegen_no_frames")}
-                </h2>
-                <p className="text-sm text-slate-600 mt-2 text-center">
-                  {t("imagegen_no_frames_hint")}
-                </p>
-              </div>
+              <ImageIcon className="w-14 h-14 text-slate-700" strokeWidth={1.25} />
+              <h2 className="text-sm font-semibold text-slate-400 mt-4">
+                {t("imagegen_no_frames")}
+              </h2>
+              <p className="text-sm text-slate-600 mt-1 text-center">
+                {t("imagegen_no_frames_hint")}
+              </p>
               <button
                 onClick={handleApplyFromStoryboard}
                 disabled={!getStageResult(4)}
-                className="mt-6 px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
+                className="mt-6 px-6 py-2.5 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-slate-700 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
               >
-                <Sparkles className="w-5 h-5" />
+                <Sparkles className="w-4 h-4" />
                 {t("imagegen_apply_from_storyboard")}
               </button>
               {!getStageResult(4) && (
-                <p className="text-xs text-gray-400 mt-2">
+                <p className="text-xs text-slate-600 mt-2">
                   {t("imagegen_apply_disabled_hint")}
                 </p>
               )}
@@ -2253,19 +2288,21 @@ export default function ImageGenerator() {
             groupedFrames.map(([groupId, groupFrames], shotIdx) => (
               <div
                 key={groupId}
-                className={`p-5 rounded-2xl border-l-4 ${getShotColor(shotIdx)} shadow-xl relative`}
+                className="rounded-xl bg-slate-900/50 border border-slate-800 overflow-hidden"
               >
-                {/* Sequence Badge */}
-                <div className="absolute -top-3 left-6 px-3 py-1 bg-slate-800 text-slate-400 text-[10px] font-black rounded-full border border-slate-700 shadow-xl tracking-widest uppercase">
-                  {t("imagegen_sequence")} {groupId}
+                {/* Sequence Header */}
+                <div className={`flex items-center gap-2 px-4 py-2.5 border-b border-slate-800 border-l-2 ${getShotColor(shotIdx)}`}>
+                  <span className="text-xs font-semibold text-slate-300">{t("imagegen_sequence")} {groupId}</span>
+                  <span className="text-[11px] text-slate-600">·</span>
+                  <span className="text-[11px] text-slate-500">{groupFrames.length}</span>
                 </div>
 
                 {/* Frames Grid */}
-                <div className="grid grid-cols-2 gap-4 mt-3">
+                <div className="grid grid-cols-2 gap-3 p-4">
                   {groupFrames.map((frame, idx) => (
                     <div
                       key={frame.id}
-                      className={`relative rounded-lg overflow-hidden ${finalizedImages.has(frame.id) ? 'ring-4 ring-green-500' : ''}`}
+                      className={`relative rounded-xl overflow-hidden transition-shadow ${finalizedImages.has(frame.id) ? 'ring-2 ring-green-500' : ''}`}
                       onClick={(e: any) => {
                         const target = e.target as HTMLElement;
                         if (target.closest('button') || target.closest('input') || target.closest('textarea') || target.closest('a')) {
