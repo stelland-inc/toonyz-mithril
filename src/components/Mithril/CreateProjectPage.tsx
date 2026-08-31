@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { BookText, ImagePlay, Shell, TvMinimalPlay, ScrollText, Clapperboard, ArrowLeft, Loader2 } from 'lucide-react';
@@ -157,6 +157,11 @@ function CreateProjectPageContent() {
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // `loading` alone doesn't stop a rapid double/triple-click: React batches the
+  // state update and re-render, so a second click before that commits can slip
+  // through the disabled button and create a duplicate project. This ref is
+  // set synchronously, before any await, so it closes that gap.
+  const isSubmittingRef = useRef(false);
 
   // ── Quick-start fields (story text + settings) ────────────────────────────
   // Shown inline on the same screen for any text-to-video pipeline variant
@@ -179,6 +184,13 @@ function CreateProjectPageContent() {
   const mockStylePackOptions = packOptions.filter((id) => !GUIDED_STYLES[id].thumbnail).slice(0, 3);
   const visualStylePackSlots: (GuidedStyleId | null)[] = [...realStylePackOptions, null, ...mockStylePackOptions];
   const showFullSettings = Boolean(selectedType && isTextToVideoType(selectedType));
+  // Only Trailer skips straight to the auto-ingest quickstart flow (the
+  // character-sheet/video-gen choice screen) — that bridge (QuickstartIngest)
+  // is built around Trailer's reduced pipeline specifically. Novel to Video
+  // shares `showFullSettings` (both collect story text/settings inline here)
+  // but has its own fuller pipeline, so it must land on the normal Stage 1
+  // (ID Converter) instead, same as before this quickstart flow existed.
+  const goToQuickstartIngest = selectedCategory === 'webnovel-trailer';
 
   // Trailer: prefill a sample manuscript + project name so the sidebar's
   // "Trailer" shortcut lands on a screen where Start is immediately clickable.
@@ -221,6 +233,7 @@ function CreateProjectPageContent() {
   }
 
   async function handleCreate() {
+    if (isSubmittingRef.current) return;
     if (!name.trim()) {
       setError('Project name is required');
       return;
@@ -238,6 +251,7 @@ function CreateProjectPageContent() {
       return;
     }
 
+    isSubmittingRef.current = true;
     try {
       setLoading(true);
       setError(null);
@@ -250,9 +264,8 @@ function CreateProjectPageContent() {
         return;
       }
 
-      // Trailer: also stage the story text + settings, same contract as the
-      // homepage quick-start flow, then land on the auto ingest→character-sheet
-      // pipeline instead of an empty editor.
+      // Both Trailer and Novel to Video collect story text/settings inline
+      // here, so both save them the same way.
       await savePipelineSettings(projectId, {
         targetDuration,
         videoProvider: selectedModel,
@@ -265,6 +278,19 @@ function CreateProjectPageContent() {
       } else if (visualStyleId) {
         await updateProject(projectId, { styleId: visualStyleId });
       }
+
+      if (!goToQuickstartIngest) {
+        // Novel to Video etc.: land on the normal Stage 1 (ID Converter) and
+        // let the user upload/paste their text there — no auto-ingest bridge
+        // exists for this pipeline's stages (story-splitter, character-sheet,
+        // full storyboard, prop/bg designer, ...).
+        router.push('/mithril?project=' + projectId);
+        return;
+      }
+
+      // Trailer: also stage the story text, same contract as the homepage
+      // quick-start flow, then land on the auto ingest→character-sheet
+      // pipeline instead of an empty editor.
       try {
         sessionStorage.setItem(
           `mithril_quickstart_text_${projectId}`,
@@ -282,6 +308,7 @@ function CreateProjectPageContent() {
       setError('Failed to create project. Please try again.');
     } finally {
       setLoading(false);
+      isSubmittingRef.current = false;
     }
   }
 
