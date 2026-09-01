@@ -4,6 +4,8 @@ Pure string/schema builders — no I/O, no job/credits coupling. Used by
 app.workers.handlers.story_adaptation_generation.
 """
 
+import inspect
+
 from app.core.direction_grammar import build_classifier_context
 from app.core.story_reasoning import _NARRATIVE_FUNCTIONS, _REVEAL_TIMINGS
 from app.prompts.base import PromptTemplate
@@ -964,12 +966,23 @@ clips: [{{clip_index, color_palette, lighting_mood, atmosphere, transition_out,
 sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 
 
-# PromptTemplate wrappers — version-tracking only (#714). Handlers keep calling the bare
-# builder functions above directly for rendering; these exist so handler `meta={...}` dicts
-# can read `.version` instead of hardcoding a literal string. Versions match today's inline
-# literals exactly — no version is changing.
+# PromptTemplate wrappers (#714). Handlers keep calling the bare builder functions above
+# directly for rendering; these exist so handler `meta={...}` dicts can read `.version`
+# instead of hardcoding a literal string.
+#
+# `_hash_extra` on ACTIVE_STORY_ADAPTATION_PROMPT is load-bearing, not decoration (#826).
+# `content_hash` is `inspect.getsource(_render)` plus `_hash_extra` (see prompts/base.py),
+# and `_build_prompt` is only a dispatcher — its source does not change when the prompt
+# bodies it dispatches to do. Without the two entries below, every line of instruction text
+# in `_build_animation_prompt` / `_build_trailer_prompt` could be rewritten under an
+# unchanged version and the CI guard would stay green, which is the exact failure the
+# lockfile exists to catch. Any new branch added to `_build_prompt` must be added here too.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v2", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v3", model=MODEL_NAME, _render=_build_prompt,
+    _hash_extra=(
+        inspect.getsource(_build_animation_prompt),
+        inspect.getsource(_build_trailer_prompt),
+    ),
 )
 ACTIVE_STORY_ADAPTATION_REASONING_PROMPT = PromptTemplate(
     id="story_adaptation_reasoning", version="v1", model=REASONING_MODEL_NAME, _render=_build_reasoning_prompt,
