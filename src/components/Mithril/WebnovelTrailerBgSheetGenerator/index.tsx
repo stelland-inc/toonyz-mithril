@@ -461,7 +461,10 @@ export default function BgSheetGenerator() {
   // Refs to avoid stale closures in async callbacks
   const styleKeywordRef = useRef(styleKeyword);
   const backgroundBasePromptRef = useRef(backgroundBasePrompt);
-  const generatedPartIndices = getGeneratedPartIndices();
+  // Memoized on the getter (stable via useCallback) — calling it directly
+  // would return a fresh array every render (Object.keys() always allocates),
+  // needlessly re-firing every effect that depends on it.
+  const generatedPartIndices = useMemo(() => getGeneratedPartIndices(), [getGeneratedPartIndices]);
   const selectedPartScenes = getScenesForPart(selectedPartIndex);
 
   useEffect(() => {

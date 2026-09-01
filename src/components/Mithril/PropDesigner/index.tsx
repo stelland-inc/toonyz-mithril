@@ -479,7 +479,12 @@ export default function PropDesigner() {
     }
   }, [importedScenes]);
 
-  const generatedPartIndices = getGeneratedPartIndices();
+  // Memoized on the (stable, useCallback'd) getter itself — calling it directly
+  // in the render body would return a fresh array every render (Object.keys()
+  // always allocates), which fed into activeScenes below and re-triggered the
+  // ID-detection effect on every render, causing an infinite update loop
+  // whenever knownIds was empty (see the setDetectedIds guard there too).
+  const generatedPartIndices = useMemo(() => getGeneratedPartIndices(), [getGeneratedPartIndices]);
 
   // Load IDConverter glossary whenever the project changes
   useEffect(() => {
@@ -729,7 +734,7 @@ export default function PropDesigner() {
     }
 
     if (knownIds.size === 0) {
-      setDetectedIds([]);
+      setDetectedIds((prev) => (prev.length === 0 ? prev : []));
       return;
     }
 
