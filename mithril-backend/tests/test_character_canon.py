@@ -33,6 +33,12 @@ class _FakeCollection:
         self._docs = docs
 
     def document(self, doc_id: str) -> _FakeDocRef:
+        # Firestore rejects an empty path segment with 400 InvalidArgument. The
+        # fake mirrors that, so code that would build `.../episodeOverrides/`
+        # against the real store fails here instead of passing against a
+        # forgiving fake (which is how that bug reached production code once).
+        if not doc_id:
+            raise ValueError("document id must be non-empty")
         if doc_id in self._docs:
             return self._docs[doc_id]
         return _FakeDocRef(doc_id, None)
@@ -161,6 +167,37 @@ async def test_omits_override_for_a_different_project(monkeypatch) -> None:
 
     canon = await cc.load_character_canon("series-1", "project-1", "[TEST]")
 
+    assert "Episode deltas" not in canon["characters"]["LEON_PRESENT"]["prompt"]
+
+
+@pytest.mark.asyncio
+async def test_empty_project_id_resolves_master_only(monkeypatch) -> None:
+    """An empty project_id must skip the override read, not attempt it.
+
+    `.document("")` builds `.../episodeOverrides/` and Firestore rejects it with
+    400 InvalidArgument. Found by running the loader against real Firestore
+    (`scripts/inspect_character_canon.py`) -- the fakes accept an empty document
+    id, so no unit test could have caught it. Fail-open swallowed the 400 and
+    returned None, meaning a missing project id silently cost the *master* data
+    too, rather than resolving master-only.
+    """
+    monkeypatch.setattr(cc.settings, "character_canon_enabled", True)
+    masters = {
+        "LEON_PRESENT": {
+            "id": "LEON_PRESENT",
+            "name": "Leon",
+            "fixedAttributes": [{"category": "hair", "attributeName": "color", "value": "black"}],
+        },
+    }
+
+    # _FakeCollection.document rejects an empty id the way Firestore does, so an
+    # attempted override read fails this test rather than passing silently.
+    monkeypatch.setattr(cc, "get_db", lambda: _build_db(masters, {}))
+
+    canon = await cc.load_character_canon("series-1", "", "[TEST]")
+
+    assert canon is not None
+    assert "hair / color: black" in canon["characters"]["LEON_PRESENT"]["prompt"]
     assert "Episode deltas" not in canon["characters"]["LEON_PRESENT"]["prompt"]
 
 

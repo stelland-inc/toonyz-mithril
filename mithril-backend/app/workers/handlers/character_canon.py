@@ -57,6 +57,14 @@ async def _load_overrides(
     trips inside a worker. The count is logged by the caller so it does not
     silently grow.
     """
+    # An empty project_id is not a Firestore path segment -- `.document("")` builds
+    # `.../episodeOverrides/` and the server rejects it with 400 InvalidArgument.
+    # Caught here rather than left to fail-open: the outer handler would swallow the
+    # error and drop *all* canon, so a missing project id would silently cost the
+    # master data too, instead of resolving master-only as it should.
+    if not project_id:
+        return {}
+
     db = get_db()
     character_ids = [
         master.get("id")
