@@ -17,7 +17,6 @@ import { ASPECT_RATIOS } from '@/components/Mithril/VideoGenerator/types'
 import type { AspectRatio } from '@/components/Mithril/VideoGenerator/providers/types'
 import { ALL_STYLE_IDS, getStyleEntry } from '@/lib/ai/directing-style'
 import { GUIDED_STYLES, GUIDED_STYLE_ORDER, type GuidedStyleId } from '@/components/Mithril/Studio/styleConfig'
-import type { ProjectType } from '@/components/Mithril/config/projectTypes'
 
 const instrumentSans = Instrument_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], style: ['normal', 'italic'] })
 const cinzel = instrumentSans
@@ -249,12 +248,6 @@ const SIDE_NAV_ITEMS: { labelKey: TranslationKey; href: string; icon: SideNavIco
   { labelKey: 'mithril_home_side_trailer', href: '/projects?category=webnovel-trailer', icon: 'play' },
 ]
 
-// Series picker (intro modal): which project type each icon creates directly.
-const SERIES_ICON_TO_TYPE: Partial<Record<SideNavIcon, ProjectType>> = {
-  book: 'text-to-video',
-  image: 'manga-to-video',
-  layers: 'webtoon-to-video',
-}
 
 // Sidebar-only nav: Novel/Manga/Webtoon → Video collapse into one "Video
 // Generation" entry that scrolls back up to the hero quickstart chat box
@@ -378,7 +371,6 @@ export default function HomePage() {
   const [loginError, setLoginError] = useState<string | null>(null)
   const [loginSubmitting, setLoginSubmitting] = useState(false)
   const pendingSubmitRef = useRef(false)
-  const pendingSeriesTypeRef = useRef<ProjectType | null>(null)
 
   // ── Inline sign-up: same modal, toggled from the login form ──────────────
   // Registration always lands in pendingApproval (see /api/mithril/auth/register) —
@@ -392,7 +384,6 @@ export default function HomePage() {
   // Shown once per browser (localStorage-gated) so a first-time visitor picks
   // their path immediately instead of having to find it in the page below.
   const [introOpen, setIntroOpen] = useState(false)
-  const [introStep, setIntroStep] = useState<'choice' | 'series'>('choice')
 
   useEffect(() => {
     // Local UI/UX preview: always reopen the intro on load so it's easy to
@@ -410,7 +401,6 @@ export default function HomePage() {
 
   function dismissIntro() {
     setIntroOpen(false)
-    setIntroStep('choice')
     try {
       localStorage.setItem('mithril_intro_seen', '1')
     } catch {
@@ -424,24 +414,13 @@ export default function HomePage() {
     setQuickstartOpen(true)
   }
 
-  // Series picker (Novel/Manga/Webtoon → Video): unlike Trailer, these
-  // pipelines start on the normal Stage 1 (ID Converter) rather than the
-  // Trailer-only quickstart bridge, so there's no story text to collect here —
-  // just create the project and land straight on its Stage 1.
-  async function chooseSeriesCategory(projectType: ProjectType) {
-    if (!isAuthenticated || !user) {
-      pendingSeriesTypeRef.current = projectType
-      dismissIntro()
-      setLoginOpen(true)
-      return
-    }
+  // Series (Novel/Manga/Webtoon → Video): goes straight to the existing
+  // /mithril/video quickstart chat box (QuickstartChatBox), which already has
+  // its own Novel/Webtoon/Manga source tabs, project creation, and auth gate —
+  // no separate picker step or project-creation logic needed here.
+  function chooseSeriesIntro() {
     dismissIntro()
-    try {
-      const projectId = await createProject({ name: 'New project', projectType, ownerId: user.id })
-      router.push('/mithril?project=' + projectId)
-    } catch (err) {
-      console.error('Failed to create series project:', err)
-    }
+    router.push('/mithril/video')
   }
 
   // ── Page language: defaults to English regardless of the site-wide auto-detected
@@ -605,10 +584,6 @@ export default function HomePage() {
     if (pendingSubmitRef.current) {
       pendingSubmitRef.current = false
       void createQuickstartProject()
-    } else if (pendingSeriesTypeRef.current) {
-      const projectType = pendingSeriesTypeRef.current
-      pendingSeriesTypeRef.current = null
-      void chooseSeriesCategory(projectType)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated])
@@ -896,77 +871,48 @@ export default function HomePage() {
                 ✕
               </button>
 
-              {introStep === 'choice' ? (
-                <div className="px-10 pt-11 pb-10">
-                  <h3 className={`${exo2.className} text-[26px] font-semibold text-white mb-2`}>{t('mithril_home_intro_heading')}</h3>
-                  <p className={`${dmSans.className} text-[14px] text-[#8A8480] mb-8`}>{t('mithril_home_intro_subheading')}</p>
+              <div className="px-10 pt-11 pb-10">
+                <h3 className={`${exo2.className} text-[26px] font-semibold text-white mb-2`}>{t('mithril_home_intro_heading')}</h3>
+                <p className={`${dmSans.className} text-[14px] text-[#8A8480] mb-8`}>{t('mithril_home_intro_subheading')}</p>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                    <button
-                      onClick={chooseTrailerIntro}
-                      className="group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_28px_rgba(97,156,209,0.35)] hover:scale-[1.02] transition-all duration-300 ease-out overflow-hidden"
-                    >
-                      <video
-                        src="/images/동물센터.mp4"
-                        className="w-full aspect-video object-cover bg-black"
-                        autoPlay
-                        muted
-                        loop
-                        playsInline
-                      />
-                      <div className="p-7">
-                        <p className={`${dmSans.className} text-[18px] font-semibold text-white mb-1.5`}>{t('mithril_home_intro_trailer_title')}</p>
-                        <p className={`${dmSans.className} text-[13px] text-[#8A8480] leading-[1.5]`}>{t('mithril_home_intro_trailer_desc')}</p>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={() => setIntroStep('series')}
-                      className="group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_28px_rgba(97,156,209,0.35)] hover:scale-[1.02] transition-all duration-300 ease-out overflow-hidden"
-                    >
-                      <video
-                        src="/images/팔찌의%20주인.mp4"
-                        className="w-full aspect-video object-cover bg-black"
-                        autoPlay
-                        muted
-                        loop
-                        playsInline
-                      />
-                      <div className="p-7">
-                        <p className={`${dmSans.className} text-[18px] font-semibold text-white mb-1.5`}>{t('mithril_home_intro_series_title')}</p>
-                        <p className={`${dmSans.className} text-[13px] text-[#8A8480] leading-[1.5]`}>{t('mithril_home_intro_series_desc')}</p>
-                      </div>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="px-10 pt-11 pb-10">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                   <button
-                    onClick={() => setIntroStep('choice')}
-                    className="flex items-center gap-1.5 text-[13px] text-white/40 hover:text-white transition-colors mb-5"
+                    onClick={chooseTrailerIntro}
+                    className="group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_28px_rgba(97,156,209,0.35)] hover:scale-[1.02] transition-all duration-300 ease-out overflow-hidden"
                   >
-                    ← {t('mithril_home_intro_back')}
+                    <video
+                      src="/images/동물센터.mp4"
+                      className="w-full aspect-video object-cover bg-black"
+                      autoPlay
+                      muted
+                      loop
+                      playsInline
+                    />
+                    <div className="p-7">
+                      <p className={`${dmSans.className} text-[18px] font-semibold text-white mb-1.5`}>{t('mithril_home_intro_trailer_title')}</p>
+                      <p className={`${dmSans.className} text-[13px] text-[#8A8480] leading-[1.5]`}>{t('mithril_home_intro_trailer_desc')}</p>
+                    </div>
                   </button>
-                  <h3 className={`${exo2.className} text-[26px] font-semibold text-white mb-6`}>{t('mithril_home_intro_series_pick')}</h3>
 
-                  <div className="flex flex-col gap-2">
-                    {SIDE_NAV_ITEMS.filter(item => item.icon !== 'play').map(item => (
-                      <button
-                        key={item.labelKey}
-                        type="button"
-                        onClick={() => {
-                          const projectType = SERIES_ICON_TO_TYPE[item.icon]
-                          if (projectType) void chooseSeriesCategory(projectType)
-                        }}
-                        className="flex items-center gap-3 px-4 py-3 rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_20px_rgba(97,156,209,0.3)] text-white/80 hover:text-white transition-all duration-300 ease-out text-left"
-                      >
-                        <SideNavIconSvg icon={item.icon} />
-                        <span className={`${dmSans.className} text-[14px] font-medium`}>{t(item.labelKey)}</span>
-                      </button>
-                    ))}
-                  </div>
+                  <button
+                    onClick={chooseSeriesIntro}
+                    className="group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_28px_rgba(97,156,209,0.35)] hover:scale-[1.02] transition-all duration-300 ease-out overflow-hidden"
+                  >
+                    <video
+                      src="/images/팔찌의%20주인.mp4"
+                      className="w-full aspect-video object-cover bg-black"
+                      autoPlay
+                      muted
+                      loop
+                      playsInline
+                    />
+                    <div className="p-7">
+                      <p className={`${dmSans.className} text-[18px] font-semibold text-white mb-1.5`}>{t('mithril_home_intro_series_title')}</p>
+                      <p className={`${dmSans.className} text-[13px] text-[#8A8480] leading-[1.5]`}>{t('mithril_home_intro_series_desc')}</p>
+                    </div>
+                  </button>
                 </div>
-              )}
+              </div>
             </motion.div>
           </motion.div>
         )}
