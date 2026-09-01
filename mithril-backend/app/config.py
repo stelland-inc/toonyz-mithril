@@ -282,6 +282,12 @@ class Settings(BaseSettings):
     # no invoker until now. Runs unconditionally, not gated by health_alerting_enabled.
     stale_job_cleanup_interval_seconds: int = 1800   # matches the 30-min stale threshold
 
+    # Character canon (#828, Gap 3 canon slice 2/5): series master + episode
+    # override loader for Stage 05 story adaptation. Default OFF; issue 2/5 adds
+    # only the loader with no caller, so this gate has no observable effect yet
+    # until the injection issue (3/5) reads it.
+    character_canon_enabled: bool = False
+
     @property
     def heldout_project_ids(self) -> frozenset[str]:
         return frozenset(x.strip() for x in self.heldout_project_ids_csv.split(",") if x.strip())
