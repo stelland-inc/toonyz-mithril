@@ -42,6 +42,7 @@ import {
   Trash2,
   Save,
   UserPlus,
+  ChevronDown,
 } from "lucide-react";
 import { StyleSlots, createEmptyStyleSlots } from "./StyleSlots";
 import { CharacterCardList, type GenerateMasterSheetOptions } from "./CharacterCardList";
@@ -204,6 +205,9 @@ export default function CharacterSheetGenerator() {
   const [isSaved, setIsSaved] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(true);
+  // Global Configuration box starts collapsed — just the header — so the
+  // genre/style/prompt/style-slot fields don't eat the whole panel by default.
+  const [isGlobalConfigOpen, setIsGlobalConfigOpen] = useState<boolean>(false);
 
   // Custom mannequin templates offered alongside the built-in ones in the picker
   const [customTemplates, setCustomTemplates] = useState<CustomMannequinTemplate[]>([]);
@@ -1738,14 +1742,25 @@ export default function CharacterSheetGenerator() {
         </div>
       )}
 
-      {/* Global Configuration */}
+      {/* Global Configuration — collapsed by default; click the header to expand. */}
       {!isLoadingData && (
-        <div className="p-3 bg-gray-100 dark:bg-gray-700 rounded-lg space-y-2.5">
-          <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 flex items-center gap-2">
-            <span className="w-1 h-4 bg-[#619CD1] rounded-full"></span>
-            {t("charsheet_global_config")}
-          </h3>
+        <div className={`p-3 bg-gray-100 dark:bg-gray-700 rounded-lg ${isGlobalConfigOpen ? "space-y-2.5" : ""}`}>
+          <button
+            type="button"
+            onClick={() => setIsGlobalConfigOpen((open) => !open)}
+            className="w-full flex items-center justify-between gap-2"
+          >
+            <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 flex items-center gap-2">
+              <span className="w-1 h-4 bg-[#619CD1] rounded-full"></span>
+              {t("charsheet_global_config")}
+            </h3>
+            <ChevronDown
+              className={`w-4 h-4 text-gray-500 dark:text-gray-400 transition-transform shrink-0 ${isGlobalConfigOpen ? "rotate-180" : ""}`}
+            />
+          </button>
 
+          {isGlobalConfigOpen && (
+            <>
           <div className="grid grid-cols-2 gap-2.5">
             {/* Genre Selector */}
             <div>
@@ -1810,6 +1825,8 @@ export default function CharacterSheetGenerator() {
             onDelete={handleStyleSlotDelete}
             disabled={false}
           />
+            </>
+          )}
         </div>
       )}
 
