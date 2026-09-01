@@ -1790,7 +1790,7 @@ export default function ImageGenerator() {
         isBatchRunning={isBatchRunning}
         globalIdx={frames.indexOf(frame)}
         characterAssets={characterAssets}
-        layout="split"
+        layout={viewMode === "list" ? "split" : "stacked"}
       />
       {finalizedImages.has(frame.id) && (
         <div className="absolute inset-0 bg-green-500/10 pointer-events-none" />
