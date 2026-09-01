@@ -28,6 +28,15 @@ yarn-error.log*
 # local env files
 .env*.local
 
+# Any .env.<something> — tool-generated credential files land here
+# (e.g. .env.sentry-build-plugin, which holds an auth token). The two rules
+# above only matched `.env` and `.env*.local`, so these slipped through and
+# were one `git add -A` away from being committed.
+# Example files are the deliberate exception; already-tracked files are
+# unaffected, since .gitignore does not untrack.
+.env.*
+!.env*.example
+
 # vercel
 .vercel
 
