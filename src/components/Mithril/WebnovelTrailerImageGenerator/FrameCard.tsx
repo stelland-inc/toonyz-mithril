@@ -19,9 +19,11 @@ export default function FrameCard({
   isBatchRunning,
   globalIdx,
   characterAssets,
+  layout = "stacked",
 }: FrameCardProps) {
   const { t } = useLanguage();
   const [isRemixOpen, setIsRemixOpen] = useState(false);
+  const isSplit = layout === "split";
 
   return (
     <div
@@ -29,9 +31,12 @@ export default function FrameCard({
         frame.isLoading ? "border-[#619CD1] ring-1 ring-[#619CD1]/40" : "border-slate-800 hover:border-slate-700"
       }`}
     >
+      <div className={isSplit ? "flex flex-col sm:flex-row" : ""}>
       {/* Image Preview */}
       <div
-        className="relative group aspect-video bg-black/30 flex items-center justify-center cursor-pointer"
+        className={`relative group aspect-video bg-black/30 flex items-center justify-center cursor-pointer ${
+          isSplit ? "sm:w-2/5 shrink-0" : ""
+        }`}
         onClick={() => frame.imageUrl && onOpenModal(frame.imageUrl)}
       >
         {frame.isLoading && !frame.remixImageUrl ? (
@@ -53,7 +58,7 @@ export default function FrameCard({
       </div>
 
       {/* Controls */}
-      <div className="p-3 space-y-2.5">
+      <div className={`p-3 space-y-2.5 ${isSplit ? "sm:w-3/5 min-w-0" : ""}`}>
         {/* Header Row */}
         <div className="flex justify-between items-center gap-2">
           <div className="flex items-center gap-1.5 text-xs text-slate-400 min-w-0">
@@ -208,6 +213,7 @@ export default function FrameCard({
             <Pencil className="w-3.5 h-3.5" />
           </button>
         </div>
+      </div>
       </div>
 
       {/* Error Display */}

@@ -146,6 +146,11 @@ export interface FrameCardProps {
   isBatchRunning: boolean;
   globalIdx: number;
   characterAssets: CharacterAssetRef[];
+  /** "stacked" (default): image on top, full width — used by the grouped/shot
+   *  2-column view. "split": image and controls side-by-side, capped to half
+   *  width each — matches the Video Gen clip card so a single-column list
+   *  doesn't blow the image up to the full row width. */
+  layout?: "stacked" | "split";
 }
 
 /**
