@@ -27,6 +27,14 @@ export const MOCK_CHARACTER_NAMES = ["여름", "도현"];
  *  consistent with the rest of the mocked story. */
 export const MOCK_BACKGROUND_NAMES = ["골목길", "막다른 길"];
 
+/** Item ("object") props for the guided prop/bg design mock branch — same
+ *  props scripts/seed-mock-bg-props-video.ts hand-seeds for manual testing. */
+export const MOCK_PROP_ITEMS = [
+  { name: "낡은 열쇠", description: "녹슨 황동 열쇠, 오래된 자물쇠에 맞는 골동품." },
+  { name: "가로등", description: "깜빡이는 노란 불빛의 낡은 철제 가로등." },
+  { name: "낡은 지도", description: "손으로 그린 낡은 종이 지도, 모서리가 타 있다." },
+];
+
 export const MOCK_IMAGE_URL =
   "https://placehold.co/768x1024/1a1c23/e2ded8?text=Mock+Preview";
 
