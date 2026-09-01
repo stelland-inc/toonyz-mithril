@@ -313,6 +313,9 @@ interface MithrilContextProps {
   /** Resolves to the document as written (backfilled `sceneUid`s, frozen `originalScenes`),
    *  or null when the save was skipped or failed. */
   saveStoryAdaptationResult: (data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>) => Promise<StoryAdaptationDocument | null>;
+  /** Put an already-persisted part document into state without writing it back. Used when
+   *  a completed job turns out to be the one Firestore already holds. */
+  adoptStoryAdaptationPart: (partIndex: number, doc: StoryAdaptationDocument) => void;
   clearStoryAdaptation: (partIndex?: number) => Promise<void>;
   setStoryAdaptationGenerating: (isGenerating: boolean, error?: string | null) => void;
   setStoryAdaptationActivePartIndex: (partIndex: number) => void;
@@ -829,6 +832,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
                 const clips = await getClips(currentProjectId, scene.sceneIndex);
                 return {
                   sceneTitle: scene.sceneTitle,
+                  sceneUid: scene.sceneUid, // #807
                   clips: clips.map(clip => normalizeClip(clip)),
                 };
               })
@@ -868,8 +872,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
                 setStoryboardJobId(null);
                 await updateStoryboardJobId(currentProjectId, null);
 
-                const normalizedScenes: Scene[] = jobStatus.scenes.map((scene: { sceneTitle: string; clips: RawClip[] }) => ({
+                const normalizedScenes: Scene[] = jobStatus.scenes.map((scene: { sceneTitle: string; sceneUid?: string; clips: RawClip[] }) => ({
                   sceneTitle: scene.sceneTitle,
+                  sceneUid: scene.sceneUid, // #807
                   clips: scene.clips.map((clip: RawClip) => normalizeClip(clip)),
                 }));
 
@@ -1174,6 +1179,20 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     }
   }, [currentProjectId, storyAdaptation.activePartIndex]);
 
+  /** State-only counterpart to `saveStoryAdaptationResult`: adopt a document Firestore
+   *  already holds. The backend handler writes the part doc before flipping the job to
+   *  `completed`, so the frontend has nothing to write on that path — but it still has to
+   *  leave the generating state and show the result. */
+  const adoptStoryAdaptationPart = useCallback((partIndex: number, doc: StoryAdaptationDocument) => {
+    setStoryAdaptation(prev => ({
+      ...prev,
+      result: prev.activePartIndex === partIndex ? doc : prev.result,
+      parts: { ...prev.parts, [partIndex]: doc },
+      isGenerating: false,
+      error: null,
+    }));
+  }, []);
+
   const clearStoryAdaptation = useCallback(async (partIndex?: number) => {
     const targetPartIndex = partIndex ?? storyAdaptation.activePartIndex;
     setStoryAdaptation(prev => {
@@ -1299,6 +1318,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
               part = {
                 scenes: partData.scenes.map((scene, si) => ({
                   sceneTitle: scene.sceneTitle,
+                  sceneUid: scene.sceneUid, // #807
                   clips: (partData.clips[si] || []).map(clip => normalizeClip(clip)),
                 })),
                 voicePrompts: partData.voicePrompts.map(vp => ({
@@ -1582,11 +1602,21 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
         for (let sceneIndex = 0; sceneIndex < scenes.length; sceneIndex++) {
           const scene = scenes[sceneIndex];
-          await saveScene(currentProjectId, sceneIndex, { sceneTitle: scene.sceneTitle });
+          await saveScene(currentProjectId, sceneIndex, {
+            sceneTitle: scene.sceneTitle,
+            sceneUid: scene.sceneUid,
+          });
 
           for (let clipIndex = 0; clipIndex < scene.clips.length; clipIndex++) {
             const clip = scene.clips[clipIndex];
             await saveClip(currentProjectId, sceneIndex, clipIndex, {
+              // #807: preserved when the imported JSON carries them; absent otherwise.
+              clipUid: clip.clipUid,
+              sceneUid: clip.sceneUid ?? scene.sceneUid,
+              // #809: same — an import carries the producer identity when it has one.
+              provider: clip.provider,
+              providerModelVersion: clip.providerModelVersion,
+              generationParams: clip.generationParams,
               story: clip.story || "",
               attentionDevice: clip.attentionDevice || "",
               attentionAction: clip.attentionAction || "",
@@ -1836,7 +1866,13 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       newScenes[sceneIndex] = { ...newScenes[sceneIndex], styleId: styleId ?? undefined };
       const activePartIndex = prev.activePartIndex;
       if (currentProjectId) {
-        const sceneInput = { sceneTitle: newScenes[sceneIndex].sceneTitle, styleId };
+        // #807: both writers are setDoc without merge, so the uid has to be re-passed
+        // here or a style change silently clears the identity the handler stamped.
+        const sceneInput = {
+          sceneTitle: newScenes[sceneIndex].sceneTitle,
+          styleId,
+          sceneUid: newScenes[sceneIndex].sceneUid,
+        };
         // Dual-write: parts path (primary for multi-part projects) + flat path (backward compat)
         savePartScene(currentProjectId, activePartIndex, sceneIndex, sceneInput)
           .catch(err => console.error("Error saving scene styleId (parts path):", err));
@@ -2539,6 +2575,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         // Story Adaptation (Stage 4a)
         storyAdaptation,
         saveStoryAdaptationResult,
+        adoptStoryAdaptationPart,
         clearStoryAdaptation,
         setStoryAdaptationGenerating,
         setStoryAdaptationActivePartIndex,

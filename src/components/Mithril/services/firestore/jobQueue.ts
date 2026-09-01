@@ -8,7 +8,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { AdaptedClip, DirectionAnalysis, RagReference, EvalScoreDoc } from './types';
+import type { AdaptedClip, ClipGenerationParams, DirectionAnalysis, RagReference, EvalScoreDoc } from './types';
 
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
@@ -1692,9 +1692,17 @@ export type StoryboardJobStatus =
  */
 export interface StoryboardScene {
   sceneTitle: string;
+  /** Stage-05 provenance (#807), attached by the storyboard handler. */
+  sceneUid?: string;
   /** Continuous action-line prose emitted by the Pass A action-script pass (#647, I2V only). */
   actionScript?: string;
   clips: Array<{
+    clipUid?: string;
+    sceneUid?: string;
+    /** Generation provenance (#809), stamped on the result by the storyboard handler. */
+    provider?: string;
+    providerModelVersion?: string;
+    generationParams?: ClipGenerationParams;
     story: string;
     attentionDevice?: string;
     attentionAction?: string;
