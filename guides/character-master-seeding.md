@@ -8,6 +8,16 @@ been through the pipeline, so we can measure whether the AI contradicts canon.
 
 **Time:** half a day. If it is taking longer than that, the scope is wrong — see *When to stop*.
 
+> **Updated 2026-09-01 — one series already has canon, so this ask is now smaller.**
+> A check against production (`mithril-backend/scripts/inspect_character_canon.py`) found the
+> `this-life` series populated: 20 characters, 15 with fixed attributes, and episode overrides
+> under two project keys. #827 is unblocked on data and no longer needs a fresh workbook.
+>
+> What is still needed from a PD is **one decision, not a day of authoring** — see *An open
+> question about `this-life`* at the end of this document. Read that first; the full ask below
+> applies only if we later want a second series, or if the answer there is that `this-life`'s
+> canon should not be used.
+
 ---
 
 ## Why this specific half-day
@@ -206,6 +216,56 @@ on the assumption that it is needed — and this codebase has a track record of 
 built, measured, and correctly thrown away.
 
 ---
+
+## An open question about `this-life` — the one thing a PD is needed for today
+
+This is a five-minute decision, and it is worth more than a day of new authoring.
+
+The `this-life` series carries episode overrides under **two different project keys**, and they
+are not copies of each other:
+
+| | `episode-001` | `1lVz5mGhCtjeA6vHoeN1` |
+|---|---|---|
+| Characters | **13** | 7 |
+| Override attributes | **55** | 22 |
+| Who | the principal cast — 엘리사, 레온, 카이든, 아센시오 … | supporting cast — 델 피리온, 렛시, 로한 … |
+| A real project exists for this key | **no** | yes |
+
+Even the two characters in both (`C001` 엘리사, `C002` 레온) have entirely separate attribute
+sets — nothing overlaps.
+
+The master records explain the split. Two import runs, a week apart, with different ID schemes:
+
+```
+C001-C015           imported 2026-07-02   batch labels 1화-8화
+C_델_피리온, C_렛시 …    imported 2026-07-09   no batch labels
+```
+
+So `episode-001` looks like the original pass over the main characters across 1화–8화, and the
+other a later addition of supporting roles.
+
+**The consequence:** overrides are looked up by project id, and no project exists with the id
+`episode-001`. Those 55 attributes — the better half of the canon — can never be loaded by
+anything. The data is intact and correct; it is filed under an address the system never asks for.
+
+**What we need answered:**
+
+1. Is `episode-001` still current, or was it superseded? It may have been a first pass that a
+   later workflow replaced.
+2. If it is current, should it be re-keyed onto a real project so it loads? The two sets are
+   disjoint per character, so this is a **merge**, not a move — and where they disagree, only
+   someone who knows the source can say which wins.
+3. Should the two ID conventions (`C001` vs `C_델_피리온`) be reconciled, or is the split
+   deliberate?
+
+**What engineering will not do without that answer:** touch either set. A snapshot of both is
+saved at `mithril-backend/outputs/episode-overrides-this-life-2026-09-01.json` and nothing in
+Firestore has been modified.
+
+Worth recording how this was nearly got wrong: `episode-001` matches the example project id in
+`scripts/character-master-import.ts`'s usage block, so it was first read as leftover test data and
+proposed for deletion. Comparing the documents showed it holds more than twice the canon of the
+"real" project. **Check the contents before deleting anything that looks like seeding residue.**
 
 ## Reference
 
