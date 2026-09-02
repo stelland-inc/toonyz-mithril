@@ -49,6 +49,19 @@ export interface ImageGenFrame {
   // Drawing edits
   hasDrawingEdits: boolean;
   editedImageUrl: string | null;
+
+  /** Narration/story text carried over from the storyboard clip, shown in
+   *  the card's read-only 스토리 box (ported from the text-to-video
+   *  ImageGenerator, which this component now also serves). Optional so the
+   *  many existing frame-construction sites that don't build from a
+   *  storyboard clip (duplication, batch edits, etc.) don't all need updating —
+   *  they simply carry no story text, same as before this field existed. */
+  story?: string;
+  /** Legacy inpaint result — the feature that produced it is not wired up
+   *  anywhere in the app anymore, but the field is kept for data
+   *  compatibility with older saved frames. Optional for the same reason as
+   *  `story` above. */
+  inpaintedImageUrl?: string | null;
 }
 
 /**
@@ -127,6 +140,8 @@ export interface ImageGenFrameMetadata {
   remixPrompt: string;
   remixImageRef: string | null;
   editedImageRef: string | null;
+  story?: string;
+  inpaintImageRef: string | null;
 }
 
 /**

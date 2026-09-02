@@ -75,7 +75,12 @@ const TEXT_TO_VIDEO_STAGES: StageDefinition[] = [
   { id: 36, key: 'direction-analysis', labelKey: 'mithril_stage_direction_analysis', component: 'DirectionAnalysis', visibility: 'tool' },
   { id: 5, key: 'prop-designer', labelKey: 'mithril_stage5_prop', component: 'PropDesigner', visibility: 'tool' },
   { id: 6, key: 'bg-sheet', labelKey: 'mithril_stage5', component: 'BgSheetGenerator', visibility: 'tool' },
-  { id: 7, key: 'image-gen', labelKey: 'mithril_stage6', component: 'ImageGenerator' },
+  // Shares the webnovel-trailer image generator (grid/list/kanban views, the
+  // Video-Gen-style split card in list mode) instead of the older, separately
+  // maintained ImageGenerator — same reasoning as sharing WebnovelTrailer for
+  // video-gen just below: one image-gen UI for both pipelines instead of two
+  // parallel, drifting implementations.
+  { id: 7, key: 'image-gen', labelKey: 'mithril_stage6', component: 'WebnovelTrailerImageGenerator' },
   { id: 8, key: 'video-gen', labelKey: 'mithril_stage7', component: 'WebnovelTrailer' },
   // Tool-only: folded into the "video generation" step (8) rather than getting its
   // own numbered step — reachable via the video-gen stage's Next button (see the

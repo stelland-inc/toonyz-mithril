@@ -1,8 +1,10 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { v4 as uuidv4 } from "uuid";
-import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles, LayoutGrid, List as ListIcon, Kanban, ArrowLeft, Check } from "lucide-react";
+import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles, LayoutGrid, List as ListIcon, Kanban, ArrowLeft, Check, X } from "lucide-react";
+import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
 import { useMithril } from "../MithrilContext";
 import { StageSidebarPortal } from "../StageSidebarContext";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -114,6 +116,21 @@ export default function ImageGenerator() {
   const [error, setError] = useState<string | null>(null);
   // Track which frame IDs are finalized (selected by the user)
   const [finalizedImages, setFinalizedImages] = useState<Set<string>>(new Set());
+  const [isThumbnailDialogOpen, setIsThumbnailDialogOpen] = useState(false);
+
+  // ESC to close thumbnail dialog + lock body scroll while open
+  useEffect(() => {
+    if (!isThumbnailDialogOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsThumbnailDialogOpen(false);
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = "";
+    };
+  }, [isThumbnailDialogOpen]);
 
   const toggleFinalizedImage = useCallback((frameId: string) => {
     setFinalizedImages((prev) => {
@@ -282,6 +299,7 @@ export default function ImageGenerator() {
             remixImageBase64: null,
             hasDrawingEdits: false,
             editedImageUrl: null,
+            story: clip.story,
           });
         }
 
@@ -306,6 +324,7 @@ export default function ImageGenerator() {
             remixImageBase64: null,
             hasDrawingEdits: false,
             editedImageUrl: null,
+            story: clip.story,
           });
         }
 
@@ -315,6 +334,63 @@ export default function ImageGenerator() {
 
     return newFrames;
   }, [getStageResult, t]);
+
+  // Best-frame-per-clip thumbnails for the Thumbnail Creator dialog
+  const thumbnailClips = useMemo(() => {
+    const storyboardData = getStageResult(4) as { scenes: Scene[] } | null;
+    const scenes = storyboardData?.scenes ?? [];
+    if (scenes.length === 0) return [];
+
+    const attentionPriority: Record<string, number> = {
+      Expression: 4,
+      Action: 3,
+      Mood: 2,
+      Device: 1,
+    };
+    const bestFrameByClip = new Map<string, ImageGenFrame>();
+
+    frames.forEach((frame) => {
+      const key = `${frame.sceneIndex}-${frame.clipIndex}`;
+      if (!frame.imageBase64 && !frame.imageUrl) return;
+
+      const existing = bestFrameByClip.get(key);
+      if (!existing) {
+        bestFrameByClip.set(key, frame);
+        return;
+      }
+
+      const existingPriority = attentionPriority[existing.attentionLabel || ""] ?? 0;
+      const nextPriority = attentionPriority[frame.attentionLabel || ""] ?? 0;
+
+      if (nextPriority > existingPriority) {
+        bestFrameByClip.set(key, frame);
+      }
+    });
+
+    return scenes.flatMap((scene, sceneIndex) =>
+      scene.clips
+        .map((clip, clipIndex) => {
+          const bestFrame = bestFrameByClip.get(`${sceneIndex}-${clipIndex}`);
+          const contextParts = [
+            scene.sceneTitle ? `Scene Title: ${scene.sceneTitle}` : "",
+            clip.story ? `Story Beat: ${clip.story}` : "",
+            clip.videoPrompt ? `Video Prompt: ${clip.videoPrompt}` : "",
+            bestFrame?.prompt ? `Reference Frame Prompt: ${bestFrame.prompt}` : "",
+            bestFrame?.attentionLabel ? `Reference Focus: ${bestFrame.attentionLabel}` : "",
+          ].filter(Boolean);
+
+          return {
+            sceneIndex,
+            clipIndex,
+            sceneTitle: scene.sceneTitle,
+            videoPrompt: contextParts.join("\n"),
+            imageBase64: bestFrame?.imageBase64 ?? null,
+            imageUrl: bestFrame?.imageUrl ?? null,
+          };
+        })
+        .filter((clip) => clip.videoPrompt.trim().length > 0)
+    );
+  }, [frames, getStageResult]);
 
   // Load data from Firestore or initialize from storyboard
   useEffect(() => {
@@ -472,6 +548,7 @@ export default function ImageGenerator() {
                       remixImageBase64: null,
                       hasDrawingEdits: false,
                       editedImageUrl: null,
+                      story: clip.story,
                     });
                   }
                   if (clip.imagePromptEnd) {
@@ -494,6 +571,7 @@ export default function ImageGenerator() {
                       remixImageBase64: null,
                       hasDrawingEdits: false,
                       editedImageUrl: null,
+                      story: clip.story,
                     });
                   }
                   shotGroup++;
@@ -2370,6 +2448,15 @@ export default function ImageGenerator() {
                   {t("imagegen_apply_all")}
                 </button>
               </div>
+              {currentProjectId && thumbnailClips.length > 0 && (
+                <button
+                  onClick={() => setIsThumbnailDialogOpen(true)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#619CD1] hover:bg-[#4A84BA] text-white text-[13px] font-medium transition-colors"
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  {t("imagegen_thumbnail_creator")}
+                </button>
+              )}
               <button
                 onClick={() => {
                   setFrames([]);
@@ -2527,6 +2614,33 @@ export default function ImageGenerator() {
           imageUrl={selectedImageUrl}
           onClose={() => setSelectedImageUrl(null)}
         />
+      )}
+
+      {/* Thumbnail Creator Dialog */}
+      {isThumbnailDialogOpen && currentProjectId && typeof document !== "undefined" && createPortal(
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setIsThumbnailDialogOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              onClick={() => setIsThumbnailDialogOpen(false)}
+              className="absolute -top-2 -right-2 z-10 p-2 bg-white/10 hover:bg-white/20 rounded-full text-white transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <ThumbnailCreator
+              projectId={currentProjectId}
+              apiKey={customApiKey || undefined}
+              aspectRatio={settings.aspectRatio === "1:1" ? undefined : settings.aspectRatio}
+              clips={thumbnailClips}
+            />
+          </div>
+        </div>,
+        document.body
       )}
     </div>
   );

@@ -111,6 +111,37 @@ export default function FrameCard({
           />
         </div>
 
+        {/* 스토리 — narration carried over from the storyboard clip (read-only) */}
+        <div className="space-y-1">
+          <label className="text-[10px] font-medium text-slate-500 uppercase tracking-wide">
+            {t("imagegen_story")}
+          </label>
+          <p className="w-full min-h-[40px] max-h-24 overflow-y-auto no-scrollbar text-xs text-slate-400 bg-slate-950/60 p-2 rounded-md border border-slate-800 whitespace-pre-wrap">
+            {frame.story}
+          </p>
+        </div>
+
+        {/* Inpaint result — legacy data only; nothing in the app writes this
+            field anymore, so it only ever shows for frames carried over from
+            before that feature was retired. */}
+        {frame.inpaintedImageUrl && (
+          <div className="space-y-1">
+            <label className="text-[10px] font-medium text-blue-300/80 uppercase tracking-wide">
+              {t("imagegen_inpaint_result")}
+            </label>
+            <div
+              className="relative aspect-video bg-black/40 rounded-md overflow-hidden cursor-pointer border border-blue-500/30"
+              onClick={() => onOpenModal(frame.inpaintedImageUrl!)}
+            >
+              <img
+                src={frame.inpaintedImageUrl}
+                alt={`Inpaint ${frame.frameLabel}`}
+                className="w-full h-full object-contain"
+              />
+            </div>
+          </div>
+        )}
+
         {/* Remix Section - Only show if image exists */}
         {frame.imageUrl && (
           <div>
