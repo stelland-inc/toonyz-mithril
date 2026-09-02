@@ -184,7 +184,7 @@ STORY_MASTER_SYSTEM_PROMPT = f"""당신은 스토리 각색 및 씬 분석 전�
 
 **consequence_shown_first** beat (결과를 원인/맥락 없이 먼저 제시):
 - 원인·맥락·인물 정체를 일절 보여주지 마세요. 결과·여파만 프레이밍하세요.
-- `scene_archetype`은 `reveal` 또는 `atmosphere` 중 선택 (pursuit / duel / impact 금지).
+- `scene_archetype`은 시드의 `directionArchetype`를 그대로 유지하세요 — 이 beat는 재분류 사유가 아닙니다 (stage 05 결정 우선, 이미 storyboard 이미지가 그 아키타입으로 생성되어 있습니다).
 - `constraint_notes`에 추가: "suppress cause context, result framing only".
 
 **withheld-reveal beats** (이름에 `without_face`, `without_identity`, `suppressed`, `action_without_face`, `dominance_by_voice_only`, `absence_established`, `threat_communicated_without_face`, `presence_confirmed_minimally`, `key_object_withheld`, `victim_face_withheld`, `threat_space_without_identity` 중 하나라도 포함):
@@ -193,7 +193,7 @@ STORY_MASTER_SYSTEM_PROMPT = f"""당신은 스토리 각색 및 씬 분석 전�
 
 **bookend echo beats** (이름이 `opening_repeated_with_new_meaning`, `same_object_new_meaning`, `same_face_opposite_emotion`, `collapse_mirrors_opening` 중 하나):
 - 해당 씬의 첫 번째 클립(clip_index 0)과 동일한 스토리 의도를 미러링하세요.
-- `scene_archetype`은 첫 번째 클립과 동일하게 유지하세요.
+- `scene_archetype`은 시드의 `directionArchetype`를 그대로 유지하세요 — 재분류하지 마세요 (stage 05 결정 우선).
 - `constraint_notes`에 추가: "mirror opening shot composition exactly".
 
 **patternBeat 없는 클립**: 위 제약 없이 imagePrompt에서 독립적으로 추론하세요 (기존 동작 유지).
@@ -772,7 +772,7 @@ def _build_video_prompt_input(
 # can read `.version` instead of hardcoding a literal string. Versions match today's inline
 # literals exactly — no version is changing.
 ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT = PromptTemplate(
-    id="direction_analysis_story", version="v1", model=MODEL_NAME, _render=_build_story_prompt,
+    id="direction_analysis_story", version="v2", model=MODEL_NAME, _render=_build_story_prompt,
     _hash_extra=(STORY_MASTER_SYSTEM_PROMPT,),
 )
 ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT = PromptTemplate(

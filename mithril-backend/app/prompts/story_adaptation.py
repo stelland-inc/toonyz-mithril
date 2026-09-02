@@ -969,7 +969,7 @@ sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # can read `.version` instead of hardcoding a literal string. Versions match today's inline
 # literals exactly — no version is changing.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v2", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v3", model=MODEL_NAME, _render=_build_prompt,
 )
 ACTIVE_STORY_ADAPTATION_REASONING_PROMPT = PromptTemplate(
     id="story_adaptation_reasoning", version="v1", model=REASONING_MODEL_NAME, _render=_build_reasoning_prompt,

@@ -1914,6 +1914,9 @@ story_adaptation_reason_save,저장,,Save
 story_adaptation_reason_op_delete,삭제,,deleted
 story_adaptation_reason_op_reorder,순서 변경,,reordered
 story_adaptation_reason_op_patch,수정,,edited
+story_adaptation_review_mark,검수 완료,,Mark reviewed
+story_adaptation_review_done,검수 완료됨,,Reviewed
+story_adaptation_review_hint,이 각색본을 검토했다고 기록합니다. 재생성하면 초기화됩니다.,,Records that you reviewed this draft. Regenerating resets it.
 story_adaptation_cmp_desc,컨텍스트를 사용한 버전이 각색으로 저장되었습니다. 컨텍스트 미사용 버전은 비교용으로만 표시되며 저장되지 않습니다.,,The with-context version has been saved as your adaptation. The without-context version is shown for comparison only and is not saved.
 story_adaptation_cmp_close,닫기,,Close
 story_adaptation_cmp_without,컨텍스트 미사용,,Without context
