@@ -42,6 +42,7 @@ import {
   filterPairs,
   renderFirstPassReport,
   renderReport,
+  selectReviewedCases,
 } from './lib/adaptationPairStats';
 import type { PairFilters } from './lib/adaptationPairStats';
 
@@ -90,7 +91,16 @@ async function main() {
   const pairs = filterPairs(all, filters);
   // Unfiltered `all`, not `pairs`: a case's touched-scene set must reflect every director's
   // corrections, or filtering to one director would count another director's edits as passes.
-  console.log(renderFirstPassReport(computeFirstPassRate(all, cases, excludedCases, filters)));
+  //
+  // The headline is the reviewed set only (#733). A case nobody signed off on has no edits
+  // for the same reason it has no reviewer, and counting it as a clean pass is what made the
+  // pooled rate read 98.7% while the reviewed cases sat at 46.7%.
+  console.log(
+    renderFirstPassReport(
+      computeFirstPassRate(all, selectReviewedCases(all, cases), excludedCases, filters),
+      computeFirstPassRate(all, cases, excludedCases, filters)
+    )
+  );
   console.log('');
 
   if (all.length === 0) {

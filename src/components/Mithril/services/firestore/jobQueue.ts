@@ -4,11 +4,12 @@ import {
   query,
   where,
   onSnapshot,
+  getDoc,
   getDocs,
   Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { AdaptedClip, ClipGenerationParams, DirectionAnalysis, RagReference, EvalScoreDoc } from './types';
+import type { AdaptedClip, AdaptedScene, ClipGenerationParams, DirectionAnalysis, RagReference, EvalScoreDoc } from './types';
 
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
@@ -2750,5 +2751,74 @@ export function mapCharacterLabelingJobToUpdate(job: JobQueueDocument): Characte
     extractedCharacters: job.extracted_characters ?? [],
     proposals: job.proposed_upserts ?? [],
     error: job.error_message,
+  };
+}
+
+/** What a story adaptation job document still holds of its generated draft. */
+export interface StoryAdaptationJobResultSummary {
+  /** True once `story_adaptation_result.adaptedScenes` is an array. */
+  hasResult: boolean;
+  sceneCount: number;
+  /** `false` marks a throwaway without-RAG comparison run (see `persist_result` above). */
+  persistResult?: boolean;
+}
+
+/**
+ * Read-only probe for the `originalScenes` backfill audit (epic #733).
+ *
+ * An adaptation document written before #734 has no frozen AI draft, but the draft that
+ * produced it is still on its job document under `story_adaptation_result`. Returns `null`
+ * when the job is gone — purged by `/admin` job cleanup — which the audit reports as
+ * unrecoverable rather than as "no corrections".
+ *
+ * Deliberately a summary, not the scenes: the audit only counts, and pulling full scene
+ * arrays for every historical job would be a large read for numbers nobody uses.
+ */
+export async function getStoryAdaptationResultSummary(
+  jobId: string
+): Promise<StoryAdaptationJobResultSummary | null> {
+  const snapshot = await getDoc(doc(db, 'job_queue', jobId));
+  if (!snapshot.exists()) return null;
+
+  const data = snapshot.data() as JobQueueDocument;
+  const scenes = data.story_adaptation_result?.adaptedScenes;
+
+  return {
+    hasResult: Array.isArray(scenes),
+    sceneCount: Array.isArray(scenes) ? scenes.length : 0,
+    persistResult: typeof data.persist_result === 'boolean' ? data.persist_result : undefined,
+  };
+}
+
+/** A story adaptation job's generated draft, for the `originalScenes` backfill (epic #733). */
+export interface StoryAdaptationJobDraft {
+  scenes: AdaptedScene[];
+  /** `completed_at` if the job recorded one, else `created_at` — the draft's real age.
+   *  ISO string as stored; the caller converts. Absent if the job carried neither. */
+  capturedAtIso?: string;
+  /** `false` marks a throwaway without-RAG comparison run, never a draft to freeze. */
+  persistResult?: boolean;
+}
+
+/**
+ * The full draft a story adaptation job produced, or `null` when the job is gone.
+ *
+ * The heavier sibling of `getStoryAdaptationResultSummary` above: the audit only counts, so
+ * it takes the summary, while the backfill has to write the scenes and needs them whole.
+ */
+export async function getStoryAdaptationJobDraft(
+  jobId: string
+): Promise<StoryAdaptationJobDraft | null> {
+  const snapshot = await getDoc(doc(db, 'job_queue', jobId));
+  if (!snapshot.exists()) return null;
+
+  const data = snapshot.data() as JobQueueDocument;
+  const scenes = data.story_adaptation_result?.adaptedScenes;
+  if (!Array.isArray(scenes)) return null;
+
+  return {
+    scenes: scenes as unknown as AdaptedScene[],
+    capturedAtIso: data.completed_at || data.created_at || undefined,
+    persistResult: typeof data.persist_result === 'boolean' ? data.persist_result : undefined,
   };
 }

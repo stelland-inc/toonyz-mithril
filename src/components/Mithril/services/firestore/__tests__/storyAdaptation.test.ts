@@ -636,3 +636,48 @@ describe('saveStoryAdaptation — source split provenance (#764)', () => {
     expect(writtenPartDoc()).not.toHaveProperty('sourceSplitJobId');
   });
 });
+
+describe('saveStoryAdaptation — director sign-off (#733)', () => {
+  const reviewed = {
+    reviewedAt: { seconds: 99, nanoseconds: 0 } as unknown as StoryAdaptationDocument['reviewedAt'],
+    reviewedBy: { id: 'd-kim', name: 'Kim' },
+    reviewedJobId: 'job-1',
+  };
+
+  it('carries the sign-off across a director edit of the same draft', async () => {
+    existingDoc({ originalJobId: 'job-1', jobId: 'job-1', ...reviewed });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1' }));
+
+    // A setDoc *without* merge drops whatever the caller omitted, and no edit handler
+    // passes these three — without the carry-forward the first edit un-reviews the case.
+    expect(writtenPartDoc()).toMatchObject(reviewed);
+  });
+
+  it('clears the sign-off when a new draft is generated', async () => {
+    existingDoc({ originalJobId: 'job-1', jobId: 'job-1', ...reviewed });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-2' }));
+
+    const written = writtenPartDoc();
+    expect(written.reviewedAt).toBeUndefined();
+    expect(written.reviewedBy).toBeUndefined();
+    expect(written.reviewedJobId).toBeUndefined();
+  });
+
+  it('clears the sign-off on a JSON import, which has no draft to have reviewed', async () => {
+    existingDoc({ originalJobId: 'job-1', jobId: 'job-1', ...reviewed });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: undefined }));
+
+    expect(writtenPartDoc().reviewedJobId).toBeUndefined();
+  });
+
+  it('writes nothing when the document was never reviewed', async () => {
+    existingDoc({ originalJobId: 'job-1', jobId: 'job-1' });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1' }));
+
+    expect(writtenPartDoc().reviewedJobId).toBeUndefined();
+  });
+});

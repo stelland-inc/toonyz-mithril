@@ -530,6 +530,24 @@ export interface StoryAdaptationDocument {
   originalJobId?: string;
   originalCapturedAt?: Timestamp;
   /**
+   * Explicit director sign-off on this draft (epic #733).
+   *
+   * The first-pass rate counts scenes a director passed through untouched, which is only
+   * meaningful if a director looked. Without this field "no edit recorded" is
+   * indistinguishable from "nobody opened the stage", and the two were pooled — 153 of 157
+   * cases scored 100% because they had never been reviewed.
+   *
+   * Set by `markAdaptationReviewed`, never by a generation path. Cleared automatically when
+   * a new AI draft arrives: `reviewedJobId` pins the sign-off to the draft it was given for,
+   * so a regenerated adaptation starts unreviewed rather than inheriting approval of text
+   * nobody has seen.
+   */
+  reviewedAt?: Timestamp;
+  reviewedBy?: { id: string; name: string };
+  /** The `jobId` whose draft was signed off. A mismatch with the current `jobId` means the
+   *  sign-off is stale and the case counts as unreviewed. */
+  reviewedJobId?: string;
+  /**
    * The story split this adaptation was made from (#764). Without it the only link is
    * positional — `storySplits.parts[partIndex]` against `parts/part_{partIndex}` — and a
    * re-split with a different episode count (routine under `EPISODE_AUTO_SPLIT_ENABLED`)
