@@ -8,9 +8,16 @@ is documented to bridge them but live data holds UUIDs, not tokens, so it can't.
 project's glossary can: `token -> glossary name -> master`. See
 `resolve_characters_featured` / `_match_character`.
 
+**#836** asked which of a resolved character's facts are true at the moment a scene
+names them, built both recommended treatments, measured them, and pulled both. The
+record and the numbers live above `_strip_timeline_marker`; read it before
+attempting a third. What the module keeps from that work is the token's identity
+(`matchedToken`) and per-variant data (`tokenVariants`) -- inputs, not answers.
+
 **No caller yet.** `grep -r load_character_canon` / `grep -r resolve_characters_featured`
-must return this definition and its tests, nothing else. Prompts stay byte-identical
-until the injection issue (#829) reads them.
+must return this definition, its tests, and the `scripts/probe_*` / `scripts/case_check_*`
+measurement scripts -- nothing else. Prompts stay byte-identical until the injection
+issue (#829) reads them.
 
 Structurally the same shape as the #702/#703 Series Video Guide precedent
 (`app/workers/handlers/series_video_guide.py`): a plain async function, fail-open,
@@ -29,6 +36,7 @@ module, ask what a caller loses if your new read throws.
 
 import asyncio
 import logging
+import re
 from collections import Counter
 from typing import Any
 
@@ -112,11 +120,23 @@ async def _load_overrides(
     return {cid: data for cid, data in results if data is not None}
 
 
-async def _load_glossary_token_names(project_id: str) -> dict[str, str]:
-    """`C_ELISA_PRESENT` -> `엘리사`, from `projects/{id}/idConverter/data.glossary`.
+async def _load_glossary_tokens(project_id: str) -> dict[str, dict[str, Any]]:
+    """`C_ELISA_PRESENT` -> `{name, description, variantCount}`, from
+    `projects/{id}/idConverter/data.glossary`.
 
-    A glossary entry is `{name, type, variants: [{id, ...}]}`; `name` is the same
-    Korean name the master carries, so every variant id under it maps to that name.
+    A glossary entry is `{name, type, variants: [{id, description, ...}]}`; `name`
+    is the same Korean name the master carries, so every variant id under it maps
+    to that name (used for the token->master join, #834).
+
+    `description` and `variantCount` ride along as *data about the mismatch*, not
+    as a treatment for it: the pipeline has one token per character-per-timeline,
+    the canon store has one row per character, and `variantCount > 1` is what
+    marks a character whose master facts are not all true at every token naming
+    them. #836 measured two ways of acting on that and pulled both -- read the
+    NO-GO record above `_strip_timeline_marker` before building a third. Kept
+    because #829's payload selection and #830's validation both need to know a
+    scene named a non-primary variant, whatever they then do about it.
+
     Empty `project_id` is not a valid path segment (same guard as `_load_overrides`).
 
     **Guards its own read.** The token layer sits on top of master resolution, so
@@ -151,7 +171,7 @@ async def _load_glossary_token_names(project_id: str) -> dict[str, str]:
         return {}
 
     entries = (snapshot.to_dict() or {}).get("glossary") or []
-    tokens: dict[str, str] = {}
+    tokens: dict[str, dict[str, Any]] = {}
     for entry in entries:
         if not isinstance(entry, dict):
             continue
@@ -161,9 +181,16 @@ async def _load_glossary_token_names(project_id: str) -> dict[str, str]:
         name = str(entry.get("name") or "").strip()
         if not name:
             continue
-        for variant in entry.get("variants") or []:
-            if isinstance(variant, dict) and variant.get("id"):
-                tokens[str(variant["id"])] = name
+        variants = [v for v in (entry.get("variants") or []) if isinstance(v, dict) and v.get("id")]
+        for variant in variants:
+            tokens[str(variant["id"])] = {
+                "name": name,
+                "description": str(variant.get("description") or "").strip(),
+                # Every variant under this glossary name counts, including this
+                # one -- a name with one variant is single-timeline and #836's
+                # treatment must be a no-op for it.
+                "variantCount": len(variants),
+            }
     return tokens
 
 
@@ -217,6 +244,118 @@ def _match_character(
     return None, "unmatched-token" if raw in token_names else "no-glossary-entry"
 
 
+# ---------------------------------------------------------------------------
+# #836 -- which of a character's facts are true at this moment: MEASURED, NO-GO
+#
+# The mismatch is real. The canon store has one row per character; the pipeline
+# has one token per character-per-timeline (`C_ELISA_YOUNG` /
+# `C_ELISA_CRUEL_ADULT` / `C_ELISA_PRESENT` are all `C001`). Where a master needs
+# to distinguish timelines it does so inside the attribute label, in Korean prose
+# -- "성격(회귀 전 성인 시점, 회상)" -- a parenthetical, not a field.
+#
+# The issue's recommended treatment was A+C: inject the glossary variant's
+# description as scene-time context (A), and annotate marked facts with their
+# timeline (C). **Both were built, measured, and pulled**, per the issue's own
+# rule that the choice is settled by numbers rather than argument.
+#
+# `scripts/probe_timeline_variant_scope.py` (step 1, deterministic):
+#     multi-variant glossary characters       5/35
+#     timeline-marked fixedAttributes         12/76 (16%)
+#     scenes referencing non-primary variant  2/20   -> 4 (scene, character) pairs
+#
+# 2/20 scenes is too small for the violation-rate A/B the issue scoped, so
+# `scripts/case_check_timeline_treatment.py` scored all 4 affected pairs in both
+# arms with #827's judge (gemini-2.5-pro, 2026-09-02):
+#     0 of 4 cases cleared, 2 of 4 made worse.
+#
+# **A actively harms.** The variant description is glossary prose written to
+# disambiguate a token, not a canon fact. Injected into a canon block the judge
+# treats it as canon and it becomes *contradictable*: `C_LEON_TEEN`'s description
+# says he died amid his mother's 방관 (bystanding), the adapted scene renders that
+# beat with Elisa horrified and reaching out, and the judge scored a violation
+# that does not exist without A. A adds contradiction surface faster than context.
+#
+# **C is 1 hit, 1 miss.** On `C_LEON_TEEN` it removed exactly the false positive
+# #836 was filed for (untreated, the judge read `성격(회귀 전 성인 시점...)` as
+# "Leon is an adult" and flagged the scene for calling him a teenager; treated,
+# that violation is gone). On `C_ELISA_CRUEL_ADULT` it *created* one by making a
+# marked personality fact more salient. At n=2 marked-fact cases that is a coin
+# flip, and it was pulled rather than shipped unmeasured into the path #829 will
+# A/B -- the exact confound #836 exists to prevent, arriving from the other side.
+#
+# **What the measurement actually found.** 마력 상실 / 정령사 능력 drove 3 of the
+# 4 cases, carry no marker, and were identical in both arms. The bulk of the
+# wrong-timeline content in a prologue scene's block is not in marked labels at
+# all -- it is the post-regression `summary`, the `[17화]` episode deltas, and 17
+# post-regression `relationships` lines, none of which carry a parenthetical for
+# any parser to find. **That is a payload-selection problem (#829) or option D's
+# schema (`blocked:no-pd`), not something a label parser can reach.** #827's
+# finding 1 holds: violations are capability and status, not appearance and not
+# timeline.
+#
+# What survives here is the marker parser, because the probes import it and
+# because knowing 12/76 labels carry a timeline is a fact about the data worth
+# keeping. Nothing in the resolution path calls it. `tokenVariants` survives on
+# the loader for the same reason -- #829 and #830 both need per-variant data
+# regardless of what is done with it.
+# ---------------------------------------------------------------------------
+
+_TIMELINE_MARKER_RE = re.compile(r"\(([^()]+)\)\s*$")
+
+# Vocabulary, not grammar. A marker qualifies only if it names a time -- the
+# regression axis this series is built on (회귀), an explicit point of view
+# (시점 / 당시 / 시절), a direction on it (과거 / 현재 / 미래 / 이전 / 이후),
+# a flashback (회상), a numbered life (`첫 번째 생`), or an age (`26~32세`).
+# Deliberately excludes bare `전` / `후` / `세`, which collide with ordinary
+# Korean words inside non-timeline labels.
+#
+# The whitelist is why the pulled treatment was at least measuring the right
+# thing: on live `this-life` data 19 labels end in `(...)` and only 12 name a
+# time. The other 7 are grades, scopes, events and PD authoring notes --
+# `정치적 수완(고급)`, `리더십(부하 대우)`, `희생적 결단력(자신을 미끼로)`,
+# `유머/상상력(신규 발견)`, `감정 표현이 적은 성격(재확인)`, `결단력(신뢰 선언)`,
+# `감정(레온 생일 연회 중)`. `재확인` ("re-checked") is a note to the PD, not a
+# scope; treating it as one tells a reader a fact is conditional when it is not.
+_TIMELINE_MARKER_KEYWORDS = (
+    "회귀", "회상", "시점", "당시", "시절",
+    "과거", "현재", "미래", "이전", "이후",
+    "번째 생",
+)
+_AGE_MARKER_RE = re.compile(r"\d+\s*세")
+
+
+def _is_timeline_marker(marker: str) -> bool:
+    return bool(marker) and (
+        any(keyword in marker for keyword in _TIMELINE_MARKER_KEYWORDS)
+        or bool(_AGE_MARKER_RE.search(marker))
+    )
+
+
+def _strip_timeline_marker(text: str) -> tuple[str, str]:
+    """`"성격(회귀 전 성인 시점, 회상)"` -> `("성격", "회귀 전 성인 시점, 회상")`.
+
+    Only a *trailing* parenthetical counts, and only one that names a time --
+    `"정치적 수완(고급)"` comes back whole, marker `""`. This is a hand-authored
+    label, not a parser target: matching anywhere in the string risks catching an
+    incidental `(...)` inside a value, and matching every trailing `(...)` catches
+    the grade / scope / authoring-note parentheticals that outnumber timelines
+    7 to 12 in live data.
+
+    **Read-only measurement helper.** Used by
+    `scripts/probe_timeline_variant_scope.py` and
+    `scripts/case_check_timeline_treatment.py`. No resolution path calls it --
+    see the NO-GO record above before wiring it into one.
+    """
+    trimmed = text.strip()
+    match = _TIMELINE_MARKER_RE.search(trimmed)
+    if not match:
+        return trimmed, ""
+    marker = match.group(1).strip()
+    if not _is_timeline_marker(marker):
+        return trimmed, ""
+    return trimmed[: match.start()].strip(), marker
+
+
 def resolve_characters_featured(
     canon: dict[str, Any], featured: list[str] | None, log_prefix: str = ""
 ) -> list[dict[str, Any]]:
@@ -234,8 +373,14 @@ def resolve_characters_featured(
     same person and both resolve to `C001`. A scene naming two variants of one
     character would otherwise hand the consumer that character's canon twice, and
     #829 caps its block by `charactersFeatured` -- so the duplicate silently doubles
-    one character's share of the prompt. (Which of a character's facts are true at
-    that moment is a separate question, #836; this only stops the double.)
+    one character's share of the prompt.
+
+    Which of a character's *facts* are true at that moment is **not** answered here.
+    #836 measured its two candidate treatments and both were pulled (see the NO-GO
+    record above `_strip_timeline_marker`). `matchedToken` rides along on each
+    resolved entry so a consumer can see which variant the scene actually named --
+    that is the input any future treatment needs, and it is the honest amount of
+    the problem this module solves today.
     """
     characters = canon.get("characters") or {}
     token_names = canon.get("tokenNames") or {}
@@ -260,7 +405,11 @@ def resolve_characters_featured(
             duplicates += 1
             continue
         seen.add(character_id)
-        resolved.append(entry)
+        # `entry["prompt"]` is untouched and stays the payload a Stage 05 injector
+        # reads. The token and the reason it matched ride alongside so a consumer
+        # can tell `C_LEON_TEEN` from `C_LEON_YOUNG_CHILD` after the join has
+        # collapsed both to `C002`.
+        resolved.append({**entry, "matchedToken": str(raw), "matchReason": reason})
 
     total = sum(reasons.values())
     if total:
@@ -371,7 +520,8 @@ async def load_character_canon(
         if not masters:
             return None
         overrides = await _load_overrides(series_id, project_id, masters)
-        token_names = await _load_glossary_token_names(project_id)
+        glossary_tokens = await _load_glossary_tokens(project_id)
+        token_names = {token: info["name"] for token, info in glossary_tokens.items()}
 
         logger.info(
             "%s loaded character canon (series=%s, masters=%d, overrides=%d, glossary_tokens=%d)",
@@ -411,7 +561,12 @@ async def load_character_canon(
                 "prompt": resolve_character_prompt(master, override),
             }
 
-        return {"seriesId": series_id, "characters": characters, "tokenNames": token_names}
+        return {
+            "seriesId": series_id,
+            "characters": characters,
+            "tokenNames": token_names,
+            "tokenVariants": glossary_tokens,
+        }
     except Exception:
         logger.warning(
             "%s failed to load character canon for series %s; proceeding without it",

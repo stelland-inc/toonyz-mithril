@@ -533,3 +533,53 @@ def test_entries_without_a_character_id_are_not_collapsed_into_one() -> None:
     }
     resolved = cc.resolve_characters_featured(canon, ["Elisa", "Leon"])
     assert [r["characterName"] for r in resolved] == ["Elisa", "Leon"]
+
+
+# ---------------------------------------------------------------------------
+# #836 -- timeline variants: scene-time context (A) + marked-fact annotation (C)
+# ---------------------------------------------------------------------------
+
+
+def test_strip_timeline_marker_splits_trailing_parenthetical() -> None:
+    assert cc._strip_timeline_marker("성격(회귀 전 성인 시점, 회상)") == (
+        "성격", "회귀 전 성인 시점, 회상",
+    )
+
+
+def test_strip_timeline_marker_leaves_unmarked_text_alone() -> None:
+    assert cc._strip_timeline_marker("hair color") == ("hair color", "")
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "정치적 수완(고급)",            # a grade
+        "리더십(부하 대우)",            # a scope
+        "희생적 결단력(자신을 미끼로)",  # a manner
+        "유머/상상력(신규 발견)",        # a PD authoring note
+        "감정 표현이 적은 성격(재확인)",  # a PD authoring note
+        "결단력(신뢰 선언)",            # an event
+    ],
+)
+def test_strip_timeline_marker_ignores_parentheticals_that_are_not_times(label: str) -> None:
+    """19 of 59 live `this-life` labels end in `(...)`; only 11 name a time. The
+    other 8 are grades, scopes and notes-to-self, and prefixing a fact with
+    `[재확인]` tells the model it is conditional on a scope that is not one."""
+    assert cc._strip_timeline_marker(label) == (label, "")
+
+
+@pytest.mark.parametrize(
+    "label,expected_marker",
+    [
+        ("성격(회귀 전 성인 시점, 회상)", "회귀 전 성인 시점, 회상"),
+        ("가치관 변화(회귀 후)", "회귀 후"),
+        ("얼굴형(회귀 후 현재 시점)", "회귀 후 현재 시점"),
+        ("성격(회귀 전, 26~32세 시점 회상)", "회귀 전, 26~32세 시점 회상"),
+        ("모습(첫 번째 생)", "첫 번째 생"),
+        ("키(19세)", "19세"),  # an age alone is a time; bare `세` is not
+    ],
+)
+def test_strip_timeline_marker_accepts_real_timeline_phrasings(
+    label: str, expected_marker: str
+) -> None:
+    assert cc._strip_timeline_marker(label)[1] == expected_marker

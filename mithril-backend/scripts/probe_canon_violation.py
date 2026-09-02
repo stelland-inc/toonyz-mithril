@@ -60,6 +60,7 @@ from app.workers.handlers.character_canon import (  # noqa: E402
     _load_masters,
     _load_overrides,
     _master_fixed_attributes,
+    _strip_timeline_marker,
 )
 
 # The categories the issue asks for by name: "violation rate per category (appearance,
@@ -208,12 +209,29 @@ def _canon_fact_count(canon: dict) -> int:
     )
 
 
-def _attr_line(attribute: dict) -> str:
+def _attr_line(attribute: dict, annotate_timeline: bool = False) -> str:
+    """`annotate_timeline` is #836's treatment C, off by default.
+
+    Off, this is byte-for-byte what it was before #836 -- #827's two arms must not
+    move because a third arm was added. On, a trailing timeline parenthetical is
+    lifted out of the label into a `[marker]` prefix, using
+    `character_canon._strip_timeline_marker` rather than a second regex, so the
+    arm measures the treatment that actually ships instead of a lookalike.
+    """
     category = str(attribute.get("category") or "").strip()
     name = str(attribute.get("attributeName") or attribute.get("attribute_name") or "").strip()
     value = str(attribute.get("value") or "").strip()
     episode = str(attribute.get("episodeLabel") or attribute.get("episode_label") or "").strip()
+
+    marker = ""
+    if annotate_timeline:
+        category, category_marker = _strip_timeline_marker(category)
+        name, attribute_marker = _strip_timeline_marker(name)
+        marker = category_marker or attribute_marker
+
     label = " / ".join(p for p in (category, name) if p and p != category) or category or name
+    if marker:
+        label = f"[{marker}] {label}" if label else f"[{marker}]"
     line = f"{label}: {value}" if label and value else (value or label)
     return f"[{episode}] {line}" if episode else line
 
@@ -228,20 +246,39 @@ def _rel_line(relationship: dict) -> str:
     return f"{head}: {description}" if description else head
 
 
-def render_canon(canon: dict, display_name: str) -> str:
-    """Sectioned so the judge's category labels have something to point at."""
+def render_canon(canon: dict, display_name: str, timeline_variant: dict | None = None) -> str:
+    """Sectioned so the judge's category labels have something to point at.
+
+    `timeline_variant` is #836's A+C treatment, and passing it is the *only*
+    difference between the untreated and treated arms -- same function, same
+    section order, same everything else. A separate renderer for the treated arm
+    would have confounded the treatment with its formatting, which is the one
+    thing an A/B of a prompt change cannot afford.
+
+    Pass it only for a token whose glossary name carries more than one variant.
+    That mirrors the shipping gate in
+    `character_canon.render_character_scene_prompt`: a single-variant token names
+    exactly one timeline, so there is nothing for the treatment to disambiguate
+    and both arms must be identical.
+    """
     blocks: list[str] = [f"Name: {display_name}"]
+    # A -- the variant's own description as scene-time context, above the facts it
+    # is meant to help the judge reconcile.
+    variant_description = str((timeline_variant or {}).get("description") or "").strip()
+    if variant_description:
+        blocks.append(f"Scene-time context: {variant_description}")
+    annotate = bool(timeline_variant)
     if canon["role"]:
         blocks.append(f"Role: {canon['role']}")
     if canon["summary"]:
         blocks.append(f"Summary: {canon['summary']}")
 
-    fixed = [_attr_line(a) for a in canon["fixedAttributes"]]
+    fixed = [_attr_line(a, annotate) for a in canon["fixedAttributes"]]
     fixed = [line for line in fixed if line]
     if fixed:
         blocks.append("Fixed attributes (appearance):\n" + "\n".join(f"- {v}" for v in fixed))
 
-    deltas = [_attr_line(a) for a in canon["episodeDeltas"]]
+    deltas = [_attr_line(a, annotate) for a in canon["episodeDeltas"]]
     deltas = [line for line in deltas if line]
     if deltas:
         blocks.append("Episode deltas (appearance at this episode):\n" + "\n".join(f"- {v}" for v in deltas))
