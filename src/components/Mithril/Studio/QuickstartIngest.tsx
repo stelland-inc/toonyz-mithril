@@ -546,7 +546,7 @@ function QuickstartIngestContent() {
                 <div className="w-6 h-6 rounded-full bg-[#619CD1]/15 flex items-center justify-center flex-shrink-0">
                   <CheckCircle2 className="text-[#619CD1]" size={13} />
                 </div>
-                <span className="text-[14px] font-semibold text-white">{t("mithril_quickstart_chat_assistant_label")}</span>
+                <span className="text-[14px] font-semibold text-white">Mithril</span>
               </div>
               <div className="px-5 py-4 flex flex-col gap-3">
                 <p className="text-[14px] text-white/80">{t("mithril_quickstart_chat_adaptation_intro")}</p>
@@ -587,13 +587,13 @@ function QuickstartIngestContent() {
                     onClick={() => setApprovalStep("settings")}
                     className="px-6 py-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white text-[13px] font-semibold transition-colors"
                   >
-                    {t("mithril_quickstart_chat_yes")}
+                    {t("mithril_quickstart_chat_proceed")}
                   </button>
                   <button
                     onClick={() => setApprovalStep("revising")}
                     className="px-6 py-2 rounded-lg border border-white/[0.14] text-white/60 hover:text-white hover:border-white/30 text-[13px] font-medium transition-colors"
                   >
-                    {t("mithril_quickstart_chat_no")}
+                    {t("mithril_quickstart_chat_revise")}
                   </button>
                 </div>
               </div>
@@ -613,7 +613,7 @@ function QuickstartIngestContent() {
                     onClick={handleRetryAdaptation}
                     className="px-6 py-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white text-[13px] font-semibold transition-colors"
                   >
-                    {t("mithril_quickstart_chat_retry")}
+                    {t("mithril_quickstart_chat_revise_submit")}
                   </button>
                   <button
                     onClick={() => setApprovalStep("question")}

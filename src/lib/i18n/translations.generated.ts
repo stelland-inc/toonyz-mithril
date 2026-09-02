@@ -2108,6 +2108,8 @@ export const TRANSLATIONS = {
   mithril_quickstart_chat_approve_question: { ko: "예시로 만든 각색이에요. 혹시 또 수정하고 싶으신 게 있으신가요? 있다면 아래에 편하게 말씀해주세요.", en: "This is a mock adaptation. Is there anything else you'd like to change? Just type it below." },
   mithril_quickstart_chat_feedback_placeholder: { ko: "수정하고 싶은 내용을 입력해주세요...", en: "Type what you'd like to change..." },
   mithril_quickstart_chat_proceed: { ko: "네, 이대로 진행할게요", en: "Yes, let's proceed" },
+  mithril_quickstart_chat_revise: { ko: "수정하고 싶어요", en: "I'd like to change something" },
+  mithril_quickstart_chat_revise_submit: { ko: "다시 각색하기", en: "Re-adapt" },
   mithril_quickstart_missing_text_title: { ko: "원고를 찾을 수 없어요", en: "We couldn't find your manuscript" },
   mithril_quickstart_missing_text_body: { ko: "브라우저 저장소에서 원본 텍스트를 불러오지 못했습니다. 홈으로 돌아가 다시 시도해주세요.", en: "We couldn't load your original text from browser storage. Please go back home and try again." },
   mithril_quickstart_chat_adaptation_intro: { ko: "스토리를 이렇게 각색했어요.", en: "Here's how I adapted your story." },
