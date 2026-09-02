@@ -14,10 +14,12 @@ record and the numbers live above `_strip_timeline_marker`; read it before
 attempting a third. What the module keeps from that work is the token's identity
 (`matchedToken`) and per-variant data (`tokenVariants`) -- inputs, not answers.
 
-**No caller yet.** `grep -r load_character_canon` / `grep -r resolve_characters_featured`
-must return this definition, its tests, and the `scripts/probe_*` / `scripts/case_check_*`
-measurement scripts -- nothing else. Prompts stay byte-identical until the injection
-issue (#829) reads them.
+**One caller.** #829 added it: `story_adaptation_generation.py:785` builds the
+canon block into Stage 05's `global_constraints_line`. `grep -r load_character_canon`
+/ `grep -r resolve_characters_featured` must return this definition, that call, its
+tests, and the `scripts/probe_*` / `scripts/case_check_*` measurement scripts --
+nothing else. Prompts stay byte-identical whenever `character_canon_enabled` is off,
+which is the default.
 
 Structurally the same shape as the #702/#703 Series Video Guide precedent
 (`app/workers/handlers/series_video_guide.py`): a plain async function, fail-open,

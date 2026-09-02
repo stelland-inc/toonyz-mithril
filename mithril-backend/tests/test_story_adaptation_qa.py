@@ -190,6 +190,36 @@ def test_build_report_clean_pass() -> None:
     assert all(item["status"] in ("pass", "not_applicable") for item in report["items"])
 
 
+def test_warn_does_not_move_overall_pass() -> None:
+    """#830: `warn` is flag-don't-block, so the rollup must treat it as passing.
+
+    No evaluator emits `warn` yet -- the canon-consistency one that will is blocked on
+    a PD-defined threshold. The rollup is written and tested first so that evaluator
+    lands as a pure add, and so a later `!= "fail"` rewrite of the allowlist has a
+    test to break.
+    """
+    import app.core.story_adaptation_qa as qa
+
+    def _warn(_scenes: list[dict]) -> qa.QARubricItem:
+        return qa.QARubricItem(item="scene_tier", label="Scene tier", status="warn")
+
+    def _fail(_scenes: list[dict]) -> qa.QARubricItem:
+        return qa.QARubricItem(item="scene_tier", label="Scene tier", status="fail")
+
+    original = qa.evaluate_scene_tier_qa
+    try:
+        qa.evaluate_scene_tier_qa = _warn
+        report = qa.build_story_adaptation_qa_report("job-warn", [_clean_scene()])
+        assert report["overall_pass"] is True
+        assert any(i["status"] == "warn" for i in report["items"])
+
+        # The same item as `fail` must block, or `warn` is not a distinct state.
+        qa.evaluate_scene_tier_qa = _fail
+        assert qa.build_story_adaptation_qa_report("job-fail", [_clean_scene()])["overall_pass"] is False
+    finally:
+        qa.evaluate_scene_tier_qa = original
+
+
 def test_build_report_never_raises_on_malformed_input() -> None:
     report = build_story_adaptation_qa_report("job-2", [{"clips": "not-a-list"}])
     assert isinstance(report, dict)

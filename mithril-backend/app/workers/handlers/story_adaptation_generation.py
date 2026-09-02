@@ -1033,9 +1033,13 @@ async def process_story_adaptation(
             )
             qa_items = qa_report.get("items", [])
             failed_items = [i["item"] for i in qa_items if i.get("status") == "fail"]
+            # Warns are logged separately because they do not move `overall_pass`
+            # (#830): a warn-only evaluator that nothing surfaces is dead weight, and
+            # this line is the only place a Stage 05 rubric result is observable.
+            warned_items = [i["item"] for i in qa_items if i.get("status") == "warn"]
             logger.info(
-                "[STORY-ADAPTATION] %s - QA harness: overall_pass=%s failed_items=%s",
-                job_id, qa_report.get("overall_pass"), failed_items,
+                "[STORY-ADAPTATION] %s - QA harness: overall_pass=%s failed_items=%s warned_items=%s",
+                job_id, qa_report.get("overall_pass"), failed_items, warned_items,
             )
 
             # Targeted per-unit reroll (#664). No-op while REROLL_RULES is empty

@@ -27,7 +27,20 @@ from app.core.camera_choreography import CORE_TIER, evaluate_camera_distribution
 from app.core.clip_duration import SEEDANCE_DURATIONS, snap_to_grid
 from app.prompts.story_adaptation import STORY_ADAPTATION_SCHEMA
 
-QAStatus = Literal["pass", "fail", "not_applicable"]
+# `warn` is "flag it, do not block on it" (#830, the separable half). It exists so a
+# new evaluator can follow the house pattern -- warn-only first, promote to blocking
+# once its threshold is calibrated on real jobs -- which `pass`/`fail` alone cannot
+# express: `fail` flips `overall_pass` for the whole job on day one, and `pass` says
+# nothing. `episode_splitting.py:36` widened its own copy of this alias first, for the
+# same reason; this matches it.
+#
+# **`QAStatus` is per-module, not shared.** Seven `app/core/*_qa.py` modules each
+# declare their own alias and their own `QARubricItem`, and nothing imports across
+# them, so widening here changes nothing outside this file. #830 describes this as
+# "the one breaking-shaped change in the slice" -- that was written from the type's
+# name rather than its imports. Widen the others when they have a warn to emit, not
+# preemptively.
+QAStatus = Literal["pass", "warn", "fail", "not_applicable"]
 
 
 @dataclass
@@ -461,7 +474,10 @@ def build_story_adaptation_qa_report(
         evaluate_language_match_qa(scenes),
     ]
 
-    overall_pass = all(item.status in ("pass", "not_applicable") for item in items)
+    # Allowlist rather than `!= "fail"` (which is what `episode_splitting.py:628`
+    # uses): a fifth status added later defaults to blocking and gets noticed, instead
+    # of defaulting to passing and going silent.
+    overall_pass = all(item.status in ("pass", "warn", "not_applicable") for item in items)
 
     report = StoryAdaptationQAReport(
         job_id=job_id,
