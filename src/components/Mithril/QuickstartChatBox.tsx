@@ -20,6 +20,7 @@ import { useGuidedStoryboard } from "./Studio/hooks/useGuidedStoryboard";
 import { useGuidedPropBgDesign } from "./Studio/hooks/useGuidedPropBgDesign";
 import { useGuidedFrames } from "./Studio/hooks/useGuidedFrames";
 import { GUIDED_STYLES, GUIDED_STYLE_ORDER, type GuidedStyleId } from "./Studio/styleConfig";
+import { seedMockLaterStages } from "./Studio/seedMockLaterStages";
 import { savePipelineSettings } from "./services/firestore/pipelineSettings";
 import { updateProject } from "./services/firestore/projects";
 import { ASPECT_RATIOS } from "./VideoGenerator/types";
@@ -525,7 +526,7 @@ function QuickstartChatBoxContent() {
         {t("id_converter_title")}
       </h1>
       <p className="text-[15px] md:text-[16px] text-white/50 mb-8 max-w-2xl mx-auto">
-        {t("id_converter_subtitle")} {t("mithril_stage_story_adaptation_desc")}
+        {t("id_converter_subtitle")}
       </p>
 
       <div className="border border-white/[0.14] rounded-2xl bg-[#0E0E0E]/90 backdrop-blur-xl overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.55)] text-left">
@@ -664,7 +665,18 @@ function QuickstartChatBoxContent() {
                     <div className="flex flex-col sm:flex-row gap-2.5">
                       <button
                         type="button"
-                        onClick={() => setMode("character-setup")}
+                        onClick={() => {
+                          setMode("character-setup");
+                          // Dev-only: fills stages 4-8 (storyboard/props/backgrounds/
+                          // image-gen/video-gen) with fixture data in the background so
+                          // the stepper is explorable right away. No-op unless
+                          // NEXT_PUBLIC_MITHRIL_MOCK_PIPELINE=true (see seedMockLaterStages.ts).
+                          if (currentProjectId) {
+                            void seedMockLaterStages(currentProjectId).catch((err) => {
+                              console.error("Mock later-stage seeding failed:", err);
+                            });
+                          }
+                        }}
                         className="group flex-1 rounded-xl border border-white/[0.14] hover:border-[#619CD1]/60 bg-white/[0.02] hover:bg-[#619CD1]/[0.06] transition-colors duration-150 overflow-hidden flex flex-col text-left"
                       >
                         <div className="w-full aspect-[16/9] bg-black/40 overflow-hidden">
