@@ -25,7 +25,10 @@ class _FakeDocRef:
         return _FakeSnapshot(self._doc_id, self._data)
 
     def collection(self, name: str) -> "_FakeCollection":
-        return self._subcollections[name]
+        # Firestore subcollections exist independently of the parent document, so a
+        # doc absent from the fixture still has a (empty) subcollection rather than
+        # raising -- mirrors a project with no idConverter data.
+        return self._subcollections.get(name, _FakeCollection({}))
 
 
 class _FakeCollection:
@@ -48,11 +51,15 @@ class _FakeCollection:
 
 
 class _FakeDb:
-    def __init__(self, characters: _FakeCollection) -> None:
+    def __init__(self, characters: _FakeCollection, glossary_docs: dict[str, _FakeDocRef]) -> None:
         self._series_doc = _FakeDocRef("series", None, {"characters": characters})
+        self._projects_root = _FakeCollection(glossary_docs)
 
     def collection(self, name: str) -> "_FakeCollection":
-        assert name == "characterMasters"
+        assert name in ("characterMasters", "projects")
+
+        if name == "projects":
+            return self._projects_root
 
         class _Root:
             def __init__(self, series_doc: _FakeDocRef) -> None:
@@ -64,8 +71,16 @@ class _FakeDb:
         return _Root(self._series_doc)
 
 
-def _build_db(masters: dict[str, dict], overrides: dict[str, dict[str, dict]]) -> _FakeDb:
-    """`overrides` maps character_id -> {project_id: attribute_dict}."""
+def _build_db(
+    masters: dict[str, dict],
+    overrides: dict[str, dict[str, dict]],
+    glossary: dict[str, list[dict]] | None = None,
+) -> _FakeDb:
+    """`overrides` maps character_id -> {project_id: attribute_dict}.
+
+    `glossary` maps project_id -> the `glossary` list stored at
+    `projects/{id}/idConverter/data`.
+    """
     character_docs: dict[str, _FakeDocRef] = {}
     for character_id, master_data in masters.items():
         override_docs = {
@@ -75,7 +90,16 @@ def _build_db(masters: dict[str, dict], overrides: dict[str, dict[str, dict]]) -
         character_docs[character_id] = _FakeDocRef(
             character_id, master_data, {"episodeOverrides": _FakeCollection(override_docs)}
         )
-    return _FakeDb(_FakeCollection(character_docs))
+
+    project_docs: dict[str, _FakeDocRef] = {}
+    for project_id, glossary_entries in (glossary or {}).items():
+        id_converter_data = _FakeDocRef("data", {"glossary": glossary_entries})
+        id_converter_collection = _FakeCollection({"data": id_converter_data})
+        project_docs[project_id] = _FakeDocRef(
+            project_id, {}, {"idConverter": id_converter_collection}
+        )
+
+    return _FakeDb(_FakeCollection(character_docs), project_docs)
 
 
 # ---------------------------------------------------------------------------
@@ -289,3 +313,223 @@ def test_resolve_character_prompt_omits_empty_sections() -> None:
     master = {"id": "LEON_PRESENT", "name": "Leon"}
     assert cc.resolve_character_prompt(master, None) == "Character: LEON_PRESENT / Leon"
     assert cc.resolve_character_prompt(master, {}) == "Character: LEON_PRESENT / Leon"
+
+
+# ---------------------------------------------------------------------------
+# resolve_characters_featured -- token -> glossary name -> master join (#834)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_resolves_glossary_token_to_master_by_exact_name(monkeypatch) -> None:
+    monkeypatch.setattr(cc.settings, "character_canon_enabled", True)
+    masters = {"C001": {"id": "C001", "name": "엘리사"}}
+    glossary = {
+        "project-1": [
+            {
+                "name": "엘리사",
+                "type": "CHARACTER",
+                "variants": [{"id": "C_ELISA_PRESENT"}, {"id": "C_ELISA_CRUEL_ADULT"}],
+            }
+        ]
+    }
+    monkeypatch.setattr(cc, "get_db", lambda: _build_db(masters, {}, glossary))
+
+    canon = await cc.load_character_canon("series-1", "project-1", "[TEST]")
+    assert canon["tokenNames"] == {
+        "C_ELISA_PRESENT": "엘리사",
+        "C_ELISA_CRUEL_ADULT": "엘리사",
+    }
+
+    # Both variants are the same person, so both resolve to C001 — and the pair
+    # collapses to a single entry (`test_two_variants_of_one_character_resolve_once`).
+    # Asserted one token at a time here so this test covers the *join*, not the dedup.
+    for token in ("C_ELISA_PRESENT", "C_ELISA_CRUEL_ADULT"):
+        assert [r["characterId"] for r in cc.resolve_characters_featured(canon, [token])] == ["C001"]
+
+
+@pytest.mark.asyncio
+async def test_resolves_glossary_token_by_containment_when_master_has_surname(monkeypatch) -> None:
+    monkeypatch.setattr(cc.settings, "character_canon_enabled", True)
+    masters = {"C001": {"id": "C001", "name": "엘리사 오베른"}}
+    glossary = {"project-1": [{"name": "엘리사", "type": "CHARACTER", "variants": [{"id": "C_ELISA_PRESENT"}]}]}
+    monkeypatch.setattr(cc, "get_db", lambda: _build_db(masters, {}, glossary))
+
+    canon = await cc.load_character_canon("series-1", "project-1", "[TEST]")
+    resolved = cc.resolve_characters_featured(canon, ["C_ELISA_PRESENT"])
+    assert [r["characterId"] for r in resolved] == ["C001"]
+
+
+@pytest.mark.asyncio
+async def test_ambiguous_containment_match_is_refused_not_resolved(monkeypatch) -> None:
+    monkeypatch.setattr(cc.settings, "character_canon_enabled", True)
+    masters = {
+        "C001": {"id": "C001", "name": "엘리사 오베른"},
+        "C002": {"id": "C002", "name": "엘리사 카이든"},
+    }
+    glossary = {"project-1": [{"name": "엘리사", "type": "CHARACTER", "variants": [{"id": "C_ELISA_X"}]}]}
+    monkeypatch.setattr(cc, "get_db", lambda: _build_db(masters, {}, glossary))
+
+    canon = await cc.load_character_canon("series-1", "project-1", "[TEST]")
+    resolved = cc.resolve_characters_featured(canon, ["C_ELISA_X"])
+    assert resolved == []
+
+
+@pytest.mark.asyncio
+async def test_no_glossary_falls_back_to_master_only_without_raising(monkeypatch) -> None:
+    monkeypatch.setattr(cc.settings, "character_canon_enabled", True)
+    masters = {"C001": {"id": "C001", "name": "엘리사"}}
+    monkeypatch.setattr(cc, "get_db", lambda: _build_db(masters, {}))
+
+    canon = await cc.load_character_canon("series-1", "project-1", "[TEST]")
+    assert canon["tokenNames"] == {}
+    # A plain name (no glossary token layer) still resolves directly.
+    resolved = cc.resolve_characters_featured(canon, ["엘리사"])
+    assert [r["characterId"] for r in resolved] == ["C001"]
+
+
+def test_resolve_characters_featured_drops_empty_and_unmatched_entries() -> None:
+    canon = {
+        "characters": {"C001": {"characterId": "C001", "characterName": "Leon", "aliases": []}},
+        "tokenNames": {},
+    }
+    resolved = cc.resolve_characters_featured(canon, ["", "Nobody", "Leon"])
+    assert [r["characterId"] for r in resolved] == ["C001"]
+
+
+# ---------------------------------------------------------------------------
+# Regression: one bad layer must not cost all canon
+#
+# The outer `except` in `load_character_canon` is for the master read. Each of the
+# three tests below drives a layer *above* it into failure and asserts the loader
+# still returns the masters. All three would have returned None before the fix, and
+# `a287ad05` had already shipped this same failure once for an empty project_id.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_null_attributes_on_an_override_does_not_drop_all_canon(monkeypatch) -> None:
+    """`attributes: null` is a present-but-empty field, not an absent one.
+
+    `.get("attributes", [])` returns None for it, iterating None raises, the outer
+    handler swallows it, and one null field costs every character's canon.
+    """
+    monkeypatch.setattr(cc.settings, "character_canon_enabled", True)
+    masters = {"C001": {"id": "C001", "name": "Elisa", "role": "lead"}}
+    db = _build_db(masters, {"C001": {"project-1": {"value": "placeholder"}}})
+    override_doc = (
+        db._series_doc._subcollections["characters"]
+        ._docs["C001"]
+        ._subcollections["episodeOverrides"]
+        ._docs["project-1"]
+    )
+    override_doc._data = {"attributes": None}
+    monkeypatch.setattr(cc, "get_db", lambda: db)
+
+    canon = await cc.load_character_canon("series-1", "project-1", "[TEST]")
+
+    assert canon is not None, "a null attributes field dropped all canon"
+    assert canon["characters"]["C001"]["episodeDeltas"] == []
+    assert canon["characters"]["C001"]["role"] == "lead"
+
+
+@pytest.mark.asyncio
+async def test_glossary_read_error_degrades_to_master_only(monkeypatch) -> None:
+    """The token layer is an enhancement; losing it must not lose the masters.
+
+    Without the glossary a plain name still resolves — which is the whole point of
+    degrading rather than failing.
+    """
+    monkeypatch.setattr(cc.settings, "character_canon_enabled", True)
+    masters = {"C001": {"id": "C001", "name": "Elisa"}}
+    db = _build_db(masters, {})
+
+    class _UnreachableProjects:
+        def document(self, *args):
+            return self
+
+        def collection(self, *args):
+            return self
+
+        async def get(self):
+            raise RuntimeError("firestore unavailable")
+
+    real_collection = db.collection
+
+    def _collection(name: str):
+        return _UnreachableProjects() if name == "projects" else real_collection(name)
+
+    monkeypatch.setattr(db, "collection", _collection)
+    monkeypatch.setattr(cc, "get_db", lambda: db)
+
+    canon = await cc.load_character_canon("series-1", "project-1", "[TEST]")
+
+    assert canon is not None, "an unreachable glossary dropped all canon"
+    assert canon["tokenNames"] == {}
+    assert [r["characterId"] for r in cc.resolve_characters_featured(canon, ["Elisa"])] == ["C001"]
+
+
+@pytest.mark.asyncio
+async def test_two_variants_of_one_character_resolve_once(monkeypatch) -> None:
+    """token -> master is many-to-one by design: both Elisa variants are `C001`.
+
+    Undeduplicated, a scene naming both hands the consumer that character's canon
+    twice, and #829 caps its block by `charactersFeatured` — so the duplicate
+    silently doubles one character's share of the prompt.
+    """
+    monkeypatch.setattr(cc.settings, "character_canon_enabled", True)
+    masters = {
+        "C001": {"id": "C001", "name": "엘리사"},
+        "C002": {"id": "C002", "name": "레온"},
+    }
+    glossary = {
+        "project-1": [
+            {
+                "name": "엘리사",
+                "type": "CHARACTER",
+                "variants": [{"id": "C_ELISA_PRESENT"}, {"id": "C_ELISA_FIRST_LIFE"}],
+            },
+            {"name": "레온", "type": "CHARACTER", "variants": [{"id": "C_LEON_TEEN"}]},
+        ]
+    }
+    monkeypatch.setattr(cc, "get_db", lambda: _build_db(masters, {}, glossary))
+
+    canon = await cc.load_character_canon("series-1", "project-1", "[TEST]")
+    resolved = cc.resolve_characters_featured(
+        canon, ["C_ELISA_PRESENT", "C_LEON_TEEN", "C_ELISA_FIRST_LIFE"]
+    )
+
+    # First mention wins, and the other characters keep their order.
+    assert [r["characterId"] for r in resolved] == ["C001", "C002"]
+
+
+def test_dedup_does_not_understate_the_logged_join_coverage(monkeypatch, caplog) -> None:
+    """A duplicate is already counted once as exact/partial in the coverage
+    denominator. Counting it again there would report 2/3 for a scene where every
+    mention resolved."""
+    canon = {
+        "characters": {"C001": {"characterId": "C001", "characterName": "Elisa", "aliases": []}},
+        "tokenNames": {"C_ELISA_PRESENT": "Elisa", "C_ELISA_FIRST_LIFE": "Elisa"},
+    }
+    with caplog.at_level("INFO"):
+        resolved = cc.resolve_characters_featured(
+            canon, ["C_ELISA_PRESENT", "C_ELISA_FIRST_LIFE"], "[TEST]"
+        )
+
+    assert [r["characterId"] for r in resolved] == ["C001"]
+    assert "2/2 charactersFeatured resolved (100%)" in caplog.text
+    assert "duplicate=1" in caplog.text
+
+
+def test_entries_without_a_character_id_are_not_collapsed_into_one() -> None:
+    """Dedup keys on `characterId`; a malformed entry missing it must degrade to
+    'not deduplicated' rather than swallowing every such entry after the first."""
+    canon = {
+        "characters": {
+            "a": {"characterName": "Elisa", "aliases": []},
+            "b": {"characterName": "Leon", "aliases": []},
+        },
+        "tokenNames": {},
+    }
+    resolved = cc.resolve_characters_featured(canon, ["Elisa", "Leon"])
+    assert [r["characterName"] for r in resolved] == ["Elisa", "Leon"]

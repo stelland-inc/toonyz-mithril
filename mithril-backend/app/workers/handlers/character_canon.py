@@ -1,17 +1,35 @@
 """Character canon loader (#828, Gap 3 canon slice 2/5): series master +
 episode override resolution for Stage 05 story adaptation.
 
-**No caller yet.** This issue adds only the loader — `grep -r load_character_canon`
-must return this definition and its tests, nothing else. Prompts stay
-byte-identical until the injection issue (3/5) reads `load_character_canon`.
+**#834** adds the token join: Stage 05 names characters by IdConverter glossary
+variant id (`C_ELISA_PRESENT`) and `characterMasters` is keyed by master id with a
+Korean display name (`C001` / `엘리사 오베른`). `MasterCharacterDocument.canonicalIds`
+is documented to bridge them but live data holds UUIDs, not tokens, so it can't. The
+project's glossary can: `token -> glossary name -> master`. See
+`resolve_characters_featured` / `_match_character`.
+
+**No caller yet.** `grep -r load_character_canon` / `grep -r resolve_characters_featured`
+must return this definition and its tests, nothing else. Prompts stay byte-identical
+until the injection issue (#829) reads them.
 
 Structurally the same shape as the #702/#703 Series Video Guide precedent
 (`app/workers/handlers/series_video_guide.py`): a plain async function, fail-open,
 gated, one Firestore read path, no Taskiq task of its own.
+
+**Fail-open rule, learned three times over.** `load_character_canon`'s outer
+`except` exists for the *master* read: no masters means no canon, and returning
+None is right. Every layer added on top -- episode overrides, the glossary token
+map, anything next -- must guard its own read and degrade to "that layer is
+missing", because reaching the outer handler instead turns one null field or one
+unreachable collection into *all canon dropped*, silently. That failure has
+already been shipped once (`a287ad05`, an empty `project_id` taking the master
+data down with it) and re-introduced twice more in #834. When adding to this
+module, ask what a caller loses if your new read throws.
 """
 
 import asyncio
 import logging
+from collections import Counter
 from typing import Any
 
 from app.config import get_settings
@@ -92,6 +110,169 @@ async def _load_overrides(
 
     results = await asyncio.gather(*(_fetch(cid) for cid in character_ids))
     return {cid: data for cid, data in results if data is not None}
+
+
+async def _load_glossary_token_names(project_id: str) -> dict[str, str]:
+    """`C_ELISA_PRESENT` -> `엘리사`, from `projects/{id}/idConverter/data.glossary`.
+
+    A glossary entry is `{name, type, variants: [{id, ...}]}`; `name` is the same
+    Korean name the master carries, so every variant id under it maps to that name.
+    Empty `project_id` is not a valid path segment (same guard as `_load_overrides`).
+
+    **Guards its own read.** The token layer sits on top of master resolution, so
+    its failure must cost only the token layer: without it, plain names still
+    resolve and the canon block is merely thinner. Left to the caller's outer
+    `except`, an unreachable Firestore here would drop the masters and overrides
+    too -- the third instance of the failure `a287ad05` fixed for an empty
+    `project_id`. Anything this loader adds on top of the master read gets its own
+    guard; the outer try is for the master read.
+    """
+    if not project_id:
+        return {}
+
+    try:
+        db = get_db()
+        snapshot = (
+            await db.collection("projects")
+            .document(project_id)
+            .collection("idConverter")
+            .document("data")
+            .get()
+        )
+    except Exception:
+        logger.warning(
+            "failed to read the IdConverter glossary for project %s; "
+            "resolving canon without the token layer",
+            project_id, exc_info=True,
+        )
+        return {}
+
+    if not snapshot.exists:
+        return {}
+
+    entries = (snapshot.to_dict() or {}).get("glossary") or []
+    tokens: dict[str, str] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        # Locations and props share the glossary; only characters join to canon.
+        if str(entry.get("type") or "").upper() not in ("", "CHARACTER"):
+            continue
+        name = str(entry.get("name") or "").strip()
+        if not name:
+            continue
+        for variant in entry.get("variants") or []:
+            if isinstance(variant, dict) and variant.get("id"):
+                tokens[str(variant["id"])] = name
+    return tokens
+
+
+def _norm(value: str) -> str:
+    return "".join(str(value or "").split()).lower()
+
+
+def _match_character(
+    featured: str, characters: dict[str, dict[str, Any]], token_names: dict[str, str]
+) -> tuple[dict[str, Any] | None, str]:
+    """(entry, reason) for one `charactersFeatured` value -- a glossary token or a
+    plain name.
+
+    Two hops: token -> glossary name (when the value is a token), then name ->
+    character. The name hop tolerates containment in either direction -- the
+    glossary says `엘리사`, the master says `엘리사 오베른`, neither side changes.
+    Containment must be **unique**: two characters matching one name is an
+    ambiguous join, and silently taking the first would attribute one character's
+    canon to another. Ambiguity is refused, not resolved (#834).
+    """
+    raw = str(featured or "").strip()
+    if not raw:
+        return None, "empty"
+
+    name = token_names.get(raw, raw)
+    needle = _norm(name)
+    if not needle:
+        return None, "empty"
+
+    for entry in characters.values():
+        candidates = (
+            entry.get("characterName"),
+            entry.get("characterId"),
+            *(entry.get("aliases") or []),
+        )
+        if any(candidate and _norm(candidate) == needle for candidate in candidates):
+            return entry, "exact"
+
+    partial = [
+        entry
+        for entry in characters.values()
+        if any(
+            candidate and (needle in _norm(candidate) or _norm(candidate) in needle)
+            for candidate in (entry.get("characterName"), *(entry.get("aliases") or []))
+        )
+    ]
+    if len(partial) == 1:
+        return partial[0], "partial"
+    if len(partial) > 1:
+        return None, "ambiguous"
+    return None, "unmatched-token" if raw in token_names else "no-glossary-entry"
+
+
+def resolve_characters_featured(
+    canon: dict[str, Any], featured: list[str] | None, log_prefix: str = ""
+) -> list[dict[str, Any]]:
+    """`charactersFeatured` (glossary tokens, or plain names) -> the matched canon
+    entries from a `load_character_canon` result.
+
+    Join coverage is logged, not swallowed: if most mentions stop resolving on some
+    series, whatever consumes canon is silently working on a biased slice of the
+    cast (#834). Unresolved entries (empty / ambiguous / no glossary match) are
+    dropped from the return value, not raised -- same fail-open discipline as the
+    loader, extended to per-character resolution.
+
+    **Deduplicated by `characterId`, first mention wins.** The token -> master join
+    is many-to-one on purpose: `C_ELISA_PRESENT` and `C_ELISA_CRUEL_ADULT` are the
+    same person and both resolve to `C001`. A scene naming two variants of one
+    character would otherwise hand the consumer that character's canon twice, and
+    #829 caps its block by `charactersFeatured` -- so the duplicate silently doubles
+    one character's share of the prompt. (Which of a character's facts are true at
+    that moment is a separate question, #836; this only stops the double.)
+    """
+    characters = canon.get("characters") or {}
+    token_names = canon.get("tokenNames") or {}
+    resolved: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    reasons: Counter = Counter()
+    # Counted apart from `reasons`, which holds one entry per input mention and is
+    # the denominator of the coverage percentage. A duplicate already counted as
+    # exact/partial there; adding it again would inflate the total and understate
+    # the join.
+    duplicates = 0
+    for raw in featured or []:
+        entry, reason = _match_character(str(raw), characters, token_names)
+        reasons[reason] += 1
+        if entry is None:
+            continue
+        # Fall back to identity when a caller-built entry carries no id, so a
+        # missing field degrades to "not deduplicated" rather than collapsing
+        # every such entry into one.
+        character_id = str(entry.get("characterId") or id(entry))
+        if character_id in seen:
+            duplicates += 1
+            continue
+        seen.add(character_id)
+        resolved.append(entry)
+
+    total = sum(reasons.values())
+    if total:
+        matched = reasons["exact"] + reasons["partial"]
+        detail = ", ".join(f"{key}={value}" for key, value in sorted(reasons.items()))
+        if duplicates:
+            detail += f", duplicate={duplicates}"
+        logger.info(
+            "%s canon join: %d/%d charactersFeatured resolved (%d%%) [%s]",
+            log_prefix, matched, total, round(matched / total * 100), detail,
+        )
+    return resolved
 
 
 def _join_label(category: str, attribute_name: str) -> str:
@@ -190,10 +371,11 @@ async def load_character_canon(
         if not masters:
             return None
         overrides = await _load_overrides(series_id, project_id, masters)
+        token_names = await _load_glossary_token_names(project_id)
 
         logger.info(
-            "%s loaded character canon (series=%s, masters=%d, overrides=%d)",
-            log_prefix, series_id, len(masters), len(overrides),
+            "%s loaded character canon (series=%s, masters=%d, overrides=%d, glossary_tokens=%d)",
+            log_prefix, series_id, len(masters), len(overrides), len(token_names),
         )
 
         characters: dict[str, dict[str, Any]] = {}
@@ -203,13 +385,33 @@ async def load_character_canon(
             character_id = master.get("id")
             if not character_id:
                 continue
+            override = overrides.get(character_id)
             characters[character_id] = {
                 "characterId": character_id,
                 "characterName": master.get("name", ""),
-                "prompt": resolve_character_prompt(master, overrides.get(character_id)),
+                # Structured facts alongside the prose `prompt` -- #829 selects by
+                # fact kind (appearance / role / relationship) and cannot do that
+                # against a rendered string (#834).
+                "aliases": [str(a) for a in (master.get("aliases") or []) if a],
+                "role": master.get("role", ""),
+                "summary": master.get("summary", ""),
+                "fixedAttributes": [
+                    a for a in _master_fixed_attributes(master) if isinstance(a, dict)
+                ],
+                # `or []`, not `.get(..., [])`: the default only fires when the key
+                # is absent, and a document with `attributes: null` would raise here
+                # -- caught by the outer except, costing *all* canon for one null
+                # field. Same reason `resolve_character_prompt` uses `or []`.
+                "episodeDeltas": [
+                    a for a in ((override or {}).get("attributes") or []) if isinstance(a, dict)
+                ],
+                "relationships": [
+                    r for r in (master.get("relationships") or []) if isinstance(r, dict)
+                ],
+                "prompt": resolve_character_prompt(master, override),
             }
 
-        return {"seriesId": series_id, "characters": characters}
+        return {"seriesId": series_id, "characters": characters, "tokenNames": token_names}
     except Exception:
         logger.warning(
             "%s failed to load character canon for series %s; proceeding without it",
