@@ -424,6 +424,100 @@ def resolve_characters_featured(
     return resolved
 
 
+def _mention_count(handle: str, text: str) -> int:
+    """How many times `handle` appears in `text` as a whole word.
+
+    Whole-word, because glossary tokens nest: a plain `in` test would count every
+    `C_ELISA_PRESENT` as a mention of `C_ELISA` on any series that carries both.
+    Korean names have no word boundary to anchor on, so they fall back to a plain
+    count -- over-counting a name that appears inside a longer name only affects
+    ordering, never membership.
+    """
+    if not handle or not text:
+        return 0
+    if re.fullmatch(r"[A-Za-z0-9_]+", handle):
+        return len(re.findall(rf"(?<![A-Za-z0-9_]){re.escape(handle)}(?![A-Za-z0-9_])", text))
+    return text.count(handle)
+
+
+def select_canon_for_text(
+    canon: dict[str, Any] | None,
+    source_text: str,
+    log_prefix: str = "",
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
+    """The canon entries for characters this part's text actually names (#829).
+
+    **This exists because `charactersFeatured` is not available where the canon
+    block is built.** #829 specifies capping the block by the part's
+    `charactersFeatured` "where that is available at prompt-build time" -- it is
+    not: `global_constraints_line` is assembled at
+    `story_adaptation_generation.py:747-754`, before `_build_prompt`, and
+    `charactersFeatured` is that call's *output*. The issue's fallback is the full
+    master list bounded by a count, which on `this-life` is 20 characters and
+    roughly 5k tokens of mostly-absent cast.
+
+    The source text answers it instead. Stage 05 reads a StorySplitter part, which
+    is post-IdConverter, so the text already carries the glossary tokens the model
+    later echoes back as `charactersFeatured`. Scanning for them is deterministic,
+    costs nothing, and reuses #834's join rather than adding a second one.
+
+    Ordered by mention count so `limit` truncates walk-ons rather than leads.
+    Falls back to plain-name matching when no token is found (an unconverted or
+    hand-pasted part), and returns `[]` when neither hits -- which renders an empty
+    block and leaves the prompt byte-identical to today.
+
+    `limit` defaults to the block's own `MAX_CANON_CHARACTERS` rather than a second
+    number here: the renderer caps too, and two constants that must agree are a
+    drift waiting to happen. Selecting past the render cap would also mislead the
+    log, which is the only place the cap is visible in production.
+    """
+    if not canon or not source_text:
+        return []
+
+    if limit is None:
+        from app.prompts.character_canon import MAX_CANON_CHARACTERS
+
+        limit = MAX_CANON_CHARACTERS
+
+    token_names = canon.get("tokenNames") or {}
+    counted = [
+        (token, _mention_count(token, source_text)) for token in token_names
+    ]
+    handles = [token for token, count in counted if count]
+
+    if not handles:
+        # No tokens in the text: either IdConverter never ran for this project or
+        # the part was pasted in raw. `_match_character` takes plain names too, so
+        # try those before giving up on the whole block.
+        counted = [
+            (str(entry.get("characterName") or ""), 0)
+            for entry in (canon.get("characters") or {}).values()
+        ]
+        counted = [
+            (name, _mention_count(name, source_text)) for name, _ in counted if name
+        ]
+        handles = [name for name, count in counted if count]
+
+    if not handles:
+        logger.info(
+            "%s canon selection: no character named in this part's text; canon block omitted",
+            log_prefix,
+        )
+        return []
+
+    by_count = {handle: count for handle, count in counted}
+    handles.sort(key=lambda handle: (-by_count[handle], handle))
+
+    resolved = resolve_characters_featured(canon, handles, log_prefix)
+    if len(resolved) > limit:
+        logger.info(
+            "%s canon selection: %d characters named, capped to %d",
+            log_prefix, len(resolved), limit,
+        )
+    return resolved[:limit]
+
+
 def _join_label(category: str, attribute_name: str) -> str:
     if not category:
         return attribute_name
