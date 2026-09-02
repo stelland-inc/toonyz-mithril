@@ -184,7 +184,11 @@ function QuickstartChatBoxContent() {
 
   // Once a project exists, the box stops accepting new compose input and
   // grows into a conversation thread instead — see the render below.
-  const locked = currentProjectId !== null;
+  // Deliberately its OWN state, not `currentProjectId !== null`: that context
+  // is app-global and can already hold a project from wherever the worker
+  // was before landing on this page, which would flash straight into the
+  // conversation view for a project this box never created.
+  const [locked, setLocked] = useState(false);
 
   const ingest = useGuidedIngest();
   const adaptation = useGuidedAdaptation();
@@ -290,6 +294,7 @@ function QuickstartChatBoxContent() {
       setSentMessages([text]);
       setStoryText("");
       setCurrentProject(project);
+      setLocked(true);
     } catch (err) {
       console.error("Failed to start quick project:", err);
       setSubmitError(t("mithril_home_error_project_create"));

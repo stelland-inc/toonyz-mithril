@@ -535,7 +535,7 @@ export const TRANSLATIONS = {
   upload_or_select_sample: { ko: "또는 샘플에서 선택", en: "Or select from samples" },
   mithril_stage1: { ko: "스토리 선택기", en: "Story Selector" },
   mithril_stage_id_converter: { ko: "ID 변환기", en: "ID Converter" },
-  id_converter_title: { ko: "스토리 각색 에이전트", en: "Story Adaptation Agent" },
+  id_converter_title: { ko: "스토리각색 AI 에이전트", en: "Story Adaptation Agent" },
   id_converter_subtitle: { ko: "원작을 캐릭터 ID가 포함된 영상 클립 단위 스크립트로 각색합니다", en: "Adapts the source into clip-sized scripts with character IDs" },
   mithril_stage2: { ko: "스토리 분할기", en: "Story Splitter" },
   mithril_stage3: { ko: "캐릭터 시트 생성기", en: "Character Sheet Generator" },
