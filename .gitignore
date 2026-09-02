@@ -76,3 +76,8 @@ public/samples/thumbnails.zip
 
 .probe
 outputs
+
+# Probe scratch output - written by mithril-backend/scripts/probe_*.py, never reviewed
+*_probe/
+pattern_sequence_ab/
+/results.json
