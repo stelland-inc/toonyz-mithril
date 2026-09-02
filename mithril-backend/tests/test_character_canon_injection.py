@@ -48,8 +48,31 @@ def test_constraints_line_is_empty_without_canon() -> None:
     assert cp._build_canon_constraints_line([_entry(summary="")]) == ""
 
 
+def test_a_summary_alone_does_not_earn_a_canon_entry() -> None:
+    """Live `this-life` carries placeholder rows whose summary records an *absence*
+    -- "one of the people Leon mentioned losing; the source gives no detail". That
+    is the importer noting missing coverage, not a fact, and injecting it tells the
+    model there is nothing to know about a character."""
+    placeholder = _entry(
+        characterId="C008", characterName="제니스", role="미상",
+        summary="레온이 잃었다고 언급한 인물 중 하나. 원문에 구체적인 정보가 없다.",
+        fixedAttributes=[], relationships=[],
+    )
+    assert cp.build_character_canon_block([placeholder]) == ""
+
+    # One edge is enough to make the character contradictable, and the summary
+    # then rides along as context for it.
+    with_edge = dict(placeholder, relationships=[
+        {"targetName": "레온", "relationshipType": "친구", "description": "어린 시절부터"},
+    ])
+    block = cp.build_character_canon_block([with_edge])
+    assert "제니스" in block and "원문에 구체적인 정보가 없다" in block
+
+
 def test_constraints_line_has_a_leading_newline_so_it_appends_cleanly() -> None:
-    line = cp._build_canon_constraints_line([_entry()])
+    line = cp._build_canon_constraints_line([
+        _entry(fixedAttributes=[{"category": "능력", "value": "정령사"}]),
+    ])
     assert line.startswith("\n")
     assert line[1:].startswith(cp.CANON_BLOCK_HEADER)
 

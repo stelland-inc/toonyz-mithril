@@ -149,20 +149,12 @@ def build_character_canon_entry(entry: dict[str, Any]) -> str:
     if not headline:
         return ""
 
-    lines = [f"- {headline}"]
-
-    summary = str(entry.get("summary") or "").strip()
-    if summary:
-        lines.append(f"  개요: {summary}")
-
     facts = [
         _fact_line(a)
         for a in entry.get("fixedAttributes") or []
         if isinstance(a, dict) and not _is_appearance_attribute(a)
     ]
     facts = [fact for fact in facts if fact]
-    if facts:
-        lines.append("  확정 사실: " + "; ".join(facts))
 
     relationships = [
         _relationship_line(r)
@@ -170,14 +162,27 @@ def build_character_canon_entry(entry: dict[str, Any]) -> str:
         if isinstance(r, dict)
     ]
     relationships = [rel for rel in relationships if rel]
+
+    # **A summary alone is not canon.** A character with no fixed attributes and no
+    # relationships has nothing a scene can contradict, and its `summary` is often
+    # a note about *source coverage* rather than a fact -- live `this-life` rows
+    # read "레온이 잃었다고 언급한 인물 중 하나. 원문에 구체적인 정보가 없다"
+    # ("one of the people Leon mentioned losing; the source gives no detail"). That
+    # is the xlsx importer recording an absence. Injected, it spends tokens telling
+    # the model there is nothing to know about a character, which cannot constrain
+    # anything and can only mislead. Requiring a fact or an edge drops the two
+    # placeholder rows this series carries.
+    if not facts and not relationships:
+        return ""
+
+    lines = [f"- {headline}"]
+    summary = str(entry.get("summary") or "").strip()
+    if summary:
+        lines.append(f"  개요: {summary}")
+    if facts:
+        lines.append("  확정 사실: " + "; ".join(facts))
     if relationships:
         lines.append("  관계: " + "; ".join(relationships))
-
-    # A headline with no facts, no summary and no relationships is a name and a
-    # role -- nothing a scene can contradict, and it would spend tokens telling
-    # the model a character exists, which the source text already did.
-    if len(lines) == 1:
-        return ""
     return "\n".join(lines)
 
 
