@@ -25,6 +25,11 @@ import type { CharacterLabelingProposal as CharacterLabelingJobProposal } from '
 
 const WRITE_BATCH_LIMIT = 450;
 
+// #841 — a UUID (crypto.randomUUID() doc id) never appears in prompt text,
+// so it can never satisfy a canonicalIds match. Reject one at the write site
+// so a future regression fails loudly instead of silently no-op-ing.
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const getSeriesRef = (seriesId: string) =>
   doc(db, 'series', seriesId);
 
@@ -302,6 +307,11 @@ export async function linkMasterCharacterCanonicalId(
 ): Promise<void> {
   const trimmed = canonicalId.trim();
   if (!trimmed) return;
+  if (UUID_PATTERN.test(trimmed)) {
+    throw new Error(
+      `linkMasterCharacterCanonicalId: refusing to write UUID "${trimmed}" — pass the character's canonical ID token (e.g. prop.name), not a document id.`
+    );
+  }
 
   await setDoc(
     getCharacterRef(seriesId, characterId),

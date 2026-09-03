@@ -1572,7 +1572,7 @@ export default function PropDesigner() {
 
       try {
         if (master) {
-          await linkMasterCharacterCanonicalId(seriesId, master.id, prop.id);
+          await linkMasterCharacterCanonicalId(seriesId, master.id, prop.name);
         }
         if (currentProjectId) {
           await updateProp(currentProjectId, propId, updates);
