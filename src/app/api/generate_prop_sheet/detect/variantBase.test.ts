@@ -56,6 +56,47 @@ describe("ensureFamilyHasBase", () => {
     expect(result.find((c) => c.name === "C_MARCUS")?.isVariant).toBe(true);
   });
 
+  // 57 of 92 projects with character props predate the IdConverter's "C_" rule
+  // and carry bare names. Grouping has to hold under both conventions.
+  it("groups an unprefixed family the same as a prefixed one", () => {
+    const result = ensureFamilyHasBase([
+      char("ELISA_PRESENT", true),
+      char("ELISA_PAST_ADULT", true),
+    ]);
+
+    expect(result.find((c) => c.name === "ELISA_PRESENT")?.isVariant).toBe(false);
+    expect(result.find((c) => c.name === "ELISA_PAST_ADULT")?.isVariant).toBe(true);
+  });
+
+  it("leaves an unprefixed family alone when its bare-name base is present", () => {
+    const result = ensureFamilyHasBase([
+      char("ELISA", false),
+      char("ELISA_LOST_MANA", true),
+      char("ELISA_REGRESSOR", true),
+    ]);
+
+    expect(result.filter((c) => !c.isVariant).map((c) => c.name)).toEqual(["ELISA"]);
+  });
+
+  it("treats a prefixed and an unprefixed member as one family", () => {
+    const result = ensureFamilyHasBase([
+      char("C_ELISA_PRESENT", true),
+      char("ELISA_PAST_ADULT", true),
+    ]);
+
+    expect(result.find((c) => c.name === "C_ELISA_PRESENT")?.isVariant).toBe(false);
+    expect(result.find((c) => c.name === "ELISA_PAST_ADULT")?.isVariant).toBe(true);
+  });
+
+  it("does not merge unrelated unprefixed characters", () => {
+    const result = ensureFamilyHasBase([
+      char("ELISA", true),
+      char("MARCUS", true),
+    ]);
+
+    expect(result.every((c) => c.isVariant)).toBe(true);
+  });
+
   it("handles a three-member all-variant family", () => {
     const result = ensureFamilyHasBase([
       char("C_ELISA_PAST_CHILD", true),

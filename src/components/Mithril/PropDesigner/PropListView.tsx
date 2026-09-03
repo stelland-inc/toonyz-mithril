@@ -74,20 +74,37 @@ function matchBaseCharacter(variant: Prop, baseCharacters: Prop[]): Prop | undef
 }
 
 /**
- * The canonical sheet to send as a labelled IDENTITY ANCHOR for this character —
- * a variant's matched base character sheet. Sent in its own bucket so the model is
- * told it is the canonical appearance, instead of it riding in the prop reference
- * stack where the backend labels every image "reproduce the subject faithfully".
+ * The canonical sheet to send as a labelled IDENTITY ANCHOR for this character.
+ * Sent in its own bucket so the model is told it is the canonical appearance,
+ * instead of it riding in the prop reference stack where the backend labels
+ * every image "reproduce the subject faithfully".
+ *
+ * Base characters never reach this — they adopt the series sheet directly
+ * (#837) instead of anchoring to it. This is the variant half (#838), and
+ * precedence matters:
+ *
+ * 1. **Local base wins.** A base character present in this project shares
+ *    this episode's style pass, so it's the more specific answer.
+ * 2. **Series sheet is the fallback** — the case that matters when a variant
+ *    appears without its base character in the same project (e.g. episode 2).
+ *    Today, without this, that yields `undefined` and the variant generates
+ *    with no identity anchor at all.
+ * 3. `undefined` when neither is available.
  *
  * A character's OWN previous sheet is deliberately not used: regeneration is most
  * often how a bad sheet gets fixed, and anchoring to it would lock the defect in.
  */
-function getIdentityAnchorUrl(prop: Prop, allProps: Prop[]): string | undefined {
+export function resolveIdentityAnchor(
+  prop: Prop,
+  allProps: Prop[],
+  seriesSheetUrl?: string
+): string | undefined {
   if (prop.category !== "character" || !prop.isVariant) return undefined;
   const baseCharacters = allProps.filter(
     (p) => !p.isVariant && p.category === "character" && p.designSheetImageUrl
   );
-  return matchBaseCharacter(prop, baseCharacters)?.designSheetImageUrl;
+  const localAnchor = matchBaseCharacter(prop, baseCharacters)?.designSheetImageUrl;
+  return localAnchor || seriesSheetUrl || undefined;
 }
 
 /**
@@ -859,7 +876,10 @@ export default function PropListView({
       const promptFromProp = prop.designSheetPrompt;
       let prompt = promptFromBox || promptFromProp || "";
       const wasIdentityBeforeUpgrade = isIdentitySheetPrompt(prompt);
-      const identityAnchorUrl = getIdentityAnchorUrl(prop, currentProps);
+      const seriesSheetUrl = prop.masterCharacterId
+        ? masterCharacters?.find((m) => m.id === prop.masterCharacterId)?.identitySheetRef || undefined
+        : undefined;
+      const identityAnchorUrl = resolveIdentityAnchor(prop, currentProps, seriesSheetUrl);
       // Safety net: any character prompt that isn't already an identity sheet — a
       // legacy 3-view prompt, or a raw master-appearance seed on a linked character —
       // is upgraded to the #547 identity sheet at generate time, so existing/linked
@@ -1007,6 +1027,7 @@ export default function PropListView({
       startingImages,
       resolveReferenceImages,
       onTryResolveSeriesIdentitySheet,
+      masterCharacters,
     ]
   );
 
@@ -1065,7 +1086,10 @@ export default function PropListView({
           const startingRefs = (isEasyMode && isCharacterProp) ? (startingImages[prop.id] || []) : [];
           // Identity anchor goes in its own bucket; own refs first (init[0]
           // composition anchor), mannequin pose scaffold last.
-          const identityAnchorUrl = getIdentityAnchorUrl(prop, propsRef.current);
+          const seriesSheetUrl = prop.masterCharacterId
+            ? masterCharacters?.find((m) => m.id === prop.masterCharacterId)?.identitySheetRef || undefined
+            : undefined;
+          const identityAnchorUrl = resolveIdentityAnchor(prop, propsRef.current, seriesSheetUrl);
           const ownRefs = (prop.referenceImages || []).filter((r) => r !== identityAnchorUrl);
           const mergedRefs = [...ownRefs, ...startingRefs];
           const resolvedRefs = mergedRefs.length > 0 ? await resolveReferenceImages(mergedRefs) : [];
@@ -1122,6 +1146,7 @@ export default function PropListView({
     startingImages,
     resolveReferenceImages,
     onTryResolveSeriesIdentitySheet,
+    masterCharacters,
   ]);
 
   // Handle retry for failed jobs

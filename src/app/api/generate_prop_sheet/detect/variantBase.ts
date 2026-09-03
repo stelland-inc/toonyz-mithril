@@ -8,10 +8,22 @@ export interface VariantFlaggedCharacter {
 
 const BASE_SUFFIX_PATTERN = /_(PRESENT|CURRENT|MAIN|DEFAULT)$/i;
 
-/** Number of leading "_"-delimited segments two IDs share. */
+/**
+ * Drops the IdConverter character prefix so the character name always lands in
+ * the first segment. Both conventions are live in production — the converter
+ * emits `C_ELISA_PRESENT` today, but 57 of 92 projects predate that and carry
+ * bare `ELISA_PRESENT` — and without this the two group under different rules.
+ * Same normalization `matchBaseCharacter` uses (`PropListView.tsx:58`), so the
+ * post-pass and the identity-anchor resolver agree on what a family is.
+ */
+function stripCharPrefix(name: string): string {
+  return name.toUpperCase().replace(/^C_/, "");
+}
+
+/** Number of leading "_"-delimited segments two IDs share, ignoring the prefix. */
 function commonPrefixSegmentCount(a: string, b: string): number {
-  const aSegs = a.split("_");
-  const bSegs = b.split("_");
+  const aSegs = stripCharPrefix(a).split("_");
+  const bSegs = stripCharPrefix(b).split("_");
   let count = 0;
   while (count < aSegs.length && count < bSegs.length && aSegs[count] === bSegs[count]) {
     count += 1;
@@ -19,7 +31,11 @@ function commonPrefixSegmentCount(a: string, b: string): number {
   return count;
 }
 
-/** Groups character IDs into families that share at least a 2-segment prefix (e.g. "C_ELISA"). */
+/**
+ * Groups character IDs into families sharing their first prefix-stripped
+ * segment — the character name itself (`C_ELISA_PRESENT` and `ELISA_PAST_ADULT`
+ * both reduce to `ELISA`).
+ */
 function groupByIdPrefix(characters: VariantFlaggedCharacter[]): VariantFlaggedCharacter[][] {
   const parent = characters.map((_, i) => i);
 
@@ -39,7 +55,7 @@ function groupByIdPrefix(characters: VariantFlaggedCharacter[]): VariantFlaggedC
 
   for (let i = 0; i < characters.length; i += 1) {
     for (let j = i + 1; j < characters.length; j += 1) {
-      if (commonPrefixSegmentCount(characters[i].name, characters[j].name) >= 2) {
+      if (commonPrefixSegmentCount(characters[i].name, characters[j].name) >= 1) {
         union(i, j);
       }
     }
@@ -60,9 +76,13 @@ function pickBase(group: VariantFlaggedCharacter[]): VariantFlaggedCharacter {
   const bySuffix = group.find((c) => BASE_SUFFIX_PATTERN.test(c.name));
   if (bySuffix) return bySuffix;
 
+  // Length is compared prefix-stripped so a mixed-convention family (one project
+  // half re-converted) doesn't pick a base just for lacking the "C_".
   return [...group].sort((a, b) => {
-    if (a.name.length !== b.name.length) return a.name.length - b.name.length;
-    return a.name.localeCompare(b.name);
+    const aName = stripCharPrefix(a.name);
+    const bName = stripCharPrefix(b.name);
+    if (aName.length !== bName.length) return aName.length - bName.length;
+    return aName.localeCompare(bName);
   })[0];
 }
 
