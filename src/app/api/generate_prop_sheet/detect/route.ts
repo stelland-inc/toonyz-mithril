@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
+import { ensureFamilyHasBase, VariantFlaggedCharacter } from "./variantBase";
 
 interface Clip {
   story: string;
@@ -316,7 +317,7 @@ const characterDetectionSchema = {
       // Variant detection fields
       isVariant: {
         type: Type.BOOLEAN,
-        description: "True if this character is a variant/alternate version of another character (e.g., future self, dark mode, transformed state)",
+        description: "True only if this character is a variant/alternate version of ANOTHER character that ALSO appears in this same detection set (e.g., future self, dark mode, transformed state). A present/current/main/default-state character is the BASE, never a variant — even if other time-states of them exist. If no base for this character appears in the set, this must be false.",
       },
       variantDetails: {
         type: Type.STRING,
@@ -440,7 +441,7 @@ ${descriptionSection}${protagonistSection}
 - **personality**: 성격 묘사 (최대 4단어 영어, 예: "Smart and calm", "Brave and loyal"). 미정의 시 주인공과 반대 성격.
 
 **[변형(Variant) 캐릭터 감지]**
-- **isVariant**: 이 캐릭터가 기존 캐릭터의 변형인지 여부를 판단하십시오 (과거/미래 자신, 흑화, 변신 상태 등). Boolean 값.
+- **isVariant**: 이 캐릭터가 **이 감지 목록(Target Character IDs) 안에 실제로 존재하는 다른 캐릭터**의 변형인지 여부를 판단하십시오 (과거/미래 자신, 흑화, 변신 상태 등). **그 기준(base) 캐릭터가 이 목록에 없다면 isVariant는 반드시 false입니다.** 현재/본모습/기본 상태의 캐릭터는 그 자체가 기준(base)이며, 다른 시간대 버전이 존재한다는 이유만으로 변형으로 판단하지 마십시오. Boolean 값.
 - **variantDetails**: 변형이라면 어떤 버전인가? (예: "Future version", "Dark mode", "Transformed state"). 일반이면 null.
 - **variantVisuals**: 변형에 따른 외모 변경점 묘사 (영어, 예: "Longer hair, darker outfit, scar on face"). 일반이면 null.
 
@@ -524,6 +525,9 @@ export async function POST(request: NextRequest) {
     }
 
     await Promise.all(promises);
+
+    // #840 — guarantee every all-variant family gets exactly one base character.
+    results.characters = ensureFamilyHasBase(results.characters as VariantFlaggedCharacter[]);
 
     return NextResponse.json(results);
   } catch (error: unknown) {
