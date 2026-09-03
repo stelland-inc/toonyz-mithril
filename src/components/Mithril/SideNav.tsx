@@ -18,7 +18,7 @@ const ASIDE_NAV_ITEMS: { labelKey: TranslationKey; href: string; icon: SideNavIc
 
 function SideNavIconSvg({ icon }: { icon: SideNavIcon }) {
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0">
       {icon === "book" && <>
         <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
         <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
@@ -50,16 +50,16 @@ function SideNavIconSvg({ icon }: { icon: SideNavIcon }) {
  *  from page-local state instead of the global language context. */
 export default function SideNav({ t }: { t: Translate }) {
   return (
-    <aside className="fixed left-0 top-16 bottom-0 z-40 hidden md:flex md:flex-col w-[220px] bg-[#0A0A0A] border-r border-white/[0.08] px-3 py-5">
-      <nav className="flex flex-col gap-1">
+    <aside className="fixed left-0 top-16 bottom-0 z-40 hidden md:flex md:flex-col w-[260px] bg-[#0A0A0A] border-r border-white/[0.08] px-4 py-6">
+      <nav className="flex flex-col gap-1.5">
         {ASIDE_NAV_ITEMS.map((item) => (
           <Link
             key={item.labelKey}
             href={item.href}
-            className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[#9A9490] hover:text-white hover:bg-white/[0.05] transition-colors duration-200"
+            className="flex items-center gap-3.5 px-3.5 py-3 rounded-lg text-[#9A9490] hover:text-white hover:bg-white/[0.05] transition-colors duration-200"
           >
             <SideNavIconSvg icon={item.icon} />
-            <span className={`${dmSans.className} text-[13px] font-medium`}>{t(item.labelKey)}</span>
+            <span className={`${dmSans.className} text-[14px] font-medium`}>{t(item.labelKey)}</span>
           </Link>
         ))}
       </nav>

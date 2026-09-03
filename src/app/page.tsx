@@ -568,7 +568,7 @@ export default function HomePage() {
   }
 
   return (
-    <div className="bg-[#080808] text-[#E2DED8] overflow-x-hidden md:pl-[220px]">
+    <div className="bg-[#080808] text-[#E2DED8] overflow-x-hidden md:pl-[260px]">
       <style>{`
         @keyframes grain {
           0%,100%{transform:translate(0,0)}
@@ -599,7 +599,7 @@ export default function HomePage() {
         className="fixed top-0 left-0 right-0 z-50 backdrop-blur-md border-b"
         style={{ background: headerBg, borderColor: headerBorderColor }}
       >
-        <div className="max-w-7xl mx-auto pl-3 pr-6 md:pl-5 md:pr-10 h-16 flex items-center justify-between">
+        <div className="pl-3 pr-6 md:pl-5 md:pr-10 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5 hover:opacity-80 transition-opacity">
             <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="h-4 w-auto" priority />
             <span className="text-[11px] font-medium tracking-[0.18em] text-[#619CD1] border border-[#619CD140] px-1.5 py-0.5 rounded uppercase">{t('mithril_home_studio_badge')}</span>

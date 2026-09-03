@@ -15,7 +15,7 @@ export default function VideoQuickstartPage() {
       {/* Same logo+badge / EN-KO toggle / sign-in bar as the homepage header,
           kept to this page's own height so SideNav's top-16 offset lines up. */}
       <header className="fixed top-0 left-0 right-0 z-50 h-16 bg-[#080808]/90 backdrop-blur-md border-b border-white/[0.08]">
-        <div className="max-w-7xl mx-auto pl-3 pr-6 md:pl-5 md:pr-10 h-16 flex items-center justify-between">
+        <div className="pl-3 pr-6 md:pl-5 md:pr-10 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5 hover:opacity-80 transition-opacity">
             <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="h-4 w-auto" priority />
             <span className="text-[11px] font-medium tracking-[0.18em] text-[#619CD1] border border-[#619CD140] px-1.5 py-0.5 rounded uppercase">{t("mithril_home_studio_badge")}</span>
@@ -49,7 +49,7 @@ export default function VideoQuickstartPage() {
 
       <SideNav t={t} />
 
-      <div className="min-h-screen bg-black flex flex-col items-center justify-center px-6 pt-16 md:pl-[220px]">
+      <div className="min-h-screen bg-black flex flex-col items-center justify-center px-6 pt-16 md:pl-[260px]">
         <QuickstartChatBox />
       </div>
     </MithrilAuthGate>
