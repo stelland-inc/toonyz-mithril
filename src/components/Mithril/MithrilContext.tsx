@@ -7,7 +7,7 @@ import type { BgSheetResultMetadata } from "./BgSheetGenerator/types";
 import type { CharacterSheetResultMetadata, Character } from "./CharacterSheetGenerator/types";
 import type { PropDesignerResultMetadata, Prop, DetectedId, PropDesignerSettings } from "./PropDesigner/types";
 import { useProject } from "@/contexts/ProjectContext";
-import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, isPipelineStage, getStageConfig } from "./config/projectTypes";
+import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, isPipelineStage, getStageConfig, getProjectTypeConfig } from "./config/projectTypes";
 import { isMockPipelineEnabled, mockDelay, MOCK_CHARACTER_NAMES, MOCK_IMAGE_URL } from "./Studio/mockPipeline";
 import { useUiMode } from "./hooks/useUiMode";
 
@@ -2533,10 +2533,23 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   // Navigation methods (follow pipeline order, skipping tool-only and skipped stages)
   const goToNextStage = useCallback(() => {
     const idx = pipelineStageIds.indexOf(currentStage);
-    if (idx !== -1 && idx < pipelineStageIds.length - 1) {
-      setCurrentStage(pipelineStageIds[idx + 1]);
+    if (idx !== -1) {
+      if (idx < pipelineStageIds.length - 1) {
+        setCurrentStage(pipelineStageIds[idx + 1]);
+      }
+      return;
     }
-  }, [currentStage, pipelineStageIds, setCurrentStage]);
+    // currentStage is a tool-only stage (e.g. Prop Designer / Bg Sheet, reached
+    // via an internal tab inside the Image Generation hub) — it never appears
+    // in pipelineStageIds, so the lookup above always misses and Next silently
+    // no-ops. Walk the project type's full stage list (tool stages included)
+    // forward from here to the next stage that IS in the visible pipeline.
+    const allStages = getProjectTypeConfig(projectType).stages;
+    const rawIdx = allStages.findIndex(s => s.id === currentStage);
+    if (rawIdx === -1) return;
+    const next = allStages.slice(rawIdx + 1).find(s => pipelineStageIds.includes(s.id));
+    if (next) setCurrentStage(next.id);
+  }, [currentStage, pipelineStageIds, setCurrentStage, projectType]);
 
   const goToPreviousStage = useCallback(() => {
     const idx = pipelineStageIds.indexOf(currentStage);
