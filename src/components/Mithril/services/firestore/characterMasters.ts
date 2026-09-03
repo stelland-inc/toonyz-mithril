@@ -295,10 +295,28 @@ export async function upsertEpisodeOverride(
 }
 
 /**
+ * A PropDesigner prop's `name` is either a bare glossary token ("C_ELISA")
+ * or, once labelling has run, "TOKEN: blurb" ("C_ELISA_PRESENT: A former
+ * hero..."). #839 — extract the token portion and validate it looks like one
+ * (uppercase letters/digits/underscore/slash only) before treating it as a
+ * canonical ID. Returns "" when no token can be derived, e.g. a hand-added
+ * prop with a plain display name — callers must write nothing in that case.
+ */
+const ID_TOKEN_PATTERN = /^[A-Z][A-Z0-9_/]*$/;
+
+export function extractCanonicalIdToken(propName: string): string {
+  const trimmed = propName.trim();
+  const colonIndex = trimmed.indexOf(':');
+  const candidate = colonIndex >= 0 ? trimmed.slice(0, colonIndex).trim() : trimmed;
+  return ID_TOKEN_PATTERN.test(candidate) ? candidate : '';
+}
+
+/**
  * Human-confirmed link: record a canonical ID token (e.g. an IdConverter
- * variant ID, or a PropDesigner prop's UPPERCASE_ID) as referring to this
- * master character. Never inferred by fuzzy matching — only called when a
- * user explicitly links a PropDesigner character to a master character.
+ * variant ID, or a PropDesigner prop's UPPERCASE_ID, via
+ * extractCanonicalIdToken) as referring to this master character. Never
+ * inferred by fuzzy matching — only called when a user explicitly links a
+ * PropDesigner character to a master character.
  */
 export async function linkMasterCharacterCanonicalId(
   seriesId: string,
@@ -309,7 +327,7 @@ export async function linkMasterCharacterCanonicalId(
   if (!trimmed) return;
   if (UUID_PATTERN.test(trimmed)) {
     throw new Error(
-      `linkMasterCharacterCanonicalId: refusing to write UUID "${trimmed}" — pass the character's canonical ID token (e.g. prop.name), not a document id.`
+      `linkMasterCharacterCanonicalId: refusing to write UUID "${trimmed}" — pass the character's canonical ID token (e.g. via extractCanonicalIdToken(prop.name)), not a document id.`
     );
   }
 

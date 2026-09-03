@@ -16,7 +16,7 @@ vi.mock('firebase/firestore', () => ({
 
 vi.mock('@/lib/firestore', () => ({ db: {} }));
 
-import { linkMasterCharacterCanonicalId } from '../characterMasters';
+import { extractCanonicalIdToken, linkMasterCharacterCanonicalId } from '../characterMasters';
 
 describe('linkMasterCharacterCanonicalId', () => {
   it('writes the canonical ID token', async () => {
@@ -43,5 +43,25 @@ describe('linkMasterCharacterCanonicalId', () => {
     await linkMasterCharacterCanonicalId('this-life', 'C001', '   ');
 
     expect(setDocMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('extractCanonicalIdToken', () => {
+  it('returns a bare token unchanged', () => {
+    expect(extractCanonicalIdToken('C_ELISA')).toBe('C_ELISA');
+  });
+
+  it('extracts the token portion of "TOKEN: blurb"', () => {
+    expect(
+      extractCanonicalIdToken('C_ELISA_VILLAINESS/REGRESSOR: A once-powerful old man...')
+    ).toBe('C_ELISA_VILLAINESS/REGRESSOR');
+  });
+
+  it('returns "" for a plain display name with no derivable token', () => {
+    expect(extractCanonicalIdToken('Elisa the Villainess')).toBe('');
+  });
+
+  it('returns "" for an empty name', () => {
+    expect(extractCanonicalIdToken('')).toBe('');
   });
 });

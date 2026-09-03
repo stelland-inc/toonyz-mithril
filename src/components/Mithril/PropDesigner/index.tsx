@@ -27,6 +27,7 @@ import {
   getIdConverter,
   getMasterCharacters,
   linkMasterCharacterCanonicalId,
+  extractCanonicalIdToken,
   buildMasterAppearanceSeed,
   promoteSheetToMaster,
   getIdentitySheet,
@@ -1499,11 +1500,13 @@ export default function PropDesigner() {
   );
 
   // Explicit human-confirmed link between a PropDesigner character and a
-  // series-scoped character master (#443). Writes the prop's canonical ID
-  // token into the master's canonicalIds (so downstream prompt matching
-  // recognizes it), and seeds the design-sheet prompt from the master's
-  // fixed appearance so PropDesigner art stays grounded in the same
-  // canonical description used elsewhere in the pipeline.
+  // series-scoped character master (#443). Extracts the prop's canonical ID
+  // token from its name (#839 — prop.name is "TOKEN: blurb" once labelled,
+  // so the raw name is not a valid token) and writes it into the master's
+  // canonicalIds (so downstream prompt matching recognizes it), and seeds
+  // the design-sheet prompt from the master's fixed appearance so
+  // PropDesigner art stays grounded in the same canonical description used
+  // elsewhere in the pipeline.
   const handleLinkMasterCharacter = useCallback(
     async (sessionId: string, propId: string, masterCharacterId: string) => {
       const seriesId = currentProject?.seriesId;
@@ -1572,7 +1575,10 @@ export default function PropDesigner() {
 
       try {
         if (master) {
-          await linkMasterCharacterCanonicalId(seriesId, master.id, prop.name);
+          const canonicalToken = extractCanonicalIdToken(prop.name);
+          if (canonicalToken) {
+            await linkMasterCharacterCanonicalId(seriesId, master.id, canonicalToken);
+          }
         }
         if (currentProjectId) {
           await updateProp(currentProjectId, propId, updates);
