@@ -343,32 +343,57 @@ export async function linkMasterCharacterCanonicalId(
  * linked to this character anchors on the same sheet instead of re-rolling
  * its own look per episode (#548 spec). Never called automatically — only on
  * an explicit user "Promote to series master" action.
+ *
+ * #842 — a variant promotes under its own exact canonical ID token, into
+ * `variantIdentitySheets[variantToken]`, and never touches `identitySheetRef`
+ * (that field stays base-only). A base character keeps writing
+ * `identitySheetRef` as before.
  */
 export async function promoteSheetToMaster(
   seriesId: string,
   characterId: string,
-  { identitySheetRef, prompt }: { identitySheetRef: string; prompt?: string }
+  { identitySheetRef, prompt, variantToken }: { identitySheetRef: string; prompt?: string; variantToken?: string }
 ): Promise<void> {
-  await setDoc(
-    getCharacterRef(seriesId, characterId),
-    stripUndefinedDeep({
-      identitySheetRef,
-      identitySheetPrompt: prompt,
-      updatedAt: Timestamp.now(),
-    }),
-    { merge: true }
-  );
+  const data = variantToken
+    ? {
+        variantIdentitySheets: {
+          [variantToken]: stripUndefinedDeep({ ref: identitySheetRef, prompt }),
+        },
+        updatedAt: Timestamp.now(),
+      }
+    : {
+        identitySheetRef,
+        identitySheetPrompt: prompt,
+        updatedAt: Timestamp.now(),
+      };
+
+  await setDoc(getCharacterRef(seriesId, characterId), stripUndefinedDeep(data), { merge: true });
 }
 
 /**
  * Read the series master's identity sheet, if one has been promoted.
+ *
+ * #842 — pass `variantToken` to look up that variant's own promoted sheet in
+ * `variantIdentitySheets` (exact-token match only, no fuzzy fallback). Omit it
+ * for a base character's `identitySheetRef`. A variant with no promoted sheet
+ * of its own returns null here — callers fall through to anchoring (#838),
+ * never to the base's identitySheetRef.
  */
 export async function getIdentitySheet(
   seriesId: string,
-  characterId: string
+  characterId: string,
+  variantToken?: string
 ): Promise<{ identitySheetRef: string; identitySheetPrompt?: string } | null> {
   const character = await getMasterCharacter(seriesId, characterId);
-  if (!character?.identitySheetRef) {
+  if (!character) return null;
+
+  if (variantToken) {
+    const entry = character.variantIdentitySheets?.[variantToken];
+    if (!entry?.ref) return null;
+    return { identitySheetRef: entry.ref, identitySheetPrompt: entry.prompt };
+  }
+
+  if (!character.identitySheetRef) {
     return null;
   }
 

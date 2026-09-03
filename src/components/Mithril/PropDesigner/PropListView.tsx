@@ -14,6 +14,7 @@ import TemplateImageModal from "./TemplateImageModal";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
 import { getSuggestedTemplates } from "./characterTemplates";
 import type { MasterCharacterDocument } from "../services/firestore/types";
+import { extractCanonicalIdToken } from "../services/firestore/characterMasters";
 
 // Status badge component for job statuses
 function JobStatusBadge({ status }: { status: PropJobStatus | null }) {
@@ -83,28 +84,56 @@ function matchBaseCharacter(variant: Prop, baseCharacters: Prop[]): Prop | undef
  * (#837) instead of anchoring to it. This is the variant half (#838), and
  * precedence matters:
  *
- * 1. **Local base wins.** A base character present in this project shares
- *    this episode's style pass, so it's the more specific answer.
- * 2. **Series sheet is the fallback** — the case that matters when a variant
+ * 1. **This variant's own promoted sheet wins** (#842). It is the same character
+ *    at the same age, already declared canonical for the series, so nothing is
+ *    more specific. Reached only on a forced regeneration: without `force` the
+ *    variant would have adopted this sheet outright and never generated.
+ * 2. **Local base next.** A base character present in this project shares this
+ *    episode's style pass, so it beats the series-wide base sheet.
+ * 3. **Series base sheet is the fallback** — the case that matters when a variant
  *    appears without its base character in the same project (e.g. episode 2).
- *    Today, without this, that yields `undefined` and the variant generates
- *    with no identity anchor at all.
- * 3. `undefined` when neither is available.
+ *    Without this, that yields `undefined` and the variant generates with no
+ *    identity anchor at all.
+ * 4. `undefined` when none is available.
  *
- * A character's OWN previous sheet is deliberately not used: regeneration is most
- * often how a bad sheet gets fixed, and anchoring to it would lock the defect in.
+ * A character's own previous *local* sheet is still deliberately not used:
+ * regeneration is most often how a bad sheet gets fixed, and anchoring to it
+ * would lock the defect in. A promoted sheet is a different thing — series canon
+ * placed by an explicit human click (#443 invariant), frequently generated in
+ * another project entirely — so carrying it forward is the point, not a defect
+ * loop. To replace a bad promoted sheet, clear it on the master rather than
+ * force-regenerating against it.
  */
 export function resolveIdentityAnchor(
   prop: Prop,
   allProps: Prop[],
-  seriesSheetUrl?: string
+  seriesSheetUrl?: string,
+  variantSheetUrl?: string
 ): string | undefined {
   if (prop.category !== "character" || !prop.isVariant) return undefined;
+  if (variantSheetUrl) return variantSheetUrl;
   const baseCharacters = allProps.filter(
     (p) => !p.isVariant && p.category === "character" && p.designSheetImageUrl
   );
   const localAnchor = matchBaseCharacter(prop, baseCharacters)?.designSheetImageUrl;
   return localAnchor || seriesSheetUrl || undefined;
+}
+
+/**
+ * This variant's own promoted sheet from the series master, or undefined —
+ * for a base character, a prop with no master link, or a name with no derivable
+ * canonical ID token. Exact-token match only (#842): a near miss falls through
+ * to the base-sheet anchor, never to another variant's face.
+ */
+export function resolveOwnVariantSheet(
+  prop: Prop,
+  masterCharacters?: MasterCharacterDocument[]
+): string | undefined {
+  if (!prop.isVariant || !prop.masterCharacterId) return undefined;
+  const token = extractCanonicalIdToken(prop.name);
+  if (!token) return undefined;
+  const master = masterCharacters?.find((m) => m.id === prop.masterCharacterId);
+  return master?.variantIdentitySheets?.[token]?.ref || undefined;
 }
 
 /**
@@ -220,7 +249,7 @@ interface PropListViewProps {
   onDeleteProp?: (propId: string) => void;
   masterCharacters?: MasterCharacterDocument[]; // Series-scoped character masters (#443), for linking
   onLinkMasterCharacter?: (propId: string, masterCharacterId: string) => void;
-  // Promote the current design sheet to the series master (#837, base characters only).
+  // Promote the current design sheet to the series master (#837 base, #842 variant own token).
   onPromoteToSeriesMaster?: (propId: string) => void;
   isPromoting?: Record<string, boolean>;
   // Resolve+adopt a series identity sheet instead of generating. Returns true
@@ -853,9 +882,10 @@ export default function PropListView({
   // Handle generate button click - uses async orchestrator when projectId is available
   const handleGenerate = useCallback(
     async (propId: string, options: { force?: boolean } = {}) => {
-      // Base characters linked to a series master with an already-promoted
-      // identity sheet adopt that sheet instead of generating — unless `force`
-      // is set (explicit "regenerate anyway"), #837.
+      // A character linked to a series master with an already-promoted
+      // identity sheet — its own, if a variant (#842) — adopts that sheet
+      // instead of generating, unless `force` is set (explicit "regenerate
+      // anyway"), #837.
       if (!options.force && onTryResolveSeriesIdentitySheet) {
         const resolved = await onTryResolveSeriesIdentitySheet(propId);
         if (resolved) return;
@@ -879,7 +909,12 @@ export default function PropListView({
       const seriesSheetUrl = prop.masterCharacterId
         ? masterCharacters?.find((m) => m.id === prop.masterCharacterId)?.identitySheetRef || undefined
         : undefined;
-      const identityAnchorUrl = resolveIdentityAnchor(prop, currentProps, seriesSheetUrl);
+      const identityAnchorUrl = resolveIdentityAnchor(
+        prop,
+        currentProps,
+        seriesSheetUrl,
+        resolveOwnVariantSheet(prop, masterCharacters)
+      );
       // Safety net: any character prompt that isn't already an identity sheet — a
       // legacy 3-view prompt, or a raw master-appearance seed on a linked character —
       // is upgraded to the #547 identity sheet at generate time, so existing/linked
@@ -1053,10 +1088,11 @@ export default function PropListView({
     // Filter props that don't have images yet
     const propsWithoutImages = propsRef.current.filter((p) => !p.designSheetImageUrl && !p.designSheetImageBase64);
 
-    // Base characters linked to a series master with a promoted identity sheet
-    // adopt that sheet and drop out of the batch — otherwise a fresh episode
-    // re-rolls a new face for every character the series has already fixed
-    // (#837). Runs before the batch is built, so no job is submitted for them.
+    // Characters linked to a series master with a promoted identity sheet —
+    // own token, for a variant (#842) — adopt that sheet and drop out of the
+    // batch, otherwise a fresh episode re-rolls a new face for every
+    // character the series has already fixed (#837). Runs before the batch is
+    // built, so no job is submitted for them.
     const adoptedPropIds = new Set<string>();
     if (onTryResolveSeriesIdentitySheet) {
       const adoptions = await Promise.all(
@@ -1097,7 +1133,12 @@ export default function PropListView({
           const seriesSheetUrl = prop.masterCharacterId
             ? masterCharacters?.find((m) => m.id === prop.masterCharacterId)?.identitySheetRef || undefined
             : undefined;
-          const identityAnchorUrl = resolveIdentityAnchor(prop, propsRef.current, seriesSheetUrl);
+          const identityAnchorUrl = resolveIdentityAnchor(
+            prop,
+            propsRef.current,
+            seriesSheetUrl,
+            resolveOwnVariantSheet(prop, masterCharacters)
+          );
           const ownRefs = (prop.referenceImages || []).filter((r) => r !== identityAnchorUrl);
           const mergedRefs = [...ownRefs, ...startingRefs];
           const resolvedRefs = mergedRefs.length > 0 ? await resolveReferenceImages(mergedRefs) : [];
@@ -1427,8 +1468,8 @@ export default function PropListView({
                     <img src={imageUrl} alt={prop.name} className="w-full h-full object-contain block" />
                   ) : null}
 
-                  {/* Series/local badge (#837) — base characters linked to a master only */}
-                  {prop.masterCharacterId && prop.designSheetImageUrl && !prop.isVariant && (
+                  {/* Series/local badge (#837 base, #842 variant own-token adoption) — any prop linked to a master */}
+                  {prop.masterCharacterId && prop.designSheetImageUrl && (
                     <span
                       className={`absolute top-2 left-2 px-2 py-0.5 text-[10px] font-medium rounded ${
                         prop.identitySheetSource === "series"
@@ -1806,10 +1847,12 @@ export default function PropListView({
                           );
                         })()}
 
-                        {/* Promote current sheet to series master (#837) — explicit,
-                            human-triggered only, never automatic (#443 invariant). */}
+                        {/* Promote current sheet to series master (#837 base, #842 variant own
+                            token) — explicit, human-triggered only, never automatic (#443
+                            invariant). A variant needs a derivable canonical ID token; a
+                            hand-added prop with no token neither promotes nor adopts. */}
                         {prop.masterCharacterId &&
-                          !prop.isVariant &&
+                          (!prop.isVariant || !!extractCanonicalIdToken(prop.name)) &&
                           prop.designSheetImageUrl &&
                           prop.identitySheetSource !== "series" &&
                           onPromoteToSeriesMaster && (

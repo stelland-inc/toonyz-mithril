@@ -1590,20 +1590,29 @@ export default function PropDesigner() {
     [currentProject?.seriesId, masterCharacters, sessions, genre, styleKeyword, handleUpdateProp, currentProjectId]
   );
 
-  // Resolve a series identity sheet and adopt it locally instead of generating,
-  // for base characters only (#837 — variants are #838, out of scope).
-  // Returns true if the prop now has a resolved (series) sheet and generation
-  // was skipped.
+  // Resolve a series identity sheet and adopt it locally instead of generating
+  // (#837 base characters, #842 variants adopting their own promoted sheet).
+  // A variant adopts only from its own exact canonical-ID-token entry in
+  // variantIdentitySheets — never the base's identitySheetRef, which would
+  // put the wrong age/outfit/expression on it (#838). Returns true if the
+  // prop now has a resolved (series) sheet and generation was skipped.
   const tryResolveSeriesIdentitySheet = useCallback(
     async (sessionId: string, propId: string): Promise<boolean> => {
       const prop = sessions.find((s) => s.id === sessionId)?.props.find((p) => p.id === propId);
-      if (!prop || prop.isVariant) return false;
+      if (!prop) return false;
 
       const seriesId = currentProject?.seriesId;
       if (!prop.masterCharacterId || !seriesId) return false;
 
+      let variantToken: string | undefined;
+      if (prop.isVariant) {
+        const token = extractCanonicalIdToken(prop.name);
+        if (!token) return false; // no derivable token — anchor, never fuzzy-match
+        variantToken = token;
+      }
+
       try {
-        const identitySheet = await getIdentitySheet(seriesId, prop.masterCharacterId);
+        const identitySheet = await getIdentitySheet(seriesId, prop.masterCharacterId, variantToken);
         if (!identitySheet) return false;
 
         const urlWithCacheBust = `${identitySheet.identitySheetRef}?t=${Date.now()}`;
@@ -1655,7 +1664,9 @@ export default function PropDesigner() {
   // Promote the currently-generated local sheet to the series master, so every
   // other project linked to this character resolves onto the same identity
   // sheet. Never called automatically — only from this explicit user action
-  // (#443 invariant).
+  // (#443 invariant). A variant promotes under its own exact canonical-ID
+  // token into variantIdentitySheets, never into the base's identitySheetRef
+  // (#842); a variant with no derivable token cannot promote.
   const handlePromoteToSeriesMaster = useCallback(
     async (sessionId: string, propId: string) => {
       const prop = sessions.find((s) => s.id === sessionId)?.props.find((p) => p.id === propId);
@@ -1665,11 +1676,19 @@ export default function PropDesigner() {
         return;
       }
 
+      let variantToken: string | undefined;
+      if (prop.isVariant) {
+        const token = extractCanonicalIdToken(prop.name);
+        if (!token) return;
+        variantToken = token;
+      }
+
       setIsPromoting((prev) => ({ ...prev, [propId]: true }));
       try {
         await promoteSheetToMaster(seriesId, prop.masterCharacterId, {
           identitySheetRef: designSheetUrl,
           prompt: prop.designSheetPrompt,
+          variantToken,
         });
 
         handleUpdateProp(sessionId, propId, { identitySheetSource: "series" });
@@ -1680,7 +1699,15 @@ export default function PropDesigner() {
         setMasterCharacters((prev) =>
           prev.map((m) =>
             m.id === prop.masterCharacterId
-              ? { ...m, identitySheetRef: designSheetUrl, identitySheetPrompt: prop.designSheetPrompt }
+              ? variantToken
+                ? {
+                    ...m,
+                    variantIdentitySheets: {
+                      ...m.variantIdentitySheets,
+                      [variantToken]: { ref: designSheetUrl, prompt: prop.designSheetPrompt },
+                    },
+                  }
+                : { ...m, identitySheetRef: designSheetUrl, identitySheetPrompt: prop.designSheetPrompt }
               : m
           )
         );

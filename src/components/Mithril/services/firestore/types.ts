@@ -786,6 +786,10 @@ export interface MasterCharacterDocument {
   promptAssemblies?: MasterCharacterPromptAssembly[]; // 프롬프트조립
   identitySheetRef?: string | null;      // S3 URL — canonical identity sheet for the series
   identitySheetPrompt?: string | null;
+  // #842 — per-variant promoted sheets, keyed by the variant's exact canonical
+  // ID token (e.g. "C_ELISA_YOUNG"). Base characters never write here; a
+  // variant never writes identitySheetRef.
+  variantIdentitySheets?: Record<string, { ref: string; prompt?: string }>;
   importedAt?: Timestamp;
   updatedAt?: Timestamp;
 }
