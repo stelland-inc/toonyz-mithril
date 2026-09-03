@@ -54,6 +54,11 @@ export interface Continuity {
   // Korean source text for translate-on-save prompt fields, keyed by field
   // name (#803). English stays canonical; this holds what the director typed.
   promptSourceKo?: Record<string, string>;
+  // Direction grammar Layer 1 (#813 3/3) — beat tag from the storyboard model, plus
+  // the rule trace the backend stamps on by (sceneIndex, clipIndex) position.
+  patternBeat?: string;
+  patternBeatIndex?: number;
+  directionRuleIds?: string[];
 }
 
 export interface RubricScores {

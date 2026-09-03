@@ -389,7 +389,6 @@ class JobDocument(BaseModel):
     qa_report: dict | None = None  # Non-blocking sequence-QA harness report (#280)
     prompt_engine_version: str | None = None  # Storyboard prompt-engine version, for A/B QA grouping (#281)
     character_appearances: dict[str, str] | None = None  # characterId → appearance string (#291)
-    direction_pattern_id: str | None = None  # Layer 1 direction pattern (e.g. 'S-04')
 
     # Status tracking
     status: JobStatus = JobStatus.PENDING
@@ -1165,7 +1164,6 @@ class StoryboardJobSubmitRequest(BaseModel):
     # API key
     api_key: str | None = None
     correlation_id: str | None = None  # End-to-end correlation ID for tracing
-    direction_pattern_id: str | None = None  # Layer 1 direction pattern id; when set, injects composition constraints
     character_appearances: dict[str, str] | None = None
     # Maps characterId (e.g. "LEON_PRESENT") → appearance string from the character sheet
 
@@ -1221,6 +1219,7 @@ class StoryboardClip(BaseModel):
     storyGroupSize: int | None = None
     patternBeat: str | None = None        # e.g. 'consequence_shown_first'
     patternBeatIndex: int | None = None   # ordinal within the scene's sequence
+    directionRuleIds: list[str] | None = None  # e.g. ['S-04'] — rule trace (#813 3/3)
     cameraComposition: dict | None = None  # Structured per-panel camera composition (I2V)
 
 

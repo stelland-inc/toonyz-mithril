@@ -530,6 +530,24 @@ export interface StoryAdaptationDocument {
   originalJobId?: string;
   originalCapturedAt?: Timestamp;
   /**
+   * Explicit director sign-off on this draft (epic #733).
+   *
+   * The first-pass rate counts scenes a director passed through untouched, which is only
+   * meaningful if a director looked. Without this field "no edit recorded" is
+   * indistinguishable from "nobody opened the stage", and the two were pooled — 153 of 157
+   * cases scored 100% because they had never been reviewed.
+   *
+   * Set by `markAdaptationReviewed`, never by a generation path. Cleared automatically when
+   * a new AI draft arrives: `reviewedJobId` pins the sign-off to the draft it was given for,
+   * so a regenerated adaptation starts unreviewed rather than inheriting approval of text
+   * nobody has seen.
+   */
+  reviewedAt?: Timestamp;
+  reviewedBy?: { id: string; name: string };
+  /** The `jobId` whose draft was signed off. A mismatch with the current `jobId` means the
+   *  sign-off is stale and the case counts as unreviewed. */
+  reviewedJobId?: string;
+  /**
    * The story split this adaptation was made from (#764). Without it the only link is
    * positional — `storySplits.parts[partIndex]` against `parts/part_{partIndex}` — and a
    * re-split with a different episode count (routine under `EPISODE_AUTO_SPLIT_ENABLED`)
@@ -1252,6 +1270,12 @@ export interface ClipDocument {
   // Korean source text for translate-on-save prompt fields, keyed by field
   // name (#803). English stays canonical; this holds what the director typed.
   promptSourceKo?: Record<string, string>;
+  // Direction grammar Layer 1 (#813 3/3) — beat tag from the storyboard model, joined
+  // by position to the scene's directionPatternId, plus the rule trace itself. Nullable
+  // (not just optional) to match how the write path stores an absent tag.
+  patternBeat?: string | null;
+  patternBeatIndex?: number | null;
+  directionRuleIds?: string[] | null;
   /**
    * Generation provenance (#809): which provider, model version and parameters produced
    * this clip. Stamped by the storyboard handler onto the result before it is written, so
@@ -1610,6 +1634,9 @@ export interface SaveClipInput {
   selectedBgId?: string | null;
   directionAnalysis?: DirectionAnalysis;
   promptSourceKo?: Record<string, string>;
+  patternBeat?: string | null;
+  patternBeatIndex?: number | null;
+  directionRuleIds?: string[] | null;
   /**
    * Generation provenance (#809): which provider, model version and parameters produced
    * this clip. Stamped by the storyboard handler onto the result before it is written, so

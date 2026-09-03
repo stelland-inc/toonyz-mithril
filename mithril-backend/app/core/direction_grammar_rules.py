@@ -189,7 +189,7 @@ DIRECTION_SEQUENCE_RULES: list[Rule] = [
     Rule("DG_GOAL_PATTERN_MISMATCH", Severity.HARD, _check_goal_pattern_mismatch),
     Rule("DG_TRIPLE_SAME_GOAL", Severity.HARD, _check_triple_same_goal),
     Rule("DG_TRIGGER_INCONSISTENT", Severity.WARNING, _check_trigger_inconsistent),
-    Rule("DG_CLIP_COUNT_VS_SEQUENCE", Severity.WARNING, _check_clip_count_vs_sequence),
+    Rule("DG_CLIP_COUNT_VS_SEQUENCE", Severity.INFO, _check_clip_count_vs_sequence),
     Rule("DG_LOW_CONFIDENCE", Severity.WARNING, _check_low_confidence),
     Rule("DG_MISSING_CLASSIFICATION", Severity.INFO, _check_missing_classification),
 ]

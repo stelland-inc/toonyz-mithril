@@ -66,6 +66,42 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
     return settings.gemini_api_key
 
 
+def _log_pattern_beat_constraints(clips: list[dict], story_results: list[dict]) -> None:
+    """Log whether each `patternBeat` produced a Layer 1 `constraint_notes` (#813).
+
+    Layer 1's output is never persisted — it is handed to Layer 2 in memory and
+    discarded — so without this line a beat that the Story Master ignored and a
+    beat that Layer 2 later dropped look identical from Firestore. Only clips
+    carrying a beat are logged; an unpatterned project stays silent.
+
+    Read it with: docker compose logs worker | grep "L1 beat"
+    """
+    beats = {
+        (c["__scene_index"], c["__clip_index"]): c.get("patternBeat")
+        for c in clips
+        if c.get("patternBeat")
+    }
+    if not beats:
+        return
+    notes_seen = 0
+    for r in story_results:
+        key = (r.get("scene_index"), r.get("clip_index"))
+        beat = beats.get(key)
+        if not beat:
+            continue
+        notes = (r.get("story_analysis") or {}).get("constraint_notes")
+        if notes:
+            notes_seen += 1
+        logger.info(
+            "[DIRECTION-ANALYSIS] L1 beat clip %s-%s beat=%r constraint_notes=%r",
+            key[0], key[1], beat, notes,
+        )
+    logger.info(
+        "[DIRECTION-ANALYSIS] L1 beat summary: %d/%d beat-tagged clips produced constraint_notes",
+        notes_seen, len(beats),
+    )
+
+
 async def process_direction_analysis(
     job_id: str,
     custom_api_key: str | None = None,
@@ -245,6 +281,7 @@ async def process_direction_analysis(
             except Exception:
                 logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
             logger.info(f"[DIRECTION-ANALYSIS] Story Master parsed: {len(story_results)} items")
+            _log_pattern_beat_constraints(clips, story_results)
 
             refreshed = await job_queue_service.get_job(job_id)
             if refreshed and refreshed.cancellation_requested:

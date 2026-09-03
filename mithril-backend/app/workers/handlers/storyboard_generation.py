@@ -5,6 +5,7 @@ import functools
 import json
 import logging
 import re
+import textwrap
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
@@ -439,6 +440,16 @@ def _build_clip_spec_block(
         "",
     ]
 
+    # Beat-tagging contract, emitted once per prompt rather than once per scene — the
+    # shared paragraph is ~400 chars and a long episode carries 30 patterned scenes.
+    # Guarded so a run with no resolvable pattern renders byte-identically to before.
+    if any(
+        scene.get("clips") and get_pattern(scene.get("directionPatternId"))
+        for scene in adapted_scenes
+    ):
+        lines.append(DIRECTION_PATTERN_TAGGING_INSTRUCTION)
+        lines.append("")
+
     for scene_idx, scene in enumerate(adapted_scenes, 1):
         scene_title = scene.get("sceneTitle") or ""
         lines.append(f"Scene {scene_idx}: {scene_title}")
@@ -454,6 +465,16 @@ def _build_clip_spec_block(
         if clips:
             _scene_ctx = build_production_context(clips[0], scene, global_ctx, series_guide)
             lines.append(f"  Pacing: {_scene_ctx['sceneFlow']['pacing']}")
+
+        # Indented to the scene body's level (same as `Pacing:` above) so the block reads
+        # as scoped to this scene — flush-left it parses as a new top-level prompt section
+        # and the model applies it prompt-wide, which is exactly what #811's per-scene
+        # rephrasing was for. Guarded on `clips` for the same reason `Pacing:` is: beat
+        # guidance for a clip-less scene has nothing to attach to.
+        if clips:
+            pattern_block = build_direction_pattern_block(scene.get("directionPatternId"))
+            if pattern_block:
+                lines.append(textwrap.indent(pattern_block, "  "))
 
         for clip_idx, clip in enumerate(clips, 1):
             lines.append(f"  Clip {clip_idx}:")
@@ -1972,8 +1993,31 @@ async def process_storyboard(
         }
 
 
+DIRECTION_PATTERN_TAGGING_INSTRUCTION = """\
+**[DIRECTION GRAMMAR — BEAT TAGGING (Layer 1)]**
+Some scenes below carry a direction pattern: a named beat vocabulary describing how that
+scene discloses its information. For every clip in such a scene, set `patternBeat` to the
+beat name whose narrative function best matches that clip's content, and `patternBeatIndex`
+to that beat's 0-based ordinal in the scene's list.
+
+This is labelling only. The clips are already written, ordered, and fixed — do not reorder,
+merge, split, or rewrite a clip to fit a beat. Beats may be skipped, and several clips may
+share one beat. A clip that matches no beat leaves both fields empty.
+"""
+
+
 def build_direction_pattern_block(pattern_id: str | None) -> str:
-    """Build a hard composition-constraint block for a Layer-1 direction pattern.
+    """Build the per-scene beat vocabulary for a Layer-1 direction pattern.
+
+    Labelling only. The beat sequence is *not* a lever on clip order at this stage: by the
+    time the storyboard runs, stage 05 has already fixed each scene's clips and their order,
+    and this prompt's translation mode forbids reordering, merging or splitting them. All
+    this block can do is let the model tag each fixed clip with its nearest beat, so
+    `patternBeat` reaches DirectionAnalysis, which does act on it.
+
+    The shared explanation lives once per prompt in `DIRECTION_PATTERN_TAGGING_INSTRUCTION`;
+    this returns only the scene-specific vocabulary. Rendered once per scene by
+    `_build_clip_spec_block`, which indents it into the scene body.
 
     Returns an empty string when no pattern is set or the id is unknown, so the
     prompt is byte-identical to the legacy path in that case.
@@ -1984,17 +2028,13 @@ def build_direction_pattern_block(pattern_id: str | None) -> str:
     if not pattern:
         return ""
     sequence_lines = "\n".join(
-        f"  {i + 1}. {beat}" for i, beat in enumerate(pattern["sequence"])
+        f"  {i}. {beat}" for i, beat in enumerate(pattern["sequence"])
     )
     return f"""
-**[DIRECTION GRAMMAR — COMPOSITION CONSTRAINT (Layer 1)]**
-Pattern: {pattern['id']} "{pattern['patternName']}"
-Instruction: {pattern['mithrilUsage']}
-
-The clips in this scene MUST follow this exact beat sequence — regardless of source chronology:
+Direction pattern: {pattern['id']} "{pattern['patternName']}"
+Intent: {pattern['mithrilUsage']}
+Beats (tag `patternBeat` / `patternBeatIndex` per clip; labelling only, do not reorder):
 {sequence_lines}
-
-Each clip corresponds to one beat. Tag each clip's `patternBeat` with the beat name (e.g. "{pattern['sequence'][0]}") and `patternBeatIndex` with its 0-based ordinal. This ordering is a HARD CONSTRAINT — the disclosure structure of the scene depends on it.
 """
 
 
@@ -2286,7 +2326,6 @@ async def _generate_storyboard_with_gemini(
 
     cinematic_palette_block = _build_cinematic_palette_block(job)
     character_appearances_block = format_character_appearances_block(job.character_appearances)
-    direction_pattern_block = build_direction_pattern_block(job.direction_pattern_id)
 
     two_stage_derive = settings.storyboard_two_stage_enabled
 
@@ -2306,7 +2345,6 @@ async def _generate_storyboard_with_gemini(
         camera_purpose_block=camera_purpose_block,
         cinematic_palette_block=cinematic_palette_block,
         character_appearances_block=character_appearances_block,
-        direction_pattern_block=direction_pattern_block,
         two_stage_derive=two_stage_derive,
         series_guide_block=series_guide_block,
     )
@@ -2332,8 +2370,46 @@ async def _generate_storyboard_with_gemini(
         derive_usage = await _derive_clip_variants(result, job, api_key)
         usage_metadata = _merge_usage(usage_metadata, derive_usage)
     _postprocess_storyboard_result(result)
+    if is_v2:
+        _attach_direction_rule_trace(result, adapted_scenes_list)
     result["_exactClipCount"] = exact_clip_count
     return result, usage_metadata
+
+
+def _attach_direction_rule_trace(result: dict, adapted_scenes: list[dict]) -> None:
+    """Stamp `directionRuleIds` onto every clip the model tagged with a `patternBeat`
+    (#813 3/3) — the record of which Layer-1 rule produced that shot.
+
+    Joined by scene position: the model is told the scene count and order and is not
+    asked to echo the pattern id back, since it is not a trustworthy id carrier. All
+    tagged clips in a scene take that scene's pattern, so the clip axis is not joined
+    and the transformation-scene clip-count divergence that
+    `build_clip_narrative_lookup` guards against does not reach here.
+
+    The *scene* axis can still diverge if the model merges or drops a scene, and then
+    every scene after the divergence would be stamped with a neighbour's pattern. A
+    wrong rule id is worse than a missing one — the whole point of this field is a
+    trace you can trust — so a scene-count mismatch skips the trace entirely, the same
+    "skip rather than mis-join" rule `build_clip_narrative_lookup` applies to its axis.
+
+    A clip whose scene has no resolvable pattern, or which the model left untagged,
+    is unchanged.
+    """
+    result_scenes = result.get("scenes", [])
+    if len(result_scenes) != len(adapted_scenes):
+        logger.warning(
+            "[STORYBOARD] direction rule trace skipped: %d result scenes vs %d adapted "
+            "scenes — positional join unsafe",
+            len(result_scenes), len(adapted_scenes),
+        )
+        return
+    for scene_idx, scene in enumerate(result_scenes):
+        pattern_id = adapted_scenes[scene_idx].get("directionPatternId")
+        if not pattern_id or not get_pattern(pattern_id):
+            continue
+        for clip in scene.get("clips", []):
+            if clip.get("patternBeat"):
+                clip["directionRuleIds"] = [pattern_id]
 
 
 def _postprocess_storyboard_result(result: dict) -> None:
