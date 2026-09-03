@@ -405,6 +405,13 @@ export default function PropListView({
     });
   }, [suggestedStartingImages]);
 
+  // Declared before the job-update handler below, which reads it on every
+  // completion to check the prop still exists.
+  const propsRef = useRef(props);
+  useEffect(() => {
+    propsRef.current = props;
+  }, [props]);
+
   // Auto-apply each base character's design sheet to their name-matched variants
   useEffect(() => {
     const baseCharacters = props.filter(
@@ -463,8 +470,24 @@ export default function PropListView({
         onUpdateProp(update.propId, styleFields);
       }
 
-      // If completed, update the prop with the new image URL
-      if (update.status === "completed" && update.imageUrl) {
+      // If completed, update the prop with the new image URL — but only while the
+      // prop still exists.
+      //
+      // `usePropImageOrchestrator` carries none of the standard orchestrator
+      // guards (no initialSnapshotRef, no processedJobIdsRef), so Firestore's
+      // immediate initial snapshot replays the latest job of every prop on every
+      // mount, completed ones included. The job document outlives the prop —
+      // nothing deletes it — so for a prop the director deleted after generating
+      // it, the replayed completion ran `updatePropDesignSheetImage`, whose
+      // `setDoc(..., { merge: true })` *creates* a missing document. The deleted
+      // prop came back on the next stage load as a nameless ghost holding only
+      // the four fields that write touches, `pushedToAssets: true` among them, so
+      // it reappeared in the asset sidebar with no name and no master link.
+      //
+      // Read through the ref, not the `props` closure, which is stale here for
+      // exactly the reason the prompt below is also read from a ref.
+      const propStillExists = propsRef.current.some((p) => p.id === update.propId);
+      if (update.status === "completed" && update.imageUrl && propStillExists) {
         onUpdateProp(update.propId, {
           designSheetImageUrl: update.imageUrl,
           ...(update.headlessImageUrl ? { headlessSheetImageUrl: update.headlessImageUrl } : {}),
@@ -743,11 +766,6 @@ export default function PropListView({
   useEffect(() => {
     editablePromptsRef.current = editablePrompts;
   }, [editablePrompts]);
-
-  const propsRef = useRef(props);
-  useEffect(() => {
-    propsRef.current = props;
-  }, [props]);
 
   // In-flight KO->EN commits, keyed by prop id. Generation awaits the entry for
   // the prop it is about to submit.
