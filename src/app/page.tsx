@@ -17,6 +17,7 @@ import { ASPECT_RATIOS } from '@/components/Mithril/VideoGenerator/types'
 import type { AspectRatio } from '@/components/Mithril/VideoGenerator/providers/types'
 import { ALL_STYLE_IDS, getStyleEntry } from '@/lib/ai/directing-style'
 import { GUIDED_STYLES, GUIDED_STYLE_ORDER, type GuidedStyleId } from '@/components/Mithril/Studio/styleConfig'
+import SideNav from '@/components/Mithril/SideNav'
 
 const instrumentSans = Instrument_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], style: ['normal', 'italic'] })
 const cinzel = instrumentSans
@@ -248,46 +249,6 @@ const SIDE_NAV_ITEMS: { labelKey: TranslationKey; href: string; icon: SideNavIco
   { labelKey: 'mithril_home_side_trailer', href: '/projects?category=webnovel-trailer', icon: 'play' },
 ]
 
-
-// Sidebar-only nav: Novel/Manga/Webtoon → Video collapse into one "Video
-// Generation" entry that scrolls back up to the hero quickstart chat box
-// instead of jumping into a category's project list (see #quickstart-chat).
-// Trailer stays a separate, direct entry. The intro modal's series-picker
-// step still reads the full SIDE_NAV_ITEMS above unchanged.
-const ASIDE_NAV_ITEMS: { labelKey: TranslationKey; href: string; icon: SideNavIcon }[] = [
-  { labelKey: 'mithril_home_side_my_projects', href: '/projects', icon: 'folder' },
-  { labelKey: 'mithril_home_side_video_gen', href: '/mithril/video', icon: 'video' },
-  { labelKey: 'mithril_home_side_trailer', href: '/mithril/new-project?category=webnovel-trailer', icon: 'play' },
-]
-
-function SideNavIconSvg({ icon }: { icon: SideNavIcon }) {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0">
-      {icon === 'book' && <>
-        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-      </>}
-      {icon === 'image' && <>
-        <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-        <circle cx="8.5" cy="8.5" r="1.5" />
-        <polyline points="21 15 16 10 5 21" />
-      </>}
-      {icon === 'layers' && <>
-        <polygon points="12 2 2 7 12 12 22 7 12 2" />
-        <polyline points="2 17 12 22 22 17" />
-        <polyline points="2 12 12 17 22 12" />
-      </>}
-      {icon === 'play' && <polygon points="5 3 19 12 5 21 5 3" />}
-      {icon === 'video' && <>
-        <polygon points="23 7 16 12 23 17 23 7" />
-        <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
-      </>}
-      {icon === 'folder' && (
-        <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" />
-      )}
-    </svg>
-  )
-}
 
 // Billing rhythm marker — the one thing that separates the three offers
 function Cadence({ children }: { children: React.ReactNode }) {
@@ -679,20 +640,7 @@ export default function HomePage() {
       </motion.header>
 
       {/* ── Side menu ── */}
-      <aside className="fixed left-0 top-16 bottom-0 z-40 hidden md:flex md:flex-col w-[220px] bg-[#0A0A0A] border-r border-white/[0.08] px-3 py-5">
-        <nav className="flex flex-col gap-1">
-          {ASIDE_NAV_ITEMS.map(item => (
-            <Link
-              key={item.labelKey}
-              href={item.href}
-              className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[#9A9490] hover:text-white hover:bg-white/[0.05] transition-colors duration-200"
-            >
-              <SideNavIconSvg icon={item.icon} />
-              <span className={`${dmSans.className} text-[13px] font-medium`}>{t(item.labelKey)}</span>
-            </Link>
-          ))}
-        </nav>
-      </aside>
+      <SideNav t={t} />
 
       {/* ── Hero ── */}
       <section ref={heroRef} className="relative min-h-screen pt-16 flex items-center justify-center overflow-hidden">
