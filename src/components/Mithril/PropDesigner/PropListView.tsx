@@ -940,8 +940,16 @@ export default function PropListView({
       const ownRefs = (prop.referenceImages || []).filter((r) => r !== identityAnchorUrl);
       const mergedRefs = [...ownRefs, ...startingRefs];
       const resolvedRefs = mergedRefs.length > 0 ? await resolveReferenceImages(mergedRefs) : [];
+      // An http(s) anchor is handed to the submit route verbatim — it already
+      // passes URLs straight through (`prop-design/orchestrator/submit/route.ts:132`),
+      // so converting it here buys nothing and costs everything: the fetch is
+      // cross-origin against CloudFront, which serves no `Access-Control-Allow-Origin`,
+      // so `resolveReferenceImages` caught the CORS failure, returned null, and the
+      // anchor was silently dropped from every generation.
       const resolvedIdentity = identityAnchorUrl
-        ? await resolveReferenceImages([identityAnchorUrl])
+        ? identityAnchorUrl.startsWith("http")
+          ? [identityAnchorUrl]
+          : await resolveReferenceImages([identityAnchorUrl])
         : [];
       console.log("[SHEETDBG] refs", {
         propId,
@@ -1093,8 +1101,11 @@ export default function PropListView({
           const ownRefs = (prop.referenceImages || []).filter((r) => r !== identityAnchorUrl);
           const mergedRefs = [...ownRefs, ...startingRefs];
           const resolvedRefs = mergedRefs.length > 0 ? await resolveReferenceImages(mergedRefs) : [];
+          // Same CORS-avoiding passthrough as the single-generate path above.
           const resolvedIdentity = identityAnchorUrl
-            ? await resolveReferenceImages([identityAnchorUrl])
+            ? identityAnchorUrl.startsWith("http")
+              ? [identityAnchorUrl]
+              : await resolveReferenceImages([identityAnchorUrl])
             : [];
           return {
             propId: prop.id,
