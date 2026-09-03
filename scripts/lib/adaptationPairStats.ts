@@ -8,7 +8,11 @@
  * counts, sentences, and a rendered report.
  */
 
-import type { AdaptationPairDocument, ReasonCode } from '../../src/components/Mithril/services/firestore/types';
+import type {
+  AdaptationPairDocument,
+  AdaptedScene,
+  ReasonCode,
+} from '../../src/components/Mithril/services/firestore/types';
 
 export interface PairFilters {
   /** Matches `directorId` or `directorName`, case-insensitively. */
@@ -53,13 +57,98 @@ function matches(value: string | undefined, needle: string): boolean {
   return (value ?? '').toLowerCase() === needle.toLowerCase();
 }
 
+/**
+ * Canonical genre tags, matched against the free-form `genre` string a case carries.
+ *
+ * The stored values are author-written and bilingual, so one genre reaches Firestore as
+ * `Fantasy`, `fantasy`, `FANTASY`, `판타지`, `어반 판타지`, and `Fantasy Regression Drama`,
+ * among others — 85 distinct strings across 157 cases, which makes the by-genre breakdown
+ * unreadable and every bucket too thin to carry a signal.
+ *
+ * The backend's `normalize_genre` (`services/examples.py:20`) is `strip().lower()`, which
+ * collapses the case variants and nothing else. This goes further: it recognizes the
+ * component genres inside a compound label, in either language.
+ *
+ * `wholeToken` guards tags short enough to appear inside unrelated words — `bl` would
+ * otherwise match `problem` — by requiring them to be a separated token rather than a
+ * substring.
+ */
+const GENRE_TAGS: ReadonlyArray<{ tag: string; keys: string[]; wholeToken?: boolean }> = [
+  { tag: 'fantasy', keys: ['fantasy', '판타지'] },
+  { tag: 'romance', keys: ['roman', '로맨스'] },
+  { tag: 'drama', keys: ['drama', '드라마'] },
+  { tag: 'thriller', keys: ['thriller', '스릴러'] },
+  { tag: 'action', keys: ['action', '액션', '격투'] },
+  { tag: 'comedy', keys: ['comedy', 'comic', '코미디'] },
+  { tag: 'regression', keys: ['regression', 'regressor', 'time-regression', '회귀'] },
+  { tag: 'reincarnation', keys: ['reincarnation', 'isekai', '환생', '빙의'] },
+  { tag: 'wuxia', keys: ['wuxia', 'martial arts', '무협'] },
+  { tag: 'revenge', keys: ['revenge', '복수'] },
+  { tag: 'political', keys: ['political', 'intrigue', '정치', '궁중', '암투'] },
+  { tag: 'mystery', keys: ['mystery', '미스터리'] },
+  { tag: 'supernatural', keys: ['supernatural', 'occult', '오컬트'] },
+  { tag: 'psychological', keys: ['psychological', 'suspense', '심리', '서스펜스'] },
+  { tag: 'historical', keys: ['historical', 'joseon', '조선', '사극'] },
+  { tag: 'obsession', keys: ['obsessive', 'obsession', '집착'] },
+  { tag: 'tragedy', keys: ['tragedy', 'tragic', '비극'] },
+  { tag: 'medical', keys: ['medical', '메디컬'] },
+  { tag: 'game', keys: ['game', 'vr', '게임'] },
+  { tag: 'adventure', keys: ['adventure', '모험'] },
+  { tag: 'sf', keys: ['sf', 'sci-fi', 'science fiction'], wholeToken: true },
+  { tag: 'bl', keys: ['bl'], wholeToken: true },
+];
+
+/** Separators that join component genres in a compound label. */
+const GENRE_SPLIT = /[,/·+&()[\]]|\s-\s/;
+
+/**
+ * Every canonical tag a free-form genre string carries, sorted and deduped.
+ *
+ * A compound label yields several tags, so genre buckets built from this **overlap** —
+ * `판타지, 회귀` counts toward both `fantasy` and `regression`. That is deliberate: the
+ * question the breakdown answers is "does the AI do worse on thrillers", and a case is
+ * evidence about every genre it belongs to. It does mean the buckets are not a partition
+ * and their totals will exceed the overall denominator.
+ *
+ * A label matching no known tag becomes `(unclassified)` rather than passing through as
+ * itself, so an unrecognized string is visible as a gap in this table instead of quietly
+ * re-fragmenting the report it exists to make readable.
+ */
+export function normalizeGenreTags(raw: string | undefined): string[] {
+  const value = (raw ?? '').trim().toLowerCase();
+  if (!value) return ['(unknown)'];
+
+  const tokens = value
+    .split(GENRE_SPLIT)
+    .map((token) => token.trim())
+    .filter(Boolean);
+
+  const tags = new Set<string>();
+  for (const { tag, keys, wholeToken } of GENRE_TAGS) {
+    const hit = wholeToken
+      ? keys.some((key) => tokens.includes(key))
+      : keys.some((key) => value.includes(key));
+    if (hit) tags.add(tag);
+  }
+
+  return tags.size > 0 ? [...tags].sort() : ['(unclassified)'];
+}
+
+/** True when a `--genre` filter matches the case: against a canonical tag, or against the
+ *  raw stored string so an exact historical label still selects what it always did. */
+function genreMatches(raw: string | undefined, needle: string): boolean {
+  if (matches(raw, needle)) return true;
+  const wanted = needle.trim().toLowerCase();
+  return normalizeGenreTags(raw).includes(wanted);
+}
+
 export function filterPairs(
   pairs: AdaptationPairDocument[],
   filters: PairFilters
 ): AdaptationPairDocument[] {
   return pairs.filter((pair) => {
     if (filters.project && pair.projectId !== filters.project) return false;
-    if (filters.genre && !matches(pair.genre, filters.genre)) return false;
+    if (filters.genre && !genreMatches(pair.genre, filters.genre)) return false;
     if (
       filters.director &&
       !matches(pair.directorId, filters.director) &&
@@ -71,11 +160,19 @@ export function filterPairs(
   });
 }
 
-function tally(pairs: AdaptationPairDocument[], pick: (pair: AdaptationPairDocument) => string): Tally[] {
+function tally(
+  pairs: AdaptationPairDocument[],
+  /** One key, or several when a pair belongs to several buckets — a compound genre label
+   *  contributes to each of its tags, so those counts overlap. */
+  pick: (pair: AdaptationPairDocument) => string | string[]
+): Tally[] {
   const counts = new Map<string, number>();
   for (const pair of pairs) {
-    const key = pick(pair) || '(unknown)';
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    const picked = pick(pair);
+    const keys = Array.isArray(picked) ? picked : [picked || '(unknown)'];
+    for (const key of keys) {
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
   }
   return [...counts.entries()]
     .map(([key, count]) => ({ key, count }))
@@ -121,7 +218,7 @@ export function aggregatePairs(pairs: AdaptationPairDocument[]): PairStats {
     // Directors are never pooled: one may cut mood scenes while another keeps them,
     // so a combined distribution is an average of two different editors.
     byDirector: tally(counted, (pair) => pair.directorName || pair.directorId),
-    byGenre: tally(counted, (pair) => pair.genre),
+    byGenre: tally(counted, (pair) => normalizeGenreTags(pair.genre)),
   };
 }
 
@@ -130,6 +227,107 @@ export interface CaseSceneCount {
   partIndex: number;
   sceneCount: number;
   genre: string;
+  /** The frozen AI draft. Present once the doc has `originalScenes`; enables the diff path
+   *  below. Absent on docs not yet backfilled. */
+  originalScenes?: AdaptedScene[];
+  /** The director's current version, diffed against `originalScenes`. */
+  adaptedScenes?: AdaptedScene[];
+  /** A director explicitly signed off on this draft (#733). Cases without it are
+   *  abstentions, not passes — see `FirstPassStats.reviewedOnly`. */
+  reviewed?: boolean;
+}
+
+/** Identity fields that are minted at write time rather than authored, so a difference in
+ *  them is never a director edit.
+ *
+ *  `sceneUid`/`clipUid` are backfilled by `saveStoryAdaptation` on whichever write happens
+ *  to come first. A draft recovered from a job document carries whatever uids that job
+ *  wrote — which will not match uids minted later on `adaptedScenes` — so comparing them
+ *  would report every scene of every backfilled case as touched. */
+const IDENTITY_KEYS = new Set(['sceneUid', 'clipUid']);
+
+/**
+ * Stable, comparable string form of a scene: keys sorted, identity fields dropped, and
+ * `null`/`undefined` values treated as absent.
+ *
+ * The null handling matters because the two sides reach Firestore by different routes —
+ * the draft through the backend's `model_dump`, the edited version through the frontend's
+ * `stripUndefined` — and an optional field can legitimately be missing on one side and
+ * explicitly null on the other without anyone having edited anything.
+ */
+function canonicalize(value: unknown): string {
+  if (value === null || value === undefined) return 'null';
+  if (Array.isArray(value)) return `[${value.map(canonicalize).join(',')}]`;
+  if (typeof value !== 'object') return JSON.stringify(value);
+
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([key, val]) => !IDENTITY_KEYS.has(key) && val !== null && val !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+
+  return `{${entries.map(([key, val]) => `${JSON.stringify(key)}:${canonicalize(val)}`).join(',')}}`;
+}
+
+/** True when both arrays carry a `sceneUid` on every scene and share at least one, meaning
+ *  the two sides were written by the same lineage and can be joined on identity rather than
+ *  position. A backfilled historical case fails this and falls back to positional. */
+function canJoinOnUid(original: AdaptedScene[], adapted: AdaptedScene[]): boolean {
+  if (original.length === 0 || adapted.length === 0) return false;
+  if (!original.every((scene) => scene?.sceneUid)) return false;
+  if (!adapted.every((scene) => scene?.sceneUid)) return false;
+
+  const adaptedUids = new Set(adapted.map((scene) => scene.sceneUid));
+  return original.some((scene) => adaptedUids.has(scene.sceneUid));
+}
+
+/**
+ * Scenes of the AI draft the director did not leave alone — the numerator's complement,
+ * derived from the two stored arrays rather than from `adaptationPairs` rows.
+ *
+ * This exists because pair capture (#736) postdates most of the corpus: a document written
+ * before it has no pair rows at all, and counting only pairs would score every one of its
+ * scenes as passed. The diff sees any edit that reached Firestore, whatever wrote it.
+ *
+ * A deleted scene counts as touched; an *added* scene does not, because the denominator is
+ * the draft's scene count and an addition has no draft scene to have failed.
+ *
+ * Known conservative bias: a backend rewrite that is not a director edit — a promoted regen
+ * (`promote_story_adaptation_result`) landing on a doc whose original was frozen from an
+ * earlier job — reads here as touched. That under-reports the pass rate rather than
+ * inflating it, which is the direction to err in for a metric that decides whether to keep
+ * investing in the stage.
+ */
+export function countTouchedByDiff(
+  original: AdaptedScene[] | undefined,
+  adapted: AdaptedScene[] | undefined
+): number {
+  if (!Array.isArray(original) || original.length === 0) return 0;
+  // No edited array at all is missing data, not a clean pass — but there is nothing to
+  // diff against, so report zero and let the pair path or the exclusion count own it.
+  if (!Array.isArray(adapted)) return 0;
+
+  if (canJoinOnUid(original, adapted)) {
+    const byUid = new Map(adapted.map((scene, index) => [scene.sceneUid, { scene, index }]));
+    return original.filter((scene, index) => {
+      const match = byUid.get(scene.sceneUid);
+      if (!match) return true; // deleted
+      // Position is part of what the director signed off on: a scene moved to a different
+      // slot was not passed through untouched, even though its own fields are identical.
+      // Reorder is a first-class correction (`op: 'reorder'`, reason code ORDER-01), and
+      // scoring it as a pass is what made this method under-count against pair capture.
+      if (match.index !== index) return true;
+      return canonicalize(scene) !== canonicalize(match.scene);
+    }).length;
+  }
+
+  let touched = 0;
+  const shared = Math.min(original.length, adapted.length);
+  for (let index = 0; index < shared; index += 1) {
+    if (canonicalize(original[index]) !== canonicalize(adapted[index])) touched += 1;
+  }
+  // Draft scenes with no counterpart were deleted. Extra edited scenes are additions and
+  // are deliberately not counted — see the doc comment.
+  touched += Math.max(0, original.length - adapted.length);
+  return touched;
 }
 
 export interface DirectorOrGenreRate {
@@ -153,6 +351,28 @@ export interface FirstPassStats {
   excludedCases: number;
   byDirector: DirectorOrGenreRate[];
   byGenre: DirectorOrGenreRate[];
+  /** Cases whose touched count came from `adaptationPairs` rows. */
+  casesFromPairs: number;
+  /** Cases with no pair rows, scored by diffing the two stored scene arrays. */
+  casesFromDiff: number;
+  /** Cases with neither pairs nor a diffable pair of arrays — counted as fully passed,
+   *  which is the pre-existing assumption and the one the diff path exists to retire. */
+  casesAssumedPassed: number;
+  reconciliation: Reconciliation;
+}
+
+/** Agreement between the two touched-scene methods, over the cases that support both.
+ *
+ *  The diff path is only trustworthy on the historical corpus if it reproduces the
+ *  pair-based count where pairs exist. Reported rather than asserted: a disagreement is
+ *  information about which edits pair capture misses, not necessarily a bug. */
+export interface Reconciliation {
+  /** Cases carrying both pair rows and a diffable pair of arrays. */
+  cases: number;
+  pairTouched: number;
+  diffTouched: number;
+  /** Cases where the two methods disagree on the touched count. */
+  disagreeing: number;
 }
 
 /** A case has no stored director — `StoryAdaptationDocument` never records one, only each
@@ -194,13 +414,22 @@ export function computeFirstPassRate(
 
   const matchedCases = cases.filter((c) => {
     if (filters.project && c.projectId !== filters.project) return false;
-    if (filters.genre && !matches(c.genre, filters.genre)) return false;
+    if (filters.genre && !genreMatches(c.genre, filters.genre)) return false;
     return true;
   });
 
   let numerator = 0;
   let denominator = 0;
   let caseCount = 0;
+  let casesFromPairs = 0;
+  let casesFromDiff = 0;
+  let casesAssumedPassed = 0;
+  const reconciliation: Reconciliation = {
+    cases: 0,
+    pairTouched: 0,
+    diffTouched: 0,
+    disagreeing: 0,
+  };
   const byDirector = new Map<string, { passed: number; total: number }>();
   const byGenre = new Map<string, { passed: number; total: number }>();
 
@@ -213,8 +442,34 @@ export function computeFirstPassRate(
       if (!director || !matches(director, filters.director)) continue;
     }
 
-    const touched = new Set(casePairs.map((pair) => pair.sceneUid));
-    const passed = Math.max(0, c.sceneCount - touched.size);
+    const pairTouched = new Set(casePairs.map((pair) => pair.sceneUid)).size;
+    const diffable = Array.isArray(c.originalScenes) && Array.isArray(c.adaptedScenes);
+    const diffTouched = diffable ? countTouchedByDiff(c.originalScenes, c.adaptedScenes) : 0;
+
+    if (casePairs.length > 0 && diffable) {
+      reconciliation.cases += 1;
+      reconciliation.pairTouched += pairTouched;
+      reconciliation.diffTouched += diffTouched;
+      if (pairTouched !== diffTouched) reconciliation.disagreeing += 1;
+    }
+
+    // Pairs win where they exist: they are the richer record (they carry `adopted`, so a
+    // rejected correction is already excluded, #761) and they are what the 18 pre-backfill
+    // cases were measured with. The diff is the fallback that stops a case with no pair
+    // rows from being scored as a clean pass by default.
+    let touchedCount: number;
+    if (casePairs.length > 0) {
+      touchedCount = pairTouched;
+      casesFromPairs += 1;
+    } else if (diffable) {
+      touchedCount = diffTouched;
+      casesFromDiff += 1;
+    } else {
+      touchedCount = 0;
+      casesAssumedPassed += 1;
+    }
+
+    const passed = Math.max(0, c.sceneCount - touchedCount);
 
     numerator += passed;
     denominator += c.sceneCount;
@@ -227,11 +482,14 @@ export function computeFirstPassRate(
       byDirector.set(director, bucket);
     }
 
-    const genreKey = c.genre || '(unknown)';
-    const genreBucket = byGenre.get(genreKey) ?? { passed: 0, total: 0 };
-    genreBucket.passed += passed;
-    genreBucket.total += c.sceneCount;
-    byGenre.set(genreKey, genreBucket);
+    // A compound label lands in every one of its tags, so these buckets overlap and their
+    // totals sum past the overall denominator — see `normalizeGenreTags`.
+    for (const genreKey of normalizeGenreTags(c.genre)) {
+      const genreBucket = byGenre.get(genreKey) ?? { passed: 0, total: 0 };
+      genreBucket.passed += passed;
+      genreBucket.total += c.sceneCount;
+      byGenre.set(genreKey, genreBucket);
+    }
   }
 
   return {
@@ -240,6 +498,10 @@ export function computeFirstPassRate(
     rate: denominator === 0 ? null : numerator / denominator,
     caseCount,
     excludedCases,
+    casesFromPairs,
+    casesFromDiff,
+    casesAssumedPassed,
+    reconciliation,
     byDirector: bucketRate(
       [...byDirector.entries()].map(([key, { passed, total }]) => ({
         key,
@@ -259,32 +521,107 @@ export function computeFirstPassRate(
   };
 }
 
+/**
+ * The cases a first-pass rate may honestly be computed over: a director either signed off
+ * on the draft, or corrected it.
+ *
+ * A case with pairs counts as reviewed whether or not the button was ever pressed — someone
+ * demonstrably read it, and the sign-off marker postdates the corrections already recorded.
+ * Everything else is an abstention: no edit and no approval is "nobody opened the stage",
+ * and scoring it 100% is what put 153 unreviewed cases into a 98.7% headline.
+ */
+export function selectReviewedCases(
+  pairs: AdaptationPairDocument[],
+  cases: CaseSceneCount[]
+): CaseSceneCount[] {
+  const corrected = new Set(
+    pairs
+      .filter((pair) => pair.adopted !== false)
+      .map((pair) => `${pair.projectId}_${pair.partIndex}`)
+  );
+
+  return cases.filter(
+    (c) => c.reviewed === true || corrected.has(`${c.projectId}_${c.partIndex}`)
+  );
+}
+
 const CASE_TARGET = 20;
 
-export function renderFirstPassReport(stats: FirstPassStats): string {
+/** Buckets shown per breakdown line before the tail is summarized. */
+const BREAKDOWN_LIMIT = 12;
+
+/**
+ * `stats` must be the **reviewed** set — the headline rate is only defined over cases a
+ * director actually looked at. `context`, when given, is the same computation over every
+ * scoreable case and is printed as a dimmer second line: useful for knowing how much of the
+ * corpus is still unreviewed, never the number to quote.
+ */
+export function renderFirstPassReport(
+  stats: FirstPassStats,
+  context?: FirstPassStats
+): string {
   const lines: string[] = [];
+
+  const contextLine = () => {
+    if (!context || context.rate === null) return;
+    const abstained = context.caseCount - stats.caseCount;
+    lines.push(
+      `  unreviewed:   ${abstained} case${abstained === 1 ? '' : 's'} not signed off ` +
+        `(all-cases rate ${(context.rate * 100).toFixed(1)}% — not a quality measure)`
+    );
+  };
 
   if (stats.rate === null) {
     lines.push(
-      `first-pass rate   n/a (no scoreable cases)` +
+      `first-pass rate   n/a (no reviewed cases yet)` +
         (stats.excludedCases > 0 ? `   (${stats.excludedCases} cases excluded — not yet imported)` : '')
     );
+    contextLine();
     return lines.join('\n');
   }
 
   lines.push(
     `first-pass rate   ${(stats.rate * 100).toFixed(1)}%   (target 80%)   ` +
-      `${stats.numerator}/${stats.denominator} scenes passed untouched`
+      `${stats.numerator}/${stats.denominator} reviewed scenes passed untouched`
   );
+  contextLine();
 
-  const inline = (entries: DirectorOrGenreRate[]) =>
-    entries
+  // Capped: the breakdown exists to be read at a glance, and an uncapped tail buried the
+  // whole report in one line when the corpus widened to 157 cases.
+  const inline = (entries: DirectorOrGenreRate[], limit = BREAKDOWN_LIMIT) => {
+    if (entries.length === 0) return '(none)';
+    const shown = entries
+      .slice(0, limit)
       .map((entry) => `${entry.key} ${(entry.rate * 100).toFixed(1)}% (${entry.passed}/${entry.total})`)
-      .join('  ·  ') || '(none)';
+      .join('  ·  ');
+    const hidden = entries.length - Math.min(limit, entries.length);
+    return hidden > 0 ? `${shown}  …+${hidden} more` : shown;
+  };
 
   lines.push(`  by director:  ${inline(stats.byDirector)}`);
   lines.push(`  by genre:     ${inline(stats.byGenre)}`);
-  lines.push(`  cases:        ${stats.caseCount} of ${CASE_TARGET}`);
+  lines.push(
+    `  cases:        ${stats.caseCount} of ${CASE_TARGET}` +
+      `   (${stats.casesFromPairs} scored from pairs, ${stats.casesFromDiff} from diff` +
+      (stats.casesAssumedPassed > 0 ? `, ${stats.casesAssumedPassed} assumed passed` : '') +
+      ')'
+  );
+
+  // Printed whenever both methods had something to say: if the diff cannot reproduce the
+  // pair count on the cases that have both, it should not be trusted on the cases that
+  // only have a diff.
+  const { cases, pairTouched, diffTouched, disagreeing } = stats.reconciliation;
+  if (cases > 0) {
+    const verdict =
+      disagreeing === 0
+        ? 'agree'
+        : `disagree on ${disagreeing}/${cases} case${disagreeing === 1 ? '' : 's'}`;
+    lines.push(
+      `  methods:      ${verdict} — pairs saw ${pairTouched} touched, diff saw ${diffTouched} ` +
+        `(over ${cases} case${cases === 1 ? '' : 's'} carrying both)`
+    );
+  }
+
   if (stats.excludedCases > 0) {
     lines.push(`  (${stats.excludedCases} cases excluded — not yet imported)`);
   }

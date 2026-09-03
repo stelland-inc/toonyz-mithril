@@ -121,6 +121,19 @@ def get_video_cost(provider_id: str, duration_seconds: int) -> float:
     return rate * duration_seconds
 
 
+def get_tts_cost(character_count: int) -> float:
+    """Calculate ElevenLabs TTS cost from the synthesized character count.
+
+    Rate is the blended in-plan price of our Creator tier ($22/mo for 121k
+    credits, 1 credit per character on eleven_multilingual_v2). Overage past the
+    monthly credit allotment bills higher than this, so treat the result as the
+    in-plan floor. ELEVENLABS_COST_PER_CHAR overrides it on a tier change.
+    """
+    from app.config import get_settings
+
+    return character_count * get_settings().elevenlabs_cost_per_char
+
+
 def get_seedance_token_cost(total_tokens: int) -> float:
     """Calculate Seedance cost from actual token usage returned by the API."""
     return total_tokens * SEEDANCE_PRICE_PER_MILLION_TOKENS / 1_000_000

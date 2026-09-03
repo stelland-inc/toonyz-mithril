@@ -470,22 +470,33 @@ def get_patterns_by_goal(goal: str) -> list[dict]:
 def build_classifier_context() -> str:
     """Build a compact classifier reference block for Gemini prompt injection.
 
-    Emits goal family descriptions + all 30 pattern ids with their useWhen triggers,
-    ready to be appended to the story adaptation prompt (§4.2 spec).
+    Emits goal family descriptions + all 30 pattern ids with their useWhen triggers and
+    beat sequence, ready to be appended to the story adaptation prompt (§4.2 spec).
+
+    #815: the beat `sequence` is included so stage 05 — the stage that actually owns
+    clip order (`adaptationAction` reorder) — can compose clips to walk through the
+    chosen pattern's beats, not just tag the scene with a pattern id it never applies.
+    Sequence adherence is advisory, not literal: per the #811 contract, patterns carry
+    4-6 beats while scenes carry 2-8 clips, so a beat may span zero or several clips.
     """
     lines = [
         "\n영상 문법 분류기 참조 (direction grammar classifier):",
         "각 씬에 대해 아래 3개 goal 중 하나와 해당 goal의 30개 패턴 중 하나를 선택하세요.",
+        "패턴을 선택했다면, 그 패턴의 beat sequence(비트 순서)를 참고해 해당 씬의 클립 순서를",
+        "구성하세요 — 비트 하나가 클립 0개, 1개, 또는 여러 개에 대응할 수 있으며 클립 수를",
+        "비트 수에 억지로 맞출 필요는 없습니다. 단, 비트가 나타내는 순서 자체는 지키세요.",
         "",
         "── GOAL FAMILIES ──",
     ]
     for goal, desc in GOAL_FAMILY_DESCRIPTIONS.items():
         lines.append(f"• {goal.upper()}: {desc}")
     lines.append("")
-    lines.append("── PATTERNS (id → use_when triggers) ──")
+    lines.append("── PATTERNS (id → use_when triggers → beat sequence) ──")
     for p in DIRECTION_PATTERNS.values():
         triggers = ", ".join(p.get("useWhen", []))
+        beats = " → ".join(p.get("sequence", []))
         lines.append(f"• {p['id']} [{p['goal']}]: {triggers}")
+        lines.append(f"  sequence: {beats}")
     lines.append("")
     lines.append("출력 필드 (scene 객체에 추가):")
     lines.append("• directionGoal: 'shock' | 'tension' | 'emotion'")

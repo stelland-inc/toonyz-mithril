@@ -41,6 +41,13 @@ export interface Prop {
 
   // Design sheet generation
   designSheetPrompt: string;
+  /**
+   * The Korean the director typed, when `designSheetPrompt` is a translation of
+   * it (#803). Its presence also marks the prompt as director-authored, so the
+   * identity-sheet rebuild in `computeSeededPrompt`/`handleGenerate` leaves it
+   * alone instead of overwriting Korean work with a freshly built English sheet.
+   */
+  designSheetPromptSourceKo?: string;
   designSheetImageBase64?: string; // For newly generated images
   designSheetImageUrl?: string; // S3 URL for persisted images
   headlessSheetImageUrl?: string; // S3 URL — head-cropped variant, shown behind a toggle
@@ -118,6 +125,13 @@ export interface PropMetadata {
   appearingClips: string[];
   contextPrompts?: PropContext[];
   designSheetPrompt: string;
+  /**
+   * The Korean the director typed, when `designSheetPrompt` is a translation of
+   * it (#803). Its presence also marks the prompt as director-authored, so the
+   * identity-sheet rebuild in `computeSeededPrompt`/`handleGenerate` leaves it
+   * alone instead of overwriting Korean work with a freshly built English sheet.
+   */
+  designSheetPromptSourceKo?: string;
   designSheetImageRef: string; // S3 URL
   headlessSheetImageRef?: string; // S3 URL — head-cropped variant from the opt-in backend pass
   referenceImageRef?: string; // S3 URL (legacy single)

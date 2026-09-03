@@ -2,12 +2,18 @@ import { describe, expect, it } from 'vitest';
 import {
   aggregatePairs,
   computeFirstPassRate,
+  countTouchedByDiff,
   filterPairs,
+  normalizeGenreTags,
   renderFirstPassReport,
   renderReport,
+  selectReviewedCases,
 } from '../lib/adaptationPairStats';
 import type { CaseSceneCount } from '../lib/adaptationPairStats';
-import type { AdaptationPairDocument } from '../../src/components/Mithril/services/firestore/types';
+import type {
+  AdaptationPairDocument,
+  AdaptedScene,
+} from '../../src/components/Mithril/services/firestore/types';
 
 function pair(overrides: Partial<AdaptationPairDocument> = {}): AdaptationPairDocument {
   return {
@@ -344,15 +350,326 @@ describe('renderFirstPassReport', () => {
       )
     );
 
-    expect(report).toContain('first-pass rate   90.0%   (target 80%)   9/10 scenes passed untouched');
+    expect(report).toContain(
+      'first-pass rate   90.0%   (target 80%)   9/10 reviewed scenes passed untouched'
+    );
     expect(report).toContain('by director:  Kim 90.0% (9/10)');
     expect(report).toContain('by genre:     romance 90.0% (9/10)');
     expect(report).toContain('cases:        1 of 20');
     expect(report).toContain('2 cases excluded — not yet imported');
   });
 
-  it('reports n/a, not 0%, when nothing is scoreable', () => {
+  it('reports n/a, not 0%, when nothing has been reviewed', () => {
     const report = renderFirstPassReport(computeFirstPassRate([], [], 0));
-    expect(report).toContain('n/a (no scoreable cases)');
+    expect(report).toContain('n/a (no reviewed cases yet)');
+  });
+});
+
+function scene(overrides: Partial<AdaptedScene> = {}): AdaptedScene {
+  return {
+    sceneTitle: 'rooftop standoff',
+    narrativeBeat: 'she refuses to come down',
+    hookType: 'escalation',
+    clips: [],
+    charactersFeatured: ['Yuna'],
+    ...overrides,
+  };
+}
+
+describe('countTouchedByDiff', () => {
+  it('counts nothing when the two arrays are identical', () => {
+    const scenes = [scene({ sceneTitle: 'a' }), scene({ sceneTitle: 'b' })];
+    expect(countTouchedByDiff(scenes, scenes.map((s) => ({ ...s })))).toBe(0);
+  });
+
+  it('counts an edited scene', () => {
+    const original = [scene({ sceneTitle: 'a' }), scene({ sceneTitle: 'b' })];
+    const adapted = [scene({ sceneTitle: 'a' }), scene({ sceneTitle: 'b, rewritten' })];
+    expect(countTouchedByDiff(original, adapted)).toBe(1);
+  });
+
+  it('ignores sceneUid and clipUid, which are minted at write time', () => {
+    const original = [scene({ sceneUid: 'from-the-job-doc' })];
+    const adapted = [scene({ sceneUid: 'minted-later-by-the-frontend' })];
+    expect(countTouchedByDiff(original, adapted)).toBe(0);
+  });
+
+  it('treats an explicit null as equal to an absent key', () => {
+    const original = [scene({ directingIntent: undefined })];
+    const adapted = [scene({ directingIntent: null as unknown as string })];
+    expect(countTouchedByDiff(original, adapted)).toBe(0);
+  });
+
+  it('ignores key order', () => {
+    const original = [{ b: 2, a: 1 } as unknown as AdaptedScene];
+    const adapted = [{ a: 1, b: 2 } as unknown as AdaptedScene];
+    expect(countTouchedByDiff(original, adapted)).toBe(0);
+  });
+
+  it('counts a deleted scene as touched', () => {
+    const original = [scene({ sceneTitle: 'a' }), scene({ sceneTitle: 'b' })];
+    expect(countTouchedByDiff(original, [scene({ sceneTitle: 'a' })])).toBe(1);
+  });
+
+  it('does not count an added scene — the denominator is the draft', () => {
+    const original = [scene({ sceneTitle: 'a' })];
+    const adapted = [scene({ sceneTitle: 'a' }), scene({ sceneTitle: 'brand new' })];
+    expect(countTouchedByDiff(original, adapted)).toBe(0);
+  });
+
+  it('counts a reordered scene as touched — position is part of the sign-off', () => {
+    const original = [
+      scene({ sceneUid: 'u1', sceneTitle: 'a' }),
+      scene({ sceneUid: 'u2', sceneTitle: 'b' }),
+    ];
+    const adapted = [
+      scene({ sceneUid: 'u2', sceneTitle: 'b' }),
+      scene({ sceneUid: 'u1', sceneTitle: 'a' }),
+    ];
+    expect(countTouchedByDiff(original, adapted)).toBe(2);
+  });
+
+  it('joins on sceneUid, so an edit is attributed to the scene that moved, not its slot', () => {
+    const original = [
+      scene({ sceneUid: 'u1', sceneTitle: 'a' }),
+      scene({ sceneUid: 'u2', sceneTitle: 'b' }),
+      scene({ sceneUid: 'u3', sceneTitle: 'c' }),
+    ];
+    // u1 and u2 swap; u3 stays put and is untouched.
+    const adapted = [
+      scene({ sceneUid: 'u2', sceneTitle: 'b' }),
+      scene({ sceneUid: 'u1', sceneTitle: 'a' }),
+      scene({ sceneUid: 'u3', sceneTitle: 'c' }),
+    ];
+    expect(countTouchedByDiff(original, adapted)).toBe(2);
+  });
+
+  it('falls back to positional when the uids do not overlap (a backfilled case)', () => {
+    const original = [scene({ sceneUid: 'job-1', sceneTitle: 'a' })];
+    const adapted = [scene({ sceneUid: 'later-1', sceneTitle: 'a, rewritten' })];
+    expect(countTouchedByDiff(original, adapted)).toBe(1);
+  });
+
+  it('returns 0 when there is nothing to diff against', () => {
+    expect(countTouchedByDiff(undefined, [scene()])).toBe(0);
+    expect(countTouchedByDiff([scene()], undefined)).toBe(0);
+  });
+});
+
+describe('computeFirstPassRate — diff fallback', () => {
+  it('scores a case with no pairs by diffing, instead of assuming a clean pass', () => {
+    const original = [scene({ sceneTitle: 'a' }), scene({ sceneTitle: 'b' })];
+    const adapted = [scene({ sceneTitle: 'a' }), scene({ sceneTitle: 'b, rewritten' })];
+
+    const stats = computeFirstPassRate(
+      [],
+      [sceneCase({ sceneCount: 2, originalScenes: original, adaptedScenes: adapted })],
+      0
+    );
+
+    expect(stats.numerator).toBe(1);
+    expect(stats.denominator).toBe(2);
+    expect(stats.casesFromDiff).toBe(1);
+    expect(stats.casesAssumedPassed).toBe(0);
+  });
+
+  it('still assumes a pass when the case carries neither pairs nor scene arrays', () => {
+    const stats = computeFirstPassRate([], [sceneCase({ sceneCount: 4 })], 0);
+    expect(stats.numerator).toBe(4);
+    expect(stats.casesAssumedPassed).toBe(1);
+    expect(stats.casesFromDiff).toBe(0);
+  });
+
+  it('prefers pairs over the diff where both exist', () => {
+    const original = [scene({ sceneTitle: 'a' }), scene({ sceneTitle: 'b' })];
+    // The diff would see both scenes as touched; the single pair says one.
+    const adapted = [scene({ sceneTitle: 'a!' }), scene({ sceneTitle: 'b!' })];
+
+    const stats = computeFirstPassRate(
+      [pair({ projectId: 'p1', partIndex: 0, sceneUid: 's1' })],
+      [sceneCase({ sceneCount: 2, originalScenes: original, adaptedScenes: adapted })],
+      0
+    );
+
+    expect(stats.numerator).toBe(1);
+    expect(stats.casesFromPairs).toBe(1);
+    expect(stats.casesFromDiff).toBe(0);
+  });
+
+  it('reports how the two methods compare on cases carrying both', () => {
+    const original = [scene({ sceneTitle: 'a' }), scene({ sceneTitle: 'b' })];
+    const adapted = [scene({ sceneTitle: 'a!' }), scene({ sceneTitle: 'b!' })];
+
+    const stats = computeFirstPassRate(
+      [pair({ projectId: 'p1', partIndex: 0, sceneUid: 's1' })],
+      [sceneCase({ sceneCount: 2, originalScenes: original, adaptedScenes: adapted })],
+      0
+    );
+
+    expect(stats.reconciliation).toEqual({
+      cases: 1,
+      pairTouched: 1,
+      diffTouched: 2,
+      disagreeing: 1,
+    });
+    expect(renderFirstPassReport(stats)).toContain('methods:      disagree on 1/1 case');
+  });
+
+  it('reports agreement when the two methods match', () => {
+    const original = [scene({ sceneUid: 'u1', sceneTitle: 'a' }), scene({ sceneUid: 'u2', sceneTitle: 'b' })];
+    const adapted = [scene({ sceneUid: 'u1', sceneTitle: 'a!' }), scene({ sceneUid: 'u2', sceneTitle: 'b' })];
+
+    const stats = computeFirstPassRate(
+      [pair({ projectId: 'p1', partIndex: 0, sceneUid: 'u1' })],
+      [sceneCase({ sceneCount: 2, originalScenes: original, adaptedScenes: adapted })],
+      0
+    );
+
+    expect(stats.reconciliation.disagreeing).toBe(0);
+    expect(renderFirstPassReport(stats)).toContain('methods:      agree');
+  });
+});
+
+describe('normalizeGenreTags', () => {
+  it('collapses case variants of one genre', () => {
+    for (const raw of ['Fantasy', 'fantasy', 'FANTASY', '  Fantasy  ']) {
+      expect(normalizeGenreTags(raw)).toEqual(['fantasy']);
+    }
+  });
+
+  it('maps Korean and English labels to the same tag', () => {
+    expect(normalizeGenreTags('판타지')).toEqual(['fantasy']);
+    expect(normalizeGenreTags('무협')).toEqual(['wuxia']);
+    expect(normalizeGenreTags('Martial Arts')).toEqual(['wuxia']);
+  });
+
+  it('pulls every component genre out of a compound label', () => {
+    expect(normalizeGenreTags('Fantasy Regression Drama')).toEqual([
+      'drama',
+      'fantasy',
+      'regression',
+    ]);
+    expect(normalizeGenreTags('회귀, 판타지, 육아')).toEqual(['fantasy', 'regression']);
+    expect(normalizeGenreTags('Romance / Drama')).toEqual(['drama', 'romance']);
+  });
+
+  it('matches a qualified genre on its head noun', () => {
+    expect(normalizeGenreTags('어반 판타지, 회귀, 액션')).toEqual([
+      'action',
+      'fantasy',
+      'regression',
+    ]);
+    expect(normalizeGenreTags('Romantic Fantasy')).toEqual(['fantasy', 'romance']);
+  });
+
+  it('requires a whole token for tags short enough to appear inside other words', () => {
+    expect(normalizeGenreTags('BL, 현대 로맨스')).toEqual(['bl', 'romance']);
+    // "problem" contains "bl" as a substring and must not be tagged as BL.
+    expect(normalizeGenreTags('problem drama')).toEqual(['drama']);
+  });
+
+  it('flags an unrecognized label instead of passing it through', () => {
+    expect(normalizeGenreTags('cooking show')).toEqual(['(unclassified)']);
+  });
+
+  it('reports a missing genre as unknown', () => {
+    expect(normalizeGenreTags(undefined)).toEqual(['(unknown)']);
+    expect(normalizeGenreTags('   ')).toEqual(['(unknown)']);
+  });
+});
+
+describe('genre filtering and bucketing', () => {
+  it('filters by canonical tag across languages', () => {
+    const pairs = [
+      pair({ sceneUid: 'u1', genre: '판타지, 회귀' }),
+      pair({ sceneUid: 'u2', genre: 'Fantasy Comedy' }),
+      pair({ sceneUid: 'u3', genre: 'Modern Romance' }),
+    ];
+    expect(filterPairs(pairs, { genre: 'fantasy' })).toHaveLength(2);
+  });
+
+  it('still honours an exact stored label', () => {
+    const pairs = [pair({ genre: 'Fantasy Comedy' })];
+    expect(filterPairs(pairs, { genre: 'Fantasy Comedy' })).toHaveLength(1);
+  });
+
+  it('counts a compound genre into every tag it carries', () => {
+    const stats = computeFirstPassRate(
+      [],
+      [sceneCase({ sceneCount: 4, genre: 'Fantasy Regression Drama' })],
+      0
+    );
+    const keys = stats.byGenre.map((entry) => entry.key).sort();
+    expect(keys).toEqual(['drama', 'fantasy', 'regression']);
+    // Buckets overlap by design: each sees all 4 scenes.
+    for (const entry of stats.byGenre) expect(entry.total).toBe(4);
+  });
+
+  it('summarizes the tail instead of printing every bucket', () => {
+    // 13 distinct canonical tags against a 12-bucket render cap.
+    const genres = [
+      'fantasy',
+      'romance',
+      'drama',
+      'thriller',
+      'action',
+      'comedy',
+      '회귀',
+      '환생',
+      '무협',
+      '복수',
+      '정치',
+      'mystery',
+      'supernatural',
+    ];
+    const cases = genres.map((genre, index) =>
+      sceneCase({ projectId: `p${index}`, sceneCount: 2, genre })
+    );
+    const report = renderFirstPassReport(computeFirstPassRate([], cases, 0));
+    expect(report).toContain('…+1 more');
+  });
+});
+
+describe('selectReviewedCases', () => {
+  it('keeps a case a director signed off on', () => {
+    const cases = [sceneCase({ reviewed: true }), sceneCase({ projectId: 'p2' })];
+    expect(selectReviewedCases([], cases)).toHaveLength(1);
+  });
+
+  it('keeps a corrected case even with no sign-off — someone demonstrably read it', () => {
+    const cases = [sceneCase({ projectId: 'p1', partIndex: 0 })];
+    expect(selectReviewedCases([pair({ projectId: 'p1', partIndex: 0 })], cases)).toHaveLength(1);
+  });
+
+  it('does not let a rejected correction stand in for a review', () => {
+    const cases = [sceneCase({ projectId: 'p1', partIndex: 0 })];
+    const pairs = [pair({ projectId: 'p1', partIndex: 0, adopted: false })];
+    expect(selectReviewedCases(pairs, cases)).toHaveLength(0);
+  });
+
+  it('drops a case with neither sign-off nor corrections', () => {
+    expect(selectReviewedCases([], [sceneCase()])).toHaveLength(0);
+  });
+
+  it('keeps the headline off the unreviewed corpus entirely', () => {
+    const cases = [
+      sceneCase({ projectId: 'p1', partIndex: 0, sceneCount: 2, reviewed: true }),
+      ...Array.from({ length: 20 }, (_, index) =>
+        sceneCase({ projectId: `unreviewed${index}`, sceneCount: 10 })
+      ),
+    ];
+    const pairs = [pair({ projectId: 'p1', partIndex: 0, sceneUid: 'u1' })];
+
+    const reviewed = computeFirstPassRate(pairs, selectReviewedCases(pairs, cases), 0);
+    const all = computeFirstPassRate(pairs, cases, 0);
+
+    // One of two reviewed scenes was corrected; the 200 unreviewed scenes stay out of it.
+    expect(reviewed.rate).toBe(0.5);
+    expect(all.rate).toBeGreaterThan(0.99);
+
+    const report = renderFirstPassReport(reviewed, all);
+    expect(report).toContain('50.0%');
+    expect(report).toContain('20 cases not signed off');
+    expect(report).toContain('not a quality measure');
   });
 });

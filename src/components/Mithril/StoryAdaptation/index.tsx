@@ -28,7 +28,9 @@ import {
   listUnlabeledAdaptationPairs,
   setAdaptationPairReason,
 } from "../services/firestore/adaptationPairs";
+import { markAdaptationReviewed } from "../services/firestore/storyAdaptation";
 import { remapValidationAfterDelete, remapOpenSceneAfterDelete } from "./utils/sceneDelete";
+import { resolveCompletedJob } from "./utils/jobReplay";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { ALL_STYLE_IDS, resolveStyle } from "@/lib/ai/directing-style";
 import { useDirectingStyle } from "../hooks/useDirectingStyle";
@@ -56,6 +58,7 @@ export default function StoryAdaptation() {
     storySplitter,
     storyAdaptation,
     saveStoryAdaptationResult,
+    adoptStoryAdaptationPart,
     clearStoryAdaptation,
     setStoryAdaptationGenerating,
     setStoryAdaptationActivePartIndex,
@@ -182,10 +185,29 @@ export default function StoryAdaptation() {
     loadParts();
   }, [storySplitter.result, isStageSkipped, currentProjectId]);
 
-  const handleJobUpdate = useCallback((update: StoryAdaptationJobUpdate) => {
+  const handleJobUpdate = useCallback(async (update: StoryAdaptationJobUpdate) => {
     if (update.status === "completed" && update.result) {
+      // Every mount replays the latest completed job (the hook's processed-id set is
+      // in-memory), and this save is a setDoc without merge. Without the guard a refresh
+      // after a scene delete restores the AI original. See utils/jobReplay.ts.
+      const { apply, persisted, partIndex } = await resolveCompletedJob(
+        currentProjectId,
+        update,
+        selectedPartIndex,
+      );
+      if (!apply) {
+        // Not a no-op: the backend writes the part document before flipping the job to
+        // `completed`, so the live completion lands here. Adopt what it wrote — skipping
+        // this leaves the stage spinning on a finished job.
+        if (persisted) {
+          adoptStoryAdaptationPart(partIndex, persisted);
+        } else {
+          setStoryAdaptationGenerating(false);
+        }
+        return;
+      }
       saveStoryAdaptationResult({
-        partIndex: update.partIndex ?? selectedPartIndex,
+        partIndex,
         adaptedScenes: update.result.adaptedScenes as AdaptedScene[],
         genre: update.result.genre,
         adaptationNotes: update.result.adaptationNotes,
@@ -204,7 +226,7 @@ export default function StoryAdaptation() {
     } else if (update.status === "generating" || update.status === "pending" || update.status === "retrying") {
       setStoryAdaptationGenerating(true);
     }
-  }, [saveStoryAdaptationResult, selectedPartIndex, setStoryAdaptationGenerating, t]);
+  }, [currentProjectId, saveStoryAdaptationResult, adoptStoryAdaptationPart, selectedPartIndex, setStoryAdaptationGenerating, t]);
 
   const { submitJob, cancelJob, pendingCompletedUpdates, clearPendingUpdates } =
     useStoryAdaptationOrchestrator({
@@ -216,7 +238,7 @@ export default function StoryAdaptation() {
 
   useEffect(() => {
     if (pendingCompletedUpdates.length === 0) return;
-    pendingCompletedUpdates.forEach((update) => handleJobUpdate(update));
+    pendingCompletedUpdates.forEach((update) => void handleJobUpdate(update));
     clearPendingUpdates();
   }, [pendingCompletedUpdates, handleJobUpdate, clearPendingUpdates]);
 
@@ -681,6 +703,37 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
   }, [availablePartIndices, selectedPartIndex, setStoryAdaptationActivePartIndex]);
 
   const resultForPart = result && (result.partIndex ?? 0) === selectedPartIndex ? result : null;
+
+  /**
+   * #733: record that a director actually read this draft.
+   *
+   * The first-pass rate counts scenes passed through untouched, which only means something
+   * if someone looked — without this signal an unopened case and an approved one are the
+   * same document, and 153 of 157 cases scored 100% for never having been opened.
+   *
+   * Pinned to `jobId`: regenerating the adaptation writes a new one, which clears the
+   * sign-off server-side (`resolveReview`) instead of carrying approval onto scenes nobody
+   * has seen. `justReviewed` is local echo so the button settles immediately — the document
+   * itself only refreshes on the next load.
+   */
+  const [justReviewed, setJustReviewed] = useState<string | null>(null);
+  const isReviewed = Boolean(
+    resultForPart?.jobId &&
+      (resultForPart.reviewedJobId === resultForPart.jobId ||
+        justReviewed === resultForPart.jobId)
+  );
+
+  const handleMarkReviewed = useCallback(async () => {
+    if (!resultForPart?.jobId || !currentProjectId || !user) return;
+
+    await markAdaptationReviewed(
+      currentProjectId,
+      resultForPart.partIndex ?? selectedPartIndex,
+      resultForPart.jobId,
+      { id: user.id, name: user.displayName || user.email }
+    );
+    setJustReviewed(resultForPart.jobId);
+  }, [resultForPart, currentProjectId, selectedPartIndex, user]);
   // The config bars own the screen until there is a script to show; after that
   // they only come back via 스크립트 재생성. While a job runs they collapse and
   // the loading screen replaces the primary button (#594).
@@ -1278,6 +1331,19 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
           the 스크립트 table: the script is what the operator reviews before firing
           the storyboard job, so the trigger reads as the step after that review. */}
       <div className="flex items-center justify-center gap-3">
+        {/* #733 — sits before the storyboard trigger because that is the order of the work:
+            read the script, sign off, then fire the job. Never gates anything; a director
+            can generate the storyboard without pressing it. */}
+        <button
+          className="inline-flex items-center gap-2 rounded-full border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+          onClick={handleMarkReviewed}
+          disabled={!resultForPart?.jobId || isReviewed || isGenerating}
+          title={t("story_adaptation_review_hint")}
+        >
+          <CheckCircle className="h-4 w-4" />
+          {isReviewed ? t("story_adaptation_review_done") : t("story_adaptation_review_mark")}
+        </button>
+
         {storyboardGenerator.isGenerating ? (
           <button
             className="inline-flex items-center gap-1.5 rounded-md bg-[#B4514F] px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-[#9C4341]"

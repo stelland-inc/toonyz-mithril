@@ -4,16 +4,17 @@ import {
   query,
   where,
   onSnapshot,
+  getDoc,
   getDocs,
   Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { AdaptedClip, DirectionAnalysis, RagReference, EvalScoreDoc } from './types';
+import type { AdaptedClip, AdaptedScene, ClipGenerationParams, DirectionAnalysis, RagReference, EvalScoreDoc } from './types';
 
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
  */
-export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'character_labeling' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'video_inpaint' | 'krea_style_converter' | 'modelslab_style_converter' | 'story_adaptation' | 'direction_analysis' | 'webtoon_bubble_detect' | 'webtoon_panel' | 'video_splitter' | 'video_restyle' | 'video_assemble';
+export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'character_labeling' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'video_inpaint' | 'krea_style_converter' | 'modelslab_style_converter' | 'story_adaptation' | 'direction_analysis' | 'webtoon_bubble_detect' | 'webtoon_panel' | 'video_splitter' | 'video_restyle' | 'video_assemble' | 'audio_export' | 'audio_embed';
 
 /**
  * Job status from the orchestrator
@@ -50,6 +51,9 @@ export interface JobQueueDocument {
   video_url?: string;  // Video result
   result_image_url?: string;  // Image result (named differently to avoid confusion with source image_url)
   s3_file_name?: string;
+  // #799: true when the video was generated already speaking its dialogue via
+  // Seedance reference_audio, so the audio-embed mux must be skipped for it.
+  revoice_applied?: boolean;
   error_code?: string;
   error_message?: string;
   error_retryable?: boolean;
@@ -215,6 +219,16 @@ export interface JobQueueDocument {
   // Video Assemble-specific fields
   assembled_video_url?: string;
   restyle_job_ids?: string[];
+  // Audio Export-specific fields
+  audio_export_url?: string;      // Final zip of dialogue-muxed clips (set on completion)
+  // Audio Embed-specific fields (single-clip auto-embed, #801)
+  audio_embed_scene_index?: number;
+  audio_embed_clip_index?: number;
+  audio_embed_variant?: 'A' | 'B' | 'C' | 'D';
+  audio_embed_muxed_s3_file_name?: string;
+  audio_embed_result_audio_s3_key?: string;
+  audio_embed_dialogue_hash?: string;
+  audio_embed_cache_hit?: boolean;
   // Story Adaptation-specific fields
   story_adaptation_result?: {
     adaptedScenes: Array<{
@@ -395,6 +409,9 @@ export function mapJobToClipUpdate(job: JobQueueDocument) {
     error: job.error_message,
     providerId: job.provider_id,
     progress: job.progress,
+    // #799: set by the worker when the clip was generated already speaking its
+    // dialogue, which means the audio-embed mux must be skipped for it.
+    revoiceApplied: job.revoice_applied ?? false,
   };
 }
 
@@ -1676,9 +1693,17 @@ export type StoryboardJobStatus =
  */
 export interface StoryboardScene {
   sceneTitle: string;
+  /** Stage-05 provenance (#807), attached by the storyboard handler. */
+  sceneUid?: string;
   /** Continuous action-line prose emitted by the Pass A action-script pass (#647, I2V only). */
   actionScript?: string;
   clips: Array<{
+    clipUid?: string;
+    sceneUid?: string;
+    /** Generation provenance (#809), stamped on the result by the storyboard handler. */
+    provider?: string;
+    providerModelVersion?: string;
+    generationParams?: ClipGenerationParams;
     story: string;
     attentionDevice?: string;
     attentionAction?: string;
@@ -1726,6 +1751,10 @@ export interface StoryboardScene {
     trailerScriptKo?: string;
     trailerScriptEn?: string;
     directionAnalysis?: DirectionAnalysis;
+    // Direction grammar Layer 1 (#813 3/3).
+    patternBeat?: string;
+    patternBeatIndex?: number;
+    directionRuleIds?: string[];
   }>;
 }
 
@@ -2722,5 +2751,74 @@ export function mapCharacterLabelingJobToUpdate(job: JobQueueDocument): Characte
     extractedCharacters: job.extracted_characters ?? [],
     proposals: job.proposed_upserts ?? [],
     error: job.error_message,
+  };
+}
+
+/** What a story adaptation job document still holds of its generated draft. */
+export interface StoryAdaptationJobResultSummary {
+  /** True once `story_adaptation_result.adaptedScenes` is an array. */
+  hasResult: boolean;
+  sceneCount: number;
+  /** `false` marks a throwaway without-RAG comparison run (see `persist_result` above). */
+  persistResult?: boolean;
+}
+
+/**
+ * Read-only probe for the `originalScenes` backfill audit (epic #733).
+ *
+ * An adaptation document written before #734 has no frozen AI draft, but the draft that
+ * produced it is still on its job document under `story_adaptation_result`. Returns `null`
+ * when the job is gone — purged by `/admin` job cleanup — which the audit reports as
+ * unrecoverable rather than as "no corrections".
+ *
+ * Deliberately a summary, not the scenes: the audit only counts, and pulling full scene
+ * arrays for every historical job would be a large read for numbers nobody uses.
+ */
+export async function getStoryAdaptationResultSummary(
+  jobId: string
+): Promise<StoryAdaptationJobResultSummary | null> {
+  const snapshot = await getDoc(doc(db, 'job_queue', jobId));
+  if (!snapshot.exists()) return null;
+
+  const data = snapshot.data() as JobQueueDocument;
+  const scenes = data.story_adaptation_result?.adaptedScenes;
+
+  return {
+    hasResult: Array.isArray(scenes),
+    sceneCount: Array.isArray(scenes) ? scenes.length : 0,
+    persistResult: typeof data.persist_result === 'boolean' ? data.persist_result : undefined,
+  };
+}
+
+/** A story adaptation job's generated draft, for the `originalScenes` backfill (epic #733). */
+export interface StoryAdaptationJobDraft {
+  scenes: AdaptedScene[];
+  /** `completed_at` if the job recorded one, else `created_at` — the draft's real age.
+   *  ISO string as stored; the caller converts. Absent if the job carried neither. */
+  capturedAtIso?: string;
+  /** `false` marks a throwaway without-RAG comparison run, never a draft to freeze. */
+  persistResult?: boolean;
+}
+
+/**
+ * The full draft a story adaptation job produced, or `null` when the job is gone.
+ *
+ * The heavier sibling of `getStoryAdaptationResultSummary` above: the audit only counts, so
+ * it takes the summary, while the backfill has to write the scenes and needs them whole.
+ */
+export async function getStoryAdaptationJobDraft(
+  jobId: string
+): Promise<StoryAdaptationJobDraft | null> {
+  const snapshot = await getDoc(doc(db, 'job_queue', jobId));
+  if (!snapshot.exists()) return null;
+
+  const data = snapshot.data() as JobQueueDocument;
+  const scenes = data.story_adaptation_result?.adaptedScenes;
+  if (!Array.isArray(scenes)) return null;
+
+  return {
+    scenes: scenes as unknown as AdaptedScene[],
+    capturedAtIso: data.completed_at || data.created_at || undefined,
+    persistResult: typeof data.persist_result === 'boolean' ? data.persist_result : undefined,
   };
 }

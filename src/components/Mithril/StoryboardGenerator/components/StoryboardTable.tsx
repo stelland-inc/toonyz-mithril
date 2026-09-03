@@ -1,12 +1,13 @@
 "use client";
 
 import React, { useState } from "react";
-import { Image as ImageIcon, ChevronDown, ChevronUp } from "lucide-react";
+import { Image as ImageIcon, ChevronDown, ChevronUp, Languages } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import { useMithril } from "../../MithrilContext";
 import type { Scene, VoicePrompt, CharacterIdSummary } from "../types";
 import { ALL_STYLE_IDS } from "@/lib/ai/directing-style/registry";
+import { usePromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
 import ClipTableRow from "./ClipTableRow";
 import { buildStoryboardColumns } from "./storyboardColumns";
 
@@ -25,9 +26,11 @@ export default function StoryboardTable({
   genre,
   showTrailerColumns = false,
 }: StoryboardTableProps) {
-  const { language, dictionary } = useLanguage();
-  const { updateClipPrompt, getOriginalClipPrompt, updateSceneStyle } = useMithril();
+  const { language, dictionary, t } = useLanguage();
+  const { updateClipPrompt, updateClipPromptSourceKo, getOriginalClipPrompt, updateSceneStyle, currentProjectId } = useMithril();
   const [showDetails, setShowDetails] = useState(false);
+  const [showOriginals, setShowOriginals] = useState(false);
+  const readTranslation = usePromptReadingTranslation(currentProjectId);
 
   const columns = buildStoryboardColumns({ dictionary, language, showTrailerColumns });
   const visibleColumns = columns.filter((c) => c.category === "basic" || showDetails);
@@ -51,7 +54,17 @@ export default function StoryboardTable({
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-4">
+        {readTranslation.active && (
+          <button
+            type="button"
+            onClick={() => setShowOriginals((v) => !v)}
+            className="flex items-center gap-1.5 text-sm text-[#619CD1] hover:text-[#4A84BA]"
+          >
+            <Languages className="w-4 h-4" />
+            {showOriginals ? t("prompt_reading_show_translations") : t("prompt_reading_show_originals")}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setShowDetails((v) => !v)}
@@ -169,6 +182,10 @@ export default function StoryboardTable({
                     columns={visibleColumns}
                     onUpdatePrompt={updateClipPrompt}
                     getOriginalPrompt={getOriginalClipPrompt}
+                    onUpdatePromptSourceKo={updateClipPromptSourceKo}
+                    projectId={currentProjectId}
+                    readTranslation={readTranslation}
+                    showOriginals={showOriginals}
                   />
                 ))}
               </React.Fragment>

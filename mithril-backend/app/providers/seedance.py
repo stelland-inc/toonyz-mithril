@@ -80,10 +80,25 @@ class SeedanceProvider(VideoProvider):
         logger.info(f"[seedance] Has reference video: {bool(request.reference_video_url)}")
 
         # Build content array: text → reference_video → image_url → image_end_url
-        # NOTE: reference audio is intentionally NOT sent. The Seedance r2v models
-        # (incl. dreamina-seedance-2-0-fast) reject an audio_url content item.
-        # "original" audio is muxed back during the assemble step; "seedance" audio
-        # mode generates its own audio via the generate_audio payload flag.
+        #
+        # Reference audio is sent only when the caller sets reference_audio_url —
+        # see the block below the image references. Probed 2026-08-25/26 via
+        # scripts/probe_seedance_reference_audio.py against
+        # dreamina-seedance-2-0-fast-260128:
+        #
+        #   - an {"type": "audio_url", "role": "reference_audio"} item IS accepted
+        #     (an earlier comment here claimed the r2v models reject it; wrong)
+        #   - it cannot be the ONLY reference — alone it 400s with
+        #     "reference_audio cannot be the only reference input"
+        #   - with generate_audio=False it contributes nothing audible or visible
+        #   - with generate_audio=True the clip SPEAKS the reference line, in a
+        #     voice that is stable per reference speaker (across repeats, lines,
+        #     lengths and frames) but is NOT the reference speaker and cannot be
+        #     chosen
+        #
+        # The restyle path leaves reference_audio_url None, so it is unaffected:
+        # "original" audio is muxed back during the assemble step, and "seedance"
+        # audio mode generates its own audio via the generate_audio flag alone.
         content: list[dict] = [
             {"type": "text", "text": request.prompt},
         ]
@@ -107,6 +122,36 @@ class SeedanceProvider(VideoProvider):
                 "type": "image_url",
                 "image_url": {"url": request.image_end_url},
                 "role": "reference_image",
+            })
+
+        # Reference audio (#799). Gated on the explicit send_reference_audio
+        # opt-in, NOT on reference_audio_url being set — restyle jobs populate
+        # that field with the source clip's audio and must keep their existing
+        # behaviour of carrying it without sending it.
+        #
+        # The API rejects an audio reference that stands alone —
+        # "reference_audio cannot be the only reference input" — so we require a
+        # companion image/video reference rather than letting the request 400.
+        # Sending it without generate_audio is pointless: measured silent output
+        # with no effect on the video, so we refuse that combination too.
+        if request.send_reference_audio and request.reference_audio_url:
+            has_companion = bool(
+                request.image_url or request.image_end_url or request.reference_video_url
+            )
+            if not has_companion:
+                raise ValueError(
+                    "Seedance reference_audio requires a companion reference image "
+                    "or video — it cannot be the only reference input"
+                )
+            if not request.generate_audio:
+                raise ValueError(
+                    "Seedance reference_audio requires generate_audio=True — "
+                    "without it the reference produces no audio and no lip motion"
+                )
+            content.append({
+                "type": "audio_url",
+                "audio_url": {"url": request.reference_audio_url},
+                "role": "reference_audio",
             })
 
         payload = {

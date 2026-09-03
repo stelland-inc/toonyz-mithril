@@ -257,6 +257,13 @@ export interface RagReference {
 }
 
 export interface AdaptedClip {
+  /**
+   * Stable per-clip identity (#806), backfilled by `saveStoryAdaptation` and by both
+   * backend adaptation write paths on every write. Survives reorder and delete, unlike
+   * the positional `clipIndex` and the `clip_{index}` Firestore path `getClipRef` builds.
+   * Absent on documents that have not been saved since this field landed.
+   */
+  clipUid?: string;
   clipIndex: number;
   // Narrative
   action: string;
@@ -517,7 +524,11 @@ export interface StoryAdaptationDocument {
   ragReferences?: RagReference[];
   ragSkipped?: boolean;
   directionValidation?: DirectionValidationMessage[];
-  /** #705 (epic #686): shot structure recorded when a clip splits on subject change. */
+  /** #705 (epic #686): the scene's shot structure, one entry per scene, joined by
+   *  positional `sceneId`. #808 made it dense — one shot per clip on every scene with
+   *  clips, not only scenes whose clips split on subject change. Documents adapted
+   *  before #808 still hold the sparse (split-only) form; consumers must tolerate a
+   *  scene having no entry. */
   shotPlan?: { sceneId: string; shots: { shotId: string; size: string | null; durationSec: number | null; content: string | null; transitionOut: string | null }[] }[];
   /** #708: target_duration is advisory — split clips are pinned and excluded from
    * rebalancing, so the sequence can land over target with no lever left to pull. */
@@ -541,6 +552,24 @@ export interface StoryAdaptationDocument {
   /** Job that produced `originalScenes`. Drives the write-once/re-seed decision. */
   originalJobId?: string;
   originalCapturedAt?: Timestamp;
+  /**
+   * Explicit director sign-off on this draft (epic #733).
+   *
+   * The first-pass rate counts scenes a director passed through untouched, which is only
+   * meaningful if a director looked. Without this field "no edit recorded" is
+   * indistinguishable from "nobody opened the stage", and the two were pooled — 153 of 157
+   * cases scored 100% because they had never been reviewed.
+   *
+   * Set by `markAdaptationReviewed`, never by a generation path. Cleared automatically when
+   * a new AI draft arrives: `reviewedJobId` pins the sign-off to the draft it was given for,
+   * so a regenerated adaptation starts unreviewed rather than inheriting approval of text
+   * nobody has seen.
+   */
+  reviewedAt?: Timestamp;
+  reviewedBy?: { id: string; name: string };
+  /** The `jobId` whose draft was signed off. A mismatch with the current `jobId` means the
+   *  sign-off is stale and the case counts as unreviewed. */
+  reviewedJobId?: string;
   /**
    * The story split this adaptation was made from (#764). Without it the only link is
    * positional — `storySplits.parts[partIndex]` against `parts/part_{partIndex}` — and a
@@ -866,7 +895,8 @@ export interface BgSheetDocument {
 export interface BackgroundAngleImage {
   angle: string; // Can be standard angle name or storyboard ID like "1-3"
   imageRef: string; // S3 URL
-  prompt: string;
+  prompt: string; // Canonical English — submitted to the provider as-is (#803)
+  promptSourceKo?: string; // Korean the director typed, for redisplay only
 }
 
 export interface BackgroundReferenceAnalysis {
@@ -901,6 +931,9 @@ export interface BackgroundDocument {
   matchedLocationUnresolved?: boolean;
   // Glossary version at the time this background was generated (#771 B2-c).
   glossaryVersion?: number;
+  // Korean source text for the translate-on-save visual description field
+  // (#803). English (`description`) stays canonical.
+  descriptionSourceKo?: string;
 }
 
 // ============================================
@@ -939,6 +972,13 @@ export interface PropDocument {
   appearingClips: string[];
   contextPrompts: PropContextDocument[];
   designSheetPrompt: string;
+  /**
+   * The Korean the director typed, when `designSheetPrompt` is a translation of
+   * it (#803). Empty/absent means the prompt was authored in English (or built
+   * from a template) and has no Korean source. Its presence also marks the
+   * prompt as director-authored, which suppresses the identity-sheet rebuild.
+   */
+  designSheetPromptSourceKo?: string;
   designSheetImageRef: string; // S3 URL
   headlessSheetImageRef?: string; // S3 URL — head-cropped variant from the opt-in backend pass
   referenceImageRef?: string; // S3 URL (legacy single reference)
@@ -994,6 +1034,13 @@ export interface SavePropInput {
   appearingClips: string[];
   contextPrompts?: PropContextDocument[];
   designSheetPrompt?: string;
+  /**
+   * The Korean the director typed, when `designSheetPrompt` is a translation of
+   * it (#803). Empty/absent means the prompt was authored in English (or built
+   * from a template) and has no Korean source. Its presence also marks the
+   * prompt as director-authored, which suppresses the identity-sheet rebuild.
+   */
+  designSheetPromptSourceKo?: string;
   designSheetImageRef?: string;
   headlessSheetImageRef?: string; // S3 URL — head-cropped variant from the opt-in backend pass
   referenceImageRef?: string; // Legacy single reference
@@ -1031,6 +1078,13 @@ export interface UpdatePropInput {
   appearingClips?: string[];
   contextPrompts?: PropContextDocument[];
   designSheetPrompt?: string;
+  /**
+   * The Korean the director typed, when `designSheetPrompt` is a translation of
+   * it (#803). Empty/absent means the prompt was authored in English (or built
+   * from a template) and has no Korean source. Its presence also marks the
+   * prompt as director-authored, which suppresses the identity-sheet rebuild.
+   */
+  designSheetPromptSourceKo?: string;
   designSheetImageRef?: string;
   headlessSheetImageRef?: string; // S3 URL — head-cropped variant from the opt-in backend pass
   referenceImageRef?: string; // Legacy single reference
@@ -1119,11 +1173,54 @@ export interface SceneDocument {
   sceneTitle: string;
   partIndex?: number;
   styleId?: string;
+  /**
+   * Stage-05 provenance (#807): which `AdaptedScene` specified this document. Attached by
+   * the storyboard handler by position, then carried through the save path. Mirrors the
+   * per-clip `sceneUid` on `ClipDocument`, which is what downstream provenance joins on.
+   * Absent on scenes written before this landed.
+   */
+  sceneUid?: string;
+}
+
+/**
+ * Generation provenance (#809): what produced one artifact, stamped by the producer.
+ *
+ * `promptProvenance` records which prompt version a *job* ran; it cannot say which clip is
+ * poisoned when a model version rolls mid-batch. These fields are the per-artifact half —
+ * written where the asset is produced, not where it is requested, because only the producer
+ * knows what answered.
+ */
+export interface ClipGenerationParams {
+  /** Which of the storyboard handler's generation paths produced the clip. */
+  mode?: 'template' | 'batched' | 'single' | 'trailer' | string;
+  /** Declared version of the prompt template that path rendered. */
+  promptVersion?: string;
+  /** Which variant of that template rendered. The variant swaps a block *inside* one
+   *  template, so `promptVersion` is identical across both arms of the A/B and this is the
+   *  only field that separates them. Absent means the path has no variant lever — not the
+   *  same as `'default'`. */
+  promptVariant?: 'default' | 'reference' | string;
+  /** The two-stage derive call (#613), present only when it actually ran — it authors
+   *  `imagePromptA-D` / `backgroundIdA-D`, so it has its own blast radius, and its own
+   *  prompt version: a bad derive prompt can ship while the derive model stays put. */
+  deriveProvider?: string;
+  deriveModelVersion?: string;
+  derivePromptVersion?: string;
 }
 
 export interface ClipDocument {
   clipIndex: number;
   partIndex?: number;
+  /**
+   * Stage-05 provenance (#807): which `AdaptedClip` (and its scene) specified this
+   * document. Attached by the storyboard handler by position, then carried through the
+   * save path. Document paths stay positional — these ride along as fields, so a
+   * stage-05 reorder or delete is detectable instead of silently repointing the path.
+   * Absent on clips written before this landed, and on any scene whose adapted/result
+   * clip counts diverged.
+   */
+  clipUid?: string;
+  sceneUid?: string;
   // Story content
   story: string;
   attentionDevice?: string;
@@ -1174,6 +1271,24 @@ export interface ClipDocument {
   selectedBgId: string | null;
   // Direction analysis (Stage 4c — optional, filled after direction analysis job completes)
   directionAnalysis?: DirectionAnalysis;
+  // Korean source text for translate-on-save prompt fields, keyed by field
+  // name (#803). English stays canonical; this holds what the director typed.
+  promptSourceKo?: Record<string, string>;
+  // Direction grammar Layer 1 (#813 3/3) — beat tag from the storyboard model, joined
+  // by position to the scene's directionPatternId, plus the rule trace itself. Nullable
+  // (not just optional) to match how the write path stores an absent tag.
+  patternBeat?: string | null;
+  patternBeatIndex?: number | null;
+  directionRuleIds?: string[] | null;
+  /**
+   * Generation provenance (#809): which provider, model version and parameters produced
+   * this clip. Stamped by the storyboard handler onto the result before it is written, so
+   * a model version that rolled mid-batch is findable by query rather than by eye. Absent
+   * on clips written before this landed, and on any writer that is not the producer.
+   */
+  provider?: string;
+  providerModelVersion?: string;
+  generationParams?: ClipGenerationParams;
 }
 
 // ============================================
@@ -1197,6 +1312,9 @@ export interface ImageGenDocument {
   }>;
   charNameOverrides?: Record<string, string>;
   styleId?: string; // Directing style preset id (e.g. "wkw-itmfl")
+  // Korean source text for the translate-on-save style prompt field (#803).
+  // `stylePrompt` stays canonical (English).
+  stylePromptSourceKo?: string;
 }
 
 export interface ImageGenFrameDocument {
@@ -1208,6 +1326,13 @@ export interface ImageGenFrameDocument {
   frameNumber: string;
   shotGroup: number;
   prompt: string;
+  /**
+   * #804: the director's own Korean for `prompt`, when they edited this frame
+   * in Korean. `prompt` stays the canonical English that reaches the provider;
+   * this is kept only so reopening the editor shows what they actually wrote
+   * instead of a fresh machine round-trip.
+   */
+  promptSourceKo?: string | null;
   /** #597: narration/story text carried from the storyboard clip, shown in the card's 스토리 box */
   story?: string;
   backgroundId: string;
@@ -1234,6 +1359,8 @@ export interface SaveImageGenFrameInput {
   frameNumber: string;
   shotGroup: number;
   prompt: string;
+  /** #804 — see `ImageGenFrameDocument.promptSourceKo`. */
+  promptSourceKo?: string | null;
   story?: string;
   backgroundId: string;
   refFrame: string;
@@ -1253,6 +1380,8 @@ export interface SaveImageGenFrameInput {
 
 export interface UpdateImageGenFrameInput {
   prompt?: string;
+  /** #804 — see `ImageGenFrameDocument.promptSourceKo`. */
+  promptSourceKo?: string | null;
   story?: string;
   backgroundId?: string;
   refFrame?: string;
@@ -1442,15 +1571,31 @@ export interface UpdateBackgroundInput {
   matchedLocationId?: string;
   locationNumber?: string;
   glossaryVersion?: number;
+  descriptionSourceKo?: string | null;
 }
 
 export interface SaveSceneInput {
   sceneTitle: string;
   styleId?: string | null;
+  /**
+   * Stage-05 provenance (#807). Both scene writers are `setDoc` *without* merge, so every
+   * caller must pass it or the write clears an id the storyboard handler already stamped.
+   */
+  sceneUid?: string;
 }
 
 export interface SaveClipInput {
   partIndex?: number;
+  /**
+   * Stage-05 provenance (#807): which `AdaptedClip` (and its scene) specified this
+   * document. Attached by the storyboard handler by position, then carried through the
+   * save path. Document paths stay positional — these ride along as fields, so a
+   * stage-05 reorder or delete is detectable instead of silently repointing the path.
+   * Absent on clips written before this landed, and on any scene whose adapted/result
+   * clip counts diverged.
+   */
+  clipUid?: string;
+  sceneUid?: string;
   story: string;
   attentionDevice?: string;
   attentionAction?: string;
@@ -1492,6 +1637,19 @@ export interface SaveClipInput {
   imageRef?: string;
   selectedBgId?: string | null;
   directionAnalysis?: DirectionAnalysis;
+  promptSourceKo?: Record<string, string>;
+  patternBeat?: string | null;
+  patternBeatIndex?: number | null;
+  directionRuleIds?: string[] | null;
+  /**
+   * Generation provenance (#809): which provider, model version and parameters produced
+   * this clip. Stamped by the storyboard handler onto the result before it is written, so
+   * a model version that rolled mid-batch is findable by query rather than by eye. Absent
+   * on clips written before this landed, and on any writer that is not the producer.
+   */
+  provider?: string;
+  providerModelVersion?: string;
+  generationParams?: ClipGenerationParams;
 }
 
 export interface UpdateClipInput {
@@ -1537,6 +1695,7 @@ export interface UpdateClipInput {
   imageRef?: string;
   selectedBgId?: string | null;
   directionAnalysis?: DirectionAnalysis;
+  promptSourceKo?: Record<string, string>;
 }
 
 export interface SaveVideoClipInput {
@@ -1998,13 +2157,26 @@ export interface SaveI2VStoryboardAssetInput {
 export interface CharacterVoiceAssignment {
   characterId: string;
   characterName: string;
-  voiceId: string; // 'alloy' | 'echo' | 'fable' | 'onyx' | 'nova' | 'shimmer'
+  voiceId: string; // ElevenLabs voice ID
 }
+
+/**
+ * Which dialogue column to synthesize. ClipDocument stores the authored Korean
+ * in `dialogue` and its translation in `dialogueEn` (same pattern as sfx/sfxEn).
+ */
+export type DialogueLanguage = 'en' | 'ko';
 
 export interface ProjectVoiceConfig {
   voiceAssignments: CharacterVoiceAssignment[];
   narratorVoiceId: string;
-  ttsProvider: 'openai';
+  ttsProvider: 'elevenlabs';
+  /**
+   * Project-level language choice, set from the ExportStep/AudioExportPanel
+   * picker. Persisted so the manual ZIP export and the #801 auto-embed speak
+   * the same language for the same clip instead of each guessing. Absent on
+   * projects saved before this existed — treat as 'en', the old hardcoded value.
+   */
+  dialogueLanguage?: DialogueLanguage;
   updatedAt: Timestamp;
 }
 

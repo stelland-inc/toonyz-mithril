@@ -20,6 +20,12 @@ interface SubmitJobParams {
   apiKey?: string;
   // True when submitted from the WebnovelTrailer stage (#676 Gate 10 scoping)
   isTrailerMode?: boolean;
+  // #799 Seedance re-voicing: the clip's line, so the worker can hand it to the
+  // provider as a reference_audio input instead of muxing it on afterwards.
+  // Always safe to send — the backend gate decides whether to use it.
+  revoiceDialogue?: string;
+  revoiceVoiceId?: string;
+  revoiceDialogueHash?: string;
 }
 
 interface SubmitBatchParams {
@@ -55,6 +61,9 @@ export interface ClipUpdate {
   error?: string;
   providerId: string;
   progress: number;
+  // #799: true when the provider generated this clip already speaking its line,
+  // so the consumer must NOT also mux the dialogue on — that would double it.
+  revoiceApplied?: boolean;
 }
 
 interface UseVideoOrchestratorOptions {

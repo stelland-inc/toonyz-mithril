@@ -95,6 +95,14 @@
     "version": "1.0.0",
     "hash": "587970b8b562"
   },
+  "prompt-translate-en-ko-v1": {
+    "version": "1.0.0",
+    "hash": "b4f26747d8b2"
+  },
+  "prompt-translate-v1": {
+    "version": "1.0.0",
+    "hash": "055c244df4b3"
+  },
   "split-start-end-frames-v1": {
     "version": "1.0.0",
     "hash": "b12f10681845"

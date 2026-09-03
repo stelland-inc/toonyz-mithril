@@ -18,6 +18,8 @@
     "character-qa:xlsx-to-json": "tsx scripts/character-qa-xlsx-to-json.ts",
     "character-master:import": "tsx scripts/character-master-import.ts",
     "pairs:stats": "tsx scripts/adaptation-pairs-stats.ts",
+    "pairs:backfill-audit": "tsx scripts/adaptation-backfill-audit.ts",
+    "pairs:backfill": "tsx scripts/adaptation-backfill.ts",
     "adaptation:xlsx-export": "tsx scripts/adaptation-xlsx-export.ts",
     "adaptation:xlsx-import": "tsx scripts/adaptation-xlsx-import.ts",
     "prompts:lock": "tsx scripts/prompts-lock.ts lock",

@@ -55,6 +55,11 @@ interface OrchestratorSubmitRequest {
   correlationId?: string;
   // True when submitted from the WebnovelTrailer stage (#676 Gate 10 scoping)
   isTrailerMode?: boolean;
+  // #799 Seedance re-voicing: the clip's dialogue, its assigned voice, and the
+  // content hash that lets the worker reuse the #800 prewarmed TTS.
+  revoiceDialogue?: string;
+  revoiceVoiceId?: string;
+  revoiceDialogueHash?: string;
 }
 
 export async function POST(request: NextRequest) {
@@ -116,6 +121,11 @@ export async function POST(request: NextRequest) {
         // Correlation ID forwarded for end-to-end tracing
         correlation_id: correlationId,
         is_trailer_mode: body.isTrailerMode ?? false,
+        // #799 Seedance re-voicing inputs. Forwarded unconditionally; the worker
+        // acts on them only when seedance_revoice_enabled is on.
+        revoice_dialogue: body.revoiceDialogue ?? null,
+        revoice_voice_id: body.revoiceVoiceId ?? null,
+        revoice_dialogue_hash: body.revoiceDialogueHash ?? null,
       }),
     });
 

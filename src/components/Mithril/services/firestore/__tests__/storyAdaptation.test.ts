@@ -27,7 +27,24 @@ let uidCounter = 0;
 vi.mock('nanoid', () => ({ nanoid: () => `uid-${++uidCounter}` }));
 
 import { saveStoryAdaptation } from '../storyAdaptation';
-import type { AdaptedScene, StoryAdaptationDocument } from '../types';
+import type { AdaptedClip, AdaptedScene, StoryAdaptationDocument } from '../types';
+
+function clip(overrides: Partial<AdaptedClip> = {}): AdaptedClip {
+  return {
+    clipIndex: 0,
+    action: 'a',
+    emotionalBeat: 'b',
+    charactersFeatured: [],
+    characterEmotions: {},
+    shotType: 'medium_shot',
+    cameraMovement: 'static',
+    transitionOut: 'cut',
+    colorPalette: [],
+    lightingMood: 'neutral',
+    atmosphere: 'calm',
+    ...overrides,
+  } as AdaptedClip;
+}
 
 function scene(overrides: Partial<AdaptedScene> = {}): AdaptedScene {
   return {
@@ -89,6 +106,90 @@ describe('saveStoryAdaptation — sceneUid backfill', () => {
 
     const written = writtenPartDoc().adaptedScenes as AdaptedScene[];
     expect(written.map((s) => s.sceneUid)).toEqual(['keep-me', 'uid-1']);
+  });
+});
+
+describe('saveStoryAdaptation — clipUid backfill (#806)', () => {
+  it('assigns a clipUid to every clip in every scene', async () => {
+    existingDoc(null);
+    await saveStoryAdaptation(
+      'p1',
+      saveInput({
+        adaptedScenes: [
+          scene({ sceneUid: 's1', clips: [clip(), clip()] }),
+          scene({ sceneUid: 's2', clips: [clip()] }),
+        ],
+      })
+    );
+
+    const written = writtenPartDoc().adaptedScenes as AdaptedScene[];
+    expect(written.map((s) => s.clips.map((c) => c.clipUid))).toEqual([
+      ['uid-1', 'uid-2'],
+      ['uid-3'],
+    ]);
+  });
+
+  it('preserves an existing clipUid', async () => {
+    existingDoc(null);
+    await saveStoryAdaptation(
+      'p1',
+      saveInput({
+        adaptedScenes: [scene({ sceneUid: 's1', clips: [clip({ clipUid: 'keep-me' }), clip()] })],
+      })
+    );
+
+    const written = writtenPartDoc().adaptedScenes as AdaptedScene[];
+    expect(written[0].clips.map((c) => c.clipUid)).toEqual(['keep-me', 'uid-1']);
+  });
+
+  /** The decisive case: an implementation that mints on every write passes every other
+   *  test in this block and fails only this one. */
+  it('leaves surviving clips untouched across a delete and a reorder', async () => {
+    existingDoc(null);
+    const saved = [
+      clip({ clipIndex: 0, clipUid: 'c-a' }),
+      clip({ clipIndex: 1, clipUid: 'c-b' }),
+      clip({ clipIndex: 2, clipUid: 'c-c' }),
+    ];
+
+    // Director deletes the middle clip and swaps the remaining two.
+    await saveStoryAdaptation(
+      'p1',
+      saveInput({
+        adaptedScenes: [
+          scene({ sceneUid: 's1', clips: [{ ...saved[2], clipIndex: 0 }, { ...saved[0], clipIndex: 1 }] }),
+        ],
+      })
+    );
+
+    const written = writtenPartDoc().adaptedScenes as AdaptedScene[];
+    expect(written[0].clips.map((c) => c.clipUid)).toEqual(['c-c', 'c-a']);
+  });
+
+  it('seeds originalScenes carrying the same clipUids as adaptedScenes', async () => {
+    existingDoc(null);
+    await saveStoryAdaptation(
+      'p1',
+      saveInput({ jobId: 'job-a', adaptedScenes: [scene({ clips: [clip()] })] })
+    );
+
+    const written = writtenPartDoc();
+    const originals = written.originalScenes as AdaptedScene[];
+    const edited = written.adaptedScenes as AdaptedScene[];
+    expect(originals[0].clips[0].clipUid).toBe(edited[0].clips[0].clipUid);
+    expect(originals[0].clips[0].clipUid).toBeDefined();
+  });
+
+  it('leaves a scene with no clips array untouched', async () => {
+    existingDoc(null);
+    await saveStoryAdaptation(
+      'p1',
+      saveInput({ adaptedScenes: [{ ...scene(), clips: undefined } as unknown as AdaptedScene] })
+    );
+
+    const written = writtenPartDoc().adaptedScenes as AdaptedScene[];
+    expect(written[0].sceneUid).toBe('uid-1');
+    expect(written[0].clips).toBeUndefined();
   });
 });
 
@@ -313,6 +414,130 @@ describe('saveStoryAdaptation — backend-derived carry-forward', () => {
     expect(written.targetDurationSeconds).toBe(90);
     expect(written).not.toHaveProperty('shotPlan');
   });
+
+  describe('clip granularity (#810)', () => {
+    /** Two scenes, the first holding three identified clips — the shape a clip edit in the
+     *  scene-detail panel operates on. */
+    function docWithClips() {
+      return {
+        ...generatedDoc(),
+        adaptedScenes: [
+          scene({
+            sceneUid: 'u1',
+            clips: [
+              clip({ clipIndex: 0, clipUid: 'c-a' }),
+              clip({ clipIndex: 1, clipUid: 'c-b' }),
+              clip({ clipIndex: 2, clipUid: 'c-c' }),
+            ],
+          }),
+          scene({ sceneUid: 'u2' }),
+        ],
+      };
+    }
+
+    /** Every scene uid intact — only the clip array inside scene 0 differs. */
+    function editClips(clips: AdaptedClip[]) {
+      return editInput([scene({ sceneUid: 'u1', clips }), scene({ sceneUid: 'u2' })]);
+    }
+
+    it('drops the five when a clip is deleted inside an otherwise untouched scene', async () => {
+      existingDoc(docWithClips());
+      await saveStoryAdaptation(
+        'p1',
+        editClips([clip({ clipUid: 'c-a' }), clip({ clipUid: 'c-c' })])
+      );
+
+      const written = writtenPartDoc();
+      expect(written).not.toHaveProperty('shotPlan');
+      expect(written).not.toHaveProperty('episodeVideoScript');
+      expect(written).not.toHaveProperty('totalClipCount');
+      expect(written).not.toHaveProperty('totalDurationSeconds');
+      expect(written).not.toHaveProperty('budgetOvershoot');
+    });
+
+    it('drops the five when a clip is added', async () => {
+      existingDoc(docWithClips());
+      await saveStoryAdaptation(
+        'p1',
+        editClips([
+          clip({ clipUid: 'c-a' }),
+          clip({ clipUid: 'c-b' }),
+          clip({ clipUid: 'c-c' }),
+          clip(),
+        ])
+      );
+
+      expect(writtenPartDoc()).not.toHaveProperty('shotPlan');
+    });
+
+    it('drops the five when clips are reordered', async () => {
+      existingDoc(docWithClips());
+      await saveStoryAdaptation(
+        'p1',
+        editClips([
+          clip({ clipUid: 'c-c' }),
+          clip({ clipUid: 'c-b' }),
+          clip({ clipUid: 'c-a' }),
+        ])
+      );
+
+      expect(writtenPartDoc()).not.toHaveProperty('shotPlan');
+    });
+
+    it('keeps them when only a clip’s content changed', async () => {
+      existingDoc(docWithClips());
+      await saveStoryAdaptation(
+        'p1',
+        editClips([
+          clip({ clipUid: 'c-a', action: 'rewritten' }),
+          clip({ clipUid: 'c-b' }),
+          clip({ clipUid: 'c-c' }),
+        ])
+      );
+
+      const written = writtenPartDoc();
+      expect(written.shotPlan).toEqual(shotPlan);
+      expect(written.totalClipCount).toBe(7);
+    });
+
+    it('keeps settings even when a clip sequence changed', async () => {
+      existingDoc(docWithClips());
+      await saveStoryAdaptation('p1', editClips([clip({ clipUid: 'c-a' })]));
+
+      expect(writtenPartDoc().targetDurationSeconds).toBe(90);
+    });
+
+    it('carries on a content edit of a legacy doc whose clips have no clipUid', async () => {
+      existingDoc({
+        ...generatedDoc(),
+        adaptedScenes: [
+          scene({ sceneUid: 'u1', clips: [clip({ clipIndex: 0 }), clip({ clipIndex: 1 })] }),
+          scene({ sceneUid: 'u2' }),
+        ],
+      });
+      await saveStoryAdaptation(
+        'p1',
+        editClips([clip({ clipIndex: 0, action: 'edited' }), clip({ clipIndex: 1 })])
+      );
+
+      const written = writtenPartDoc();
+      expect(written.shotPlan).toEqual(shotPlan);
+      expect(written.totalClipCount).toBe(7);
+    });
+
+    it('still drops on a legacy doc when the clip count changes', async () => {
+      existingDoc({
+        ...generatedDoc(),
+        adaptedScenes: [
+          scene({ sceneUid: 'u1', clips: [clip({ clipIndex: 0 }), clip({ clipIndex: 1 })] }),
+          scene({ sceneUid: 'u2' }),
+        ],
+      });
+      await saveStoryAdaptation('p1', editClips([clip({ clipIndex: 0 })]));
+
+      expect(writtenPartDoc()).not.toHaveProperty('shotPlan');
+    });
+  });
 });
 
 describe('saveStoryAdaptation — source split provenance (#764)', () => {
@@ -409,5 +634,50 @@ describe('saveStoryAdaptation — source split provenance (#764)', () => {
     await saveStoryAdaptation('p1', saveInput({ jobId: 'job-a' }));
 
     expect(writtenPartDoc()).not.toHaveProperty('sourceSplitJobId');
+  });
+});
+
+describe('saveStoryAdaptation — director sign-off (#733)', () => {
+  const reviewed = {
+    reviewedAt: { seconds: 99, nanoseconds: 0 } as unknown as StoryAdaptationDocument['reviewedAt'],
+    reviewedBy: { id: 'd-kim', name: 'Kim' },
+    reviewedJobId: 'job-1',
+  };
+
+  it('carries the sign-off across a director edit of the same draft', async () => {
+    existingDoc({ originalJobId: 'job-1', jobId: 'job-1', ...reviewed });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1' }));
+
+    // A setDoc *without* merge drops whatever the caller omitted, and no edit handler
+    // passes these three — without the carry-forward the first edit un-reviews the case.
+    expect(writtenPartDoc()).toMatchObject(reviewed);
+  });
+
+  it('clears the sign-off when a new draft is generated', async () => {
+    existingDoc({ originalJobId: 'job-1', jobId: 'job-1', ...reviewed });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-2' }));
+
+    const written = writtenPartDoc();
+    expect(written.reviewedAt).toBeUndefined();
+    expect(written.reviewedBy).toBeUndefined();
+    expect(written.reviewedJobId).toBeUndefined();
+  });
+
+  it('clears the sign-off on a JSON import, which has no draft to have reviewed', async () => {
+    existingDoc({ originalJobId: 'job-1', jobId: 'job-1', ...reviewed });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: undefined }));
+
+    expect(writtenPartDoc().reviewedJobId).toBeUndefined();
+  });
+
+  it('writes nothing when the document was never reviewed', async () => {
+    existingDoc({ originalJobId: 'job-1', jobId: 'job-1' });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1' }));
+
+    expect(writtenPartDoc().reviewedJobId).toBeUndefined();
   });
 });

@@ -6,6 +6,11 @@ import type { Scene } from "../StoryboardGenerator/types/index";
  * All fields optional except `story` so the function handles every site.
  */
 export interface RawClip {
+  clipUid?: string;
+  sceneUid?: string;
+  provider?: string;
+  providerModelVersion?: string;
+  generationParams?: import("../services/firestore/types").ClipGenerationParams;
   story: string;
   attentionDevice?: string;
   attentionAction?: string;
@@ -46,6 +51,10 @@ export interface RawClip {
   trailerScriptKo?: string;
   trailerScriptEn?: string;
   directionAnalysis?: import("../services/firestore/types").DirectionAnalysis;
+  promptSourceKo?: Record<string, string>;
+  patternBeat?: string | null;
+  patternBeatIndex?: number | null;
+  directionRuleIds?: string[] | null;
 }
 
 /**
@@ -57,6 +66,15 @@ export interface RawClip {
  */
 export function normalizeClip(clip: RawClip): Scene["clips"][number] {
   return {
+    // #807: pass the stage-05 identities straight through — `undefined` when the clip
+    // predates them, which the save path then omits rather than writing as null.
+    clipUid: clip.clipUid,
+    sceneUid: clip.sceneUid,
+    // #809: same pass-through for generation provenance, so a re-save keeps the producer
+    // identity the handler stamped instead of blanking it.
+    provider: clip.provider,
+    providerModelVersion: clip.providerModelVersion,
+    generationParams: clip.generationParams,
     story: clip.story,
     attentionDevice: clip.attentionDevice || "",
     attentionAction: clip.attentionAction || "",
@@ -97,5 +115,9 @@ export function normalizeClip(clip: RawClip): Scene["clips"][number] {
     trailerScriptKo: clip.trailerScriptKo || "",
     trailerScriptEn: clip.trailerScriptEn || "",
     directionAnalysis: clip.directionAnalysis || undefined,
+    promptSourceKo: clip.promptSourceKo || undefined,
+    patternBeat: clip.patternBeat || undefined,
+    patternBeatIndex: clip.patternBeatIndex ?? undefined,
+    directionRuleIds: clip.directionRuleIds || undefined,
   };
 }

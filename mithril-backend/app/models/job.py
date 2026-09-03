@@ -50,6 +50,8 @@ class JobType(str, Enum):
     VIDEO_SPLITTER = "video_splitter"
     VIDEO_RESTYLE = "video_restyle"
     VIDEO_ASSEMBLE = "video_assemble"
+    AUDIO_EXPORT = "audio_export"
+    AUDIO_EMBED = "audio_embed"
 
 
 class JobStatus(str, Enum):
@@ -102,6 +104,14 @@ class JobSubmitRequest(BaseModel):
     api_key: str | None = None  # Custom API key (optional)
     correlation_id: str | None = None  # End-to-end correlation ID for tracing
     is_trailer_mode: bool = False  # True when submitted from the WebnovelTrailer stage (#676 Gate 10 scoping)
+
+    # Seedance re-voicing (#799). The caller sends the same (dialogue, voiceId,
+    # hash) triple it would send to the audio-embed job; the worker only acts on
+    # it when seedance_revoice_enabled is on and the provider is Seedance. The
+    # hash is what lets us reuse the #800 prewarmed TTS instead of paying twice.
+    revoice_dialogue: str | None = None
+    revoice_voice_id: str | None = None
+    revoice_dialogue_hash: str | None = None
 
 
 class JobSubmitResponse(BaseModel):
@@ -300,9 +310,41 @@ class JobDocument(BaseModel):
     parent_assemble_id: str | None = None    # Parent assemble job ID for batch tracking
     model_override: str | None = None        # Provider model override (e.g. "full" for Seedance full model)
 
+    # Seedance re-voicing (#799, for type=VIDEO). Inputs mirror JobSubmitRequest;
+    # `revoice_applied` is the result the frontend reads to decide whether the
+    # clip still needs the audio-embed mux. It is only ever True when the clip
+    # was actually generated speaking the line — a soft-fail leaves it False and
+    # the ordinary #801 mux takes over.
+    revoice_dialogue: str | None = None
+    revoice_voice_id: str | None = None
+    revoice_dialogue_hash: str | None = None
+    revoice_applied: bool = False
+
     # Video Assemble-specific fields (for type=VIDEO_ASSEMBLE)
     restyle_job_ids: list[str] = []          # IDs of child video_restyle jobs
     assembled_video_url: str | None = None   # S3/CloudFront URL of assembled video
+
+    # Audio Export-specific fields (for type=AUDIO_EXPORT)
+    audio_export_clips: list[dict] = []          # Clip descriptors submitted with the job
+    audio_export_url: str | None = None          # S3/CloudFront URL of the finished zip
+    audio_export_completed_count: int | None = None  # Clips packaged so far
+
+    # Audio Embed-specific fields (for type=AUDIO_EMBED, #801)
+    audio_embed_scene_index: int | None = None
+    audio_embed_clip_index: int | None = None
+    audio_embed_variant: str | None = None
+    audio_embed_video_s3_file_name: str | None = None
+    audio_embed_dialogue: str | None = None
+    audio_embed_voice_id: str | None = None
+    audio_embed_dialogue_hash: str | None = None
+    audio_embed_cached_audio_s3_key: str | None = None
+    audio_embed_muxed_s3_file_name: str | None = None   # result, set on completion
+    audio_embed_result_audio_s3_key: str | None = None  # newly-synthesized (or reused cached) audio key
+    audio_embed_cache_hit: bool = False
+    # #800: prewarm-only jobs synthesize TTS into the content-addressed cache
+    # (keyed by dialogue_hash) as soon as dialogue/voiceId are known, in
+    # parallel with video generation — no video, no mux, no per-job result.
+    audio_embed_prewarm_only: bool = False
 
     # Story Adaptation-specific fields (for type=STORY_ADAPTATION)
     story_adaptation_text: str | None = None  # Source text for adaptation
@@ -347,7 +389,6 @@ class JobDocument(BaseModel):
     qa_report: dict | None = None  # Non-blocking sequence-QA harness report (#280)
     prompt_engine_version: str | None = None  # Storyboard prompt-engine version, for A/B QA grouping (#281)
     character_appearances: dict[str, str] | None = None  # characterId → appearance string (#291)
-    direction_pattern_id: str | None = None  # Layer 1 direction pattern (e.g. 'S-04')
 
     # Status tracking
     status: JobStatus = JobStatus.PENDING
@@ -1123,7 +1164,6 @@ class StoryboardJobSubmitRequest(BaseModel):
     # API key
     api_key: str | None = None
     correlation_id: str | None = None  # End-to-end correlation ID for tracing
-    direction_pattern_id: str | None = None  # Layer 1 direction pattern id; when set, injects composition constraints
     character_appearances: dict[str, str] | None = None
     # Maps characterId (e.g. "LEON_PRESENT") → appearance string from the character sheet
 
@@ -1179,6 +1219,7 @@ class StoryboardClip(BaseModel):
     storyGroupSize: int | None = None
     patternBeat: str | None = None        # e.g. 'consequence_shown_first'
     patternBeatIndex: int | None = None   # ordinal within the scene's sequence
+    directionRuleIds: list[str] | None = None  # e.g. ['S-04'] — rule trace (#813 3/3)
     cameraComposition: dict | None = None  # Structured per-panel camera composition (I2V)
 
 
@@ -1729,6 +1770,111 @@ class VideoAssembleJobStatusResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None = None
+
+
+class AudioExportClip(BaseModel):
+    """One clip in an audio export job.
+
+    Field names are camelCase to match the frontend payload shape that the
+    Next.js export route already sends (#795).
+    """
+
+    sceneIndex: int
+    clipIndex: int
+    videoS3FileName: str
+    voiceId: str
+    # Dialogue text already resolved to the requested language by the frontend
+    # (ClipDocument stores authored Korean in `dialogue`, English in `dialogueEn`).
+    dialogue: str | None = None
+    sfxS3Key: str | None = None
+
+
+class AudioExportJobSubmitRequest(BaseModel):
+    """Request model for submitting an audio export job."""
+
+    project_id: str
+    clips: list[AudioExportClip]
+    # Which dialogue column the clips were resolved from; recorded for logging
+    # and so a future per-language model choice has the information it needs.
+    dialogue_language: Literal["en", "ko"] = "en"
+    api_key: str | None = None  # ElevenLabs key override; falls back to settings
+
+
+class AudioExportJobStatusResponse(BaseModel):
+    """Response model for audio export job status."""
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    audio_export_url: str | None = None
+    clip_count: int = 0
+    completed_count: int = 0
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AudioEmbedJobSubmitRequest(CamelCompatModel):
+    """Request model for submitting a single-clip audio embed job (#801).
+
+    Auto-triggered by the frontend the moment a clip's video generation
+    completes — accepts a content hash of dialogue+voiceId so an unchanged
+    clip regen can reuse the previously synthesized audio instead of
+    re-hitting ElevenLabs.
+    """
+
+    project_id: str
+    scene_index: int
+    clip_index: int
+    variant: Literal["A", "B", "C", "D"]
+    video_s3_file_name: str | None = None  # required unless prewarm_only
+    dialogue: str
+    voice_id: str
+    dialogue_hash: str
+    cached_audio_s3_key: str | None = None
+    api_key: str | None = None  # ElevenLabs key override; falls back to settings
+    # #800: fire TTS synth alone (no video, no mux) the moment dialogue/voiceId
+    # are known, concurrently with video generation.
+    prewarm_only: bool = False
+
+
+class AudioEmbedJobStatusResponse(BaseModel):
+    """Response model for audio embed job status."""
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    scene_index: int
+    clip_index: int
+    variant: Literal["A", "B", "C", "D"]
+    muxed_s3_file_name: str | None = None
+    dialogue_audio_s3_key: str | None = None
+    dialogue_hash: str | None = None
+    cache_hit: bool = False
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+    completed_at: datetime | None = None
+
+
+class AudioTtsPreviewRequest(BaseModel):
+    """Request model for a single-clip TTS preview (no job document)."""
+
+    project_id: str
+    scene_index: int
+    clip_index: int
+    text: str
+    voice_id: str
+    api_key: str | None = None  # ElevenLabs key override; falls back to settings
+
+
+class AudioTtsPreviewResponse(BaseModel):
+    """Response model for a single-clip TTS preview."""
+
+    s3_file_name: str
+    audio_url: str
+    character_count: int
 
 
 class HumanReviewSubmitRequest(BaseModel):

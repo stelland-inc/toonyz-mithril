@@ -24,6 +24,8 @@ import { useToast } from "@/hooks/use-toast";
 import { useProject } from "@/contexts/ProjectContext";
 import type { Scene, Continuity } from "../StoryboardGenerator/types";
 import type { BgSheetResultMetadata } from "../BgSheetGenerator/types";
+import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
+import TranslationBadge from "../shared/TranslationBadge";
 import {
   appendCharacterPromptContext,
   assembleReferencedCharacterPrompts,
@@ -64,6 +66,7 @@ import {
   deleteImageGenReplacementAsset,
 } from "../services/s3/images";
 import FrameCard from "./FrameCard";
+import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import ImageModal from "./ImageModal";
 import { parseCsvData, parseCellReference, colLetterToIndex } from "@/utils/csvHelper";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
@@ -141,6 +144,7 @@ const { t } = useLanguage();
   const { currentProject } = useProject();
   const { toast } = useToast();
   const { trackImageGeneration, isClockedIn } = useCostTracker();
+  const { save: translateStylePromptOnSave } = useTranslateOnSave();
 
   // Local state
   const [frames, setFrames] = useState<ImageGenFrame[]>([]);
@@ -220,6 +224,10 @@ const { t } = useLanguage();
   const activeJobsRef = useRef<Set<string>>(new Set());
   const frameToJobMap = useRef<Map<string, string>>(new Map()); // frameId -> jobId mapping
   const shouldStopRef = useRef(false);
+  // #804: one reading-layer instance for the whole frames grid, so the
+  // IntersectionObserver and the request batching are shared across cards.
+  const readTranslation = usePromptReadingTranslation(currentProjectId);
+
   const currentProjectIdRef = useRef(currentProjectId);
   const inpaintSessionIdRef = useRef(uuidv4());
   const activeInpaintJobsRef = useRef<Map<string, string>>(new Map()); // frameId -> jobId
@@ -788,6 +796,7 @@ const { t } = useLanguage();
           setSettings({
             stylePrompt: savedMeta.stylePrompt || "",
             aspectRatio: savedMeta.aspectRatio || "16:9",
+            stylePromptSourceKo: savedMeta.stylePromptSourceKo,
           });
           if (savedMeta.localAssets && savedMeta.localAssets.length > 0) {
             // Deduplicate by id (keep last entry) to prevent stale duplicates
@@ -823,6 +832,7 @@ const { t } = useLanguage();
               frameNumber: sf.frameNumber,
               shotGroup: sf.shotGroup,
               prompt: sf.prompt,
+              promptSourceKo: sf.promptSourceKo ?? null,
               story: sf.story || "",
               backgroundId: sf.backgroundId,
               refFrame: sf.refFrame,
@@ -986,7 +996,7 @@ const { t } = useLanguage();
                   id: sf.id, sceneIndex: sf.sceneIndex, clipIndex: sf.clipIndex,
                   partIndex: sf.partIndex ?? 0,
                   frameLabel: sf.frameLabel, frameNumber: sf.frameNumber, shotGroup: sf.shotGroup,
-                  prompt: sf.prompt, story: sf.story || "", backgroundId: sf.backgroundId, refFrame: sf.refFrame,
+                  prompt: sf.prompt, promptSourceKo: sf.promptSourceKo ?? null, story: sf.story || "", backgroundId: sf.backgroundId, refFrame: sf.refFrame,
                   attentionLabel: sf.attentionLabel,
                   imageUrl: sf.imageRef || null, imageBase64: null,
                   imageUpdatedAt: sf.imageUpdatedAt || (sf.imageRef ? Date.now() : undefined),
@@ -1592,7 +1602,7 @@ const { t } = useLanguage();
         );
       }
 
-      await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, successfulAssets, undefined, undefined);
+      await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, successfulAssets, undefined, undefined, undefined, settings.stylePromptSourceKo ?? null);
 
       const frameInputs = frames.map((f) => ({
         id: f.id,
@@ -1604,6 +1614,7 @@ const { t } = useLanguage();
           frameNumber: f.frameNumber,
           shotGroup: f.shotGroup,
           prompt: f.prompt,
+          ...(f.promptSourceKo !== undefined && { promptSourceKo: f.promptSourceKo }),
           story: f.story,
           backgroundId: f.backgroundId,
           refFrame: f.refFrame,
@@ -1698,6 +1709,7 @@ const { t } = useLanguage();
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
             prompt: f.prompt,
+            ...(f.promptSourceKo !== undefined && { promptSourceKo: f.promptSourceKo }),
             story: f.story,
             backgroundId: f.backgroundId,
             refFrame: f.refFrame,
@@ -1710,7 +1722,7 @@ const { t } = useLanguage();
           },
         }));
         await saveImageGenFrames(currentProjectId, frameInputs);
-        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'storyboard', undefined);
+        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'storyboard', undefined, undefined, settings.stylePromptSourceKo ?? null);
 
         setStageResult(7, buildStageResult(nextFrames));
       } catch (err) {
@@ -1728,6 +1740,12 @@ const { t } = useLanguage();
   // Frame handlers
   const handlePromptChange = useCallback((id: string, value: string) => {
     setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, prompt: value } : f)));
+  }, []);
+
+  // #804: the Korean the director typed, kept beside the canonical English so
+  // reopening the editor shows their own words rather than a fresh round-trip.
+  const handlePromptSourceKoChange = useCallback((id: string, value: string | null) => {
+    setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, promptSourceKo: value } : f)));
   }, []);
 
   const handleOpenInpaint = useCallback((frameId: string) => {
@@ -2150,6 +2168,7 @@ const { t } = useLanguage();
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
             prompt: f.prompt,
+            ...(f.promptSourceKo !== undefined && { promptSourceKo: f.promptSourceKo }),
             story: f.story,
             backgroundId: f.backgroundId,
             refFrame: f.refFrame,
@@ -2164,7 +2183,7 @@ const { t } = useLanguage();
         await saveImageGenFrames(currentProjectId, frameInputs);
 
         // Also save settings with csv flag so the meta document exists
-        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'csv', undefined);
+        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'csv', undefined, undefined, settings.stylePromptSourceKo ?? null);
 
         setStageResult(7, buildStageResult(nextFrames));
 
@@ -2235,7 +2254,7 @@ const { t } = useLanguage();
                 isRemoved: !!a.isRemoved,
               }))
               .filter((a) => a.isRemoved || !!a.imageUrl);
-            await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore, undefined, undefined);
+            await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore, undefined, undefined, undefined, settings.stylePromptSourceKo ?? null);
           } catch (err) {
             console.warn("[ImageGen] Failed to persist asset metadata:", err);
           }
@@ -2250,7 +2269,7 @@ const { t } = useLanguage();
 
       if (e.target) e.target.value = "";
     },
-    [toast, t, currentProjectId, localAssets, settings.stylePrompt, settings.aspectRatio]
+    [toast, t, currentProjectId, localAssets, settings.stylePrompt, settings.aspectRatio, settings.stylePromptSourceKo]
   );
 
   // Remove a local asset
@@ -2279,14 +2298,14 @@ const { t } = useLanguage();
           }))
           .filter((a) => a.isRemoved || !!a.imageUrl);
 
-        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, remainingAssets, undefined, undefined);
+        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, remainingAssets, undefined, undefined, undefined, settings.stylePromptSourceKo ?? null);
       } catch (err) {
         console.warn(`Failed to update Firestore after removing asset:`, err);
       }
     }
 
     setLocalAssets((prev) => prev.filter((a) => a.id !== assetId));
-  }, [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio]);
+  }, [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio, settings.stylePromptSourceKo]);
 
   // Replace a Prop Designer/BgSheet asset with uploaded file
   const handleReplaceAsset = useCallback(
@@ -2332,7 +2351,7 @@ const { t } = useLanguage();
                 isRemoved: !!a.isRemoved,
               }))
               .filter((a) => a.isRemoved || !!a.imageUrl);
-            saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore, undefined, undefined)
+            saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore, undefined, undefined, undefined, settings.stylePromptSourceKo ?? null)
               .catch((err) => console.warn("[ImageGen] Failed to persist asset metadata:", err));
           }
 
@@ -2355,7 +2374,7 @@ const { t } = useLanguage();
 
       if (e.target) e.target.value = "";
     },
-    [toast, t, currentProjectId, settings.stylePrompt, settings.aspectRatio]
+    [toast, t, currentProjectId, settings.stylePrompt, settings.aspectRatio, settings.stylePromptSourceKo]
   );
 
   // Remove an original asset (character or background) so it's excluded from generation
@@ -2384,7 +2403,7 @@ const { t } = useLanguage();
             isRemoved: !!a.isRemoved,
           }))
           .filter((a) => a.isRemoved || !!a.imageUrl);
-        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore, undefined, undefined);
+        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore, undefined, undefined, undefined, settings.stylePromptSourceKo ?? null);
       } catch (err) {
         console.warn(`Failed to persist removed original asset ${assetId}:`, err);
       }
@@ -2395,7 +2414,7 @@ const { t } = useLanguage();
       description: `"${assetName}"${t("imagegen_toast_original_hidden_suffix")}`,
       variant: "default",
     });
-  }, [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio, toast, t]);
+  }, [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio, settings.stylePromptSourceKo, toast, t]);
 
   // Rename a locally uploaded asset
   const handleRenameLocalAsset = useCallback(
@@ -2412,10 +2431,12 @@ const { t } = useLanguage();
           .filter((a) => a.isRemoved || !!a.imageUrl)
           .map(({ id, name, imageUrl, category, isRemoved }) => ({ id, name, imageUrl: imageUrl ?? "", category, isRemoved })),
         undefined,
-        undefined
+        undefined,
+        undefined,
+        settings.stylePromptSourceKo ?? null
       );
     },
-    [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio]
+    [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio, settings.stylePromptSourceKo]
   );
 
   // Rename a prop-designer character/object asset — writes to canonical prop document
@@ -2571,9 +2592,32 @@ const { t } = useLanguage();
                 <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-1">
                   {t("imagegen_style_prompt")}
                 </label>
+                {settings.stylePromptSourceKo && (
+                  <div className="mb-1">
+                    <TranslationBadge
+                      sourceKo={settings.stylePromptSourceKo}
+                      onKeepKorean={() => {
+                        const koreanValue = settings.stylePromptSourceKo!;
+                        setSettings((prev) => ({ ...prev, stylePrompt: koreanValue, stylePromptSourceKo: undefined }));
+                        if (currentProjectId) {
+                          saveImageGenMeta(currentProjectId, koreanValue, settings.aspectRatio, undefined, undefined, undefined, undefined, null)
+                            .catch((err) => console.error("Error persisting kept Korean style prompt:", err));
+                        }
+                      }}
+                    />
+                  </div>
+                )}
                 <textarea
                   value={settings.stylePrompt}
                   onChange={(e) => setSettings((prev) => ({ ...prev, stylePrompt: e.target.value }))}
+                  onBlur={async () => {
+                    if (!currentProjectId) return;
+                    const result = await translateStylePromptOnSave(settings.stylePrompt, "image", currentProjectId);
+                    if (!result.translated) return;
+                    setSettings((prev) => ({ ...prev, stylePrompt: result.finalValue, stylePromptSourceKo: result.sourceKo ?? undefined }));
+                    saveImageGenMeta(currentProjectId, result.finalValue, settings.aspectRatio, undefined, undefined, undefined, undefined, result.sourceKo)
+                      .catch((err) => console.error("Error persisting translated style prompt:", err));
+                  }}
                   placeholder={t("imagegen_style_prompt_placeholder")}
                   className="w-full h-20 bg-slate-900/80 border border-slate-700 rounded-lg p-3 text-sm text-slate-200 focus:border-cyan-500 outline-none resize-none"
                 />
@@ -3307,6 +3351,9 @@ const { t } = useLanguage();
                       isInpainting={inpaintingFrameIds.has(frame.id)}
                       globalIdx={frames.indexOf(frame)}
                       characterAssets={characterAssets}
+                      readTranslation={readTranslation}
+                      onPromptSourceKoChange={handlePromptSourceKoChange}
+                      projectId={currentProjectId ?? undefined}
                     />
                     </div>
                   ))}

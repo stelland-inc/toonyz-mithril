@@ -11,7 +11,7 @@ import {
 } from 'firebase/firestore';
 import { nanoid } from 'nanoid';
 import { db } from '@/lib/firestore';
-import { StoryAdaptationDocument, AdaptedScene } from './types';
+import { StoryAdaptationDocument, AdaptedScene, AdaptedClip } from './types';
 import { getStorySplitsDocument } from './storySplitter';
 
 export type { AdaptedScene };
@@ -67,6 +67,21 @@ export async function getStoryAdaptations(
   };
 }
 
+/** One part's document, or null when it has never been written.
+ *
+ *  Reads the part directly rather than going through `getStoryAdaptations`, which fetches
+ *  every part and falls back to the legacy root document. Callers that need to know what a
+ *  single part currently holds — the replay guard in `StoryAdaptation/utils/jobReplay.ts`
+ *  — must not have a legacy root doc stand in for a part that does not exist. */
+export async function getStoryAdaptationPart(
+  projectId: string,
+  partIndex: number
+): Promise<StoryAdaptationDocument | null> {
+  const docSnap = await getDoc(getPartRef(projectId, partIndex));
+  if (!docSnap.exists()) return null;
+  return docSnap.data() as StoryAdaptationDocument;
+}
+
 /** Firestore's setDoc rejects any field whose value is literally `undefined`.
  *  Callers frequently pass optional fields (ragReferences, ragSkipped,
  *  directionValidation) as undefined, so drop those keys before writing. */
@@ -81,13 +96,27 @@ type FrozenOriginal = Pick<
   'originalScenes' | 'originalJobId' | 'originalCapturedAt'
 >;
 
-/** #734: every scene gets a stable id that survives reorder and delete. Backfilled here
- *  rather than at the call sites, because `saveStoryAdaptation` is a `setDoc` *without*
- *  merge — a field threaded through callers would be wiped by whichever caller omits it
- *  (the JSON-import path passes only six fields). */
-function withSceneUids(scenes: AdaptedScene[] | undefined): AdaptedScene[] | undefined {
+/** #734 / #806: every scene and every clip gets a stable id that survives reorder and
+ *  delete. Backfilled here rather than at the call sites, because `saveStoryAdaptation`
+ *  is a `setDoc` *without* merge — a field threaded through callers would be wiped by
+ *  whichever caller omits it (the JSON-import path passes only six fields).
+ *
+ *  Existing uids are preserved at both levels: minting on every write would hand a
+ *  reordered or partly deleted scene a fresh set of ids, which is the exact failure the
+ *  field exists to prevent. */
+function withSceneAndClipUids(scenes: AdaptedScene[] | undefined): AdaptedScene[] | undefined {
   if (!Array.isArray(scenes)) return scenes;
-  return scenes.map((scene) => (scene?.sceneUid ? scene : { ...scene, sceneUid: nanoid() }));
+  return scenes.map((scene) => {
+    const withClips = Array.isArray(scene?.clips)
+      ? {
+          ...scene,
+          clips: scene.clips.map((clip) =>
+            clip?.clipUid ? clip : { ...clip, clipUid: nanoid() }
+          ),
+        }
+      : scene;
+    return withClips?.sceneUid ? withClips : { ...withClips, sceneUid: nanoid() };
+  });
 }
 
 /** #734: decide whether this write seeds a new frozen AI original, carries the existing
@@ -119,6 +148,37 @@ function resolveFrozenOriginal(
     originalScenes: scenes,
     originalJobId: jobId,
     originalCapturedAt: Timestamp.now(),
+  };
+}
+
+type ReviewFields = Pick<
+  StoryAdaptationDocument,
+  'reviewedAt' | 'reviewedBy' | 'reviewedJobId'
+>;
+
+/** #733: carry a director's sign-off across a save, or drop it when it no longer applies.
+ *
+ *  `saveStoryAdaptation` is a `setDoc` *without* merge, so anything not returned here is
+ *  gone — the same trap that silently dropped `targetDurationSeconds` until `CARRY_ALWAYS`
+ *  existed. This cannot live in `CARRY_ALWAYS` though, because the sign-off is not
+ *  unconditional: it is a claim about one specific draft.
+ *
+ *  Keyed on `reviewedJobId` against the incoming `jobId`. A director edit (same job) keeps
+ *  the sign-off — editing after approving does not undo having looked. A new generation
+ *  (different job) drops it, so a regenerated adaptation starts unreviewed instead of
+ *  inheriting approval of scenes nobody has read. A JSON import drops it for the same
+ *  reason it drops the frozen original: the scenes did not come from the reviewed draft. */
+function resolveReview(
+  jobId: string | undefined,
+  prev: StoryAdaptationDocument | null
+): ReviewFields {
+  if (jobId === undefined || !prev?.reviewedJobId) return {};
+  if (prev.reviewedJobId !== jobId) return {};
+
+  return {
+    reviewedAt: prev.reviewedAt,
+    reviewedBy: prev.reviewedBy,
+    reviewedJobId: prev.reviewedJobId,
   };
 }
 
@@ -192,15 +252,16 @@ const CARRY_ALWAYS = [
   'emotionCurve',
 ] as const satisfies readonly CarryKey[];
 
-/** Backend-derived fields keyed to scene *position*, carried only when the scene sequence
- *  is untouched.
+/** Backend-derived fields keyed to scene and clip *position*, carried only when both
+ *  sequences are untouched.
  *
  *  `VideoScript/index.tsx` joins `episodeVideoScript.scenes[i]` by array index and looks up
  *  `shotPlan` by that entry's positional `sceneId`. Carried across a delete or reorder they
  *  mis-join, rendering one scene's directing intent under another — worse than absent,
  *  since the component falls back to the raw scene fields when they are missing. The three
- *  totals are likewise recomputed from the scene array and go stale the moment it changes.
- *  The backend rewrites all five on the next generation. */
+ *  totals are likewise recomputed from the clip array and go stale the moment it changes.
+ *  Since #808 every clip owns a `shotPlan` entry, so a clip edit alone is enough to stale
+ *  all five (#810). The backend rewrites them on the next generation. */
 const CARRY_IF_SEQUENCE_UNCHANGED = [
   'shotPlan',
   'episodeVideoScript',
@@ -209,18 +270,49 @@ const CARRY_IF_SEQUENCE_UNCHANGED = [
   'budgetOvershoot',
 ] as const satisfies readonly CarryKey[];
 
-/** Same scenes in the same order — no delete, no reorder, no insert. Compared on
- *  `sceneUid` (#734), which is why a stable id had to exist before this was decidable.
- *  A doc predating the backfill has no uids to compare, so it is treated as changed. */
-function sceneSequenceUnchanged(
+/** Same clips in the same order within one scene. Compared on `clipUid` (#806).
+ *
+ *  A clip the previous document carries with no `clipUid` predates that backfill and is
+ *  matched on position alone. Treating it as changed — the convention `sequenceUnchanged`
+ *  uses for a missing `sceneUid` — would drop the five carried fields on every edit of a
+ *  legacy document, which is worse than the staleness the check exists to prevent. The
+ *  length comparison still catches an add or a delete there; only a same-count
+ *  add-plus-delete slips through, and only until the backend regenerates the document. */
+function clipSequenceUnchanged(
+  next: AdaptedClip[] | undefined,
+  prev: AdaptedClip[] | undefined
+): boolean {
+  const nextClips = Array.isArray(next) ? next : [];
+  const prevClips = Array.isArray(prev) ? prev : [];
+  if (nextClips.length !== prevClips.length) return false;
+  return nextClips.every((clip, index) => {
+    const before = prevClips[index]?.clipUid;
+    if (!before) return true;
+    return before === clip?.clipUid;
+  });
+}
+
+/** Same scenes in the same order *and* the same clips inside each of them — no delete, no
+ *  reorder, no insert at either level. Compared on `sceneUid` (#734) and `clipUid` (#806),
+ *  which is why stable ids had to exist before this was decidable. A doc predating the
+ *  scene backfill has no uids to compare, so it is treated as changed.
+ *
+ *  Clip granularity is load-bearing (#810). A clip added, deleted, or reordered *inside* a
+ *  scene leaves every `sceneUid` intact, so a scene-only check reads the sequence as
+ *  unchanged and carries a `shotPlan` holding a shot for a clip that no longer exists,
+ *  alongside three totals that no longer count the array they describe. That was invisible
+ *  while `shotPlan` only covered scenes with split clips; #808 made it dense — one shot per
+ *  clip on every scene — so the stale entry now renders. */
+function sequenceUnchanged(
   next: AdaptedScene[] | undefined,
   prev: AdaptedScene[] | undefined
 ): boolean {
   if (!Array.isArray(next) || !Array.isArray(prev)) return false;
   if (next.length !== prev.length) return false;
   return next.every((scene, index) => {
-    const before = prev[index]?.sceneUid;
-    return Boolean(before) && before === scene?.sceneUid;
+    const before = prev[index];
+    if (!before?.sceneUid || before.sceneUid !== scene?.sceneUid) return false;
+    return clipSequenceUnchanged(scene?.clips, before.clips);
   });
 }
 
@@ -234,10 +326,7 @@ function carryForward(
 ): Partial<StoryAdaptationDocument> {
   if (!prev) return {};
 
-  const keys: readonly CarryKey[] = sceneSequenceUnchanged(
-    adaptedScenes,
-    prev.adaptedScenes
-  )
+  const keys: readonly CarryKey[] = sequenceUnchanged(adaptedScenes, prev.adaptedScenes)
     ? [...CARRY_ALWAYS, ...CARRY_IF_SEQUENCE_UNCHANGED]
     : CARRY_ALWAYS;
 
@@ -250,7 +339,7 @@ function carryForward(
   return carried;
 }
 
-/** Returns the document as written — with `sceneUid`s backfilled and the frozen original
+/** Returns the document as written — with `sceneUid`s and `clipUid`s backfilled and the frozen original
  *  resolved. Callers need that version rather than their own input: pair capture (#736)
  *  joins on `sceneUid` and diffs against `originalScenes`, and neither field exists on
  *  what the caller passed in. */
@@ -263,9 +352,10 @@ export async function saveStoryAdaptation(
   const existing = await getDoc(docRef);
   const prev = existing.exists() ? (existing.data() as StoryAdaptationDocument) : null;
 
-  const adaptedScenes = withSceneUids(data.adaptedScenes);
-  // Seeded from the backfilled array so original and edited scenes share sceneUids.
+  const adaptedScenes = withSceneAndClipUids(data.adaptedScenes);
+  // Seeded from the backfilled array so original and edited scenes share scene/clip uids.
   const frozenOriginal = resolveFrozenOriginal(data.jobId, adaptedScenes, prev);
+  const review = resolveReview(data.jobId, prev);
   const splitProvenance = await resolveSplitProvenance(projectId, data.jobId, prev, data);
 
   const written = {
@@ -275,6 +365,7 @@ export async function saveStoryAdaptation(
     ...stripUndefined(data),
     ...(adaptedScenes !== undefined ? { adaptedScenes } : {}),
     ...stripUndefined(frozenOriginal),
+    ...stripUndefined(review),
     // After the caller's own fields: `resolveSplitProvenance` has already given a
     // caller-supplied value precedence, so this is the resolved answer, not a default.
     ...stripUndefined(splitProvenance),
@@ -299,6 +390,17 @@ export interface CaseSceneCount {
    *  the director edits). This is the first-pass-rate denominator (#762, epic #733). */
   sceneCount: number;
   genre: string;
+  /** Both scene arrays, so `countTouchedByDiff` (`scripts/lib/adaptationPairStats.ts`) can
+   *  score a case that has no `adaptationPairs` rows — which is every case written before
+   *  pair capture (#736) landed. No extra read cost: `getDocs` already returns the whole
+   *  document, this just stops discarding the part of it the diff needs. */
+  originalScenes: AdaptedScene[];
+  adaptedScenes?: AdaptedScene[];
+  /** A director signed off on *this* draft (#733). `reviewedJobId` must still match the
+   *  document's current `jobId`: a sign-off left over from a superseded draft is stale, and
+   *  counting it would readmit the exact "scored without being read" case the review gate
+   *  exists to keep out. */
+  reviewed: boolean;
 }
 
 /**
@@ -346,6 +448,9 @@ export async function listAdaptationSceneCounts(): Promise<{
       partIndex: Number.isNaN(partIndex) ? 0 : partIndex,
       sceneCount: data.originalScenes.length,
       genre: data.genre ?? '',
+      originalScenes: data.originalScenes,
+      adaptedScenes: Array.isArray(data.adaptedScenes) ? data.adaptedScenes : undefined,
+      reviewed: Boolean(data.reviewedJobId) && data.reviewedJobId === data.jobId,
     });
   };
 
@@ -359,6 +464,158 @@ export async function listAdaptationSceneCounts(): Promise<{
   legacySnapshot.docs.forEach(consume);
 
   return { cases, excludedCases };
+}
+
+/**
+ * Record a director's explicit sign-off on the current draft (epic #733).
+ *
+ * `merge: true` and three keys only — this must never rewrite the adaptation it is
+ * signing off on. Deliberately does not touch `updatedAt`: reviewing is not editing, and
+ * restamping it would make an approve-as-is case look freshly edited to every consumer
+ * that sorts on it.
+ *
+ * `jobId` pins the sign-off to the draft it was given for. `saveStoryAdaptation`'s
+ * `resolveReview` drops the whole set when a later generation writes a different `jobId`,
+ * so approval never carries onto scenes nobody has read.
+ */
+export async function markAdaptationReviewed(
+  projectId: string,
+  partIndex: number,
+  jobId: string,
+  reviewer: { id: string; name: string },
+  isLegacyRoot = false
+): Promise<void> {
+  const docRef = isLegacyRoot ? getRef(projectId) : getPartRef(projectId, partIndex);
+
+  await setDoc(
+    docRef,
+    {
+      reviewedAt: Timestamp.now(),
+      reviewedBy: reviewer,
+      reviewedJobId: jobId,
+    },
+    { merge: true }
+  );
+}
+
+export type BackfillOutcome =
+  /** Written. */
+  | 'backfilled'
+  /** Another writer froze an original between the audit and this write — left alone. */
+  | 'already_frozen'
+  /** The document vanished between the audit and this write. */
+  | 'missing';
+
+/**
+ * Freeze a recovered AI draft as this document's `originalScenes` (epic #733).
+ *
+ * Only ever *adds* the three frozen-original fields, via `merge: true`, and only when the
+ * document has none. This is deliberately not `saveStoryAdaptation`: that function is a
+ * `setDoc` **without** merge and would rewrite the whole document from whatever the caller
+ * passed, which for a backfill means destroying the director edits it exists to measure.
+ *
+ * `updatedAt` is left untouched on purpose. It marks when a human last changed the
+ * adaptation, and a backfill is not that — restamping it would make every historical
+ * document look freshly edited to any consumer that sorts or filters on it.
+ *
+ * Re-reads the document inside the write path rather than trusting the audit's verdict, so
+ * a concurrent save that froze an original in the meantime is never overwritten. Safe to
+ * re-run: a second pass reports `already_frozen` and writes nothing.
+ */
+export async function backfillOriginalScenes(
+  projectId: string,
+  partIndex: number,
+  scenes: AdaptedScene[],
+  jobId: string,
+  /** When the AI produced this draft (the job's `completed_at`/`created_at`), not now —
+   *  `originalCapturedAt` is a claim about the draft's age. Converted to a `Timestamp`
+   *  here rather than by the caller: a script that constructs one from its own copy of the
+   *  SDK hands Firestore an object from the wrong module instance and the write is
+   *  rejected. `null` falls back to now. */
+  capturedAt: Date | null,
+  /** True for a pre-multi-part `storyAdaptation/data` document. Without this the write
+   *  would go to `parts/part_N` and *create* a second document for the same case rather
+   *  than freezing the one the audit read. */
+  isLegacyRoot = false
+): Promise<BackfillOutcome> {
+  const docRef = isLegacyRoot ? getRef(projectId) : getPartRef(projectId, partIndex);
+  const existing = await getDoc(docRef);
+  if (!existing.exists()) return 'missing';
+
+  const prev = existing.data() as StoryAdaptationDocument;
+  if (Array.isArray(prev.originalScenes)) return 'already_frozen';
+
+  await setDoc(
+    docRef,
+    {
+      originalScenes: scenes,
+      originalJobId: jobId,
+      originalCapturedAt:
+        capturedAt && !Number.isNaN(capturedAt.getTime())
+          ? Timestamp.fromDate(capturedAt)
+          : Timestamp.now(),
+    },
+    { merge: true }
+  );
+
+  return 'backfilled';
+}
+
+/** One adaptation part document, reduced to what the backfill audit needs (epic #733). */
+export interface AdaptationDocSummary {
+  projectId: string;
+  partIndex: number;
+  /** True once `originalScenes` is an array — the doc is already scoreable. */
+  hasOriginalScenes: boolean;
+  /** Absent on JSON-import docs, which never had an AI draft to freeze. */
+  jobId?: string;
+  /** `adaptedScenes.length` — the director's current version. */
+  currentSceneCount: number;
+  /** True for a pre-multi-part `storyAdaptation/data` document, which the backfill must
+   *  write back to that same path rather than to `parts/part_N`. */
+  isLegacyRoot: boolean;
+}
+
+/**
+ * Every adaptation part document, cross-project, with the fields the `originalScenes`
+ * backfill audit classifies on (`scripts/adaptation-backfill-audit.ts`).
+ *
+ * Distinct from `listAdaptationSceneCounts` above, which answers a different question:
+ * that one *drops* docs with no `originalScenes` because they cannot be scored, whereas
+ * this one exists precisely to enumerate them and report which are recoverable.
+ *
+ * Queries both storage shapes and applies the same grandparent check, for the same reason
+ * documented there — `parts` is also used by `storyboard.ts`'s `savePartMeta`, and those
+ * docs would otherwise be audited as adaptation docs missing a draft.
+ */
+export async function listAdaptationDocSummaries(): Promise<AdaptationDocSummary[]> {
+  const [partsSnapshot, legacySnapshot] = await Promise.all([
+    getDocs(collectionGroup(db, 'parts')),
+    getDocs(collectionGroup(db, 'storyAdaptation')),
+  ]);
+
+  const summaries: AdaptationDocSummary[] = [];
+
+  const consume =
+    (isLegacyRoot: boolean) => (docSnapshot: (typeof partsSnapshot)['docs'][number]) => {
+      const data = docSnapshot.data() as StoryAdaptationDocument;
+      const partIndex = data.partIndex ?? Number(docSnapshot.id.replace('part_', ''));
+      summaries.push({
+        projectId: data.projectId,
+        partIndex: Number.isNaN(partIndex) ? 0 : partIndex,
+        hasOriginalScenes: Array.isArray(data.originalScenes),
+        jobId: data.jobId || undefined,
+        currentSceneCount: Array.isArray(data.adaptedScenes) ? data.adaptedScenes.length : 0,
+        isLegacyRoot,
+      });
+    };
+
+  partsSnapshot.docs
+    .filter((docSnapshot) => docSnapshot.ref.parent.parent?.parent.id === 'storyAdaptation')
+    .forEach(consume(false));
+  legacySnapshot.docs.forEach(consume(true));
+
+  return summaries;
 }
 
 export async function deleteStoryAdaptation(projectId: string, partIndex?: number): Promise<void> {

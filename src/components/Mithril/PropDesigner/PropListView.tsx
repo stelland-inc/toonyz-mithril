@@ -4,7 +4,12 @@ import React, { useState, useRef, useCallback, useEffect, useMemo } from "react"
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Prop, getEasyModeCharacterPrompt, getObjectDesignSheetPrompt, getCharacterDesignSheetPrompt, isIdentitySheetPrompt } from "./types";
 import { usePropImageOrchestrator, PropJobStatus, PropUpdate } from "./usePropImageOrchestrator";
-import { updatePropDesignSheetImage } from "../services/firestore";
+import { updatePropDesignSheetImage, updatePropDesignSheetPrompt } from "../services/firestore";
+import { containsHangul, isPredominantlyKorean } from "@/lib/promptTranslate";
+import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
+import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
+import TranslationBadge from "../shared/TranslationBadge";
+import PromptReadingBadge from "../shared/PromptReadingBadge";
 import TemplateImageModal from "./TemplateImageModal";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
 import { getSuggestedTemplates } from "./characterTemplates";
@@ -85,6 +90,93 @@ function getIdentityAnchorUrl(prop: Prop, allProps: Prop[]): string | undefined 
   return matchBaseCharacter(prop, baseCharacters)?.designSheetImageUrl;
 }
 
+/**
+ * The design-sheet prompt box, with the #803/#804 translation layers wired the
+ * same way BgSheetGenerator's `EditableField` wires them.
+ *
+ * Two directions, and keeping them apart is the whole point:
+ *
+ * - **KO -> EN on blur (#803).** Whatever the director leaves in the box is
+ *   translated before it becomes the canonical prompt, because that string is
+ *   submitted to the image provider verbatim. Korean sitting in it is a leak,
+ *   not a display bug.
+ * - **EN -> KO for reading (#804).** When `reading` is supplied the box shows a
+ *   machine rendering of the canonical English prompt. Edits are held in a
+ *   local draft and only committed through `onCommitKo`, so the canonical value
+ *   is never overwritten with the rendering itself.
+ */
+function PromptField({
+  value,
+  className,
+  onChange,
+  onCommitEn,
+  reading,
+}: {
+  /** The canonical (English) prompt. What gets submitted. */
+  value: string;
+  className: string;
+  onChange: (next: string) => void;
+  /** Blur commit for the English-facing box — may still contain Korean. */
+  onCommitEn: (text: string) => void;
+  reading?: {
+    text: string;
+    isLoading: boolean;
+    onCommitKo: (koText: string) => void;
+    registerNode: (el: HTMLElement | null) => void;
+  };
+}) {
+  // Korean draft. `isDirty` keeps a late-arriving rendering from overwriting
+  // what the director has already started typing.
+  const [koDraft, setKoDraft] = useState<string | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
+
+  // Depend on the rendering itself, not the `reading` object — the caller
+  // rebuilds that literal every render, which would re-run this on each pass.
+  const isReadingActive = !!reading;
+  const readingText = reading?.text;
+  useEffect(() => {
+    if (!isReadingActive || isDirty) return;
+    setKoDraft(readingText ?? null);
+  }, [isReadingActive, isDirty, readingText]);
+
+  const displayValue = reading ? koDraft ?? reading.text : value;
+
+  const handleChange = (next: string) => {
+    if (!reading) {
+      onChange(next);
+      return;
+    }
+    setKoDraft(next);
+    setIsDirty(true);
+  };
+
+  const handleBlur = () => {
+    if (!reading) {
+      onCommitEn(value);
+      return;
+    }
+    // An untouched draft is still the machine rendering — committing it would
+    // round-trip KO->EN and rewrite the prompt with a paraphrase of the English
+    // it came from.
+    if (!isDirty || koDraft === null) return;
+    setIsDirty(false);
+    reading.onCommitKo(koDraft);
+  };
+
+  return (
+    <div ref={reading?.registerNode}>
+      <textarea
+        value={displayValue}
+        onChange={(e) => handleChange(e.target.value)}
+        onBlur={handleBlur}
+        disabled={!!reading?.isLoading}
+        className={`${className} disabled:opacity-60`}
+        rows={3}
+      />
+    </div>
+  );
+}
+
 interface PropListViewProps {
   props: Prop[];
   genre: string;
@@ -113,12 +205,40 @@ interface PropListViewProps {
   onLinkMasterCharacter?: (propId: string, masterCharacterId: string) => void;
 }
 
+/**
+ * True when the prompt on this prop was written by the director rather than
+ * seeded from a template (#803): either it is a translation of Korean they
+ * typed (`designSheetPromptSourceKo` is set), or it is Korean itself — the
+ * result of "Keep Korean", or of a translation call that failed and left the
+ * Korean in place.
+ *
+ * Load-bearing for the #547 identity-sheet rebuild below. That rebuild fires
+ * whenever a character prompt does not carry the identity marker, and an
+ * LLM round-trip of the sheet prose will not reproduce that exact phrase — so
+ * without this guard every Korean edit would be silently thrown away and
+ * replaced with a freshly built English sheet.
+ *
+ * `isPredominantlyKorean`, not `containsHangul`: a template-built sheet prompt
+ * interpolates the Korean character description and genre label into English
+ * prose, so `containsHangul` is true for essentially every prompt in a
+ * Korean-authored project and would suppress the rebuild everywhere.
+ */
+function isDirectorAuthoredPrompt(prop: Prop): boolean {
+  return (
+    Boolean(prop.designSheetPromptSourceKo) ||
+    isPredominantlyKorean(prop.designSheetPrompt || "")
+  );
+}
+
 // Compute the prompt to seed the editable box with. Character sheets must always be
 // the #547 identity sheet: when the stored prompt isn't one (empty, a raw master seed
 // on a linked character, or a legacy 3-view prompt), build it from the description
 // (which for a linked character IS the master appearance seed). Objects keep the
 // existing description-append behavior.
 function computeSeededPrompt(prop: Prop, genre: string, styleKeyword: string): string {
+  // The rebuild is a repair for machine-seeded prompts only — never run it over
+  // hand-written direction.
+  if (isDirectorAuthoredPrompt(prop)) return prop.designSheetPrompt;
   if (prop.category === "character") {
     return isIdentitySheetPrompt(prop.designSheetPrompt)
       ? prop.designSheetPrompt
@@ -495,6 +615,11 @@ export default function PropListView({
             });
             return;
           }
+          if (isDirectorAuthoredPrompt(prop)) {
+            // Same reasoning as the master-link skip above: a prompt the
+            // director wrote in Korean is not a template to be regenerated.
+            return;
+          }
           if (prop.category === "character") {
             newPrompts[prop.id] = getEasyModeCharacterPrompt(prop, genre);
             console.log("[PromptDebug] EasyMode toggle: BUILD (not linked)", {
@@ -528,6 +653,10 @@ export default function PropListView({
         // Revert to default prompts
         const defaultPrompts: Record<string, string> = {};
         sortedProps.forEach((prop) => {
+          if (isDirectorAuthoredPrompt(prop)) {
+            defaultPrompts[prop.id] = prop.designSheetPrompt;
+            return;
+          }
           const desc = prop.description ? ` ${prop.description}` : "";
           defaultPrompts[prop.id] = prop.designSheetPrompt.includes(prop.description)
             ? prop.designSheetPrompt
@@ -543,6 +672,113 @@ export default function PropListView({
   const handlePromptChange = useCallback((propId: string, value: string) => {
     setEditablePrompts((prev) => ({ ...prev, [propId]: value }));
   }, []);
+
+  // === Prompt translation (#803 write side, #804 read side) ===
+
+  const { save: translatePromptOnSave } = useTranslateOnSave();
+  // One instance for the whole list, not one per card — the observer and the
+  // request batching are shared.
+  const promptReading = usePromptReadingTranslation(projectId ?? null);
+
+  // A committed edit has to be readable by `handleGenerate` before React has
+  // flushed the state that carries it, so both the prompts and the props are
+  // mirrored into refs.
+  const editablePromptsRef = useRef(editablePrompts);
+  useEffect(() => {
+    editablePromptsRef.current = editablePrompts;
+  }, [editablePrompts]);
+
+  const propsRef = useRef(props);
+  useEffect(() => {
+    propsRef.current = props;
+  }, [props]);
+
+  // In-flight KO->EN commits, keyed by prop id. Generation awaits the entry for
+  // the prop it is about to submit.
+  const pendingPromptCommitsRef = useRef<Map<string, Promise<void>>>(new Map());
+
+  /**
+   * Apply a settled prompt edit. `prompt` is canonical (what reaches the
+   * provider); `sourceKo` is the Korean it was translated from, or null to
+   * clear a source left by an earlier translated edit.
+   */
+  const applyPromptEdit = useCallback(
+    (propId: string, prompt: string, sourceKo: string | null) => {
+      editablePromptsRef.current = { ...editablePromptsRef.current, [propId]: prompt };
+      setEditablePrompts((prev) => ({ ...prev, [propId]: prompt }));
+      onUpdateProp(propId, {
+        designSheetPrompt: prompt,
+        designSheetPromptSourceKo: sourceKo ?? "",
+      });
+      // Persist immediately rather than waiting for the stage's snapshot save:
+      // a prompt edit on a prop with no generated sheet yet has no other route
+      // to Firestore, and would be lost on reload.
+      if (projectId) {
+        updatePropDesignSheetPrompt(projectId, propId, prompt, sourceKo).catch((error) =>
+          console.error("[PropDesigner] Failed to persist prompt edit:", error)
+        );
+      }
+    },
+    [onUpdateProp, projectId]
+  );
+
+  /**
+   * Commit a prompt edit, translating Korean to English first. Returns the
+   * canonical prompt so a caller that generates in the same gesture need not
+   * re-read state.
+   */
+  const commitPromptEdit = useCallback(
+    async (propId: string, text: string): Promise<string> => {
+      const existingKo = propsRef.current.find((p) => p.id === propId)?.designSheetPromptSourceKo;
+      const isKorean = containsHangul(text);
+      // Nothing settled: an unchanged English box on a prop that carries no
+      // Korean source to clear. Blur fires on every focus-out, so without this
+      // an ordinary tab-through would write to Firestore.
+      if (!isKorean && text === editablePromptsRef.current[propId] && !existingKo) {
+        return text;
+      }
+
+      const commit = (async () => {
+        let finalValue = text;
+        let sourceKo: string | null = null;
+        // The hook short-circuits non-Korean input, but checking here keeps an
+        // ordinary English edit fully synchronous.
+        if (isKorean && projectId) {
+          const result = await translatePromptOnSave(text, "image", projectId);
+          finalValue = result.finalValue;
+          sourceKo = result.sourceKo;
+        }
+        applyPromptEdit(propId, finalValue, sourceKo);
+        return finalValue;
+      })();
+
+      const settled = commit.then(() => {}).catch(() => {}).finally(() => {
+        if (pendingPromptCommitsRef.current.get(propId) === settled) {
+          pendingPromptCommitsRef.current.delete(propId);
+        }
+      });
+      pendingPromptCommitsRef.current.set(propId, settled);
+
+      return commit;
+    },
+    [projectId, translatePromptOnSave, applyPromptEdit]
+  );
+
+  /**
+   * "Keep Korean" (#803): writes the Korean source back as the canonical prompt
+   * and clears the stored source. The Korean then goes to the provider as-is —
+   * that is the director's explicit override. `isDirectorAuthoredPrompt` still
+   * recognises it (via the Hangul check), so the identity-sheet rebuild leaves
+   * it alone.
+   */
+  const keepKoreanPrompt = useCallback(
+    (propId: string) => {
+      const koreanValue = propsRef.current.find((p) => p.id === propId)?.designSheetPromptSourceKo;
+      if (!koreanValue) return;
+      applyPromptEdit(propId, koreanValue, null);
+    },
+    [applyPromptEdit]
+  );
 
   // Handle file upload for reference images
   const handleFileUpload = useCallback(
@@ -590,19 +826,33 @@ export default function PropListView({
   // Handle generate button click - uses async orchestrator when projectId is available
   const handleGenerate = useCallback(
     async (propId: string) => {
-      const prop = props.find((p) => p.id === propId);
+      // A Korean edit for this prop may still be round-tripping. Awaiting it is
+      // what keeps the pre-edit prompt — or the Korean itself — from reaching
+      // the provider.
+      await pendingPromptCommitsRef.current.get(propId);
+
+      // Read through the refs: the commit above wrote the translated prompt
+      // there before React flushed the state this callback closed over.
+      const currentProps = propsRef.current;
+      const prop = currentProps.find((p) => p.id === propId);
       if (!prop) return;
 
-      const promptFromBox = editablePrompts[propId];
+      const promptFromBox = editablePromptsRef.current[propId];
       const promptFromProp = prop.designSheetPrompt;
       let prompt = promptFromBox || promptFromProp || "";
       const wasIdentityBeforeUpgrade = isIdentitySheetPrompt(prompt);
-      const identityAnchorUrl = getIdentityAnchorUrl(prop, props);
+      const identityAnchorUrl = getIdentityAnchorUrl(prop, currentProps);
       // Safety net: any character prompt that isn't already an identity sheet — a
       // legacy 3-view prompt, or a raw master-appearance seed on a linked character —
       // is upgraded to the #547 identity sheet at generate time, so existing/linked
       // characters don't need to be re-detected or re-linked.
-      if (prop.category === "character" && !isIdentitySheetPrompt(prompt)) {
+      // Never rebuild over hand-written direction — an LLM round-trip of the
+      // sheet prose does not reproduce the identity marker, so a translated
+      // Korean prompt looks "legacy" to `isIdentitySheetPrompt` and would be
+      // discarded here. `prompt` is checked too, in case a translation failed
+      // and left Korean in the box without setting a source.
+      const directorAuthored = isDirectorAuthoredPrompt(prop) || containsHangul(prompt);
+      if (prop.category === "character" && !isIdentitySheetPrompt(prompt) && !directorAuthored) {
         prompt = getCharacterDesignSheetPrompt(
           { name: prop.name, description: prop.description, csvDescription: prop.csvDescription },
           genre,
@@ -611,6 +861,7 @@ export default function PropListView({
         );
         // Reflect the upgraded prompt in the editable box so it doesn't show the
         // legacy text this session, and so a manual edit starts from the identity one.
+        editablePromptsRef.current = { ...editablePromptsRef.current, [propId]: prompt };
         setEditablePrompts((prev) => ({ ...prev, [propId]: prompt }));
       }
 
@@ -725,8 +976,9 @@ export default function PropListView({
       }
     },
     [
-      props,
-      editablePrompts,
+      // `props` and `editablePrompts` are deliberately absent: both are read
+      // through refs so a just-committed translation is visible here, and
+      // keeping them as deps would only churn this callback's identity.
       onGenerateImage,
       projectId,
       orchestrator,
@@ -746,8 +998,12 @@ export default function PropListView({
       return;
     }
 
+    // Any Korean edit still round-tripping must settle before prompts are read,
+    // or the batch submits pre-edit text (or the Korean itself) to the provider.
+    await Promise.all(Array.from(pendingPromptCommitsRef.current.values()));
+
     // Filter props that don't have images yet
-    const propsToGenerate = props.filter((p) => !p.designSheetImageUrl && !p.designSheetImageBase64);
+    const propsToGenerate = propsRef.current.filter((p) => !p.designSheetImageUrl && !p.designSheetImageBase64);
     
     if (propsToGenerate.length === 0) {
       return;
@@ -771,7 +1027,7 @@ export default function PropListView({
           const startingRefs = (isEasyMode && isCharacterProp) ? (startingImages[prop.id] || []) : [];
           // Identity anchor goes in its own bucket; own refs first (init[0]
           // composition anchor), mannequin pose scaffold last.
-          const identityAnchorUrl = getIdentityAnchorUrl(prop, props);
+          const identityAnchorUrl = getIdentityAnchorUrl(prop, propsRef.current);
           const ownRefs = (prop.referenceImages || []).filter((r) => r !== identityAnchorUrl);
           const mergedRefs = [...ownRefs, ...startingRefs];
           const resolvedRefs = mergedRefs.length > 0 ? await resolveReferenceImages(mergedRefs) : [];
@@ -782,7 +1038,7 @@ export default function PropListView({
             propId: prop.id,
             propName: prop.name,
             category: prop.category as 'character' | 'object',
-            prompt: editablePrompts[prop.id] || prop.designSheetPrompt || "",
+            prompt: editablePromptsRef.current[prop.id] || prop.designSheetPrompt || "",
             genre,
             styleKeyword,
             referenceImages: resolvedRefs.length > 0 ? resolvedRefs : undefined,
@@ -818,10 +1074,9 @@ export default function PropListView({
       setBatchProgress(null);
     }
   }, [
+    // `props` / `editablePrompts` read through refs — see `handleGenerate`.
     projectId,
     orchestrator,
-    props,
-    editablePrompts,
     genre,
     styleKeyword,
     onUpdateProp,
@@ -1045,6 +1300,19 @@ export default function PropListView({
           const jobStatus = jobStatuses[prop.id] || null;
           const isAsyncLoading = jobStatus && !["completed", "failed", "cancelled"].includes(jobStatus);
           const isAnyLoading = isItemLoading || isAsyncLoading || prop.isGenerating;
+          // The canonical prompt, and its Korean rendering for display.
+          // `promptValue` is what generation submits; `promptDisplay` never is.
+          const promptValue = editablePrompts[prop.id] || "";
+          // After "Keep Korean" — or a failed translation — the canonical prompt
+          // is itself Korean. Sending that through the EN->KO reading layer would
+          // pay for a round trip that can only paraphrase it, so show it as-is.
+          // A built sheet prompt is English prose with a Korean description
+          // interpolated into it and does NOT count here — it still needs the
+          // rendering, which is what `containsHangul` got wrong.
+          const promptIsKorean = isPredominantlyKorean(promptValue);
+          const promptDisplay = promptIsKorean
+            ? { text: promptValue, isTranslated: false, isLoading: false }
+            : promptReading.getDisplay(promptValue, prop.designSheetPromptSourceKo);
 
           return (
             <div
@@ -1566,21 +1834,57 @@ export default function PropListView({
                         ? t("propdesigner_design_sheet_prompt_easy")
                         : t("propdesigner_design_sheet_prompt_advanced")}
                     </span>
-                    {isEasyMode && isCharacter && (
-                      <span className="text-[8px] text-green-500 animate-pulse">
-                        {t("propdesigner_template_applied")}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-2">
+                      {/* The reveal badge follows what the box is SHOWING, not the
+                          provenance of the text: whenever the box shows Korean, the
+                          half the director cannot see — and the half that reaches the
+                          provider — is the English.
+
+                          The two are independent, not exclusive. With the reading
+                          layer on and a Korean source stored, both appear: reveal-
+                          English because the box is Korean, and the source badge
+                          because "Keep Korean" lives on it and is otherwise
+                          unreachable in a Korean-language session. */}
+                      {promptDisplay.isTranslated && (
+                        <PromptReadingBadge englishText={promptValue} />
+                      )}
+                      {prop.designSheetPromptSourceKo && (
+                        <TranslationBadge
+                          sourceKo={prop.designSheetPromptSourceKo}
+                          onKeepKorean={() => keepKoreanPrompt(prop.id)}
+                        />
+                      )}
+                      {promptDisplay.isLoading && (
+                        <span className="text-[8px] text-gray-500">
+                          {t("prompt_translate_translating")}
+                        </span>
+                      )}
+                      {isEasyMode && isCharacter && (
+                        <span className="text-[8px] text-green-500 animate-pulse">
+                          {t("propdesigner_template_applied")}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <textarea
-                    value={editablePrompts[prop.id] || ""}
-                    onChange={(e) => handlePromptChange(prop.id, e.target.value)}
+                  <PromptField
+                    value={promptValue}
+                    onChange={(next) => handlePromptChange(prop.id, next)}
+                    onCommitEn={(text) => { void commitPromptEdit(prop.id, text); }}
+                    reading={
+                      promptReading.active && !promptIsKorean
+                        ? {
+                            text: promptDisplay.text,
+                            isLoading: promptDisplay.isLoading,
+                            onCommitKo: (koText) => { void commitPromptEdit(prop.id, koText); },
+                            registerNode: (el) => promptReading.registerNode(el, promptValue, "image"),
+                          }
+                        : undefined
+                    }
                     className={`w-full p-2 bg-black/40 border rounded text-[10px] font-mono focus:ring-1 outline-none transition-all resize-none ${
                       isEasyMode && isCharacter
                         ? "border-green-900 text-green-100 focus:ring-green-500"
                         : "border-gray-700 text-gray-300 focus:ring-cyan-500"
                     }`}
-                    rows={3}
                   />
                   <div className="hidden items-center gap-2 text-[9px] text-gray-600">
                     <span>{t("propdesigner_genre_prefix")}{genre}</span>

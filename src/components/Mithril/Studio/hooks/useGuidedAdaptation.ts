@@ -10,6 +10,7 @@ import type {
   AdaptedClip,
   StoryAdaptationDocument,
 } from "../../services/firestore/types";
+import { resolveCompletedJob } from "../../StoryAdaptation/utils/jobReplay";
 import { formatDurationSeconds } from "../guidedConfig";
 import { isMockPipelineEnabled, mockDelay, buildMockAdaptedScenes, MOCK_CHARACTER_NAMES } from "../mockPipeline";
 
@@ -51,6 +52,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
     storySplitter,
     storyAdaptation,
     saveStoryAdaptationResult,
+    adoptStoryAdaptationPart,
     setStoryAdaptationGenerating,
     customApiKey,
     projectType,
@@ -87,8 +89,27 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
   // Mirrors the expert StoryAdaptation.handleJobUpdate (index.tsx:87-105) but
   // with partIndex pinned to 0.
   const handleJobUpdate = useCallback(
-    (update: StoryAdaptationJobUpdate) => {
+    async (update: StoryAdaptationJobUpdate) => {
       if (update.status === "completed" && update.result) {
+        // Same replay guard as the expert stage: this queue is drained on every mount and
+        // the save is a setDoc without merge, so an unguarded apply restores the AI
+        // original over the director's edits. See StoryAdaptation/utils/jobReplay.ts.
+        const { apply, persisted } = await resolveCompletedJob(
+          currentProjectId,
+          update,
+          GUIDED_PART_INDEX,
+        );
+        if (!apply) {
+          // The backend writes the part document before flipping the job to `completed`,
+          // so the live completion lands here. Adopt it rather than returning, or the
+          // guided flow keeps spinning on a finished job.
+          if (persisted) {
+            adoptStoryAdaptationPart(GUIDED_PART_INDEX, persisted);
+          } else {
+            setStoryAdaptationGenerating(false);
+          }
+          return;
+        }
         void saveStoryAdaptationResult({
           partIndex: GUIDED_PART_INDEX,
           adaptedScenes: update.result.adaptedScenes as AdaptedScene[],
@@ -110,7 +131,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
         setStoryAdaptationGenerating(true);
       }
     },
-    [saveStoryAdaptationResult, setStoryAdaptationGenerating],
+    [currentProjectId, saveStoryAdaptationResult, adoptStoryAdaptationPart, setStoryAdaptationGenerating],
   );
 
   const { submitJob, pendingCompletedUpdates, clearPendingUpdates } =
@@ -124,7 +145,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
   // Drain the deferred initial-snapshot completions (index.tsx:115-119 verbatim).
   useEffect(() => {
     if (pendingCompletedUpdates.length === 0) return;
-    pendingCompletedUpdates.forEach((update) => handleJobUpdate(update));
+    pendingCompletedUpdates.forEach((update) => void handleJobUpdate(update));
     clearPendingUpdates();
   }, [pendingCompletedUpdates, handleJobUpdate, clearPendingUpdates]);
 

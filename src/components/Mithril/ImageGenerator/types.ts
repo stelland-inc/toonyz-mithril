@@ -2,6 +2,8 @@
 // ImageGenerator Types (Stage 6)
 // ============================================
 
+import type { PromptReadingTranslation } from '../hooks/usePromptReadingTranslation';
+
 export type ImageGenAspectRatio = '1:1' | '16:9' | '9:16';
 export type ImageGenFrameStatus = 'pending' | 'generating' | 'completed' | 'failed' | 'retrying';
 
@@ -35,7 +37,13 @@ export interface ImageGenFrame {
   shotGroup: number; // Grouping for UI display
 
   // Generation prompts
-  prompt: string; // Main image prompt
+  prompt: string; // Main image prompt (canonical English — what the provider gets)
+  /**
+   * #804: the director's own Korean for `prompt`, set when they edit this
+   * frame while the UI language is Korean. Display/redisplay only — it is
+   * never sent to a provider and never replaces `prompt`.
+   */
+  promptSourceKo?: string | null;
   /** #597: narration/story text from the storyboard clip, shown in the card's 스토리 box */
   story: string;
   backgroundId: string; // Reference to BgSheet background
@@ -70,6 +78,9 @@ export interface ImageGenSettings {
   stylePrompt: string;
   aspectRatio: ImageGenAspectRatio;
   styleId?: string; // Directing style preset id (e.g. "wkw-itmfl")
+  // Korean source text for the translate-on-save style prompt field (#803).
+  // `stylePrompt` stays canonical (English).
+  stylePromptSourceKo?: string;
 }
 
 /**
@@ -149,6 +160,8 @@ export interface ImageGenFrameMetadata {
   frameNumber: string;
   shotGroup: number;
   prompt: string;
+  /** #804 — see `ImageGenFrame.promptSourceKo`. */
+  promptSourceKo?: string | null;
   story?: string;
   backgroundId: string;
   refFrame: string;
@@ -180,6 +193,16 @@ export interface FrameCardProps {
   isInpainting?: boolean;
   globalIdx: number;
   characterAssets: CharacterAssetRef[];
+  /**
+   * #804 reading layer. Instantiated once by the parent for the whole frames
+   * grid so the IntersectionObserver and request batching are shared across
+   * cards. Omit to keep the editor in English.
+   */
+  readTranslation?: PromptReadingTranslation;
+  /** Persists the Korean the director actually typed, or clears it with null. */
+  onPromptSourceKoChange?: (id: string, value: string | null) => void;
+  /** Needed to translate a Korean edit back to English on save. */
+  projectId?: string;
 }
 
 /**

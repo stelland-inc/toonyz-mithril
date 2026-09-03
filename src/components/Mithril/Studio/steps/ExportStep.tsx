@@ -14,9 +14,13 @@ import type { GuidedStepProps } from "./types";
 import { useMithril } from "../../MithrilContext";
 import { getVideoClips } from "../../services/firestore";
 import { useAudioExport } from "../hooks/useAudioExport";
-import type { AudioExportClipInfo, AudioExportPhase } from "../hooks/useAudioExport";
-import { OPENAI_VOICES } from "@/utils/voiceAssignment";
-import type { OpenAIVoice } from "@/utils/voiceAssignment";
+import type {
+  AudioExportClipInfo,
+  AudioExportPhase,
+  DialogueLanguage,
+} from "../hooks/useAudioExport";
+import { TTS_VOICES } from "@/utils/voiceAssignment";
+import type { TtsVoice } from "@/utils/voiceAssignment";
 import type { CharacterVoiceAssignment } from "../../services/firestore/types";
 
 /**
@@ -44,10 +48,15 @@ export default function ExportStep(props: GuidedStepProps) {
 
   const {
     phase: audioPhase,
+    progress: audioProgress,
     error: audioError,
+    audioExportUrl,
     voiceAssignments,
     updateVoiceAssignment,
     hasDialogue,
+    dialogueLanguage,
+    setDialogueLanguage,
+    dialogueAvailability,
     buildClipList,
     exportWithAudio,
   } = useAudioExport();
@@ -56,6 +65,68 @@ export default function ExportStep(props: GuidedStepProps) {
   const [clips, setClips] = useState<ExportClip[]>([]);
   const [zipping, setZipping] = useState(false);
   const [zipError, setZipError] = useState<string | null>(null);
+
+  // Per-clip audio preview: cached by clipKey so revisiting the step
+  // doesn't re-synthesize (and re-charge for) the same clip.
+  const [previewUrls, setPreviewUrls] = useState<Map<string, string>>(
+    new Map(),
+  );
+  const [previewLoading, setPreviewLoading] = useState<Set<string>>(
+    new Set(),
+  );
+  const [previewErrors, setPreviewErrors] = useState<Map<string, string>>(
+    new Map(),
+  );
+
+  const previewAudio = useCallback(
+    async (
+      clipKey: string,
+      sceneIndex: number,
+      clipIndex: number,
+      text: string,
+      voiceId: string,
+    ) => {
+      if (!currentProjectId) return;
+      setPreviewLoading((prev) => new Set(prev).add(clipKey));
+      setPreviewErrors((prev) => {
+        const next = new Map(prev);
+        next.delete(clipKey);
+        return next;
+      });
+      try {
+        const res = await fetch("/api/audio/tts/synthesize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text,
+            voiceId,
+            projectId: currentProjectId,
+            sceneIndex,
+            clipIndex,
+          }),
+        });
+        if (!res.ok) {
+          throw new Error(await res.text());
+        }
+        const data = (await res.json()) as { audioUrl: string };
+        setPreviewUrls((prev) => new Map(prev).set(clipKey, data.audioUrl));
+      } catch (err) {
+        setPreviewErrors((prev) =>
+          new Map(prev).set(
+            clipKey,
+            err instanceof Error ? err.message : "Preview failed",
+          ),
+        );
+      } finally {
+        setPreviewLoading((prev) => {
+          const next = new Set(prev);
+          next.delete(clipKey);
+          return next;
+        });
+      }
+    },
+    [currentProjectId],
+  );
 
   // Load completed videos from the saved clip collection.
   useEffect(() => {
@@ -198,35 +269,86 @@ export default function ExportStep(props: GuidedStepProps) {
       {/* ── Per-video grid ── */}
       {completedCount > 0 && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {clips.map((clip) => (
-            <div
-              key={`${clip.sceneIndex}-${clip.clipIndex}`}
-              className="flex flex-col gap-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 p-3"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-xs font-medium text-gray-700 dark:text-gray-300">
-                  {clip.sceneTitle} · Cut {clip.clipIndex + 1}
-                </span>
-                <Film size={14} className="shrink-0 text-gray-400" />
-              </div>
-              <div className="aspect-video w-full overflow-hidden rounded-lg bg-gray-200 dark:bg-gray-800">
-                <video
-                  controls
-                  src={clip.videoUrl}
-                  className="h-full w-full object-cover"
-                />
-              </div>
-              <a
-                href={clip.videoUrl}
-                download={`scene_${clip.sceneIndex + 1}_clip_${
-                  clip.clipIndex + 1
-                }.mp4`}
-                className="flex items-center justify-center gap-1.5 rounded-md border border-gray-300 px-2 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+          {clips.map((clip) => {
+            const clipKey = `${clip.sceneIndex}_${clip.clipIndex}`;
+            const dialogueInfo = buildClipList().find(
+              (c) =>
+                c.sceneIndex === clip.sceneIndex &&
+                c.clipIndex === clip.clipIndex,
+            );
+            const dialogueText = dialogueInfo?.dialogue?.trim() ?? "";
+            const isPreviewLoading = previewLoading.has(clipKey);
+            const previewUrl = previewUrls.get(clipKey);
+            const previewError = previewErrors.get(clipKey);
+
+            return (
+              <div
+                key={`${clip.sceneIndex}-${clip.clipIndex}`}
+                className="flex flex-col gap-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 p-3"
               >
-                <Download size={13} /> Download
-              </a>
-            </div>
-          ))}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-xs font-medium text-gray-700 dark:text-gray-300">
+                    {clip.sceneTitle} · Cut {clip.clipIndex + 1}
+                  </span>
+                  <Film size={14} className="shrink-0 text-gray-400" />
+                </div>
+                <div className="aspect-video w-full overflow-hidden rounded-lg bg-gray-200 dark:bg-gray-800">
+                  <video
+                    controls
+                    src={clip.videoUrl}
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+                <a
+                  href={clip.videoUrl}
+                  download={`scene_${clip.sceneIndex + 1}_clip_${
+                    clip.clipIndex + 1
+                  }.mp4`}
+                  className="flex items-center justify-center gap-1.5 rounded-md border border-gray-300 px-2 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+                >
+                  <Download size={13} /> Download
+                </a>
+                {dialogueText && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void previewAudio(
+                          clipKey,
+                          clip.sceneIndex,
+                          clip.clipIndex,
+                          dialogueText,
+                          dialogueInfo?.voiceId ?? "",
+                        )
+                      }
+                      disabled={isPreviewLoading}
+                      className="flex items-center justify-center gap-1.5 rounded-md border border-indigo-300 px-2 py-1.5 text-xs font-medium text-indigo-600 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                    >
+                      {isPreviewLoading ? (
+                        <>
+                          <Loader2 className="animate-spin" size={13} />{" "}
+                          Synthesising…
+                        </>
+                      ) : (
+                        <>
+                          <Mic size={13} />{" "}
+                          {previewUrl ? "Re-preview audio" : "Preview audio"}
+                        </>
+                      )}
+                    </button>
+                    {previewUrl && (
+                      <audio controls src={previewUrl} className="w-full" />
+                    )}
+                    {previewError && (
+                      <span className="text-xs text-red-400">
+                        {previewError}
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -236,9 +358,14 @@ export default function ExportStep(props: GuidedStepProps) {
           voiceAssignments={voiceAssignments}
           updateVoiceAssignment={updateVoiceAssignment}
           hasDialogue={hasDialogue}
+          dialogueLanguage={dialogueLanguage}
+          setDialogueLanguage={setDialogueLanguage}
+          dialogueAvailability={dialogueAvailability}
           buildClipList={buildClipList}
           audioPhase={audioPhase}
+          audioProgress={audioProgress}
           audioError={audioError}
+          audioExportUrl={audioExportUrl}
           onExport={() => void exportWithAudio()}
         />
       )}
@@ -250,11 +377,16 @@ export default function ExportStep(props: GuidedStepProps) {
 
 interface AudioExportSectionProps {
   voiceAssignments: CharacterVoiceAssignment[];
-  updateVoiceAssignment: (characterId: string, voiceId: OpenAIVoice) => void;
+  updateVoiceAssignment: (characterId: string, voiceId: TtsVoice) => void;
   hasDialogue: boolean;
+  dialogueLanguage: DialogueLanguage;
+  setDialogueLanguage: (language: DialogueLanguage) => void;
+  dialogueAvailability: Record<DialogueLanguage, number>;
   buildClipList: () => AudioExportClipInfo[];
   audioPhase: AudioExportPhase;
+  audioProgress: number;
   audioError: string | null;
+  audioExportUrl: string | null;
   onExport: () => void;
 }
 
@@ -262,13 +394,18 @@ function AudioExportSection({
   voiceAssignments,
   updateVoiceAssignment,
   hasDialogue,
+  dialogueLanguage,
+  setDialogueLanguage,
+  dialogueAvailability,
   buildClipList,
   audioPhase,
+  audioProgress,
   audioError,
+  audioExportUrl,
   onExport,
 }: AudioExportSectionProps) {
   const clipList = buildClipList();
-  const isRunning = audioPhase === "synthesizing" || audioPhase === "muxing";
+  const isRunning = audioPhase === "submitting" || audioPhase === "running";
 
   return (
     <div className="flex flex-col gap-4 rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/30 p-5">
@@ -280,9 +417,51 @@ function AudioExportSection({
 
       <p className="text-xs text-gray-500 dark:text-gray-400">
         Generates TTS narration for each clip&apos;s dialogue and muxes it into
-        the video. Requires an OpenAI API key (uses the same key as video
+        the video. Requires an ElevenLabs API key (uses the same key as video
         generation).
       </p>
+
+      {/* Dialogue language */}
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-xs font-medium text-gray-600 dark:text-gray-300">
+          Dialogue language
+        </span>
+        <div className="flex overflow-hidden rounded-md border border-gray-300 dark:border-gray-600">
+          {(
+            [
+              { value: "en", label: "English" },
+              // Language endonym — shown in its own script regardless of the
+              // active UI locale, so it is not translated copy.
+              // eslint-disable-next-line mithril/no-raw-hangul
+              { value: "ko", label: "한국어" },
+            ] as const
+          ).map((option) => {
+            const count = dialogueAvailability[option.value];
+            const isActive = dialogueLanguage === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => setDialogueLanguage(option.value)}
+                disabled={count === 0}
+                title={
+                  count === 0
+                    ? "No clips have dialogue in this language"
+                    : `${count} clip${count === 1 ? "" : "s"} with dialogue`
+                }
+                className={`px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                  isActive
+                    ? "bg-indigo-600 text-white"
+                    : "bg-white text-gray-600 hover:bg-gray-100 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800"
+                }`}
+              >
+                {option.label}
+                <span className="ml-1.5 tabular-nums opacity-70">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Voice assignments */}
       {voiceAssignments.length > 0 && (
@@ -304,14 +483,14 @@ function AudioExportSection({
                   onChange={(e) =>
                     updateVoiceAssignment(
                       a.characterId,
-                      e.target.value as OpenAIVoice
+                      e.target.value as TtsVoice
                     )
                   }
                   className="rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1 text-xs text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-indigo-400"
                 >
-                  {OPENAI_VOICES.map((v) => (
-                    <option key={v} value={v}>
-                      {v.charAt(0).toUpperCase() + v.slice(1)}
+                  {TTS_VOICES.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
                     </option>
                   ))}
                 </select>
@@ -361,21 +540,33 @@ function AudioExportSection({
         </div>
       )}
 
-      {/* Phase indicator */}
+      {/* Progress indicator */}
       {isRunning && (
-        <div className="flex items-center gap-2 text-xs text-indigo-500 dark:text-indigo-300">
-          <Loader2 size={14} className="animate-spin" />
-          {audioPhase === "synthesizing"
-            ? "Synthesising dialogue…"
-            : "Muxing audio into video…"}
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-2 text-xs text-indigo-500 dark:text-indigo-300">
+            <Loader2 size={14} className="animate-spin" />
+            {audioPhase === "submitting"
+              ? "Submitting export job…"
+              : `Building audio export… ${audioProgress}%`}
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-indigo-100 dark:bg-indigo-900/50">
+            <div
+              className="h-full rounded-full bg-indigo-500 transition-all"
+              style={{ width: `${Math.min(100, Math.max(0, audioProgress))}%` }}
+            />
+          </div>
         </div>
       )}
 
-      {audioPhase === "done" && (
-        <div className="flex items-center gap-2 text-xs text-green-500 dark:text-green-400">
+      {audioPhase === "done" && audioExportUrl && (
+        <a
+          href={audioExportUrl}
+          download
+          className="flex items-center gap-2 text-xs text-green-500 dark:text-green-400 hover:underline"
+        >
           <CheckCircle2 size={14} />
-          Audio export downloaded successfully.
-        </div>
+          Audio export ready — download ZIP
+        </a>
       )}
 
       {audioPhase === "error" && audioError && (
@@ -396,9 +587,9 @@ function AudioExportSection({
           {isRunning ? (
             <>
               <Loader2 className="animate-spin" size={16} />
-              {audioPhase === "synthesizing"
-                ? "Synthesising…"
-                : "Muxing…"}
+              {audioPhase === "submitting"
+                ? "Submitting…"
+                : `Exporting… ${audioProgress}%`}
             </>
           ) : (
             <>

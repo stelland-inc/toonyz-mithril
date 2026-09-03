@@ -1,4 +1,13 @@
 export interface Continuity {
+  /** Stage-05 provenance (#807), attached by the storyboard handler by position.
+   *  Absent on clips produced before this landed. */
+  clipUid?: string;
+  sceneUid?: string;
+  /** Generation provenance (#809), stamped by the producer. Carried through the save path
+   *  so a director edit does not erase what produced the clip. */
+  provider?: string;
+  providerModelVersion?: string;
+  generationParams?: import('../../services/firestore/types').ClipGenerationParams;
   story: string;
   imagePrompt: string;
   imagePromptEnd?: string; // End frame prompt for Vidu (motion-heavy clips only)
@@ -42,6 +51,14 @@ export interface Continuity {
   trailerScriptEn?: string;
   // Direction analysis (Stage 4c — optional until direction analysis job completes)
   directionAnalysis?: import('../../services/firestore/types').DirectionAnalysis;
+  // Korean source text for translate-on-save prompt fields, keyed by field
+  // name (#803). English stays canonical; this holds what the director typed.
+  promptSourceKo?: Record<string, string>;
+  // Direction grammar Layer 1 (#813 3/3) — beat tag from the storyboard model, plus
+  // the rule trace the backend stamps on by (sceneIndex, clipIndex) position.
+  patternBeat?: string;
+  patternBeatIndex?: number;
+  directionRuleIds?: string[];
 }
 
 export interface RubricScores {
@@ -83,6 +100,8 @@ export interface CharacterIdSummary {
 export interface Scene {
   sceneTitle: string;
   styleId?: string;
+  /** Stage-05 provenance (#807). Mirrors the per-clip `sceneUid`. */
+  sceneUid?: string;
   clips: Continuity[];
 }
 

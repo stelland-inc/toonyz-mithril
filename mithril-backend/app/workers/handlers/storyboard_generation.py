@@ -5,6 +5,7 @@ import functools
 import json
 import logging
 import re
+import textwrap
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
@@ -16,6 +17,10 @@ import anyio
 
 from app.config import get_settings
 from app.core.clip_duration import snap_to_grid
+from app.core.clip_provenance import (
+    attach_generation_provenance,
+    build_generation_provenance,
+)
 from app.core.direction_grammar import get_pattern
 from app.core.production_context import (
     build_production_context,
@@ -435,6 +440,16 @@ def _build_clip_spec_block(
         "",
     ]
 
+    # Beat-tagging contract, emitted once per prompt rather than once per scene — the
+    # shared paragraph is ~400 chars and a long episode carries 30 patterned scenes.
+    # Guarded so a run with no resolvable pattern renders byte-identically to before.
+    if any(
+        scene.get("clips") and get_pattern(scene.get("directionPatternId"))
+        for scene in adapted_scenes
+    ):
+        lines.append(DIRECTION_PATTERN_TAGGING_INSTRUCTION)
+        lines.append("")
+
     for scene_idx, scene in enumerate(adapted_scenes, 1):
         scene_title = scene.get("sceneTitle") or ""
         lines.append(f"Scene {scene_idx}: {scene_title}")
@@ -450,6 +465,16 @@ def _build_clip_spec_block(
         if clips:
             _scene_ctx = build_production_context(clips[0], scene, global_ctx, series_guide)
             lines.append(f"  Pacing: {_scene_ctx['sceneFlow']['pacing']}")
+
+        # Indented to the scene body's level (same as `Pacing:` above) so the block reads
+        # as scoped to this scene — flush-left it parses as a new top-level prompt section
+        # and the model applies it prompt-wide, which is exactly what #811's per-scene
+        # rephrasing was for. Guarded on `clips` for the same reason `Pacing:` is: beat
+        # guidance for a clip-less scene has nothing to attach to.
+        if clips:
+            pattern_block = build_direction_pattern_block(scene.get("directionPatternId"))
+            if pattern_block:
+                lines.append(textwrap.indent(pattern_block, "  "))
 
         for clip_idx, clip in enumerate(clips, 1):
             lines.append(f"  Clip {clip_idx}:")
@@ -1111,6 +1136,56 @@ def _build_shot_count_lookup(result: dict, adapted_scenes: list[dict] | None) ->
     return lookup
 
 
+def _attach_stage_05_uids(result: dict, adapted_scenes: list[dict] | None) -> int:
+    """Carry `clipUid`/`sceneUid` from the stage-05 adapted scenes onto the storyboard
+    result scenes and clips, joined deterministically by (scene_idx, clip_idx) (#807).
+
+    Storyboard documents are addressed positionally (`scenes/scene_{i}/clips/clip_{j}`),
+    so a stage-05 delete or reorder silently repoints them at different content. The uids
+    minted in #806 ride along as fields so the stage-05 clip and the stage-06 document it
+    produced stay joinable by something other than their slot.
+
+    The model is deliberately not asked to echo the ids — clip count is already enforced
+    by `exact_clip_count`, so position is the reliable join and the model is not a
+    trustworthy id carrier. Same per-scene clip-count mismatch guard as
+    `_build_shot_count_lookup`: when the counts diverge the indices no longer line up, so
+    that scene is skipped rather than mis-attributed.
+
+    Returns the number of clips that received a `clipUid`.
+    """
+    if not adapted_scenes:
+        return 0
+
+    attached = 0
+    sb_scenes = result.get("scenes") or []
+    for scene_idx, adapted in enumerate(adapted_scenes):
+        if scene_idx >= len(sb_scenes) or not isinstance(adapted, dict):
+            continue
+        adapted_clips = adapted.get("clips") or []
+        sb_scene = sb_scenes[scene_idx] or {}
+        sb_clips = sb_scene.get("clips") or []
+        if len(sb_clips) != len(adapted_clips):
+            continue
+
+        scene_uid = adapted.get("sceneUid")
+        # Stamp the scene as well as its clips. The per-clip copy is what downstream
+        # provenance joins on, but `SceneDocument` and `storyboard_result.scenes[]` both
+        # declare the field, and a declared-but-never-written field reads as built.
+        if scene_uid and isinstance(sb_scenes[scene_idx], dict):
+            sb_scene["sceneUid"] = scene_uid
+        for clip_idx, adapted_clip in enumerate(adapted_clips):
+            sb_clip = sb_clips[clip_idx]
+            if not isinstance(adapted_clip, dict) or not isinstance(sb_clip, dict):
+                continue
+            clip_uid = adapted_clip.get("clipUid")
+            if clip_uid:
+                sb_clip["clipUid"] = clip_uid
+                attached += 1
+            if scene_uid:
+                sb_clip["sceneUid"] = scene_uid
+    return attached
+
+
 def _snap_clip_lengths_to_grid(result: dict, adapted_scenes: list[dict] | None = None) -> int:
     """Force every clip's `length` (and `estimatedDurationSeconds`, if present)
     onto the Seedance grid. Returns the number of clips whose length string
@@ -1509,10 +1584,22 @@ async def process_storyboard(
                     "falling back to free-form path"
                 )
 
+        # #809: which path produced the clips, and which prompt template it rendered.
+        # Set in each branch beside the call that answers, so a new path cannot quietly
+        # inherit another's identity — an unset mode is a bug, not a default.
+        generation_mode: str | None = None
+        generation_prompt_version: str | None = None
+        # Only the free-form paths take `prompt_variant`; template and trailer render their
+        # own prompts and ignore it. Recording it on those would name a lever that was
+        # never pulled, so it stays None there.
+        generation_prompt_variant: str | None = None
+
         if template:
             # Template-driven: one shot per slot, in order
             logger.info(f"[STORYBOARD] {job_id} - Starting template-driven storyboard generation...")
             result, _usage = await _generate_template_storyboard_with_gemini(job, api_key, template)
+            generation_mode = "template"
+            generation_prompt_version = ACTIVE_STORYBOARD_SLOT_PROMPT.version
             validate_storyboard_output(result)
             logger.info(
                 f"[STORYBOARD] {job_id} - Template generation complete: "
@@ -1577,6 +1664,9 @@ async def process_storyboard(
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
 
             result = _merge_batch_results(batch_results)
+            generation_mode = "batched"
+            generation_prompt_version = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version
+            generation_prompt_variant = prompt_variant
             logger.info(f"[STORYBOARD] {job_id} - Merged: {len(result.get('scenes', []))} scenes total")
             validate_storyboard_output(result)
 
@@ -1605,6 +1695,8 @@ async def process_storyboard(
             if job.is_trailer_mode and job.selected_trailer_script:
                 logger.info(f"[STORYBOARD] {job_id} - Trailer mode: non-sequential storyboard generation...")
                 result, _usage = await _generate_trailer_storyboard_with_gemini(job, api_key)
+                generation_mode = "trailer"
+                generation_prompt_version = ACTIVE_STORYBOARD_TRAILER_PROMPT.version
             else:
                 logger.info(f"[STORYBOARD] {job_id} - Calling Gemini API for storyboard generation...")
                 result, _usage = await _generate_storyboard_with_gemini(
@@ -1612,6 +1704,9 @@ async def process_storyboard(
                     continuation_context=job.prev_part_context or None,
                     prompt_variant=prompt_variant,
                 )
+                generation_mode = "single"
+                generation_prompt_version = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version
+                generation_prompt_variant = prompt_variant
 
             validate_storyboard_output(result)
             logger.info(f"[STORYBOARD] {job_id} - Generated {len(result.get('scenes', []))} scenes")
@@ -1663,6 +1758,36 @@ async def process_storyboard(
         )
         if snapped_lengths:
             logger.info(f"[STORYBOARD] {job_id} - Snapped {snapped_lengths} clip length(s) to Seedance grid")
+
+        # #807: carry the stage-05 identities onto the result clips before either write,
+        # so both the storyboard document and `job.storyboard_result` name the adapted
+        # clip that specified them. Positional join, guarded on a count mismatch.
+        attached_uids = _attach_stage_05_uids(result, getattr(job, "adapted_scenes", None))
+        logger.info(f"[STORYBOARD] {job_id} - Attached stage-05 uids to {attached_uids} clip(s)")
+
+        # #809: stamp what produced these clips onto the clips themselves, before either
+        # write, so the storyboard document and `job.storyboard_result` agree. A model
+        # version that rolls mid-batch is then findable by query instead of by eye.
+        # The derive identity is recorded only on the paths that actually make that second
+        # call — trailer mode never does, so claiming it there would be a lie. Its prompt
+        # version rides along with it: a bad derive prompt can ship while the derive model
+        # stays put, and then the model string alone finds nothing.
+        if generation_mode:
+            derives = settings.storyboard_two_stage_enabled and generation_mode != "trailer"
+            stamped = attach_generation_provenance(result, build_generation_provenance(
+                provider=settings.storyboard_llm_provider,
+                model=settings.storyboard_llm_model,
+                mode=generation_mode,
+                prompt_version=generation_prompt_version,
+                prompt_variant=generation_prompt_variant,
+                derive_provider=settings.storyboard_derive_llm_provider if derives else None,
+                derive_model=settings.storyboard_derive_llm_model if derives else None,
+                derive_prompt_version=ACTIVE_STORYBOARD_DERIVE_PROMPT.version if derives else None,
+            ))
+            logger.info(
+                f"[STORYBOARD] {job_id} - Stamped generation provenance on {stamped} clip(s) "
+                f"(mode={generation_mode} model={settings.storyboard_llm_model})"
+            )
 
         # Overwrite backgroundPrompt for any clip reusing a previous-part background ID
         patched = _apply_cross_part_background_consistency(result, job.prev_part_context)
@@ -1868,8 +1993,31 @@ async def process_storyboard(
         }
 
 
+DIRECTION_PATTERN_TAGGING_INSTRUCTION = """\
+**[DIRECTION GRAMMAR — BEAT TAGGING (Layer 1)]**
+Some scenes below carry a direction pattern: a named beat vocabulary describing how that
+scene discloses its information. For every clip in such a scene, set `patternBeat` to the
+beat name whose narrative function best matches that clip's content, and `patternBeatIndex`
+to that beat's 0-based ordinal in the scene's list.
+
+This is labelling only. The clips are already written, ordered, and fixed — do not reorder,
+merge, split, or rewrite a clip to fit a beat. Beats may be skipped, and several clips may
+share one beat. A clip that matches no beat leaves both fields empty.
+"""
+
+
 def build_direction_pattern_block(pattern_id: str | None) -> str:
-    """Build a hard composition-constraint block for a Layer-1 direction pattern.
+    """Build the per-scene beat vocabulary for a Layer-1 direction pattern.
+
+    Labelling only. The beat sequence is *not* a lever on clip order at this stage: by the
+    time the storyboard runs, stage 05 has already fixed each scene's clips and their order,
+    and this prompt's translation mode forbids reordering, merging or splitting them. All
+    this block can do is let the model tag each fixed clip with its nearest beat, so
+    `patternBeat` reaches DirectionAnalysis, which does act on it.
+
+    The shared explanation lives once per prompt in `DIRECTION_PATTERN_TAGGING_INSTRUCTION`;
+    this returns only the scene-specific vocabulary. Rendered once per scene by
+    `_build_clip_spec_block`, which indents it into the scene body.
 
     Returns an empty string when no pattern is set or the id is unknown, so the
     prompt is byte-identical to the legacy path in that case.
@@ -1880,17 +2028,13 @@ def build_direction_pattern_block(pattern_id: str | None) -> str:
     if not pattern:
         return ""
     sequence_lines = "\n".join(
-        f"  {i + 1}. {beat}" for i, beat in enumerate(pattern["sequence"])
+        f"  {i}. {beat}" for i, beat in enumerate(pattern["sequence"])
     )
     return f"""
-**[DIRECTION GRAMMAR — COMPOSITION CONSTRAINT (Layer 1)]**
-Pattern: {pattern['id']} "{pattern['patternName']}"
-Instruction: {pattern['mithrilUsage']}
-
-The clips in this scene MUST follow this exact beat sequence — regardless of source chronology:
+Direction pattern: {pattern['id']} "{pattern['patternName']}"
+Intent: {pattern['mithrilUsage']}
+Beats (tag `patternBeat` / `patternBeatIndex` per clip; labelling only, do not reorder):
 {sequence_lines}
-
-Each clip corresponds to one beat. Tag each clip's `patternBeat` with the beat name (e.g. "{pattern['sequence'][0]}") and `patternBeatIndex` with its 0-based ordinal. This ordering is a HARD CONSTRAINT — the disclosure structure of the scene depends on it.
 """
 
 
@@ -2182,7 +2326,6 @@ async def _generate_storyboard_with_gemini(
 
     cinematic_palette_block = _build_cinematic_palette_block(job)
     character_appearances_block = format_character_appearances_block(job.character_appearances)
-    direction_pattern_block = build_direction_pattern_block(job.direction_pattern_id)
 
     two_stage_derive = settings.storyboard_two_stage_enabled
 
@@ -2202,7 +2345,6 @@ async def _generate_storyboard_with_gemini(
         camera_purpose_block=camera_purpose_block,
         cinematic_palette_block=cinematic_palette_block,
         character_appearances_block=character_appearances_block,
-        direction_pattern_block=direction_pattern_block,
         two_stage_derive=two_stage_derive,
         series_guide_block=series_guide_block,
     )
@@ -2228,8 +2370,46 @@ async def _generate_storyboard_with_gemini(
         derive_usage = await _derive_clip_variants(result, job, api_key)
         usage_metadata = _merge_usage(usage_metadata, derive_usage)
     _postprocess_storyboard_result(result)
+    if is_v2:
+        _attach_direction_rule_trace(result, adapted_scenes_list)
     result["_exactClipCount"] = exact_clip_count
     return result, usage_metadata
+
+
+def _attach_direction_rule_trace(result: dict, adapted_scenes: list[dict]) -> None:
+    """Stamp `directionRuleIds` onto every clip the model tagged with a `patternBeat`
+    (#813 3/3) — the record of which Layer-1 rule produced that shot.
+
+    Joined by scene position: the model is told the scene count and order and is not
+    asked to echo the pattern id back, since it is not a trustworthy id carrier. All
+    tagged clips in a scene take that scene's pattern, so the clip axis is not joined
+    and the transformation-scene clip-count divergence that
+    `build_clip_narrative_lookup` guards against does not reach here.
+
+    The *scene* axis can still diverge if the model merges or drops a scene, and then
+    every scene after the divergence would be stamped with a neighbour's pattern. A
+    wrong rule id is worse than a missing one — the whole point of this field is a
+    trace you can trust — so a scene-count mismatch skips the trace entirely, the same
+    "skip rather than mis-join" rule `build_clip_narrative_lookup` applies to its axis.
+
+    A clip whose scene has no resolvable pattern, or which the model left untagged,
+    is unchanged.
+    """
+    result_scenes = result.get("scenes", [])
+    if len(result_scenes) != len(adapted_scenes):
+        logger.warning(
+            "[STORYBOARD] direction rule trace skipped: %d result scenes vs %d adapted "
+            "scenes — positional join unsafe",
+            len(result_scenes), len(adapted_scenes),
+        )
+        return
+    for scene_idx, scene in enumerate(result_scenes):
+        pattern_id = adapted_scenes[scene_idx].get("directionPatternId")
+        if not pattern_id or not get_pattern(pattern_id):
+            continue
+        for clip in scene.get("clips", []):
+            if clip.get("patternBeat"):
+                clip["directionRuleIds"] = [pattern_id]
 
 
 def _postprocess_storyboard_result(result: dict) -> None:
