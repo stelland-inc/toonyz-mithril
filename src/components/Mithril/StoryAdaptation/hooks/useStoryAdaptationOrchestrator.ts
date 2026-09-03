@@ -34,6 +34,11 @@ interface SubmitJobResponse {
 
 interface UseStoryAdaptationOrchestratorOptions {
   projectId: string | null;
+  // Series this episode belongs to. The worker reads it back off the job doc to
+  // load the Series Video Guide (#702) and the character canon (#829) — neither
+  // is passed in by the caller, so a job submitted without it silently adapts
+  // with no series context at all.
+  seriesId?: string;
   customApiKey?: string;
   onJobUpdate?: (update: StoryAdaptationJobUpdate) => void;
   enabled?: boolean;
@@ -41,6 +46,7 @@ interface UseStoryAdaptationOrchestratorOptions {
 
 export function useStoryAdaptationOrchestrator({
   projectId,
+  seriesId,
   customApiKey,
   onJobUpdate,
   enabled = true,
@@ -141,6 +147,7 @@ export function useStoryAdaptationOrchestrator({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           projectId,
+          seriesId,
           text: params.text,
           partIndex: params.partIndex,
           genreHint: params.genreHint,
@@ -165,7 +172,7 @@ export function useStoryAdaptationOrchestrator({
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
     }
-  }, [projectId, customApiKey]);
+  }, [projectId, seriesId, customApiKey]);
 
   const cancelJob = useCallback(async (jobId: string): Promise<{ success: boolean; error?: string }> => {
     try {

@@ -38,12 +38,17 @@ interface StartComparisonResult {
 
 interface UseAdaptationComparisonOptions {
   projectId: string | null;
+  // Series this episode belongs to — the worker reads it back off the job doc
+  // for the Series Video Guide (#702) and the character canon (#829). Both arms
+  // of the comparison carry it, so the only difference between them stays RAG.
+  seriesId?: string;
   customApiKey?: string;
   enabled?: boolean;
 }
 
 async function submitOne(
   projectId: string,
+  seriesId: string | undefined,
   customApiKey: string | undefined,
   params: StartComparisonParams,
   skipRag: boolean,
@@ -55,6 +60,7 @@ async function submitOne(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         projectId,
+        seriesId,
         text: params.text,
         partIndex: params.partIndex,
         genreHint: params.genreHint,
@@ -97,6 +103,7 @@ async function cancelOne(jobId: string): Promise<void> {
 
 export function useAdaptationComparison({
   projectId,
+  seriesId,
   customApiKey,
   enabled = true,
 }: UseAdaptationComparisonOptions) {
@@ -208,12 +215,12 @@ export function useAdaptationComparison({
       comparisonRunRef.current = null;
       setComparisonRun(null);
 
-      const withRes = await submitOne(projectId, customApiKey, params, false, true);
+      const withRes = await submitOne(projectId, seriesId, customApiKey, params, false, true);
       if (!withRes.success || !withRes.jobId) {
         return { success: false, error: withRes.error || "Submission failed." };
       }
 
-      const skipRes = await submitOne(projectId, customApiKey, params, true, false);
+      const skipRes = await submitOne(projectId, seriesId, customApiKey, params, true, false);
       if (!skipRes.success || !skipRes.jobId) {
         // Cancel the with-context job that already started.
         await cancelOne(withRes.jobId);
@@ -235,7 +242,7 @@ export function useAdaptationComparison({
 
       return { success: true };
     },
-    [projectId, customApiKey, resetTracking]
+    [projectId, seriesId, customApiKey, resetTracking]
   );
 
   const cancelComparison = useCallback(async () => {
