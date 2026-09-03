@@ -965,6 +965,11 @@ export interface PropDocument {
   // Explicit human-confirmed link to a series-scoped character master (#443).
   masterCharacterId?: string;
 
+  // Whether the current design sheet came from the series master ("series")
+  // or was generated locally in this project ("local") — #837. Empty string
+  // clears the provenance when the master link changes.
+  identitySheetSource?: 'series' | 'local' | '';
+
   // Original description saved before a master replaced it; restored on unlink.
   descriptionBeforeMaster?: string;
 }
@@ -1024,6 +1029,11 @@ export interface SavePropInput {
   // Explicit human-confirmed link to a series-scoped character master (#443).
   masterCharacterId?: string;
 
+  // Whether the current design sheet came from the series master ("series")
+  // or was generated locally in this project ("local") — #837. Empty string
+  // clears the provenance when the master link changes.
+  identitySheetSource?: 'series' | 'local' | '';
+
   // Original description saved before a master replaced it; restored on unlink.
   descriptionBeforeMaster?: string;
 }
@@ -1068,6 +1078,11 @@ export interface UpdatePropInput {
 
   // Explicit human-confirmed link to a series-scoped character master (#443).
   masterCharacterId?: string;
+
+  // Whether the current design sheet came from the series master ("series")
+  // or was generated locally in this project ("local") — #837. Empty string
+  // clears the provenance when the master link changes.
+  identitySheetSource?: 'series' | 'local' | '';
 
   // Original description saved before a master replaced it; restored on unlink.
   descriptionBeforeMaster?: string;

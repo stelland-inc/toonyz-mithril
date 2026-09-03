@@ -187,6 +187,7 @@ export async function loadPropDesigner(
     variantVisuals: prop.variantVisuals,
     pushedToAssets: prop.pushedToAssets,
     masterCharacterId: prop.masterCharacterId,
+    identitySheetSource: prop.identitySheetSource,
     descriptionBeforeMaster: prop.descriptionBeforeMaster,
   }));
 

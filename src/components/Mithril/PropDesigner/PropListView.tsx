@@ -203,6 +203,12 @@ interface PropListViewProps {
   onDeleteProp?: (propId: string) => void;
   masterCharacters?: MasterCharacterDocument[]; // Series-scoped character masters (#443), for linking
   onLinkMasterCharacter?: (propId: string, masterCharacterId: string) => void;
+  // Promote the current design sheet to the series master (#837, base characters only).
+  onPromoteToSeriesMaster?: (propId: string) => void;
+  isPromoting?: Record<string, boolean>;
+  // Resolve+adopt a series identity sheet instead of generating. Returns true
+  // when adopted (generation should be skipped).
+  onTryResolveSeriesIdentitySheet?: (propId: string) => Promise<boolean>;
 }
 
 /**
@@ -275,6 +281,9 @@ export default function PropListView({
   onDeleteProp,
   masterCharacters,
   onLinkMasterCharacter,
+  onPromoteToSeriesMaster,
+  isPromoting,
+  onTryResolveSeriesIdentitySheet,
 }: PropListViewProps) {
   const { t } = useLanguage();
   const resolvedTitle = title ?? t("propdesigner_title");
@@ -414,7 +423,8 @@ export default function PropListView({
           designSheetImageUrl: update.imageUrl,
           ...(update.headlessImageUrl ? { headlessSheetImageUrl: update.headlessImageUrl } : {}),
           isGenerating: false,
-          pushedToAssets: true
+          pushedToAssets: true,
+          identitySheetSource: "local"
         });
         // Persist image URL + the prompt that produced it on EVERY completion so it
         // survives page refresh. Use the exact submitted prompt (from the ref) rather
@@ -825,7 +835,15 @@ export default function PropListView({
 
   // Handle generate button click - uses async orchestrator when projectId is available
   const handleGenerate = useCallback(
-    async (propId: string) => {
+    async (propId: string, options: { force?: boolean } = {}) => {
+      // Base characters linked to a series master with an already-promoted
+      // identity sheet adopt that sheet instead of generating — unless `force`
+      // is set (explicit "regenerate anyway"), #837.
+      if (!options.force && onTryResolveSeriesIdentitySheet) {
+        const resolved = await onTryResolveSeriesIdentitySheet(propId);
+        if (resolved) return;
+      }
+
       // A Korean edit for this prop may still be round-tripping. Awaiting it is
       // what keeps the pre-edit prompt — or the Korean itself — from reaching
       // the provider.
@@ -988,6 +1006,7 @@ export default function PropListView({
       isEasyMode,
       startingImages,
       resolveReferenceImages,
+      onTryResolveSeriesIdentitySheet,
     ]
   );
 
@@ -1003,8 +1022,27 @@ export default function PropListView({
     await Promise.all(Array.from(pendingPromptCommitsRef.current.values()));
 
     // Filter props that don't have images yet
-    const propsToGenerate = propsRef.current.filter((p) => !p.designSheetImageUrl && !p.designSheetImageBase64);
-    
+    const propsWithoutImages = propsRef.current.filter((p) => !p.designSheetImageUrl && !p.designSheetImageBase64);
+
+    // Base characters linked to a series master with a promoted identity sheet
+    // adopt that sheet and drop out of the batch — otherwise a fresh episode
+    // re-rolls a new face for every character the series has already fixed
+    // (#837). Runs before the batch is built, so no job is submitted for them.
+    const adoptedPropIds = new Set<string>();
+    if (onTryResolveSeriesIdentitySheet) {
+      const adoptions = await Promise.all(
+        propsWithoutImages.map(async (p) => ({
+          propId: p.id,
+          adopted: await onTryResolveSeriesIdentitySheet(p.id),
+        }))
+      );
+      adoptions.forEach(({ propId, adopted }) => {
+        if (adopted) adoptedPropIds.add(propId);
+      });
+    }
+
+    const propsToGenerate = propsWithoutImages.filter((p) => !adoptedPropIds.has(p.id));
+
     if (propsToGenerate.length === 0) {
       return;
     }
@@ -1083,6 +1121,7 @@ export default function PropListView({
     isEasyMode,
     startingImages,
     resolveReferenceImages,
+    onTryResolveSeriesIdentitySheet,
   ]);
 
   // Handle retry for failed jobs
@@ -1352,6 +1391,21 @@ export default function PropListView({
                     <img src={imageUrl} alt={prop.name} className="w-full h-full object-contain block" />
                   ) : null}
 
+                  {/* Series/local badge (#837) — base characters linked to a master only */}
+                  {prop.masterCharacterId && prop.designSheetImageUrl && !prop.isVariant && (
+                    <span
+                      className={`absolute top-2 left-2 px-2 py-0.5 text-[10px] font-medium rounded ${
+                        prop.identitySheetSource === "series"
+                          ? "bg-green-600/90 text-white"
+                          : "bg-gray-600/90 text-white"
+                      }`}
+                    >
+                      {prop.identitySheetSource === "series"
+                        ? t("charsheet_badge_series")
+                        : t("charsheet_badge_local")}
+                    </span>
+                  )}
+
                   {/* Which sheet variant is on screen. Only rendered when the head-crop pass
                       actually produced one, so ordinary sheets are unchanged. */}
                   {prop.headlessSheetImageUrl && imageUrl && (
@@ -1391,7 +1445,10 @@ export default function PropListView({
                     </button>
                   ) : (
                     <button
-                      onClick={(e) => { e.stopPropagation(); handleGenerate(prop.id); }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleGenerate(prop.id, { force: prop.identitySheetSource === "series" });
+                      }}
                       disabled={isAnyLoading}
                       className={`absolute px-8 py-2.5 text-white text-sm font-bold rounded-full transition-colors disabled:bg-gray-700 disabled:cursor-not-allowed ${
                         imageUrl ? "bottom-3" : ""
@@ -1713,6 +1770,27 @@ export default function PropListView({
                           );
                         })()}
 
+                        {/* Promote current sheet to series master (#837) — explicit,
+                            human-triggered only, never automatic (#443 invariant). */}
+                        {prop.masterCharacterId &&
+                          !prop.isVariant &&
+                          prop.designSheetImageUrl &&
+                          prop.identitySheetSource !== "series" &&
+                          onPromoteToSeriesMaster && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onPromoteToSeriesMaster(prop.id);
+                              }}
+                              disabled={isPromoting?.[prop.id]}
+                              className="px-2 py-1 bg-green-700 hover:bg-green-600 disabled:opacity-50 text-white text-[10px] font-bold rounded"
+                            >
+                              {isPromoting?.[prop.id]
+                                ? t("charsheet_promoting")
+                                : t("charsheet_promote_to_series")}
+                            </button>
+                          )}
+
                         {/* Starting References — selected mannequin templates (Easy Mode only) */}
                         {isEasyMode && (startingImages[prop.id]?.length ?? 0) > 0 && (
                           <div className="flex items-center gap-2 flex-wrap">
@@ -1926,7 +2004,11 @@ export default function PropListView({
           activePropId && setEditablePrompts((prev) => ({ ...prev, [activePropId]: value }))
         }
         onGenerate={() => {
-          if (activePropId) handleGenerate(activePropId);
+          // Generating from this dialog is an explicit authoring action on the
+          // prompt and the template images, so it always generates locally —
+          // adopting the series sheet here would silently discard the edit
+          // the user just made (#837).
+          if (activePropId) handleGenerate(activePropId, { force: true });
         }}
         isGenerating={Boolean(
           activeProp &&

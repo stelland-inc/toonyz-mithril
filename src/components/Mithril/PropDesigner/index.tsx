@@ -4,6 +4,7 @@ import React, { useState, useCallback, useMemo, useEffect, useRef } from "react"
 import { useMithril } from "../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { useToast } from "@/hooks/use-toast";
 import { Prop, DetectedId, DetectionSession, getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt, getEasyModeCharacterPrompt, isIdentitySheetPrompt } from "./types";
 import type { IdConverterEntity } from "../services/firestore/types";
 import { getSuggestedTemplates } from "./characterTemplates";
@@ -27,6 +28,8 @@ import {
   getMasterCharacters,
   linkMasterCharacterCanonicalId,
   buildMasterAppearanceSeed,
+  promoteSheetToMaster,
+  getIdentitySheet,
 } from "../services/firestore";
 import { getStyleProfile, saveStyleProfile } from "../services/firestore/propDesigner";
 import type { StyleProfile, MasterCharacterDocument } from "../services/firestore/types";
@@ -147,6 +150,7 @@ const areDetectedIdsEqual = (left: DetectedId[], right: DetectedId[]): boolean =
 
 export default function PropDesigner() {
   const { t } = useLanguage();
+  const { toast } = useToast();
   const { currentProjectId, currentProject } = useProject();
   const {
     storyboardGenerator,
@@ -199,6 +203,8 @@ export default function PropDesigner() {
 
   // Series-scoped character masters (#443), for the "Link to Character Master" picker
   const [masterCharacters, setMasterCharacters] = useState<MasterCharacterDocument[]>([]);
+  // Tracks in-flight "Promote to series master" calls, keyed by prop ID (#837)
+  const [isPromoting, setIsPromoting] = useState<Record<string, boolean>>({});
   useEffect(() => {
     const seriesId = currentProject?.seriesId;
     if (!seriesId) {
@@ -558,6 +564,7 @@ export default function PropDesigner() {
         variantVisuals: p.variantVisuals,
         pushedToAssets: p.pushedToAssets,
         masterCharacterId: p.masterCharacterId,
+        identitySheetSource: p.identitySheetSource,
         descriptionBeforeMaster: p.descriptionBeforeMaster,
         isGenerating: false,
       }));
@@ -599,6 +606,7 @@ export default function PropDesigner() {
             variantVisuals: p.variantVisuals,
             pushedToAssets: p.pushedToAssets,
             masterCharacterId: p.masterCharacterId,
+            identitySheetSource: p.identitySheetSource,
             descriptionBeforeMaster: p.descriptionBeforeMaster,
             isGenerating: false,
           })),
@@ -822,6 +830,7 @@ export default function PropDesigner() {
     variantVisuals: p.variantVisuals,
     pushedToAssets: p.pushedToAssets,
     masterCharacterId: p.masterCharacterId,
+    identitySheetSource: p.identitySheetSource,
     descriptionBeforeMaster: p.descriptionBeforeMaster,
   }), []);
 
@@ -881,6 +890,7 @@ export default function PropDesigner() {
         variantDetails: prop.variantDetails,
         variantVisuals: prop.variantVisuals,
         masterCharacterId: prop.masterCharacterId,
+        identitySheetSource: prop.identitySheetSource,
         descriptionBeforeMaster: prop.descriptionBeforeMaster,
       });
     }
@@ -919,13 +929,16 @@ export default function PropDesigner() {
           ...s,
           props: s.props.map(p =>
             p.id === update.propId
-              ? { ...p, isGenerating: false, designSheetImageUrl: update.imageUrl!, pushedToAssets: true }
+              ? { ...p, isGenerating: false, designSheetImageUrl: update.imageUrl!, pushedToAssets: true, identitySheetSource: "local" as const }
               : p
           ),
         }));
         setTimeout(() => syncToContext(updated), 0);
         return updated;
       });
+      if (currentProjectId) {
+        void updateProp(currentProjectId, update.propId, { identitySheetSource: "local" });
+      }
     } else if (update.status === "failed") {
       setSessions(prev =>
         prev.map(s => ({
@@ -937,7 +950,7 @@ export default function PropDesigner() {
       );
       if (update.error) setError(update.error);
     }
-  }, [syncToContext]);
+  }, [syncToContext, currentProjectId]);
 
   const { submitJob: submitPropJob } = usePropImageOrchestrator({
     projectId: currentProjectId || "",
@@ -1236,6 +1249,7 @@ export default function PropDesigner() {
           variantVisuals: char.variantVisuals || undefined,
           // Character master link (#443) — preserve across re-detection
           masterCharacterId: existing?.masterCharacterId,
+          identitySheetSource: existing?.identitySheetSource,
           descriptionBeforeMaster: existing?.descriptionBeforeMaster,
         };
       });
@@ -1526,6 +1540,11 @@ export default function PropDesigner() {
         // Stash the original on the first link; keep it while switching masters;
         // clear it on unlink (it has just been restored into description).
         descriptionBeforeMaster: master ? baseDescription : "",
+        // The sheet on screen belonged to the previous link, so its provenance
+        // no longer holds: a stale "series" would keep the SERIES badge on
+        // another master's picture and make Generate force local generation
+        // instead of adopting the newly linked master's sheet (#837).
+        identitySheetSource: "",
         // Rebuild the design-sheet prompt from whichever description now applies.
         designSheetPrompt: getCharacterDesignSheetPrompt(
           { ...prop, description: nextDescription },
@@ -1563,6 +1582,120 @@ export default function PropDesigner() {
       }
     },
     [currentProject?.seriesId, masterCharacters, sessions, genre, styleKeyword, handleUpdateProp, currentProjectId]
+  );
+
+  // Resolve a series identity sheet and adopt it locally instead of generating,
+  // for base characters only (#837 — variants are #838, out of scope).
+  // Returns true if the prop now has a resolved (series) sheet and generation
+  // was skipped.
+  const tryResolveSeriesIdentitySheet = useCallback(
+    async (sessionId: string, propId: string): Promise<boolean> => {
+      const prop = sessions.find((s) => s.id === sessionId)?.props.find((p) => p.id === propId);
+      if (!prop || prop.isVariant) return false;
+
+      const seriesId = currentProject?.seriesId;
+      if (!prop.masterCharacterId || !seriesId) return false;
+
+      try {
+        const identitySheet = await getIdentitySheet(seriesId, prop.masterCharacterId);
+        if (!identitySheet) return false;
+
+        const urlWithCacheBust = `${identitySheet.identitySheetRef}?t=${Date.now()}`;
+        handleUpdateProp(sessionId, propId, {
+          designSheetImageUrl: urlWithCacheBust,
+          designSheetImageBase64: "",
+          designSheetPrompt: identitySheet.identitySheetPrompt || "",
+          identitySheetSource: "series",
+          // An adopted sheet is a sheet: it belongs in the asset sidebar on the
+          // same terms as a locally generated one, which is auto-pushed.
+          pushedToAssets: true,
+        });
+
+        if (currentProjectId) {
+          await updateProp(currentProjectId, propId, {
+            designSheetImageRef: identitySheet.identitySheetRef,
+            designSheetPrompt: identitySheet.identitySheetPrompt || "",
+            identitySheetSource: "series",
+            pushedToAssets: true,
+          });
+        }
+
+        toast({
+          variant: "success",
+          title: t("charsheet_toast_series_sheet"),
+          description: `${prop.name}${t("charsheet_toast_series_sheet_desc_suffix")}`,
+        });
+        return true;
+      } catch (error) {
+        console.error("Failed to resolve series identity sheet:", error);
+        return false;
+      }
+    },
+    [sessions, currentProject?.seriesId, currentProjectId, handleUpdateProp, toast, t]
+  );
+
+  // Stable wrapper for the list view: this one is read inside `useCallback`
+  // dependency arrays down there, so an inline arrow would rebuild the generate
+  // and batch-generate handlers on every render.
+  const handleTryResolveSeriesIdentitySheet = useCallback(
+    (propId: string): Promise<boolean> => {
+      const sessionId = sessionIdByPropId.get(propId);
+      if (!sessionId) return Promise.resolve(false);
+      return tryResolveSeriesIdentitySheet(sessionId, propId);
+    },
+    [sessionIdByPropId, tryResolveSeriesIdentitySheet]
+  );
+
+  // Promote the currently-generated local sheet to the series master, so every
+  // other project linked to this character resolves onto the same identity
+  // sheet. Never called automatically — only from this explicit user action
+  // (#443 invariant).
+  const handlePromoteToSeriesMaster = useCallback(
+    async (sessionId: string, propId: string) => {
+      const prop = sessions.find((s) => s.id === sessionId)?.props.find((p) => p.id === propId);
+      const seriesId = currentProject?.seriesId;
+      const designSheetUrl = prop?.designSheetImageUrl;
+      if (!prop?.masterCharacterId || !seriesId || !designSheetUrl) {
+        return;
+      }
+
+      setIsPromoting((prev) => ({ ...prev, [propId]: true }));
+      try {
+        await promoteSheetToMaster(seriesId, prop.masterCharacterId, {
+          identitySheetRef: designSheetUrl,
+          prompt: prop.designSheetPrompt,
+        });
+
+        handleUpdateProp(sessionId, propId, { identitySheetSource: "series" });
+        if (currentProjectId) {
+          await updateProp(currentProjectId, propId, { identitySheetSource: "series" });
+        }
+
+        setMasterCharacters((prev) =>
+          prev.map((m) =>
+            m.id === prop.masterCharacterId
+              ? { ...m, identitySheetRef: designSheetUrl, identitySheetPrompt: prop.designSheetPrompt }
+              : m
+          )
+        );
+
+        toast({
+          variant: "success",
+          title: t("charsheet_toast_promoted"),
+          description: `${prop.name}${t("charsheet_toast_promoted_desc_suffix")}`,
+        });
+      } catch (error) {
+        console.error("Failed to promote sheet to series master:", error);
+        toast({
+          variant: "destructive",
+          title: t("charsheet_toast_promote_failed"),
+          description: error instanceof Error ? error.message : t("charsheet_toast_promote_failed_desc"),
+        });
+      } finally {
+        setIsPromoting((prev) => ({ ...prev, [propId]: false }));
+      }
+    },
+    [sessions, currentProject?.seriesId, currentProjectId, handleUpdateProp, toast, t]
   );
 
   // Update prop name in memory + persist to Firestore
@@ -2202,6 +2335,11 @@ export default function PropDesigner() {
             onLinkMasterCharacter={(propId, masterCharacterId) =>
               handleLinkMasterCharacter(sessionIdByPropId.get(propId)!, propId, masterCharacterId)
             }
+            onPromoteToSeriesMaster={(propId) =>
+              handlePromoteToSeriesMaster(sessionIdByPropId.get(propId)!, propId)
+            }
+            isPromoting={isPromoting}
+            onTryResolveSeriesIdentitySheet={handleTryResolveSeriesIdentitySheet}
           />
           </div>
           </div>

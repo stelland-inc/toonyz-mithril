@@ -202,6 +202,7 @@ export async function saveProp(
   if (input.variantVisuals !== undefined) data.variantVisuals = input.variantVisuals;
 
   if (input.masterCharacterId !== undefined) data.masterCharacterId = input.masterCharacterId;
+  if (input.identitySheetSource !== undefined) data.identitySheetSource = input.identitySheetSource;
   if (input.descriptionBeforeMaster !== undefined) data.descriptionBeforeMaster = input.descriptionBeforeMaster;
 
   await setDoc(docRef, data);
@@ -257,7 +258,12 @@ export async function updatePropDesignSheetImage(
   designSheetImageRef: string,
   designSheetPrompt: string
 ): Promise<void> {
-  await updateProp(projectId, propId, { designSheetImageRef, designSheetPrompt, pushedToAssets: true });
+  await updateProp(projectId, propId, {
+    designSheetImageRef,
+    designSheetPrompt,
+    pushedToAssets: true,
+    identitySheetSource: "local",
+  });
 }
 
 /**

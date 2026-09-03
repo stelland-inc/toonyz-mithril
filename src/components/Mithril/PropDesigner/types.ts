@@ -80,6 +80,11 @@ export interface Prop {
   // Explicit human-confirmed link to a series-scoped character master (#443).
   masterCharacterId?: string;
 
+  // Whether the current design sheet came from the series master ("series")
+  // or was generated locally in this project ("local") — #837. Empty string
+  // clears the provenance when the master link changes.
+  identitySheetSource?: 'series' | 'local' | '';
+
   // The prop's own `description` as it was just before being linked to a master.
   // While linked, `description` is replaced by the master's canonical appearance
   // seed (master = single source of truth); this preserves the original so
@@ -158,6 +163,11 @@ export interface PropMetadata {
 
   // Explicit human-confirmed link to a series-scoped character master (#443).
   masterCharacterId?: string;
+
+  // Whether the current design sheet came from the series master ("series")
+  // or was generated locally in this project ("local") — #837. Empty string
+  // clears the provenance when the master link changes.
+  identitySheetSource?: 'series' | 'local' | '';
 
   // Original description saved before a master replaced it; restored on unlink.
   descriptionBeforeMaster?: string;
