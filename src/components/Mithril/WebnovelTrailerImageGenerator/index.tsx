@@ -51,7 +51,7 @@ import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
 import { getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame } from "../shared/backgroundResolution";
-import { isMockPipelineEnabled, MOCK_IMAGE_URL } from "../Studio/mockPipeline";
+import { isMockPipelineEnabled, getMockImageUrl } from "../Studio/mockPipeline";
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -256,7 +256,7 @@ export default function ImageGenerator() {
           prompt: clip.prompt,
           backgroundId: "",
           refFrame: "",
-          imageUrl: MOCK_IMAGE_URL,
+          imageUrl: getMockImageUrl(i),
           imageBase64: null,
           status: "completed" as const,
           isLoading: false,

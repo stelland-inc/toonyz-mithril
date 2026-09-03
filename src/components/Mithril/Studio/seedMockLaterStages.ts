@@ -16,9 +16,7 @@ import {
 } from "../services/firestore/webnovelTrailer";
 import { updateProject } from "../services/firestore/projects";
 import { BACKGROUND_ANGLES, type SaveClipInput, type SaveImageGenFrameInput } from "../services/firestore/types";
-import { isMockPipelineEnabled } from "./mockPipeline";
-
-const MOCK_IMAGE_URL = "https://placehold.co/768x1024/1a1c23/e2ded8?text=Mock+Preview";
+import { isMockPipelineEnabled, getMockImageUrl } from "./mockPipeline";
 
 const TEST_VIDEOS_BASE = "https://test-videos.co.uk/vids";
 const MOCK_VIDEO_URLS = [
@@ -73,13 +71,13 @@ export async function seedMockLaterStages(projectId: string): Promise<void> {
     backgroundBasePrompt: "A detailed background illustration, Masterpiece, Best quality",
   });
   const backgroundIds = await Promise.all(
-    MOCK_BACKGROUNDS.map((bg) =>
+    MOCK_BACKGROUNDS.map((bg, bgIdx) =>
       saveBackground(projectId, {
         name: bg.name,
         description: bg.description,
-        angles: BACKGROUND_ANGLES.map((angle) => ({
+        angles: BACKGROUND_ANGLES.map((angle, angleIdx) => ({
           angle,
-          imageRef: MOCK_IMAGE_URL,
+          imageRef: getMockImageUrl(bgIdx + angleIdx),
           prompt: `${bg.description} — ${angle}`,
         })),
       })
@@ -93,7 +91,7 @@ export async function seedMockLaterStages(projectId: string): Promise<void> {
     genre: "fantasy",
   });
   await Promise.all(
-    MOCK_PROPS.map((item) =>
+    MOCK_PROPS.map((item, itemIdx) =>
       saveProp(projectId, {
         name: item.name,
         category: "object",
@@ -101,7 +99,7 @@ export async function seedMockLaterStages(projectId: string): Promise<void> {
         descriptionKo: item.description,
         appearingClips: [],
         designSheetPrompt: `${item.description}, anime 2d style, object design sheet`,
-        designSheetImageRef: MOCK_IMAGE_URL,
+        designSheetImageRef: getMockImageUrl(itemIdx),
       })
     )
   );
@@ -166,7 +164,7 @@ export async function seedMockLaterStages(projectId: string): Promise<void> {
           story: action,
           backgroundId,
           refFrame: "",
-          imageRef: MOCK_IMAGE_URL,
+          imageRef: getMockImageUrl(sceneIndex * 2 + clipIndex),
           status: "completed",
         },
       });
@@ -185,6 +183,7 @@ export async function seedMockLaterStages(projectId: string): Promise<void> {
     for (const [clipIndex, action] of scene.clips.entries()) {
       const clipId = `${sceneIndex}_${clipIndex}`;
       const videoUrl = MOCK_VIDEO_URLS[clipOrder % MOCK_VIDEO_URLS.length];
+      const clipImage = getMockImageUrl(clipOrder);
       clipOrder++;
 
       await saveWebnovelTrailerClip(projectId, clipId, {
@@ -194,11 +193,11 @@ export async function seedMockLaterStages(projectId: string): Promise<void> {
         videoPrompt: action,
         length: "5",
         videoApi: "seedance",
-        imageUrl: MOCK_IMAGE_URL,
-        imageUrlA: MOCK_IMAGE_URL,
-        imageUrlB: MOCK_IMAGE_URL,
-        imageUrlC: MOCK_IMAGE_URL,
-        imageUrlD: MOCK_IMAGE_URL,
+        imageUrl: clipImage,
+        imageUrlA: clipImage,
+        imageUrlB: getMockImageUrl(clipOrder + 1),
+        imageUrlC: getMockImageUrl(clipOrder + 2),
+        imageUrlD: getMockImageUrl(clipOrder + 3),
         selectedVariant: "A",
         shotGroup: clipOrder,
         partIndex: PART_INDEX,

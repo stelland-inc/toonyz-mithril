@@ -35,8 +35,20 @@ export const MOCK_PROP_ITEMS = [
   { name: "낡은 지도", description: "손으로 그린 낡은 종이 지도, 모서리가 타 있다." },
 ];
 
-export const MOCK_IMAGE_URL =
-  "https://placehold.co/768x1024/1a1c23/e2ded8?text=Mock+Preview";
+/** Local anime stills used for every mock frame/thumbnail preview across image
+ *  and video generation — swapped in for the old placehold.co box so mock
+ *  previews look like plausible generated output instead of a gray rectangle. */
+export const MOCK_IMAGE_URLS = ["/mock/1.png", "/mock/2.png", "/mock/3.png", "/mock/4.png"];
+
+export const MOCK_IMAGE_URL = MOCK_IMAGE_URLS[0];
+
+/** Picks a mock image by index (e.g. a frame or clip index) so the same mock
+ *  frame renders the same image across re-renders, while different frames in
+ *  the same batch still get visual variety instead of all showing image 1. */
+export function getMockImageUrl(seed = 0): string {
+  const idx = ((seed % MOCK_IMAGE_URLS.length) + MOCK_IMAGE_URLS.length) % MOCK_IMAGE_URLS.length;
+  return MOCK_IMAGE_URLS[idx];
+}
 
 export const MOCK_VIDEO_URL =
   "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4";

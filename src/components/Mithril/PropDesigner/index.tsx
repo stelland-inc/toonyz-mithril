@@ -36,7 +36,7 @@ import {
   deleteCustomMannequinTemplate,
   type CustomMannequinTemplate,
 } from "../services/firestore/mannequinTemplates";
-import { isMockPipelineEnabled, mockDelay, MOCK_CHARACTER_NAMES, MOCK_IMAGE_URL } from "../Studio/mockPipeline";
+import { isMockPipelineEnabled, mockDelay, MOCK_CHARACTER_NAMES, MOCK_IMAGE_URL, MOCK_PROP_ITEMS } from "../Studio/mockPipeline";
 
 // CSV clip structure for imported data
 // CSV headers: Scene,Clip,Length,Accumulated Time,Background ID,Background Prompt,Story,
@@ -1121,6 +1121,32 @@ export default function PropDesigner() {
     }));
 
     await createSessionFromDetection(mockProps, "character");
+
+    // Also seed the "아이템" (object) tab — without this, only the Character
+    // tab gets mock data and Item stays empty when this button is the entry
+    // point (e.g. the trailer flow's "Set Up Characters" path, which never
+    // runs the guided prop/bg design step that would otherwise seed items).
+    setManualIds((prev) => {
+      const additions = MOCK_PROP_ITEMS.filter((item) => !prev.some((m) => m.id === item.name)).map(
+        (item) => ({ id: item.name, category: "object" as const })
+      );
+      return additions.length > 0 ? [...prev, ...additions] : prev;
+    });
+
+    const mockObjectProps: Prop[] = MOCK_PROP_ITEMS.map((item) => ({
+      id: crypto.randomUUID(),
+      name: item.name,
+      category: "object" as const,
+      description: item.description,
+      descriptionKo: item.description,
+      appearingClips: ["1-1"],
+      contextPrompts: [],
+      designSheetPrompt: "",
+      designSheetImageUrl: MOCK_IMAGE_URL,
+      isGenerating: false,
+    }));
+
+    await createSessionFromDetection(mockObjectProps, "object");
   }, [createSessionFromDetection]);
 
   // Detect characters using AI
@@ -1938,16 +1964,12 @@ export default function PropDesigner() {
 
   return (
     <div className="w-full max-w-6xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex justify-between items-center">
-        <div>
-          <h2 className="text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-[#619CD1] via-teal-400 to-cyan-500">
-            {t("propdesigner_page_title")}
-          </h2>
-          <p className="text-sm text-gray-400 mt-1">
-            {t("propdesigner_page_subtitle")}
-          </p>
-        </div>
+      {/* Header — matches BgSheetGenerator's centered, plain-text header */}
+      <div className="text-center">
+        <h2 className="text-2xl font-bold mb-2">{t("propdesigner_page_title")}</h2>
+        <p className="text-gray-500 dark:text-gray-400 text-sm">
+          {t("propdesigner_page_subtitle")}
+        </p>
 
         {/* CSV import and session tools (hidden) */}
         <div className="hidden items-center gap-4">
