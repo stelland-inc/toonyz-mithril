@@ -804,6 +804,10 @@ export interface MasterCharacterDocument {
   promptAssemblies?: MasterCharacterPromptAssembly[]; // 프롬프트조립
   identitySheetRef?: string | null;      // S3 URL — canonical identity sheet for the series
   identitySheetPrompt?: string | null;
+  // #842 — per-variant promoted sheets, keyed by the variant's exact canonical
+  // ID token (e.g. "C_ELISA_YOUNG"). Base characters never write here; a
+  // variant never writes identitySheetRef.
+  variantIdentitySheets?: Record<string, { ref: string; prompt?: string }>;
   importedAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -983,6 +987,11 @@ export interface PropDocument {
   // Explicit human-confirmed link to a series-scoped character master (#443).
   masterCharacterId?: string;
 
+  // Whether the current design sheet came from the series master ("series")
+  // or was generated locally in this project ("local") — #837. Empty string
+  // clears the provenance when the master link changes.
+  identitySheetSource?: 'series' | 'local' | '';
+
   // Original description saved before a master replaced it; restored on unlink.
   descriptionBeforeMaster?: string;
 }
@@ -1042,6 +1051,11 @@ export interface SavePropInput {
   // Explicit human-confirmed link to a series-scoped character master (#443).
   masterCharacterId?: string;
 
+  // Whether the current design sheet came from the series master ("series")
+  // or was generated locally in this project ("local") — #837. Empty string
+  // clears the provenance when the master link changes.
+  identitySheetSource?: 'series' | 'local' | '';
+
   // Original description saved before a master replaced it; restored on unlink.
   descriptionBeforeMaster?: string;
 }
@@ -1086,6 +1100,11 @@ export interface UpdatePropInput {
 
   // Explicit human-confirmed link to a series-scoped character master (#443).
   masterCharacterId?: string;
+
+  // Whether the current design sheet came from the series master ("series")
+  // or was generated locally in this project ("local") — #837. Empty string
+  // clears the provenance when the master link changes.
+  identitySheetSource?: 'series' | 'local' | '';
 
   // Original description saved before a master replaced it; restored on unlink.
   descriptionBeforeMaster?: string;

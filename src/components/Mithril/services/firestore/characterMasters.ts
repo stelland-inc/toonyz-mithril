@@ -25,6 +25,11 @@ import type { CharacterLabelingProposal as CharacterLabelingJobProposal } from '
 
 const WRITE_BATCH_LIMIT = 450;
 
+// #841 — a UUID (crypto.randomUUID() doc id) never appears in prompt text,
+// so it can never satisfy a canonicalIds match. Reject one at the write site
+// so a future regression fails loudly instead of silently no-op-ing.
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const getSeriesRef = (seriesId: string) =>
   doc(db, 'series', seriesId);
 
@@ -290,10 +295,28 @@ export async function upsertEpisodeOverride(
 }
 
 /**
+ * A PropDesigner prop's `name` is either a bare glossary token ("C_ELISA")
+ * or, once labelling has run, "TOKEN: blurb" ("C_ELISA_PRESENT: A former
+ * hero..."). #839 — extract the token portion and validate it looks like one
+ * (uppercase letters/digits/underscore/slash only) before treating it as a
+ * canonical ID. Returns "" when no token can be derived, e.g. a hand-added
+ * prop with a plain display name — callers must write nothing in that case.
+ */
+const ID_TOKEN_PATTERN = /^[A-Z][A-Z0-9_/]*$/;
+
+export function extractCanonicalIdToken(propName: string): string {
+  const trimmed = propName.trim();
+  const colonIndex = trimmed.indexOf(':');
+  const candidate = colonIndex >= 0 ? trimmed.slice(0, colonIndex).trim() : trimmed;
+  return ID_TOKEN_PATTERN.test(candidate) ? candidate : '';
+}
+
+/**
  * Human-confirmed link: record a canonical ID token (e.g. an IdConverter
- * variant ID, or a PropDesigner prop's UPPERCASE_ID) as referring to this
- * master character. Never inferred by fuzzy matching — only called when a
- * user explicitly links a PropDesigner character to a master character.
+ * variant ID, or a PropDesigner prop's UPPERCASE_ID, via
+ * extractCanonicalIdToken) as referring to this master character. Never
+ * inferred by fuzzy matching — only called when a user explicitly links a
+ * PropDesigner character to a master character.
  */
 export async function linkMasterCharacterCanonicalId(
   seriesId: string,
@@ -302,6 +325,11 @@ export async function linkMasterCharacterCanonicalId(
 ): Promise<void> {
   const trimmed = canonicalId.trim();
   if (!trimmed) return;
+  if (UUID_PATTERN.test(trimmed)) {
+    throw new Error(
+      `linkMasterCharacterCanonicalId: refusing to write UUID "${trimmed}" — pass the character's canonical ID token (e.g. via extractCanonicalIdToken(prop.name)), not a document id.`
+    );
+  }
 
   await setDoc(
     getCharacterRef(seriesId, characterId),
@@ -315,32 +343,57 @@ export async function linkMasterCharacterCanonicalId(
  * linked to this character anchors on the same sheet instead of re-rolling
  * its own look per episode (#548 spec). Never called automatically — only on
  * an explicit user "Promote to series master" action.
+ *
+ * #842 — a variant promotes under its own exact canonical ID token, into
+ * `variantIdentitySheets[variantToken]`, and never touches `identitySheetRef`
+ * (that field stays base-only). A base character keeps writing
+ * `identitySheetRef` as before.
  */
 export async function promoteSheetToMaster(
   seriesId: string,
   characterId: string,
-  { identitySheetRef, prompt }: { identitySheetRef: string; prompt?: string }
+  { identitySheetRef, prompt, variantToken }: { identitySheetRef: string; prompt?: string; variantToken?: string }
 ): Promise<void> {
-  await setDoc(
-    getCharacterRef(seriesId, characterId),
-    stripUndefinedDeep({
-      identitySheetRef,
-      identitySheetPrompt: prompt,
-      updatedAt: Timestamp.now(),
-    }),
-    { merge: true }
-  );
+  const data = variantToken
+    ? {
+        variantIdentitySheets: {
+          [variantToken]: stripUndefinedDeep({ ref: identitySheetRef, prompt }),
+        },
+        updatedAt: Timestamp.now(),
+      }
+    : {
+        identitySheetRef,
+        identitySheetPrompt: prompt,
+        updatedAt: Timestamp.now(),
+      };
+
+  await setDoc(getCharacterRef(seriesId, characterId), stripUndefinedDeep(data), { merge: true });
 }
 
 /**
  * Read the series master's identity sheet, if one has been promoted.
+ *
+ * #842 — pass `variantToken` to look up that variant's own promoted sheet in
+ * `variantIdentitySheets` (exact-token match only, no fuzzy fallback). Omit it
+ * for a base character's `identitySheetRef`. A variant with no promoted sheet
+ * of its own returns null here — callers fall through to anchoring (#838),
+ * never to the base's identitySheetRef.
  */
 export async function getIdentitySheet(
   seriesId: string,
-  characterId: string
+  characterId: string,
+  variantToken?: string
 ): Promise<{ identitySheetRef: string; identitySheetPrompt?: string } | null> {
   const character = await getMasterCharacter(seriesId, characterId);
-  if (!character?.identitySheetRef) {
+  if (!character) return null;
+
+  if (variantToken) {
+    const entry = character.variantIdentitySheets?.[variantToken];
+    if (!entry?.ref) return null;
+    return { identitySheetRef: entry.ref, identitySheetPrompt: entry.prompt };
+  }
+
+  if (!character.identitySheetRef) {
     return null;
   }
 

@@ -231,6 +231,7 @@ export default function StoryAdaptation() {
   const { submitJob, cancelJob, pendingCompletedUpdates, clearPendingUpdates } =
     useStoryAdaptationOrchestrator({
       projectId: currentProjectId,
+      seriesId: currentProject?.seriesId,
       customApiKey,
       onJobUpdate: handleJobUpdate,
       enabled: true,
@@ -253,6 +254,7 @@ export default function StoryAdaptation() {
     clearPendingUpdates: clearComparisonPendingUpdates,
   } = useAdaptationComparison({
     projectId: currentProjectId,
+    seriesId: currentProject?.seriesId,
     customApiKey,
     enabled: true,
   });
