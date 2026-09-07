@@ -599,13 +599,16 @@ export default function HomePage() {
         className="fixed top-0 left-0 right-0 z-50 backdrop-blur-md border-b"
         style={{ background: headerBg, borderColor: headerBorderColor }}
       >
-        <div className="pl-3 pr-6 md:pl-5 md:pr-10 h-16 flex items-center justify-between">
+        <div className="relative pl-3 pr-6 md:pl-5 md:pr-10 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5 hover:opacity-80 transition-opacity">
             <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="h-4 w-auto" priority />
             <span className="text-[11px] font-medium tracking-[0.18em] text-[#619CD1] border border-[#619CD140] px-1.5 py-0.5 rounded uppercase">{t('mithril_home_studio_badge')}</span>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-8 text-[15px] text-[#7A7672]">
+          {/* Absolutely centered on the header bar itself — with justify-between,
+              a plain middle flex item drifts toward whichever side block (logo vs
+              EN/KO + sign-in) is narrower, instead of sitting at true center. */}
+          <nav className="hidden md:flex items-center gap-8 text-[15px] text-[#7A7672] absolute left-1/2 -translate-x-1/2">
             <a href="#features" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_features')}</a>
             <a href="#how-it-works" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_how')}</a>
             <a href="#for-who" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_for_who')}</a>
@@ -714,6 +717,45 @@ export default function HomePage() {
           >
             {t('mithril_home_hero_subtitle')}
           </motion.p>
+
+          {/* ── Trailer / Series quick-pick — same two paths as the first-visit intro,
+              always visible here as wide horizontal cards instead of a one-time modal. ── */}
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.7, delay: 0.44, ease: [0.16, 1, 0.3, 1] }}
+            className="flex flex-col sm:flex-row items-stretch justify-center gap-4 mb-8"
+          >
+            <button
+              onClick={chooseTrailerIntro}
+              className="group flex items-center gap-4 text-left w-full sm:w-[380px] px-6 py-5 rounded-2xl border border-white/[0.14] bg-white/[0.03] hover:border-[#619CD1]/70 hover:bg-[#619CD1]/[0.08] hover:shadow-[0_0_28px_rgba(97,156,209,0.3)] transition-all duration-300"
+            >
+              <span className="flex-shrink-0 w-11 h-11 rounded-full bg-[#619CD1]/15 text-[#619CD1] flex items-center justify-center group-hover:bg-[#619CD1]/25 transition-colors">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-5 h-5">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z" />
+                </svg>
+              </span>
+              <span>
+                <span className={`${dmSans.className} block text-[15px] font-semibold text-white mb-0.5`}>{t('mithril_home_intro_trailer_title')}</span>
+                <span className={`${dmSans.className} block text-[12.5px] text-[#8A8480] leading-[1.4]`}>{t('mithril_home_intro_trailer_desc')}</span>
+              </span>
+            </button>
+
+            <button
+              onClick={chooseSeriesIntro}
+              className="group flex items-center gap-4 text-left w-full sm:w-[380px] px-6 py-5 rounded-2xl border border-white/[0.14] bg-white/[0.03] hover:border-[#619CD1]/70 hover:bg-[#619CD1]/[0.08] hover:shadow-[0_0_28px_rgba(97,156,209,0.3)] transition-all duration-300"
+            >
+              <span className="flex-shrink-0 w-11 h-11 rounded-full bg-[#619CD1]/15 text-[#619CD1] flex items-center justify-center group-hover:bg-[#619CD1]/25 transition-colors">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-5 h-5">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3.375 19.5h17.25m-17.25 0a1.125 1.125 0 01-1.125-1.125M3.375 19.5h7.5c.621 0 1.125-.504 1.125-1.125m-9.75 0V5.625m0 12.75v-1.5c0-.621.504-1.125 1.125-1.125m18.375 2.625V5.625m0 12.75c0 .621-.504 1.125-1.125 1.125m1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125m0 3.75h-7.5A1.125 1.125 0 0112 18.375m9.75-12.75c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125m19.5 0v1.5c0 .621-.504 1.125-1.125 1.125M2.25 5.625v1.5c0 .621.504 1.125 1.125 1.125m0 0h17.25m-17.25 0h7.5c.621 0 1.125.504 1.125 1.125M3.375 8.25c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375z" />
+                </svg>
+              </span>
+              <span>
+                <span className={`${dmSans.className} block text-[15px] font-semibold text-white mb-0.5`}>{t('mithril_home_intro_series_title')}</span>
+                <span className={`${dmSans.className} block text-[12.5px] text-[#8A8480] leading-[1.4]`}>{t('mithril_home_intro_series_desc')}</span>
+              </span>
+            </button>
+          </motion.div>
 
           {/* ── Cover art marquee (visual break) with Get Started overlaid on top ── */}
           {/* Full-bleed: breaks out of the max-w-6xl hero container to span the full viewport width */}
