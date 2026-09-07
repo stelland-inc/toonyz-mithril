@@ -2224,7 +2224,6 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       // Dev-only escape hatch (see mockPipeline.ts): skip the real analysis
       // call and hand the rest of this function plausible placeholder
       // characters instead, via the exact same Firestore save path below.
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mirrors response.json()'s implicit `any` in the real branch below
       let data: any;
       if (isMockPipelineEnabled()) {
         await mockDelay(600);

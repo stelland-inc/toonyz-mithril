@@ -1089,6 +1089,7 @@ export default function PropDesigner() {
 
     const [first, second] = MOCK_CHARACTER_NAMES;
     const mockClip: CsvClip = {
+      // eslint-disable-next-line mithril/no-raw-hangul -- mock story-content fixture, not UI copy: always Korean regardless of app locale
       story: `${first}${second}이 골목에서 마주친다.`,
       imagePrompt: `${first}, ${second} standing in an alley, tension in the air.`,
       imagePromptEnd: "",
@@ -1122,6 +1123,7 @@ export default function PropDesigner() {
       name,
       category: "character" as const,
       description: "Mock preview character — no real detection ran.",
+      // eslint-disable-next-line mithril/no-raw-hangul -- mock fixture data field, not UI copy
       descriptionKo: "목업 미리보기 캐릭터입니다.",
       appearingClips: ["1-1"],
       contextPrompts: [],

@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Download, Youtube, Instagram, Music2, X as XIcon, MessageCircle, Link2, Check, Loader2 } from "lucide-react";
 import { getMetadata } from "@/components/Mithril/services/firestore";
 import { useToast } from "@/hooks/use-toast";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { interpolate } from "@/lib/i18n";
 
 interface ExportScreenProps {
   projectId: string;
@@ -35,6 +37,7 @@ interface ShareTarget {
  */
 export default function ExportScreen({ projectId }: ExportScreenProps) {
   const { toast } = useToast();
+  const { t } = useLanguage();
   const [projectName, setProjectName] = useState<string>("");
   const [finalVideoUrl, setFinalVideoUrl] = useState<string | null | undefined>(undefined);
   const [copied, setCopied] = useState(false);
@@ -64,11 +67,11 @@ export default function ExportScreen({ projectId }: ExportScreenProps) {
       .writeText(shareUrl)
       .then(() => {
         setCopied(true);
-        toast({ title: "링크 복사됨", description: successMessage });
+        toast({ title: t("export_link_copied_title"), description: successMessage });
         setTimeout(() => setCopied(false), 2000);
       })
       .catch(() => {
-        toast({ variant: "destructive", title: "복사 실패", description: "클립보드 접근에 실패했습니다." });
+        toast({ variant: "destructive", title: t("export_copy_failed_title"), description: t("export_copy_failed_desc") });
       });
   }
 
@@ -78,7 +81,9 @@ export default function ExportScreen({ projectId }: ExportScreenProps) {
       label: "X",
       icon: <XIcon size={20} />,
       onClick: () => {
-        const text = projectName ? `${projectName} — Mithril로 제작한 영상` : "Mithril로 제작한 영상";
+        const text = projectName
+          ? interpolate(t("export_share_text_with_name"), { name: projectName })
+          : t("export_share_text_default");
         window.open(
           `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(shareUrl)}`,
           "_blank",
@@ -90,31 +95,31 @@ export default function ExportScreen({ projectId }: ExportScreenProps) {
       key: "youtube",
       label: "YouTube",
       icon: <Youtube size={20} />,
-      onClick: () => copyLink("YouTube Studio에서 영상을 업로드한 뒤 설명란에 붙여넣어보세요."),
+      onClick: () => copyLink(t("export_share_youtube_hint")),
     },
     {
       key: "instagram",
       label: "Instagram",
       icon: <Instagram size={20} />,
-      onClick: () => copyLink("Instagram 앱에서 새 게시물/릴스에 붙여넣어보세요."),
+      onClick: () => copyLink(t("export_share_instagram_hint")),
     },
     {
       key: "tiktok",
       label: "TikTok",
       icon: <Music2 size={20} />,
-      onClick: () => copyLink("TikTok 앱에서 새 게시물에 붙여넣어보세요."),
+      onClick: () => copyLink(t("export_share_tiktok_hint")),
     },
     {
       key: "kakao",
-      label: "카카오톡",
+      label: t("export_share_kakao_label"),
       icon: <MessageCircle size={20} />,
-      onClick: () => copyLink("카카오톡 채팅방에 붙여넣어 공유해보세요."),
+      onClick: () => copyLink(t("export_share_kakao_hint")),
     },
     {
       key: "copy",
-      label: copied ? "복사됨" : "링크 복사",
+      label: copied ? t("export_copied_label") : t("export_copy_link_label"),
       icon: copied ? <Check size={20} /> : <Link2 size={20} />,
-      onClick: () => copyLink("어디에나 붙여넣어 공유할 수 있어요."),
+      onClick: () => copyLink(t("export_share_generic_hint")),
     },
   ];
 
@@ -123,10 +128,10 @@ export default function ExportScreen({ projectId }: ExportScreenProps) {
       <div className="border-b border-white/10 px-6 py-4">
         <div className="max-w-2xl mx-auto flex items-center gap-3">
           <Link href="/projects" className="text-white/40 hover:text-white/70 text-sm transition-colors">
-            ← 프로젝트로
+            {t("export_back_to_project")}
           </Link>
           <span className="text-white/20">/</span>
-          <h1 className="text-sm font-medium text-white truncate">{projectName || "내보내기"}</h1>
+          <h1 className="text-sm font-medium text-white truncate">{projectName || t("export_title_fallback")}</h1>
         </div>
       </div>
 
@@ -134,22 +139,20 @@ export default function ExportScreen({ projectId }: ExportScreenProps) {
         {finalVideoUrl === undefined && (
           <div className="flex flex-col items-center justify-center gap-3 py-24 text-white/40">
             <Loader2 className="animate-spin" size={24} />
-            <p className="text-sm">불러오는 중…</p>
+            <p className="text-sm">{t("mithril_loading")}</p>
           </div>
         )}
 
         {finalVideoUrl === null && (
           <div className="flex flex-col items-center justify-center gap-3 py-24 text-center">
-            <p className="text-[15px] font-semibold text-white">아직 병합된 영상이 없어요.</p>
-            <p className="text-[13px] text-white/40">
-              영상 생성 단계에서 &quot;실제 병합&quot;을 실행하거나, 타임라인에서 내보내기를 완료하면 여기에서 확인할 수 있어요.
-            </p>
+            <p className="text-[15px] font-semibold text-white">{t("export_no_video_title")}</p>
+            <p className="text-[13px] text-white/40">{t("export_no_video_desc")}</p>
           </div>
         )}
 
         {finalVideoUrl && (
           <>
-            <p className="text-[13px] text-white/40 text-center mb-4">영상이 완성됐어요. 저장하거나 공유해보세요.</p>
+            <p className="text-[13px] text-white/40 text-center mb-4">{t("export_ready_desc")}</p>
 
             <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-white/10 bg-black shadow-[0_20px_60px_rgba(0,0,0,0.5)]">
               <video src={finalVideoUrl} controls playsInline className="h-full w-full object-contain" />
@@ -163,11 +166,11 @@ export default function ExportScreen({ projectId }: ExportScreenProps) {
               className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] py-3.5 text-[15px] font-semibold text-white transition-colors"
             >
               <Download size={18} />
-              영상 다운로드
+              {t("export_download_button")}
             </a>
 
             <div className="mt-8">
-              <p className="text-[12px] text-white/40 mb-3">다른 플랫폼에 공유하기</p>
+              <p className="text-[12px] text-white/40 mb-3">{t("export_share_section_title")}</p>
               <div className="flex items-center gap-3 overflow-x-auto pb-1">
                 {shareTargets.map((target) => (
                   <button
@@ -186,7 +189,7 @@ export default function ExportScreen({ projectId }: ExportScreenProps) {
                 ))}
               </div>
               <p className="mt-3 text-[11px] text-white/25 leading-relaxed">
-                X를 제외한 플랫폼은 영상 파일을 웹에서 바로 업로드하는 방법이 없어서, 링크를 복사해 각 앱에서 직접 붙여넣는 방식으로 동작해요.
+                {t("export_share_disclaimer")}
               </p>
             </div>
           </>

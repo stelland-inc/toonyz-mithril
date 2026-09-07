@@ -240,12 +240,14 @@ export default function ImageGenerator() {
       // each — matches buildMockAdaptedScenes) instead of erroring out, so the
       // guided preview stays walkable without a live backend.
       if (isMockPipelineEnabled()) {
+        /* eslint-disable mithril/no-raw-hangul -- mock story-content fixture, not UI copy: always Korean regardless of app locale */
         const mockClips: { sceneIndex: number; clipIndex: number; prompt: string }[] = [
           { sceneIndex: 0, clipIndex: 0, prompt: "골목에서 마주치다 — 여름이 놀란 얼굴로 도현을 바라본다." },
           { sceneIndex: 0, clipIndex: 1, prompt: "서로를 알아보다 — 도현이 천천히 다가온다." },
           { sceneIndex: 1, clipIndex: 0, prompt: "뒤쫓기 시작 — 여름이 골목을 따라 달린다." },
           { sceneIndex: 1, clipIndex: 1, prompt: "막다른 길 — 도현이 막다른 벽 앞에 멈춰 선다." },
         ];
+        /* eslint-enable mithril/no-raw-hangul */
         return mockClips.map((clip, i) => ({
           id: uuidv4(),
           sceneIndex: clip.sceneIndex,

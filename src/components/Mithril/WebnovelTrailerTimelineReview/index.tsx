@@ -10,6 +10,7 @@ import { updateMetadata } from "../services/firestore";
 import VideoTimelineEditor from "../VideoTimeline/VideoTimelineEditor";
 import { MOCK_CLIPS, type TimelineClip } from "../VideoTimeline/mockClips";
 import { isMockPipelineEnabled } from "../Studio/mockPipeline";
+import { useLanguage } from "@/contexts/LanguageContext";
 
 const ACCENT_PALETTE = ["#f97316", "#38bdf8", "#a78bfa", "#4ade80", "#f472b6", "#facc15"];
 
@@ -41,6 +42,7 @@ export default function WebnovelTrailerTimelineReview() {
   const { currentProjectId, isLoading: isContextLoading } = useMithril();
   const router = useRouter();
   const { toast } = useToast();
+  const { t } = useLanguage();
   const [clips, setClips] = useState<TimelineClip[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [partIndices, setPartIndices] = useState<number[]>([]);
@@ -103,8 +105,8 @@ export default function WebnovelTrailerTimelineReview() {
     } catch (err) {
       toast({
         variant: "destructive",
-        title: "내보내기 실패",
-        description: err instanceof Error ? err.message : "영상을 내보내지 못했습니다.",
+        title: t("timeline_export_failed_title"),
+        description: err instanceof Error ? err.message : t("timeline_export_failed_desc"),
       });
     } finally {
       setIsExporting(false);
@@ -141,7 +143,7 @@ export default function WebnovelTrailerTimelineReview() {
           className="flex items-center gap-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-60 disabled:cursor-not-allowed px-4 py-2 text-sm font-semibold text-white transition-colors"
         >
           {isExporting ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
-          {isExporting ? "내보내는 중…" : "내보내기"}
+          {isExporting ? t("timeline_exporting") : t("timeline_export")}
         </button>
       </div>
       <VideoTimelineEditor initialClips={clips} />

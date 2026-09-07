@@ -78,7 +78,10 @@ const STEP_ERROR_LABEL_KEYS: Record<Exclude<PipelineStep, "done">, TranslationKe
   frames: "mithril_quickstart_step_error_frames",
 };
 
+// Fixed bilingual rotation (typewriter hint) — both strings show regardless
+// of app language, so this isn't locale-switched UI copy.
 const HERO_CHAT_PROMPTS = [
+  // eslint-disable-next-line mithril/no-raw-hangul -- see comment above
   "웹소설을 업로드하거나 스토리 아이디어를 입력하세요. 미쓰릴이 기획하고 영상을 제작합니다.",
   "Upload a web novel or enter your story idea. Mithril plans it and produces the video.",
 ];
