@@ -137,6 +137,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
   const { submitJob, pendingCompletedUpdates, clearPendingUpdates } =
     useStoryAdaptationOrchestrator({
       projectId: currentProjectId,
+      seriesId: currentProject?.seriesId,
       customApiKey,
       onJobUpdate: handleJobUpdate,
       enabled: true,

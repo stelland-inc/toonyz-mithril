@@ -4,9 +4,12 @@ Pure string/schema builders — no I/O, no job/credits coupling. Used by
 app.workers.handlers.story_adaptation_generation.
 """
 
+import inspect
+
 from app.core.direction_grammar import build_classifier_context
 from app.core.story_reasoning import _NARRATIVE_FUNCTIONS, _REVEAL_TIMINGS
 from app.prompts.base import PromptTemplate
+from app.prompts import character_canon as _character_canon
 
 MODEL_NAME = "gemini-2.5-pro"
 REASONING_MODEL_NAME = "gemini-2.5-flash"
@@ -964,12 +967,41 @@ clips: [{{clip_index, color_palette, lighting_mood, atmosphere, transition_out,
 sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 
 
-# PromptTemplate wrappers — version-tracking only (#714). Handlers keep calling the bare
-# builder functions above directly for rendering; these exist so handler `meta={...}` dicts
-# can read `.version` instead of hardcoding a literal string. Versions match today's inline
-# literals exactly — no version is changing.
+# PromptTemplate wrappers (#714). Handlers keep calling the bare builder functions above
+# directly for rendering; these exist so handler `meta={...}` dicts can read `.version`
+# instead of hardcoding a literal string.
+#
+# `_hash_extra` on ACTIVE_STORY_ADAPTATION_PROMPT is load-bearing, not decoration (#826).
+# `content_hash` is `inspect.getsource(_render)` plus `_hash_extra` (see prompts/base.py),
+# and `_build_prompt` is only a dispatcher — its source does not change when the prompt
+# bodies it dispatches to do. Without the two entries below, every line of instruction text
+# in `_build_animation_prompt` / `_build_trailer_prompt` could be rewritten under an
+# unchanged version and the CI guard would stay green, which is the exact failure the
+# lockfile exists to catch. Any new branch added to `_build_prompt` must be added here too.
+#
+# The canon block (#829) is here for the same reason one level out: it reaches the
+# model as prompt text, but it arrives through the `global_constraints` *argument*
+# rather than through `_build_prompt`'s source, so nothing else would guard its
+# wording. Stricter than the series guide, whose equivalent constraints line is
+# unguarded today — a pre-existing hole, not a precedent to copy.
+#
+# **The whole module, not its entry points.** Naming `build_character_canon_block`
+# here reproduced #826's exact defect one commit after fixing it: that function is a
+# dispatcher, the Korean labels live in `build_character_canon_entry`, and
+# `CANON_BLOCK_HEADER` is referenced by name rather than inlined — so an edit to the
+# block's actual wording left the hash unchanged and CI green. `getsource` on the
+# module covers the header, both builders, the line formatters and the
+# appearance deny-list, all of which change the rendered text. It also means a
+# comment or docstring edit there forces a version bump, which is the correct
+# direction to be wrong in and the same trade the frontend's `hashPromptModule`
+# already makes.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v3", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v5", model=MODEL_NAME, _render=_build_prompt,
+    _hash_extra=(
+        inspect.getsource(_build_animation_prompt),
+        inspect.getsource(_build_trailer_prompt),
+        inspect.getsource(_character_canon),
+    ),
 )
 ACTIVE_STORY_ADAPTATION_REASONING_PROMPT = PromptTemplate(
     id="story_adaptation_reasoning", version="v1", model=REASONING_MODEL_NAME, _render=_build_reasoning_prompt,

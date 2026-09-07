@@ -59,7 +59,9 @@ from app.prompts.story_adaptation import (
     _format_rag_context,
     build_story_adaptation_schema,
 )
+from app.prompts.character_canon import _build_canon_constraints_line
 from app.prompts.series_video_guide import _build_series_guide_constraints_line
+from app.workers.handlers.character_canon import select_canon_for_text
 from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.examples import query_examples
@@ -313,6 +315,28 @@ async def _load_series_video_guide(job_id: str, job: JobDocument) -> dict | None
     from app.workers.handlers.series_video_guide import load_series_video_guide
 
     return await load_series_video_guide(job.series_id, f"[STORY-ADAPTATION] Job {job_id}")
+
+
+async def _load_character_canon(job_id: str, job: JobDocument) -> dict | None:
+    """Read this series' character canon (#829, Gap 3 Step 3 injection half).
+
+    Same shape as `_load_series_video_guide` above and for the same reason
+    (#828 Finding C): the canon is loaded **in the worker from `series_id`**, not
+    passed in by the caller. Caller-supplied context silently degrades on every
+    path that is not the original UI call -- `qa_review.py:203` already passes
+    `location_entities=[]` on regeneration with the comment "not persisted on the
+    job doc -- best-effort regen". Canon that vanishes on a retry is worse than no
+    canon, because the failure is invisible.
+
+    Fail-open: `None` when the gate is off, `series_id` is absent, no masters
+    exist, or the read errors. `_build_canon_constraints_line` renders "" from an
+    empty selection, so the prompt is byte-identical to today.
+    """
+    from app.workers.handlers.character_canon import load_character_canon
+
+    return await load_character_canon(
+        job.series_id, job.project_id, f"[STORY-ADAPTATION] Job {job_id}"
+    )
 
 
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
@@ -753,6 +777,17 @@ async def process_story_adaptation(
     series_guide = await _load_series_video_guide(job_id, job)
     global_constraints_line += _build_series_guide_constraints_line(series_guide)
 
+    # Character canon (#829) — the frozen per-character facts this series has
+    # established, capped to the cast this part's text actually names. Appended
+    # immediately after the series guide so all three frozen constraints arrive as
+    # one block. Fail-open twice over: an absent canon and an empty selection both
+    # render "", leaving the prompt byte-identical to today.
+    canon = await _load_character_canon(job_id, job)
+    canon_entries = select_canon_for_text(
+        canon, source_text, f"[STORY-ADAPTATION] Job {job_id}"
+    )
+    global_constraints_line += _build_canon_constraints_line(canon_entries)
+
     base_prompt = _build_prompt(
         source_text=source_text,
         genre_hint=job.genre_hint or "",
@@ -998,9 +1033,13 @@ async def process_story_adaptation(
             )
             qa_items = qa_report.get("items", [])
             failed_items = [i["item"] for i in qa_items if i.get("status") == "fail"]
+            # Warns are logged separately because they do not move `overall_pass`
+            # (#830): a warn-only evaluator that nothing surfaces is dead weight, and
+            # this line is the only place a Stage 05 rubric result is observable.
+            warned_items = [i["item"] for i in qa_items if i.get("status") == "warn"]
             logger.info(
-                "[STORY-ADAPTATION] %s - QA harness: overall_pass=%s failed_items=%s",
-                job_id, qa_report.get("overall_pass"), failed_items,
+                "[STORY-ADAPTATION] %s - QA harness: overall_pass=%s failed_items=%s warned_items=%s",
+                job_id, qa_report.get("overall_pass"), failed_items, warned_items,
             )
 
             # Targeted per-unit reroll (#664). No-op while REROLL_RULES is empty

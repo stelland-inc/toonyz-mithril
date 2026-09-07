@@ -14,6 +14,7 @@ import TemplateImageModal from "./TemplateImageModal";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
 import { getSuggestedTemplates } from "./characterTemplates";
 import type { MasterCharacterDocument } from "../services/firestore/types";
+import { extractCanonicalIdToken } from "../services/firestore/characterMasters";
 
 // Status badge component for job statuses
 function JobStatusBadge({ status }: { status: PropJobStatus | null }) {
@@ -74,20 +75,65 @@ function matchBaseCharacter(variant: Prop, baseCharacters: Prop[]): Prop | undef
 }
 
 /**
- * The canonical sheet to send as a labelled IDENTITY ANCHOR for this character —
- * a variant's matched base character sheet. Sent in its own bucket so the model is
- * told it is the canonical appearance, instead of it riding in the prop reference
- * stack where the backend labels every image "reproduce the subject faithfully".
+ * The canonical sheet to send as a labelled IDENTITY ANCHOR for this character.
+ * Sent in its own bucket so the model is told it is the canonical appearance,
+ * instead of it riding in the prop reference stack where the backend labels
+ * every image "reproduce the subject faithfully".
  *
- * A character's OWN previous sheet is deliberately not used: regeneration is most
- * often how a bad sheet gets fixed, and anchoring to it would lock the defect in.
+ * Base characters never reach this — they adopt the series sheet directly
+ * (#837) instead of anchoring to it. This is the variant half (#838), and
+ * precedence matters:
+ *
+ * 1. **This variant's own promoted sheet wins** (#842). It is the same character
+ *    at the same age, already declared canonical for the series, so nothing is
+ *    more specific. Reached only on a forced regeneration: without `force` the
+ *    variant would have adopted this sheet outright and never generated.
+ * 2. **Local base next.** A base character present in this project shares this
+ *    episode's style pass, so it beats the series-wide base sheet.
+ * 3. **Series base sheet is the fallback** — the case that matters when a variant
+ *    appears without its base character in the same project (e.g. episode 2).
+ *    Without this, that yields `undefined` and the variant generates with no
+ *    identity anchor at all.
+ * 4. `undefined` when none is available.
+ *
+ * A character's own previous *local* sheet is still deliberately not used:
+ * regeneration is most often how a bad sheet gets fixed, and anchoring to it
+ * would lock the defect in. A promoted sheet is a different thing — series canon
+ * placed by an explicit human click (#443 invariant), frequently generated in
+ * another project entirely — so carrying it forward is the point, not a defect
+ * loop. To replace a bad promoted sheet, clear it on the master rather than
+ * force-regenerating against it.
  */
-function getIdentityAnchorUrl(prop: Prop, allProps: Prop[]): string | undefined {
+export function resolveIdentityAnchor(
+  prop: Prop,
+  allProps: Prop[],
+  seriesSheetUrl?: string,
+  variantSheetUrl?: string
+): string | undefined {
   if (prop.category !== "character" || !prop.isVariant) return undefined;
+  if (variantSheetUrl) return variantSheetUrl;
   const baseCharacters = allProps.filter(
     (p) => !p.isVariant && p.category === "character" && p.designSheetImageUrl
   );
-  return matchBaseCharacter(prop, baseCharacters)?.designSheetImageUrl;
+  const localAnchor = matchBaseCharacter(prop, baseCharacters)?.designSheetImageUrl;
+  return localAnchor || seriesSheetUrl || undefined;
+}
+
+/**
+ * This variant's own promoted sheet from the series master, or undefined —
+ * for a base character, a prop with no master link, or a name with no derivable
+ * canonical ID token. Exact-token match only (#842): a near miss falls through
+ * to the base-sheet anchor, never to another variant's face.
+ */
+export function resolveOwnVariantSheet(
+  prop: Prop,
+  masterCharacters?: MasterCharacterDocument[]
+): string | undefined {
+  if (!prop.isVariant || !prop.masterCharacterId) return undefined;
+  const token = extractCanonicalIdToken(prop.name);
+  if (!token) return undefined;
+  const master = masterCharacters?.find((m) => m.id === prop.masterCharacterId);
+  return master?.variantIdentitySheets?.[token]?.ref || undefined;
 }
 
 /**
@@ -203,6 +249,12 @@ interface PropListViewProps {
   onDeleteProp?: (propId: string) => void;
   masterCharacters?: MasterCharacterDocument[]; // Series-scoped character masters (#443), for linking
   onLinkMasterCharacter?: (propId: string, masterCharacterId: string) => void;
+  // Promote the current design sheet to the series master (#837 base, #842 variant own token).
+  onPromoteToSeriesMaster?: (propId: string) => void;
+  isPromoting?: Record<string, boolean>;
+  // Resolve+adopt a series identity sheet instead of generating. Returns true
+  // when adopted (generation should be skipped).
+  onTryResolveSeriesIdentitySheet?: (propId: string) => Promise<boolean>;
 }
 
 /**
@@ -275,6 +327,9 @@ export default function PropListView({
   onDeleteProp,
   masterCharacters,
   onLinkMasterCharacter,
+  onPromoteToSeriesMaster,
+  isPromoting,
+  onTryResolveSeriesIdentitySheet,
 }: PropListViewProps) {
   const { t } = useLanguage();
   const resolvedTitle = title ?? t("propdesigner_title");
@@ -350,6 +405,13 @@ export default function PropListView({
     });
   }, [suggestedStartingImages]);
 
+  // Declared before the job-update handler below, which reads it on every
+  // completion to check the prop still exists.
+  const propsRef = useRef(props);
+  useEffect(() => {
+    propsRef.current = props;
+  }, [props]);
+
   // Auto-apply each base character's design sheet to their name-matched variants
   useEffect(() => {
     const baseCharacters = props.filter(
@@ -408,13 +470,30 @@ export default function PropListView({
         onUpdateProp(update.propId, styleFields);
       }
 
-      // If completed, update the prop with the new image URL
-      if (update.status === "completed" && update.imageUrl) {
+      // If completed, update the prop with the new image URL — but only while the
+      // prop still exists.
+      //
+      // `usePropImageOrchestrator` carries none of the standard orchestrator
+      // guards (no initialSnapshotRef, no processedJobIdsRef), so Firestore's
+      // immediate initial snapshot replays the latest job of every prop on every
+      // mount, completed ones included. The job document outlives the prop —
+      // nothing deletes it — so for a prop the director deleted after generating
+      // it, the replayed completion ran `updatePropDesignSheetImage`, whose
+      // `setDoc(..., { merge: true })` *creates* a missing document. The deleted
+      // prop came back on the next stage load as a nameless ghost holding only
+      // the four fields that write touches, `pushedToAssets: true` among them, so
+      // it reappeared in the asset sidebar with no name and no master link.
+      //
+      // Read through the ref, not the `props` closure, which is stale here for
+      // exactly the reason the prompt below is also read from a ref.
+      const propStillExists = propsRef.current.some((p) => p.id === update.propId);
+      if (update.status === "completed" && update.imageUrl && propStillExists) {
         onUpdateProp(update.propId, {
           designSheetImageUrl: update.imageUrl,
           ...(update.headlessImageUrl ? { headlessSheetImageUrl: update.headlessImageUrl } : {}),
           isGenerating: false,
-          pushedToAssets: true
+          pushedToAssets: true,
+          identitySheetSource: "local"
         });
         // Persist image URL + the prompt that produced it on EVERY completion so it
         // survives page refresh. Use the exact submitted prompt (from the ref) rather
@@ -688,11 +767,6 @@ export default function PropListView({
     editablePromptsRef.current = editablePrompts;
   }, [editablePrompts]);
 
-  const propsRef = useRef(props);
-  useEffect(() => {
-    propsRef.current = props;
-  }, [props]);
-
   // In-flight KO->EN commits, keyed by prop id. Generation awaits the entry for
   // the prop it is about to submit.
   const pendingPromptCommitsRef = useRef<Map<string, Promise<void>>>(new Map());
@@ -825,7 +899,16 @@ export default function PropListView({
 
   // Handle generate button click - uses async orchestrator when projectId is available
   const handleGenerate = useCallback(
-    async (propId: string) => {
+    async (propId: string, options: { force?: boolean } = {}) => {
+      // A character linked to a series master with an already-promoted
+      // identity sheet — its own, if a variant (#842) — adopts that sheet
+      // instead of generating, unless `force` is set (explicit "regenerate
+      // anyway"), #837.
+      if (!options.force && onTryResolveSeriesIdentitySheet) {
+        const resolved = await onTryResolveSeriesIdentitySheet(propId);
+        if (resolved) return;
+      }
+
       // A Korean edit for this prop may still be round-tripping. Awaiting it is
       // what keeps the pre-edit prompt — or the Korean itself — from reaching
       // the provider.
@@ -841,7 +924,15 @@ export default function PropListView({
       const promptFromProp = prop.designSheetPrompt;
       let prompt = promptFromBox || promptFromProp || "";
       const wasIdentityBeforeUpgrade = isIdentitySheetPrompt(prompt);
-      const identityAnchorUrl = getIdentityAnchorUrl(prop, currentProps);
+      const seriesSheetUrl = prop.masterCharacterId
+        ? masterCharacters?.find((m) => m.id === prop.masterCharacterId)?.identitySheetRef || undefined
+        : undefined;
+      const identityAnchorUrl = resolveIdentityAnchor(
+        prop,
+        currentProps,
+        seriesSheetUrl,
+        resolveOwnVariantSheet(prop, masterCharacters)
+      );
       // Safety net: any character prompt that isn't already an identity sheet — a
       // legacy 3-view prompt, or a raw master-appearance seed on a linked character —
       // is upgraded to the #547 identity sheet at generate time, so existing/linked
@@ -902,8 +993,16 @@ export default function PropListView({
       const ownRefs = (prop.referenceImages || []).filter((r) => r !== identityAnchorUrl);
       const mergedRefs = [...ownRefs, ...startingRefs];
       const resolvedRefs = mergedRefs.length > 0 ? await resolveReferenceImages(mergedRefs) : [];
+      // An http(s) anchor is handed to the submit route verbatim — it already
+      // passes URLs straight through (`prop-design/orchestrator/submit/route.ts:132`),
+      // so converting it here buys nothing and costs everything: the fetch is
+      // cross-origin against CloudFront, which serves no `Access-Control-Allow-Origin`,
+      // so `resolveReferenceImages` caught the CORS failure, returned null, and the
+      // anchor was silently dropped from every generation.
       const resolvedIdentity = identityAnchorUrl
-        ? await resolveReferenceImages([identityAnchorUrl])
+        ? identityAnchorUrl.startsWith("http")
+          ? [identityAnchorUrl]
+          : await resolveReferenceImages([identityAnchorUrl])
         : [];
       console.log("[SHEETDBG] refs", {
         propId,
@@ -988,6 +1087,8 @@ export default function PropListView({
       isEasyMode,
       startingImages,
       resolveReferenceImages,
+      onTryResolveSeriesIdentitySheet,
+      masterCharacters,
     ]
   );
 
@@ -1003,8 +1104,28 @@ export default function PropListView({
     await Promise.all(Array.from(pendingPromptCommitsRef.current.values()));
 
     // Filter props that don't have images yet
-    const propsToGenerate = propsRef.current.filter((p) => !p.designSheetImageUrl && !p.designSheetImageBase64);
-    
+    const propsWithoutImages = propsRef.current.filter((p) => !p.designSheetImageUrl && !p.designSheetImageBase64);
+
+    // Characters linked to a series master with a promoted identity sheet —
+    // own token, for a variant (#842) — adopt that sheet and drop out of the
+    // batch, otherwise a fresh episode re-rolls a new face for every
+    // character the series has already fixed (#837). Runs before the batch is
+    // built, so no job is submitted for them.
+    const adoptedPropIds = new Set<string>();
+    if (onTryResolveSeriesIdentitySheet) {
+      const adoptions = await Promise.all(
+        propsWithoutImages.map(async (p) => ({
+          propId: p.id,
+          adopted: await onTryResolveSeriesIdentitySheet(p.id),
+        }))
+      );
+      adoptions.forEach(({ propId, adopted }) => {
+        if (adopted) adoptedPropIds.add(propId);
+      });
+    }
+
+    const propsToGenerate = propsWithoutImages.filter((p) => !adoptedPropIds.has(p.id));
+
     if (propsToGenerate.length === 0) {
       return;
     }
@@ -1027,12 +1148,23 @@ export default function PropListView({
           const startingRefs = (isEasyMode && isCharacterProp) ? (startingImages[prop.id] || []) : [];
           // Identity anchor goes in its own bucket; own refs first (init[0]
           // composition anchor), mannequin pose scaffold last.
-          const identityAnchorUrl = getIdentityAnchorUrl(prop, propsRef.current);
+          const seriesSheetUrl = prop.masterCharacterId
+            ? masterCharacters?.find((m) => m.id === prop.masterCharacterId)?.identitySheetRef || undefined
+            : undefined;
+          const identityAnchorUrl = resolveIdentityAnchor(
+            prop,
+            propsRef.current,
+            seriesSheetUrl,
+            resolveOwnVariantSheet(prop, masterCharacters)
+          );
           const ownRefs = (prop.referenceImages || []).filter((r) => r !== identityAnchorUrl);
           const mergedRefs = [...ownRefs, ...startingRefs];
           const resolvedRefs = mergedRefs.length > 0 ? await resolveReferenceImages(mergedRefs) : [];
+          // Same CORS-avoiding passthrough as the single-generate path above.
           const resolvedIdentity = identityAnchorUrl
-            ? await resolveReferenceImages([identityAnchorUrl])
+            ? identityAnchorUrl.startsWith("http")
+              ? [identityAnchorUrl]
+              : await resolveReferenceImages([identityAnchorUrl])
             : [];
           return {
             propId: prop.id,
@@ -1083,6 +1215,8 @@ export default function PropListView({
     isEasyMode,
     startingImages,
     resolveReferenceImages,
+    onTryResolveSeriesIdentitySheet,
+    masterCharacters,
   ]);
 
   // Handle retry for failed jobs
@@ -1352,6 +1486,21 @@ export default function PropListView({
                     <img src={imageUrl} alt={prop.name} className="w-full h-full object-contain block" />
                   ) : null}
 
+                  {/* Series/local badge (#837 base, #842 variant own-token adoption) — any prop linked to a master */}
+                  {prop.masterCharacterId && prop.designSheetImageUrl && (
+                    <span
+                      className={`absolute top-2 left-2 px-2 py-0.5 text-[10px] font-medium rounded ${
+                        prop.identitySheetSource === "series"
+                          ? "bg-green-600/90 text-white"
+                          : "bg-gray-600/90 text-white"
+                      }`}
+                    >
+                      {prop.identitySheetSource === "series"
+                        ? t("charsheet_badge_series")
+                        : t("charsheet_badge_local")}
+                    </span>
+                  )}
+
                   {/* Which sheet variant is on screen. Only rendered when the head-crop pass
                       actually produced one, so ordinary sheets are unchanged. */}
                   {prop.headlessSheetImageUrl && imageUrl && (
@@ -1391,7 +1540,10 @@ export default function PropListView({
                     </button>
                   ) : (
                     <button
-                      onClick={(e) => { e.stopPropagation(); handleGenerate(prop.id); }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleGenerate(prop.id, { force: prop.identitySheetSource === "series" });
+                      }}
                       disabled={isAnyLoading}
                       className={`absolute px-8 py-2.5 text-white text-sm font-bold rounded-full transition-colors disabled:bg-gray-700 disabled:cursor-not-allowed ${
                         imageUrl ? "bottom-3" : ""
@@ -1713,6 +1865,29 @@ export default function PropListView({
                           );
                         })()}
 
+                        {/* Promote current sheet to series master (#837 base, #842 variant own
+                            token) — explicit, human-triggered only, never automatic (#443
+                            invariant). A variant needs a derivable canonical ID token; a
+                            hand-added prop with no token neither promotes nor adopts. */}
+                        {prop.masterCharacterId &&
+                          (!prop.isVariant || !!extractCanonicalIdToken(prop.name)) &&
+                          prop.designSheetImageUrl &&
+                          prop.identitySheetSource !== "series" &&
+                          onPromoteToSeriesMaster && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onPromoteToSeriesMaster(prop.id);
+                              }}
+                              disabled={isPromoting?.[prop.id]}
+                              className="px-2 py-1 bg-green-700 hover:bg-green-600 disabled:opacity-50 text-white text-[10px] font-bold rounded"
+                            >
+                              {isPromoting?.[prop.id]
+                                ? t("charsheet_promoting")
+                                : t("charsheet_promote_to_series")}
+                            </button>
+                          )}
+
                         {/* Starting References — selected mannequin templates (Easy Mode only) */}
                         {isEasyMode && (startingImages[prop.id]?.length ?? 0) > 0 && (
                           <div className="flex items-center gap-2 flex-wrap">
@@ -1926,7 +2101,11 @@ export default function PropListView({
           activePropId && setEditablePrompts((prev) => ({ ...prev, [activePropId]: value }))
         }
         onGenerate={() => {
-          if (activePropId) handleGenerate(activePropId);
+          // Generating from this dialog is an explicit authoring action on the
+          // prompt and the template images, so it always generates locally —
+          // adopting the series sheet here would silently discard the edit
+          // the user just made (#837).
+          if (activePropId) handleGenerate(activePropId, { force: true });
         }}
         isGenerating={Boolean(
           activeProp &&
