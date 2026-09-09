@@ -248,6 +248,8 @@ interface GenerateStoryboardParams {
   adaptationVersion?: 'v2';
   characterAppearances?: Record<string, string>;
   styleHint?: string;  // directing-style storyboard cue (e.g. "In the Mood for Love (16:9)")
+  // #861: per-job override of the deploy-wide STORYBOARD_LLM_PROVIDER default.
+  llmProvider?: "gemini" | "openai" | "anthropic";
 }
 
 // Types for shared state
@@ -1400,6 +1402,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           characterAppearances: params.characterAppearances ?? null,
           // API key
           apiKey: customApiKey,
+          llmProvider: params.llmProvider,
         }),
       });
 

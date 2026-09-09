@@ -1767,6 +1767,12 @@ story_adaptation_custom_instructions_placeholder,각색 모델에 전달할 추�
 story_adaptation_evaluation,평가,,Evaluation
 story_adaptation_skip_rag,데이터셋 컨텍스트 미사용,,No dataset context
 story_adaptation_skip_rag_hint,(A/B 평가 — 예시 주입을 비활성화합니다),,(A/B evaluation — disables example injection)
+llm_provider_label,LLM 제공자,,LLM Provider
+llm_provider_hint,(선택 — 배포 기본값을 재정의합니다),,(optional — overrides the deploy default)
+llm_provider_default,기본값,,Default
+llm_provider_gemini,Gemini,,Gemini
+llm_provider_openai,OpenAI,,OpenAI
+llm_provider_anthropic,Anthropic,,Anthropic
 story_adaptation_cancel,생성 취소,,Cancel Generation
 story_adaptation_generate_script,스토리 각색 생성,,Generate Adaptation
 story_adaptation_regenerate_adaptation,스토리 각색 재생성,,Regenerate Adaptation

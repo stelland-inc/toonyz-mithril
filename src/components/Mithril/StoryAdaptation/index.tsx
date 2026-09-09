@@ -116,6 +116,8 @@ export default function StoryAdaptation() {
   const [genreHint, setGenreHint] = useState("");
   const [customInstruction, setCustomInstruction] = useState("");
   const [skipRag, setSkipRag] = useState(false);
+  // #861: per-job LLM provider override. Empty string means "use the deploy default".
+  const [llmProvider, setLlmProvider] = useState<"" | "gemini" | "openai" | "anthropic">("");
 
   // 생성 구성 (#594). Both controls are shared with the Storyboard stage that
   // consumes them — 총 컷 갯수 through PipelineSettings, the directing style
@@ -396,6 +398,7 @@ export default function StoryAdaptation() {
       adaptationMode,
       skipRag,
       projectType,
+      llmProvider: llmProvider || undefined,
     });
 
     if (!response.success) {
@@ -420,6 +423,7 @@ export default function StoryAdaptation() {
     customInstruction,
     adaptationMode,
     skipRag,
+    llmProvider,
     setPipelineSettings,
     setStoryAdaptationGenerating,
     submitJob,
@@ -866,6 +870,11 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
       adaptationVersion: isV2 ? 'v2' : undefined,
       characterAppearances,
       styleHint,
+      // #861: this screen's picker drives both stages — the adaptation job above
+      // and this chained storyboard job. The Storyboard stage is visibility:'tool'
+      // (projectTypes.ts), so this is the only reachable place to pick a provider
+      // for a storyboard run.
+      llmProvider: llmProvider || undefined,
     }, selectedPartIndex);
 
     toast({
@@ -883,6 +892,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
     customInstruction,
     totalCutCount,
     skipRag,
+    llmProvider,
     startStoryboardGeneration,
     toast,
     t,
@@ -1148,6 +1158,26 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                         </span>
                       </span>
                     </label>
+                  </div>
+
+                  <div>
+                    <label className="block mb-1.5 text-sm font-medium text-gray-700 dark:text-gray-300">
+                      {t("llm_provider_label")}{" "}
+                      <span className="text-xs font-normal text-gray-400 dark:text-gray-500">
+                        {t("llm_provider_hint")}
+                      </span>
+                    </label>
+                    <select
+                      value={llmProvider}
+                      onChange={(e) => setLlmProvider(e.target.value as typeof llmProvider)}
+                      disabled={isGenerating}
+                      className="w-40 rounded-lg border border-gray-300 bg-white p-2 text-sm text-gray-900 focus:border-[#619CD1] focus:outline-none focus:ring-[#619CD1] dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
+                    >
+                      <option value="">{t("llm_provider_default")}</option>
+                      <option value="gemini">{t("llm_provider_gemini")}</option>
+                      <option value="openai">{t("llm_provider_openai")}</option>
+                      <option value="anthropic">{t("llm_provider_anthropic")}</option>
+                    </select>
                   </div>
                 </div>
               </CollapsibleBar>
