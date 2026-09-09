@@ -21,7 +21,9 @@ google-genai>=1.0.0
 openai>=1.40.0
 
 # Anthropic (non-Gemini text LLM provider)
-anthropic>=0.40.0
+# Pinned below 1.0: the 1.x major carries breaking changes (httpx2, Python >=3.10,
+# removed deprecated parameters). Bump deliberately, not via a clean rebuild.
+anthropic>=0.40.0,<1.0.0
 
 # Google Cloud Monitoring
 google-cloud-monitoring>=2.21.0
