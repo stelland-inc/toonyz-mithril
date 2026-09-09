@@ -1509,6 +1509,9 @@ class StoryAdaptationResult(CamelCompatModel):
     episode_goal: str | None = None
     emotion_curve: str | None = None
     episode_video_script: dict | None = None
+    # Which LLM produced this result (#865). Optional: absent on legacy docs.
+    llm_provider: str | None = None
+    llm_model: str | None = None
 
 
 class StoryAdaptationJobStatusResponse(BaseModel):

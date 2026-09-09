@@ -574,6 +574,11 @@ export interface StoryAdaptationDocument {
    * `sourceSplitJobId` alone cannot.
    */
   sourceSplitGeneratedAt?: Timestamp;
+  /** Which LLM produced this adaptation (#865). Frozen: seeded when a generation job
+   *  seeds the original, carried forward across director edits, absent on JSON import
+   *  and on documents predating this field. */
+  llmProvider?: 'gemini' | 'openai' | 'anthropic';
+  llmModel?: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
   jobId?: string;
@@ -1159,6 +1164,10 @@ export interface StoryboardDocument {
   jobId?: string | null;
   characterIdSummary?: Array<{ characterId: string; description: string }>;
   genre?: string;
+  /** Which LLM produced this storyboard (#865). Doc-level provenance, mirrors
+   *  StoryAdaptationDocument.llmProvider/llmModel. */
+  llmProvider?: 'gemini' | 'openai' | 'anthropic';
+  llmModel?: string;
 }
 
 export interface StoryboardPartDocument {
@@ -1167,6 +1176,13 @@ export interface StoryboardPartDocument {
   jobId?: string | null;
   characterIdSummary?: Array<{ characterId: string; description: string }>;
   genre?: string;
+  /** Which LLM produced this part's storyboard (#865). Lives here rather than only on
+   *  `StoryboardDocument`: the per-part doc is the primary storage, while the
+   *  project-level one is a single shared doc that every part's generation merges into —
+   *  so generating part 1 on Gemini and part 2 on OpenAI leaves the doc-level label
+   *  describing only whichever ran last. Absent on parts generated before this field. */
+  llmProvider?: 'gemini' | 'openai' | 'anthropic';
+  llmModel?: string;
 }
 
 export interface VoicePromptDocument {

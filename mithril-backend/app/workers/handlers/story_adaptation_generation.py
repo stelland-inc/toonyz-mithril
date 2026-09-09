@@ -826,6 +826,11 @@ async def process_story_adaptation(
         settings.story_adaptation_open_question_fields_enabled
     )
 
+    resolved_provider_id, model = resolve_stage_llm(
+        "story_adaptation", settings.story_adaptation_llm_provider,
+        settings.story_adaptation_llm_model, getattr(job, "llm_provider", None),
+    )
+
     async def _generate_adaptation(prompt: str) -> dict:
         """Single generate+parse with the existing exception-retry behavior for transient
         errors. Returns the camelCase result dict, or raises on non-retryable / exhausted retries."""
@@ -833,10 +838,6 @@ async def process_story_adaptation(
         last_exc: Exception | None = None
         for attempt in range(max_retries):
             try:
-                resolved_provider_id, model = resolve_stage_llm(
-                    "story_adaptation", settings.story_adaptation_llm_provider,
-                    settings.story_adaptation_llm_model, getattr(job, "llm_provider", None),
-                )
                 provider = get_llm_provider(resolved_provider_id)
                 # max_retries=1: this handler owns the surrounding retry loop.
                 raw_data, _u = await provider.generate_structured(
@@ -947,6 +948,11 @@ async def process_story_adaptation(
 
         # Use the best result seen across gate passes (highest reorder/visualize share).
         result = best_result if best_result is not None else result
+
+        # #865: stamp the provider/model that actually produced this result — frozen
+        # provenance, not user-editable, not backfilled.
+        result["llmProvider"] = resolved_provider_id
+        result["llmModel"] = model
 
         # Pass 1 (Reasoning) — spec docs/story-reasoning-schema-spec.md §5. Runs against the
         # final scenes so reasoning stays index-aligned with what's persisted. Fail-open:
@@ -1146,6 +1152,8 @@ async def process_story_adaptation(
                 "ragSkipped": result["ragSkipped"],
                 "directionValidation": result.get("directionValidation", []),
                 "jobId": job_id,
+                "llmProvider": result.get("llmProvider"),
+                "llmModel": result.get("llmModel"),
                 "updatedAt": SERVER_TIMESTAMP,
             }
             # createdAt is write-once: only stamp it when the doc doesn't exist yet,

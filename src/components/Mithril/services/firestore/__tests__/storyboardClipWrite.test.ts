@@ -19,7 +19,7 @@ vi.mock('firebase/firestore', () => ({
 
 vi.mock('@/lib/firestore', () => ({ db: {} }));
 
-import { saveClip, savePartClip, saveScene, savePartScene } from '../storyboard';
+import { saveClip, savePartClip, savePartMeta, saveScene, savePartScene } from '../storyboard';
 import type { SaveClipInput, SaveSceneInput } from '../types';
 
 /** Only the fields `SaveClipInput` marks required. Everything else is optional, which is
@@ -177,5 +177,44 @@ describe('saveClip', () => {
   it('keeps an explicitly supplied partIndex', async () => {
     await saveClip('p1', 0, 0, input({ partIndex: 2 }));
     expect(written().partIndex).toBe(2);
+  });
+});
+
+describe('savePartMeta — LLM provenance (#865)', () => {
+  /** The parent part doc is stubbed out first, the meta doc written second. */
+  function writtenMeta() {
+    return mockSetDoc.mock.calls[1][1] as Record<string, unknown>;
+  }
+
+  it('records the provider and model that produced the part', async () => {
+    await savePartMeta('p1', 1, {
+      partIndex: 1,
+      llmProvider: 'openai',
+      llmModel: 'gpt-5.6-terra',
+    });
+
+    expect(writtenMeta()).toMatchObject({
+      llmProvider: 'openai',
+      llmModel: 'gpt-5.6-terra',
+    });
+  });
+
+  it('writes the stamp to the per-part doc, not the shared project-level one', async () => {
+    await savePartMeta('p1', 2, { partIndex: 2, llmProvider: 'gemini' });
+
+    // The project-level `storyboard/data` doc is merged into by every part's generation,
+    // so a label written there describes only whichever part ran last. Generating part 1
+    // on Gemini and part 2 on OpenAI has to leave two distinguishable stamps.
+    expect(mockSetDoc.mock.calls[1][0].path).toContain('parts/part_2');
+  });
+
+  it('leaves the fields absent when the job reported no provenance', async () => {
+    await savePartMeta('p1', 0, { partIndex: 0, genre: 'romance' });
+
+    // Firestore rejects a literal `undefined`, and `savePartMeta` merges — an absent
+    // provider must not erase a stamp an earlier write already put on the part.
+    const meta = writtenMeta();
+    expect('llmProvider' in meta).toBe(false);
+    expect('llmModel' in meta).toBe(false);
   });
 });

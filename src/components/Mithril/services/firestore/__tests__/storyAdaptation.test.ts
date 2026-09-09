@@ -681,3 +681,75 @@ describe('saveStoryAdaptation — director sign-off (#733)', () => {
     expect(writtenPartDoc().reviewedJobId).toBeUndefined();
   });
 });
+
+describe('saveStoryAdaptation — LLM provenance (#865)', () => {
+  const llm = { llmProvider: 'openai' as const, llmModel: 'gpt-5.6-terra' };
+
+  it('stamps the provider and model a new generation reports', async () => {
+    existingDoc(null);
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-a', ...llm }));
+
+    expect(writtenPartDoc()).toMatchObject(llm);
+  });
+
+  it('carries the stamp across a director edit of the same draft', async () => {
+    existingDoc({ originalJobId: 'job-a', jobId: 'job-a', ...llm });
+
+    // The edit handlers hand-list the fields they pass and none of them passes these two,
+    // so without the carry-forward a `setDoc` without merge un-labels the result on the
+    // first edit — the same trap that dropped `targetDurationSeconds` (#736).
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-a' }));
+
+    expect(writtenPartDoc()).toMatchObject(llm);
+  });
+
+  it('re-stamps rather than carrying when a different job generates the part', async () => {
+    existingDoc({ originalJobId: 'job-a', jobId: 'job-a', ...llm });
+
+    await saveStoryAdaptation(
+      'p1',
+      saveInput({ jobId: 'job-b', llmProvider: 'gemini', llmModel: 'gemini-2.5-pro' })
+    );
+
+    const written = writtenPartDoc();
+    expect(written.llmProvider).toBe('gemini');
+    expect(written.llmModel).toBe('gemini-2.5-pro');
+  });
+
+  it('drops a stale stamp when a new job reports no provider', async () => {
+    existingDoc({ originalJobId: 'job-a', jobId: 'job-a', ...llm });
+
+    // The field is deliberately absent from `CARRY_ALWAYS`: a regen whose result carries
+    // no provenance must leave the document unlabelled, never inherit the previous
+    // draft's model. A wrong label is worse than none — the whole point of the field is
+    // to make an OpenAI part distinguishable from a Gemini one.
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-b' }));
+
+    const written = writtenPartDoc();
+    expect(written.llmProvider).toBeUndefined();
+    expect(written.llmModel).toBeUndefined();
+  });
+
+  it('claims nothing on a JSON import, which has no LLM behind it', async () => {
+    existingDoc({ originalJobId: 'job-a', jobId: 'job-a', ...llm });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: undefined }));
+
+    const written = writtenPartDoc();
+    expect(written.llmProvider).toBeUndefined();
+    expect(written.llmModel).toBeUndefined();
+  });
+
+  it('writes nothing for a document generated before the field existed', async () => {
+    existingDoc(null);
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-a' }));
+
+    // Firestore rejects a literal `undefined`, so an absent provenance must be an absent
+    // key rather than an explicit one.
+    const written = writtenPartDoc();
+    expect('llmProvider' in written).toBe(false);
+    expect('llmModel' in written).toBe(false);
+  });
+});

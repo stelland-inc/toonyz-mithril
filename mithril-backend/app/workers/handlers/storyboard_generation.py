@@ -1815,6 +1815,11 @@ async def process_storyboard(
         # it is QA-harness-only bookkeeping, not part of the canonical storyboard schema.
         exact_clip_count_for_qa = result.pop("_exactClipCount", None)
 
+        # #865: stamp the provider/model that actually produced this storyboard — frozen
+        # provenance, not user-editable, not backfilled.
+        result["llmProvider"] = resolved_provider_id
+        result["llmModel"] = resolved_model
+
         # Save to project's storyboard document
         logger.debug(f"[STORYBOARD] {job_id} - Updating storyboard document in project")
         await _save_storyboard(
@@ -2739,4 +2744,6 @@ async def _save_storyboard(
         genre=result.get("genre", ""),
         job_id=job_id,
         glossary_version=glossary_version,
+        llm_provider=result.get("llmProvider"),
+        llm_model=result.get("llmModel"),
     )

@@ -183,6 +183,10 @@ export interface JobQueueDocument {
       reason: string;
       output_cuts: string[];
     }>;
+    // Which LLM produced this storyboard (#865). Stamped by the handler on the result,
+    // then persisted per part by `useStoryboardSubscription`.
+    llmProvider?: 'gemini' | 'openai' | 'anthropic';
+    llmModel?: string;
   };
   // I2V Storyboard-specific fields
   panel_urls?: string[];
@@ -246,6 +250,8 @@ export interface JobQueueDocument {
     ragReferences?: RagReference[];
     ragSkipped?: boolean;
     directionValidation?: Array<{ ruleId: string; severity: 'HARD' | 'WARNING' | 'INFO'; message: string; sceneIndex: number }>;
+    llmProvider?: 'gemini' | 'openai' | 'anthropic';
+    llmModel?: string;
   };
   // When false, this is a throwaway comparison run (without-RAG-context A/B side);
   // the canonical orchestrator must ignore it so it never persists as the result.
@@ -1782,6 +1788,9 @@ export interface StoryboardJobUpdate {
   adaptation_log?: Array<{ id: string; original: string; action: string; reason: string; output_cuts: string[] }>;
   sceneCount?: number;
   clipCount?: number;
+  /** Which LLM produced this storyboard (#865). */
+  llmProvider?: 'gemini' | 'openai' | 'anthropic';
+  llmModel?: string;
   // Error info
   error?: string;
   errorCode?: string;
@@ -1893,6 +1902,8 @@ export function mapStoryboardJobToUpdate(job: JobQueueDocument): StoryboardJobUp
     adaptation_log: result?.adaptation_log,
     sceneCount: result?.scenes?.length,
     clipCount,
+    llmProvider: result?.llmProvider,
+    llmModel: result?.llmModel,
     error: job.error_message,
     errorCode: job.error_code,
     validationStage: job.validation_stage,
@@ -2400,6 +2411,9 @@ export interface StoryAdaptationJobUpdate {
     targetDurationSeconds?: number | null;
     totalDurationSeconds?: number | null;
     budgetOvershoot?: number | null;
+    /** Which LLM produced this adaptation (#865). */
+    llmProvider?: 'gemini' | 'openai' | 'anthropic';
+    llmModel?: string;
   };
   error?: string;
 }

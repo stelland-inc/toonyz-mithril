@@ -164,6 +164,11 @@ export function useStoryboardSubscription({
                 partIndex: partIdx,
                 characterIdSummary: normalizedCharacterIdSummary,
                 genre: normalizedGenre,
+                // #865: the per-part doc is the primary storage, so the LLM provenance
+                // has to land here — the project-level `storyboard/data` doc the backend
+                // stamps is shared by every part and describes only the last generation.
+                llmProvider: update.llmProvider,
+                llmModel: update.llmModel,
               });
               await savePartVoicePrompts(currentProjectId, partIdx, normalizedVoicePrompts);
 
