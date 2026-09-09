@@ -106,6 +106,16 @@ export interface PipelineSettings {
    * as `ProjectMetadata.styleId`, where ImageGen and VideoGen already read it.
    */
   totalCutCount?: number;
+
+  /**
+   * #861 — per-project LLM provider override for the Story Adaptation and
+   * Storyboard jobs. Empty string (not `undefined`) means "use the deploy-wide
+   * *_LLM_PROVIDER default": savePipelineSettings merge-writes the patch as-is
+   * and the Firestore instance has no ignoreUndefinedProperties, so an undefined
+   * value would throw. The model is not selectable — the backend picks a fixed
+   * preset per provider/stage (app/core/llm_stage_selection.py).
+   */
+  llmProvider?: '' | 'gemini' | 'openai' | 'anthropic';
 }
 
 export interface ChapterDocument {
