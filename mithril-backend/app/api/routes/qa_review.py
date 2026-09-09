@@ -202,6 +202,8 @@ async def regenerate(
                 adaptation_mode=job.story_adaptation_mode or "animation",
                 location_entities=[],  # not persisted on the job doc — best-effort regen
                 skip_rag=job.skip_rag or False,
+                # Keep the original job's provider so the rerun is comparable (#860)
+                llm_provider=job.llm_provider,
                 persist_result=False,  # never silently overwrite production output (#566 unbuilt)
             )
             new_job = await service.create_story_adaptation_job(submit_request, user.uid)

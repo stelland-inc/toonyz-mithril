@@ -1007,6 +1007,7 @@ class JobQueueService:
             correlation_id=request.correlation_id or current_correlation_id(),
             prompt_engine_version=STORYBOARD_PROMPT_ENGINE_VERSION,
             character_appearances=request.character_appearances,
+            llm_provider=request.llm_provider,
         )
 
         # Store in Firestore
@@ -1873,6 +1874,7 @@ class JobQueueService:
             cliffhanger_sentence=request.cliffhanger_sentence,
             series_id=request.series_id,
             project_type=request.project_type,
+            llm_provider=request.llm_provider,
             max_retries=3,
             correlation_id=current_correlation_id(),
         )
