@@ -53,6 +53,22 @@ def _resolve_api_key() -> str:
     return key
 
 
+# Model families that reject a non-default ``temperature`` with a 400
+# ("Only the default (1) value is supported") — the reasoning tiers. Verified
+# against gpt-5.5 and gpt-5.6-luna; the o-series behaves the same way.
+_NO_TEMPERATURE_PREFIXES = ("gpt-5", "gpt-6", "o1", "o3", "o4")
+
+
+def _supports_temperature(model: str) -> bool:
+    """Whether ``model`` accepts a caller-supplied temperature.
+
+    ``gpt-5-chat-latest`` and friends are non-reasoning variants that do accept it,
+    but they are not used as stage presets, so the prefix test stays conservative:
+    when in doubt we omit the parameter and take the provider default.
+    """
+    return not model.startswith(_NO_TEMPERATURE_PREFIXES)
+
+
 def _is_transient_openai_error(message: str) -> bool:
     normalized = message.lower()
     return any(
@@ -94,10 +110,16 @@ class OpenAILLMProvider(LLMProvider):
         messages.append({"role": "user", "content": prompt})
 
         kwargs: dict[str, Any] = {"model": model, "messages": messages}
-        if temperature is not None:
+        if temperature is not None and _supports_temperature(model):
             kwargs["temperature"] = temperature
+        elif temperature is not None:
+            logger.debug(
+                f"[openai] dropping temperature={temperature} — {model} only accepts the default"
+            )
         if max_output_tokens is not None:
-            kwargs["max_tokens"] = max_output_tokens
+            # `max_tokens` is deprecated in the OpenAI SDK and rejected by reasoning
+            # models; `max_completion_tokens` is accepted by every current chat model.
+            kwargs["max_completion_tokens"] = max_output_tokens
         if response_format is not None:
             kwargs["response_format"] = response_format
 

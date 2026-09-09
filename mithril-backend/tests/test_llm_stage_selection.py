@@ -26,13 +26,13 @@ class TestResolveStageLlm:
     @pytest.mark.parametrize(
         "stage,provider,expected_model",
         [
-            ("story_adaptation", "openai", "gpt-4.1"),
+            ("story_adaptation", "openai", "gpt-5.6-terra"),
             ("story_adaptation", "anthropic", "claude-sonnet-5"),
-            ("story_adaptation_reasoning", "openai", "gpt-4.1-mini"),
+            ("story_adaptation_reasoning", "openai", "gpt-5.6-luna"),
             ("story_adaptation_reasoning", "anthropic", "claude-haiku-4-5"),
-            ("storyboard", "openai", "gpt-4.1"),
+            ("storyboard", "openai", "gpt-5.6-terra"),
             ("storyboard", "anthropic", "claude-sonnet-5"),
-            ("storyboard_derive", "openai", "gpt-4.1-mini"),
+            ("storyboard_derive", "openai", "gpt-5.6-luna"),
             ("storyboard_derive", "anthropic", "claude-haiku-4-5"),
         ],
     )
@@ -68,6 +68,8 @@ class TestResolveMaxOutputTokens:
         [
             ("gpt-4.1", 32768),
             ("gpt-4.1-mini", 32768),
+            ("gpt-5.6-terra", 128000),
+            ("gpt-5.6-luna", 128000),
             ("claude-haiku-4-5", 64000),
             ("claude-sonnet-5", 128000),
         ],
@@ -88,7 +90,7 @@ class TestResolveMaxOutputTokens:
         # 65536 is what the storyboard paths ask for; every preset must come back
         # with a value its provider actually accepts, never the raw request.
         for model, cap in (
-            ("gpt-4.1", 32768), ("gpt-4.1-mini", 32768),
+            ("gpt-5.6-terra", 128000), ("gpt-5.6-luna", 128000),
             ("claude-sonnet-5", 128000), ("claude-haiku-4-5", 64000),
         ):
             assert resolve_max_output_tokens(model, 65536) <= cap

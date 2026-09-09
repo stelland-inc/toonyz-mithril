@@ -81,6 +81,8 @@ TOKEN_PRICING: dict[str, tuple[float, float]] = {
     # Per-job llm_provider override presets (app/core/llm_stage_selection.py, #859)
     "gpt-4.1": (2.00, 8.00),  # verified against OpenAI pricing
     "gpt-4.1-mini": (0.40, 1.60),  # verified against OpenAI pricing
+    "gpt-5.6-terra": (2.00, 12.00),  # verified against OpenAI pricing
+    "gpt-5.6-luna": (0.20, 1.20),  # verified against OpenAI pricing
     "claude-sonnet-5": (2.00, 10.00),
     "claude-haiku-4-5": (1.00, 5.00),
     # Not an override preset: the gate-4 judge (config.judge_gate4_model_b_model)

@@ -13,22 +13,22 @@ SUPPORTED_LLM_PROVIDERS: frozenset[str] = frozenset({"gemini", "openai", "anthro
 _STAGE_PROVIDER_MODELS: dict[str, dict[str, str]] = {
     "story_adaptation": {
         "gemini": "gemini-2.5-pro",
-        "openai": "gpt-4.1",
+        "openai": "gpt-5.6-terra",
         "anthropic": "claude-sonnet-5",
     },
     "story_adaptation_reasoning": {
         "gemini": "gemini-2.5-flash",
-        "openai": "gpt-4.1-mini",
+        "openai": "gpt-5.6-luna",
         "anthropic": "claude-haiku-4-5",
     },
     "storyboard": {
         "gemini": "gemini-2.5-pro",
-        "openai": "gpt-4.1",
+        "openai": "gpt-5.6-terra",
         "anthropic": "claude-sonnet-5",
     },
     "storyboard_derive": {
         "gemini": "gemini-2.5-flash",
-        "openai": "gpt-4.1-mini",
+        "openai": "gpt-5.6-luna",
         "anthropic": "claude-haiku-4-5",
     },
 }
@@ -62,6 +62,10 @@ def resolve_stage_llm(
 _MODEL_MAX_OUTPUT_TOKENS: dict[str, int] = {
     "gpt-4.1": 32768,
     "gpt-4.1-mini": 32768,
+    # Published ceilings (developers.openai.com model pages): both 5.6 tiers are
+    # 1,050,000 context / 128,000 max output, so the 65536 request passes through.
+    "gpt-5.6-terra": 128000,
+    "gpt-5.6-luna": 128000,
     "claude-sonnet-5": 128000,
     "claude-haiku-4-5": 64000,
 }
