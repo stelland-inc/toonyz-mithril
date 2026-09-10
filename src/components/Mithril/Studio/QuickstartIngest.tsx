@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Loader2, AlertTriangle, ArrowLeft, CheckCircle2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft } from "lucide-react";
+import { ThinkingOrb } from "thinking-orbs";
 import { CostProvider } from "../CostContext";
 import { StageSidebarProvider } from "../StageSidebarContext";
 import { MithrilProvider, useMithril } from "../MithrilContext";
@@ -18,6 +19,7 @@ import { useGuidedStoryboard } from "./hooks/useGuidedStoryboard";
 import { useGuidedPropBgDesign } from "./hooks/useGuidedPropBgDesign";
 import { useGuidedFrames } from "./hooks/useGuidedFrames";
 import { GUIDED_STYLE_ORDER } from "./styleConfig";
+import PipelineProgress from "./PipelineProgress";
 
 /**
  * Headless bridge for the homepage / "New Project → Trailer" quick-start flow:
@@ -123,6 +125,7 @@ function QuickstartIngestContent() {
 
   // ── Chat-style adaptation approval (question → revise loop) ──────────────
   const [approvalStep, setApprovalStep] = useState<"question" | "revising">("question");
+  const [summaryExpanded, setSummaryExpanded] = useState(true);
   const [feedbackText, setFeedbackText] = useState("");
   // The staged text (written before navigating here) can legitimately be gone —
   // a different tab, a cleared session, or a quota guard refusing to write it.
@@ -463,41 +466,65 @@ function QuickstartIngestContent() {
           </>
         ) : adaptationAwaitingNext ? (
           <div className="w-full text-left">
+            <style>{`
+              @keyframes qc-pop-in { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
+              @keyframes qc-fade-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+            `}</style>
             <div className="rounded-2xl border border-white/[0.14] bg-[#0E0E0E]/90 backdrop-blur-xl overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.55)]">
-              <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.08]">
-                <div className="w-6 h-6 rounded-full bg-[#619CD1]/15 flex items-center justify-center flex-shrink-0">
-                  <CheckCircle2 className="text-[#619CD1]" size={13} />
+              <button
+                type="button"
+                aria-expanded={summaryExpanded}
+                onClick={() => setSummaryExpanded((v) => !v)}
+                className="w-full flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.08] text-left"
+              >
+                <div
+                  className="w-6 h-6 rounded-full bg-[#619CD1]/15 flex items-center justify-center flex-shrink-0 overflow-hidden"
+                  style={{ animation: "qc-pop-in 300ms cubic-bezier(0.23,1,0.32,1) both" }}
+                >
+                  <ThinkingOrb state="breathing" size={20} theme="dark" />
                 </div>
-                <span className="text-[14px] font-semibold text-white">Mithril</span>
-              </div>
-              <div className="px-5 py-4 flex flex-col gap-3">
-                <p className="text-[14px] text-white/80">{t("mithril_quickstart_chat_adaptation_intro")}</p>
-                {adaptation.result && (
-                  <div className="flex flex-col gap-2.5 text-[13px]">
-                    <div className="flex gap-2">
-                      <span className="text-white/40 w-20 flex-shrink-0">{t("mithril_quickstart_chat_genre")}</span>
-                      <span className="text-white/80">{adaptation.result.genre}</span>
-                    </div>
-                    <div className="flex gap-2">
-                      <span className="text-white/40 w-20 flex-shrink-0">{t("mithril_quickstart_chat_duration")}</span>
-                      <span className="text-white/80">{adaptation.result.estimatedTotalDuration}</span>
-                    </div>
-                    <div className="flex gap-2">
-                      <span className="text-white/40 w-20 flex-shrink-0">{t("mithril_quickstart_chat_characters")}</span>
-                      <span className="text-white/80">{adaptation.result.characterSummary.join(", ")}</span>
-                    </div>
-                    <div className="flex gap-2">
-                      <span className="text-white/40 w-20 flex-shrink-0">{t("mithril_quickstart_chat_scenes")}</span>
-                      <span className="text-white/80">{adaptation.result.adaptedScenes.map((s) => s.sceneTitle).join(" · ")}</span>
-                    </div>
-                    {adaptation.result.adaptationNotes && (
-                      <div className="flex gap-2">
-                        <span className="text-white/40 w-20 flex-shrink-0">{t("mithril_quickstart_chat_notes")}</span>
-                        <span className="text-white/60">{adaptation.result.adaptationNotes}</span>
+                <span className="text-[14px] font-semibold text-white flex-1">Mithril</span>
+                <svg
+                  className="w-3.5 h-3.5 text-white/40 transition-transform duration-300"
+                  style={{ transform: summaryExpanded ? "rotate(180deg)" : "rotate(0)" }}
+                  viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" />
+                </svg>
+              </button>
+              <div
+                className="grid transition-[grid-template-rows,opacity] duration-300 ease-out"
+                style={{ gridTemplateRows: summaryExpanded ? "1fr" : "0fr", opacity: summaryExpanded ? 1 : 0 }}
+              >
+                <div className="overflow-hidden">
+                  <div className="px-5 py-4 flex flex-col gap-3">
+                    <p className="text-[14px] text-white/80" style={{ animation: "qc-fade-up 320ms cubic-bezier(0.23,1,0.32,1) both" }}>
+                      {t("mithril_quickstart_chat_adaptation_intro")}
+                    </p>
+                    {adaptation.result && (
+                      <div className="flex flex-col gap-2.5 text-[13px]">
+                        {[
+                          { label: t("mithril_quickstart_chat_genre"), value: adaptation.result.genre },
+                          { label: t("mithril_quickstart_chat_duration"), value: adaptation.result.estimatedTotalDuration },
+                          { label: t("mithril_quickstart_chat_characters"), value: adaptation.result.characterSummary.join(", ") },
+                          { label: t("mithril_quickstart_chat_scenes"), value: adaptation.result.adaptedScenes.map((s) => s.sceneTitle).join(" · ") },
+                          ...(adaptation.result.adaptationNotes
+                            ? [{ label: t("mithril_quickstart_chat_notes"), value: adaptation.result.adaptationNotes, muted: true }]
+                            : []),
+                        ].map((row, i) => (
+                          <div
+                            key={row.label}
+                            className="flex gap-2"
+                            style={{ animation: `qc-fade-up 320ms cubic-bezier(0.23,1,0.32,1) ${80 + i * 90}ms both` }}
+                          >
+                            <span className="text-white/40 w-20 flex-shrink-0">{row.label}</span>
+                            <span className={row.muted ? "text-white/60" : "text-white/80"}>{row.value}</span>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
-                )}
+                </div>
               </div>
             </div>
 
@@ -547,23 +574,46 @@ function QuickstartIngestContent() {
               </div>
             )}
           </div>
+        ) : step === "adaptation" ? (
+          <div className="w-full text-left">
+            <style>{`
+              @keyframes qc-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+            `}</style>
+            <div className="rounded-2xl border border-white/[0.14] bg-[#0E0E0E]/90 backdrop-blur-xl overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.55)]">
+              <div className="flex items-center gap-2.5 px-5 py-3.5">
+                <div className="w-6 h-6 rounded-full bg-[#619CD1]/15 flex items-center justify-center flex-shrink-0 overflow-hidden">
+                  <ThinkingOrb state="working" size={20} theme="dark" />
+                </div>
+                <span className="text-[14px] font-semibold text-white">Mithril</span>
+              </div>
+              <div className="px-5 pb-4">
+                <span
+                  className="text-[13px] font-medium bg-clip-text text-transparent"
+                  style={{
+                    backgroundImage: "linear-gradient(90deg, rgba(255,255,255,0.35) 35%, rgba(255,255,255,1) 50%, rgba(255,255,255,0.35) 65%)",
+                    backgroundSize: "200% 100%",
+                    animation: "qc-shimmer 1.6s linear infinite",
+                  }}
+                >
+                  {t(STEP_LABEL_KEYS.adaptation)}
+                </span>
+              </div>
+            </div>
+            <p className="text-[13px] text-white/40 mt-3 text-center">{t("mithril_quickstart_footer_wait")}</p>
+          </div>
         ) : (
           <>
-            <Loader2 className="animate-spin text-[#619CD1]" size={30} />
-            <div>
-              <p className="text-[15px] font-semibold text-white mb-1">{statusLabel}</p>
-              {step === "ingest" && ingest.phase === "converting" && ingest.progress && ingest.progress.totalChunks > 0 && (
-                <p className="font-mono text-[12px] text-white/40">
-                  {ingest.progress.completedChunks} / {ingest.progress.totalChunks} chunks
-                </p>
-              )}
-              {stepIndex >= 0 && (
-                <p className="font-mono text-[12px] text-white/30 mt-1">
-                  {stepIndex + 1} / {stepOrder.length}
-                </p>
-              )}
-              <p className="text-[13px] text-white/40 mt-1">{t("mithril_quickstart_footer_wait")}</p>
-            </div>
+            <PipelineProgress
+              steps={stepOrder.map((s) => t(STEP_LABEL_KEYS[s]))}
+              currentIndex={stepIndex >= 0 ? stepIndex : stepOrder.length}
+              currentLabel={statusLabel}
+              detail={
+                step === "ingest" && ingest.phase === "converting" && ingest.progress && ingest.progress.totalChunks > 0
+                  ? `${ingest.progress.completedChunks} / ${ingest.progress.totalChunks} chunks`
+                  : undefined
+              }
+            />
+            <p className="text-[13px] text-white/40 mt-1">{t("mithril_quickstart_footer_wait")}</p>
           </>
         )}
       </div>
