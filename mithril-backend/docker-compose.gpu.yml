@@ -1,0 +1,35 @@
+# GPU worker overlay (#868, WP2). Compose over the base file:
+#
+#   Local, no GPU required (the #868 acceptance path):
+#     docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+#
+#   On a real g7e/g6e host, add the device reservation:
+#     docker compose -f docker-compose.yml -f docker-compose.gpu.yml \
+#                    -f docker-compose.gpu.device.yml up --build
+#
+# The device reservation lives in that THIRD file on purpose. A
+# `deploy.resources.reservations.devices` block with `driver: nvidia` is not a soft
+# preference — on a host without the NVIDIA Container Toolkit the container fails to
+# start with "could not select device driver "nvidia" with capabilities: [[gpu]]".
+# Keeping it out of this file is what lets the same image, same entry point and same
+# queue run under plain `docker compose` on a developer laptop, which is the §8
+# checklist item this architecture exists to satisfy.
+#
+# The evaluator lane must not know AWS exists — this only adds a second worker
+# container pointed at the "mithril_eval_gpu" queue on the SAME Redis the base file
+# already runs. Batch/ASG on AWS only ever starts more copies of this container;
+# nothing here talks to a Batch API.
+
+services:
+  gpu-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: taskiq worker app.workers.gpu_broker:gpu_broker app.workers.gpu_tasks

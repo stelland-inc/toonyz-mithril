@@ -45,6 +45,8 @@ from app.models.job import (
     ModelsLabStyleConverterJobSubmitRequest,
     StoryAdaptationJobSubmitRequest,
     DirectionAnalysisJobSubmitRequest,
+    GpuEvalJobSubmitRequest,
+    ErrorCode,
     WebtoonBubbleDetectRequest,
     WebtoonPanelRequest,
     VideoAssembleJobSubmitRequest,
@@ -2023,6 +2025,68 @@ class JobQueueService:
             "progress": progress,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         })
+
+    async def create_gpu_eval_job(
+        self,
+        request: GpuEvalJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """Create a new GPU evaluator job in the queue (#868, WP2).
+
+        Enqueued onto the second "mithril_eval_gpu" Taskiq queue by the caller
+        (`process_gpu_eval_job.kiq`, not here) — this only writes the job doc.
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.GPU_EVAL,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="",
+            prompt="",
+            aspect_ratio="",
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            gpu_eval_source_job_id=request.source_job_id,
+            gpu_eval_evaluator=request.evaluator,
+            gpu_eval_payload=request.payload,
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+        logger.info(
+            f"[GPU-EVAL] Created gpu_eval job {job_id} evaluator={request.evaluator} "
+            f"source_job_id={request.source_job_id}"
+        )
+        return job
+
+    async def update_gpu_eval_job(
+        self,
+        job_id: str,
+        status: JobStatus,
+        verdict: dict | None = None,
+        error: str | None = None,
+    ) -> None:
+        """Update a GPU evaluator job's status/result (#868, WP2).
+
+        An `error` sets `error_code` alongside `error_message`: the status route builds
+        its `JobError` only when `error_code` is present, so a message on its own leaves
+        the API reporting FAILED with `error: null` and the reason visible only in logs.
+        """
+        kwargs: dict = {}
+        if verdict is not None:
+            kwargs["gpu_eval_verdict"] = verdict
+        if error is not None:
+            kwargs["error_message"] = error
+            kwargs["error_code"] = ErrorCode.INTERNAL_ERROR.value
+            kwargs["error_retryable"] = False
+
+        await self.update_job_status(job_id, status, **kwargs)
+        logger.info(f"[GPU-EVAL] Updated gpu_eval job {job_id} -> status={status.value}")
 
     async def get_production_template(self, genre: str) -> "ProductionTemplate | None":
         """

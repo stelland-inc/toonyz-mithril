@@ -248,6 +248,25 @@ class Settings(BaseSettings):
     judge_gate2_sample_rate: float = 0.30
     judge_gate2_max_episodes: int = 12
 
+    # GPU evaluator lane (#868, WP2). One `gpu_eval_{evaluator}_enabled` /
+    # `_sample_rate` pair per evaluator, resolved by name in
+    # `handlers/gpu_eval_generation.py` — same shape and same default-OFF discipline
+    # as the judge_gate* block above, because these write to the same `eval_scores`
+    # subcollection and roll up through the same `judge_rollup`.
+    #
+    # A missing pair reads as disabled (`getattr(..., False)`), so a new evaluator is
+    # inert until someone adds its flags on purpose. That is the required direction:
+    # #870 gives no evaluator blocking authority until its false-positive rate clears
+    # a threshold set in advance, and this is the switch that holds it warn-only.
+    #
+    # Sample rate 1.0 on `noop` because it is plumbing, not a judge — it asserts
+    # nothing, so there is nothing to sample down. Real evaluators default to a
+    # fraction, and Golden Set calibration runs at 1.0 regardless (sampling is
+    # deterministic per evaluated job, so a 30% sample of a 500-clip set is not an
+    # FP rate you can trust).
+    gpu_eval_noop_enabled: bool = False
+    gpu_eval_noop_sample_rate: float = 1.0
+
     # Series Video Guide (#702, spec Part A): a series' directing identity,
     # judged once from the glossary + one prose slice per episode, frozen and
     # inherited by every later StorySplitter job for the same series. Default

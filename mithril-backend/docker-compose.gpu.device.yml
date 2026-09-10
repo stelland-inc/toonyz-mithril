@@ -1,0 +1,20 @@
+# GPU device reservation (#868, WP2). Third overlay, applied only on a host that has the
+# NVIDIA Container Toolkit registered as a device driver:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml \
+#                  -f docker-compose.gpu.device.yml up --build
+#
+# Kept separate from docker-compose.gpu.yml because this block is a hard requirement, not
+# a preference: without the toolkit the container fails to start outright rather than
+# falling back to CPU. Everything a GPU-less run needs — same image, same entry point,
+# same "mithril_eval_gpu" queue — is in the other file.
+
+services:
+  gpu-worker:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: ["gpu"]

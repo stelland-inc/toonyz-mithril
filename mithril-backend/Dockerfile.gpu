@@ -1,0 +1,33 @@
+# GPU worker container (#868, WP2). Consumes the "mithril_eval_gpu" Taskiq queue only —
+# never "mithril_jobs". Base image driver must match the Deep Learning AMI the g7e/g6e
+# instance boots (CUDA 12.x runtime); bump both together if the AMI moves.
+FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
+
+WORKDIR /app
+
+# Ubuntu 22.04's default python3 is 3.10 and `python3-pip` installs pip against it, so
+# symlinking python3 -> python3.11 leaves `pip` pointing at an interpreter it was not
+# installed for. A venv sidesteps the whole question: ensurepip puts a matching pip
+# inside it, and PATH makes it the default python for every later layer.
+RUN apt-get update && apt-get install -y \
+    python3.11 python3.11-venv \
+    ffmpeg \
+    && rm -rf /var/lib/apt/lists/* \
+    && python3.11 -m venv /opt/venv
+
+ENV PATH="/opt/venv/bin:$PATH"
+RUN pip install --no-cache-dir --upgrade pip
+
+# Do not bake model weights into the image (64GB+ checkpoint) — the AMI or a
+# pre-warmed EBS volume supplies them at /app/weights. Pulling from HF per
+# container start burns g7e minutes and adds a launch failure mode.
+
+# Both files: requirements-gpu.txt opens with `-r requirements.txt`, which pip resolves
+# relative to the file that declares it. Copying only the -gpu file fails the build with
+# "Could not open requirements file: requirements.txt".
+COPY requirements.txt requirements-gpu.txt ./
+RUN pip install --no-cache-dir -r requirements-gpu.txt
+
+COPY app/ ./app/
+
+CMD ["taskiq", "worker", "app.workers.gpu_broker:gpu_broker", "app.workers.gpu_tasks"]

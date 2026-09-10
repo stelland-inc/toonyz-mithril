@@ -1,0 +1,13 @@
+# GPU worker (#868, WP2) — everything the CPU worker needs plus the identity/VLM stack.
+# Separate file on purpose: adding torch to the main image makes every CPU worker
+# (api + worker, most of the fleet) pull ~3GB heavier for a dependency they never use.
+-r requirements.txt
+
+# redis is pinned above via requirements.txt, restated here for visibility: redis-py 8.x
+# breaks taskiq-redis ListQueueBroker idle BRPOP and the worker crash-loops on idle read
+# timeout. Same broker class (gpu_broker.py), same pin — do not bump it here either.
+
+# Torch stack (CUDA build selected by the base image / pip index, not pinned here)
+torch>=2.4.0
+transformers>=4.44.0
+accelerate>=0.33.0

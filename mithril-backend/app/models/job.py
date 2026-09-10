@@ -52,6 +52,7 @@ class JobType(str, Enum):
     VIDEO_ASSEMBLE = "video_assemble"
     AUDIO_EXPORT = "audio_export"
     AUDIO_EMBED = "audio_embed"
+    GPU_EVAL = "gpu_eval"
 
 
 class JobStatus(str, Enum):
@@ -350,6 +351,15 @@ class JobDocument(BaseModel):
     # (keyed by dialogue_hash) as soon as dialogue/voiceId are known, in
     # parallel with video generation — no video, no mux, no per-job result.
     audio_embed_prewarm_only: bool = False
+
+    # GPU Eval-specific fields (for type=GPU_EVAL, #868 WP2). Runs on the second
+    # "mithril_eval_gpu" Taskiq queue, dispatched by evaluator name to whichever WP5/WP7
+    # module owns it. Subordinate to `gpu_eval_source_job_id` (the job the evaluation is
+    # about) — a failure here must never DLQ or touch that job's own status.
+    gpu_eval_source_job_id: str | None = None  # The job_id whose output is being evaluated
+    gpu_eval_evaluator: str | None = None      # Evaluator/gate name, e.g. "noop"
+    gpu_eval_payload: dict | None = None       # Evaluator-specific input (e.g. a ShotSpec dict)
+    gpu_eval_verdict: dict | None = None       # Result, also mirrored onto the source job's eval_scores
 
     # Story Adaptation-specific fields (for type=STORY_ADAPTATION)
     story_adaptation_text: str | None = None  # Source text for adaptation
@@ -2064,3 +2074,37 @@ class SeriesVideoGuideUpdateRequest(BaseModel):
     recurringVisualMotifs: list[str] | None = None
     characterDirectingNotes: dict[str, str] | None = None
     prohibitions: list[str] | None = None
+
+
+# ============================================================================
+# GPU Eval Job Models (#868, WP2 of the AWS GPU eval lane)
+# ============================================================================
+
+
+class GpuEvalJobSubmitRequest(BaseModel):
+    """Request model for submitting a GPU evaluator job.
+
+    Chained server-side by the pipeline handler that owns the completed job
+    (e.g. the video-generation handler, mirroring how the storyboard handler
+    kicks DirectionAnalysis) — the frontend never calls this directly. `payload`
+    is opaque here; each evaluator (WP5 VLM intent check, WP7 revision check, ...)
+    defines and validates its own shape.
+    """
+
+    project_id: str
+    source_job_id: str  # The job whose output this evaluates
+    evaluator: str  # Evaluator/gate name, e.g. "noop"
+    payload: dict = {}
+
+
+class GpuEvalJobStatusResponse(BaseModel):
+    """Response model for GPU evaluator job status queries."""
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    verdict: dict | None = None
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
