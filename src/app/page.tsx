@@ -18,6 +18,9 @@ import { ALL_STYLE_IDS, getStyleEntry } from '@/lib/ai/directing-style'
 import { GUIDED_STYLES, GUIDED_STYLE_ORDER, type GuidedStyleId } from '@/components/Mithril/Studio/styleConfig'
 import VisualStylePackGrid from '@/components/Mithril/Studio/VisualStylePackGrid'
 import { BorderBeam } from 'border-beam'
+import { Button } from '@/components/shadcnUI/Button'
+import { Marquee } from '@/components/magicui/marquee'
+import GlassButton from '@/components/GlassButton'
 import SideNav from '@/components/Mithril/SideNav'
 
 const instrumentSans = Instrument_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], style: ['normal', 'italic'] })
@@ -611,11 +614,6 @@ export default function HomePage() {
           0%,100%{opacity:.35;transform:scale(1)}
           50%{opacity:.6;transform:scale(1.06)}
         }
-        @keyframes marquee {
-          from{transform:translateX(0)}
-          to{transform:translateX(-50%)}
-        }
-        .marquee-track { animation: marquee 36s linear infinite; }
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
         .no-scrollbar::-webkit-scrollbar { display: none; }
         html { scroll-behavior: smooth; }
@@ -797,11 +795,10 @@ export default function HomePage() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 0.8, delay: 0.46 }}
-              className="flex gap-2 marquee-track w-max"
             >
-              {[...Array(4)].flatMap((_, r) =>
-                THUMBNAILS.map((src, i) => (
-                  <div key={`${r}-${i}`} className="flex-shrink-0 rounded-xl overflow-hidden" style={{ width: 80, height: 108 }}>
+              <Marquee pauseOnHover repeat={4} className="[--duration:36s] [--gap:0.5rem]">
+                {THUMBNAILS.map((src, i) => (
+                  <div key={i} className="flex-shrink-0 rounded-xl overflow-hidden" style={{ width: 80, height: 108 }}>
                     <Image
                       src={src}
                       alt=""
@@ -810,8 +807,8 @@ export default function HomePage() {
                       className="object-cover w-full h-full opacity-40 hover:opacity-70 transition-opacity duration-300"
                     />
                   </div>
-                ))
-              )}
+                ))}
+              </Marquee>
             </motion.div>
 
             {/* Darken backdrop — sized to the marquee wrapper itself, same width as the hero container */}
@@ -824,21 +821,23 @@ export default function HomePage() {
               transition={{ duration: 0.7, delay: 0.52 }}
               className="absolute inset-0 w-full flex flex-col sm:flex-row items-center justify-center gap-3 pointer-events-none [&>*]:pointer-events-auto"
             >
-              <Link
+              <GlassButton
                 href="/mithril"
-                className="relative group flex items-center gap-2.5 px-7 py-3.5 bg-[#619CD1] hover:bg-[#4A85BA] text-white rounded-xl text-[14px] font-semibold transition-all duration-200 hover:shadow-[0_0_32px_rgba(97,156,209,0.45)] hover:-translate-y-0.5"
+                className="px-7 py-3.5"
+                labelClassName="inline-flex items-center gap-2 text-[14px] font-semibold normal-case tracking-normal text-white"
               >
                 {t('mithril_home_cta_get_started')}
                 <svg className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
                 </svg>
-              </Link>
-              <a
+              </GlassButton>
+              <GlassButton
                 href="#how-it-works"
-                className="relative flex items-center gap-2 px-7 py-3.5 border border-white/10 hover:border-white/20 text-[#9A9490] hover:text-white rounded-xl text-[14px] font-medium transition-all duration-200 hover:bg-white/[0.04] backdrop-blur-sm"
+                className="px-7 py-3 opacity-90 hover:opacity-100"
+                labelClassName="text-[14px] font-medium normal-case tracking-normal text-white/90"
               >
                 {t('mithril_home_cta_how_it_works')}
-              </a>
+              </GlassButton>
             </motion.div>
           </div>
         </motion.div>
@@ -959,7 +958,7 @@ export default function HomePage() {
               exit={{ opacity: 0, y: 16, scale: 0.98 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[750px] rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
+              className="w-full max-w-[750px] rounded-xl border border-white/[0.14] bg-[#0E0E0E] text-white shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
             >
               <div className="px-6 pt-6 pb-5 border-b border-white/[0.08]">
                 <h3 className={`${exo2.className} text-[18px] font-semibold text-white`}>{t('mithril_home_quickstart_title')}</h3>
@@ -1225,20 +1224,21 @@ export default function HomePage() {
               </div>
 
               <div className="px-6 pb-6 pt-1 flex items-center gap-3">
-                <button
+                <Button
                   onClick={handleQuickstartSubmit}
                   disabled={submitting}
-                  className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[14px] font-semibold transition-colors duration-150"
+                  className="flex-1 h-auto py-3 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] text-white text-[14px] font-semibold shadow-none"
                 >
                   {submitting ? t('mithril_home_quickstart_submitting') : t('mithril_home_quickstart_start')}
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="outline"
                   onClick={() => setQuickstartOpen(false)}
                   disabled={submitting}
-                  className="px-5 py-3 rounded-xl border border-white/[0.14] text-white/60 hover:text-white hover:border-white/30 text-[14px] transition-colors duration-150 disabled:opacity-60"
+                  className="h-auto px-5 py-3 rounded-xl border-white/[0.14] bg-transparent text-white/60 font-normal shadow-none hover:bg-transparent hover:text-white hover:border-white/30"
                 >
                   {t('mithril_home_cancel')}
-                </button>
+                </Button>
               </div>
             </motion.div>
           </motion.div>
