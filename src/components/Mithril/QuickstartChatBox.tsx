@@ -20,6 +20,7 @@ import { useGuidedStoryboard } from "./Studio/hooks/useGuidedStoryboard";
 import { useGuidedPropBgDesign } from "./Studio/hooks/useGuidedPropBgDesign";
 import { useGuidedFrames } from "./Studio/hooks/useGuidedFrames";
 import { GUIDED_STYLES, GUIDED_STYLE_ORDER, type GuidedStyleId } from "./Studio/styleConfig";
+import VisualStylePackGrid from "./Studio/VisualStylePackGrid";
 import { seedMockLaterStages } from "./Studio/seedMockLaterStages";
 import { savePipelineSettings } from "./services/firestore/pipelineSettings";
 import { updateProject } from "./services/firestore/projects";
@@ -972,44 +973,14 @@ function QuickstartChatBoxContent() {
                 {visualStylePackOptions.length > 0 && (
                   <div>
                     <p className="text-[12px] text-[#8A8480] mb-2">{t("trailer_visual_style_pack")}</p>
-                    <div className="grid grid-cols-2 gap-2">
-                      {visualStylePackOptions.map((id) => {
-                        const style = GUIDED_STYLES[id];
-                        const selected = visualStyleId === id;
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() => {
-                              setVisualStyleId(id);
-                              setSelectedStyleId(undefined);
-                            }}
-                            title={style.description}
-                            className={`relative flex flex-col items-center justify-center gap-1 h-24 rounded-lg overflow-hidden border px-2 text-center transition-colors ${
-                              selected
-                                ? "border-[#619CD1] ring-1 ring-[#619CD1] bg-[#619CD1]/10"
-                                : style.thumbnail
-                                  ? "border-white/[0.14] hover:border-white/30"
-                                  : "border-white/[0.14] border-dashed bg-white/[0.02] hover:border-white/30"
-                            }`}
-                          >
-                            {style.thumbnail ? (
-                              <>
-                                <Image src={style.thumbnail} alt={style.label} fill className="object-cover" unoptimized />
-                                <span className="absolute bottom-0 left-0 right-0 px-1 py-0.5 text-[9px] font-bold text-white text-center bg-black/60">
-                                  {style.label}
-                                </span>
-                              </>
-                            ) : (
-                              <>
-                                <span className="text-[12px] font-semibold text-white/80 leading-snug">{style.label}</span>
-                                <span className="text-[10px] text-white/35 leading-snug line-clamp-2">{style.description}</span>
-                              </>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <VisualStylePackGrid
+                      options={visualStylePackOptions}
+                      selectedId={visualStyleId}
+                      onSelect={(id) => {
+                        setVisualStyleId(id);
+                        setSelectedStyleId(undefined);
+                      }}
+                    />
                   </div>
                 )}
 

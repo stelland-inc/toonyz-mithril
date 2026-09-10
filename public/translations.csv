@@ -1445,6 +1445,30 @@ trailer_directing_style,연출 스타일,,Directing Style
 trailer_visual_style_pack,비주얼 스타일 팩,,Visual Style Pack
 trailer_style_none,스타일: 없음,,Style: None
 trailer_aspect_ratio,화면 비율,,Aspect Ratio
+trailer_stylepack_moonlit_shoujo_label,문라이트 순정 로맨스,,Moonlit Shoujo Romance,,,,,,
+trailer_stylepack_moonlit_shoujo_desc,차분한 문라이트 톤의 순정 아니메 — 우아하고 몽환적이며 감정을 절제한 표현.,,"Refined shoujo-anime rendering under cool moonlit blue/violet/crimson light — elegant, dreamy, emotionally restrained.",,,,,,
+trailer_stylepack_original_cinematic_2d_label,오리지널 시네마틱 2D,,Original Cinematic 2D,,,,,,
+trailer_stylepack_original_cinematic_2d_desc,"완전 오리지널 시네마틱 2D 애니메이션 — 깔끔한 선화와 계절감 있는 색감, 자연스러운 조명. IP 참조 없음.",,"Fully original cinematic 2D animation — clean linework, layered shading, natural seasonal color and directional light, no IP references.",,,,,,
+trailer_stylepack_high_end_moonlit_romance_label,하이엔드 문라이트 로맨스,,High-End Moonlit Romance Anime,,,,,,
+trailer_stylepack_high_end_moonlit_romance_desc,프레임 간 일관성을 엄격히 유지하는 프리미엄 손그림 2D 로맨스판타지 아니메 — 3D·CGI·2.5D는 배제.,,Premium hand-drawn 2D romance-fantasy anime with strict frame-to-frame consistency — explicitly avoids 3D/CGI/2.5D rendering.,,,,,,
+trailer_stylepack_shoujo_sparkle_label,소녀만화 반짝임,,Shoujo Sparkle Manga,,,,,,
+trailer_stylepack_shoujo_sparkle_desc,"고전 소녀만화 감성 — 크고 빛나는 눈동자와 파스텔 톤, 스크린톤 꽃 효과, 반짝임과 눈물 연출.",,"Classic shoujo manga aesthetic — large luminous eyes, pastel palette, screentone flowers, sparkle and teardrop emotional effects.",,,,,,
+trailer_stylepack_ghibli_watercolor_bg_label,지브리풍 수채 배경,,Ghibli Watercolor Backdrop,,,,,,
+trailer_stylepack_ghibli_watercolor_bg_desc,지브리풍 수채화 배경 — 따뜻한 손그림 브러시감이 살아있어 회상·판타지 장면에 잘 어울림.,,Ghibli-inspired watercolor background art with warm hand-painted brushwork — ideal for flashback and fantasy-memory scenes.,,,,,,
+trailer_stylepack_painterly_animation_label,페인터리 애니메이션,,Painterly Animation,,,,,,
+trailer_stylepack_painterly_animation_desc,"시네마틱한 회화풍 2D 스타일 — 살아있는 붓터치와 유기적인 형태, 깊이감 있는 대기 표현.",,"Cinematic painterly 2D style with visible brushwork, organic edges, and layered atmospheric depth.",,,,,,
+trailer_stylepack_retro_limited_label,레트로 리미티드,,Retro Limited Animation,,,,,,
+trailer_stylepack_retro_limited_desc,"레트로 리미티드 애니메이션 룩 — 플랫 컬러와 절제된 선화, 은은한 아날로그 인쇄 질감.",,"Retro limited-animation look — flat color areas, restrained linework, and subtle analog print texture.",,,,,,
+trailer_stylepack_comic_motion_label,코믹 모션,,Comic Motion,,,,,,
+trailer_stylepack_comic_motion_desc,"강렬한 선화와 그래픽한 그림자, 하프톤 질감이 돋보이는 다이나믹한 코믹풍 스타일.",,"Bold comic-inspired style with strong linework, graphic shadows, halftone texture, and dynamic perspective.",,,,,,
+trailer_stylepack_vintage_ink_manga_label,빈티지 잉크 만화,,Vintage Ink Manga,,,,,,
+trailer_stylepack_vintage_ink_manga_desc,"손으로 그린 빈티지 만화 일러스트 — 세밀한 펜선과 빛바랜 인쇄 톤, 고정된 레드밥 캐릭터 디자인.",,"Hand-inked vintage manga illustration — fine cross-hatching, muted print colors, and a fixed red-bob character design.",,,,,,
+trailer_stylepack_krw_webtoon_render_label,한국 로판 웹툰 렌더링,,Korean RF Webtoon Render,,,,,,
+trailer_stylepack_krw_webtoon_render_desc,정교한 한국 로맨스판타지 웹툰 렌더링 — 실버 림라이트와 셀·그라데이션 셰이딩. 스타일만 적용되고 캐릭터는 고정되지 않음.,,"Polished Korean romance-fantasy webtoon rendering — silver rim light, crisp cel-and-gradient shading. Style transfer only, no fixed character.",,,,,,
+trailer_stylepack_watercolor_shoujo_fantasy_label,수채 순정 판타지,,Watercolor Shoujo Fantasy,,,,,,
+trailer_stylepack_watercolor_shoujo_fantasy_desc,수채 판타지와 순정 아니메가 섞인 스타일 — 투명한 수채 번짐과 종이 질감으로 가볍고 우아한 느낌.,,"Soft watercolor fantasy blended with shoujo-anime rendering — transparent washes, visible paper texture, airy and light.",,,,,,
+trailer_stylepack_semireal_portrait_label,세미리얼 아니메 초상,,Semi-Real Anime Portrait,,,,,,
+trailer_stylepack_semireal_portrait_desc,"고품질 세미리얼 아니메 인물화 — 매끄러운 디지털 페인팅과 윤기 있는 머릿결, 차분하고 인티메이트한 무드.",,High-polish semi-realistic anime portrait style — ultra-clean digital painting with silky glossy hair and a calm intimate mood.,,,,,,
 trailer_dialogue_language,대사 음성 언어,,Dialogue Audio Language
 trailer_dialogue_language_hint,이미 생성된 클립의 음성은 바뀌지 않습니다,,Already-generated clips keep their existing audio
 trailer_export,내보내기,,Export
