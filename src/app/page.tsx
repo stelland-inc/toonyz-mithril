@@ -352,6 +352,54 @@ export default function HomePage() {
   // project.styleId field, so only one can be active at a time.
   const [visualStyleId, setVisualStyleId] = useState<GuidedStyleId | undefined>(undefined)
   const visualStylePackOptions = GUIDED_STYLE_ORDER.filter((id) => GUIDED_STYLES[id].pack)
+  // Full 12-pack grid lives in a flyout, not inline — inline at 3 cols x 4 rows
+  // it alone is 1200px+ tall, which is what forced the whole quickstart popup
+  // to scroll. The popup body now only shows a compact "currently selected"
+  // trigger row; the flyout is portalled to <body> (same reasoning as
+  // `toggleModelMenu` above) so it can sit to the right of the popup instead
+  // of being clipped by the popup's own `overflow-hidden`/`overflow-y-auto`.
+  const [styleFlyoutOpen, setStyleFlyoutOpen] = useState(false)
+  const [styleFlyoutPos, setStyleFlyoutPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null)
+  const styleFlyoutTriggerRef = useRef<HTMLButtonElement>(null)
+  const styleFlyoutPanelRef = useRef<HTMLDivElement>(null)
+
+  function computeStyleFlyoutPos() {
+    const rect = styleFlyoutTriggerRef.current?.getBoundingClientRect()
+    if (!rect) return null
+    const panelWidth = 300
+    const gap = 12
+    const spaceRight = window.innerWidth - rect.right - gap
+    if (spaceRight >= panelWidth) {
+      return { top: rect.top, left: rect.right + gap, maxHeight: Math.min(window.innerHeight - rect.top - 24, 560) }
+    }
+    // Not enough room to the right (narrow viewport) — drop below the trigger instead.
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - panelWidth - 12))
+    return { top: rect.bottom + 8, left, maxHeight: Math.min(window.innerHeight - rect.bottom - 24, 420) }
+  }
+  function toggleStyleFlyout() {
+    if (!styleFlyoutOpen) {
+      const pos = computeStyleFlyoutPos()
+      if (pos) setStyleFlyoutPos(pos)
+    }
+    setStyleFlyoutOpen(v => !v)
+  }
+  useEffect(() => {
+    if (!styleFlyoutOpen) return
+    const reposition = () => { const pos = computeStyleFlyoutPos(); if (pos) setStyleFlyoutPos(pos) }
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node
+      if (styleFlyoutPanelRef.current?.contains(target)) return
+      if (styleFlyoutTriggerRef.current?.contains(target)) return
+      setStyleFlyoutOpen(false)
+    }
+    window.addEventListener('resize', reposition)
+    document.addEventListener('mousedown', handlePointerDown)
+    return () => {
+      window.removeEventListener('resize', reposition)
+      document.removeEventListener('mousedown', handlePointerDown)
+    }
+  }, [styleFlyoutOpen])
+  useEffect(() => { if (!quickstartOpen) setStyleFlyoutOpen(false) }, [quickstartOpen])
   const [customInstruction, setCustomInstruction] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -663,12 +711,14 @@ export default function HomePage() {
               ))}
             </div>
 
-            <Link
+            <GlassButton
               href="/mithril"
-              className="text-[15px] font-semibold px-4 py-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white transition-all duration-200 hover:shadow-[0_0_20px_rgba(97,156,209,0.4)]"
+              tint="97, 156, 209"
+              className="rounded-full px-5 py-2"
+              labelClassName="text-[14px] font-semibold normal-case tracking-normal text-white"
             >
               {t('mithril_home_nav_sign_in')}
-            </Link>
+            </GlassButton>
           </div>
         </div>
       </motion.header>
@@ -757,11 +807,12 @@ export default function HomePage() {
             transition={{ duration: 0.7, delay: 0.44, ease: [0.16, 1, 0.3, 1] }}
             className="flex flex-col sm:flex-row items-stretch justify-center gap-4 mb-8"
           >
-            <button
+            <GlassButton
               onClick={chooseTrailerIntro}
-              className="group flex items-center gap-4 text-left w-full sm:w-[380px] px-6 py-5 rounded-2xl border border-white/[0.14] bg-white/[0.03] hover:border-[#619CD1]/70 hover:bg-[#619CD1]/[0.08] hover:shadow-[0_0_28px_rgba(97,156,209,0.3)] transition-all duration-300"
+              className="w-full sm:w-[380px] rounded-2xl px-6 py-5"
+              labelClassName="flex items-center gap-4 text-left whitespace-normal normal-case tracking-normal"
             >
-              <span className="flex-shrink-0 w-11 h-11 rounded-full bg-[#619CD1]/15 text-[#619CD1] flex items-center justify-center group-hover:bg-[#619CD1]/25 transition-colors">
+              <span className="flex-shrink-0 w-11 h-11 rounded-full bg-[#619CD1]/15 text-[#619CD1] flex items-center justify-center transition-colors">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-5 h-5">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z" />
                 </svg>
@@ -770,13 +821,14 @@ export default function HomePage() {
                 <span className={`${dmSans.className} block text-[15px] font-semibold text-white mb-0.5`}>{t('mithril_home_intro_trailer_title')}</span>
                 <span className={`${dmSans.className} block text-[12.5px] text-[#8A8480] leading-[1.4]`}>{t('mithril_home_intro_trailer_desc')}</span>
               </span>
-            </button>
+            </GlassButton>
 
-            <button
+            <GlassButton
               onClick={chooseSeriesIntro}
-              className="group flex items-center gap-4 text-left w-full sm:w-[380px] px-6 py-5 rounded-2xl border border-white/[0.14] bg-white/[0.03] hover:border-[#619CD1]/70 hover:bg-[#619CD1]/[0.08] hover:shadow-[0_0_28px_rgba(97,156,209,0.3)] transition-all duration-300"
+              className="w-full sm:w-[380px] rounded-2xl px-6 py-5"
+              labelClassName="flex items-center gap-4 text-left whitespace-normal normal-case tracking-normal"
             >
-              <span className="flex-shrink-0 w-11 h-11 rounded-full bg-[#619CD1]/15 text-[#619CD1] flex items-center justify-center group-hover:bg-[#619CD1]/25 transition-colors">
+              <span className="flex-shrink-0 w-11 h-11 rounded-full bg-[#619CD1]/15 text-[#619CD1] flex items-center justify-center transition-colors">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-5 h-5">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M3.375 19.5h17.25m-17.25 0a1.125 1.125 0 01-1.125-1.125M3.375 19.5h7.5c.621 0 1.125-.504 1.125-1.125m-9.75 0V5.625m0 12.75v-1.5c0-.621.504-1.125 1.125-1.125m18.375 2.625V5.625m0 12.75c0 .621-.504 1.125-1.125 1.125m1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125m0 3.75h-7.5A1.125 1.125 0 0112 18.375m9.75-12.75c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125m19.5 0v1.5c0 .621-.504 1.125-1.125 1.125M2.25 5.625v1.5c0 .621.504 1.125 1.125 1.125m0 0h17.25m-17.25 0h7.5c.621 0 1.125.504 1.125 1.125M3.375 8.25c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375z" />
                 </svg>
@@ -785,7 +837,7 @@ export default function HomePage() {
                 <span className={`${dmSans.className} block text-[15px] font-semibold text-white mb-0.5`}>{t('mithril_home_intro_series_title')}</span>
                 <span className={`${dmSans.className} block text-[12.5px] text-[#8A8480] leading-[1.4]`}>{t('mithril_home_intro_series_desc')}</span>
               </span>
-            </button>
+            </GlassButton>
           </motion.div>
 
           {/* ── Cover art marquee (visual break) with Get Started overlaid on top ── */}
@@ -825,6 +877,7 @@ export default function HomePage() {
                 href="/mithril"
                 className="px-7 py-3.5"
                 labelClassName="inline-flex items-center gap-2 text-[14px] font-semibold normal-case tracking-normal text-white"
+                tint="97, 156, 209"
               >
                 {t('mithril_home_cta_get_started')}
                 <svg className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -1198,14 +1251,31 @@ export default function HomePage() {
                 {visualStylePackOptions.length > 0 && (
                   <div>
                     <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('trailer_visual_style_pack')}</p>
-                    <VisualStylePackGrid
-                      options={visualStylePackOptions}
-                      selectedId={visualStyleId}
-                      onSelect={(id) => {
-                        setVisualStyleId(id)
-                        setSelectedStyleId(undefined)
-                      }}
-                    />
+                    <button
+                      ref={styleFlyoutTriggerRef}
+                      type="button"
+                      onClick={toggleStyleFlyout}
+                      aria-expanded={styleFlyoutOpen}
+                      className="w-full flex items-center gap-3 rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2.5 text-left hover:border-white/30 transition-colors"
+                    >
+                      {visualStyleId ? (
+                        <>
+                          <div className="relative w-9 h-12 flex-shrink-0 rounded-md overflow-hidden bg-white/[0.05]">
+                            {GUIDED_STYLES[visualStyleId].thumbnail && (
+                              <Image src={GUIDED_STYLES[visualStyleId].thumbnail!} alt="" fill unoptimized className="object-cover" />
+                            )}
+                          </div>
+                          <span className={`${dmSans.className} min-w-0 flex-1 text-[13px] text-white truncate`}>
+                            {GUIDED_STYLES[visualStyleId].labelKey ? t(GUIDED_STYLES[visualStyleId].labelKey!) : GUIDED_STYLES[visualStyleId].label}
+                          </span>
+                        </>
+                      ) : (
+                        <span className={`${dmSans.className} flex-1 text-[13px] text-white/40`}>{t('trailer_style_none')}</span>
+                      )}
+                      <svg className={`w-3 h-3 text-white/40 flex-shrink-0 transition-transform ${styleFlyoutOpen ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" />
+                      </svg>
+                    </button>
                   </div>
                 )}
 
@@ -1244,6 +1314,37 @@ export default function HomePage() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* ── Visual style pack flyout: portalled to <body> so it can sit to the
+          right of the quickstart popup instead of being clipped by the
+          popup's own overflow-hidden/overflow-y-auto (same reasoning as
+          `toggleModelMenu` above). ── */}
+      {mounted && styleFlyoutPos && createPortal(
+        <AnimatePresence>
+          {styleFlyoutOpen && (
+            <motion.div
+              ref={styleFlyoutPanelRef}
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.15 }}
+              style={{ position: 'fixed', top: styleFlyoutPos.top, left: styleFlyoutPos.left, width: 300, maxHeight: styleFlyoutPos.maxHeight }}
+              className="z-[120] rounded-xl border border-white/[0.14] bg-[#161616] shadow-[0_20px_60px_rgba(0,0,0,0.55)] overflow-y-auto p-3"
+            >
+              <VisualStylePackGrid
+                options={visualStylePackOptions}
+                selectedId={visualStyleId}
+                onSelect={(id) => {
+                  setVisualStyleId(id)
+                  setSelectedStyleId(undefined)
+                  setStyleFlyoutOpen(false)
+                }}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
 
       {/* ── Inline login modal: keeps the user on the homepage instead of bouncing to /mithril/login ── */}
       <AnimatePresence>

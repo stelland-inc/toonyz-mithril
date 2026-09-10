@@ -94,6 +94,7 @@ export default function GlassButton({
     href,
     className = '',
     labelClassName = 'text-base font-semibold uppercase tracking-wide text-white',
+    tint,
     videoRef,
     videoSrc,
 }: {
@@ -105,6 +106,11 @@ export default function GlassButton({
     className?: string;
     /** Classes for the visible label span — override to change padding/case/size. */
     labelClassName?: string;
+    /** "r, g, b" (e.g. "97, 156, 209") to tint the frosted-glass fallback and
+     *  its hover glow toward a brand color instead of neutral white/grey —
+     *  the specular highlights stay white either way, same as real colored
+     *  glass under white light. */
+    tint?: string;
     /** Ref to the page's background <video> to refract. */
     videoRef?: RefObject<HTMLVideoElement | null>;
     /** Its source — kept separate from the ref since a second, independent
@@ -229,7 +235,11 @@ export default function GlassButton({
                 // never renders broken.
                 <div
                     className="absolute inset-0 backdrop-blur-md"
-                    style={{ background: 'linear-gradient(165deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.05) 50%, rgba(0,0,0,0.1) 100%)' }}
+                    style={{
+                        background: tint
+                            ? `linear-gradient(165deg, rgba(${tint},0.75) 0%, rgba(${tint},0.4) 55%, rgba(0,0,0,0.18) 100%)`
+                            : 'linear-gradient(165deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.05) 50%, rgba(0,0,0,0.1) 100%)',
+                    }}
                 />
             )}
 
@@ -266,17 +276,20 @@ export default function GlassButton({
     );
 
     const wrapperClassName = cn(
-        'glass-btn group relative isolate overflow-hidden rounded-full px-14 py-4 transition-transform duration-200 hover:scale-[1.03] active:scale-[0.97]',
+        `glass-btn glass-btn-${uid} group relative isolate overflow-hidden rounded-full px-14 py-4 transition-transform duration-200 hover:scale-[1.03] active:scale-[0.97]`,
         className
     );
-    const wrapperStyle = {
-        // Neutral black/white shadow values — a navy-tinted shadow
-        // (rgba(10,20,35,*), rgba(20,40,60,*)) casts a navy tint on the
-        // whole button regardless of what's refracting behind it, which
-        // reads as a color bug rather than glass.
-        boxShadow:
-            'inset 0 1.5px 2px rgba(255,255,255,0.95), inset 0 -1px 1px rgba(0,0,0,0.22), inset 0 -16px 22px -6px rgba(0,0,0,0.16), inset 0 14px 20px -8px rgba(255,255,255,0.35), 0 14px 36px rgba(0,0,0,0.28)',
-    };
+    // Neutral black/white shadow values — a navy-tinted shadow
+    // (rgba(10,20,35,*), rgba(20,40,60,*)) casts a navy tint on the
+    // whole button regardless of what's refracting behind it, which
+    // reads as a color bug rather than glass.
+    const baseShadow =
+        'inset 0 1.5px 2px rgba(255,255,255,0.95), inset 0 -1px 1px rgba(0,0,0,0.22), inset 0 -16px 22px -6px rgba(0,0,0,0.16), inset 0 14px 20px -8px rgba(255,255,255,0.35), 0 14px 36px rgba(0,0,0,0.28)';
+    const wrapperStyle = { boxShadow: baseShadow };
+    // Tinted hover glow needs `!important` in the stylesheet rule below to
+    // beat the plain `boxShadow` inline style above — a real CSS rule with
+    // `!important` is the one thing that outranks an inline style.
+    const hoverShadow = tint ? `${baseShadow}, 0 0 34px rgba(${tint},0.55)` : baseShadow;
 
     return (
         <>
@@ -290,6 +303,8 @@ export default function GlassButton({
                     pointer-events: none;
                 }
                 .glass-btn:hover .glass-btn-shine { transform: translateX(140%); }
+                .glass-btn-${uid} { transition: transform 0.2s, box-shadow 0.2s; }
+                .glass-btn-${uid}:hover { box-shadow: ${hoverShadow} !important; }
             `}</style>
 
             {hasRefraction && (
