@@ -13,10 +13,11 @@ import { savePipelineSettings } from '@/components/Mithril/services/firestore/pi
 import { translate, interpolate, type TranslationKey } from '@/lib/i18n'
 import type { Language } from '@/components/Types'
 import { isMockPipelineEnabled } from '@/components/Mithril/Studio/mockPipeline'
-import { ASPECT_RATIOS } from '@/components/Mithril/VideoGenerator/types'
 import type { AspectRatio } from '@/components/Mithril/VideoGenerator/providers/types'
 import { ALL_STYLE_IDS, getStyleEntry } from '@/lib/ai/directing-style'
 import { GUIDED_STYLES, GUIDED_STYLE_ORDER, type GuidedStyleId } from '@/components/Mithril/Studio/styleConfig'
+import VisualStylePackGrid from '@/components/Mithril/Studio/VisualStylePackGrid'
+import { BorderBeam } from 'border-beam'
 import SideNav from '@/components/Mithril/SideNav'
 
 const instrumentSans = Instrument_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], style: ['normal', 'italic'] })
@@ -250,6 +251,30 @@ const SIDE_NAV_ITEMS: { labelKey: TranslationKey; href: string; icon: SideNavIco
 ]
 
 
+// Display-only aspect ratios for the quickstart popup's picker. 3:4/4:3 aren't
+// wired to real generation yet (VideoGenerator's AspectRatio type + Seedance/
+// Veo3 provider configs only define "16:9"/"9:16") — picking one still shows
+// its shape here, but is clamped back to a supported ratio before it's saved
+// to pipeline settings. Drop the clamp once the providers gain real support.
+export type DisplayAspectRatio = AspectRatio | '3:4' | '4:3'
+const QUICKSTART_ASPECT_RATIOS: { value: DisplayAspectRatio; dims: { w: number; h: number } }[] = [
+  { value: '16:9', dims: { w: 16, h: 9 } },
+  { value: '9:16', dims: { w: 9, h: 16 } },
+  { value: '4:3', dims: { w: 15, h: 11.25 } },
+  { value: '3:4', dims: { w: 11.25, h: 15 } },
+]
+
+// Small rectangle sized to the actual aspect ratio, so the dropdown trigger
+// and its options show the shape at a glance instead of just the "16:9" text.
+function AspectRatioIcon({ ratio }: { ratio: DisplayAspectRatio }) {
+  const dims = QUICKSTART_ASPECT_RATIOS.find(ar => ar.value === ratio)?.dims ?? { w: 16, h: 9 }
+  return (
+    <span className="inline-flex items-center justify-center w-5 h-5 shrink-0">
+      <span className="rounded-[2px] border-[1.5px] border-current" style={{ width: dims.w, height: dims.h }} />
+    </span>
+  )
+}
+
 // Billing rhythm marker — the one thing that separates the three offers
 function Cadence({ children }: { children: React.ReactNode }) {
   return (
@@ -314,8 +339,9 @@ export default function HomePage() {
   // default mid-edit — only committed (parseable) values update `episodeCount`,
   // and the display re-syncs to the clamped value on blur.
   const [episodeCountInput, setEpisodeCountInput] = useState(String(QUICKSTART_EPISODE_DEFAULT))
-  const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9')
-  const [aspectPreview, setAspectPreview] = useState<AspectRatio | null>(null)
+  const [aspectRatio, setAspectRatio] = useState<DisplayAspectRatio>('16:9')
+  const [durationMenuOpen, setDurationMenuOpen] = useState(false)
+  const [aspectMenuOpen, setAspectMenuOpen] = useState(false)
   const [selectedStyleId, setSelectedStyleId] = useState<string | undefined>(undefined)
   // ── Visual style pack (art-look reference cards, e.g. Vintage / Watercolor) ──
   // Separate from `selectedStyleId` above (camera/directing-grammar preset) —
@@ -424,7 +450,10 @@ export default function HomePage() {
       await savePipelineSettings(projectId, {
         targetDuration,
         videoProvider: selectedModel,
-        aspectRatio,
+        // 3:4/4:3 aren't real generation ratios yet (see QUICKSTART_ASPECT_RATIOS) —
+        // clamp to a supported one so we never persist a value the video
+        // providers don't know how to size for.
+        aspectRatio: aspectRatio === '16:9' || aspectRatio === '9:16' ? aspectRatio : '16:9',
         ...(uploadType === 'novel' ? { episodeCount } : {}),
         ...(customInstruction.trim() ? { customInstruction: customInstruction.trim() } : {}),
       })
@@ -568,7 +597,7 @@ export default function HomePage() {
   }
 
   return (
-    <div className="bg-[#080808] text-[#E2DED8] overflow-x-hidden md:pl-[260px]">
+    <div className="bg-[#080808] text-[#E2DED8] overflow-x-hidden md:pl-[230px]">
       <style>{`
         @keyframes grain {
           0%,100%{transform:translate(0,0)}
@@ -605,10 +634,14 @@ export default function HomePage() {
             <span className="text-[11px] font-medium tracking-[0.18em] text-[#619CD1] border border-[#619CD140] px-1.5 py-0.5 rounded uppercase">{t('mithril_home_studio_badge')}</span>
           </Link>
 
-          {/* Absolutely centered on the header bar itself — with justify-between,
-              a plain middle flex item drifts toward whichever side block (logo vs
-              EN/KO + sign-in) is narrower, instead of sitting at true center. */}
-          <nav className="hidden md:flex items-center gap-8 text-[15px] text-[#7A7672] absolute left-1/2 -translate-x-1/2">
+          {/* Absolutely centered — with justify-between, a plain middle flex item
+              drifts toward whichever side block (logo vs EN/KO + sign-in) is
+              narrower, instead of sitting at true center. The header itself spans
+              the full viewport (it doesn't share the page's md:pl-[230px] sidebar
+              offset), so centering on the header's own width would still sit left
+              of the actual visible content area on desktop — account for the
+              sidebar there so the nav centers on what's actually visible. */}
+          <nav className="hidden md:flex items-center gap-8 text-[15px] text-[#7A7672] absolute left-1/2 -translate-x-1/2 md:left-[calc(230px+(100%-230px)/2)]">
             <a href="#features" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_features')}</a>
             <a href="#how-it-works" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_how')}</a>
             <a href="#for-who" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_for_who')}</a>
@@ -683,7 +716,7 @@ export default function HomePage() {
         {/* Hero content */}
         <motion.div
           style={{ opacity: heroOpacity, y: heroY }}
-          className="relative z-10 text-center px-6 w-full max-w-6xl mx-auto"
+          className="relative z-10 text-center px-6 w-full max-w-6xl mx-auto md:right-[50px]"
         >
           <motion.div
             initial={{ opacity: 0, y: 16 }}
@@ -926,7 +959,7 @@ export default function HomePage() {
               exit={{ opacity: 0, y: 16, scale: 0.98 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[600px] rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
+              className="w-full max-w-[750px] rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
             >
               <div className="px-6 pt-6 pb-5 border-b border-white/[0.08]">
                 <h3 className={`${exo2.className} text-[18px] font-semibold text-white`}>{t('mithril_home_quickstart_title')}</h3>
@@ -958,42 +991,44 @@ export default function HomePage() {
                       </button>
                     </div>
                   ) : (
-                    <div
-                      onDragOver={(e) => { e.preventDefault(); setIsDragOver(true) }}
-                      onDragLeave={() => setIsDragOver(false)}
-                      onDrop={handleTextDrop}
-                      className={`relative rounded-lg border transition-colors duration-150 ${
-                        isDragOver ? 'border-[#619CD1] bg-[#619CD1]/[0.06]' : 'border-white/[0.14] bg-white/[0.03] focus-within:border-[#619CD1]/60'
-                      }`}
-                    >
-                      <textarea
-                        value={storyText}
-                        onChange={(e) => setStoryText(e.target.value)}
-                        placeholder={t('mithril_home_quickstart_text_placeholder')}
-                        rows={3}
-                        className={`${dmSans.className} w-full resize-none bg-transparent px-3.5 pt-3 pb-2 text-[13px] text-white placeholder:text-white/25 outline-none`}
-                      />
-                      <div className="flex items-center justify-between px-3.5 pb-2.5 pt-1 border-t border-white/[0.06]">
-                        <span className={`${dmSans.className} text-[11px] text-white/25`}>{t('mithril_home_quickstart_dropzone_hint')}</span>
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          className={`${dmSans.className} flex items-center gap-1.5 text-[12px] text-white/50 hover:text-white transition-colors`}
-                        >
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                            <polyline points="17 8 12 3 7 8" />
-                            <line x1="12" y1="3" x2="12" y2="15" />
-                          </svg>
-                          {t('mithril_home_quickstart_upload_file')}
-                        </button>
-                      </div>
-                      {isDragOver && (
-                        <div className="absolute inset-0 rounded-lg flex items-center justify-center bg-[#0E0E0E]/90 pointer-events-none">
-                          <p className={`${dmSans.className} text-[13px] text-[#619CD1] font-medium`}>{t('mithril_home_quickstart_drop_here')}</p>
+                    <BorderBeam size="line" colorVariant="ocean" theme="dark" strength={0.6} active={!storyText.trim()} borderRadius={8}>
+                      <div
+                        onDragOver={(e) => { e.preventDefault(); setIsDragOver(true) }}
+                        onDragLeave={() => setIsDragOver(false)}
+                        onDrop={handleTextDrop}
+                        className={`relative rounded-lg border transition-colors duration-150 ${
+                          isDragOver ? 'border-[#619CD1] bg-[#619CD1]/[0.06]' : 'border-white/[0.14] bg-white/[0.03] focus-within:border-[#619CD1]/60'
+                        }`}
+                      >
+                        <textarea
+                          value={storyText}
+                          onChange={(e) => setStoryText(e.target.value)}
+                          placeholder={t('mithril_home_quickstart_text_placeholder')}
+                          rows={3}
+                          className={`${dmSans.className} w-full resize-none bg-transparent px-3.5 pt-3 pb-2 text-[13px] text-white placeholder:text-white/25 outline-none`}
+                        />
+                        <div className="flex items-center justify-between px-3.5 pb-2.5 pt-1 border-t border-white/[0.06]">
+                          <span className={`${dmSans.className} text-[11px] text-white/25`}>{t('mithril_home_quickstart_dropzone_hint')}</span>
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className={`${dmSans.className} flex items-center gap-1.5 text-[12px] text-white/50 hover:text-white transition-colors`}
+                          >
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                              <polyline points="17 8 12 3 7 8" />
+                              <line x1="12" y1="3" x2="12" y2="15" />
+                            </svg>
+                            {t('mithril_home_quickstart_upload_file')}
+                          </button>
                         </div>
-                      )}
-                    </div>
+                        {isDragOver && (
+                          <div className="absolute inset-0 rounded-lg flex items-center justify-center bg-[#0E0E0E]/90 pointer-events-none">
+                            <p className={`${dmSans.className} text-[13px] text-[#619CD1] font-medium`}>{t('mithril_home_quickstart_drop_here')}</p>
+                          </div>
+                        )}
+                      </div>
+                    </BorderBeam>
                   )}
                 </div>
 
@@ -1036,66 +1071,106 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                <div>
-                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_duration_label')}</p>
-                  <div className="flex gap-2">
-                    {QUICKSTART_DURATIONS.map(opt => (
-                      <button
-                        key={opt.value}
-                        onClick={() => setTargetDuration(opt.value)}
-                        className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors duration-150 ${
-                          targetDuration === opt.value
-                            ? 'border-[#619CD1] bg-[#619CD1]/15 text-white'
-                            : 'border-white/[0.14] text-white/60 hover:text-white hover:border-white/30'
-                        }`}
-                      >
-                        {t(opt.labelKey)}
-                      </button>
-                    ))}
+                <div className="flex gap-3">
+                  <div className="flex-1 relative">
+                    <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_duration_label')}</p>
+                    <button
+                      type="button"
+                      onClick={() => { setDurationMenuOpen(v => !v); setAspectMenuOpen(false) }}
+                      className="w-full flex items-center justify-between gap-2 rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[13px] text-white hover:border-white/30 transition-colors"
+                    >
+                      <span>{t(QUICKSTART_DURATIONS.find(opt => opt.value === targetDuration)?.labelKey ?? QUICKSTART_DURATIONS[0].labelKey)}</span>
+                      <svg className={`w-3 h-3 text-white/40 transition-transform ${durationMenuOpen ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" />
+                      </svg>
+                    </button>
+                    <AnimatePresence>
+                      {durationMenuOpen && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={{ duration: 0.15 }}
+                          className="relative z-20 mt-1.5 w-full rounded-lg border border-white/[0.14] bg-[#161616] shadow-[0_12px_32px_rgba(0,0,0,0.5)] overflow-hidden"
+                        >
+                          {QUICKSTART_DURATIONS.map(opt => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => { setTargetDuration(opt.value); setDurationMenuOpen(false) }}
+                              className={`w-full text-left px-3.5 py-2.5 text-[13px] transition-colors ${
+                                targetDuration === opt.value ? 'bg-[#619CD1]/15 text-white' : 'text-white/60 hover:bg-white/[0.05] hover:text-white'
+                              }`}
+                            >
+                              {t(opt.labelKey)}
+                            </button>
+                          ))}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
-                </div>
 
-                <div>
-                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('trailer_aspect_ratio')}</p>
-                  <div className="flex gap-2">
-                    {ASPECT_RATIOS.map(ar => (
-                      <button
-                        key={ar.value}
-                        onClick={() => {
-                          setAspectRatio(ar.value)
-                          setAspectPreview(prev => (prev === ar.value ? null : ar.value))
+                  <div className="flex-1 relative">
+                    <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('trailer_aspect_ratio')}</p>
+                    <button
+                      type="button"
+                      onClick={() => { setAspectMenuOpen(v => !v); setDurationMenuOpen(false) }}
+                      className="w-full flex items-center justify-between gap-2 rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[13px] text-white hover:border-white/30 transition-colors"
+                    >
+                      <span className="flex items-center gap-2 text-white/70">
+                        <AspectRatioIcon ratio={aspectRatio} />
+                        <span className="text-white">{aspectRatio}</span>
+                      </span>
+                      <svg className={`w-3 h-3 text-white/40 transition-transform ${aspectMenuOpen ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" />
+                      </svg>
+                    </button>
+                    <AnimatePresence>
+                      {aspectMenuOpen && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={{ duration: 0.15 }}
+                          className="relative z-20 mt-1.5 w-full rounded-lg border border-white/[0.14] bg-[#161616] shadow-[0_12px_32px_rgba(0,0,0,0.5)] overflow-hidden"
+                        >
+                          {QUICKSTART_ASPECT_RATIOS.map(ar => (
+                            <button
+                              key={ar.value}
+                              type="button"
+                              onClick={() => { setAspectRatio(ar.value); setAspectMenuOpen(false) }}
+                              className={`w-full flex items-center gap-2.5 text-left px-3.5 py-2.5 text-[13px] transition-colors ${
+                                aspectRatio === ar.value ? 'bg-[#619CD1]/15 text-white' : 'text-white/60 hover:bg-white/[0.05] hover:text-white'
+                              }`}
+                            >
+                              <AspectRatioIcon ratio={ar.value} />
+                              {ar.value}
+                            </button>
+                          ))}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+
+                  {uploadType === 'novel' && (
+                    <div className="flex-1">
+                      <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_episode_label')}</p>
+                      <input
+                        type="number"
+                        min={2}
+                        max={50}
+                        value={episodeCountInput}
+                        onChange={(e) => {
+                          const raw = e.target.value
+                          setEpisodeCountInput(raw)
+                          const parsed = parseInt(raw, 10)
+                          if (!Number.isNaN(parsed)) setEpisodeCount(Math.max(2, Math.min(50, parsed)))
                         }}
-                        className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors duration-150 ${
-                          aspectRatio === ar.value
-                            ? 'border-[#619CD1] bg-[#619CD1]/15 text-white'
-                            : 'border-white/[0.14] text-white/60 hover:text-white hover:border-white/30'
-                        }`}
-                      >
-                        {ar.value}
-                      </button>
-                    ))}
-                  </div>
-
-                  <AnimatePresence initial={false}>
-                    {aspectPreview && (
-                      <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        exit={{ opacity: 0, height: 0 }}
-                        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                        className="overflow-hidden"
-                      >
-                        <div className="mt-3 flex items-center justify-center h-[120px] rounded-lg border border-white/[0.08] bg-white/[0.02]">
-                          <div
-                            className="rounded-md border-2 border-[#619CD1] bg-[#619CD1]/10 flex items-center justify-center flex-shrink-0"
-                            style={{ aspectRatio: aspectPreview.replace(':', ' / '), height: '82%' }}
-                          >
-                            <span className={`${dmSans.className} text-[11px] text-white/50 font-medium`}>{aspectPreview}</span>
-                          </div>
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                        onBlur={() => setEpisodeCountInput(String(episodeCount))}
+                        className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[13px] text-white outline-none focus:border-[#619CD1]/60"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1124,63 +1199,13 @@ export default function HomePage() {
                 {visualStylePackOptions.length > 0 && (
                   <div>
                     <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('trailer_visual_style_pack')}</p>
-                    <div className="grid grid-cols-2 gap-2">
-                      {visualStylePackOptions.map((id) => {
-                        const style = GUIDED_STYLES[id]
-                        const selected = visualStyleId === id
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() => {
-                              setVisualStyleId(id)
-                              setSelectedStyleId(undefined)
-                            }}
-                            title={style.description}
-                            className={`relative flex flex-col items-center justify-center gap-1 h-24 rounded-lg overflow-hidden border px-2 text-center transition-colors ${
-                              selected
-                                ? 'border-[#619CD1] ring-1 ring-[#619CD1] bg-[#619CD1]/10'
-                                : style.thumbnail
-                                  ? 'border-white/[0.14] hover:border-white/30'
-                                  : 'border-white/[0.14] border-dashed bg-white/[0.02] hover:border-white/30'
-                            }`}
-                          >
-                            {style.thumbnail ? (
-                              <>
-                                <Image src={style.thumbnail} alt={style.label} fill className="object-cover" unoptimized />
-                                <span className="absolute bottom-0 left-0 right-0 px-1 py-0.5 text-[9px] font-bold text-white text-center bg-black/60">
-                                  {style.label}
-                                </span>
-                              </>
-                            ) : (
-                              <>
-                                <span className={`${dmSans.className} text-[12px] font-semibold text-white/80 leading-snug`}>{style.label}</span>
-                                <span className={`${dmSans.className} text-[10px] text-white/35 leading-snug line-clamp-2`}>{style.description}</span>
-                              </>
-                            )}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {uploadType === 'novel' && (
-                  <div>
-                    <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_episode_label')}</p>
-                    <input
-                      type="number"
-                      min={2}
-                      max={50}
-                      value={episodeCountInput}
-                      onChange={(e) => {
-                        const raw = e.target.value
-                        setEpisodeCountInput(raw)
-                        const parsed = parseInt(raw, 10)
-                        if (!Number.isNaN(parsed)) setEpisodeCount(Math.max(2, Math.min(50, parsed)))
+                    <VisualStylePackGrid
+                      options={visualStylePackOptions}
+                      selectedId={visualStyleId}
+                      onSelect={(id) => {
+                        setVisualStyleId(id)
+                        setSelectedStyleId(undefined)
                       }}
-                      onBlur={() => setEpisodeCountInput(String(episodeCount))}
-                      className="w-24 rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[14px] text-white outline-none focus:border-[#619CD1]/60"
                     />
                   </div>
                 )}

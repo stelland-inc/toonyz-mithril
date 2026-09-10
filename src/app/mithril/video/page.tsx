@@ -49,7 +49,7 @@ export default function VideoQuickstartPage() {
 
       <SideNav t={t} />
 
-      <div className="min-h-screen bg-black flex flex-col items-center justify-center px-6 pt-16 md:pl-[260px]">
+      <div className="min-h-screen bg-black flex flex-col items-center justify-center px-6 pt-16 md:pl-[230px]">
         <QuickstartChatBox />
       </div>
     </MithrilAuthGate>

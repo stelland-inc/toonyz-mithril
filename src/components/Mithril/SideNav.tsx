@@ -50,7 +50,7 @@ function SideNavIconSvg({ icon }: { icon: SideNavIcon }) {
  *  from page-local state instead of the global language context. */
 export default function SideNav({ t }: { t: Translate }) {
   return (
-    <aside className="fixed left-0 top-16 bottom-0 z-40 hidden md:flex md:flex-col w-[260px] bg-[#0A0A0A] border-r border-white/[0.08] px-4 py-6">
+    <aside className="fixed left-0 top-16 bottom-0 z-40 hidden md:flex md:flex-col w-[230px] bg-[#0A0A0A]/70 backdrop-blur-md border-r border-white/[0.08] px-4 py-6">
       <nav className="flex flex-col gap-1.5">
         {ASIDE_NAV_ITEMS.map((item) => (
           <Link
