@@ -22,6 +22,7 @@ from app.core.clip_provenance import (
     build_generation_provenance,
 )
 from app.core.direction_grammar import get_pattern
+from app.core.llm_stage_selection import resolve_max_output_tokens, resolve_stage_llm
 from app.core.production_context import (
     build_production_context,
     effective_environment,
@@ -1266,7 +1267,11 @@ async def _generate_template_storyboard_with_gemini(
     from app.services.examples import format_template_context, query_slot_examples
     from app.services.slot_validation import evaluate_slot
 
-    provider = get_llm_provider(settings.storyboard_llm_provider)
+    _resolved_provider_id, _resolved_model = resolve_stage_llm(
+        "storyboard", settings.storyboard_llm_provider,
+        settings.storyboard_llm_model, getattr(job, "llm_provider", None),
+    )
+    provider = get_llm_provider(_resolved_provider_id)
     source_text = job.source_text or ""
     genre = job.genre_hint or None
     total_slots = len(template.slots)
@@ -1369,11 +1374,11 @@ async def _generate_template_storyboard_with_gemini(
             )
 
             clip_response, usage = await provider.generate_structured(
-                settings.storyboard_llm_model,
+                _resolved_model,
                 prompt,
                 SLOT_CLIP_CREATIVE_SCHEMA if two_stage_derive else SLOT_CLIP_SCHEMA,
                 api_key=api_key,
-                max_output_tokens=65536,
+                max_output_tokens=resolve_max_output_tokens(_resolved_model, 65536),
                 meta={
                     "stage": "storyboard_slot",
                     "prompt_version": ACTIVE_STORYBOARD_SLOT_PROMPT.version,
@@ -1384,7 +1389,7 @@ async def _generate_template_storyboard_with_gemini(
             try:
                 await record_prompt_call(
                     get_job_queue_service(), job.id,
-                    ACTIVE_STORYBOARD_SLOT_PROMPT, settings.storyboard_llm_model,
+                    ACTIVE_STORYBOARD_SLOT_PROMPT, _resolved_model,
                 )
             except Exception:
                 logger.warning(f"Failed to record prompt provenance for job {job.id}", exc_info=True)
@@ -1544,6 +1549,18 @@ async def process_storyboard(
     if job.correlation_id:
         logger.info(f"[STORYBOARD] correlation_id={job.correlation_id} job_id={job_id} project_id={job.project_id}")
 
+    # Per-job llm_provider override (#859) — resolved once so credit attribution and
+    # generation-provenance stamping agree with whichever provider the generation
+    # helpers below independently resolve (same pure inputs, same result).
+    _job_llm_provider = getattr(job, "llm_provider", None)
+    resolved_provider_id, resolved_model = resolve_stage_llm(
+        "storyboard", settings.storyboard_llm_provider, settings.storyboard_llm_model, _job_llm_provider,
+    )
+    resolved_derive_provider_id, resolved_derive_model = resolve_stage_llm(
+        "storyboard_derive", settings.storyboard_derive_llm_provider,
+        settings.storyboard_derive_llm_model, _job_llm_provider,
+    )
+
     # Initialize state machine
     state_machine = JobStateMachine(job_id, job.status)
 
@@ -1609,11 +1626,11 @@ async def process_storyboard(
 
             try:
                 from app.services.credits import get_credits_service, get_text_cost_from_usage
-                _cost = get_text_cost_from_usage(settings.storyboard_llm_model, _usage)
+                _cost = get_text_cost_from_usage(resolved_model, _usage)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
-                    provider_id="gemini_text", cost_usd=_cost,
+                    provider_id=f"{resolved_provider_id}_text", cost_usd=_cost,
                 )
             except Exception:
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
@@ -1654,11 +1671,11 @@ async def process_storyboard(
 
             try:
                 from app.services.credits import get_credits_service, get_text_cost
-                _cost = get_text_cost(settings.storyboard_llm_model, total_usage_input, total_usage_output)
+                _cost = get_text_cost(resolved_model, total_usage_input, total_usage_output)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
-                    provider_id="gemini_text", cost_usd=_cost,
+                    provider_id=f"{resolved_provider_id}_text", cost_usd=_cost,
                 )
             except Exception:
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
@@ -1733,11 +1750,11 @@ async def process_storyboard(
 
             try:
                 from app.services.credits import get_credits_service, get_text_cost_from_usage
-                _cost = get_text_cost_from_usage(settings.storyboard_llm_model, _usage)
+                _cost = get_text_cost_from_usage(resolved_model, _usage)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
-                    provider_id="gemini_text", cost_usd=_cost,
+                    provider_id=f"{resolved_provider_id}_text", cost_usd=_cost,
                 )
             except Exception:
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
@@ -1775,18 +1792,18 @@ async def process_storyboard(
         if generation_mode:
             derives = settings.storyboard_two_stage_enabled and generation_mode != "trailer"
             stamped = attach_generation_provenance(result, build_generation_provenance(
-                provider=settings.storyboard_llm_provider,
-                model=settings.storyboard_llm_model,
+                provider=resolved_provider_id,
+                model=resolved_model,
                 mode=generation_mode,
                 prompt_version=generation_prompt_version,
                 prompt_variant=generation_prompt_variant,
-                derive_provider=settings.storyboard_derive_llm_provider if derives else None,
-                derive_model=settings.storyboard_derive_llm_model if derives else None,
+                derive_provider=resolved_derive_provider_id if derives else None,
+                derive_model=resolved_derive_model if derives else None,
                 derive_prompt_version=ACTIVE_STORYBOARD_DERIVE_PROMPT.version if derives else None,
             ))
             logger.info(
                 f"[STORYBOARD] {job_id} - Stamped generation provenance on {stamped} clip(s) "
-                f"(mode={generation_mode} model={settings.storyboard_llm_model})"
+                f"(mode={generation_mode} model={resolved_model})"
             )
 
         # Overwrite backgroundPrompt for any clip reusing a previous-part background ID
@@ -1797,6 +1814,11 @@ async def process_storyboard(
         # Pop the internal exact-clip-count marker before persisting/saving the result —
         # it is QA-harness-only bookkeeping, not part of the canonical storyboard schema.
         exact_clip_count_for_qa = result.pop("_exactClipCount", None)
+
+        # #865: stamp the provider/model that actually produced this storyboard — frozen
+        # provenance, not user-editable, not backfilled.
+        result["llmProvider"] = resolved_provider_id
+        result["llmModel"] = resolved_model
 
         # Save to project's storyboard document
         logger.debug(f"[STORYBOARD] {job_id} - Updating storyboard document in project")
@@ -2077,18 +2099,22 @@ async def _derive_clip_variants(result: dict, job: JobDocument, api_key: str) ->
         clips_digest,
         character_appearances_block=character_appearances_block,
     )
-    provider = get_llm_provider(settings.storyboard_derive_llm_provider)
+    _derive_provider_id, _derive_model = resolve_stage_llm(
+        "storyboard_derive", settings.storyboard_derive_llm_provider,
+        settings.storyboard_derive_llm_model, getattr(job, "llm_provider", None),
+    )
+    provider = get_llm_provider(_derive_provider_id)
 
     derived_list = None
     usage = Usage(0, 0, 0)
     for attempt in range(2):  # one retry on failure
         try:
             derived_list, derive_usage = await provider.generate_structured(
-                settings.storyboard_derive_llm_model,
+                _derive_model,
                 prompt,
                 CLIP_DERIVE_SCHEMA,
                 api_key=api_key,
-                max_output_tokens=65536,
+                max_output_tokens=resolve_max_output_tokens(_derive_model, 65536),
                 meta={"stage": "storyboard_derive", "prompt_version": ACTIVE_STORYBOARD_DERIVE_PROMPT.version},
             )
             usage = derive_usage
@@ -2150,7 +2176,11 @@ async def _generate_storyboard_with_gemini(
     Returns:
         dict with scenes and voicePrompts
     """
-    provider = get_llm_provider(settings.storyboard_llm_provider)
+    _resolved_provider_id, _resolved_model = resolve_stage_llm(
+        "storyboard", settings.storyboard_llm_provider,
+        settings.storyboard_llm_model, getattr(job, "llm_provider", None),
+    )
+    provider = get_llm_provider(_resolved_provider_id)
 
     # Determine exact clip count — adapted_scenes takes priority, then clip_count, then target_time
     adapted_scenes_list = getattr(job, "adapted_scenes", None) or []
@@ -2349,11 +2379,11 @@ async def _generate_storyboard_with_gemini(
         series_guide_block=series_guide_block,
     )
     result, usage_metadata = await provider.generate_structured(
-        settings.storyboard_llm_model,
+        _resolved_model,
         prompt,
         STORYBOARD_CREATIVE_SCHEMA if two_stage_derive else STORYBOARD_RESPONSE_SCHEMA,
         api_key=api_key,
-        max_output_tokens=65536,
+        max_output_tokens=resolve_max_output_tokens(_resolved_model, 65536),
         meta={
             "stage": "storyboard_free_form",
             "prompt_version": ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version,
@@ -2362,7 +2392,7 @@ async def _generate_storyboard_with_gemini(
     try:
         await record_prompt_call(
             get_job_queue_service(), job.id,
-            ACTIVE_STORYBOARD_FREE_FORM_PROMPT, settings.storyboard_llm_model,
+            ACTIVE_STORYBOARD_FREE_FORM_PROMPT, _resolved_model,
         )
     except Exception:
         logger.warning(f"Failed to record prompt provenance for job {job.id}", exc_info=True)
@@ -2485,7 +2515,11 @@ async def _generate_trailer_storyboard_with_gemini(
         camera_purpose_block: If provided, injects scene_purpose codebook rules
             into the prompt (applies to both single-call and batch paths).
     """
-    provider = get_llm_provider(settings.storyboard_llm_provider)
+    _resolved_provider_id, _resolved_model = resolve_stage_llm(
+        "storyboard", settings.storyboard_llm_provider,
+        settings.storyboard_llm_model, getattr(job, "llm_provider", None),
+    )
+    provider = get_llm_provider(_resolved_provider_id)
 
     exact_clip_count = job.clip_count if (job.clip_count and job.clip_count > 0) else 95
 
@@ -2550,11 +2584,11 @@ async def _generate_trailer_storyboard_with_gemini(
         )
 
         result, usage_metadata = await provider.generate_structured(
-            settings.storyboard_llm_model,
+            _resolved_model,
             prompt,
             STORYBOARD_RESPONSE_SCHEMA,
             api_key=api_key,
-            max_output_tokens=65536,
+            max_output_tokens=resolve_max_output_tokens(_resolved_model, 65536),
             meta={
                 "stage": "storyboard_trailer",
                 "prompt_version": ACTIVE_STORYBOARD_TRAILER_PROMPT.version,
@@ -2563,7 +2597,7 @@ async def _generate_trailer_storyboard_with_gemini(
         try:
             await record_prompt_call(
                 get_job_queue_service(), job.id,
-                ACTIVE_STORYBOARD_TRAILER_PROMPT, settings.storyboard_llm_model,
+                ACTIVE_STORYBOARD_TRAILER_PROMPT, _resolved_model,
             )
         except Exception:
             logger.warning(f"Failed to record prompt provenance for job {job.id}", exc_info=True)
@@ -2624,11 +2658,11 @@ async def _generate_trailer_storyboard_with_gemini(
         )
 
         group_result, usage = await provider.generate_structured(
-            settings.storyboard_llm_model,
+            _resolved_model,
             prompt,
             STORYBOARD_RESPONSE_SCHEMA,
             api_key=api_key,
-            max_output_tokens=65536,
+            max_output_tokens=resolve_max_output_tokens(_resolved_model, 65536),
             meta={
                 "stage": "storyboard_trailer",
                 "prompt_version": ACTIVE_STORYBOARD_TRAILER_PROMPT.version,
@@ -2639,7 +2673,7 @@ async def _generate_trailer_storyboard_with_gemini(
         try:
             await record_prompt_call(
                 get_job_queue_service(), job.id,
-                ACTIVE_STORYBOARD_TRAILER_PROMPT, settings.storyboard_llm_model,
+                ACTIVE_STORYBOARD_TRAILER_PROMPT, _resolved_model,
             )
         except Exception:
             logger.warning(f"Failed to record prompt provenance for job {job.id}", exc_info=True)
@@ -2710,4 +2744,6 @@ async def _save_storyboard(
         genre=result.get("genre", ""),
         job_id=job_id,
         glossary_version=glossary_version,
+        llm_provider=result.get("llmProvider"),
+        llm_model=result.get("llmModel"),
     )

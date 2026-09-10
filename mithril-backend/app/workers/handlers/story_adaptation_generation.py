@@ -20,6 +20,7 @@ from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.episode_video_script import build_episode_video_script
 from app.core.errors import VideoJobError, classify_exception
 from app.core.judge_sampling import should_sample
+from app.core.llm_stage_selection import resolve_max_output_tokens, resolve_stage_llm
 from app.core.state_machine import JobStateMachine
 from app.core.qa_reroll import select_reroll_targets
 from app.core.story_adaptation_qa import build_story_adaptation_qa_report, repair_clip_durations
@@ -97,20 +98,24 @@ async def _generate_scene_reasoning(job_id: str, job: JobDocument, api_key: str,
     if not scenes:
         return
     try:
-        provider = get_llm_provider(settings.story_adaptation_llm_provider)
-        model = settings.story_adaptation_reasoning_llm_model
+        resolved_provider_id, model = resolve_stage_llm(
+            "story_adaptation_reasoning", settings.story_adaptation_llm_provider,
+            settings.story_adaptation_reasoning_llm_model, getattr(job, "llm_provider", None),
+        )
+        provider = get_llm_provider(resolved_provider_id)
         raw_data, _u = await provider.generate_structured(
             model,
             _build_reasoning_prompt(scenes),
             SCENE_REASONING_SCHEMA,
             api_key=api_key,
+            max_output_tokens=resolve_max_output_tokens(model, None),
             temperature=0.4,
             max_retries=1,
             meta={"stage": "story_adaptation_reasoning", "prompt_version": ACTIVE_STORY_ADAPTATION_REASONING_PROMPT.version},
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-            job_type=job.type.value, provider_id="gemini_text",
+            job_type=job.type.value, provider_id=f"{resolved_provider_id}_text",
             cost_usd=get_text_cost_from_usage(model, _u),
         )
         try:
@@ -132,20 +137,24 @@ async def _generate_clip_emotion_progression(job_id: str, job: JobDocument, api_
     if not qualifying:
         return
     try:
-        provider = get_llm_provider(settings.story_adaptation_llm_provider)
-        model = settings.story_adaptation_reasoning_llm_model
+        resolved_provider_id, model = resolve_stage_llm(
+            "story_adaptation_reasoning", settings.story_adaptation_llm_provider,
+            settings.story_adaptation_reasoning_llm_model, getattr(job, "llm_provider", None),
+        )
+        provider = get_llm_provider(resolved_provider_id)
         raw_data, _u = await provider.generate_structured(
             model,
             _build_emotion_progression_prompt(qualifying),
             CLIP_EMOTION_PROGRESSION_SCHEMA,
             api_key=api_key,
+            max_output_tokens=resolve_max_output_tokens(model, None),
             temperature=0.4,
             max_retries=1,
             meta={"stage": "story_adaptation_emotion_progression", "prompt_version": ACTIVE_STORY_ADAPTATION_EMOTION_PROGRESSION_PROMPT.version},
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-            job_type=job.type.value, provider_id="gemini_text",
+            job_type=job.type.value, provider_id=f"{resolved_provider_id}_text",
             cost_usd=get_text_cost_from_usage(model, _u),
         )
         try:
@@ -172,21 +181,25 @@ async def _generate_action_script(
     if not any(s.get("clips") for s in scenes):
         return
     try:
-        provider = get_llm_provider(settings.story_adaptation_llm_provider)
-        model = settings.story_adaptation_reasoning_llm_model
+        resolved_provider_id, model = resolve_stage_llm(
+            "story_adaptation_reasoning", settings.story_adaptation_llm_provider,
+            settings.story_adaptation_reasoning_llm_model, getattr(job, "llm_provider", None),
+        )
+        provider = get_llm_provider(resolved_provider_id)
         cliffhanger_sentence = getattr(job, "cliffhanger_sentence", None)
         raw_data, _u = await provider.generate_structured(
             model,
             _build_action_script_prompt(scenes, cliffhanger_sentence),
             ACTION_SCRIPT_SCHEMA,
             api_key=api_key,
+            max_output_tokens=resolve_max_output_tokens(model, None),
             temperature=0.4,
             max_retries=1,
             meta={"stage": "story_adaptation_action_script", "prompt_version": ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT.version},
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-            job_type=job.type.value, provider_id="gemini_text",
+            job_type=job.type.value, provider_id=f"{resolved_provider_id}_text",
             cost_usd=get_text_cost_from_usage(model, _u),
         )
         try:
@@ -217,20 +230,24 @@ async def _generate_direction(job_id: str, job: JobDocument, api_key: str, scene
     if not any(s.get("clips") for s in scenes):
         return
     try:
-        provider = get_llm_provider(settings.story_adaptation_llm_provider)
-        model = settings.story_adaptation_reasoning_llm_model
+        resolved_provider_id, model = resolve_stage_llm(
+            "story_adaptation_reasoning", settings.story_adaptation_llm_provider,
+            settings.story_adaptation_reasoning_llm_model, getattr(job, "llm_provider", None),
+        )
+        provider = get_llm_provider(resolved_provider_id)
         raw_data, _u = await provider.generate_structured(
             model,
             _build_direction_prompt(scenes),
             DIRECTION_PASS_SCHEMA,
             api_key=api_key,
+            max_output_tokens=resolve_max_output_tokens(model, None),
             temperature=0.7,
             max_retries=1,
             meta={"stage": "story_adaptation_direction", "prompt_version": ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT.version},
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-            job_type=job.type.value, provider_id="gemini_text",
+            job_type=job.type.value, provider_id=f"{resolved_provider_id}_text",
             cost_usd=get_text_cost_from_usage(model, _u),
         )
         try:
@@ -272,20 +289,24 @@ async def _generate_global_context(job_id: str, job: JobDocument, api_key: str, 
     if not source_text:
         return fallback
     try:
-        provider = get_llm_provider(settings.story_adaptation_llm_provider)
-        model = settings.story_adaptation_reasoning_llm_model
+        resolved_provider_id, model = resolve_stage_llm(
+            "story_adaptation_reasoning", settings.story_adaptation_llm_provider,
+            settings.story_adaptation_reasoning_llm_model, getattr(job, "llm_provider", None),
+        )
+        provider = get_llm_provider(resolved_provider_id)
         raw_data, _u = await provider.generate_structured(
             model,
             _build_global_context_prompt(source_text),
             GLOBAL_CONTEXT_SCHEMA,
             api_key=api_key,
+            max_output_tokens=resolve_max_output_tokens(model, None),
             temperature=0.2,
             max_retries=1,
             meta={"stage": "story_adaptation_global_context", "prompt_version": ACTIVE_STORY_ADAPTATION_GLOBAL_CONTEXT_PROMPT.version},
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-            job_type=job.type.value, provider_id="gemini_text",
+            job_type=job.type.value, provider_id=f"{resolved_provider_id}_text",
             cost_usd=get_text_cost_from_usage(model, _u),
         )
         try:
@@ -805,6 +826,11 @@ async def process_story_adaptation(
         settings.story_adaptation_open_question_fields_enabled
     )
 
+    resolved_provider_id, model = resolve_stage_llm(
+        "story_adaptation", settings.story_adaptation_llm_provider,
+        settings.story_adaptation_llm_model, getattr(job, "llm_provider", None),
+    )
+
     async def _generate_adaptation(prompt: str) -> dict:
         """Single generate+parse with the existing exception-retry behavior for transient
         errors. Returns the camelCase result dict, or raises on non-retryable / exhausted retries."""
@@ -812,21 +838,21 @@ async def process_story_adaptation(
         last_exc: Exception | None = None
         for attempt in range(max_retries):
             try:
-                provider = get_llm_provider(settings.story_adaptation_llm_provider)
-                model = settings.story_adaptation_llm_model
+                provider = get_llm_provider(resolved_provider_id)
                 # max_retries=1: this handler owns the surrounding retry loop.
                 raw_data, _u = await provider.generate_structured(
                     model,
                     prompt,
                     adaptation_schema,
                     api_key=api_key,
+                    max_output_tokens=resolve_max_output_tokens(model, None),
                     temperature=1.0,
                     max_retries=1,
                     meta={"stage": "story_adaptation", "prompt_version": ACTIVE_STORY_ADAPTATION_PROMPT.version},
                 )
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-                    job_type=job.type.value, provider_id="gemini_text",
+                    job_type=job.type.value, provider_id=f"{resolved_provider_id}_text",
                     cost_usd=get_text_cost_from_usage(model, _u),
                 )
                 try:
@@ -922,6 +948,11 @@ async def process_story_adaptation(
 
         # Use the best result seen across gate passes (highest reorder/visualize share).
         result = best_result if best_result is not None else result
+
+        # #865: stamp the provider/model that actually produced this result — frozen
+        # provenance, not user-editable, not backfilled.
+        result["llmProvider"] = resolved_provider_id
+        result["llmModel"] = model
 
         # Pass 1 (Reasoning) — spec docs/story-reasoning-schema-spec.md §5. Runs against the
         # final scenes so reasoning stays index-aligned with what's persisted. Fail-open:
@@ -1121,6 +1152,8 @@ async def process_story_adaptation(
                 "ragSkipped": result["ragSkipped"],
                 "directionValidation": result.get("directionValidation", []),
                 "jobId": job_id,
+                "llmProvider": result.get("llmProvider"),
+                "llmModel": result.get("llmModel"),
                 "updatedAt": SERVER_TIMESTAMP,
             }
             # createdAt is write-once: only stamp it when the doc doesn't exist yet,

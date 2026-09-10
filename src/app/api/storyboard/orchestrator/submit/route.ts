@@ -62,6 +62,8 @@ interface StoryboardSubmitRequest {
   // Adaptation version — 'v2' when clip-level specs are present (Story Adaptation V2)
   adaptationVersion?: 'v2';
   characterAppearances?: Record<string, string>;
+  // #861: per-job override of the deploy-wide STORYBOARD_LLM_PROVIDER default.
+  llmProvider?: "gemini" | "openai" | "anthropic";
 }
 
 export async function POST(request: NextRequest) {
@@ -136,6 +138,7 @@ export async function POST(request: NextRequest) {
       // Adaptation version — forwarded so the backend handler can activate clip-level processing
       adaptation_version: body.adaptationVersion ?? null,
       character_appearances: body.characterAppearances ?? null,
+      llm_provider: body.llmProvider,
     };
 
     if (process.env.NODE_ENV === 'development') {

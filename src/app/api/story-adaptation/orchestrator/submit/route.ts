@@ -25,6 +25,8 @@ interface StoryAdaptationSubmitRequest {
   seriesId?: string;
   // #759: picks sourceSegmentId's format on the backend (web-novel vs webtoon).
   projectType?: string;
+  // #861: per-job override of the deploy-wide STORY_ADAPTATION_LLM_PROVIDER default.
+  llmProvider?: "gemini" | "openai" | "anthropic";
 }
 
 export async function POST(request: NextRequest) {
@@ -54,6 +56,7 @@ export async function POST(request: NextRequest) {
       persist_result: body.persistResult ?? true,
       series_id: body.seriesId,
       project_type: body.projectType,
+      llm_provider: body.llmProvider,
     };
 
     const response = await fetch(endpoint, {

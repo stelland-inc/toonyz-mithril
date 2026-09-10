@@ -22,6 +22,8 @@ interface SubmitJobParams {
   skipRag?: boolean;
   // #759: picks sourceSegmentId's format on the backend (web-novel vs webtoon).
   projectType?: string;
+  // #861: per-job override of the deploy-wide STORY_ADAPTATION_LLM_PROVIDER default.
+  llmProvider?: "gemini" | "openai" | "anthropic";
 }
 
 interface SubmitJobResponse {
@@ -158,6 +160,7 @@ export function useStoryAdaptationOrchestrator({
           skipRag: params.skipRag ?? false,
           apiKey: customApiKey,
           projectType: params.projectType,
+          llmProvider: params.llmProvider,
         }),
       });
 

@@ -1007,6 +1007,7 @@ class JobQueueService:
             correlation_id=request.correlation_id or current_correlation_id(),
             prompt_engine_version=STORYBOARD_PROMPT_ENGINE_VERSION,
             character_appearances=request.character_appearances,
+            llm_provider=request.llm_provider,
         )
 
         # Store in Firestore
@@ -1873,6 +1874,7 @@ class JobQueueService:
             cliffhanger_sentence=request.cliffhanger_sentence,
             series_id=request.series_id,
             project_type=request.project_type,
+            llm_provider=request.llm_provider,
             max_retries=3,
             correlation_id=current_correlation_id(),
         )
@@ -1965,6 +1967,8 @@ class JobQueueService:
             "ragSkipped": result["ragSkipped"],
             "directionValidation": result.get("directionValidation", []),
             "jobId": job_id,
+            "llmProvider": result.get("llmProvider"),
+            "llmModel": result.get("llmModel"),
             "updatedAt": SERVER_TIMESTAMP,
         }
         existing = await adaptation_ref.get()
@@ -3342,6 +3346,8 @@ class StoryboardService:
         genre: str | None = None,
         job_id: str | None = None,
         glossary_version: int | None = None,
+        llm_provider: str | None = None,
+        llm_model: str | None = None,
     ) -> None:
         """
         Save storyboard results to Firestore.
@@ -3360,6 +3366,8 @@ class StoryboardService:
             genre: Detected genre string
             job_id: Optional job ID for tracking
             glossary_version: Glossary version this storyboard was generated from (#771 B2-c)
+            llm_provider: LLM provider that produced this storyboard (#865 provenance)
+            llm_model: LLM model that produced this storyboard (#865 provenance)
         """
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
@@ -3376,6 +3384,10 @@ class StoryboardService:
             storyboard_data["genre"] = genre
         if glossary_version is not None:
             storyboard_data["glossaryVersion"] = glossary_version
+        if llm_provider is not None:
+            storyboard_data["llmProvider"] = llm_provider
+        if llm_model is not None:
+            storyboard_data["llmModel"] = llm_model
 
         await self._storyboard_ref(project_id).set(storyboard_data, merge=True)
         logger.debug(f"Saved storyboard metadata for project {project_id}")

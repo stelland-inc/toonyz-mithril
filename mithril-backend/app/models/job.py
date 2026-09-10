@@ -147,6 +147,11 @@ class JobDocument(BaseModel):
     clip_index: int
     provider_id: str
 
+    # Per-job text-LLM provider override (story_adaptation/storyboard only).
+    # None means "use the deploy-wide *_LLM_PROVIDER env default" — see
+    # app/core/llm_stage_selection.py.
+    llm_provider: Literal["gemini", "openai", "anthropic"] | None = None
+
     # Request parameters
     prompt: str
     image_url: str | None = None  # Video: source image for video generation
@@ -1166,6 +1171,9 @@ class StoryboardJobSubmitRequest(BaseModel):
     correlation_id: str | None = None  # End-to-end correlation ID for tracing
     character_appearances: dict[str, str] | None = None
     # Maps characterId (e.g. "LEON_PRESENT") → appearance string from the character sheet
+    # Per-job override of the deploy-wide STORYBOARD_LLM_PROVIDER default (also drives the
+    # two-stage derive pass's provider). Omitted/None uses the backend-configured provider.
+    llm_provider: Literal["gemini", "openai", "anthropic"] | None = None
 
 
 class StoryboardClip(BaseModel):
@@ -1388,6 +1396,9 @@ class StoryAdaptationJobSubmitRequest(BaseModel):
     # web-novel form, matching every caller before this field existed.
     project_type: str | None = None
     api_key: str | None = None
+    # Per-job override of the deploy-wide STORY_ADAPTATION_LLM_PROVIDER default.
+    # Omitted/None uses the backend-configured provider, unchanged.
+    llm_provider: Literal["gemini", "openai", "anthropic"] | None = None
 
 
 class AdaptedClip(CamelCompatModel):
@@ -1498,6 +1509,9 @@ class StoryAdaptationResult(CamelCompatModel):
     episode_goal: str | None = None
     emotion_curve: str | None = None
     episode_video_script: dict | None = None
+    # Which LLM produced this result (#865). Optional: absent on legacy docs.
+    llm_provider: str | None = None
+    llm_model: str | None = None
 
 
 class StoryAdaptationJobStatusResponse(BaseModel):
