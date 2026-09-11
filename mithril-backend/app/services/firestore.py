@@ -2042,8 +2042,11 @@ class JobQueueService:
     ) -> JobDocument:
         """Create a new GPU evaluator job in the queue (#868, WP2).
 
-        Enqueued onto the second "mithril_eval_gpu" Taskiq queue by the caller
-        (`process_gpu_eval_job.kiq`, not here) — this only writes the job doc.
+        Writes the job doc only, status PENDING. Nothing here pushes onto a Taskiq
+        queue — `gpu_poller.py` (#868 amendment) is what turns a PENDING gpu_eval doc
+        into a Taskiq message, running colocated with the Redis the GPU workers
+        actually consume, so the backend (Seoul) never has to reach a GPU-box-local
+        Redis (us-east-2) directly.
         """
         job_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
@@ -2072,6 +2075,52 @@ class JobQueueService:
             f"source_job_id={request.source_job_id}"
         )
         return job
+
+    async def list_pending_gpu_eval_jobs(self, limit: int = 50) -> list[JobDocument]:
+        """PENDING `gpu_eval` jobs for `gpu_poller.py` to claim and enqueue (#868 amendment).
+
+        Single-field equality query (`type` + `status`, no `order_by`), same index-dodging
+        shape as `get_oldest_pending_job_age_seconds` — this collection is swept every
+        `gpu_eval_poll_interval_seconds`, so a composite index isn't worth provisioning
+        for it.
+        """
+        query = (
+            self.db.collection(self.COLLECTION)
+            .where("type", "==", JobType.GPU_EVAL.value)
+            .where("status", "==", JobStatus.PENDING.value)
+            .limit(limit)
+        )
+        docs = await query.get()
+        return [JobDocument(**(doc.to_dict() or {})) for doc in docs]
+
+    async def claim_gpu_eval_job(self, job_id: str) -> bool:
+        """Atomically flip a PENDING gpu_eval job to SUBMITTED (#868 amendment).
+
+        A Taskiq queue has no "already enqueued" concept of its own, so this transaction
+        is the only thing standing between two poller replicas and a double-enqueue.
+        Returns False (already claimed, or gone) if the doc wasn't PENDING at read time —
+        the caller must skip enqueueing in that case.
+        """
+        doc_ref = self._job_ref(job_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> bool:
+            snapshot = await doc_ref.get(transaction=transaction)
+            data = snapshot.to_dict() or {}
+            if data.get("status") != JobStatus.PENDING.value:
+                return False
+            transaction.update(
+                doc_ref,
+                {
+                    "status": JobStatus.SUBMITTED.value,
+                    "submitted_at": datetime.now(timezone.utc).isoformat(),
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                },
+            )
+            return True
+
+        return await _txn(transaction)
 
     async def update_gpu_eval_job(
         self,

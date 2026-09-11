@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     # AWS S3
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""
+    # This is the BUCKET's region, not the region any given process runs in (#868
+    # amendment deploy note). The GPU eval box lives in us-east-2; its .env must still
+    # set AWS_REGION=ap-northeast-2 here, or every S3 call from that box fails or
+    # redirects. Do not "fix" this to match wherever the box happens to be.
     aws_region: str = "ap-northeast-2"
     videos_bucket: str = ""
     pictures_bucket: str = ""  # Separate bucket for images (characters, backgrounds, props)
@@ -266,6 +270,31 @@ class Settings(BaseSettings):
     # FP rate you can trust).
     gpu_eval_noop_enabled: bool = False
     gpu_eval_noop_sample_rate: float = 1.0
+
+    # GPU queue residency (#868 amendment, 2026-09-11): one 4-GPU box, not the
+    # two-tier fleet the plan assumed, so model residency dictates the queue,
+    # not the job type — a 32B VLM checkpoint can't be loaded/unloaded per job,
+    # so a heavy VLM job and a small identity job must not share a consumer.
+    # Queue names are env-driven (not hardcoded in gpu_broker.py) so ops can
+    # repin without a code change; which evaluator uses which queue is a fact
+    # about the evaluator, not the deployment, so that mapping stays in code
+    # (`EVALUATOR_QUEUE` in `handlers/gpu_eval_generation.py`).
+    gpu_eval_queue_vlm: str = "mithril_eval_gpu"
+    gpu_eval_queue_light: str = "mithril_eval_gpu_light"
+
+    # Redis for the GPU lane specifically. Empty means "use redis_url" — the
+    # single-box local `docker compose` path (#868/#879's no-GPU acceptance
+    # run) where there is only one Redis. On the real deploy this MUST be a
+    # Redis local to the GPU box: the box is us-east-2, `redis_url` is Seoul,
+    # and a GPU worker doing BRPOP across regions is a latency/cost mistake,
+    # not a feature. `gpu_poller.py` is what bridges the two — it reads
+    # Firestore (global, already this architecture's cross-region channel —
+    # see CLAUDE.md's Request Flow) and enqueues onto THIS Redis, so nothing
+    # GPU-side ever talks to the Seoul Redis.
+    gpu_eval_redis_url: str = ""
+
+    # How often `gpu_poller.py` sweeps Firestore for pending gpu_eval jobs.
+    gpu_eval_poll_interval_seconds: float = 2.0
 
     # Series Video Guide (#702, spec Part A): a series' directing identity,
     # judged once from the glossary + one prose slice per episode, frozen and

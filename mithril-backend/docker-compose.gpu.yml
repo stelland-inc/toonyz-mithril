@@ -1,9 +1,12 @@
-# GPU worker overlay (#868, WP2). Compose over the base file:
+# GPU worker overlay (#868, WP2; residency split + poller #868 amendment). Compose over
+# the base file:
 #
-#   Local, no GPU required (the #868 acceptance path):
+#   Local, no GPU required (the #868/#879 acceptance path):
 #     docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
 #
-#   On a real g7e/g6e host, add the device reservation:
+#   On the real one-4-GPU-box deploy, add the device reservation (one entry per service,
+#   pinned via CUDA_VISIBLE_DEVICES below — NOT `count: N`, which hands a worker all N
+#   GPUs and defeats the pinning):
 #     docker compose -f docker-compose.yml -f docker-compose.gpu.yml \
 #                    -f docker-compose.gpu.device.yml up --build
 #
@@ -11,17 +14,85 @@
 # `deploy.resources.reservations.devices` block with `driver: nvidia` is not a soft
 # preference — on a host without the NVIDIA Container Toolkit the container fails to
 # start with "could not select device driver "nvidia" with capabilities: [[gpu]]".
-# Keeping it out of this file is what lets the same image, same entry point and same
-# queue run under plain `docker compose` on a developer laptop, which is the §8
+# Keeping it out of this file is what lets the same image, same entry points and same
+# queues run under plain `docker compose` on a developer laptop, which is the §8
 # checklist item this architecture exists to satisfy.
 #
-# The evaluator lane must not know AWS exists — this only adds a second worker
-# container pointed at the "mithril_eval_gpu" queue on the SAME Redis the base file
-# already runs. Batch/ASG on AWS only ever starts more copies of this container;
-# nothing here talks to a Batch API.
+# The evaluator lane must not know AWS exists — this only adds worker containers pointed
+# at the "mithril_eval_gpu" / "mithril_eval_gpu_light" queues, plus the poller that feeds
+# them, all on the SAME Redis the base file already runs (locally; on the real deploy the
+# GPU box's own Redis — see REDIS_URL in gpu-poller and the worker services below, and
+# `gpu_eval_redis_url` in app/config.py). Batch/ASG on AWS only ever starts more copies of
+# these containers; nothing here talks to a Batch API.
+#
+# Residency (one 4-GPU box, #868 amendment): GPU 0-2 run the VLM queue (heavy checkpoint,
+# loaded once per container, never swapped per job), GPU 3 runs the light queue
+# (identity/appearance, small enough to share). Reassign per week as the eval schedule
+# demands — the split is CUDA_VISIBLE_DEVICES + which queue module a service's `command`
+# points at, nothing else.
 
 services:
-  gpu-worker:
+  gpu-worker-vlm-0:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - CUDA_VISIBLE_DEVICES=0
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: taskiq worker app.workers.gpu_broker:gpu_broker_vlm app.workers.gpu_tasks
+
+  gpu-worker-vlm-1:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - CUDA_VISIBLE_DEVICES=1
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: taskiq worker app.workers.gpu_broker:gpu_broker_vlm app.workers.gpu_tasks
+
+  gpu-worker-vlm-2:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - CUDA_VISIBLE_DEVICES=2
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: taskiq worker app.workers.gpu_broker:gpu_broker_vlm app.workers.gpu_tasks
+
+  gpu-worker-light-3:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - CUDA_VISIBLE_DEVICES=3
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: taskiq worker app.workers.gpu_broker:gpu_broker_light app.workers.gpu_tasks
+
+  # Firestore -> local-Redis bridge (#868 amendment). Runs on the CPU, no GPU device
+  # reservation — it never touches a model, only Firestore reads and Taskiq `.kiq()`
+  # calls. See app/workers/gpu_poller.py for why this exists instead of the backend
+  # enqueueing directly.
+  gpu-poller:
     build:
       context: .
       dockerfile: Dockerfile.gpu
@@ -32,4 +103,4 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-    command: taskiq worker app.workers.gpu_broker:gpu_broker app.workers.gpu_tasks
+    command: python -m app.workers.gpu_poller

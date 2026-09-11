@@ -270,3 +270,98 @@ def test_failed_job_records_an_error_code_so_the_api_can_report_it(monkeypatch):
     assert status == JobStatus.FAILED
     assert kwargs["error_code"] == ErrorCode.INTERNAL_ERROR.value
     assert "not_a_real_evaluator" in kwargs["error_message"]
+
+
+# --- queue residency (#868 amendment) -------------------------------------
+
+
+def test_noop_resolves_to_vlm_queue():
+    from app.workers.handlers.gpu_eval_generation import resolve_gpu_task, resolve_queue_residency
+
+    assert resolve_queue_residency("noop") == "vlm"
+    assert resolve_gpu_task("noop").broker.queue_name == "mithril_eval_gpu"
+
+
+def test_unknown_evaluator_defaults_to_vlm_queue():
+    """A residency-map miss must degrade to 'runs on the busier queue', not 'never
+    runs' — see the comment on EVALUATOR_QUEUE."""
+    from app.workers.handlers.gpu_eval_generation import resolve_gpu_task, resolve_queue_residency
+
+    assert resolve_queue_residency("not_a_real_evaluator") == "vlm"
+    assert resolve_gpu_task("not_a_real_evaluator").broker.queue_name == "mithril_eval_gpu"
+
+
+def test_light_residency_resolves_to_light_queue(monkeypatch):
+    from app.workers.handlers import gpu_eval_generation
+
+    monkeypatch.setitem(gpu_eval_generation.EVALUATOR_QUEUE, "some_identity_check", "light")
+
+    assert gpu_eval_generation.resolve_queue_residency("some_identity_check") == "light"
+    task = gpu_eval_generation.resolve_gpu_task("some_identity_check")
+    assert task.broker.queue_name == "mithril_eval_gpu_light"
+
+
+# --- gpu_poller (#868 amendment) -------------------------------------------
+
+
+class FakePollerService:
+    """Minimal fake covering only what gpu_poller touches: listing PENDING gpu_eval
+    jobs and claiming them one at a time (Firestore transaction, in real code)."""
+
+    def __init__(self, jobs: list[JobDocument], claim_results: dict[str, bool] | None = None):
+        self._jobs = jobs
+        self._claim_results = claim_results or {}
+        self.claimed: list[str] = []
+
+    async def list_pending_gpu_eval_jobs(self, limit: int = 50):
+        return list(self._jobs)
+
+    async def claim_gpu_eval_job(self, job_id: str) -> bool:
+        self.claimed.append(job_id)
+        return self._claim_results.get(job_id, True)
+
+
+def test_poller_enqueues_each_claimed_job_onto_its_residency_queue(monkeypatch):
+    from app.workers import gpu_poller
+
+    jobs = [
+        _gpu_eval_job(id="g1", gpu_eval_evaluator="noop"),
+        _gpu_eval_job(id="g2", gpu_eval_evaluator="noop"),
+    ]
+    fake = FakePollerService(jobs)
+    monkeypatch.setattr("app.services.firestore.get_job_queue_service", lambda: fake)
+
+    kicked: list[str] = []
+
+    async def _fake_kiq(self, job_id):
+        kicked.append(job_id)
+
+    monkeypatch.setattr("taskiq.decor.AsyncTaskiqDecoratedTask.kiq", _fake_kiq)
+
+    claimed_count = anyio.run(gpu_poller._poll_once)
+
+    assert claimed_count == 2
+    assert fake.claimed == ["g1", "g2"]
+    assert kicked == ["g1", "g2"]
+
+
+def test_poller_skips_jobs_another_replica_already_claimed(monkeypatch):
+    """`claim_gpu_eval_job` returning False (lost the transaction race) must skip
+    enqueueing — that's the whole point of claiming before kiq."""
+    from app.workers import gpu_poller
+
+    jobs = [_gpu_eval_job(id="g1", gpu_eval_evaluator="noop")]
+    fake = FakePollerService(jobs, claim_results={"g1": False})
+    monkeypatch.setattr("app.services.firestore.get_job_queue_service", lambda: fake)
+
+    kicked: list[str] = []
+
+    async def _fake_kiq(self, job_id):
+        kicked.append(job_id)
+
+    monkeypatch.setattr("taskiq.decor.AsyncTaskiqDecoratedTask.kiq", _fake_kiq)
+
+    claimed_count = anyio.run(gpu_poller._poll_once)
+
+    assert claimed_count == 0
+    assert kicked == []

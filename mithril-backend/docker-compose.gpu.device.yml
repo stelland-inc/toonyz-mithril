@@ -1,20 +1,53 @@
-# GPU device reservation (#868, WP2). Third overlay, applied only on a host that has the
-# NVIDIA Container Toolkit registered as a device driver:
+# GPU device reservation (#868, WP2; residency split #868 amendment). Third overlay,
+# applied only on a host that has the NVIDIA Container Toolkit registered as a device
+# driver:
 #
 #   docker compose -f docker-compose.yml -f docker-compose.gpu.yml \
 #                  -f docker-compose.gpu.device.yml up --build
 #
 # Kept separate from docker-compose.gpu.yml because this block is a hard requirement, not
 # a preference: without the toolkit the container fails to start outright rather than
-# falling back to CPU. Everything a GPU-less run needs — same image, same entry point,
-# same "mithril_eval_gpu" queue — is in the other file.
+# falling back to CPU. Everything a GPU-less run needs — same image, same entry points,
+# same queues — is in the other file.
+#
+# `device_ids` pins one physical GPU per service, matching that service's
+# `CUDA_VISIBLE_DEVICES` in docker-compose.gpu.yml — NOT `count: 1`, which lets Docker
+# pick any GPU and can hand two services the same one. `gpu-poller` gets no device block:
+# it's a Firestore-to-Redis bridge, never touches a model.
 
 services:
-  gpu-worker:
+  gpu-worker-vlm-0:
     deploy:
       resources:
         reservations:
           devices:
             - driver: nvidia
-              count: 1
+              device_ids: ["0"]
+              capabilities: ["gpu"]
+
+  gpu-worker-vlm-1:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["1"]
+              capabilities: ["gpu"]
+
+  gpu-worker-vlm-2:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["2"]
+              capabilities: ["gpu"]
+
+  gpu-worker-light-3:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["3"]
               capabilities: ["gpu"]

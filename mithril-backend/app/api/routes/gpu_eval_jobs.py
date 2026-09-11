@@ -1,11 +1,17 @@
 """GPU evaluator job management API endpoints (#868, WP2 of the AWS GPU eval lane).
 
 In normal operation nothing calls `/submit` over HTTP — the pipeline handler that owns a
-completed job chains the evaluator server-side (`process_gpu_eval_job.kiq`, mirroring how
-the storyboard handler kicks DirectionAnalysis), the same way `/direction-analysis-jobs`
-is chained internally rather than called by the frontend. This route exists per the
-standard job-type contract so a run is queryable/cancellable, and so PD can trigger an
-eval manually if a future workflow needs that.
+completed job chains the evaluator server-side by writing a PENDING gpu_eval job doc
+(`create_gpu_eval_job`), the same way `/direction-analysis-jobs` is chained internally
+rather than called by the frontend. This route exists per the standard job-type contract
+so a run is queryable/cancellable, and so PD can trigger an eval manually if a future
+workflow needs that.
+
+This does NOT enqueue onto a Taskiq queue itself (#868 amendment) — `gpu_poller.py` does,
+running colocated with the Redis the GPU workers actually consume. The backend's own
+Redis (Seoul) and the GPU box's Redis (us-east-2, local) are different Redises; pushing a
+Taskiq message here would target the wrong one on the real deploy. Firestore is the only
+channel that crosses that region boundary, same as everywhere else in this architecture.
 """
 
 import logging
@@ -21,7 +27,6 @@ from app.models.job import (
     JobType,
 )
 from app.services.firestore import get_job_queue_service
-from app.workers.gpu_tasks import process_gpu_eval_job
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +38,7 @@ async def submit_gpu_eval_job(
     request: GpuEvalJobSubmitRequest,
     user: AuthenticatedUser,
 ) -> JobSubmitResponse:
-    """Submit a GPU evaluator job onto the "mithril_eval_gpu" queue."""
+    """Create a PENDING GPU evaluator job doc. `gpu_poller.py` enqueues it."""
     logger.info(
         f"[GPU-EVAL-API] Received gpu_eval job for project {request.project_id}, "
         f"evaluator={request.evaluator}, source_job_id={request.source_job_id}"
@@ -42,10 +47,7 @@ async def submit_gpu_eval_job(
     job_queue_service = get_job_queue_service()
 
     job = await job_queue_service.create_gpu_eval_job(request, user.uid)
-    logger.info(f"[GPU-EVAL-API] Job created: {job.id}")
-
-    await process_gpu_eval_job.kiq(job.id)
-    logger.info(f"[GPU-EVAL-API] Job {job.id} queued successfully")
+    logger.info(f"[GPU-EVAL-API] Job created: {job.id}, awaiting gpu_poller pickup")
 
     return JobSubmitResponse(
         job_id=job.id,

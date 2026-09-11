@@ -48,6 +48,32 @@ EVALUATORS: dict[str, EvaluatorFn] = {
     "noop": _noop_evaluator,
 }
 
+# Residency (#868 amendment): which queue/GPU pool an evaluator belongs to. This is a
+# fact about the evaluator (checkpoint size, whether it can share a consumer), not a
+# deployment knob, so it lives here in code rather than in config.py. "vlm" is the
+# default residency — an evaluator missing from this map (there shouldn't be any) still
+# resolves to "vlm" in `resolve_queue_residency` rather than raising, so a residency typo
+# degrades to "runs on the busier queue" instead of "never runs."
+EVALUATOR_QUEUE: dict[str, str] = {
+    "noop": "vlm",
+}
+
+
+def resolve_queue_residency(evaluator: str) -> str:
+    """Return "vlm" or "light" for `evaluator`. Unknown evaluators default to "vlm"."""
+    return EVALUATOR_QUEUE.get(evaluator, "vlm")
+
+
+def resolve_gpu_task(evaluator: str):
+    """Return the bound Taskiq task for `evaluator`'s residency.
+
+    Import stays local to dodge the gpu_broker/gpu_tasks <-> handler import cycle
+    (`gpu_tasks._run_gpu_eval_job` imports this module).
+    """
+    from app.workers.gpu_tasks import process_gpu_eval_job, process_gpu_eval_job_light
+
+    return process_gpu_eval_job_light if resolve_queue_residency(evaluator) == "light" else process_gpu_eval_job
+
 
 def resolve_gate(evaluator: str) -> tuple[bool, float]:
     """Return (enabled, sample_rate) for one evaluator from settings.
