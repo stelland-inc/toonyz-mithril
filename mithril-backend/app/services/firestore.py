@@ -159,6 +159,29 @@ def normalize_genre(genre: str | None) -> str:
     return " ".join((genre or "").split()).lower()
 
 
+def _gpu_eval_last_progress_at(data: dict) -> datetime:
+    """Most recent moment a gpu_eval job doc demonstrably moved, for staleness checks.
+
+    `updated_at` is written by every status transition, so it covers both a job claimed
+    but never picked up (SUBMITTED) and one picked up and then killed (GENERATING).
+    Falls back through submitted_at/created_at, and to epoch when a doc carries no usable
+    timestamp at all — an undatable in-flight job is stale by definition, since the only
+    way it got there is a write that should have stamped it.
+    """
+    for field in ("updated_at", "submitted_at", "created_at"):
+        raw = data.get(field)
+        if raw is None:
+            continue
+        if isinstance(raw, datetime):
+            return raw if raw.tzinfo else raw.replace(tzinfo=timezone.utc)
+        try:
+            parsed = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return datetime.min.replace(tzinfo=timezone.utc)
+
+
 class JobQueueService:
     """Service for managing jobs in Firestore."""
 
@@ -2119,6 +2142,98 @@ class JobQueueService:
                 },
             )
             return True
+
+        return await _txn(transaction)
+
+    async def list_in_flight_gpu_eval_jobs(self, limit: int = 50) -> list[JobDocument]:
+        """gpu_eval jobs that were claimed but have not reached a terminal status.
+
+        Two single-field-equality queries rather than one `status in [...]`: a disjunction
+        alongside an equality filter wants a composite index, while two equality filters
+        do not — the same index-dodging shape as `list_pending_gpu_eval_jobs`.
+
+        Age is filtered by the caller in Python, not by an inequality here, for the same
+        reason. The in-flight set is naturally small (it is bounded by how many evaluator
+        slots exist), so the unordered `limit` window is not a fairness problem the way it
+        would be over a long PENDING backlog.
+        """
+        jobs: list[JobDocument] = []
+        for status in (JobStatus.SUBMITTED, JobStatus.GENERATING):
+            query = (
+                self.db.collection(self.COLLECTION)
+                .where("type", "==", JobType.GPU_EVAL.value)
+                .where("status", "==", status.value)
+                .limit(limit)
+            )
+            docs = await query.get()
+            jobs.extend(JobDocument(**(doc.to_dict() or {})) for doc in docs)
+        return jobs
+
+    async def reclaim_stale_gpu_eval_job(
+        self, job_id: str, stale_before: datetime, max_attempts: int
+    ) -> str | None:
+        """Return a stale claimed gpu_eval job to PENDING so the poller re-enqueues it.
+
+        `ListQueueBroker` is BRPOP with no ack: a worker killed mid-job (CUDA OOM, deploy,
+        SIGKILL) takes the only copy of the message with it, leaving this doc in
+        SUBMITTED/GENERATING with nothing to sweep it. This is what makes delivery
+        at-least-once.
+
+        Transactional, and re-checks staleness inside the transaction, because the read
+        that produced the candidate list is not part of it — a worker that picks the job
+        up or finishes it between the list and the write must win. Returns the action
+        taken ("requeued" / "failed") or None when the job turned out not to be stale
+        after all.
+
+        Deliberately NOT idempotent-by-overwrite: a job that keeps dying is failed at
+        `max_attempts` rather than cycling forever and holding a GPU for the rest of the
+        lease.
+        """
+        doc_ref = self._job_ref(job_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> str | None:
+            snapshot = await doc_ref.get(transaction=transaction)
+            data = snapshot.to_dict() or {}
+
+            if data.get("type") != JobType.GPU_EVAL.value:
+                return None
+            if data.get("status") not in (JobStatus.SUBMITTED.value, JobStatus.GENERATING.value):
+                return None  # already finished, cancelled, or requeued by another reaper
+            if _gpu_eval_last_progress_at(data) > stale_before:
+                return None  # progressed since the candidate list was read
+
+            attempts = int(data.get("retry_count") or 0) + 1
+            now = datetime.now(timezone.utc).isoformat()
+
+            if attempts > max_attempts:
+                transaction.update(
+                    doc_ref,
+                    {
+                        "status": JobStatus.FAILED.value,
+                        "error_code": ErrorCode.INTERNAL_ERROR.value,
+                        "error_message": (
+                            f"gpu_eval job abandoned by its worker {attempts - 1} times "
+                            f"(max_attempts={max_attempts}); not requeued again"
+                        ),
+                        "error_retryable": False,
+                        "retry_count": attempts - 1,
+                        "updated_at": now,
+                        "completed_at": now,
+                    },
+                )
+                return "failed"
+
+            transaction.update(
+                doc_ref,
+                {
+                    "status": JobStatus.PENDING.value,
+                    "retry_count": attempts,
+                    "updated_at": now,
+                },
+            )
+            return "requeued"
 
         return await _txn(transaction)
 

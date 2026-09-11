@@ -311,6 +311,32 @@ class Settings(BaseSettings):
     # spare, or a single slow-but-recovering sweep reports unhealthy.
     gpu_eval_poll_heartbeat_max_age_seconds: float = 300.0
 
+    # Claim reaper. `ListQueueBroker` is BRPOP with no ack and no visibility timeout: the
+    # moment a worker picks a message up it is out of Redis and only in that worker's
+    # memory. A CUDA OOM, a deploy restart, or a SIGKILL therefore loses the message
+    # outright, and the job doc is left in SUBMITTED/GENERATING where nothing looks at it
+    # again (`list_pending_gpu_eval_jobs` queries PENDING only). The reaper is what makes
+    # delivery at-least-once.
+    #
+    # THIS THRESHOLD MUST EXCEED THE SLOWEST EVALUATOR'S RUNTIME. Reclaiming a job that is
+    # in fact still running double-runs it, and because a verdict is written to the single
+    # doc `eval_scores/judge_{gate}`, the second run silently overwrites the first — which
+    # is exactly the corruption that breaks #870's false-positive denominator if a human
+    # review already pointed at the earlier verdict. When WP5's self-consistency voting
+    # lands and a pass takes minutes, raise this, do not lower it.
+    gpu_eval_reclaim_after_seconds: float = 1800.0
+
+    # A job that is reclaimed, dies again, and is reclaimed forever is a poison pill that
+    # would occupy a GPU for the rest of the lease. After this many attempts it goes to
+    # FAILED instead, which is queryable — the point is that it stops being invisible,
+    # not that it eventually succeeds.
+    gpu_eval_reclaim_max_attempts: int = 3
+
+    # Reaping cadence, independent of `gpu_eval_poll_interval_seconds`: the reclaim
+    # threshold is in minutes, so sweeping for stale claims every 2s would be pure
+    # Firestore read cost for nothing.
+    gpu_eval_reclaim_interval_seconds: float = 300.0
+
     # Video technical QC (#869, WP6). ffprobe + one ffmpeg decode pass on the EXISTING
     # CPU worker — decode errors, black frames, resolution, fps, duration. Deliberately
     # NOT on the GPU queue: it is a container read, not inference, and the g7e's 48 vCPU

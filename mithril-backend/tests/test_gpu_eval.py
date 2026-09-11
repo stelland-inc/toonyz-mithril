@@ -393,7 +393,10 @@ def test_a_hung_sweep_is_abandoned_and_the_loop_survives(monkeypatch):
     settings = gpu_poller.get_settings()
     monkeypatch.setattr(settings, "gpu_eval_poll_sweep_timeout_seconds", 0.05, raising=False)
     monkeypatch.setattr(settings, "gpu_eval_poll_interval_seconds", 0.0, raising=False)
+    async def _no_reap() -> dict:
+        return {"requeued": 0, "failed": 0}
 
+    monkeypatch.setattr(gpu_poller, "_reap_once", _no_reap)
     async def run_a_few_sweeps():
         with anyio.move_on_after(1.0):
             await gpu_poller.run_forever()
@@ -421,7 +424,10 @@ def test_a_hung_sweep_leaves_the_heartbeat_stale(monkeypatch, tmp_path):
     settings = gpu_poller.get_settings()
     monkeypatch.setattr(settings, "gpu_eval_poll_sweep_timeout_seconds", 0.05, raising=False)
     monkeypatch.setattr(settings, "gpu_eval_poll_interval_seconds", 0.0, raising=False)
+    async def _no_reap() -> dict:
+        return {"requeued": 0, "failed": 0}
 
+    monkeypatch.setattr(gpu_poller, "_reap_once", _no_reap)
     async def run_briefly():
         with anyio.move_on_after(0.5):
             await gpu_poller.run_forever()
@@ -446,7 +452,10 @@ def test_a_failing_sweep_leaves_the_heartbeat_stale(monkeypatch, tmp_path):
     monkeypatch.setattr(gpu_poller, "_poll_once", always_raises)
     settings = gpu_poller.get_settings()
     monkeypatch.setattr(settings, "gpu_eval_poll_interval_seconds", 0.0, raising=False)
+    async def _no_reap() -> dict:
+        return {"requeued": 0, "failed": 0}
 
+    monkeypatch.setattr(gpu_poller, "_reap_once", _no_reap)
     async def run_briefly():
         with anyio.move_on_after(0.3):
             await gpu_poller.run_forever()
@@ -468,7 +477,10 @@ def test_a_successful_sweep_refreshes_the_heartbeat(monkeypatch, tmp_path):
     monkeypatch.setattr(gpu_poller, "_poll_once", ok)
     settings = gpu_poller.get_settings()
     monkeypatch.setattr(settings, "gpu_eval_poll_interval_seconds", 0.0, raising=False)
+    async def _no_reap() -> dict:
+        return {"requeued": 0, "failed": 0}
 
+    monkeypatch.setattr(gpu_poller, "_reap_once", _no_reap)
     async def run_briefly():
         with anyio.move_on_after(0.2):
             await gpu_poller.run_forever()
@@ -513,3 +525,192 @@ def test_health_exit_code_reports_missing_fresh_and_stale(monkeypatch, tmp_path)
 
     hb.write_text("not-a-number")
     assert gpu_poller._health_exit_code() == 1
+
+
+# --- claim reaper -----------------------------------------------------------
+#
+# `ListQueueBroker` is BRPOP with no ack and no visibility timeout: the moment a worker
+# picks a message up it is out of Redis and only in that worker's memory. A CUDA OOM, a
+# deploy restart or a SIGKILL loses the message outright, and the job doc is left in
+# SUBMITTED/GENERATING where `list_pending_gpu_eval_jobs` never looks. The reaper is what
+# makes delivery at-least-once.
+
+
+class FakeReaperService:
+    """Fake standing in for the two Firestore calls `_reap_once` makes. Records the
+    staleness cutoff it was handed so the caller's arithmetic is checkable."""
+
+    def __init__(self, in_flight, actions):
+        self._in_flight = in_flight
+        self._actions = actions  # job_id -> "requeued" | "failed" | None
+        self.reclaim_calls = []
+
+    async def list_in_flight_gpu_eval_jobs(self, limit: int = 50):
+        return self._in_flight
+
+    async def reclaim_stale_gpu_eval_job(self, job_id, stale_before, max_attempts):
+        self.reclaim_calls.append((job_id, stale_before, max_attempts))
+        return self._actions.get(job_id)
+
+
+def _reaper_env(monkeypatch, in_flight, actions):
+    from app.workers import gpu_poller
+
+    service = FakeReaperService(in_flight, actions)
+    monkeypatch.setattr(
+        "app.services.firestore.get_job_queue_service", lambda: service, raising=False
+    )
+    return gpu_poller, service
+
+
+def test_reaper_requeues_and_fails_and_skips_live_jobs(monkeypatch):
+    stranded = _gpu_eval_job(id="stranded", status=JobStatus.GENERATING)
+    poisoned = _gpu_eval_job(id="poisoned", status=JobStatus.GENERATING)
+    still_running = _gpu_eval_job(id="live", status=JobStatus.GENERATING)
+
+    gpu_poller, service = _reaper_env(
+        monkeypatch,
+        [stranded, poisoned, still_running],
+        # None is the transaction's verdict for "progressed since the candidate read" —
+        # a job that is in fact still running must never be reclaimed out from under its
+        # worker, because a double-run writes two verdicts to one doc.
+        {"stranded": "requeued", "poisoned": "failed", "live": None},
+    )
+
+    outcomes = anyio.run(gpu_poller._reap_once)
+
+    assert outcomes == {"requeued": 1, "failed": 1}
+    assert [c[0] for c in service.reclaim_calls] == ["stranded", "poisoned", "live"]
+
+
+def test_reaper_cutoff_is_now_minus_the_configured_threshold(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    job = _gpu_eval_job(id="j1", status=JobStatus.SUBMITTED)
+    gpu_poller, service = _reaper_env(monkeypatch, [job], {"j1": "requeued"})
+
+    settings = gpu_poller.get_settings()
+    monkeypatch.setattr(settings, "gpu_eval_reclaim_after_seconds", 1800.0, raising=False)
+    monkeypatch.setattr(settings, "gpu_eval_reclaim_max_attempts", 3, raising=False)
+
+    before = datetime.now(timezone.utc)
+    anyio.run(gpu_poller._reap_once)
+    after = datetime.now(timezone.utc)
+
+    _, stale_before, max_attempts = service.reclaim_calls[0]
+    assert max_attempts == 3
+    assert before - timedelta(seconds=1800) <= stale_before <= after - timedelta(seconds=1790)
+
+
+def test_reaper_failure_does_not_stop_the_enqueue_sweep(monkeypatch, tmp_path):
+    """The two passes share a try block; a reaper that throws must not cost the lane its
+    ability to enqueue new work."""
+    from app.workers import gpu_poller
+
+    hb = tmp_path / "heartbeat"
+    monkeypatch.setattr(gpu_poller, "HEARTBEAT_PATH", hb)
+
+    sweeps = 0
+
+    async def ok_sweep() -> int:
+        nonlocal sweeps
+        sweeps += 1
+        return 0
+
+    async def broken_reap():
+        raise RuntimeError("firestore unavailable")
+
+    monkeypatch.setattr(gpu_poller, "_poll_once", ok_sweep)
+    monkeypatch.setattr(gpu_poller, "_reap_once", broken_reap)
+    settings = gpu_poller.get_settings()
+    monkeypatch.setattr(settings, "gpu_eval_poll_interval_seconds", 0.0, raising=False)
+    monkeypatch.setattr(settings, "gpu_eval_reclaim_interval_seconds", 0.0, raising=False)
+
+    async def run_briefly():
+        with anyio.move_on_after(0.3):
+            await gpu_poller.run_forever()
+
+    anyio.run(run_briefly)
+
+    assert sweeps > 1
+
+
+def test_reaper_runs_on_the_first_pass_then_on_its_own_cadence(monkeypatch, tmp_path):
+    """A restart is itself an event that strands claims, so the first pass must reap —
+    but not every poll, or the reclaim threshold's minutes become Firestore reads
+    every two seconds."""
+    from app.workers import gpu_poller
+
+    monkeypatch.setattr(gpu_poller, "HEARTBEAT_PATH", tmp_path / "heartbeat")
+
+    sweeps = 0
+    reaps = 0
+
+    async def ok_sweep() -> int:
+        nonlocal sweeps
+        sweeps += 1
+        return 0
+
+    async def counting_reap() -> dict:
+        nonlocal reaps
+        reaps += 1
+        return {"requeued": 0, "failed": 0}
+
+    monkeypatch.setattr(gpu_poller, "_poll_once", ok_sweep)
+    monkeypatch.setattr(gpu_poller, "_reap_once", counting_reap)
+    settings = gpu_poller.get_settings()
+    monkeypatch.setattr(settings, "gpu_eval_poll_interval_seconds", 0.0, raising=False)
+    monkeypatch.setattr(settings, "gpu_eval_reclaim_interval_seconds", 3600.0, raising=False)
+
+    async def run_briefly():
+        with anyio.move_on_after(0.3):
+            await gpu_poller.run_forever()
+
+    anyio.run(run_briefly)
+
+    assert sweeps > 5, "the enqueue sweep should run every interval"
+    assert reaps == 1, "the reaper should not run again until its own interval elapses"
+
+
+def test_last_progress_at_prefers_updated_then_submitted_then_created():
+    from datetime import datetime, timezone
+
+    from app.services.firestore import _gpu_eval_last_progress_at
+
+    updated = "2026-09-11T12:00:00+00:00"
+    submitted = "2026-09-11T11:00:00+00:00"
+    created = "2026-09-11T10:00:00+00:00"
+
+    assert _gpu_eval_last_progress_at(
+        {"updated_at": updated, "submitted_at": submitted, "created_at": created}
+    ) == datetime.fromisoformat(updated)
+    assert _gpu_eval_last_progress_at(
+        {"submitted_at": submitted, "created_at": created}
+    ) == datetime.fromisoformat(submitted)
+    assert _gpu_eval_last_progress_at({"created_at": created}) == datetime.fromisoformat(created)
+
+
+def test_last_progress_at_treats_an_undatable_job_as_stale():
+    """An in-flight doc with no usable timestamp can only have got there via a write that
+    should have stamped one, so it is stale by definition rather than immortal."""
+    from datetime import datetime, timezone
+
+    from app.services.firestore import _gpu_eval_last_progress_at
+
+    epoch = datetime.min.replace(tzinfo=timezone.utc)
+    assert _gpu_eval_last_progress_at({}) == epoch
+    assert _gpu_eval_last_progress_at({"updated_at": "not-a-timestamp"}) == epoch
+
+
+def test_last_progress_at_assumes_utc_for_a_naive_timestamp():
+    from datetime import datetime, timezone
+
+    from app.services.firestore import _gpu_eval_last_progress_at
+
+    naive = datetime(2026, 9, 11, 12, 0, 0)
+    assert _gpu_eval_last_progress_at({"updated_at": naive}) == naive.replace(
+        tzinfo=timezone.utc
+    )
+    assert _gpu_eval_last_progress_at({"updated_at": "2026-09-11T12:00:00"}) == naive.replace(
+        tzinfo=timezone.utc
+    )
