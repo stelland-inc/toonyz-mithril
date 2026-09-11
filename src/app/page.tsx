@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { useRef, useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { Instrument_Sans } from 'next/font/google'
+import localFont from 'next/font/local'
 import { useMithrilAuth } from '@/components/Mithril/auth'
 import { createProject } from '@/components/Mithril/services/firestore'
 import { savePipelineSettings } from '@/components/Mithril/services/firestore/pipelineSettings'
@@ -26,7 +27,11 @@ import SideNav from '@/components/Mithril/SideNav'
 const instrumentSans = Instrument_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], style: ['normal', 'italic'] })
 const cinzel = instrumentSans
 const dmSans = instrumentSans
-const exo2 = instrumentSans
+// Variable font (weight 200-700 in one file) — section display headings.
+const clashDisplay = localFont({ src: '../fonts/ClashDisplay/ClashDisplay-Variable.woff2', display: 'swap' })
+// Hero title only ("Story In, Moving Out.") — licensed for this org's private repo/site use.
+const heroTitleFont = localFont({ src: '../fonts/LastikFreeFont/LastikFreeFont-Free.woff2', display: 'swap' })
+const exo2 = clashDisplay
 
 // ── Cover art infinite scroll columns ──────────────────────────────────────
 
@@ -687,7 +692,7 @@ export default function HomePage() {
               offset), so centering on the header's own width would still sit left
               of the actual visible content area on desktop — account for the
               sidebar there so the nav centers on what's actually visible. */}
-          <nav className="hidden md:flex items-center gap-8 text-[15px] text-[#7A7672] absolute left-1/2 -translate-x-1/2 md:left-[calc(230px+(100%-230px)/2)]">
+          <nav className="hidden md:flex items-center gap-8 text-[15px] text-[#7A7672] absolute left-1/2 -translate-x-1/2 md:left-[calc(230px+(100%-230px)/2-30px)]">
             <a href="#features" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_features')}</a>
             <a href="#how-it-works" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_how')}</a>
             <a href="#for-who" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_for_who')}</a>
@@ -778,7 +783,7 @@ export default function HomePage() {
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 1, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className={`${exo2.className} leading-[0.92] ${pageLanguage === 'ko' ? 'font-bold' : 'font-extrabold'} text-white mb-6`}
+            className={`${heroTitleFont.className} leading-[0.92] ${pageLanguage === 'ko' ? 'font-bold' : 'font-extrabold'} text-white mb-6`}
             style={{ fontSize: 'clamp(40px, 7vw, 76px)', letterSpacing: '-0.03em' }}
           >
             {t('mithril_home_hero_title_line1')}<br />
