@@ -6,6 +6,7 @@ monkeypatched per test because every evaluator is default-OFF and would otherwis
 """
 
 import anyio
+import pytest
 
 from app.models.job import ErrorCode, JobDocument, JobStatus, JobType
 from app.workers.gpu_tasks import process_gpu_eval_job
@@ -714,3 +715,276 @@ def test_last_progress_at_assumes_utc_for_a_naive_timestamp():
     assert _gpu_eval_last_progress_at({"updated_at": "2026-09-11T12:00:00"}) == naive.replace(
         tzinfo=timezone.utc
     )
+
+
+# --- duplicate submits and verdict supersession -----------------------------
+#
+# One (source job, evaluator) pair owns exactly ONE verdict doc,
+# `eval_scores/judge_{gate}`, and `judge_rollup` joins a human reviewer's decision to it
+# by that same pair (`human_review/{gate}`). So a second evaluation of one pair does not
+# add a data point, it replaces one — and if the first was already reviewed, the decision
+# silently transfers to a verdict nobody judged. That corrupts the false-positive rate
+# that is the acceptance gate for every evaluator (#870), which is why this is refused at
+# submit rather than deduplicated quietly.
+
+
+class FakeCreateService:
+    """Covers just what `create_gpu_eval_job` needs: the duplicate lookup and the write."""
+
+    def __init__(self, existing=()):
+        self.existing = list(existing)
+        self.written = []
+
+    async def find_gpu_eval_jobs_for(self, source_job_id, evaluator):
+        return [
+            job
+            for job in self.existing
+            if job.gpu_eval_source_job_id == source_job_id
+            and job.gpu_eval_evaluator == evaluator
+        ]
+
+    def _job_ref(self, job_id):
+        written = self.written
+
+        class _Ref:
+            async def set(self, data):
+                written.append(data)
+
+        return _Ref()
+
+
+def _create_request(**overrides):
+    from app.models.job import GpuEvalJobSubmitRequest
+
+    defaults = dict(
+        project_id="proj-1",
+        source_job_id="video-job-1",
+        evaluator="noop",
+        payload={"clip_uid": "clip-1"},
+    )
+    defaults.update(overrides)
+    return GpuEvalJobSubmitRequest(**defaults)
+
+
+def _create(service, request):
+    """Call the real `create_gpu_eval_job` against the fake, unbound."""
+    from app.services.firestore import JobQueueService
+
+    return anyio.run(
+        lambda: JobQueueService.create_gpu_eval_job(service, request, "user-1")
+    )
+
+
+def test_a_duplicate_pair_is_refused_rather_than_creating_a_second_job():
+    from app.services.firestore import DuplicateGpuEvalJob
+
+    prior = _gpu_eval_job(id="prior", status=JobStatus.COMPLETED)
+    service = FakeCreateService([prior])
+
+    with pytest.raises(DuplicateGpuEvalJob) as exc_info:
+        _create(service, _create_request())
+
+    assert service.written == [], "no second job may be written for an existing pair"
+    # The caller is told which run to look at rather than having to go find it.
+    assert exc_info.value.existing == [("prior", JobStatus.COMPLETED.value)]
+    assert exc_info.value.evaluator == "noop"
+    assert exc_info.value.source_job_id == "video-job-1"
+
+
+def test_an_in_flight_duplicate_is_refused_too():
+    """The common accidental double-submit is an auto-chain racing a manual trigger, so
+    the guard cannot be limited to pairs that already produced a verdict."""
+    from app.services.firestore import DuplicateGpuEvalJob
+
+    service = FakeCreateService([_gpu_eval_job(id="running", status=JobStatus.GENERATING)])
+
+    with pytest.raises(DuplicateGpuEvalJob):
+        _create(service, _create_request())
+
+    assert service.written == []
+
+
+def test_a_different_evaluator_on_the_same_source_job_is_not_a_duplicate():
+    """Gates are independent: each writes its own verdict doc, so several evaluators over
+    one clip is the normal case, not a collision."""
+    service = FakeCreateService([_gpu_eval_job(id="prior", gpu_eval_evaluator="identity")])
+
+    job = _create(service, _create_request(evaluator="noop"))
+
+    assert job.gpu_eval_evaluator == "noop"
+    assert len(service.written) == 1
+
+
+def test_the_same_evaluator_on_a_different_source_job_is_not_a_duplicate():
+    service = FakeCreateService([_gpu_eval_job(id="prior", gpu_eval_source_job_id="other-video")])
+
+    job = _create(service, _create_request(source_job_id="video-job-1"))
+
+    assert job.gpu_eval_source_job_id == "video-job-1"
+    assert len(service.written) == 1
+
+
+def test_replace_existing_allows_a_deliberate_re_evaluation():
+    service = FakeCreateService([_gpu_eval_job(id="prior", status=JobStatus.COMPLETED)])
+
+    job = _create(service, _create_request(replace_existing=True))
+
+    assert len(service.written) == 1
+    assert job.status == JobStatus.PENDING
+
+
+def test_first_submit_for_a_pair_is_created_normally():
+    service = FakeCreateService([])
+
+    job = _create(service, _create_request())
+
+    assert len(service.written) == 1
+    assert job.type == JobType.GPU_EVAL
+    assert job.gpu_eval_evaluator == "noop"
+
+
+# --- write_judge_verdict: an overwrite must not destroy evidence -------------
+
+
+class FakeVerdictDoc:
+    def __init__(self, data=None):
+        self.exists = data is not None
+        self._data = data
+
+    def to_dict(self):
+        return self._data
+
+
+class FakeEvalCollection:
+    """Minimal stand-in for the `eval_scores` subcollection."""
+
+    def __init__(self, existing_verdict=None, archives=0):
+        self.existing_verdict = existing_verdict
+        self.archives = archives
+        self.writes = {}
+
+    def document(self, doc_id):
+        col = self
+
+        class _Ref:
+            async def get(self):
+                if doc_id in col.writes:
+                    return FakeVerdictDoc(col.writes[doc_id])
+                if doc_id.startswith("judge_"):
+                    return FakeVerdictDoc(col.existing_verdict)
+                return FakeVerdictDoc(None)
+
+            async def set(self, data, **kwargs):
+                col.writes[doc_id] = data
+
+        return _Ref()
+
+    def where(self, *args, **kwargs):
+        col = self
+
+        class _Query:
+            async def get(self):
+                return [object()] * col.archives
+
+        return _Query()
+
+
+class FakeVerdictService:
+    def __init__(self, collection, human_review=None):
+        self.collection = collection
+        self.human_review = human_review
+
+    def _job_ref(self, job_id):
+        col = self.collection
+
+        class _Ref:
+            def collection(self, name):
+                assert name == "eval_scores"
+                return col
+
+        return _Ref()
+
+    async def get_human_review(self, job_id, gate):
+        return self.human_review
+
+    async def _archive_superseded_verdict(self, job_id, gate, previous):
+        # Delegate to the real implementation — the archive behaviour IS what these tests
+        # are about, so it must not be faked out.
+        from app.services.firestore import JobQueueService
+
+        return await JobQueueService._archive_superseded_verdict(self, job_id, gate, previous)
+
+
+def _write_verdict(service, job_id, gate, verdict_doc):
+    from app.services.firestore import JobQueueService
+
+    return anyio.run(
+        lambda: JobQueueService.write_judge_verdict(service, job_id, gate, verdict_doc)
+    )
+
+
+def test_a_first_verdict_is_written_with_no_archive():
+    col = FakeEvalCollection(existing_verdict=None)
+    _write_verdict(FakeVerdictService(col), "job-1", "noop", {"verdict": "pass"})
+
+    assert col.writes == {"judge_noop": {"verdict": "pass"}}
+
+
+def test_an_overwritten_verdict_is_archived_under_a_non_rollup_doc_id():
+    """`aggregate_judge_reports` only reads docs whose id starts with `judge_`, so the
+    archive must not — otherwise preserving evidence would double-count the sample."""
+    col = FakeEvalCollection(existing_verdict={"verdict": "fail", "reason": "original"})
+    _write_verdict(FakeVerdictService(col), "job-1", "noop", {"verdict": "pass"})
+
+    assert col.writes["judge_noop"] == {"verdict": "pass"}
+
+    archive_ids = [k for k in col.writes if k != "judge_noop"]
+    assert archive_ids == ["superseded_noop_1"]
+    assert not archive_ids[0].startswith("judge_")
+
+    archived = col.writes["superseded_noop_1"]
+    assert archived["verdict"] == "fail"
+    assert archived["reason"] == "original"
+    assert archived["superseded_gate"] == "noop"
+    assert archived["superseded_after_human_review"] is False
+
+
+def test_overwriting_a_reviewed_verdict_is_recorded_as_a_field_not_just_a_log():
+    """The corruption this flags is silent by nature, so it has to be queryable after the
+    fact: a human decision that now describes a verdict which no longer exists."""
+    col = FakeEvalCollection(existing_verdict={"verdict": "fail"})
+    service = FakeVerdictService(col, human_review={"decision": "released"})
+
+    _write_verdict(service, "job-1", "noop", {"verdict": "pass"})
+
+    assert col.writes["superseded_noop_1"]["superseded_after_human_review"] is True
+
+
+def test_successive_archives_do_not_collide():
+    col = FakeEvalCollection(existing_verdict={"verdict": "fail"}, archives=2)
+    _write_verdict(FakeVerdictService(col), "job-1", "noop", {"verdict": "pass"})
+
+    assert "superseded_noop_3" in col.writes
+
+
+def test_an_archive_failure_does_not_block_the_new_verdict():
+    """Losing an archive copy is bad; refusing to record the current evaluation because
+    the archive failed would be worse, and the lane is warn-only throughout."""
+
+    class ExplodingCollection(FakeEvalCollection):
+        def document(self, doc_id):
+            if doc_id.startswith("superseded_"):
+                class _Ref:
+                    async def get(self):
+                        return FakeVerdictDoc(None)
+
+                    async def set(self, data, **kwargs):
+                        raise RuntimeError("firestore write failed")
+
+                return _Ref()
+            return super().document(doc_id)
+
+    col = ExplodingCollection(existing_verdict={"verdict": "fail"})
+    _write_verdict(FakeVerdictService(col), "job-1", "noop", {"verdict": "pass"})
+
+    assert col.writes["judge_noop"] == {"verdict": "pass"}

@@ -26,7 +26,7 @@ from app.models.job import (
     JobSubmitResponse,
     JobType,
 )
-from app.services.firestore import get_job_queue_service
+from app.services.firestore import DuplicateGpuEvalJob, get_job_queue_service
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +46,29 @@ async def submit_gpu_eval_job(
 
     job_queue_service = get_job_queue_service()
 
-    job = await job_queue_service.create_gpu_eval_job(request, user.uid)
+    try:
+        job = await job_queue_service.create_gpu_eval_job(request, user.uid)
+    except DuplicateGpuEvalJob as exc:
+        # 409, not a silent no-op and not a second job. One (source job, evaluator) pair
+        # owns exactly one verdict doc, and a human reviewer's decision joins to it by that
+        # pair — so a duplicate would replace a data point rather than add one, and could
+        # re-point an existing review at a verdict nobody judged (#870's FP rate). Pass
+        # replace_existing to re-evaluate deliberately.
+        logger.warning(f"[GPU-EVAL-API] duplicate submit rejected: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": str(exc),
+                "source_job_id": exc.source_job_id,
+                "evaluator": exc.evaluator,
+                "existing_jobs": [
+                    {"job_id": job_id, "status": job_status}
+                    for job_id, job_status in exc.existing
+                ],
+                "hint": "set replace_existing to re-evaluate; the prior verdict is archived",
+            },
+        ) from exc
+
     logger.info(f"[GPU-EVAL-API] Job created: {job.id}, awaiting gpu_poller pickup")
 
     return JobSubmitResponse(

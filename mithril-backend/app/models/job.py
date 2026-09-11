@@ -2128,6 +2128,18 @@ class GpuEvalJobSubmitRequest(BaseModel):
     evaluator: str  # Evaluator/gate name, e.g. "noop"
     payload: dict = {}
 
+    # One verdict doc exists per (source job, evaluator) — `eval_scores/judge_{gate}` —
+    # and a human reviewer's decision joins to it by that same pair
+    # (`human_review/{gate}`, see `judge_rollup`). So a second evaluation of the same pair
+    # does not add a data point, it REPLACES one, and if the first was already reviewed the
+    # decision silently transfers to a verdict nobody judged. That corrupts the only number
+    # gating an evaluator's promotion (#870's false-positive rate).
+    #
+    # Submitting a duplicate is therefore rejected rather than deduplicated silently. Set
+    # this to re-evaluate deliberately: the superseded verdict is archived rather than
+    # destroyed (see `write_judge_verdict`), but the replacement is still yours to own.
+    replace_existing: bool = False
+
 
 class GpuEvalJobStatusResponse(BaseModel):
     """Response model for GPU evaluator job status queries."""
