@@ -296,6 +296,29 @@ class Settings(BaseSettings):
     # How often `gpu_poller.py` sweeps Firestore for pending gpu_eval jobs.
     gpu_eval_poll_interval_seconds: float = 2.0
 
+    # Video technical QC (#869, WP6). ffprobe + one ffmpeg decode pass on the EXISTING
+    # CPU worker — decode errors, black frames, resolution, fps, duration. Deliberately
+    # NOT on the GPU queue: it is a container read, not inference, and the g7e's 48 vCPU
+    # are needed to feed batched inference rather than to decode (#869 amendment).
+    # Warn-only through the same B1 harness, default OFF like every other gate.
+    #
+    # It also owns the duration check WP5 would otherwise spend VLM seconds on:
+    # `ShotSpec.duration_seconds` vs the container's actual duration is a subtraction.
+    #
+    # `video_technical_qc_frame_count` frames are extracted here and written to
+    # `video_technical_qc_frames_bucket` (empty = the videos bucket) so the GPU box is
+    # handed URLs instead of re-pulling and re-decoding media cross-region on every pass.
+    # 0 disables the frame artifact without disabling the QC.
+    video_technical_qc_enabled: bool = False
+    video_technical_qc_sample_rate: float = 0.30
+    video_technical_qc_frame_count: int = 8
+    video_technical_qc_frames_bucket: str = ""
+    # Thresholds. Black ratio is the fraction of clip duration the blackdetect filter
+    # flagged; a fade-to-black ending is normal, a mostly-black render is not.
+    video_technical_qc_black_ratio_threshold: float = 0.20
+    video_technical_qc_min_fps: float = 8.0
+    video_technical_qc_min_height: int = 480
+
     # Series Video Guide (#702, spec Part A): a series' directing identity,
     # judged once from the glossary + one prose slice per episode, frozen and
     # inherited by every later StorySplitter job for the same series. Default

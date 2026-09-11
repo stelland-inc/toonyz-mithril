@@ -1925,6 +1925,33 @@ async def run_gate10_judge_job(job_id: str) -> dict:
 
 @broker.task
 @isolate_job_scope
+async def run_video_technical_qc_job(job_id: str) -> dict:
+    """
+    Fire-and-forget WP6 video technical QC task (#869).
+
+    Runs on the ordinary CPU queue (ffprobe + ffmpeg, no GPU by design). Swallows all
+    exceptions so QC failures never surface as DLQ entries or affect the parent VIDEO
+    job's completed status.
+
+    Args:
+        job_id: The completed VIDEO job's Firestore ID
+
+    Returns:
+        dict with QC result or {"status": "qc_error", ...} on failure
+    """
+    from app.workers.handlers.video_technical_qc import run_video_technical_qc
+
+    try:
+        await run_video_technical_qc(job_id)
+        logger.info(f"[WP6-QC-TASK] Technical QC for job {job_id} completed")
+        return {"job_id": job_id, "status": "qc_ok"}
+    except Exception as e:
+        logger.exception(f"[WP6-QC-TASK] Technical QC for job {job_id} raised unexpectedly")
+        return {"job_id": job_id, "status": "qc_error", "error": str(e)}
+
+
+@broker.task
+@isolate_job_scope
 async def run_gate4_judge_job(job_id: str) -> dict:
     """
     Fire-and-forget Gate 4 StoryAdaptation dual-model story-break judge task (#677 B5b).
