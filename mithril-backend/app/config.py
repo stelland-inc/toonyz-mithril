@@ -296,6 +296,21 @@ class Settings(BaseSettings):
     # How often `gpu_poller.py` sweeps Firestore for pending gpu_eval jobs.
     gpu_eval_poll_interval_seconds: float = 2.0
 
+    # Hard ceiling on one sweep. The GPU box runs for weeks without a restart, so the
+    # poller's failure mode that matters is not a crash (the restart policy handles that)
+    # but a HANG: an awaited Firestore read that never returns wedges the single-task loop
+    # silently, nothing is ever enqueued again, and all four GPUs idle at full burn for
+    # the rest of the lease. `asyncio.wait_for` turns that into a logged exception the
+    # loop recovers from. Generous relative to a sweep that normally takes milliseconds —
+    # this is a deadlock breaker, not a latency budget.
+    gpu_eval_poll_sweep_timeout_seconds: float = 60.0
+
+    # A sweep that keeps raising (revoked credential, a wedge the timeout above caught)
+    # leaves the heartbeat stale instead of refreshing it, which is what the poller's
+    # container healthcheck reads. Must exceed poll interval + sweep timeout with room to
+    # spare, or a single slow-but-recovering sweep reports unhealthy.
+    gpu_eval_poll_heartbeat_max_age_seconds: float = 300.0
+
     # Video technical QC (#869, WP6). ffprobe + one ffmpeg decode pass on the EXISTING
     # CPU worker — decode errors, black frames, resolution, fps, duration. Deliberately
     # NOT on the GPU queue: it is a container read, not inference, and the g7e's 48 vCPU

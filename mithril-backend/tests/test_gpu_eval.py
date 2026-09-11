@@ -365,3 +365,151 @@ def test_poller_skips_jobs_another_replica_already_claimed(monkeypatch):
 
     assert claimed_count == 0
     assert kicked == []
+
+
+# --- poller liveness (always-on box hardening) ------------------------------
+#
+# The box runs for the whole lease without a stop/start cycle, so the poller failure that
+# actually ends the run is not a crash — `restart: unless-stopped` covers that — but a
+# HANG: one awaited Firestore read that never returns wedges the single-task loop, nothing
+# is ever enqueued again, and all four GPUs idle at full burn. Nothing alarms, because the
+# whole lane is warn-only and "no verdicts" reads identically to "gate is off".
+
+
+def test_a_hung_sweep_is_abandoned_and_the_loop_survives(monkeypatch):
+    """A sweep that never returns must not wedge `run_forever` forever."""
+    from app.workers import gpu_poller
+
+    sweeps = 0
+
+    async def never_returns() -> int:
+        nonlocal sweeps
+        sweeps += 1
+        await anyio.sleep_forever()
+        return 0  # pragma: no cover
+
+    monkeypatch.setattr(gpu_poller, "_poll_once", never_returns)
+
+    settings = gpu_poller.get_settings()
+    monkeypatch.setattr(settings, "gpu_eval_poll_sweep_timeout_seconds", 0.05, raising=False)
+    monkeypatch.setattr(settings, "gpu_eval_poll_interval_seconds", 0.0, raising=False)
+
+    async def run_a_few_sweeps():
+        with anyio.move_on_after(1.0):
+            await gpu_poller.run_forever()
+
+    anyio.run(run_a_few_sweeps)
+
+    # More than one sweep proves the timeout released the loop rather than blocking in the
+    # first hung call for the whole window.
+    assert sweeps > 1
+
+
+def test_a_hung_sweep_leaves_the_heartbeat_stale(monkeypatch, tmp_path):
+    """The healthcheck must be able to tell a wedged poller from a working one — a
+    restart policy cannot, because the process is still alive."""
+    from app.workers import gpu_poller
+
+    hb = tmp_path / "heartbeat"
+    monkeypatch.setattr(gpu_poller, "HEARTBEAT_PATH", hb)
+
+    async def never_returns() -> int:
+        await anyio.sleep_forever()
+        return 0  # pragma: no cover
+
+    monkeypatch.setattr(gpu_poller, "_poll_once", never_returns)
+    settings = gpu_poller.get_settings()
+    monkeypatch.setattr(settings, "gpu_eval_poll_sweep_timeout_seconds", 0.05, raising=False)
+    monkeypatch.setattr(settings, "gpu_eval_poll_interval_seconds", 0.0, raising=False)
+
+    async def run_briefly():
+        with anyio.move_on_after(0.5):
+            await gpu_poller.run_forever()
+
+    anyio.run(run_briefly)
+
+    assert not hb.exists()
+    assert gpu_poller.heartbeat_age_seconds() is None
+
+
+def test_a_failing_sweep_leaves_the_heartbeat_stale(monkeypatch, tmp_path):
+    """Same for a sweep that raises every time (a revoked credential, say) — it is
+    already logged, but the heartbeat is what a watcher can act on."""
+    from app.workers import gpu_poller
+
+    hb = tmp_path / "heartbeat"
+    monkeypatch.setattr(gpu_poller, "HEARTBEAT_PATH", hb)
+
+    async def always_raises() -> int:
+        raise RuntimeError("firestore credential revoked")
+
+    monkeypatch.setattr(gpu_poller, "_poll_once", always_raises)
+    settings = gpu_poller.get_settings()
+    monkeypatch.setattr(settings, "gpu_eval_poll_interval_seconds", 0.0, raising=False)
+
+    async def run_briefly():
+        with anyio.move_on_after(0.3):
+            await gpu_poller.run_forever()
+
+    anyio.run(run_briefly)
+
+    assert not hb.exists()
+
+
+def test_a_successful_sweep_refreshes_the_heartbeat(monkeypatch, tmp_path):
+    from app.workers import gpu_poller
+
+    hb = tmp_path / "heartbeat"
+    monkeypatch.setattr(gpu_poller, "HEARTBEAT_PATH", hb)
+
+    async def ok() -> int:
+        return 0
+
+    monkeypatch.setattr(gpu_poller, "_poll_once", ok)
+    settings = gpu_poller.get_settings()
+    monkeypatch.setattr(settings, "gpu_eval_poll_interval_seconds", 0.0, raising=False)
+
+    async def run_briefly():
+        with anyio.move_on_after(0.2):
+            await gpu_poller.run_forever()
+
+    anyio.run(run_briefly)
+
+    assert hb.exists()
+    age = gpu_poller.heartbeat_age_seconds()
+    assert age is not None and age < 5.0
+
+
+def test_heartbeat_write_failure_does_not_kill_the_poller(monkeypatch, tmp_path):
+    """A poller that dies because it could not write its own liveness file is a worse
+    outcome than an unreadable healthcheck."""
+    from app.workers import gpu_poller
+
+    # A path whose parent does not exist — write_text raises.
+    monkeypatch.setattr(gpu_poller, "HEARTBEAT_PATH", tmp_path / "nope" / "heartbeat")
+
+    gpu_poller._touch_heartbeat()  # must not raise
+
+    assert gpu_poller.heartbeat_age_seconds() is None
+
+
+def test_health_exit_code_reports_missing_fresh_and_stale(monkeypatch, tmp_path):
+    import time
+
+    from app.workers import gpu_poller
+
+    hb = tmp_path / "heartbeat"
+    monkeypatch.setattr(gpu_poller, "HEARTBEAT_PATH", hb)
+    settings = gpu_poller.get_settings()
+    monkeypatch.setattr(settings, "gpu_eval_poll_heartbeat_max_age_seconds", 300.0, raising=False)
+
+    assert gpu_poller._health_exit_code() == 1  # no heartbeat yet
+
+    hb.write_text(str(time.time()))
+    assert gpu_poller._health_exit_code() == 0
+
+    hb.write_text(str(time.time() - 400))
+    assert gpu_poller._health_exit_code() == 1
+
+    hb.write_text("not-a-number")
+    assert gpu_poller._health_exit_code() == 1

@@ -9,7 +9,7 @@ decided by whatever starts copies of the worker container — never a code conce
 Two brokers, not one: a 32B-class VLM checkpoint can't be loaded/unloaded per job, so a
 heavy VLM evaluator and a small identity/appearance evaluator must never share a consumer
 (#868 amendment, one 4-GPU box). `gpu_broker_vlm` is GPU 0-2's queue, `gpu_broker_light`
-is GPU 3's — see `docker-compose.gpu.yml` for the actual pinning via `CUDA_VISIBLE_DEVICES`.
+is GPU 3's — see `docker-compose.gpu.device.yml` for the actual pinning via `device_ids`.
 """
 
 from taskiq_redis import RedisAsyncResultBackend, ListQueueBroker

@@ -1,7 +1,7 @@
 # GPU worker container (#868, WP2). One image, used by every gpu-worker-* service in
 # docker-compose.gpu.yml — which queue ("mithril_eval_gpu" or "mithril_eval_gpu_light")
-# and which physical GPU (CUDA_VISIBLE_DEVICES) it consumes are set per-service by that
-# compose file's `command`/`environment`, never baked in here. Never "mithril_jobs" —
+# and which physical GPU (`device_ids` in docker-compose.gpu.device.yml) it consumes are
+# set per-service by those compose files, never baked in here. Never "mithril_jobs" —
 # that's the CPU worker's queue. Base image driver must match the Deep Learning AMI the
 # g7e instance boots (CUDA 12.x runtime); bump both together if the AMI moves.
 FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04

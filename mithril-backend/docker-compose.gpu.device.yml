@@ -10,10 +10,13 @@
 # falling back to CPU. Everything a GPU-less run needs — same image, same entry points,
 # same queues — is in the other file.
 #
-# `device_ids` pins one physical GPU per service, matching that service's
-# `CUDA_VISIBLE_DEVICES` in docker-compose.gpu.yml — NOT `count: 1`, which lets Docker
-# pick any GPU and can hand two services the same one. `gpu-poller` gets no device block:
-# it's a Firestore-to-Redis bridge, never touches a model.
+# `device_ids` pins one physical GPU per service — NOT `count: 1`, which lets Docker pick
+# any GPU and can hand two services the same one. This is the ONLY pin; there is no
+# `CUDA_VISIBLE_DEVICES` in docker-compose.gpu.yml to match, on purpose. Mounting a single
+# device renumbers it to index 0 inside the container, so a per-service
+# `CUDA_VISIBLE_DEVICES=2` would select a device that does not exist there and torch would
+# report zero GPUs. `gpu-poller` gets no device block: it's a Firestore-to-Redis bridge,
+# never touches a model.
 
 services:
   gpu-worker-vlm-0:
