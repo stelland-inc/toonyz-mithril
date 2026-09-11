@@ -7,7 +7,17 @@
 # breaks taskiq-redis ListQueueBroker idle BRPOP and the worker crash-loops on idle read
 # timeout. Same broker class (gpu_broker.py), same pin — do not bump it here either.
 
-# Torch stack (CUDA build selected by the base image / pip index, not pinned here)
-torch>=2.4.0
+# Torch stack. The CUDA build is NOT selected by the base image — pip's default index
+# serves whatever CUDA the newest torch release happens to ship (a plain `torch>=2.4.0`
+# resolved to 2.14.0+cu130 on the cuda:12.4.1 base, #879). A cu130 wheel needs driver
+# >=580; a DLAMI on an older driver would build green and then fail at `import torch` on
+# the instance. So the wheel is pinned by local version to the index that matches
+# Dockerfile.gpu's base image, and cu124 is the last index carrying 2.6.0.
+#
+# Raising torch past 2.6.0 means moving all three together: this pin, the
+# --extra-index-url below, and Dockerfile.gpu's FROM — plus checking the driver on the
+# g7e/g6e AMI clears the new CUDA minimum.
+--extra-index-url https://download.pytorch.org/whl/cu124
+torch==2.6.0+cu124
 transformers>=4.44.0
 accelerate>=0.33.0
