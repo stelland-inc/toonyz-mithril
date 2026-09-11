@@ -19,5 +19,27 @@
 # g7e/g6e AMI clears the new CUDA minimum.
 --extra-index-url https://download.pytorch.org/whl/cu124
 torch==2.6.0+cu124
-transformers>=4.44.0
-accelerate>=0.33.0
+
+# torchvision must move in lockstep with torch — 0.21.0 is the release paired with
+# 2.6.0, and a mismatched pair fails at import with a C++ symbol error rather than a
+# resolvable version conflict. It is NOT optional on transformers 5.x: that release
+# removed the `Fast` suffix from image processors and made the torchvision-backed
+# implementation the default, so without it `is_torchvision_available()` is False and
+# every VLM processor either degrades or fails. The first GPU image built (#879)
+# shipped without it — caught before an evaluator rode on it.
+torchvision==0.21.0+cu124
+
+# Pinned exactly, not floored. `transformers>=4.44.0` resolved to 5.17.0 on the #879
+# build: a major-version jump picked up silently, while most Qwen2.5-VL / InternVL /
+# LLaVA reference code is written against 4.x. A floor on a library whose majors move
+# this fast means the image is not reproducible — two builds a month apart get two
+# different APIs under the same Dockerfile.
+#
+# 5.17.0 is what #879 actually built and verified: Qwen2_5_VL, Qwen2VL,
+# LlavaOnevision and AutoModelForImageTextToText all resolve. Keeping it means
+# #876 writes against 5.x from the start rather than porting mid-build.
+#
+# Moving either pin is a #875 decision, not a maintenance bump: if a chosen candidate
+# needs 4.x, change it there and re-verify the model loads, do not float it back.
+transformers==5.17.0
+accelerate==1.15.0
