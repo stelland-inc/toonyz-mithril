@@ -1,4 +1,5 @@
-// UI mode: 'simple' renders the guided flow, 'expert' renders the full pipeline stepper
+// UI mode: both render the same pipeline stepper; 'simple' shows a reduced set of
+// numbered steps (see SIMPLE_MODE_TOOL_KEYS / SIMPLE_MODE_STEP_KEYS below).
 export type UiMode = 'simple' | 'expert';
 
 // Project type identifiers

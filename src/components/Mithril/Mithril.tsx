@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { Clock, Download, RotateCcw, ChevronLeft, ChevronRight, Settings, User, Package, Image as ImageIcon } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import MithrilHeader from "./MithrilHeader";
-import GuidedFlow from "./GuidedFlow";
 import { TYPE_CATEGORY_MAP } from "@/components/Mithril/ProjectListPage";
 import UploadManager from "./UploadManager";
 import IdConverter from "./IdConverter";
@@ -550,28 +549,21 @@ function MithrilContent() {
   );
 }
 
-// Switches between the guided (simple) flow and the full pipeline stepper (expert).
-// Lives inside MithrilProvider so both branches share the same project context.
+// Gate on uiMode hydration before rendering the stepper.
+//
+// Both modes now render the same MithrilContent: simple mode is not a separate
+// shell, it is this stepper with fewer numbered steps (see SIMPLE_MODE_TOOL_KEYS
+// / SIMPLE_MODE_STEP_KEYS in config/projectTypes.ts). The guided onboarding that
+// feeds it lives at /mithril/quickstart and /mithril/video and hands off here.
+//
+// The gate stays because the stage list itself is uiMode-derived: rendering on
+// the transient default ("simple") would flash the reduced four-step stepper at
+// an expert user before localStorage promotes the stored value.
 function MithrilModeSwitch() {
-  const { uiMode, uiModeHydrated } = useMithril();
+  const { uiModeHydrated } = useMithril();
 
-  // Wait for localStorage hydration before choosing a branch. Otherwise the
-  // transient default ("simple") briefly mounts the guided placeholder, whose
-  // redirect to /studio fires before uiMode promotes to its stored value —
-  // causing a /mithril ⇄ /studio ping-pong flicker.
   if (!uiModeHydrated) {
     return <div className="min-h-screen bg-[#f0f4f9] dark:bg-[#111]" />;
-  }
-
-  if (uiMode === "simple") {
-    return (
-      <div className="min-h-screen bg-[#f0f4f9] dark:bg-[#111]">
-        <MithrilHeader />
-        <div className="pt-14">
-          <GuidedFlow />
-        </div>
-      </div>
-    );
   }
 
   return <MithrilContent />;
