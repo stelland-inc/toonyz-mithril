@@ -106,6 +106,28 @@ class JobSubmitRequest(BaseModel):
     correlation_id: str | None = None  # End-to-end correlation ID for tracing
     is_trailer_mode: bool = False  # True when submitted from the WebnovelTrailer stage (#676 Gate 10 scoping)
 
+    # Render provenance: which storyboard clip this video was generated FROM.
+    #
+    # `scene_index`/`clip_index` above are the video job's own addressing scheme,
+    # not storyboard coordinates — the WebnovelTrailer stage submits (0, rowIndex),
+    # which is a position in that stage's frame list. So a completed render cannot
+    # be traced back to the ClipDocument whose intent produced it, and an audit of
+    # the existing corpus found zero clips carrying both a rendered video and its
+    # `directionAnalysis`. That join is what every output-vs-intent evaluator needs
+    # (ShotSpec, #867), so it is stamped here at submit time.
+    #
+    # All optional: callers that cannot resolve a storyboard origin (CSV-imported
+    # frames, the I2V paths) simply omit them, and the fields stay None rather than
+    # asserting a coordinate that was never true.
+    origin_part_index: int | None = None
+    origin_scene_index: int | None = None
+    origin_clip_index: int | None = None
+    origin_variant: Literal["a", "b", "c", "d"] | None = None
+    # Preferred over the positional triple once present on stored clips (#806/#807).
+    # Currently null across historical data; stamped when the caller has it.
+    origin_clip_uid: str | None = None
+    origin_scene_uid: str | None = None
+
     # Seedance re-voicing (#799). The caller sends the same (dialogue, voiceId,
     # hash) triple it would send to the audio-embed job; the worker only acts on
     # it when seedance_revoice_enabled is on and the provider is Seedance. The
@@ -325,6 +347,16 @@ class JobDocument(BaseModel):
     revoice_voice_id: str | None = None
     revoice_dialogue_hash: str | None = None
     revoice_applied: bool = False
+
+    # Render provenance (for type=VIDEO) — the storyboard clip this render came
+    # from. Mirrors JobSubmitRequest; see the comment there for why the existing
+    # scene_index/clip_index pair cannot serve as this join key.
+    origin_part_index: int | None = None
+    origin_scene_index: int | None = None
+    origin_clip_index: int | None = None
+    origin_variant: str | None = None
+    origin_clip_uid: str | None = None
+    origin_scene_uid: str | None = None
 
     # Video Assemble-specific fields (for type=VIDEO_ASSEMBLE)
     restyle_job_ids: list[str] = []          # IDs of child video_restyle jobs

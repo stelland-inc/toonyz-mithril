@@ -211,6 +211,15 @@ class JobQueueService:
             batch_id=batch_id,
             correlation_id=request.correlation_id or current_correlation_id(),
             is_trailer_mode=request.is_trailer_mode,
+            # Render provenance: the storyboard clip this video is generated from.
+            # Persisted unconditionally and never read by the worker — its only
+            # consumer is the output-vs-intent join (ShotSpec, #867).
+            origin_part_index=request.origin_part_index,
+            origin_scene_index=request.origin_scene_index,
+            origin_clip_index=request.origin_clip_index,
+            origin_variant=request.origin_variant,
+            origin_clip_uid=request.origin_clip_uid,
+            origin_scene_uid=request.origin_scene_uid,
             # #799 re-voice inputs. Persisted unconditionally; the worker decides
             # whether to act on them based on the seedance_revoice_enabled gate,
             # so flipping the gate does not require resubmitting clips.

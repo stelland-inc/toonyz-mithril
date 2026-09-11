@@ -2545,6 +2545,17 @@ export default function WebnovelTrailer() {
           aspectRatio,
           apiKey:      videoApiKey || undefined,
           isTrailerMode: true,
+          // Render provenance (#867): stamp the storyboard clip this video comes
+          // from. `sceneIndex: 0, clipIndex: frame.rowIndex` above is this stage's
+          // own addressing and does NOT locate the clip — same distinction
+          // audioEmbedCoords exists for, so it is reused here rather than
+          // re-derived. Without this pair a finished render cannot be joined to
+          // its directionAnalysis, which is what an output-vs-intent evaluator
+          // compares.
+          originPartIndex:  revoiceCoords.partIndex,
+          originSceneIndex: revoiceCoords.sceneIndex,
+          originClipIndex:  revoiceCoords.clipIndex,
+          originVariant:    variant.toLowerCase() as 'a' | 'b' | 'c' | 'd',
           revoiceDialogue:     revoice?.dialogue,
           revoiceVoiceId:      revoice?.voiceId,
           revoiceDialogueHash: revoice?.dialogueHash,
