@@ -101,19 +101,14 @@ function renderCard(props: Partial<ComponentProps<typeof TrailerClipCard>> = {})
   return { ...utils, onUpdatePrompt, onCommitPrompt, onGenerate };
 }
 
-/**
- * The collapsed prompt bar. Selected by its label rather than by role — the
- * card also carries a regenerate dropdown and per-variant thumbnails.
- */
-const openPanel = () => {
-  const label = screen.getByText(`${translate('trailer_video_prompt', 'ko')} (A)`);
-  fireEvent.click(label.closest('button') as HTMLButtonElement);
-};
-
-const startEditing = () =>
-  fireEvent.click(screen.getByTitle(translate('trailer_edit_prompt', 'ko')));
-
+// The prompt panel is always visible now (Higgsfield-style — no more
+// collapsed bar to expand), so there's no "open the panel" step: the
+// textarea is on screen as soon as the card renders.
 const editor = () => document.querySelector('textarea') as HTMLTextAreaElement;
+
+// Editing starts on focus (see `beginPromptEdit`'s `onFocus` wiring), not a
+// separate "edit" button click — that button no longer exists.
+const startEditing = () => fireEvent.focus(editor());
 
 const generateButton = () =>
   screen.getByText(`${translate('sora_clip_generate', 'ko')} A`) as HTMLButtonElement;
@@ -123,34 +118,24 @@ afterEach(cleanup);
 describe('TrailerClipCard prompt reading layer (#804)', () => {
   it('renders the prompt in Korean while the language is Korean', () => {
     renderCard();
-    openPanel();
-    expect(screen.getByText(KOREAN)).toBeTruthy();
-    expect(screen.queryByText(ENGLISH)).toBeNull();
+    expect(editor().value).toBe(KOREAN);
   });
 
   it('renders the canonical English when there is no reading layer', () => {
     renderCard({ readTranslation: undefined });
-    openPanel();
-    expect(screen.getByText(ENGLISH)).toBeTruthy();
+    expect(editor().value).toBe(ENGLISH);
   });
 
   it('renders the canonical English when the language is not Korean', () => {
     renderCard({ readTranslation: makeReadTranslation(false) });
-    openPanel();
-    expect(screen.getByText(ENGLISH)).toBeTruthy();
+    expect(editor().value).toBe(ENGLISH);
   });
 
-  // Registration is on the expanded panel, not the card: a collapsed grid must
-  // not pay for renderings nobody opened.
-  it('registers for translation only once the panel is open', () => {
+  // The panel is always mounted now (no collapsed state to defer past), so
+  // registration happens as soon as the card renders.
+  it('registers the prompt node for translation on render', () => {
     const readTranslation = makeReadTranslation(true);
     renderCard({ readTranslation });
-    expect(readTranslation.registerNode).not.toHaveBeenCalledWith(
-      expect.anything(),
-      ENGLISH,
-      'video'
-    );
-    openPanel();
     expect(readTranslation.registerNode).toHaveBeenCalledWith(
       expect.anything(),
       ENGLISH,
@@ -166,20 +151,17 @@ describe('TrailerClipCard prompt reading layer (#804)', () => {
       frame: { ...frame, promptSourceKo: { videoPromptA: KOREAN_EDIT } },
       readTranslation,
     });
-    openPanel();
-    expect(screen.getByText(KOREAN_EDIT)).toBeTruthy();
+    expect(editor().value).toBe(KOREAN_EDIT);
   });
 
   it('opens the editor in Korean', () => {
     renderCard();
-    openPanel();
     startEditing();
     expect(editor().value).toBe(KOREAN);
   });
 
   it('opens the editor in English when the reading layer is off', () => {
     renderCard({ readTranslation: makeReadTranslation(false) });
-    openPanel();
     startEditing();
     expect(editor().value).toBe(ENGLISH);
   });
@@ -190,7 +172,6 @@ describe('TrailerClipCard prompt commit (#803)', () => {
   // and the commit would send it straight to the provider.
   it('never writes the Korean draft into the canonical prompt while typing', () => {
     const { onUpdatePrompt } = renderCard();
-    openPanel();
     startEditing();
     onUpdatePrompt.mockClear(); // beginPromptEdit seeds the field with English
     fireEvent.change(editor(), { target: { value: KOREAN_EDIT } });
@@ -199,7 +180,6 @@ describe('TrailerClipCard prompt commit (#803)', () => {
 
   it('keeps writing English straight through when the reading layer is off', () => {
     const { onUpdatePrompt } = renderCard({ readTranslation: makeReadTranslation(false) });
-    openPanel();
     startEditing();
     onUpdatePrompt.mockClear();
     fireEvent.change(editor(), { target: { value: `${ENGLISH} Hold on her hands.` } });
@@ -212,7 +192,6 @@ describe('TrailerClipCard prompt commit (#803)', () => {
 
   it('commits a typed Korean edit on blur', () => {
     const { onCommitPrompt } = renderCard();
-    openPanel();
     startEditing();
     fireEvent.change(editor(), { target: { value: KOREAN_EDIT } });
     fireEvent.blur(editor());
@@ -228,7 +207,6 @@ describe('TrailerClipCard prompt commit (#803)', () => {
   // itself, so an untouched panel must commit nothing.
   it('does not commit an untouched Korean draft', () => {
     const { onCommitPrompt } = renderCard();
-    openPanel();
     startEditing();
     fireEvent.blur(editor());
     expect(onCommitPrompt).not.toHaveBeenCalled();
@@ -238,7 +216,6 @@ describe('TrailerClipCard prompt commit (#803)', () => {
   // is free — the translate hook short-circuits non-Korean before any call.
   it('still commits an untouched draft when the reading layer is off', () => {
     const { onCommitPrompt } = renderCard({ readTranslation: makeReadTranslation(false) });
-    openPanel();
     startEditing();
     fireEvent.blur(editor());
     expect(onCommitPrompt).toHaveBeenCalledWith(
@@ -255,7 +232,6 @@ describe('TrailerClipCard prompt commit (#803)', () => {
       getDisplay: (text: string) => ({ text, isTranslated: false, isLoading: true }),
     };
     renderCard({ readTranslation: pending });
-    openPanel();
     startEditing();
     expect(editor().disabled).toBe(true);
   });
