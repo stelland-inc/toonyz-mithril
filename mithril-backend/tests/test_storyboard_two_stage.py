@@ -136,6 +136,7 @@ def _fake_job():
     job = MagicMock()
     job.id = "job-test"
     job.character_appearances = None
+    job.llm_provider = None
     return job
 
 

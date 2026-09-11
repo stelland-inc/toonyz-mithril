@@ -120,6 +120,8 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
           ragReferences: update.result.ragReferences,
           ragSkipped: update.result.ragSkipped,
           jobId: update.jobId,
+          llmProvider: update.result.llmProvider,
+          llmModel: update.result.llmModel,
         });
       } else if (update.status === "failed") {
         setStoryAdaptationGenerating(false, update.error || "Story adaptation failed.");

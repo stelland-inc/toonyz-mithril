@@ -616,6 +616,10 @@ def _build_animation_prompt(
 - backgroundContext (선택): 배경 장소 및 설정 설명
 - propNotes (선택): 중요한 소품이나 오브젝트 메모
 - 원작 텍스트에 등장하지 않는 캐릭터를 임의로 생성하지 마세요
+- 언어 규칙 (반드시 준수): sceneTitle, narrativeBeat, action, dialogue, internalThought,
+  emotionalBeat, backgroundContext, propNotes 등 서사 내용을 담는 모든 필드는 위 지시문이나
+  각색 예시가 한국어라도 그 언어를 따르지 말고, 반드시 아래 "소설 텍스트"와 동일한 언어로
+  작성하세요 — 번역하지 마세요.
 
 소설 텍스트:
 {source_text}
@@ -729,6 +733,10 @@ def _build_trailer_prompt(
 - backgroundContext (선택): 배경 장소 및 설정 설명
 - propNotes (선택): 중요한 소품이나 오브젝트 메모
 - 원작 텍스트에 등장하지 않는 캐릭터를 임의로 생성하지 마세요
+- 언어 규칙 (반드시 준수): sceneTitle, narrativeBeat, action, dialogue, internalThought,
+  emotionalBeat, backgroundContext, propNotes 등 서사 내용을 담는 모든 필드는 위 지시문이나
+  각색 예시가 한국어라도 그 언어를 따르지 말고, 반드시 아래 "소설 텍스트"와 동일한 언어로
+  작성하세요 — 번역하지 마세요.
 
 소설 텍스트:
 {source_text}
@@ -996,7 +1004,7 @@ sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # direction to be wrong in and the same trade the frontend's `hashPromptModule`
 # already makes.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v5", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v6", model=MODEL_NAME, _render=_build_prompt,
     _hash_extra=(
         inspect.getsource(_build_animation_prompt),
         inspect.getsource(_build_trailer_prompt),

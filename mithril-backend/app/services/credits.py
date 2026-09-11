@@ -72,12 +72,22 @@ IMAGE_COST_TABLE: dict[tuple[str, str], float] = {
     ("style_converter", "modelslab"): 0.0,
 }
 
-# Token-based pricing for Gemini text/multimodal models: model -> (input $/1M, output $/1M)
+# Token-based pricing for text/multimodal models: model -> (input $/1M, output $/1M)
 TOKEN_PRICING: dict[str, tuple[float, float]] = {
     "gemini-2.5-pro": (1.25, 10.00),
     "gemini-2.5-flash": (0.30, 2.50),
     "gemini-3.1-pro-preview": (2.00, 12.00),
     "gemini-3-flash-preview": (0.30, 2.50),  # TODO: confirm official rate
+    # Per-job llm_provider override presets (app/core/llm_stage_selection.py, #859)
+    "gpt-4.1": (2.00, 8.00),  # verified against OpenAI pricing
+    "gpt-4.1-mini": (0.40, 1.60),  # verified against OpenAI pricing
+    "gpt-5.6-terra": (2.00, 12.00),  # verified against OpenAI pricing
+    "gpt-5.6-luna": (0.20, 1.20),  # verified against OpenAI pricing
+    "claude-sonnet-5": (2.00, 10.00),
+    "claude-haiku-4-5": (1.00, 5.00),
+    # Not an override preset: the gate-4 judge (config.judge_gate4_model_b_model)
+    # and scripts/llm_provider_parity.py still run gpt-4o.
+    "gpt-4o": (2.50, 10.00),  # verified against OpenAI pricing
 }
 
 # Seedance token-based pricing: USD per 1M tokens

@@ -5,6 +5,7 @@ import { Sparkles, X, ChevronRight, Trash2, Loader2, Upload, Download, GitCompar
 import { useMithril } from "../MithrilContext";
 import { useEvalScores } from "../shared/useEvalScores";
 import { EvalBadge } from "../shared/EvalBadge";
+import { LlmProvenanceBadge } from "./components/LlmProvenanceBadge";
 import { useProject } from "@/contexts/ProjectContext";
 import {
   getChapter,
@@ -48,6 +49,7 @@ import type {
   AdaptedClip,
   ReasonCode,
   StoryAdaptationDocument,
+  PipelineSettings,
 } from "../services/firestore/types";
 import { getStageIdByKey } from "../config/projectTypes";
 import type { DirectionGoal } from "../config/directionGrammar";
@@ -116,13 +118,15 @@ export default function StoryAdaptation() {
   const [genreHint, setGenreHint] = useState("");
   const [customInstruction, setCustomInstruction] = useState("");
   const [skipRag, setSkipRag] = useState(false);
-
   // 생성 구성 (#594). Both controls are shared with the Storyboard stage that
   // consumes them — 총 컷 갯수 through PipelineSettings, the directing style
   // through the project root — so neither keeps stage-local state here.
   const clipCountLimits = getClipCountLimits(projectType);
   const clipCountOptions = getClipCountOptions(clipCountLimits.max);
   const totalCutCount = resolveClipCount(pipelineSettings?.totalCutCount, projectType);
+  // #861: persisted alongside 총 컷 갯수 so the choice survives navigation and
+  // reload. "" means the deploy-wide default provider.
+  const llmProvider = pipelineSettings?.llmProvider ?? "";
   const { styleId: directingStyleId, setStyleId: setDirectingStyleId, styleLabel } = useDirectingStyle();
 
   // 생성 조건 / 생성 구성 / 추가 설정 bars (#594).
@@ -219,6 +223,8 @@ export default function StoryAdaptation() {
         targetDurationSeconds: update.result.targetDurationSeconds,
         totalDurationSeconds: update.result.totalDurationSeconds,
         budgetOvershoot: update.result.budgetOvershoot,
+        llmProvider: update.result.llmProvider,
+        llmModel: update.result.llmModel,
         jobId: update.jobId,
       });
     } else if (update.status === "failed") {
@@ -292,6 +298,8 @@ export default function StoryAdaptation() {
       targetDurationSeconds: withUpdate.result.targetDurationSeconds,
       totalDurationSeconds: withUpdate.result.totalDurationSeconds,
       budgetOvershoot: withUpdate.result.budgetOvershoot,
+      llmProvider: withUpdate.result.llmProvider,
+      llmModel: withUpdate.result.llmModel,
       jobId: comparisonRun.withId,
     });
   }, [comparisonRun, withUpdate, saveStoryAdaptationResult]);
@@ -396,6 +404,7 @@ export default function StoryAdaptation() {
       adaptationMode,
       skipRag,
       projectType,
+      llmProvider: llmProvider || undefined,
     });
 
     if (!response.success) {
@@ -420,6 +429,7 @@ export default function StoryAdaptation() {
     customInstruction,
     adaptationMode,
     skipRag,
+    llmProvider,
     setPipelineSettings,
     setStoryAdaptationGenerating,
     submitJob,
@@ -866,6 +876,11 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
       adaptationVersion: isV2 ? 'v2' : undefined,
       characterAppearances,
       styleHint,
+      // #861: this screen's picker drives both stages — the adaptation job above
+      // and this chained storyboard job. The Storyboard stage is visibility:'tool'
+      // (projectTypes.ts), so this is the only reachable place to pick a provider
+      // for a storyboard run.
+      llmProvider: llmProvider || undefined,
     }, selectedPartIndex);
 
     toast({
@@ -883,6 +898,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
     customInstruction,
     totalCutCount,
     skipRag,
+    llmProvider,
     startStoryboardGeneration,
     toast,
     t,
@@ -1072,15 +1088,31 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                     value={totalCutCount}
                     onChange={(e) => setPipelineSettings({ totalCutCount: parseInt(e.target.value, 10) })}
                     disabled={isGenerating}
+                    title={t("story_adaptation_cut_count_hint")}
                     className="w-28 rounded-lg border border-gray-300 bg-white p-2 text-sm text-gray-900 focus:border-[#619CD1] focus:outline-none focus:ring-[#619CD1] dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
                   >
                     {clipCountOptions.map((option) => (
                       <option key={option} value={option}>{option}</option>
                     ))}
                   </select>
-                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                    {t("story_adaptation_cut_count_hint")}
-                  </p>
+                </div>
+
+                <div>
+                  <label className="block mb-1.5 text-sm font-medium text-gray-700 dark:text-gray-300">
+                    {t("llm_provider_label")}
+                  </label>
+                  <select
+                    value={llmProvider}
+                    onChange={(e) => setPipelineSettings({ llmProvider: e.target.value as PipelineSettings["llmProvider"] })}
+                    disabled={isGenerating}
+                    title={t("llm_provider_hint")}
+                    className="w-40 rounded-lg border border-gray-300 bg-white p-2 text-sm text-gray-900 focus:border-[#619CD1] focus:outline-none focus:ring-[#619CD1] dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
+                  >
+                    <option value="">{t("llm_provider_default")}</option>
+                    <option value="gemini">{t("llm_provider_gemini")}</option>
+                    <option value="openai">{t("llm_provider_openai")}</option>
+                    <option value="anthropic">{t("llm_provider_anthropic")}</option>
+                  </select>
                 </div>
 
                 <div className="min-w-[16rem] flex-1">
@@ -1149,6 +1181,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                       </span>
                     </label>
                   </div>
+
                 </div>
               </CollapsibleBar>
             </div>
@@ -1237,6 +1270,10 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                 </span>
               </h3>
               <EvalBadge schemaScore={schemaScore} />
+              <LlmProvenanceBadge
+                llmProvider={resultForPart.llmProvider}
+                llmModel={resultForPart.llmModel}
+              />
               {videoScriptStageId !== undefined && (
                 <button
                   onClick={() => setCurrentStage(videoScriptStageId)}

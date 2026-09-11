@@ -1,9 +1,14 @@
 """Anthropic (Claude) text LLM provider.
 
 Structured JSON via forced tool-use (a single tool whose ``input_schema`` is the
-requested response schema — ``tool_choice`` forces it, so ``tool_use.input`` is
-guaranteed schema-valid). Plain text via the ordinary message content. Uses the
-official ``anthropic`` SDK (declared in requirements.txt).
+requested response schema — ``tool_choice`` forces the call, so the response
+always carries a ``tool_use`` block). Plain text via the ordinary message
+content. Uses the official ``anthropic`` SDK (declared in requirements.txt).
+
+Note the forced call guarantees a tool *call*, not that ``tool_use.input``
+validates against the schema — ``strict: true`` on the tool definition is what
+guarantees that, and it needs ``additionalProperties: false`` plus ``required``
+on every object, which the ``app/prompts`` schemas do not currently carry.
 
 Key resolution: Anthropic ignores the per-call ``api_key`` (which callers
 populate with the Gemini/project key) and uses ``settings.anthropic_api_key`` or
@@ -15,19 +20,25 @@ Design notes:
   ``max_output_tokens`` don't trip the SDK's non-streaming timeout guard.
 - ``temperature`` is intentionally NOT forwarded: it is rejected with a 400 on
   the current Claude tiers (Opus 4.8/4.7, Sonnet 5, Fable 5). Steer via prompt.
-- No ``thinking`` config: adaptive thinking is incompatible with a forced
-  ``tool_choice``, and omitting it keeps structured extraction deterministic.
+- Retries are the SDK's, not ours: ``AsyncAnthropic(max_retries=...)`` already
+  retries connection errors, 408, 409, 429 and 5xx with exponential backoff. A
+  hand-rolled loop on top re-sends with no delay and multiplies against it.
+- No ``thinking`` config is sent, and the two preset models diverge because of
+  it. Omitting the parameter is not "no thinking": ``claude-sonnet-5`` runs
+  adaptive thinking either way, while ``claude-haiku-4-5`` is
+  extended-thinking-only and so genuinely thinks not at all. (Forced
+  ``tool_choice`` is fine under adaptive thinking — the documented restriction
+  to ``auto``/``none`` applies only to manual ``thinking: {type: "enabled"}``,
+  which is a 400 on Sonnet 5 anyway.) Sending
+  ``output_config={"effort": ...}`` is the lever for Sonnet 5's thinking depth.
 """
 
-import logging
 import os
 import time
 from typing import Any
 
 from app.providers.llm.base import LLMProvider, Usage
 from app.providers.llm.gemini import log_ai_call
-
-logger = logging.getLogger(__name__)
 
 # Name of the synthetic tool used to force structured JSON output.
 _STRUCTURED_TOOL_NAME = "emit_structured_output"
@@ -89,12 +100,25 @@ def _resolve_api_key() -> str:
     return key
 
 
-def _is_transient_anthropic_error(message: str) -> bool:
-    normalized = message.lower()
-    return any(
-        indicator in normalized
-        for indicator in ("429", "500", "502", "503", "529", "overloaded", "rate limit", "timeout")
-    )
+# Process-wide client. Built once so every call shares one httpx connection pool:
+# constructing an ``AsyncAnthropic`` per request opens a pool that is never closed.
+# The key is read at construction, so a rotated key needs a worker restart — the
+# same as every other setting, which pydantic-settings loads at process start.
+_CLIENT: Any = None
+
+
+def _shared_client() -> Any:
+    """The process-wide ``AsyncAnthropic``.
+
+    Safe to build lazily without a lock: there is no ``await`` between the check
+    and the assignment, so an asyncio worker cannot interleave here.
+    """
+    global _CLIENT
+    if _CLIENT is None:
+        from anthropic import AsyncAnthropic
+
+        _CLIENT = AsyncAnthropic(api_key=_resolve_api_key())
+    return _CLIENT
 
 
 class AnthropicLLMProvider(LLMProvider):
@@ -104,10 +128,14 @@ class AnthropicLLMProvider(LLMProvider):
     def id(self) -> str:
         return "anthropic"
 
-    def _client(self) -> Any:
-        from anthropic import AsyncAnthropic
+    def _client(self, max_retries: int) -> Any:
+        """The shared client, with this call's retry budget applied.
 
-        return AsyncAnthropic(api_key=_resolve_api_key())
+        ``with_options`` returns a shallow copy that keeps the same underlying
+        HTTP client, so the per-call override costs no new connection pool.
+        Callers count total attempts; the SDK counts retries *after* the first.
+        """
+        return _shared_client().with_options(max_retries=max(0, max_retries - 1))
 
     async def _stream_message(
         self,
@@ -121,7 +149,12 @@ class AnthropicLLMProvider(LLMProvider):
         max_retries: int,
         meta: dict | None,
     ) -> Any:
-        """Run one streamed message call with transient retry; return the final message."""
+        """Run one streamed message call; return the final message.
+
+        Transient failures (connection errors, 408, 409, 429, 5xx) are retried
+        inside the SDK with exponential backoff; this method makes a single
+        logical call and lets anything that survives that propagate.
+        """
         stage = (meta or {}).get("stage", "unknown")
         prompt_version = (meta or {}).get("prompt_version", "unknown")
 
@@ -137,36 +170,29 @@ class AnthropicLLMProvider(LLMProvider):
         if tool_name is not None:
             kwargs["tool_choice"] = {"type": "tool", "name": tool_name}
 
-        client = self._client()
+        client = self._client(max_retries)
         t_start = time.monotonic()
-        last_error: Exception | None = None
-        for attempt in range(max_retries):
-            try:
-                async with client.messages.stream(**kwargs) as stream:
-                    message = await stream.get_final_message()
-                log_ai_call(
-                    stage=stage,
-                    prompt_version=prompt_version,
-                    model=model,
-                    latency_ms=(time.monotonic() - t_start) * 1000,
-                    status="success",
-                )
-                return message
-            except Exception as e:  # noqa: BLE001
-                last_error = e
-                if _is_transient_anthropic_error(str(e)) and attempt < max_retries - 1:
-                    logger.warning(f"[anthropic] transient error (stage={stage}), retrying: {e}")
-                    continue
-                log_ai_call(
-                    stage=stage,
-                    prompt_version=prompt_version,
-                    model=model,
-                    latency_ms=(time.monotonic() - t_start) * 1000,
-                    status="error",
-                    error=str(e),
-                )
-                raise
-        raise last_error if last_error else RuntimeError("Anthropic call failed.")
+        try:
+            async with client.messages.stream(**kwargs) as stream:
+                message = await stream.get_final_message()
+        except Exception as e:  # noqa: BLE001
+            log_ai_call(
+                stage=stage,
+                prompt_version=prompt_version,
+                model=model,
+                latency_ms=(time.monotonic() - t_start) * 1000,
+                status="error",
+                error=str(e),
+            )
+            raise
+        log_ai_call(
+            stage=stage,
+            prompt_version=prompt_version,
+            model=model,
+            latency_ms=(time.monotonic() - t_start) * 1000,
+            status="success",
+        )
+        return message
 
     async def generate_structured(
         self,

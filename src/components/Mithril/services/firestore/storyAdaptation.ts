@@ -233,6 +233,34 @@ async function resolveSplitProvenance(
   };
 }
 
+type LlmProvenance = Pick<StoryAdaptationDocument, 'llmProvider' | 'llmModel'>;
+
+/** #865: which LLM produced this adaptation. Frozen on exactly the same schedule as
+ *  `resolveFrozenOriginal` — the claim describes the generation, so a director edit must
+ *  not restamp it, and a JSON import has no LLM behind it to claim. */
+function resolveLlmProvenance(
+  jobId: string | undefined,
+  prev: StoryAdaptationDocument | null,
+  data: SaveInput
+): LlmProvenance {
+  // JSON import — there is no AI generation behind these scenes, so claim nothing.
+  if (jobId === undefined) return {};
+
+  // Same job that produced the frozen original: this is a director edit. Keep it.
+  if (prev?.originalJobId === jobId) {
+    return {
+      llmProvider: prev.llmProvider,
+      llmModel: prev.llmModel,
+    };
+  }
+
+  // A new AI result — take the incoming value.
+  return {
+    llmProvider: data.llmProvider,
+    llmModel: data.llmModel,
+  };
+}
+
 /** A field a caller can actually pass — the three the save function owns are excluded, so
  *  a carried key is always readable off both the input and the previous document. */
 type SaveInput = Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>;
@@ -357,6 +385,7 @@ export async function saveStoryAdaptation(
   const frozenOriginal = resolveFrozenOriginal(data.jobId, adaptedScenes, prev);
   const review = resolveReview(data.jobId, prev);
   const splitProvenance = await resolveSplitProvenance(projectId, data.jobId, prev, data);
+  const llmProvenance = resolveLlmProvenance(data.jobId, prev, data);
 
   const written = {
     // Carry-forward goes first: it only ever fills keys the caller omitted, so the
@@ -369,6 +398,7 @@ export async function saveStoryAdaptation(
     // After the caller's own fields: `resolveSplitProvenance` has already given a
     // caller-supplied value precedence, so this is the resolved answer, not a default.
     ...stripUndefined(splitProvenance),
+    ...stripUndefined(llmProvenance),
     partIndex,
     projectId,
     createdAt: prev?.createdAt ?? Timestamp.now(),
