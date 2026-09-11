@@ -23,6 +23,7 @@ import {
 import { resolveStylePrompt, type GuidedStyleId } from "../styleConfig";
 import { recordPromptProvenance } from "../../services/firestore";
 import type { PromptProvenance } from "@/lib/ai/prompts/provenance";
+import { isMockPipelineEnabled, mockDelay, MOCK_IMAGE_URL, MOCK_PROP_ITEMS } from "../mockPipeline";
 
 export type GuidedPropBgPhase =
   | "idle"
@@ -247,6 +248,16 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
     async (projectId: string, item: GuidedPropBgItem) => {
       patchPropItem(item.id, { status: "generating", imageUrl: null, error: undefined });
       try {
+        if (isMockPipelineEnabled()) {
+          await mockDelay(400);
+          await updatePropDesignSheetImage(projectId, item.id, MOCK_IMAGE_URL, item.prompt);
+          patchPropItem(item.id, {
+            status: "completed",
+            imageUrl: `${MOCK_IMAGE_URL}?t=${Date.now()}`,
+          });
+          return;
+        }
+
         const res = await fetch("/api/generate_prop_sheet/generate-image", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -283,6 +294,24 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
     async (projectId: string, item: GuidedPropBgItem) => {
       patchBgItem(item.id, { status: "generating", imageUrl: null, error: undefined });
       try {
+        if (isMockPipelineEnabled()) {
+          await mockDelay(400);
+          await updateBackgroundAngleImage(
+            projectId,
+            item.id,
+            BG_ANGLE,
+            MOCK_IMAGE_URL,
+            item.prompt,
+            item.name,
+            "",
+          );
+          patchBgItem(item.id, {
+            status: "completed",
+            imageUrl: `${MOCK_IMAGE_URL}?t=${Date.now()}`,
+          });
+          return;
+        }
+
         const res = await fetch("/api/generate_bg_sheet/generate-image", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -380,51 +409,79 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
 
     // ── Prop detection ────────────────────────────────────────────────────────
     let seededProps: GuidedPropBgItem[] = [];
-    try {
-      const idConverterDoc = await getIdConverter(projectId);
-      const objectIds = (idConverterDoc?.glossary ?? [])
-        .filter((e) => e.type === "ITEM")
-        .flatMap((e) => e.variants.map((v) => v.id));
-
-      if (objectIds.length > 0) {
-        const detectRes = await fetch("/api/generate_prop_sheet/detect", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            scenes,
-            objectIds,
-            genre,
-            customApiKey: customApiKey || undefined,
-          }),
-        });
-        const detectData = await detectRes.json() as { objects?: Array<{ name: string; description?: string; descriptionKo?: string; appearingClips?: string[]; contextPrompts?: Array<{ clipId: string; text: string; refFileName?: string }>; productSheetPrompt?: string }> };
-        if (detectRes.ok && Array.isArray(detectData.objects)) {
-          for (const obj of detectData.objects) {
-            const prompt = obj.productSheetPrompt
-              ? `${obj.productSheetPrompt}, ${stylePrompt}`
-              : `Prop design sheet: ${obj.name}, ${stylePrompt}`;
-            const propId = await saveProp(projectId, {
-              name: obj.name,
-              category: "object",
-              description: obj.description || "",
-              descriptionKo: obj.descriptionKo || "",
-              appearingClips: obj.appearingClips || [],
-              contextPrompts: obj.contextPrompts || [],
-              designSheetPrompt: prompt,
-            });
-            seededProps.push({
-              kind: "prop",
-              id: propId,
-              name: obj.name,
-              status: "pending",
-              imageUrl: null,
-              prompt,
-            });
-          }
+    if (isMockPipelineEnabled()) {
+      await mockDelay(400);
+      for (const mockItem of MOCK_PROP_ITEMS) {
+        const prompt = `${mockItem.description}, ${stylePrompt}`;
+        try {
+          const propId = await saveProp(projectId, {
+            name: mockItem.name,
+            category: "object",
+            description: mockItem.description,
+            descriptionKo: mockItem.description,
+            appearingClips: [],
+            contextPrompts: [],
+            designSheetPrompt: prompt,
+          });
+          seededProps.push({
+            kind: "prop",
+            id: propId,
+            name: mockItem.name,
+            status: "pending",
+            imageUrl: null,
+            prompt,
+          });
+        } catch {
+          // Non-fatal: skip this item, keep the rest.
         }
       }
-    } catch {
-      // Non-fatal: prop detection failure doesn't abort bg.
+    } else {
+      try {
+        const idConverterDoc = await getIdConverter(projectId);
+        const objectIds = (idConverterDoc?.glossary ?? [])
+          .filter((e) => e.type === "ITEM")
+          .flatMap((e) => e.variants.map((v) => v.id));
+
+        if (objectIds.length > 0) {
+          const detectRes = await fetch("/api/generate_prop_sheet/detect", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              scenes,
+              objectIds,
+              genre,
+              customApiKey: customApiKey || undefined,
+            }),
+          });
+          const detectData = await detectRes.json() as { objects?: Array<{ name: string; description?: string; descriptionKo?: string; appearingClips?: string[]; contextPrompts?: Array<{ clipId: string; text: string; refFileName?: string }>; productSheetPrompt?: string }> };
+          if (detectRes.ok && Array.isArray(detectData.objects)) {
+            for (const obj of detectData.objects) {
+              const prompt = obj.productSheetPrompt
+                ? `${obj.productSheetPrompt}, ${stylePrompt}`
+                : `Prop design sheet: ${obj.name}, ${stylePrompt}`;
+              const propId = await saveProp(projectId, {
+                name: obj.name,
+                category: "object",
+                description: obj.description || "",
+                descriptionKo: obj.descriptionKo || "",
+                appearingClips: obj.appearingClips || [],
+                contextPrompts: obj.contextPrompts || [],
+                designSheetPrompt: prompt,
+              });
+              seededProps.push({
+                kind: "prop",
+                id: propId,
+                name: obj.name,
+                status: "pending",
+                imageUrl: null,
+                prompt,
+              });
+            }
+          }
+        }
+      } catch {
+        // Non-fatal: prop detection failure doesn't abort bg.
+      }
     }
     setPropItems(seededProps);
 

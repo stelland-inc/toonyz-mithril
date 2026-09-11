@@ -28,7 +28,12 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm ci
+        # next-auth@5's @auth/core peer-optionally wants nodemailer ^7||^8, but the
+        # resolved nodemailer doesn't satisfy that under npm's default (non-legacy)
+        # peer resolution — npm ci then reports unrelated lockfile entries (rollup,
+        # typescript) as "missing" while failing the sync check. --legacy-peer-deps
+        # matches how this lockfile is actually resolved locally.
+        run: npm ci --legacy-peer-deps
 
       - name: Rebuild native modules
         run: npm rebuild sharp

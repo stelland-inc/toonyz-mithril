@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import NextImage from "next/image";
 import {
   Loader2,
   Sparkles,
@@ -160,15 +161,21 @@ export default function StyleDesignStep(props: GuidedStepProps) {
                       : "border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 hover:border-gray-300 dark:hover:border-gray-700"
                   }`}
                 >
-                  <span
-                    className={`flex h-9 w-9 items-center justify-center rounded-lg ${
-                      selected
-                        ? "bg-[#619CD1] text-white"
-                        : "bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400"
-                    }`}
-                  >
-                    <Palette size={18} />
-                  </span>
+                  {c.thumbnail ? (
+                    <span className="relative h-14 w-full overflow-hidden rounded-lg">
+                      <NextImage src={c.thumbnail} alt="" fill className="object-cover" unoptimized />
+                    </span>
+                  ) : (
+                    <span
+                      className={`flex h-9 w-9 items-center justify-center rounded-lg ${
+                        selected
+                          ? "bg-[#619CD1] text-white"
+                          : "bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400"
+                      }`}
+                    >
+                      <Palette size={18} />
+                    </span>
+                  )}
                   <span className="text-sm font-medium text-gray-900 dark:text-gray-100">
                     {c.label}
                   </span>

@@ -1,0 +1,51 @@
+export interface TimelineClip {
+  id: string;
+  /** Mirrors ShotSegment.s3_clip_url so this can later be swapped for real project data. */
+  s3ClipUrl: string;
+  label: string;
+  accentColor: string;
+  sourceDuration: number;
+  trimIn: number;
+  trimOut: number;
+}
+
+const TEST_VIDEOS_BASE = "https://test-videos.co.uk/vids";
+
+export const MOCK_CLIPS: TimelineClip[] = [
+  {
+    id: "clip-1",
+    s3ClipUrl: `${TEST_VIDEOS_BASE}/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4`,
+    label: "Scene 1 — Big Buck Bunny",
+    accentColor: "#f97316",
+    sourceDuration: 10,
+    trimIn: 0,
+    trimOut: 8,
+  },
+  {
+    id: "clip-2",
+    s3ClipUrl: `${TEST_VIDEOS_BASE}/sintel/mp4/h264/360/Sintel_360_10s_1MB.mp4`,
+    label: "Scene 2 — Sintel",
+    accentColor: "#38bdf8",
+    sourceDuration: 10,
+    trimIn: 1,
+    trimOut: 9,
+  },
+  {
+    id: "clip-3",
+    s3ClipUrl: `${TEST_VIDEOS_BASE}/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4`,
+    label: "Scene 3 — Jellyfish",
+    accentColor: "#a78bfa",
+    sourceDuration: 10,
+    trimIn: 0,
+    trimOut: 10,
+  },
+  {
+    id: "clip-4",
+    s3ClipUrl: "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+    label: "Scene 4 — Flower",
+    accentColor: "#4ade80",
+    sourceDuration: 5,
+    trimIn: 0,
+    trimOut: 5,
+  },
+];

@@ -8,6 +8,22 @@ const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
 export const maxDuration = 30;
 
+/**
+ * The frontend duration pickers use a "Ns" shorthand (e.g. "30s") that the backend's
+ * `parse_target_seconds` (mithril-backend/app/core/clip_duration.py) doesn't recognize —
+ * it only parses "MM:SS", Korean "N분"/"N초", or a bare number, and silently no-ops the
+ * clip-duration budgeting step for anything else. Strip a trailing "s" here so the value
+ * reaches the backend as a bare number of seconds; every other format passes through
+ * unchanged.
+ */
+function normalizeTargetDuration(value: string | undefined): string {
+  // `body` is cast from unvalidated JSON, so a malformed client request can send
+  // a non-string (e.g. a bare number) here despite the `string | undefined` type.
+  if (typeof value !== "string" || !value) return "";
+  const match = /^(\d+)s$/i.exec(value.trim());
+  return match ? match[1] : value;
+}
+
 interface StoryAdaptationSubmitRequest {
   projectId: string;
   text: string;
@@ -47,7 +63,7 @@ export async function POST(request: NextRequest) {
       text: body.text,
       part_index: body.partIndex,
       genre_hint: body.genreHint || "",
-      target_duration: body.targetDuration || "",
+      target_duration: normalizeTargetDuration(body.targetDuration),
       custom_instruction: body.customInstruction || "",
       adaptation_mode: body.adaptationMode || "animation",
       location_entities: body.locationEntities || [],

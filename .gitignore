@@ -25,8 +25,20 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
+# Firebase emulator runtime artifacts
+firebase-debug.log
+firestore-debug.log
+.firebase/
+/firebase-data/
+
 # local env files
 .env*.local
+.env.development
+# local env files — every .env variant is ignored, only *.example is committed.
+# .env.development used to be tracked and had picked up INTERNAL_SERVICE_SECRET
+# and five provider keys in the working tree; keep new ones out by default.
+.env*
+!.env*.example
 
 # Any .env.<something> — tool-generated credential files land here
 # (e.g. .env.sentry-build-plugin, which holds an auth token). The two rules
@@ -45,7 +57,6 @@ yarn-error.log*
 next-env.d.ts
 
 *storybook.log
-.env
 .qodo
 
 # references
@@ -74,8 +85,15 @@ public/references
 .gstack/
 public/samples/thumbnails.zip
 
-.probe
+# generated bubble-matte test artifacts (see mithril-backend/tests/test_irregular_bubble_matte.py)
+references/**/*.matte.png
+references/**/*.cropped.png
+references/**/*.preview.png
 outputs
+.probe
+
+# Sentry Config File
+.env.sentry-build-plugin
 
 # Probe scratch output - written by mithril-backend/scripts/probe_*.py, never reviewed
 *_probe/

@@ -77,8 +77,16 @@ const TEXT_TO_VIDEO_STAGES: StageDefinition[] = [
   { id: 36, key: 'direction-analysis', labelKey: 'mithril_stage_direction_analysis', component: 'DirectionAnalysis', visibility: 'tool' },
   { id: 5, key: 'prop-designer', labelKey: 'mithril_stage5_prop', component: 'PropDesigner' },
   { id: 6, key: 'bg-sheet', labelKey: 'mithril_stage5', component: 'BgSheetGenerator' },
-  { id: 7, key: 'image-gen', labelKey: 'mithril_stage6', component: 'ImageGenerator' },
+  // Simple mode shares the webnovel-trailer image generator (grid/list/kanban
+  // views) so the two guided flows present one image-gen UI; expert keeps the
+  // dedicated ImageGenerator.
+  { id: 7, key: 'image-gen', labelKey: 'mithril_stage6', component: 'ImageGenerator', simpleComponent: 'WebnovelTrailerImageGenerator' },
   { id: 8, key: 'video-gen', labelKey: 'mithril_stage7', component: 'WebnovelTrailer' },
+  // Tool-only: folded into the "video generation" step rather than getting its own
+  // numbered step - reachable via the video-gen stage's Next button (see the
+  // stage-39-aware chaining in MithrilContext's pipelineStageIds and Mithril.tsx's
+  // lastStageId). Shared with webnovel-trailer: both write to the same clip store.
+  { id: 39, key: 'timeline-review', labelKey: 'mithril_stage_timeline_review', component: 'WebnovelTrailerTimelineReview', visibility: 'tool' },
 ];
 
 // Stage configurations for Text-to-Video NSFW (mirrors TEXT_TO_VIDEO_STAGES)
@@ -97,6 +105,11 @@ const TEXT_TO_VIDEO_NSFW_STAGES: StageDefinition[] = [
   { id: 6, key: 'bg-sheet', labelKey: 'mithril_stage5', component: 'BgSheetGenerator' },
   { id: 7, key: 'image-gen', labelKey: 'mithril_stage6', component: 'NsfwImageGenerator' },
   { id: 8, key: 'video-gen', labelKey: 'mithril_stage7', component: 'WebnovelTrailer' },
+  // Tool-only: folded into the "video generation" step rather than getting its own
+  // numbered step - reachable via the video-gen stage's Next button (see the
+  // stage-39-aware chaining in MithrilContext's pipelineStageIds and Mithril.tsx's
+  // lastStageId). Shared with webnovel-trailer: both write to the same clip store.
+  { id: 39, key: 'timeline-review', labelKey: 'mithril_stage_timeline_review', component: 'WebnovelTrailerTimelineReview', visibility: 'tool' },
 ];
 
 // Stage configurations for Text-to-Video with 3D BG (replaces BgSheetGenerator with AnimeBgStudio)
@@ -199,6 +212,9 @@ const WEBNOVEL_TRAILER_STAGES: StageDefinition[] = [
   { id: 6, key: 'bg-sheet',        labelKey: 'mithril_stage5',             component: 'WebnovelTrailerBgSheetGenerator' },
   { id: 7, key: 'image-gen',       labelKey: 'mithril_stage6',             component: 'WebnovelTrailerImageGenerator' },
   { id: 8, key: 'video-gen',       labelKey: 'mithril_stage7',             component: 'WebnovelTrailer' },
+  // Tool-only: folded into the "video generation" step rather than getting its own
+  // numbered step - reachable via the video-gen stage's Next button.
+  { id: 39, key: 'timeline-review', labelKey: 'mithril_stage_timeline_review', component: 'WebnovelTrailerTimelineReview', visibility: 'tool' },
 ];
 
 // Project type configurations
@@ -384,6 +400,7 @@ const STAGE_DESCRIPTION_KEYS: Record<string, string> = {
   mithril_i2v_stage_character_designer: 'mithril_i2v_stage_character_designer_desc',
   mithril_i2v_stage_webtoon_reframe: 'mithril_i2v_stage_webtoon_reframe_desc',
   mithril_i2v_stage_webtoon_composer: 'mithril_i2v_stage_webtoon_composer_desc',
+  mithril_stage_timeline_review: 'mithril_stage_timeline_review_desc',
   mithril_v2v_stage1: 'mithril_v2v_stage1_desc',
   mithril_v2v_stage2: 'mithril_v2v_stage2_desc',
 };
@@ -411,6 +428,18 @@ const SIMPLE_MODE_TOOL_KEYS: ReadonlySet<string> = new Set([
   'storyboard',
 ]);
 
+/**
+ * Stage keys that are *promoted* from tool to a numbered step in simple mode.
+ *
+ * The mirror of SIMPLE_MODE_TOOL_KEYS. Character Sheet is tool-only in the
+ * expert stepper (it is reached on demand from the character hub), but the
+ * guided flow makes it one of its four visible steps, so the user sees the
+ * cast before frames are generated.
+ */
+const SIMPLE_MODE_STEP_KEYS: ReadonlySet<string> = new Set([
+  'character-sheet',
+]);
+
 /** Default mode for every helper below — never silently narrow the expert stepper. */
 const DEFAULT_HELPER_UI_MODE: UiMode = 'expert';
 
@@ -423,12 +452,17 @@ function resolveStageForMode(stage: StageDefinition, uiMode: UiMode): StageDefin
   if (uiMode !== 'simple') return stage;
 
   const needsDemotion = SIMPLE_MODE_TOOL_KEYS.has(stage.key) && isPipelineStage(stage);
-  if (!needsDemotion && !stage.simpleComponent) return stage;
+  const needsPromotion = SIMPLE_MODE_STEP_KEYS.has(stage.key) && !isPipelineStage(stage);
+  if (!needsDemotion && !needsPromotion && !stage.simpleComponent) return stage;
+
+  let visibility = stage.visibility;
+  if (needsDemotion) visibility = 'tool';
+  if (needsPromotion) visibility = 'pipeline';
 
   return {
     ...stage,
     component: stage.simpleComponent ?? stage.component,
-    visibility: needsDemotion ? 'tool' : stage.visibility,
+    visibility,
   };
 }
 

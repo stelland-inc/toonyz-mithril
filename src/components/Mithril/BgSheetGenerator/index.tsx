@@ -50,6 +50,7 @@ import { getBackgroundSlotNumber, getBackgroundLocationNumber } from "../shared/
 import { useLocationRegistry } from "../hooks/useLocationRegistry";
 import { useGlossaryStaleness } from "../hooks/useGlossaryStaleness";
 import { GlossaryStaleBadge } from "../shared/GlossaryStaleBadge";
+import { isMockPipelineEnabled, MOCK_BACKGROUND_NAMES, getMockImageUrl } from "../Studio/mockPipeline";
 
 // 9 specialized camera angles matching storyboard production workflow
 const BACKGROUND_ANGLES = [
@@ -2957,6 +2958,90 @@ export default function BgSheetGenerator() {
     setCsvPreviewData(null);
   }, [toast, t, backgrounds, currentProjectId, styleKeyword, backgroundBasePrompt, setBgSheetResult, setStageResult, csvPreviewData, csvColumnMapping, selectedPartIndex]);
 
+  // Dev-only mock loader (see mockPipeline.ts): "Import from Storyboard" needs a
+  // real generated storyboard to detect backgrounds from, which the trailer's
+  // "Set Up Characters" path never runs — so without this, Background stays
+  // permanently empty in mock mode. Builds the same 9-angle shape directly
+  // from MOCK_BACKGROUND_NAMES instead of parsing clip data.
+  const handleLoadMockBackgrounds = useCallback(async () => {
+    const newBackgrounds: Background[] = MOCK_BACKGROUND_NAMES.map((name, bgIdx) => ({
+      id: `bg-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      name,
+      description: "Mock preview background — no real detection ran.",
+      locationNumber: String(bgIdx + 1),
+      partIndex: selectedPartIndex,
+      images: BACKGROUND_ANGLES.map((angle, angleIdx) => ({
+        angle,
+        prompt: "",
+        imageBase64: "",
+        imageUrl: getMockImageUrl(bgIdx + angleIdx),
+        isGenerating: false,
+        isActive: true,
+      })),
+    }));
+
+    const updatedBackgrounds = [
+      ...backgrounds.filter(bg => (bg.partIndex ?? 0) !== selectedPartIndex),
+      ...newBackgrounds,
+    ];
+    setBackgrounds(updatedBackgrounds);
+
+    if (currentProjectId) {
+      try {
+        const existingBgs = await getBackgrounds(currentProjectId);
+        for (const bg of existingBgs) {
+          if ((bg.partIndex ?? 0) === selectedPartIndex) {
+            await deleteBackground(currentProjectId, bg.id);
+          }
+        }
+        for (const bg of newBackgrounds) {
+          await saveBackgroundWithId(currentProjectId, bg.id, {
+            name: bg.name,
+            description: bg.description,
+            locationNumber: bg.locationNumber,
+            partIndex: selectedPartIndex,
+            angles: bg.images.map(img => ({
+              angle: img.angle,
+              prompt: img.prompt || "",
+              imageRef: img.imageUrl || "",
+            })),
+          });
+        }
+
+        const metadata: BgSheetResultMetadata = {
+          backgrounds: updatedBackgrounds.map(bg => ({
+            id: bg.id,
+            name: bg.name,
+            description: bg.description,
+            partIndex: bg.partIndex ?? 0,
+            locationNumber: bg.locationNumber,
+            images: bg.images.map(img => ({
+              angle: img.angle,
+              prompt: img.prompt || "",
+              imageId: img.imageUrl || "",
+            })),
+          })),
+          styleKeyword,
+          backgroundBasePrompt,
+        };
+        setBgSheetResult(metadata);
+        setStageResult(6, metadata);
+        setIsSaved(true);
+      } catch (err) {
+        console.error("Failed to save mock backgrounds to Firestore:", err);
+        setIsSaved(false);
+      }
+    } else {
+      setIsSaved(false);
+    }
+
+    toast({
+      variant: "success",
+      title: t("bgsheet_import_success"),
+      description: `${newBackgrounds.length} ${t("bgsheet_backgrounds_imported")}`,
+    });
+  }, [selectedPartIndex, backgrounds, currentProjectId, styleKeyword, backgroundBasePrompt, setBgSheetResult, setStageResult, toast, t]);
+
   // Storyboard Import handler - imports backgrounds from storyboard data
   const handleImportFromStoryboard = useCallback(async () => {
     const scenes = getScenesForPart(selectedPartIndex);
@@ -3462,14 +3547,14 @@ export default function BgSheetGenerator() {
         <div className="flex flex-col items-center gap-3">
           {/* Primary: Import from Storyboard */}
           <button
-            onClick={handleImportFromStoryboard}
-            disabled={generatedPartIndices.length === 0}
+            onClick={() => (isMockPipelineEnabled() ? void handleLoadMockBackgrounds() : handleImportFromStoryboard())}
+            disabled={!isMockPipelineEnabled() && generatedPartIndices.length === 0}
             className="px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
           >
             <Sparkles className="w-5 h-5" />
             {t("bgsheet_import_storyboard")}
           </button>
-          {generatedPartIndices.length === 0 && (
+          {!isMockPipelineEnabled() && generatedPartIndices.length === 0 && (
             <p className="text-xs text-gray-400 dark:text-gray-500">
               {t("bgsheet_no_storyboard_hint")}
             </p>

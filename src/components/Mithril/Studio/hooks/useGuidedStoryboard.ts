@@ -4,9 +4,40 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useMithril } from "../../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { loadDetectedLocations } from "../../services/firestore";
-import type { Scene } from "../../StoryboardGenerator/types";
+import { savePartScene, savePartClip } from "../../services/firestore/storyboard";
+import type { Scene, Continuity } from "../../StoryboardGenerator/types";
+import type { SaveClipInput } from "../../services/firestore/types";
 import { formatDurationSeconds } from "../guidedConfig";
 import { resolveStylePrompt, type GuidedStyleId } from "../styleConfig";
+import { isMockPipelineEnabled, mockDelay } from "../mockPipeline";
+
+function buildMockContinuity(focusCharacter: string, action: string): Continuity {
+  return {
+    story: `${focusCharacter} ${action}`,
+    imagePrompt: `${focusCharacter}, ${action}, preview placeholder art`,
+    videoPrompt: `${focusCharacter} ${action}`,
+    soraVideoPrompt: `${focusCharacter} ${action}`,
+    veoVideoPrompt: `${focusCharacter} ${action}`,
+    dialogue: "",
+    dialogueEn: "",
+    narration: "",
+    narrationEn: "",
+    sfx: "",
+    sfxEn: "",
+    bgm: "",
+    bgmEn: "",
+    length: "5",
+    accumulatedTime: "0:05",
+    backgroundPrompt: "simple interior background, preview placeholder",
+    backgroundId: "mock_bg",
+  } as Continuity;
+}
+
+function buildMockClipInput(focusCharacter: string, action: string): SaveClipInput {
+  return {
+    ...buildMockContinuity(focusCharacter, action),
+  };
+}
 
 /**
  * Guided step (storyboard). Headless hook mirroring useGuidedAdaptation.ts.
@@ -45,6 +76,7 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
     storyAdaptation,
     storyboardGenerator,
     startStoryboardGeneration,
+    setStoryboardGenerator,
     projectType,
   } = useMithril();
   const { currentProject, currentProjectId } = useProject();
@@ -156,6 +188,46 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
     runningRef.current = true;
     setPhase("running");
 
+    if (isMockPipelineEnabled()) {
+      await mockDelay(800);
+
+      const mockScenes: Scene[] = [];
+
+      try {
+        for (let sceneIndex = 0; sceneIndex < adaptedScenes.length; sceneIndex++) {
+          const scene = adaptedScenes[sceneIndex];
+          await savePartScene(projectId, GUIDED_PART_INDEX, sceneIndex, { sceneTitle: scene.sceneTitle });
+
+          const clips: Continuity[] = [];
+          for (let clipIndex = 0; clipIndex < scene.clips.length; clipIndex++) {
+            const clip = scene.clips[clipIndex];
+            const focusCharacter = clip.focusCharacter || scene.charactersFeatured[0] || "캐릭터";
+            await savePartClip(
+              projectId,
+              GUIDED_PART_INDEX,
+              sceneIndex,
+              clipIndex,
+              buildMockClipInput(focusCharacter, clip.action),
+            );
+            clips.push(buildMockContinuity(focusCharacter, clip.action));
+          }
+          mockScenes.push({ sceneTitle: scene.sceneTitle, clips });
+        }
+        setStoryboardGenerator((prev) => ({
+          ...prev,
+          isGenerating: false,
+          error: null,
+          scenes: mockScenes,
+          genre,
+        }));
+      } catch (err) {
+        runningRef.current = false;
+        setError(err instanceof Error ? err.message : "Mock storyboard generation failed.");
+        setPhase("error");
+      }
+      return;
+    }
+
     try {
       await startStoryboardGeneration(
         {
@@ -196,6 +268,7 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
     storyAdaptation.parts,
     projectType,
     startStoryboardGeneration,
+    setStoryboardGenerator,
   ]);
 
   return {
