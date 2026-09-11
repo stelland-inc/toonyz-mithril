@@ -230,11 +230,12 @@ function MithrilContent() {
     projectType,
     isStageSkipped,
     nextStageBlockedReason,
+    uiMode,
   } = useMithril();
   const { setSidebarNode } = useStageSidebar();
   const { language, dictionary, t } = useLanguage();
 
-  const pipelineStages = useMemo(() => getPipelineStages(projectType), [projectType]);
+  const pipelineStages = useMemo(() => getPipelineStages(projectType, uiMode), [projectType, uiMode]);
   const stages = useMemo(
     () => pipelineStages.map((stage, index) => ({
       id: stage.id,
@@ -257,7 +258,7 @@ function MithrilContent() {
   // but are still reachable via direct navigation (e.g. a link from another stage).
   // Fall back to the raw project-type config so those stages still render.
   const toolStageConfig = useMemo(() => {
-    const toolStage = getStageConfig(projectType, currentStage);
+    const toolStage = getStageConfig(projectType, currentStage, uiMode);
     if (!toolStage || (toolStage.visibility ?? 'pipeline') === 'pipeline') return null;
     return {
       id: toolStage.id,
@@ -265,17 +266,17 @@ function MithrilContent() {
       label: phrase(dictionary, toolStage.labelKey, language),
       component: toolStage.component,
     };
-  }, [projectType, currentStage, dictionary, language]);
+  }, [projectType, currentStage, uiMode, dictionary, language]);
   const currentStageConfig = stages.find(s => s.id === currentStage) ?? toolStageConfig ?? undefined;
   const StageComponent = currentStageConfig ? STAGE_COMPONENTS[currentStageConfig.component] : null;
 
   // One-line description for the stage on screen. Resolves for tool-only stages too,
   // since those are reachable by direct navigation and still render in the rail header.
   const currentStageDescription = useMemo(() => {
-    const stageDef = getStageConfig(projectType, currentStage);
+    const stageDef = getStageConfig(projectType, currentStage, uiMode);
     const descriptionKey = stageDef ? getStageDescriptionKey(stageDef) : undefined;
     return descriptionKey ? phrase(dictionary, descriptionKey, language) : "";
-  }, [projectType, currentStage, dictionary, language]);
+  }, [projectType, currentStage, uiMode, dictionary, language]);
 
   const isTextToVideo = isTextToVideoType(projectType);
   const ASSET_SECTION_TYPES = ['text-to-video', 'text-to-video-nsfw', 'webnovel-trailer', 'webnovel-trailer-nsfw'] as const;

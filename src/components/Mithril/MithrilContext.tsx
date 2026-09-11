@@ -7,7 +7,7 @@ import type { BgSheetResultMetadata } from "./BgSheetGenerator/types";
 import type { CharacterSheetResultMetadata, Character } from "./CharacterSheetGenerator/types";
 import type { PropDesignerResultMetadata, Prop, DetectedId, PropDesignerSettings } from "./PropDesigner/types";
 import { useProject } from "@/contexts/ProjectContext";
-import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, isPipelineStage, getStageConfig } from "./config/projectTypes";
+import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, getModeStages, isPipelineStage, getStageConfig } from "./config/projectTypes";
 import { useUiMode } from "./hooks/useUiMode";
 
 
@@ -426,23 +426,32 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   }, [setUiModeLocal]);
 
   // Calculate total stages based on project type
-  const totalStages = useMemo(() => getTotalStages(projectType), [projectType]);
+  const totalStages = useMemo(() => getTotalStages(projectType, uiMode), [projectType, uiMode]);
 
   // Helper: normalize a tool-only stage to a pipeline stage (e.g., stage 3 → stage 5)
   // Declared early because it's used by useEffects below.
   const normalizeStageForPipeline = useCallback((stage: number): number => {
-    const stageConfig = getStageConfig(projectType, stage);
-    // If stage exists but is tool-only, redirect to stage 5 (PropDesigner)
-    if (stageConfig && !isPipelineStage(stageConfig)) {
-      return 5;
-    }
+    const pipelineStages = getPipelineStages(projectType, uiMode);
+    const stageConfig = getStageConfig(projectType, stage, uiMode);
+
     // If the stage no longer exists (e.g. removed stage), fall back to the last pipeline stage.
     if (!stageConfig) {
-      const pipelineStages = getPipelineStages(projectType);
       return pipelineStages[pipelineStages.length - 1]?.id ?? 1;
     }
-    return stage;
-  }, [projectType]);
+
+    if (isPipelineStage(stageConfig)) return stage;
+
+    // Tool-only: land on the nearest *visible* step at or before it in stage order.
+    // Resolved positionally rather than as a hardcoded ID because which stages are
+    // tool-only now depends on uiMode — simple mode demotes prop-designer (5), so
+    // the old `return 5` would have normalized one tool stage onto another.
+    const allStages = getModeStages(projectType, uiMode);
+    const position = allStages.findIndex(s => s.id === stage);
+    for (let i = position - 1; i >= 0; i--) {
+      if (isPipelineStage(allStages[i])) return allStages[i].id;
+    }
+    return pipelineStages[0]?.id ?? 1;
+  }, [projectType, uiMode]);
 
   // Navigation state
   const [currentStage, setCurrentStageState] = useState(1);
@@ -663,10 +672,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // Compute ordered list of pipeline stage IDs (excluding tool-only), respecting skipped stages
   const pipelineStageIds = useMemo(() => {
-    return getPipelineStages(projectType)
+    return getPipelineStages(projectType, uiMode)
       .map(s => s.id)
       .filter(id => !isStageSkipped(id));
-  }, [projectType, isStageSkipped]);
+  }, [projectType, uiMode, isStageSkipped]);
 
   // Load data from Firestore when projectId changes
   const loadFromFirestore = useCallback(async () => {
