@@ -271,6 +271,15 @@ class Settings(BaseSettings):
     gpu_eval_noop_enabled: bool = False
     gpu_eval_noop_sample_rate: float = 1.0
 
+    # Gate "identity" (#871, WP4): identity continuity across consecutive shots in a
+    # scene. "Light" residency (small face-embedding model, not the 32B VLM). Sample
+    # rate is a placeholder, not a calibrated value — #870 requires the FP rate to be
+    # measured on real hardware before any evaluator gets blocking authority, and
+    # `local_embeddings.py` has no model wired until #875 lands, so today this can only
+    # ever return `not_applicable`. Default OFF regardless.
+    gpu_eval_identity_enabled: bool = False
+    gpu_eval_identity_sample_rate: float = 0.30
+
     # GPU queue residency (#868 amendment, 2026-09-11): one 4-GPU box, not the
     # two-tier fleet the plan assumed, so model residency dictates the queue,
     # not the job type — a 32B VLM checkpoint can't be loaded/unloaded per job,

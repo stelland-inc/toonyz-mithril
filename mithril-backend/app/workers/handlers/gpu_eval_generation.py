@@ -15,9 +15,13 @@ disabled — a new one is inert until someone opts it in deliberately. Sampling 
 *evaluated* job, not this one, so a given source job is consistently in or out of the
 sample across gates and across re-runs.
 
-Only a `noop` evaluator is registered today — enough to prove a verdict travels
-API -> Redis -> GPU container -> Firestore with no GPU present. Real evaluators register
-themselves here as WP5/WP7 land; this module must not grow evaluator logic of its own.
+`noop` proves a verdict travels API -> Redis -> GPU container -> Firestore with no GPU
+present. `identity` (#871, WP4) is the first real evaluator: it is "light" residency
+(small face-embedding model, not the 32B VLM checkpoint) and its own inference is not
+runnable in this repo yet (`local_embeddings.py` fails open until #875 picks a model) —
+its dispatch/pairing/verdict logic is real and tested today regardless. Further
+evaluators (WP5's VLM intent check, WP7's revision check, ...) register themselves here
+the same way; this module must not grow evaluator logic of its own beyond dispatch.
 """
 from __future__ import annotations
 
@@ -44,8 +48,83 @@ async def _noop_evaluator(payload: dict) -> dict:
     }
 
 
+# Same "suggestion" match threshold `character_labeling.py` / `prop_design_judge.py`
+# already use for this scorer's face term — not recalibrated for this caller. #870
+# forbids any evaluator blocking authority until its FP rate is measured on real
+# hardware; until then this only decides what a warn-only verdict says.
+IDENTITY_CONTINUITY_THRESHOLD = 0.68
+
+
+async def _identity_evaluator(payload: dict) -> dict:
+    """WP4 (#871): identity continuity across consecutive shots in one scene.
+
+    Expects `payload = {"shots": [ShotSpec dict, ...], "frames": {clip_uid: image_url}}`,
+    `shots` already in scene playback order and carrying `scene_uid` (see
+    `identity_continuity.score_continuity` — a pair with an unknown scene boundary is
+    skipped, so a caller that drops `scene_uid` gets an evaluator that never fires).
+
+    Resolves one embedding **per (clip, character)** via
+    `local_embeddings.embed_faces_from_url`, not one per frame: a frame-level vector
+    reused across everyone in the shot would report N identical scores under N different
+    names and inflate #870's false-positive denominator. That call fails open to all-None
+    — no local model is wired until #875 lands.
+
+    A run with no comparable pairs — no adjacent shots in the same scene, no shared
+    characters, or no embeddings resolved — is `not_applicable`, not a pass: absence of
+    signal must never read as "continuity confirmed".
+    """
+    from app.core.identity_continuity import EmbeddingKey, score_continuity
+    from app.core.shot_spec import ShotSpec
+    from app.services.local_embeddings import embed_faces_from_url
+
+    shots = [ShotSpec(**shot) for shot in payload.get("shots") or []]
+    frames: dict[str, str] = payload.get("frames") or {}
+
+    face_embeddings: dict[EmbeddingKey, list[float] | None] = {}
+    resolved_clips: set[str] = set()
+    for shot in shots:
+        if not shot.clip_uid or shot.clip_uid in resolved_clips:
+            continue
+        resolved_clips.add(shot.clip_uid)
+        frame_url = frames.get(shot.clip_uid)
+        if not frame_url:
+            continue
+        for character, embedding in (
+            await embed_faces_from_url(frame_url, shot.characters)
+        ).items():
+            face_embeddings[(shot.clip_uid, character)] = embedding
+
+    pairs = score_continuity(shots, face_embeddings)
+    if not pairs:
+        return {
+            "verdict": "not_applicable",
+            "reason": (
+                "no comparable shot pairs (no adjacent shots in one scene, "
+                "no shared characters, or no embeddings resolved)"
+            ),
+            "model": "local_embeddings+character_similarity",
+            "details": {"clip_count": len(shots)},
+        }
+
+    breaks = [pair for pair in pairs if pair["score"] < IDENTITY_CONTINUITY_THRESHOLD]
+    verdict = "fail" if breaks else "pass"
+    reason = (
+        f"{len(breaks)} of {len(pairs)} character-pair(s) below threshold"
+        if breaks
+        else f"continuity holds across {len(pairs)} character-pair(s)"
+    )
+
+    return {
+        "verdict": verdict,
+        "reason": reason,
+        "model": "local_embeddings+character_similarity",
+        "details": {"pairs": pairs, "threshold": IDENTITY_CONTINUITY_THRESHOLD},
+    }
+
+
 EVALUATORS: dict[str, EvaluatorFn] = {
     "noop": _noop_evaluator,
+    "identity": _identity_evaluator,
 }
 
 # Residency (#868 amendment): which queue/GPU pool an evaluator belongs to. This is a
@@ -56,6 +135,7 @@ EVALUATORS: dict[str, EvaluatorFn] = {
 # degrades to "runs on the busier queue" instead of "never runs."
 EVALUATOR_QUEUE: dict[str, str] = {
     "noop": "vlm",
+    "identity": "light",
 }
 
 
