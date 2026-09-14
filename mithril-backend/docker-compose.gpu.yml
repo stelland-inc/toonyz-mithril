@@ -25,25 +25,31 @@
 # `gpu_eval_redis_url` in app/config.py). Batch/ASG on AWS only ever starts more copies of
 # these containers; nothing here talks to a Batch API.
 #
-# Residency (one 4-GPU box, #868 amendment): GPU 0-2 run the VLM queue (heavy checkpoint,
-# loaded once per container, never swapped per job), GPU 3 runs the light queue
-# (identity/appearance, small enough to share). Reassign per week as the eval schedule
-# demands — the split is `device_ids` in the device overlay + which queue module a
-# service's `command` points at, nothing else.
+# Residency (#868 amendment, resized to the real box): GPU 0 runs the VLM queue (heavy
+# checkpoint, loaded once per container, never swapped per job), GPU 1 runs the light
+# queue (identity/appearance). Reassign per week as the eval schedule demands — the split
+# is `device_ids` in the device overlay + which queue module a service's `command` points
+# at, nothing else.
+#
+# The grant box is a g7e.12xlarge with **2** RTX PRO 6000 Blackwell Server Edition cards
+# (96GB each, 48 vCPU), measured 2026-09-14 — not the 4 the epic assumed. Anything that
+# needs more parallelism than two workers scales by time-slicing the queue, not by adding
+# services: a third service would get no device_ids entry and silently see every GPU.
+# A 32B BF16 checkpoint (~64GB) still fits one card, so nothing needs tensor parallel.
 #
 # There is deliberately NO `CUDA_VISIBLE_DEVICES` here, and adding one back is a bug.
 # `device_ids: ["2"]` mounts exactly one physical GPU into the container, where it is
 # renumbered to index 0 — so `CUDA_VISIBLE_DEVICES=2` selects a third visible device that
 # does not exist and torch reports zero GPUs. The two mechanisms do not compose: pinning
 # by device_ids means in-container indices always start at 0. Without the device overlay
-# on a multi-GPU host, all four workers see every GPU and torch defaults to device 0 —
+# on a multi-GPU host, both workers see every GPU and torch defaults to device 0 —
 # which is why that overlay is required on the real box, not optional.
 
 # Long-run hardening. The GPU box is always on for the whole lease, so the failure that
 # ends the run is not a stop/start cycle — it is a container that exits once, stays
 # exited, and is never noticed. Every service below is warn-only by design: "no verdicts"
 # is indistinguishable from "gate is off", so a dead worker produces no alarm and a dead
-# poller silently idles all four GPUs at full burn until someone reads a rollup and finds
+# poller silently idles both GPUs at full burn until someone reads a rollup and finds
 # sample size zero. Hence a restart policy on everything, and bounded logs so seven weeks
 # of json-file output cannot fill the root volume and take Redis down with it.
 x-gpu-logging: &gpu-logging
@@ -65,7 +71,7 @@ services:
   # Patched from the base file: the documented GPU-box command composes
   # docker-compose.yml + this overlay (+ the device overlay) and does NOT include
   # docker-compose.prod.yml, which is where `restart: unless-stopped` otherwise lives.
-  # Without this block the box's own Redis — the queue all four workers consume — is
+  # Without this block the box's own Redis — the queue both workers consume — is
   # fire-once on a machine meant to run unattended for weeks.
   redis:
     restart: unless-stopped
@@ -85,35 +91,9 @@ services:
     command: taskiq worker app.workers.gpu_broker:gpu_broker_vlm app.workers.gpu_tasks
     <<: *gpu-worker-runtime
 
-  gpu-worker-vlm-1:
-    build:
-      context: .
-      dockerfile: Dockerfile.gpu
-    env_file:
-      - .env
-    environment:
-      - REDIS_URL=redis://redis:6379
-    depends_on:
-      redis:
-        condition: service_healthy
-    command: taskiq worker app.workers.gpu_broker:gpu_broker_vlm app.workers.gpu_tasks
-    <<: *gpu-worker-runtime
 
-  gpu-worker-vlm-2:
-    build:
-      context: .
-      dockerfile: Dockerfile.gpu
-    env_file:
-      - .env
-    environment:
-      - REDIS_URL=redis://redis:6379
-    depends_on:
-      redis:
-        condition: service_healthy
-    command: taskiq worker app.workers.gpu_broker:gpu_broker_vlm app.workers.gpu_tasks
-    <<: *gpu-worker-runtime
 
-  gpu-worker-light-3:
+  gpu-worker-light-1:
     build:
       context: .
       dockerfile: Dockerfile.gpu

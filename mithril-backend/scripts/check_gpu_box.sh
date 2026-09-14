@@ -13,7 +13,7 @@
 # Firestore or enqueues a job. The --compose path starts containers and leaves them
 # running, which is what the always-on box wants anyway.
 #
-# What is being verified (from the #877 epic notes): 4 GPUs of ~96GB and 48 vCPU, a
+# What is being verified (measured on the box 2026-09-14): 2 GPUs of ~96GB and 48 vCPU, a
 # driver clearing the cu124 pin in requirements-gpu.txt, the NVIDIA Container Toolkit,
 # HF reachable for #875's model pulls, and exactly one physical GPU per worker
 # container -- the device_ids-vs-CUDA_VISIBLE_DEVICES bug fixed in 7df2737e, which a
@@ -27,14 +27,14 @@ RUN_COMPOSE=0
 
 # Expectations. Override from the environment if the hardware turns out different:
 #   EXPECT_GPUS=2 bash scripts/check_gpu_box.sh
-EXPECT_GPUS="${EXPECT_GPUS:-4}"
+EXPECT_GPUS="${EXPECT_GPUS:-2}"   # measured on the real g7e.12xlarge, 2026-09-14
 EXPECT_VRAM_MIB="${EXPECT_VRAM_MIB:-90000}"   # ~96GB cards, minus reserved memory
 EXPECT_VCPU="${EXPECT_VCPU:-48}"
 MIN_DRIVER="${MIN_DRIVER:-550}"               # cu124 wheels need >= 550
 MIN_DOCKER_DISK_GB="${MIN_DOCKER_DISK_GB:-300}"
 EXPECT_REGION="${EXPECT_REGION:-us-east-2}"
 
-GPU_SERVICES="gpu-worker-vlm-0 gpu-worker-vlm-1 gpu-worker-vlm-2 gpu-worker-light-3"
+GPU_SERVICES="gpu-worker-vlm-0 gpu-worker-light-1"
 COMPOSE_FILES="-f docker-compose.yml -f docker-compose.gpu.yml -f docker-compose.gpu.device.yml"
 
 # --------------------------------------------------------------- output helpers
@@ -64,7 +64,7 @@ else
     if [ "$gpu_count" -eq "$EXPECT_GPUS" ]; then
       pass "$gpu_count GPUs visible (expected $EXPECT_GPUS)"
     else
-      fail "$gpu_count GPUs visible, expected $EXPECT_GPUS -- docker-compose.gpu.device.yml pins device_ids 0..3 and must be reassigned"
+      fail "$gpu_count GPUs visible, expected $EXPECT_GPUS -- docker-compose.gpu.device.yml pins device_ids 0..1 and must be reassigned"
     fi
 
     min_vram=$(echo "$gpu_csv" | awk -F', *' '{print $3}' | sort -n | head -1)
@@ -114,7 +114,16 @@ fi
 
 section "3. Disk for model weights"
 
-docker_root=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)
+# Ask the daemon first, but fall back to daemon.json rather than to /var/lib/docker:
+# bootstrap_gpu_box.sh relocates data-root onto the instance store, and `docker info`
+# fails outright when the caller is not yet in the docker group. Defaulting to
+# /var/lib/docker there reports free space for a path nothing writes to.
+docker_root=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null)
+if [ -z "$docker_root" ]; then
+  docker_root=$(jq -r '."data-root" // empty' /etc/docker/daemon.json 2>/dev/null)
+  [ -n "$docker_root" ] && info "docker daemon unreachable -- using data-root from daemon.json"
+fi
+[ -z "$docker_root" ] && docker_root=/var/lib/docker
 avail_gb=$(df -BG --output=avail "$docker_root" 2>/dev/null | tail -1 | tr -dc '0-9')
 if [ -n "$avail_gb" ] && [ "$avail_gb" -ge "$MIN_DOCKER_DISK_GB" ]; then
   pass "$avail_gb GB free on $docker_root (>= $MIN_DOCKER_DISK_GB)"
@@ -230,8 +239,8 @@ else
 
     # Each worker must see EXACTLY ONE GPU, and a different physical card per
     # service. device_ids mounts one card and renumbers it to in-container index 0,
-    # so a worker reporting 4 means the device overlay did not apply and all four
-    # will pile onto GPU 0. Identity is checked by UUID, not index -- the index is
+    # so a worker reporting more than 1 means the device overlay did not apply and
+    # both will pile onto GPU 0. Identity is checked by UUID, not index -- the index is
     # always 0 by construction when the pin works.
     probe='import torch, subprocess
 n = torch.cuda.device_count()
