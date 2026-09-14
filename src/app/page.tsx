@@ -12,7 +12,6 @@ import { createProject } from '@/components/Mithril/services/firestore'
 import { savePipelineSettings } from '@/components/Mithril/services/firestore/pipelineSettings'
 import { translate, interpolate, type TranslationKey } from '@/lib/i18n'
 import type { Language } from '@/components/Types'
-import { isMockPipelineEnabled } from '@/components/Mithril/Studio/mockPipeline'
 import type { AspectRatio } from '@/components/Mithril/VideoGenerator/providers/types'
 import { ALL_STYLE_IDS, getStyleEntry } from '@/lib/ai/directing-style'
 import { GUIDED_STYLES, GUIDED_STYLE_ORDER, type GuidedStyleId } from '@/components/Mithril/Studio/styleConfig'
@@ -20,6 +19,8 @@ import VisualStylePackGrid from '@/components/Mithril/Studio/VisualStylePackGrid
 import { BorderBeam } from 'border-beam'
 import GlassButton from '@/components/GlassButton'
 import { NoiseBackground } from '@/components/aceternity/noise-background'
+import { RainbowButton } from '@/components/magicui/rainbow-button'
+import CreatorPricingCards from '@/components/pricing/CreatorPricingCards'
 import SideNav from '@/components/Mithril/SideNav'
 
 const instrumentSans = Instrument_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], style: ['normal', 'italic'] })
@@ -369,32 +370,17 @@ export default function HomePage() {
   const [registerName, setRegisterName] = useState('')
   const [registerSubmitted, setRegisterSubmitted] = useState(false)
 
-  // ── First-visit intro: trailer vs series choice, over a blurred homepage ──
-  // Shown once per browser (localStorage-gated) so a first-time visitor picks
-  // their path immediately instead of having to find it in the page below.
+  // ── Intro: trailer vs series choice, over a blurred homepage ──
+  // Shows on every load (no more once-per-browser gate) so it's always the
+  // first thing a visitor sees, on every refresh.
   const [introOpen, setIntroOpen] = useState(false)
 
   useEffect(() => {
-    // Local UI/UX preview: always reopen the intro on load so it's easy to
-    // re-check repeatedly, instead of the normal once-per-browser gate.
-    if (isMockPipelineEnabled()) {
-      setIntroOpen(true)
-      return
-    }
-    try {
-      if (!localStorage.getItem('mithril_intro_seen')) setIntroOpen(true)
-    } catch {
-      // Storage unavailable (e.g. private browsing) — just skip the intro.
-    }
+    setIntroOpen(true)
   }, [])
 
   function dismissIntro() {
     setIntroOpen(false)
-    try {
-      localStorage.setItem('mithril_intro_seen', '1')
-    } catch {
-      // Non-fatal — worst case the intro reappears next visit.
-    }
   }
 
   function chooseTrailerIntro() {
@@ -570,6 +556,17 @@ export default function HomePage() {
     setRegisterSubmitted(false)
   }
 
+  // Escape-to-close, same as the backdrop click — the modal has no other
+  // keyboard dismissal path.
+  useEffect(() => {
+    if (!loginOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !loginSubmitting) closeAuthModal()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [loginOpen, loginSubmitting])
+
   // Once login succeeds while a submit was pending, continue automatically.
   useEffect(() => {
     if (!isAuthenticated) return
@@ -667,12 +664,9 @@ export default function HomePage() {
               ))}
             </div>
 
-            <Link
-              href="/mithril"
-              className="text-[15px] font-semibold px-4 py-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white transition-all duration-200 hover:shadow-[0_0_20px_rgba(97,156,209,0.4)]"
-            >
-              {t('mithril_home_nav_sign_in')}
-            </Link>
+            <RainbowButton asChild size="sm" className="text-[14px] font-semibold">
+              <Link href="/mithril">{t('mithril_home_nav_sign_in')}</Link>
+            </RainbowButton>
           </div>
         </div>
       </motion.header>
@@ -1263,20 +1257,29 @@ export default function HomePage() {
       <AnimatePresence>
         {loginOpen && (
           <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 backdrop-blur-sm px-6"
+            initial={{ opacity: 0, backdropFilter: 'blur(0px)' }}
+            animate={{ opacity: 1, backdropFilter: 'blur(8px)' }}
+            exit={{ opacity: 0, backdropFilter: 'blur(0px)', transition: { duration: 0.15 } }}
+            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 px-6"
             onClick={() => !loginSubmitting && closeAuthModal()}
           >
+            {/* Asymmetric open/close: rises in a beat slower than it drops out on close,
+                same feel as the reference dialog's paired (not reversed) enter/exit builds. */}
             <motion.div
-              initial={{ opacity: 0, y: 16, scale: 0.98 }}
+              initial={{ opacity: 0, y: 20, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 16, scale: 0.98 }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              exit={{ opacity: 0, y: 10, scale: 0.98, transition: { duration: 0.15, ease: 'easeIn' } }}
+              transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
+              className="relative w-full max-w-sm rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
             >
+              {/* Same subtle brand-blue top glow used on the pricing/final-CTA cards elsewhere on this page. */}
+              <div
+                className="absolute inset-0 pointer-events-none"
+                style={{ background: 'radial-gradient(ellipse at 50% 0%, rgba(97,156,209,0.14) 0%, transparent 60%)' }}
+              />
+              <div className="relative z-10">
               {registerSubmitted ? (
                 <div className="px-6 pt-8 pb-7 text-center">
                   <div className="w-11 h-11 rounded-full bg-[#619CD1]/15 flex items-center justify-center mx-auto mb-4 text-[#619CD1]">
@@ -1375,6 +1378,7 @@ export default function HomePage() {
                   </div>
                 </>
               )}
+              </div>
             </motion.div>
           </motion.div>
         )}
@@ -1671,17 +1675,22 @@ export default function HomePage() {
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 max-w-2xl">
             <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_pricing_eyebrow')}</p>
-            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
+            <h2 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white leading-tight`}>
               {t('mithril_home_pricing_heading_1')}<br />
               <span>{t('mithril_home_pricing_heading_2')}</span>
             </h2>
           </FadeIn>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Creator subscription — Free / Pro / Plus with a monthly/yearly toggle */}
+            <FadeIn className="md:col-span-3">
+              <CreatorPricingCards />
+            </FadeIn>
+
             {/* B2B production — two line items, priced per finished piece */}
-            <FadeIn className="md:col-span-2">
+            <FadeIn delay={0.1} className="md:col-span-3">
               <div
-                className="relative rounded-2xl border p-8 h-full overflow-hidden"
+                className="relative rounded-2xl border p-6 h-full overflow-hidden"
                 style={{ background: '#0F0E0E', borderColor: '#619CD13d' }}
               >
                 <div
@@ -1691,16 +1700,16 @@ export default function HomePage() {
 
                 <div className="relative z-10">
                   <Cadence>{t('mithril_home_cadence_delivery')}</Cadence>
-                  <h3 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white mt-5 mb-2`}>
+                  <h3 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white mt-4 mb-2`}>
                     {t('mithril_home_prod_title')}
                   </h3>
-                  <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3] mb-8 max-w-md`}>
+                  <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3] mb-5 max-w-md`}>
                     {t('mithril_home_prod_desc')}
                   </p>
 
                   <div className="border-t border-white/[0.06] divide-y divide-white/[0.06]">
                     {B2B_ITEMS.map((item) => (
-                      <div key={item.nameKey} className="flex items-baseline justify-between gap-6 py-5">
+                      <div key={item.nameKey} className="flex items-baseline justify-between gap-6 py-3.5">
                         <div className="min-w-0">
                           <p className="text-[15px] font-semibold text-white mb-1">{t(item.nameKey)}</p>
                           <p className={`${dmSans.className} text-[14px] text-[#6A6663] leading-[1.3]`}>{t(item.descKey)}</p>
@@ -1714,29 +1723,6 @@ export default function HomePage() {
                       </div>
                     ))}
                   </div>
-                </div>
-              </div>
-            </FadeIn>
-
-            {/* Creator subscription */}
-            <FadeIn delay={0.1}>
-              <div
-                className="rounded-2xl border border-white/[0.07] p-8 h-full flex flex-col transition-colors duration-300 hover:border-white/[0.12]"
-                style={{ background: '#0F0E0E' }}
-              >
-                <Cadence>{t('mithril_home_cadence_month')}</Cadence>
-                <h3 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white mt-5 mb-2`}>
-                  {t('mithril_home_creator_title')}
-                </h3>
-                <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>
-                  {t('mithril_home_creator_desc')}
-                </p>
-
-                <div className="mt-auto pt-10 flex items-baseline gap-1.5">
-                  <span className={`${exo2.className} text-[52px] font-extrabold text-white`} style={{ letterSpacing: '-0.03em' }}>
-                    $39
-                  </span>
-                  <span className={`${dmSans.className} text-[14px] text-[#6A6663]`}>{t('mithril_home_per_month')}</span>
                 </div>
               </div>
             </FadeIn>
