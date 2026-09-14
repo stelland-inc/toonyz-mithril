@@ -328,7 +328,27 @@ def main() -> int:
             "no CUDA device visible -- run this inside the GPU container with the "
             "device overlay applied, not on the host"
         )
-    print(f"torch {torch.__version__} on {torch.cuda.get_device_name(0)}")
+
+    # Fail here, not 60 seconds and one model load later. A wheel without kernels for
+    # this device still allocates memory perfectly: the model loads, VRAM reads
+    # correctly, and then every generate() dies with "no kernel image is available for
+    # execution on the device". That is how the first #875 run burned a full pass on a
+    # cu124 wheel against sm_120 Blackwell. Loading proves allocation, never capability.
+    major, minor = torch.cuda.get_device_capability()
+    device_arch = f"sm_{major}{minor}"
+    arch_list = torch.cuda.get_arch_list()
+    if not any(a.startswith(f"sm_{major}{minor}") for a in arch_list):
+        raise SystemExit(
+            f"torch {torch.__version__} has no kernels for this device.\n"
+            f"  device:      {torch.cuda.get_device_name(0)} ({device_arch})\n"
+            f"  wheel archs: {', '.join(arch_list)}\n"
+            "The model would load and every forward pass would fail. Fix the pin in\n"
+            "requirements-gpu.txt (torch + torchvision + --extra-index-url) and\n"
+            "Dockerfile.gpu's FROM together, then rebuild."
+        )
+
+    print(f"torch {torch.__version__} on {torch.cuda.get_device_name(0)} "
+          f"({device_arch}, wheel archs: {', '.join(arch_list)})")
     print(f"HF_HOME={os.environ.get('HF_HOME', '(unset -- weights land in the container layer)')}")
 
     results = [

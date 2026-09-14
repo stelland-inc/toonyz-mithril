@@ -2,9 +2,15 @@
 # docker-compose.gpu.yml — which queue ("mithril_eval_gpu" or "mithril_eval_gpu_light")
 # and which physical GPU (`device_ids` in docker-compose.gpu.device.yml) it consumes are
 # set per-service by those compose files, never baked in here. Never "mithril_jobs" —
-# that's the CPU worker's queue. Base image driver must match the Deep Learning AMI the
-# g7e instance boots (CUDA 12.x runtime); bump both together if the AMI moves.
-FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
+# that's the CPU worker's queue.
+#
+# CUDA 12.8, not 12.4, and this is hardware-forced (#875, measured 2026-09-14): the grant
+# box's RTX PRO 6000 Blackwell is compute capability 12.0 (sm_120). A cu124 wheel carries
+# no sm_120 kernels, so a model LOADS fine -- allocation works, VRAM reads correctly --
+# and then every kernel launch dies with "no kernel image is available for execution on
+# the device". sm_120 first ships in CUDA 12.8 / torch 2.7. Do not lower this to match an
+# older AMI; lower it and nothing computes on this box at all.
+FROM nvidia/cuda:12.8.1-runtime-ubuntu22.04
 
 WORKDIR /app
 
