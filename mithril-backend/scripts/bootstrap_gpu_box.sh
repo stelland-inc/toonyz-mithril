@@ -268,9 +268,12 @@ FIREBASE_PROJECT_ID=
 REDIS_URL=redis://redis:6379
 GPU_EVAL_REDIS_URL=redis://redis:6379
 
-# Model cache on the instance store -- the 99GB root volume cannot hold a 32B
-# checkpoint alongside the torch image.
-HF_HOME=$SCRATCH_MNT/hf
+# Model cache. HF_CACHE_HOST is the HOST path (instance store -- the 99GB root
+# volume cannot hold a 32B checkpoint alongside the torch image); docker-compose.gpu.yml
+# bind-mounts it at /hf in every worker, which is what HF_HOME must be. Setting HF_HOME
+# to the host path instead makes each container download its own copy.
+HF_CACHE_HOST=$SCRATCH_MNT/hf
+HF_HOME=/hf
 
 INTERNAL_SERVICE_SECRET=
 LOG_LEVEL=INFO
@@ -282,8 +285,8 @@ fi
 
 # The compose files bind HF_HOME through to the workers; without it every container
 # re-downloads the checkpoint into its own layer on the root volume.
-if ! grep -q '^HF_HOME=' "$ENV_FILE"; then
-  note "HF_HOME is not set in .env -- add HF_HOME=$SCRATCH_MNT/hf or weights land on the 99GB root"
+if ! grep -q '^HF_CACHE_HOST=' "$ENV_FILE"; then
+  note "HF_CACHE_HOST is not set in .env -- add HF_CACHE_HOST=$SCRATCH_MNT/hf and HF_HOME=/hf, or every worker re-downloads the checkpoint into its own layer"
 fi
 
 section "Done"
