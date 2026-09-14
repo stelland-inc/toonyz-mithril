@@ -171,7 +171,11 @@ fi
 
 section "5. Egress"
 
-for url in https://huggingface.co https://cdn-lfs.huggingface.co https://firestore.googleapis.com; do
+# cdn-lfs.huggingface.co is deliberately NOT probed: HF retired that hostname and LFS
+# now redirects to per-region cdn-lfs-*.hf.co, so a HEAD against the old name fails on
+# a box whose egress is fine. huggingface.co reaching 200 is the signal that matters.
+# firestore.googleapis.com has no root path -- a 404 is reachability, not an error.
+for url in https://huggingface.co https://cas-bridge.xethub.hf.co https://firestore.googleapis.com; do
   code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' -I "$url" 2>/dev/null)
   if [ "${code:-000}" != "000" ]; then
     pass "$url reachable (HTTP $code)"
