@@ -111,12 +111,18 @@ module.exports = {
           from: { opacity: '0', transform: 'translateY(6px)' },
           to: { opacity: '1', transform: 'translateY(0)' },
         },
+        // Magic UI rainbow-button (https://magicui.design/docs/components/rainbow-button)
+        rainbow: {
+          '0%': { 'background-position': '0%' },
+          '100%': { 'background-position': '200%' },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
         'spin': 'spin 1s linear infinite',
         'fade-in': 'fade-in 0.2s ease-out',
+        rainbow: 'rainbow var(--speed, 2s) infinite linear',
       },
     },
   },
