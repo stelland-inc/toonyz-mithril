@@ -260,14 +260,29 @@ def _job(**overrides):
 
 
 def _patch_job(monkeypatch, job, clips=None):
-    class FakeService:
+    """Two fakes, deliberately: `get_job` is JobQueueService and `get_all_clips` is
+    StoryboardService, and each fake exposes ONLY its own method.
+
+    A single fake answering both is what let the wrong accessor ship green -- production
+    called `get_job_queue_service().get_all_clips(...)`, raised AttributeError into a
+    broad except, and silently degraded every verdict to expected_duration_source
+    "requested". Keeping them apart means that mistake fails the test instead.
+    """
+
+    class FakeJobService:
         async def get_job(self, job_id):
             return job
 
+    class FakeStoryboardService:
         async def get_all_clips(self, project_id, part_index=None):
             return clips or []
 
-    monkeypatch.setattr("app.services.firestore.get_job_queue_service", lambda: FakeService())
+    monkeypatch.setattr(
+        "app.services.firestore.get_job_queue_service", lambda: FakeJobService()
+    )
+    monkeypatch.setattr(
+        "app.services.firestore.get_storyboard_service", lambda: FakeStoryboardService()
+    )
 
 
 def _patch_media(monkeypatch, probe=None, decode_errors=None, black=None, uploads=None):
@@ -359,15 +374,20 @@ def test_qc_fn_falls_back_when_the_clip_cannot_be_joined(monkeypatch):
 def test_qc_fn_survives_a_firestore_join_failure(monkeypatch):
     job = _job(origin_clip_uid="clip-uid-1")
 
-    class ExplodingService:
+    class FakeJobService:
         async def get_job(self, job_id):
             return job
 
+    class ExplodingStoryboardService:
         async def get_all_clips(self, project_id, part_index=None):
             raise RuntimeError("firestore down")
 
     monkeypatch.setattr(
-        "app.services.firestore.get_job_queue_service", lambda: ExplodingService()
+        "app.services.firestore.get_job_queue_service", lambda: FakeJobService()
+    )
+    monkeypatch.setattr(
+        "app.services.firestore.get_storyboard_service",
+        lambda: ExplodingStoryboardService(),
     )
     _patch_media(monkeypatch)
 

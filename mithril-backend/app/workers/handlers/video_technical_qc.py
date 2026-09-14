@@ -182,9 +182,15 @@ async def _resolve_intent_duration(job: Any) -> tuple[float | None, str]:
 
     try:
         from app.core.shot_spec import build_shot_spec
-        from app.services.firestore import get_job_queue_service
+        # StoryboardService, not JobQueueService: get_all_clips lives on the former, and
+        # the wrong accessor raised AttributeError straight into the `except Exception`
+        # below -- so this join silently never ran and every verdict reported
+        # expected_duration_source="requested". A drift against `requested` only says the
+        # provider ignored the request; only the ShotSpec comparison says the render does
+        # not match what the story asked for, which is the check this function exists for.
+        from app.services.firestore import get_storyboard_service
 
-        clips = await get_job_queue_service().get_all_clips(
+        clips = await get_storyboard_service().get_all_clips(
             job.project_id, part_index=job.origin_part_index
         )
         clip = None
