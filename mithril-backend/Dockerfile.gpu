@@ -32,5 +32,10 @@ COPY requirements.txt requirements-gpu.txt ./
 RUN pip install --no-cache-dir -r requirements-gpu.txt
 
 COPY app/ ./app/
+# scripts/ carries the #875 measurement probe, which must run in THIS image -- the
+# whole point of its timings is the pinned torch/transformers the evaluator ships
+# with. The CPU Dockerfile has copied scripts/ all along; omitting it here meant
+# `python -m scripts.probe_vlm_candidates` died on ModuleNotFoundError.
+COPY scripts/ ./scripts/
 
 CMD ["taskiq", "worker", "app.workers.gpu_broker:gpu_broker", "app.workers.gpu_tasks"]

@@ -10,11 +10,15 @@ transformers 5.17.0, both pinned in requirements-gpu.txt):
 
     docker compose -f docker-compose.yml -f docker-compose.gpu.yml \
                    -f docker-compose.gpu.device.yml \
-      run --rm --entrypoint "" gpu-worker-vlm-0 \
+      run --rm --entrypoint "" -v "$PWD/outputs:/app/outputs" gpu-worker-vlm-0 \
       python -m scripts.probe_vlm_candidates --models qwen7b
 
     # then, once the 7B result looks sane:
     ... --models qwen32b --frame-counts 4,8,16
+
+The outputs bind mount is not optional. `run --rm` deletes the container when the
+probe exits, and the table is the one artifact of the whole measurement -- the grant
+account is torn down Nov 1, so anything worth keeping has to leave the box.
 
 WHAT THIS MEASURES AND WHAT IT DOES NOT
 ---------------------------------------
