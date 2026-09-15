@@ -65,7 +65,6 @@ import argparse
 import gc
 import json
 import math
-import re
 import statistics
 import sys
 import time
@@ -73,104 +72,23 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from scripts.probe_vlm_candidates import CANDIDATES
-
-# Kept in sync with `app/core/shot_camera.py` by `tests/test_probe_vlm_accuracy.py`.
-# Imported rather than re-typed would be better, but this script also has to run inside
-# the GPU image against a checked-out tree, and the import already works there — so it
-# is imported, and the literal below exists only as the ORDERED ladder, which the enum
-# in shot_camera.py is not documented to guarantee.
-from app.core.shot_camera import VALID_CAMERA_MOVEMENTS, VALID_SHOT_TYPES
-
-# Framing ladder, tightest to widest. `over_shoulder` and `pov` are camera positions
-# rather than sizes and sit off the ladder, so adjacency is undefined for them.
-_SHOT_LADDER = (
-    "extreme_close_up", "close_up", "medium_close_up", "medium", "medium_wide",
-    "wide", "extreme_wide",
+# Prompts, answer parsing, the framing ladder and frame subsampling live in
+# `app/core/shot_intent.py`, shared with WP5's evaluator. They are imported rather than
+# defined here on purpose: if the probe ranked models using one prompt and the evaluator
+# then shipped a different one, the ranking would not transfer to production — and a model
+# that "fails" only because the evaluator parses answers more strictly than the probe did
+# is a measurement artifact, not a worse model.
+from app.core.shot_intent import (  # noqa: E402
+    FIELDS,
+    expected_from_label,
 )
-
-
-def _prompt_shot_type() -> str:
-    return (
-        "These frames are sampled in order from one video clip.\n"
-        "Classify the shot size of the clip as a whole. Answer with exactly one value "
-        "from this list and nothing else:\n" + ", ".join(VALID_SHOT_TYPES)
-    )
-
-
-def _prompt_camera_movement() -> str:
-    return (
-        "These frames are sampled in order from one video clip.\n"
-        "Classify the dominant camera movement across the clip. Answer with exactly one "
-        "value from this list and nothing else:\n" + ", ".join(VALID_CAMERA_MOVEMENTS)
-    )
-
-
-def _prompt_character_count() -> str:
-    return (
-        "These frames are sampled in order from one video clip.\n"
-        "How many distinct people are visible in the clip? Count each person once even "
-        "if they appear in several frames. Answer with a single integer and nothing else."
-    )
-
-
-def _parse_enum(raw: str, allowed: tuple[str, ...]) -> str | None:
-    """Normalize a model answer to one enum value, or None if it is not one.
-
-    Unparseable is tracked separately from wrong on purpose: a model that cannot follow a
-    closed-enum instruction has a prompt problem, not an accuracy problem, and merging the
-    two would hide a fixable failure inside a model-quality number.
-    """
-    text = raw.strip().lower().replace("-", "_").replace(" ", "_")
-    if text in allowed:
-        return text
-    # A model that answers in a sentence still usually names exactly one legal value.
-    # `\b` is useless here: every separator has been normalized to `_`, which is a word
-    # character, so `\bwide\b` never matches inside "a_wide_shot". Treat `_` as a
-    # boundary instead, then drop any hit contained in a longer hit — otherwise
-    # "medium_wide" reads as the three-way ambiguity {medium, wide, medium_wide}.
-    hits = [
-        value for value in allowed
-        if re.search(rf"(?<![a-z0-9]){value}(?![a-z0-9])", text)
-    ]
-    hits = [v for v in hits if not any(v != other and v in other for other in hits)]
-    return hits[0] if len(hits) == 1 else None
-
-
-def _parse_int(raw: str) -> int | None:
-    match = re.search(r"-?\d+", raw)
-    return int(match.group()) if match else None
-
-
-def _shot_distance(predicted: str, expected: str) -> int | None:
-    """Rungs apart on the framing ladder, or None if either value is off it.
-
-    A `medium` read as `medium_wide` is a different failure from a `close_up` read as
-    `extreme_wide`, and a single agreement percentage cannot tell them apart. Near-miss
-    rate is what says whether a shot-size gate would be usable at all.
-    """
-    if predicted not in _SHOT_LADDER or expected not in _SHOT_LADDER:
-        return None
-    return abs(_SHOT_LADDER.index(predicted) - _SHOT_LADDER.index(expected))
-
-
-FIELDS = {
-    "shot_type": {
-        "prompt": _prompt_shot_type,
-        "enum": VALID_SHOT_TYPES,
-        "kind": "enum",
-    },
-    "camera_movement": {
-        "prompt": _prompt_camera_movement,
-        "enum": VALID_CAMERA_MOVEMENTS,
-        "kind": "enum",
-    },
-    "character_count": {
-        "prompt": _prompt_character_count,
-        "enum": None,
-        "kind": "int",
-    },
-}
+from app.core.shot_intent import (
+    shot_distance as _shot_distance,
+)
+from app.core.shot_intent import (
+    subsample as _subsample,
+)
+from scripts.probe_vlm_candidates import CANDIDATES
 
 
 @dataclass
@@ -216,21 +134,6 @@ def _load_set(set_dir: Path) -> tuple[list[dict], int]:
     return pairs, int(manifest.get("frames_per_clip", len(pairs[0]["frames"])))
 
 
-def _subsample(frames: list[str], count: int) -> list[str]:
-    """Evenly spaced subset of the extracted frames.
-
-    The set is built once at the highest frame count and subsampled here so every cell
-    sees the same underlying clip coverage — re-extracting per frame count would confound
-    the frame-count comparison with different sample points.
-    """
-    if count >= len(frames):
-        return frames
-    if count == 1:
-        return [frames[len(frames) // 2]]
-    step = (len(frames) - 1) / (count - 1)
-    return [frames[round(i * step)] for i in range(count)]
-
-
 def _expected(pair: dict, field_name: str):
     """Ground truth for one scored field, or None when the pair carries no label for it.
 
@@ -244,17 +147,11 @@ def _expected(pair: dict, field_name: str):
     for "ECU ... then pulls out to a CU", so the close is carried in the manifest for
     attribution and never silently credited as a second right answer.
     """
-    spec = pair["spec"]
-    if field_name == "character_count":
-        characters = spec.get("characters") or []
-        return len(characters) if characters else None
-
-    label = pair.get("prose_label") or {}
-    if field_name == "shot_type":
-        return label.get("opening_shot")
-    if field_name == "camera_movement":
-        return label.get("primary_move")
-    return spec.get(field_name)
+    return expected_from_label(
+        pair.get("prose_label") or {},
+        pair["spec"].get("characters") or [],
+        field_name,
+    )
 
 
 def measure_cell(
@@ -308,7 +205,7 @@ def measure_cell(
             messages = [{
                 "role": "user",
                 "content": [{"type": "image", "image": im} for im in images]
-                           + [{"type": "text", "text": cfg["prompt"]()}],
+                           + [{"type": "text", "text": cfg.prompt()}],
             }]
             inputs = processor.apply_chat_template(
                 messages,
@@ -330,7 +227,7 @@ def measure_cell(
                 out_ids[:, inputs["input_ids"].shape[1]:], skip_special_tokens=True
             )[0]
             predicted = (
-                _parse_int(raw) if cfg["kind"] == "int" else _parse_enum(raw, cfg["enum"])
+                cfg.parse(raw)
             )
 
             if predicted is None:
@@ -453,7 +350,7 @@ def compare_models(cells: list[CellResult], frames: int) -> list[str]:
 
 def render_markdown(cells: list[CellResult], args, pair_count: int) -> str:
     lines = [
-        "# #875 (WP3) VLM accuracy — agreement with ShotSpec intent",
+        "# #875 (WP3) VLM accuracy — agreement with the clip's rendered intent",
         "",
         f"- Pair set: `{args.set}` ({pair_count} clips)",
         f"- Hardware: {args.hardware}",
