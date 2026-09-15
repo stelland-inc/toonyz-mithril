@@ -132,7 +132,14 @@ async def _load_candidate_jobs(limit: int, project_id: str | None) -> list[dict]
         [],
     ]
     if project_id:
-        candidate_filters = [[("project_id", project_id)] + f for f in candidate_filters]
+        # Prefixing every variant and stopping there leaves no unindexed-safe option: a
+        # project with none of the (project_id, ...) composite indexes fails all three and
+        # the run dies, which is what `--project` did. Keep the recency-only variant
+        # un-prefixed as the last resort — `project_id` is then filtered in Python below,
+        # exactly as `type` and `status` already are.
+        candidate_filters = [
+            [("project_id", project_id)] + f for f in candidate_filters
+        ] + [[]]
 
     docs = None
     for filters in candidate_filters:
@@ -159,6 +166,8 @@ async def _load_candidate_jobs(limit: int, project_id: str | None) -> list[dict]
         stamp = str(data.get("created_at") or "")
         newest = newest or stamp
         oldest = stamp or oldest
+        if project_id and data.get("project_id") != project_id:
+            continue
         if data.get("type") != JobType.VIDEO.value:
             continue
         if data.get("status") != JobStatus.COMPLETED.value:
