@@ -58,7 +58,9 @@ const nextConfig = {
 
 const pwaConfig = withPWA({
     dest: 'public',
-    disable: false,
+    // Service-worker generation is prod-only tooling — running it on every
+    // dev cold start adds real webpack compile time for no local benefit.
+    disable: process.env.NODE_ENV === 'development',
     experimental: {
         appDir: true, // Ensures the App Router is enabled
     },
@@ -72,18 +74,24 @@ const config = {
 
 // Source-map upload is opt-in: it needs SENTRY_AUTH_TOKEN, which only CI has.
 // Without it the build still works, stack traces are just minified.
-export default withSentryConfig(config, {
-    org: process.env.SENTRY_ORG,
-    project: process.env.SENTRY_PROJECT,
-    silent: !process.env.CI,
-    // Tree-shakes the SDK's debug logging out of the client bundle.
-    // Replaces the deprecated top-level `disableLogger`.
-    webpack: {
-        treeshake: {
-            removeDebugLogging: true,
+// withSentryConfig's own webpack plugin work (source map processing, the
+// monitoring-tunnel rewrite, etc.) is prod-build tooling too — skip it in
+// dev so local cold starts don't pay for it; runtime Sentry init (via
+// instrumentation.ts) is unaffected either way.
+export default process.env.NODE_ENV === 'production'
+    ? withSentryConfig(config, {
+        org: process.env.SENTRY_ORG,
+        project: process.env.SENTRY_PROJECT,
+        silent: !process.env.CI,
+        // Tree-shakes the SDK's debug logging out of the client bundle.
+        // Replaces the deprecated top-level `disableLogger`.
+        webpack: {
+            treeshake: {
+                removeDebugLogging: true,
+            },
         },
-    },
-    // Route the SDK's requests through our own origin so ad blockers do not
-    // eat frontend error reports.
-    tunnelRoute: '/monitoring-tunnel',
-});
+        // Route the SDK's requests through our own origin so ad blockers do not
+        // eat frontend error reports.
+        tunnelRoute: '/monitoring-tunnel',
+    })
+    : config;

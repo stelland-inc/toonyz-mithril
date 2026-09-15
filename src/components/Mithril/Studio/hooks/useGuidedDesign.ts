@@ -17,6 +17,7 @@ import { uploadCharacterMasterSheetImage } from "../../services/s3";
 import type { GuidedSettings, ImageGenAspectRatio } from "../../services/firestore/types";
 import { resolveStylePrompt } from "../styleConfig";
 import { DEFAULT_GUIDED_ASPECT } from "../guidedConfig";
+import { isMockPipelineEnabled, mockDelay, MOCK_IMAGE_URL } from "../mockPipeline";
 
 /**
  * Guided step 4 — "Style & Design" (PR6, §4.4). Headless hook mirroring
@@ -269,6 +270,21 @@ export function useGuidedDesign(): UseGuidedDesign {
     ) => {
       patchItem(characterId, { status: "generating", error: undefined });
       try {
+        if (isMockPipelineEnabled()) {
+          await mockDelay(400);
+          await updateCharacterMasterSheetImage(
+            projectId,
+            characterId,
+            MOCK_IMAGE_URL,
+            "Mock preview prompt — no real generation ran.",
+          );
+          patchItem(characterId, {
+            status: "completed",
+            imageUrl: `${MOCK_IMAGE_URL}?t=${Date.now()}`,
+          });
+          return;
+        }
+
         // Chosen output aspect (#257). '16:9'|'9:16' is a valid subset of
         // ImageGenAspectRatio; absent ⇒ default.
         const aspectRatio: ImageGenAspectRatio =

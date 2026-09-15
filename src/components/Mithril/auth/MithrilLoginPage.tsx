@@ -96,7 +96,7 @@ const MithrilLoginPage: React.FC<MithrilLoginPageProps> = ({ redirectTo = '/proj
 
   if (registrationPending) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center p-4">
+      <div className="min-h-screen flex items-center justify-center p-4">
         <div className="w-full max-w-sm bg-white dark:bg-[#211F21] rounded-xl p-8 shadow-2xl text-center">
           <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-yellow-500/10 flex items-center justify-center">
             <Clock className="w-8 h-8 text-yellow-500" />
@@ -117,7 +117,7 @@ const MithrilLoginPage: React.FC<MithrilLoginPageProps> = ({ redirectTo = '/proj
   }
 
   return (
-    <div className="min-h-[60vh] flex items-center justify-center p-4">
+    <div className="min-h-screen flex items-center justify-center p-4">
       <div className="w-full max-w-sm bg-white dark:bg-[#211F21] rounded-xl p-8 shadow-2xl">
         <div className="text-center mb-6">
           <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-[#619CD1]/10 flex items-center justify-center">

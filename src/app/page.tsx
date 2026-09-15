@@ -1,14 +1,32 @@
 'use client'
 
-import { motion, AnimatePresence, useInView, useScroll, useTransform } from 'framer-motion'
+import { motion, AnimatePresence, useInView, useScroll, useTransform, useMotionTemplate } from 'framer-motion'
 import Link from 'next/link'
 import Image from 'next/image'
+import { useRouter } from 'next/navigation'
 import { useRef, useState, useEffect } from 'react'
-import { Cinzel, DM_Sans, Exo_2 } from 'next/font/google'
+import { createPortal } from 'react-dom'
+import { Instrument_Sans } from 'next/font/google'
+import { useMithrilAuth } from '@/components/Mithril/auth'
+import { createProject } from '@/components/Mithril/services/firestore'
+import { savePipelineSettings } from '@/components/Mithril/services/firestore/pipelineSettings'
+import { translate, interpolate, type TranslationKey } from '@/lib/i18n'
+import type { Language } from '@/components/Types'
+import type { AspectRatio } from '@/components/Mithril/VideoGenerator/providers/types'
+import { ALL_STYLE_IDS, getStyleEntry } from '@/lib/ai/directing-style'
+import { GUIDED_STYLES, GUIDED_STYLE_ORDER, type GuidedStyleId } from '@/components/Mithril/Studio/styleConfig'
+import VisualStylePackGrid from '@/components/Mithril/Studio/VisualStylePackGrid'
+import { BorderBeam } from 'border-beam'
+import GlassButton from '@/components/GlassButton'
+import { NoiseBackground } from '@/components/aceternity/noise-background'
+import { RainbowButton } from '@/components/magicui/rainbow-button'
+import CreatorPricingCards from '@/components/pricing/CreatorPricingCards'
+import SideNav from '@/components/Mithril/SideNav'
 
-const cinzel = Cinzel({ subsets: ['latin'], weight: ['400', '700', '900'] })
-const dmSans = DM_Sans({ subsets: ['latin'], weight: ['300', '400', '500'] })
-const exo2 = Exo_2({ subsets: ['latin'], weight: ['700', '800'] })
+const instrumentSans = Instrument_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], style: ['normal', 'italic'] })
+const cinzel = instrumentSans
+const dmSans = instrumentSans
+const exo2 = instrumentSans
 
 // ── Cover art infinite scroll columns ──────────────────────────────────────
 
@@ -37,6 +55,9 @@ const ITEM_H = 192
 // Marketing assets served from the public videos CloudFront distribution
 const VIDEOS_CDN = process.env.NEXT_PUBLIC_VIDEOS_CLOUDFRONT || 'd3uvbun1kv4j3g.cloudfront.net'
 const HOW_IT_WORKS_VIDEO = `https://${VIDEOS_CDN}/marketing/how-it-works/${encodeURIComponent('미스릴 가이드 영상.mp4')}`
+// Local static frame — the source video is ~120MB, so without this the demo
+// player sits blank for several seconds while it buffers before first paint.
+const HOW_IT_WORKS_POSTER = '/marketing/how-it-works-poster.jpg'
 
 function ScrollColumn({ indices, duration, reversed }: { indices: number[]; duration: number; reversed?: boolean }) {
   const totalH = indices.length * (ITEM_H + 8)
@@ -85,8 +106,8 @@ function FadeIn({ children, delay = 0, className = '' }: { children: React.React
 
 const FEATURES = [
   {
-    title: 'Source Structuring',
-    desc: 'Automatically extracts and organizes characters, props, backgrounds, and scene units from your original content — text or image.',
+    titleKey: 'mithril_home_feature1_title',
+    descKey: 'mithril_home_feature1_desc',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="w-5 h-5">
         <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" />
@@ -94,7 +115,7 @@ const FEATURES = [
     ),
     accent: '#619CD1',
     glow: 'rgba(97,156,209,0.2)',
-    formats: ['Characters', 'Props', 'Scenes', 'Backgrounds'],
+    formatKeys: ['mithril_home_feature1_fmt1', 'mithril_home_feature1_fmt2', 'mithril_home_feature1_fmt3', 'mithril_home_feature1_fmt4'],
     previewImages: [
       '/samples/features/source-structuring/01.webp',
       '/samples/features/source-structuring/02.webp',
@@ -103,8 +124,8 @@ const FEATURES = [
     ],
   },
   {
-    title: 'Scene Script Pipeline',
-    desc: 'Generates complete scene scripts per unit — story breakdown, shot configuration, dialogue, and AI-ready image and video prompts.',
+    titleKey: 'mithril_home_feature2_title',
+    descKey: 'mithril_home_feature2_desc',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="w-5 h-5">
         <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
@@ -112,7 +133,7 @@ const FEATURES = [
     ),
     accent: '#7C3AED',
     glow: 'rgba(124,58,237,0.2)',
-    formats: ['Story', 'Shot Config', 'Dialogue', 'Prompts'],
+    formatKeys: ['mithril_home_feature2_fmt1', 'mithril_home_feature2_fmt2', 'mithril_home_feature2_fmt3', 'mithril_home_feature2_fmt4'],
     previewImages: [
       '/samples/features/scene-script/01.webp',
       '/samples/features/scene-script/02.webp',
@@ -120,8 +141,8 @@ const FEATURES = [
     ],
   },
   {
-    title: 'Draft Animation Output',
-    desc: 'Produces character sheets, prop references, generated backgrounds, and frame images — assembled into a short animation draft.',
+    titleKey: 'mithril_home_feature3_title',
+    descKey: 'mithril_home_feature3_desc',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="w-5 h-5">
         <path strokeLinecap="round" strokeLinejoin="round" d="M3.375 19.5h17.25m-17.25 0a1.125 1.125 0 01-1.125-1.125M3.375 19.5h7.5c.621 0 1.125-.504 1.125-1.125m-9.75 0V5.625m0 12.75v-1.5c0-.621.504-1.125 1.125-1.125m18.375 2.625V5.625m0 12.75c0 .621-.504 1.125-1.125 1.125m1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125m0 3.75h-7.5A1.125 1.125 0 0112 18.375m9.75-12.75c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125m19.5 0v1.5c0 .621-.504 1.125-1.125 1.125M2.25 5.625v1.5c0 .621.504 1.125 1.125 1.125m0 0h17.25m-17.25 0h7.5c.621 0 1.125.504 1.125 1.125M3.375 8.25c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375z" />
@@ -129,7 +150,7 @@ const FEATURES = [
     ),
     accent: '#0EA5E9',
     glow: 'rgba(14,165,233,0.2)',
-    formats: ['Character Sheets', 'Backgrounds', 'Frame Images', 'Video Draft'],
+    formatKeys: ['mithril_home_feature3_fmt1', 'mithril_home_feature3_fmt2', 'mithril_home_feature3_fmt3', 'mithril_home_feature3_fmt4'],
     previewImages: [
       '/samples/features/draft-output/01.webp',
       '/samples/features/draft-output/02.webp',
@@ -140,65 +161,122 @@ const FEATURES = [
       '/samples/features/draft-output/07.webp',
     ],
   },
-]
+] as const
 
 const STEPS = [
-  {
-    n: '01',
-    title: 'Import Original',
-    desc: 'Upload your webnovel chapters as text, or import webtoon and manga pages as images. Both formats are supported.',
-  },
-  {
-    n: '02',
-    title: 'Structure Source Data',
-    desc: 'The platform identifies and organizes characters, props, backgrounds, and separates the content into panel and scene units.',
-  },
-  {
-    n: '03',
-    title: 'Generate Scene Scripts',
-    desc: 'Each scene unit gets a full script: story beat, shot configuration, dialogue, and AI-ready image and video prompts.',
-  },
-  {
-    n: '04',
-    title: 'Create Production Assets',
-    desc: 'Character sheets, prop references, style guides, and anime-style backgrounds are generated for every scene.',
-  },
-  {
-    n: '05',
-    title: 'Output Animation Draft',
-    desc: 'Frame images are assembled into a short animation draft — a structured starting point ready for the next production stage.',
-  },
-]
+  { n: '01', titleKey: 'mithril_home_step1_title', descKey: 'mithril_home_step1_desc' },
+  { n: '02', titleKey: 'mithril_home_step2_title', descKey: 'mithril_home_step2_desc' },
+  { n: '03', titleKey: 'mithril_home_step3_title', descKey: 'mithril_home_step3_desc' },
+  { n: '04', titleKey: 'mithril_home_step4_title', descKey: 'mithril_home_step4_desc' },
+  { n: '05', titleKey: 'mithril_home_step5_title', descKey: 'mithril_home_step5_desc' },
+] as const
 
 const AUDIENCES = [
-  {
-    label: 'Artists',
-    desc: 'Webtoon and manga creators who need a fast path from their panels to a structured animation draft — without starting from scratch.',
-    icon: '✦',
-  },
-  {
-    label: 'Authors',
-    desc: 'Web novel writers who want to visualize their story as an animated short and accelerate the pitch or production process.',
-    icon: '✦',
-  },
-  {
-    label: 'Publishers & Studios',
-    desc: 'Teams adapting IP into animated content who need a rapid pre-production pipeline from source material to production-ready drafts.',
-    icon: '✦',
-  },
-]
+  { labelKey: 'mithril_home_audience1_label', descKey: 'mithril_home_audience1_desc', icon: '✦' },
+  { labelKey: 'mithril_home_audience2_label', descKey: 'mithril_home_audience2_desc', icon: '✦' },
+  { labelKey: 'mithril_home_audience3_label', descKey: 'mithril_home_audience3_desc', icon: '✦' },
+] as const
 
 // Priced per finished delivery — the two B2B production formats
 const B2B_ITEMS = [
-  { name: 'Teaser', desc: 'A short promotional cut from your source material.', price: '$250' },
-  { name: 'Short-form', desc: 'A full short-form animation draft.', price: '$700–1,000' },
+  { nameKey: 'mithril_home_b2b1_name', descKey: 'mithril_home_b2b1_desc', price: '$250' },
+  { nameKey: 'mithril_home_b2b2_name', descKey: 'mithril_home_b2b2_desc', price: '$700–1,000' },
+] as const
+
+const CONTACT: { labelKey: TranslationKey; value: string; href?: string }[] = [
+  { labelKey: 'mithril_home_contact_call', value: '+82 2-6952-7933', href: 'tel:+82269527933' },
+  { labelKey: 'mithril_home_contact_email', value: 'hello@stelland.io', href: 'mailto:hello@stelland.io' },
+  { labelKey: 'mithril_home_contact_office', value: '12th Floor, 503 Teheran-ro, Gangnam-gu, Seoul' },
 ]
 
-const CONTACT = [
-  { label: 'Call', value: '+82 2-6952-7933', href: 'tel:+82269527933' },
-  { label: 'Email', value: 'hello@stelland.io', href: 'mailto:hello@stelland.io' },
-  { label: 'Office', value: '12th Floor, 503 Teheran-ro, Gangnam-gu, Seoul' },
+// ── Hero chat mockup: typewriter cycling randomly between KO/EN prompts ─────
+
+const HERO_CHAT_PROMPTS = [
+  '웹소설을 업로드하거나 스토리 아이디어를 입력하세요. 미쓰릴이 기획하고 영상을 제작합니다.',
+  'Upload a web novel or enter your story idea. Mithril plans it and produces the video.',
 ]
+
+// Mirrors the real Stage 1 (ID Converter) options — src/components/Mithril/IdConverter.tsx
+const QUICKSTART_DURATIONS = [
+  { value: '30s', labelKey: 'mithril_home_duration_30s' },
+  { value: '60s', labelKey: 'mithril_home_duration_60s' },
+  { value: '90s', labelKey: 'mithril_home_duration_90s' },
+] as const
+const QUICKSTART_EPISODE_DEFAULT = 8
+
+// Values match the provider ids in VideoGenerator/providers/index.ts's registry —
+// Stage 7 (VideoGenerator) reads this back as its initial provider via pipelineSettings.
+const MODEL_OPTIONS = [
+  { value: 'seedance', label: 'Seedance 2.5' },
+  { value: 'veo3', label: 'Veo 3' },
+] as const
+
+function nextRandomIndex(current: number, length: number) {
+  if (length <= 1) return 0
+  let next = Math.floor(Math.random() * length)
+  while (next === current) next = Math.floor(Math.random() * length)
+  return next
+}
+
+/** Cycles the hero chat box's placeholder between KO/EN prompts, typewriter-style. */
+function useHeroChatPlaceholder() {
+  const [text, setText] = useState('')
+  const [promptIndex, setPromptIndex] = useState(() => Math.floor(Math.random() * HERO_CHAT_PROMPTS.length))
+
+  useEffect(() => {
+    let charIndex = 0
+    let timeout: ReturnType<typeof setTimeout>
+    const full = HERO_CHAT_PROMPTS[promptIndex]
+
+    const type = () => {
+      charIndex++
+      setText(full.slice(0, charIndex))
+      timeout = charIndex < full.length
+        ? setTimeout(type, 34)
+        : setTimeout(() => { setText(''); setPromptIndex(i => nextRandomIndex(i, HERO_CHAT_PROMPTS.length)) }, 2600)
+    }
+    timeout = setTimeout(type, 34)
+    return () => clearTimeout(timeout)
+  }, [promptIndex])
+
+  return text
+}
+
+// ── Side menu ─────────────────────────────────────────────────────────────
+
+type SideNavIcon = 'book' | 'image' | 'layers' | 'play' | 'video' | 'folder'
+
+const SIDE_NAV_ITEMS: { labelKey: TranslationKey; href: string; icon: SideNavIcon }[] = [
+  { labelKey: 'mithril_home_side_novel', href: '/projects?category=novel-to-video', icon: 'book' },
+  { labelKey: 'mithril_home_side_manga', href: '/projects?category=manga-to-video', icon: 'image' },
+  { labelKey: 'mithril_home_side_webtoon', href: '/projects?category=webtoon-to-video', icon: 'layers' },
+  { labelKey: 'mithril_home_side_trailer', href: '/projects?category=webnovel-trailer', icon: 'play' },
+]
+
+
+// Display-only aspect ratios for the quickstart popup's picker. 3:4/4:3 aren't
+// wired to real generation yet (VideoGenerator's AspectRatio type + Seedance/
+// Veo3 provider configs only define "16:9"/"9:16") — picking one still shows
+// its shape here, but is clamped back to a supported ratio before it's saved
+// to pipeline settings. Drop the clamp once the providers gain real support.
+export type DisplayAspectRatio = AspectRatio | '3:4' | '4:3'
+const QUICKSTART_ASPECT_RATIOS: { value: DisplayAspectRatio; dims: { w: number; h: number } }[] = [
+  { value: '16:9', dims: { w: 16, h: 9 } },
+  { value: '9:16', dims: { w: 9, h: 16 } },
+  { value: '4:3', dims: { w: 15, h: 11.25 } },
+  { value: '3:4', dims: { w: 11.25, h: 15 } },
+]
+
+// Small rectangle sized to the actual aspect ratio, so the dropdown trigger
+// and its options show the shape at a glance instead of just the "16:9" text.
+function AspectRatioIcon({ ratio }: { ratio: DisplayAspectRatio }) {
+  const dims = QUICKSTART_ASPECT_RATIOS.find(ar => ar.value === ratio)?.dims ?? { w: 16, h: 9 }
+  return (
+    <span className="inline-flex items-center justify-center w-5 h-5 shrink-0">
+      <span className="rounded-[2px] border-[1.5px] border-current" style={{ width: dims.w, height: dims.h }} />
+    </span>
+  )
+}
 
 // Billing rhythm marker — the one thing that separates the three offers
 function Cadence({ children }: { children: React.ReactNode }) {
@@ -215,21 +293,310 @@ function Cadence({ children }: { children: React.ReactNode }) {
 // ── Page ────────────────────────────────────────────────────────────────────
 
 export default function HomePage() {
+  const router = useRouter()
+  const { user, isAuthenticated, login, register } = useMithrilAuth()
   const heroRef = useRef<HTMLDivElement>(null)
   const { scrollYProgress } = useScroll({ target: heroRef, offset: ['start start', 'end start'] })
   const heroOpacity = useTransform(scrollYProgress, [0, 0.8], [1, 0])
   const heroY = useTransform(scrollYProgress, [0, 1], [0, 60])
+  // The header is fixed over every section, not just the hero — without this it
+  // stays on its hero-only transparent gradient and scrolled content shows
+  // through/collides with the nav bar. Solidify it as the hero scrolls away.
+  const headerBgOpacity = useTransform(scrollYProgress, [0, 1], [0, 0.96])
+  const headerBg = useMotionTemplate`rgba(8,8,8,${headerBgOpacity})`
+  const headerBorderOpacity = useTransform(scrollYProgress, [0, 1], [0, 0.08])
+  const headerBorderColor = useMotionTemplate`rgba(255,255,255,${headerBorderOpacity})`
   const [mounted, setMounted] = useState(false)
+  const [uploadedFile, setUploadedFile] = useState<File | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [isDragOver, setIsDragOver] = useState(false)
+  const heroPlaceholder = useHeroChatPlaceholder()
   // Active feature card whose preview slider is revealed (hover on desktop, tap on mobile)
   const [activeFeature, setActiveFeature] = useState<number | null>(null)
   const sliderRef = useRef<HTMLDivElement>(null)
   const scrollSlider = (dir: number) =>
     sliderRef.current?.scrollBy({ left: dir * 460, behavior: 'smooth' })
 
+  // ── Quick-start: chat box → project creation ────────────────────────────
+  const [storyText, setStoryText] = useState('')
+  const [uploadType, setUploadType] = useState<'novel' | 'chapter'>('novel')
+  const [selectedModel, setSelectedModel] = useState<typeof MODEL_OPTIONS[number]['value']>(MODEL_OPTIONS[0].value)
+  const [modelMenuOpen, setModelMenuOpen] = useState(false)
+  const [modelMenuPos, setModelMenuPos] = useState<{ top: number; left: number } | null>(null)
+  const modelButtonRef = useRef<HTMLButtonElement>(null)
+
+  // Portalled to <body> — the chat card clips overflow for its rounded corners, and several
+  // ancestor motion.divs apply a CSS transform (for scroll fade/parallax), which would trap a
+  // plain `position: fixed` dropdown inside their box instead of the viewport.
+  function toggleModelMenu() {
+    if (!modelMenuOpen) {
+      const rect = modelButtonRef.current?.getBoundingClientRect()
+      if (rect) setModelMenuPos({ top: rect.bottom + 8, left: rect.left })
+    }
+    setModelMenuOpen(v => !v)
+  }
+  const [quickstartOpen, setQuickstartOpen] = useState(false)
+  const [targetDuration, setTargetDuration] = useState<typeof QUICKSTART_DURATIONS[number]['value']>(QUICKSTART_DURATIONS[0].value)
+  const [episodeCount, setEpisodeCount] = useState(QUICKSTART_EPISODE_DEFAULT)
+  // Mirrors the field's raw text so clearing it to retype doesn't snap back to the
+  // default mid-edit — only committed (parseable) values update `episodeCount`,
+  // and the display re-syncs to the clamped value on blur.
+  const [episodeCountInput, setEpisodeCountInput] = useState(String(QUICKSTART_EPISODE_DEFAULT))
+  const [aspectRatio, setAspectRatio] = useState<DisplayAspectRatio>('16:9')
+  const [durationMenuOpen, setDurationMenuOpen] = useState(false)
+  const [aspectMenuOpen, setAspectMenuOpen] = useState(false)
+  const [selectedStyleId, setSelectedStyleId] = useState<string | undefined>(undefined)
+  // ── Visual style pack (art-look reference cards, e.g. Vintage / Watercolor) ──
+  // Separate from `selectedStyleId` above (camera/directing-grammar preset) —
+  // different concepts, different registries, but both resolve to the same
+  // project.styleId field, so only one can be active at a time.
+  const [visualStyleId, setVisualStyleId] = useState<GuidedStyleId | undefined>(undefined)
+  const visualStylePackOptions = GUIDED_STYLE_ORDER.filter((id) => GUIDED_STYLES[id].pack)
+  const [customInstruction, setCustomInstruction] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [loginOpen, setLoginOpen] = useState(false)
+  const [loginEmail, setLoginEmail] = useState('')
+  const [loginPassword, setLoginPassword] = useState('')
+  const [loginError, setLoginError] = useState<string | null>(null)
+  const [loginSubmitting, setLoginSubmitting] = useState(false)
+  const pendingSubmitRef = useRef(false)
+
+  // ── Inline sign-up: same modal, toggled from the login form ──────────────
+  // Registration always lands in pendingApproval (see /api/mithril/auth/register) —
+  // there's no self-serve instant account, so success shows a message instead of
+  // logging the user in or continuing any pending quick-start submit.
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
+  const [registerName, setRegisterName] = useState('')
+  const [registerSubmitted, setRegisterSubmitted] = useState(false)
+
+  // ── Intro: trailer vs series choice, over a blurred homepage ──
+  // Shows on every load (no more once-per-browser gate) so it's always the
+  // first thing a visitor sees, on every refresh.
+  const [introOpen, setIntroOpen] = useState(false)
+
+  useEffect(() => {
+    setIntroOpen(true)
+  }, [])
+
+  function dismissIntro() {
+    setIntroOpen(false)
+  }
+
+  function chooseTrailerIntro() {
+    dismissIntro()
+    setSubmitError(null)
+    setQuickstartOpen(true)
+  }
+
+  // Series (Novel/Manga/Webtoon → Video): goes straight to the existing
+  // /mithril/video quickstart chat box (QuickstartChatBox), which already has
+  // its own Novel/Webtoon/Manga source tabs, project creation, and auth gate —
+  // no separate picker step or project-creation logic needed here.
+  function chooseSeriesIntro() {
+    dismissIntro()
+    router.push('/mithril/video')
+  }
+
+  // ── Page language: defaults to English regardless of the site-wide auto-detected
+  // language, so this stays a manual EN/KO toggle rather than flipping on IP/browser
+  // detection. Shares the same localStorage key as the rest of the site.
+  const [pageLanguage, setPageLanguage] = useState<Language>('ko')
+  const t = (key: TranslationKey) => translate(key, pageLanguage)
+
+  useEffect(() => {
+    const override = localStorage.getItem('language_override')
+    if (override === 'en' || override === 'ko') setPageLanguage(override)
+  }, [])
+
+  function switchLanguage(lang: Language) {
+    setPageLanguage(lang)
+    localStorage.setItem('language_override', lang)
+  }
+
   useEffect(() => setMounted(true), [])
 
+  async function createQuickstartProject() {
+    if (!user) return
+    setSubmitting(true)
+    setSubmitError(null)
+    try {
+      const projectId = await createProject({
+        name: storyText.trim().slice(0, 40) || 'New project',
+        // This is the homepage's "Make a trailer" entry point — it belongs on
+        // the reduced webnovel-trailer pipeline (3-step stage rail, character
+        // hub sidebar, video-gen → timeline export), not the full text-to-video
+        // stepper. useGuidedAdaptation already branches on this projectType to
+        // pick 'trailer' adaptation mode, so the rest of the guided flow (in
+        // QuickstartIngest.tsx) already expects it.
+        projectType: 'webnovel-trailer',
+        ownerId: user.id,
+        ...(selectedStyleId ? { styleId: selectedStyleId } : visualStyleId ? { styleId: visualStyleId } : {}),
+      })
+      // Firestore's setDoc rejects explicit `undefined` field values, so only
+      // include the optional ones when they actually have a value.
+      await savePipelineSettings(projectId, {
+        targetDuration,
+        videoProvider: selectedModel,
+        // 3:4/4:3 aren't real generation ratios yet (see QUICKSTART_ASPECT_RATIOS) —
+        // clamp to a supported one so we never persist a value the video
+        // providers don't know how to size for.
+        aspectRatio: aspectRatio === '16:9' || aspectRatio === '9:16' ? aspectRatio : '16:9',
+        ...(uploadType === 'novel' ? { episodeCount } : {}),
+        ...(customInstruction.trim() ? { customInstruction: customInstruction.trim() } : {}),
+      })
+      // sessionStorage has a quota (and can be unavailable in private browsing).
+      // Guard it separately from createProject/savePipelineSettings above so a
+      // storage failure surfaces as its own error instead of navigating to a
+      // quickstart page with no staged text to work from.
+      try {
+        sessionStorage.setItem(
+          `mithril_quickstart_text_${projectId}`,
+          JSON.stringify({ text: storyText, fileName: uploadedFile?.name || 'Story text' })
+        )
+      } catch (storageErr) {
+        console.error('Failed to stage quickstart text in sessionStorage:', storageErr)
+        setSubmitError(t('mithril_home_error_project_create'))
+        setSubmitting(false)
+        return
+      }
+      router.push(`/mithril/quickstart?project=${projectId}`)
+    } catch (err) {
+      console.error('Failed to start quick project:', err)
+      setSubmitError(t('mithril_home_error_project_create'))
+      setSubmitting(false)
+    }
+  }
+
+  function handleSendClick() {
+    if (!storyText.trim()) {
+      setSubmitError(t('mithril_home_error_no_text'))
+      return
+    }
+    setSubmitError(null)
+    setQuickstartOpen(true)
+  }
+
+  function handleQuickstartSubmit() {
+    if (!storyText.trim()) {
+      setSubmitError(t('mithril_home_error_no_text'))
+      return
+    }
+    if (!isAuthenticated) {
+      pendingSubmitRef.current = true
+      setLoginOpen(true)
+      return
+    }
+    void createQuickstartProject()
+  }
+
+  async function handleLoginSubmit() {
+    if (!loginEmail.trim() || !loginPassword) {
+      setLoginError(t('mithril_home_error_login_fields'))
+      return
+    }
+    setLoginSubmitting(true)
+    setLoginError(null)
+    try {
+      const result = await login(loginEmail.trim(), loginPassword)
+      if (!result.success) {
+        setLoginError(result.error || t('mithril_home_error_login_failed'))
+        return
+      }
+      setLoginOpen(false)
+      setLoginEmail('')
+      setLoginPassword('')
+    } catch {
+      setLoginError(t('mithril_home_error_login_failed'))
+    } finally {
+      setLoginSubmitting(false)
+    }
+  }
+
+  async function handleRegisterSubmit() {
+    if (!loginEmail.trim() || !loginPassword || !registerName.trim()) {
+      setLoginError(t('mithril_home_error_register_fields'))
+      return
+    }
+    if (loginPassword.length < 8) {
+      setLoginError(t('mithril_home_error_register_password_length'))
+      return
+    }
+    setLoginSubmitting(true)
+    setLoginError(null)
+    try {
+      const result = await register(loginEmail.trim(), loginPassword, registerName.trim())
+      if (!result.success) {
+        setLoginError(result.error || t('mithril_home_error_register_failed'))
+        return
+      }
+      // Always pendingApproval — there's no instant account, so just show the
+      // confirmation state instead of closing the modal or logging in.
+      setRegisterSubmitted(true)
+    } catch {
+      setLoginError(t('mithril_home_error_register_failed'))
+    } finally {
+      setLoginSubmitting(false)
+    }
+  }
+
+  function closeAuthModal() {
+    setLoginOpen(false)
+    setAuthMode('login')
+    setLoginEmail('')
+    setLoginPassword('')
+    setRegisterName('')
+    setLoginError(null)
+    setRegisterSubmitted(false)
+  }
+
+  function switchAuthMode(mode: 'login' | 'register') {
+    setAuthMode(mode)
+    setLoginError(null)
+    setRegisterSubmitted(false)
+  }
+
+  // Escape-to-close, same as the backdrop click — the modal has no other
+  // keyboard dismissal path.
+  useEffect(() => {
+    if (!loginOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !loginSubmitting) closeAuthModal()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [loginOpen, loginSubmitting])
+
+  // Once login succeeds while a submit was pending, continue automatically.
+  useEffect(() => {
+    if (!isAuthenticated) return
+    if (pendingSubmitRef.current) {
+      pendingSubmitRef.current = false
+      void createQuickstartProject()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated])
+
+  async function handleFileSelected(file: File | null) {
+    setUploadedFile(file)
+    if (!file) return
+    try {
+      const text = await file.text()
+      setStoryText(text)
+    } catch {
+      // Non-text files (e.g. images) are left for the user to describe via the textarea.
+    }
+  }
+
+  function handleTextDrop(e: React.DragEvent<HTMLDivElement>) {
+    e.preventDefault()
+    setIsDragOver(false)
+    const file = e.dataTransfer.files?.[0]
+    if (file) void handleFileSelected(file)
+  }
+
   return (
-    <div className="bg-[#080808] text-[#E2DED8] overflow-x-hidden">
+    <div className="bg-[#080808] text-[#E2DED8] overflow-x-hidden md:pl-[230px]">
       <style>{`
         @keyframes grain {
           0%,100%{transform:translate(0,0)}
@@ -251,34 +618,64 @@ export default function HomePage() {
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
         .no-scrollbar::-webkit-scrollbar { display: none; }
         html { scroll-behavior: smooth; }
+        ::selection { background: #9DCBF5; color: #080808; }
+        ::-moz-selection { background: #9DCBF5; color: #080808; }
       `}</style>
 
       {/* ── Navbar ── */}
-      <header className="fixed top-0 left-0 right-0 z-50" style={{ background: 'linear-gradient(to bottom, rgba(8,8,8,0.96) 0%, transparent 100%)' }}>
-        <div className="max-w-7xl mx-auto px-6 md:px-10 h-16 flex items-center justify-between">
+      <motion.header
+        className="fixed top-0 left-0 right-0 z-50 backdrop-blur-md border-b"
+        style={{ background: headerBg, borderColor: headerBorderColor }}
+      >
+        <div className="relative pl-3 pr-6 md:pl-5 md:pr-10 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5 hover:opacity-80 transition-opacity">
             <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="h-4 w-auto" priority />
-            <span className="text-[11px] font-medium tracking-[0.18em] text-[#619CD1] border border-[#619CD140] px-1.5 py-0.5 rounded uppercase">Studio</span>
+            <span className="text-[11px] font-medium tracking-[0.18em] text-[#619CD1] border border-[#619CD140] px-1.5 py-0.5 rounded uppercase">{t('mithril_home_studio_badge')}</span>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-8 text-[15px] text-[#7A7672]">
-            <a href="#features" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">Features</a>
-            <a href="#how-it-works" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">How it works</a>
-            <a href="#for-who" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">Who it&apos;s for</a>
-            <a href="#pricing" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">Pricing</a>
+          {/* Absolutely centered — with justify-between, a plain middle flex item
+              drifts toward whichever side block (logo vs EN/KO + sign-in) is
+              narrower, instead of sitting at true center. The header itself spans
+              the full viewport (it doesn't share the page's md:pl-[230px] sidebar
+              offset), so centering on the header's own width would still sit left
+              of the actual visible content area on desktop — account for the
+              sidebar there so the nav centers on what's actually visible. */}
+          <nav className="hidden md:flex items-center gap-8 text-[15px] text-[#7A7672] absolute left-1/2 -translate-x-1/2 md:left-[calc(230px+(100%-230px)/2)]">
+            <a href="#features" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_features')}</a>
+            <a href="#how-it-works" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_how')}</a>
+            <a href="#for-who" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_for_who')}</a>
+            <a href="#pricing" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_pricing')}</a>
           </nav>
 
-          <Link
-            href="/mithril"
-            className="text-[15px] font-semibold px-4 py-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white transition-all duration-200 hover:shadow-[0_0_20px_rgba(97,156,209,0.4)]"
-          >
-            Sign In
-          </Link>
+          <div className="flex items-center gap-3">
+            {/* EN/KO toggle */}
+            <div className="flex items-center rounded-full border border-white/[0.14] p-0.5 text-[12px] font-medium">
+              {(['en', 'ko'] as const).map(lang => (
+                <button
+                  key={lang}
+                  onClick={() => switchLanguage(lang)}
+                  aria-pressed={pageLanguage === lang}
+                  className={`px-2.5 py-1 rounded-full transition-colors duration-150 ${
+                    pageLanguage === lang ? 'bg-[#619CD1] text-white' : 'text-[#7A7672] hover:text-white'
+                  }`}
+                >
+                  {lang === 'en' ? 'EN' : 'KO'}
+                </button>
+              ))}
+            </div>
+
+            <RainbowButton asChild size="sm" className="text-[14px] font-semibold">
+              <Link href="/mithril">{t('mithril_home_nav_sign_in')}</Link>
+            </RainbowButton>
+          </div>
         </div>
-      </header>
+      </motion.header>
+
+      {/* ── Side menu ── */}
+      <SideNav t={t} />
 
       {/* ── Hero ── */}
-      <section ref={heroRef} className="relative min-h-[82vh] flex items-center justify-center overflow-hidden">
+      <section ref={heroRef} className="relative min-h-screen pt-16 flex items-center justify-center overflow-hidden">
 
         {/* Scrolling cover art columns */}
         {mounted && (
@@ -315,7 +712,7 @@ export default function HomePage() {
         {/* Hero content */}
         <motion.div
           style={{ opacity: heroOpacity, y: heroY }}
-          className="relative z-10 text-center px-6 max-w-5xl mx-auto"
+          className="relative z-10 text-center px-6 w-full max-w-6xl mx-auto md:right-[50px]"
         >
           <motion.div
             initial={{ opacity: 0, y: 16 }}
@@ -324,51 +721,134 @@ export default function HomePage() {
             className="inline-flex items-center gap-2 text-[10px] tracking-[0.28em] uppercase text-[#619CD1] border border-[#619CD128] rounded-full px-4 py-1.5 mb-8 bg-[#619CD10D]"
           >
             <span className="w-1.5 h-1.5 rounded-full bg-[#619CD1] animate-pulse" />
-            Pre-Production Workflow
+            {t('mithril_home_hero_badge')}
           </motion.div>
 
           <motion.h1
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 1, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className={`${exo2.className} leading-[0.92] font-extrabold text-white mb-6`}
-            style={{ fontSize: 'clamp(56px, 10vw, 108px)', letterSpacing: '-0.03em' }}
+            className={`${exo2.className} leading-[0.92] ${pageLanguage === 'ko' ? 'font-bold' : 'font-extrabold'} text-white mb-6`}
+            style={{ fontSize: 'clamp(40px, 7vw, 76px)', letterSpacing: '-0.03em' }}
           >
-            Original to draft,<br />
-            <em style={{ color: '#619CD1', fontStyle: 'italic' }}>in hours.</em>
+            {t('mithril_home_hero_title_line1')}<br />
+            <em style={{ color: '#619CD1', fontStyle: 'italic' }}>{t('mithril_home_hero_title_emphasis')}</em>
           </motion.h1>
 
           <motion.p
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.38, ease: [0.16, 1, 0.3, 1] }}
-            className={`${dmSans.className} text-[17px] md:text-[19px] text-[#8A8480] max-w-xl mx-auto mb-10 leading-[1.3] font-light`}
+            className={`${dmSans.className} ${
+              pageLanguage === 'en' ? 'whitespace-nowrap' : 'text-[14px] md:text-[16px] max-w-2xl'
+            } text-[#8A8480] mx-auto mb-10 leading-[1.3] font-light`}
+            style={pageLanguage === 'en' ? { fontSize: 'clamp(10px, 2.5vw, 16px)' } : undefined}
           >
-            An internal workflow that converts webnovels, webtoons, and manga into structured short animation drafts — ready for the next stage of production.
+            {t('mithril_home_hero_subtitle')}
           </motion.p>
 
+          {/* ── Trailer / Series quick-pick — same two paths as the first-visit intro,
+              always visible here as wide horizontal cards instead of a one-time modal. ── */}
           <motion.div
-            initial={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.52 }}
-            className="flex flex-col sm:flex-row items-center justify-center gap-3"
+            transition={{ duration: 0.7, delay: 0.44, ease: [0.16, 1, 0.3, 1] }}
+            className="flex flex-col sm:flex-row items-stretch justify-center gap-4 mb-8"
           >
-            <Link
-              href="/mithril"
-              className="group flex items-center gap-2.5 px-7 py-3.5 bg-[#619CD1] hover:bg-[#4A85BA] text-white rounded-xl text-[14px] font-semibold transition-all duration-200 hover:shadow-[0_0_32px_rgba(97,156,209,0.45)] hover:-translate-y-0.5"
+            <button
+              onClick={chooseTrailerIntro}
+              className="group flex items-center gap-4 text-left w-full sm:w-[380px] px-6 py-5 rounded-2xl border border-white/[0.14] bg-white/[0.03] hover:border-[#619CD1]/70 hover:bg-[#619CD1]/[0.08] hover:shadow-[0_0_28px_rgba(97,156,209,0.3)] transition-all duration-300"
             >
-              Get Started
-              <svg className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
-              </svg>
-            </Link>
-            <a
-              href="#how-it-works"
-              className="flex items-center gap-2 px-7 py-3.5 border border-white/10 hover:border-white/20 text-[#9A9490] hover:text-white rounded-xl text-[14px] font-medium transition-all duration-200 hover:bg-white/[0.04]"
+              <span className="flex-shrink-0 w-11 h-11 rounded-full bg-[#619CD1]/15 text-[#619CD1] flex items-center justify-center group-hover:bg-[#619CD1]/25 transition-colors">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-5 h-5">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z" />
+                </svg>
+              </span>
+              <span>
+                <span className={`${dmSans.className} block text-[15px] font-semibold text-white mb-0.5`}>{t('mithril_home_intro_trailer_title')}</span>
+                <span className={`${dmSans.className} block text-[12.5px] text-[#8A8480] leading-[1.4]`}>{t('mithril_home_intro_trailer_desc')}</span>
+              </span>
+            </button>
+
+            <button
+              onClick={chooseSeriesIntro}
+              className="group flex items-center gap-4 text-left w-full sm:w-[380px] px-6 py-5 rounded-2xl border border-white/[0.14] bg-white/[0.03] hover:border-[#619CD1]/70 hover:bg-[#619CD1]/[0.08] hover:shadow-[0_0_28px_rgba(97,156,209,0.3)] transition-all duration-300"
             >
-              See how it works
-            </a>
+              <span className="flex-shrink-0 w-11 h-11 rounded-full bg-[#619CD1]/15 text-[#619CD1] flex items-center justify-center group-hover:bg-[#619CD1]/25 transition-colors">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-5 h-5">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3.375 19.5h17.25m-17.25 0a1.125 1.125 0 01-1.125-1.125M3.375 19.5h7.5c.621 0 1.125-.504 1.125-1.125m-9.75 0V5.625m0 12.75v-1.5c0-.621.504-1.125 1.125-1.125m18.375 2.625V5.625m0 12.75c0 .621-.504 1.125-1.125 1.125m1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125m0 3.75h-7.5A1.125 1.125 0 0112 18.375m9.75-12.75c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125m19.5 0v1.5c0 .621-.504 1.125-1.125 1.125M2.25 5.625v1.5c0 .621.504 1.125 1.125 1.125m0 0h17.25m-17.25 0h7.5c.621 0 1.125.504 1.125 1.125M3.375 8.25c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375z" />
+                </svg>
+              </span>
+              <span>
+                <span className={`${dmSans.className} block text-[15px] font-semibold text-white mb-0.5`}>{t('mithril_home_intro_series_title')}</span>
+                <span className={`${dmSans.className} block text-[12.5px] text-[#8A8480] leading-[1.4]`}>{t('mithril_home_intro_series_desc')}</span>
+              </span>
+            </button>
           </motion.div>
+
+          {/* ── Cover art marquee (visual break) with Get Started overlaid on top ── */}
+          {/* Full-bleed: breaks out of the max-w-6xl hero container to span the full viewport width */}
+          <div className="relative left-1/2 -translate-x-1/2 w-screen py-4 overflow-hidden">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.8, delay: 0.46 }}
+              className="flex gap-2 marquee-track w-max"
+            >
+              {[...Array(4)].flatMap((_, r) =>
+                THUMBNAILS.map((src, i) => (
+                  <div key={`${r}-${i}`} className="flex-shrink-0 rounded-xl overflow-hidden" style={{ width: 80, height: 108 }}>
+                    <Image
+                      src={src}
+                      alt=""
+                      width={80}
+                      height={108}
+                      className="object-cover w-full h-full opacity-40 hover:opacity-70 transition-opacity duration-300"
+                    />
+                  </div>
+                ))
+              )}
+            </motion.div>
+
+            {/* Darken backdrop — sized to the marquee wrapper itself, same width as the hero container */}
+            <div className="absolute inset-0 w-full bg-gradient-to-b from-[#080808]/70 via-[#080808]/35 to-[#080808]/70 pointer-events-none" />
+
+            {/* Overlay: CTA buttons float on top of the marquee */}
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.7, delay: 0.52 }}
+              className="absolute inset-0 w-full flex flex-col sm:flex-row items-center justify-center gap-3 pointer-events-none [&>*]:pointer-events-auto"
+            >
+              <Link href="/mithril" className="group block transition-transform duration-200 hover:-translate-y-0.5">
+                {/* Outer NoiseBackground is just the glowing pill "frame" (its own
+                    padding is the ring width); the inner span is a solid
+                    brand-blue pill sitting on top, matching the reference demo's
+                    layered look instead of letting the animated gradient show
+                    through as the button's own surface. */}
+                <NoiseBackground
+                  containerClassName="w-fit rounded-full mx-auto p-1"
+                  gradientColors={['rgb(97, 156, 209)', 'rgb(157, 203, 245)', 'rgb(74, 133, 186)']}
+                  noiseIntensity={0.12}
+                  speed={0.12}
+                >
+                  <span className="flex items-center gap-2.5 rounded-full bg-[#619CD1] group-hover:bg-[#4A85BA] px-7 py-3.5 text-white text-[14px] font-semibold whitespace-nowrap shadow-[0px_2px_0px_0px_rgba(255,255,255,0.18)_inset,0px_1px_2px_0px_rgba(0,0,0,0.35)] transition-colors duration-150">
+                    {t('mithril_home_cta_get_started')}
+                    <svg className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
+                    </svg>
+                  </span>
+                </NoiseBackground>
+              </Link>
+              <GlassButton
+                href="#how-it-works"
+                className="px-7 py-3 opacity-90 hover:opacity-100"
+                labelClassName="text-[14px] font-medium normal-case tracking-normal text-white/90"
+              >
+                {t('mithril_home_cta_how_it_works')}
+              </GlassButton>
+            </motion.div>
+          </div>
         </motion.div>
 
         {/* Scroll cue */}
@@ -386,32 +866,531 @@ export default function HomePage() {
         </motion.div>
       </section>
 
-      {/* ── Cover art marquee (visual break) ── */}
-      <div className="py-4 overflow-hidden">
-        <div className="flex gap-3 marquee-track w-max">
-          {[...Array(4)].flatMap((_, r) =>
-            THUMBNAILS.map((src, i) => (
-              <div key={`${r}-${i}`} className="flex-shrink-0 rounded-xl overflow-hidden" style={{ width: 110, height: 148 }}>
-                <Image
-                  src={src}
-                  alt=""
-                  width={110}
-                  height={148}
-                  className="object-cover w-full h-full opacity-40 hover:opacity-70 transition-opacity duration-300"
-                />
+      {/* ── First-visit intro: trailer vs series choice over a blurred homepage ──
+          Portalled to <body> — several ancestor motion.divs in the hero apply a CSS
+          transform (for scroll fade/parallax), which would trap a plain
+          `position: fixed` overlay inside their box instead of the viewport (same
+          issue the model dropdown menu above solves the same way). z-[200] keeps it
+          above the homepage, but still below the quickstart/login modals (z-100/110)
+          it can hand off to, so a mid-transition crossfade never shows the intro
+          overlay covering the modal it just opened. */}
+      {mounted && createPortal(
+      <AnimatePresence>
+        {introOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[90] flex items-center justify-center bg-[#080808]/50 backdrop-blur-sm px-6"
+            onClick={dismissIntro}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 16, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 16, scale: 0.98 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-5xl rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
+            >
+              <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="absolute top-5 left-6 h-4 w-auto z-10" />
+
+              <button
+                onClick={dismissIntro}
+                aria-label="Close"
+                className="absolute top-5 right-5 w-9 h-9 flex items-center justify-center rounded-full text-white/40 hover:text-white hover:bg-white/[0.06] transition-colors"
+              >
+                ✕
+              </button>
+
+              <div className="px-10 pt-11 pb-10">
+                <h3 className={`${exo2.className} text-[26px] font-semibold text-white mb-2`}>{t('mithril_home_intro_heading')}</h3>
+                <p className={`${dmSans.className} text-[14px] text-[#8A8480] mb-8`}>{t('mithril_home_intro_subheading')}</p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                  <button
+                    onClick={chooseTrailerIntro}
+                    className="group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_28px_rgba(97,156,209,0.35)] hover:scale-[1.02] transition-all duration-300 ease-out overflow-hidden"
+                  >
+                    <video
+                      src="/images/동물센터.mp4"
+                      className="w-full aspect-video object-cover bg-black"
+                      autoPlay
+                      muted
+                      loop
+                      playsInline
+                    />
+                    <div className="p-7">
+                      <p className={`${dmSans.className} text-[18px] font-semibold text-white mb-1.5`}>{t('mithril_home_intro_trailer_title')}</p>
+                      <p className={`${dmSans.className} text-[13px] text-[#8A8480] leading-[1.5]`}>{t('mithril_home_intro_trailer_desc')}</p>
+                    </div>
+                  </button>
+
+                  <button
+                    onClick={chooseSeriesIntro}
+                    className="group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_28px_rgba(97,156,209,0.35)] hover:scale-[1.02] transition-all duration-300 ease-out overflow-hidden"
+                  >
+                    <video
+                      src="/images/팔찌의%20주인.mp4"
+                      className="w-full aspect-video object-cover bg-black"
+                      autoPlay
+                      muted
+                      loop
+                      playsInline
+                    />
+                    <div className="p-7">
+                      <p className={`${dmSans.className} text-[18px] font-semibold text-white mb-1.5`}>{t('mithril_home_intro_series_title')}</p>
+                      <p className={`${dmSans.className} text-[13px] text-[#8A8480] leading-[1.5]`}>{t('mithril_home_intro_series_desc')}</p>
+                    </div>
+                  </button>
+                </div>
               </div>
-            ))
-          )}
-        </div>
-      </div>    
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>,
+      document.body
+      )}
+
+      {/* ── Quick-start popup: Stage 1 inputs before creating the project ── */}
+      <AnimatePresence>
+        {quickstartOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm px-6"
+            onClick={() => !submitting && setQuickstartOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 16, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 16, scale: 0.98 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[750px] rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
+            >
+              <div className="px-6 pt-6 pb-5 border-b border-white/[0.08]">
+                <h3 className={`${exo2.className} text-[18px] font-semibold text-white`}>{t('mithril_home_quickstart_title')}</h3>
+                <p className={`${dmSans.className} text-[13px] text-[#8A8480] mt-1`}>{t('mithril_home_quickstart_subtitle')}</p>
+              </div>
+
+              <div className="px-6 py-5 flex flex-col gap-5 max-h-[60vh] overflow-y-auto">
+                <div>
+                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_text_label')}</p>
+
+                  {uploadedFile ? (
+                    <div className="flex items-center gap-3 px-3.5 py-3 rounded-lg border border-white/[0.14] bg-white/[0.03]">
+                      <div className="w-8 h-8 rounded-md bg-[#619CD1]/15 flex items-center justify-center text-[#619CD1] flex-shrink-0">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                          <polyline points="14 2 14 8 20 8" />
+                        </svg>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className={`${dmSans.className} text-[13px] text-white truncate`}>{uploadedFile.name}</p>
+                        <p className={`${dmSans.className} text-[11px] text-white/40`}>{(uploadedFile.size / 1024).toFixed(0)} KB</p>
+                      </div>
+                      <button
+                        onClick={() => { setUploadedFile(null); setStoryText(''); if (fileInputRef.current) fileInputRef.current.value = '' }}
+                        className="text-white/40 hover:text-white flex-shrink-0 p-1"
+                        aria-label={t('mithril_home_quickstart_remove_file')}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ) : (
+                    <BorderBeam size="line" colorVariant="ocean" theme="dark" strength={0.6} active={!storyText.trim()} borderRadius={8}>
+                      <div
+                        onDragOver={(e) => { e.preventDefault(); setIsDragOver(true) }}
+                        onDragLeave={() => setIsDragOver(false)}
+                        onDrop={handleTextDrop}
+                        className={`relative rounded-lg border transition-colors duration-150 ${
+                          isDragOver ? 'border-[#619CD1] bg-[#619CD1]/[0.06]' : 'border-white/[0.14] bg-white/[0.03] focus-within:border-[#619CD1]/60'
+                        }`}
+                      >
+                        <textarea
+                          value={storyText}
+                          onChange={(e) => setStoryText(e.target.value)}
+                          placeholder={t('mithril_home_quickstart_text_placeholder')}
+                          rows={3}
+                          className={`${dmSans.className} w-full resize-none bg-transparent px-3.5 pt-3 pb-2 text-[13px] text-white placeholder:text-white/25 outline-none`}
+                        />
+                        <div className="flex items-center justify-between px-3.5 pb-2.5 pt-1 border-t border-white/[0.06]">
+                          <span className={`${dmSans.className} text-[11px] text-white/25`}>{t('mithril_home_quickstart_dropzone_hint')}</span>
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className={`${dmSans.className} flex items-center gap-1.5 text-[12px] text-white/50 hover:text-white transition-colors`}
+                          >
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                              <polyline points="17 8 12 3 7 8" />
+                              <line x1="12" y1="3" x2="12" y2="15" />
+                            </svg>
+                            {t('mithril_home_quickstart_upload_file')}
+                          </button>
+                        </div>
+                        {isDragOver && (
+                          <div className="absolute inset-0 rounded-lg flex items-center justify-center bg-[#0E0E0E]/90 pointer-events-none">
+                            <p className={`${dmSans.className} text-[13px] text-[#619CD1] font-medium`}>{t('mithril_home_quickstart_drop_here')}</p>
+                          </div>
+                        )}
+                      </div>
+                    </BorderBeam>
+                  )}
+                </div>
+
+                <div>
+                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_model_label')}</p>
+                  <div className="flex gap-2">
+                    {MODEL_OPTIONS.map(opt => (
+                      <button
+                        key={opt.value}
+                        onClick={() => setSelectedModel(opt.value)}
+                        className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors duration-150 ${
+                          selectedModel === opt.value
+                            ? 'border-[#619CD1] bg-[#619CD1]/15 text-white'
+                            : 'border-white/[0.14] text-white/60 hover:text-white hover:border-white/30'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_upload_type_label')}</p>
+                  <div className="flex items-center rounded-[10px] border border-white/[0.14] p-0.5 w-fit">
+                    {([
+                      { value: 'novel', labelKey: 'mithril_home_upload_type_novel' },
+                      { value: 'chapter', labelKey: 'mithril_home_upload_type_chapter' },
+                    ] as const).map(opt => (
+                      <button
+                        key={opt.value}
+                        onClick={() => setUploadType(opt.value)}
+                        className={`px-3.5 py-[7px] rounded-[8px] text-[13px] font-medium whitespace-nowrap transition-colors duration-150 ${
+                          uploadType === opt.value ? 'bg-[#619CD1] text-white' : 'text-white/50 hover:text-white'
+                        }`}
+                      >
+                        {t(opt.labelKey)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex gap-3">
+                  <div className="flex-1 relative">
+                    <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_duration_label')}</p>
+                    <button
+                      type="button"
+                      onClick={() => { setDurationMenuOpen(v => !v); setAspectMenuOpen(false) }}
+                      className="w-full flex items-center justify-between gap-2 rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[13px] text-white hover:border-white/30 transition-colors"
+                    >
+                      <span>{t(QUICKSTART_DURATIONS.find(opt => opt.value === targetDuration)?.labelKey ?? QUICKSTART_DURATIONS[0].labelKey)}</span>
+                      <svg className={`w-3 h-3 text-white/40 transition-transform ${durationMenuOpen ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" />
+                      </svg>
+                    </button>
+                    <AnimatePresence>
+                      {durationMenuOpen && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={{ duration: 0.15 }}
+                          className="relative z-20 mt-1.5 w-full rounded-lg border border-white/[0.14] bg-[#161616] shadow-[0_12px_32px_rgba(0,0,0,0.5)] overflow-hidden"
+                        >
+                          {QUICKSTART_DURATIONS.map(opt => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => { setTargetDuration(opt.value); setDurationMenuOpen(false) }}
+                              className={`w-full text-left px-3.5 py-2.5 text-[13px] transition-colors ${
+                                targetDuration === opt.value ? 'bg-[#619CD1]/15 text-white' : 'text-white/60 hover:bg-white/[0.05] hover:text-white'
+                              }`}
+                            >
+                              {t(opt.labelKey)}
+                            </button>
+                          ))}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+
+                  <div className="flex-1 relative">
+                    <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('trailer_aspect_ratio')}</p>
+                    <button
+                      type="button"
+                      onClick={() => { setAspectMenuOpen(v => !v); setDurationMenuOpen(false) }}
+                      className="w-full flex items-center justify-between gap-2 rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[13px] text-white hover:border-white/30 transition-colors"
+                    >
+                      <span className="flex items-center gap-2 text-white/70">
+                        <AspectRatioIcon ratio={aspectRatio} />
+                        <span className="text-white">{aspectRatio}</span>
+                      </span>
+                      <svg className={`w-3 h-3 text-white/40 transition-transform ${aspectMenuOpen ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" />
+                      </svg>
+                    </button>
+                    <AnimatePresence>
+                      {aspectMenuOpen && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={{ duration: 0.15 }}
+                          className="relative z-20 mt-1.5 w-full rounded-lg border border-white/[0.14] bg-[#161616] shadow-[0_12px_32px_rgba(0,0,0,0.5)] overflow-hidden"
+                        >
+                          {QUICKSTART_ASPECT_RATIOS.map(ar => (
+                            <button
+                              key={ar.value}
+                              type="button"
+                              onClick={() => { setAspectRatio(ar.value); setAspectMenuOpen(false) }}
+                              className={`w-full flex items-center gap-2.5 text-left px-3.5 py-2.5 text-[13px] transition-colors ${
+                                aspectRatio === ar.value ? 'bg-[#619CD1]/15 text-white' : 'text-white/60 hover:bg-white/[0.05] hover:text-white'
+                              }`}
+                            >
+                              <AspectRatioIcon ratio={ar.value} />
+                              {ar.value}
+                            </button>
+                          ))}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+
+                  {uploadType === 'novel' && (
+                    <div className="flex-1">
+                      <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_episode_label')}</p>
+                      <input
+                        type="number"
+                        min={2}
+                        max={50}
+                        value={episodeCountInput}
+                        onChange={(e) => {
+                          const raw = e.target.value
+                          setEpisodeCountInput(raw)
+                          const parsed = parseInt(raw, 10)
+                          if (!Number.isNaN(parsed)) setEpisodeCount(Math.max(2, Math.min(50, parsed)))
+                        }}
+                        onBlur={() => setEpisodeCountInput(String(episodeCount))}
+                        className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[13px] text-white outline-none focus:border-[#619CD1]/60"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('trailer_directing_style')}</p>
+                  <select
+                    value={selectedStyleId ?? ''}
+                    onChange={(e) => {
+                      setSelectedStyleId(e.target.value || undefined)
+                      if (e.target.value) setVisualStyleId(undefined)
+                    }}
+                    className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[13px] text-white outline-none focus:border-[#619CD1]/60"
+                  >
+                    <option value="" className="bg-[#0E0E0E]">{t('trailer_style_none')}</option>
+                    {ALL_STYLE_IDS.map(id => {
+                      const entry = getStyleEntry(id)
+                      if (!entry) return null
+                      return (
+                        <option key={id} value={id} className="bg-[#0E0E0E]">
+                          {entry.preset.displayName} / {t(entry.card.titleKey)}
+                        </option>
+                      )
+                    })}
+                  </select>
+                </div>
+
+                {visualStylePackOptions.length > 0 && (
+                  <div>
+                    <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('trailer_visual_style_pack')}</p>
+                    <VisualStylePackGrid
+                      options={visualStylePackOptions}
+                      selectedId={visualStyleId}
+                      onSelect={(id) => {
+                        setVisualStyleId(id)
+                        setSelectedStyleId(undefined)
+                      }}
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_instruction_label')} <span className="text-white/30">{t('mithril_home_optional')}</span></p>
+                  <textarea
+                    value={customInstruction}
+                    onChange={(e) => setCustomInstruction(e.target.value)}
+                    placeholder={t('mithril_home_quickstart_instruction_placeholder')}
+                    rows={2}
+                    className={`${dmSans.className} w-full resize-none rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[13px] text-white placeholder:text-white/25 outline-none focus:border-[#619CD1]/60`}
+                  />
+                </div>
+
+                {submitError && <p className={`${dmSans.className} text-[12px] text-red-400`}>{submitError}</p>}
+              </div>
+
+              <div className="px-6 pb-6 pt-1 flex items-center gap-3">
+                <button
+                  onClick={handleQuickstartSubmit}
+                  disabled={submitting}
+                  className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[14px] font-semibold transition-colors duration-150"
+                >
+                  {submitting ? t('mithril_home_quickstart_submitting') : t('mithril_home_quickstart_start')}
+                </button>
+                <button
+                  onClick={() => setQuickstartOpen(false)}
+                  disabled={submitting}
+                  className="px-5 py-3 rounded-xl border border-white/[0.14] text-white/60 hover:text-white hover:border-white/30 text-[14px] transition-colors duration-150 disabled:opacity-60"
+                >
+                  {t('mithril_home_cancel')}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ── Inline login modal: keeps the user on the homepage instead of bouncing to /mithril/login ── */}
+      <AnimatePresence>
+        {loginOpen && (
+          <motion.div
+            initial={{ opacity: 0, backdropFilter: 'blur(0px)' }}
+            animate={{ opacity: 1, backdropFilter: 'blur(8px)' }}
+            exit={{ opacity: 0, backdropFilter: 'blur(0px)', transition: { duration: 0.15 } }}
+            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 px-6"
+            onClick={() => !loginSubmitting && closeAuthModal()}
+          >
+            {/* Asymmetric open/close: rises in a beat slower than it drops out on close,
+                same feel as the reference dialog's paired (not reversed) enter/exit builds. */}
+            <motion.div
+              initial={{ opacity: 0, y: 20, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 10, scale: 0.98, transition: { duration: 0.15, ease: 'easeIn' } }}
+              transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-sm rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
+            >
+              {/* Same subtle brand-blue top glow used on the pricing/final-CTA cards elsewhere on this page. */}
+              <div
+                className="absolute inset-0 pointer-events-none"
+                style={{ background: 'radial-gradient(ellipse at 50% 0%, rgba(97,156,209,0.14) 0%, transparent 60%)' }}
+              />
+              <div className="relative z-10">
+              {registerSubmitted ? (
+                <div className="px-6 pt-8 pb-7 text-center">
+                  <div className="w-11 h-11 rounded-full bg-[#619CD1]/15 flex items-center justify-center mx-auto mb-4 text-[#619CD1]">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                      <polyline points="22 4 12 14.01 9 11.01" />
+                    </svg>
+                  </div>
+                  <h3 className={`${exo2.className} text-[17px] font-semibold text-white mb-1.5`}>{t('mithril_home_register_pending_title')}</h3>
+                  <p className={`${dmSans.className} text-[13px] text-[#8A8480] mb-6`}>{t('mithril_home_register_pending_body')}</p>
+                  <button
+                    onClick={() => switchAuthMode('login')}
+                    className="w-full py-3 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] text-white text-[14px] font-semibold transition-colors duration-150"
+                  >
+                    {t('mithril_home_login_submit')}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="px-6 pt-6 pb-5 border-b border-white/[0.08]">
+                    <h3 className={`${exo2.className} text-[18px] font-semibold text-white`}>
+                      {authMode === 'login' ? t('mithril_home_login_title') : t('mithril_home_register_title')}
+                    </h3>
+                    <p className={`${dmSans.className} text-[13px] text-[#8A8480] mt-1`}>
+                      {authMode === 'login' ? t('mithril_home_login_subtitle') : t('mithril_home_register_subtitle')}
+                    </p>
+                  </div>
+
+                  <div className="px-6 py-5 flex flex-col gap-3">
+                    {authMode === 'register' && (
+                      <input
+                        type="text"
+                        value={registerName}
+                        onChange={(e) => setRegisterName(e.target.value)}
+                        placeholder={t('mithril_home_register_name_placeholder')}
+                        className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[14px] text-white placeholder:text-white/30 outline-none focus:border-[#619CD1]/60"
+                      />
+                    )}
+                    <input
+                      type="email"
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      placeholder={t('mithril_home_login_email_placeholder')}
+                      className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[14px] text-white placeholder:text-white/30 outline-none focus:border-[#619CD1]/60"
+                    />
+                    <input
+                      type="password"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter' || loginSubmitting) return
+                        if (authMode === 'login') void handleLoginSubmit()
+                        else void handleRegisterSubmit()
+                      }}
+                      placeholder={t('mithril_home_login_password_placeholder')}
+                      className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[14px] text-white placeholder:text-white/30 outline-none focus:border-[#619CD1]/60"
+                    />
+                    {loginError && <p className={`${dmSans.className} text-[12px] text-red-400`}>{loginError}</p>}
+
+                    <p className={`${dmSans.className} text-[12px] text-white/40`}>
+                      {authMode === 'login' ? (
+                        <>
+                          {t('mithril_home_register_prompt')}{' '}
+                          <button onClick={() => switchAuthMode('register')} className="text-[#619CD1] hover:text-[#8AB6E0] font-medium transition-colors">
+                            {t('mithril_home_register_cta')}
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          {t('mithril_home_login_prompt')}{' '}
+                          <button onClick={() => switchAuthMode('login')} className="text-[#619CD1] hover:text-[#8AB6E0] font-medium transition-colors">
+                            {t('mithril_home_login_cta')}
+                          </button>
+                        </>
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="px-6 pb-6 pt-1 flex items-center gap-3">
+                    <button
+                      onClick={() => void (authMode === 'login' ? handleLoginSubmit() : handleRegisterSubmit())}
+                      disabled={loginSubmitting}
+                      className="flex-1 py-3 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[14px] font-semibold transition-colors duration-150"
+                    >
+                      {loginSubmitting
+                        ? t('mithril_home_login_submitting')
+                        : authMode === 'login' ? t('mithril_home_login_submit') : t('mithril_home_register_submit')}
+                    </button>
+                    <button
+                      onClick={closeAuthModal}
+                      disabled={loginSubmitting}
+                      className="px-5 py-3 rounded-xl border border-white/[0.14] text-white/60 hover:text-white hover:border-white/30 text-[14px] transition-colors duration-150 disabled:opacity-60"
+                    >
+                      {t('mithril_home_cancel')}
+                    </button>
+                  </div>
+                </>
+              )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* ── Features ── */}
       <section id="features" className="pt-12 pb-32 px-6 md:px-10">
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 max-w-2xl">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">What it does</p>
+            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_features_eyebrow')}</p>
             <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(20px, 2.4vw, 36px)', letterSpacing: '-0.03em' }}>
-              A complete pipeline, <em>from source to draft.</em>
+              {t('mithril_home_features_heading_1')} <span>{t('mithril_home_features_heading_2')}</span>
             </h2>
           </FadeIn>
 
@@ -419,7 +1398,7 @@ export default function HomePage() {
             {FEATURES.map((f, i) => {
               const isActive = activeFeature === i
               return (
-              <FadeIn key={f.title} delay={i * 0.1}>
+              <FadeIn key={f.titleKey} delay={i * 0.1}>
                 <button
                   type="button"
                   aria-expanded={isActive}
@@ -453,18 +1432,18 @@ export default function HomePage() {
                       {f.icon}
                     </div>
 
-                    <h3 className="text-[17px] font-semibold text-white mb-3 leading-snug">{f.title}</h3>
-                    <p className={`${dmSans.className} text-[16px] text-[#7E7B78] leading-[1.3] mb-6`}>{f.desc}</p>
+                    <h3 className="text-[17px] font-semibold text-white mb-3 leading-snug">{t(f.titleKey)}</h3>
+                    <p className={`${dmSans.className} text-[16px] text-[#7E7B78] leading-[1.3] mb-6`}>{t(f.descKey)}</p>
 
                     {/* Format pills */}
                     <div className="flex flex-wrap gap-1.5">
-                      {f.formats.map((tag) => (
+                      {f.formatKeys.map((tagKey) => (
                         <span
-                          key={tag}
+                          key={tagKey}
                           className="text-[10px] tracking-[0.15em] uppercase px-2.5 py-1 rounded-full font-medium"
                           style={{ background: `${f.accent}12`, color: f.accent }}
                         >
-                          {tag}
+                          {t(tagKey)}
                         </span>
                       ))}
                     </div>
@@ -521,7 +1500,7 @@ export default function HomePage() {
                           <span className="relative inline-flex h-1.5 w-1.5 rounded-full" style={{ background: af.accent }} />
                         </span>
                         <span className="text-[10px] tracking-[0.28em] uppercase font-medium truncate" style={{ color: af.accent }}>
-                          Preview — {af.title}
+                          {interpolate(t('mithril_home_preview_label'), { name: t(af.titleKey) })}
                         </span>
                       </div>
                       {/* Scroll controls (desktop) */}
@@ -560,7 +1539,7 @@ export default function HomePage() {
                           >
                             <Image
                               src={src}
-                              alt={`${af.title} preview ${idx + 1}`}
+                              alt={`${t(af.titleKey)} preview ${idx + 1}`}
                               fill
                               sizes="(max-width: 640px) 78vw, 440px"
                               className="object-cover transition-transform duration-[1.2s] ease-out group-hover/frame:scale-[1.04]"
@@ -587,10 +1566,10 @@ export default function HomePage() {
       <section id="how-it-works" className="py-32 px-6 md:px-10 border-t border-white/[0.06]">
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 max-w-2xl">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">The Process</p>
+            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_process_eyebrow')}</p>
             <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
-              Simple steps to<br />
-              <em>your animated story.</em>
+              {t('mithril_home_process_heading_1')}<br />
+              <span>{t('mithril_home_process_heading_2')}</span>
             </h2>
           </FadeIn>
 
@@ -614,8 +1593,8 @@ export default function HomePage() {
 
                     {/* Content */}
                     <div className="pt-1.5 pb-2">
-                      <h3 className="text-[17px] font-semibold text-white mb-2">{step.title}</h3>
-                      <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{step.desc}</p>
+                      <h3 className="text-[17px] font-semibold text-white mb-2">{t(step.titleKey)}</h3>
+                      <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{t(step.descKey)}</p>
                     </div>
                   </div>
                 </FadeIn>
@@ -639,7 +1618,7 @@ export default function HomePage() {
                     <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#619CD1]" />
                   </span>
                   <span className="text-[10px] tracking-[0.28em] uppercase font-medium text-[#619CD1]">
-                    Watch the pipeline
+                    {t('mithril_home_watch_pipeline')}
                   </span>
                 </div>
 
@@ -652,6 +1631,7 @@ export default function HomePage() {
                     loop
                     playsInline
                     preload="metadata"
+                    poster={HOW_IT_WORKS_POSTER}
                   >
                     <source src={HOW_IT_WORKS_VIDEO} type="video/mp4" />
                   </video>
@@ -666,23 +1646,23 @@ export default function HomePage() {
       <section id="for-who" className="py-32 px-6 md:px-10">
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 text-center">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">Who it&apos;s for</p>
+            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_forwho_eyebrow')}</p>
             <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
-              Built for every<br />
-              <em>kind of storyteller.</em>
+              {t('mithril_home_forwho_heading_1')}<br />
+              <span>{t('mithril_home_forwho_heading_2')}</span>
             </h2>
           </FadeIn>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {AUDIENCES.map((a, i) => (
-              <FadeIn key={a.label} delay={i * 0.1}>
+              <FadeIn key={a.labelKey} delay={i * 0.1}>
                 <div
                   className="rounded-2xl border border-white/[0.07] p-8 h-full transition-all duration-300 hover:border-white/[0.12]"
                   style={{ background: '#0F0E0E' }}
                 >
                   <span className="text-[#619CD1] text-lg mb-5 block">✦</span>
-                  <h3 className={`${exo2.className} text-[28px] font-semibold text-white mb-3`}>{a.label}</h3>
-                  <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{a.desc}</p>
+                  <h3 className={`${exo2.className} text-[28px] font-semibold text-white mb-3`}>{t(a.labelKey)}</h3>
+                  <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{t(a.descKey)}</p>
                 </div>
               </FadeIn>
             ))}
@@ -694,18 +1674,23 @@ export default function HomePage() {
       <section id="pricing" className="py-32 px-6 md:px-10 border-t border-white/[0.06]">
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 max-w-2xl">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">Pricing</p>
-            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
-              Pay by the delivery,<br />
-              <em>the month, or the year.</em>
+            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_pricing_eyebrow')}</p>
+            <h2 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white leading-tight`}>
+              {t('mithril_home_pricing_heading_1')}<br />
+              <span>{t('mithril_home_pricing_heading_2')}</span>
             </h2>
           </FadeIn>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Creator subscription — Free / Pro / Plus with a monthly/yearly toggle */}
+            <FadeIn className="md:col-span-3">
+              <CreatorPricingCards />
+            </FadeIn>
+
             {/* B2B production — two line items, priced per finished piece */}
-            <FadeIn className="md:col-span-2">
+            <FadeIn delay={0.1} className="md:col-span-3">
               <div
-                className="relative rounded-2xl border p-8 h-full overflow-hidden"
+                className="relative rounded-2xl border p-6 h-full overflow-hidden"
                 style={{ background: '#0F0E0E', borderColor: '#619CD13d' }}
               >
                 <div
@@ -714,20 +1699,20 @@ export default function HomePage() {
                 />
 
                 <div className="relative z-10">
-                  <Cadence>Per delivery</Cadence>
-                  <h3 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white mt-5 mb-2`}>
-                    Animation Production
+                  <Cadence>{t('mithril_home_cadence_delivery')}</Cadence>
+                  <h3 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white mt-4 mb-2`}>
+                    {t('mithril_home_prod_title')}
                   </h3>
-                  <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3] mb-8 max-w-md`}>
-                    We run the pipeline and hand back the finished draft. Priced per piece.
+                  <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3] mb-5 max-w-md`}>
+                    {t('mithril_home_prod_desc')}
                   </p>
 
                   <div className="border-t border-white/[0.06] divide-y divide-white/[0.06]">
                     {B2B_ITEMS.map((item) => (
-                      <div key={item.name} className="flex items-baseline justify-between gap-6 py-5">
+                      <div key={item.nameKey} className="flex items-baseline justify-between gap-6 py-3.5">
                         <div className="min-w-0">
-                          <p className="text-[15px] font-semibold text-white mb-1">{item.name}</p>
-                          <p className={`${dmSans.className} text-[14px] text-[#6A6663] leading-[1.3]`}>{item.desc}</p>
+                          <p className="text-[15px] font-semibold text-white mb-1">{t(item.nameKey)}</p>
+                          <p className={`${dmSans.className} text-[14px] text-[#6A6663] leading-[1.3]`}>{t(item.descKey)}</p>
                         </div>
                         <p
                           className={`${exo2.className} text-[24px] md:text-[30px] font-extrabold text-[#619CD1] whitespace-nowrap`}
@@ -742,29 +1727,6 @@ export default function HomePage() {
               </div>
             </FadeIn>
 
-            {/* Creator subscription */}
-            <FadeIn delay={0.1}>
-              <div
-                className="rounded-2xl border border-white/[0.07] p-8 h-full flex flex-col transition-colors duration-300 hover:border-white/[0.12]"
-                style={{ background: '#0F0E0E' }}
-              >
-                <Cadence>Per month</Cadence>
-                <h3 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white mt-5 mb-2`}>
-                  Creator
-                </h3>
-                <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>
-                  Run the studio yourself. For individual artists and authors.
-                </p>
-
-                <div className="mt-auto pt-10 flex items-baseline gap-1.5">
-                  <span className={`${exo2.className} text-[52px] font-extrabold text-white`} style={{ letterSpacing: '-0.03em' }}>
-                    $39
-                  </span>
-                  <span className={`${dmSans.className} text-[14px] text-[#6A6663]`}>/ month</span>
-                </div>
-              </div>
-            </FadeIn>
-
             {/* OEM licensing — different in kind, so a different shape */}
             <FadeIn delay={0.2} className="md:col-span-3">
               <div
@@ -772,12 +1734,12 @@ export default function HomePage() {
                 style={{ background: '#0F0E0E' }}
               >
                 <div>
-                  <Cadence>Per year</Cadence>
+                  <Cadence>{t('mithril_home_cadence_year')}</Cadence>
                   <h3 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white mt-5 mb-2`}>
-                    OEM Licensing
+                    {t('mithril_home_oem_title')}
                   </h3>
                   <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3] max-w-xl`}>
-                    License the pipeline to run inside your own studio, under your own brand.
+                    {t('mithril_home_oem_desc')}
                   </p>
                 </div>
 
@@ -785,7 +1747,7 @@ export default function HomePage() {
                   <span className={`${exo2.className} text-[40px] md:text-[48px] font-extrabold text-white`} style={{ letterSpacing: '-0.03em' }}>
                     $50,000
                   </span>
-                  <span className={`${dmSans.className} text-[14px] text-[#6A6663]`}>/ year</span>
+                  <span className={`${dmSans.className} text-[14px] text-[#6A6663]`}>{t('mithril_home_per_year')}</span>
                 </div>
               </div>
             </FadeIn>
@@ -799,20 +1761,20 @@ export default function HomePage() {
           <FadeIn>
             <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr),minmax(0,1.6fr)] gap-10 md:gap-16 items-start">
               <div>
-                <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">Contact</p>
+                <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_contact_eyebrow')}</p>
                 <h2
                   className={`${exo2.className} font-light text-white leading-tight`}
                   style={{ fontSize: 'clamp(28px, 3vw, 38px)', letterSpacing: '-0.03em' }}
                 >
-                  Reach the studio.
+                  {t('mithril_home_contact_heading')}
                 </h2>
               </div>
 
               <dl className="grid grid-cols-1 sm:grid-cols-3 gap-8">
                 {CONTACT.map((c) => (
-                  <div key={c.label}>
+                  <div key={c.labelKey}>
                     <dt className={`${cinzel.className} text-[10px] font-bold tracking-[0.28em] uppercase text-[#4A4744] mb-3`}>
-                      {c.label}
+                      {t(c.labelKey)}
                     </dt>
                     <dd className={`${dmSans.className} text-[15px] leading-[1.4]`}>
                       {c.href ? (
@@ -856,22 +1818,22 @@ export default function HomePage() {
             </div>
 
             <div className="relative z-10">
-              <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-5">Get Started Today</p>
+              <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-5">{t('mithril_home_final_cta_eyebrow')}</p>
               <h2
                 className={`${exo2.className} font-light text-white leading-tight mb-6`}
                 style={{ fontSize: 'clamp(40px, 7vw, 72px)', letterSpacing: '-0.03em' }}
               >
-                Start your<br />
-                <em>first draft.</em>
+                {t('mithril_home_final_cta_heading_1')}<br />
+                <span>{t('mithril_home_final_cta_heading_2')}</span>
               </h2>
               <p className={`${dmSans.className} text-[#6A6663] text-[16px] mb-10 max-w-sm mx-auto leading-[1.3]`}>
-                Turn your original into a structured short animation draft — faster than any traditional pre-production pipeline.
+                {t('mithril_home_final_cta_desc')}
               </p>
               <Link
                 href="/mithril"
                 className="inline-flex items-center gap-2.5 px-8 py-4 bg-[#619CD1] hover:bg-[#4A85BA] text-white rounded-xl text-[14px] font-semibold transition-all duration-200 hover:shadow-[0_0_40px_rgba(97,156,209,0.5)] hover:-translate-y-0.5"
               >
-                Get Started
+                {t('mithril_home_cta_get_started')}
                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
                 </svg>
@@ -891,11 +1853,11 @@ export default function HomePage() {
             </span>
           </div>
           <p className="text-[11px] text-[#302E2C] tracking-wide">
-            © 2026 Rivell · Web Novel Short-Form Animation Platform
+            {t('mithril_home_footer_copyright')}
           </p>
           <div className="flex items-center gap-5 text-[12px] text-[#3A3835]">
-            <Link href="/mithril" className="hover:text-[#9A9490] transition-colors">Studio</Link>
-            <Link href="/projects" className="hover:text-[#9A9490] transition-colors">Projects</Link>
+            <Link href="/mithril" className="hover:text-[#9A9490] transition-colors">{t('mithril_home_footer_studio')}</Link>
+            <Link href="/projects" className="hover:text-[#9A9490] transition-colors">{t('mithril_home_footer_projects')}</Link>
           </div>
         </div>
       </footer>

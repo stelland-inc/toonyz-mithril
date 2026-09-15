@@ -21,9 +21,9 @@ import { phrase } from "@/utils/phrases";
 import { Sparkles, StopCircle, Save, Trash2, Download } from "lucide-react";
 import ClipCard from "./ClipCard";
 import ProviderSelector from "./ProviderSelector";
-import { getProviderConstraints, getDefaultProviderId } from "./providers";
+import { getProviderConstraints, getDefaultProviderId, isValidProviderId } from "./providers";
 import type { VideoClip, VideoResultMetadata } from "./types";
-import { ASPECT_RATIOS } from "./types";
+import { ASPECT_RATIOS, isValidAspectRatio } from "./types";
 import type { AspectRatio } from "./providers/types";
 import type { Scene } from "../StoryboardGenerator/types";
 import {
@@ -62,6 +62,7 @@ export default function VideoGeneratorOrchestrator() {
     currentProjectId,
     videoApiKey,
     isLoading: isContextLoading,
+    pipelineSettings,
   } = useMithril();
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
@@ -287,9 +288,18 @@ export default function VideoGeneratorOrchestrator() {
             savedVideoClips = await getVideoClips(currentProjectId);
             if (savedVideoMeta?.aspectRatio) {
               setAspectRatio(savedVideoMeta.aspectRatio);
+            } else if (isValidAspectRatio(pipelineSettings.aspectRatio)) {
+              // No aspect ratio chosen yet at this stage — fall back to the quick-start pick.
+              setAspectRatio(pipelineSettings.aspectRatio);
             }
             if (savedVideoMeta?.providerId) {
               setSelectedProvider(savedVideoMeta.providerId);
+            } else if (
+              pipelineSettings.videoProvider &&
+              isValidProviderId(pipelineSettings.videoProvider)
+            ) {
+              // No provider chosen yet at this stage — fall back to the quick-start pick.
+              setSelectedProvider(pipelineSettings.videoProvider);
             }
           } catch {
             // Ignore errors, start fresh

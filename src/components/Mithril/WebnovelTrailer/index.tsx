@@ -1,13 +1,15 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useRouter } from "next/navigation";
+import Image from "next/image";
 import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus, Pencil, Eye, ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from "lucide-react";
-import { getProviderConstraints, getDefaultProviderId, getProviderOptions } from "../VideoGenerator/providers";
+import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus, ChevronDown, ChevronLeft, ChevronRight, Eye, Play, X, Combine } from "lucide-react";
+import { getProviderConstraints, getDefaultProviderId, getProviderOptions, isValidProviderId } from "../VideoGenerator/providers";
 import { compressBase64Image } from "../ImageToVideo/ImageToScriptWriter/utils/imageCompression";
-import { ASPECT_RATIOS } from "../VideoGenerator/types";
+import { ASPECT_RATIOS, isValidAspectRatio } from "../VideoGenerator/types";
 import type { AspectRatio } from "../VideoGenerator/providers/types";
 import {
   getWebnovelTrailerMeta,
@@ -24,6 +26,8 @@ import {
   getImageGenFrames,
   resolvePredecessorFinalClip,
   loadStoryboardPart,
+  resolveCompletedClipVideoUrl,
+  type WebnovelTrailerClipDocument,
 } from "../services/firestore";
 import { useVideoOrchestrator, type ClipUpdate } from "../VideoGenerator/useVideoOrchestrator";
 import { useAudioEmbedOrchestrator, type AudioEmbedUpdate } from "./useAudioEmbedOrchestrator";
@@ -39,6 +43,7 @@ import { getClips } from "../services/firestore/storyboard";
 import { useProject } from "@/contexts/ProjectContext";
 import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { updateProject } from "../services/firestore/projects";
+import { GUIDED_STYLES, GUIDED_STYLE_ORDER, resolveStylePrompt, type GuidedStyleId } from "../Studio/styleConfig";
 import type { WebnovelTrailerFrame, WebnovelTrailerColumnMapping } from "./types";
 import { DEFAULT_WEBNOVEL_MAPPING } from "./types";
 import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
@@ -56,6 +61,8 @@ import ClipReviewModal from "./ClipReviewModal";
 import { HookTypeBadge } from "../StoryAdaptation/components/HookTypeBadge";
 import { getStoryAdaptations } from "../services/firestore/storyAdaptation";
 import type { AdaptedScene } from "../services/firestore/types";
+import { isMockPipelineEnabled } from "../Studio/mockPipeline";
+import { MOCK_CLIPS } from "../VideoTimeline/mockClips";
 
 // ============================================================
 // Loader
@@ -93,6 +100,7 @@ interface TrailerClipCardProps {
   onUpdateDuration: (id: string, duration: string) => void;
   onUpdateVideoApi: (id: string, videoApi: string) => void;
   onSelectVariant: (id: string, variant: 'A' | 'B' | 'C' | 'D') => void;
+  onRemoveVariant: (id: string, variant: 'B' | 'C' | 'D') => void;
   onEdit: (frameId: string, variant: 'A' | 'B' | 'C' | 'D', videoUrl: string) => void;
   /** #598: every destructive action inside the card confirms before it runs. */
   requestDelete: (action: () => void, options?: ConfirmDeleteOptions) => void;
@@ -154,8 +162,10 @@ function getEffectivePromptValue(frame: WebnovelTrailerFrame, provider: string, 
 
 function getSelectedImageUrl(frame: WebnovelTrailerFrame): string | null {
   const v = frame.selectedVariant ?? 'A';
+  // B/C/D are style picks on A's shared reference image, not independent
+  // uploads — fall back to it before the legacy single-image field.
   return { A: frame.imageUrlA, B: frame.imageUrlB, C: frame.imageUrlC, D: frame.imageUrlD }[v]
-    ?? frame.imageUrl ?? null;
+    ?? frame.imageUrlA ?? frame.imageUrl ?? null;
 }
 
 function usesPerVariantVideoState(frame: WebnovelTrailerFrame): boolean {
@@ -183,6 +193,7 @@ function getVariantS3FileName(frame: WebnovelTrailerFrame, v: VariantKey): strin
   if (usesPerVariantVideoState(frame)) return variantS3FileName;
   return variantS3FileName ?? frame.s3FileName;
 }
+
 
 /**
  * #598: every save path persisted `sceneIndex: 0`, so restored clips all claimed
@@ -236,6 +247,7 @@ export function TrailerClipCard({
   onUpdateDuration,
   onUpdateVideoApi,
   onSelectVariant,
+  onRemoveVariant,
   onEdit,
   requestDelete,
   hookType,
@@ -244,10 +256,6 @@ export function TrailerClipCard({
 }: TrailerClipCardProps) {
   const { t } = useLanguage();
   const [showContext, setShowContext] = useState(false);
-  // #598: the prompt sits collapsed until clicked, then expands downward. The
-  // pencil switches the expanded panel from reading to editing.
-  const [isPromptOpen, setIsPromptOpen] = useState(false);
-  const [isPromptEditing, setIsPromptEditing] = useState(false);
   // While editing, the textarea is driven by this local draft rather than by the
   // resolved prompt — otherwise clearing the field (or deleting every line) would
   // fall back to the DirectionAnalysis text mid-edit and undo the deletion.
@@ -257,6 +265,7 @@ export function TrailerClipCard({
   // committing an untouched draft would round-trip KO->EN and rewrite the
   // canonical prompt with a paraphrase of itself.
   const [isPromptDirty, setIsPromptDirty] = useState(false);
+  const [isPromptEditing, setIsPromptEditing] = useState(false);
   const [uploadingVariant, setUploadingVariant] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
   // #598: regenerate is a dropdown once a video exists — full regeneration rebuilds
   // the clip from the prompt, partial opens the video inpaint editor for a region.
@@ -296,15 +305,15 @@ export function TrailerClipCard({
 
   const selectedVideoUrl = getVariantVideoUrl(frame, selectedVariant);
   const selectedStatus = getVariantStatus(frame, selectedVariant);
-  const canGenerate = !!((frame[`imageUrl${selectedVariant}` as keyof WebnovelTrailerFrame] as string | null) || frame.imageData) && !!promptValue.trim() && !isPromptTranslating;
+  // B/C/D fall back to A's shared reference image (see generateFrame) — they're
+  // directing-attention style picks on the same image, not independent uploads.
+  const canGenerate = !!((frame[`imageUrl${selectedVariant}` as keyof WebnovelTrailerFrame] as string | null) || frame.imageUrlA || frame.imageData) && !!promptValue.trim() && !isPromptTranslating;
   const isProcessing = selectedStatus === 'pending' || selectedStatus === 'generating' || selectedStatus === 'retrying';
   const isDone = selectedStatus === 'completed' && !!selectedVideoUrl;
   const isError = selectedStatus === 'failed';
   const currentDuration = frame.clipLength ? frame.clipLength.replace(/[^0-9.]/g, '') : '5';
 
-  const handleVariantImageUpload = (variant: 'A' | 'B' | 'C' | 'D') => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const loadVariantImageFile = (variant: 'A' | 'B' | 'C' | 'D', file: File) => {
     setUploadingVariant(variant);
     const reader = new FileReader();
     reader.onload = (evt) => {
@@ -312,7 +321,23 @@ export function TrailerClipCard({
       setUploadingVariant(null);
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleVariantImageUpload = (variant: 'A' | 'B' | 'C' | 'D') => (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    loadVariantImageFile(variant, file);
     e.target.value = '';
+  };
+
+  // Drag a reference image straight onto a variant slot instead of going
+  // through the file picker.
+  const [dragOverVariant, setDragOverVariant] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
+  const handleVariantImageDrop = (variant: 'A' | 'B' | 'C' | 'D') => (e: React.DragEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    setDragOverVariant(null);
+    const file = e.dataTransfer.files?.[0];
+    if (file && file.type.startsWith('image/')) loadVariantImageFile(variant, file);
   };
 
   // Only a clip whose panel is open needs a rendering, so registration happens
@@ -362,7 +387,6 @@ export function TrailerClipCard({
   const endPromptEdit = () => {
     commitPromptEdit();
     setPromptDraft(null);
-    setIsPromptEditing(false);
   };
 
   // Switching variant switches prompt field — drop the draft so the new one is shown.
@@ -371,6 +395,22 @@ export function TrailerClipCard({
     setIsPromptDirty(false);
     setIsPromptEditing(false);
   }, [selectedVariant]);
+
+  // Generation state for a directing-style variant — used both by the single
+  // reference-image box (A) and the add/remove chips for B/C/D below.
+  const getVariantMeta = (v: typeof VARIANT_DEFS[number]) => {
+    const status = getVariantStatus(frame, v.key);
+    const videoUrl = getVariantVideoUrl(frame, v.key);
+    const isGenerating = status === 'generating' || status === 'pending' || status === 'retrying';
+    const isDone = status === 'completed' && !!videoUrl;
+    const isFailed = status === 'failed';
+    const hasContent = isGenerating || isDone || isFailed || !!frame[v.imageKey];
+    return { status, videoUrl, isGenerating, isDone, isFailed, hasContent };
+  };
+
+  const directingVariantDefs = VARIANT_DEFS.filter((v) => v.key !== 'A');
+  const addedDirectingVariants = directingVariantDefs.filter((v) => getVariantMeta(v).hasContent);
+  const addableDirectingVariants = directingVariantDefs.filter((v) => !getVariantMeta(v).hasContent);
 
   return (
     <div className="bg-gray-900 rounded-lg border border-gray-700 overflow-hidden flex flex-col shadow-md hover:shadow-xl transition-all duration-300">
@@ -420,228 +460,11 @@ export function TrailerClipCard({
       </div>
 
       <div className="flex flex-col flex-1 p-3 gap-3">
-        {/* Section 1: Variant Image Strip — each slot has its own upload */}
-        <div className="grid grid-cols-4 gap-1.5">
-          {VARIANT_DEFS.map((v) => {
-            // #598: legacy frames carry a single start image instead of per-variant
-            // URLs. It shows in slot A so the mockup needs no separate upload box.
-            const isLegacyStartImage = v.key === 'A' && !frame.imageUrlA && !!startImageSrc;
-            const url = frame[v.imageKey] || (isLegacyStartImage ? startImageSrc : null);
-            const isSelected = (frame.selectedVariant ?? 'A') === v.key;
-            const attentionLabel = frame[v.attentionKey];
-            const isUploading = uploadingVariant === v.key;
-            const vStatus = getVariantStatus(frame, v.key);
-            const vVideoUrl = getVariantVideoUrl(frame, v.key);
-            const vGenerating = vStatus === 'generating' || vStatus === 'pending' || vStatus === 'retrying';
-            const vDone = vStatus === 'completed' && !!vVideoUrl;
-            const vFailed = vStatus === 'failed';
-            return (
-              <button
-                key={v.key}
-                onClick={() => onSelectVariant(frame.id, v.key)}
-                className={`relative rounded overflow-hidden border-2 transition-all group ${isSelected ? 'border-blue-500' : 'border-gray-700 hover:border-gray-500'}`}
-                style={{ aspectRatio: '4/3' }}
-              >
-                {isUploading ? (
-                  <div className="w-full h-full bg-gray-800 flex items-center justify-center">
-                    <span className="text-gray-500 text-[10px]">...</span>
-                  </div>
-                ) : url ? (
-                  <img src={url} alt={`${t("trailer_variant")} ${v.key}`} className="w-full h-full object-cover" />
-                ) : (
-                  <div className="w-full h-full bg-gray-800 flex items-center justify-center">
-                    <span className="text-gray-600 text-xs font-bold">{v.key}</span>
-                  </div>
-                )}
-
-                {/* Per-variant video status indicator — always visible */}
-                {(vGenerating || vDone || vFailed) && (
-                  <div className="absolute top-0.5 left-0.5 z-10 pointer-events-none">
-                    {vGenerating && <div className="w-3 h-3 rounded-full border border-[#619CD1] border-t-transparent animate-spin" />}
-                    {vDone && <div className="w-3 h-3 rounded-full bg-green-500 flex items-center justify-center"><svg className="w-2 h-2 text-white" viewBox="0 0 12 12" fill="currentColor"><path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth={1.5} fill="none" strokeLinecap="round" strokeLinejoin="round"/></svg></div>}
-                    {vFailed && <div className="w-3 h-3 rounded-full bg-red-500 flex items-center justify-center"><span className="text-white text-[8px] font-bold">!</span></div>}
-                  </div>
-                )}
-
-                {/* Corner icons: upload + generate/cancel — visible on hover */}
-                <div className="absolute top-0.5 right-0.5 flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity z-10">
-                  {/* Upload */}
-                  <label
-                    className="cursor-pointer flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-[#619CD1] rounded text-white"
-                    onClick={(e) => e.stopPropagation()}
-                    title={url ? t("trailer_replace_image") : t("trailer_upload_image")}
-                  >
-                    <input type="file" accept="image/*" className="hidden" onChange={handleVariantImageUpload(v.key)} />
-                    <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M16 8l-4-4-4 4M12 4v12" />
-                    </svg>
-                  </label>
-                  {/* Generate / Cancel */}
-                  {url && (
-                    vGenerating ? (
-                      <button
-                        onClick={(e) => { e.stopPropagation(); onCancel(frame.id, v.key); }}
-                        className="flex items-center justify-center w-4 h-4 bg-red-700/80 hover:bg-red-600 rounded text-white"
-                        title={t("trailer_cancel_generation")}
-                      >
-                        <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
-                      </button>
-                    ) : (
-                      <button
-                        onClick={(e) => { e.stopPropagation(); vDone ? onRegenerate(frame.id, v.key) : onGenerate(frame.id, v.key); }}
-                        className="flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-[#619CD1] rounded text-white"
-                        title={vDone ? t("trailer_regenerate_video") : t("trailer_generate_video")}
-                      >
-                        <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                      </button>
-                    )
-                  )}
-                  {/* Remove image */}
-                  {url && (
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        requestDelete(
-                          () => isLegacyStartImage
-                            ? onUpdateStartImage(frame.id, null)
-                            : onUpdateVariantImage(frame.id, v.key, null),
-                          { title: `${t("trailer_confirm_delete_image_prefix")}${v.key}${t("trailer_confirm_delete_image_suffix")}` }
-                        );
-                      }}
-                      className="flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-red-600 rounded text-white"
-                      title={t("trailer_remove_image")}
-                    >
-                      <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                      </svg>
-                    </button>
-                  )}
-                </div>
-
-                <div className={`absolute bottom-0 left-0 right-0 px-1 py-0.5 text-center text-[9px] font-bold truncate pointer-events-none ${isSelected ? 'bg-blue-500/80 text-white' : 'bg-black/60 text-gray-300'}`}>
-                  {attentionLabel || v.label}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Section 2: Prompt — collapsed to one row, expands downward on click (#598) */}
-        <div className="flex flex-col">
-          {/* Collapsed bar: chevron + "Video Prompt (A)" + pencil, full card width */}
-          <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-950 border border-gray-800">
-            <button
-              type="button"
-              onClick={() => setIsPromptOpen((open) => !open)}
-              aria-expanded={isPromptOpen}
-              className="flex items-center gap-2 min-w-0 flex-1 text-left"
-            >
-              {isPromptOpen
-                ? <ChevronUp className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                : <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />}
-              <span className="text-sm font-semibold text-gray-100 truncate">{promptFieldLabel}</span>
-            </button>
-            {promptSourceKo ? (
-              <TranslationBadge
-                sourceKo={promptSourceKo}
-                onKeepKorean={() => onKeepKoreanPrompt(frame.id, promptField)}
-              />
-            ) : promptRendering.isTranslated ? (
-              <PromptReadingBadge englishText={promptValue} />
-            ) : null}
-            {isPromptOpen && (
-              <button
-                type="button"
-                onClick={() => (isPromptEditing ? endPromptEdit() : beginPromptEdit())}
-                aria-pressed={isPromptEditing}
-                className={`p-1 rounded transition-colors ${isPromptEditing ? 'text-[#619CD1]' : 'text-gray-400 hover:text-gray-200'}`}
-                title={isPromptEditing ? t("trailer_done_editing") : t("trailer_edit_prompt")}
-              >
-                <Pencil className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          {/* Expanded prompt details — read by default, editable via the pencil */}
-          {isPromptOpen && (
-            <div ref={setPromptPanelNode} className="mt-2 p-3 bg-gray-950/60 border border-gray-800 rounded-lg">
-              {(frame.dialogue || frame.sfx || frame.story) && (
-                <div className="flex justify-end mb-1">
-                  <button
-                    onClick={() => setShowContext((v) => !v)}
-                    className="text-[10px] text-gray-500 hover:text-gray-300 transition-colors"
-                  >
-                    {showContext ? t("trailer_hide_context") : t("trailer_context")}
-                  </button>
-                </div>
-              )}
-              {isPromptEditing ? (
-                <textarea
-                  autoFocus
-                  className="w-full min-h-[120px] bg-gray-950 border border-gray-700 rounded p-2 text-xs text-gray-300 focus:outline-none focus:ring-0 resize-vertical"
-                  value={promptDraft ?? promptValue}
-                  onChange={(e) => {
-                    setPromptDraft(e.target.value);
-                    setIsPromptDirty(true);
-                    // Korean mode keeps the keystrokes local: the canonical
-                    // field must not hold Korean, or a Generate before the
-                    // commit would send it straight to the provider.
-                    if (!koReading) onUpdatePrompt(frame.id, promptField, e.target.value);
-                  }}
-                  disabled={promptRendering.isLoading}
-                  onBlur={() => {
-                    commitPromptEdit();
-                    // Release the draft so the textarea shows the translated
-                    // value once it lands. An empty field keeps its draft —
-                    // dropping it there would fall back to the
-                    // DirectionAnalysis text and undo the deletion.
-                    if ((promptDraft ?? promptValue).trim()) setPromptDraft(null);
-                  }}
-                  placeholder={`${promptFieldLabel}...`}
-                />
-              ) : (
-                <p
-                  className="text-xs leading-relaxed text-gray-300 whitespace-pre-wrap cursor-text"
-                  onClick={beginPromptEdit}
-                >
-                  {promptRendering.text || <span className="text-gray-600">{`${promptFieldLabel}...`}</span>}
-                </p>
-              )}
-              {promptRendering.isLoading && (
-                <p className="text-[9px] text-gray-500 mt-1">{t("prompt_translate_translating")}</p>
-              )}
-              {frame.veoPrompt && (
-                <p className="text-[9px] text-gray-600 mt-0.5 truncate">{t("trailer_fallback")}: {frame.veoPrompt.slice(0, 80)}{frame.veoPrompt.length > 80 ? '…' : ''}</p>
-              )}
-              {showContext && (
-                <div className="mt-1.5 bg-gray-950 rounded p-2 border border-gray-700 text-[10px] text-gray-500 space-y-0.5">
-                  {frame.story && <p><span className="text-gray-400 font-bold">{t("trailer_context_story")}:</span> {frame.story}</p>}
-                  {frame.dialogue && <p><span className="text-gray-400 font-bold">{t("trailer_context_dialogue")}:</span> {frame.dialogue}</p>}
-                  {frame.sfx && <p><span className="text-gray-400 font-bold">{t("trailer_context_sfx")}:</span> {frame.sfx}</p>}
-                </div>
-              )}
-            </div>
-          )}
-
-          {(() => {
-            const seedance = detectSeedanceAlert(promptValue);
-            if (!seedance) return null;
-            const seedanceLabel = seedance === 'ACTION' ? 'ACTION SCENE' : seedance === 'DANCE' ? 'DANCE SCENE' : 'TRANSFORMATION SCENE';
-            return (
-              <a
-                href="https://higgsfield.ai/ai/video"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-1 mt-1 text-[10px] text-yellow-400 hover:text-yellow-300 font-mono transition-colors"
-              >
-                ⚔ {seedanceLabel}{t("trailer_seedance_detected")}
-              </a>
-            );
-          })()}
-        </div>
-
-        {/* Section 3: Video output — shows selected variant */}
-        <div className="aspect-video w-full bg-black/20 rounded-md flex items-center justify-center relative">
+        {/* Higgsfield-style split: video canvas on the left, reference images
+            + prompt panel stacked on the right. */}
+        <div className="flex flex-col sm:flex-row gap-3">
+        {/* Section 3: Video output — shows selected variant (moved left, primary canvas) */}
+        <div className="sm:w-1/2 aspect-video w-full bg-black/20 rounded-md flex items-center justify-center relative">
           {isDone ? (
             <div className="relative w-full h-full group">
               <video src={selectedVideoUrl!} controls className="w-full h-full object-contain rounded" poster={startImageSrc || undefined} />
@@ -678,80 +501,331 @@ export function TrailerClipCard({
           )}
         </div>
 
-        {/* Action — full-width Generate A with All beside it (Figma 214:839) */}
-        <div className="flex gap-2">
-          {isProcessing ? (
-            <button
-              onClick={() => onCancel(frame.id, selectedVariant)}
-              className="flex-1 text-sm font-bold py-2 px-4 rounded-lg bg-red-700 hover:bg-red-600 text-white transition-colors"
-            >
-              {t("sora_stop")}
-            </button>
-          ) : isDone ? (
-            <div className="relative flex-1" ref={regenMenuRef}>
-              <button
-                onClick={() => setIsRegenMenuOpen((open) => !open)}
-                disabled={!canGenerate}
-                aria-haspopup="menu"
-                aria-expanded={isRegenMenuOpen}
-                className={`w-full flex items-center justify-center gap-1 text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
-                  canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
-                }`}
-              >
-                {t("imagegen_regenerate")} {selectedVariant}
-                <ChevronDown className="w-3 h-3" />
-              </button>
+        {/* Right column: reference-image strip on top, prompt panel below */}
+        <div className="sm:w-1/2 flex flex-col gap-3 min-w-0">
+        {/* Section 1: single shared reference image (A). Directing-style variants
+            (B/C/D = Action/Expression/Mood) are added/removed from the dropdown
+            and chips next to the prompt label below instead of living here as
+            fixed always-visible tiles. */}
+        <div className="w-28 shrink-0">
+          {(() => {
+            const v = VARIANT_DEFS[0];
+            const isLegacyStartImage = !frame.imageUrlA && !!startImageSrc;
+            const url = frame.imageUrlA || (isLegacyStartImage ? startImageSrc : null);
+            const isSelected = (frame.selectedVariant ?? 'A') === 'A';
+            const attentionLabel = frame.attentionDevice;
+            const isUploading = uploadingVariant === 'A';
+            const { isGenerating: vGenerating, isDone: vDone, isFailed: vFailed } = getVariantMeta(v);
 
-              {isRegenMenuOpen && (
-                <div
-                  role="menu"
-                  className="absolute left-0 bottom-full mb-1 z-20 w-56 bg-gray-800 border border-gray-600 rounded-lg shadow-xl overflow-hidden"
-                >
-                  <button
-                    role="menuitem"
-                    onClick={() => { setIsRegenMenuOpen(false); onRegenerate(frame.id, selectedVariant); }}
-                    className="w-full px-3 py-2 text-left text-[11px] font-bold text-gray-200 hover:bg-gray-700 transition-colors"
+            return (
+              <button
+                onClick={() => onSelectVariant(frame.id, 'A')}
+                onDragOver={(e) => { e.preventDefault(); setDragOverVariant('A'); }}
+                onDragLeave={() => setDragOverVariant((prev) => (prev === 'A' ? null : prev))}
+                onDrop={handleVariantImageDrop('A')}
+                className={`relative w-full rounded overflow-hidden border-2 transition-all group ${
+                  dragOverVariant === 'A' ? 'border-[#619CD1] ring-2 ring-[#619CD1]/50' : isSelected ? 'border-blue-500' : 'border-gray-700 hover:border-gray-500'
+                }`}
+                style={{ aspectRatio: '4/3' }}
+              >
+                {isUploading ? (
+                  <div className="w-full h-full bg-gray-800 flex items-center justify-center">
+                    <span className="text-gray-500 text-[10px]">...</span>
+                  </div>
+                ) : url ? (
+                  <img src={url} alt={`${t("trailer_variant")} A`} className="w-full h-full object-cover" />
+                ) : (
+                  <div className="w-full h-full bg-gray-800 flex flex-col items-center justify-center gap-0.5">
+                    <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5 text-gray-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M16 8l-4-4-4 4M12 4v12" />
+                    </svg>
+                    <span className="text-gray-600 text-xs font-bold">A</span>
+                  </div>
+                )}
+
+                {/* Per-variant video status indicator — always visible */}
+                {(vGenerating || vDone || vFailed) && (
+                  <div className="absolute top-0.5 left-0.5 z-10 pointer-events-none">
+                    {vGenerating && <div className="w-3 h-3 rounded-full border border-[#619CD1] border-t-transparent animate-spin" />}
+                    {vDone && <div className="w-3 h-3 rounded-full bg-green-500 flex items-center justify-center"><svg className="w-2 h-2 text-white" viewBox="0 0 12 12" fill="currentColor"><path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth={1.5} fill="none" strokeLinecap="round" strokeLinejoin="round"/></svg></div>}
+                    {vFailed && <div className="w-3 h-3 rounded-full bg-red-500 flex items-center justify-center"><span className="text-white text-[8px] font-bold">!</span></div>}
+                  </div>
+                )}
+
+                {/* Corner icons: upload + generate/cancel — visible on hover */}
+                <div className="absolute top-0.5 right-0.5 flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity z-10">
+                  {/* Upload */}
+                  <label
+                    className="cursor-pointer flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-[#619CD1] rounded text-white"
+                    onClick={(e) => e.stopPropagation()}
+                    title={url ? t("trailer_replace_image") : t("trailer_upload_image")}
                   >
-                    {t("imagegen_regenerate_full")}
-                    <span className="block text-[9px] font-normal text-gray-500">
-                      {t("trailer_regenerate_full_hint")}
-                    </span>
-                  </button>
-                  <button
-                    role="menuitem"
-                    onClick={() => { setIsRegenMenuOpen(false); onEdit(frame.id, selectedVariant, selectedVideoUrl!); }}
-                    className="w-full px-3 py-2 text-left text-[11px] font-bold text-blue-300 hover:bg-gray-700 transition-colors border-t border-gray-700"
-                  >
-                    {t("imagegen_regenerate_partial")}
-                    <span className="block text-[9px] font-normal text-gray-500">
-                      {t("imagegen_regenerate_partial_hint")}
-                    </span>
-                  </button>
+                    <input type="file" accept="image/*" className="hidden" onChange={handleVariantImageUpload('A')} />
+                    <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M16 8l-4-4-4 4M12 4v12" />
+                    </svg>
+                  </label>
+                  {/* Generate / Cancel */}
+                  {url && (
+                    vGenerating ? (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); onCancel(frame.id, 'A'); }}
+                        className="flex items-center justify-center w-4 h-4 bg-red-700/80 hover:bg-red-600 rounded text-white"
+                        title={t("trailer_cancel_generation")}
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+                      </button>
+                    ) : (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); vDone ? onRegenerate(frame.id, 'A') : onGenerate(frame.id, 'A'); }}
+                        className="flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-[#619CD1] rounded text-white"
+                        title={vDone ? t("trailer_regenerate_video") : t("trailer_generate_video")}
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                      </button>
+                    )
+                  )}
+                  {/* Remove image */}
+                  {url && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        requestDelete(
+                          () => isLegacyStartImage
+                            ? onUpdateStartImage(frame.id, null)
+                            : onUpdateVariantImage(frame.id, 'A', null),
+                          { title: `${t("trailer_confirm_delete_image_prefix")}A${t("trailer_confirm_delete_image_suffix")}` }
+                        );
+                      }}
+                      className="flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-red-600 rounded text-white"
+                      title={t("trailer_remove_image")}
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  )}
                 </div>
+
+                <div className={`absolute bottom-0 left-0 right-0 px-1 py-0.5 text-center text-[9px] font-bold truncate pointer-events-none ${isSelected ? 'bg-blue-500/80 text-white' : 'bg-black/60 text-gray-300'}`}>
+                  {attentionLabel || v.label}
+                </div>
+              </button>
+            );
+          })()}
+        </div>
+
+        {/* Section 2: Prompt — always visible and directly editable (Higgsfield-style side panel) */}
+        <div className="flex flex-col flex-1 min-h-0">
+          <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+            <span className="text-sm font-semibold text-gray-100 truncate">{promptFieldLabel}</span>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {promptSourceKo ? (
+                <TranslationBadge
+                  sourceKo={promptSourceKo}
+                  onKeepKorean={() => onKeepKoreanPrompt(frame.id, promptField)}
+                />
+              ) : promptRendering.isTranslated ? (
+                <PromptReadingBadge englishText={promptValue} />
+              ) : null}
+              {/* Added directing-style variants (B/C/D) — click to view, × to remove */}
+              {addedDirectingVariants.map((v) => {
+                const meta = getVariantMeta(v);
+                const isSelected = (frame.selectedVariant ?? 'A') === v.key;
+                const label = frame[v.attentionKey] || v.label;
+                return (
+                  <span
+                    key={v.key}
+                    className={`inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-[10px] font-bold border ${
+                      isSelected ? 'border-blue-500 bg-blue-500/10 text-blue-300' : 'border-gray-700 bg-gray-800 text-gray-400'
+                    }`}
+                  >
+                    <button type="button" onClick={() => onSelectVariant(frame.id, v.key)} className="flex items-center gap-1">
+                      {meta.isGenerating ? (
+                        <span className="w-2 h-2 rounded-full border border-[#619CD1] border-t-transparent animate-spin shrink-0" />
+                      ) : meta.isDone ? (
+                        <span className="w-2 h-2 rounded-full bg-green-500 shrink-0" />
+                      ) : meta.isFailed ? (
+                        <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
+                      ) : null}
+                      {label}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        requestDelete(
+                          () => onRemoveVariant(frame.id, v.key),
+                          { title: `${t("trailer_confirm_delete_image_prefix")}${label}${t("trailer_confirm_delete_image_suffix")}` }
+                        );
+                      }}
+                      className="hover:text-red-400 transition-colors"
+                      title={t("trailer_remove_image")}
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  </span>
+                );
+              })}
+
+              {/* Add another directing-style variant */}
+              {addableDirectingVariants.length > 0 && (
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const key = e.target.value as 'B' | 'C' | 'D' | '';
+                    if (!key) return;
+                    onSelectVariant(frame.id, key);
+                    onGenerate(frame.id, key);
+                  }}
+                  className="text-[10px] font-bold bg-gray-800 border border-gray-700 rounded-full px-2 py-0.5 text-gray-400 hover:border-gray-500 focus:outline-none focus:ring-1 focus:ring-[#619CD1] transition-colors"
+                >
+                  <option value="">+ {t("trailer_add_directing_style")}</option>
+                  {addableDirectingVariants.map((v) => (
+                    <option key={v.key} value={v.key}>{v.label}</option>
+                  ))}
+                </select>
+              )}
+
+              {(frame.dialogue || frame.sfx || frame.story) && (
+                <button
+                  onClick={() => setShowContext((v) => !v)}
+                  className="text-[10px] text-gray-500 hover:text-gray-300 transition-colors flex-shrink-0"
+                >
+                  {showContext ? t("trailer_hide_context") : t("trailer_context")}
+                </button>
               )}
             </div>
-          ) : (
-            <button
-              onClick={() => onGenerate(frame.id, selectedVariant)}
-              disabled={!canGenerate}
-              className={`flex-1 text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
-                canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
-              }`}
-            >
-              {`${t("sora_clip_generate")} ${selectedVariant}`}
-            </button>
-          )}
-          <button
-            onClick={() => onGenerateAllVariants(frame.id)}
-            disabled={!promptValue.trim() || isProcessing || !!isPromptTranslating}
-            title={t("trailer_generate_all_variants")}
-            className={`text-sm font-bold py-2 px-5 rounded-lg transition-colors ${
-              promptValue.trim() && !isProcessing ? 'bg-gray-700 hover:bg-gray-600 text-white' : 'bg-gray-800 text-gray-600 cursor-not-allowed'
-            }`}
-          >
-            {t("trailer_all")}
-          </button>
+          </div>
+
+          <div ref={setPromptPanelNode} className="flex flex-col flex-1 min-h-0 p-3 bg-gray-950/60 border border-gray-800 rounded-lg">
+            <textarea
+              className="w-full flex-1 min-h-[120px] bg-gray-950 border border-gray-700 rounded p-2 text-xs text-gray-300 focus:outline-none focus:ring-1 focus:ring-[#619CD1] resize-vertical"
+              value={promptDraft ?? promptRendering.text}
+              onFocus={beginPromptEdit}
+              onBlur={endPromptEdit}
+              disabled={promptRendering.isLoading}
+              onChange={(e) => {
+                setPromptDraft(e.target.value);
+                setIsPromptDirty(true);
+                // Korean mode keeps the keystrokes local: the canonical
+                // field must not hold Korean, or a Generate before the
+                // commit would send it straight to the provider.
+                if (!koReading) onUpdatePrompt(frame.id, promptField, e.target.value);
+              }}
+              placeholder={`${promptFieldLabel}...`}
+            />
+            {promptRendering.isLoading && (
+              <p className="text-[9px] text-gray-500 mt-1">{t("prompt_translate_translating")}</p>
+            )}
+            {frame.veoPrompt && (
+              <p className="text-[9px] text-gray-600 mt-0.5 truncate">{t("trailer_fallback")}: {frame.veoPrompt.slice(0, 80)}{frame.veoPrompt.length > 80 ? '…' : ''}</p>
+            )}
+            {showContext && (
+              <div className="mt-1.5 bg-gray-950 rounded p-2 border border-gray-700 text-[10px] text-gray-500 space-y-0.5">
+                {frame.story && <p><span className="text-gray-400 font-bold">{t("trailer_context_story")}:</span> {frame.story}</p>}
+                {frame.dialogue && <p><span className="text-gray-400 font-bold">{t("trailer_context_dialogue")}:</span> {frame.dialogue}</p>}
+                {frame.sfx && <p><span className="text-gray-400 font-bold">{t("trailer_context_sfx")}:</span> {frame.sfx}</p>}
+              </div>
+            )}
+
+            {/* Generate / Stop / Regenerate — lives with the prompt it acts on */}
+            <div className="mt-2">
+              {isProcessing ? (
+                <button
+                  onClick={() => onCancel(frame.id, selectedVariant)}
+                  className="w-full text-sm font-bold py-2 px-4 rounded-lg bg-red-700 hover:bg-red-600 text-white transition-colors"
+                >
+                  {t("sora_stop")}
+                </button>
+              ) : isDone ? (
+                <div className="relative" ref={regenMenuRef}>
+                  <button
+                    onClick={() => setIsRegenMenuOpen((open) => !open)}
+                    disabled={!canGenerate}
+                    aria-haspopup="menu"
+                    aria-expanded={isRegenMenuOpen}
+                    className={`w-full flex items-center justify-center gap-1 text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
+                      canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {t("imagegen_regenerate")} {selectedVariant}
+                    <ChevronDown className="w-3 h-3" />
+                  </button>
+
+                  {isRegenMenuOpen && (
+                    <div
+                      role="menu"
+                      className="absolute left-0 bottom-full mb-1 z-20 w-56 bg-gray-800 border border-gray-600 rounded-lg shadow-xl overflow-hidden"
+                    >
+                      <button
+                        role="menuitem"
+                        onClick={() => { setIsRegenMenuOpen(false); onRegenerate(frame.id, selectedVariant); }}
+                        className="w-full px-3 py-2 text-left text-[11px] font-bold text-gray-200 hover:bg-gray-700 transition-colors"
+                      >
+                        {t("imagegen_regenerate_full")}
+                        <span className="block text-[9px] font-normal text-gray-500">
+                          {t("trailer_regenerate_full_hint")}
+                        </span>
+                      </button>
+                      <button
+                        role="menuitem"
+                        onClick={() => { setIsRegenMenuOpen(false); onEdit(frame.id, selectedVariant, selectedVideoUrl!); }}
+                        className="w-full px-3 py-2 text-left text-[11px] font-bold text-blue-300 hover:bg-gray-700 transition-colors border-t border-gray-700"
+                      >
+                        {t("imagegen_regenerate_partial")}
+                        <span className="block text-[9px] font-normal text-gray-500">
+                          {t("imagegen_regenerate_partial_hint")}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <button
+                  onClick={() => onGenerate(frame.id, selectedVariant)}
+                  disabled={!canGenerate}
+                  className={`w-full text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
+                    canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
+                  }`}
+                >
+                  {`${t("sora_clip_generate")} ${selectedVariant}`}
+                </button>
+              )}
+              <button
+                onClick={() => onGenerateAllVariants(frame.id)}
+                disabled={!promptValue.trim() || isProcessing || !!isPromptTranslating}
+                title={t("trailer_generate_all_variants")}
+                className={`mt-1.5 w-full text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
+                  promptValue.trim() && !isProcessing && !isPromptTranslating ? 'bg-gray-700 hover:bg-gray-600 text-white' : 'bg-gray-800 text-gray-600 cursor-not-allowed'
+                }`}
+              >
+                {t("trailer_all")}
+              </button>
+            </div>
+          </div>
+
+          {(() => {
+            const seedance = detectSeedanceAlert(promptValue);
+            if (!seedance) return null;
+            const seedanceLabel = seedance === 'ACTION' ? 'ACTION SCENE' : seedance === 'DANCE' ? 'DANCE SCENE' : 'TRANSFORMATION SCENE';
+            return (
+              <a
+                href="https://higgsfield.ai/ai/video"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-1 mt-1 text-[10px] text-yellow-400 hover:text-yellow-300 font-mono transition-colors"
+              >
+                ⚔ {seedanceLabel}{t("trailer_seedance_detected")}
+              </a>
+            );
+          })()}
         </div>
+        </div>
+        </div>
+
       </div>
     </div>
   );
@@ -772,9 +846,11 @@ export default function WebnovelTrailer() {
     isLoading: isContextLoading,
     getGeneratedPartIndices,
     getStoryPartIndices,
+    pipelineSettings,
   } = useMithril();
   const { currentProject } = useProject();
   const { toast } = useToast();
+  const router = useRouter();
   const { save: translatePromptOnSave } = useTranslateOnSave();
   // #804: one reading layer for the whole clip grid — shared observer + batching.
   const readTranslation = usePromptReadingTranslation(currentProjectId);
@@ -792,6 +868,13 @@ export default function WebnovelTrailer() {
     setSelectedStyleId(undefined);
     if (currentProjectId) void updateProject(currentProjectId, { styleId: null });
   }, [currentProjectId]);
+
+  // ── Visual style pack (art-look reference cards, e.g. Vintage / Watercolor) ──
+  // Kept separate from `selectedStyleId` above (camera/directing-grammar preset)
+  // — the two are different concepts and resolve through different registries.
+  const [selectedVisualStyleId, setSelectedVisualStyleId] = useState<GuidedStyleId | undefined>(undefined);
+  const visualStylePackOptions = GUIDED_STYLE_ORDER.filter((id) => GUIDED_STYLES[id].thumbnail);
+
   const { t } = useLanguage();
 
   // ── Loading ──────────────────────────────────────────────
@@ -839,6 +922,9 @@ export default function WebnovelTrailer() {
   const [isGeneratingAll, setIsGeneratingAll] = useState(false);
   const [translatingFrameIds, setTranslatingFrameIds] = useState<Set<string>>(new Set());
   const [isSaving, setIsSaving] = useState(false);
+  // Save + ZIP download merged into one dropdown (#toolbar cleanup).
+  const [isSaveMenuOpen, setIsSaveMenuOpen] = useState(false);
+  const saveMenuRef = useRef<HTMLDivElement>(null);
 
   const shouldStopRef             = useRef(false);
   const isMountedRef              = useRef(true);
@@ -1364,8 +1450,22 @@ export default function WebnovelTrailer() {
 
         if (cancelled) return;
 
-        if (meta?.aspectRatio) setAspectRatio(meta.aspectRatio);
-        if (meta?.providerId) setSelectedProvider(meta.providerId);
+        if (meta?.aspectRatio) {
+          setAspectRatio(meta.aspectRatio);
+        } else if (isValidAspectRatio(pipelineSettings.aspectRatio)) {
+          // No aspect ratio chosen yet at this stage — fall back to the quick-start pick.
+          setAspectRatio(pipelineSettings.aspectRatio);
+        }
+
+        if (meta?.providerId) {
+          setSelectedProvider(meta.providerId);
+        } else if (
+          pipelineSettings.videoProvider &&
+          isValidProviderId(pipelineSettings.videoProvider)
+        ) {
+          // No provider chosen yet at this stage — fall back to the quick-start pick.
+          setSelectedProvider(pipelineSettings.videoProvider);
+        }
       } catch (err) {
         console.error('WebnovelTrailer: failed to load persisted state', err);
       } finally {
@@ -2462,9 +2562,11 @@ export default function WebnovelTrailer() {
           Math.abs(curr - parsed) < Math.abs(prev - parsed) ? curr : prev
         );
 
-        // Use the specific variant's image URL
+        // Use the specific variant's image URL, falling back to A's shared
+        // reference image — B/C/D are directing-attention style picks (Action/
+        // Expression/Mood) on the SAME image and scene, not independent uploads.
         const variantImageUrl = frame[`imageUrl${variant}` as keyof WebnovelTrailerFrame] as string | null;
-        let resolvedStartImageUrl: string | undefined = variantImageUrl || undefined;
+        let resolvedStartImageUrl: string | undefined = variantImageUrl || frame.imageUrlA || undefined;
 
         // Fallback to imageData (legacy path) if this is variant A and no specific URL
         if (!resolvedStartImageUrl && variant === 'A' && frame.imageData) {
@@ -2505,9 +2607,12 @@ export default function WebnovelTrailer() {
         const movementTokens = selectedStyleId
           ? resolveStyle(selectedStyleId, { projectFormat: aspectRatio === '9:16' ? 'portrait' : 'landscape' }).movementTokens
           : [];
-        const prompt = movementTokens.length > 0
-          ? `${movementTokens.join("; ")}. ${basePrompt}`
+        const styledBasePrompt = selectedVisualStyleId
+          ? `${resolveStylePrompt(selectedVisualStyleId)}. ${basePrompt}`
           : basePrompt;
+        const prompt = movementTokens.length > 0
+          ? `${movementTokens.join("; ")}. ${styledBasePrompt}`
+          : styledBasePrompt;
 
         // #799: resolve the line BEFORE submitting, so the worker can hand it to
         // Seedance as a reference_audio input. Sent unconditionally — the backend
@@ -2631,7 +2736,7 @@ export default function WebnovelTrailer() {
         }
       }
     },
-    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId, audioEmbedCoords, resolveDialogueAndVoice, submitEmbedJob]
+    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId, selectedVisualStyleId, audioEmbedCoords, resolveDialogueAndVoice, submitEmbedJob]
   );
 
   const regenerateFrame = useCallback(
@@ -2688,6 +2793,52 @@ export default function WebnovelTrailer() {
       pendingCancellationsRef.current.add(`${id}_${variant}`);
     }
   }, [frames, cancelJob]);
+
+  // Fully clears a directing-style variant (B/C/D) — image, video, status, and
+  // job — so it goes back to "not added" instead of just losing its thumbnail.
+  // A is the shared reference image and isn't removable this way.
+  const removeVariant = useCallback(async (id: string, variant: 'B' | 'C' | 'D') => {
+    const frame = frames.find((f) => f.id === id);
+    if (!frame) return;
+
+    const jobIdKey = `jobId${variant}` as keyof WebnovelTrailerFrame;
+    const existingJobId = frame[jobIdKey] as string | null | undefined;
+    if (existingJobId) {
+      cancelJob({ jobId: existingJobId }).catch(console.error);
+      activeJobsRef.current.delete(existingJobId);
+      variantJobMapRef.current.delete(existingJobId);
+    }
+
+    const wasSelected = (frame.selectedVariant ?? 'A') === variant;
+
+    setFrames((prev) =>
+      prev.map((f) => (f.id === id ? {
+        ...f,
+        [`imageUrl${variant}`]: null,
+        [`videoUrl${variant}`]: null,
+        [`status${variant}`]: 'idle',
+        [`jobId${variant}`]: null,
+        [`s3FileName${variant}`]: null,
+        ...(wasSelected ? { selectedVariant: 'A' as const } : {}),
+      } : f))
+    );
+
+    if (currentProjectId) {
+      const updates: Record<string, unknown> = {
+        [`imageUrl${variant}`]: null,
+        [`videoRef${variant}`]: null,
+        [`status${variant}`]: 'idle',
+        [`jobId${variant}`]: null,
+        [`s3FileName${variant}`]: null,
+      };
+      if (wasSelected) updates.selectedVariant = 'A';
+      await updateWebnovelTrailerClipStatus(
+        currentProjectId,
+        buildClipId(frame),
+        updates as Parameters<typeof updateWebnovelTrailerClipStatus>[2]
+      ).catch(console.error);
+    }
+  }, [frames, currentProjectId, cancelJob]);
 
   const generateAllVariants = useCallback(async (frameId: string) => {
     for (const variant of ['A', 'B', 'C', 'D'] as const) {
@@ -2835,6 +2986,124 @@ export default function WebnovelTrailer() {
     );
   }, [currentProjectId, requestDelete, clearPart, t, selectedPartIndex]);
 
+  // ── Final video preview (UI-only) ─────────────────────────
+  // Plays every completed clip across every part back-to-back in one <video>
+  // element, advancing on `onEnded`, so it looks and feels like a single merged
+  // trailer. There is no server-side stitching behind this — it's a client-side
+  // sequencing trick for previewing what a merged export would look like.
+  interface FinalPreviewClip { url: string; partIndex: number; sceneIndex: number; clipIndex: number }
+  const [isFinalPreviewOpen, setIsFinalPreviewOpen] = useState(false);
+  const [isLoadingFinalPreview, setIsLoadingFinalPreview] = useState(false);
+  const [finalPreviewClips, setFinalPreviewClips] = useState<FinalPreviewClip[]>([]);
+  const [finalPreviewIndex, setFinalPreviewIndex] = useState(0);
+  // True when the modal holds one real merged file (handleMergeFinalVideo) rather
+  // than several clips being sequenced client-side (handleOpenFinalPreview).
+  const [isFinalPreviewRealMerge, setIsFinalPreviewRealMerge] = useState(false);
+
+  const handleOpenFinalPreview = useCallback(async () => {
+    if (!currentProjectId) return;
+    setIsFinalPreviewOpen(true);
+    setIsLoadingFinalPreview(true);
+    setFinalPreviewClips([]);
+    setFinalPreviewIndex(0);
+    setIsFinalPreviewRealMerge(false);
+
+    try {
+      const partIndices = [...availablePartIndices].sort((a, b) => a - b);
+      const clipsByPart = await Promise.all(
+        partIndices.map((partIndex) => getWebnovelTrailerClipsByPart(currentProjectId, partIndex))
+      );
+
+      const ordered: FinalPreviewClip[] = [];
+      clipsByPart.forEach((clips, i) => {
+        const partIndex = partIndices[i];
+        [...clips]
+          .sort((a, b) => a.sceneIndex - b.sceneIndex || a.clipIndex - b.clipIndex)
+          .forEach((clip) => {
+            const url = resolveCompletedClipVideoUrl(clip);
+            if (url) ordered.push({ url, partIndex, sceneIndex: clip.sceneIndex, clipIndex: clip.clipIndex });
+          });
+      });
+
+      // UI/UX preview: with no real completed clips yet, fall back to the same
+      // sample footage the Timeline Review stage uses, so both screens are
+      // consistent when nothing's been generated. Only under the mock pipeline.
+      if (ordered.length === 0 && isMockPipelineEnabled()) {
+        MOCK_CLIPS.forEach((clip, i) => {
+          ordered.push({ url: clip.s3ClipUrl, partIndex: 0, sceneIndex: 0, clipIndex: i });
+        });
+      }
+
+      setFinalPreviewClips(ordered);
+      if (ordered.length === 0) {
+        toast({
+          title: t("sora_toast_error"),
+          description: t("trailer_preview_empty"),
+          variant: 'destructive',
+        });
+      }
+    } catch (error) {
+      console.error('Final preview load error:', error);
+      toast({
+        title: t("sora_toast_error"),
+        description: t("trailer_preview_load_failed"),
+        variant: 'destructive',
+      });
+    } finally {
+      setIsLoadingFinalPreview(false);
+    }
+  }, [currentProjectId, availablePartIndices, toast, t]);
+
+  const handleFinalPreviewEnded = useCallback(() => {
+    setFinalPreviewIndex((i) => (i + 1 < finalPreviewClips.length ? i + 1 : i));
+  }, [finalPreviewClips.length]);
+
+  const handleCloseFinalPreview = useCallback(() => {
+    setIsFinalPreviewOpen(false);
+    setFinalPreviewIndex(0);
+    setIsFinalPreviewRealMerge(false);
+  }, []);
+
+  // ── Real merge (server-side ffmpeg concat) ────────────────
+  // Unlike handleOpenFinalPreview (client-side sequential playback), this
+  // actually downloads every completed clip, concatenates them into one mp4
+  // on the server, and uploads the result — a real, if slow, merged export.
+  const [isMergingFinal, setIsMergingFinal] = useState(false);
+
+  const handleMergeFinalVideo = useCallback(async () => {
+    if (!currentProjectId) return;
+    setIsMergingFinal(true);
+
+    try {
+      const response = await fetch('/api/mithril/trailer/concat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId: currentProjectId, partIndices: availablePartIndices }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Failed to merge clips.');
+
+      // Persist so the completion screen (and a page reload/revisit) can read
+      // it back — the merge response itself is otherwise only ever transient.
+      await updateProject(currentProjectId, { finalVideoUrl: data.mergedVideoUrl });
+
+      toast({
+        title: t("sora_toast_success"),
+        description: t("trailer_merge_success"),
+      });
+      router.push(`/mithril/export?projectId=${currentProjectId}`);
+    } catch (error) {
+      console.error('Merge final video error:', error);
+      toast({
+        title: t("sora_toast_error"),
+        description: error instanceof Error ? error.message : t("trailer_merge_failed"),
+        variant: 'destructive',
+      });
+    } finally {
+      setIsMergingFinal(false);
+    }
+  }, [currentProjectId, availablePartIndices, toast, t, router]);
+
   // ── ZIP download ────────────────────────────────────────
   const [isDownloadingZip, setIsDownloadingZip] = useState(false);
 
@@ -2896,6 +3165,22 @@ export default function WebnovelTrailer() {
       setIsDownloadingZip(false);
     }
   }, [filteredFrames, toast, t]);
+
+  useEffect(() => {
+    if (!isSaveMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (!saveMenuRef.current?.contains(e.target as Node)) setIsSaveMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsSaveMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isSaveMenuOpen]);
 
   // ── Project export/import ───────────────────────────────
   const handleExportProject = useCallback(() => {
@@ -3067,6 +3352,45 @@ export default function WebnovelTrailer() {
               })}
             </select>
           </div>
+
+          {visualStylePackOptions.length > 0 && (
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">{t("trailer_visual_style_pack")}</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedVisualStyleId(undefined)}
+                  className={`flex flex-col items-center justify-center h-14 rounded-lg border text-[9px] font-bold uppercase transition-colors ${
+                    !selectedVisualStyleId
+                      ? "border-purple-400 bg-purple-500/10 text-purple-300"
+                      : "border-slate-700 bg-slate-900 text-slate-500 hover:border-slate-600"
+                  }`}
+                >
+                  {t("trailer_style_none")}
+                </button>
+                {visualStylePackOptions.map((id) => {
+                  const style = GUIDED_STYLES[id];
+                  const selected = selectedVisualStyleId === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setSelectedVisualStyleId(id)}
+                      title={style.description}
+                      className={`relative h-14 rounded-lg overflow-hidden border transition-colors ${
+                        selected ? "border-purple-400 ring-1 ring-purple-400" : "border-slate-700 hover:border-slate-600"
+                      }`}
+                    >
+                      <Image src={style.thumbnail!} alt={style.label} fill className="object-cover" unoptimized />
+                      <span className="absolute bottom-0 left-0 right-0 px-1 py-0.5 text-[8px] font-bold text-white text-center bg-black/60">
+                        {style.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div>
             <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">{t("trailer_aspect_ratio")}</label>
@@ -3464,27 +3788,72 @@ export default function WebnovelTrailer() {
                 </button>
               )}
 
+              <div className="relative" ref={saveMenuRef}>
+                <button
+                  onClick={() => setIsSaveMenuOpen((open) => !open)}
+                  disabled={isSaving || isDownloadingZip}
+                  aria-haspopup="menu"
+                  aria-expanded={isSaveMenuOpen}
+                  className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-50"
+                >
+                  {isSaving || isDownloadingZip ? (
+                    <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-900 rounded-full animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  {isSaving ? t("sora_saving") : t("sora_save")}
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </button>
+
+                {isSaveMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full mt-1 z-20 w-48 bg-gray-800 border border-gray-600 rounded-lg shadow-xl overflow-hidden"
+                  >
+                    <button
+                      role="menuitem"
+                      onClick={() => { setIsSaveMenuOpen(false); handleSave(); }}
+                      disabled={isSaving}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-left text-[13px] font-medium text-gray-200 hover:bg-gray-700 transition-colors disabled:opacity-50"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      {isSaving ? t("sora_saving") : t("sora_save")}
+                    </button>
+                    <button
+                      role="menuitem"
+                      onClick={() => { setIsSaveMenuOpen(false); handleDownloadAll(); }}
+                      disabled={isDownloadingZip || completedCount === 0}
+                      title={t("trailer_download_zip_tooltip")}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-left text-[13px] font-medium text-gray-200 hover:bg-gray-700 transition-colors border-t border-gray-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      {isDownloadingZip ? t("sora_saving") : "ZIP"}
+                    </button>
+                  </div>
+                )}
+              </div>
+
               <button
-                onClick={handleSave}
-                disabled={isSaving}
-                className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-50"
+                onClick={handleOpenFinalPreview}
+                className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors"
+                title={t("trailer_preview_final_tooltip")}
               >
-                <Save className="h-4 w-4" />
-                {isSaving ? t("sora_saving") : t("sora_save")}
+                <Play className="h-4 w-4" />
+                {t("trailer_preview_final")}
               </button>
 
               <button
-                onClick={handleDownloadAll}
-                disabled={isDownloadingZip || completedCount === 0}
+                onClick={handleMergeFinalVideo}
+                disabled={isMergingFinal}
                 className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                title={t("trailer_download_zip_tooltip")}
+                title={t("trailer_merge_final_tooltip")}
               >
-                {isDownloadingZip ? (
+                {isMergingFinal ? (
                   <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-900 rounded-full animate-spin" />
                 ) : (
-                  <Download className="h-4 w-4" />
+                  <Combine className="h-4 w-4" />
                 )}
-                ZIP
+                {t("trailer_merge_final")}
               </button>
 
               <button
@@ -3516,8 +3885,74 @@ export default function WebnovelTrailer() {
             />
           )}
 
+          {/* ── Final video preview (UI-only sequential playback, see handleOpenFinalPreview) ── */}
+          {isFinalPreviewOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4">
+              <div className="relative w-full max-w-xl">
+                <button
+                  onClick={handleCloseFinalPreview}
+                  className="absolute -top-10 right-0 text-white/60 hover:text-white transition-colors"
+                  aria-label="Close"
+                >
+                  <X className="h-6 w-6" />
+                </button>
+
+                <div className="rounded-xl border border-white/10 bg-[#0a0a0a] overflow-hidden">
+                  <div
+                    className="relative w-full bg-black flex items-center justify-center"
+                    style={{ aspectRatio: aspectRatio.replace(':', ' / ') }}
+                  >
+                    {isLoadingFinalPreview ? (
+                      <div className="w-8 h-8 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+                    ) : finalPreviewClips.length === 0 ? (
+                      <p className="text-sm text-white/50 px-6 text-center">{t("trailer_preview_empty")}</p>
+                    ) : (
+                      <video
+                        key={finalPreviewIndex}
+                        src={finalPreviewClips[finalPreviewIndex]?.url}
+                        className="w-full h-full object-contain"
+                        autoPlay
+                        onEnded={handleFinalPreviewEnded}
+                        controls
+                      />
+                    )}
+                  </div>
+
+                  {finalPreviewClips.length > 0 && (
+                    <div className="flex items-center justify-between px-4 py-3 text-xs text-white/60">
+                      {isFinalPreviewRealMerge ? (
+                        <>
+                          <span className="text-emerald-400">{t("trailer_merge_success")}</span>
+                          <a
+                            href={finalPreviewClips[0].url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[#619CD1] hover:underline"
+                          >
+                            {t("trailer_merge_open_link")}
+                          </a>
+                        </>
+                      ) : (
+                        <>
+                          <span>
+                            {t("trailer_preview_clip_label")} {finalPreviewIndex + 1} / {finalPreviewClips.length}
+                            {' · '}
+                            {t("trailer_preview_part_label")} {finalPreviewClips[finalPreviewIndex].partIndex + 1}
+                          </span>
+                          <span className="text-white/30">{t("trailer_preview_disclaimer")}</span>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Clip cards */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+          {/* One clip per row — the Higgsfield-style card (video left / prompt right)
+              needs the full row width, so a second column would cramp it. */}
+          <div className="grid grid-cols-1 gap-6">
             {/* ── Video Inpaint Modal ── */}
             {inpaintModal && (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
@@ -3569,6 +4004,7 @@ export default function WebnovelTrailer() {
                 onUpdateDuration={updateDuration}
                 onUpdateVideoApi={updateVideoApi}
                 onSelectVariant={selectVariant}
+                onRemoveVariant={removeVariant}
                 onEdit={(frameId, variant, videoUrl) => setInpaintModal({ frameId, variant, videoUrl })}
                 requestDelete={requestDelete}
                 readTranslation={readTranslation}

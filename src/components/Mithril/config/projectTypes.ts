@@ -1,4 +1,5 @@
-// UI mode: 'simple' renders the guided flow, 'expert' renders the full pipeline stepper
+// UI mode: both render the same pipeline stepper; 'simple' shows a reduced set of
+// numbered steps (see SIMPLE_MODE_TOOL_KEYS / SIMPLE_MODE_STEP_KEYS below).
 export type UiMode = 'simple' | 'expert';
 
 // Project type identifiers
@@ -36,6 +37,12 @@ export interface StageDefinition {
   descriptionKey?: string;
   component: string;     // Component name for dynamic rendering
   /**
+   * Component to render instead of `component` when uiMode is 'simple'.
+   * Lets a stage present a reduced, guided surface without forking the stage
+   * list. Unset means both modes share `component`.
+   */
+  simpleComponent?: string;
+  /**
    * Visibility of this stage in the main pipeline stepper.
    * - 'pipeline': shows as a step (default)
    * - 'tool': not shown as a step, but can still be rendered/used if navigated directly
@@ -71,8 +78,16 @@ const TEXT_TO_VIDEO_STAGES: StageDefinition[] = [
   { id: 36, key: 'direction-analysis', labelKey: 'mithril_stage_direction_analysis', component: 'DirectionAnalysis', visibility: 'tool' },
   { id: 5, key: 'prop-designer', labelKey: 'mithril_stage5_prop', component: 'PropDesigner' },
   { id: 6, key: 'bg-sheet', labelKey: 'mithril_stage5', component: 'BgSheetGenerator' },
-  { id: 7, key: 'image-gen', labelKey: 'mithril_stage6', component: 'ImageGenerator' },
+  // Simple mode shares the webnovel-trailer image generator (grid/list/kanban
+  // views) so the two guided flows present one image-gen UI; expert keeps the
+  // dedicated ImageGenerator.
+  { id: 7, key: 'image-gen', labelKey: 'mithril_stage6', component: 'ImageGenerator', simpleComponent: 'WebnovelTrailerImageGenerator' },
   { id: 8, key: 'video-gen', labelKey: 'mithril_stage7', component: 'WebnovelTrailer' },
+  // Tool-only: folded into the "video generation" step rather than getting its own
+  // numbered step - reachable via the video-gen stage's Next button (see the
+  // stage-39-aware chaining in MithrilContext's pipelineStageIds and Mithril.tsx's
+  // lastStageId). Shared with webnovel-trailer: both write to the same clip store.
+  { id: 39, key: 'timeline-review', labelKey: 'mithril_stage_timeline_review', component: 'WebnovelTrailerTimelineReview', visibility: 'tool' },
 ];
 
 // Stage configurations for Text-to-Video NSFW (mirrors TEXT_TO_VIDEO_STAGES)
@@ -91,6 +106,11 @@ const TEXT_TO_VIDEO_NSFW_STAGES: StageDefinition[] = [
   { id: 6, key: 'bg-sheet', labelKey: 'mithril_stage5', component: 'BgSheetGenerator' },
   { id: 7, key: 'image-gen', labelKey: 'mithril_stage6', component: 'NsfwImageGenerator' },
   { id: 8, key: 'video-gen', labelKey: 'mithril_stage7', component: 'WebnovelTrailer' },
+  // Tool-only: folded into the "video generation" step rather than getting its own
+  // numbered step - reachable via the video-gen stage's Next button (see the
+  // stage-39-aware chaining in MithrilContext's pipelineStageIds and Mithril.tsx's
+  // lastStageId). Shared with webnovel-trailer: both write to the same clip store.
+  { id: 39, key: 'timeline-review', labelKey: 'mithril_stage_timeline_review', component: 'WebnovelTrailerTimelineReview', visibility: 'tool' },
 ];
 
 // Stage configurations for Text-to-Video with 3D BG (replaces BgSheetGenerator with AnimeBgStudio)
@@ -193,6 +213,9 @@ const WEBNOVEL_TRAILER_STAGES: StageDefinition[] = [
   { id: 6, key: 'bg-sheet',        labelKey: 'mithril_stage5',             component: 'WebnovelTrailerBgSheetGenerator' },
   { id: 7, key: 'image-gen',       labelKey: 'mithril_stage6',             component: 'WebnovelTrailerImageGenerator' },
   { id: 8, key: 'video-gen',       labelKey: 'mithril_stage7',             component: 'WebnovelTrailer' },
+  // Tool-only: folded into the "video generation" step rather than getting its own
+  // numbered step - reachable via the video-gen stage's Next button.
+  { id: 39, key: 'timeline-review', labelKey: 'mithril_stage_timeline_review', component: 'WebnovelTrailerTimelineReview', visibility: 'tool' },
 ];
 
 // Project type configurations
@@ -378,6 +401,7 @@ const STAGE_DESCRIPTION_KEYS: Record<string, string> = {
   mithril_i2v_stage_character_designer: 'mithril_i2v_stage_character_designer_desc',
   mithril_i2v_stage_webtoon_reframe: 'mithril_i2v_stage_webtoon_reframe_desc',
   mithril_i2v_stage_webtoon_composer: 'mithril_i2v_stage_webtoon_composer_desc',
+  mithril_stage_timeline_review: 'mithril_stage_timeline_review_desc',
   mithril_v2v_stage1: 'mithril_v2v_stage1_desc',
   mithril_v2v_stage2: 'mithril_v2v_stage2_desc',
 };
@@ -387,27 +411,97 @@ export function getStageDescriptionKey(stage: StageDefinition): string | undefin
   return stage.descriptionKey ?? STAGE_DESCRIPTION_KEYS[stage.labelKey];
 }
 
+/**
+ * Stage keys that are demoted to `visibility: 'tool'` in simple mode.
+ *
+ * Simple mode is not a separate shell — it is the same stepper with fewer
+ * numbered steps. These four still *run* (the guided hooks drive them headlessly
+ * between the visible steps); they just lose their own step and stay reachable
+ * by direct navigation, exactly like any other tool-only stage.
+ *
+ * Expert mode is unaffected: the STAGE literals above remain its single source
+ * of truth, so a stage never disappears from the professional stepper.
+ */
+const SIMPLE_MODE_TOOL_KEYS: ReadonlySet<string> = new Set([
+  'story-adaptation',
+  'prop-designer',
+  'bg-sheet',
+  'storyboard',
+]);
+
+/**
+ * Stage keys that are *promoted* from tool to a numbered step in simple mode.
+ *
+ * The mirror of SIMPLE_MODE_TOOL_KEYS. Character Sheet is tool-only in the
+ * expert stepper (it is reached on demand from the character hub), but the
+ * guided flow makes it one of its four visible steps, so the user sees the
+ * cast before frames are generated.
+ */
+const SIMPLE_MODE_STEP_KEYS: ReadonlySet<string> = new Set([
+  'character-sheet',
+]);
+
+/** Default mode for every helper below — never silently narrow the expert stepper. */
+const DEFAULT_HELPER_UI_MODE: UiMode = 'expert';
+
+/**
+ * Apply the simple-mode overlay to one stage: swap in `simpleComponent` when the
+ * stage declares one, and demote the keys in SIMPLE_MODE_TOOL_KEYS to tools.
+ * In expert mode this is the identity function (same object reference).
+ */
+function resolveStageForMode(stage: StageDefinition, uiMode: UiMode): StageDefinition {
+  if (uiMode !== 'simple') return stage;
+
+  const needsDemotion = SIMPLE_MODE_TOOL_KEYS.has(stage.key) && isPipelineStage(stage);
+  const needsPromotion = SIMPLE_MODE_STEP_KEYS.has(stage.key) && !isPipelineStage(stage);
+  if (!needsDemotion && !needsPromotion && !stage.simpleComponent) return stage;
+
+  let visibility = stage.visibility;
+  if (needsDemotion) visibility = 'tool';
+  if (needsPromotion) visibility = 'pipeline';
+
+  return {
+    ...stage,
+    component: stage.simpleComponent ?? stage.component,
+    visibility,
+  };
+}
+
 export function isPipelineStage(stage: StageDefinition): boolean {
   return (stage.visibility ?? 'pipeline') === 'pipeline';
 }
 
-export function getPipelineStages(type: ProjectType): StageDefinition[] {
-  return PROJECT_TYPE_CONFIGS[type]?.stages.filter(isPipelineStage) ?? [];
+/**
+ * All stages for a project type with the mode overlay applied — including
+ * tool-only ones. Use this (not PROJECT_TYPE_CONFIGS[type].stages) anywhere the
+ * resolved `component` matters.
+ */
+export function getModeStages(type: ProjectType, uiMode: UiMode = DEFAULT_HELPER_UI_MODE): StageDefinition[] {
+  return PROJECT_TYPE_CONFIGS[type]?.stages.map(s => resolveStageForMode(s, uiMode)) ?? [];
+}
+
+export function getPipelineStages(type: ProjectType, uiMode: UiMode = DEFAULT_HELPER_UI_MODE): StageDefinition[] {
+  return getModeStages(type, uiMode).filter(isPipelineStage);
 }
 
 /**
  * Get the total number of stages for a project type
  */
-export function getTotalStages(type: ProjectType): number {
+export function getTotalStages(type: ProjectType, uiMode: UiMode = DEFAULT_HELPER_UI_MODE): number {
   // Total *pipeline* steps (what the user sees in the stepper)
-  return getPipelineStages(type).length;
+  return getPipelineStages(type, uiMode).length;
 }
 
 /**
  * Get a specific stage configuration
  */
-export function getStageConfig(type: ProjectType, stageId: number): StageDefinition | undefined {
-  return PROJECT_TYPE_CONFIGS[type]?.stages.find(s => s.id === stageId);
+export function getStageConfig(
+  type: ProjectType,
+  stageId: number,
+  uiMode: UiMode = DEFAULT_HELPER_UI_MODE,
+): StageDefinition | undefined {
+  const stage = PROJECT_TYPE_CONFIGS[type]?.stages.find(s => s.id === stageId);
+  return stage ? resolveStageForMode(stage, uiMode) : undefined;
 }
 
 /**

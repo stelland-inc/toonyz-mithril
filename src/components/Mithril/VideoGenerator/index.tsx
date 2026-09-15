@@ -11,6 +11,7 @@ import ProviderSelector from "./ProviderSelector";
 import {
   getProviderConstraints,
   getDefaultProviderId,
+  isValidProviderId,
 } from "./providers";
 import type {
   VideoClip,
@@ -18,7 +19,7 @@ import type {
   VideoSubmitResponse,
   VideoStatusResponse,
 } from "./types";
-import { ASPECT_RATIOS } from "./types";
+import { ASPECT_RATIOS, isValidAspectRatio } from "./types";
 import type { AspectRatio } from "./providers/types";
 import type { Scene } from "../StoryboardGenerator/types";
 import {
@@ -60,6 +61,7 @@ export default function VideoGenerator() {
     videoApiKey,
     isLoading: isContextLoading,
     storyboardGenerator,
+    pipelineSettings,
   } = useMithril();
   const { currentProject } = useProject();
   const { toast } = useToast();
@@ -209,9 +211,18 @@ export default function VideoGenerator() {
             savedVideoClips = await getVideoClips(currentProjectId);
             if (savedVideoMeta?.aspectRatio) {
               setAspectRatio(savedVideoMeta.aspectRatio);
+            } else if (isValidAspectRatio(pipelineSettings.aspectRatio)) {
+              // No aspect ratio chosen yet at this stage — fall back to the quick-start pick.
+              setAspectRatio(pipelineSettings.aspectRatio);
             }
             if (savedVideoMeta?.providerId) {
               setSelectedProvider(savedVideoMeta.providerId);
+            } else if (
+              pipelineSettings.videoProvider &&
+              isValidProviderId(pipelineSettings.videoProvider)
+            ) {
+              // No provider chosen yet at this stage — fall back to the quick-start pick.
+              setSelectedProvider(pipelineSettings.videoProvider);
             }
           } catch {
             // Ignore errors, start fresh

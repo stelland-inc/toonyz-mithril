@@ -40,6 +40,7 @@ import {
   deleteCustomMannequinTemplate,
   type CustomMannequinTemplate,
 } from "../services/firestore/mannequinTemplates";
+import { isMockPipelineEnabled, mockDelay, MOCK_CHARACTER_NAMES, MOCK_IMAGE_URL, MOCK_PROP_ITEMS } from "../Studio/mockPipeline";
 
 // CSV clip structure for imported data
 // CSV headers: Scene,Clip,Length,Accumulated Time,Background ID,Background Prompt,Story,
@@ -67,6 +68,24 @@ interface CsvClip {
 interface CsvScene {
   clips: CsvClip[];
 }
+
+// Curated genre list for the picker below — covers the auto-detect keywords
+// already used on CSV import (see handleCSVImport's sampleText.match(...))
+// plus the common adaptation genres, so both paths land on the same values.
+const GENRE_OPTIONS = [
+  "Modern",
+  "High Fantasy",
+  "Sci-Fi / Cyberpunk",
+  "Historical Period",
+  "School Life / Slice of Life",
+  "Romance",
+  "Action / Thriller",
+  "Horror",
+  "Mystery / Detective",
+  "Isekai",
+  "Post-Apocalyptic",
+  "Superhero",
+] as const;
 
 // CSV parser - handles quoted fields and multi-line values
 const parseCSV = (text: string): string[][] => {
@@ -176,6 +195,9 @@ export default function PropDesigner() {
   const hasRestoredFromContext = useRef(false);
   // Track which prop IDs have been pushed so we can sync it into local sessions
   const pushedPropIdsRef = useRef<Set<string>>(new Set());
+  // Lets the worker cancel an in-flight character/object detect call (Detect All).
+  const detectAbortControllerRef = useRef<AbortController | null>(null);
+  const [isHoveringDetectAll, setIsHoveringDetectAll] = useState(false);
 
   // Local state
   const [sessions, setSessions] = useState<DetectionSession[]>([]);
@@ -233,6 +255,13 @@ export default function PropDesigner() {
 
   // Derive flat props array from all sessions (for context persistence compatibility)
   const allProps = useMemo(() => sessions.flatMap(s => s.props), [sessions]);
+
+  // This stage is item/prop-only in the UI — characters have their own
+  // dedicated stage (CharacterSheetGenerator). PropDesigner still detects and
+  // stores "character" category props internally (variant base-character
+  // matching, series Character Master linking), so only the rendered list is
+  // filtered here rather than allProps itself.
+  const visibleProps = useMemo(() => allProps.filter(p => p.category === "object"), [allProps]);
 
   // Compute suggested mannequin template paths per session and prop
   const suggestedStartingImages = useMemo(() => {
@@ -457,7 +486,12 @@ export default function PropDesigner() {
     }
   }, [importedScenes]);
 
-  const generatedPartIndices = getGeneratedPartIndices();
+  // Memoized on the (stable, useCallback'd) getter itself — calling it directly
+  // in the render body would return a fresh array every render (Object.keys()
+  // always allocates), which fed into activeScenes below and re-triggered the
+  // ID-detection effect on every render, causing an infinite update loop
+  // whenever knownIds was empty (see the setDetectedIds guard there too).
+  const generatedPartIndices = useMemo(() => getGeneratedPartIndices(), [getGeneratedPartIndices]);
 
   // Load IDConverter glossary whenever the project changes
   useEffect(() => {
@@ -711,7 +745,7 @@ export default function PropDesigner() {
     }
 
     if (knownIds.size === 0) {
-      setDetectedIds([]);
+      setDetectedIds((prev) => (prev.length === 0 ? prev : []));
       return;
     }
 
@@ -1039,6 +1073,98 @@ export default function PropDesigner() {
     [characterSessionCount, objectSessionCount, syncToContext, persistPropDesignerSnapshot]
   );
 
+  // Dev-only escape hatch (see mockPipeline.ts): the "Import storyboard CSV" CTA
+  // normally requires a real CSV file, which the guided/mock preview flow never
+  // produces. When the mock flag is set, skip the file picker entirely and drop
+  // straight to a finished character session — same shape as a real CSV import
+  // (imported scene + detected IDs) followed by a completed AI detection pass.
+  const handleLoadMockCharacters = useCallback(async () => {
+    setError(null);
+    setSessions([]);
+    setCharacterSessionCount(0);
+    setObjectSessionCount(0);
+    setDetectedIds([]);
+
+    await mockDelay(400);
+
+    const [first, second] = MOCK_CHARACTER_NAMES;
+    const mockClip: CsvClip = {
+      // eslint-disable-next-line mithril/no-raw-hangul -- mock story-content fixture, not UI copy: always Korean regardless of app locale
+      story: `${first}${second}이 골목에서 마주친다.`,
+      imagePrompt: `${first}, ${second} standing in an alley, tension in the air.`,
+      imagePromptEnd: "",
+      videoPrompt: "",
+      dialogue: "",
+      dialogueEn: "",
+      backgroundId: "",
+      backgroundPrompt: "",
+      length: "5",
+      accumulatedTime: "5",
+      soraVideoPrompt: "",
+      sfx: "",
+      sfxEn: "",
+      bgm: "",
+      bgmEn: "",
+      refFileName: "",
+    };
+    setImportedScenes([{ clips: [mockClip] }]);
+    setImportVersion((prev) => prev + 1);
+    setCsvGenre("fantasy");
+    setGenre("fantasy");
+    setManualIds((prev) => {
+      const additions = MOCK_CHARACTER_NAMES.filter((name) => !prev.some((m) => m.id === name)).map(
+        (name) => ({ id: name, category: "character" as const })
+      );
+      return additions.length > 0 ? [...prev, ...additions] : prev;
+    });
+
+    const mockProps: Prop[] = MOCK_CHARACTER_NAMES.map((name) => ({
+      id: crypto.randomUUID(),
+      name,
+      category: "character" as const,
+      description: "Mock preview character — no real detection ran.",
+      // eslint-disable-next-line mithril/no-raw-hangul -- mock fixture data field, not UI copy
+      descriptionKo: "목업 미리보기 캐릭터입니다.",
+      appearingClips: ["1-1"],
+      contextPrompts: [],
+      designSheetPrompt: "",
+      designSheetImageUrl: MOCK_IMAGE_URL,
+      isGenerating: false,
+      age: "20",
+      gender: "unknown",
+      personality: "determined",
+      role: "Protagonist",
+    }));
+
+    await createSessionFromDetection(mockProps, "character");
+
+    // Also seed the "아이템" (object) tab — without this, only the Character
+    // tab gets mock data and Item stays empty when this button is the entry
+    // point (e.g. the trailer flow's "Set Up Characters" path, which never
+    // runs the guided prop/bg design step that would otherwise seed items).
+    setManualIds((prev) => {
+      const additions = MOCK_PROP_ITEMS.filter((item) => !prev.some((m) => m.id === item.name)).map(
+        (item) => ({ id: item.name, category: "object" as const })
+      );
+      return additions.length > 0 ? [...prev, ...additions] : prev;
+    });
+
+    const mockObjectProps: Prop[] = MOCK_PROP_ITEMS.map((item) => ({
+      id: crypto.randomUUID(),
+      name: item.name,
+      category: "object" as const,
+      description: item.description,
+      descriptionKo: item.description,
+      appearingClips: ["1-1"],
+      contextPrompts: [],
+      designSheetPrompt: "",
+      designSheetImageUrl: MOCK_IMAGE_URL,
+      isGenerating: false,
+    }));
+
+    await createSessionFromDetection(mockObjectProps, "object");
+  }, [createSessionFromDetection]);
+
   // Detect characters using AI
   const handleDetectCharacters = useCallback(async (selectedIds?: string[]) => {
     const characterIds = selectedIds && selectedIds.length > 0
@@ -1052,6 +1178,9 @@ export default function PropDesigner() {
 
     setIsAnalyzingCharacters(true);
     setError(null);
+
+    const controller = new AbortController();
+    detectAbortControllerRef.current = controller;
 
     try {
       // Convert IDConverter variant descriptions to a plain object for the API
@@ -1071,6 +1200,7 @@ export default function PropDesigner() {
           genre,
           customApiKey: customApiKey || undefined,
         }),
+        signal: controller.signal,
       });
 
       const data = await response.json();
@@ -1304,6 +1434,7 @@ export default function PropDesigner() {
 
       await createSessionFromDetection(newCharacters, "character");
     } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
       setError(err instanceof Error ? err.message : t("propdesigner_detect_characters_failed"));
     } finally {
       setIsAnalyzingCharacters(false);
@@ -1334,6 +1465,9 @@ export default function PropDesigner() {
     setIsAnalyzingObjects(true);
     setError(null);
 
+    const controller = new AbortController();
+    detectAbortControllerRef.current = controller;
+
     try {
       const response = await fetch("/api/generate_prop_sheet/detect", {
         method: "POST",
@@ -1345,6 +1479,7 @@ export default function PropDesigner() {
           genre,
           customApiKey: customApiKey || undefined,
         }),
+        signal: controller.signal,
       });
 
       const data = await response.json();
@@ -1398,6 +1533,7 @@ export default function PropDesigner() {
 
       await createSessionFromDetection(newObjects, "object");
     } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
       setError(err instanceof Error ? err.message : t("propdesigner_detect_objects_failed"));
     } finally {
       setIsAnalyzingObjects(false);
@@ -1422,6 +1558,13 @@ export default function PropDesigner() {
     if (hasCharacters) await handleDetectCharacters();
     if (hasObjects) await handleDetectObjects();
   }, [detectedIds, handleDetectCharacters, handleDetectObjects]);
+
+  // Lets the worker back out mid-analysis instead of being stuck waiting.
+  const handleCancelDetectAll = useCallback(() => {
+    detectAbortControllerRef.current?.abort();
+    setIsAnalyzingCharacters(false);
+    setIsAnalyzingObjects(false);
+  }, []);
 
   // Generate design sheet image for a prop via WaveSpeed backend orchestrator
   const handleGenerateImage = useCallback(
@@ -1989,16 +2132,12 @@ export default function PropDesigner() {
 
   return (
     <div className="w-full max-w-6xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex justify-between items-center">
-        <div>
-          <h2 className="text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-[#619CD1] via-teal-400 to-cyan-500">
-            {t("propdesigner_page_title")}
-          </h2>
-          <p className="text-sm text-gray-400 mt-1">
-            {t("propdesigner_page_subtitle")}
-          </p>
-        </div>
+      {/* Header — matches BgSheetGenerator's centered, plain-text header */}
+      <div className="text-center">
+        <h2 className="text-2xl font-bold mb-2">{t("propdesigner_page_title")}</h2>
+        <p className="text-gray-500 dark:text-gray-400 text-sm">
+          {t("propdesigner_page_subtitle")}
+        </p>
 
         {/* CSV import and session tools (hidden) */}
         <div className="hidden items-center gap-4">
@@ -2012,7 +2151,7 @@ export default function PropDesigner() {
               className="hidden"
             />
             <button
-              onClick={() => csvInputRef.current?.click()}
+              onClick={() => (isMockPipelineEnabled() ? void handleLoadMockCharacters() : csvInputRef.current?.click())}
               className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600 rounded text-sm font-bold transition-colors flex items-center gap-2"
             >
               <svg
@@ -2121,13 +2260,20 @@ export default function PropDesigner() {
 
               <div className="flex items-center gap-2">
                 <label className="text-xs font-bold text-gray-500 uppercase">{t("propdesigner_genre_prefix")}</label>
-                <input
-                  type="text"
+                <select
                   value={genre}
                   onChange={(e) => setGenre(e.target.value)}
                   className="bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm text-gray-300 focus:ring-1 focus:ring-teal-500 outline-none w-40"
-                  placeholder={t("propdesigner_genre_placeholder")}
-                />
+                >
+                  {/* A CSV import or auto-detect can set a value outside the preset
+                      list — surface it instead of silently discarding it. */}
+                  {!(GENRE_OPTIONS as readonly string[]).includes(genre) && genre && (
+                    <option value={genre}>{genre}</option>
+                  )}
+                  {GENRE_OPTIONS.map((g) => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
+                </select>
               </div>
             </div>
 
@@ -2226,7 +2372,7 @@ export default function PropDesigner() {
             </p>
           </div>
           <button
-            onClick={() => csvInputRef.current?.click()}
+            onClick={() => (isMockPipelineEnabled() ? void handleLoadMockCharacters() : csvInputRef.current?.click())}
             className="px-6 py-3 bg-teal-700 hover:bg-teal-600 text-white rounded-lg text-sm font-bold transition-colors inline-flex items-center gap-2"
           >
             <svg
@@ -2280,19 +2426,36 @@ export default function PropDesigner() {
           {/* Detect All */}
           <div className="flex justify-end gap-2">
             <button
-              onClick={handleDetectAll}
-              disabled={isAnalyzingCharacters || isAnalyzingObjects || detectedIds.length === 0}
-              className="px-3 py-1.5 bg-purple-700 hover:bg-purple-600 disabled:bg-gray-700 disabled:opacity-50 text-white rounded text-xs font-bold transition-colors flex items-center gap-1.5"
-              title={t("propdesigner_detect_all_hint")}
+              onClick={isAnalyzingCharacters || isAnalyzingObjects ? handleCancelDetectAll : handleDetectAll}
+              onMouseEnter={() => setIsHoveringDetectAll(true)}
+              onMouseLeave={() => setIsHoveringDetectAll(false)}
+              disabled={!(isAnalyzingCharacters || isAnalyzingObjects) && detectedIds.length === 0}
+              className={`px-3 py-1.5 disabled:bg-gray-700 disabled:opacity-50 text-white rounded text-xs font-bold transition-colors flex items-center gap-1.5 ${
+                isAnalyzingCharacters || isAnalyzingObjects
+                  ? isHoveringDetectAll
+                    ? "bg-red-700 hover:bg-red-600"
+                    : "bg-purple-700"
+                  : "bg-purple-700 hover:bg-purple-600"
+              }`}
+              title={isAnalyzingCharacters || isAnalyzingObjects ? t("propdesigner_stop_analyzing") : t("propdesigner_detect_all_hint")}
             >
               {isAnalyzingCharacters || isAnalyzingObjects ? (
-                <>
-                  <svg className="animate-spin h-3 w-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                  </svg>
-                  {t("propdesigner_analyzing")}
-                </>
+                isHoveringDetectAll ? (
+                  <>
+                    <svg xmlns="http://www.w3.org/2000/svg" className="w-3 h-3" viewBox="0 0 24 24" fill="currentColor">
+                      <rect x="6" y="6" width="12" height="12" rx="1.5" />
+                    </svg>
+                    {t("propdesigner_stop_analyzing")}
+                  </>
+                ) : (
+                  <>
+                    <svg className="animate-spin h-3 w-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                    </svg>
+                    {t("propdesigner_analyzing")}
+                  </>
+                )
               ) : (
                 <>
                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
@@ -2346,7 +2509,7 @@ export default function PropDesigner() {
           {/* Character & item sheet — inline in the page body (#732) */}
           <div className={isIdSidebarCollapsed ? "pl-12" : ""}>
           <PropListView
-            props={allProps}
+            props={visibleProps}
             genre={genre}
             styleKeyword={styleKeyword}
             projectId={currentProjectId || undefined}

@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
-import { FolderOpen, Shield, Globe, LogOut } from "lucide-react";
+import { FolderOpen, Shield, Globe, LogOut, Pencil } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useProject } from "@/contexts/ProjectContext";
@@ -31,16 +31,18 @@ import { listProjects } from "@/components/Mithril/services/firestore";
 import type { ProjectMetadata } from "@/components/Mithril/services/firestore";
 import { TYPE_CATEGORY_MAP, CATEGORY_CONFIG } from "@/components/Mithril/ProjectListPage";
 import type { TypeCategory } from "@/components/Mithril/ProjectListPage";
+import RenameProjectModal from "@/components/Mithril/RenameProjectModal";
 
 export default function MithrilHeader() {
   const { user, logout, isAuthenticated, isAdmin } = useMithrilAuth();
   const { language, dictionary, setLanguageOverride } = useLanguage();
-  const { currentProject } = useProject();
+  const { currentProject, setCurrentProject } = useProject();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [openLanguageDialog, setOpenLanguageDialog] = useState(false);
   const [projects, setProjects] = useState<ProjectMetadata[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(false);
+  const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
 
   // UI mode toggle. MithrilHeader is rendered both inside and outside
   // MithrilProvider, so we use the provider-independent localStorage bridge
@@ -81,6 +83,11 @@ export default function MithrilHeader() {
     setOpenLanguageDialog(false);
   };
 
+  function handleProjectRenamed(updated: ProjectMetadata) {
+    setCurrentProject(updated);
+    setIsRenameModalOpen(false);
+  }
+
   async function handleProjectsDropdownOpen(open: boolean) {
     if (!open || !user) return;
     setProjectsLoading(true);
@@ -97,9 +104,9 @@ export default function MithrilHeader() {
   return (
     <>
       <header className="fixed top-0 left-0 right-0 h-14 z-20
-                         bg-white dark:bg-gray-900
-                         border-b border-gray-200 dark:border-gray-800
-                         flex items-center justify-between px-4 shadow-sm">
+                         bg-black/90 backdrop-blur-xl
+                         border-b border-white/[0.08]
+                         flex items-center justify-between px-4">
         <div className="flex items-center gap-1">
           <Link href="/" className="flex items-center hover:opacity-80 transition-opacity">
             <Image
@@ -115,22 +122,22 @@ export default function MithrilHeader() {
             <DropdownMenuTrigger asChild>
               <button
                 title={phrase(dictionary, "sidebar_projects", language) || "Projects"}
-                className={`p-2 rounded-md transition-colors ${
+                className={`ml-1 p-2 rounded-lg transition-colors ${
                   pathname === '/projects' || pathname === '/'
-                    ? "text-[#619CD1]"
-                    : "text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"
+                    ? "text-[#619CD1] bg-[#619CD1]/10"
+                    : "text-white/50 hover:text-white hover:bg-white/[0.06]"
                 }`}
               >
                 <FolderOpen size={18} />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-56">
+            <DropdownMenuContent align="start" className="w-56 bg-[#141416] border-white/[0.1] text-white/80">
               <DropdownMenuItem asChild>
                 <Link href="/projects" className="cursor-pointer w-full">
                   ← All Projects
                 </Link>
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
+              <DropdownMenuSeparator className="bg-white/[0.08]" />
               {projectsLoading ? (
                 <DropdownMenuItem disabled>Loading...</DropdownMenuItem>
               ) : uniqueCategories.length === 0 ? (
@@ -146,21 +153,31 @@ export default function MithrilHeader() {
               )}
             </DropdownMenuContent>
           </DropdownMenu>
+          {currentProject?.name && pathname.startsWith('/mithril') && (
+            <button
+              onClick={() => setIsRenameModalOpen(true)}
+              title="Rename project"
+              className="group flex items-center gap-1.5 ml-1 px-2 py-1 rounded-lg text-white/70 hover:text-white hover:bg-white/[0.06] transition-colors min-w-0"
+            >
+              <span className="text-sm font-medium truncate max-w-[240px] hidden sm:block">
+                {currentProject.name}
+              </span>
+              <Pencil size={13} className="opacity-0 group-hover:opacity-60 transition-opacity flex-shrink-0 hidden sm:block" />
+            </button>
+          )}
         </div>
-        {currentProject?.name && pathname.startsWith('/mithril') && (
-          <span className="absolute left-1/2 -translate-x-1/2 text-sm font-medium text-gray-700 dark:text-gray-200 truncate max-w-[240px] hidden sm:block">
-            {currentProject.name}
-          </span>
-        )}
         <div className="flex items-center gap-1">
           {isAuthenticated && user && (
-            <span className="text-base text-gray-400 dark:text-gray-500 mr-2 hidden sm:block truncate max-w-[180px]">
-              {user.email}
-            </span>
+            <div
+              className="hidden sm:flex mr-2 w-7 h-7 rounded-full bg-[#619CD1]/20 text-[#619CD1] items-center justify-center text-xs font-bold uppercase flex-shrink-0"
+              title={user.displayName || user.email}
+            >
+              {(user.displayName || user.email || "?").charAt(0)}
+            </div>
           )}
           {isAuthenticated && (
             <label
-              className="flex items-center gap-1.5 mr-1 px-1.5 py-1 rounded-md cursor-pointer select-none text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300 transition-colors"
+              className="flex items-center gap-1.5 mr-1 px-1.5 py-1 rounded-lg cursor-pointer select-none text-white/50 hover:text-white transition-colors"
               title="Toggle Expert mode"
             >
               <span className="text-xs font-medium hidden sm:block">Expert mode</span>
@@ -174,7 +191,7 @@ export default function MithrilHeader() {
           <button
             onClick={() => setOpenLanguageDialog(true)}
             title={phrase(dictionary, "language", language) || "Language"}
-            className="p-2 rounded-md text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+            className="p-2 rounded-lg text-white/50 hover:text-white hover:bg-white/[0.06] transition-colors"
           >
             <Globe size={18} />
           </button>
@@ -182,10 +199,10 @@ export default function MithrilHeader() {
             <Link
               href="/mithril/admin"
               title={phrase(dictionary, "sidebar_admin", language) || "Admin"}
-              className={`p-2 rounded-md transition-colors ${
+              className={`p-2 rounded-lg transition-colors ${
                 pathname.startsWith('/mithril/admin')
-                  ? "text-[#619CD1]"
-                  : "text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"
+                  ? "text-[#619CD1] bg-[#619CD1]/10"
+                  : "text-white/50 hover:text-white hover:bg-white/[0.06]"
               }`}
             >
               <Shield size={18} />
@@ -195,7 +212,7 @@ export default function MithrilHeader() {
             <button
               onClick={() => logout()}
               title={phrase(dictionary, "logout", language) || "Logout"}
-              className="p-2 rounded-md text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+              className="p-2 rounded-lg text-white/50 hover:text-white hover:bg-white/[0.06] transition-colors"
             >
               <LogOut size={18} />
             </button>
@@ -222,6 +239,13 @@ export default function MithrilHeader() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <RenameProjectModal
+        open={isRenameModalOpen}
+        onOpenChange={setIsRenameModalOpen}
+        project={currentProject}
+        onProjectRenamed={handleProjectRenamed}
+      />
     </>
   );
 }

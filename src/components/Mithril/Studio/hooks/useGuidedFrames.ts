@@ -7,9 +7,11 @@ import {
   getImageGenFrames,
   updateImageGenFrame,
 } from "../../services/firestore/imageGen";
+import { updatePartClipImage } from "../../services/firestore/storyboard";
 import { getCharacters } from "../../services/firestore/characterSheet";
 import type { CharacterDocument } from "../../services/firestore/types";
 import { DEFAULT_GUIDED_ASPECT } from "../guidedConfig";
+import { isMockPipelineEnabled, mockDelay, MOCK_IMAGE_URL } from "../mockPipeline";
 import {
   subscribeToProjectImageJobs,
   getActiveProjectImageJobs,
@@ -257,6 +259,11 @@ export function useGuidedFrames(): UseGuidedFrames {
     }
 
     hydratedRef.current = true;
+    // If an earlier run of this effect already saw an empty storyboard and
+    // cleared `hydrating`, restore it now — otherwise a consumer gating on
+    // `hydrating` (e.g. QuickstartIngest's frame-generation effect) can
+    // observe the still-empty `items` in the gap before this fetch resolves.
+    setHydrating(true);
     let cancelled = false;
 
     void (async () => {
@@ -484,6 +491,30 @@ export function useGuidedFrames(): UseGuidedFrames {
       ),
     );
     setPhase("generating");
+
+    if (isMockPipelineEnabled()) {
+      await mockDelay(800);
+      try {
+        await Promise.all(
+          targets.map((item) =>
+            Promise.all([
+              updateImageGenFrame(projectId, item.frameId, { imageRef: MOCK_IMAGE_URL, status: "completed" }),
+              updatePartClipImage(projectId, 0, item.sceneIndex, item.clipIndex, MOCK_IMAGE_URL),
+            ]),
+          ),
+        );
+        setItems(
+          base.map((it) => ({ ...it, status: "completed", imageUrl: MOCK_IMAGE_URL, error: undefined })),
+        );
+        runningRef.current = false;
+        setPhase("done");
+      } catch (err) {
+        runningRef.current = false;
+        setError(err instanceof Error ? err.message : "Mock frame generation failed.");
+        setPhase("error");
+      }
+      return;
+    }
 
     const queue = [...targets];
 
