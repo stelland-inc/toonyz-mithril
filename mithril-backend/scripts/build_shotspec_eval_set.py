@@ -21,8 +21,26 @@ WP5's evaluator will compare against. Plus N frames extracted from the render.
 The adaptation half is not optional. `video_technical_qc.py:215` calls `build_shot_spec`
 with the clip alone because it only needs `duration_seconds`; that leaves `shot_type` and
 `camera_movement` unset, because both come from `select_shot_and_camera(adapted_clip,
-scene, ...)`. Those two closed enums are the entire point of the accuracy probe, so this
-script resolves the adaptation doc as well and drops any pair where they stay None.
+scene, ...)`. This script resolves the adaptation doc as well so the emitted `ShotSpec` is
+complete.
+
+WHERE THE LABEL COMES FROM — NOT THE ENUMS
+-------------------------------------------
+`ShotSpec.shot_type` / `.camera_movement` are NOT the ground truth, despite being the
+obvious candidate. They are `select_shot_and_camera`'s *instruction*: written into the
+storyboard prompt as a "Shot: close_up / static" line at `storyboard_generation.py:500`.
+The storyboard model overrides that line, and its answer — `dynamicDescription` — is what
+the video prompt is built from. Measured on the part_1 corpus, instruction and answer
+disagree on 9/9 clips for shot size and 6/9 for camera movement.
+
+Since the render follows the prose, the prose is the label. `shot_prose.parse_shot_prose`
+extracts it, reading the mandated angle of view ("ECU (12°)", ladder at
+`direction_analysis.py:339`) in preference to the written token. A pair whose prose names
+no framing and no move is dropped: it is unlabelled, and scoring it would depress every
+model's agreement identically — noise that looks like a result.
+
+The enums are still emitted under `spec`, and `enum_prose_conflict` counts the gap, so the
+#655 question — should the instruction win? — stays answerable off this same data.
 
 WHY IT RUNS HERE AND NOT ON THE GPU BOX
 ---------------------------------------
@@ -54,12 +72,12 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
 
 # Frame extraction and download are already solved in the WP6 handler, correctly (5% end
 # margins so a provider's fade-in does not dominate the sample, `-q:v 2` stills). Import
 # the private helpers rather than reimplementing: the probe must see the frames the real
 # evaluator would see, and if WP6's sampling changes the eval set should change with it.
+from app.core.shot_prose import parse_shot_prose
 from app.workers.handlers.video_technical_qc import (
     _download_video,
     _extract_frames,
@@ -257,20 +275,41 @@ async def _build_pair(job: dict, out_dir: Path, frame_count: int) -> dict | None
         job.get("origin_clip_index"),
     )
 
+    # GROUND TRUTH COMES FROM THE PROSE, NOT FROM THE ENUMS.
+    #
+    # `spec.shot_type` / `.camera_movement` are what `select_shot_and_camera` *asked* for:
+    # `storyboard_generation.py:500` writes them into the storyboard prompt as a
+    # "Shot: close_up / static" line. The storyboard model overrides that line — on the
+    # part_1 corpus it disagreed on 9/9 clips for shot size and 6/9 for movement — and its
+    # answer (`dynamicDescription`) is what becomes the video prompt. The render therefore
+    # follows the prose, so scoring a VLM against the enums would measure enum-vs-prose
+    # drift rather than whether the model can read a frame.
+    #
+    # The enums are still emitted, under `spec`, so the disagreement stays visible and the
+    # #655 question ("should the instruction win?") can be asked off this same data.
+    variant = job.get("origin_variant") or "a"
+    direction = clip.get("directionAnalysis")
+    direction = direction if isinstance(direction, dict) else {}
+    prose_text = direction.get(f"dynamicDescription{variant.upper()}")
+    prose = parse_shot_prose(prose_text)
+
+    if not prose.has_label:
+        logger.info(
+            "  %s: joined but prose names no framing or move (adaptation join: %s)",
+            job_id, join_kind,
+        )
+        return None
+
+    # Emitted for comparison only — see the note above. `spec.action` and the rest of the
+    # non-scored context fields still come from here.
     spec = build_shot_spec(
         clip,
         adapted_clip=adapted_clip,
         scene=scene,
         clip_index=clip_index,
         clip_count=clip_count,
-        variant=job.get("origin_variant") or "a",
+        variant=variant,
     )
-    # Design rule 3 in `shot_spec.py`: None means "no intent recorded". A pair with no
-    # shot grammar has nothing scorable in it, and keeping it would depress every model's
-    # agreement identically — noise that looks like a result.
-    if spec.shot_type is None and spec.camera_movement is None:
-        logger.info("  %s: joined but no shot grammar (adaptation join: %s)", job_id, join_kind)
-        return None
 
     with tempfile.TemporaryDirectory() as tmpdir:
         video_path = os.path.join(tmpdir, "clip.mp4")
@@ -300,6 +339,30 @@ async def _build_pair(job: dict, out_dir: Path, frame_count: int) -> dict | None
         "actual_duration_seconds": probe.duration_seconds,
         "frames": [f"frames/{job_id}/frame_{i:02d}.jpg" for i in range(len(frames))],
         "spec": spec.model_dump(),
+        # The scored label. `opening_shot` is the expected framing: a two-stage clip
+        # ("ECU ... then pulls out to a CU") has no single correct shot size, so the close
+        # is carried alongside rather than folded in, and a miss on a multi-stage clip can
+        # be attributed instead of argued about.
+        "prose_label": {
+            "opening_shot": prose.opening_shot,
+            "closing_shot": prose.closing_shot,
+            "camera_moves": prose.camera_moves,
+            "primary_move": prose.primary_move,
+            "is_multi_stage": prose.is_multi_stage,
+            "angles_deg": prose.angles_deg,
+            "angle_token_mismatch": prose.angle_token_mismatch,
+            "source_text": prose_text,
+        },
+        "enum_prose_conflict": {
+            "shot_type": bool(
+                prose.opening_shot and spec.shot_type and prose.opening_shot != spec.shot_type
+            ),
+            "camera_movement": bool(
+                prose.primary_move
+                and spec.camera_movement
+                and prose.primary_move != spec.camera_movement
+            ),
+        },
     }
 
 
@@ -315,11 +378,13 @@ async def run(args: argparse.Namespace) -> int:
         pair = await _build_pair(job, out_dir, args.frames)
         if pair:
             pairs.append(pair)
+            label = pair["prose_label"]
             logger.info(
-                "  %s: OK (%s / %s, %d frames)",
+                "  %s: OK (%s%s / %s, %d frames)",
                 pair["job_id"],
-                pair["spec"]["shot_type"],
-                pair["spec"]["camera_movement"],
+                label["opening_shot"],
+                f" -> {label['closing_shot']}" if label["is_multi_stage"] else "",
+                label["primary_move"],
                 len(pair["frames"]),
             )
 
@@ -330,15 +395,31 @@ async def run(args: argparse.Namespace) -> int:
     }
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
-    with_shot = sum(1 for p in pairs if p["spec"]["shot_type"])
-    with_camera = sum(1 for p in pairs if p["spec"]["camera_movement"])
+    with_shot = sum(1 for p in pairs if p["prose_label"]["opening_shot"])
+    with_camera = sum(1 for p in pairs if p["prose_label"]["primary_move"])
+    multi_stage = sum(1 for p in pairs if p["prose_label"]["is_multi_stage"])
     positional = sum(1 for p in pairs if p["adaptation_join"] == "positional")
+    shot_conflict = sum(1 for p in pairs if p["enum_prose_conflict"]["shot_type"])
+    camera_conflict = sum(1 for p in pairs if p["enum_prose_conflict"]["camera_movement"])
 
     print(f"\nwrote {out_dir / 'manifest.json'}")
     print(f"  pairs:            {len(pairs)}")
     print(f"  with shot_type:   {with_shot}")
     print(f"  with camera_move: {with_camera}")
+    print(f"  multi-stage:      {multi_stage} (opening != closing framing)")
     print(f"  positional joins: {positional} (uid joins are the trustworthy ones)")
+
+    # Not a diagnostic for this script - a standing measurement for #655. The enums are the
+    # instruction handed to the storyboard model; this is how often it overrode them.
+    if pairs:
+        print(
+            f"\n  enum-vs-prose conflict: shot_type {shot_conflict}/{len(pairs)}, "
+            f"camera_movement {camera_conflict}/{len(pairs)}"
+        )
+        print(
+            "  (the prose is the label - it is what the video prompt was built from;\n"
+            "   the enums are `select_shot_and_camera`'s instruction, kept for comparison)"
+        )
     if 0 < len(pairs) < 100:
         print(
             "\nThis set can RANK models against each other, which is what #875 needs.\n"

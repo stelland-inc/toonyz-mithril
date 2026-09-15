@@ -19,9 +19,19 @@ Run it inside the GPU image with the device overlay, same as the timing probe, a
 
 WHAT "AGREEMENT" MEANS HERE, AND WHAT IT DOES NOT
 -------------------------------------------------
-The ground truth is not a human label. `ShotSpec.shot_type` / `.camera_movement` come from
-`select_shot_and_camera`, which derives them deterministically from the adapted clip. So a
-disagreement is genuinely ambiguous between two causes:
+The ground truth is not a human label. It is parsed out of the clip's `dynamicDescription`
+prose by `shot_prose.parse_shot_prose` — the field the video prompt is actually built from,
+so it is what the render reflects.
+
+It is deliberately NOT `ShotSpec.shot_type` / `.camera_movement`. Those are
+`select_shot_and_camera`'s *instruction*, written into the storyboard prompt as a
+"Shot: close_up / static" line at `storyboard_generation.py:500`; the storyboard model
+overrides that line and its answer is what ships. On the corpus this was built against the
+two disagreed on 9/9 clips for shot size and 6/9 for movement, so scoring against the enums
+would have measured that override rather than the VLM. Both are kept in the manifest and in
+`disagreements.jsonl` so the #655 question — should the instruction win? — stays askable.
+
+A disagreement is still ambiguous between two causes:
 
     (a) the VLM misread the frames, or
     (b) the render did not follow the intent.
@@ -222,10 +232,28 @@ def _subsample(frames: list[str], count: int) -> list[str]:
 
 
 def _expected(pair: dict, field_name: str):
+    """Ground truth for one scored field, or None when the pair carries no label for it.
+
+    `shot_type` and `camera_movement` come from `prose_label`, NOT from `spec`. The `spec`
+    enums are `select_shot_and_camera`'s instruction to the storyboard model, which the
+    model overrides — 9/9 on shot size, 6/9 on movement, on the corpus this was built
+    against — and its override is what the video prompt was written from. Scoring against
+    the enums would measure that override, not the VLM. See `build_shotspec_eval_set.py`.
+
+    A two-stage clip is scored on its OPENING framing. There is no single correct answer
+    for "ECU ... then pulls out to a CU", so the close is carried in the manifest for
+    attribution and never silently credited as a second right answer.
+    """
     spec = pair["spec"]
     if field_name == "character_count":
         characters = spec.get("characters") or []
         return len(characters) if characters else None
+
+    label = pair.get("prose_label") or {}
+    if field_name == "shot_type":
+        return label.get("opening_shot")
+    if field_name == "camera_movement":
+        return label.get("primary_move")
     return spec.get(field_name)
 
 
@@ -333,6 +361,16 @@ def measure_cell(
                 # without opening Firestore. This file is the input to #870.
                 "action": pair["spec"].get("action"),
                 "static_description": pair["spec"].get("static_description"),
+                # The prose the label was parsed out of, so an adjudicator can check the
+                # parse itself rather than trusting it — and the closing framing, which is
+                # the most likely innocent explanation for a shot_type miss.
+                "label_source_text": (pair.get("prose_label") or {}).get("source_text"),
+                "closing_shot": (pair.get("prose_label") or {}).get("closing_shot"),
+                "is_multi_stage": (pair.get("prose_label") or {}).get("is_multi_stage"),
+                # What the enums asked for. A disagreement that matches this is the VLM
+                # siding with the instruction the render ignored.
+                "enum_shot_type": pair["spec"].get("shot_type"),
+                "enum_camera_movement": pair["spec"].get("camera_movement"),
             })
 
     result.seconds_per_question = (
@@ -421,9 +459,10 @@ def render_markdown(cells: list[CellResult], args, pair_count: int) -> str:
         f"- Hardware: {args.hardware}",
         f"- Greedy decode, `max_new_tokens={args.max_new_tokens}`, single pass (no voting)",
         "",
-        "**This is not an accuracy number.** Ground truth is `select_shot_and_camera`'s",
-        "deterministic intent, so a disagreement is ambiguous between a VLM misread and a",
-        "render that ignored the spec — the second being exactly what WP5 exists to catch.",
+        "**This is not an accuracy number.** Ground truth is parsed from the clip's",
+        "`dynamicDescription` prose, which is what the video prompt was built from — so a",
+        "disagreement is ambiguous between a VLM misread, a render that ignored its own",
+        "prompt (what WP5 exists to catch), and a bad parse of the prose itself.",
         "Only the model-vs-model comparison below is a claim; see `disagreements.jsonl`",
         "for the rows a human has to adjudicate before any of this becomes an FP rate.",
         "",
