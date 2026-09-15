@@ -116,6 +116,7 @@
     "lottie-react": "^2.4.0",
     "lottie-web": "^5.12.2",
     "lucide-react": "^0.446.0",
+    "mammoth": "^1.12.3",
     "marked": "^15.0.9",
     "marked-react": "^3.0.0",
     "mediainfo.js": "^0.3.4",

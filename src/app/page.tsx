@@ -580,6 +580,21 @@ export default function HomePage() {
   async function handleFileSelected(file: File | null) {
     setUploadedFile(file)
     if (!file) return
+    const isDocx =
+      file.name.toLowerCase().endsWith('.docx') ||
+      file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    if (isDocx) {
+      try {
+        const mammoth = await import('mammoth')
+        const arrayBuffer = await file.arrayBuffer()
+        const { value } = await mammoth.extractRawText({ arrayBuffer })
+        setStoryText(value)
+      } catch (err) {
+        console.error('Failed to parse .docx file:', err)
+        setSubmitError(t('mithril_home_error_docx_parse'))
+      }
+      return
+    }
     try {
       const text = await file.text()
       setStoryText(text)
@@ -665,7 +680,7 @@ export default function HomePage() {
             </div>
 
             <RainbowButton asChild size="sm" className="text-[14px] font-semibold">
-              <Link href="/mithril">{t('mithril_home_nav_sign_in')}</Link>
+              <Link href="/mithril">{isAuthenticated ? t('mithril_home_nav_go_studio') : t('mithril_home_nav_sign_in')}</Link>
             </RainbowButton>
           </div>
         </div>
@@ -1038,6 +1053,13 @@ export default function HomePage() {
                       </div>
                     </BorderBeam>
                   )}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".txt,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    onChange={(e) => { void handleFileSelected(e.target.files?.[0] ?? null); e.target.value = '' }}
+                    className="hidden"
+                  />
                 </div>
 
                 <div>

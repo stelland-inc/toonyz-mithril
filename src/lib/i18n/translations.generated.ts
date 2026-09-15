@@ -2051,6 +2051,7 @@ export const TRANSLATIONS = {
   mithril_home_nav_for_who: { ko: "이용 대상", en: "Who it's for" },
   mithril_home_nav_pricing: { ko: "가격", en: "Pricing" },
   mithril_home_nav_sign_in: { ko: "로그인", en: "Sign In" },
+  mithril_home_nav_go_studio: { ko: "스튜디오로 이동", en: "Go to Studio" },
   mithril_home_studio_badge: { ko: "스튜디오", en: "Studio" },
   mithril_home_side_novel: { ko: "웹소설 → 영상", en: "Novel to Video" },
   mithril_home_side_manga: { ko: "만화 → 영상", en: "Manga to Video" },
@@ -2254,6 +2255,8 @@ export const TRANSLATIONS = {
   export_share_generic_hint: { ko: "어디에나 붙여넣어 공유할 수 있어요.", en: "Paste this anywhere to share it." },
   export_back_to_project: { ko: "← 프로젝트로", en: "← Back to project" },
   export_title_fallback: { ko: "내보내기", en: "Export" },
+  mithril_quickstart_chat_expand: { ko: "더보기", en: "Show more" },
+  mithril_quickstart_chat_collapse: { ko: "접기", en: "Show less" },
   export_no_video_title: { ko: "아직 병합된 영상이 없어요.", en: "No merged video yet." },
   export_no_video_desc: { ko: "영상 생성 단계에서 \"실제 병합\"을 실행하거나, 타임라인에서 내보내기를 완료하면 여기에서 확인할 수 있어요.", en: "Run \"Merge (real)\" in the video generation stage, or finish exporting from the timeline, and it'll show up here." },
   export_ready_desc: { ko: "영상이 완성됐어요. 저장하거나 공유해보세요.", en: "Your video is ready. Save it or share it." },
@@ -2264,6 +2267,7 @@ export const TRANSLATIONS = {
   timeline_export_failed_desc: { ko: "영상을 내보내지 못했습니다.", en: "Couldn't export the video." },
   timeline_exporting: { ko: "내보내는 중…", en: "Exporting…" },
   timeline_export: { ko: "내보내기", en: "Export" },
+  mithril_home_error_docx_parse: { ko: ".docx 파일을 읽지 못했습니다. 다른 파일을 시도해주세요.", en: "Couldn't read the .docx file. Please try a different file." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

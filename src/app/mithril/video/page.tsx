@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { MithrilAuthGate } from "@/components/Mithril/auth";
+import { MithrilAuthGate, useMithrilAuth } from "@/components/Mithril/auth";
 import QuickstartChatBox from "@/components/Mithril/QuickstartChatBox";
 import SideNav from "@/components/Mithril/SideNav";
 import { useLanguage } from "@/contexts/LanguageContext";
 
 export default function VideoQuickstartPage() {
   const { t, language, setLanguageOverride } = useLanguage();
+  const { isAuthenticated } = useMithrilAuth();
 
   return (
     <MithrilAuthGate>
@@ -41,7 +42,7 @@ export default function VideoQuickstartPage() {
               href="/mithril"
               className="text-[15px] font-semibold px-4 py-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white transition-all duration-200 hover:shadow-[0_0_20px_rgba(97,156,209,0.4)]"
             >
-              {t("mithril_home_nav_sign_in")}
+              {isAuthenticated ? t("mithril_home_nav_go_studio") : t("mithril_home_nav_sign_in")}
             </Link>
           </div>
         </div>

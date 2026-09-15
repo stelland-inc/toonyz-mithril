@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
-import { Loader2, AlertTriangle } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import { createProject, getProject } from "@/components/Mithril/services/firestore";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -21,6 +21,7 @@ import { useGuidedPropBgDesign } from "./Studio/hooks/useGuidedPropBgDesign";
 import { useGuidedFrames } from "./Studio/hooks/useGuidedFrames";
 import { GUIDED_STYLES, GUIDED_STYLE_ORDER, type GuidedStyleId } from "./Studio/styleConfig";
 import VisualStylePackGrid from "./Studio/VisualStylePackGrid";
+import PipelineProgress from "./Studio/PipelineProgress";
 import { seedMockLaterStages } from "./Studio/seedMockLaterStages";
 import { savePipelineSettings } from "./services/firestore/pipelineSettings";
 import { updateProject } from "./services/firestore/projects";
@@ -212,6 +213,8 @@ function QuickstartChatBoxContent() {
   // Growing transcript of what the worker has typed (initial story + any
   // later feedback) — rendered above the persistent input, chat-style.
   const [sentMessages, setSentMessages] = useState<string[]>([]);
+  // Long messages (e.g. a pasted manuscript) start clamped; click toggles per-message.
+  const [expandedMessageIndices, setExpandedMessageIndices] = useState<Set<number>>(new Set());
 
   // ── Settings popup fields ──────────────────────────────────────────────
   const [genre, setGenre] = useState<typeof GENRE_OPTIONS[number]["value"] | null>(null);
@@ -574,17 +577,41 @@ function QuickstartChatBoxContent() {
           <div className="px-[22px] py-4 flex flex-col gap-3 max-h-[460px] overflow-y-auto">
             {/* Growing transcript of everything the worker has sent — initial
                 story, then any later feedback typed into the same input. */}
-            {sentMessages.map((msg, i) => (
-              <motion.div
-                key={i}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-                className="self-end max-w-[85%] rounded-xl rounded-tr-sm bg-[#619CD1]/15 px-3.5 py-2 text-[13px] text-white/90"
-              >
-                {msg}
-              </motion.div>
-            ))}
+            {sentMessages.map((msg, i) => {
+              const isLong = msg.length > 140;
+              const isExpanded = expandedMessageIndices.has(i);
+              return (
+                <motion.div
+                  key={i}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                  onClick={
+                    isLong
+                      ? () =>
+                          setExpandedMessageIndices((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(i)) next.delete(i);
+                            else next.add(i);
+                            return next;
+                          })
+                      : undefined
+                  }
+                  className={`self-end max-w-[85%] rounded-xl rounded-tr-sm bg-[#619CD1]/15 px-3.5 py-2 text-[13px] text-white/90 whitespace-pre-wrap ${
+                    isLong ? "cursor-pointer" : ""
+                  } ${isLong && !isExpanded ? "line-clamp-4" : ""}`}
+                >
+                  {msg}
+                  {isLong && (
+                    <span className="mt-1 block text-[11px] font-medium text-[#619CD1]">
+                      {isExpanded
+                        ? t("mithril_quickstart_chat_collapse")
+                        : t("mithril_quickstart_chat_expand")}
+                    </span>
+                  )}
+                </motion.div>
+              );
+            })}
 
             {errorStep ? (
               <AssistantBubble>
@@ -608,20 +635,16 @@ function QuickstartChatBoxContent() {
                     landing spot is chosen) the post-choice automation too. */}
                 {!adaptationAwaitingNext && !(showChoice && !mode) && (
                   <AssistantBubble>
-                    <div className="flex items-center gap-2">
-                      <Loader2 className="animate-spin flex-shrink-0" size={13} />
-                      <span>{statusLabel}</span>
-                    </div>
-                    {step === "ingest" && ingest.phase === "converting" && ingest.progress && ingest.progress.totalChunks > 0 && (
-                      <p className="font-mono text-[11px] text-white/40 mt-1">
-                        {ingest.progress.completedChunks} / {ingest.progress.totalChunks}
-                      </p>
-                    )}
-                    {stepIndex >= 0 && (
-                      <p className="font-mono text-[11px] text-white/30 mt-1">
-                        {stepIndex + 1} / {stepOrder.length}
-                      </p>
-                    )}
+                    <PipelineProgress
+                      steps={stepOrder.map((s) => t(STEP_LABEL_KEYS[s]))}
+                      currentIndex={Math.max(stepIndex, 0)}
+                      currentLabel={statusLabel}
+                      detail={
+                        step === "ingest" && ingest.phase === "converting" && ingest.progress && ingest.progress.totalChunks > 0
+                          ? `${ingest.progress.completedChunks} / ${ingest.progress.totalChunks}`
+                          : undefined
+                      }
+                    />
                   </AssistantBubble>
                 )}
 

@@ -9,7 +9,35 @@ import { Check } from "lucide-react";
  * spinner + "X / Y" counter with a visible list of every stage, a shimmering
  * label for the one currently running, and a live elapsed timer — the same
  * "make a long wait read as shorter" pattern as a chat agent's step trace.
+ *
+ * Row treatment (badge/ring/pill) matches the reference TaskRows component:
+ * a filled circular badge with a pop-in for done steps, an SVG arc (not a
+ * bare CSS border-spin) for the active step, and the whole list grouped in
+ * one card instead of floating loose on the page background.
  */
+
+/** A real running spinner, not a fixed decorative arc — stroke-dasharray sized
+ *  to the ring's own circumference so the gap scales correctly at any size. */
+function StepRing({ size = 16 }: { size?: number }) {
+  const stroke = 2;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  return (
+    <svg width={size} height={size} style={{ animation: "spin 1s linear infinite" }}>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth={stroke} />
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={r}
+        fill="none"
+        stroke="#619CD1"
+        strokeWidth={stroke}
+        strokeLinecap="round"
+        strokeDasharray={`${c * 0.3} ${c * 0.7}`}
+      />
+    </svg>
+  );
+}
 
 function useElapsed() {
   const [seconds, setSeconds] = useState(0);
@@ -50,6 +78,10 @@ export default function PipelineProgress({
           from { opacity: 0; transform: translateY(6px); }
           to { opacity: 1; transform: translateY(0); }
         }
+        @keyframes pipeline-badge-pop {
+          0% { opacity: 0; transform: scale(0.5); }
+          100% { opacity: 1; transform: scale(1); }
+        }
       `}</style>
 
       <div className="flex items-center justify-center gap-2 mb-4">
@@ -66,27 +98,32 @@ export default function PipelineProgress({
         <span className="font-mono text-[12px] text-white/30 tabular-nums">{elapsed}</span>
       </div>
 
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-0.5 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-2">
         {steps.map((label, i) => {
           const done = i < currentIndex;
           const active = i === currentIndex;
           return (
             <div
               key={label}
-              className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5"
+              className="flex items-center gap-2.5 rounded-lg px-2 py-2"
               style={{ animation: `pipeline-pop-in 300ms cubic-bezier(0.23,1,0.32,1) ${i * 70}ms both` }}
             >
-              <span className="flex items-center justify-center size-4 shrink-0">
+              <span className="flex items-center justify-center size-5 shrink-0">
                 {done ? (
-                  <Check size={13} strokeWidth={3} className="text-[#619CD1]" />
+                  <span
+                    className="flex items-center justify-center size-5 rounded-full bg-[#619CD1] text-white"
+                    style={{ animation: "pipeline-badge-pop 250ms cubic-bezier(0.23,1,0.32,1) both" }}
+                  >
+                    <Check size={11} strokeWidth={3.5} />
+                  </span>
                 ) : active ? (
-                  <span className="size-3 rounded-full border-[1.5px] border-white/15 border-t-[#619CD1] animate-spin" />
+                  <StepRing />
                 ) : (
-                  <span className="size-1.5 rounded-full bg-white/15" />
+                  <span className="size-4 rounded-full border-[1.5px] border-white/15" />
                 )}
               </span>
               <span
-                className={`text-[13px] leading-none ${
+                className={`text-[13px] leading-none transition-colors duration-300 ${
                   done ? "text-white/45" : active ? "text-white font-medium" : "text-white/25"
                 }`}
               >

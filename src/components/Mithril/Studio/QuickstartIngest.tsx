@@ -20,6 +20,7 @@ import { useGuidedPropBgDesign } from "./hooks/useGuidedPropBgDesign";
 import { useGuidedFrames } from "./hooks/useGuidedFrames";
 import { GUIDED_STYLE_ORDER } from "./styleConfig";
 import PipelineProgress from "./PipelineProgress";
+import AgentThinking from "./AgentThinking";
 
 /**
  * Headless bridge for the homepage / "New Project → Trailer" quick-start flow:
@@ -105,6 +106,7 @@ function QuickstartIngestContent() {
   const { currentProjectId, setCurrentStage } = useMithril();
   const { currentProject } = useProject();
   const { t } = useLanguage();
+  const router = useRouter();
 
   const ingest = useGuidedIngest();
   const adaptation = useGuidedAdaptation();
@@ -133,7 +135,6 @@ function QuickstartIngestContent() {
   const [missingStagedText, setMissingStagedText] = useState(false);
 
   const ingestStartedRef = useRef(false);
-  const textRef = useRef<{ text: string; fileName: string } | null>(null);
   const adaptationStartedRef = useRef(false);
   const designStartedRef = useRef(false);
   const storyboardStartedRef = useRef(false);
@@ -160,7 +161,6 @@ function QuickstartIngestContent() {
       setMissingStagedText(true);
       return;
     }
-    textRef.current = staged;
     ingestStartedRef.current = true;
     void ingest.run(staged.text, { fileName: staged.fileName });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -288,12 +288,18 @@ function QuickstartIngestContent() {
 
   const handleRetry = () => {
     if (errorStep === "ingest") {
-      ingest.reset();
-      ingestStartedRef.current = false;
-      if (textRef.current) {
-        ingestStartedRef.current = true;
-        void ingest.run(textRef.current.text, { fileName: textRef.current.fileName });
+      // A failure this early (upload → glossary → ID conversion → split) is
+      // usually the staged text itself, not a transient error — re-running
+      // the exact same text just fails the exact same way. Send the worker
+      // back to re-enter the manuscript instead of blind-resubmitting it.
+      if (currentProjectId) {
+        try {
+          sessionStorage.removeItem(`mithril_quickstart_text_${currentProjectId}`);
+        } catch {
+          // Non-fatal — the stale entry just lingers until overwritten.
+        }
       }
+      router.push("/");
       return;
     }
     if (errorStep === "adaptation") {
@@ -575,32 +581,10 @@ function QuickstartIngestContent() {
             )}
           </div>
         ) : step === "adaptation" ? (
-          <div className="w-full text-left">
-            <style>{`
-              @keyframes qc-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
-            `}</style>
-            <div className="rounded-2xl border border-white/[0.14] bg-[#0E0E0E]/90 backdrop-blur-xl overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.55)]">
-              <div className="flex items-center gap-2.5 px-5 py-3.5">
-                <div className="w-6 h-6 rounded-full bg-[#619CD1]/15 flex items-center justify-center flex-shrink-0 overflow-hidden">
-                  <ThinkingOrb state="working" size={20} theme="dark" />
-                </div>
-                <span className="text-[14px] font-semibold text-white">Mithril</span>
-              </div>
-              <div className="px-5 pb-4">
-                <span
-                  className="text-[13px] font-medium bg-clip-text text-transparent"
-                  style={{
-                    backgroundImage: "linear-gradient(90deg, rgba(255,255,255,0.35) 35%, rgba(255,255,255,1) 50%, rgba(255,255,255,0.35) 65%)",
-                    backgroundSize: "200% 100%",
-                    animation: "qc-shimmer 1.6s linear infinite",
-                  }}
-                >
-                  {t(STEP_LABEL_KEYS.adaptation)}
-                </span>
-              </div>
-            </div>
-            <p className="text-[13px] text-white/40 mt-3 text-center">{t("mithril_quickstart_footer_wait")}</p>
-          </div>
+          <AgentThinking
+            label={t(STEP_LABEL_KEYS.adaptation)}
+            description={t("mithril_quickstart_footer_wait")}
+          />
         ) : (
           <>
             <PipelineProgress
