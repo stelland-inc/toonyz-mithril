@@ -19,12 +19,15 @@ sample across gates and across re-runs.
 present. `identity` (#871, WP4) is the first real evaluator: it is "light" residency
 (small face-embedding model, not the 32B VLM checkpoint) and its own inference is not
 runnable in this repo yet (`local_embeddings.py` fails open until #875 picks a model) —
-its dispatch/pairing/verdict logic is real and tested today regardless. Further
-evaluators (WP5's VLM intent check, WP7's revision check, ...) register themselves here
-the same way; this module must not grow evaluator logic of its own beyond dispatch.
+its dispatch/pairing/verdict logic is real and tested today regardless. `intent` (WP5) is
+the VLM output-vs-intent check: "vlm" residency, and the only evaluator that actually
+needs the 32B checkpoint. Further evaluators (WP7's revision check, ...) register
+themselves here the same way; this module must not grow evaluator logic of its own beyond
+dispatch.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Awaitable, Callable
@@ -53,6 +56,10 @@ async def _noop_evaluator(payload: dict) -> dict:
 # forbids any evaluator blocking authority until its FP rate is measured on real
 # hardware; until then this only decides what a warn-only verdict says.
 IDENTITY_CONTINUITY_THRESHOLD = 0.68
+
+# Frames handed to the VLM per clip. 16 is what the #875 eval set is built at, so a
+# verdict in production sees the same clip coverage the model was ranked under.
+DEFAULT_INTENT_FRAMES = 16
 
 
 async def _identity_evaluator(payload: dict) -> dict:
@@ -122,9 +129,112 @@ async def _identity_evaluator(payload: dict) -> dict:
     }
 
 
+async def _intent_evaluator(payload: dict) -> dict:
+    """WP5: does the rendered clip show what the clip was generated to show?
+
+    Expects `payload = {"video_url": str, "prose_label": {...}, "characters": [...],
+    "frame_count": int?}`. `prose_label` is `shot_prose.parse_shot_prose` output, carried
+    by the chaining site — NOT a ShotSpec.
+
+    That distinction is the whole evaluator. `ShotSpec.shot_type` / `.camera_movement` are
+    `select_shot_and_camera`'s instruction to the storyboard model, written into the
+    storyboard prompt at `storyboard_generation.py:500`; the model overrides it and its
+    answer (`dynamicDescription`) is what the video prompt is built from. Measured over 50
+    clips in 4 projects, instruction and answer disagree on ~80% of clips for shot size and
+    ~90% for camera movement. An evaluator scoring a render against the enums would fire on
+    four clips in five, re-detecting that gap rather than finding bad renders.
+
+    Frames are extracted here, from the render, using WP6's helpers — the same 5% end
+    margins, so a provider's fade-in does not dominate the sample and so this sees what
+    `video_technical_qc` and the #875 eval set see.
+
+    Never returns `fail`: #870 forbids blocking authority before an FP rate exists
+    (`intent_verdict.build_verdict`). A run with no GPU, no video, or no extractable frames
+    is `not_applicable` — absence of signal must not read as a pass.
+    """
+    import os
+    import tempfile
+
+    from app.core.intent_verdict import build_verdict
+    from app.core.shot_intent import compare_to_intent, subsample
+    from app.services import local_vlm
+    from app.workers.handlers.video_technical_qc import (
+        _download_video,
+        _extract_frames,
+        _frame_timestamps,
+        _run_ffprobe,
+    )
+
+    video_url = payload.get("video_url")
+    prose_label = payload.get("prose_label") or {}
+    characters = payload.get("characters") or []
+    frame_count = int(payload.get("frame_count") or DEFAULT_INTENT_FRAMES)
+
+    if not video_url:
+        return {
+            "verdict": "not_applicable",
+            "reason": "no video_url in payload",
+            "model": None,
+            "details": {},
+        }
+    if not local_vlm.is_available():
+        # Scheduled onto a machine without a GPU. Not a pass and not a crash.
+        return {
+            "verdict": "not_applicable",
+            "reason": "no CUDA device available for the VLM evaluator",
+            "model": None,
+            "details": {},
+        }
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        video_path = os.path.join(tmpdir, "clip.mp4")
+        try:
+            await _download_video(video_url, video_path)
+            probe = await asyncio.to_thread(_run_ffprobe, video_path)
+            timestamps = _frame_timestamps(probe.duration_seconds or 0.0, frame_count)
+            blobs = await asyncio.to_thread(_extract_frames, video_path, timestamps)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[GPU-EVAL] intent: media failed (%s)", exc)
+            return {
+                "verdict": "not_applicable",
+                "reason": f"could not read the render: {type(exc).__name__}",
+                "model": None,
+                "details": {},
+            }
+
+        if not blobs:
+            return {
+                "verdict": "not_applicable",
+                "reason": "no frames extracted from the render",
+                "model": None,
+                "details": {},
+            }
+
+        paths = []
+        for i, blob in enumerate(blobs):
+            path = os.path.join(tmpdir, f"frame_{i:02d}.jpg")
+            with open(path, "wb") as handle:
+                handle.write(blob)
+            paths.append(path)
+
+        # Inference is synchronous and holds the GPU; keep it off the event loop so the
+        # worker's heartbeat and cancellation checks keep running.
+        comparisons = await asyncio.to_thread(
+            compare_to_intent,
+            subsample(paths, frame_count),
+            prose_label,
+            characters,
+            local_vlm.predict,
+        )
+
+    verdict = build_verdict(comparisons)
+    return verdict.to_dict(model=local_vlm.DEFAULT_VLM_REPO)
+
+
 EVALUATORS: dict[str, EvaluatorFn] = {
     "noop": _noop_evaluator,
     "identity": _identity_evaluator,
+    "intent": _intent_evaluator,
 }
 
 # Residency (#868 amendment): which queue/GPU pool an evaluator belongs to. This is a
@@ -136,6 +246,9 @@ EVALUATORS: dict[str, EvaluatorFn] = {
 EVALUATOR_QUEUE: dict[str, str] = {
     "noop": "vlm",
     "identity": "light",
+    # The 32B checkpoint is ~64GB and takes minutes to load, so it cannot be paged in per
+    # job — it belongs on the queue whose consumer holds one resident copy.
+    "intent": "vlm",
 }
 
 

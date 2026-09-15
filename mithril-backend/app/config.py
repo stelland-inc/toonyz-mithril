@@ -280,6 +280,25 @@ class Settings(BaseSettings):
     gpu_eval_identity_enabled: bool = False
     gpu_eval_identity_sample_rate: float = 0.30
 
+    # Gate "intent" (WP5): does the rendered clip show what it was generated to show?
+    # "vlm" residency — a ~64GB Qwen2.5-VL-32B checkpoint held resident by one consumer,
+    # so this cannot share a queue with the light evaluators.
+    #
+    # Sample rate 0.20 is a cost guard, not a calibrated value: at ~16 frames and three
+    # questions per clip this is the most expensive evaluator in the lane, and #870 still
+    # requires the FP rate to be measured before any blocking authority. The evaluator
+    # cannot return `fail` at all (see `intent_verdict.py`), so the worst a bad sample
+    # rate costs is GPU time. Default OFF regardless.
+    gpu_eval_intent_enabled: bool = False
+    gpu_eval_intent_sample_rate: float = 0.20
+
+    # The VLM checkpoint the "intent" evaluator loads. Overridable so the 7B/32B choice
+    # is a setting rather than an edit: it was picked on cost plus a deliberate asymmetry
+    # (see `local_vlm.py`), NOT on an accuracy comparison — that comparison needs the
+    # #875 labelled set. If a smaller model later matches it, change this and take the
+    # speedup.
+    gpu_eval_vlm_model: str = "Qwen/Qwen2.5-VL-32B-Instruct"
+
     # GPU queue residency (#868 amendment, 2026-09-11): one 4-GPU box, not the
     # two-tier fleet the plan assumed, so model residency dictates the queue,
     # not the job type — a 32B VLM checkpoint can't be loaded/unloaded per job,
