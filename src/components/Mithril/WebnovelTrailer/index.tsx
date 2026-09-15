@@ -1163,6 +1163,34 @@ export default function WebnovelTrailer() {
     [ensurePartClips]
   );
 
+  // Render provenance, the uid half (#867). The positional stamp below it is only
+  // correct while the adaptation is not re-run: stage 05 re-ordering or re-splitting
+  // a scene moves clips between indices, and every already-rendered job then joins
+  // to whatever clip now occupies its old slot — silently, with no way to detect it
+  // after the fact. `clipUid` is stable across that, which is the entire reason it
+  // exists on ClipDocument.
+  //
+  // Reuses the same per-part cache the dialogue lookup already warms, so this costs
+  // nothing on a submit that resolves a line. Returns nulls rather than throwing:
+  // a CSV-imported frame has no storyboard clip behind it, and a missing uid should
+  // degrade the join to positional, never block the render.
+  const resolveOriginUids = useCallback(
+    async (
+      partIndex: number,
+      sceneIndex: number,
+      clipIndex: number
+    ): Promise<{ clipUid?: string; sceneUid?: string }> => {
+      try {
+        const clip = (await ensurePartClips(partIndex)).get(`${sceneIndex}_${clipIndex}`);
+        return { clipUid: clip?.clipUid, sceneUid: clip?.sceneUid };
+      } catch (err) {
+        console.error('Failed to resolve origin uids for render provenance', err);
+        return {};
+      }
+    },
+    [ensurePartClips]
+  );
+
   const { submitEmbedJob, pendingUpdates: audioEmbedPendingUpdates, clearPendingUpdates: clearAudioEmbedPendingUpdates } =
     useAudioEmbedOrchestrator(currentProjectId);
 
@@ -2639,6 +2667,12 @@ export default function WebnovelTrailer() {
           console.error('Failed to resolve dialogue for re-voice', err);
         }
 
+        const originUids = await resolveOriginUids(
+          revoiceCoords.partIndex,
+          revoiceCoords.sceneIndex,
+          revoiceCoords.clipIndex
+        );
+
         const response = await submitJob({
           projectId:   currentProjectId,
           sceneIndex:  0,
@@ -2657,9 +2691,16 @@ export default function WebnovelTrailer() {
           // re-derived. Without this pair a finished render cannot be joined to
           // its directionAnalysis, which is what an output-vs-intent evaluator
           // compares.
+          //
+          // The uids are the durable half and the indices the fallback: a stage-05
+          // re-run reshuffles indices but never rewrites a clipUid, so a job stamped
+          // with both still joins correctly afterwards. Consumers prefer the uid and
+          // fall back to the indices (`build_shotspec_eval_set.py:_find_adapted`).
           originPartIndex:  revoiceCoords.partIndex,
           originSceneIndex: revoiceCoords.sceneIndex,
           originClipIndex:  revoiceCoords.clipIndex,
+          originClipUid:    originUids.clipUid,
+          originSceneUid:   originUids.sceneUid,
           originVariant:    variant.toLowerCase() as 'a' | 'b' | 'c' | 'd',
           revoiceDialogue:     revoice?.dialogue,
           revoiceVoiceId:      revoice?.voiceId,
@@ -2736,7 +2777,7 @@ export default function WebnovelTrailer() {
         }
       }
     },
-    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId, selectedVisualStyleId, audioEmbedCoords, resolveDialogueAndVoice, submitEmbedJob]
+    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId, selectedVisualStyleId, audioEmbedCoords, resolveDialogueAndVoice, resolveOriginUids, submitEmbedJob]
   );
 
   const regenerateFrame = useCallback(
