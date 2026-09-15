@@ -1,13 +1,14 @@
 "use client";
 
-import { createContext, useContext, useState, useCallback, useEffect, useMemo, ReactNode, useRef } from "react";
+import { createContext, useContext, useState, useCallback, useEffect, useMemo, ReactNode, useRef, Dispatch, SetStateAction } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { Scene, VoicePrompt, CharacterIdSummary } from "./StoryboardGenerator/types";
 import type { BgSheetResultMetadata } from "./BgSheetGenerator/types";
 import type { CharacterSheetResultMetadata, Character } from "./CharacterSheetGenerator/types";
 import type { PropDesignerResultMetadata, Prop, DetectedId, PropDesignerSettings } from "./PropDesigner/types";
 import { useProject } from "@/contexts/ProjectContext";
-import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, isPipelineStage, getStageConfig } from "./config/projectTypes";
+import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, getModeStages, isPipelineStage, getStageConfig, getProjectTypeConfig } from "./config/projectTypes";
+import { isMockPipelineEnabled, mockDelay, MOCK_CHARACTER_NAMES, MOCK_IMAGE_URL } from "./Studio/mockPipeline";
 import { useUiMode } from "./hooks/useUiMode";
 
 
@@ -324,6 +325,7 @@ interface MithrilContextProps {
 
   // Storyboard Generator (Stage 5)
   storyboardGenerator: StoryboardGeneratorState;
+  setStoryboardGenerator: Dispatch<SetStateAction<StoryboardGeneratorState>>;
   startStoryboardGeneration: (params: GenerateStoryboardParams, partIndex?: number) => Promise<void>;
   splitStartEndFrames: () => Promise<void>;
   importStoryboard: (scenes: Scene[], voicePrompts: VoicePrompt[], characterIdSummary?: CharacterIdSummary[], genre?: string, partIndex?: number) => Promise<void>;
@@ -426,23 +428,32 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   }, [setUiModeLocal]);
 
   // Calculate total stages based on project type
-  const totalStages = useMemo(() => getTotalStages(projectType), [projectType]);
+  const totalStages = useMemo(() => getTotalStages(projectType, uiMode), [projectType, uiMode]);
 
   // Helper: normalize a tool-only stage to a pipeline stage (e.g., stage 3 → stage 5)
   // Declared early because it's used by useEffects below.
   const normalizeStageForPipeline = useCallback((stage: number): number => {
-    const stageConfig = getStageConfig(projectType, stage);
-    // If stage exists but is tool-only, redirect to stage 5 (PropDesigner)
-    if (stageConfig && !isPipelineStage(stageConfig)) {
-      return 5;
-    }
+    const pipelineStages = getPipelineStages(projectType, uiMode);
+    const stageConfig = getStageConfig(projectType, stage, uiMode);
+
     // If the stage no longer exists (e.g. removed stage), fall back to the last pipeline stage.
     if (!stageConfig) {
-      const pipelineStages = getPipelineStages(projectType);
       return pipelineStages[pipelineStages.length - 1]?.id ?? 1;
     }
-    return stage;
-  }, [projectType]);
+
+    if (isPipelineStage(stageConfig)) return stage;
+
+    // Tool-only: land on the nearest *visible* step at or before it in stage order.
+    // Resolved positionally rather than as a hardcoded ID because which stages are
+    // tool-only now depends on uiMode — simple mode demotes prop-designer (5), so
+    // the old `return 5` would have normalized one tool stage onto another.
+    const allStages = getModeStages(projectType, uiMode);
+    const position = allStages.findIndex(s => s.id === stage);
+    for (let i = position - 1; i >= 0; i--) {
+      if (isPipelineStage(allStages[i])) return allStages[i].id;
+    }
+    return pipelineStages[0]?.id ?? 1;
+  }, [projectType, uiMode]);
 
   // Navigation state
   const [currentStage, setCurrentStageState] = useState(1);
@@ -663,10 +674,21 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // Compute ordered list of pipeline stage IDs (excluding tool-only), respecting skipped stages
   const pipelineStageIds = useMemo(() => {
-    return getPipelineStages(projectType)
+    const ids = getPipelineStages(projectType, uiMode)
       .map(s => s.id)
       .filter(id => !isStageSkipped(id));
-  }, [projectType, isStageSkipped]);
+
+    // Timeline Review (39) is tool-only — folded into the "video generation"
+    // step (8) instead of getting its own numbered step — but Next/Prev still
+    // need to chain through it right after video-gen. Data-driven off the stage
+    // config (not a hardcoded project-type list) so any project type wired to
+    // stage 39 gets this for free.
+    if (ids.includes(8) && !ids.includes(39) && getStageConfig(projectType, 39, uiMode)) {
+      ids.splice(ids.indexOf(8) + 1, 0, 39);
+    }
+
+    return ids;
+  }, [projectType, uiMode, isStageSkipped]);
 
   // Load data from Firestore when projectId changes
   const loadFromFirestore = useCallback(async () => {
@@ -1060,6 +1082,21 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           error: null,
           result,
         });
+        return;
+      }
+
+      if (isMockPipelineEnabled()) {
+        await mockDelay(600);
+        const partCount = options?.autoEpisodes ? 3 : Math.max(1, numParts);
+        const chunkSize = Math.max(1, Math.ceil(text.length / partCount));
+        const parts = Array.from({ length: partCount }, (_, i) => ({
+          text: text.slice(i * chunkSize, (i + 1) * chunkSize) || text,
+          cliffhangers: [],
+        }));
+        const result = { parts };
+
+        await saveStorySplits(currentProjectId, { guidelines, parts });
+        setStorySplitter({ isLoading: false, error: null, result });
         return;
       }
 
@@ -2196,20 +2233,42 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     });
 
     try {
-      const response = await fetch("/api/generate_character_sheet/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-      });
+      // Dev-only escape hatch (see mockPipeline.ts): skip the real analysis
+      // call and hand the rest of this function plausible placeholder
+      // characters instead, via the exact same Firestore save path below.
+      let data: any;
+      if (isMockPipelineEnabled()) {
+        await mockDelay(600);
+        data = {
+          characters: MOCK_CHARACTER_NAMES.map((name, idx) => ({
+            name,
+            role: idx === 0 ? "protagonist" : "supporting",
+            isProtagonist: idx === 0,
+            age: "20",
+            gender: idx === 0 ? "female" : "male",
+            traits: "determined, resourceful",
+            appearance: "Mock preview appearance — no real analysis ran.",
+            clothing: "Mock preview outfit.",
+            personality: "Mock preview personality.",
+            backgroundStory: "Mock preview background story.",
+          })),
+        };
+      } else {
+        const response = await fetch("/api/generate_character_sheet/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
 
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "API request failed");
+        data = await response.json();
+        if (!response.ok) throw new Error(data.error || "API request failed");
 
-      // #712 — direct routes are the only unversioned edge of the pipeline
-      // (logAICall is a prod no-op), so record which prompt produced this.
-      // Best-effort inside the helper; never throws.
-      if (currentProjectId) {
-        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+        // #712 — direct routes are the only unversioned edge of the pipeline
+        // (logAICall is a prod no-op), so record which prompt produced this.
+        // Best-effort inside the helper; never throws.
+        if (currentProjectId) {
+          await recordPromptProvenance(currentProjectId, data.promptProvenance);
+        }
       }
 
       // Create characters without IDs first
@@ -2485,10 +2544,23 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   // Navigation methods (follow pipeline order, skipping tool-only and skipped stages)
   const goToNextStage = useCallback(() => {
     const idx = pipelineStageIds.indexOf(currentStage);
-    if (idx !== -1 && idx < pipelineStageIds.length - 1) {
-      setCurrentStage(pipelineStageIds[idx + 1]);
+    if (idx !== -1) {
+      if (idx < pipelineStageIds.length - 1) {
+        setCurrentStage(pipelineStageIds[idx + 1]);
+      }
+      return;
     }
-  }, [currentStage, pipelineStageIds, setCurrentStage]);
+    // currentStage is a tool-only stage (e.g. Prop Designer / Bg Sheet, reached
+    // via an internal tab inside the Image Generation hub) — it never appears
+    // in pipelineStageIds, so the lookup above always misses and Next silently
+    // no-ops. Walk the project type's full stage list (tool stages included)
+    // forward from here to the next stage that IS in the visible pipeline.
+    const allStages = getProjectTypeConfig(projectType).stages;
+    const rawIdx = allStages.findIndex(s => s.id === currentStage);
+    if (rawIdx === -1) return;
+    const next = allStages.slice(rawIdx + 1).find(s => pipelineStageIds.includes(s.id));
+    if (next) setCurrentStage(next.id);
+  }, [currentStage, pipelineStageIds, setCurrentStage, projectType]);
 
   const goToPreviousStage = useCallback(() => {
     const idx = pipelineStageIds.indexOf(currentStage);
@@ -2584,6 +2656,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         setStoryAdaptationActivePartIndex,
         // Storyboard Generator
         storyboardGenerator,
+        setStoryboardGenerator,
         startStoryboardGeneration,
         splitStartEndFrames,
         importStoryboard,

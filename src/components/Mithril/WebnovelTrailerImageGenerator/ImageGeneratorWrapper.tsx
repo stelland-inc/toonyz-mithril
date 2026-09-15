@@ -1,24 +1,16 @@
 "use client";
 
 /**
- * ImageGeneratorWrapper - Feature flag wrapper for ImageGenerator
- *
- * Switches between direct API mode and orchestrator mode based on
- * the NEXT_PUBLIC_USE_IMAGE_ORCHESTRATOR environment variable.
+ * ImageGeneratorWrapper — used to switch between ./index (grid/list/kanban,
+ * the current UI) and the older ./ImageGeneratorOrchestrator behind an env
+ * flag. Always renders ./index now: the orchestrator variant predates the
+ * view-mode redesign and was confusing worked-on-by-mistake, so it's no
+ * longer wired to anything (the flag stays unused rather than removed, in
+ * case ImageGeneratorOrchestrator.tsx is revived later).
  */
 
 import ImageGenerator from "./index";
-import ImageGeneratorOrchestrator from "./ImageGeneratorOrchestrator";
-
-const USE_ORCHESTRATOR = process.env.NEXT_PUBLIC_USE_IMAGE_ORCHESTRATOR === "true";
-
-// Export USE_ORCHESTRATOR for debugging
-export { USE_ORCHESTRATOR };
 
 export default function ImageGeneratorWrapper() {
-  if (USE_ORCHESTRATOR) {
-    return <ImageGeneratorOrchestrator />;
-  }
-
   return <ImageGenerator />;
 }

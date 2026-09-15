@@ -1,5 +1,16 @@
 "use client";
 
+/**
+ * PARKED — intentionally unreferenced, do not delete as dead code.
+ *
+ * Natural-language per-scene storyboard revision (#254). Its only consumers were
+ * the guided StoryboardReview / StoryboardStep screens, retired when simple mode
+ * moved to the quickstart flow. The quickstart has no revision surface yet, so
+ * this hook and its route (src/app/api/storyboard/revise-scene/route.ts) are kept
+ * in place: cheap to hold, expensive to rebuild. Rewire it when the guided flow
+ * grows a storyboard review screen again.
+ */
+
 import { useState, useCallback } from "react";
 import type { Scene } from "../../StoryboardGenerator/types";
 import { recordPromptProvenance } from "../../services/firestore/promptProvenance";

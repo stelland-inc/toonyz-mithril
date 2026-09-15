@@ -80,3 +80,13 @@ export const ASPECT_RATIOS: { value: "16:9" | "9:16"; label: string }[] = [
   { value: "16:9", label: "Landscape (16:9)" },
   { value: "9:16", label: "Portrait (9:16)" },
 ];
+
+/**
+ * Runtime guard for a value read back from Firestore through a type assertion
+ * (e.g. `PipelineSettings.aspectRatio`) — the TS union isn't checked at
+ * runtime, so an unsupported truthy value could otherwise overwrite a safe
+ * default before reaching a video-generation request.
+ */
+export function isValidAspectRatio(value: unknown): value is "16:9" | "9:16" {
+  return typeof value === "string" && ASPECT_RATIOS.some((ar) => ar.value === value);
+}

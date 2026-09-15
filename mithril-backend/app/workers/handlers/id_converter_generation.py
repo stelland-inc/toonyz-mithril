@@ -1,5 +1,7 @@
 """ID Converter generation task handlers."""
 
+import asyncio
+import copy
 import logging
 from datetime import datetime, timezone
 
@@ -625,10 +627,67 @@ async def process_batch_conversion(
             current_step="processing",
         )
 
-        # Process each chunk sequentially
+        # Bookkeeping (credit recording, prompt provenance, progress persist)
+        # for chunk i has no bearing on chunk i+1's Gemini call — only
+        # `chunks_data[i]["translatedText"]` (kept in memory) feeds i+1's
+        # `prev_text`. So each chunk's bookkeeping runs as a background task
+        # that overlaps with the *next* chunk's Gemini call instead of
+        # blocking it, while the chunk loop itself stays strictly sequential
+        # (the actual context dependency). At most one bookkeeping task is
+        # ever in flight — awaited at the top of the following iteration —
+        # so writes still land in order and a failure surfaces promptly
+        # rather than silently at job end.
+        async def _persist_chunk_result(index: int, usage, chunks_snapshot: list) -> None:
+            try:
+                from app.services.credits import get_credits_service, get_text_cost_from_usage
+                _cost = get_text_cost_from_usage(settings.id_converter_llm_model, usage)
+                await get_credits_service().record_credit(
+                    user_id=job.user_id, project_id=job.project_id,
+                    job_id=job.id, job_type=job.type.value,
+                    provider_id="gemini_text", cost_usd=_cost,
+                )
+            except Exception:
+                logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
+
+            try:
+                await record_prompt_call(
+                    job_queue_service,
+                    job_id,
+                    ACTIVE_ID_CONVERTER_CHUNK_PROMPT,
+                    settings.id_converter_llm_model,
+                )
+            except Exception:
+                logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
+
+            progress = (index + 1) / total_chunks
+            await job_queue_service.update_job(
+                job_id,
+                progress=progress,
+                completed_chunks=index + 1,
+                current_chunk_index=index,
+                chunks_data=chunks_snapshot,
+            )
+            await id_converter_service.update_chunks(
+                project_id=job.project_id,
+                chunks=chunks_snapshot,
+                batch_job_id=job_id,
+            )
+
+        pending_persist: asyncio.Task | None = None
+
+        # Process each chunk sequentially (the LLM calls themselves can't be
+        # parallelized — each needs the previous chunk's converted tail as
+        # context — but see _persist_chunk_result above for what can overlap).
         for i in range(start_index, total_chunks):
             # Check for cancellation before each chunk
             await check_cancellation(job_id)
+
+            # Let the previous chunk's bookkeeping finish before this
+            # iteration mutates chunks_data again, so writes stay ordered
+            # and a bookkeeping failure is raised promptly.
+            if pending_persist is not None:
+                await pending_persist
+                pending_persist = None
 
             chunk = chunks_data[i]
             logger.info(f"[ID-CONV-BATCH] {job_id} - Processing chunk {i + 1}/{total_chunks}")
@@ -660,27 +719,6 @@ async def process_batch_conversion(
                 chunks_data[i]["status"] = "error"
                 raise
 
-            try:
-                from app.services.credits import get_credits_service, get_text_cost_from_usage
-                _cost = get_text_cost_from_usage(settings.id_converter_llm_model, _usage)
-                await get_credits_service().record_credit(
-                    user_id=job.user_id, project_id=job.project_id,
-                    job_id=job.id, job_type=job.type.value,
-                    provider_id="gemini_text", cost_usd=_cost,
-                )
-            except Exception:
-                logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
-
-            try:
-                await record_prompt_call(
-                    job_queue_service,
-                    job_id,
-                    ACTIVE_ID_CONVERTER_CHUNK_PROMPT,
-                    settings.id_converter_llm_model,
-                )
-            except Exception:
-                logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
-
             # Validate translated output before writing to project Firestore
             validate_id_converter_batch_chunk_output(
                 {"translatedText": translated_text}, i
@@ -690,22 +728,15 @@ async def process_batch_conversion(
             chunks_data[i]["translatedText"] = translated_text
             chunks_data[i]["status"] = "completed"
 
-            # Update progress in Firestore
-            progress = (i + 1) / total_chunks
-            await job_queue_service.update_job(
-                job_id,
-                progress=progress,
-                completed_chunks=i + 1,
-                current_chunk_index=i,
-                chunks_data=chunks_data,
-            )
+            # Snapshot before handing off — chunks_data[i + 1] gets mutated
+            # (status → processing → completed) on the very next iteration,
+            # and it's the same dict objects, so the background task needs
+            # its own copy rather than a reference into the live list.
+            snapshot = copy.deepcopy(chunks_data)
+            pending_persist = asyncio.create_task(_persist_chunk_result(i, _usage, snapshot))
 
-            # Update project's idConverter document with chunk progress
-            await id_converter_service.update_chunks(
-                project_id=job.project_id,
-                chunks=chunks_data,
-                batch_job_id=job_id,
-            )
+        if pending_persist is not None:
+            await pending_persist
 
         # Mark complete
         state_machine.transition_to(JobStatus.COMPLETED)

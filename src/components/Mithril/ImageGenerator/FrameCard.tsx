@@ -185,13 +185,14 @@ export default function FrameCard({
           </span>
           <input
             type="text"
-            value={frame.backgroundId}
+            value={frame.backgroundId ?? ""}
             onChange={(e) => onBgChange(frame.id, e.target.value)}
             // Width tracks the value so the chip matches the 장면 chip's proportions
             // instead of reserving a fixed box. box-sizing is border-box (Tailwind
             // preflight), so the horizontal padding has to be added back or the text
-            // gets clipped to roughly one character.
-            style={{ width: `calc(${Math.max(4, frame.backgroundId.length)}ch + 1rem)` }}
+            // gets clipped to roughly one character. backgroundId can be undefined
+            // for frames that never had one assigned (e.g. mock-pipeline frames).
+            style={{ width: `calc(${Math.max(4, (frame.backgroundId ?? "").length)}ch + 1rem)` }}
             // `!text-[9px]` is required: globals.css sets `input[type='text'] { font-size: 1rem }`,
             // whose specificity (0,1,1) outranks a plain utility class (0,1,0).
             className="px-1.5 py-px rounded bg-slate-200 text-slate-900 !text-[9px] leading-[14px] font-bold text-center outline-none focus:ring-1 focus:ring-cyan-400"
