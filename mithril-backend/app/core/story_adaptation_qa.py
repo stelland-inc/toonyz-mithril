@@ -305,14 +305,67 @@ _CAMERA_TERMS: tuple[str, ...] = (
     "tilt", "zoom", "crane", "steadicam", "gimbal", "close-up", "close up",
     "wide shot", "medium shot", "fixed camera", "camera",
 )
+# Korean camera vocabulary. Kept in its own tuple because the matching rules
+# differ from the English list in two ways:
+#
+#   1. No word-boundary anchors. Hangul syllables are word characters, so a
+#      boundary anchor never fires between two syllables -- and Korean is
+#      agglutinative, so these terms almost always arrive suffixed
+#      ("클로즈업으로", "카메라가", "트래킹하며"). Plain substring matching is the
+#      correct semantics here, not a weaker fallback.
+#   2. Compounds only, for any term whose bare form collides with ordinary
+#      prose. This rule FAILS a job, so precision outranks recall -- a false
+#      positive blocks a legitimate run:
+#        * bare "줌" collides with the verb nominalizer -아/어 줌 ("도와줌",
+#          "보여줌"), so only 줌인 / 줌 인 / 줌아웃 / 줌 아웃 are listed.
+#        * bare "팬" collides with 팬티 / 팬클럽, so only 패닝 / 팬닝.
+#        * bare "달리" collides with the verb 달리다 and the adverb 달리
+#          ("differently"), so only the spaced shot forms are listed.
+#        * bare "컷", "샷" and "숏" sit inside common non-camera words, so only
+#          their compounds are listed.
+_CAMERA_TERMS_KO: tuple[str, ...] = (
+    "클로즈업", "클로즈 업", "익스트림 클로즈업",
+    "풀샷", "풀 샷", "풀숏", "풀 숏",
+    "미디엄샷", "미디엄 샷", "미디엄숏", "미디엄 숏",
+    "와이드샷", "와이드 샷", "와이드숏", "와이드 숏",
+    "롱샷", "롱 샷", "롱숏", "롱 숏",
+    "바스트샷", "바스트 샷", "투샷", "투 샷",
+    "카메라", "화각", "앵글", "로우앵글", "하이앵글", "더치앵글",
+    "부감", "앙각", "부감샷", "앙각샷",
+    "줌인", "줌 인", "줌아웃", "줌 아웃",
+    "패닝", "팬닝", "틸트", "트래킹", "핸드헬드",
+    "달리 인", "달리 아웃", "달리 샷", "돌리샷", "돌리 샷",
+    "크레인샷", "크레인 샷", "스테디캠", "짐벌",
+    "인서트컷", "인서트 컷",
+)
+
 _CAMERA_TERM_RE = re.compile(
     r"\b(?:" + "|".join(re.escape(t) for t in _CAMERA_TERMS) + r")\b",
     re.IGNORECASE,
 )
 
+# Longest-first so leftmost alternation reports the fuller match ("더치앵글", not
+# the "앵글" nested inside it) in the violation record.
+_CAMERA_TERM_KO_RE = re.compile(
+    "|".join(re.escape(t) for t in sorted(_CAMERA_TERMS_KO, key=len, reverse=True))
+)
+
+
+def _camera_term_matches(text: str) -> list[str]:
+    """Every camera-vocabulary term in `text`, English and Korean."""
+    return [m.group(0) for m in _CAMERA_TERM_RE.finditer(text)] + [
+        m.group(0) for m in _CAMERA_TERM_KO_RE.finditer(text)
+    ]
+
 
 def evaluate_no_camera_terms_qa(scenes: list[dict]) -> QARubricItem:
-    """actionScript / clipNarrative must contain 0 camera-vocabulary terms."""
+    """actionScript / clipNarrative must contain 0 camera-vocabulary terms.
+
+    Checks English and Korean vocabulary. Stage 05 writes its narrative fields in
+    the source text's language (the 언어 규칙 in `app/prompts/story_adaptation.py`),
+    so on a Korean source this rule matches nothing at all unless
+    `_CAMERA_TERMS_KO` is checked alongside the English list.
+    """
     violations: list[dict] = []
 
     for scene_index, scene in enumerate(scenes):
@@ -323,18 +376,18 @@ def evaluate_no_camera_terms_qa(scenes: list[dict]) -> QARubricItem:
             action_script = " ".join(b for b in raw_action_script if isinstance(b, str))
         else:
             action_script = str(raw_action_script or "")
-        for match in _CAMERA_TERM_RE.finditer(action_script):
+        for term in _camera_term_matches(action_script):
             violations.append({
-                "scene_index": scene_index, "field": "actionScript", "term": match.group(0),
+                "scene_index": scene_index, "field": "actionScript", "term": term,
             })
         for clip_index, clip in enumerate(_clips_of(scene)):
             narrative = str(clip.get("clipNarrative") or "")
-            for match in _CAMERA_TERM_RE.finditer(narrative):
+            for term in _camera_term_matches(narrative):
                 violations.append({
                     "scene_index": scene_index,
                     "clip_index": clip.get("clipIndex", clip_index),
                     "field": "clipNarrative",
-                    "term": match.group(0),
+                    "term": term,
                 })
 
     status: QAStatus = "fail" if violations else "pass"
