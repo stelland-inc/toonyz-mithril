@@ -50,6 +50,25 @@ function useElapsed() {
   return mm > 0 ? `${mm}:${String(ss).padStart(2, "0")}` : `${ss}s`;
 }
 
+/** Cycles through a few honest rephrasings of the same status so a long wait
+ *  doesn't stare back at the user with one frozen sentence the whole time.
+ *  Keyed off the joined content (not array identity) so a caller re-creating
+ *  the same list every render doesn't keep resetting the timer. */
+function useRotatingLabel(labels: string[]): string {
+  const [index, setIndex] = useState(0);
+  const key = labels.join("\u0000");
+  useEffect(() => {
+    setIndex(0);
+    if (labels.length <= 1) return;
+    const id = setInterval(() => {
+      setIndex((i) => (i + 1) % labels.length);
+    }, 4000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return labels[index] ?? labels[0] ?? "";
+}
+
 export default function PipelineProgress({
   steps,
   currentIndex,
@@ -60,12 +79,16 @@ export default function PipelineProgress({
   steps: string[];
   /** Index into `steps` of the step currently running. */
   currentIndex: number;
-  /** Fine-grained status text for the active step (e.g. "웹소설 파싱 중"). */
-  currentLabel: string;
+  /** Fine-grained status text for the active step (e.g. "웹소설 파싱 중").
+   *  Pass an array of a few honest rephrasings to have it cycle every 4s
+   *  instead of sitting frozen for a long-running step. */
+  currentLabel: string | string[];
   /** Optional extra detail under the active step (e.g. chunk progress). */
   detail?: string;
 }) {
   const elapsed = useElapsed();
+  const labelVariants = Array.isArray(currentLabel) ? currentLabel : [currentLabel];
+  const shownLabel = useRotatingLabel(labelVariants);
 
   return (
     <div className="w-full max-w-xs mx-auto">
@@ -82,18 +105,23 @@ export default function PipelineProgress({
           0% { opacity: 0; transform: scale(0.5); }
           100% { opacity: 1; transform: scale(1); }
         }
+        @keyframes pipeline-label-fade-in {
+          from { opacity: 0; transform: translateY(2px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
       `}</style>
 
       <div className="flex items-center justify-center gap-2 mb-4">
         <span
+          key={shownLabel}
           className="text-[14px] font-semibold bg-clip-text text-transparent"
           style={{
             backgroundImage: "linear-gradient(90deg, rgba(255,255,255,0.35) 35%, rgba(255,255,255,1) 50%, rgba(255,255,255,0.35) 65%)",
             backgroundSize: "200% 100%",
-            animation: "shimmer-text 1.6s linear infinite",
+            animation: "shimmer-text 1.6s linear infinite, pipeline-label-fade-in 300ms ease-out",
           }}
         >
-          {currentLabel}
+          {shownLabel}
         </span>
         <span className="font-mono text-[12px] text-white/30 tabular-nums">{elapsed}</span>
       </div>

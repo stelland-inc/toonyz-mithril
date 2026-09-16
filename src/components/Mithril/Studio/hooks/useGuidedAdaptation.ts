@@ -41,6 +41,7 @@ export interface UseGuidedAdaptation {
     patch: Partial<AdaptedClip>,
   ) => Promise<void>;
   updateScene: (sceneIndex: number, patch: Partial<AdaptedScene>) => Promise<void>;
+  cancel: () => Promise<void>;
   reset: () => void;
 }
 
@@ -136,7 +137,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
     [currentProjectId, saveStoryAdaptationResult, adoptStoryAdaptationPart, setStoryAdaptationGenerating],
   );
 
-  const { submitJob, pendingCompletedUpdates, clearPendingUpdates } =
+  const { submitJob, cancelJob, pendingCompletedUpdates, clearPendingUpdates } =
     useStoryAdaptationOrchestrator({
       projectId: currentProjectId,
       seriesId: currentProject?.seriesId,
@@ -238,6 +239,20 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
     setStoryAdaptationGenerating,
   ]);
 
+  // ── User-initiated stop ───────────────────────────────────────────────────
+  // Cancels the in-flight backend job, then surfaces as the same "error" phase
+  // the retry UI already handles — reset() + run() from there just resubmits.
+  const cancel = useCallback(async () => {
+    const jobId = activeJobIdRef.current;
+    if (!jobId || !runningRef.current) return;
+    runningRef.current = false;
+    activeJobIdRef.current = null;
+    setStoryAdaptationGenerating(false);
+    setError("Cancelled by user.");
+    setPhase("error");
+    await cancelJob(jobId);
+  }, [cancelJob, setStoryAdaptationGenerating]);
+
   // ── Inline clip edit ──────────────────────────────────────────────────────
   // Copy of expert handleUpdateClip (index.tsx:337-356) with partIndex 0.
   const updateClip = useCallback(
@@ -294,6 +309,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
     run,
     updateClip,
     updateScene,
+    cancel,
     reset,
   };
 }

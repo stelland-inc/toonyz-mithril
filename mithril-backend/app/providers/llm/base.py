@@ -114,11 +114,19 @@ class LLMProvider(ABC):
         system_instruction: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
+        thinking_budget: int | None = None,
         max_retries: int = 1,
         initial_delay_ms: int = 2000,
         meta: dict | None = None,
     ) -> tuple[str, Usage]:
         """Generate a plain-text (non-JSON) response.
+
+        Args:
+            thinking_budget: Gemini-only. ``0`` disables extended thinking —
+                for well-specified, non-reasoning tasks (e.g. translation
+                against an explicit style guide) it otherwise silently eats
+                into the output token budget, truncating the real answer.
+                Ignored by providers without a thinking mode.
 
         Returns:
             ``(text, Usage)`` tuple.

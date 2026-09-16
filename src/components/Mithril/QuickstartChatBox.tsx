@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, FileText, Square } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import { createProject, getProject } from "@/components/Mithril/services/firestore";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -182,6 +182,7 @@ function QuickstartChatBoxContent() {
   const [storyText, setStoryText] = useState("");
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const transcriptRef = useRef<HTMLDivElement>(null);
   const [uploadType, setUploadType] = useState<"novel" | "chapter">("novel");
   const [sourceType, setSourceType] = useState<typeof SOURCE_TYPE_OPTIONS[number]["value"]>(SOURCE_TYPE_OPTIONS[0].value);
   const [submitting, setSubmitting] = useState(false);
@@ -212,9 +213,16 @@ function QuickstartChatBoxContent() {
   const [approvalStep, setApprovalStep] = useState<"question" | "settings">("question");
   // Growing transcript of what the worker has typed (initial story + any
   // later feedback) — rendered above the persistent input, chat-style.
-  const [sentMessages, setSentMessages] = useState<string[]>([]);
+  // `fileName` is set when the message's text came from an uploaded file
+  // rather than being typed — that bubble shows the file name instead of
+  // the raw file content by default.
+  const [sentMessages, setSentMessages] = useState<{ text: string; fileName?: string }[]>([]);
   // Long messages (e.g. a pasted manuscript) start clamped; click toggles per-message.
   const [expandedMessageIndices, setExpandedMessageIndices] = useState<Set<number>>(new Set());
+  // Set right when the worker stops a running step — distinguishes "I stopped
+  // this" from a real failure in the shared error bubble below, since both
+  // land in the same guided-hook `phase: "error"`.
+  const [cancelledStep, setCancelledStep] = useState<Exclude<PipelineStep, "done"> | null>(null);
 
   // ── Settings popup fields ──────────────────────────────────────────────
   const [genre, setGenre] = useState<typeof GENRE_OPTIONS[number]["value"] | null>(null);
@@ -249,6 +257,8 @@ function QuickstartChatBoxContent() {
   // the adaptation looks right (free text there = "no, change this").
   const awaitingFeedback = adaptationAwaitingNext && approvalStep === "question";
   const inputEnabled = !locked ? !submitting : awaitingFeedback;
+  // Adaptation is the only step with a backend cancel endpoint today.
+  const canStop = locked && step === "adaptation" && adaptation.phase === "running";
 
   async function handleFileSelected(file: File | null) {
     setUploadedFile(file);
@@ -275,7 +285,7 @@ function QuickstartChatBoxContent() {
 
     if (locked) {
       if (!(adaptationAwaitingNext && approvalStep === "question")) return;
-      setSentMessages((m) => [...m, text]);
+      setSentMessages((m) => [...m, { text }]);
       setStoryText("");
       handleRetryAdaptation();
       return;
@@ -298,7 +308,7 @@ function QuickstartChatBoxContent() {
         return;
       }
       textRef.current = { text, fileName: uploadedFile?.name || "Story text" };
-      setSentMessages([text]);
+      setSentMessages([{ text, fileName: uploadedFile?.name }]);
       setStoryText("");
       setCurrentProject(project);
       setLocked(true);
@@ -435,6 +445,7 @@ function QuickstartChatBoxContent() {
                 : null;
 
   const handleRetry = () => {
+    setCancelledStep(null);
     if (errorStep === "ingest") {
       ingest.reset();
       ingestStartedRef.current = false;
@@ -478,6 +489,14 @@ function QuickstartChatBoxContent() {
     }
   };
 
+  // Only the adaptation step has a backend cancel endpoint wired up today
+  // (see useStoryAdaptationOrchestrator.cancelJob); the send/stop button only
+  // offers this while that step is the one actually running.
+  const handleStopClick = () => {
+    setCancelledStep("adaptation");
+    void adaptation.cancel();
+  };
+
   // Feedback typed into the persistent input while awaiting approval — just
   // re-runs the (mocked) adaptation and loops back to the same question.
   const handleRetryAdaptation = () => {
@@ -489,7 +508,7 @@ function QuickstartChatBoxContent() {
 
   // Quick-reply chip — the deterministic "yes" path, alongside free typing.
   const handleProceedClick = () => {
-    setSentMessages((m) => [...m, t("mithril_quickstart_chat_proceed")]);
+    setSentMessages((m) => [...m, { text: t("mithril_quickstart_chat_proceed") }]);
     setApprovalStep("settings");
   };
 
@@ -523,14 +542,23 @@ function QuickstartChatBoxContent() {
 
   const stepOrder = mode === "direct-video" ? DIRECT_VIDEO_STEP_ORDER : CHARACTER_SETUP_STEP_ORDER;
   const stepIndex = stepOrder.indexOf(step);
-  const statusLabel =
+  // Adaptation is the longest-running step by far, so its label cycles
+  // through a few honest rephrasings (PipelineProgress rotates them) instead
+  // of sitting frozen on one sentence for minutes.
+  const statusLabel: string | string[] =
     step === "ingest" && ingest.phase === "uploading"
       ? t("mithril_quickstart_status_uploading")
       : step === "ingest" && ingest.phase === "converting"
         ? t("mithril_quickstart_status_converting")
         : step === "ingest" && ingest.phase === "splitting"
           ? t("mithril_quickstart_status_splitting")
-          : t(STEP_LABEL_KEYS[step]);
+          : step === "adaptation"
+            ? [
+                t("mithril_quickstart_step_adaptation"),
+                t("mithril_quickstart_step_adaptation_alt1"),
+                t("mithril_quickstart_step_adaptation_alt2"),
+              ]
+            : t(STEP_LABEL_KEYS[step]);
 
   return (
     <div className="w-full max-w-[1000px] mx-auto text-center">
@@ -562,12 +590,12 @@ function QuickstartChatBoxContent() {
         </div>
 
         {!locked ? (
-          <div className="px-[22px] h-[80px] flex items-center">
+          <div className="px-[22px] h-[110px] flex items-center">
             <textarea
               value={storyText}
               onChange={(e) => setStoryText(e.target.value)}
               placeholder={heroPlaceholder || " "}
-              rows={2}
+              rows={3}
               disabled={submitting}
               className="w-full resize-none bg-transparent min-w-0 text-[16px] md:text-[17px] leading-[1.5] text-white placeholder:text-[#8A8480] outline-none focus:outline-none focus:ring-0 focus:shadow-none border-0"
               style={{ outline: "none", boxShadow: "none" }}
@@ -578,31 +606,40 @@ function QuickstartChatBoxContent() {
             {/* Growing transcript of everything the worker has sent — initial
                 story, then any later feedback typed into the same input. */}
             {sentMessages.map((msg, i) => {
-              const isLong = msg.length > 140;
+              // A file-sourced message always collapses to its file name —
+              // the raw file content isn't useful to see at a glance. A long
+              // typed message clamps to 4 lines instead. Both toggle on click.
+              const isFile = !!msg.fileName;
+              const isLong = !isFile && msg.text.length > 140;
+              const isCollapsible = isFile || isLong;
               const isExpanded = expandedMessageIndices.has(i);
+              const toggleExpanded = () =>
+                setExpandedMessageIndices((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(i)) next.delete(i);
+                  else next.add(i);
+                  return next;
+                });
               return (
                 <motion.div
                   key={i}
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-                  onClick={
-                    isLong
-                      ? () =>
-                          setExpandedMessageIndices((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(i)) next.delete(i);
-                            else next.add(i);
-                            return next;
-                          })
-                      : undefined
-                  }
+                  onClick={isCollapsible ? toggleExpanded : undefined}
                   className={`self-end max-w-[85%] rounded-xl rounded-tr-sm bg-[#619CD1]/15 px-3.5 py-2 text-[13px] text-white/90 whitespace-pre-wrap ${
-                    isLong ? "cursor-pointer" : ""
+                    isCollapsible ? "cursor-pointer" : ""
                   } ${isLong && !isExpanded ? "line-clamp-4" : ""}`}
                 >
-                  {msg}
-                  {isLong && (
+                  {isFile && !isExpanded ? (
+                    <span className="flex items-center gap-1.5">
+                      <FileText size={13} className="flex-shrink-0" />
+                      <span className="truncate">{msg.fileName}</span>
+                    </span>
+                  ) : (
+                    msg.text
+                  )}
+                  {isCollapsible && (
                     <span className="mt-1 block text-[11px] font-medium text-[#619CD1]">
                       {isExpanded
                         ? t("mithril_quickstart_chat_collapse")
@@ -615,13 +652,24 @@ function QuickstartChatBoxContent() {
 
             {errorStep ? (
               <AssistantBubble>
-                <div className="flex items-center gap-2 text-red-400 mb-1">
-                  <AlertTriangle size={14} className="flex-shrink-0" />
-                  <p className="text-[13px] font-medium">
-                    {interpolate(t("mithril_quickstart_error_step_failed"), { step: t(STEP_ERROR_LABEL_KEYS[errorStep]) })}
-                  </p>
-                </div>
-                <p className="text-[12px] text-white/50 mb-2">{errorMessage || t("mithril_quickstart_error_unknown")}</p>
+                {cancelledStep === errorStep ? (
+                  <div className="flex items-center gap-2 text-white/60 mb-1">
+                    <Square size={12} fill="currentColor" stroke="none" className="flex-shrink-0" />
+                    <p className="text-[13px] font-medium">
+                      {interpolate(t("mithril_quickstart_stopped_step"), { step: t(STEP_ERROR_LABEL_KEYS[errorStep]) })}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 text-red-400 mb-1">
+                    <AlertTriangle size={14} className="flex-shrink-0" />
+                    <p className="text-[13px] font-medium">
+                      {interpolate(t("mithril_quickstart_error_step_failed"), { step: t(STEP_ERROR_LABEL_KEYS[errorStep]) })}
+                    </p>
+                  </div>
+                )}
+                {cancelledStep !== errorStep && (
+                  <p className="text-[12px] text-white/50 mb-2">{errorMessage || t("mithril_quickstart_error_unknown")}</p>
+                )}
                 <button
                   onClick={handleRetry}
                   className="px-4 py-1.5 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white text-[12px] font-semibold transition-colors"
@@ -831,13 +879,18 @@ function QuickstartChatBoxContent() {
                 className="flex-1 min-w-[160px] resize-none bg-transparent border border-white/[0.14] rounded-[10px] px-3.5 py-2.5 text-[13px] text-white placeholder:text-[#8A8480] outline-none focus:border-[#619CD1]/60 disabled:opacity-40"
               />
               <button
-                onClick={handleSendClick}
-                disabled={!inputEnabled}
+                onClick={canStop ? handleStopClick : handleSendClick}
+                disabled={!canStop && !inputEnabled}
+                title={canStop ? t("mithril_quickstart_stop") : undefined}
                 className="group flex items-center justify-center w-[38px] h-[38px] rounded-full bg-[#619CD1] hover:bg-[#4A85BA] transition-colors duration-200 flex-shrink-0 disabled:opacity-40"
               >
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="group-hover:-translate-y-0.5 transition-transform duration-200">
-                  <path d="M12 19V5M12 5L5.5 11.5M12 5L18.5 11.5" stroke="white" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
+                {canStop ? (
+                  <Square size={14} fill="white" stroke="none" />
+                ) : (
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="group-hover:-translate-y-0.5 transition-transform duration-200">
+                    <path d="M12 19V5M12 5L5.5 11.5M12 5L18.5 11.5" stroke="white" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                )}
               </button>
             </div>
           </>

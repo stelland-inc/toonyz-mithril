@@ -627,44 +627,51 @@ async def process_batch_conversion(
             current_step="processing",
         )
 
+        # Chunks are grouped and converted CHUNK_CONCURRENCY-at-a-time. The
+        # Gemini calls themselves don't have a hard cross-chunk dependency —
+        # the glossary (not the previous chunk's text) is what keeps IDs
+        # consistent — so only the first chunk of each group gets the prior
+        # group's tail as style/tone context; the rest of the group runs
+        # blind to each other. That's the traded-off continuity for speed.
+        CHUNK_CONCURRENCY = 8
+
         # Bookkeeping (credit recording, prompt provenance, progress persist)
-        # for chunk i has no bearing on chunk i+1's Gemini call — only
-        # `chunks_data[i]["translatedText"]` (kept in memory) feeds i+1's
-        # `prev_text`. So each chunk's bookkeeping runs as a background task
-        # that overlaps with the *next* chunk's Gemini call instead of
-        # blocking it, while the chunk loop itself stays strictly sequential
-        # (the actual context dependency). At most one bookkeeping task is
-        # ever in flight — awaited at the top of the following iteration —
-        # so writes still land in order and a failure surfaces promptly
-        # rather than silently at job end.
-        async def _persist_chunk_result(index: int, usage, chunks_snapshot: list) -> None:
-            try:
-                from app.services.credits import get_credits_service, get_text_cost_from_usage
-                _cost = get_text_cost_from_usage(settings.id_converter_llm_model, usage)
-                await get_credits_service().record_credit(
-                    user_id=job.user_id, project_id=job.project_id,
-                    job_id=job.id, job_type=job.type.value,
-                    provider_id="gemini_text", cost_usd=_cost,
-                )
-            except Exception:
-                logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
+        # for a group has no bearing on the next group's Gemini calls, so it
+        # runs as a background task overlapping the next group's requests
+        # instead of blocking them. At most one bookkeeping task is ever in
+        # flight — awaited at the top of the following group — so writes
+        # stay ordered and a bookkeeping failure surfaces promptly rather
+        # than silently at job end.
+        async def _persist_group_result(indices: list[int], usages: list, chunks_snapshot: list) -> None:
+            for idx, usage in zip(indices, usages):
+                try:
+                    from app.services.credits import get_credits_service, get_text_cost_from_usage
+                    _cost = get_text_cost_from_usage(settings.id_converter_llm_model, usage)
+                    await get_credits_service().record_credit(
+                        user_id=job.user_id, project_id=job.project_id,
+                        job_id=job.id, job_type=job.type.value,
+                        provider_id="gemini_text", cost_usd=_cost,
+                    )
+                except Exception:
+                    logger.warning(f"Failed to record credit for job {job_id} chunk {idx}", exc_info=True)
 
-            try:
-                await record_prompt_call(
-                    job_queue_service,
-                    job_id,
-                    ACTIVE_ID_CONVERTER_CHUNK_PROMPT,
-                    settings.id_converter_llm_model,
-                )
-            except Exception:
-                logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
+                try:
+                    await record_prompt_call(
+                        job_queue_service,
+                        job_id,
+                        ACTIVE_ID_CONVERTER_CHUNK_PROMPT,
+                        settings.id_converter_llm_model,
+                    )
+                except Exception:
+                    logger.warning(f"Failed to record prompt provenance for job {job_id} chunk {idx}", exc_info=True)
 
-            progress = (index + 1) / total_chunks
+            last_index = indices[-1]
+            progress = (last_index + 1) / total_chunks
             await job_queue_service.update_job(
                 job_id,
                 progress=progress,
-                completed_chunks=index + 1,
-                current_chunk_index=index,
+                completed_chunks=last_index + 1,
+                current_chunk_index=last_index,
                 chunks_data=chunks_snapshot,
             )
             await id_converter_service.update_chunks(
@@ -673,67 +680,74 @@ async def process_batch_conversion(
                 batch_job_id=job_id,
             )
 
-        pending_persist: asyncio.Task | None = None
+        async def _convert_one(index: int, prev_text: str):
+            chunk = chunks_data[index]
+            logger.info(f"[ID-CONV-BATCH] {job_id} - Processing chunk {index + 1}/{total_chunks}")
+            try:
+                translated_text, usage = await _convert_chunk_with_gemini(
+                    chunk.get("originalText", ""),
+                    job.glossary_result or [],
+                    prev_text,
+                    api_key,
+                )
+                logger.info(f"[ID-CONV-BATCH] {job_id} - ✓ Chunk {index + 1} converted ({len(translated_text)} chars)")
+                return index, translated_text, usage
+            except Exception as e:
+                logger.error(f"[ID-CONV-BATCH] {job_id} - ✗ Chunk {index + 1} failed: {e}")
+                chunks_data[index]["status"] = "error"
+                raise
 
-        # Process each chunk sequentially (the LLM calls themselves can't be
-        # parallelized — each needs the previous chunk's converted tail as
-        # context — but see _persist_chunk_result above for what can overlap).
-        for i in range(start_index, total_chunks):
-            # Check for cancellation before each chunk
+        pending_persist: asyncio.Task | None = None
+        remaining_indices = list(range(start_index, total_chunks))
+
+        for group_start in range(0, len(remaining_indices), CHUNK_CONCURRENCY):
+            group = remaining_indices[group_start : group_start + CHUNK_CONCURRENCY]
+
+            # Check for cancellation before each group
             await check_cancellation(job_id)
 
-            # Let the previous chunk's bookkeeping finish before this
+            # Let the previous group's bookkeeping finish before this
             # iteration mutates chunks_data again, so writes stay ordered
             # and a bookkeeping failure is raised promptly.
             if pending_persist is not None:
                 await pending_persist
                 pending_persist = None
 
-            chunk = chunks_data[i]
-            logger.info(f"[ID-CONV-BATCH] {job_id} - Processing chunk {i + 1}/{total_chunks}")
+            # Only the group's first chunk gets real prior-chunk context.
+            first_index = group[0]
+            leading_context = ""
+            if first_index > 0 and chunks_data[first_index - 1].get("translatedText"):
+                leading_context = chunks_data[first_index - 1]["translatedText"][-1000:]
 
-            # Get context from previous chunk
-            prev_text = ""
-            if i > 0 and chunks_data[i - 1].get("translatedText"):
-                prev_text = chunks_data[i - 1]["translatedText"][-1000:]
-
-            # Mark chunk as processing
-            chunks_data[i]["status"] = "processing"
+            for idx in group:
+                chunks_data[idx]["status"] = "processing"
             await job_queue_service.update_job(
                 job_id,
-                current_chunk_index=i,
+                current_chunk_index=group[-1],
                 chunks_data=chunks_data,
             )
 
-            # Convert chunk
-            try:
-                translated_text, _usage = await _convert_chunk_with_gemini(
-                    chunk.get("originalText", ""),
-                    job.glossary_result or [],
-                    prev_text,
-                    api_key
+            results = await asyncio.gather(
+                *(
+                    _convert_one(idx, leading_context if idx == first_index else "")
+                    for idx in group
                 )
-                logger.info(f"[ID-CONV-BATCH] {job_id} - ✓ Chunk {i + 1} converted ({len(translated_text)} chars)")
-            except Exception as e:
-                logger.error(f"[ID-CONV-BATCH] {job_id} - ✗ Chunk {i + 1} failed: {e}")
-                chunks_data[i]["status"] = "error"
-                raise
-
-            # Validate translated output before writing to project Firestore
-            validate_id_converter_batch_chunk_output(
-                {"translatedText": translated_text}, i
             )
 
-            # Update chunk data
-            chunks_data[i]["translatedText"] = translated_text
-            chunks_data[i]["status"] = "completed"
+            for index, translated_text, _usage in results:
+                # Validate translated output before writing to project Firestore
+                validate_id_converter_batch_chunk_output(
+                    {"translatedText": translated_text}, index
+                )
+                chunks_data[index]["translatedText"] = translated_text
+                chunks_data[index]["status"] = "completed"
 
-            # Snapshot before handing off — chunks_data[i + 1] gets mutated
-            # (status → processing → completed) on the very next iteration,
-            # and it's the same dict objects, so the background task needs
-            # its own copy rather than a reference into the live list.
+            # Snapshot before handing off — the next group mutates these same
+            # dict objects, so the background task needs its own copy rather
+            # than a reference into the live list.
             snapshot = copy.deepcopy(chunks_data)
-            pending_persist = asyncio.create_task(_persist_chunk_result(i, _usage, snapshot))
+            usages = [r[2] for r in results]
+            pending_persist = asyncio.create_task(_persist_group_result(group, usages, snapshot))
 
         if pending_persist is not None:
             await pending_persist
@@ -791,6 +805,12 @@ async def _convert_chunk_with_gemini(
         settings.id_converter_llm_model,
         prompt,
         api_key=api_key,
+        # This is a well-specified translation+ID-substitution task with explicit
+        # style rules and examples baked into the prompt, not open-ended reasoning.
+        # Measured: default thinking silently ate the output budget (2027 thinking
+        # tokens -> a 1061-char truncated response); disabling it produced a
+        # complete 8289-char translation in less wall time.
+        thinking_budget=0,
         max_retries=1,
         meta={"stage": "id_converter_chunk", "prompt_version": ACTIVE_ID_CONVERTER_CHUNK_PROMPT.version},
     )

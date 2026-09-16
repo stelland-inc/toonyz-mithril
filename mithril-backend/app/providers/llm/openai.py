@@ -208,6 +208,7 @@ class OpenAILLMProvider(LLMProvider):
         system_instruction: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
+        thinking_budget: int | None = None,  # unused: no Gemini-style thinking toggle here
         max_retries: int = 1,
         initial_delay_ms: int = 2000,
         meta: dict | None = None,
