@@ -605,6 +605,16 @@ async def load_character_canon(
     loader only).
     """
     if not settings.character_canon_enabled or not series_id:
+        # Logged, not silent: this is the branch that makes the canon join
+        # unmeasurable. Without it a job that carries no `series_id` and a
+        # deploy with the gate off produce the same evidence -- nothing --
+        # so "the join never ran" cannot be told apart from "the join ran and
+        # resolved nothing". Both downstream logs (`canon selection` /
+        # `canon join`) sit past this return.
+        logger.info(
+            "%s canon skipped: gate_enabled=%s series_id=%s",
+            log_prefix, settings.character_canon_enabled, series_id or "(absent)",
+        )
         return None
 
     # The resolution loop is inside the try on purpose, not just the reads.
@@ -614,6 +624,10 @@ async def load_character_canon(
     try:
         masters = await _load_masters(series_id)
         if not masters:
+            logger.info(
+                "%s canon skipped: no character masters for series=%s",
+                log_prefix, series_id,
+            )
             return None
         overrides = await _load_overrides(series_id, project_id, masters)
         glossary_tokens = await _load_glossary_tokens(project_id)
