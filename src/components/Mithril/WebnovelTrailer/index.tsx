@@ -1127,6 +1127,10 @@ export default function WebnovelTrailer() {
     [currentProjectId]
   );
 
+  // Which ClipDocument field the spoken line came from. `narration` marks an
+  // off-screen line, which is what a voice-over staging hint would key off.
+  type DialogueSource = 'dialogue' | 'narration' | 'none';
+
   // Resolves the dialogue text + assigned voice for a real story scene/clip —
   // same join useAudioExport.ts's buildClipList() does, reading the same
   // persisted `dialogueLanguage` the ExportStep picker writes.
@@ -1135,17 +1139,35 @@ export default function WebnovelTrailer() {
       partIndex: number,
       sceneIndex: number,
       clipIndex: number
-    ): Promise<{ dialogue: string; voiceId: string | null }> => {
+    ): Promise<{ dialogue: string; voiceId: string | null; source: DialogueSource }> => {
       const clip = (await ensurePartClips(partIndex)).get(`${sceneIndex}_${clipIndex}`);
-      if (!clip) return { dialogue: '', voiceId: null };
+      if (!clip) return { dialogue: '', voiceId: null, source: 'none' };
 
       // ClipDocument keeps the authored Korean in `dialogue` and its translation
       // in `dialogueEn`. Falling back to the other column matters: a Korean-authored
       // project that was never translated has an empty `dialogueEn`, and reading
       // only that column left auto-embed silently doing nothing on every clip.
-      const preferred = dialogueLanguageRef.current === 'ko' ? clip.dialogue : clip.dialogueEn;
-      const alternate = dialogueLanguageRef.current === 'ko' ? clip.dialogueEn : clip.dialogue;
-      const dialogue = ((preferred ?? '').trim() ? preferred : alternate) ?? '';
+      const ko = dialogueLanguageRef.current === 'ko';
+      const preferred = ko ? clip.dialogue : clip.dialogueEn;
+      const alternate = ko ? clip.dialogueEn : clip.dialogue;
+      const spokenDialogue = ((preferred ?? '').trim() ? preferred : alternate) ?? '';
+
+      // `narration` is the schema's off-screen channel — the storyboard prompt
+      // routes a clip with no in-scene speech there instead of to `dialogue`
+      // (app/prompts/storyboard.py, field 7-1). Nothing in the audio path read it
+      // until now, so every correctly-filed narration clip came out silent, and
+      // the only voiced ones were those the model misfiled into `dialogue`.
+      // Same column-fallback rule as above, for the same reason.
+      const preferredNarration = ko ? clip.narration : clip.narrationEn;
+      const alternateNarration = ko ? clip.narrationEn : clip.narration;
+      const narration = ((preferredNarration ?? '').trim() ? preferredNarration : alternateNarration) ?? '';
+
+      // Dialogue wins when both exist: a clip carrying in-scene speech should
+      // speak it, not narrate over it.
+      const dialogue = spokenDialogue.trim() ? spokenDialogue : narration;
+      const source: DialogueSource = spokenDialogue.trim()
+        ? 'dialogue'
+        : (narration.trim() ? 'narration' : 'none');
 
       const characterInfo = clip.characterInfo ?? '';
       const firstCharId = characterInfo.split('=')[0]?.trim() ?? '';
@@ -1158,7 +1180,7 @@ export default function WebnovelTrailer() {
       const voiceId =
         speakerAssignment?.voiceId ?? voiceAssignments[0]?.voiceId ?? TTS_VOICES[0]?.id ?? null;
 
-      return { dialogue, voiceId };
+      return { dialogue, voiceId, source };
     },
     [ensurePartClips]
   );
