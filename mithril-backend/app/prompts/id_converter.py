@@ -255,7 +255,8 @@ ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PROMPT = PromptTemplate(
     # v1 (#884): tag-only sibling of ACTIVE_ID_CONVERTER_CHUNK_PROMPT (v2) —
     # keeps the ID-replacement and dialogue-protection rules, drops the
     # translation/localization instructions. Gated by
-    # settings.id_converter_tag_only_enabled, default OFF.
+    # settings.id_converter_tag_only_enabled, default ON as of #887 — this is
+    # the template new conversions run unless a deploy sets the gate False.
     version="v1",
     model="",  # model is chosen at runtime via settings.id_converter_llm_model
     _render=_render_chunk_tag_only_prompt,
