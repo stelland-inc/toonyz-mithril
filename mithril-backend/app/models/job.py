@@ -52,6 +52,7 @@ class JobType(str, Enum):
     VIDEO_ASSEMBLE = "video_assemble"
     AUDIO_EXPORT = "audio_export"
     AUDIO_EMBED = "audio_embed"
+    GPU_EVAL = "gpu_eval"
 
 
 class JobStatus(str, Enum):
@@ -104,6 +105,28 @@ class JobSubmitRequest(BaseModel):
     api_key: str | None = None  # Custom API key (optional)
     correlation_id: str | None = None  # End-to-end correlation ID for tracing
     is_trailer_mode: bool = False  # True when submitted from the WebnovelTrailer stage (#676 Gate 10 scoping)
+
+    # Render provenance: which storyboard clip this video was generated FROM.
+    #
+    # `scene_index`/`clip_index` above are the video job's own addressing scheme,
+    # not storyboard coordinates — the WebnovelTrailer stage submits (0, rowIndex),
+    # which is a position in that stage's frame list. So a completed render cannot
+    # be traced back to the ClipDocument whose intent produced it, and an audit of
+    # the existing corpus found zero clips carrying both a rendered video and its
+    # `directionAnalysis`. That join is what every output-vs-intent evaluator needs
+    # (ShotSpec, #867), so it is stamped here at submit time.
+    #
+    # All optional: callers that cannot resolve a storyboard origin (CSV-imported
+    # frames, the I2V paths) simply omit them, and the fields stay None rather than
+    # asserting a coordinate that was never true.
+    origin_part_index: int | None = None
+    origin_scene_index: int | None = None
+    origin_clip_index: int | None = None
+    origin_variant: Literal["a", "b", "c", "d"] | None = None
+    # Preferred over the positional triple once present on stored clips (#806/#807).
+    # Currently null across historical data; stamped when the caller has it.
+    origin_clip_uid: str | None = None
+    origin_scene_uid: str | None = None
 
     # Seedance re-voicing (#799). The caller sends the same (dialogue, voiceId,
     # hash) triple it would send to the audio-embed job; the worker only acts on
@@ -325,6 +348,16 @@ class JobDocument(BaseModel):
     revoice_dialogue_hash: str | None = None
     revoice_applied: bool = False
 
+    # Render provenance (for type=VIDEO) — the storyboard clip this render came
+    # from. Mirrors JobSubmitRequest; see the comment there for why the existing
+    # scene_index/clip_index pair cannot serve as this join key.
+    origin_part_index: int | None = None
+    origin_scene_index: int | None = None
+    origin_clip_index: int | None = None
+    origin_variant: str | None = None
+    origin_clip_uid: str | None = None
+    origin_scene_uid: str | None = None
+
     # Video Assemble-specific fields (for type=VIDEO_ASSEMBLE)
     restyle_job_ids: list[str] = []          # IDs of child video_restyle jobs
     assembled_video_url: str | None = None   # S3/CloudFront URL of assembled video
@@ -350,6 +383,15 @@ class JobDocument(BaseModel):
     # (keyed by dialogue_hash) as soon as dialogue/voiceId are known, in
     # parallel with video generation — no video, no mux, no per-job result.
     audio_embed_prewarm_only: bool = False
+
+    # GPU Eval-specific fields (for type=GPU_EVAL, #868 WP2). Runs on the second
+    # "mithril_eval_gpu" Taskiq queue, dispatched by evaluator name to whichever WP5/WP7
+    # module owns it. Subordinate to `gpu_eval_source_job_id` (the job the evaluation is
+    # about) — a failure here must never DLQ or touch that job's own status.
+    gpu_eval_source_job_id: str | None = None  # The job_id whose output is being evaluated
+    gpu_eval_evaluator: str | None = None      # Evaluator/gate name, e.g. "noop"
+    gpu_eval_payload: dict | None = None       # Evaluator-specific input (e.g. a ShotSpec dict)
+    gpu_eval_verdict: dict | None = None       # Result, also mirrored onto the source job's eval_scores
 
     # Story Adaptation-specific fields (for type=STORY_ADAPTATION)
     story_adaptation_text: str | None = None  # Source text for adaptation
@@ -2064,3 +2106,49 @@ class SeriesVideoGuideUpdateRequest(BaseModel):
     recurringVisualMotifs: list[str] | None = None
     characterDirectingNotes: dict[str, str] | None = None
     prohibitions: list[str] | None = None
+
+
+# ============================================================================
+# GPU Eval Job Models (#868, WP2 of the AWS GPU eval lane)
+# ============================================================================
+
+
+class GpuEvalJobSubmitRequest(BaseModel):
+    """Request model for submitting a GPU evaluator job.
+
+    Chained server-side by the pipeline handler that owns the completed job
+    (e.g. the video-generation handler, mirroring how the storyboard handler
+    kicks DirectionAnalysis) — the frontend never calls this directly. `payload`
+    is opaque here; each evaluator (WP5 VLM intent check, WP7 revision check, ...)
+    defines and validates its own shape.
+    """
+
+    project_id: str
+    source_job_id: str  # The job whose output this evaluates
+    evaluator: str  # Evaluator/gate name, e.g. "noop"
+    payload: dict = {}
+
+    # One verdict doc exists per (source job, evaluator) — `eval_scores/judge_{gate}` —
+    # and a human reviewer's decision joins to it by that same pair
+    # (`human_review/{gate}`, see `judge_rollup`). So a second evaluation of the same pair
+    # does not add a data point, it REPLACES one, and if the first was already reviewed the
+    # decision silently transfers to a verdict nobody judged. That corrupts the only number
+    # gating an evaluator's promotion (#870's false-positive rate).
+    #
+    # Submitting a duplicate is therefore rejected rather than deduplicated silently. Set
+    # this to re-evaluate deliberately: the superseded verdict is archived rather than
+    # destroyed (see `write_judge_verdict`), but the replacement is still yours to own.
+    replace_existing: bool = False
+
+
+class GpuEvalJobStatusResponse(BaseModel):
+    """Response model for GPU evaluator job status queries."""
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    verdict: dict | None = None
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None

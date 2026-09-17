@@ -5,16 +5,24 @@ hook_definition metadata that slot-filtered RAG retrieval depends on. This
 script re-runs classify_shot over each example and re-ingests it (via the same
 example_id) so those metadata fields get populated.
 
+Walks both language collections (#886): `mithril_examples` and
+`mithril_examples_ko`. `add_example` routes its write by the language of the
+document it builds, so re-ingesting a Hangul-bearing doc that is sitting in the
+English collection lands it in the `_ko` one. That relocation is handled here —
+the stale copy is deleted from the source collection, otherwise a re-index would
+silently leave the example in both and every retrieval would see a duplicate.
+
 COST: each re-indexed example triggers ONE gemini-3.5-flash classify_shot call.
 A --dry-run still makes those classify calls (so you can preview the result),
-it just skips the write back to Chroma.
+it just skips the write back to Chroma — and reports relocations without
+performing them.
 """
 
 import argparse
 import logging
 import time
 
-from app.services.examples import add_example, classify_shot, COLLECTION
+from app.services.examples import add_example, classify_shot, COLLECTION, _collection_for
 from app.services.chroma import get_collection
 from app.config import get_settings
 
@@ -143,58 +151,114 @@ def reindex_one(
     return "reindexed"
 
 
+def relocate_if_needed(
+    source_col,
+    source_name: str,
+    example_id: str,
+    document: str,
+    *,
+    dry_run: bool,
+) -> bool:
+    """Drop the stale copy when add_example wrote the example to the other
+    language collection (#886).
+
+    add_example rebuilds the same `f"{genre} {structure_slot} {scene_summary}"`
+    document this script read back, so `_collection_for(document)` is exactly the
+    collection it just wrote to. When that is not the collection we read from, the
+    example now exists twice — once freshly re-indexed at the target, once stale
+    at the source — and every retrieval against the source would keep serving the
+    un-reindexed copy. Delete the source copy.
+
+    Returns True when a relocation happened (or would have, under --dry-run).
+    """
+    target_name = _collection_for(document)
+    if target_name == source_name:
+        return False
+
+    if dry_run:
+        print(f"    [dry-run] {example_id}: would relocate {source_name} -> {target_name}")
+        return True
+
+    source_col.delete(ids=[example_id])
+    print(f"    relocated {example_id}: {source_name} -> {target_name} (stale copy deleted)")
+    return True
+
+
 def run(args: argparse.Namespace) -> None:
     api_key = settings.gemini_api_key
-    col = get_collection(COLLECTION, api_key)
 
-    # Collection.get() returns FLAT lists (data["ids"], data["documents"],
-    # data["metadatas"]) — NOT the nested [[...]] shape that query() returns.
-    # ids are always returned even without being in `include`.
+    # Both language namespaces (#886). An example is re-ingested through
+    # add_example, which picks its collection from the document language, so a
+    # run that only read the English collection would leave every Korean-bearing
+    # doc duplicated across the two.
     #
-    # A single get() is fine for the current small dataset. If the collection
-    # grows, paginate with limit/offset (col.get(limit=N, offset=M)) to avoid
-    # loading everything into memory at once.
-    data = col.get(include=["documents", "metadatas"])
+    # Base first, `_ko` second: a doc relocated base -> `_ko` during the first
+    # pass shows up again in the second pass's snapshot. It is idempotent by then
+    # (metadata populated, so `reindex_one` skips it — and under --force it
+    # re-classifies to the same collection and relocates nothing), it just costs
+    # one extra listing. A doc relocated `_ko` -> base is never revisited, since
+    # the base snapshot was taken before that write.
+    source_names = [COLLECTION, f"{COLLECTION}_ko"]
 
-    if not data.get("ids"):
-        print("Collection is empty — nothing to re-index.")
-        return
+    total = reindexed = skipped = failed = relocated = 0
 
-    ids = data["ids"]
-    documents = data["documents"]
-    metadatas = data["metadatas"]
-    total = len(ids)
+    for source_name in source_names:
+        col = get_collection(source_name, api_key)
 
-    reindexed = skipped = failed = 0
-    for i, (example_id, document, meta) in enumerate(
-        zip(ids, documents, metadatas), 1
-    ):
-        meta = meta or {}
-        status = reindex_one(
-            example_id,
-            document or "",
-            meta,
-            dry_run=args.dry_run,
-            force=args.force,
-            api_key=api_key,
-        )
-        print(f"[{i}/{total}] {example_id} -> {status}")
+        # Collection.get() returns FLAT lists (data["ids"], data["documents"],
+        # data["metadatas"]) — NOT the nested [[...]] shape that query() returns.
+        # ids are always returned even without being in `include`.
+        #
+        # A single get() is fine for the current small dataset. If the collection
+        # grows, paginate with limit/offset (col.get(limit=N, offset=M)) to avoid
+        # loading everything into memory at once.
+        data = col.get(include=["documents", "metadatas"])
 
-        if status == "reindexed":
-            reindexed += 1
-        elif status == "skipped":
-            skipped += 1
-        else:
-            failed += 1
+        if not data.get("ids"):
+            print(f"{source_name}: empty — nothing to re-index.")
+            continue
 
-        # A classify call was made for every non-skipped example (including
-        # dry-run reindexed). Throttle to avoid hammering the Gemini API.
-        if status != "skipped":
-            time.sleep(args.sleep)
+        ids = data["ids"]
+        documents = data["documents"]
+        metadatas = data["metadatas"]
+        count = len(ids)
+        total += count
+        print(f"{source_name}: {count} example(s).")
+
+        for i, (example_id, document, meta) in enumerate(
+            zip(ids, documents, metadatas), 1
+        ):
+            meta = meta or {}
+            document = document or ""
+            status = reindex_one(
+                example_id,
+                document,
+                meta,
+                dry_run=args.dry_run,
+                force=args.force,
+                api_key=api_key,
+            )
+            print(f"[{source_name} {i}/{count}] {example_id} -> {status}")
+
+            if status == "reindexed":
+                reindexed += 1
+                if relocate_if_needed(
+                    col, source_name, example_id, document, dry_run=args.dry_run
+                ):
+                    relocated += 1
+            elif status == "skipped":
+                skipped += 1
+            else:
+                failed += 1
+
+            # A classify call was made for every non-skipped example (including
+            # dry-run reindexed). Throttle to avoid hammering the Gemini API.
+            if status != "skipped":
+                time.sleep(args.sleep)
 
     print(
         f"\nDone: {total} total / {reindexed} reindexed / "
-        f"{skipped} skipped / {failed} failed."
+        f"{skipped} skipped / {failed} failed / {relocated} relocated."
     )
 
 

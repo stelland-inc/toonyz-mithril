@@ -51,6 +51,10 @@
     "hash": "1baa6ddfda6a",
     "version": "v2"
   },
+  "id_converter_chunk_tag_only": {
+    "hash": "1a8d8d53fc59",
+    "version": "v1"
+  },
   "id_converter_glossary": {
     "hash": "64339093ae0a",
     "version": "v1"

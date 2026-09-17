@@ -1,0 +1,53 @@
+# GPU worker (#868, WP2) — everything the CPU worker needs plus the identity/VLM stack.
+# Separate file on purpose: adding torch to the main image makes every CPU worker
+# (api + worker, most of the fleet) pull ~3GB heavier for a dependency they never use.
+-r requirements.txt
+
+# redis is pinned above via requirements.txt, restated here for visibility: redis-py 8.x
+# breaks taskiq-redis ListQueueBroker idle BRPOP and the worker crash-loops on idle read
+# timeout. Same broker class (gpu_broker.py), same pin — do not bump it here either.
+
+# Torch stack. The CUDA build is NOT selected by the base image — pip's default index
+# serves whatever CUDA the newest torch release happens to ship (a plain `torch>=2.4.0`
+# resolved to 2.14.0+cu130 on the cuda:12.4.1 base, #879). So the wheel is pinned by
+# local version to the index matching Dockerfile.gpu's base image.
+#
+# cu128, raised from cu124 on 2026-09-14 by measurement, not preference (#875). The grant
+# box's RTX PRO 6000 Blackwell is sm_120. cu124 wheels compile up to sm_90, so the 7B
+# candidate loaded cleanly (15.45 GB resident, correct) and then failed EVERY generate
+# with "CUDA error: no kernel image is available for execution on the device". Loading is
+# allocation; it proves nothing about whether kernels exist for the device. sm_120 needs
+# CUDA 12.8 and torch >= 2.7.
+#
+# Driver on the box is 615.71.09, well clear of the 570 minimum cu128 wants.
+#
+# Raising torch again means moving all three together: this pin, the --extra-index-url
+# below, and Dockerfile.gpu's FROM — and re-checking that the wheel's arch list still
+# contains the device's compute capability. `probe_vlm_candidates.py` asserts exactly
+# that before it loads anything, so run it after any bump here.
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.8.0+cu128
+
+# torchvision must move in lockstep with torch — 0.23.0 is the release paired with
+# 2.8.0, and a mismatched pair fails at import with a C++ symbol error rather than a
+# resolvable version conflict. It is NOT optional on transformers 5.x: that release
+# removed the `Fast` suffix from image processors and made the torchvision-backed
+# implementation the default, so without it `is_torchvision_available()` is False and
+# every VLM processor either degrades or fails. The first GPU image built (#879)
+# shipped without it — caught before an evaluator rode on it.
+torchvision==0.23.0+cu128
+
+# Pinned exactly, not floored. `transformers>=4.44.0` resolved to 5.17.0 on the #879
+# build: a major-version jump picked up silently, while most Qwen2.5-VL / InternVL /
+# LLaVA reference code is written against 4.x. A floor on a library whose majors move
+# this fast means the image is not reproducible — two builds a month apart get two
+# different APIs under the same Dockerfile.
+#
+# 5.17.0 is what #879 actually built and verified: Qwen2_5_VL, Qwen2VL,
+# LlavaOnevision and AutoModelForImageTextToText all resolve. Keeping it means
+# #876 writes against 5.x from the start rather than porting mid-build.
+#
+# Moving either pin is a #875 decision, not a maintenance bump: if a chosen candidate
+# needs 4.x, change it there and re-verify the model loads, do not float it back.
+transformers==5.17.0
+accelerate==1.15.0

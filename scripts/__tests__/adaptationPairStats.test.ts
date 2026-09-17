@@ -177,6 +177,19 @@ describe('filterPairs', () => {
   it('returns everything with no filters', () => {
     expect(filterPairs(pairs, {})).toHaveLength(3);
   });
+
+  it('slices by sourceLanguage, treating an unstamped pair as en (#886)', () => {
+    const langPairs = [
+      pair({ pairId: 'ko', sourceLanguage: 'ko' }),
+      pair({ pairId: 'en', sourceLanguage: 'en' }),
+      pair({ pairId: 'unstamped', sourceLanguage: undefined }),
+    ];
+    expect(filterPairs(langPairs, { language: 'ko' }).map((p) => p.pairId)).toEqual(['ko']);
+    expect(filterPairs(langPairs, { language: 'en' }).map((p) => p.pairId)).toEqual([
+      'en',
+      'unstamped',
+    ]);
+  });
 });
 
 describe('renderReport', () => {
@@ -212,6 +225,26 @@ describe('renderReport', () => {
     expect(renderReport(aggregatePairs([]), { project: 'nope' })).toContain(
       'No adaptation pairs match.'
     );
+  });
+
+  it('warns when ko and en pairs are pooled without --language (#886)', () => {
+    const report = renderReport(
+      aggregatePairs([pair({ sourceLanguage: 'ko' }), pair({ sourceLanguage: 'en' })])
+    );
+
+    expect(report).toContain('!! pooling');
+    expect(report).toContain('--language ko or --language en');
+  });
+
+  it('does not warn once --language narrows to one bucket', () => {
+    const report = renderReport(
+      aggregatePairs(filterPairs([pair({ sourceLanguage: 'ko' }), pair({ sourceLanguage: 'en' })], {
+        language: 'ko',
+      })),
+      { language: 'ko' }
+    );
+
+    expect(report).not.toContain('!! pooling');
   });
 });
 

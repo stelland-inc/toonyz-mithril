@@ -167,6 +167,62 @@ def test_no_camera_terms_violation_in_clip_narrative() -> None:
     assert item.status == "fail"
 
 
+def test_no_camera_terms_korean_violation_in_clip_narrative() -> None:
+    scene = _clean_scene()
+    scene["clips"][0]["clipNarrative"] = "클로즈업으로 그의 손을 잡는다."
+    item = evaluate_no_camera_terms_qa([scene])
+    assert item.status == "fail"
+    assert item.metrics["violations"][0]["term"] == "클로즈업"
+
+
+def test_no_camera_terms_korean_violation_in_action_script() -> None:
+    scene = _clean_scene()
+    scene["actionScript"] = "카메라가 천천히 밀고 들어간다."
+    item = evaluate_no_camera_terms_qa([scene])
+    assert item.status == "fail"
+    assert item.metrics["violations"][0]["field"] == "actionScript"
+
+
+def test_no_camera_terms_korean_reports_longest_match() -> None:
+    """`더치앵글` must be reported whole, not as the `앵글` nested inside it."""
+    scene = _clean_scene()
+    scene["clips"][0]["clipNarrative"] = "더치앵글로 기울어진 복도."
+    item = evaluate_no_camera_terms_qa([scene])
+    assert item.status == "fail"
+    assert item.metrics["violations"][0]["term"] == "더치앵글"
+
+
+def test_no_camera_terms_korean_prose_clean_pass() -> None:
+    """Ordinary Korean narrative prose must not trip the rule."""
+    scene = _clean_scene()
+    scene["actionScript"] = "그는 난간을 붙잡고 문 쪽으로 몸을 돌린다."
+    scene["clips"][0]["clipNarrative"] = "그는 난간을 붙잡는다."
+    scene["clips"][1]["clipNarrative"] = "그는 문 쪽으로 몸을 돌린다."
+    item = evaluate_no_camera_terms_qa([scene])
+    assert item.status == "pass"
+
+
+def test_no_camera_terms_korean_no_false_positive_on_bare_collisions() -> None:
+    """The bare forms excluded from `_CAMERA_TERMS_KO` must stay unmatched:
+    the -아/어 줌 nominalizer, 팬티/팬클럽, and the verb 달리다."""
+    scene = _clean_scene()
+    scene["clips"][0]["clipNarrative"] = "그녀가 손을 내밀어 도와줌. 팬티를 움켜쥔 채 달리다 넘어진다."
+    scene["clips"][1]["clipNarrative"] = "팬클럽 회원들이 달리 생각한다."
+    item = evaluate_no_camera_terms_qa([scene])
+    assert item.status == "pass", item.metrics["violations"]
+
+
+def test_no_camera_terms_mixed_language_scene() -> None:
+    scene = _clean_scene()
+    scene["actionScript"] = "ECU push-in on his hand."
+    scene["clips"][0]["clipNarrative"] = "틸트로 위를 훑는다."
+    item = evaluate_no_camera_terms_qa([scene])
+    assert item.status == "fail"
+    terms = {v["term"] for v in item.metrics["violations"]}
+    assert "틸트" in terms
+    assert terms & {"ECU", "push-in"}
+
+
 def test_language_match_clean_pass() -> None:
     item = evaluate_language_match_qa([_clean_scene()])
     assert item.status in ("pass", "not_applicable")

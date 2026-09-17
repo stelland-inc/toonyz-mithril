@@ -362,10 +362,27 @@ export function useAudioExport(): UseAudioExport {
           : null;
         const defaultVoice = speakerAssignment?.voiceId ?? voiceAssignments[0]?.voiceId ?? TTS_VOICES[0].id;
 
-        // ClipDocument keeps the authored Korean in `dialogue`, the translation
-        // in `dialogueEn`.
+        // ClipDocument keeps the authored Korean in `dialogue`, the translation in
+        // `dialogueEn`, and the same pair for the off-screen `narration` channel
+        // (app/prompts/storyboard.py, field 7-1) that a clip with no in-scene speech
+        // is filed under.
+        //
+        // Resolution order matches WebnovelTrailer's resolveDialogueAndVoice exactly,
+        // so the manual export and the auto-embed voice the same clips with the same
+        // text: selected language first, then the other column. Reading only the
+        // selected column left a Korean-authored project that was never translated
+        // exporting nothing, and narration clips silent whatever the language.
+        // Dialogue outranks narration throughout — in-scene speech should be spoken,
+        // not narrated over.
+        const ko = dialogueLanguage === 'ko';
+        const clipText = clip as ClipDocument & { narration?: string; narrationEn?: string };
         const dialogue =
-          (dialogueLanguage === 'ko' ? clip.dialogue : clip.dialogueEn) ?? '';
+          [
+            ko ? clip.dialogue : clip.dialogueEn,
+            ko ? clip.dialogueEn : clip.dialogue,
+            ko ? clipText.narration : clipText.narrationEn,
+            ko ? clipText.narrationEn : clipText.narration,
+          ].find((candidate) => (candidate ?? '').trim()) ?? '';
 
         return {
           sceneIndex,
@@ -391,8 +408,12 @@ export function useAudioExport(): UseAudioExport {
   ).reduce<Record<DialogueLanguage, number>>(
     (acc, scene) => {
       (scene.clips ?? []).forEach((clip) => {
-        if ((clip.dialogueEn ?? '').trim()) acc.en += 1;
-        if ((clip.dialogue ?? '').trim()) acc.ko += 1;
+        // Counts what the picker can actually voice, narration included — a
+        // project whose lines are all narration would otherwise report 0 for both
+        // languages and disable every language button.
+        const n = clip as ClipDocument & { narration?: string; narrationEn?: string };
+        if ((clip.dialogueEn ?? '').trim() || (n.narrationEn ?? '').trim()) acc.en += 1;
+        if ((clip.dialogue ?? '').trim() || (n.narration ?? '').trim()) acc.ko += 1;
       });
       return acc;
     },

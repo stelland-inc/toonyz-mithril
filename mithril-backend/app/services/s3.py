@@ -287,6 +287,57 @@ def _normalize_key_segment(value: str) -> str:
     return value.replace("/", "_")
 
 
+def get_eval_frame_key(project_id: str, job_id: str, index: int) -> str:
+    """S3 key for one sampled evaluation frame of a rendered clip (#869 WP6).
+
+    Deterministic in (project, job, index) so a rerun overwrites its own frames instead of
+    accumulating a second copy — frames are extracted once on the CPU worker and reused by
+    every later evaluation pass rather than re-decoded per pass.
+    """
+    safe_project = _normalize_key_segment(project_id)
+    safe_job = _normalize_key_segment(job_id)
+    return f"mithril/eval/frames/{safe_project}/{safe_job}/frame_{index:02d}.jpg"
+
+
+async def upload_binary_object(
+    key: str,
+    data: bytes,
+    *,
+    content_type: str = "application/octet-stream",
+    bucket: str | None = None,
+) -> str:
+    """
+    Upload a binary blob to S3.
+
+    Returns the CloudFront URL when the object landed in the default (CDN-fronted) videos
+    bucket, and an `s3://bucket/key` URI otherwise — the CloudFront domain only fronts the
+    videos bucket, so handing back a CDN URL for an override bucket would be a 404 dressed
+    as a link.
+
+    Args:
+        key: Object key within the bucket.
+        data: Raw bytes.
+        content_type: MIME type for the object.
+        bucket: Optional bucket override (defaults to the videos bucket).
+    """
+    client = get_s3_client()
+    target_bucket = bucket or settings.videos_bucket
+    try:
+        client.put_object(
+            Bucket=target_bucket,
+            Key=key,
+            Body=data,
+            ContentType=content_type,
+        )
+        logger.info(f"Uploaded binary object to S3: {key}")
+        if target_bucket == settings.videos_bucket and settings.cloudfront_domain:
+            return get_image_url(key)
+        return f"s3://{target_bucket}/{key}"
+    except ClientError as exc:
+        logger.error(f"Failed to upload binary object {key} to S3: {exc}")
+        raise
+
+
 def get_story_splitter_input_key(project_id: str, job_id: str) -> str:
     """Generate S3 key for storing raw story splitter input text."""
     safe_project = _normalize_key_segment(project_id)

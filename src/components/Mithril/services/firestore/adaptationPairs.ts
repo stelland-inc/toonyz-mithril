@@ -29,6 +29,22 @@ export function buildPairId(projectId: string, partIndex: number, sceneUid: stri
   return `${projectId}_${partIndex}_${sceneUid}`;
 }
 
+const HANGUL_RE = /[가-힣]/;
+
+/** Language of `scene`'s AI-draft action/dialogue text (#886) — checked against the clip
+ *  text directly rather than IdConverter's gate, since a scene can be re-adapted long after
+ *  the chunk that fed it, and the text itself is the only thing this needs to be accurate
+ *  about. First clip with any text decides it; a scene with no clip text falls back to `en`,
+ *  matching pre-gate behavior. */
+export function detectSceneSourceLanguage(scene: AdaptedScene): 'ko' | 'en' {
+  for (const clip of scene.clips ?? []) {
+    const text = `${clip.action ?? ''} ${clip.dialogue ?? ''}`;
+    if (text.trim() && HANGUL_RE.test(text)) return 'ko';
+    if (text.trim()) return 'en';
+  }
+  return 'en';
+}
+
 export interface CaptureAdaptationPairInput {
   projectId: string;
   partIndex: number;
@@ -97,6 +113,7 @@ export async function captureAdaptationPair(
       directorId: input.directorId,
       directorName: input.directorName,
       genre: input.genre ?? '',
+      sourceLanguage: detectSceneSourceLanguage(original),
       targetDurationSeconds: input.targetDurationSeconds ?? null,
       originalJobId: input.originalJobId ?? null,
       createdAt: prev?.createdAt ?? now,

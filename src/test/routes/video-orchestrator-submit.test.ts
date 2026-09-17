@@ -80,6 +80,52 @@ describe('POST /api/video/orchestrator/submit', () => {
     expect(body.resolvedImageUrl).toBe(VALID_BODY.imageUrl)
   })
 
+  it('forwards render provenance, uids included, and nulls what the caller omits', async () => {
+    // #867. The uid half is the durable one: a stage-05 re-run reshuffles scene/clip
+    // indices but never rewrites a clipUid, so a job stamped with only indices joins to
+    // whatever clip later occupies its old slot. This test exists because the uids were
+    // plumbed through every layer — hook type, this route, the backend model — and then
+    // never sent by the only caller, which is invisible until a join silently mis-pairs.
+    mockFetch([{
+      status: 200,
+      body: { job_id: 'job-vid', status: 'pending', created_at: '2026-01-03T00:00:00Z' },
+    }])
+
+    await invokeRoute(POST, 'POST', {
+      ...VALID_BODY,
+      originPartIndex: 1,
+      originSceneIndex: 0,
+      originClipIndex: 3,
+      originClipUid: 'clip-uid-abc',
+      originSceneUid: 'scene-uid-xyz',
+      originVariant: 'b',
+    })
+
+    const [, init] = vi.mocked(fetch).mock.calls[0] as [string, RequestInit]
+    const forwarded = JSON.parse(String(init.body)) as Record<string, unknown>
+    expect(forwarded.origin_clip_uid).toBe('clip-uid-abc')
+    expect(forwarded.origin_scene_uid).toBe('scene-uid-xyz')
+    expect(forwarded.origin_part_index).toBe(1)
+    expect(forwarded.origin_clip_index).toBe(3)
+    expect(forwarded.origin_variant).toBe('b')
+  })
+
+  it('nulls provenance a CSV-imported frame cannot supply rather than omitting it', async () => {
+    mockFetch([{
+      status: 200,
+      body: { job_id: 'job-vid', status: 'pending', created_at: '2026-01-03T00:00:00Z' },
+    }])
+
+    await invokeRoute(POST, 'POST', VALID_BODY)
+
+    const [, init] = vi.mocked(fetch).mock.calls[0] as [string, RequestInit]
+    const forwarded = JSON.parse(String(init.body)) as Record<string, unknown>
+    // Explicit null, not absent: the backend writes the field unconditionally, and a
+    // missing key is what made pre-#867 job docs unjoinable in the first place.
+    expect(forwarded).toHaveProperty('origin_clip_uid', null)
+    expect(forwarded).toHaveProperty('origin_scene_uid', null)
+  })
+
   it('handles backend error response', async () => {
     mockFetch([{
       status: 503,
