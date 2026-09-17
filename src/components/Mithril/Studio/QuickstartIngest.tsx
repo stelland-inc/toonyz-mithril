@@ -29,9 +29,11 @@ import AgentThinking from "./AgentThinking";
  *
  * Before running anything, it asks the user to choose a landing spot (mirrors
  * the homepage's Trailer/Series intro card pattern):
- *   - "Set Up Characters"    → ingest → adaptation → design, then lands on
- *                              Stage 3 (Character Sheet); Prop/BG are reachable
- *                              from there via the stage's own hub sidebar.
+ *   - "Set Up Characters"    → runs ingest → adaptation → design → storyboard →
+ *                              prop/bg automatically (so items/backgrounds are
+ *                              never left for the worker to notice are missing),
+ *                              then lands on Stage 3 (Character Sheet); frame
+ *                              images and video generation stay manual from there.
  *   - "Generate Video Directly" → runs the full pipeline (ingest → adaptation →
  *                              design → storyboard → prop/bg → frame images)
  *                              and lands on Stage 8 (Video Gen), unattended.
@@ -58,7 +60,7 @@ const DIRECT_VIDEO_STEP_ORDER: PipelineStep[] = [
   "frames",
 ];
 
-const CHARACTER_SETUP_STEP_ORDER: PipelineStep[] = ["ingest", "adaptation", "design"];
+const CHARACTER_SETUP_STEP_ORDER: PipelineStep[] = ["ingest", "adaptation", "design", "storyboard", "propbg"];
 
 const STEP_LABEL_KEYS: Record<PipelineStep, TranslationKey> = {
   ingest: "mithril_quickstart_step_ingest",
@@ -199,18 +201,18 @@ function QuickstartIngestContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, design.hydrating]);
 
-  // "Set Up Characters" stops here — Stage 3 has its own hub sidebar to reach
-  // Prop (Items) / BG (Background). "Generate Video Directly" keeps going.
+  // Both modes continue into storyboard + prop/bg automatically now — a
+  // "character-setup" project used to stop dead after design, leaving
+  // storyboard/props/backgrounds never generated until the worker happened to
+  // find and run each tool stage by hand (and hit "no storyboard data" at
+  // Image Gen in the meantime). Only "direct-video" continues past propbg
+  // into frame generation (see the propbg-done effect below).
   useEffect(() => {
     if (step !== "design" || design.phase !== "done") return;
-    if (mode === "character-setup") {
-      void setCurrentStage(3);
-    } else if (mode === "direct-video") {
-      setStep("storyboard");
-    }
-  }, [step, design.phase, mode, setCurrentStage]);
+    setStep("storyboard");
+  }, [step, design.phase]);
 
-  // ── Step 4: storyboard (direct-video only) ─────────────────────────────────
+  // ── Step 4: storyboard ──────────────────────────────────────────────────────
   useEffect(() => {
     if (step !== "storyboard" || storyboardStartedRef.current) return;
     storyboardStartedRef.current = true;
@@ -222,15 +224,23 @@ function QuickstartIngestContent() {
     if (step === "storyboard" && storyboard.phase === "done") setStep("propbg");
   }, [step, storyboard.phase]);
 
-  // ── Step 5: prop & background design (direct-video only) ───────────────────
+  // ── Step 5: prop & background design ────────────────────────────────────────
   useEffect(() => {
     if (step !== "propbg" || propBg.phase !== "idle" || propBg.hydrating) return;
     void propBg.run();
   }, [step, propBg.phase, propBg.hydrating]);
 
+  // "Set Up Characters" stops here — items/backgrounds are done, and frame
+  // images / video generation stay manual from the Stage 3 hub. "Generate
+  // Video Directly" keeps going into frame generation.
   useEffect(() => {
-    if (step === "propbg" && propBg.phase === "done") setStep("frames");
-  }, [step, propBg.phase]);
+    if (step !== "propbg" || propBg.phase !== "done") return;
+    if (mode === "character-setup") {
+      setStep("done");
+    } else if (mode === "direct-video") {
+      setStep("frames");
+    }
+  }, [step, propBg.phase, mode]);
 
   // ── Step 6: frame images (direct-video only) ────────────────────────────────
   useEffect(() => {
@@ -249,11 +259,14 @@ function QuickstartIngestContent() {
     if (step === "frames" && frames.phase === "done") setStep("done");
   }, [step, frames.phase]);
 
-  // ── Step 7: land on Stage 8 (Video Gen) — generation itself stays manual ────
+  // ── Step 7: land on the mode's final stage — generation itself stays manual ─
+  // "character-setup" finishes after propbg (see above) and lands back on the
+  // Character Hub (Stage 3); "direct-video" finishes after frames and lands on
+  // Stage 8 (Video Gen).
   useEffect(() => {
     if (step !== "done") return;
-    void setCurrentStage(8);
-  }, [step, setCurrentStage]);
+    void setCurrentStage(mode === "character-setup" ? 3 : 8);
+  }, [step, mode, setCurrentStage]);
 
   // ── Error attribution: which step is currently failing ─────────────────────
   const errorStep: Exclude<PipelineStep, "done"> | null =

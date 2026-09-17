@@ -439,6 +439,12 @@ async def _analyze_glossary_with_gemini(
         file_uri=file_uri,
         file_mime_type="text/plain",
         max_retries=1,
+        # thinking_budget=0: this call enumerates every character/item/location
+        # across the whole manuscript in one shot — thinking tokens compete with
+        # the entity list for the same output budget and were silently truncating
+        # it (fewer characters found than actually appear), same failure mode
+        # already fixed for the per-chunk translation call.
+        thinking_budget=0,
         meta={"stage": "id_converter_glossary", "prompt_version": ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT.version},
     )
     entities = result.get("entities", [])

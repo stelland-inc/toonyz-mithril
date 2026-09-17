@@ -140,6 +140,7 @@ export default function ProjectListPage() {
 
   function handleCategorySelect(cat: TypeCategory | null) {
     setSelectedCategory(cat);
+    setSelectedIds(new Set());
     router.replace(cat ? `/projects?category=${cat}` : '/projects');
   }
   const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
@@ -149,6 +150,14 @@ export default function ProjectListPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [copyingId, setCopyingId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('list');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+  const [isSelectMode, setIsSelectMode] = useState(false);
+
+  function toggleSelectMode() {
+    setIsSelectMode((v) => !v);
+    setSelectedIds(new Set());
+  }
 
   useEffect(() => {
     if (user) {
@@ -246,6 +255,59 @@ export default function ProjectListPage() {
       alert('프로젝트 삭제에 실패했습니다. 다시 시도해주세요.');
     } finally {
       setDeletingId(null);
+    }
+  }
+
+  function toggleSelect(e: React.MouseEvent, projectId: string) {
+    e.stopPropagation();
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(projectId)) next.delete(projectId);
+      else next.add(projectId);
+      return next;
+    });
+  }
+
+  function toggleSelectAll() {
+    setSelectedIds((prev) => {
+      const allSelected = filteredProjects.length > 0 && filteredProjects.every((p) => prev.has(p.id));
+      return allSelected ? new Set() : new Set(filteredProjects.map((p) => p.id));
+    });
+  }
+
+  async function handleBulkDelete() {
+    if (!user || selectedIds.size === 0) return;
+    if (!confirm(`선택한 ${selectedIds.size}개 프로젝트를 삭제하시겠습니까? 이미지와 영상을 포함한 모든 데이터가 영구적으로 삭제됩니다.`)) {
+      return;
+    }
+    setIsBulkDeleting(true);
+    const idsToDelete = Array.from(selectedIds);
+    const failedIds: string[] = [];
+    for (const projectId of idsToDelete) {
+      try {
+        try {
+          await clearAllProjectFiles(projectId);
+        } catch (s3Error) {
+          console.error('Failed to delete S3 files:', s3Error);
+        }
+        await deleteProject(projectId, { id: user.id, role: user.role });
+      } catch (error) {
+        console.error(`Failed to delete project ${projectId}:`, error);
+        failedIds.push(projectId);
+      }
+    }
+    const deletedIds = new Set(idsToDelete.filter((id) => !failedIds.includes(id)));
+    setProjects((prev) => prev.filter((p) => !deletedIds.has(p.id)));
+    setSelectedIds(new Set(failedIds));
+    setIsBulkDeleting(false);
+    if (failedIds.length > 0) {
+      toast({
+        variant: 'destructive',
+        title: '일부 삭제 실패',
+        description: `${failedIds.length}개 프로젝트를 삭제하지 못했습니다. 다시 시도해주세요.`,
+      });
+    } else {
+      toast({ variant: 'success', title: '삭제 완료', description: `${idsToDelete.length}개 프로젝트가 삭제되었습니다.` });
     }
   }
 
@@ -379,7 +441,29 @@ export default function ProjectListPage() {
       <div className="bg-[#211F21] border border-[#272727] rounded-xl overflow-hidden">
         {/* Table header */}
         <div className="flex items-center gap-3 px-6 py-3 border-b border-[#272727] bg-[#1A1A1C]">
-          <div className="w-4 flex-shrink-0" />
+          {isSelectMode ? (
+            <div className="flex items-center gap-3 flex-shrink-0">
+              <button
+                onClick={toggleSelectAll}
+                className="text-xs font-medium text-gray-500 hover:text-[#619CD1] uppercase tracking-widest transition-colors"
+              >
+                모두선택
+              </button>
+              <button
+                onClick={toggleSelectMode}
+                className="text-xs font-medium text-gray-500 hover:text-[#E8E8E8] transition-colors"
+              >
+                취소
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={toggleSelectMode}
+              className="w-10 flex-shrink-0 text-left text-xs font-medium text-gray-500 hover:text-[#619CD1] uppercase tracking-widest transition-colors"
+            >
+              선택
+            </button>
+          )}
           <span className="w-32 flex-shrink-0 text-xs font-medium text-gray-500 uppercase tracking-widest hidden sm:block">유형</span>
           <span className="flex-1 text-xs font-medium text-gray-500 uppercase tracking-widest">이름</span>
           <span className="text-xs font-medium text-gray-500 uppercase tracking-widest flex-shrink-0 mr-4 hidden sm:block">단계</span>
@@ -394,8 +478,20 @@ export default function ProjectListPage() {
           <div
             key={project.id}
             onClick={() => handleProjectClick(project)}
-            className={`flex items-center gap-3 px-6 py-4 cursor-pointer hover:bg-[#1A1A1C] transition-colors group ${idx < filteredProjects.length - 1 ? 'border-b border-[#272727]' : ''}`}
+            className={`flex items-center gap-3 px-6 py-4 cursor-pointer hover:bg-[#1A1A1C] transition-colors group ${idx < filteredProjects.length - 1 ? 'border-b border-[#272727]' : ''} ${selectedIds.has(project.id) ? 'bg-[#619CD1]/[0.06]' : ''}`}
           >
+            <div className="w-10 flex-shrink-0 flex items-center">
+              {isSelectMode && (
+                <input
+                  type="checkbox"
+                  checked={selectedIds.has(project.id)}
+                  onClick={(e) => toggleSelect(e, project.id)}
+                  onChange={() => {}}
+                  className="w-4 h-4 accent-[#619CD1] cursor-pointer"
+                  aria-label={`${project.name} 선택`}
+                />
+              )}
+            </div>
             <Folder className="w-4 h-4 text-gray-500 flex-shrink-0" />
             <span className="w-32 flex-shrink-0 hidden sm:block">
               {config && (
@@ -414,7 +510,8 @@ export default function ProjectListPage() {
             <span className="text-xs text-gray-500 flex-shrink-0 w-28 text-right hidden md:block">
               {formatDate(project.updatedAt)}
             </span>
-            {/* Hover actions */}
+            {/* Hover actions — hidden while selecting, since bulk actions take over */}
+            {!isSelectMode && (
             <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity ml-2">
               <button
                 onClick={(e) => handleRenameClick(e, project)}
@@ -437,6 +534,7 @@ export default function ProjectListPage() {
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             </div>
+            )}
           </div>
           );
         })}
@@ -479,8 +577,20 @@ export default function ProjectListPage() {
             <div
               key={project.id}
               onClick={() => handleProjectClick(project)}
-              className="relative flex flex-col gap-3 p-5 bg-[#211F21] border border-[#272727] rounded-xl cursor-pointer hover:border-[#619CD1] transition-colors group"
+              className={`relative flex flex-col gap-3 p-5 bg-[#211F21] border rounded-xl cursor-pointer transition-colors group ${
+                selectedIds.has(project.id) ? 'border-[#619CD1]' : 'border-[#272727] hover:border-[#619CD1]'
+              }`}
             >
+              {isSelectMode && (
+                <input
+                  type="checkbox"
+                  checked={selectedIds.has(project.id)}
+                  onClick={(e) => toggleSelect(e, project.id)}
+                  onChange={() => {}}
+                  className="absolute top-3 left-3 w-4 h-4 accent-[#619CD1] cursor-pointer"
+                  aria-label={`${project.name} 선택`}
+                />
+              )}
               <div className={`p-2 rounded-lg w-fit ${config?.iconBg ?? 'bg-gray-500/10'} ${config?.accent ?? 'text-gray-400'}`}>
                 {getStageIcon(project.projectType, project.currentStage)}
               </div>
@@ -490,6 +600,7 @@ export default function ProjectListPage() {
               <div className="mt-auto pt-3 border-t border-[#272727] flex flex-col gap-0.5">
                 <span className="text-[11px] text-gray-600">단계: {getStageLabel(project.projectType, project.currentStage)}</span>
               </div>
+              {!isSelectMode && (
               <div className="absolute top-3 right-3 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                 <button
                   onClick={(e) => handleRenameClick(e, project)}
@@ -512,6 +623,7 @@ export default function ProjectListPage() {
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
+              )}
             </div>
           );
         })}
@@ -588,6 +700,36 @@ export default function ProjectListPage() {
             );
           })}
         </div>
+
+        {/* Bulk selection bar — appears once at least one project is checked */}
+        {selectedIds.size > 0 && (
+          <div className="flex items-center justify-between gap-3 mb-4 px-4 py-3 rounded-xl bg-white/[0.03] border border-white/[0.08]">
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm text-[#619CD1] font-semibold tabular-nums">{selectedIds.size}</span>
+              <span className="text-sm text-[#E8E8E8]/85 font-medium">개 선택됨</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedIds(new Set())}
+                className="h-auto px-3 py-1.5 text-xs font-medium text-gray-400 hover:text-[#E8E8E8] hover:bg-white/[0.06]"
+              >
+                선택 해제
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleBulkDelete}
+                disabled={isBulkDeleting}
+                className="h-auto px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 disabled:opacity-40 text-red-400 border border-red-500/20 hover:border-red-500/30 gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {isBulkDeleting ? '삭제하는 중...' : '선택 삭제'}
+              </Button>
+            </div>
+          </div>
+        )}
 
         {/* Content */}
         {viewMode === 'grid' ? renderProjectGrid() : renderProjectList()}

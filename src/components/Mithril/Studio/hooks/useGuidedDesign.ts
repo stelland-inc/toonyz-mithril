@@ -14,7 +14,7 @@ import { getIdConverter } from "../../services/firestore/idConverter";
 import type { IdConverterEntity } from "../../services/firestore/types";
 import { saveImageGenMeta } from "../../services/firestore/imageGen";
 import { uploadCharacterMasterSheetImage } from "../../services/s3";
-import type { GuidedSettings, ImageGenAspectRatio } from "../../services/firestore/types";
+import type { GuidedSettings } from "../../services/firestore/types";
 import { resolveStylePrompt } from "../styleConfig";
 import { DEFAULT_GUIDED_ASPECT } from "../guidedConfig";
 import { isMockPipelineEnabled, mockDelay, MOCK_IMAGE_URL } from "../mockPipeline";
@@ -33,12 +33,14 @@ import { isMockPipelineEnabled, mockDelay, MOCK_IMAGE_URL } from "../mockPipelin
  * satisfies the "output character sheets" requirement. Props/backgrounds are
  * left for a later PR once a guided enumeration source exists.
  *
- * Character generation uses the SYNCHRONOUS Gemini route
- * (/api/generate_character_sheet/generate-image) — no job queue, no orchestrator
- * subscription — so the standard initialSnapshot/pendingUpdates pattern has no
- * job stream to gate here. We still keep run-scoped refs (runningRef,
- * processedItemIdsRef) and reset-on-projectId, and drive generation through a
- * small concurrency pool to avoid Gemini rate limits.
+ * Character generation uses the same two SYNCHRONOUS Gemini routes as the
+ * expert CharacterSheetGenerator — generate-profile (1K face reference) then
+ * generate-master-sheet (2K turnaround + expressions, anchored to that
+ * profile) — no job queue, no orchestrator subscription, so the standard
+ * initialSnapshot/pendingUpdates pattern has no job stream to gate here. We
+ * still keep run-scoped refs (runningRef, processedItemIdsRef) and
+ * reset-on-projectId, and drive generation through a small concurrency pool
+ * to avoid Gemini rate limits.
  *
  * Style is injected frontend-only: the resolved stylePrompt is merged into each
  * character prompt AND persisted via saveImageGenMeta so Stage 7 inherits it.
@@ -102,26 +104,16 @@ function findGlossaryEntity(
   );
 }
 
-/** Build a self-contained character-sheet prompt with the resolved style merged.
- *  Mirrors the expert master-sheet prompt shape (CharacterSheetGenerator
- *  index.tsx:674-692) but works from a name only, since guided state has no
- *  analyzed appearance/clothing details. */
-function buildCharacterPrompt(
+/** Plain-language character description, fed as both the profile-generation
+ *  prompt and the `characterDetails` the master-sheet template renders —
+ *  guided state only has a bare name (no analyzed appearance/clothing), so
+ *  this is all the detail there is to give either call. */
+function buildCharacterDetails(
   name: string,
   genre: string,
   stylePrompt: string,
 ): string {
-  return `Character reference sheet for an animation production.
-
-COMPOSITION: Character reference sheet with four distinct full-body views side-by-side:
-1. Front View (standing straight)
-2. Back View (standing straight)
-3. Side View (profile)
-4. Close Up Face
-
-CHARACTER DETAILS:
-Name: ${name}
-
+  return `Name: ${name}
 Genre: ${genre || "general"}
 Style: ${stylePrompt}`;
 }
@@ -285,30 +277,53 @@ export function useGuidedDesign(): UseGuidedDesign {
           return;
         }
 
-        // Chosen output aspect (#257). '16:9'|'9:16' is a valid subset of
-        // ImageGenAspectRatio; absent ⇒ default.
-        const aspectRatio: ImageGenAspectRatio =
-          currentProject?.guidedSettings?.aspectRatio ?? DEFAULT_GUIDED_ASPECT;
-        const prompt = buildCharacterPrompt(name, genre, stylePrompt);
-        const response = await fetch(
-          "/api/generate_character_sheet/generate-image",
+        // Every character goes through the same two-stage pipeline as the
+        // expert CharacterSheetGenerator: a fast 1K profile locks the face,
+        // then the master-sheet prompt (turnaround + expressions) anchors to
+        // that profile. Guided state only has a bare name (no analyzed
+        // appearance), so `characterDetails` is as much detail as we have.
+        const characterDetails = buildCharacterDetails(name, genre, stylePrompt);
+
+        const profileResponse = await fetch(
+          "/api/generate_character_sheet/generate-profile",
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              prompt,
-              aspectRatio,
+              prompt: `Character portrait headshot, front-facing, neutral expression.\n\n${characterDetails}`,
               customApiKey: customApiKey || undefined,
             }),
           },
         );
-        const data = await response.json();
-        if (!response.ok) {
-          throw new Error(data?.error || "Character image generation failed.");
+        const profileData = await profileResponse.json();
+        if (!profileResponse.ok) {
+          throw new Error(profileData?.error || "Character profile generation failed.");
         }
-        const imageBase64: string | undefined = data?.imageBase64;
+        const profileImageBase64: string | undefined = profileData?.imageBase64;
+        if (!profileImageBase64) {
+          throw new Error("No profile image was generated.");
+        }
+
+        const sheetResponse = await fetch(
+          "/api/generate_character_sheet/generate-master-sheet",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              characterName: name,
+              prompt: characterDetails,
+              profileImageBase64,
+              customApiKey: customApiKey || undefined,
+            }),
+          },
+        );
+        const sheetData = await sheetResponse.json();
+        if (!sheetResponse.ok) {
+          throw new Error(sheetData?.error || "Character sheet generation failed.");
+        }
+        const imageBase64: string | undefined = sheetData?.imageBase64;
         if (!imageBase64) {
-          throw new Error("No image was generated.");
+          throw new Error("No character sheet was generated.");
         }
 
         const imageUrl = await uploadCharacterMasterSheetImage(
@@ -320,7 +335,7 @@ export function useGuidedDesign(): UseGuidedDesign {
           projectId,
           characterId,
           imageUrl,
-          prompt,
+          characterDetails,
         );
 
         patchItem(characterId, {

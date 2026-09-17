@@ -163,6 +163,7 @@ class OpenAILLMProvider(LLMProvider):
         system_instruction: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
+        thinking_budget: int | None = None,  # unused: no Gemini-style thinking toggle here
         file_uri: str | None = None,
         file_mime_type: str = "text/plain",
         max_retries: int = 3,

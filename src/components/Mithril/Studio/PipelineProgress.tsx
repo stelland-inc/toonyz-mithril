@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
+import { useElapsed, useRotatingLabel } from "./useShimmerStatus";
 
 /**
  * Step-by-step progress list for the guided quick-start pipeline (ingest →
@@ -37,36 +37,6 @@ function StepRing({ size = 16 }: { size?: number }) {
       />
     </svg>
   );
-}
-
-function useElapsed() {
-  const [seconds, setSeconds] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setSeconds((s) => s + 1), 1000);
-    return () => clearInterval(id);
-  }, []);
-  const mm = Math.floor(seconds / 60);
-  const ss = seconds % 60;
-  return mm > 0 ? `${mm}:${String(ss).padStart(2, "0")}` : `${ss}s`;
-}
-
-/** Cycles through a few honest rephrasings of the same status so a long wait
- *  doesn't stare back at the user with one frozen sentence the whole time.
- *  Keyed off the joined content (not array identity) so a caller re-creating
- *  the same list every render doesn't keep resetting the timer. */
-function useRotatingLabel(labels: string[]): string {
-  const [index, setIndex] = useState(0);
-  const key = labels.join("\u0000");
-  useEffect(() => {
-    setIndex(0);
-    if (labels.length <= 1) return;
-    const id = setInterval(() => {
-      setIndex((i) => (i + 1) % labels.length);
-    }, 4000);
-    return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  return labels[index] ?? labels[0] ?? "";
 }
 
 export default function PipelineProgress({

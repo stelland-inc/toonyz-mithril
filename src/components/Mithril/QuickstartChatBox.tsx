@@ -542,14 +542,18 @@ function QuickstartChatBoxContent() {
 
   const stepOrder = mode === "direct-video" ? DIRECT_VIDEO_STEP_ORDER : CHARACTER_SETUP_STEP_ORDER;
   const stepIndex = stepOrder.indexOf(step);
-  // Adaptation is the longest-running step by far, so its label cycles
-  // through a few honest rephrasings (PipelineProgress rotates them) instead
-  // of sitting frozen on one sentence for minutes.
+  // Adaptation and the ID-conversion part of ingest are the two long-running
+  // waits, so their labels cycle through a few honest rephrasings
+  // (PipelineProgress rotates them) instead of sitting frozen for minutes.
   const statusLabel: string | string[] =
     step === "ingest" && ingest.phase === "uploading"
       ? t("mithril_quickstart_status_uploading")
       : step === "ingest" && ingest.phase === "converting"
-        ? t("mithril_quickstart_status_converting")
+        ? [
+            t("mithril_quickstart_status_converting"),
+            t("mithril_quickstart_status_converting_alt1"),
+            t("mithril_quickstart_status_converting_alt2"),
+          ]
         : step === "ingest" && ingest.phase === "splitting"
           ? t("mithril_quickstart_status_splitting")
           : step === "adaptation"
@@ -558,7 +562,13 @@ function QuickstartChatBoxContent() {
                 t("mithril_quickstart_step_adaptation_alt1"),
                 t("mithril_quickstart_step_adaptation_alt2"),
               ]
-            : t(STEP_LABEL_KEYS[step]);
+            : step === "design"
+              ? [
+                  t("mithril_quickstart_step_design"),
+                  t("mithril_quickstart_step_design_alt1"),
+                  t("mithril_quickstart_step_design_alt2"),
+                ]
+              : t(STEP_LABEL_KEYS[step]);
 
   return (
     <div className="w-full max-w-[1000px] mx-auto text-center">
@@ -569,7 +579,7 @@ function QuickstartChatBoxContent() {
         {t("id_converter_subtitle")}
       </p>
 
-      <div className="border border-white/[0.14] rounded-2xl bg-[#0E0E0E]/90 backdrop-blur-xl overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.55)] text-left">
+      <div className="min-h-[337px] border border-white/[0.14] rounded-2xl bg-[#0E0E0E]/90 backdrop-blur-xl overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.55)] text-left">
         <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.08] flex-wrap">
           <span className="text-[14px] font-semibold text-white mr-2">Mithril</span>
           {SOURCE_TYPE_OPTIONS.map((opt) => (

@@ -2152,7 +2152,7 @@ export default function PropDesigner() {
             />
             <button
               onClick={() => (isMockPipelineEnabled() ? void handleLoadMockCharacters() : csvInputRef.current?.click())}
-              className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600 rounded text-sm font-bold transition-colors flex items-center gap-2"
+              className="px-3 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-white/70 hover:text-white border border-white/[0.14] hover:border-white/[0.24] rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -2173,11 +2173,11 @@ export default function PropDesigner() {
           </div>
 
           {/* Session Export/Import Buttons */}
-          <div className="flex items-center gap-1 border-l border-gray-700 pl-4">
+          <div className="flex items-center gap-1 border-l border-white/[0.14] pl-4">
             <button
               onClick={handleExportSession}
               disabled={sessions.length === 0}
-              className="px-2 py-1.5 bg-gray-700 hover:bg-gray-600 disabled:bg-gray-800 disabled:text-gray-600 text-gray-300 border border-gray-600 rounded text-xs font-bold transition-colors flex items-center gap-1"
+              className="px-2 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-40 text-white/70 hover:text-white border border-white/[0.14] hover:border-white/[0.24] rounded-lg text-xs font-medium transition-colors flex items-center gap-1"
               title={t("propdesigner_export_session_title")}
             >
               <svg
@@ -2205,7 +2205,7 @@ export default function PropDesigner() {
             />
             <button
               onClick={() => jsonInputRef.current?.click()}
-              className="px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600 rounded text-xs font-bold transition-colors flex items-center gap-1"
+              className="px-2 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-white/70 hover:text-white border border-white/[0.14] hover:border-white/[0.24] rounded-lg text-xs font-medium transition-colors flex items-center gap-1"
               title={t("propdesigner_import_session_title")}
             >
               <svg
@@ -2250,7 +2250,7 @@ export default function PropDesigner() {
               {characterLabelingStageId !== undefined && (
                 <button
                   onClick={() => setCurrentStage(characterLabelingStageId)}
-                  className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600 rounded text-sm font-bold transition-colors flex items-center gap-2"
+                  className="px-3 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-white/70 hover:text-white border border-white/[0.14] hover:border-white/[0.24] rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
                   title={t("propdesigner_character_labeling_hint")}
                 >
                   <Tag className="w-4 h-4" />
@@ -2297,10 +2297,10 @@ export default function PropDesigner() {
                 />
                 <button
                   onClick={() => setNewIdCategory((c) => (c === "character" ? "object" : "character"))}
-                  className={`px-2 py-1.5 rounded text-[10px] font-bold border transition-colors ${
+                  className={`px-2 py-1.5 rounded-lg text-[10px] font-semibold border transition-colors ${
                     newIdCategory === "character"
-                      ? "bg-blue-900/40 border-blue-600 text-blue-300"
-                      : "bg-teal-900/40 border-teal-700 text-teal-300"
+                      ? "bg-[#619CD1]/15 border-[#619CD1]/50 text-[#619CD1]"
+                      : "bg-amber-500/15 border-amber-500/50 text-amber-400"
                   }`}
                   title={t("propdesigner_toggle_category")}
                 >
@@ -2314,7 +2314,7 @@ export default function PropDesigner() {
                     setNewIdInput("");
                   }}
                   disabled={!newIdInput.trim()}
-                  className="px-2 py-1.5 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 text-gray-300 rounded text-xs font-bold transition-colors"
+                  className="px-2 py-1.5 bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-40 disabled:hover:bg-[#619CD1] text-white rounded-lg text-xs font-semibold transition-colors"
                 >
                   {t("propdesigner_add")}
                 </button>
@@ -2373,7 +2373,7 @@ export default function PropDesigner() {
           </div>
           <button
             onClick={() => (isMockPipelineEnabled() ? void handleLoadMockCharacters() : csvInputRef.current?.click())}
-            className="px-6 py-3 bg-teal-700 hover:bg-teal-600 text-white rounded-lg text-sm font-bold transition-colors inline-flex items-center gap-2"
+            className="px-6 py-3 bg-[#619CD1] hover:bg-[#4A85BA] text-white rounded-lg text-sm font-semibold transition-colors inline-flex items-center gap-2"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -2414,7 +2414,7 @@ export default function PropDesigner() {
               setImportVersion(0);
               if (csvInputRef.current) csvInputRef.current.value = "";
             }}
-            className="text-teal-400 hover:text-teal-300 text-xs font-bold"
+            className="text-[#619CD1] hover:text-[#7FB3E0] text-xs font-semibold"
           >
             {t("propdesigner_clear_import")}
           </button>
@@ -2430,12 +2430,12 @@ export default function PropDesigner() {
               onMouseEnter={() => setIsHoveringDetectAll(true)}
               onMouseLeave={() => setIsHoveringDetectAll(false)}
               disabled={!(isAnalyzingCharacters || isAnalyzingObjects) && detectedIds.length === 0}
-              className={`px-3 py-1.5 disabled:bg-gray-700 disabled:opacity-50 text-white rounded text-xs font-bold transition-colors flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 disabled:opacity-40 text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
                 isAnalyzingCharacters || isAnalyzingObjects
                   ? isHoveringDetectAll
-                    ? "bg-red-700 hover:bg-red-600"
-                    : "bg-purple-700"
-                  : "bg-purple-700 hover:bg-purple-600"
+                    ? "bg-red-500 hover:bg-red-400"
+                    : "bg-[#619CD1]"
+                  : "bg-[#619CD1] hover:bg-[#4A85BA]"
               }`}
               title={isAnalyzingCharacters || isAnalyzingObjects ? t("propdesigner_stop_analyzing") : t("propdesigner_detect_all_hint")}
             >
@@ -2471,7 +2471,7 @@ export default function PropDesigner() {
                 await handleClearAll();
               }}
               disabled={sessions.length === 0}
-              className="hidden px-3 py-1.5 bg-red-900/30 hover:bg-red-900/50 disabled:bg-gray-800 disabled:text-gray-600 text-red-300 border border-red-900/50 disabled:border-gray-700 rounded text-sm font-bold transition-colors"
+              className="hidden px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 disabled:opacity-40 text-red-400 border border-red-500/20 hover:border-red-500/30 rounded-lg text-sm font-medium transition-colors"
               title={t("propdesigner_clear_all_title")}
             >
               {t("propdesigner_clear_all")}
