@@ -245,6 +245,15 @@ class Settings(BaseSettings):
     # There is no per-user toggle by design. A job may still set `auto_episodes`
     # on the request to force the path while the flag is off (probe / eval only).
     episode_auto_split_enabled: bool = False
+    # #886 WP4 item 4 — a look, not a retune. `episode_split_max_batch_chars` is a
+    # technical context-budget cap, not a content-size decision, so it does not need
+    # the same correction #882 applies to episode_min_chars/episode_max_chars. But its
+    # actual manuscript-per-batch content roughly doubles once IdConverter's tag-only
+    # gate (#884) is on: 50k Korean characters (denser per char than English, no KO->EN
+    # expansion) carries more story than 50k of the old translated-English output.
+    # Only matters while episode_auto_split_enabled is on (currently False deploy-wide).
+    # No change made here — revisit if evaluate_reading_batch_qa (episode_splitting.py:518)
+    # or the model's context budget shows strain once auto-split ships for real.
     episode_split_max_batch_chars: int = 50000
     episode_min_chars: int = 4000
     episode_max_chars: int = 7000

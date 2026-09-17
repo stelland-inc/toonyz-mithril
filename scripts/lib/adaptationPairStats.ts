@@ -21,6 +21,12 @@ export interface PairFilters {
   genre?: string;
   /** Exact `projectId`. */
   project?: string;
+  /** Exact `sourceLanguage` (#886) — `'ko'` or `'en'`. Pairs with no stamp (captured before
+   *  this field existed) are treated as `'en'`, matching pre-gate behavior. Without this
+   *  filter, `--language` unset, every report pools both languages — deliberate default so
+   *  existing callers see no change, but the reason-code counts and sentences in that pooled
+   *  view are no longer safely comparable once #887 flips the gate default. */
+  language?: string;
 }
 
 export interface CodeStat {
@@ -51,6 +57,10 @@ export interface PairStats {
   byCode: CodeStat[];
   byDirector: Tally[];
   byGenre: Tally[];
+  /** `sourceLanguage` breakdown (#886) — `renderReport` warns when this has more than one
+   *  bucket and no `--language` filter narrowed it, since Korean and English pairs are not
+   *  comparable (see `PairFilters.language`). */
+  byLanguage: Tally[];
 }
 
 function matches(value: string | undefined, needle: string): boolean {
@@ -156,6 +166,9 @@ export function filterPairs(
     ) {
       return false;
     }
+    if (filters.language && !matches(pair.sourceLanguage ?? 'en', filters.language)) {
+      return false;
+    }
     return true;
   });
 }
@@ -219,6 +232,7 @@ export function aggregatePairs(pairs: AdaptationPairDocument[]): PairStats {
     // so a combined distribution is an average of two different editors.
     byDirector: tally(counted, (pair) => pair.directorName || pair.directorId),
     byGenre: tally(counted, (pair) => normalizeGenreTags(pair.genre)),
+    byLanguage: tally(counted, (pair) => pair.sourceLanguage ?? 'en'),
   };
 }
 
@@ -663,6 +677,16 @@ export function renderReport(stats: PairStats, filters: PairFilters = {}): strin
     return lines.join('\n');
   }
 
+  // #886: reason codes survive pooling ko/en, but the sentences below do not — a Korean
+  // pair's `reasonNote` is about Korean prose, an English pair's about the old translation.
+  if (stats.byLanguage.length > 1 && !filters.language) {
+    lines.push(
+      `!! pooling ${stats.byLanguage.map((l) => `${l.key} ${l.count}`).join(' + ')} — ` +
+        `re-run with --language ko or --language en, sentence-level stats are not comparable across them`
+    );
+    lines.push('');
+  }
+
   const codeWidth = Math.max(9, ...stats.byCode.map((entry) => entry.code.length + 1));
   const countWidth = Math.max(2, String(stats.total).length);
 
@@ -703,6 +727,7 @@ export function renderReport(stats: PairStats, filters: PairFilters = {}): strin
   lines.push('');
   lines.push(`by director:  ${inline(stats.byDirector)}`);
   lines.push(`by genre:     ${inline(stats.byGenre)}`);
+  lines.push(`by language:  ${inline(stats.byLanguage)}`);
 
   return lines.join('\n');
 }
