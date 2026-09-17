@@ -68,9 +68,12 @@ class Settings(BaseSettings):
     direction_analysis_llm_model: str = "gemini-2.5-pro"
     id_converter_llm_provider: str = "gemini"
     id_converter_llm_model: str = "gemini-2.5-flash"
-    # #884: tag-only chunk prompt (ID replacement, no translation). Default OFF
-    # keeps today's fused translate+tag behavior.
-    id_converter_tag_only_enabled: bool = False
+    # #884: tag-only chunk prompt (ID replacement, no translation). Default ON as of
+    # #887 (WP3's #885 A/B read clean) — new conversions keep the Korean original
+    # instead of round-tripping it through English. Flip to False to restore the old
+    # fused translate+tag behavior; existing converted chunks are unaffected either way
+    # (#882 "What does not migrate" — the gate changes new conversions only).
+    id_converter_tag_only_enabled: bool = True
     storyboard_derive_llm_provider: str = "gemini"
     storyboard_derive_llm_model: str = "gemini-2.5-flash"
 
