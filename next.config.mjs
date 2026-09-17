@@ -7,6 +7,12 @@ const nextConfig = {
     // Without it the server-side Sentry init never runs.
     experimental: {
         instrumentationHook: true,
+        // These installer packages do a dynamic require(path.join(__dirname, ...))
+        // on their own directory. Webpack turns that into a context module that
+        // tries to bundle every file in the dir — including their tsconfig.json,
+        // which fails strict JSON parsing. Keep them external so Node just
+        // requires them at runtime instead.
+        serverComponentsExternalPackages: ['@ffprobe-installer/ffprobe'],
     },
     webpack: (config) => {
         // This is to handle the PDF.js worker
