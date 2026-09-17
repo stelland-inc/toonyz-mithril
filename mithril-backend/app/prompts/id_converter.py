@@ -211,3 +211,52 @@ ACTIVE_ID_CONVERTER_CHUNK_PROMPT = PromptTemplate(
     model="",  # model is chosen at runtime via settings.id_converter_llm_model
     _render=_render_chunk_prompt,
 )
+
+
+def _render_chunk_tag_only_prompt(chunk_text: str, glossary: list[dict], previous_context: str) -> str:
+    """Build the per-chunk tag-only prompt: same ID replacement as v2, no translation."""
+    glossary_parts = []
+    for entity in glossary:
+        entity_str = f"Entity: {entity.get('name', 'Unknown')}\nVariants:"
+        for variant in entity.get("variants", []):
+            entity_str += f"\n- {variant.get('id', 'UNKNOWN')}: {variant.get('description', '')}"
+        glossary_parts.append(entity_str)
+    glossary_str = "\n---\n".join(glossary_parts)
+
+    system_prompt = f"""
+Task: Tag the following webnovel text with entity IDs from the glossary. The output stays in the
+source language — do NOT translate it.
+
+CRITICAL INSTRUCTION - ID REPLACEMENT:
+1. In narrative descriptions, stage directions, and action lines, you MUST replace names, pronouns (where unambiguous), and references to specific items with their corresponding IDs from the glossary below.
+2. Infer the correct Variant ID based on the narrative context (time period, persistent appearance).
+3. ONLY use IDs that already exist in the glossary above. Never invent a new ID.
+4. If no variant perfectly matches the current scene (e.g., character is angry, running, or scared), use the character's base/present variant — transient states do NOT create a new ID.
+
+CRITICAL INSTRUCTION - DIALOGUE PROTECTION:
+1. **DO NOT** replace names or terms inside spoken dialogue (text within quotation marks).
+2. Dialogue should remain in the source language, unaltered.
+3. Example:
+   - CORRECT: ELISA_PRESENT walked into the room. "안녕, 제임스," she said.
+   - INCORRECT: ELISA_PRESENT walked into the room. "안녕, JAMES_SOLDIER," ELISA_PRESENT said.
+
+GLOSSARY:
+{glossary_str}
+
+PREVIOUS CONTEXT (for continuity):
+{previous_context}
+"""
+
+    return f"{system_prompt}\nTEXT TO TAG:\n{chunk_text}"
+
+
+ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PROMPT = PromptTemplate(
+    id="id_converter_chunk_tag_only",
+    # v1 (#884): tag-only sibling of ACTIVE_ID_CONVERTER_CHUNK_PROMPT (v2) —
+    # keeps the ID-replacement and dialogue-protection rules, drops the
+    # translation/localization instructions. Gated by
+    # settings.id_converter_tag_only_enabled, default OFF.
+    version="v1",
+    model="",  # model is chosen at runtime via settings.id_converter_llm_model
+    _render=_render_chunk_tag_only_prompt,
+)

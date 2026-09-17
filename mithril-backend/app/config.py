@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     direction_analysis_llm_model: str = "gemini-2.5-pro"
     id_converter_llm_provider: str = "gemini"
     id_converter_llm_model: str = "gemini-2.5-flash"
+    # #884: tag-only chunk prompt (ID replacement, no translation). Default OFF
+    # keeps today's fused translate+tag behavior.
+    id_converter_tag_only_enabled: bool = False
     storyboard_derive_llm_provider: str = "gemini"
     storyboard_derive_llm_model: str = "gemini-2.5-flash"
 
