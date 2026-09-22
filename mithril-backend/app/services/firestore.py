@@ -45,6 +45,8 @@ from app.models.job import (
     ModelsLabStyleConverterJobSubmitRequest,
     StoryAdaptationJobSubmitRequest,
     DirectionAnalysisJobSubmitRequest,
+    GpuEvalJobSubmitRequest,
+    ErrorCode,
     WebtoonBubbleDetectRequest,
     WebtoonPanelRequest,
     VideoAssembleJobSubmitRequest,
@@ -157,6 +159,47 @@ def normalize_genre(genre: str | None) -> str:
     return " ".join((genre or "").split()).lower()
 
 
+class DuplicateGpuEvalJob(Exception):
+    """Raised when a (source job, evaluator) pair already has a gpu_eval job.
+
+    Carries the existing job ids and statuses so a caller is told which run to look at
+    rather than having to query for it. Not an HTTP concern itself — the route maps it
+    to 409.
+    """
+
+    def __init__(self, source_job_id: str, evaluator: str, existing: list[tuple[str, str]]):
+        self.source_job_id = source_job_id
+        self.evaluator = evaluator
+        self.existing = existing
+        super().__init__(
+            f"gpu_eval job already exists for source_job_id={source_job_id} "
+            f"evaluator={evaluator}: {existing}"
+        )
+
+
+def _gpu_eval_last_progress_at(data: dict) -> datetime:
+    """Most recent moment a gpu_eval job doc demonstrably moved, for staleness checks.
+
+    `updated_at` is written by every status transition, so it covers both a job claimed
+    but never picked up (SUBMITTED) and one picked up and then killed (GENERATING).
+    Falls back through submitted_at/created_at, and to epoch when a doc carries no usable
+    timestamp at all — an undatable in-flight job is stale by definition, since the only
+    way it got there is a write that should have stamped it.
+    """
+    for field in ("updated_at", "submitted_at", "created_at"):
+        raw = data.get(field)
+        if raw is None:
+            continue
+        if isinstance(raw, datetime):
+            return raw if raw.tzinfo else raw.replace(tzinfo=timezone.utc)
+        try:
+            parsed = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return datetime.min.replace(tzinfo=timezone.utc)
+
+
 class JobQueueService:
     """Service for managing jobs in Firestore."""
 
@@ -209,6 +252,15 @@ class JobQueueService:
             batch_id=batch_id,
             correlation_id=request.correlation_id or current_correlation_id(),
             is_trailer_mode=request.is_trailer_mode,
+            # Render provenance: the storyboard clip this video is generated from.
+            # Persisted unconditionally and never read by the worker — its only
+            # consumer is the output-vs-intent join (ShotSpec, #867).
+            origin_part_index=request.origin_part_index,
+            origin_scene_index=request.origin_scene_index,
+            origin_clip_index=request.origin_clip_index,
+            origin_variant=request.origin_variant,
+            origin_clip_uid=request.origin_clip_uid,
+            origin_scene_uid=request.origin_scene_uid,
             # #799 re-voice inputs. Persisted unconditionally; the worker decides
             # whether to act on them based on the seedance_revoice_enabled gate,
             # so flipping the gate does not require resubmitting clips.
@@ -2044,6 +2096,249 @@ class JobQueueService:
             "updated_at": datetime.now(timezone.utc).isoformat(),
         })
 
+    async def find_gpu_eval_jobs_for(self, source_job_id: str, evaluator: str) -> list[JobDocument]:
+        """Every gpu_eval job already recorded for one (source job, evaluator) pair.
+
+        Three equality filters, no composite index, same shape as the other gpu_eval
+        queries. Unordered and unlimited because the expected cardinality is 0 or 1 — a
+        result with several entries is itself the thing the caller is looking for.
+        """
+        query = (
+            self.db.collection(self.COLLECTION)
+            .where("type", "==", JobType.GPU_EVAL.value)
+            .where("gpu_eval_source_job_id", "==", source_job_id)
+            .where("gpu_eval_evaluator", "==", evaluator)
+        )
+        docs = await query.get()
+        return [JobDocument(**(doc.to_dict() or {})) for doc in docs]
+
+    async def create_gpu_eval_job(
+        self,
+        request: GpuEvalJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """Create a new GPU evaluator job in the queue (#868, WP2).
+
+        Writes the job doc only, status PENDING. Nothing here pushes onto a Taskiq
+        queue — `gpu_poller.py` (#868 amendment) is what turns a PENDING gpu_eval doc
+        into a Taskiq message, running colocated with the Redis the GPU workers
+        actually consume, so the backend (Seoul) never has to reach a GPU-box-local
+        Redis (us-east-2) directly.
+
+        Raises `DuplicateGpuEvalJob` when this (source job, evaluator) pair already has a
+        job, unless `request.replace_existing` is set. A second evaluation of one pair does
+        not add a data point — it overwrites the single verdict doc
+        `eval_scores/judge_{gate}` that a human reviewer's decision joins to by that same
+        pair, so a silent duplicate transfers a review onto a verdict nobody judged and
+        corrupts #870's false-positive rate. The cheapest place to stop that is here,
+        before a GPU is spent on it.
+        """
+        existing = await self.find_gpu_eval_jobs_for(request.source_job_id, request.evaluator)
+        if existing and not request.replace_existing:
+            raise DuplicateGpuEvalJob(
+                source_job_id=request.source_job_id,
+                evaluator=request.evaluator,
+                existing=[
+                    (job.id, str(getattr(job.status, "value", job.status))) for job in existing
+                ],
+            )
+        if existing:
+            logger.warning(
+                f"[GPU-EVAL] re-evaluating {request.evaluator} for source job "
+                f"{request.source_job_id} with replace_existing=True; "
+                f"superseding {[job.id for job in existing]}"
+            )
+
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.GPU_EVAL,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="",
+            prompt="",
+            aspect_ratio="",
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            gpu_eval_source_job_id=request.source_job_id,
+            gpu_eval_evaluator=request.evaluator,
+            gpu_eval_payload=request.payload,
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+        logger.info(
+            f"[GPU-EVAL] Created gpu_eval job {job_id} evaluator={request.evaluator} "
+            f"source_job_id={request.source_job_id}"
+        )
+        return job
+
+    async def list_pending_gpu_eval_jobs(self, limit: int = 50) -> list[JobDocument]:
+        """PENDING `gpu_eval` jobs for `gpu_poller.py` to claim and enqueue (#868 amendment).
+
+        Single-field equality query (`type` + `status`, no `order_by`), same index-dodging
+        shape as `get_oldest_pending_job_age_seconds` — this collection is swept every
+        `gpu_eval_poll_interval_seconds`, so a composite index isn't worth provisioning
+        for it.
+        """
+        query = (
+            self.db.collection(self.COLLECTION)
+            .where("type", "==", JobType.GPU_EVAL.value)
+            .where("status", "==", JobStatus.PENDING.value)
+            .limit(limit)
+        )
+        docs = await query.get()
+        return [JobDocument(**(doc.to_dict() or {})) for doc in docs]
+
+    async def claim_gpu_eval_job(self, job_id: str) -> bool:
+        """Atomically flip a PENDING gpu_eval job to SUBMITTED (#868 amendment).
+
+        A Taskiq queue has no "already enqueued" concept of its own, so this transaction
+        is the only thing standing between two poller replicas and a double-enqueue.
+        Returns False (already claimed, or gone) if the doc wasn't PENDING at read time —
+        the caller must skip enqueueing in that case.
+        """
+        doc_ref = self._job_ref(job_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> bool:
+            snapshot = await doc_ref.get(transaction=transaction)
+            data = snapshot.to_dict() or {}
+            if data.get("status") != JobStatus.PENDING.value:
+                return False
+            transaction.update(
+                doc_ref,
+                {
+                    "status": JobStatus.SUBMITTED.value,
+                    "submitted_at": datetime.now(timezone.utc).isoformat(),
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                },
+            )
+            return True
+
+        return await _txn(transaction)
+
+    async def list_in_flight_gpu_eval_jobs(self, limit: int = 50) -> list[JobDocument]:
+        """gpu_eval jobs that were claimed but have not reached a terminal status.
+
+        Two single-field-equality queries rather than one `status in [...]`: a disjunction
+        alongside an equality filter wants a composite index, while two equality filters
+        do not — the same index-dodging shape as `list_pending_gpu_eval_jobs`.
+
+        Age is filtered by the caller in Python, not by an inequality here, for the same
+        reason. The in-flight set is naturally small (it is bounded by how many evaluator
+        slots exist), so the unordered `limit` window is not a fairness problem the way it
+        would be over a long PENDING backlog.
+        """
+        jobs: list[JobDocument] = []
+        for status in (JobStatus.SUBMITTED, JobStatus.GENERATING):
+            query = (
+                self.db.collection(self.COLLECTION)
+                .where("type", "==", JobType.GPU_EVAL.value)
+                .where("status", "==", status.value)
+                .limit(limit)
+            )
+            docs = await query.get()
+            jobs.extend(JobDocument(**(doc.to_dict() or {})) for doc in docs)
+        return jobs
+
+    async def reclaim_stale_gpu_eval_job(
+        self, job_id: str, stale_before: datetime, max_attempts: int
+    ) -> str | None:
+        """Return a stale claimed gpu_eval job to PENDING so the poller re-enqueues it.
+
+        `ListQueueBroker` is BRPOP with no ack: a worker killed mid-job (CUDA OOM, deploy,
+        SIGKILL) takes the only copy of the message with it, leaving this doc in
+        SUBMITTED/GENERATING with nothing to sweep it. This is what makes delivery
+        at-least-once.
+
+        Transactional, and re-checks staleness inside the transaction, because the read
+        that produced the candidate list is not part of it — a worker that picks the job
+        up or finishes it between the list and the write must win. Returns the action
+        taken ("requeued" / "failed") or None when the job turned out not to be stale
+        after all.
+
+        Deliberately NOT idempotent-by-overwrite: a job that keeps dying is failed at
+        `max_attempts` rather than cycling forever and holding a GPU for the rest of the
+        lease.
+        """
+        doc_ref = self._job_ref(job_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> str | None:
+            snapshot = await doc_ref.get(transaction=transaction)
+            data = snapshot.to_dict() or {}
+
+            if data.get("type") != JobType.GPU_EVAL.value:
+                return None
+            if data.get("status") not in (JobStatus.SUBMITTED.value, JobStatus.GENERATING.value):
+                return None  # already finished, cancelled, or requeued by another reaper
+            if _gpu_eval_last_progress_at(data) > stale_before:
+                return None  # progressed since the candidate list was read
+
+            attempts = int(data.get("retry_count") or 0) + 1
+            now = datetime.now(timezone.utc).isoformat()
+
+            if attempts > max_attempts:
+                transaction.update(
+                    doc_ref,
+                    {
+                        "status": JobStatus.FAILED.value,
+                        "error_code": ErrorCode.INTERNAL_ERROR.value,
+                        "error_message": (
+                            f"gpu_eval job abandoned by its worker {attempts - 1} times "
+                            f"(max_attempts={max_attempts}); not requeued again"
+                        ),
+                        "error_retryable": False,
+                        "retry_count": attempts - 1,
+                        "updated_at": now,
+                        "completed_at": now,
+                    },
+                )
+                return "failed"
+
+            transaction.update(
+                doc_ref,
+                {
+                    "status": JobStatus.PENDING.value,
+                    "retry_count": attempts,
+                    "updated_at": now,
+                },
+            )
+            return "requeued"
+
+        return await _txn(transaction)
+
+    async def update_gpu_eval_job(
+        self,
+        job_id: str,
+        status: JobStatus,
+        verdict: dict | None = None,
+        error: str | None = None,
+    ) -> None:
+        """Update a GPU evaluator job's status/result (#868, WP2).
+
+        An `error` sets `error_code` alongside `error_message`: the status route builds
+        its `JobError` only when `error_code` is present, so a message on its own leaves
+        the API reporting FAILED with `error: null` and the reason visible only in logs.
+        """
+        kwargs: dict = {}
+        if verdict is not None:
+            kwargs["gpu_eval_verdict"] = verdict
+        if error is not None:
+            kwargs["error_message"] = error
+            kwargs["error_code"] = ErrorCode.INTERNAL_ERROR.value
+            kwargs["error_retryable"] = False
+
+        await self.update_job_status(job_id, status, **kwargs)
+        logger.info(f"[GPU-EVAL] Updated gpu_eval job {job_id} -> status={status.value}")
+
     async def get_production_template(self, genre: str) -> "ProductionTemplate | None":
         """
         Load and validate the production template for a genre from Firestore.
@@ -2375,10 +2670,79 @@ class JobQueueService:
         Writes to job_queue/{job_id}/eval_scores/judge_{gate}. Sibling of
         write_eval_scores's live-eval docs in the same subcollection; the
         parent job document and the deterministic qa_report are untouched.
+
+        There is exactly one verdict doc per (job, gate), and `judge_rollup` joins a human
+        reviewer's decision to it by that same pair (`human_review/{gate}`). An overwrite
+        therefore destroys evidence and, when the superseded verdict was already reviewed,
+        silently re-points that decision at a verdict nobody judged — which would corrupt
+        the false-positive rate that gates an evaluator's promotion (#870).
+
+        So an overwrite archives the old verdict first, under `superseded_{gate}_{n}`. That
+        id deliberately does NOT start with `judge_`, which is the prefix
+        `aggregate_judge_reports` filters on — archived copies stay recoverable as evidence
+        without entering any rollup's sample size and double-counting.
         """
         job_ref = self._job_ref(job_id)
-        await job_ref.collection("eval_scores").document(f"judge_{gate}").set(verdict_doc)
+        eval_col = job_ref.collection("eval_scores")
+        verdict_ref = eval_col.document(f"judge_{gate}")
+
+        previous = await verdict_ref.get()
+        if previous.exists:
+            await self._archive_superseded_verdict(job_id, gate, previous.to_dict() or {})
+
+        await verdict_ref.set(verdict_doc)
         logger.info(f"[JUDGE_QA] Wrote judge verdict gate={gate} for job {job_id}")
+
+    async def _archive_superseded_verdict(self, job_id: str, gate: str, previous: dict) -> None:
+        """Copy a verdict that is about to be overwritten to a non-rollup doc id.
+
+        Best-effort: a failure here is logged and does not block the new verdict. Losing an
+        archive copy is bad; refusing to record the current evaluation because the archive
+        failed would be worse, and the lane is warn-only throughout.
+        """
+        eval_col = self._job_ref(job_id).collection("eval_scores")
+        reviewed = await self.get_human_review(job_id, gate)
+
+        try:
+            existing_archives = await eval_col.where("superseded_gate", "==", gate).get()
+            n = len(existing_archives) + 1
+        except Exception:
+            logger.exception(f"[JUDGE_QA] could not count archives for gate={gate} job={job_id}")
+            n = 1
+
+        archive = dict(previous)
+        archive.update(
+            {
+                "superseded_gate": gate,
+                "superseded_at": datetime.now(timezone.utc).isoformat(),
+                # The reason this archive matters: a decision already joined to the verdict
+                # being replaced. Recorded as a field, not only a log line, so a later
+                # rollup audit can find the affected pairs.
+                "superseded_after_human_review": bool(reviewed),
+            }
+        )
+
+        try:
+            await eval_col.document(f"superseded_{gate}_{n}").set(archive)
+        except Exception:
+            logger.exception(
+                f"[JUDGE_QA] failed to archive superseded verdict gate={gate} job={job_id}"
+            )
+            return
+
+        if reviewed:
+            # Not a warning: a human decision now describes a verdict that no longer
+            # exists, and every rollup over this pair is suspect until someone looks.
+            logger.error(
+                f"[JUDGE_QA] overwrote an ALREADY-REVIEWED verdict gate={gate} job={job_id} "
+                f"(decision={reviewed.get('decision')!r}); archived as superseded_{gate}_{n}. "
+                f"#870 rollups over this pair are suspect."
+            )
+        else:
+            logger.warning(
+                f"[JUDGE_QA] overwrote verdict gate={gate} job={job_id}; "
+                f"archived as superseded_{gate}_{n}"
+            )
 
     async def write_human_review(self, job_id: str, gate: str, review_doc: dict) -> None:
         """Write a human reviewer's decision for one QA gate (#682).

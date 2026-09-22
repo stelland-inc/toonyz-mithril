@@ -14,6 +14,7 @@
  *   npm run pairs:stats -- --director "Kim"
  *   npm run pairs:stats -- --genre romance
  *   npm run pairs:stats -- --project abc123
+ *   npm run pairs:stats -- --language ko
  */
 
 import fs from 'node:fs';
@@ -70,6 +71,7 @@ function parseArgs(argv: string[]): PairFilters {
     director: args.director,
     genre: args.genre,
     project: args.project,
+    language: args.language,
   };
 }
 

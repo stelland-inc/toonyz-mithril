@@ -19,6 +19,7 @@ from app.core.validators import validate_id_converter_glossary_output, validate_
 from app.models.job import IdConverterBatchJobSubmitRequest, JobDocument, JobStatus
 from app.prompts.id_converter import (
     ACTIVE_ID_CONVERTER_CHUNK_PROMPT,
+    ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PROMPT,
     ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT,
 )
 from app.providers.llm import get_llm_provider
@@ -641,6 +642,12 @@ async def process_batch_conversion(
         # blind to each other. That's the traded-off continuity for speed.
         CHUNK_CONCURRENCY = 8
 
+        chunk_prompt_template = (
+            ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PROMPT
+            if settings.id_converter_tag_only_enabled
+            else ACTIVE_ID_CONVERTER_CHUNK_PROMPT
+        )
+
         # Bookkeeping (credit recording, prompt provenance, progress persist)
         # for a group has no bearing on the next group's Gemini calls, so it
         # runs as a background task overlapping the next group's requests
@@ -665,7 +672,7 @@ async def process_batch_conversion(
                     await record_prompt_call(
                         job_queue_service,
                         job_id,
-                        ACTIVE_ID_CONVERTER_CHUNK_PROMPT,
+                        chunk_prompt_template,
                         settings.id_converter_llm_model,
                     )
                 except Exception:
@@ -695,6 +702,7 @@ async def process_batch_conversion(
                     job.glossary_result or [],
                     prev_text,
                     api_key,
+                    chunk_prompt_template,
                 )
                 logger.info(f"[ID-CONV-BATCH] {job_id} - ✓ Chunk {index + 1} converted ({len(translated_text)} chars)")
                 return index, translated_text, usage
@@ -799,10 +807,11 @@ async def _convert_chunk_with_gemini(
     chunk_text: str,
     glossary: list[dict],
     previous_context: str,
-    api_key: str
+    api_key: str,
+    prompt_template=ACTIVE_ID_CONVERTER_CHUNK_PROMPT,
 ) -> str:
-    """Call the LLM to convert a single chunk."""
-    prompt = ACTIVE_ID_CONVERTER_CHUNK_PROMPT.render(
+    """Call the LLM to convert (or tag-only, per prompt_template) a single chunk."""
+    prompt = prompt_template.render(
         chunk_text=chunk_text, glossary=glossary, previous_context=previous_context
     )
 
@@ -818,7 +827,7 @@ async def _convert_chunk_with_gemini(
         # complete 8289-char translation in less wall time.
         thinking_budget=0,
         max_retries=1,
-        meta={"stage": "id_converter_chunk", "prompt_version": ACTIVE_ID_CONVERTER_CHUNK_PROMPT.version},
+        meta={"stage": "id_converter_chunk", "prompt_version": prompt_template.version},
     )
 
 

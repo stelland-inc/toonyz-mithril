@@ -1,0 +1,264 @@
+"""Asking a vision model what a rendered clip shows, and comparing it to what was intended.
+
+Everything here is pure: prompt text, answer parsing, the framing ladder, frame
+subsampling. No torch, no model load, no I/O. That split is the point — this module is
+shared by two callers that must not drift apart:
+
+  * `scripts/probe_vlm_accuracy.py` (#875, WP3) — ranks candidate models against a
+    labelled set to pick one.
+  * WP5's `gpu_eval` output-vs-intent evaluator — runs the chosen model per clip in
+    production and returns a verdict.
+
+If the probe picked a model using one prompt and the evaluator then shipped a different
+one, the probe's ranking would not transfer. Same for the answer parser: a model that
+"fails" only because the evaluator parses its replies more strictly than the probe did is
+a measurement artifact. So both import from here.
+
+WHAT THE INTENT IS — AND WHAT IT IS NOT
+---------------------------------------
+`ShotSpec.shot_type` / `.camera_movement` are NOT the intent to compare a render against,
+despite being the obvious candidate. They are `select_shot_and_camera`'s *instruction*,
+written into the storyboard prompt at `storyboard_generation.py:500`; the storyboard model
+overrides it and its answer (`dynamicDescription`) becomes the video prompt. Measured over
+50 clips in 4 projects, instruction and answer disagree on ~80% of clips for shot size and
+~90% for camera movement.
+
+An evaluator comparing a render to the enums would therefore fire on four clips in five —
+re-detecting that instruction/answer gap rather than finding bad renders. The comparable
+intent is the prose label (`shot_prose.parse_shot_prose`), because the prose is what the
+video prompt was built from. `compare_to_intent` below takes that label, not a ShotSpec.
+
+The model seam is deliberately absent. A caller supplies `PredictFn`; this module never
+loads one, so it stays importable on the CPU worker and in tests.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Protocol
+
+from app.core.shot_camera import VALID_CAMERA_MOVEMENTS, VALID_SHOT_TYPES
+
+# Framing ladder, tightest to widest. `over_shoulder` and `pov` are camera positions
+# rather than sizes, so they are deliberately off it — `shot_distance` returns None for
+# them instead of inventing a rung.
+SHOT_LADDER: tuple[str, ...] = (
+    "extreme_close_up", "close_up", "medium_close_up", "medium", "medium_wide",
+    "wide", "extreme_wide",
+)
+
+
+class PredictFn(Protocol):
+    """One vision-model call: some frames plus a question, one short answer.
+
+    The implementation is the caller's — the probe holds a transformers model on cuda:0,
+    WP5's evaluator will hold whichever checkpoint #875 selects. Keeping it a Protocol is
+    what lets this module stay free of torch.
+    """
+
+    def __call__(self, frame_paths: list[str], prompt: str) -> str: ...
+
+
+# ── Prompts ──────────────────────────────────────────────────────────────────
+# Kept as functions, not constants, because the enum lists are interpolated and a
+# closed-enum instruction must always match the enum it will be parsed against.
+
+_PREAMBLE = "These frames are sampled in order from one video clip.\n"
+
+
+def prompt_shot_type() -> str:
+    return (
+        _PREAMBLE
+        + "Classify the shot size of the clip as a whole. Answer with exactly one value "
+        "from this list and nothing else:\n" + ", ".join(VALID_SHOT_TYPES)
+    )
+
+
+def prompt_camera_movement() -> str:
+    return (
+        _PREAMBLE
+        + "Classify the dominant camera movement across the clip. Answer with exactly one "
+        "value from this list and nothing else:\n" + ", ".join(VALID_CAMERA_MOVEMENTS)
+    )
+
+
+def prompt_character_count() -> str:
+    return (
+        _PREAMBLE
+        + "How many distinct people are visible in the clip? Count each person once even "
+        "if they appear in several frames. Answer with a single integer and nothing else."
+    )
+
+
+# ── Answer parsing ───────────────────────────────────────────────────────────
+
+
+def parse_enum(raw: str, allowed: tuple[str, ...]) -> str | None:
+    """Normalize a model answer to one enum value, or None if it is not one.
+
+    Unparseable is tracked separately from wrong on purpose: a model that cannot follow a
+    closed-enum instruction has a prompt problem, not an accuracy problem, and merging the
+    two would hide a fixable failure inside a model-quality number.
+    """
+    text = raw.strip().lower().replace("-", "_").replace(" ", "_")
+    if text in allowed:
+        return text
+    # A model that answers in a sentence still usually names exactly one legal value.
+    # `\b` is useless here: every separator has been normalized to `_`, which is a word
+    # character, so `\bwide\b` never matches inside "a_wide_shot". Treat `_` as a
+    # boundary instead, then drop any hit contained in a longer hit — otherwise
+    # "medium_wide" reads as the three-way ambiguity {medium, wide, medium_wide}.
+    hits = [
+        value for value in allowed
+        if re.search(rf"(?<![a-z0-9]){value}(?![a-z0-9])", text)
+    ]
+    hits = [v for v in hits if not any(v != other and v in other for other in hits)]
+    return hits[0] if len(hits) == 1 else None
+
+
+def parse_int(raw: str) -> int | None:
+    match = re.search(r"-?\d+", raw)
+    return int(match.group()) if match else None
+
+
+def shot_distance(predicted: str, expected: str) -> int | None:
+    """Rungs apart on the framing ladder, or None if either value is off it.
+
+    A `medium` read as `medium_wide` is a different failure from a `close_up` read as
+    `extreme_wide`, and a single agreement percentage cannot tell them apart. Near-miss
+    rate is what says whether a shot-size gate would be usable at all.
+    """
+    if predicted not in SHOT_LADDER or expected not in SHOT_LADDER:
+        return None
+    return abs(SHOT_LADDER.index(predicted) - SHOT_LADDER.index(expected))
+
+
+# ── Field registry ───────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class FieldSpec:
+    """One thing a vision model is asked about a clip."""
+
+    name: str
+    prompt: Callable[[], str]
+    enum: tuple[str, ...] | None
+    kind: str  # "enum" | "int"
+
+    def parse(self, raw: str) -> str | int | None:
+        return parse_int(raw) if self.kind == "int" else parse_enum(raw, self.enum or ())
+
+
+FIELDS: dict[str, FieldSpec] = {
+    "shot_type": FieldSpec("shot_type", prompt_shot_type, VALID_SHOT_TYPES, "enum"),
+    "camera_movement": FieldSpec(
+        "camera_movement", prompt_camera_movement, VALID_CAMERA_MOVEMENTS, "enum"
+    ),
+    "character_count": FieldSpec("character_count", prompt_character_count, None, "int"),
+}
+
+
+# ── Frame selection ──────────────────────────────────────────────────────────
+
+
+def subsample(frames: list[str], count: int) -> list[str]:
+    """Evenly spaced subset of the extracted frames.
+
+    The probe's set is built once at the highest frame count and subsampled here so every
+    cell sees the same underlying clip coverage — re-extracting per frame count would
+    confound the frame-count comparison with different sample points. The evaluator uses
+    it for the same reason in reverse: to see the coverage the probe's winning cell saw.
+    """
+    if count >= len(frames):
+        return frames
+    if count == 1:
+        return [frames[len(frames) // 2]]
+    step = (len(frames) - 1) / (count - 1)
+    return [frames[round(i * step)] for i in range(count)]
+
+
+# ── Comparison ───────────────────────────────────────────────────────────────
+
+
+@dataclass
+class FieldComparison:
+    """One field's answer set against the intent for one clip."""
+
+    field: str
+    expected: str | int | None
+    predicted: str | int | None
+    raw: str
+    agreed: bool = False
+    unparseable: bool = False
+    near_miss: bool = False      # one rung off the framing ladder; shot_type only
+    unlabelled: bool = False     # no intent recorded, so nothing was scored
+
+
+def expected_from_label(prose_label: dict, characters: list[str], field: str):
+    """The intent for one field, or None when the clip carries no label for it.
+
+    `shot_type` and `camera_movement` come from the prose label — see the module
+    docstring for why not from `ShotSpec`'s enums. A two-stage clip ("ECU ... then pulls
+    out to a CU") is scored on its OPENING framing: there is no single correct answer for
+    it, so the close is carried separately for attribution and never silently credited as
+    a second right answer.
+
+    None means unlabelled, never a default. Scoring an unlabelled clip as "static" would
+    hand free agreement to a model that always guesses static.
+    """
+    if field == "shot_type":
+        return (prose_label or {}).get("opening_shot")
+    if field == "camera_movement":
+        return (prose_label or {}).get("primary_move")
+    if field == "character_count":
+        return len(characters) if characters else None
+    return None
+
+
+def compare_to_intent(
+    frame_paths: list[str],
+    prose_label: dict,
+    characters: list[str],
+    predict: PredictFn,
+    fields: tuple[str, ...] = ("shot_type", "camera_movement", "character_count"),
+) -> list[FieldComparison]:
+    """Ask `predict` about each field and compare the answers to the clip's intent.
+
+    Returns one `FieldComparison` per requested field, including the unlabelled ones
+    (marked, not dropped) so a caller can report how much of a clip was actually
+    scorable rather than silently reporting a denominator it did not explain.
+
+    Deliberately returns comparisons, not a verdict. Turning disagreement into
+    pass/warn/fail is #870's question and depends on a false-positive rate nobody has
+    measured yet; baking a threshold in here would hide that decision inside a helper.
+    """
+    results: list[FieldComparison] = []
+    for name in fields:
+        spec = FIELDS[name]
+        expected = expected_from_label(prose_label, characters, name)
+        if expected is None:
+            results.append(
+                FieldComparison(name, None, None, "", unlabelled=True)
+            )
+            continue
+
+        raw = predict(frame_paths, spec.prompt())
+        predicted = spec.parse(raw)
+        if predicted is None:
+            results.append(
+                FieldComparison(name, expected, None, raw, unparseable=True)
+            )
+            continue
+
+        agreed = predicted == expected
+        near = (
+            name == "shot_type"
+            and not agreed
+            and shot_distance(str(predicted), str(expected)) == 1
+        )
+        results.append(
+            FieldComparison(name, expected, predicted, raw, agreed=agreed, near_miss=near)
+        )
+    return results

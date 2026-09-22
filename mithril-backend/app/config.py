@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     # AWS S3
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""
+    # This is the BUCKET's region, not the region any given process runs in (#868
+    # amendment deploy note). The GPU eval box lives in us-east-2; its .env must still
+    # set AWS_REGION=ap-northeast-2 here, or every S3 call from that box fails or
+    # redirects. Do not "fix" this to match wherever the box happens to be.
     aws_region: str = "ap-northeast-2"
     videos_bucket: str = ""
     pictures_bucket: str = ""  # Separate bucket for images (characters, backgrounds, props)
@@ -64,6 +68,12 @@ class Settings(BaseSettings):
     direction_analysis_llm_model: str = "gemini-2.5-pro"
     id_converter_llm_provider: str = "gemini"
     id_converter_llm_model: str = "gemini-2.5-flash"
+    # #884: tag-only chunk prompt (ID replacement, no translation). Default ON as of
+    # #887 (WP3's #885 A/B read clean) — new conversions keep the Korean original
+    # instead of round-tripping it through English. Flip to False to restore the old
+    # fused translate+tag behavior; existing converted chunks are unaffected either way
+    # (#882 "What does not migrate" — the gate changes new conversions only).
+    id_converter_tag_only_enabled: bool = True
     storyboard_derive_llm_provider: str = "gemini"
     storyboard_derive_llm_model: str = "gemini-2.5-flash"
 
@@ -238,6 +248,15 @@ class Settings(BaseSettings):
     # There is no per-user toggle by design. A job may still set `auto_episodes`
     # on the request to force the path while the flag is off (probe / eval only).
     episode_auto_split_enabled: bool = False
+    # #886 WP4 item 4 — a look, not a retune. `episode_split_max_batch_chars` is a
+    # technical context-budget cap, not a content-size decision, so it does not need
+    # the same correction #882 applies to episode_min_chars/episode_max_chars. But its
+    # actual manuscript-per-batch content roughly doubles once IdConverter's tag-only
+    # gate (#884) is on: 50k Korean characters (denser per char than English, no KO->EN
+    # expansion) carries more story than 50k of the old translated-English output.
+    # Only matters while episode_auto_split_enabled is on (currently False deploy-wide).
+    # No change made here — revisit if evaluate_reading_batch_qa (episode_splitting.py:518)
+    # or the model's context budget shows strain once auto-split ships for real.
     episode_split_max_batch_chars: int = 50000
     episode_min_chars: int = 4000
     episode_max_chars: int = 7000
@@ -247,6 +266,142 @@ class Settings(BaseSettings):
     judge_gate2_enabled: bool = False
     judge_gate2_sample_rate: float = 0.30
     judge_gate2_max_episodes: int = 12
+
+    # GPU evaluator lane (#868, WP2). One `gpu_eval_{evaluator}_enabled` /
+    # `_sample_rate` pair per evaluator, resolved by name in
+    # `handlers/gpu_eval_generation.py` — same shape and same default-OFF discipline
+    # as the judge_gate* block above, because these write to the same `eval_scores`
+    # subcollection and roll up through the same `judge_rollup`.
+    #
+    # A missing pair reads as disabled (`getattr(..., False)`), so a new evaluator is
+    # inert until someone adds its flags on purpose. That is the required direction:
+    # #870 gives no evaluator blocking authority until its false-positive rate clears
+    # a threshold set in advance, and this is the switch that holds it warn-only.
+    #
+    # Sample rate 1.0 on `noop` because it is plumbing, not a judge — it asserts
+    # nothing, so there is nothing to sample down. Real evaluators default to a
+    # fraction, and Golden Set calibration runs at 1.0 regardless (sampling is
+    # deterministic per evaluated job, so a 30% sample of a 500-clip set is not an
+    # FP rate you can trust).
+    gpu_eval_noop_enabled: bool = False
+    gpu_eval_noop_sample_rate: float = 1.0
+
+    # Gate "identity" (#871, WP4): identity continuity across consecutive shots in a
+    # scene. "Light" residency (small face-embedding model, not the 32B VLM). Sample
+    # rate is a placeholder, not a calibrated value — #870 requires the FP rate to be
+    # measured on real hardware before any evaluator gets blocking authority, and
+    # `local_embeddings.py` has no model wired until #875 lands, so today this can only
+    # ever return `not_applicable`. Default OFF regardless.
+    gpu_eval_identity_enabled: bool = False
+    gpu_eval_identity_sample_rate: float = 0.30
+
+    # Gate "intent" (WP5): does the rendered clip show what it was generated to show?
+    # "vlm" residency — a ~64GB Qwen2.5-VL-32B checkpoint held resident by one consumer,
+    # so this cannot share a queue with the light evaluators.
+    #
+    # Sample rate 0.20 is a cost guard, not a calibrated value: at ~16 frames and three
+    # questions per clip this is the most expensive evaluator in the lane, and #870 still
+    # requires the FP rate to be measured before any blocking authority. The evaluator
+    # cannot return `fail` at all (see `intent_verdict.py`), so the worst a bad sample
+    # rate costs is GPU time. Default OFF regardless.
+    gpu_eval_intent_enabled: bool = False
+    gpu_eval_intent_sample_rate: float = 0.20
+
+    # The VLM checkpoint the "intent" evaluator loads. Overridable so the 7B/32B choice
+    # is a setting rather than an edit: it was picked on cost plus a deliberate asymmetry
+    # (see `local_vlm.py`), NOT on an accuracy comparison — that comparison needs the
+    # #875 labelled set. If a smaller model later matches it, change this and take the
+    # speedup.
+    gpu_eval_vlm_model: str = "Qwen/Qwen2.5-VL-32B-Instruct"
+
+    # GPU queue residency (#868 amendment, 2026-09-11): one 4-GPU box, not the
+    # two-tier fleet the plan assumed, so model residency dictates the queue,
+    # not the job type — a 32B VLM checkpoint can't be loaded/unloaded per job,
+    # so a heavy VLM job and a small identity job must not share a consumer.
+    # Queue names are env-driven (not hardcoded in gpu_broker.py) so ops can
+    # repin without a code change; which evaluator uses which queue is a fact
+    # about the evaluator, not the deployment, so that mapping stays in code
+    # (`EVALUATOR_QUEUE` in `handlers/gpu_eval_generation.py`).
+    gpu_eval_queue_vlm: str = "mithril_eval_gpu"
+    gpu_eval_queue_light: str = "mithril_eval_gpu_light"
+
+    # Redis for the GPU lane specifically. Empty means "use redis_url" — the
+    # single-box local `docker compose` path (#868/#879's no-GPU acceptance
+    # run) where there is only one Redis. On the real deploy this MUST be a
+    # Redis local to the GPU box: the box is us-east-2, `redis_url` is Seoul,
+    # and a GPU worker doing BRPOP across regions is a latency/cost mistake,
+    # not a feature. `gpu_poller.py` is what bridges the two — it reads
+    # Firestore (global, already this architecture's cross-region channel —
+    # see CLAUDE.md's Request Flow) and enqueues onto THIS Redis, so nothing
+    # GPU-side ever talks to the Seoul Redis.
+    gpu_eval_redis_url: str = ""
+
+    # How often `gpu_poller.py` sweeps Firestore for pending gpu_eval jobs.
+    gpu_eval_poll_interval_seconds: float = 2.0
+
+    # Hard ceiling on one sweep. The GPU box runs for weeks without a restart, so the
+    # poller's failure mode that matters is not a crash (the restart policy handles that)
+    # but a HANG: an awaited Firestore read that never returns wedges the single-task loop
+    # silently, nothing is ever enqueued again, and all four GPUs idle at full burn for
+    # the rest of the lease. `asyncio.wait_for` turns that into a logged exception the
+    # loop recovers from. Generous relative to a sweep that normally takes milliseconds —
+    # this is a deadlock breaker, not a latency budget.
+    gpu_eval_poll_sweep_timeout_seconds: float = 60.0
+
+    # A sweep that keeps raising (revoked credential, a wedge the timeout above caught)
+    # leaves the heartbeat stale instead of refreshing it, which is what the poller's
+    # container healthcheck reads. Must exceed poll interval + sweep timeout with room to
+    # spare, or a single slow-but-recovering sweep reports unhealthy.
+    gpu_eval_poll_heartbeat_max_age_seconds: float = 300.0
+
+    # Claim reaper. `ListQueueBroker` is BRPOP with no ack and no visibility timeout: the
+    # moment a worker picks a message up it is out of Redis and only in that worker's
+    # memory. A CUDA OOM, a deploy restart, or a SIGKILL therefore loses the message
+    # outright, and the job doc is left in SUBMITTED/GENERATING where nothing looks at it
+    # again (`list_pending_gpu_eval_jobs` queries PENDING only). The reaper is what makes
+    # delivery at-least-once.
+    #
+    # THIS THRESHOLD MUST EXCEED THE SLOWEST EVALUATOR'S RUNTIME. Reclaiming a job that is
+    # in fact still running double-runs it, and because a verdict is written to the single
+    # doc `eval_scores/judge_{gate}`, the second run silently overwrites the first — which
+    # is exactly the corruption that breaks #870's false-positive denominator if a human
+    # review already pointed at the earlier verdict. When WP5's self-consistency voting
+    # lands and a pass takes minutes, raise this, do not lower it.
+    gpu_eval_reclaim_after_seconds: float = 1800.0
+
+    # A job that is reclaimed, dies again, and is reclaimed forever is a poison pill that
+    # would occupy a GPU for the rest of the lease. After this many attempts it goes to
+    # FAILED instead, which is queryable — the point is that it stops being invisible,
+    # not that it eventually succeeds.
+    gpu_eval_reclaim_max_attempts: int = 3
+
+    # Reaping cadence, independent of `gpu_eval_poll_interval_seconds`: the reclaim
+    # threshold is in minutes, so sweeping for stale claims every 2s would be pure
+    # Firestore read cost for nothing.
+    gpu_eval_reclaim_interval_seconds: float = 300.0
+
+    # Video technical QC (#869, WP6). ffprobe + one ffmpeg decode pass on the EXISTING
+    # CPU worker — decode errors, black frames, resolution, fps, duration. Deliberately
+    # NOT on the GPU queue: it is a container read, not inference, and the g7e's 48 vCPU
+    # are needed to feed batched inference rather than to decode (#869 amendment).
+    # Warn-only through the same B1 harness, default OFF like every other gate.
+    #
+    # It also owns the duration check WP5 would otherwise spend VLM seconds on:
+    # `ShotSpec.duration_seconds` vs the container's actual duration is a subtraction.
+    #
+    # `video_technical_qc_frame_count` frames are extracted here and written to
+    # `video_technical_qc_frames_bucket` (empty = the videos bucket) so the GPU box is
+    # handed URLs instead of re-pulling and re-decoding media cross-region on every pass.
+    # 0 disables the frame artifact without disabling the QC.
+    video_technical_qc_enabled: bool = False
+    video_technical_qc_sample_rate: float = 0.30
+    video_technical_qc_frame_count: int = 8
+    video_technical_qc_frames_bucket: str = ""
+    # Thresholds. Black ratio is the fraction of clip duration the blackdetect filter
+    # flagged; a fade-to-black ending is normal, a mostly-black render is not.
+    video_technical_qc_black_ratio_threshold: float = 0.20
+    video_technical_qc_min_fps: float = 8.0
+    video_technical_qc_min_height: int = 480
 
     # Series Video Guide (#702, spec Part A): a series' directing identity,
     # judged once from the glossary + one prose slice per episode, frozen and

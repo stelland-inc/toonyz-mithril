@@ -1,0 +1,47 @@
+# GPU worker container (#868, WP2). One image, used by every gpu-worker-* service in
+# docker-compose.gpu.yml — which queue ("mithril_eval_gpu" or "mithril_eval_gpu_light")
+# and which physical GPU (`device_ids` in docker-compose.gpu.device.yml) it consumes are
+# set per-service by those compose files, never baked in here. Never "mithril_jobs" —
+# that's the CPU worker's queue.
+#
+# CUDA 12.8, not 12.4, and this is hardware-forced (#875, measured 2026-09-14): the grant
+# box's RTX PRO 6000 Blackwell is compute capability 12.0 (sm_120). A cu124 wheel carries
+# no sm_120 kernels, so a model LOADS fine -- allocation works, VRAM reads correctly --
+# and then every kernel launch dies with "no kernel image is available for execution on
+# the device". sm_120 first ships in CUDA 12.8 / torch 2.7. Do not lower this to match an
+# older AMI; lower it and nothing computes on this box at all.
+FROM nvidia/cuda:12.8.1-runtime-ubuntu22.04
+
+WORKDIR /app
+
+# Ubuntu 22.04's default python3 is 3.10 and `python3-pip` installs pip against it, so
+# symlinking python3 -> python3.11 leaves `pip` pointing at an interpreter it was not
+# installed for. A venv sidesteps the whole question: ensurepip puts a matching pip
+# inside it, and PATH makes it the default python for every later layer.
+RUN apt-get update && apt-get install -y \
+    python3.11 python3.11-venv \
+    ffmpeg \
+    && rm -rf /var/lib/apt/lists/* \
+    && python3.11 -m venv /opt/venv
+
+ENV PATH="/opt/venv/bin:$PATH"
+RUN pip install --no-cache-dir --upgrade pip
+
+# Do not bake model weights into the image (64GB+ checkpoint) — the AMI or a
+# pre-warmed EBS volume supplies them at /app/weights. Pulling from HF per
+# container start burns g7e minutes and adds a launch failure mode.
+
+# Both files: requirements-gpu.txt opens with `-r requirements.txt`, which pip resolves
+# relative to the file that declares it. Copying only the -gpu file fails the build with
+# "Could not open requirements file: requirements.txt".
+COPY requirements.txt requirements-gpu.txt ./
+RUN pip install --no-cache-dir -r requirements-gpu.txt
+
+COPY app/ ./app/
+# scripts/ carries the #875 measurement probe, which must run in THIS image -- the
+# whole point of its timings is the pinned torch/transformers the evaluator ships
+# with. The CPU Dockerfile has copied scripts/ all along; omitting it here meant
+# `python -m scripts.probe_vlm_candidates` died on ModuleNotFoundError.
+COPY scripts/ ./scripts/
+
+CMD ["taskiq", "worker", "app.workers.gpu_broker:gpu_broker", "app.workers.gpu_tasks"]

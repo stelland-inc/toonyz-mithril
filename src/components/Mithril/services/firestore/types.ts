@@ -676,6 +676,14 @@ export interface AdaptationPairDocument {
   /** Aggregation scoping. */
   genre: string;
   targetDurationSeconds: number | null;
+  /**
+   * Language `original`'s action/dialogue text is written in, derived at capture time
+   * (#886/#733). Korean and English pairs are not comparable — IdConverter's tag-only gate
+   * (#884) means a pair captured pre-flip carries the old translated-English text, and one
+   * captured post-flip carries the Korean original. Absent on pairs captured before this
+   * field existed; those predate the gate and are effectively `'en'`.
+   */
+  sourceLanguage?: 'ko' | 'en';
   /** Job that produced `original`. */
   originalJobId: string | null;
   /**

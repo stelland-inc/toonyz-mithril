@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import TYPE_CHECKING
 
 from google import genai
@@ -15,6 +16,20 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 COLLECTION = "mithril_examples"
+
+_HANGUL_RE = re.compile(r"[가-힣]")
+
+
+def _collection_for(text: str) -> str:
+    """#886: the ingested corpus (`scripts/ingest_train_jsonl.py`) is English-embedded.
+    A Korean query against it degrades nearest-neighbour quality rather than erroring, so
+    it would fail silently. Namespace by language instead of mixing: a Korean query (post
+    #884 gate) hits its own, currently-empty collection and comes back with zero examples
+    — `rag_skipped` surfaces that honestly — rather than noisy English neighbours scored
+    against Korean text. Re-populating the Korean collection is a separate ingestion effort,
+    not this gate.
+    """
+    return f"{COLLECTION}_ko" if _HANGUL_RE.search(text) else COLLECTION
 
 
 def normalize_genre(genre: str) -> str:
@@ -127,9 +142,9 @@ def add_example(
     sound: str = "",
     color_hex: str = "",
 ) -> None:
-    col = get_collection(COLLECTION, api_key)
     genre = normalize_genre(genre)
     doc = f"{genre} {structure_slot} {scene_summary}"
+    col = get_collection(_collection_for(doc), api_key)
     metadata: dict = {
         "genre": genre,
         "structure_slot": structure_slot,
@@ -168,9 +183,9 @@ def _base_query(
     hook_type_en: str | None = None,
     heldout_project_ids: frozenset[str] | None = None,
 ) -> list[dict]:
-    col = get_collection(COLLECTION, api_key)
     genre = normalize_genre(genre) if genre else genre
     query_text = f"{genre} {source_text[:600]}" if genre else source_text[:600]
+    col = get_collection(_collection_for(query_text), api_key)
 
     # Build where filter dynamically
     extra_filters: list[dict] = []

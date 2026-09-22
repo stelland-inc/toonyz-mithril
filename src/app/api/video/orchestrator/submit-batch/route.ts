@@ -20,6 +20,14 @@ interface JobRequest {
   apiKey?: string;
   // True when submitted from the WebnovelTrailer stage (#676 Gate 10 scoping)
   isTrailerMode?: boolean;
+  // Render provenance — the storyboard clip this video is generated from.
+  // Not derivable from sceneIndex/clipIndex, which are this job's own addressing.
+  originPartIndex?: number;
+  originSceneIndex?: number;
+  originClipIndex?: number;
+  originVariant?: "a" | "b" | "c" | "d";
+  originClipUid?: string;
+  originSceneUid?: string;
 }
 
 interface BatchSubmitRequest {
@@ -53,6 +61,13 @@ export async function POST(request: NextRequest) {
       aspect_ratio: job.aspectRatio,
       api_key: job.apiKey,
       is_trailer_mode: job.isTrailerMode ?? false,
+      // Render provenance (#867). Null where the caller has no storyboard origin.
+      origin_part_index: job.originPartIndex ?? null,
+      origin_scene_index: job.originSceneIndex ?? null,
+      origin_clip_index: job.originClipIndex ?? null,
+      origin_variant: job.originVariant ?? null,
+      origin_clip_uid: job.originClipUid ?? null,
+      origin_scene_uid: job.originSceneUid ?? null,
     }));
 
     // Forward to orchestrator backend

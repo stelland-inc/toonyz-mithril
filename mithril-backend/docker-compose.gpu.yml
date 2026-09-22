@@ -1,0 +1,149 @@
+# GPU worker overlay (#868, WP2; residency split + poller #868 amendment). Compose over
+# the base file:
+#
+#   Local, no GPU required (the #868/#879 acceptance path):
+#     docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+#
+#   On the real one-4-GPU-box deploy, add the device reservation (one `device_ids` entry
+#   per service — NOT `count: N`, which hands a worker all N GPUs and defeats the
+#   pinning):
+#     docker compose -f docker-compose.yml -f docker-compose.gpu.yml \
+#                    -f docker-compose.gpu.device.yml up --build
+#
+# The device reservation lives in that THIRD file on purpose. A
+# `deploy.resources.reservations.devices` block with `driver: nvidia` is not a soft
+# preference — on a host without the NVIDIA Container Toolkit the container fails to
+# start with "could not select device driver "nvidia" with capabilities: [[gpu]]".
+# Keeping it out of this file is what lets the same image, same entry points and same
+# queues run under plain `docker compose` on a developer laptop, which is the §8
+# checklist item this architecture exists to satisfy.
+#
+# The evaluator lane must not know AWS exists — this only adds worker containers pointed
+# at the "mithril_eval_gpu" / "mithril_eval_gpu_light" queues, plus the poller that feeds
+# them, all on the SAME Redis the base file already runs (locally; on the real deploy the
+# GPU box's own Redis — see REDIS_URL in gpu-poller and the worker services below, and
+# `gpu_eval_redis_url` in app/config.py). Batch/ASG on AWS only ever starts more copies of
+# these containers; nothing here talks to a Batch API.
+#
+# Residency (#868 amendment, resized to the real box): GPU 0 runs the VLM queue (heavy
+# checkpoint, loaded once per container, never swapped per job), GPU 1 runs the light
+# queue (identity/appearance). Reassign per week as the eval schedule demands — the split
+# is `device_ids` in the device overlay + which queue module a service's `command` points
+# at, nothing else.
+#
+# The grant box is a g7e.12xlarge with **2** RTX PRO 6000 Blackwell Server Edition cards
+# (96GB each, 48 vCPU), measured 2026-09-14 — not the 4 the epic assumed. Anything that
+# needs more parallelism than two workers scales by time-slicing the queue, not by adding
+# services: a third service would get no device_ids entry and silently see every GPU.
+# A 32B BF16 checkpoint (~64GB) still fits one card, so nothing needs tensor parallel.
+#
+# There is deliberately NO `CUDA_VISIBLE_DEVICES` here, and adding one back is a bug.
+# `device_ids: ["2"]` mounts exactly one physical GPU into the container, where it is
+# renumbered to index 0 — so `CUDA_VISIBLE_DEVICES=2` selects a third visible device that
+# does not exist and torch reports zero GPUs. The two mechanisms do not compose: pinning
+# by device_ids means in-container indices always start at 0. Without the device overlay
+# on a multi-GPU host, both workers see every GPU and torch defaults to device 0 —
+# which is why that overlay is required on the real box, not optional.
+
+# Long-run hardening. The GPU box is always on for the whole lease, so the failure that
+# ends the run is not a stop/start cycle — it is a container that exits once, stays
+# exited, and is never noticed. Every service below is warn-only by design: "no verdicts"
+# is indistinguishable from "gate is off", so a dead worker produces no alarm and a dead
+# poller silently idles both GPUs at full burn until someone reads a rollup and finds
+# sample size zero. Hence a restart policy on everything, and bounded logs so seven weeks
+# of json-file output cannot fill the root volume and take Redis down with it.
+x-gpu-logging: &gpu-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+# Workers: SIGTERM must not kill a model mid-forward-pass. Taskiq finishes its current
+# task on SIGTERM, but Docker's default grace is 10s and a VLM pass (self-consistency
+# voting especially) runs minutes — a short grace turns every deploy into an abandoned
+# job, and nothing re-sweeps an abandoned one today (no claim reaper, #868 follow-up).
+# Model cache. HF_CACHE_HOST is a HOST path (the instance store, /mnt/scratch/hf, set by
+# bootstrap_gpu_box.sh); inside every worker it is always /hf, which is what HF_HOME in
+# .env must point at. Without this mount each worker downloads its own copy of a ~64GB
+# checkpoint into its own writable layer -- same bytes pulled twice, and re-pulled on
+# every `up --build`. The default keeps a laptop run working with no .env entry at all.
+x-gpu-model-cache: &gpu-model-cache
+  - ${HF_CACHE_HOST:-./hf_cache}:/hf
+
+x-gpu-worker-runtime: &gpu-worker-runtime
+  restart: unless-stopped
+  stop_grace_period: 180s
+  logging: *gpu-logging
+
+services:
+  # Patched from the base file: the documented GPU-box command composes
+  # docker-compose.yml + this overlay (+ the device overlay) and does NOT include
+  # docker-compose.prod.yml, which is where `restart: unless-stopped` otherwise lives.
+  # Without this block the box's own Redis — the queue both workers consume — is
+  # fire-once on a machine meant to run unattended for weeks.
+  redis:
+    restart: unless-stopped
+    logging: *gpu-logging
+
+  gpu-worker-vlm-0:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes: *gpu-model-cache
+    command: taskiq worker app.workers.gpu_broker:gpu_broker_vlm app.workers.gpu_tasks
+    <<: *gpu-worker-runtime
+
+
+
+  gpu-worker-light-1:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes: *gpu-model-cache
+    command: taskiq worker app.workers.gpu_broker:gpu_broker_light app.workers.gpu_tasks
+    <<: *gpu-worker-runtime
+
+  # Firestore -> local-Redis bridge (#868 amendment). Runs on the CPU, no GPU device
+  # reservation — it never touches a model, only Firestore reads and Taskiq `.kiq()`
+  # calls. See app/workers/gpu_poller.py for why this exists instead of the backend
+  # enqueueing directly.
+  gpu-poller:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: python -m app.workers.gpu_poller
+    restart: unless-stopped
+    logging: *gpu-logging
+    # The poller is the lane's single point of failure: it dies, nothing is ever
+    # enqueued again, and every GPU idles. `restart` covers a crash; this covers the
+    # other half — a process alive but no longer sweeping. The staleness rule lives in
+    # gpu_poller.py (`--health`, reading its heartbeat) so it cannot drift from the poll
+    # interval. Compose does not act on unhealthy by itself, so this is a signal for
+    # `docker ps` and whatever watches it, not a recovery mechanism.
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.workers.gpu_poller", "--health"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s

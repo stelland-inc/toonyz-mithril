@@ -16,7 +16,7 @@ vi.mock('firebase/firestore', () => ({
 
 vi.mock('@/lib/firestore', () => ({ db: {} }));
 
-import { buildPairId, captureAdaptationPair } from '../adaptationPairs';
+import { buildPairId, captureAdaptationPair, detectSceneSourceLanguage } from '../adaptationPairs';
 import type { AdaptationPairDocument, AdaptedScene } from '../types';
 
 function scene(overrides: Partial<AdaptedScene> = {}): AdaptedScene {
@@ -196,5 +196,41 @@ describe('captureAdaptationPair', () => {
     await expect(captureAdaptationPair(captureInput())).resolves.toBeNull();
 
     consoleError.mockRestore();
+  });
+
+  it('stamps sourceLanguage from the AI draft (#886)', async () => {
+    await captureAdaptationPair(
+      captureInput({
+        originalScenes: [
+          scene({
+            sceneUid: 'u1',
+            clips: [{ action: '태욱은 걸어간다.', dialogue: '', clipIndex: 0 } as never],
+          }),
+        ],
+      })
+    );
+
+    expect(writtenPair().sourceLanguage).toBe('ko');
+  });
+});
+
+describe('detectSceneSourceLanguage', () => {
+  it('reads ko off the first clip carrying Hangul', () => {
+    const s = scene({
+      clips: [{ action: 'He walked. 그는 걸어갔다.', dialogue: '', clipIndex: 0 } as never],
+    });
+    expect(detectSceneSourceLanguage(s)).toBe('ko');
+  });
+
+  it('reads en off an all-Latin clip', () => {
+    const s = scene({
+      clips: [{ action: 'He walked into the room.', dialogue: 'Hello.', clipIndex: 0 } as never],
+    });
+    expect(detectSceneSourceLanguage(s)).toBe('en');
+  });
+
+  it('falls back to en when no clip has any text', () => {
+    const s = scene({ clips: [{ action: '', dialogue: '', clipIndex: 0 } as never] });
+    expect(detectSceneSourceLanguage(s)).toBe('en');
   });
 });

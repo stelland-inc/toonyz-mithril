@@ -147,6 +147,20 @@ async def process_video_generation(
         except Exception as _judge_exc:
             logger.warning(f"[{worker_id}] Job {job_id} - Failed to dispatch Gate 10 judge task: {_judge_exc}")
 
+        # WP6 technical QC (#869) — warn-only, sampled; never gates this job. Not scoped
+        # to trailer mode: decode errors, black frames, resolution, fps and duration are
+        # checkable on every render regardless of which stage submitted it. Dispatched to
+        # the ordinary CPU queue on purpose — this is ffprobe, not inference.
+        try:
+            if settings.video_technical_qc_enabled and should_sample(
+                job_id, settings.video_technical_qc_sample_rate
+            ):
+                from app.workers.tasks import run_video_technical_qc_job
+                await run_video_technical_qc_job.kiq(job_id)
+                logger.info(f"[{worker_id}] Job {job_id} - Dispatched WP6 technical QC task")
+        except Exception as _qc_exc:
+            logger.warning(f"[{worker_id}] Job {job_id} - Failed to dispatch WP6 technical QC task: {_qc_exc}")
+
         logger.info(f"[{worker_id}] Job {job_id} completed successfully")
         return {
             "job_id": job_id,

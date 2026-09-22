@@ -55,6 +55,14 @@ interface OrchestratorSubmitRequest {
   correlationId?: string;
   // True when submitted from the WebnovelTrailer stage (#676 Gate 10 scoping)
   isTrailerMode?: boolean;
+  // Render provenance — the storyboard clip this video is generated from.
+  // Not derivable from sceneIndex/clipIndex, which are this job's own addressing.
+  originPartIndex?: number;
+  originSceneIndex?: number;
+  originClipIndex?: number;
+  originVariant?: "a" | "b" | "c" | "d";
+  originClipUid?: string;
+  originSceneUid?: string;
   // #799 Seedance re-voicing: the clip's dialogue, its assigned voice, and the
   // content hash that lets the worker reuse the #800 prewarmed TTS.
   revoiceDialogue?: string;
@@ -121,6 +129,14 @@ export async function POST(request: NextRequest) {
         // Correlation ID forwarded for end-to-end tracing
         correlation_id: correlationId,
         is_trailer_mode: body.isTrailerMode ?? false,
+        // Render provenance (#867). Forwarded unconditionally; null where the
+        // caller has no storyboard origin to name.
+        origin_part_index: body.originPartIndex ?? null,
+        origin_scene_index: body.originSceneIndex ?? null,
+        origin_clip_index: body.originClipIndex ?? null,
+        origin_variant: body.originVariant ?? null,
+        origin_clip_uid: body.originClipUid ?? null,
+        origin_scene_uid: body.originSceneUid ?? null,
         // #799 Seedance re-voicing inputs. Forwarded unconditionally; the worker
         // acts on them only when seedance_revoice_enabled is on.
         revoice_dialogue: body.revoiceDialogue ?? null,

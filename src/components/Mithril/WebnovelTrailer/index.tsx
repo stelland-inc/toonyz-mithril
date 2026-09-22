@@ -1127,6 +1127,10 @@ export default function WebnovelTrailer() {
     [currentProjectId]
   );
 
+  // Which ClipDocument field the spoken line came from. `narration` marks an
+  // off-screen line, which is what a voice-over staging hint would key off.
+  type DialogueSource = 'dialogue' | 'narration' | 'none';
+
   // Resolves the dialogue text + assigned voice for a real story scene/clip —
   // same join useAudioExport.ts's buildClipList() does, reading the same
   // persisted `dialogueLanguage` the ExportStep picker writes.
@@ -1135,17 +1139,35 @@ export default function WebnovelTrailer() {
       partIndex: number,
       sceneIndex: number,
       clipIndex: number
-    ): Promise<{ dialogue: string; voiceId: string | null }> => {
+    ): Promise<{ dialogue: string; voiceId: string | null; source: DialogueSource }> => {
       const clip = (await ensurePartClips(partIndex)).get(`${sceneIndex}_${clipIndex}`);
-      if (!clip) return { dialogue: '', voiceId: null };
+      if (!clip) return { dialogue: '', voiceId: null, source: 'none' };
 
       // ClipDocument keeps the authored Korean in `dialogue` and its translation
       // in `dialogueEn`. Falling back to the other column matters: a Korean-authored
       // project that was never translated has an empty `dialogueEn`, and reading
       // only that column left auto-embed silently doing nothing on every clip.
-      const preferred = dialogueLanguageRef.current === 'ko' ? clip.dialogue : clip.dialogueEn;
-      const alternate = dialogueLanguageRef.current === 'ko' ? clip.dialogueEn : clip.dialogue;
-      const dialogue = ((preferred ?? '').trim() ? preferred : alternate) ?? '';
+      const ko = dialogueLanguageRef.current === 'ko';
+      const preferred = ko ? clip.dialogue : clip.dialogueEn;
+      const alternate = ko ? clip.dialogueEn : clip.dialogue;
+      const spokenDialogue = ((preferred ?? '').trim() ? preferred : alternate) ?? '';
+
+      // `narration` is the schema's off-screen channel — the storyboard prompt
+      // routes a clip with no in-scene speech there instead of to `dialogue`
+      // (app/prompts/storyboard.py, field 7-1). Nothing in the audio path read it
+      // until now, so every correctly-filed narration clip came out silent, and
+      // the only voiced ones were those the model misfiled into `dialogue`.
+      // Same column-fallback rule as above, for the same reason.
+      const preferredNarration = ko ? clip.narration : clip.narrationEn;
+      const alternateNarration = ko ? clip.narrationEn : clip.narration;
+      const narration = ((preferredNarration ?? '').trim() ? preferredNarration : alternateNarration) ?? '';
+
+      // Dialogue wins when both exist: a clip carrying in-scene speech should
+      // speak it, not narrate over it.
+      const dialogue = spokenDialogue.trim() ? spokenDialogue : narration;
+      const source: DialogueSource = spokenDialogue.trim()
+        ? 'dialogue'
+        : (narration.trim() ? 'narration' : 'none');
 
       const characterInfo = clip.characterInfo ?? '';
       const firstCharId = characterInfo.split('=')[0]?.trim() ?? '';
@@ -1158,7 +1180,35 @@ export default function WebnovelTrailer() {
       const voiceId =
         speakerAssignment?.voiceId ?? voiceAssignments[0]?.voiceId ?? TTS_VOICES[0]?.id ?? null;
 
-      return { dialogue, voiceId };
+      return { dialogue, voiceId, source };
+    },
+    [ensurePartClips]
+  );
+
+  // Render provenance, the uid half (#867). The positional stamp below it is only
+  // correct while the adaptation is not re-run: stage 05 re-ordering or re-splitting
+  // a scene moves clips between indices, and every already-rendered job then joins
+  // to whatever clip now occupies its old slot — silently, with no way to detect it
+  // after the fact. `clipUid` is stable across that, which is the entire reason it
+  // exists on ClipDocument.
+  //
+  // Reuses the same per-part cache the dialogue lookup already warms, so this costs
+  // nothing on a submit that resolves a line. Returns nulls rather than throwing:
+  // a CSV-imported frame has no storyboard clip behind it, and a missing uid should
+  // degrade the join to positional, never block the render.
+  const resolveOriginUids = useCallback(
+    async (
+      partIndex: number,
+      sceneIndex: number,
+      clipIndex: number
+    ): Promise<{ clipUid?: string; sceneUid?: string }> => {
+      try {
+        const clip = (await ensurePartClips(partIndex)).get(`${sceneIndex}_${clipIndex}`);
+        return { clipUid: clip?.clipUid, sceneUid: clip?.sceneUid };
+      } catch (err) {
+        console.error('Failed to resolve origin uids for render provenance', err);
+        return {};
+      }
     },
     [ensurePartClips]
   );
@@ -2639,6 +2689,12 @@ export default function WebnovelTrailer() {
           console.error('Failed to resolve dialogue for re-voice', err);
         }
 
+        const originUids = await resolveOriginUids(
+          revoiceCoords.partIndex,
+          revoiceCoords.sceneIndex,
+          revoiceCoords.clipIndex
+        );
+
         const response = await submitJob({
           projectId:   currentProjectId,
           sceneIndex:  0,
@@ -2650,6 +2706,24 @@ export default function WebnovelTrailer() {
           aspectRatio,
           apiKey:      videoApiKey || undefined,
           isTrailerMode: true,
+          // Render provenance (#867): stamp the storyboard clip this video comes
+          // from. `sceneIndex: 0, clipIndex: frame.rowIndex` above is this stage's
+          // own addressing and does NOT locate the clip — same distinction
+          // audioEmbedCoords exists for, so it is reused here rather than
+          // re-derived. Without this pair a finished render cannot be joined to
+          // its directionAnalysis, which is what an output-vs-intent evaluator
+          // compares.
+          //
+          // The uids are the durable half and the indices the fallback: a stage-05
+          // re-run reshuffles indices but never rewrites a clipUid, so a job stamped
+          // with both still joins correctly afterwards. Consumers prefer the uid and
+          // fall back to the indices (`build_shotspec_eval_set.py:_find_adapted`).
+          originPartIndex:  revoiceCoords.partIndex,
+          originSceneIndex: revoiceCoords.sceneIndex,
+          originClipIndex:  revoiceCoords.clipIndex,
+          originClipUid:    originUids.clipUid,
+          originSceneUid:   originUids.sceneUid,
+          originVariant:    variant.toLowerCase() as 'a' | 'b' | 'c' | 'd',
           revoiceDialogue:     revoice?.dialogue,
           revoiceVoiceId:      revoice?.voiceId,
           revoiceDialogueHash: revoice?.dialogueHash,
@@ -2725,7 +2799,7 @@ export default function WebnovelTrailer() {
         }
       }
     },
-    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId, selectedVisualStyleId, audioEmbedCoords, resolveDialogueAndVoice, submitEmbedJob]
+    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId, selectedVisualStyleId, audioEmbedCoords, resolveDialogueAndVoice, resolveOriginUids, submitEmbedJob]
   );
 
   const regenerateFrame = useCallback(

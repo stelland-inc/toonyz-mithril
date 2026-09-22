@@ -1,0 +1,5 @@
+# Shell scripts must keep LF endings regardless of the checkout platform. A .sh
+# file checked out with CRLF fails on Linux at the shebang: "bad interpreter:
+# /usr/bin/env bash^M". The GPU box scripts in mithril-backend/scripts/ are edited
+# on Windows and run on Ubuntu, which is exactly that path.
+*.sh text eol=lf
