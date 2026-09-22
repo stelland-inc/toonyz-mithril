@@ -443,15 +443,15 @@ async def process_direction_analysis(
             return {"job_id": job_id, "status": "completed", "clips_updated": completed}
 
         except Exception as exc:
-            error_code, retryable = classify_exception(exc)
+            classified = classify_exception(exc)
             logger.warning(f"[DIRECTION-ANALYSIS] Attempt {attempt + 1}/{max_retries} failed: {exc}")
 
-            if attempt < max_retries - 1 and retryable:
+            if attempt < max_retries - 1 and classified.retryable:
                 import asyncio
                 await asyncio.sleep(2 ** attempt)
                 continue
 
-            await job_queue_service.fail_job(job_id, error_code, str(exc), retryable=retryable)
+            await job_queue_service.fail_job(job_id, classified.code.value, str(exc), retryable=classified.retryable)
             return {"job_id": job_id, "status": "failed", "error": str(exc)}
 
     return {"job_id": job_id, "status": "failed", "error": "Max retries exceeded"}

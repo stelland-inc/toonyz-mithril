@@ -344,8 +344,8 @@ def _build_cinematic_palette_block(job: JobDocument) -> str:
 
     entries = []
     for scene in adapted_scenes:
-        mood = scene.get("directionStyleMood", "").strip()
-        approach = scene.get("cinematicApproach", "").strip()
+        mood = (scene.get("directionStyleMood") or "").strip()
+        approach = (scene.get("cinematicApproach") or "").strip()
         if mood or approach:
             entries.append(f"- {mood} | {approach}" if (mood and approach) else f"- {mood or approach}")
 
@@ -790,7 +790,7 @@ def _apply_cross_part_background_consistency(result: dict, prev_part_context: di
     patched = 0
     for scene in result.get("scenes", []):
         for clip in scene.get("clips", []):
-            bg_id = clip.get("backgroundId", "").strip()
+            bg_id = (clip.get("backgroundId") or "").strip()
             if not bg_id:
                 continue
 
@@ -831,8 +831,8 @@ def _fix_background_id_conflicts(result: dict) -> int:
     # First pass: build canonical {bg_id -> first sentence of first-seen prompt}
     id_to_first_sentence: dict[str, str] = {}
     for clip in all_clips:
-        bg_id = clip.get("backgroundId", "").strip()
-        bg_prompt = clip.get("backgroundPrompt", "").strip()
+        bg_id = (clip.get("backgroundId") or "").strip()
+        bg_prompt = (clip.get("backgroundPrompt") or "").strip()
         if bg_id and bg_prompt and bg_id not in id_to_first_sentence:
             id_to_first_sentence[bg_id] = _first_sentence(bg_prompt)
 
@@ -842,8 +842,8 @@ def _fix_background_id_conflicts(result: dict) -> int:
     conflicts_fixed = 0
 
     for clip in all_clips:
-        bg_id = clip.get("backgroundId", "").strip()
-        bg_prompt = clip.get("backgroundPrompt", "").strip()
+        bg_id = (clip.get("backgroundId") or "").strip()
+        bg_prompt = (clip.get("backgroundPrompt") or "").strip()
 
         if not bg_id or not bg_prompt:
             continue
@@ -879,7 +879,7 @@ def _fix_background_id_conflicts(result: dict) -> int:
 
         # Update angle variants so their location number stays in sync
         for letter in ("A", "B", "C", "D"):
-            variant = clip.get(f"backgroundId{letter}", "").strip()
+            variant = (clip.get(f"backgroundId{letter}") or "").strip()
             if variant and "-" in variant:
                 v_loc, v_angle = variant.split("-", 1)
                 if v_loc == old_loc:
@@ -1072,15 +1072,16 @@ def _extract_continuation_context(result: dict, prev_context: dict | None = None
         if scene.get("sceneTitle"):
             last_scene_title = scene["sceneTitle"]
         for clip in scene.get("clips", []):
-            bg_id = clip.get("backgroundId", "").strip()
-            bg_prompt = clip.get("backgroundPrompt", "").strip()
+            bg_id = (clip.get("backgroundId") or "").strip()
+            bg_prompt = (clip.get("backgroundPrompt") or "").strip()
             if bg_id:
                 last_background_id = bg_id
                 location_key = _background_location_key(bg_id)
                 if bg_prompt and location_key and location_key not in background_registry:
                     background_registry[location_key] = bg_prompt
-            if clip.get("accumulatedTime", "").strip():
-                last_accumulated_time = clip["accumulatedTime"].strip()
+            accumulated_time = (clip.get("accumulatedTime") or "").strip()
+            if accumulated_time:
+                last_accumulated_time = accumulated_time
 
     return {
         "last_background_id": last_background_id,
@@ -2475,7 +2476,7 @@ def _postprocess_storyboard_result(result: dict) -> None:
 
             clip["imagePrompt"] = _append_suffix(clip.get("imagePrompt", ""))
 
-            raw = clip.get("pixAiPrompt", "").strip()
+            raw = (clip.get("pixAiPrompt") or "").strip()
             clip["pixAiPrompt"] = f"{raw}, {PIXAI_PROMPT_SUFFIX}" if raw else PIXAI_PROMPT_SUFFIX
 
             for letter in ("A", "B", "C", "D"):

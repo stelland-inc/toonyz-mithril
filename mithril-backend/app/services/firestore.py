@@ -1512,6 +1512,26 @@ class JobQueueService:
         await self.update_job(job_id, **updates)
         logger.info(f"Job {job_id} status changed to {status.value}")
 
+    async def fail_job(
+        self,
+        job_id: str,
+        error_code: str,
+        error_message: str,
+        retryable: bool = False,
+    ) -> None:
+        """Mark a job FAILED with an error code/message — the simple, no-retry-state
+        path a handler reaches for on a fail-fast condition (bad input, exhausted its
+        own retry loop) rather than going through the full RetryState/DLQ machinery
+        `_handle_error`-style handlers use for transient provider errors.
+        """
+        await self.update_job_status(
+            job_id,
+            JobStatus.FAILED,
+            error_code=error_code,
+            error_message=error_message,
+            error_retryable=retryable,
+        )
+
     def _emit_terminal_health_metrics(self, status: JobStatus, error_code: str | None) -> None:
         """Fire-and-forget health metrics for a terminal status write (#784).
 

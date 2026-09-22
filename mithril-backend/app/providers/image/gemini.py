@@ -8,6 +8,7 @@ from typing import Any
 from google import genai
 from google.genai import types
 
+from app.core.errors import ContentPolicyBlockedError
 from app.core.rate_limiter import distributed_rate_limit
 from app.prompts.image import ACTIVE_IMAGE_PROMPT
 from app.providers.image.base import (
@@ -18,6 +19,18 @@ from app.providers.image.base import (
 from app.services.gemini import log_ai_call
 
 logger = logging.getLogger(__name__)
+
+# Candidate finish_reason values that mean the model refused to produce (or was
+# forbidden from returning) the image on safety grounds, as opposed to a genuine
+# empty/errored response. See google.genai.types.FinishReason. Blocking on these is
+# deterministic — the same prompt will be refused again — so callers must treat this
+# as non-retryable rather than the generic "no image returned" fallback.
+_SAFETY_FINISH_REASONS = {
+    "IMAGE_SAFETY",
+    "IMAGE_PROHIBITED_CONTENT",
+    "PROHIBITED_CONTENT",
+    "SPII",
+}
 
 # Limit concurrent Gemini API calls per worker to avoid rate-limit errors
 _GEMINI_SEMAPHORE = asyncio.Semaphore(5)
@@ -275,18 +288,45 @@ class GeminiImageProvider(ImageProvider):
                                 )
                                 return image_bytes
 
-            # Check for blocking reasons
+            # Check for an output-level safety block. This is the common case for a
+            # refused character/prop sheet: the request itself was fine, but the model
+            # generated something (or attempted to) that tripped a safety filter, so the
+            # candidate comes back with no parts and a finish_reason explaining why.
+            # Previously unchecked, so this fell through to the generic "no image
+            # returned" error below and was indistinguishable from a real API glitch —
+            # which also meant classify_exception() treated it as a retryable
+            # PROVIDER_ERROR and retried a prompt that would always fail the same way.
+            if response.candidates:
+                finish_reason = getattr(response.candidates[0], "finish_reason", None)
+                finish_reason_name = getattr(finish_reason, "name", finish_reason)
+                if finish_reason_name in _SAFETY_FINISH_REASONS:
+                    logger.error(f"[GEMINI-IMAGE] Generated image blocked by safety filter: {finish_reason_name}")
+                    raise ContentPolicyBlockedError(
+                        f"Content policy blocked the generated image (reason: {finish_reason_name}). "
+                        "Try rewording this character's name or description."
+                    )
+
+            # Check for an input-level block (the prompt itself, before generation ran)
             if response.prompt_feedback and response.prompt_feedback.block_reason:
                 logger.error(f"[GEMINI-IMAGE] Request blocked: {response.prompt_feedback.block_reason}")
-                raise ValueError(f"Request blocked: {response.prompt_feedback.block_reason}")
+                raise ContentPolicyBlockedError(
+                    f"Content policy blocked this prompt (reason: {response.prompt_feedback.block_reason}). "
+                    "Try rewording this character's name or description."
+                )
 
             # Check if model returned text instead of image
             if hasattr(response, "text") and response.text:
                 logger.error(f"[GEMINI-IMAGE] Model returned text instead of image: {response.text[:100]}")
                 raise ValueError(f"Model returned text instead of image: {response.text[:100]}")
 
-            logger.error(f"[GEMINI-IMAGE] No image data found in response")
+            finish_reason = response.candidates[0].finish_reason if response.candidates else None
+            logger.error(f"[GEMINI-IMAGE] No image data found in response (finish_reason={finish_reason})")
             raise RuntimeError("No image returned from gemini-3-pro-image-preview")
+
+        except ContentPolicyBlockedError:
+            # Already a clear, typed error — don't let the string-matching fallback
+            # logic below reclassify it as a generic retryable RuntimeError.
+            raise
 
         except Exception as e:
             error_msg = str(e)

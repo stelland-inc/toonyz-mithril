@@ -92,6 +92,22 @@ _IMAGE_TO_VIDEO_PROJECT_TYPES = frozenset({
 REROLL_RULES: frozenset[str] = frozenset()
 
 
+def _thinking_budget_for(model: str) -> int | None:
+    """thinking_budget to pass for this model's generate_structured call.
+
+    All six story-adaptation calls were switched to thinking_budget=0 to cut
+    latency and truncated output (see this file's module docstring / commit
+    history). That's a valid setting on the "flash" models this stage
+    normally uses, but Gemini's "pro" models reject budget=0 outright
+    ("This model only works in thinking mode") — so if a deploy ever points
+    story_adaptation_llm_model at a pro model (as this local .env does by
+    default), the call fails 400 on every attempt. Returning None here lets
+    generate_structured omit thinking_config entirely, so a pro model falls
+    back to its own required default instead of erroring.
+    """
+    return None if "pro" in model.lower() else 0
+
+
 async def _generate_scene_reasoning(job_id: str, job: JobDocument, api_key: str, scenes: list[dict]) -> None:
     """Run Pass 1 (Reasoning) and merge onto `scenes` in place. Never raises — any failure
     (bad JSON, API error, validation failure) leaves reasoning/importance absent so the
@@ -111,7 +127,7 @@ async def _generate_scene_reasoning(job_id: str, job: JobDocument, api_key: str,
             api_key=api_key,
             max_output_tokens=resolve_max_output_tokens(model, None),
             temperature=0.4,
-            thinking_budget=0,
+            thinking_budget=_thinking_budget_for(model),
             max_retries=1,
             meta={"stage": "story_adaptation_reasoning", "prompt_version": ACTIVE_STORY_ADAPTATION_REASONING_PROMPT.version},
         )
@@ -151,7 +167,7 @@ async def _generate_clip_emotion_progression(job_id: str, job: JobDocument, api_
             api_key=api_key,
             max_output_tokens=resolve_max_output_tokens(model, None),
             temperature=0.4,
-            thinking_budget=0,
+            thinking_budget=_thinking_budget_for(model),
             max_retries=1,
             meta={"stage": "story_adaptation_emotion_progression", "prompt_version": ACTIVE_STORY_ADAPTATION_EMOTION_PROGRESSION_PROMPT.version},
         )
@@ -197,7 +213,7 @@ async def _generate_action_script(
             api_key=api_key,
             max_output_tokens=resolve_max_output_tokens(model, None),
             temperature=0.4,
-            thinking_budget=0,
+            thinking_budget=_thinking_budget_for(model),
             max_retries=1,
             meta={"stage": "story_adaptation_action_script", "prompt_version": ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT.version},
         )
@@ -246,7 +262,7 @@ async def _generate_direction(job_id: str, job: JobDocument, api_key: str, scene
             api_key=api_key,
             max_output_tokens=resolve_max_output_tokens(model, None),
             temperature=0.7,
-            thinking_budget=0,
+            thinking_budget=_thinking_budget_for(model),
             max_retries=1,
             meta={"stage": "story_adaptation_direction", "prompt_version": ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT.version},
         )
@@ -306,7 +322,7 @@ async def _generate_global_context(job_id: str, job: JobDocument, api_key: str, 
             api_key=api_key,
             max_output_tokens=resolve_max_output_tokens(model, None),
             temperature=0.2,
-            thinking_budget=0,
+            thinking_budget=_thinking_budget_for(model),
             max_retries=1,
             meta={"stage": "story_adaptation_global_context", "prompt_version": ACTIVE_STORY_ADAPTATION_GLOBAL_CONTEXT_PROMPT.version},
         )
@@ -959,7 +975,7 @@ async def process_story_adaptation(
                     api_key=api_key,
                     max_output_tokens=resolve_max_output_tokens(model, None),
                     temperature=1.0,
-                    thinking_budget=0,
+                    thinking_budget=_thinking_budget_for(model),
                     max_retries=1,
                     meta={"stage": "story_adaptation", "prompt_version": ACTIVE_STORY_ADAPTATION_PROMPT.version},
                 )
@@ -985,7 +1001,7 @@ async def process_story_adaptation(
                 return result
             except Exception as exc:
                 last_exc = exc
-                _, retryable = classify_exception(exc)
+                retryable = classify_exception(exc).retryable
                 logger.warning(f"[STORY-ADAPTATION] Attempt {attempt + 1}/{max_retries} failed: {exc}")
                 if attempt < max_retries - 1 and retryable:
                     await asyncio.sleep(2 ** attempt)
@@ -1134,9 +1150,9 @@ async def process_story_adaptation(
         return {"job_id": job_id, "status": "completed", "result": result}
 
     except Exception as exc:
-        error_code, retryable = classify_exception(exc)
+        classified = classify_exception(exc)
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} failed: {exc}")
-        await job_queue_service.fail_job(job_id, error_code, str(exc), retryable=retryable)
+        await job_queue_service.fail_job(job_id, classified.code.value, str(exc), retryable=classified.retryable)
         return {"job_id": job_id, "status": "failed", "error": str(exc)}
 
 
