@@ -55,6 +55,10 @@ export interface ProjectMetadata {
    *  action and by the Timeline Review's "Export" action; read by the
    *  /mithril/export completion page. */
   finalVideoUrl?: string;
+  /** Stage ids the user has ever navigated into, at least once (#next-nav).
+   *  Used to decide whether Next from the Character hub should detour through
+   *  Item/Background (first time) or skip straight to Image Gen (revisit). */
+  visitedStages?: number[];
 }
 
 export interface CreateProjectInput {

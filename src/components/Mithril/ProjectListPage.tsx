@@ -3,6 +3,17 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/shadcnUI/Button';
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogFooter,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogAction,
+  AlertDialogCancel,
+} from '@/components/shadcnUI/AlertDialog';
+import { NoiseBackground } from '@/components/aceternity/noise-background';
 import { Plus, Folder, Trash2, Pencil, Palette, Copy, BookText, LayoutGrid, LayoutList, Hash, Scissors, User, Users, Film, Box, Image, Video, SplitSquareHorizontal, PanelLeft, ScrollText, Layers, Wand2, Clapperboard, TvMinimalPlay, ImagePlay, Shell } from 'lucide-react';
 import MithrilHeader from './MithrilHeader';
 import { listProjects, deleteProject, copyProject, ProjectMetadata } from './services/firestore';
@@ -119,6 +130,32 @@ const STAGE_ICON_MAP: Record<string, React.ReactNode> = {
   'mithril_v2v_stage2':                   <Video className="w-6 h-6" />,
 };
 
+/**
+ * Primary "New Project" CTA — the homepage's animated-gradient pill treatment
+ * (see page.tsx's "시작하기" button) reused here instead of a flat shadcn
+ * Button, so the app's single most-clicked action doesn't look like a
+ * leftover default control. Label is hardcoded to English ("New Project")
+ * regardless of UI language, by request.
+ */
+function NewProjectCTA({ onClick, className }: { onClick: () => void; className?: string }) {
+  return (
+    <NoiseBackground
+      containerClassName={`group w-fit rounded-full p-1 transition-transform duration-200 hover:-translate-y-0.5 ${className ?? ''}`}
+      gradientColors={['rgb(97, 156, 209)', 'rgb(157, 203, 245)', 'rgb(74, 133, 186)']}
+      noiseIntensity={0.12}
+      speed={0.12}
+    >
+      <button
+        onClick={onClick}
+        className="flex items-center gap-2 rounded-full bg-[#619CD1] group-hover:bg-[#4A85BA] px-5 py-2.5 text-white text-sm font-semibold whitespace-nowrap shadow-[0px_2px_0px_0px_rgba(255,255,255,0.18)_inset,0px_1px_2px_0px_rgba(0,0,0,0.35)] transition-colors duration-150"
+      >
+        <Plus className="w-4 h-4 transition-transform duration-200 group-hover:rotate-90" />
+        New Project
+      </button>
+    </NoiseBackground>
+  );
+}
+
 export default function ProjectListPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -153,6 +190,10 @@ export default function ProjectListPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [isSelectMode, setIsSelectMode] = useState(false);
+  // Delete confirmation dialog target — a single project, a bulk-selection
+  // count, or null (closed). Replaces the native confirm()/alert() popups
+  // with the shadcnUI AlertDialog below.
+  const [deleteTarget, setDeleteTarget] = useState<{ kind: 'single'; project: ProjectMetadata } | { kind: 'bulk'; count: number } | null>(null);
 
   function toggleSelectMode() {
     setIsSelectMode((v) => !v);
@@ -235,12 +276,13 @@ export default function ProjectListPage() {
     }
   }
 
-  async function handleDeleteProject(e: React.MouseEvent, projectId: string) {
+  function handleDeleteClick(e: React.MouseEvent, project: ProjectMetadata) {
     e.stopPropagation();
+    setDeleteTarget({ kind: 'single', project });
+  }
+
+  async function confirmDeleteSingle(projectId: string) {
     if (!user) return;
-    if (!confirm('이 프로젝트를 삭제하시겠습니까? 이미지와 영상을 포함한 모든 데이터가 영구적으로 삭제됩니다.')) {
-      return;
-    }
     try {
       setDeletingId(projectId);
       try {
@@ -250,9 +292,10 @@ export default function ProjectListPage() {
       }
       await deleteProject(projectId, { id: user.id, role: user.role });
       setProjects((prev) => prev.filter((p) => p.id !== projectId));
+      toast({ variant: 'success', title: '삭제 완료', description: '프로젝트가 삭제되었습니다.' });
     } catch (error) {
       console.error('Failed to delete project:', error);
-      alert('프로젝트 삭제에 실패했습니다. 다시 시도해주세요.');
+      toast({ variant: 'destructive', title: '삭제 실패', description: '프로젝트 삭제에 실패했습니다. 다시 시도해주세요.' });
     } finally {
       setDeletingId(null);
     }
@@ -275,11 +318,13 @@ export default function ProjectListPage() {
     });
   }
 
-  async function handleBulkDelete() {
+  function handleBulkDeleteClick() {
+    if (selectedIds.size === 0) return;
+    setDeleteTarget({ kind: 'bulk', count: selectedIds.size });
+  }
+
+  async function confirmBulkDelete() {
     if (!user || selectedIds.size === 0) return;
-    if (!confirm(`선택한 ${selectedIds.size}개 프로젝트를 삭제하시겠습니까? 이미지와 영상을 포함한 모든 데이터가 영구적으로 삭제됩니다.`)) {
-      return;
-    }
     setIsBulkDeleting(true);
     const idsToDelete = Array.from(selectedIds);
     const failedIds: string[] = [];
@@ -308,6 +353,17 @@ export default function ProjectListPage() {
       });
     } else {
       toast({ variant: 'success', title: '삭제 완료', description: `${idsToDelete.length}개 프로젝트가 삭제되었습니다.` });
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    if (target.kind === 'single') {
+      await confirmDeleteSingle(target.project.id);
+    } else {
+      await confirmBulkDelete();
     }
   }
 
@@ -429,10 +485,7 @@ export default function ProjectListPage() {
         <div className="flex flex-col items-center gap-4 py-20 bg-[#211F21] border border-[#272727] rounded-xl">
           <Folder className="w-12 h-12 text-gray-600" />
           <p className="text-gray-500 text-sm">{selectedCategory ? '이 카테고리에 프로젝트가 없습니다' : '아직 프로젝트가 없습니다'}</p>
-          <Button onClick={handleNewProject} className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white mt-2">
-            <Plus className="w-6 h-6" />
-            새 프로젝트
-          </Button>
+          <NewProjectCTA onClick={handleNewProject} className="mt-2" />
         </div>
       );
     }
@@ -527,7 +580,7 @@ export default function ProjectListPage() {
                 <Copy className="w-3.5 h-3.5" />
               </button>
               <button
-                onClick={(e) => handleDeleteProject(e, project.id)}
+                onClick={(e) => handleDeleteClick(e, project)}
                 disabled={deletingId === project.id}
                 className="p-1.5 rounded text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40"
               >
@@ -560,10 +613,7 @@ export default function ProjectListPage() {
         <div className="flex flex-col items-center gap-4 py-20 bg-[#211F21] border border-[#272727] rounded-xl">
           <Folder className="w-12 h-12 text-gray-600" />
           <p className="text-gray-500 text-sm">{selectedCategory ? '이 카테고리에 프로젝트가 없습니다' : '아직 프로젝트가 없습니다'}</p>
-          <Button onClick={handleNewProject} className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white mt-2">
-            <Plus className="w-6 h-6" />
-            새 프로젝트
-          </Button>
+          <NewProjectCTA onClick={handleNewProject} className="mt-2" />
         </div>
       );
     }
@@ -616,7 +666,7 @@ export default function ProjectListPage() {
                   <Copy className="w-3.5 h-3.5" />
                 </button>
                 <button
-                  onClick={(e) => handleDeleteProject(e, project.id)}
+                  onClick={(e) => handleDeleteClick(e, project)}
                   disabled={deletingId === project.id}
                   className="p-1.5 rounded text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40"
                 >
@@ -661,13 +711,7 @@ export default function ProjectListPage() {
                 <LayoutGrid className="w-4 h-4" />
               </button>
             </div>
-            <Button
-              onClick={handleNewProject}
-              className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white"
-            >
-              <Plus className="w-4 h-4" />
-              새 프로젝트
-            </Button>
+            <NewProjectCTA onClick={handleNewProject} />
           </div>
         </div>
 
@@ -720,7 +764,7 @@ export default function ProjectListPage() {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={handleBulkDelete}
+                onClick={handleBulkDeleteClick}
                 disabled={isBulkDeleting}
                 className="h-auto px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 disabled:opacity-40 text-red-400 border border-red-500/20 hover:border-red-500/30 gap-1.5"
               >
@@ -749,6 +793,37 @@ export default function ProjectListPage() {
         loading={!!copyingId}
         onConfirm={handleProjectCopied}
       />
+
+      {/* Delete confirmation — replaces the native confirm() popup for both the
+          per-row delete and the bulk-select delete action. */}
+      <AlertDialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
+        <AlertDialogContent className="bg-[#151517] border-[#272727] text-[#E8E8E8] sm:max-w-md">
+          <AlertDialogHeader>
+            <div className="mx-auto sm:mx-0 flex h-11 w-11 items-center justify-center rounded-full bg-red-500/10 mb-1">
+              <Trash2 className="w-5 h-5 text-red-400" />
+            </div>
+            <AlertDialogTitle className="text-[#E8E8E8]">
+              {deleteTarget?.kind === 'bulk'
+                ? `선택한 ${deleteTarget.count}개 프로젝트를 삭제하시겠습니까?`
+                : '이 프로젝트를 삭제하시겠습니까?'}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-gray-500">
+              이미지와 영상을 포함한 모든 데이터가 영구적으로 삭제됩니다. 이 작업은 되돌릴 수 없습니다.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="bg-transparent border-[#272727] text-gray-400 hover:bg-[#211F21] hover:text-[#E8E8E8]">
+              취소
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              className="bg-red-600 hover:bg-red-700 text-white"
+            >
+              삭제
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

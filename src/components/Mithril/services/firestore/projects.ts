@@ -1,4 +1,5 @@
 import {
+  arrayUnion,
   collection,
   doc,
   addDoc,
@@ -239,6 +240,22 @@ export async function updateCurrentStage(
   user?: UserContext
 ): Promise<void> {
   await updateProject(projectId, { currentStage: stage }, user);
+}
+
+/**
+ * Records that the user has navigated into a stage at least once. Uses
+ * `arrayUnion` so concurrent calls (or the same stage marked twice) never
+ * race or duplicate — no read-before-write needed.
+ */
+export async function markStageVisited(
+  projectId: string,
+  stage: number
+): Promise<void> {
+  const docRef = doc(db, PROJECTS_COLLECTION, projectId);
+  await updateDoc(docRef, {
+    visitedStages: arrayUnion(stage),
+    updatedAt: Timestamp.now(),
+  });
 }
 
 function shouldResetCopyField(fieldName: string): boolean {

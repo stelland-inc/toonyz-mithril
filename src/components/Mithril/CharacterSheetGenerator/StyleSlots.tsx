@@ -76,14 +76,15 @@ export const StyleSlots: React.FC<StyleSlotsProps> = ({
       <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">
         {t("charsheet_style_slots_hint")}
       </p>
-      <div className="grid grid-cols-4 gap-3">
+      <div className="flex flex-wrap gap-2">
         {slots.map((slot, index) => {
           const imageSrc = getImageSrc(slot);
           const isActive = activeIndex === index;
           const hasImage = !!imageSrc;
+          const slotLabel = slot.name || `${t("charsheet_style_slot_prefix")} ${index + 1}`;
 
           return (
-            <div key={slot.id} className="relative">
+            <div key={slot.id} className="relative group" title={slotLabel}>
               {/* Hidden file input */}
               <input
                 ref={(el) => {
@@ -96,11 +97,11 @@ export const StyleSlots: React.FC<StyleSlotsProps> = ({
                 disabled={disabled}
               />
 
-              {/* Slot container */}
+              {/* Slot container — compact fixed size instead of a full-width grid tile */}
               <div
                 onClick={() => !disabled && handleSlotClick(index)}
                 className={`
-                  relative aspect-square rounded-lg overflow-hidden cursor-pointer transition-all
+                  relative w-14 h-14 rounded-lg overflow-hidden cursor-pointer transition-all
                   ${
                     isActive
                       ? "ring-2 ring-[#619CD1] ring-offset-2 dark:ring-offset-gray-800"
@@ -120,8 +121,8 @@ export const StyleSlots: React.FC<StyleSlotsProps> = ({
 
                     {/* Active indicator */}
                     {isActive && (
-                      <div className="absolute top-1 left-1 bg-[#619CD1] rounded-full p-0.5">
-                        <Check className="w-3 h-3 text-white" />
+                      <div className="absolute top-0.5 left-0.5 bg-[#619CD1] rounded-full p-0.5">
+                        <Check className="w-2.5 h-2.5 text-white" />
                       </div>
                     )}
 
@@ -132,44 +133,23 @@ export const StyleSlots: React.FC<StyleSlotsProps> = ({
                           e.stopPropagation();
                           onDelete(index);
                         }}
-                        className="absolute top-1 right-1 bg-red-500 hover:bg-red-600 rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
-                        style={{ opacity: 1 }} // Always visible for now
+                        className="absolute top-0.5 right-0.5 bg-red-500 hover:bg-red-600 rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
                       >
-                        <X className="w-3 h-3 text-white" />
+                        <X className="w-2.5 h-2.5 text-white" />
                       </button>
                     )}
 
                     {/* Click to select overlay */}
                     {!isActive && !disabled && (
-                      <div className="absolute inset-0 bg-black/0 hover:bg-black/20 transition-colors flex items-center justify-center">
-                        <span className="text-white text-xs font-medium opacity-0 hover:opacity-100">
-                          {t("charsheet_style_click_select")}
-                        </span>
-                      </div>
+                      <div className="absolute inset-0 bg-black/0 hover:bg-black/20 transition-colors" />
                     )}
                   </>
                 ) : (
-                  // Empty slot
-                  <div className="w-full h-full flex flex-col items-center justify-center bg-gray-50 dark:bg-gray-800">
-                    <Upload className="w-5 h-5 text-gray-400 mb-1" />
-                    <span className="text-xs text-gray-400">
-                      {t("charsheet_style_slot_prefix")} {index + 1}
-                    </span>
+                  // Empty slot — click to upload
+                  <div className="w-full h-full flex items-center justify-center bg-gray-50 dark:bg-gray-800">
+                    <Upload className="w-4 h-4 text-gray-400" />
                   </div>
                 )}
-              </div>
-
-              {/* Slot label */}
-              <div className="mt-1 text-center">
-                <span
-                  className={`text-xs ${
-                    isActive
-                      ? "text-[#619CD1] font-medium"
-                      : "text-gray-500 dark:text-gray-400"
-                  }`}
-                >
-                  {slot.name || `${t("charsheet_style_slot_prefix")} ${index + 1}`}
-                </span>
               </div>
             </div>
           );

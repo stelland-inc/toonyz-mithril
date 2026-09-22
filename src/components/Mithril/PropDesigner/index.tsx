@@ -10,6 +10,9 @@ import type { IdConverterEntity } from "../services/firestore/types";
 import { getSuggestedTemplates } from "./characterTemplates";
 import { getStageIdByKey } from "../config/projectTypes";
 import { Tag, ChevronDown, Settings2 } from "lucide-react";
+import { Button } from "@/components/shadcnUI/Button";
+import { Card } from "@/components/shadcnUI/Card";
+import { Input } from "@/components/shadcnUI/Input";
 import DetectionPanel from "./DetectionPanel";
 import PropListView from "./PropListView";
 import StoryboardTable from "./StoryboardTable";
@@ -41,6 +44,7 @@ import {
   type CustomMannequinTemplate,
 } from "../services/firestore/mannequinTemplates";
 import { isMockPipelineEnabled, mockDelay, MOCK_CHARACTER_NAMES, MOCK_IMAGE_URL, MOCK_PROP_ITEMS } from "../Studio/mockPipeline";
+import { useElapsed, useRotatingLabel } from "../Studio/useShimmerStatus";
 
 // CSV clip structure for imported data
 // CSV headers: Scene,Clip,Length,Accumulated Time,Background ID,Background Prompt,Story,
@@ -167,6 +171,32 @@ const areDetectedIdsEqual = (left: DetectedId[], right: DetectedId[]): boolean =
 
   return true;
 };
+
+/** Shimmering, rotating status text for the Detect All button — mirrors the
+ *  agent-screen pipeline UI (PipelineProgress/AgentThinking) so a long detect
+ *  pass reads the same way everywhere. Mounted only while analysis is running,
+ *  so useElapsed/useRotatingLabel naturally reset on each fresh run. */
+function DetectAllStatusText({ labels }: { labels: string[] }) {
+  const elapsed = useElapsed();
+  const shownLabel = useRotatingLabel(labels);
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span
+        key={shownLabel}
+        className="bg-clip-text text-transparent"
+        style={{
+          backgroundImage:
+            "linear-gradient(90deg, rgba(255,255,255,0.35) 35%, rgba(255,255,255,1) 50%, rgba(255,255,255,0.35) 65%)",
+          backgroundSize: "200% 100%",
+          animation: "propdesigner-shimmer-text 1.6s linear infinite, propdesigner-label-fade-in 300ms ease-out",
+        }}
+      >
+        {shownLabel}
+      </span>
+      <span className="font-mono text-[10px] text-white/60 tabular-nums">{elapsed}</span>
+    </span>
+  );
+}
 
 export default function PropDesigner() {
   const { t } = useLanguage();
@@ -2229,10 +2259,11 @@ export default function PropDesigner() {
       </div>
 
       {/* Advanced Settings — Character Labeling, Genre, Style Profile */}
-      <div className="bg-gray-800/50 border border-gray-700 rounded-lg">
-        <button
+      <Card className="bg-gray-800/50 border-gray-700 rounded-lg">
+        <Button
+          variant="ghost"
           onClick={() => setShowAdvancedSettings((v) => !v)}
-          className="w-full flex items-center justify-between px-4 py-3 text-left"
+          className="w-full h-auto flex items-center justify-between px-4 py-3 text-left"
           aria-expanded={showAdvancedSettings}
         >
           <span className="text-sm font-bold text-gray-200 flex items-center gap-2">
@@ -2242,7 +2273,7 @@ export default function PropDesigner() {
           <ChevronDown
             className={`w-4 h-4 text-gray-400 transition-transform ${showAdvancedSettings ? "rotate-180" : ""}`}
           />
-        </button>
+        </Button>
         {showAdvancedSettings && (
           <div className="px-4 pb-4 pt-4 border-t border-gray-700 space-y-4">
             {/* Character Labeling + Genre selector */}
@@ -2281,7 +2312,7 @@ export default function PropDesigner() {
             <div>
               <label className="text-xs font-bold text-gray-500 uppercase block mb-1.5">{t("propdesigner_add_manual_id")}</label>
               <div className="flex items-center gap-2">
-                <input
+                <Input
                   type="text"
                   value={newIdInput}
                   onChange={(e) => setNewIdInput(e.target.value.toUpperCase())}
@@ -2293,20 +2324,21 @@ export default function PropDesigner() {
                     setNewIdInput("");
                   }}
                   placeholder="ADD_NEW_ID"
-                  className="flex-1 max-w-xs bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-xs font-mono text-gray-300 placeholder-gray-600 focus:ring-1 focus:ring-teal-500 outline-none"
+                  className="flex-1 max-w-xs h-auto bg-gray-900 border-gray-700 rounded px-2 py-1.5 !text-xs font-mono text-gray-300 placeholder-gray-600 focus-visible:ring-teal-500"
                 />
-                <button
+                <Button
+                  variant="outline"
                   onClick={() => setNewIdCategory((c) => (c === "character" ? "object" : "character"))}
-                  className={`px-2 py-1.5 rounded-lg text-[10px] font-semibold border transition-colors ${
+                  className={`h-auto px-2 py-1.5 rounded-lg text-[10px] font-semibold ${
                     newIdCategory === "character"
-                      ? "bg-[#619CD1]/15 border-[#619CD1]/50 text-[#619CD1]"
-                      : "bg-amber-500/15 border-amber-500/50 text-amber-400"
+                      ? "bg-[#619CD1]/15 border-[#619CD1]/50 text-[#619CD1] hover:bg-[#619CD1]/15"
+                      : "bg-amber-500/15 border-amber-500/50 text-amber-400 hover:bg-amber-500/15"
                   }`}
                   title={t("propdesigner_toggle_category")}
                 >
                   {newIdCategory === "character" ? t("propdesigner_characters") : t("propdesigner_items")}
-                </button>
-                <button
+                </Button>
+                <Button
                   onClick={() => {
                     const trimmed = newIdInput.trim().toUpperCase().replace(/\s+/g, "_");
                     if (!trimmed) return;
@@ -2314,10 +2346,10 @@ export default function PropDesigner() {
                     setNewIdInput("");
                   }}
                   disabled={!newIdInput.trim()}
-                  className="px-2 py-1.5 bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-40 disabled:hover:bg-[#619CD1] text-white rounded-lg text-xs font-semibold transition-colors"
+                  className="h-auto px-2 py-1.5 rounded-lg text-xs font-semibold bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-40"
                 >
                   {t("propdesigner_add")}
-                </button>
+                </Button>
               </div>
               <p className="text-[9px] text-gray-600 mt-1">{t("propdesigner_add_manual_id_hint")}</p>
             </div>
@@ -2332,25 +2364,26 @@ export default function PropDesigner() {
             )}
           </div>
         )}
-      </div>
+      </Card>
 
       {/* Error display */}
       {error && (
-        <div className="bg-red-900/30 border border-red-700 rounded-lg p-4 text-red-300 text-sm">
+        <Card className="bg-red-900/30 border-red-700 rounded-lg p-4 text-red-300 text-sm">
           {error}
-          <button
+          <Button
+            variant="ghost"
             onClick={() => setError(null)}
-            className="ml-4 text-red-400 hover:text-red-300"
+            className="h-auto ml-4 p-0 text-red-400 hover:text-red-300 hover:bg-transparent"
           >
             {t("propdesigner_dismiss")}
-          </button>
-        </div>
+          </Button>
+        </Card>
       )}
 
 
       {/* No storyboard warning with CSV import option */}
       {!hasStoryboard && (
-        <div className="bg-gray-800/50 border border-gray-700 rounded-lg p-8 text-center space-y-4">
+        <Card className="bg-gray-800/50 border-gray-700 rounded-lg p-8 text-center space-y-4">
           <div className="text-gray-400">
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -2371,9 +2404,9 @@ export default function PropDesigner() {
               {t("propdesigner_no_storyboard_hint")}
             </p>
           </div>
-          <button
+          <Button
             onClick={() => (isMockPipelineEnabled() ? void handleLoadMockCharacters() : csvInputRef.current?.click())}
-            className="px-6 py-3 bg-[#619CD1] hover:bg-[#4A85BA] text-white rounded-lg text-sm font-semibold transition-colors inline-flex items-center gap-2"
+            className="h-auto rounded-full px-6 py-3 bg-[#619CD1] hover:bg-[#4A85BA] text-sm font-semibold inline-flex items-center gap-2"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -2390,13 +2423,13 @@ export default function PropDesigner() {
               />
             </svg>
             {t("propdesigner_import_storyboard_csv")}
-          </button>
-        </div>
+          </Button>
+        </Card>
       )}
 
       {/* Data source indicator - show when using imported CSV */}
       {hasImportedScenes && (
-        <div className="bg-teal-900/30 border border-teal-700 rounded-lg px-4 py-2 text-teal-300 text-sm flex items-center justify-between">
+        <Card className="bg-teal-900/30 border-teal-700 rounded-lg px-4 py-2 text-teal-300 text-sm flex items-center justify-between">
           <div className="flex items-center gap-4">
             <span>
               {t("propdesigner_using_imported_csv_prefix")}{totalClips}{t("propdesigner_using_imported_csv_suffix")}
@@ -2407,34 +2440,45 @@ export default function PropDesigner() {
               </span>
             )}
           </div>
-          <button
+          <Button
+            variant="ghost"
             onClick={() => {
               setImportedScenes([]);
               setCsvGenre(null);
               setImportVersion(0);
               if (csvInputRef.current) csvInputRef.current.value = "";
             }}
-            className="text-[#619CD1] hover:text-[#7FB3E0] text-xs font-semibold"
+            className="h-auto p-0 text-[#619CD1] hover:text-[#7FB3E0] hover:bg-transparent text-xs font-semibold"
           >
             {t("propdesigner_clear_import")}
-          </button>
-        </div>
+          </Button>
+        </Card>
       )}
 
       {hasStoryboard && (
         <>
+          <style>{`
+            @keyframes propdesigner-shimmer-text {
+              0% { background-position: 200% 0; }
+              100% { background-position: -200% 0; }
+            }
+            @keyframes propdesigner-label-fade-in {
+              from { opacity: 0; transform: translateY(2px); }
+              to { opacity: 1; transform: translateY(0); }
+            }
+          `}</style>
           {/* Detect All */}
           <div className="flex justify-end gap-2">
-            <button
+            <Button
               onClick={isAnalyzingCharacters || isAnalyzingObjects ? handleCancelDetectAll : handleDetectAll}
               onMouseEnter={() => setIsHoveringDetectAll(true)}
               onMouseLeave={() => setIsHoveringDetectAll(false)}
               disabled={!(isAnalyzingCharacters || isAnalyzingObjects) && detectedIds.length === 0}
-              className={`px-3 py-1.5 disabled:opacity-40 text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+              className={`h-auto rounded-full px-3 py-1.5 disabled:opacity-40 text-xs font-semibold flex items-center gap-1.5 ${
                 isAnalyzingCharacters || isAnalyzingObjects
                   ? isHoveringDetectAll
                     ? "bg-red-500 hover:bg-red-400"
-                    : "bg-[#619CD1]"
+                    : "bg-[#619CD1] hover:bg-[#619CD1]"
                   : "bg-[#619CD1] hover:bg-[#4A85BA]"
               }`}
               title={isAnalyzingCharacters || isAnalyzingObjects ? t("propdesigner_stop_analyzing") : t("propdesigner_detect_all_hint")}
@@ -2453,7 +2497,13 @@ export default function PropDesigner() {
                       <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                       <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                     </svg>
-                    {t("propdesigner_analyzing")}
+                    <DetectAllStatusText
+                      labels={[
+                        t("propdesigner_analyzing"),
+                        t("propdesigner_analyzing_alt1"),
+                        t("propdesigner_analyzing_alt2"),
+                      ]}
+                    />
                   </>
                 )
               ) : (
@@ -2464,18 +2514,19 @@ export default function PropDesigner() {
                   {t("propdesigner_generate_sheets")} ({detectedIds.length})
                 </>
               )}
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="outline"
               onClick={async () => {
                 if (!confirm(t("propdesigner_clear_all_confirm"))) return;
                 await handleClearAll();
               }}
               disabled={sessions.length === 0}
-              className="hidden px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 disabled:opacity-40 text-red-400 border border-red-500/20 hover:border-red-500/30 rounded-lg text-sm font-medium transition-colors"
+              className="hidden h-auto rounded-full px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 disabled:opacity-40 text-red-400 border-red-500/20 hover:border-red-500/30 text-sm font-medium"
               title={t("propdesigner_clear_all_title")}
             >
               {t("propdesigner_clear_all")}
-            </button>
+            </Button>
           </div>
 
           {/* Storyboard Table (hidden) */}

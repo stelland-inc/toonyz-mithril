@@ -23,6 +23,15 @@ export type ProjectType =
 // Which underlying pipeline a project type uses
 export type ProjectPipeline = 'text-to-video' | 'image-to-video' | 'video-to-video';
 
+/**
+ * Project types with a Character (3) / Item (5) / Background (6) hub —
+ * these three stages share a tab-switcher in Mithril.tsx (`showCharacterHub`)
+ * and MithrilContext's goToNextStage gives Character a special first-visit
+ * detour through Item/Background. Single source of truth so the two files
+ * can't drift on which types this applies to.
+ */
+export const CHARACTER_HUB_PROJECT_TYPES = ['webnovel-trailer', 'webnovel-trailer-nsfw', 'text-to-video', 'text-to-video-nsfw'] as const;
+
 // Stage definition structure
 export interface StageDefinition {
   id: number;

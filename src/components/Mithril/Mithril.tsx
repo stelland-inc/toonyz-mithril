@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Clock, Download, RotateCcw, ChevronLeft, ChevronRight, Settings, User, Package, Image as ImageIcon } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import MithrilHeader from "./MithrilHeader";
+import ContinueAutomationBanner from "./Studio/ContinueAutomationBanner";
 import { TYPE_CATEGORY_MAP } from "@/components/Mithril/ProjectListPage";
 import UploadManager from "./UploadManager";
 import IdConverter from "./IdConverter";
@@ -48,7 +49,7 @@ import { CostProvider, useCostTracker } from "./CostContext";
 import { StageSidebarProvider, useStageSidebar } from "./StageSidebarContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
-import { getPipelineStages, getStageConfig, getStageDescriptionKey, isTextToVideoType } from "./config/projectTypes";
+import { getPipelineStages, getStageConfig, getStageDescriptionKey, isTextToVideoType, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
 import SidebarAssetSection from "./SidebarAssetSection";
 import StageRail from "./StageRail";
 
@@ -182,9 +183,9 @@ function PrevNextButtons({ currentStage, lastStageId, onPrev, onNext, onFinish, 
       <button
         onClick={onPrev}
         disabled={currentStage === 1}
-        className={`flex items-center gap-0.5 px-3 py-1.5 rounded-lg text-sm font-medium border border-transparent transition-colors duration-150 ${stacked ? "w-full justify-center" : ""} ${
+        className={`flex items-center gap-1 px-4 py-2 rounded-full text-sm font-medium border transition-colors duration-150 ${stacked ? "w-full justify-center" : ""} ${
           currentStage === 1
-            ? "text-gray-300 dark:text-gray-600 cursor-not-allowed"
+            ? "text-gray-300 dark:text-gray-600 border-transparent cursor-not-allowed"
             : "text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800"
         }`}
       >
@@ -195,9 +196,9 @@ function PrevNextButtons({ currentStage, lastStageId, onPrev, onNext, onFinish, 
         onClick={isLastStage ? onFinish : onNext}
         disabled={isNextBlocked}
         title={nextBlockedReason ?? undefined}
-        className={`flex items-center gap-0.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors duration-150 ${stacked ? "w-full justify-center" : ""} ${
+        className={`flex items-center gap-1 px-4 py-2 rounded-full text-sm font-semibold shadow-sm transition-colors duration-150 ${stacked ? "w-full justify-center" : ""} ${
           isNextBlocked
-            ? "bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-500 cursor-not-allowed"
+            ? "bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-500 shadow-none cursor-not-allowed"
             : "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
         }`}
       >
@@ -324,18 +325,24 @@ function MithrilContent() {
 
   // Character (3) / Item=Prop (5) / Background (6) hub switcher — lets the
   // "Set Up Characters" quick-start path (and anyone else) jump freely between
-  // them instead of stepping through Prev/Next. Item/Background are tool-only
-  // stages on all four of these types (excluded from the reduced main rail —
-  // see WEBNOVEL_TRAILER_STAGES / TEXT_TO_VIDEO_STAGES), so this is their only
-  // sidebar-driven entry point; Character is also a visible top-level step,
-  // same as on webnovel-trailer. Image (7) used to be a fourth hub tab, but
-  // it's now a visible top-level step in its own right (between character-sheet
-  // and video-gen), so it no longer needs one here.
-  const CHARACTER_HUB_TYPES = ['webnovel-trailer', 'webnovel-trailer-nsfw', 'text-to-video', 'text-to-video-nsfw'] as const;
+  // them instead of stepping through Prev/Next. Character is tool-only
+  // (visibility:'tool' in the stage config) so it has no numbered step of its
+  // own — this hub is its only entry point. Item/Background ARE regular
+  // pipeline steps (see WEBNOVEL_TRAILER_STAGES / TEXT_TO_VIDEO_STAGES in
+  // config/projectTypes.ts), so the hub here is a convenience shortcut, not
+  // their only way in. Image (7) used to be a fourth hub tab, but it's now a
+  // visible top-level step in its own right (between character-sheet and
+  // video-gen), so it no longer needs one here.
   const CHARACTER_HUB_STAGES = [3, 5, 6] as const;
   const showCharacterHub =
-    (CHARACTER_HUB_TYPES as readonly string[]).includes(projectType) &&
+    (CHARACTER_HUB_PROJECT_TYPES as readonly string[]).includes(projectType) &&
     (CHARACTER_HUB_STAGES as readonly number[]).includes(currentStage);
+
+  // Same project-type gate as the hub itself (character/storyboard/item/bg
+  // only make sense together on these types) but NOT stage-restricted — the
+  // banner needs to auto-continue storyboard/prop/bg no matter which stage
+  // the worker is currently looking at, not just while on the Character hub.
+  const showContinueAutomationBanner = (CHARACTER_HUB_PROJECT_TYPES as readonly string[]).includes(projectType);
 
   // The Settings panel renders only when it has something in it. Prev/Next used to be its
   // one piece of always-present content; that now lives in StageRail, so on most stages the
@@ -463,6 +470,7 @@ function MithrilContent() {
           {/* Center panel: Stage content. No header — StageRail carries the stage name. */}
           <PanelCard className="flex-1 min-w-0">
             <div className="flex-1 overflow-y-auto p-6">
+              {showContinueAutomationBanner && <ContinueAutomationBanner />}
               {StageComponent ? <StageComponent /> : (
                 <div className="text-center py-12 text-gray-500">
                   Stage component not found for: {currentStageConfig?.component}
@@ -524,6 +532,7 @@ function MithrilContent() {
               content into the desktop-only sidebar slot. */}
           <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-6">
             <StageSidebarProvider>
+              {showContinueAutomationBanner && <ContinueAutomationBanner />}
               {StageComponent ? <StageComponent /> : null}
             </StageSidebarProvider>
           </div>

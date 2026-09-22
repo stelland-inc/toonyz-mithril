@@ -632,7 +632,7 @@ export default function WebtoonComposer() {
                       exportLayers(sel.length === pageCount ? undefined : sel);
                     }}
                     disabled={busy || selectedExportPages.size === 0}
-                    className="w-full mt-1.5 px-2 py-1.5 text-[11px] font-medium text-white bg-indigo-500 hover:bg-indigo-600 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="w-full mt-1.5 px-2 py-1.5 text-[11px] font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Export {selectedExportPages.size} page
                     {selectedExportPages.size === 1 ? '' : 's'}

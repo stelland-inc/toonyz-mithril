@@ -466,7 +466,7 @@ const FrameCard: React.FC<{
             <button
               onClick={() => handleGenerate(isEnd)}
               disabled={loading}
-              className="px-6 py-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-[10px] font-black rounded-lg transition-all shadow-lg active:scale-95 uppercase tracking-tighter"
+              className="px-6 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] disabled:opacity-50 disabled:cursor-not-allowed text-white text-[10px] font-black rounded-lg transition-all shadow-lg active:scale-95 uppercase tracking-tighter"
             >
               {loading ? 'Processing...' : 'Generate'}
             </button>
@@ -498,7 +498,7 @@ const FrameCard: React.FC<{
           <div className="space-y-3 p-4 bg-purple-900/10 border border-purple-800/30 rounded-2xl">
             <button
               onClick={() => setRemixOpen(false)}
-              className="w-full py-2 bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-black rounded-lg transition-colors uppercase tracking-tight"
+              className="w-full py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-[10px] font-black rounded-lg transition-colors uppercase tracking-tight"
             >
               CLOSE REMIX PANEL
             </button>
@@ -515,7 +515,7 @@ const FrameCard: React.FC<{
               <button
                 onClick={() => handleRunRemix(isEnd)}
                 disabled={!generated || loading}
-                className="w-full py-2.5 bg-purple-700 hover:bg-purple-600 text-white text-[10px] font-black rounded-lg transition-all disabled:opacity-30 flex items-center justify-center space-x-2 shadow-xl shadow-purple-900/20 uppercase tracking-tighter"
+                className="w-full py-2.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-[10px] font-black rounded-lg transition-all disabled:opacity-30 flex items-center justify-center space-x-2 shadow-xl shadow-purple-900/20 uppercase tracking-tighter"
               >
                 <span>{loading ? 'Processing...' : 'RUN REMIX'}</span>
               </button>

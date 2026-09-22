@@ -200,7 +200,7 @@ const AssetCard: React.FC<{
           <div className="flex gap-1">
             <button
               onClick={handleSave}
-              className="flex-1 px-1 py-0.5 text-[8px] bg-cyan-600 hover:bg-cyan-500 rounded font-bold"
+              className="flex-1 px-1 py-0.5 text-[8px] bg-[#619CD1] hover:bg-[#4A84BA] rounded font-bold"
             >
               Save
             </button>

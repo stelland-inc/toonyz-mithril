@@ -212,7 +212,7 @@ function PanelCard({
           {!isGenerating && panel.sourceImageRef && (
             <button
               onClick={() => onReframe(panel.panelIndex)}
-              className="text-xs px-2 py-0.5 text-white bg-indigo-500 hover:bg-indigo-600 rounded"
+              className="text-xs px-2 py-0.5 text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded"
             >
               Reframe
             </button>

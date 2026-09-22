@@ -404,7 +404,7 @@ export const ColorReplaceModal: React.FC<ColorReplaceModalProps> = ({
                 <button
                   onClick={handleApply}
                   disabled={filledPixelsRef.current.size === 0}
-                  className="mt-3 w-full py-2.5 text-sm font-semibold text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-colors"
+                  className="mt-3 w-full py-2.5 text-sm font-semibold text-white bg-[#619CD1] hover:bg-[#4A84BA] disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-colors"
                 >
                   Apply Color
                 </button>

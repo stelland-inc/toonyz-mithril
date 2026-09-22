@@ -208,7 +208,7 @@ export default function FrameCard({
                 <button
                   onClick={() => onRemix(frame.id)}
                   disabled={frame.isLoading || !frame.remixPrompt}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-medium rounded-md transition-colors"
+                  className="w-full flex items-center justify-center gap-1.5 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-medium rounded-md transition-colors"
                 >
                   {frame.isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   {frame.isLoading ? t("imagegen_remixing") : t("imagegen_run_remix")}

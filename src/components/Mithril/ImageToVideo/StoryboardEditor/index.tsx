@@ -208,7 +208,7 @@ export default function StoryboardEditor() {
                   loadFromPreviousStage();
                 }
               }}
-              className="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white font-medium rounded-lg flex items-center gap-2"
+              className="px-4 py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg flex items-center gap-2"
             >
               <Database className="w-4 h-4" />
               Reload Script
@@ -217,7 +217,7 @@ export default function StoryboardEditor() {
             {/* Import/Export */}
             <button
               onClick={() => jsonFileInputRef.current?.click()}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg flex items-center gap-2"
+              className="px-4 py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg flex items-center gap-2"
             >
               <FileJson className="w-4 h-4" />
               Load JSON

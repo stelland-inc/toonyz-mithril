@@ -11,6 +11,10 @@ import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslatio
 import TranslationBadge from "../shared/TranslationBadge";
 import PromptReadingBadge from "../shared/PromptReadingBadge";
 import TemplateImageModal from "./TemplateImageModal";
+import { Button } from "@/components/shadcnUI/Button";
+import { Card } from "@/components/shadcnUI/Card";
+import { Input } from "@/components/shadcnUI/Input";
+import { Textarea } from "@/components/shadcnUI/Textarea";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
 import { getSuggestedTemplates } from "./characterTemplates";
 import type { MasterCharacterDocument } from "../services/firestore/types";
@@ -211,7 +215,7 @@ function PromptField({
 
   return (
     <div ref={reading?.registerNode}>
-      <textarea
+      <Textarea
         value={displayValue}
         onChange={(e) => handleChange(e.target.value)}
         onBlur={handleBlur}
@@ -438,6 +442,10 @@ export default function PropListView({
   // Job statuses from orchestrator (real-time updates)
   const [jobStatuses, setJobStatuses] = useState<Record<string, PropJobStatus>>({});
   const [jobIds, setJobIds] = useState<Record<string, string>>({});
+  // Error message for the most recent failed job per prop — surfaced as a tooltip on
+  // the failed badge, since "생성 실패" alone doesn't say whether it's a content
+  // policy block (won't succeed on retry) or a transient provider error (will).
+  const [jobErrors, setJobErrors] = useState<Record<string, string>>({});
   
   // Batch generation state
   const [isBatchGenerating, setIsBatchGenerating] = useState(false);
@@ -455,7 +463,17 @@ export default function PropListView({
     onPropUpdate: useCallback((update: PropUpdate) => {
       // Update job status from real-time Firestore updates
       setJobStatuses((prev) => ({ ...prev, [update.propId]: update.status }));
-      
+      if (update.status === "failed" && update.error) {
+        setJobErrors((prev) => ({ ...prev, [update.propId]: update.error! }));
+      } else if (update.status !== "failed") {
+        setJobErrors((prev) => {
+          if (!(update.propId in prev)) return prev;
+          const next = { ...prev };
+          delete next[update.propId];
+          return next;
+        });
+      }
+
       // Always forward style fields when present
       const styleFields: Partial<Prop> = {};
       if (update.styleScore !== undefined) styleFields.styleScore = update.styleScore;
@@ -1325,7 +1343,7 @@ export default function PropListView({
   return (
     <div className="w-full">
       <div className="flex gap-3 w-full items-start">
-      <div className="bg-gray-800 border border-gray-700 rounded-xl shadow-lg flex-1 flex flex-col overflow-hidden min-w-0">
+      <Card className="bg-gray-800 border-gray-700 rounded-xl shadow-lg flex-1 flex flex-col overflow-hidden min-w-0">
         {/* Section Header */}
         <div className="p-4 border-b border-gray-700 flex justify-between items-center bg-gray-800/50">
           <div>
@@ -1346,10 +1364,11 @@ export default function PropListView({
               >
                 {t("propdesigner_easy_mode")}
               </span>
-              <button
+              <Button
+                variant="ghost"
                 onClick={() => toggleEasyMode(!isEasyMode)}
-                className={`relative w-8 h-4 rounded-full transition-colors duration-200 focus:outline-none ${
-                  isEasyMode ? "bg-green-600" : "bg-gray-600"
+                className={`relative w-8 h-4 h-auto p-0 rounded-full ${
+                  isEasyMode ? "bg-green-600 hover:bg-green-600" : "bg-gray-600 hover:bg-gray-600"
                 }`}
               >
                 <span
@@ -1357,19 +1376,15 @@ export default function PropListView({
                     isEasyMode ? "translate-x-4" : "translate-x-0"
                   }`}
                 />
-              </button>
+              </Button>
             </div>
 
             {/* Batch Generate Button */}
             {projectId && (
-              <button
+              <Button
                 onClick={handleBatchGenerate}
                 disabled={isBatchGenerating || props.every((p) => p.designSheetImageUrl || p.designSheetImageBase64)}
-                className={`px-3 py-1.5 ${
-                  accentColor === "purple"
-                    ? "bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-[#619CD1]/30"
-                    : "bg-cyan-700 hover:bg-cyan-600 disabled:bg-cyan-900/50"
-                } text-white text-[10px] font-bold rounded transition-colors flex items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-50`}
+                className="h-auto rounded-full px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-[#619CD1]/30 text-[10px] font-bold flex items-center gap-1.5 disabled:opacity-50"
                 title={t("propdesigner_generate_all_missing")}
               >
                 {isBatchGenerating ? (
@@ -1419,7 +1434,7 @@ export default function PropListView({
                     <span>{t("propdesigner_generate_all")}</span>
                   </>
                 )}
-              </button>
+              </Button>
             )}
 
           </div>
@@ -1476,11 +1491,19 @@ export default function PropListView({
                       </span>
                     </div>
                   ) : jobStatus === "failed" ? (
-                    <div className="text-center text-red-500 flex flex-col items-center">
+                    <div
+                      className="text-center text-red-500 flex flex-col items-center px-3"
+                      title={jobErrors[prop.id]}
+                    >
                       <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-10 h-10 mb-1 opacity-50">
                         <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
                       </svg>
                       <p className="text-[10px] font-bold uppercase">{t("propdesigner_generation_failed")}</p>
+                      {jobErrors[prop.id] && (
+                        <p className="mt-1 text-[9px] text-red-400/80 leading-snug line-clamp-2">
+                          {jobErrors[prop.id]}
+                        </p>
+                      )}
                     </div>
                   ) : imageUrl ? (
                     <img src={imageUrl} alt={prop.name} className="w-full h-full object-contain block" />
@@ -1504,55 +1527,53 @@ export default function PropListView({
                   {/* Which sheet variant is on screen. Only rendered when the head-crop pass
                       actually produced one, so ordinary sheets are unchanged. */}
                   {prop.headlessSheetImageUrl && imageUrl && (
-                    <button
+                    <Button
                       onClick={(e) => {
                         e.stopPropagation();
                         setShowOriginal((prev) => ({ ...prev, [prop.id]: !prev[prop.id] }));
                       }}
-                      className="absolute top-2 right-2 px-2 py-1 bg-black/70 hover:bg-black/90 text-gray-200 text-[10px] font-bold rounded transition-colors flex items-center gap-1"
+                      className="h-auto absolute top-2 right-2 px-2 py-1 bg-black/70 hover:bg-black/90 text-gray-200 text-[10px] font-bold rounded flex items-center gap-1"
                       title="Switch between the head-cropped sheet and the original"
                     >
                       <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
                         <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 12c0-1.232-.046-2.453-.138-3.662a4.006 4.006 0 0 0-3.7-3.7 48.678 48.678 0 0 0-7.324 0 4.006 4.006 0 0 0-3.7 3.7c-.017.22-.032.441-.046.662M19.5 12l3-3m-3 3-3-3m-12 3c0 1.232.046 2.453.138 3.662a4.006 4.006 0 0 0 3.7 3.7 48.656 48.656 0 0 0 7.324 0 4.006 4.006 0 0 0 3.7-3.7c.017-.22.032-.441.046-.662M4.5 12l3 3m-3-3-3 3" />
                       </svg>
                       <span>{showOriginal[prop.id] ? "Original" : "Head-cropped"}</span>
-                    </button>
+                    </Button>
                   )}
 
                   {/* Primary action, centered on the placeholder / pinned to the bottom of a finished sheet */}
                   {isAsyncLoading ? (
-                    <button
+                    <Button
                       onClick={(e) => { e.stopPropagation(); handleCancel(prop.id); }}
-                      className="absolute bottom-3 px-6 py-2 bg-red-700 hover:bg-red-600 text-white text-xs font-bold rounded-full transition-colors flex items-center gap-1.5"
+                      className="h-auto absolute bottom-3 px-6 py-2 rounded-full bg-red-700 hover:bg-red-600 text-xs font-bold flex items-center gap-1.5"
                     >
                       <svg className="animate-spin h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                         <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                       </svg>
                       {t("propdesigner_cancel")}
-                    </button>
+                    </Button>
                   ) : jobStatus === "failed" ? (
-                    <button
+                    <Button
                       onClick={(e) => { e.stopPropagation(); handleRetry(prop.id); }}
-                      className="absolute bottom-3 px-8 py-2 bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold rounded-full transition-colors"
+                      className="h-auto absolute bottom-3 px-8 py-2 rounded-full bg-[#619CD1] hover:bg-[#4A84BA] text-xs font-bold"
                     >
                       {t("propdesigner_retry")}
-                    </button>
+                    </Button>
                   ) : (
-                    <button
+                    <Button
                       onClick={(e) => {
                         e.stopPropagation();
                         handleGenerate(prop.id, { force: prop.identitySheetSource === "series" });
                       }}
                       disabled={isAnyLoading}
-                      className={`absolute px-8 py-2.5 text-white text-sm font-bold rounded-full transition-colors disabled:bg-gray-700 disabled:cursor-not-allowed ${
+                      className={`h-auto absolute px-8 py-2.5 rounded-full text-sm font-bold disabled:bg-gray-700 ${
                         imageUrl ? "bottom-3" : ""
                       } ${
                         isEasyMode && isCharacter
                           ? "bg-green-700 hover:bg-green-600"
-                          : isCharacter
-                          ? "bg-[#619CD1] hover:bg-[#4A84BA]"
-                          : "bg-cyan-600 hover:bg-cyan-500"
+                          : "bg-[#619CD1] hover:bg-[#4A84BA]"
                       }`}
                     >
                       {imageUrl
@@ -1560,7 +1581,7 @@ export default function PropListView({
                         : isCharacter
                         ? t("propdesigner_generate_character")
                         : t("propdesigner_generate")}
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>
@@ -1571,26 +1592,27 @@ export default function PropListView({
                 <div className="flex justify-between items-start">
                   {editingPropId === prop.id ? (
                     <div className="flex items-center gap-1.5 flex-1 mr-2" onClick={e => e.stopPropagation()}>
-                      <input
+                      <Input
                         value={editDraftName}
                         onChange={e => setEditDraftName(e.target.value)}
-                        className="flex-1 px-2 py-0.5 bg-black/60 border border-cyan-700 rounded text-sm font-bold text-gray-100 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                        className="flex-1 h-auto px-2 py-0.5 bg-black/60 border-cyan-700 rounded !text-sm font-bold text-gray-100 focus-visible:ring-cyan-500"
                         placeholder={t("propdesigner_display_name")}
                         autoFocus
                         onKeyDown={e => { if (e.key === "Enter") saveEditProp(prop.id); if (e.key === "Escape") cancelEditProp(); }}
                       />
-                      <button
+                      <Button
                         onClick={() => saveEditProp(prop.id)}
-                        className="px-2 py-1 bg-cyan-700 hover:bg-cyan-600 text-white text-[9px] font-bold rounded transition-colors shrink-0"
+                        className="h-auto px-2 py-1 bg-[#619CD1] hover:bg-[#4A84BA] text-[9px] font-bold rounded shrink-0"
                       >
                         {t("propdesigner_save")}
-                      </button>
-                      <button
+                      </Button>
+                      <Button
+                        variant="secondary"
                         onClick={cancelEditProp}
-                        className="px-2 py-1 bg-gray-700 hover:bg-gray-600 text-white text-[9px] font-bold rounded transition-colors shrink-0"
+                        className="h-auto px-2 py-1 text-[9px] font-bold rounded shrink-0"
                       >
                         ✕
-                      </button>
+                      </Button>
                     </div>
                   ) : (
                     <h3 className="text-base font-bold text-gray-100 flex items-center gap-2 truncate">
@@ -1620,44 +1642,47 @@ export default function PropListView({
                         {prop.category}
                       </span> */}
                       {/* <JobStatusBadge status={jobStatus} /> */}
-                      <button
+                      <Button
+                        variant="ghost"
                         onClick={e => { e.stopPropagation(); startEditProp(prop); }}
-                        className="p-0.5 text-gray-600 hover:text-cyan-400 transition-colors shrink-0"
+                        className="h-auto p-0.5 text-gray-600 hover:text-[#619CD1] hover:bg-transparent shrink-0"
                         title={t("propdesigner_edit_name")}
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5">
                           <path strokeLinecap="round" strokeLinejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125" />
                         </svg>
-                      </button>
+                      </Button>
                     </h3>
                   )}
 
                   {/* Header actions: download the sheet, delete the item */}
                   <div className="flex items-center gap-1 shrink-0">
                     {imageUrl && (
-                      <button
+                      <Button
+                        variant="secondary"
                         onClick={(e) => { e.stopPropagation(); downloadImage(imageUrl, prop.name); }}
                         title={t("propdesigner_download_design_sheet")}
-                        className="p-1.5 rounded bg-gray-700 hover:bg-gray-600 text-gray-200 transition-colors"
+                        className="h-auto p-1.5 rounded bg-gray-700 hover:bg-gray-600 text-gray-200"
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5">
                           <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
                         </svg>
-                      </button>
+                      </Button>
                     )}
                     {onDeleteProp && (
-                      <button
+                      <Button
+                        variant="ghost"
                         onClick={(e) => {
                           e.stopPropagation();
                           if (confirm(`${t("propdesigner_delete_confirm_prefix")}${prop.name}${t("propdesigner_delete_confirm_suffix")}`)) onDeleteProp(prop.id);
                         }}
                         title={t("propdesigner_delete_prop")}
-                        className="p-1.5 rounded bg-red-900/40 hover:bg-red-900/70 text-red-400 transition-colors"
+                        className="h-auto p-1.5 rounded bg-red-900/40 hover:bg-red-900/70 text-red-400"
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5">
                           <path strokeLinecap="round" strokeLinejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" />
                         </svg>
-                      </button>
+                      </Button>
                     )}
                   </div>
                   {/* {prop.appearingClips && prop.appearingClips.length > 0 && editingPropId !== prop.id && (
@@ -1717,7 +1742,8 @@ export default function PropListView({
                     checked. Clicking opens the picker; unchecking clears the selection. */}
                 {isCharacter && (
                   <div className="flex items-center gap-2">
-                    <button
+                    <Button
+                      variant="ghost"
                       onClick={(e) => {
                         e.stopPropagation();
                         const hasTemplates = (startingImages[prop.id] || []).length > 0;
@@ -1728,7 +1754,7 @@ export default function PropListView({
                           setIsTemplateModalOpen(true);
                         }
                       }}
-                      className="flex items-center gap-2 px-2 py-1 rounded hover:bg-gray-700/40 transition-colors"
+                      className="h-auto flex items-center gap-2 px-2 py-1 rounded hover:bg-gray-700/40"
                       title={t("propdesigner_template_reference_hint")}
                     >
                       <span
@@ -1739,35 +1765,36 @@ export default function PropListView({
                         }`}
                       />
                       <span className="text-[11px] font-bold text-gray-200">{t("propdesigner_template_reference")}</span>
-                    </button>
+                    </Button>
                     {(startingImages[prop.id] || []).length > 0 && (
-                      <button
+                      <Button
+                        variant="ghost"
                         onClick={(e) => {
                           e.stopPropagation();
                           setActivePropId(prop.id);
                           setIsTemplateModalOpen(true);
                         }}
-                        className="text-[10px] text-gray-400 hover:text-gray-200 transition-colors"
+                        className="h-auto p-0 text-[10px] text-gray-400 hover:text-gray-200 hover:bg-transparent"
                       >
                         ({(startingImages[prop.id] || []).length}{t("propdesigner_template_change_suffix")})
-                      </button>
+                      </Button>
                     )}
                   </div>
                 )}
 
                 {/* Reference images: upload control + the stack it feeds */}
                 <div className="space-y-2">
-                  <button
+                  <Button
                     onClick={(e) => { e.stopPropagation(); fileInputRefs.current[prop.id]?.click(); }}
                     disabled={isAnyLoading}
-                    className="px-2 py-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed text-white text-[10px] font-bold rounded transition-colors flex items-center gap-1"
+                    className="h-auto px-2 py-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 text-[10px] font-bold rounded flex items-center gap-1"
                     title={t("propdesigner_upload_reference_images")}
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
                     </svg>
                     <span>{t("propdesigner_col_reference_image")}</span>
-                  </button>
+                  </Button>
                   <input
                     type="file"
                     multiple
@@ -1787,20 +1814,20 @@ export default function PropListView({
                           className="relative w-16 h-16 rounded border border-cyan-900 group overflow-hidden"
                         >
                           <img src={refImg} alt={`${t("propdesigner_reference_alt_prefix")}${rIdx + 1}`} className="w-full h-full object-cover" />
-                          <button
+                          <Button
                             type="button"
                             onClick={(event) => {
                               event.preventDefault();
                               event.stopPropagation();
                               removeReference(prop.id, rIdx);
                             }}
-                            className="absolute top-0 right-0 p-1 bg-red-900/80 text-white rounded-bl opacity-0 group-hover:opacity-100 transition-opacity"
+                            className="h-auto absolute top-0 right-0 p-1 bg-red-900/80 rounded-bl rounded-tr-none rounded-tl-none rounded-br-none opacity-0 group-hover:opacity-100"
                             aria-label={`${t("propdesigner_remove_reference_prefix")}${rIdx + 1}`}
                           >
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-2.5 h-2.5">
                               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
                             </svg>
-                          </button>
+                          </Button>
                         </div>
                       ))}
                     </div>
@@ -1809,10 +1836,11 @@ export default function PropListView({
 
                 {/* Advanced Settings — Character Master, Starting Ref, Save Template */}
                 {isCharacter && (
-                  <div className="border border-gray-700/50 rounded">
-                    <button
+                  <Card className="border-gray-700/50 rounded">
+                    <Button
+                      variant="ghost"
                       onClick={(e) => { e.stopPropagation(); toggleAdvancedOpen(prop.id); }}
-                      className="w-full flex items-center justify-between px-2 py-1 text-left hover:bg-gray-800/40 transition-colors rounded"
+                      className="h-auto w-full flex items-center justify-between px-2 py-1 text-left rounded"
                     >
                       <span className="text-[8px] font-black text-gray-500 uppercase tracking-widest">
                         {t("propdesigner_advanced_settings")}
@@ -1827,7 +1855,7 @@ export default function PropListView({
                       >
                         <path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
                       </svg>
-                    </button>
+                    </Button>
                     {advancedOpenIds.has(prop.id) && (
                       <div className="px-2 pb-2 pt-1 space-y-2">
                         {/* Link to Character Master (#443) — human-confirmed, never inferred */}
@@ -1874,18 +1902,18 @@ export default function PropListView({
                           prop.designSheetImageUrl &&
                           prop.identitySheetSource !== "series" &&
                           onPromoteToSeriesMaster && (
-                            <button
+                            <Button
                               onClick={(e) => {
                                 e.stopPropagation();
                                 onPromoteToSeriesMaster(prop.id);
                               }}
                               disabled={isPromoting?.[prop.id]}
-                              className="px-2 py-1 bg-green-700 hover:bg-green-600 disabled:opacity-50 text-white text-[10px] font-bold rounded"
+                              className="h-auto px-2 py-1 bg-green-700 hover:bg-green-600 disabled:opacity-50 text-[10px] font-bold rounded"
                             >
                               {isPromoting?.[prop.id]
                                 ? t("charsheet_promoting")
                                 : t("charsheet_promote_to_series")}
-                            </button>
+                            </Button>
                           )}
 
                         {/* Starting References — selected mannequin templates (Easy Mode only) */}
@@ -1901,7 +1929,7 @@ export default function PropListView({
                                   alt={`${t("propdesigner_template_alt_prefix")}${idx + 1}`}
                                   className="h-8 w-8 object-contain rounded border border-green-800 bg-black/40"
                                 />
-                                <button
+                                <Button
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setStartingImages((prev) => ({
@@ -1909,12 +1937,12 @@ export default function PropListView({
                                       [prop.id]: (prev[prop.id] || []).filter((_, i) => i !== idx),
                                     }));
                                   }}
-                                  className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-red-900 rounded-full text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
+                                  className="h-auto absolute -top-1 -right-1 w-3.5 h-3.5 p-0 bg-red-900 hover:bg-red-800 rounded-full opacity-0 group-hover:opacity-100 flex items-center justify-center"
                                 >
                                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-2.5 h-2.5">
                                     <path fillRule="evenodd" d="M5.47 5.47a.75.75 0 0 1 1.06 0L12 10.94l5.47-5.47a.75.75 0 1 1 1.06 1.06L13.06 12l5.47 5.47a.75.75 0 1 1-1.06 1.06L12 13.06l-5.47 5.47a.75.75 0 0 1-1.06-1.06L10.94 12 5.47 6.53a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
                                   </svg>
-                                </button>
+                                </Button>
                               </div>
                             ))}
                           </div>
@@ -1922,20 +1950,21 @@ export default function PropListView({
 
                         {/* Save Template */}
                         {prop.designSheetImageUrl && onAddToTemplates && (
-                          <button
+                          <Button
+                            variant="ghost"
                             onClick={(e) => { e.stopPropagation(); onAddToTemplates(prop); }}
-                            className="px-2 py-1.5 bg-[#619CD1]/20 hover:bg-[#619CD1]/40 text-[#619CD1] text-[10px] font-bold rounded transition-colors flex items-center gap-1"
+                            className="h-auto px-2 py-1.5 bg-[#619CD1]/20 hover:bg-[#619CD1]/40 text-[#619CD1] text-[10px] font-bold rounded flex items-center gap-1"
                             title={t("propdesigner_add_to_templates")}
                           >
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5">
                               <path strokeLinecap="round" strokeLinejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" />
                             </svg>
                             <span>{t("propdesigner_save_template")}</span>
-                          </button>
+                          </Button>
                         )}
                       </div>
                     )}
-                  </div>
+                  </Card>
                 )}
 
                 {/* Variant Details Display */}
@@ -2081,7 +2110,7 @@ export default function PropListView({
             {props.length}{t("propdesigner_items_suffix")} | {t("propdesigner_genre_prefix")}{genre}
           </div>
         </div>
-      </div>
+      </Card>
       </div>
 
       {/* Template Images dialog (#595) */}

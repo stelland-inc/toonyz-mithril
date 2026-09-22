@@ -44,6 +44,8 @@ import {
   UserPlus,
   ChevronDown,
 } from "lucide-react";
+import { Button } from "@/components/shadcnUI/Button";
+import { Card } from "@/components/shadcnUI/Card";
 import { StyleSlots, createEmptyStyleSlots } from "./StyleSlots";
 import { CharacterCardList, type GenerateMasterSheetOptions } from "./CharacterCardList";
 import { buildMasterSheetDetails, buildProfilePrompt } from "./prompts";
@@ -52,13 +54,53 @@ import {
   type CustomMannequinTemplate,
 } from "../services/firestore/mannequinTemplates";
 import { isMockPipelineEnabled, mockDelay, MOCK_IMAGE_URL } from "../Studio/mockPipeline";
+import { useElapsed, useRotatingLabel } from "../Studio/useShimmerStatus";
 
-const Loader: React.FC<{ label: string }> = ({ label }) => (
+const Loader: React.FC<{ label: React.ReactNode }> = ({ label }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
     <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
     <p className="text-sm text-gray-500 dark:text-gray-400">{label}</p>
   </div>
 );
+
+/** Shimmering, rotating status text for the "Analyze Text" loading state — mirrors
+ *  the PropDesigner Detect All treatment (see PropDesigner/index.tsx's
+ *  DetectAllStatusText) so a long analyze pass reads the same way across the
+ *  character/prop design screens. Brand blue rather than white so it stays
+ *  legible on both the light and dark Loader background. Mounted only while
+ *  analysis is running, so useElapsed/useRotatingLabel naturally reset on each
+ *  fresh run. */
+function AnalyzingStatusText({ labels }: { labels: string[] }) {
+  const elapsed = useElapsed();
+  const shownLabel = useRotatingLabel(labels);
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <style>{`
+        @keyframes charsheet-shimmer-text {
+          0% { background-position: 200% 0; }
+          100% { background-position: -200% 0; }
+        }
+        @keyframes charsheet-label-fade-in {
+          from { opacity: 0; transform: translateY(2px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+      `}</style>
+      <span
+        key={shownLabel}
+        className="bg-clip-text text-transparent"
+        style={{
+          backgroundImage:
+            "linear-gradient(90deg, rgba(97,156,209,0.4) 35%, rgba(97,156,209,1) 50%, rgba(97,156,209,0.4) 65%)",
+          backgroundSize: "200% 100%",
+          animation: "charsheet-shimmer-text 1.6s linear infinite, charsheet-label-fade-in 300ms ease-out",
+        }}
+      >
+        {shownLabel}
+      </span>
+      <span className="font-mono text-[10px] text-gray-400 dark:text-gray-500 tabular-nums">{elapsed}</span>
+    </span>
+  );
+}
 
 // JSON Export/Import types
 interface CharacterSheetExport {
@@ -208,6 +250,9 @@ export default function CharacterSheetGenerator() {
   // Global Configuration box starts collapsed — just the header — so the
   // genre/style/prompt/style-slot fields don't eat the whole panel by default.
   const [isGlobalConfigOpen, setIsGlobalConfigOpen] = useState<boolean>(false);
+  // Text preview box starts collapsed too — just the filename/char count — so
+  // the uploaded manuscript text doesn't dominate the panel by default.
+  const [isTextPreviewOpen, setIsTextPreviewOpen] = useState<boolean>(false);
 
   // Custom mannequin templates offered alongside the built-in ones in the picker
   const [customTemplates, setCustomTemplates] = useState<CustomMannequinTemplate[]>([]);
@@ -1744,11 +1789,12 @@ export default function CharacterSheetGenerator() {
 
       {/* Global Configuration — collapsed by default; click the header to expand. */}
       {!isLoadingData && (
-        <div className={`p-3 bg-gray-100 dark:bg-gray-700 rounded-lg ${isGlobalConfigOpen ? "space-y-2.5" : ""}`}>
-          <button
+        <Card className={`p-3 bg-gray-100/70 dark:bg-gray-700/40 border-gray-200 dark:border-gray-600 ${isGlobalConfigOpen ? "space-y-2.5" : ""}`}>
+          <Button
             type="button"
+            variant="ghost"
             onClick={() => setIsGlobalConfigOpen((open) => !open)}
-            className="w-full flex items-center justify-between gap-2"
+            className="w-full h-auto justify-between gap-2 rounded-md -m-1 p-1 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
           >
             <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 flex items-center gap-2">
               <span className="w-1 h-4 bg-[#619CD1] rounded-full"></span>
@@ -1757,7 +1803,7 @@ export default function CharacterSheetGenerator() {
             <ChevronDown
               className={`w-4 h-4 text-gray-500 dark:text-gray-400 transition-transform shrink-0 ${isGlobalConfigOpen ? "rotate-180" : ""}`}
             />
-          </button>
+          </Button>
 
           {isGlobalConfigOpen && (
             <>
@@ -1795,7 +1841,7 @@ export default function CharacterSheetGenerator() {
                   setIsSaved(false);
                 }}
                 placeholder={t("charsheet_style_placeholder")}
-                className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm"
+                className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none !text-sm"
               />
             </div>
           </div>
@@ -1811,7 +1857,7 @@ export default function CharacterSheetGenerator() {
                 setIsSaved(false);
               }}
               rows={1}
-              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm resize-none"
+              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none !text-sm resize-none"
               placeholder={t("charsheet_base_prompt_placeholder")}
             />
           </div>
@@ -1827,27 +1873,39 @@ export default function CharacterSheetGenerator() {
           />
             </>
           )}
-        </div>
+        </Card>
       )}
 
       {/* Text Preview from Stage 1 */}
       {!isLoadingData && (originalText ? (
-        <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg">
-          <div className="flex justify-between items-center mb-2">
-            <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+        <Card className="p-3 bg-gray-100/70 dark:bg-gray-700/40 border-gray-200 dark:border-gray-600">
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => setIsTextPreviewOpen((open) => !open)}
+            className="w-full h-auto justify-between gap-2 rounded-md -m-1 p-1 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+          >
+            <span className="text-sm font-medium text-gray-700 dark:text-gray-300 truncate">
               {fileName}
             </span>
-            <span className="text-xs text-gray-500 dark:text-gray-400">
-              {originalText.length.toLocaleString()} {t("chars")}
+            <span className="flex items-center gap-1.5 shrink-0">
+              <span className="text-xs text-gray-500 dark:text-gray-400">
+                {originalText.length.toLocaleString()} {t("chars")}
+              </span>
+              <ChevronDown
+                className={`w-4 h-4 text-gray-500 dark:text-gray-400 transition-transform shrink-0 ${isTextPreviewOpen ? "rotate-180" : ""}`}
+              />
             </span>
-          </div>
-          <div className="max-h-24 overflow-y-auto scrollbar-hide">
-            <pre className="text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
-              {originalText.slice(0, 300)}
-              {originalText.length > 300 && "..."}
-            </pre>
-          </div>
-        </div>
+          </Button>
+          {isTextPreviewOpen && (
+            <div className="max-h-24 overflow-y-auto scrollbar-hide mt-2">
+              <pre className="text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
+                {originalText.slice(0, 300)}
+                {originalText.length > 300 && "..."}
+              </pre>
+            </div>
+          )}
+        </Card>
       ) : (
         <div className="p-4 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
           <p className="text-sm text-yellow-700 dark:text-yellow-400">
@@ -1859,37 +1917,39 @@ export default function CharacterSheetGenerator() {
       {/* Analyze Button - only show when no results */}
       {!isLoadingData && originalText && !isAnalyzing && characters.length === 0 && (
         <div className="flex justify-center gap-3 flex-wrap">
-          <button
+          <Button
             onClick={handleAnalyze}
-            className="px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
+            className="h-auto px-8 py-3 rounded-full bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium"
           >
             <Sparkles className="w-5 h-5" />
             {t("charsheet_analyze_text")}
-          </button>
-          <button
+          </Button>
+          <Button
             onClick={handleAddCharacter}
-            className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-4 py-3 rounded-lg transition-colors"
+            className="h-auto px-4 py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-medium"
             title={t("charsheet_add_character_title")}
           >
             <UserPlus className="w-5 h-5" />
             <span>{t("charsheet_add_character")}</span>
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="outline"
             onClick={() => exportToJSON(characters, genre, styleKeyword, characterBasePrompt, styleSlots, activeStyleIndex)}
-            className="flex items-center gap-2 bg-gray-600 hover:bg-gray-700 text-white font-medium px-4 py-3 rounded-lg transition-colors"
+            className="h-auto px-4 py-3 rounded-full bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 font-medium"
             title={t("charsheet_export_json_title")}
           >
             <FileDown className="w-5 h-5" />
             <span>{t("charsheet_export")}</span>
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="outline"
             onClick={() => jsonImportInputRef.current?.click()}
-            className="flex items-center gap-2 bg-gray-600 hover:bg-gray-700 text-white font-medium px-4 py-3 rounded-lg transition-colors"
+            className="h-auto px-4 py-3 rounded-full bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 font-medium"
             title={t("charsheet_import_json_title")}
           >
             <FileUp className="w-5 h-5" />
             <span>{t("charsheet_import")}</span>
-          </button>
+          </Button>
         </div>
       )}
 
@@ -1905,7 +1965,19 @@ export default function CharacterSheetGenerator() {
       )}
 
       {/* Loader */}
-      {!isLoadingData && isAnalyzing && <Loader label={t("charsheet_ai_analyzing")} />}
+      {!isLoadingData && isAnalyzing && (
+        <Loader
+          label={
+            <AnalyzingStatusText
+              labels={[
+                t("charsheet_ai_analyzing"),
+                t("charsheet_ai_analyzing_alt1"),
+                t("charsheet_ai_analyzing_alt2"),
+              ]}
+            />
+          }
+        />
+      )}
 
       {/* Results */}
       {!isLoadingData && characters.length > 0 && !isAnalyzing && (

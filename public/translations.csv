@@ -601,7 +601,11 @@ charsheet_style_keywords,스타일 키워드 (전체 적용),,Style Keywords (Ap
 charsheet_style_placeholder,"예: 애니메 스타일, 사실적, 수채화",,"e.g., anime style, photorealistic, watercolor"
 charsheet_analyze_text,텍스트 분석,,Analyze Text
 charsheet_ai_analyzing,AI가 캐릭터를 분석하고 있습니다...,,AI is analyzing characters...
+charsheet_ai_analyzing_alt1,등장인물 정보 정리하는 중...,,Organizing character details...
+charsheet_ai_analyzing_alt2,특징과 관계 파악하는 중...,,Identifying traits and relationships...
 charsheet_loading,데이터 로딩 중...,,Loading data...
+charsheet_autocontinue_running,캐릭터 설정이 끝나서 스토리보드·아이템·배경을 자동으로 이어서 생성하고 있어요,,Character setup is done — continuing automatically into storyboard, items, and backgrounds
+charsheet_autocontinue_error_title,자동 생성 중 오류가 발생했습니다,,Something went wrong during automatic generation
 charsheet_characters,캐릭터,,Characters
 charsheet_generate_all,모두 생성,,Generate All
 charsheet_appearance,외모,,Appearance
@@ -1221,7 +1225,7 @@ charsheet_genre_slice_of_life,일상,,Slice of Life
 charsheet_genre_horror,호러,,Horror
 charsheet_genre_mystery,미스터리,,Mystery
 charsheet_genre_isekai,이세계,,Isekai
-charsheet_add_character,캐릭터 추가,,Add Character
+charsheet_add_character,빈 캐릭터 직접 추가,,Add Blank Character
 charsheet_add_character_title,캐릭터를 직접 추가합니다,,Add character manually
 charsheet_add,추가,,Add
 charsheet_add_new_character_title,새 캐릭터 추가,,Add new character
@@ -1553,6 +1557,8 @@ propdesigner_move_to_characters,클릭하면 캐릭터로 이동합니다.,,Clic
 propdesigner_toggle_category,분류 전환,,Toggle category
 propdesigner_add,+ 추가,,+ Add
 propdesigner_analyzing,분석 중...,,Analyzing...
+propdesigner_analyzing_alt1,장면 정보 확인하는 중...,,Reviewing scene details...
+propdesigner_analyzing_alt2,특징 정리하는 중...,,Organizing key features...
 propdesigner_detect_selected_characters,선택 캐릭터 감지,,Detect Selected Characters
 propdesigner_detect_all_characters,전체 캐릭터 감지,,Detect All Characters
 propdesigner_detect_selected_items,선택 아이템 감지,,Detect Selected Items

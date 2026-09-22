@@ -3152,7 +3152,7 @@ const { t } = useLanguage();
             className={`w-full py-3 font-black rounded-xl shadow-lg transition-all ${
               isBatchRunning
                 ? "bg-red-600 hover:bg-red-500 text-white"
-                : "bg-cyan-600 hover:bg-cyan-500 text-white"
+                : "bg-[#619CD1] hover:bg-[#4A84BA] text-white"
             }`}
           >
             {isBatchRunning ? (

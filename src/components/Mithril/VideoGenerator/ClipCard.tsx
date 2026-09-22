@@ -446,7 +446,7 @@ export default function ClipCard({
                 <button
                   onClick={handleRegenerateWithPrompt}
                   disabled={isGeneratingAll || !editedPrompt.trim()}
-                  className="flex-1 py-1 px-2 bg-orange-500 hover:bg-orange-600 text-white text-[10px] font-medium rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex-1 py-1 px-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-[10px] font-medium rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {phrase(dictionary, "sora_clip_regenerate", language)}
                 </button>
@@ -483,7 +483,7 @@ export default function ClipCard({
                 <button
                   onClick={() => onRegenerate(clipIndex, sceneIndex)}
                   disabled={isGeneratingAll}
-                  className="flex items-center justify-center gap-1 py-1.5 px-2 bg-orange-500 hover:bg-orange-600 text-white text-xs font-medium rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex items-center justify-center gap-1 py-1.5 px-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-xs font-medium rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   title={phrase(dictionary, "sora_clip_regenerate", language)}
                 >
                   <RefreshCw size={14} />

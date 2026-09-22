@@ -782,31 +782,37 @@ export default function HomePage() {
           >
             <button
               onClick={chooseTrailerIntro}
-              className="group flex items-center gap-4 text-left w-full sm:w-[380px] px-6 py-5 rounded-2xl border border-white/[0.14] bg-white/[0.03] hover:border-[#619CD1]/70 hover:bg-[#619CD1]/[0.08] hover:shadow-[0_0_28px_rgba(97,156,209,0.3)] transition-all duration-300"
+              className="group relative overflow-hidden text-left w-full sm:w-[380px] h-[132px] rounded-2xl border border-white/[0.14] hover:border-[#619CD1]/70 hover:shadow-[0_0_28px_rgba(97,156,209,0.3)] transition-all duration-300"
             >
-              <span className="flex-shrink-0 w-11 h-11 rounded-full bg-[#619CD1]/15 text-[#619CD1] flex items-center justify-center group-hover:bg-[#619CD1]/25 transition-colors">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-5 h-5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z" />
-                </svg>
-              </span>
-              <span>
-                <span className={`${dmSans.className} block text-[15px] font-semibold text-white mb-0.5`}>{t('mithril_home_intro_trailer_title')}</span>
-                <span className={`${dmSans.className} block text-[12.5px] text-[#8A8480] leading-[1.4]`}>{t('mithril_home_intro_trailer_desc')}</span>
+              <Image
+                src="/marketing/intro-trailer-poster.jpg"
+                alt=""
+                fill
+                sizes="380px"
+                className="object-cover transition-transform duration-300 group-hover:scale-105"
+              />
+              <span className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-black/10 group-hover:from-black/80 group-hover:via-[#619CD1]/25 transition-colors duration-300" />
+              <span className="absolute inset-0 flex flex-col justify-end px-6 py-5">
+                <span className={`${dmSans.className} block text-[15px] font-semibold text-white mb-0.5 drop-shadow`}>{t('mithril_home_intro_trailer_title')}</span>
+                <span className={`${dmSans.className} block text-[12.5px] text-white/70 leading-[1.4] drop-shadow`}>{t('mithril_home_intro_trailer_desc')}</span>
               </span>
             </button>
 
             <button
               onClick={chooseSeriesIntro}
-              className="group flex items-center gap-4 text-left w-full sm:w-[380px] px-6 py-5 rounded-2xl border border-white/[0.14] bg-white/[0.03] hover:border-[#619CD1]/70 hover:bg-[#619CD1]/[0.08] hover:shadow-[0_0_28px_rgba(97,156,209,0.3)] transition-all duration-300"
+              className="group relative overflow-hidden text-left w-full sm:w-[380px] h-[132px] rounded-2xl border border-white/[0.14] hover:border-[#619CD1]/70 hover:shadow-[0_0_28px_rgba(97,156,209,0.3)] transition-all duration-300"
             >
-              <span className="flex-shrink-0 w-11 h-11 rounded-full bg-[#619CD1]/15 text-[#619CD1] flex items-center justify-center group-hover:bg-[#619CD1]/25 transition-colors">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-5 h-5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M3.375 19.5h17.25m-17.25 0a1.125 1.125 0 01-1.125-1.125M3.375 19.5h7.5c.621 0 1.125-.504 1.125-1.125m-9.75 0V5.625m0 12.75v-1.5c0-.621.504-1.125 1.125-1.125m18.375 2.625V5.625m0 12.75c0 .621-.504 1.125-1.125 1.125m1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125m0 3.75h-7.5A1.125 1.125 0 0112 18.375m9.75-12.75c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125m19.5 0v1.5c0 .621-.504 1.125-1.125 1.125M2.25 5.625v1.5c0 .621.504 1.125 1.125 1.125m0 0h17.25m-17.25 0h7.5c.621 0 1.125.504 1.125 1.125M3.375 8.25c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375z" />
-                </svg>
-              </span>
-              <span>
-                <span className={`${dmSans.className} block text-[15px] font-semibold text-white mb-0.5`}>{t('mithril_home_intro_series_title')}</span>
-                <span className={`${dmSans.className} block text-[12.5px] text-[#8A8480] leading-[1.4]`}>{t('mithril_home_intro_series_desc')}</span>
+              <Image
+                src="/marketing/intro-series-poster.jpg"
+                alt=""
+                fill
+                sizes="380px"
+                className="object-cover transition-transform duration-300 group-hover:scale-105"
+              />
+              <span className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-black/10 group-hover:from-black/80 group-hover:via-[#619CD1]/25 transition-colors duration-300" />
+              <span className="absolute inset-0 flex flex-col justify-end px-6 py-5">
+                <span className={`${dmSans.className} block text-[15px] font-semibold text-white mb-0.5 drop-shadow`}>{t('mithril_home_intro_series_title')}</span>
+                <span className={`${dmSans.className} block text-[12.5px] text-white/70 leading-[1.4] drop-shadow`}>{t('mithril_home_intro_series_desc')}</span>
               </span>
             </button>
           </motion.div>

@@ -3,6 +3,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { StyleProfile } from "../services/firestore/types";
+import { Button } from "@/components/shadcnUI/Button";
+import { Card } from "@/components/shadcnUI/Card";
+import { Textarea } from "@/components/shadcnUI/Textarea";
 
 interface StyleProfilePanelProps {
   projectId: string;
@@ -98,11 +101,12 @@ export default function StyleProfilePanel({
   const anchorCount = anchors.length;
 
   return (
-    <div className="border border-gray-700 rounded-lg bg-gray-900/60">
+    <Card className="bg-gray-900/60 border-gray-700 rounded-lg overflow-hidden">
       {/* Header — always visible */}
-      <button
+      <Button
+        variant="ghost"
         onClick={() => setIsOpen((v) => !v)}
-        className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-gray-800/40 transition-colors rounded-lg"
+        className="w-full h-auto flex items-center justify-between px-4 py-3 text-left hover:bg-gray-800/40 rounded-lg"
       >
         <div className="flex items-center gap-2">
           <svg
@@ -147,7 +151,7 @@ export default function StyleProfilePanel({
         >
           <path strokeLinecap="round" strokeLinejoin="round" d="m19 9-7 7-7-7" />
         </svg>
-      </button>
+      </Button>
 
       {/* Expanded content */}
       {isOpen && (
@@ -166,21 +170,24 @@ export default function StyleProfilePanel({
                   alt={`${t("propdesigner_anchor_alt_prefix")}${i + 1}`}
                   className="w-16 h-16 object-cover rounded border border-gray-600"
                 />
-                <button
+                <Button
+                  variant="destructive"
+                  size="icon"
                   onClick={() => removeAnchor(i)}
-                  className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-red-600 hover:bg-red-500 text-white rounded-full text-[10px] leading-none hidden group-hover:flex items-center justify-center"
+                  className="absolute -top-1.5 -right-1.5 w-4 h-4 h-auto rounded-full text-[10px] leading-none hidden group-hover:flex items-center justify-center p-0"
                   title={t("propdesigner_remove_anchor")}
                 >
                   ×
-                </button>
+                </Button>
               </div>
             ))}
 
             {anchorCount < MAX_ANCHORS && (
-              <button
+              <Button
+                variant="outline"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isUploading}
-                className="w-16 h-16 border-2 border-dashed border-gray-600 hover:border-pink-500 rounded flex flex-col items-center justify-center gap-1 text-gray-500 hover:text-pink-400 transition-colors disabled:opacity-50"
+                className="w-16 h-16 h-auto border-2 border-dashed border-gray-600 hover:border-[#619CD1] bg-transparent rounded flex flex-col items-center justify-center gap-1 text-gray-500 hover:text-[#619CD1] hover:bg-transparent"
                 title={t("propdesigner_add_anchor_image")}
               >
                 {isUploading ? (
@@ -196,7 +203,7 @@ export default function StyleProfilePanel({
                     <span className="text-[9px] font-bold">{t("propdesigner_add_short")}</span>
                   </>
                 )}
-              </button>
+              </Button>
             )}
           </div>
 
@@ -212,12 +219,12 @@ export default function StyleProfilePanel({
           {/* Style rules */}
           <div className="space-y-1">
             <label className="text-xs font-bold text-gray-300">{t("propdesigner_style_rules")}</label>
-            <textarea
+            <Textarea
               value={styleRules}
               onChange={(e) => handleRulesChange(e.target.value)}
               placeholder={t("propdesigner_style_rules_placeholder")}
               rows={2}
-              className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-pink-500 resize-none"
+              className="w-full bg-gray-800 border-gray-600 rounded !text-sm text-gray-200 placeholder-gray-600 focus-visible:ring-pink-500 resize-none"
             />
           </div>
 
@@ -226,7 +233,7 @@ export default function StyleProfilePanel({
           )}
         </div>
       )}
-    </div>
+    </Card>
   );
 }
 

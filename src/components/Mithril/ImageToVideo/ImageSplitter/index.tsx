@@ -587,7 +587,7 @@ export default function ImageSplitter() {
           <button
             onClick={() => analyzeScriptAll()}
             disabled={!hasResults || isAnalyzingScript}
-            className="w-full flex items-center justify-center bg-purple-600 hover:bg-purple-700 disabled:bg-gray-700 disabled:text-gray-500 text-white py-2 rounded font-bold shadow transition-colors text-sm"
+            className="w-full flex items-center justify-center bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-700 disabled:text-gray-500 text-white py-2 rounded font-bold shadow transition-colors text-sm"
           >
             {isAnalyzingScript ? (
               <>
@@ -609,7 +609,7 @@ export default function ImageSplitter() {
               }
             }}
             disabled={pages.length === 0 || isProcessing || isAnalyzingScript}
-            className="w-full flex items-center justify-center bg-amber-600 hover:bg-amber-700 disabled:bg-gray-700 disabled:text-gray-500 text-white py-2 rounded font-bold shadow transition-colors text-sm"
+            className="w-full flex items-center justify-center bg-red-700 hover:bg-red-600 disabled:bg-gray-700 disabled:text-gray-500 text-white py-2 rounded font-bold shadow transition-colors text-sm"
           >
             <Trash2 className="w-4 h-4 mr-2" />
             Reset Analysis

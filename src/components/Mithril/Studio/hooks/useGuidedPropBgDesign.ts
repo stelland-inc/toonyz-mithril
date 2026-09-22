@@ -49,6 +49,14 @@ export interface UseGuidedPropBgDesign {
   bgItems: GuidedPropBgItem[];
   hydrating: boolean;
   run: () => Promise<void>;
+  /**
+   * Resumes generation for whatever is already seeded in `propItems`/`bgItems`
+   * (from Firestore hydration) without re-detecting — for a run that was
+   * interrupted after props/backgrounds were saved but before every image
+   * finished. Unlike `run()`, this never re-seeds, so it can't duplicate
+   * prop/background documents.
+   */
+  resumeGeneration: () => Promise<void>;
   regenerateProp: (item: GuidedPropBgItem) => Promise<void>;
   regenerateBg: (item: GuidedPropBgItem) => Promise<void>;
   reset: () => void;
@@ -57,6 +65,25 @@ export interface UseGuidedPropBgDesign {
 const PROP_CONCURRENCY = 2;
 const BG_CONCURRENCY = 2;
 const BG_ANGLE = "medium";
+
+/** Runs `worker` over `items` with up to `concurrency` in flight at once. */
+async function runQueue<T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  const queue = [...items];
+  const runWorker = async () => {
+    for (;;) {
+      const item = queue.shift();
+      if (!item) break;
+      await worker(item);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, Math.max(1, items.length)) }, () => runWorker()),
+  );
+}
 
 /** Short, readable tile label derived from a background description. */
 function deriveBgName(description: string, index: number): string {
@@ -542,33 +569,9 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
     setPhase("generating");
 
     // ── Batch generation (props + bgs in parallel) ────────────────────────────
-    const propQueue = [...seededProps];
-    const bgQueue = [...seededBgs];
-
-    const propWorker = async () => {
-      for (;;) {
-        const item = propQueue.shift();
-        if (!item) break;
-        await generatePropItem(projectId, item);
-      }
-    };
-    const bgWorker = async () => {
-      for (;;) {
-        const item = bgQueue.shift();
-        if (!item) break;
-        await generateBgItem(projectId, item);
-      }
-    };
-
     await Promise.all([
-      ...Array.from(
-        { length: Math.min(PROP_CONCURRENCY, Math.max(1, seededProps.length)) },
-        () => propWorker(),
-      ),
-      ...Array.from(
-        { length: Math.min(BG_CONCURRENCY, Math.max(1, seededBgs.length)) },
-        () => bgWorker(),
-      ),
+      runQueue(seededProps, PROP_CONCURRENCY, (item) => generatePropItem(projectId, item)),
+      runQueue(seededBgs, BG_CONCURRENCY, (item) => generateBgItem(projectId, item)),
     ]);
 
     runningRef.current = false;
@@ -578,6 +581,47 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
     currentProject,
     storyboardGenerator.scenes,
     customApiKey,
+    generatePropItem,
+    generateBgItem,
+  ]);
+
+  const resumeGeneration = useCallback(async () => {
+    if (runningRef.current) return;
+    const projectId = currentProjectId;
+    if (!projectId) {
+      setError("No project selected.");
+      setPhase("error");
+      return;
+    }
+    if (storyboardGenerator.scenes.length === 0) {
+      setError("Generate the storyboard first.");
+      setPhase("error");
+      return;
+    }
+
+    const pendingProps = propItems.filter((it) => it.status !== "completed");
+    const pendingBgs = bgItems.filter((it) => it.status !== "completed");
+    if (pendingProps.length === 0 && pendingBgs.length === 0) {
+      setPhase("done");
+      return;
+    }
+
+    runningRef.current = true;
+    setError(null);
+    setPhase("generating");
+
+    await Promise.all([
+      runQueue(pendingProps, PROP_CONCURRENCY, (item) => generatePropItem(projectId, item)),
+      runQueue(pendingBgs, BG_CONCURRENCY, (item) => generateBgItem(projectId, item)),
+    ]);
+
+    runningRef.current = false;
+    setPhase("done");
+  }, [
+    currentProjectId,
+    storyboardGenerator.scenes.length,
+    propItems,
+    bgItems,
     generatePropItem,
     generateBgItem,
   ]);
@@ -610,6 +654,7 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
     bgItems,
     hydrating,
     run,
+    resumeGeneration,
     regenerateProp,
     regenerateBg,
     reset,
