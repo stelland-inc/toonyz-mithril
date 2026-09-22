@@ -600,23 +600,6 @@ export default function PropListView({
     });
   }, [sortedProps, genre, styleKeyword]);
 
-  // DEBUG: trace what each character prop's stored prompt looks like after load/sync
-  useEffect(() => {
-    sortedProps
-      .filter((p) => p.category === "character")
-      .forEach((p) => {
-        console.log("[SHEETDBG] seed", {
-          propId: p.id,
-          name: p.name,
-          isVariant: p.isVariant,
-          masterCharacterId: p.masterCharacterId || "(none)",
-          storedPromptHead: (p.designSheetPrompt ?? "(none)").slice(0, 120),
-          storedIsIdentity: isIdentitySheetPrompt(p.designSheetPrompt),
-          boxPromptHead: (editablePrompts[p.id] ?? "(undefined)").slice(0, 120),
-        });
-      });
-  }, [sortedProps, editablePrompts]);
-
   // Track which prop is currently generating
   const [activeLoadingId, setActiveLoadingId] = useState<string | null>(null);
 

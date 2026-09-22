@@ -286,12 +286,11 @@ export default function PropDesigner() {
   // Derive flat props array from all sessions (for context persistence compatibility)
   const allProps = useMemo(() => sessions.flatMap(s => s.props), [sessions]);
 
-  // This stage is item/prop-only in the UI — characters have their own
-  // dedicated stage (CharacterSheetGenerator). PropDesigner still detects and
-  // stores "character" category props internally (variant base-character
-  // matching, series Character Master linking), so only the rendered list is
-  // filtered here rather than allProps itself.
-  const visibleProps = useMemo(() => allProps.filter(p => p.category === "object"), [allProps]);
+  // Both categories render here. CharacterSheetGenerator is a tool-visibility
+  // stage nobody walks through, so PropDesigner is the only place a detected
+  // character is ever seen — filtering the list to objects made the character
+  // detect pass silently produce nothing on screen.
+  const visibleProps = allProps;
 
   // Compute suggested mannequin template paths per session and prop
   const suggestedStartingImages = useMemo(() => {
