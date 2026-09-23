@@ -8,6 +8,9 @@ import { recordPromptProvenance } from "../services/firestore/promptProvenance";
 import { getMetadata } from "../services/firestore/metadata";
 import { uploadThumbnailImage } from "../services/s3/images";
 import { scoreCandidates, type ThumbnailClip } from "./utils/thumbnailScoring";
+import { Button } from "@/components/shadcnUI/Button";
+import { Card } from "@/components/shadcnUI/Card";
+import { Textarea } from "@/components/shadcnUI/Textarea";
 
 interface ThumbnailOption {
   base64: string;
@@ -185,7 +188,7 @@ export default function ThumbnailCreator({
   ];
 
   return (
-    <div className="mt-8 border border-gray-200 dark:border-gray-700 rounded-xl p-6 bg-white dark:bg-gray-900">
+    <Card className="mt-8 border-gray-200 dark:border-gray-700 rounded-xl p-6 bg-white dark:bg-gray-900">
       <div className="flex items-center gap-2 mb-4 flex-wrap">
         <ImageIcon className="w-5 h-5 text-blue-500" />
         <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Thumbnail</h3>
@@ -197,17 +200,18 @@ export default function ThumbnailCreator({
         {!aspectRatioProp && (
           <div className="ml-auto flex items-center gap-1 rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden text-xs">
             {(["16:9", "9:16"] as const).map((r) => (
-              <button
+              <Button
                 key={r}
+                variant="ghost"
                 onClick={() => setInternalAspectRatio(r)}
-                className={`px-3 py-1.5 transition-colors ${
+                className={`h-auto px-3 py-1.5 rounded-none ${
                   internalAspectRatio === r
-                    ? "bg-blue-500 text-white"
+                    ? "bg-blue-500 text-white hover:bg-blue-500"
                     : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700"
                 }`}
               >
                 {r}
-              </button>
+              </Button>
             ))}
           </div>
         )}
@@ -226,10 +230,10 @@ export default function ThumbnailCreator({
       )}
 
       {/* Auto-generate button */}
-      <button
+      <Button
         onClick={handleGenerateAuto}
         disabled={autoLoading.some(Boolean)}
-        className="flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-500 hover:bg-blue-600 disabled:opacity-50 text-white text-sm font-medium transition-colors mb-5"
+        className="h-auto gap-2 px-4 py-2 rounded-lg bg-blue-500 hover:bg-blue-600 disabled:opacity-50 text-sm font-medium mb-5"
       >
         {autoLoading.some(Boolean) ? (
           <RefreshCw className="w-4 h-4 animate-spin" />
@@ -237,7 +241,7 @@ export default function ThumbnailCreator({
           <Sparkles className="w-4 h-4" />
         )}
         {hasGeneratedAuto ? "Regenerate Thumbnails" : "Generate Thumbnails"}
-      </button>
+      </Button>
 
       {/* Options grid */}
       {(hasGeneratedAuto || customOptions.length > 0) && (
@@ -245,14 +249,15 @@ export default function ThumbnailCreator({
           {allOptions.map(({ option, isLoading, group }, idx) => {
             const isSelected = option && selectedBase64 === option.base64;
             return (
-              <button
+              <Button
                 key={`${group}-${idx}`}
+                variant="ghost"
                 onClick={() => option && setSelectedBase64(option.base64)}
                 disabled={isLoading || !option}
-                className={`relative rounded-lg overflow-hidden border-2 transition-all aspect-video ${
+                className={`h-auto p-0 relative rounded-lg overflow-hidden border-2 aspect-video ${
                   isSelected
-                    ? "border-blue-500 ring-2 ring-blue-400"
-                    : "border-gray-200 dark:border-gray-700 hover:border-blue-300"
+                    ? "border-blue-500 ring-2 ring-blue-400 hover:bg-transparent"
+                    : "border-gray-200 dark:border-gray-700 hover:border-blue-300 hover:bg-transparent"
                 } ${isLoading || !option ? "cursor-not-allowed" : "cursor-pointer"}`}
               >
                 {isLoading && (
@@ -282,7 +287,7 @@ export default function ThumbnailCreator({
                     Failed
                   </div>
                 )}
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -294,7 +299,7 @@ export default function ThumbnailCreator({
           Not satisfied? Describe what you want:
         </p>
         <div className="flex gap-2">
-          <textarea
+          <Textarea
             value={customPrompt}
             onChange={(e) => setCustomPrompt(e.target.value)}
             onKeyDown={(e) => {
@@ -302,12 +307,12 @@ export default function ThumbnailCreator({
             }}
             placeholder='e.g. "Close-up of the main character looking shocked, dramatic lighting"'
             rows={2}
-            className="flex-1 resize-none rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm text-gray-900 dark:text-gray-100 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="flex-1 resize-none rounded-lg border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 !text-sm text-gray-900 dark:text-gray-100 px-3 py-2 focus-visible:ring-blue-500"
           />
-          <button
+          <Button
             onClick={handleGenerateCustom}
             disabled={isGeneratingCustom || !customPrompt.trim()}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-50 text-gray-800 dark:text-gray-200 text-sm font-medium transition-colors self-end"
+            className="h-auto gap-1.5 px-3 py-2 rounded-lg bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-50 text-gray-800 dark:text-gray-200 text-sm font-medium self-end"
           >
             {isGeneratingCustom ? (
               <RefreshCw className="w-4 h-4 animate-spin" />
@@ -315,7 +320,7 @@ export default function ThumbnailCreator({
               <Sparkles className="w-4 h-4" />
             )}
             Generate
-          </button>
+          </Button>
         </div>
         <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">Tip: Ctrl+Enter to generate</p>
       </div>
@@ -323,10 +328,10 @@ export default function ThumbnailCreator({
       {/* Action buttons */}
       {selectedBase64 && (
         <div className="flex gap-2 pt-3 border-t border-gray-100 dark:border-gray-800">
-          <button
+          <Button
             onClick={handleSave}
             disabled={isSaving}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-500 hover:bg-blue-600 disabled:opacity-50 text-white text-sm font-medium transition-colors"
+            className="h-auto gap-1.5 px-4 py-2 rounded-lg bg-blue-500 hover:bg-blue-600 disabled:opacity-50 text-sm font-medium"
           >
             {isSaving ? (
               <RefreshCw className="w-4 h-4 animate-spin" />
@@ -334,19 +339,19 @@ export default function ThumbnailCreator({
               <Save className="w-4 h-4" />
             )}
             Save Thumbnail
-          </button>
-          <button
+          </Button>
+          <Button
             onClick={() => {
               const selected = allOptions.find((o) => o.option?.base64 === selectedBase64);
               if (selected?.option) handleDownload(selected.option.base64, selected.option.label);
             }}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-200 text-sm font-medium transition-colors"
+            className="h-auto gap-1.5 px-4 py-2 rounded-lg bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-200 text-sm font-medium"
           >
             <Download className="w-4 h-4" />
             Download
-          </button>
+          </Button>
         </div>
       )}
-    </div>
+    </Card>
   );
 }

@@ -19,6 +19,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import { Sparkles, StopCircle, Save, Trash2, Download } from "lucide-react";
+import { Button } from "@/components/shadcnUI/Button";
 import ClipCard from "./ClipCard";
 import ProviderSelector from "./ProviderSelector";
 import { getProviderConstraints, getDefaultProviderId, isValidProviderId } from "./providers";
@@ -993,22 +994,22 @@ export default function VideoGeneratorOrchestrator() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           {isGeneratingAll ? (
-            <button
+            <Button
               onClick={handleStop}
-              className="flex items-center gap-2 px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg transition-colors"
+              className="h-auto gap-2 px-4 py-2 bg-red-600 hover:bg-red-700 rounded-lg"
             >
               <StopCircle size={18} />
               <span>{phrase(dictionary, "sora_stop", language)}</span>
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button
               onClick={handleGenerateAll}
               disabled={completedCount === totalCount}
-              className="flex items-center gap-2 px-4 py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="h-auto gap-2 px-4 py-2 bg-[#619CD1] hover:bg-[#4A84BA] rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Sparkles size={18} />
               <span>{phrase(dictionary, "sora_generate_all", language)}</span>
-            </button>
+            </Button>
           )}
 
           <span className="text-sm text-gray-500 dark:text-gray-400">
@@ -1018,14 +1019,14 @@ export default function VideoGeneratorOrchestrator() {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
+          <Button
             onClick={handleSave}
             disabled={isSaving || isSaved}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium transition-colors text-sm ${
+            className={`h-auto gap-2 px-3 py-1.5 rounded-lg text-sm ${
               isSaved
-                ? "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400"
+                ? "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 hover:bg-green-100"
                 : isSaving
-                  ? "bg-[#619CD1]/70 text-white cursor-wait"
+                  ? "bg-[#619CD1]/70 text-white cursor-wait hover:bg-[#619CD1]/70"
                   : "bg-[#619CD1] hover:bg-[#4A84BA] text-white"
             }`}
           >
@@ -1041,13 +1042,13 @@ export default function VideoGeneratorOrchestrator() {
                   ? phrase(dictionary, "sora_saved", language)
                   : phrase(dictionary, "sora_save", language)}
             </span>
-          </button>
+          </Button>
 
           {completedCount > 0 && (
-            <button
+            <Button
               onClick={handleDownloadAll}
               disabled={isDownloadingZip}
-              className="flex items-center gap-2 px-3 py-1.5 bg-gray-600 hover:bg-gray-700 text-white font-medium rounded-lg transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+              className="h-auto gap-2 px-3 py-1.5 bg-gray-600 hover:bg-gray-700 rounded-lg text-sm disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isDownloadingZip ? (
                 <>
@@ -1062,13 +1063,13 @@ export default function VideoGeneratorOrchestrator() {
                   <span>{phrase(dictionary, "sora_download_all", language)}</span>
                 </>
               )}
-            </button>
+            </Button>
           )}
 
-          <button
+          <Button
             onClick={handleClear}
             disabled={isGeneratingAll || isClearing}
-            className="flex items-center gap-2 px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg transition-colors text-sm disabled:opacity-50"
+            className="h-auto gap-2 px-3 py-1.5 bg-red-600 hover:bg-red-700 rounded-lg text-sm disabled:opacity-50"
           >
             {isClearing ? (
               <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
@@ -1078,7 +1079,7 @@ export default function VideoGeneratorOrchestrator() {
                 <span>{phrase(dictionary, "storysplitter_clear", language)}</span>
               </>
             )}
-          </button>
+          </Button>
         </div>
       </div>
 
