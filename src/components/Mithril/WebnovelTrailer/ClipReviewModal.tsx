@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { useMemo, useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { WebnovelTrailerFrame } from "./types";
+import { Dialog, DialogContent, DialogTitle } from "@/components/shadcnUI/Dialog";
+import { Button } from "@/components/shadcnUI/Button";
 
 type VariantKey = 'A' | 'B' | 'C' | 'D';
 /** 'selected' follows each clip's own selectedVariant; A-D pin every clip to one variant. */
@@ -47,25 +47,14 @@ export default function ClipReviewModal({ frames, aspectRatio, onClose }: ClipRe
   );
   const missingCount = images.filter((url) => !url).length;
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
-  // Body scroll lock while the overlay is up.
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = previous; };
-  }, []);
-
-  if (typeof document === "undefined") return null;
-
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex flex-col bg-black/90 backdrop-blur-sm">
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        showCloseButton
+        closeOnOutsideClick
+        className="left-0 top-0 max-w-none w-screen h-screen translate-x-0 translate-y-0 p-0 gap-0 flex flex-col bg-black/90 backdrop-blur-sm border-none rounded-none"
+      >
+      <DialogTitle className="sr-only">{t("trailer_review_title")}</DialogTitle>
       {/* Header */}
       <div className="relative flex items-center justify-between gap-3 flex-wrap pl-6 pr-14 py-4 border-b border-white/10">
         <div className="flex items-baseline gap-3">
@@ -81,31 +70,25 @@ export default function ClipReviewModal({ frames, aspectRatio, onClose }: ClipRe
         <div className="flex items-center gap-2 flex-wrap">
           {/* Variant selector */}
           <div className="bg-slate-900 rounded-lg p-1 flex text-xs font-bold">
-            <button
+            <Button
+              variant="ghost"
               onClick={() => setVariant('selected')}
-              className={`px-3 py-1 rounded ${variant === 'selected' ? 'bg-slate-600 text-white' : 'text-slate-400 hover:text-white'}`}
+              className={`h-auto px-3 py-1 rounded ${variant === 'selected' ? 'bg-slate-600 text-white hover:bg-slate-600' : 'text-slate-400 hover:text-white hover:bg-transparent'}`}
             >
               {t("trailer_review_variant_selected")}
-            </button>
+            </Button>
             {VARIANT_KEYS.map((v) => (
-              <button
+              <Button
                 key={v}
+                variant="ghost"
                 onClick={() => setVariant(v)}
-                className={`px-3 py-1 rounded ${variant === v ? 'bg-slate-600 text-white' : 'text-slate-400 hover:text-white'}`}
+                className={`h-auto px-3 py-1 rounded ${variant === v ? 'bg-slate-600 text-white hover:bg-slate-600' : 'text-slate-400 hover:text-white hover:bg-transparent'}`}
               >
                 {v}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
-
-        <button
-          onClick={onClose}
-          aria-label={t("trailer_review_close")}
-          className="absolute top-3 right-4 p-2 rounded-lg text-white/70 hover:text-white hover:bg-white/10 transition-colors"
-        >
-          <X className="h-5 w-5" />
-        </button>
       </div>
 
       {/* Body */}
@@ -143,7 +126,7 @@ export default function ClipReviewModal({ frames, aspectRatio, onClose }: ClipRe
           })}
         </div>
       </div>
-    </div>,
-    document.body,
+      </DialogContent>
+    </Dialog>
   );
 }

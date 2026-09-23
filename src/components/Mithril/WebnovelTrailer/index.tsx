@@ -63,6 +63,16 @@ import { getStoryAdaptations } from "../services/firestore/storyAdaptation";
 import type { AdaptedScene } from "../services/firestore/types";
 import { isMockPipelineEnabled } from "../Studio/mockPipeline";
 import { MOCK_CLIPS } from "../VideoTimeline/mockClips";
+import { Button } from "@/components/shadcnUI/Button";
+import { Card } from "@/components/shadcnUI/Card";
+import { Textarea } from "@/components/shadcnUI/Textarea";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/shadcnUI/DropdownMenu";
+import { Dialog, DialogContent, DialogTitle } from "@/components/shadcnUI/Dialog";
 
 // ============================================================
 // Loader
@@ -267,26 +277,6 @@ export function TrailerClipCard({
   const [isPromptDirty, setIsPromptDirty] = useState(false);
   const [isPromptEditing, setIsPromptEditing] = useState(false);
   const [uploadingVariant, setUploadingVariant] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
-  // #598: regenerate is a dropdown once a video exists — full regeneration rebuilds
-  // the clip from the prompt, partial opens the video inpaint editor for a region.
-  const [isRegenMenuOpen, setIsRegenMenuOpen] = useState(false);
-  const regenMenuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!isRegenMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (!regenMenuRef.current?.contains(e.target as Node)) setIsRegenMenuOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsRegenMenuOpen(false);
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [isRegenMenuOpen]);
 
   const effectiveProvider = frame.videoApi || globalProvider;
   const selectedVariant = frame.selectedVariant ?? 'A';
@@ -413,7 +403,7 @@ export function TrailerClipCard({
   const addableDirectingVariants = directingVariantDefs.filter((v) => !getVariantMeta(v).hasContent);
 
   return (
-    <div className="bg-gray-900 rounded-lg border border-gray-700 overflow-hidden flex flex-col shadow-md hover:shadow-xl transition-all duration-300">
+    <Card className="bg-gray-900 rounded-lg border-gray-700 overflow-hidden flex flex-col p-0 gap-0 shadow-md hover:shadow-xl transition-all duration-300">
       {/* Header — scene number + hook type on the left, API / duration / delete on the right (#598) */}
       <div className="bg-gray-950 px-4 py-2 border-b border-gray-800 flex justify-between items-center gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -446,16 +436,18 @@ export function TrailerClipCard({
               <option value="10">10s</option>
             </select>
           </div>
-          <button
+          <Button
+            size="icon"
+            variant="ghost"
             onClick={() => requestDelete(
               () => onDelete(frame.id),
               { title: `${t("trailer_confirm_delete_clip_prefix")}${frame.frameNumber}${t("trailer_confirm_delete_clip_suffix")}` }
             )}
-            className="p-1 text-red-500/80 hover:text-red-400 transition-colors"
+            className="h-auto w-auto p-1 text-red-500/80 hover:text-red-400 hover:bg-transparent transition-colors"
             title={t("trailer_delete_clip")}
           >
             <Trash2 className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -489,7 +481,7 @@ export function TrailerClipCard({
           ) : isError ? (
             <div className="text-center px-2">
               <p className="text-red-400 text-xs">{(frame as unknown as Record<string, string>)[`error${selectedVariant}`] || t("trailer_failed")}</p>
-              <button onClick={() => onRegenerate(frame.id, selectedVariant)} className="mt-1 text-xs underline text-gray-400 hover:text-white">{t("trailer_retry")}</button>
+              <Button variant="ghost" onClick={() => onRegenerate(frame.id, selectedVariant)} className="h-auto p-0 mt-1 text-xs underline text-gray-400 hover:text-white hover:bg-transparent">{t("trailer_retry")}</Button>
             </div>
           ) : (
             <div className="text-center opacity-30">
@@ -640,7 +632,7 @@ export function TrailerClipCard({
                       isSelected ? 'border-blue-500 bg-blue-500/10 text-blue-300' : 'border-gray-700 bg-gray-800 text-gray-400'
                     }`}
                   >
-                    <button type="button" onClick={() => onSelectVariant(frame.id, v.key)} className="flex items-center gap-1">
+                    <Button type="button" variant="ghost" onClick={() => onSelectVariant(frame.id, v.key)} className="h-auto p-0 gap-1 hover:bg-transparent">
                       {meta.isGenerating ? (
                         <span className="w-2 h-2 rounded-full border border-[#619CD1] border-t-transparent animate-spin shrink-0" />
                       ) : meta.isDone ? (
@@ -649,9 +641,10 @@ export function TrailerClipCard({
                         <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
                       ) : null}
                       {label}
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
+                      variant="ghost"
                       onClick={(e) => {
                         e.stopPropagation();
                         requestDelete(
@@ -659,13 +652,13 @@ export function TrailerClipCard({
                           { title: `${t("trailer_confirm_delete_image_prefix")}${label}${t("trailer_confirm_delete_image_suffix")}` }
                         );
                       }}
-                      className="hover:text-red-400 transition-colors"
+                      className="h-auto p-0 hover:text-red-400 hover:bg-transparent transition-colors"
                       title={t("trailer_remove_image")}
                     >
                       <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                       </svg>
-                    </button>
+                    </Button>
                   </span>
                 );
               })}
@@ -690,19 +683,20 @@ export function TrailerClipCard({
               )}
 
               {(frame.dialogue || frame.sfx || frame.story) && (
-                <button
+                <Button
+                  variant="ghost"
                   onClick={() => setShowContext((v) => !v)}
-                  className="text-[10px] text-gray-500 hover:text-gray-300 transition-colors flex-shrink-0"
+                  className="h-auto p-0 text-[10px] text-gray-500 hover:text-gray-300 hover:bg-transparent transition-colors flex-shrink-0"
                 >
                   {showContext ? t("trailer_hide_context") : t("trailer_context")}
-                </button>
+                </Button>
               )}
             </div>
           </div>
 
           <div ref={setPromptPanelNode} className="flex flex-col flex-1 min-h-0 p-3 bg-gray-950/60 border border-gray-800 rounded-lg">
-            <textarea
-              className="w-full flex-1 min-h-[120px] bg-gray-950 border border-gray-700 rounded p-2 text-xs text-gray-300 focus:outline-none focus:ring-1 focus:ring-[#619CD1] resize-vertical"
+            <Textarea
+              className="w-full flex-1 min-h-[120px] bg-gray-950 border-gray-700 rounded p-2 !text-xs text-gray-300 focus-visible:ring-1 focus-visible:ring-[#619CD1] resize-vertical"
               value={promptDraft ?? promptRendering.text}
               onFocus={beginPromptEdit}
               onBlur={endPromptEdit}
@@ -734,76 +728,67 @@ export function TrailerClipCard({
             {/* Generate / Stop / Regenerate — lives with the prompt it acts on */}
             <div className="mt-2">
               {isProcessing ? (
-                <button
+                <Button
                   onClick={() => onCancel(frame.id, selectedVariant)}
-                  className="w-full text-sm font-bold py-2 px-4 rounded-lg bg-red-700 hover:bg-red-600 text-white transition-colors"
+                  className="h-auto w-full text-sm font-bold py-2 px-4 rounded-lg bg-red-700 hover:bg-red-600 text-white transition-colors"
                 >
                   {t("sora_stop")}
-                </button>
+                </Button>
               ) : isDone ? (
-                <div className="relative" ref={regenMenuRef}>
-                  <button
-                    onClick={() => setIsRegenMenuOpen((open) => !open)}
-                    disabled={!canGenerate}
-                    aria-haspopup="menu"
-                    aria-expanded={isRegenMenuOpen}
-                    className={`w-full flex items-center justify-center gap-1 text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
-                      canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
-                    }`}
-                  >
-                    {t("imagegen_regenerate")} {selectedVariant}
-                    <ChevronDown className="w-3 h-3" />
-                  </button>
-
-                  {isRegenMenuOpen && (
-                    <div
-                      role="menu"
-                      className="absolute left-0 bottom-full mb-1 z-20 w-56 bg-gray-800 border border-gray-600 rounded-lg shadow-xl overflow-hidden"
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      disabled={!canGenerate}
+                      className={`h-auto w-full flex items-center justify-center gap-1 text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
+                        canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
+                      }`}
                     >
-                      <button
-                        role="menuitem"
-                        onClick={() => { setIsRegenMenuOpen(false); onRegenerate(frame.id, selectedVariant); }}
-                        className="w-full px-3 py-2 text-left text-[11px] font-bold text-gray-200 hover:bg-gray-700 transition-colors"
-                      >
-                        {t("imagegen_regenerate_full")}
-                        <span className="block text-[9px] font-normal text-gray-500">
-                          {t("trailer_regenerate_full_hint")}
-                        </span>
-                      </button>
-                      <button
-                        role="menuitem"
-                        onClick={() => { setIsRegenMenuOpen(false); onEdit(frame.id, selectedVariant, selectedVideoUrl!); }}
-                        className="w-full px-3 py-2 text-left text-[11px] font-bold text-blue-300 hover:bg-gray-700 transition-colors border-t border-gray-700"
-                      >
-                        {t("imagegen_regenerate_partial")}
-                        <span className="block text-[9px] font-normal text-gray-500">
-                          {t("imagegen_regenerate_partial_hint")}
-                        </span>
-                      </button>
-                    </div>
-                  )}
-                </div>
+                      {t("imagegen_regenerate")} {selectedVariant}
+                      <ChevronDown className="w-3 h-3" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent className="w-56 bg-gray-800 border-gray-600">
+                    <DropdownMenuItem
+                      onClick={() => onRegenerate(frame.id, selectedVariant)}
+                      className="flex-col items-start gap-0 text-[11px] font-bold text-gray-200 focus:bg-gray-700 focus:text-gray-200"
+                    >
+                      {t("imagegen_regenerate_full")}
+                      <span className="block text-[9px] font-normal text-gray-500">
+                        {t("trailer_regenerate_full_hint")}
+                      </span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => onEdit(frame.id, selectedVariant, selectedVideoUrl!)}
+                      className="flex-col items-start gap-0 text-[11px] font-bold text-blue-300 border-t border-gray-700 focus:bg-gray-700 focus:text-blue-300"
+                    >
+                      {t("imagegen_regenerate_partial")}
+                      <span className="block text-[9px] font-normal text-gray-500">
+                        {t("imagegen_regenerate_partial_hint")}
+                      </span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               ) : (
-                <button
+                <Button
                   onClick={() => onGenerate(frame.id, selectedVariant)}
                   disabled={!canGenerate}
-                  className={`w-full text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
+                  className={`h-auto w-full text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
                     canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
                   }`}
                 >
                   {`${t("sora_clip_generate")} ${selectedVariant}`}
-                </button>
+                </Button>
               )}
-              <button
+              <Button
                 onClick={() => onGenerateAllVariants(frame.id)}
                 disabled={!promptValue.trim() || isProcessing || !!isPromptTranslating}
                 title={t("trailer_generate_all_variants")}
-                className={`mt-1.5 w-full text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
+                className={`h-auto mt-1.5 w-full text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
                   promptValue.trim() && !isProcessing && !isPromptTranslating ? 'bg-gray-700 hover:bg-gray-600 text-white' : 'bg-gray-800 text-gray-600 cursor-not-allowed'
                 }`}
               >
                 {t("trailer_all")}
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -827,7 +812,7 @@ export function TrailerClipCard({
         </div>
 
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -922,9 +907,6 @@ export default function WebnovelTrailer() {
   const [isGeneratingAll, setIsGeneratingAll] = useState(false);
   const [translatingFrameIds, setTranslatingFrameIds] = useState<Set<string>>(new Set());
   const [isSaving, setIsSaving] = useState(false);
-  // Save + ZIP download merged into one dropdown (#toolbar cleanup).
-  const [isSaveMenuOpen, setIsSaveMenuOpen] = useState(false);
-  const saveMenuRef = useRef<HTMLDivElement>(null);
 
   const shouldStopRef             = useRef(false);
   const isMountedRef              = useRef(true);
@@ -3229,21 +3211,6 @@ export default function WebnovelTrailer() {
     }
   }, [filteredFrames, toast, t]);
 
-  useEffect(() => {
-    if (!isSaveMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (!saveMenuRef.current?.contains(e.target as Node)) setIsSaveMenuOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsSaveMenuOpen(false);
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [isSaveMenuOpen]);
 
   // ── Project export/import ───────────────────────────────
   const handleExportProject = useCallback(() => {
@@ -3379,17 +3346,18 @@ export default function WebnovelTrailer() {
       {/* #598: sidebar toggle — the asset panel floats over the grid. When open the
           panel spans left-0..left-72 on lg, so the toggle rides its right edge
           instead of sitting on top of the panel's content. */}
-      <button
+      <Button
         type="button"
+        variant="ghost"
         onClick={() => setIsSidebarOpen((open) => !open)}
         aria-expanded={isSidebarOpen}
         aria-label={isSidebarOpen ? t("trailer_close_asset_panel") : t("trailer_open_asset_panel")}
-        className={`absolute top-2 left-0 z-40 flex items-center justify-center w-6 h-10 rounded-r-lg bg-slate-800 border border-l-0 border-slate-600 text-slate-300 hover:bg-slate-700 transition-all ${
+        className={`h-auto w-auto p-0 absolute top-2 left-0 z-40 flex items-center justify-center w-6 h-10 rounded-r-lg bg-slate-800 border border-l-0 border-slate-600 text-slate-300 hover:bg-slate-700 transition-all ${
           isSidebarOpen ? "lg:left-72" : ""
         }`}
       >
         {isSidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-      </button>
+      </Button>
 
       <AssetSidebar partIndex={selectedPartIndex} isOpen={isSidebarOpen}>
         {/* Settings the mockup keeps out of the toolbar (#598) */}
@@ -3420,27 +3388,29 @@ export default function WebnovelTrailer() {
             <div>
               <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">{t("trailer_visual_style_pack")}</label>
               <div className="grid grid-cols-3 gap-1.5">
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   onClick={() => setSelectedVisualStyleId(undefined)}
-                  className={`flex flex-col items-center justify-center h-14 rounded-lg border text-[9px] font-bold uppercase transition-colors ${
+                  className={`h-auto flex flex-col items-center justify-center h-14 rounded-lg border text-[9px] font-bold uppercase transition-colors ${
                     !selectedVisualStyleId
-                      ? "border-purple-400 bg-purple-500/10 text-purple-300"
-                      : "border-slate-700 bg-slate-900 text-slate-500 hover:border-slate-600"
+                      ? "border-purple-400 bg-purple-500/10 text-purple-300 hover:bg-purple-500/10"
+                      : "border-slate-700 bg-slate-900 text-slate-500 hover:border-slate-600 hover:bg-slate-900"
                   }`}
                 >
                   {t("trailer_style_none")}
-                </button>
+                </Button>
                 {visualStylePackOptions.map((id) => {
                   const style = GUIDED_STYLES[id];
                   const selected = selectedVisualStyleId === id;
                   return (
-                    <button
+                    <Button
                       key={id}
                       type="button"
+                      variant="ghost"
                       onClick={() => setSelectedVisualStyleId(id)}
                       title={style.description}
-                      className={`relative h-14 rounded-lg overflow-hidden border transition-colors ${
+                      className={`h-auto p-0 relative h-14 rounded-lg overflow-hidden border transition-colors ${
                         selected ? "border-purple-400 ring-1 ring-purple-400" : "border-slate-700 hover:border-slate-600"
                       }`}
                     >
@@ -3448,7 +3418,7 @@ export default function WebnovelTrailer() {
                       <span className="absolute bottom-0 left-0 right-0 px-1 py-0.5 text-[8px] font-bold text-white text-center bg-black/60">
                         {style.label}
                       </span>
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
@@ -3459,15 +3429,16 @@ export default function WebnovelTrailer() {
             <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">{t("trailer_aspect_ratio")}</label>
             <div className="bg-slate-900 rounded-lg p-1 flex text-xs font-bold">
               {ASPECT_RATIOS.map((ar) => (
-                <button
+                <Button
                   key={ar.value}
+                  variant="ghost"
                   onClick={() => setAspectRatio(ar.value as AspectRatio)}
-                  className={`flex-1 px-2 py-1 rounded ${
-                    aspectRatio === ar.value ? 'bg-slate-600 text-white' : 'text-slate-400 hover:text-white'
+                  className={`h-auto flex-1 px-2 py-1 rounded ${
+                    aspectRatio === ar.value ? 'bg-slate-600 text-white hover:bg-slate-600' : 'text-slate-400 hover:text-white hover:bg-transparent'
                   }`}
                 >
                   {ar.value}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -3478,17 +3449,18 @@ export default function WebnovelTrailer() {
             </label>
             <div className="bg-slate-900 rounded-lg p-1 flex text-xs font-bold">
               {LANGUAGE_OPTIONS.map((option) => (
-                <button
+                <Button
                   key={option.value}
+                  variant="ghost"
                   onClick={() => handleDialogueLanguageChange(option.value)}
-                  className={`flex-1 px-2 py-1 rounded ${
+                  className={`h-auto flex-1 px-2 py-1 rounded ${
                     dialogueLanguage === option.value
-                      ? 'bg-slate-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-slate-600 text-white hover:bg-slate-600'
+                      : 'text-slate-400 hover:text-white hover:bg-transparent'
                   }`}
                 >
                   {option.label}
-                </button>
+                </Button>
               ))}
             </div>
             <p className="text-[9px] text-slate-500 mt-1 leading-snug">
@@ -3496,26 +3468,27 @@ export default function WebnovelTrailer() {
             </p>
           </div>
 
-          <button
+          <Button
             onClick={handleExportProject}
             disabled={frames.length === 0}
-            className="w-full flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-bold bg-slate-700 hover:bg-slate-600 text-white transition-colors disabled:opacity-40"
+            className="h-auto w-full flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-bold bg-slate-700 hover:bg-slate-600 text-white transition-colors disabled:opacity-40"
           >
             <FileDown className="h-3.5 w-3.5" />
             {t("trailer_export")}
-          </button>
+          </Button>
         </div>
 
         {/* Bulk variant image upload + CSV append */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-emerald-500/30">
-          <button
+          <Button
+            variant="ghost"
             onClick={() => setShowImageUploader((v) => !v)}
             aria-expanded={showImageUploader}
-            className="w-full flex justify-between items-center text-[10px] font-black text-emerald-400 uppercase"
+            className="h-auto w-full justify-between p-0 text-[10px] font-black text-emerald-400 uppercase hover:bg-transparent"
           >
             <span>{t("trailer_import_images_csv")}</span>
             <ChevronDown className={`w-4 h-4 transition-transform ${showImageUploader ? 'rotate-180' : ''}`} />
-          </button>
+          </Button>
 
           {showImageUploader && (
             <div className="mt-3 space-y-3">
@@ -3561,17 +3534,18 @@ export default function WebnovelTrailer() {
       {availablePartIndices.length > 1 && (
         <div className="mb-4 p-1 rounded-lg flex gap-1 flex-wrap">
           {availablePartIndices.map((partIdx) => (
-            <button
+            <Button
               key={partIdx}
+              variant="ghost"
               onClick={() => setSelectedPartIndex(partIdx)}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+              className={`h-auto px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
                 selectedPartIndex === partIdx
                   ? "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
-                  : "text-gray-400 hover:text-[#E8E8E8]"
+                  : "text-gray-400 hover:text-[#E8E8E8] hover:bg-transparent"
               }`}
             >
               {t("trailer_part")} {partIdx + 1}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -3782,18 +3756,19 @@ export default function WebnovelTrailer() {
               </div>
 
               <div className="flex justify-between pt-6">
-                <button
+                <Button
+                  variant="ghost"
                   onClick={() => setCsvStep(1)}
-                  className="text-gray-400 hover:text-white text-sm underline"
+                  className="h-auto p-0 text-gray-400 hover:text-white hover:bg-transparent text-sm underline"
                 >
                   ← {t("trailer_back")}
-                </button>
-                <button
+                </Button>
+                <Button
                   onClick={handleConfirmMapping}
-                  className="bg-[#619CD1] hover:bg-[#4A84BA] text-white font-bold py-2 px-6 rounded-lg shadow-lg transform transition hover:-translate-y-0.5"
+                  className="h-auto bg-[#619CD1] hover:bg-[#4A84BA] text-white font-bold py-2 px-6 rounded-lg shadow-lg transform transition hover:-translate-y-0.5"
                 >
                   {t("trailer_create_storyboard")}
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -3812,103 +3787,94 @@ export default function WebnovelTrailer() {
             </h2>
 
             <div className="flex items-center gap-2 flex-wrap justify-end">
-              <button
+              <Button
                 onClick={handleAddFrame}
                 disabled={!currentProjectId}
-                className="flex items-center gap-1 py-2 px-4 rounded-lg text-sm font-medium bg-gray-800 hover:bg-gray-700 text-white transition-colors disabled:opacity-50"
+                className="h-auto flex items-center gap-1 py-2 px-4 rounded-lg text-sm font-medium bg-gray-800 hover:bg-gray-700 text-white transition-colors disabled:opacity-50"
                 title={t("trailer_add_clip_tooltip")}
               >
                 <Plus className="h-4 w-4" />
                 {t("trailer_add_clip")}
-              </button>
+              </Button>
 
-              <button
+              <Button
                 onClick={() => setIsReviewOpen(true)}
                 disabled={filteredFrames.length === 0}
-                className="flex items-center gap-1 py-2 px-4 rounded-lg text-sm font-medium bg-gray-800 hover:bg-gray-700 text-white transition-colors disabled:opacity-50"
+                className="h-auto flex items-center gap-1 py-2 px-4 rounded-lg text-sm font-medium bg-gray-800 hover:bg-gray-700 text-white transition-colors disabled:opacity-50"
                 title={t("trailer_review_tooltip")}
               >
                 <Eye className="h-4 w-4" />
                 {t("trailer_review")}
-              </button>
+              </Button>
 
               {isGeneratingAll ? (
-                <button
+                <Button
                   onClick={handleStop}
-                  className="flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-red-600 hover:bg-red-500 text-white transition-colors"
+                  className="h-auto flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-red-600 hover:bg-red-500 text-white transition-colors"
                 >
                   <StopCircle className="h-4 w-4" />
                   {t("sora_stop")}
-                </button>
+                </Button>
               ) : (
-                <button
+                <Button
                   onClick={handleGenerateAll}
                   disabled={imagesAssignedCount === 0}
-                  className="flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-[#619CD1] hover:bg-[#4A84BA] text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="h-auto flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-[#619CD1] hover:bg-[#4A84BA] text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <Sparkles className="h-4 w-4" />
                   {t("sora_generate_all")}
-                </button>
+                </Button>
               )}
 
-              <div className="relative" ref={saveMenuRef}>
-                <button
-                  onClick={() => setIsSaveMenuOpen((open) => !open)}
-                  disabled={isSaving || isDownloadingZip}
-                  aria-haspopup="menu"
-                  aria-expanded={isSaveMenuOpen}
-                  className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-50"
-                >
-                  {isSaving || isDownloadingZip ? (
-                    <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-900 rounded-full animate-spin" />
-                  ) : (
-                    <Save className="h-4 w-4" />
-                  )}
-                  {isSaving ? t("sora_saving") : t("sora_save")}
-                  <ChevronDown className="h-3.5 w-3.5" />
-                </button>
-
-                {isSaveMenuOpen && (
-                  <div
-                    role="menu"
-                    className="absolute right-0 top-full mt-1 z-20 w-48 bg-gray-800 border border-gray-600 rounded-lg shadow-xl overflow-hidden"
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    disabled={isSaving || isDownloadingZip}
+                    className="h-auto flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-50"
                   >
-                    <button
-                      role="menuitem"
-                      onClick={() => { setIsSaveMenuOpen(false); handleSave(); }}
-                      disabled={isSaving}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-left text-[13px] font-medium text-gray-200 hover:bg-gray-700 transition-colors disabled:opacity-50"
-                    >
-                      <Save className="h-3.5 w-3.5" />
-                      {isSaving ? t("sora_saving") : t("sora_save")}
-                    </button>
-                    <button
-                      role="menuitem"
-                      onClick={() => { setIsSaveMenuOpen(false); handleDownloadAll(); }}
-                      disabled={isDownloadingZip || completedCount === 0}
-                      title={t("trailer_download_zip_tooltip")}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-left text-[13px] font-medium text-gray-200 hover:bg-gray-700 transition-colors border-t border-gray-700 disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      {isDownloadingZip ? t("sora_saving") : "ZIP"}
-                    </button>
-                  </div>
-                )}
-              </div>
+                    {isSaving || isDownloadingZip ? (
+                      <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-900 rounded-full animate-spin" />
+                    ) : (
+                      <Save className="h-4 w-4" />
+                    )}
+                    {isSaving ? t("sora_saving") : t("sora_save")}
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="w-48 bg-gray-800 border-gray-600">
+                  <DropdownMenuItem
+                    onClick={handleSave}
+                    disabled={isSaving}
+                    className="gap-2 text-[13px] font-medium text-gray-200 focus:bg-gray-700 focus:text-gray-200"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {isSaving ? t("sora_saving") : t("sora_save")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={handleDownloadAll}
+                    disabled={isDownloadingZip || completedCount === 0}
+                    title={t("trailer_download_zip_tooltip")}
+                    className="gap-2 text-[13px] font-medium text-gray-200 border-t border-gray-700 focus:bg-gray-700 focus:text-gray-200"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {isDownloadingZip ? t("sora_saving") : "ZIP"}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
 
-              <button
+              <Button
                 onClick={handleOpenFinalPreview}
-                className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors"
+                className="h-auto flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors"
                 title={t("trailer_preview_final_tooltip")}
               >
                 <Play className="h-4 w-4" />
                 {t("trailer_preview_final")}
-              </button>
+              </Button>
 
-              <button
+              <Button
                 onClick={handleMergeFinalVideo}
                 disabled={isMergingFinal}
-                className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                className="h-auto flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 title={t("trailer_merge_final_tooltip")}
               >
                 {isMergingFinal ? (
@@ -3917,15 +3883,15 @@ export default function WebnovelTrailer() {
                   <Combine className="h-4 w-4" />
                 )}
                 {t("trailer_merge_final")}
-              </button>
+              </Button>
 
-              <button
+              <Button
                 onClick={handleClear}
-                className="flex items-center justify-center py-2 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white transition-colors"
+                className="h-auto flex items-center justify-center py-2 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white transition-colors"
                 title={t("trailer_clear_tooltip")}
               >
                 <Trash2 className="h-4 w-4" />
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -3950,15 +3916,22 @@ export default function WebnovelTrailer() {
 
           {/* ── Final video preview (UI-only sequential playback, see handleOpenFinalPreview) ── */}
           {isFinalPreviewOpen && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4">
+            <Dialog open onOpenChange={(open) => { if (!open) handleCloseFinalPreview(); }}>
+              <DialogContent
+                closeOnOutsideClick
+                className="max-w-xl w-full gap-0 border-none bg-transparent p-4 shadow-none"
+              >
+              <DialogTitle className="sr-only">{t("trailer_preview_final")}</DialogTitle>
               <div className="relative w-full max-w-xl">
-                <button
+                <Button
+                  variant="ghost"
+                  size="icon"
                   onClick={handleCloseFinalPreview}
-                  className="absolute -top-10 right-0 text-white/60 hover:text-white transition-colors"
+                  className="h-auto w-auto p-0 absolute -top-10 right-0 text-white/60 hover:text-white hover:bg-transparent transition-colors"
                   aria-label="Close"
                 >
                   <X className="h-6 w-6" />
-                </button>
+                </Button>
 
                 <div className="rounded-xl border border-white/10 bg-[#0a0a0a] overflow-hidden">
                   <div
@@ -4009,7 +3982,8 @@ export default function WebnovelTrailer() {
                   )}
                 </div>
               </div>
-            </div>
+              </DialogContent>
+            </Dialog>
           )}
 
           {/* Clip cards */}

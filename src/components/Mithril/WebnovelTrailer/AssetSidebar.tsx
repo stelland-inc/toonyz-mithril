@@ -9,6 +9,8 @@ import { BACKGROUND_ANGLES } from "../services/firestore/types";
 import type { BgSheetResultMetadata } from "../BgSheetGenerator/types";
 import type { CharacterAssetRef, BackgroundAssetRef } from "../ImageGenerator/types";
 import { getBackgroundSlotNumber } from "../shared/backgroundResolution";
+import { Button } from "@/components/shadcnUI/Button";
+import { Card } from "@/components/shadcnUI/Card";
 
 /**
  * #598: the video stage carries the same "Characters & Items" / "Backgrounds"
@@ -106,12 +108,13 @@ export default function AssetSidebar({ partIndex, isOpen, children }: AssetSideb
       {children}
 
       {/* Characters & Items */}
-      <div className="bg-slate-800/60 rounded-xl p-4 border border-yellow-500/30">
-        <button
+      <Card className="bg-slate-800/60 p-4 border-yellow-500/30">
+        <Button
           type="button"
+          variant="ghost"
           onClick={() => setIsCharacterOpen((prev) => !prev)}
           aria-expanded={isCharacterOpen}
-          className="w-full flex items-center gap-1.5"
+          className="h-auto w-full justify-start p-0 gap-1.5 hover:bg-transparent"
         >
           <ChevronDown
             className={`w-3.5 h-3.5 text-yellow-500 transition-transform ${isCharacterOpen ? "rotate-180" : ""}`}
@@ -120,7 +123,7 @@ export default function AssetSidebar({ partIndex, isOpen, children }: AssetSideb
             {t("trailer_assets_characters_items")} ({characterAssets.length})
           </h3>
           {charactersMissing && incompleteBadge(t("trailer_assets_characters_missing"))}
-        </button>
+        </Button>
 
         {isCharacterOpen && (characterAssets.length === 0 ? (
           <p className="text-[10px] text-slate-500 italic text-center py-2 mt-2">
@@ -148,15 +151,16 @@ export default function AssetSidebar({ partIndex, isOpen, children }: AssetSideb
             ))}
           </div>
         ))}
-      </div>
+      </Card>
 
       {/* Backgrounds */}
-      <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30">
-        <button
+      <Card className="bg-slate-800/60 p-4 border-cyan-500/30">
+        <Button
           type="button"
+          variant="ghost"
           onClick={() => setIsBackgroundOpen((prev) => !prev)}
           aria-expanded={isBackgroundOpen}
-          className="w-full flex items-center gap-1.5"
+          className="h-auto w-full justify-start p-0 gap-1.5 hover:bg-transparent"
         >
           <ChevronDown
             className={`w-3.5 h-3.5 text-cyan-400 transition-transform ${isBackgroundOpen ? "rotate-180" : ""}`}
@@ -165,7 +169,7 @@ export default function AssetSidebar({ partIndex, isOpen, children }: AssetSideb
             {t("trailer_assets_backgrounds")} ({backgroundEntries.length})
           </h3>
           {backgroundsMissing && incompleteBadge(t("trailer_assets_backgrounds_missing"))}
-        </button>
+        </Button>
 
         {isBackgroundOpen && (backgroundEntries.length === 0 ? (
           <p className="text-[10px] text-slate-500 italic text-center py-2 mt-2">
@@ -195,7 +199,7 @@ export default function AssetSidebar({ partIndex, isOpen, children }: AssetSideb
             ))}
           </div>
         ))}
-      </div>
+      </Card>
     </div>
   );
 }
