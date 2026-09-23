@@ -2,6 +2,8 @@
 
 import type { ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { Button } from "@/components/shadcnUI/Button";
+import { Card } from "@/components/shadcnUI/Card";
 
 interface CollapsibleBarProps {
   title: string;
@@ -19,12 +21,13 @@ interface CollapsibleBarProps {
  */
 export function CollapsibleBar({ title, open, onToggle, headerAside, children }: CollapsibleBarProps) {
   return (
-    <div className="overflow-hidden rounded-lg border border-gray-200 dark:border-gray-700">
-      <button
+    <Card className="overflow-hidden rounded-lg border-gray-200 dark:border-gray-700 p-0 gap-0">
+      <Button
         type="button"
+        variant="ghost"
         onClick={onToggle}
         aria-expanded={open}
-        className="flex w-full items-center gap-2 bg-gray-50 px-4 py-3 text-left transition-colors hover:bg-gray-100 dark:bg-gray-800/50 dark:hover:bg-gray-800"
+        className="h-auto w-full justify-start gap-2 rounded-none bg-gray-50 px-4 py-3 text-left font-normal hover:bg-gray-100 dark:bg-gray-800/50 dark:hover:bg-gray-800"
       >
         {open ? (
           <ChevronDown className="h-4 w-4 shrink-0 text-gray-500" />
@@ -33,11 +36,11 @@ export function CollapsibleBar({ title, open, onToggle, headerAside, children }:
         )}
         <span className="text-sm font-semibold text-gray-800 dark:text-gray-200">{title}</span>
         <span className="ml-auto">{headerAside}</span>
-      </button>
+      </Button>
 
       {open && (
         <div className="border-t border-gray-200 p-4 dark:border-gray-700">{children}</div>
       )}
-    </div>
+    </Card>
   );
 }

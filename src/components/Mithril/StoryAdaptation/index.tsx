@@ -33,6 +33,7 @@ import { markAdaptationReviewed } from "../services/firestore/storyAdaptation";
 import { remapValidationAfterDelete, remapOpenSceneAfterDelete } from "./utils/sceneDelete";
 import { resolveCompletedJob } from "./utils/jobReplay";
 import { useLanguage } from "../../../contexts/LanguageContext";
+import type { TranslationKey } from "@/lib/i18n";
 import { ALL_STYLE_IDS, resolveStyle } from "@/lib/ai/directing-style";
 import { useDirectingStyle } from "../hooks/useDirectingStyle";
 import { getClipCountLimits, getClipCountOptions, resolveClipCount } from "../config/clipCount";
@@ -54,6 +55,9 @@ import type {
 import { getStageIdByKey } from "../config/projectTypes";
 import type { DirectionGoal } from "../config/directionGrammar";
 import type { StoryAdaptationJobUpdate, StoryAdaptationJobStatus } from "./hooks/useStoryAdaptationOrchestrator";
+import { Button } from "@/components/shadcnUI/Button";
+import { Input } from "@/components/shadcnUI/Input";
+import { Textarea } from "@/components/shadcnUI/Textarea";
 
 export default function StoryAdaptation() {
   const {
@@ -102,6 +106,8 @@ export default function StoryAdaptation() {
   const [pendingPairs, setPendingPairs] = useState<AdaptationPairDocument[]>([]);
 
   const durationOptions = ["30s", "90s", "180s"];
+  // Values stay English (sent to the backend as genre_hint); only the
+  // displayed <option> label is localized via GENRE_LABEL_KEYS below.
   const genreOptions = [
     "Fantasy",
     "Romance",
@@ -114,6 +120,18 @@ export default function StoryAdaptation() {
     "Mystery",
     "Slice of Life",
   ];
+  const GENRE_LABEL_KEYS: Record<string, TranslationKey> = {
+    "Fantasy": "genre_fantasy",
+    "Romance": "genre_romance",
+    "Action": "genre_action",
+    "Thriller": "genre_thriller",
+    "Horror": "genre_horror",
+    "Comedy": "genre_comedy",
+    "Drama": "genre_drama",
+    "Sci-Fi": "genre_scifi",
+    "Mystery": "genre_mystery",
+    "Slice of Life": "genre_slice_of_life",
+  };
   const [targetDuration, setTargetDuration] = useState(durationOptions[1]);
   const [genreHint, setGenreHint] = useState("");
   const [customInstruction, setCustomInstruction] = useState("");
@@ -948,11 +966,12 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
       {availablePartIndices.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {availablePartIndices.map((index) => (
-            <button
+            <Button
               key={index}
-              className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+              variant="ghost"
+              className={`h-auto px-4 py-2 rounded-lg text-sm font-medium ${
                 selectedPartIndex === index
-                  ? "bg-[#619CD1] text-white"
+                  ? "bg-[#619CD1] text-white hover:bg-[#619CD1]"
                   : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
               }`}
               onClick={() => {
@@ -962,7 +981,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
               }}
             >
               {t("story_adaptation_part")} {index + 1}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -980,14 +999,15 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
                   {t("story_adaptation_source_text")}
                 </label>
-                <button
-                  className="inline-flex items-center gap-1.5 rounded-md border border-sky-400 bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-700 transition-colors hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-sky-700 dark:bg-sky-950 dark:text-sky-300 dark:hover:bg-sky-900"
+                <Button
+                  variant="outline"
+                  className="h-auto gap-1.5 rounded-md border-sky-400 bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-700 hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-sky-700 dark:bg-sky-950 dark:text-sky-300 dark:hover:bg-sky-900"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={isGenerating}
                 >
                   <Upload className="h-3.5 w-3.5" />
                   {t("story_adaptation_import_txt")}
-                </button>
+                </Button>
                 <input
                   type="file"
                   accept=".txt,text/plain"
@@ -1035,19 +1055,20 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                   </label>
                   <div className="flex flex-wrap gap-2">
                     {durationOptions.map((option) => (
-                      <button
+                      <Button
                         key={option}
                         type="button"
-                        className={`px-4 py-2 rounded-full text-sm font-medium transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
+                        variant="ghost"
+                        className={`h-auto px-4 py-2 rounded-full text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
                           targetDuration === option
-                            ? "bg-[#619CD1] text-white"
+                            ? "bg-[#619CD1] text-white hover:bg-[#619CD1]"
                             : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
                         }`}
                         onClick={() => setTargetDuration(option)}
                         disabled={isGenerating}
                       >
                         {option}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 </div>
@@ -1064,7 +1085,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                   >
                     <option value="">{t("story_adaptation_genre_auto")}</option>
                     {genreOptions.map((option) => (
-                      <option key={option} value={option}>{option}</option>
+                      <option key={option} value={option}>{t(GENRE_LABEL_KEYS[option])}</option>
                     ))}
                   </select>
                 </div>
@@ -1151,9 +1172,9 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                     <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
                       {t("story_adaptation_custom_instructions")}
                     </label>
-                    <textarea
+                    <Textarea
                       rows={3}
-                      className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
+                      className="block w-full p-2.5 !text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border-gray-300 dark:border-gray-600 focus-visible:ring-[#619CD1] resize-none"
                       placeholder={t("story_adaptation_custom_instructions_placeholder")}
                       value={customInstruction}
                       onChange={(e) => setCustomInstruction(e.target.value)}
@@ -1190,16 +1211,16 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
           {/* Primary action / cancel */}
           <div className="flex items-center justify-center gap-3 pt-1">
             {isGenerating ? (
-              <button
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#B4514F] px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-[#9C4341]"
+              <Button
+                className="h-auto gap-1.5 rounded-md bg-[#B4514F] px-5 py-2 text-sm font-medium hover:bg-[#9C4341]"
                 onClick={handleCancel}
               >
                 <X className="h-4 w-4" />
                 {t("story_adaptation_cancel")}
-              </button>
+              </Button>
             ) : (
-              <button
-                className="inline-flex items-center gap-2 rounded-full bg-[#619CD1] px-10 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#4A84BA] disabled:cursor-not-allowed disabled:opacity-50"
+              <Button
+                className="h-auto gap-2 rounded-full bg-[#619CD1] px-10 py-2.5 text-sm font-semibold hover:bg-[#4A84BA] disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={handleGenerate}
                 disabled={splitParts.length === 0}
               >
@@ -1207,7 +1228,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                 {resultForPart
                   ? t("story_adaptation_regenerate_adaptation")
                   : t("story_adaptation_generate_script")}
-              </button>
+              </Button>
             )}
 
             {false && (
@@ -1275,38 +1296,40 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                 llmModel={resultForPart.llmModel}
               />
               {videoScriptStageId !== undefined && (
-                <button
+                <Button
+                  variant="outline"
                   onClick={() => setCurrentStage(videoScriptStageId)}
-                  className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 rounded text-sm font-bold transition-colors flex items-center gap-2 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-300 dark:border-gray-600"
+                  className="h-auto gap-2 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border-gray-300 rounded text-sm font-bold dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-300 dark:border-gray-600"
                   title={t("story_adaptation_video_script_hint")}
                 >
                   <FileText className="w-4 h-4" />
                   {t("story_adaptation_video_script")}
-                </button>
+                </Button>
               )}
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                className="rounded-md bg-[#619CD1] px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#4A84BA]"
+              <Button
+                className="h-auto rounded-md bg-[#619CD1] px-4 py-1.5 text-sm font-medium hover:bg-[#4A84BA]"
                 onClick={() => setConfigRevealed((prev) => !prev)}
               >
                 {t("story_adaptation_regenerate_script")}
-              </button>
-              <button
-                className="inline-flex items-center gap-1 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
+              </Button>
+              <Button
+                variant="outline"
+                className="h-auto gap-1 rounded-md border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
                 onClick={handleExportJSON}
               >
                 <Download className="h-4 w-4" />
                 {t("story_adaptation_download")}
-              </button>
-              <button
-                className="inline-flex items-center gap-1 rounded-md bg-[#B4514F] px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#9C4341]"
+              </Button>
+              <Button
+                className="h-auto gap-1 rounded-md bg-[#B4514F] px-3 py-1.5 text-sm font-medium hover:bg-[#9C4341]"
                 onClick={handleClear}
               >
                 <Trash2 className="h-4 w-4" />
                 {t("story_adaptation_delete")}
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -1373,27 +1396,29 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
         {/* #733 — sits before the storyboard trigger because that is the order of the work:
             read the script, sign off, then fire the job. Never gates anything; a director
             can generate the storyboard without pressing it. */}
-        <button
-          className="inline-flex items-center gap-2 rounded-full border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+        <Button
+          variant="outline"
+          className="h-auto gap-2 rounded-full border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
           onClick={handleMarkReviewed}
           disabled={!resultForPart?.jobId || isReviewed || isGenerating}
           title={t("story_adaptation_review_hint")}
         >
           <CheckCircle className="h-4 w-4" />
           {isReviewed ? t("story_adaptation_review_done") : t("story_adaptation_review_mark")}
-        </button>
+        </Button>
 
         {storyboardGenerator.isGenerating ? (
-          <button
-            className="inline-flex items-center gap-1.5 rounded-md bg-[#B4514F] px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-[#9C4341]"
+          <Button
+            className="h-auto gap-1.5 rounded-md bg-[#B4514F] px-5 py-2 text-sm font-medium hover:bg-[#9C4341]"
             onClick={handleCancelStoryboard}
           >
             <X className="h-4 w-4" />
             {t("story_adaptation_cancel_storyboard")}
-          </button>
+          </Button>
         ) : (
-          <button
-            className="inline-flex items-center gap-2 rounded-full border border-[#619CD1] bg-white px-8 py-2.5 text-sm font-semibold text-[#619CD1] transition-colors hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-900 dark:hover:bg-gray-800"
+          <Button
+            variant="outline"
+            className="h-auto gap-2 rounded-full border-[#619CD1] bg-white px-8 py-2.5 text-sm font-semibold text-[#619CD1] hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-900 dark:hover:bg-gray-800"
             onClick={handleGenerateStoryboard}
             disabled={!resultForPart || isGenerating}
             title={
@@ -1406,7 +1431,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
           >
             <Sparkles className="h-4 w-4" />
             {t("story_adaptation_generate_storyboard")}
-          </button>
+          </Button>
         )}
       </div>
 

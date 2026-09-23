@@ -6,6 +6,8 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
 import { REASON_CODES } from "../constants/reasonCodes";
 import type { AdaptationPairDocument, ReasonCode } from "../../services/firestore/types";
+import { Button } from "@/components/shadcnUI/Button";
+import { Input } from "@/components/shadcnUI/Input";
 
 interface ReasonCodePromptProps {
   /** Pairs still missing a reason code. */
@@ -68,14 +70,16 @@ export function ReasonCodePrompt({ pairs, onSubmit }: ReasonCodePromptProps) {
             {t("story_adaptation_reason_pending_suffix")}
           </span>
         </div>
-        <button
+        <Button
           type="button"
-          className="shrink-0 rounded p-1 text-amber-700 transition-colors hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-900/40"
+          size="icon"
+          variant="ghost"
+          className="h-auto w-auto shrink-0 rounded p-1 text-amber-700 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-900/40"
           onClick={() => setDismissed(true)}
           title={t("story_adaptation_reason_dismiss")}
         >
           <X className="h-4 w-4" />
-        </button>
+        </Button>
       </div>
 
       <div className="flex flex-col gap-2">
@@ -109,9 +113,9 @@ export function ReasonCodePrompt({ pairs, onSubmit }: ReasonCodePromptProps) {
                 ))}
               </select>
 
-              <input
+              <Input
                 type="text"
-                className="min-w-[12rem] flex-[2] rounded-md border border-gray-300 bg-white px-2 py-1 text-xs text-gray-800 placeholder:text-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                className="h-auto min-w-[12rem] flex-[2] rounded-md border-gray-300 bg-white px-2 py-1 !text-xs text-gray-800 placeholder:text-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
                 placeholder={t("story_adaptation_reason_note_placeholder")}
                 value={draft?.note ?? ""}
                 onChange={(e) => setDraft(pair.pairId, { note: e.target.value })}
@@ -120,9 +124,9 @@ export function ReasonCodePrompt({ pairs, onSubmit }: ReasonCodePromptProps) {
                 }}
               />
 
-              <button
+              <Button
                 type="button"
-                className="inline-flex items-center gap-1 rounded-md bg-[#619CD1] px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-[#4E86B8] disabled:cursor-not-allowed disabled:opacity-50"
+                className="h-auto gap-1 rounded-md bg-[#619CD1] px-2.5 py-1 text-xs font-medium hover:bg-[#4E86B8] disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={() => handleSave(pair.pairId)}
                 disabled={!draft?.code || savingId === pair.pairId}
               >
@@ -132,7 +136,7 @@ export function ReasonCodePrompt({ pairs, onSubmit }: ReasonCodePromptProps) {
                   <Check className="h-3 w-3" />
                 )}
                 {t("story_adaptation_reason_save")}
-              </button>
+              </Button>
             </div>
           );
         })}

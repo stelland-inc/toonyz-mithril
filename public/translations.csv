@@ -819,6 +819,10 @@ id_converter_episode_count,몇 화,,Episodes
 id_converter_series_id,시리즈 ID (선택 사항),,Series ID (optional)
 id_converter_custom_instruction,맞춤형 지침 (선택 사항),,Custom Instruction (optional)
 id_converter_next_blocked,스토리 준비가 끝나면 다음 단계로 진행할 수 있습니다,,You can continue to the next stage once the story is ready
+id_converter_video_config_required,영상 구성에서 목표 시간·장르·몇 화를 선택해주세요,,Please select target duration/genre/episode count in Video Configuration
+id_converter_video_config_required_short,필수 선택 항목입니다,,Required
+id_converter_video_config_selected,선택됨,,Selected
+id_converter_select_placeholder,선택하세요,,Select
 id_converter_settings_saved,저장됨,,Saved
 id_converter_splitting,스토리 분할 중...,,Splitting story...
 id_converter_regenerate_split,다시 생성,,Regenerate
@@ -1812,6 +1816,16 @@ story_adaptation_import_txt,.txt 가져오기,,Import .txt
 story_adaptation_target_duration,목표 시간,,Target Duration
 story_adaptation_genre,장르,,Genre
 story_adaptation_genre_auto,자동 감지,,Auto-detect
+genre_fantasy,판타지,,Fantasy
+genre_romance,로맨스,,Romance
+genre_action,액션,,Action
+genre_thriller,스릴러,,Thriller
+genre_horror,호러,,Horror
+genre_comedy,코미디,,Comedy
+genre_drama,드라마,,Drama
+genre_scifi,SF,,Sci-Fi
+genre_mystery,미스터리,,Mystery
+genre_slice_of_life,일상,,Slice of Life
 story_adaptation_composition,생성 구성,,Generation Setup
 story_adaptation_cut_count,총 컷 갯수,,Total Cut Count
 story_adaptation_cut_count_hint,누적 시간에 관계없이 정확히 이 수만큼 클립을 생성합니다 (스토리 보드 단계에 적용),,Generates exactly this many clips regardless of total duration (applied at the storyboard stage)

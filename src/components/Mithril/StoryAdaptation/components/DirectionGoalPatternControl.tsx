@@ -6,6 +6,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
 import type { DirectionGoal } from "../../config/directionGrammar";
 import { getPatternsByGoal, getPattern } from "../../config/directionGrammar";
+import { Button } from "@/components/shadcnUI/Button";
 
 const GOAL_CONFIG: Record<DirectionGoal, { labelKey: TranslationKey; className: string }> = {
   shock:   { labelKey: "story_adaptation_goal_shock",   className: "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300" },
@@ -66,21 +67,22 @@ export function DirectionGoalPatternControl({ goal, patternId, onChange }: Props
       className="relative"
       onClick={(e) => e.stopPropagation()}
     >
-      <button
+      <Button
         type="button"
+        variant="ghost"
         onClick={handleChipClick}
         title={pattern?.mithrilUsage}
-        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+        className={`h-auto gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
           config
-            ? config.className
-            : "border-gray-200 bg-gray-50 text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
-        } ${onChange ? "cursor-pointer hover:opacity-80" : "cursor-default"}`}
+            ? `${config.className} hover:opacity-80`
+            : "border-gray-200 bg-gray-50 text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 hover:opacity-80"
+        } ${onChange ? "cursor-pointer" : "cursor-default"}`}
       >
         {goal && patternId && config
           ? `${t(config.labelKey)} · ${patternId}`
           : t("story_adaptation_goal_none")}
         {onChange && <ChevronDown className="h-2.5 w-2.5 opacity-60" />}
-      </button>
+      </Button>
 
       {open && onChange && (
         <div
