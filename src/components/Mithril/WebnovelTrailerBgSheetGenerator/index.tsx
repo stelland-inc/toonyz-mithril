@@ -33,6 +33,7 @@ import { Card } from "@/components/shadcnUI/Card";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/shadcnUI/Table";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/shadcnUI/Dialog";
 import { saveAs } from "file-saver";
 import BgSheetImageEditor from "./BgSheetImageEditor";
 import BgDetectionPanel from "./BgDetectionPanel";
@@ -3624,10 +3625,13 @@ export default function BgSheetGenerator() {
 
       {/* CSV Column Mapping Modal */}
       {showCsvMappingModal && csvPreviewData && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-3xl w-full max-h-[80vh] overflow-y-auto p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-gray-900 dark:text-white">{t("bgsheet_csv_mapping_title")}</h3>
+        <Dialog
+          open
+          onOpenChange={(open) => { if (!open) { setShowCsvMappingModal(false); setCsvPreviewData(null); } }}
+        >
+          <DialogContent closeOnOutsideClick className="max-w-3xl w-full max-h-[80vh] overflow-y-auto p-6 bg-white dark:bg-gray-800">
+            <DialogHeader className="flex-row items-center justify-between space-y-0 mb-4 text-left">
+              <DialogTitle className="text-lg font-bold text-gray-900 dark:text-white">{t("bgsheet_csv_mapping_title")}</DialogTitle>
               <Button
                 variant="ghost"
                 onClick={() => { setShowCsvMappingModal(false); setCsvPreviewData(null); }}
@@ -3635,7 +3639,7 @@ export default function BgSheetGenerator() {
               >
                 <X className="w-5 h-5" />
               </Button>
-            </div>
+            </DialogHeader>
 
             {/* Column Mapping Selectors */}
             <div className="grid grid-cols-3 gap-4 mb-5">
@@ -3735,8 +3739,8 @@ export default function BgSheetGenerator() {
                 {t("bgsheet_import")}
               </Button>
             </div>
-          </div>
-        </div>
+          </DialogContent>
+        </Dialog>
       )}
 
       {/* Reference-view prompt popup (#596) */}

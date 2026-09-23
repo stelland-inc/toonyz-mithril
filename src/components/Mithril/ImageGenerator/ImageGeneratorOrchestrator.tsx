@@ -14,9 +14,8 @@
  */
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { createPortal } from "react-dom";
 import { v4 as uuidv4 } from "uuid";
-import { Loader2, Image as ImageIcon, ChevronDown, ChevronLeft, ChevronRight, Trash2, Sparkles, X } from "lucide-react";
+import { Loader2, Image as ImageIcon, ChevronDown, ChevronLeft, ChevronRight, Trash2, Sparkles } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
@@ -88,6 +87,7 @@ import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
+import { Dialog, DialogContent, DialogTitle } from "@/components/shadcnUI/Dialog";
 
 const ID_CANDIDATE_REGEX = /(?:^|[^A-Z0-9_-])([A-Z][A-Z0-9_-]{2,})(?=$|[^A-Z0-9_-])/g;
 function extractIdCandidates(prompt: string): string[] {
@@ -3382,31 +3382,25 @@ const { t } = useLanguage();
       </div>
 
       {/* Thumbnail Creator Dialog */}
-      {isThumbnailDialogOpen && currentProjectId && typeof document !== "undefined" && createPortal(
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setIsThumbnailDialogOpen(false)}
+      {currentProjectId && (
+        <Dialog
+          open={isThumbnailDialogOpen}
+          onOpenChange={(open) => { if (!open) setIsThumbnailDialogOpen(false); }}
         >
-          <div
-            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto relative"
-            onClick={(e) => e.stopPropagation()}
+          <DialogContent
+            showCloseButton
+            closeOnOutsideClick
+            className="max-w-2xl w-full max-h-[90vh] overflow-y-auto p-0 gap-0 border-none bg-transparent shadow-none"
           >
-            <Button
-              size="icon"
-              onClick={() => setIsThumbnailDialogOpen(false)}
-              className="absolute -top-2 -right-2 z-10 h-9 w-9 bg-white/10 hover:bg-white/20 rounded-full text-white"
-            >
-              <X className="w-5 h-5" />
-            </Button>
+            <DialogTitle className="sr-only">{t("imagegen_thumbnail_creator")}</DialogTitle>
             <ThumbnailCreator
               projectId={currentProjectId}
               apiKey={customApiKey || undefined}
               aspectRatio={settings.aspectRatio === "1:1" ? undefined : settings.aspectRatio}
               clips={thumbnailClips}
             />
-          </div>
-        </div>,
-        document.body
+          </DialogContent>
+        </Dialog>
       )}
 
       {/* Image Modal */}

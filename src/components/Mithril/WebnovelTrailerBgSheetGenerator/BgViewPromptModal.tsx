@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/shadcnUI/Dialog";
 
 interface BgViewPromptModalProps {
   isOpen: boolean;
@@ -45,8 +46,6 @@ export default function BgViewPromptModal({
     if (isOpen) setDraft(prompt);
   }, [isOpen, prompt, slotLabel]);
 
-  if (!isOpen) return null;
-
   // The prompt is passed through as well as stored: the caller's state update has not
   // landed yet when the regenerate fires.
   const handleRegenerate = () => {
@@ -60,32 +59,19 @@ export default function BgViewPromptModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-4xl max-h-[90vh] overflow-y-auto bg-gray-900 border border-gray-700 rounded-xl shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        showCloseButton
+        closeOnOutsideClick
+        className="max-w-4xl w-full max-h-[90vh] overflow-y-auto p-0 gap-0 bg-gray-900 border-gray-700"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3 border-b border-gray-700">
-          <div className="min-w-0">
-            <h3 className="text-base font-bold text-gray-100 truncate">
-              {backgroundName} — {slotLabel}
-            </h3>
-            <p className="text-[10px] text-gray-500 mt-0.5">{t("bgsheet_view_modal_hint")}</p>
-          </div>
-          <button
-            onClick={onClose}
-            className="shrink-0 w-7 h-7 flex items-center justify-center rounded border border-gray-700 hover:bg-gray-800 text-gray-300"
-            title={t("close")}
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
+        <DialogHeader className="px-5 py-3 border-b border-gray-700 text-left space-y-0">
+          <DialogTitle className="text-base font-bold text-gray-100 truncate">
+            {backgroundName} — {slotLabel}
+          </DialogTitle>
+          <p className="text-[10px] text-gray-500 mt-0.5">{t("bgsheet_view_modal_hint")}</p>
+        </DialogHeader>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-5">
           {/* Image */}
@@ -134,7 +120,7 @@ export default function BgViewPromptModal({
             </div>
           </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
