@@ -10,6 +10,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
+import { Button } from "@/components/shadcnUI/Button";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -208,17 +209,18 @@ export default function DatabaseUsagePage() {
         {/* Time range pills */}
         <div className="flex items-center gap-1 p-1 bg-[#211F21] border border-[#272727] rounded-lg">
           {RANGE_PRESETS.map(({ label, key }) => (
-            <button
+            <Button
               key={key}
+              variant="ghost"
               onClick={() => setActiveRange(key)}
-              className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
+              className={`h-auto px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
                 activeRange === key
                   ? "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
-                  : "text-gray-400 hover:text-[#E8E8E8]"
+                  : "text-gray-400 hover:text-[#E8E8E8] hover:bg-transparent"
               }`}
             >
               {label}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
@@ -238,11 +240,12 @@ export default function DatabaseUsagePage() {
                   {meta.label}
                 </span>
                 {/* Checkbox toggle */}
-                <button
+                <Button
+                  variant="ghost"
                   onClick={() =>
                     setVisible((v) => ({ ...v, [key]: !v[key] }))
                   }
-                  className="flex items-center gap-1.5 group"
+                  className="h-auto p-0 gap-1.5 group hover:bg-transparent"
                   aria-label={`Toggle ${meta.label}`}
                 >
                   <span
@@ -270,7 +273,7 @@ export default function DatabaseUsagePage() {
                       </svg>
                     )}
                   </span>
-                </button>
+                </Button>
               </div>
 
               <div className="flex items-baseline gap-2">

@@ -496,26 +496,29 @@ export default function ProjectListPage() {
         <div className="flex items-center gap-3 px-6 py-3 border-b border-[#272727] bg-[#1A1A1C]">
           {isSelectMode ? (
             <div className="flex items-center gap-3 flex-shrink-0">
-              <button
+              <Button
+                variant="ghost"
                 onClick={toggleSelectAll}
-                className="text-xs font-medium text-gray-500 hover:text-[#619CD1] uppercase tracking-widest transition-colors"
+                className="h-auto p-0 text-xs font-medium text-gray-500 hover:text-[#619CD1] hover:bg-transparent uppercase tracking-widest transition-colors"
               >
                 모두선택
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
                 onClick={toggleSelectMode}
-                className="text-xs font-medium text-gray-500 hover:text-[#E8E8E8] transition-colors"
+                className="h-auto p-0 text-xs font-medium text-gray-500 hover:text-[#E8E8E8] hover:bg-transparent transition-colors"
               >
                 취소
-              </button>
+              </Button>
             </div>
           ) : (
-            <button
+            <Button
+              variant="ghost"
               onClick={toggleSelectMode}
-              className="w-10 flex-shrink-0 text-left text-xs font-medium text-gray-500 hover:text-[#619CD1] uppercase tracking-widest transition-colors"
+              className="h-auto w-10 flex-shrink-0 justify-start p-0 text-left text-xs font-medium text-gray-500 hover:text-[#619CD1] hover:bg-transparent uppercase tracking-widest transition-colors"
             >
               선택
-            </button>
+            </Button>
           )}
           <span className="w-32 flex-shrink-0 text-xs font-medium text-gray-500 uppercase tracking-widest hidden sm:block">유형</span>
           <span className="flex-1 text-xs font-medium text-gray-500 uppercase tracking-widest">이름</span>
@@ -566,26 +569,29 @@ export default function ProjectListPage() {
             {/* Hover actions — hidden while selecting, since bulk actions take over */}
             {!isSelectMode && (
             <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity ml-2">
-              <button
+              <Button
+                variant="ghost"
                 onClick={(e) => handleRenameClick(e, project)}
-                className="p-1.5 rounded text-gray-500 hover:text-[#E8E8E8] hover:bg-[#272727] transition-colors"
+                className="h-auto w-auto p-1.5 rounded text-gray-500 hover:text-[#E8E8E8] hover:bg-[#272727] transition-colors"
               >
                 <Pencil className="w-3.5 h-3.5" />
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
                 onClick={(e) => handleCopyClick(e, project)}
                 disabled={copyingId === project.id}
-                className="p-1.5 rounded text-gray-500 hover:text-[#E8E8E8] hover:bg-[#272727] transition-colors disabled:opacity-40"
+                className="h-auto w-auto p-1.5 rounded text-gray-500 hover:text-[#E8E8E8] hover:bg-[#272727] transition-colors disabled:opacity-40"
               >
                 <Copy className="w-3.5 h-3.5" />
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
                 onClick={(e) => handleDeleteClick(e, project)}
                 disabled={deletingId === project.id}
-                className="p-1.5 rounded text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40"
+                className="h-auto w-auto p-1.5 rounded text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              </Button>
             </div>
             )}
           </div>
@@ -652,26 +658,29 @@ export default function ProjectListPage() {
               </div>
               {!isSelectMode && (
               <div className="absolute top-3 right-3 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                <button
+                <Button
+                  variant="ghost"
                   onClick={(e) => handleRenameClick(e, project)}
-                  className="p-1.5 rounded text-gray-500 hover:text-[#E8E8E8] hover:bg-[#272727] transition-colors"
+                  className="h-auto w-auto p-1.5 rounded text-gray-500 hover:text-[#E8E8E8] hover:bg-[#272727] transition-colors"
                 >
                   <Pencil className="w-3.5 h-3.5" />
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="ghost"
                   onClick={(e) => handleCopyClick(e, project)}
                   disabled={copyingId === project.id}
-                  className="p-1.5 rounded text-gray-500 hover:text-[#E8E8E8] hover:bg-[#272727] transition-colors disabled:opacity-40"
+                  className="h-auto w-auto p-1.5 rounded text-gray-500 hover:text-[#E8E8E8] hover:bg-[#272727] transition-colors disabled:opacity-40"
                 >
                   <Copy className="w-3.5 h-3.5" />
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="ghost"
                   onClick={(e) => handleDeleteClick(e, project)}
                   disabled={deletingId === project.id}
-                  className="p-1.5 rounded text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40"
+                  className="h-auto w-auto p-1.5 rounded text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                </Button>
               </div>
               )}
             </div>
@@ -698,18 +707,20 @@ export default function ProjectListPage() {
           </div>
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1 bg-[#211F21] border border-[#272727] rounded-lg p-1">
-              <button
+              <Button
+                variant="ghost"
                 onClick={() => toggleViewMode('list')}
-                className={`p-1.5 rounded transition-colors ${viewMode === 'list' ? 'bg-[#272727] text-[#E8E8E8]' : 'text-gray-500 hover:text-[#E8E8E8]'}`}
+                className={`h-auto w-auto p-1.5 rounded transition-colors ${viewMode === 'list' ? 'bg-[#272727] text-[#E8E8E8] hover:bg-[#272727]' : 'text-gray-500 hover:text-[#E8E8E8]'}`}
               >
                 <LayoutList className="w-4 h-4" />
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
                 onClick={() => toggleViewMode('grid')}
-                className={`p-1.5 rounded transition-colors ${viewMode === 'grid' ? 'bg-[#272727] text-[#E8E8E8]' : 'text-gray-500 hover:text-[#E8E8E8]'}`}
+                className={`h-auto w-auto p-1.5 rounded transition-colors ${viewMode === 'grid' ? 'bg-[#272727] text-[#E8E8E8] hover:bg-[#272727]' : 'text-gray-500 hover:text-[#E8E8E8]'}`}
               >
                 <LayoutGrid className="w-4 h-4" />
-              </button>
+              </Button>
             </div>
             <NewProjectCTA onClick={handleNewProject} />
           </div>
@@ -717,30 +728,32 @@ export default function ProjectListPage() {
 
         {/* Category filter tabs */}
         <div className="flex items-center gap-6 border-b border-[#272727] mb-6 overflow-x-auto no-scrollbar">
-          <button
+          <Button
+            variant="ghost"
             onClick={() => handleCategorySelect(null)}
-            className={`shrink-0 pb-3 text-[14px] font-medium border-b-2 transition-colors ${
+            className={`h-auto shrink-0 rounded-none pb-3 text-[14px] font-medium border-b-2 hover:bg-transparent transition-colors ${
               !selectedCategory
                 ? 'text-white border-white'
                 : 'text-gray-500 border-transparent hover:text-gray-300'
             }`}
           >
             전체 ({projects.length})
-          </button>
+          </Button>
           {TAB_CATEGORY_ORDER.map((cat) => {
             const config = CATEGORY_CONFIG[cat];
             return (
-              <button
+              <Button
                 key={cat}
+                variant="ghost"
                 onClick={() => handleCategorySelect(cat)}
-                className={`shrink-0 pb-3 text-[14px] font-medium border-b-2 transition-colors ${
+                className={`h-auto shrink-0 rounded-none pb-3 text-[14px] font-medium border-b-2 hover:bg-transparent transition-colors ${
                   selectedCategory === cat
                     ? 'text-white border-white'
                     : 'text-gray-500 border-transparent hover:text-gray-300'
                 }`}
               >
                 {config.shortLabel} ({projectCountByCategory[cat]})
-              </button>
+              </Button>
             );
           })}
         </div>

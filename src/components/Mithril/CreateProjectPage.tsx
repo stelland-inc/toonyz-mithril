@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { BookText, ImagePlay, Shell, TvMinimalPlay, ScrollText, Clapperboard, ArrowLeft, Loader2 } from 'lucide-react';
 import { Input } from '@/components/shadcnUI/Input';
+import { Textarea } from '@/components/shadcnUI/Textarea';
 import { Button } from '@/components/shadcnUI/Button';
 import { createProject, getProject } from './services/firestore';
 import { savePipelineSettings } from './services/firestore/pipelineSettings';
@@ -319,13 +320,14 @@ function CreateProjectPageContent() {
       {/* Header — pinned to top */}
       <div className="px-6 pt-10 pb-4">
         <div className="flex items-center gap-3">
-          <button
+          <Button
+            variant="ghost"
             onClick={handleBack}
-            className="p-1.5 rounded-lg text-gray-500 hover:text-white hover:bg-white/[0.06] transition-colors"
+            className="h-auto w-auto p-1.5 rounded-lg text-gray-500 hover:text-white hover:bg-white/[0.06] transition-colors"
             aria-label="Go back"
           >
             <ArrowLeft className="w-5 h-5" />
-          </button>
+          </Button>
           <h1 className="text-2xl font-bold tracking-tight">New Project</h1>
         </div>
       </div>
@@ -336,15 +338,16 @@ function CreateProjectPageContent() {
           <div key="step-1" className="animate-fade-in">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10 mx-auto">
               {CATEGORIES.map((category) => (
-                <button
+                <Button
                   key={category.id}
+                  variant="ghost"
                   onClick={() => handleCategorySelect(category)}
-                  className="bg-[#14151a] border border-white/[0.06] rounded-2xl p-7 cursor-pointer transition-all duration-200 hover:border-[#619CD1]/40 hover:bg-[#1a1c23] group text-left flex flex-col"
+                  className="h-auto bg-[#14151a] border border-white/[0.06] rounded-2xl p-7 cursor-pointer transition-all duration-200 hover:border-[#619CD1]/40 hover:bg-[#1a1c23] group text-left flex flex-col items-start justify-start whitespace-normal"
                 >
                   <h2 className="text-xl font-bold text-white mb-6">{category.title}</h2>
                   <div className="text-[#619CD1] mb-6 [&>svg]:w-12 [&>svg]:h-12">{category.icon}</div>
                   <p className="text-sm text-gray-400 leading-relaxed">{category.description}</p>
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -368,14 +371,15 @@ function CreateProjectPageContent() {
                   {variants.map((variant) => {
                     const isSelected = selectedType === variant.type;
                     return (
-                      <button
+                      <Button
                         key={variant.type}
+                        variant="ghost"
                         onClick={() => setSelectedType(variant.type)}
                         disabled={loading}
-                        className={`flex items-center gap-2 px-4 py-2 rounded-full border text-sm font-medium transition-all duration-150 ${
+                        className={`h-auto gap-2 px-4 py-2 rounded-full border text-sm font-medium transition-all duration-150 ${
                           isSelected
-                            ? 'bg-[#619CD1]/20 border-[#619CD1] text-white'
-                            : 'bg-white/[0.04] border-white/10 text-gray-300 hover:border-white/20'
+                            ? 'bg-[#619CD1]/20 border-[#619CD1] text-white hover:bg-[#619CD1]/20'
+                            : 'bg-white/[0.04] border-white/10 text-gray-300 hover:border-white/20 hover:bg-white/[0.04]'
                         } disabled:opacity-50`}
                       >
                         {variant.label}
@@ -384,7 +388,7 @@ function CreateProjectPageContent() {
                             18+
                           </span>
                         )}
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -416,12 +420,12 @@ function CreateProjectPageContent() {
                 <div className="space-y-5 mb-6">
                   <div>
                     <p className="text-sm text-gray-400 mb-2">Story text</p>
-                    <textarea
+                    <Textarea
                       value={storyText}
                       onChange={(e) => setStoryText(e.target.value)}
                       placeholder="Paste your webnovel text here..."
                       rows={5}
-                      className="w-full resize-none rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-3 text-[13px] text-white placeholder:text-white/25 outline-none focus:border-[#619CD1]/60"
+                      className="w-full resize-none rounded-lg border-white/10 bg-white/[0.04] px-3.5 py-3 !text-[13px] text-white placeholder:text-white/25 focus-visible:border-[#619CD1]/60"
                     />
                   </div>
 
@@ -429,18 +433,19 @@ function CreateProjectPageContent() {
                 <p className="text-sm text-gray-400 mb-2">Video model</p>
                 <div className="flex gap-2">
                   {MODEL_OPTIONS.map((opt) => (
-                    <button
+                    <Button
                       key={opt.value}
                       type="button"
+                      variant="ghost"
                       onClick={() => setSelectedModel(opt.value)}
-                      className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors ${
+                      className={`h-auto px-4 py-2 rounded-full border text-[13px] font-medium transition-colors ${
                         selectedModel === opt.value
-                          ? 'border-[#619CD1] bg-[#619CD1]/15 text-white'
-                          : 'border-white/10 text-white/60 hover:text-white hover:border-white/30'
+                          ? 'border-[#619CD1] bg-[#619CD1]/15 text-white hover:bg-[#619CD1]/15'
+                          : 'border-white/10 text-white/60 hover:text-white hover:border-white/30 hover:bg-transparent'
                       }`}
                     >
                       {opt.label}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               </div>
@@ -452,16 +457,17 @@ function CreateProjectPageContent() {
                     { value: 'novel', label: 'Full Novel' },
                     { value: 'chapter', label: 'Single Chapter' },
                   ] as const).map((opt) => (
-                    <button
+                    <Button
                       key={opt.value}
                       type="button"
+                      variant="ghost"
                       onClick={() => setUploadType(opt.value)}
-                      className={`px-3.5 py-[7px] rounded-[8px] text-[13px] font-medium whitespace-nowrap transition-colors ${
-                        uploadType === opt.value ? 'bg-[#619CD1] text-white' : 'text-white/50 hover:text-white'
+                      className={`h-auto px-3.5 py-[7px] rounded-[8px] text-[13px] font-medium whitespace-nowrap transition-colors ${
+                        uploadType === opt.value ? 'bg-[#619CD1] text-white hover:bg-[#619CD1]' : 'text-white/50 hover:text-white hover:bg-transparent'
                       }`}
                     >
                       {opt.label}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               </div>
@@ -469,7 +475,7 @@ function CreateProjectPageContent() {
               {uploadType === 'novel' && (
                 <div>
                   <p className="text-sm text-gray-400 mb-2">Episode count</p>
-                  <input
+                  <Input
                     type="number"
                     min={2}
                     max={50}
@@ -478,7 +484,7 @@ function CreateProjectPageContent() {
                       const parsed = parseInt(e.target.value, 10);
                       if (!Number.isNaN(parsed)) setEpisodeCount(Math.max(2, Math.min(50, parsed)));
                     }}
-                    className="w-24 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[14px] text-white outline-none focus:border-[#619CD1]/60"
+                    className="w-24 h-auto rounded-lg border-white/10 bg-white/[0.04] px-3 py-2 !text-[14px] text-white focus-visible:border-[#619CD1]/60"
                   />
                 </div>
               )}
@@ -487,18 +493,19 @@ function CreateProjectPageContent() {
                 <p className="text-sm text-gray-400 mb-2">Duration</p>
                 <div className="flex gap-2">
                   {QUICKSTART_DURATIONS.map((opt) => (
-                    <button
+                    <Button
                       key={opt.value}
                       type="button"
+                      variant="ghost"
                       onClick={() => setTargetDuration(opt.value)}
-                      className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors ${
+                      className={`h-auto px-4 py-2 rounded-full border text-[13px] font-medium transition-colors ${
                         targetDuration === opt.value
-                          ? 'border-[#619CD1] bg-[#619CD1]/15 text-white'
-                          : 'border-white/10 text-white/60 hover:text-white hover:border-white/30'
+                          ? 'border-[#619CD1] bg-[#619CD1]/15 text-white hover:bg-[#619CD1]/15'
+                          : 'border-white/10 text-white/60 hover:text-white hover:border-white/30 hover:bg-transparent'
                       }`}
                     >
                       {opt.label}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               </div>
@@ -507,18 +514,19 @@ function CreateProjectPageContent() {
                 <p className="text-sm text-gray-400 mb-2">Aspect ratio</p>
                 <div className="flex gap-2">
                   {ASPECT_RATIOS.map((ar) => (
-                    <button
+                    <Button
                       key={ar.value}
                       type="button"
+                      variant="ghost"
                       onClick={() => setAspectRatio(ar.value)}
-                      className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors ${
+                      className={`h-auto px-4 py-2 rounded-full border text-[13px] font-medium transition-colors ${
                         aspectRatio === ar.value
-                          ? 'border-[#619CD1] bg-[#619CD1]/15 text-white'
-                          : 'border-white/10 text-white/60 hover:text-white hover:border-white/30'
+                          ? 'border-[#619CD1] bg-[#619CD1]/15 text-white hover:bg-[#619CD1]/15'
+                          : 'border-white/10 text-white/60 hover:text-white hover:border-white/30 hover:bg-transparent'
                       }`}
                     >
                       {ar.value}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               </div>
@@ -562,12 +570,12 @@ function CreateProjectPageContent() {
 
               <div>
                 <p className="text-sm text-gray-400 mb-2">Instructions <span className="text-white/30">(optional)</span></p>
-                <textarea
+                <Textarea
                   value={customInstruction}
                   onChange={(e) => setCustomInstruction(e.target.value)}
                   placeholder="Any extra direction for adaptation..."
                   rows={2}
-                  className="w-full resize-none rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[13px] text-white placeholder:text-white/25 outline-none focus:border-[#619CD1]/60"
+                  className="w-full resize-none rounded-lg border-white/10 bg-white/[0.04] px-3 py-2 !text-[13px] text-white placeholder:text-white/25 focus-visible:border-[#619CD1]/60"
                 />
               </div>
 
@@ -590,13 +598,14 @@ function CreateProjectPageContent() {
                     'Start'
                   )}
                 </Button>
-                <button
+                <Button
+                  variant="ghost"
                   onClick={handleBack}
                   disabled={loading}
-                  className="text-sm text-gray-500 hover:text-gray-300 transition-colors disabled:opacity-50"
+                  className="h-auto p-0 text-sm text-gray-500 hover:text-gray-300 hover:bg-transparent transition-colors disabled:opacity-50"
                 >
                   Back
-                </button>
+                </Button>
               </div>
             </div>
           </div>

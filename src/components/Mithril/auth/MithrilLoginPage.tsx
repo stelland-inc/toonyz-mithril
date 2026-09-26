@@ -105,12 +105,13 @@ const MithrilLoginPage: React.FC<MithrilLoginPageProps> = ({ redirectTo = '/proj
           <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">
             Your account is pending approval. An admin will review your registration and activate your account shortly.
           </p>
-          <button
+          <Button
+            variant="ghost"
             onClick={() => { setRegistrationPending(false); setTab('login'); }}
-            className="w-full text-sm text-[#619CD1] hover:text-[#4A84BA] transition-colors"
+            className="h-auto w-full p-0 text-sm text-[#619CD1] hover:text-[#4A84BA] hover:bg-transparent transition-colors"
           >
             Back to Sign In
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -128,28 +129,30 @@ const MithrilLoginPage: React.FC<MithrilLoginPageProps> = ({ redirectTo = '/proj
 
         {/* Tabs */}
         <div className="flex rounded-lg overflow-hidden border border-gray-200 dark:border-gray-700 mb-6">
-          <button
+          <Button
             type="button"
+            variant="ghost"
             onClick={() => handleTabChange('login')}
-            className={`flex-1 py-2 text-sm font-medium transition-colors ${
+            className={`h-auto flex-1 py-2 rounded-none text-sm font-medium transition-colors ${
               tab === 'login'
-                ? 'bg-[#619CD1] text-white'
+                ? 'bg-[#619CD1] text-white hover:bg-[#619CD1]'
                 : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
             }`}
           >
             Sign In
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="ghost"
             onClick={() => handleTabChange('register')}
-            className={`flex-1 py-2 text-sm font-medium transition-colors ${
+            className={`h-auto flex-1 py-2 rounded-none text-sm font-medium transition-colors ${
               tab === 'register'
-                ? 'bg-[#619CD1] text-white'
+                ? 'bg-[#619CD1] text-white hover:bg-[#619CD1]'
                 : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
             }`}
           >
             Create Account
-          </button>
+          </Button>
         </div>
 
         {tab === 'login' ? (
@@ -177,13 +180,14 @@ const MithrilLoginPage: React.FC<MithrilLoginPageProps> = ({ redirectTo = '/proj
                 className="w-full h-12 pl-10 pr-10 bg-gray-50 dark:bg-[#2a282a] border-gray-200 dark:border-gray-700"
                 required
               />
-              <button
+              <Button
                 type="button"
+                variant="ghost"
                 onClick={() => setShowLoginPassword(!showLoginPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                className="h-auto w-auto p-0 absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 hover:bg-transparent dark:hover:text-gray-300"
               >
                 {showLoginPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-              </button>
+              </Button>
             </div>
 
             {error && <p className="text-red-500 text-sm text-center">{error}</p>}
@@ -233,13 +237,14 @@ const MithrilLoginPage: React.FC<MithrilLoginPageProps> = ({ redirectTo = '/proj
                 className="w-full h-12 pl-10 pr-10 bg-gray-50 dark:bg-[#2a282a] border-gray-200 dark:border-gray-700"
                 required
               />
-              <button
+              <Button
                 type="button"
+                variant="ghost"
                 onClick={() => setShowRegisterPassword(!showRegisterPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                className="h-auto w-auto p-0 absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 hover:bg-transparent dark:hover:text-gray-300"
               >
                 {showRegisterPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-              </button>
+              </Button>
             </div>
 
             <div className="relative">
@@ -266,12 +271,13 @@ const MithrilLoginPage: React.FC<MithrilLoginPageProps> = ({ redirectTo = '/proj
           </form>
         )}
 
-        <button
+        <Button
+          variant="ghost"
           onClick={handleGoBack}
-          className="w-full mt-4 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 transition-colors"
+          className="h-auto w-full mt-4 p-0 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:bg-transparent dark:hover:text-gray-300 transition-colors"
         >
           Go back to home
-        </button>
+        </Button>
       </div>
     </div>
   );

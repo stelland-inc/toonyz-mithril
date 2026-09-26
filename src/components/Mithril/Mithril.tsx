@@ -30,7 +30,6 @@ import I2VVideoGenerator from "./ImageToVideo/VideoGenerator";
 import CsvVideoGenerator from "./ImageToVideo/CsvVideoGenerator";
 import ClipUploadStyle from "./VideoToVideo/ClipUploadStyle";
 import RestyleReview from "./VideoToVideo/RestyleReview";
-import NsfwVideoGenerator from "./ImageToVideo/NsfwVideoGenerator";
 import StyleConverter from "./StyleConverter";
 import KreaStyleConverter from "./KreaStyleConverter";
 import ModelsLabStyleConverter from "./ModelsLabStyleConverter";
@@ -76,7 +75,6 @@ const STAGE_COMPONENTS: Record<string, ComponentType> = {
   'StoryboardEditor': StoryboardEditor,
   'I2VVideoGenerator': I2VVideoGenerator,
   'CsvVideoGenerator': CsvVideoGenerator,
-  'NsfwVideoGenerator': NsfwVideoGenerator,
   'StyleConverter': StyleConverter,
   'KreaStyleConverter': KreaStyleConverter,
   'ModelsLabStyleConverter': ModelsLabStyleConverter,

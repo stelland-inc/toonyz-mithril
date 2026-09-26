@@ -6,6 +6,7 @@ import { useProject } from '@/contexts/ProjectContext';
 import { getProject } from './services/firestore';
 import { useMithrilAuth } from './auth/MithrilAuthContext';
 import { Loader2 } from 'lucide-react';
+import { Button } from '@/components/shadcnUI/Button';
 
 interface MithrilProjectLoaderProps {
   projectId?: string;
@@ -80,12 +81,13 @@ export default function MithrilProjectLoader({
       <div className="flex items-center justify-center min-h-[50vh]">
         <div className="flex flex-col items-center gap-4 text-center">
           <p className="text-red-500 font-medium">{error}</p>
-          <button
+          <Button
+            variant="link"
             onClick={() => router.push('/projects')}
-            className="text-primary hover:underline"
+            className="h-auto p-0 text-primary"
           >
             Go to Projects
-          </button>
+          </Button>
         </div>
       </div>
     );

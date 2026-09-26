@@ -54,6 +54,17 @@ import {
 import { AdminAuthGate } from '@/components/Mithril/auth';
 import { useMithrilAuth } from '@/components/Mithril/auth';
 import MithrilHeader from '@/components/Mithril/MithrilHeader';
+import { useToast } from '@/hooks/use-toast';
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogFooter,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogAction,
+  AlertDialogCancel,
+} from '@/components/shadcnUI/AlertDialog';
 import type { MithrilUserRole, MithrilApprovalStatus } from '@/components/Mithril/services/firestore/types';
 import QaReviewQueue from '@/components/Mithril/QaReview/QaReviewQueue';
 import QaDiagnosticsSection from '@/components/Mithril/QaReview/QaDiagnosticsSection';
@@ -92,9 +103,10 @@ function AdminContent() {
       <MithrilHeader />
       <div className="px-12 pt-20 pb-2">
         <div className="flex gap-1 border-b border-gray-200 dark:border-gray-800 mb-6">
-          <button
+          <Button
+            variant="ghost"
             onClick={() => setActiveTab('users')}
-            className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px ${
+            className={`h-auto gap-2 rounded-none px-4 py-2.5 text-sm font-medium border-b-2 hover:bg-transparent transition-colors -mb-px ${
               activeTab === 'users'
                 ? 'border-[#619CD1] text-[#619CD1]'
                 : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
@@ -102,10 +114,11 @@ function AdminContent() {
           >
             <Shield className="w-4 h-4" />
             User Management
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="ghost"
             onClick={() => setActiveTab('credits')}
-            className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px ${
+            className={`h-auto gap-2 rounded-none px-4 py-2.5 text-sm font-medium border-b-2 hover:bg-transparent transition-colors -mb-px ${
               activeTab === 'credits'
                 ? 'border-[#619CD1] text-[#619CD1]'
                 : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
@@ -113,10 +126,11 @@ function AdminContent() {
           >
             <CreditCard className="w-4 h-4" />
             Credits
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="ghost"
             onClick={() => setActiveTab('database')}
-            className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px ${
+            className={`h-auto gap-2 rounded-none px-4 py-2.5 text-sm font-medium border-b-2 hover:bg-transparent transition-colors -mb-px ${
               activeTab === 'database'
                 ? 'border-[#619CD1] text-[#619CD1]'
                 : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
@@ -124,10 +138,11 @@ function AdminContent() {
           >
             <Database className="w-4 h-4" />
             Usage
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="ghost"
             onClick={() => setActiveTab('templates')}
-            className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px ${
+            className={`h-auto gap-2 rounded-none px-4 py-2.5 text-sm font-medium border-b-2 hover:bg-transparent transition-colors -mb-px ${
               activeTab === 'templates'
                 ? 'border-[#619CD1] text-[#619CD1]'
                 : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
@@ -135,10 +150,11 @@ function AdminContent() {
           >
             <LayoutTemplate className="w-4 h-4" />
             Templates
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="ghost"
             onClick={() => setActiveTab('qa-review')}
-            className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px ${
+            className={`h-auto gap-2 rounded-none px-4 py-2.5 text-sm font-medium border-b-2 hover:bg-transparent transition-colors -mb-px ${
               activeTab === 'qa-review'
                 ? 'border-[#619CD1] text-[#619CD1]'
                 : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
@@ -146,7 +162,7 @@ function AdminContent() {
           >
             <ClipboardCheck className="w-4 h-4" />
             QA Review
-          </button>
+          </Button>
         </div>
       </div>
       {activeTab === 'users' ? (
@@ -180,9 +196,14 @@ function AdminContent() {
 
 function UserManagementContent() {
   const { user: currentUser } = useMithrilAuth();
+  const { toast } = useToast();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Delete confirmation — replaces the native confirm() popup, mirroring
+  // ProjectListPage's AlertDialog treatment of project deletion.
+  const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
 
   // Create user state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -340,21 +361,17 @@ function UserManagementContent() {
       if (response.ok) {
         await loadUsers();
       } else {
-        alert(data.error || 'Failed to update user');
+        toast({ variant: 'destructive', title: 'Failed to update user', description: data.error });
       }
     } catch {
-      alert('An error occurred');
+      toast({ variant: 'destructive', title: 'An error occurred' });
     }
   }
 
-  async function handleDelete(user: AdminUser) {
-    if (
-      !confirm(
-        `Are you sure you want to delete "${user.displayName}"? This action cannot be undone.`
-      )
-    ) {
-      return;
-    }
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+    const user = deleteTarget;
+    setDeleteTarget(null);
 
     try {
       const response = await fetch(`/api/mithril/admin/users/${user.id}`, {
@@ -365,11 +382,12 @@ function UserManagementContent() {
 
       if (response.ok) {
         await loadUsers();
+        toast({ variant: 'success', title: 'User deleted' });
       } else {
-        alert(data.error || 'Failed to delete user');
+        toast({ variant: 'destructive', title: 'Failed to delete user', description: data.error });
       }
     } catch {
-      alert('An error occurred');
+      toast({ variant: 'destructive', title: 'An error occurred' });
     }
   }
 
@@ -512,7 +530,7 @@ function UserManagementContent() {
                               <Button
                                 variant="destructive"
                                 size="sm"
-                                onClick={() => handleDelete(user)}
+                                onClick={() => setDeleteTarget(user)}
                               >
                                 <Trash2 className="w-3 h-3 mr-1" />
                                 Delete
@@ -738,6 +756,29 @@ function UserManagementContent() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Delete confirmation — replaces the native confirm() popup. */}
+      <AlertDialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
+        <AlertDialogContent className="dark:bg-[#211F21]">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {`Are you sure you want to delete "${deleteTarget?.displayName}"?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              className="bg-red-600 hover:bg-red-700 text-white"
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
