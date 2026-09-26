@@ -9,6 +9,7 @@ import React, {
   useMemo,
 } from 'react';
 import { AspectRatio } from './types';
+import { Slider } from '@/components/shadcnUI/Slider';
 
 export interface InteractiveCanvasHandle {
   download: (filename: string) => void;
@@ -135,8 +136,8 @@ export const InteractiveCanvas = forwardRef<
     (e.target as HTMLElement).releasePointerCapture(e.pointerId);
   };
 
-  const handleZoomChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setScale(parseFloat(e.target.value));
+  const handleZoomChange = ([value]: number[]) => {
+    setScale(value);
   };
 
   return (
@@ -196,15 +197,13 @@ export const InteractiveCanvas = forwardRef<
       <div className="flex flex-col items-center justify-center bg-gray-100 dark:bg-gray-800 rounded-full py-2 px-1 border border-gray-300 dark:border-gray-700 h-full max-h-[200px] self-center shadow-lg z-10 shrink-0">
         <span className="text-[10px] text-gray-500 dark:text-gray-500 font-bold mb-1">+</span>
         <div className="relative flex-1 w-4 flex items-center justify-center">
-          <input
-            type="range"
-            min="0.5"
-            max="3"
-            step="0.1"
-            value={scale}
-            onChange={handleZoomChange}
-            className="w-[150px] h-4 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer absolute -rotate-90 origin-center"
-            style={{ WebkitAppearance: 'none' }}
+          <Slider
+            min={0.5}
+            max={3}
+            step={0.1}
+            value={[scale]}
+            onValueChange={handleZoomChange}
+            className="w-[150px] cursor-pointer absolute -rotate-90 origin-center"
           />
         </div>
         <span className="text-[10px] text-gray-500 dark:text-gray-500 font-bold mt-1">-</span>
