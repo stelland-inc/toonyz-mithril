@@ -19,6 +19,7 @@ import { useMithril } from '../../MithrilContext';
 import { StoryboardTable } from './StoryboardTable';
 import { GeneratorView } from './GeneratorView';
 import type { AspectRatio } from './types';
+import { Button } from '@/components/shadcnUI/Button';
 
 export default function StoryboardEditor() {
   const jsonFileInputRef = useRef<HTMLInputElement>(null);
@@ -171,21 +172,21 @@ export default function StoryboardEditor() {
           <div className="flex flex-wrap items-center gap-3">
             {/* View Toggle */}
             {ui.view === 'generator' ? (
-              <button
+              <Button
                 onClick={() => setView('table')}
-                className="px-4 py-2 bg-gray-200 hover:bg-gray-300 dark:bg-gray-600 dark:hover:bg-gray-500 text-gray-800 dark:text-white font-medium rounded-lg flex items-center gap-2"
+                className="h-auto px-4 py-2 bg-gray-200 hover:bg-gray-300 dark:bg-gray-600 dark:hover:bg-gray-500 text-gray-800 dark:text-white font-medium rounded-lg gap-2"
               >
                 <ArrowLeft className="w-4 h-4" />
                 Table View
-              </button>
+              </Button>
             ) : hasData ? (
-              <button
+              <Button
                 onClick={() => setView('generator')}
-                className="px-4 py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg flex items-center gap-2"
+                className="h-auto px-4 py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg gap-2"
               >
                 Generator View
                 <ArrowRight className="w-4 h-4" />
-              </button>
+              </Button>
             ) : null}
 
             {/* Aspect Ratio */}
@@ -202,26 +203,26 @@ export default function StoryboardEditor() {
               </select>
             </div>
 
-            <button
+            <Button
               onClick={() => {
                 if (window.confirm("This will overwrite your current storyboard with the latest script data. All generated visuals will be lost. Continue?")) {
                   loadFromPreviousStage();
                 }
               }}
-              className="px-4 py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg flex items-center gap-2"
+              className="h-auto px-4 py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg gap-2"
             >
               <Database className="w-4 h-4" />
               Reload Script
-            </button>
+            </Button>
 
             {/* Import/Export */}
-            <button
+            <Button
               onClick={() => jsonFileInputRef.current?.click()}
-              className="px-4 py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg flex items-center gap-2"
+              className="h-auto px-4 py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg gap-2"
             >
               <FileJson className="w-4 h-4" />
               Load JSON
-            </button>
+            </Button>
             <input
               type="file"
               ref={jsonFileInputRef}
@@ -230,13 +231,13 @@ export default function StoryboardEditor() {
               className="hidden"
             />
 
-            <button
+            <Button
               onClick={() => csvFileInputRef.current?.click()}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg flex items-center gap-2"
+              className="h-auto px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg gap-2"
             >
               <FileSpreadsheet className="w-4 h-4" />
               Import CSV
-            </button>
+            </Button>
             <input
               type="file"
               ref={csvFileInputRef}
@@ -245,24 +246,24 @@ export default function StoryboardEditor() {
               className="hidden"
             />
 
-            <button
+            <Button
               onClick={saveProject}
               disabled={!hasData}
-              className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+              className="h-auto px-4 py-2 bg-green-600 hover:bg-green-700 text-white font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed gap-2"
             >
               <Save className="w-4 h-4" />
               Save
-            </button>
+            </Button>
 
             {ui.view === 'table' && (
-              <button
+              <Button
                 onClick={downloadCSV}
                 disabled={!hasData}
-                className="px-4 py-2 bg-gray-600 hover:bg-gray-700 text-white font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                className="h-auto px-4 py-2 bg-gray-600 hover:bg-gray-700 text-white font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed gap-2"
               >
                 <Download className="w-4 h-4" />
                 Export CSV
-              </button>
+              </Button>
             )}
           </div>
         </div>
