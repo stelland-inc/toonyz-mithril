@@ -531,6 +531,7 @@ export default function CharacterSheetGenerator() {
         templateImages: char.templateImages || [],
         masterCharacterId: char.masterCharacterId,
         identitySheetSource: char.identitySheetSource,
+        voiceId: char.voiceId,
       })),
       styleKeyword,
       characterBasePrompt,
@@ -1674,6 +1675,7 @@ export default function CharacterSheetGenerator() {
           templateImages: char.templateImages || [],
           masterCharacterId: char.masterCharacterId,
           identitySheetSource: char.identitySheetSource,
+          voiceId: char.voiceId,
         });
       }
 
@@ -1701,6 +1703,7 @@ export default function CharacterSheetGenerator() {
           templateImages: char.templateImages || [],
           masterCharacterId: char.masterCharacterId,
           identitySheetSource: char.identitySheetSource,
+          voiceId: char.voiceId,
         })),
         styleKeyword,
         characterBasePrompt,
@@ -2061,6 +2064,7 @@ export default function CharacterSheetGenerator() {
             styleKeyword={styleKeyword}
             characterBasePrompt={characterBasePrompt}
             seriesId={currentProject?.seriesId}
+            projectId={currentProjectId ?? undefined}
             masterCharacters={masterCharacters}
             customTemplates={customTemplates}
             styleReferenceBase64={activeStyleImage || undefined}

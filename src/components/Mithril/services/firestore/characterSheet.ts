@@ -131,6 +131,7 @@ export async function saveCharacter(
     // Series linking (#551)
     ...(input.masterCharacterId !== undefined && { masterCharacterId: input.masterCharacterId }),
     ...(input.identitySheetSource !== undefined && { identitySheetSource: input.identitySheetSource }),
+    ...(input.voiceId !== undefined && { voiceId: input.voiceId }),
   });
 
   return newDocRef.id;

@@ -2,9 +2,12 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Check,
+  ChevronDown,
   Download,
   Loader2,
   Pencil,
+  Play,
   Plus,
   Search,
   Trash2,
@@ -19,6 +22,164 @@ import type { CustomMannequinTemplate } from "../services/firestore/mannequinTem
 import TemplateImageModal from "../PropDesigner/TemplateImageModal";
 import { getSuggestedTemplates } from "../PropDesigner/characterTemplates";
 import { ProfileEditModal } from "./ProfileEditModal";
+import { TTS_VOICES, assignVoiceToCharacter } from "@/utils/voiceAssignment";
+
+/** Fixed sample line for character-card voice preview — no dialogue exists yet at this stage.
+ * Spoken TTS input, not displayed UI copy, so it stays one fixed sentence regardless of locale. */
+// eslint-disable-next-line mithril/no-raw-hangul
+const VOICE_PREVIEW_TEXT = "안녕하세요, 만나서 반갑습니다.";
+
+function VoiceSection({
+  characterId,
+  voiceId,
+  projectId,
+  onSelect,
+}: {
+  characterId: string;
+  voiceId?: string;
+  projectId?: string;
+  onSelect: (voiceId: string) => void;
+}) {
+  const { t } = useLanguage();
+  const [isOpen, setIsOpen] = useState(false);
+  const [previewingId, setPreviewingId] = useState<string | null>(null);
+  const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const isAuto = !voiceId;
+  const activeId = voiceId || assignVoiceToCharacter(characterId);
+  const activeVoice = TTS_VOICES.find((v) => v.id === activeId);
+
+  const handlePreview = useCallback(
+    async (id: string) => {
+      setPreviewError(null);
+      const cached = previewUrls[id];
+      if (cached) {
+        audioRef.current?.pause();
+        audioRef.current = new Audio(cached);
+        void audioRef.current.play();
+        return;
+      }
+      if (!projectId) return;
+      setPreviewingId(id);
+      try {
+        const res = await fetch("/api/audio/tts/synthesize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text: VOICE_PREVIEW_TEXT,
+            voiceId: id,
+            projectId,
+            sceneIndex: -1,
+            clipIndex: -1,
+          }),
+        });
+        const data = (await res.json()) as { audioUrl?: string; error?: string };
+        if (!res.ok || !data.audioUrl) throw new Error(data.error || "Preview failed");
+        setPreviewUrls((prev) => ({ ...prev, [id]: data.audioUrl! }));
+        audioRef.current?.pause();
+        audioRef.current = new Audio(data.audioUrl);
+        void audioRef.current.play();
+      } catch (err) {
+        setPreviewError(err instanceof Error ? err.message : "Preview failed");
+      } finally {
+        setPreviewingId(null);
+      }
+    },
+    [previewUrls, projectId]
+  );
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-0.5">
+        <label className="text-[8px] font-black text-gray-500 uppercase tracking-widest">
+          {t("charsheet_voice_label")}
+        </label>
+        {isAuto && (
+          <span className="text-[9px] font-bold text-[#619CD1]">
+            {t("charsheet_voice_auto_badge")}
+          </span>
+        )}
+      </div>
+
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        className="w-full flex items-center justify-between gap-2 px-2 py-1.5 bg-black/40 border border-gray-700 rounded text-[10px] text-gray-300 hover:border-gray-500 transition-colors"
+      >
+        <span className="flex items-center gap-1.5 min-w-0">
+          <Play className="w-3 h-3 text-[#619CD1] shrink-0" />
+          <span className="truncate">
+            {activeVoice?.name ?? activeId}
+            {activeVoice?.gender && (
+              <span className="text-gray-500"> · {t(activeVoice.gender === "male" ? "charsheet_voice_gender_male" : "charsheet_voice_gender_female")}</span>
+            )}
+          </span>
+        </span>
+        <ChevronDown className={`w-3 h-3 text-gray-500 shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`} />
+      </button>
+
+      {isOpen && (
+        <div className="mt-1 bg-black/60 border border-gray-700 rounded overflow-hidden">
+          {TTS_VOICES.map((voice) => {
+            const selected = voice.id === activeId;
+            return (
+              <div
+                key={voice.id}
+                className="flex items-center justify-between gap-2 px-2 py-1.5 hover:bg-gray-800/60 cursor-pointer"
+                onClick={() => {
+                  onSelect(voice.id);
+                  setIsOpen(false);
+                }}
+              >
+                <span className="flex items-center gap-1.5 min-w-0 text-[10px] text-gray-300">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handlePreview(voice.id);
+                    }}
+                    disabled={previewingId === voice.id}
+                    className="flex items-center justify-center w-4 h-4 rounded-full bg-gray-700 hover:bg-[#619CD1] text-white shrink-0"
+                    title={t("charsheet_voice_preview")}
+                  >
+                    {previewingId === voice.id ? (
+                      <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                    ) : (
+                      <Play className="w-2 h-2" />
+                    )}
+                  </button>
+                  <span className="truncate">
+                    {voice.name}
+                    {voice.gender && (
+                      <span className="text-gray-500"> · {t(voice.gender === "male" ? "charsheet_voice_gender_male" : "charsheet_voice_gender_female")}</span>
+                    )}
+                  </span>
+                </span>
+                {selected && <Check className="w-3 h-3 text-[#619CD1] shrink-0" />}
+              </div>
+            );
+          })}
+          {!isAuto && (
+            <div
+              className="px-2 py-1.5 text-[10px] text-gray-500 hover:bg-gray-800/60 cursor-pointer border-t border-gray-700"
+              onClick={() => {
+                onSelect("");
+                setIsOpen(false);
+              }}
+            >
+              {t("charsheet_voice_reset_auto")}
+            </div>
+          )}
+        </div>
+      )}
+      {previewError && (
+        <p className="text-[9px] text-red-400 mt-0.5">{previewError}</p>
+      )}
+    </div>
+  );
+}
 
 /**
  * A row in the flat card list: either a character, or one of its modes rendered as
@@ -41,6 +202,8 @@ interface CharacterCardListProps {
   styleKeyword: string;
   characterBasePrompt: string;
   seriesId?: string;
+  /** For the voice-preview TTS call — absent means preview is disabled. */
+  projectId?: string;
   masterCharacters?: MasterCharacterDocument[];
   customTemplates?: CustomMannequinTemplate[];
   styleReferenceBase64?: string;
@@ -139,6 +302,7 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
   styleKeyword,
   characterBasePrompt,
   seriesId,
+  projectId,
   masterCharacters,
   customTemplates,
   styleReferenceBase64,
@@ -745,6 +909,14 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
                           </label>
                         </div>
                       </div>
+
+                      {/* Voice (ElevenLabs) */}
+                      <VoiceSection
+                        characterId={character.id}
+                        voiceId={character.voiceId}
+                        projectId={projectId}
+                        onSelect={(v) => onUpdateField(character.id, "voiceId", v)}
+                      />
 
                       {/* Mode controls */}
                       <div className="flex items-center gap-2 flex-wrap pt-1 border-t border-gray-700/50">

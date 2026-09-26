@@ -1298,6 +1298,12 @@ charsheet_delete_character,캐릭터 삭제,,Delete character
 charsheet_field_role,역할,,Role
 charsheet_field_age,나이,,Age
 charsheet_field_gender,성별,,Gender
+charsheet_voice_label,보이스,,Voice
+charsheet_voice_auto_badge,자동,,Auto
+charsheet_voice_reset_auto,자동 배정으로 되돌리기,,Reset to auto
+charsheet_voice_preview,미리듣기,,Preview
+charsheet_voice_gender_male,남성,,Male
+charsheet_voice_gender_female,여성,,Female
 charsheet_field_traits,"특징 (머리, 눈, 이목구비)",,"Traits (hair, eyes, features)"
 charsheet_based_on,기반 캐릭터:,,Based on:
 charsheet_sheet_linked,시트 연결됨,,sheet linked

@@ -770,6 +770,11 @@ export interface CharacterDocument {
   // Where the current masterSheetImageRef came from: the series master's
   // identitySheetRef, or generated locally in this project.
   identitySheetSource?: 'series' | 'local';
+
+  // ElevenLabs voice ID, manually picked in the character card. Absent/empty
+  // means "auto" — dialogue audio falls back to the hash-based assignment in
+  // src/utils/voiceAssignment.ts.
+  voiceId?: string;
 }
 
 // ============================================
@@ -1541,6 +1546,9 @@ export interface SaveCharacterInput {
   // Series linking (#551)
   masterCharacterId?: string;
   identitySheetSource?: 'series' | 'local';
+
+  // ElevenLabs voice ID — see CharacterDocument.voiceId.
+  voiceId?: string;
 }
 
 export interface UpdateCharacterInput {
@@ -1581,6 +1589,9 @@ export interface UpdateCharacterInput {
   // Series linking (#551)
   masterCharacterId?: string;
   identitySheetSource?: 'series' | 'local';
+
+  // ElevenLabs voice ID — see CharacterDocument.voiceId.
+  voiceId?: string;
 }
 
 export interface SaveModeInput {
