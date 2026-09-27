@@ -3,6 +3,9 @@
 import React, { useCallback } from 'react';
 import { SFX_FONTS } from './types';
 import type { ComposerPanel, SfxItem, SfxWarp } from './types';
+import { Button } from '@/components/shadcnUI/Button';
+import { Textarea } from '@/components/shadcnUI/Textarea';
+import { Slider } from '@/components/shadcnUI/Slider';
 
 /** A labelled range slider row used throughout the SFX effect controls. */
 function SfxSlider({
@@ -28,14 +31,13 @@ function SfxSlider({
         {label}: {value}
         {suffix ?? ''}
       </label>
-      <input
-        type="range"
+      <Slider
         min={min}
         max={max}
         step={step}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full accent-pink-500"
+        value={[value]}
+        onValueChange={([v]) => onChange(v)}
+        className="w-full"
       />
     </div>
   );
@@ -97,11 +99,11 @@ function SfxEditor({
       {/* Text */}
       <div>
         <label className="block text-gray-500 dark:text-gray-400 mb-0.5">Text</label>
-        <textarea
+        <Textarea
           value={sfx.text}
           rows={2}
           onChange={(e) => update({ text: e.target.value })}
-          className="w-full px-2 py-1 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-sm text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-pink-400 resize-none"
+          className="w-full px-2 py-1 !text-sm bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-200 focus-visible:ring-1 focus-visible:ring-pink-400 resize-none"
         />
       </div>
 
@@ -126,14 +128,13 @@ function SfxEditor({
         <label className="block text-gray-500 dark:text-gray-400 mb-0.5">
           Size: {sfx.fontSize}px
         </label>
-        <input
-          type="range"
+        <Slider
           min={16}
           max={400}
           step={2}
-          value={sfx.fontSize}
-          onChange={(e) => update({ fontSize: Number(e.target.value) })}
-          className="w-full accent-pink-500"
+          value={[sfx.fontSize]}
+          onValueChange={([v]) => update({ fontSize: v })}
+          className="w-full"
         />
       </div>
 
@@ -164,14 +165,13 @@ function SfxEditor({
         <label className="block text-gray-500 dark:text-gray-400 mb-0.5">
           Stroke width: {sfx.strokeWidth}px
         </label>
-        <input
-          type="range"
+        <Slider
           min={0}
           max={12}
           step={1}
-          value={sfx.strokeWidth}
-          onChange={(e) => update({ strokeWidth: Number(e.target.value) })}
-          className="w-full accent-pink-500"
+          value={[sfx.strokeWidth]}
+          onValueChange={([v]) => update({ strokeWidth: v })}
+          className="w-full"
         />
       </div>
 
@@ -180,14 +180,13 @@ function SfxEditor({
         <label className="block text-gray-500 dark:text-gray-400 mb-0.5">
           Rotation: {sfx.rotation}°
         </label>
-        <input
-          type="range"
+        <Slider
           min={-45}
           max={45}
           step={1}
-          value={sfx.rotation}
-          onChange={(e) => update({ rotation: Number(e.target.value) })}
-          className="w-full accent-pink-500"
+          value={[sfx.rotation]}
+          onValueChange={([v]) => update({ rotation: v })}
+          className="w-full"
         />
       </div>
 
@@ -196,14 +195,13 @@ function SfxEditor({
         <label className="block text-gray-500 dark:text-gray-400 mb-0.5">
           Skew X: {sfx.skewX}°
         </label>
-        <input
-          type="range"
+        <Slider
           min={-45}
           max={45}
           step={1}
-          value={sfx.skewX}
-          onChange={(e) => update({ skewX: Number(e.target.value) })}
-          className="w-full accent-pink-500"
+          value={[sfx.skewX]}
+          onValueChange={([v]) => update({ skewX: v })}
+          className="w-full"
         />
       </div>
 
@@ -490,41 +488,44 @@ export function SfxSection({
             edits show live in the preview →
           </span>
         </h3>
-        <button
+        <Button
+          variant="outline"
           onClick={onClose}
           title="Close the SFX editor"
-          className="text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
+          className="h-auto text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600"
         >
           Close
-        </button>
+        </Button>
       </div>
 
       {/* Chip row: add + selectable SFX. */}
       <div className="flex flex-wrap items-center gap-1.5">
-        <button
+        <Button
           type="button"
+          variant="outline"
           onClick={onAdd}
-          className="px-2 py-1 text-[11px] font-medium text-pink-700 dark:text-pink-300 bg-pink-50 dark:bg-pink-900/20 border border-pink-200 dark:border-pink-700 rounded-md hover:bg-pink-100 dark:hover:bg-pink-900/40"
+          className="h-auto px-2 py-1 text-[11px] font-medium text-pink-700 dark:text-pink-300 bg-pink-50 dark:bg-pink-900/20 border-pink-200 dark:border-pink-700 hover:bg-pink-100 dark:hover:bg-pink-900/40"
         >
           + Add
-        </button>
+        </Button>
         {sfxItems.map((sfx) => {
           const isHidden = hiddenBubbleIds.includes(sfx.id);
           const isSelected = selectedSfxId === sfx.id;
           return (
-            <button
+            <Button
               key={sfx.id}
               type="button"
+              variant="outline"
               onClick={() => setSelectedSfxId(isSelected ? null : sfx.id)}
               title={sfx.text}
-              className={`max-w-[120px] truncate px-2 py-1 text-[11px] rounded-md border ${
+              className={`h-auto max-w-[120px] truncate px-2 py-1 text-[11px] rounded-md ${
                 isSelected
-                  ? 'bg-pink-500 text-white border-pink-500'
+                  ? 'bg-pink-500 text-white border-pink-500 hover:bg-pink-500'
                   : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-pink-300 dark:hover:border-pink-700'
               } ${isHidden ? 'opacity-50 line-through' : ''}`}
             >
               {sfx.text || '(empty)'}
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -542,30 +543,32 @@ export function SfxSection({
             <span className="flex-1 truncate text-xs font-semibold text-pink-700 dark:text-pink-300">
               {selected.text || '(empty)'}
             </span>
-            <button
+            <Button
               type="button"
+              variant="outline"
               title={selectedHidden ? 'Show in preview' : 'Hide from preview'}
               onClick={() => onToggleHidden(selected.id)}
-              className={`text-[10px] px-1.5 py-0.5 rounded border ${
+              className={`h-auto text-[10px] px-1.5 py-0.5 ${
                 selectedHidden
                   ? 'border-gray-300 dark:border-gray-600 text-gray-400 dark:text-gray-500'
                   : 'border-pink-300 dark:border-pink-700 text-pink-600 dark:text-pink-400'
               } hover:opacity-80`}
             >
               {selectedHidden ? 'show' : 'hide'}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="outline"
               title="Delete SFX"
               onClick={() => {
                 onDelete(selected.id);
                 onScheduleSave();
                 setSelectedSfxId(null);
               }}
-              className="text-[10px] px-1.5 py-0.5 rounded border border-red-300 dark:border-red-700 text-red-500 dark:text-red-400 hover:opacity-80"
+              className="h-auto text-[10px] px-1.5 py-0.5 border-red-300 dark:border-red-700 text-red-500 dark:text-red-400 hover:opacity-80"
             >
               delete
-            </button>
+            </Button>
           </div>
           <SfxEditor
             sfx={selected}
