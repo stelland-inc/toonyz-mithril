@@ -18,6 +18,7 @@ export type ProjectType =
   | 'manga-to-webtoon-nsfw'
   | 'video-to-video'
   | 'video-to-video-nsfw'
+  | 'ip-to-video'
   | 'image-to-video';              // legacy — kept for backward compatibility only
 
 // Which underlying pipeline a project type uses
@@ -208,6 +209,12 @@ const VIDEO_TO_VIDEO_STAGES: StageDefinition[] = [
   { id: 2, key: 'restyle-review', labelKey: 'mithril_v2v_stage2', component: 'RestyleReview' },
 ];
 
+// Stage configuration for the IP → Video direct generator — a single stage,
+// no ingest/adaptation/storyboard: type a prompt, get a video.
+const IP_TO_VIDEO_STAGES: StageDefinition[] = [
+  { id: 1, key: 'ip-video-gen', labelKey: 'mithril_ip_stage1', component: 'IpVideoGenerator' },
+];
+
 // Stage configurations for Webnovel Trailer pipeline
 const WEBNOVEL_TRAILER_STAGES: StageDefinition[] = [
   { id: 1, key: 'id-converter',    labelKey: 'mithril_stage_id_converter',      component: 'IdConverter' },
@@ -355,6 +362,15 @@ export const PROJECT_TYPE_CONFIGS: Record<ProjectType, ProjectTypeConfig> = {
     pipeline: 'video-to-video',
     isNsfw: true,
   },
+  'ip-to-video': {
+    type: 'ip-to-video',
+    labelKey: 'project_type_ip_to_video',
+    descriptionKey: 'project_type_ip_to_video_desc',
+    icon: 'Wand2',
+    stages: IP_TO_VIDEO_STAGES,
+    pipeline: 'text-to-video',
+    isNsfw: false,
+  },
   // Legacy type — kept so existing projects load correctly; not shown in creation UI
   'image-to-video': {
     type: 'image-to-video',
@@ -413,6 +429,7 @@ const STAGE_DESCRIPTION_KEYS: Record<string, string> = {
   mithril_stage_timeline_review: 'mithril_stage_timeline_review_desc',
   mithril_v2v_stage1: 'mithril_v2v_stage1_desc',
   mithril_v2v_stage2: 'mithril_v2v_stage2_desc',
+  mithril_ip_stage1: 'mithril_ip_stage1_desc',
 };
 
 /** i18n key for a stage's one-line description, or undefined when it has none. */

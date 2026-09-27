@@ -92,6 +92,10 @@ const SOURCE_TYPE_OPTIONS = [
   { value: "novel", labelKey: "mithril_home_side_novel", projectType: "text-to-video" },
   { value: "webtoon", labelKey: "mithril_home_side_webtoon", projectType: "webtoon-to-video" },
   { value: "manga", labelKey: "mithril_home_side_manga", projectType: "manga-to-video" },
+  // No source upload, no adaptation pipeline — just a prompt that generates one
+  // video directly (Higgsfield-style). Handled as an early-return branch in
+  // handleSendClick() below, never touches the ingest/adaptation useEffect chain.
+  { value: "ip", labelKey: "mithril_home_side_ip", projectType: "ip-to-video" },
 ] as const;
 
 // Settings popup option lists — same fields the old pre-project popup asked
@@ -292,6 +296,31 @@ function QuickstartChatBoxContent() {
     }
 
     if (!user) return; // MithrilAuthGate guarantees this in practice.
+
+    // "IP → Video": no source upload, no ingest/adaptation pipeline — create
+    // the project and hand off straight to its single generator stage, which
+    // does the actual prompt→video submission. Returns before `textRef.current`/
+    // `setLocked(true)` are touched, so none of the ingest/adaptation/etc.
+    // useEffects below (all gated on those) ever fire for this path.
+    if (sourceType === "ip") {
+      setSubmitError(null);
+      setSubmitting(true);
+      try {
+        const projectId = await createProject({
+          name: text.slice(0, 40) || "New project",
+          projectType: "ip-to-video",
+          ownerId: user.id,
+          ipPrompt: text,
+        });
+        router.push(`/mithril?project=${projectId}&stage=1`);
+      } catch (err) {
+        console.error("Failed to start IP video project:", err);
+        setSubmitError(t("mithril_home_error_project_create"));
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
 
     setSubmitError(null);
     setSubmitting(true);
@@ -604,7 +633,7 @@ function QuickstartChatBoxContent() {
             <textarea
               value={storyText}
               onChange={(e) => setStoryText(e.target.value)}
-              placeholder={heroPlaceholder || " "}
+              placeholder={sourceType === "ip" ? t("mithril_home_ip_prompt_placeholder") : heroPlaceholder || " "}
               rows={3}
               disabled={submitting}
               className="w-full resize-none bg-transparent min-w-0 text-[16px] md:text-[17px] leading-[1.5] text-white placeholder:text-[#8A8480] outline-none focus:outline-none focus:ring-0 focus:shadow-none border-0"

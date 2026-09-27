@@ -59,6 +59,10 @@ export interface ProjectMetadata {
    *  Used to decide whether Next from the Character hub should detour through
    *  Item/Background (first time) or skip straight to Image Gen (revisit). */
   visitedStages?: number[];
+  /** The prompt typed into the "IP → Video" quick-start tab, for `ip-to-video`
+   *  projects only. Persisted on the project doc (not sessionStorage) so the
+   *  single-stage generator can prefill/regenerate after reload. */
+  ipPrompt?: string;
 }
 
 export interface CreateProjectInput {
@@ -73,6 +77,8 @@ export interface CreateProjectInput {
    *  (via predecessorId or seriesId+episodeNumber), the predecessor's
    *  styleId is inherited as the default (#560). */
   styleId?: string;
+  /** See `ProjectMetadata.ipPrompt`. */
+  ipPrompt?: string;
 }
 
 export interface UpdateProjectInput {

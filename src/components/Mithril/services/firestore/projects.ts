@@ -78,6 +78,7 @@ export async function createProject(
     ...(input.predecessorId !== undefined ? { predecessorId: input.predecessorId } : {}),
     ...(input.continuity !== undefined ? { continuity: input.continuity } : {}),
     ...(styleId !== undefined ? { styleId } : {}),
+    ...(input.ipPrompt !== undefined ? { ipPrompt: input.ipPrompt } : {}),
     createdAt: now,
     updatedAt: now,
     currentStage: 1,

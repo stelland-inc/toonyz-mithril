@@ -559,6 +559,7 @@ mithril_i2v_stage_webtoon_reframe,웹툰 리프레임,,Webtoon Reframe
 mithril_i2v_stage_webtoon_composer,웹툰 컴포저,,Webtoon Composer
 mithril_v2v_stage1,클립 업로드,,Clip Upload
 mithril_v2v_stage2,리스타일 검토,,Restyle Review
+mithril_ip_stage1,영상 생성,,Generate Video
 mithril_stage_id_converter_desc,원문 파일을 불러와 캐릭터 ID가 붙은 스크립트로 변환합니다.,,Load the source file and convert it into a script with character IDs.
 mithril_stage2_desc,긴 원문을 에피소드 단위로 나눕니다.,,Split a long source into episodes.
 mithril_stage3_desc,스토리보드에서 프롭을 감지하고 디자인합니다,,Detect and design props from your storyboard
@@ -585,6 +586,13 @@ mithril_i2v_stage_webtoon_reframe_desc,망가 패널을 세로 비율로 다시 
 mithril_i2v_stage_webtoon_composer_desc,패널을 이어 붙여 웹툰 한 화를 구성합니다.,,Stitch the panels into one webtoon episode.
 mithril_v2v_stage1_desc,원본 영상을 올리고 목표 스타일을 고릅니다.,,Upload the source video and pick a target style.
 mithril_v2v_stage2_desc,변환된 클립을 확인하고 다시 돌립니다.,,Review the restyled clips and rerun them.
+mithril_ip_stage1_desc,프롬프트만 입력하면 바로 영상이 생성됩니다.,,Just type a prompt and get a video, instantly.
+mithril_ip_generate,생성,,Generate
+mithril_ip_regenerate,재생성,,Regenerate
+mithril_ip_status_idle,프롬프트를 입력하고 생성을 눌러보세요,,Type a prompt and hit generate
+mithril_ip_status_pending,대기 중...,,Queued...
+mithril_ip_status_generating,생성 중...,,Generating...
+mithril_ip_status_failed,생성에 실패했습니다. 다시 시도해 주세요.,,Generation failed. Please try again.
 project_type_manga_to_webtoon,망가 투 웹툰,,Manga to Webtoon
 project_type_manga_to_webtoon_desc,망가 패널을 세로형 웹툰 형식으로 리프레임하고 재구성합니다.,,Reframe and recompose manga panels into a vertical webtoon format.
 project_type_manga_to_webtoon_nsfw,망가 투 웹툰 (NSFW),,Manga to Webtoon (NSFW)
@@ -809,6 +817,8 @@ project_type_video_to_video_nsfw,비디오 투 비디오 (NSFW),,Video to Video 
 project_type_video_to_video_nsfw_desc,실사 영상을 애니메 스타일로 리스타일합니다 (NSFW).,,Restyle live-action footage into an anime look (NSFW).
 project_type_image_to_video,이미지 투 비디오 (레거시),,Image to Video (Legacy)
 project_type_image_to_video_desc,기존 프로젝트를 위한 레거시 파이프라인입니다. 새 프로젝트에는 사용하지 않습니다.,,Legacy pipeline kept for existing projects. Not used for new ones.
+project_type_ip_to_video,IP 투 비디오,,IP to Video
+project_type_ip_to_video_desc,프롬프트만으로 바로 영상을 생성합니다.,,Generate a video directly from just a prompt.
 id_converter_error,문제가 발생했습니다. 파일을 다시 업로드해 주세요.,,Something went wrong. Please upload the file again.
 id_converter_ready,스토리 준비 완료 — 다음 단계로 진행하세요,,Story ready — continue to the next stage
 id_converter_video_config,영상 구성,,Video Configuration
@@ -2088,6 +2098,8 @@ mithril_home_studio_badge,스튜디오,,Studio,,,,,,
 mithril_home_side_novel,웹소설 → 영상,,Novel to Video,,,,,,
 mithril_home_side_manga,만화 → 영상,,Manga to Video,,,,,,
 mithril_home_side_webtoon,웹툰 → 영상,,Webtoon to Video,,,,,,
+mithril_home_side_ip,IP → 영상,,IP to Video,,,,,,
+mithril_home_ip_prompt_placeholder,만들고 싶은 영상을 설명해 보세요...,,Describe the video you want to make...,,,,,,
 mithril_home_side_trailer,트레일러,,Trailer,,,,,,
 mithril_home_side_video_gen,비디오 생성,,Video Generation,,,,,,
 mithril_home_side_my_projects,내 프로젝트,,My Projects,,,,,,

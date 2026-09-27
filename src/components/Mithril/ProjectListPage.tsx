@@ -26,7 +26,7 @@ import { ProjectType, getStageConfig } from './config/projectTypes';
 import { useUiMode } from './hooks/useUiMode';
 import { useToast } from '@/hooks/use-toast';
 
-export type TypeCategory = 'novel-to-video' | 'manga-to-video' | 'webtoon-to-video' | 'webnovel-trailer' | 'manga-to-webtoon' | 'video-to-video';
+export type TypeCategory = 'novel-to-video' | 'manga-to-video' | 'webtoon-to-video' | 'webnovel-trailer' | 'manga-to-webtoon' | 'video-to-video' | 'ip-to-video';
 type ViewMode = 'list' | 'grid';
 const VIEW_MODE_KEY = 'mithril_projects_view_mode';
 
@@ -46,6 +46,7 @@ export const TYPE_CATEGORY_MAP: Partial<Record<ProjectType, TypeCategory>> = {
   'manga-to-webtoon-nsfw': 'manga-to-webtoon',
   'video-to-video': 'video-to-video',
   'video-to-video-nsfw': 'video-to-video',
+  'ip-to-video': 'ip-to-video',
 };
 
 interface CategoryConfig {
@@ -100,11 +101,18 @@ export const CATEGORY_CONFIG: Record<TypeCategory, CategoryConfig> = {
     accent: 'text-amber-400',
     iconBg: 'bg-amber-500/10',
   },
+  'ip-to-video': {
+    label: 'IP to Video',
+    shortLabel: 'IP 투 비디오',
+    icon: <Wand2 className="w-8 h-8" />,
+    accent: 'text-fuchsia-400',
+    iconBg: 'bg-fuchsia-500/10',
+  },
 };
 
-const CATEGORY_ORDER: TypeCategory[] = ['novel-to-video', 'manga-to-video', 'webtoon-to-video', 'webnovel-trailer', 'manga-to-webtoon', 'video-to-video'];
+const CATEGORY_ORDER: TypeCategory[] = ['novel-to-video', 'manga-to-video', 'webtoon-to-video', 'webnovel-trailer', 'manga-to-webtoon', 'video-to-video', 'ip-to-video'];
 // Tab bar order/visibility — manga-to-webtoon and video-to-video are hidden for now.
-const TAB_CATEGORY_ORDER: TypeCategory[] = ['webnovel-trailer', 'novel-to-video', 'webtoon-to-video', 'manga-to-video'];
+const TAB_CATEGORY_ORDER: TypeCategory[] = ['webnovel-trailer', 'novel-to-video', 'webtoon-to-video', 'manga-to-video', 'ip-to-video'];
 
 const STAGE_ICON_MAP: Record<string, React.ReactNode> = {
   'mithril_stage_id_converter': <Hash className="w-6 h-6" />,
@@ -237,6 +245,7 @@ export default function ProjectListPage() {
       'webnovel-trailer': 0,
       'manga-to-webtoon': 0,
       'video-to-video': 0,
+      'ip-to-video': 0,
     };
     projects.forEach((p) => {
       const cat = TYPE_CATEGORY_MAP[p.projectType];

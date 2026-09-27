@@ -30,6 +30,7 @@ import I2VVideoGenerator from "./ImageToVideo/VideoGenerator";
 import CsvVideoGenerator from "./ImageToVideo/CsvVideoGenerator";
 import ClipUploadStyle from "./VideoToVideo/ClipUploadStyle";
 import RestyleReview from "./VideoToVideo/RestyleReview";
+import IpVideoGenerator from "./IpToVideo/IpVideoGenerator";
 import StyleConverter from "./StyleConverter";
 import KreaStyleConverter from "./KreaStyleConverter";
 import ModelsLabStyleConverter from "./ModelsLabStyleConverter";
@@ -90,6 +91,7 @@ const STAGE_COMPONENTS: Record<string, ComponentType> = {
   'WebnovelTrailerImageGenerator': WebnovelTrailerImageGeneratorWrapper,
   'ClipUploadStyle': ClipUploadStyle,
   'RestyleReview': RestyleReview,
+  'IpVideoGenerator': IpVideoGenerator,
 };
 
 // Cost Tracker Dashboard Component
