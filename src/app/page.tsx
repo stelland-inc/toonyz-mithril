@@ -1444,7 +1444,7 @@ export default function HomePage() {
                   onMouseLeave={() => setActiveFeature((prev) => (prev === i ? null : prev))}
                   onClick={() => setActiveFeature((prev) => (prev === i ? null : i))}
                   onFocus={() => setActiveFeature(i)}
-                  className={`group relative w-full text-left rounded-2xl border p-7 h-full overflow-hidden transition-all duration-300 cursor-pointer ${
+                  className={`group relative w-full text-left rounded-2xl border h-full overflow-hidden transition-all duration-300 cursor-pointer flex flex-col ${
                     isActive ? '' : 'border-white/[0.07] hover:border-white/[0.13]'
                   }`}
                   style={{
@@ -1453,6 +1453,20 @@ export default function HomePage() {
                     boxShadow: isActive ? `0 0 0 1px ${f.accent}40, 0 20px 60px -30px ${f.accent}` : undefined,
                   }}
                 >
+                  {/* Cover image — same full-bleed-photo-with-gradient treatment as the
+                      hero's trailer/series quick-pick cards, so this section reads as an
+                      extension of the hero instead of a flatter, icon-driven section. */}
+                  <div className="relative h-[172px] flex-shrink-0 overflow-hidden">
+                    <Image
+                      src={f.previewImages[0]}
+                      alt=""
+                      fill
+                      sizes="(max-width: 768px) 100vw, 33vw"
+                      className="object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                    <span className="absolute inset-0 bg-gradient-to-t from-[#0F0E0E] via-[#0F0E0E]/15 to-transparent" />
+                  </div>
+
                   {/* Hover glow */}
                   <div
                     className={`absolute -top-16 -right-16 w-48 h-48 rounded-full transition-opacity duration-500 pointer-events-none ${
@@ -1461,10 +1475,10 @@ export default function HomePage() {
                     style={{ background: `radial-gradient(circle, ${f.glow} 0%, transparent 70%)` }}
                   />
 
-                  <div className="relative z-10">
+                  <div className="relative z-10 p-7 pt-5 flex-1 flex flex-col">
                     {/* Icon */}
                     <div
-                      className="w-9 h-9 rounded-xl flex items-center justify-center mb-6"
+                      className="w-9 h-9 rounded-xl flex items-center justify-center mb-5"
                       style={{ background: `${f.accent}18`, color: f.accent }}
                     >
                       {f.icon}
@@ -1474,7 +1488,7 @@ export default function HomePage() {
                     <p className={`${dmSans.className} text-[16px] text-[#7E7B78] leading-[1.3] mb-6`}>{t(f.descKey)}</p>
 
                     {/* Format pills */}
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap gap-1.5 mt-auto">
                       {f.formatKeys.map((tagKey) => (
                         <span
                           key={tagKey}
@@ -1695,12 +1709,25 @@ export default function HomePage() {
             {AUDIENCES.map((a, i) => (
               <FadeIn key={a.labelKey} delay={i * 0.1}>
                 <div
-                  className="rounded-2xl border border-white/[0.07] p-8 h-full transition-all duration-300 hover:border-white/[0.12]"
+                  className="group relative rounded-2xl border border-white/[0.07] p-8 h-full overflow-hidden transition-all duration-300 hover:border-white/[0.12]"
                   style={{ background: '#0F0E0E' }}
                 >
-                  <span className="text-[#619CD1] text-lg mb-5 block">✦</span>
-                  <h3 className={`${exo2.className} text-[28px] font-semibold text-white mb-3`}>{t(a.labelKey)}</h3>
-                  <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{t(a.descKey)}</p>
+                  {/* Hover glow — same technique as the Features cards, so the two
+                      sections share one "comes alive on touch" interaction language. */}
+                  <div
+                    className="absolute -top-16 -right-16 w-48 h-48 rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
+                    style={{ background: 'radial-gradient(circle, rgba(97,156,209,0.2) 0%, transparent 70%)' }}
+                  />
+                  <div className="relative z-10">
+                    <div
+                      className="w-9 h-9 rounded-xl flex items-center justify-center mb-5"
+                      style={{ background: '#619CD118', color: '#619CD1' }}
+                    >
+                      <span className="text-lg leading-none">✦</span>
+                    </div>
+                    <h3 className={`${exo2.className} text-[28px] font-semibold text-white mb-3`}>{t(a.labelKey)}</h3>
+                    <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{t(a.descKey)}</p>
+                  </div>
                 </div>
               </FadeIn>
             ))}
@@ -1728,12 +1755,14 @@ export default function HomePage() {
             {/* B2B production — two line items, priced per finished piece */}
             <FadeIn delay={0.1} className="md:col-span-3">
               <div
-                className="relative rounded-2xl border p-6 h-full overflow-hidden"
-                style={{ background: '#0F0E0E', borderColor: '#619CD13d' }}
+                className="group relative rounded-2xl border border-white/[0.07] p-6 h-full overflow-hidden transition-colors duration-300 hover:border-white/[0.12]"
+                style={{ background: '#0F0E0E' }}
               >
+                {/* Hover glow — same treatment as Features/For-who, so the three
+                    pricing blocks (Creator / B2B / OEM) read as one family. */}
                 <div
-                  className="absolute -top-20 -right-20 w-56 h-56 rounded-full pointer-events-none"
-                  style={{ background: 'radial-gradient(circle, rgba(97,156,209,0.14) 0%, transparent 70%)' }}
+                  className="absolute -top-20 -right-20 w-56 h-56 rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
+                  style={{ background: 'radial-gradient(circle, rgba(97,156,209,0.2) 0%, transparent 70%)' }}
                 />
 
                 <div className="relative z-10">
@@ -1768,10 +1797,14 @@ export default function HomePage() {
             {/* OEM licensing — different in kind, so a different shape */}
             <FadeIn delay={0.2} className="md:col-span-3">
               <div
-                className="rounded-2xl border border-white/[0.07] p-8 md:px-10 md:py-9 flex flex-col md:flex-row md:items-center justify-between gap-8 transition-colors duration-300 hover:border-white/[0.12]"
+                className="group relative rounded-2xl border border-white/[0.07] p-8 md:px-10 md:py-9 overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-8 transition-colors duration-300 hover:border-white/[0.12]"
                 style={{ background: '#0F0E0E' }}
               >
-                <div>
+                <div
+                  className="absolute -top-20 -right-20 w-56 h-56 rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
+                  style={{ background: 'radial-gradient(circle, rgba(97,156,209,0.2) 0%, transparent 70%)' }}
+                />
+                <div className="relative z-10">
                   <Cadence>{t('mithril_home_cadence_year')}</Cadence>
                   <h3 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white mt-5 mb-2`}>
                     {t('mithril_home_oem_title')}
@@ -1781,7 +1814,7 @@ export default function HomePage() {
                   </p>
                 </div>
 
-                <div className="flex items-baseline gap-1.5 flex-shrink-0">
+                <div className="relative z-10 flex items-baseline gap-1.5 flex-shrink-0">
                   <span className={`${exo2.className} text-[40px] md:text-[48px] font-extrabold text-white`} style={{ letterSpacing: '-0.03em' }}>
                     $50,000
                   </span>
