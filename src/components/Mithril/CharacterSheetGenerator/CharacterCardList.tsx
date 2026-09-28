@@ -213,6 +213,10 @@ interface CharacterCardListProps {
   disabled?: boolean;
 
   onUpdateField: (characterId: string, field: keyof Character, value: string | boolean) => void;
+  /** Picks (or resets to "auto") a character's voice — also syncs to the series
+   * master when linked, so the voice persists across stories. Falls back to
+   * onUpdateField when absent. */
+  onSetVoice?: (characterId: string, voiceId: string) => void;
   onGenerateMasterSheet: (characterId: string, options?: GenerateMasterSheetOptions) => void;
   onGenerateProfile: (characterId: string) => void;
   onEditProfile: (characterId: string, editedImageBase64: string) => void;
@@ -311,6 +315,7 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
   isPromoting,
   disabled = false,
   onUpdateField,
+  onSetVoice,
   onGenerateMasterSheet,
   onGenerateProfile,
   onEditProfile,
@@ -915,7 +920,9 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
                         characterId={character.id}
                         voiceId={character.voiceId}
                         projectId={projectId}
-                        onSelect={(v) => onUpdateField(character.id, "voiceId", v)}
+                        onSelect={(v) =>
+                          onSetVoice ? onSetVoice(character.id, v) : onUpdateField(character.id, "voiceId", v)
+                        }
                       />
 
                       {/* Mode controls */}

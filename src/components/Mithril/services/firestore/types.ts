@@ -869,6 +869,10 @@ export interface MasterCharacterDocument {
   // ID token (e.g. "C_ELISA_YOUNG"). Base characters never write here; a
   // variant never writes identitySheetRef.
   variantIdentitySheets?: Record<string, { ref: string; prompt?: string }>;
+  // ElevenLabs voice ID shared across every project linked to this series
+  // master, so switching stories/episodes keeps the same character voice —
+  // see CharacterDocument.voiceId for the per-project override.
+  voiceId?: string | null;
   importedAt?: Timestamp;
   updatedAt?: Timestamp;
 }
