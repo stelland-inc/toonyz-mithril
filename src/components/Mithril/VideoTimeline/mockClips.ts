@@ -7,6 +7,10 @@ export interface TimelineClip {
   sourceDuration: number;
   trimIn: number;
   trimOut: number;
+  /** Playback speed multiplier — 1 (or unset) = normal. Clamped to
+   *  MIN_PLAYBACK_RATE..MAX_PLAYBACK_RATE (see useTimelinePlayback.ts) since a
+   *  single ffmpeg `atempo` filter only covers 0.5x-2.0x cleanly. */
+  playbackRate?: number;
 }
 
 const TEST_VIDEOS_BASE = "https://test-videos.co.uk/vids";

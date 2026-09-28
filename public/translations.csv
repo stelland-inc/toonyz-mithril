@@ -514,6 +514,7 @@ editor_processing,처리 중...,,Processing...
 editor_apply_to_frame,프레임에 적용,,Apply to Frame
 video_timeline_undo,실행 취소 (Ctrl+Z),,Undo (Ctrl+Z)
 video_timeline_redo,다시 실행 (Ctrl+Shift+Z),,Redo (Ctrl+Shift+Z)
+video_timeline_split,재생헤드에서 자르기 (S),,Split at playhead (S)
 video_timeline_zoom_out,축소 (Ctrl+-),,Zoom out (Ctrl+-)
 video_timeline_zoom_in,확대 (Ctrl+=),,Zoom in (Ctrl+=)
 upload_title,스토리 선택기,,Story Selector

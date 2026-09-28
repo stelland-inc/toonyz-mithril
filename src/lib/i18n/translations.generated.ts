@@ -517,6 +517,7 @@ export const TRANSLATIONS = {
   editor_apply_to_frame: { ko: "프레임에 적용", en: "Apply to Frame" },
   video_timeline_undo: { ko: "실행 취소 (Ctrl+Z)", en: "Undo (Ctrl+Z)" },
   video_timeline_redo: { ko: "다시 실행 (Ctrl+Shift+Z)", en: "Redo (Ctrl+Shift+Z)" },
+  video_timeline_split: { ko: "재생헤드에서 자르기 (S)", en: "Split at playhead (S)" },
   video_timeline_zoom_out: { ko: "축소 (Ctrl+-)", en: "Zoom out (Ctrl+-)" },
   video_timeline_zoom_in: { ko: "확대 (Ctrl+=)", en: "Zoom in (Ctrl+=)" },
   upload_title: { ko: "스토리 선택기", en: "Story Selector" },

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/mithrilAuth";
-import { getWebnovelTrailerClipsByPart, resolveCompletedClipVideoUrl } from "@/components/Mithril/services/firestore/webnovelTrailer";
-import { concatClipsToSingleVideo } from "@/utils/video/concatClips";
+import { getWebnovelTrailerClipsByPart, resolveCompletedClipVideoUrl, type WebnovelTrailerClipDocument } from "@/components/Mithril/services/firestore/webnovelTrailer";
+import { concatClipsToSingleVideo, type ClipInput } from "@/utils/video/concatClips";
 
 import * as Sentry from "@sentry/nextjs";
 export const maxDuration = 300;
@@ -9,6 +9,14 @@ export const maxDuration = 300;
 interface ConcatRequest {
   projectId: string;
   partIndices: number[];
+  /** The timeline editor's committed clip order + trim (VideoTimelineEditor's
+   *  `onClipsChange`), in the exact order to render. When present, this
+   *  REPLACES the default sceneIndex/clipIndex sort below — reordering/trimming
+   *  done in the editor is honored instead of discarded. `id` matches the
+   *  `${partIndex}-${sceneIndex}-${clipIndex}` format `mapClipToTimelineClip`
+   *  produces, optionally suffixed with `#...` (split/duplicate) which is
+   *  stripped before parsing. */
+  timeline?: Array<{ id: string; trimIn: number; trimOut: number; playbackRate?: number }>;
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -19,7 +27,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     const body: ConcatRequest = await request.json();
-    const { projectId, partIndices } = body;
+    const { projectId, partIndices, timeline } = body;
 
     if (!projectId || !Array.isArray(partIndices) || partIndices.length === 0) {
       return NextResponse.json(
@@ -33,26 +41,51 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       sortedParts.map((partIndex) => getWebnovelTrailerClipsByPart(projectId, partIndex))
     );
 
-    const orderedUrls: string[] = [];
-    clipsByPart.forEach((clips) => {
-      [...clips]
-        .sort((a, b) => a.sceneIndex - b.sceneIndex || a.clipIndex - b.clipIndex)
-        .forEach((clip) => {
-          const url = resolveCompletedClipVideoUrl(clip);
-          if (url) orderedUrls.push(url);
-        });
-    });
+    let orderedClips: ClipInput[];
 
-    if (orderedUrls.length === 0) {
+    if (timeline && timeline.length > 0) {
+      // Honor the timeline editor's committed order/trim exactly, instead of
+      // re-sorting by sceneIndex/clipIndex — this is what makes reordering and
+      // trimming done in WebnovelTrailerTimelineReview actually reach the file.
+      const clipByKey = new Map<string, WebnovelTrailerClipDocument>();
+      clipsByPart.flat().forEach((clip) => {
+        clipByKey.set(`${clip.partIndex ?? 0}-${clip.sceneIndex}-${clip.clipIndex}`, clip);
+      });
+
+      orderedClips = timeline
+        .map((entry): ClipInput | null => {
+          // Strip a split/duplicate suffix (`#a`, `#copy...`) before lookup —
+          // several timeline entries can point at the same source clip.
+          const key = entry.id.split('#')[0];
+          const clip = clipByKey.get(key);
+          const url = clip ? resolveCompletedClipVideoUrl(clip) : null;
+          return url
+            ? { url, trimIn: entry.trimIn, trimOut: entry.trimOut, playbackRate: entry.playbackRate }
+            : null;
+        })
+        .filter((c): c is ClipInput => c !== null);
+    } else {
+      orderedClips = [];
+      clipsByPart.forEach((clips) => {
+        [...clips]
+          .sort((a, b) => a.sceneIndex - b.sceneIndex || a.clipIndex - b.clipIndex)
+          .forEach((clip) => {
+            const url = resolveCompletedClipVideoUrl(clip);
+            if (url) orderedClips.push({ url });
+          });
+      });
+    }
+
+    if (orderedClips.length === 0) {
       return NextResponse.json({ error: "No completed clips to merge." }, { status: 400 });
     }
 
-    const result = await concatClipsToSingleVideo(orderedUrls, projectId);
+    const result = await concatClipsToSingleVideo(orderedClips, projectId);
 
     return NextResponse.json({
       mergedS3FileName: result.s3FileName,
       mergedVideoUrl: result.url,
-      clipCount: orderedUrls.length,
+      clipCount: orderedClips.length,
     });
   } catch (err) {
     Sentry.captureException(err);

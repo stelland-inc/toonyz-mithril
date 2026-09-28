@@ -47,6 +47,10 @@ export default function WebnovelTrailerTimelineReview() {
   const [error, setError] = useState<string | null>(null);
   const [partIndices, setPartIndices] = useState<number[]>([]);
   const [isExporting, setIsExporting] = useState(false);
+  // The timeline editor's live committed state (order + trim), kept in sync via
+  // onClipsChange so Export can send what the user actually did here instead of
+  // re-deriving order from Firestore.
+  const [editedClips, setEditedClips] = useState<TimelineClip[] | null>(null);
 
   useEffect(() => {
     if (isContextLoading || !currentProjectId) return;
@@ -83,11 +87,10 @@ export default function WebnovelTrailerTimelineReview() {
     };
   }, [currentProjectId, isContextLoading]);
 
-  // Renders the timeline's current clip order into one real mp4 on the server
-  // and hands off to the completion screen. Note: the merge endpoint re-derives
-  // clip order from Firestore (scene/clip index), so reordering/trimming done
-  // in the editor above isn't reflected in the exported file yet — only which
-  // parts are included.
+  // Renders the timeline's current clip order (order + trim) into one real mp4
+  // on the server and hands off to the completion screen. `timeline` carries
+  // exactly what the editor below committed — the concat route uses it as-is
+  // instead of re-deriving order from Firestore when present.
   const handleExport = async () => {
     if (!currentProjectId || partIndices.length === 0) return;
     setIsExporting(true);
@@ -95,7 +98,16 @@ export default function WebnovelTrailerTimelineReview() {
       const response = await fetch("/api/mithril/trailer/concat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId: currentProjectId, partIndices }),
+        body: JSON.stringify({
+          projectId: currentProjectId,
+          partIndices,
+          timeline: (editedClips ?? clips ?? []).map((c) => ({
+            id: c.id,
+            trimIn: c.trimIn,
+            trimOut: c.trimOut,
+            playbackRate: c.playbackRate,
+          })),
+        }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Failed to export video.");
@@ -146,7 +158,7 @@ export default function WebnovelTrailerTimelineReview() {
           {isExporting ? t("timeline_exporting") : t("timeline_export")}
         </button>
       </div>
-      <VideoTimelineEditor initialClips={clips} />
+      <VideoTimelineEditor initialClips={clips} onClipsChange={setEditedClips} />
     </div>
   );
 }

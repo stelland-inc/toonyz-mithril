@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Undo2, Redo2, ZoomIn, ZoomOut } from "lucide-react";
+import { Undo2, Redo2, ZoomIn, ZoomOut, Scissors } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { MOCK_CLIPS, type TimelineClip } from "./mockClips";
-import { useTimelinePlayback } from "./useTimelinePlayback";
+import { useTimelinePlayback, MIN_CLIP_SEC } from "./useTimelinePlayback";
 import { useUndoableState } from "./useTimelineHistory";
 import PreviewPlayer from "./PreviewPlayer";
 import TimelineTrack, { MIN_ZOOM, MAX_ZOOM } from "./TimelineTrack";
@@ -12,13 +12,17 @@ import TimelineTrack, { MIN_ZOOM, MAX_ZOOM } from "./TimelineTrack";
 interface VideoTimelineEditorProps {
   /** Seed clips (e.g. a project's real generated clips). Defaults to demo mock data. */
   initialClips?: TimelineClip[];
+  /** Fires with the committed clip list (order + trim) after every edit, so a
+   *  parent (e.g. the Export button) can read what the user actually did here
+   *  instead of re-deriving order from the database. */
+  onClipsChange?: (clips: TimelineClip[]) => void;
 }
 
 function sameClipOrder(a: TimelineClip[], b: TimelineClip[]) {
   return a.length === b.length && a.every((clip, i) => clip.id === b[i].id);
 }
 
-export default function VideoTimelineEditor({ initialClips }: VideoTimelineEditorProps) {
+export default function VideoTimelineEditor({ initialClips, onClipsChange }: VideoTimelineEditorProps) {
   const { t } = useLanguage();
   const {
     state: committedClips,
@@ -32,6 +36,13 @@ export default function VideoTimelineEditor({ initialClips }: VideoTimelineEdito
   // the gesture without touching undo history until the drag actually ends.
   const [draftClips, setDraftClips] = useState<TimelineClip[] | null>(null);
   const clips = draftClips ?? committedClips;
+
+  // Report the committed (non-draft) state on every edit — reorder-commit and
+  // trim-change both go through `commitClips`, so this single effect covers
+  // both without needing to touch either handler.
+  useEffect(() => {
+    onClipsChange?.(committedClips);
+  }, [committedClips, onClipsChange]);
 
   const [playheadSec, setPlayheadSec] = useState(0);
   const [seekVersion, setSeekVersion] = useState(0);
@@ -84,14 +95,71 @@ export default function VideoTimelineEditor({ initialClips }: VideoTimelineEdito
     [committedClips, commitClips]
   );
 
-  // Undo/redo + zoom keyboard shortcuts.
+  const handleRateChange = useCallback(
+    (clipId: string, rate: number) => {
+      commitClips(committedClips.map((c) => (c.id === clipId ? { ...c, playbackRate: rate } : c)));
+    },
+    [committedClips, commitClips]
+  );
+
+  // Inserts a copy of the given clip right after itself. The suffix carries a
+  // timestamp so repeated duplicates of the same clip never collide — the
+  // export route strips anything from `#` onward before matching back to the
+  // source Firestore doc (same convention as split's `#a`/`#b`).
+  const handleDuplicate = useCallback(
+    (clipId: string) => {
+      const index = committedClips.findIndex((c) => c.id === clipId);
+      if (index < 0) return;
+      const original = committedClips[index];
+      const copy: TimelineClip = { ...original, id: `${original.id}#copy${Date.now()}` };
+      const next = [...committedClips];
+      next.splice(index + 1, 0, copy);
+      commitClips(next);
+    },
+    [committedClips, commitClips]
+  );
+
+  // Cuts the clip under the playhead into two, at the playhead's position
+  // within that clip's own source time. Each half keeps the original clip's id
+  // with a `#a`/`#b` suffix (stripped server-side before matching back to the
+  // source Firestore doc — see the concat route) since both halves still point
+  // at the same underlying video.
+  const canSplitAtPlayhead = (() => {
+    const { clipIndex, localSec } = getLocation(playheadSec);
+    if (clipIndex < 0) return false;
+    const clip = committedClips[clipIndex];
+    if (!clip) return false;
+    return localSec > clip.trimIn + MIN_CLIP_SEC && localSec < clip.trimOut - MIN_CLIP_SEC;
+  })();
+
+  const handleSplitAtPlayhead = useCallback(() => {
+    const { clipIndex, localSec } = getLocation(playheadSec);
+    if (clipIndex < 0) return;
+    const clip = committedClips[clipIndex];
+    if (!clip) return;
+    if (!(localSec > clip.trimIn + MIN_CLIP_SEC && localSec < clip.trimOut - MIN_CLIP_SEC)) return;
+
+    const left: TimelineClip = { ...clip, id: `${clip.id}#a`, trimOut: localSec };
+    const right: TimelineClip = { ...clip, id: `${clip.id}#b`, trimIn: localSec };
+    const next = [...committedClips];
+    next.splice(clipIndex, 1, left, right);
+    commitClips(next);
+  }, [committedClips, commitClips, getLocation, playheadSec]);
+
+  // Undo/redo + split + zoom keyboard shortcuts.
   useEffect(() => {
     function isTypingTarget(target: EventTarget | null) {
       const el = target as HTMLElement | null;
       return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
     }
     function handleKeyDown(e: KeyboardEvent) {
-      if (isTypingTarget(e.target) || !(e.metaKey || e.ctrlKey)) return;
+      if (isTypingTarget(e.target)) return;
+      if (!(e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        handleSplitAtPlayhead();
+        return;
+      }
+      if (!(e.metaKey || e.ctrlKey)) return;
       if (e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) redo();
@@ -109,7 +177,7 @@ export default function VideoTimelineEditor({ initialClips }: VideoTimelineEdito
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [undo, redo]);
+  }, [undo, redo, handleSplitAtPlayhead]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -146,6 +214,16 @@ export default function VideoTimelineEditor({ initialClips }: VideoTimelineEdito
           >
             <Redo2 size={15} />
           </button>
+          <span className="mx-1 h-4 w-px bg-white/10" />
+          <button
+            onClick={handleSplitAtPlayhead}
+            disabled={!canSplitAtPlayhead}
+            title={t("video_timeline_split")}
+            aria-label={t("video_timeline_split")}
+            className="flex h-7 w-7 items-center justify-center rounded-md text-white/50 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
+          >
+            <Scissors size={15} />
+          </button>
         </div>
 
         <div className="flex items-center gap-1">
@@ -178,6 +256,8 @@ export default function VideoTimelineEditor({ initialClips }: VideoTimelineEdito
         onReorder={handleReorder}
         onReorderCommit={handleReorderCommit}
         onTrimChange={handleTrimChange}
+        onRateChange={handleRateChange}
+        onDuplicate={handleDuplicate}
         onSeek={seekTo}
       />
     </div>

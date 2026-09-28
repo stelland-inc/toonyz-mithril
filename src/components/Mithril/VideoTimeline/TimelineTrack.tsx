@@ -18,6 +18,8 @@ interface TimelineTrackProps {
   onReorder: (next: TimelineClip[]) => void;
   onReorderCommit: () => void;
   onTrimChange: (clipId: string, next: { trimIn: number; trimOut: number }) => void;
+  onRateChange: (clipId: string, rate: number) => void;
+  onDuplicate: (clipId: string) => void;
   onSeek: (sec: number) => void;
 }
 
@@ -30,6 +32,8 @@ export default function TimelineTrack({
   onReorder,
   onReorderCommit,
   onTrimChange,
+  onRateChange,
+  onDuplicate,
   onSeek,
 }: TimelineTrackProps) {
   const pixelsPerSecond = BASE_PIXELS_PER_SECOND * zoomLevel;
@@ -74,6 +78,8 @@ export default function TimelineTrack({
               playheadSec={playheadSec}
               clipStartSec={offsets[i] ?? 0}
               onTrimChange={onTrimChange}
+              onRateChange={onRateChange}
+              onDuplicate={onDuplicate}
               onReorderCommit={onReorderCommit}
             />
           ))}

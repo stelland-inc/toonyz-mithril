@@ -71,6 +71,7 @@ export default function PreviewPlayer({
       el.src = clip.s3ClipUrl;
       clipIndexForSlotRef.current[slot] = clipIndex;
     }
+    el.playbackRate = clip.playbackRate ?? 1;
     const applySeek = () => {
       el.currentTime = seekTo;
     };
