@@ -24,6 +24,7 @@ import {
   getMasterCharacters,
   getIdentitySheet,
   promoteSheetToMaster,
+  setMasterCharacterVoice,
 } from "../services/firestore";
 import type { MasterCharacterDocument } from "../services/firestore/types";
 import {
@@ -1076,9 +1077,21 @@ export default function CharacterSheetGenerator() {
 
   // Link/unlink a character to a series Character Master (reuses PropDesigner's picker pattern)
   const handleLinkMasterCharacter = async (characterId: string, masterCharacterId: string) => {
+    const character = characters.find((c) => c.id === characterId);
+    const master = masterCharacterId ? masterCharacters.find((m) => m.id === masterCharacterId) : undefined;
+    // Adopt the master's shared voice on first link, unless this character
+    // already has its own manually-picked voice — that always wins.
+    const inheritedVoiceId = !character?.voiceId && master?.voiceId ? master.voiceId : undefined;
+
     setCharacters((prev) =>
       prev.map((c) =>
-        c.id === characterId ? { ...c, masterCharacterId: masterCharacterId || undefined } : c
+        c.id === characterId
+          ? {
+              ...c,
+              masterCharacterId: masterCharacterId || undefined,
+              ...(inheritedVoiceId ? { voiceId: inheritedVoiceId } : {}),
+            }
+          : c
       )
     );
     setIsSaved(false);
@@ -1087,6 +1100,7 @@ export default function CharacterSheetGenerator() {
       try {
         await updateCharacter(currentProjectId, characterId, {
           masterCharacterId: masterCharacterId || undefined,
+          ...(inheritedVoiceId ? { voiceId: inheritedVoiceId } : {}),
         });
       } catch (error) {
         console.error("Failed to link character to series master:", error);
@@ -1095,6 +1109,45 @@ export default function CharacterSheetGenerator() {
           title: t("charsheet_toast_link_failed"),
           description: error instanceof Error ? error.message : t("charsheet_toast_link_failed_desc"),
         });
+      }
+    }
+  };
+
+  // Manually pick (or reset to "auto") a character's TTS voice. Persists to the
+  // project immediately, and — when the character is linked to a series master —
+  // also syncs onto the master so every other project/episode for that character
+  // inherits the same voice instead of re-picking one per story (see
+  // MasterCharacterDocument.voiceId).
+  const handleSetCharacterVoice = async (characterId: string, voiceId: string) => {
+    const character = characters.find((c) => c.id === characterId);
+
+    setCharacters((prev) => {
+      const updated = prev.map((c) => (c.id === characterId ? { ...c, voiceId: voiceId || undefined } : c));
+      syncContextResult(updated);
+      return updated;
+    });
+    setIsSaved(false);
+
+    if (currentProjectId) {
+      try {
+        // Firestore rejects `undefined` field values — write "" (same as an
+        // absent voiceId, per the isAuto checks in voiceAssignment.ts) to
+        // clear it instead of trying to delete the key.
+        await updateCharacter(currentProjectId, characterId, { voiceId: voiceId || "" });
+      } catch (error) {
+        console.error("Failed to persist character voice:", error);
+      }
+    }
+
+    const seriesId = currentProject?.seriesId;
+    if (voiceId && character?.masterCharacterId && seriesId) {
+      try {
+        await setMasterCharacterVoice(seriesId, character.masterCharacterId, voiceId);
+        setMasterCharacters((prev) =>
+          prev.map((m) => (m.id === character.masterCharacterId ? { ...m, voiceId } : m))
+        );
+      } catch (error) {
+        console.error("Failed to sync voice to series master:", error);
       }
     }
   };
@@ -2072,6 +2125,7 @@ export default function CharacterSheetGenerator() {
             isDetectingModes={isDetectingModes}
             isPromoting={isPromoting}
             onUpdateField={updateCharacterField}
+            onSetVoice={handleSetCharacterVoice}
             onGenerateMasterSheet={handleGenerateMasterSheet}
             onGenerateProfile={handleGenerateProfile}
             onEditProfile={handleEditProfile}
