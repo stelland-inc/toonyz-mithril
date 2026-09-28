@@ -113,7 +113,13 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-    volumes: *gpu-model-cache
+    # Plus the CCIP face weights (#871/#875), read-only. FACE_WEIGHTS_HOST is an EBS path
+    # (staged by scripts/stage_face_weights.py, baked into the AMI) — NOT under the
+    # instance store, which a stop/start wipes. Set LOCAL_FACE_WEIGHTS_DIR=/models/face in
+    # .env. Unstaged, the directory is empty and the identity evaluator fails open.
+    volumes:
+      - ${HF_CACHE_HOST:-./hf_cache}:/hf
+      - ${FACE_WEIGHTS_HOST:-./face_weights}:/models/face:ro
     command: taskiq worker app.workers.gpu_broker:gpu_broker_light app.workers.gpu_tasks
     <<: *gpu-worker-runtime
 

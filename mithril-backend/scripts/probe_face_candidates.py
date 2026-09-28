@@ -45,7 +45,7 @@ exact face-to-name assignment problem #871 left open.
 
 CPU is fine: these are small models and the question is accuracy. Needs a venv with
 dghs-imgutils (its numpy<2 pin has no py3.13 wheel; `pip install --no-deps dghs-imgutils`
-then its runtime deps works), torch, transformers, scikit-learn.
+then its runtime deps works), torch, transformers, scikit-learn, scipy.
 
     python -m scripts.probe_face_candidates --set outputs/face_identity_set
 """
@@ -164,6 +164,21 @@ def embed_all(crops) -> dict[str, tuple[np.ndarray, float]]:
     return sims
 
 
+def ccip_metric_agreement(sims: dict[str, tuple[np.ndarray, float]]) -> float | None:
+    """Spearman between CCIP's native difference metric and cosine over its features.
+
+    `local_embeddings.LOCAL_FACE_MODEL` justifies feeding CCIP straight into
+    `character_similarity`'s cosine face term by claiming the two rank pairs identically.
+    Matching AUCs are consistent with that but do not state it, so the probe computes the
+    claim it is cited for. Off-diagonal upper triangle only — the diagonal is self-pairs.
+    """
+    from scipy.stats import spearmanr
+
+    native, cosine = sims["ccip_native"][0], sims["ccip_cosine"][0]
+    iu = np.triu_indices_from(native, k=1)
+    return round(float(spearmanr(native[iu], cosine[iu]).statistic), 4)
+
+
 # ---- metrics ----
 
 def _pair_metrics(pos: list[float], neg: list[float]) -> dict:
@@ -251,7 +266,9 @@ def main() -> int:
               f"mean faces/image={s['mean_faces']}")
 
     results = {"detector": det_stats, "faces": len(faces), "models": {}}
-    for model, (sim, sec) in embed_all([f.crop for f in faces]).items():
+    sims = embed_all([f.crop for f in faces])
+    results["ccip_native_vs_cosine_spearman"] = ccip_metric_agreement(sims)
+    for model, (sim, sec) in sims.items():
         results["models"][model] = {
             "sec_per_face_cpu": round(sec, 4),
             "same_project": same_project(faces, sim),
@@ -267,6 +284,10 @@ def main() -> int:
               f"{spx.get('auc', '-'):>8} {sp.get('tpr_at_fpr5', '-'):>6} | "
               f"{xg.get('auc', '-'):>8} {xg.get('tpr_at_fpr5', '-'):>6} {xg['nn_assign']:>9}  "
               f"sp {sp['n_pos']}/{sp['n_neg']}  xg {xg['n_pos']}/{xg['n_neg']}")
+
+    print(f"\nccip native-vs-cosine Spearman: {results['ccip_native_vs_cosine_spearman']} "
+          f"(1.000 = cosine is a drop-in for CCIP's own metric)")
+    print("xGen is the deciding column — it is the render-vs-render comparison WP4 makes.")
 
     out = args.out or args.set / "probe_results.json"
     out.write_text(json.dumps(results, indent=1), encoding="utf-8")
