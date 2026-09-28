@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
-import { AlertTriangle, FileText, Square } from "lucide-react";
+import { AlertTriangle, FileText, Square, BookText, Shell, ImagePlay, Wand2 } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import { createProject, getProject } from "@/components/Mithril/services/firestore";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -89,13 +89,37 @@ const HERO_CHAT_PROMPTS = [
 ];
 
 const SOURCE_TYPE_OPTIONS = [
-  { value: "novel", labelKey: "mithril_home_side_novel", projectType: "text-to-video" },
-  { value: "webtoon", labelKey: "mithril_home_side_webtoon", projectType: "webtoon-to-video" },
-  { value: "manga", labelKey: "mithril_home_side_manga", projectType: "manga-to-video" },
+  {
+    value: "novel",
+    labelKey: "mithril_home_side_novel",
+    descriptionKey: "project_type_text_to_video_desc",
+    projectType: "text-to-video",
+    icon: BookText,
+  },
+  {
+    value: "webtoon",
+    labelKey: "mithril_home_side_webtoon",
+    descriptionKey: "project_type_webtoon_to_video_desc",
+    projectType: "webtoon-to-video",
+    icon: Shell,
+  },
+  {
+    value: "manga",
+    labelKey: "mithril_home_side_manga",
+    descriptionKey: "project_type_manga_to_video_desc",
+    projectType: "manga-to-video",
+    icon: ImagePlay,
+  },
   // No source upload, no adaptation pipeline — just a prompt that generates one
   // video directly (Higgsfield-style). Handled as an early-return branch in
   // handleSendClick() below, never touches the ingest/adaptation useEffect chain.
-  { value: "ip", labelKey: "mithril_home_side_ip", projectType: "ip-to-video" },
+  {
+    value: "ip",
+    labelKey: "mithril_home_side_ip",
+    descriptionKey: "project_type_ip_to_video_desc",
+    projectType: "ip-to-video",
+    icon: Wand2,
+  },
 ] as const;
 
 // Settings popup option lists — same fields the old pre-project popup asked
@@ -189,6 +213,11 @@ function QuickstartChatBoxContent() {
   const transcriptRef = useRef<HTMLDivElement>(null);
   const [uploadType, setUploadType] = useState<"novel" | "chapter">("novel");
   const [sourceType, setSourceType] = useState<typeof SOURCE_TYPE_OPTIONS[number]["value"]>(SOURCE_TYPE_OPTIONS[0].value);
+  // Gates the box behind an upfront "what do you want to make?" choice — shown
+  // on every fresh mount, before any text input. Selecting a card sets
+  // sourceType and dismisses this; the small tab row below stays available
+  // afterward in case they change their mind.
+  const [sourcePickerOpen, setSourcePickerOpen] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -601,6 +630,51 @@ function QuickstartChatBoxContent() {
 
   return (
     <div className="w-full max-w-[1000px] mx-auto text-center">
+      {/* Entry gate — shown on every fresh mount, before any input. Same visual
+          language as the homepage's trailer/series intro modal (page.tsx), just
+          with 4 cards instead of 2. No outside-click/Escape dismissal: picking
+          one is the only way through, same as that modal. No portal needed —
+          this page's own wrapper (app/mithril/video/page.tsx) has no transformed
+          ancestor for `fixed` to get trapped in. */}
+      {sourcePickerOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm px-6">
+          <div className="relative w-full max-w-2xl rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] px-8 py-9 text-left">
+            <span className="text-[11px] font-medium tracking-[0.18em] text-[#619CD1] border border-[#619CD140] px-1.5 py-0.5 rounded uppercase">
+              MITHRIL
+            </span>
+            <h2 className="mt-4 text-[22px] md:text-[26px] font-semibold text-white">
+              {t("mithril_quickstart_picker_title")}
+            </h2>
+            <p className="mt-1.5 text-[13px] text-white/50">{t("mithril_quickstart_picker_subtitle")}</p>
+
+            <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {SOURCE_TYPE_OPTIONS.map((opt) => {
+                const Icon = opt.icon;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      setSourceType(opt.value);
+                      setSourcePickerOpen(false);
+                    }}
+                    className="group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.08] transition-all duration-200 p-5 flex flex-col gap-3"
+                  >
+                    <span className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#619CD1]/15 text-[#619CD1]">
+                      <Icon size={18} />
+                    </span>
+                    <span>
+                      <span className="block text-[15px] font-semibold text-white mb-1">{t(opt.labelKey)}</span>
+                      <span className="block text-[12.5px] text-white/50 leading-[1.4]">{t(opt.descriptionKey)}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       <h1 className="text-[32px] md:text-[40px] font-semibold text-white mb-3 leading-tight">
         {t("id_converter_title")}
       </h1>

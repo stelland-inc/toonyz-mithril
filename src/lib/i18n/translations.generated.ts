@@ -2093,6 +2093,8 @@ export const TRANSLATIONS = {
   mithril_home_side_manga: { ko: "만화 → 영상", en: "Manga to Video" },
   mithril_home_side_webtoon: { ko: "웹툰 → 영상", en: "Webtoon to Video" },
   mithril_home_side_ip: { ko: "IP → 영상", en: "IP to Video" },
+  mithril_quickstart_picker_title: { ko: "무엇을 만들고 싶으세요?", en: "What do you want to make?" },
+  mithril_quickstart_picker_subtitle: { ko: "나중에 위 탭에서 언제든 바꿀 수 있어요.", en: "You can switch anytime using the tabs above." },
   mithril_home_ip_prompt_placeholder: { ko: "만들고 싶은 영상을 설명해 보세요...", en: "Describe the video you want to make..." },
   mithril_home_side_trailer: { ko: "트레일러", en: "Trailer" },
   mithril_home_side_video_gen: { ko: "비디오 생성", en: "Video Generation" },
