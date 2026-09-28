@@ -8,9 +8,9 @@ Gemini API version is the one wired into `prop_design_judge.py`; this module exi
 GPU evaluator lane can call a model that lives on the box instead of paying a per-check
 Gemini API round trip on the hot path (#871's "independent payoff regardless of the grant").
 
-No backend is chosen yet. #875 (WP3, model selection) shortlists ArcFace / InsightFace for
-this slot but the number that decides between them needs the g6e hardware this repo does
-not have. `_load_backend()` is the single seam a real model plugs into once #875 lands —
+#875 (WP3) picked the model: CCIP over deepghs anime-face-detector crops — see
+`LOCAL_FACE_MODEL` below for why, and `scripts/probe_face_candidates.py` for the numbers.
+`_load_backend()` is the single seam it plugs into, still unwired —
 everything above it (the public functions, the fail-open contract, the byte-in/vector-out
 shape) does not change when that happens.
 
@@ -26,10 +26,15 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-# Set once #875 picks a model (ArcFace / InsightFace are the shortlisted candidates).
-# Kept as a named constant rather than a magic string in the docstring so a future
-# `_load_backend()` implementation has one obvious place to point at it.
-LOCAL_FACE_MODEL: str | None = None
+# #875 picked these (measured 2026-09-28, `scripts/probe_face_candidates.py`). ArcFace /
+# InsightFace, the original shortlist, are out: InsightFace's weights are non-commercial
+# only, and both are trained on photographs while our renders are anime art. CCIP is an
+# anime *character* similarity model; its native difference metric is rank-identical to
+# cosine over its features (Spearman 1.000), so `character_similarity`'s cosine face term
+# consumes it unchanged. Same-project, same-style negatives: AUC 0.992, TPR 0.98 at 5% FPR.
+# `_load_backend()` is still unwired — see its docstring.
+LOCAL_FACE_DETECTOR = "deepghs/anime_face_detection:face_detect_v1.4_s"
+LOCAL_FACE_MODEL: str | None = "deepghs/ccip_onnx:ccip-caformer-24-randaug-pruned"
 
 
 def _load_backend():
