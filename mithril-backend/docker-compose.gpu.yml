@@ -4,9 +4,8 @@
 #   Local, no GPU required (the #868/#879 acceptance path):
 #     docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
 #
-#   On the real one-4-GPU-box deploy, add the device reservation (one `device_ids` entry
-#   per service — NOT `count: N`, which hands a worker all N GPUs and defeats the
-#   pinning):
+#   On the real box, add the device reservation (an explicit `device_ids` entry per
+#   service — NOT `count: N`, which hands a worker all N GPUs and defeats the pinning):
 #     docker compose -f docker-compose.yml -f docker-compose.gpu.yml \
 #                    -f docker-compose.gpu.device.yml up --build
 #
@@ -25,17 +24,25 @@
 # `gpu_eval_redis_url` in app/config.py). Batch/ASG on AWS only ever starts more copies of
 # these containers; nothing here talks to a Batch API.
 #
-# Residency (#868 amendment, resized to the real box): GPU 0 runs the VLM queue (heavy
-# checkpoint, loaded once per container, never swapped per job), GPU 1 runs the light
-# queue (identity/appearance). Reassign per week as the eval schedule demands — the split
-# is `device_ids` in the device overlay + which queue module a service's `command` points
-# at, nothing else.
+# Residency (#868 amendment): one service consumes the VLM queue (heavy checkpoint,
+# loaded once per container, never swapped per job), another the light queue
+# (identity/appearance). The split is `device_ids` in the device overlay + which queue
+# module a service's `command` points at, nothing else.
 #
-# The grant box is a g7e.12xlarge with **2** RTX PRO 6000 Blackwell Server Edition cards
-# (96GB each, 48 vCPU), measured 2026-09-14 — not the 4 the epic assumed. Anything that
-# needs more parallelism than two workers scales by time-slicing the queue, not by adding
-# services: a third service would get no device_ids entry and silently see every GPU.
-# A 32B BF16 checkpoint (~64GB) still fits one card, so nothing needs tensor parallel.
+# The split is about HEAD-OF-LINE BLOCKING, not about dividing VRAM: a 30-second VLM
+# inference must not stall the cheap identity checks queued behind it. That reason holds
+# whether or not the two workers land on the same card.
+#
+# Box history, because the count has changed twice and the comments kept drifting:
+#   2026-09-14  g7e.12xlarge, 2x RTX PRO 6000 Blackwell (96GB each, 48 vCPU) — the epic
+#               had assumed 4.
+#   2026-09-28  measured again: **1** RTX PRO 6000 Blackwell (sm_120, 95.1 GiB).
+# So the device overlay now defaults BOTH services to device 0 and takes
+# GPU_DEVICE_VLM / GPU_DEVICE_LIGHT to spread them on a host that has more. A 32B BF16
+# checkpoint (~64GB) plus CCIP (~150MB) fits one card, so nothing needs tensor parallel
+# and sharing is safe. Anything needing more parallelism than two workers scales by
+# time-slicing the queue, not by adding services: a third service would get no
+# `device_ids` entry and silently see every GPU.
 #
 # There is deliberately NO `CUDA_VISIBLE_DEVICES` here, and adding one back is a bug.
 # `device_ids: ["2"]` mounts exactly one physical GPU into the container, where it is
