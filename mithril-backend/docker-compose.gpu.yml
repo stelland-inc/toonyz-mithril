@@ -33,16 +33,21 @@
 # inference must not stall the cheap identity checks queued behind it. That reason holds
 # whether or not the two workers land on the same card.
 #
-# Box history, because the count has changed twice and the comments kept drifting:
-#   2026-09-14  g7e.12xlarge, 2x RTX PRO 6000 Blackwell (96GB each, 48 vCPU) — the epic
-#               had assumed 4.
-#   2026-09-28  measured again: **1** RTX PRO 6000 Blackwell (sm_120, 95.1 GiB).
-# So the device overlay now defaults BOTH services to device 0 and takes
-# GPU_DEVICE_VLM / GPU_DEVICE_LIGHT to spread them on a host that has more. A 32B BF16
-# checkpoint (~64GB) plus CCIP (~150MB) fits one card, so nothing needs tensor parallel
-# and sharing is safe. Anything needing more parallelism than two workers scales by
-# time-slicing the queue, not by adding services: a third service would get no
-# `device_ids` entry and silently see every GPU.
+# The grant box is a g7e.12xlarge with **2** RTX PRO 6000 Blackwell Server Edition cards
+# (97887 MiB each, 48 vCPU, sm_120) — not the 4 the epic assumed. Measured 2026-09-14,
+# reconfirmed on the host 2026-09-28. So GPU 0 runs the VLM queue and GPU 1 the light
+# queue; `GPU_DEVICE_VLM` / `GPU_DEVICE_LIGHT` override that to share one card on a
+# single-GPU host.
+#
+# Count GPUs on the HOST. A container with a correct `device_ids` pin sees exactly one
+# device by construction, so "torch reports 1 GPU" inside a worker is the pin working,
+# not the box's card count. Reading it the other way once collapsed both workers onto
+# GPU 0 and idled the second card.
+#
+# A 32B BF16 checkpoint (~64GB) fits one card, so nothing needs tensor parallel. Anything
+# needing more parallelism than two workers scales by time-slicing the queue, not by
+# adding services: a third service would get no `device_ids` entry and silently see
+# every GPU.
 #
 # There is deliberately NO `CUDA_VISIBLE_DEVICES` here, and adding one back is a bug.
 # `device_ids: ["2"]` mounts exactly one physical GPU into the container, where it is

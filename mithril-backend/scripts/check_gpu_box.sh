@@ -27,8 +27,10 @@ RUN_COMPOSE=0
 
 # Expectations. Override from the environment if the hardware turns out different:
 #   EXPECT_GPUS=2 bash scripts/check_gpu_box.sh
-EXPECT_GPUS="${EXPECT_GPUS:-1}"   # 1x RTX PRO 6000 Blackwell (sm_120, 95.1 GiB), 2026-09-28
-                                  # was 2, from a g7e.12xlarge measured 2026-09-14
+EXPECT_GPUS="${EXPECT_GPUS:-2}"   # 2x RTX PRO 6000 Blackwell (sm_120, 97887 MiB each) on
+                                  # the g7e.12xlarge, measured 2026-09-14, reconfirmed
+                                  # 2026-09-28. Count on the HOST: a correctly pinned
+                                  # container always reports 1, which is not the box.
 EXPECT_VRAM_MIB="${EXPECT_VRAM_MIB:-90000}"   # ~96GB cards, minus reserved memory
 EXPECT_VCPU="${EXPECT_VCPU:-48}"
 MIN_DRIVER="${MIN_DRIVER:-570}"               # cu128 wheels (and Blackwell) need >= 570

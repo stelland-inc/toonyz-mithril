@@ -18,22 +18,23 @@
 # report zero GPUs. `gpu-poller` gets no device block: it's a Firestore-to-Redis bridge,
 # never touches a model.
 #
-# BOTH DEFAULT TO DEVICE 0, because the box has one GPU.
+# Defaults: VLM on device 0, light on device 1. The g7e.12xlarge has TWO RTX PRO 6000
+# Blackwell cards (97887 MiB each, sm_120), confirmed by host `nvidia-smi` and by two
+# distinct GPU UUIDs through the container toolkit on 2026-09-28.
 #
-# The original pin was 0 and 1, from the 2026-09-14 measurement of a two-GPU
-# g7e.12xlarge. The box measured 2026-09-28 is a single RTX PRO 6000 Blackwell (sm_120,
-# 95.1 GiB), so `device_ids: ["1"]` names a device that does not exist and
-# `gpu-worker-light-1` cannot start.
+# Do not "fix" this to both-on-0 after seeing a container report one GPU. That is the pin
+# WORKING: `device_ids` mounts a single card and renumbers it to in-container index 0, so
+# every correctly-pinned worker sees exactly one device. Count GPUs on the host, never
+# from inside a pinned container. (This overlay was briefly changed to both-on-0 on
+# exactly that misreading, which idled the second card.)
 #
-# Sharing one card is safe here and the two services are still kept separate on purpose.
-# VRAM: the VLM checkpoint (Qwen2.5-VL-32B at BF16) is ~64 GiB and CCIP is ~150 MiB, so
-# both fit in 95 GiB with headroom. The reason for two workers was never VRAM — it is
+# Override to share one card on a single-GPU host:
+#   GPU_DEVICE_VLM=0 GPU_DEVICE_LIGHT=0 docker compose -f ... up
+# Sharing is safe on VRAM — Qwen2.5-VL-32B at BF16 is ~64 GiB and CCIP is ~150 MiB, both
+# fit in one 96 GiB card — because the reason for two workers was never VRAM. It is
 # head-of-line blocking: `EVALUATOR_QUEUE` splits "vlm" from "light" so a 30-second VLM
 # inference cannot stall the cheap identity checks behind it. Collapsing to one worker
-# would lose that; sharing a device does not.
-#
-# Override per service on a multi-GPU host, which restores the original behaviour:
-#   GPU_DEVICE_VLM=0 GPU_DEVICE_LIGHT=1 docker compose -f ... up
+# would lose that; sharing a device would not.
 
 services:
   gpu-worker-vlm-0:
@@ -51,5 +52,5 @@ services:
         reservations:
           devices:
             - driver: nvidia
-              device_ids: ["${GPU_DEVICE_LIGHT:-0}"]
+              device_ids: ["${GPU_DEVICE_LIGHT:-1}"]
               capabilities: ["gpu"]
