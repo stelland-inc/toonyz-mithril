@@ -14,7 +14,7 @@
 # running, which is what the always-on box wants anyway.
 #
 # What is being verified (measured on the box 2026-09-14): 2 GPUs of ~96GB and 48 vCPU, a
-# driver clearing the cu124 pin in requirements-gpu.txt, the NVIDIA Container Toolkit,
+# driver clearing the cu128 pin in requirements-gpu.txt, the NVIDIA Container Toolkit,
 # HF reachable for #875's model pulls, and exactly one physical GPU per worker
 # container -- the device_ids-vs-CUDA_VISIBLE_DEVICES bug fixed in 7df2737e, which a
 # single-card laptop run cannot catch.
@@ -30,7 +30,7 @@ RUN_COMPOSE=0
 EXPECT_GPUS="${EXPECT_GPUS:-2}"   # measured on the real g7e.12xlarge, 2026-09-14
 EXPECT_VRAM_MIB="${EXPECT_VRAM_MIB:-90000}"   # ~96GB cards, minus reserved memory
 EXPECT_VCPU="${EXPECT_VCPU:-48}"
-MIN_DRIVER="${MIN_DRIVER:-550}"               # cu124 wheels need >= 550
+MIN_DRIVER="${MIN_DRIVER:-570}"               # cu128 wheels (and Blackwell) need >= 570
 MIN_DOCKER_DISK_GB="${MIN_DOCKER_DISK_GB:-300}"
 EXPECT_REGION="${EXPECT_REGION:-us-east-2}"
 
@@ -77,9 +77,9 @@ else
     driver=$(echo "$gpu_csv" | awk -F', *' '{print $4}' | head -1)
     driver_major=${driver%%.*}
     if [ "${driver_major:-0}" -ge "$MIN_DRIVER" ]; then
-      pass "driver $driver clears the cu124 minimum ($MIN_DRIVER)"
+      pass "driver $driver clears the cu128 minimum ($MIN_DRIVER)"
     else
-      fail "driver $driver is below $MIN_DRIVER -- requirements-gpu.txt pins torch==2.6.0+cu124, so the image builds green and then dies at 'import torch' on this box"
+      fail "driver $driver is below $MIN_DRIVER -- requirements-gpu.txt pins torch==2.8.0+cu128, so the image builds green and then dies at 'import torch' on this box"
     fi
   fi
 fi

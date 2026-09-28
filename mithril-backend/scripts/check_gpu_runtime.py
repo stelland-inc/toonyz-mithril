@@ -8,13 +8,14 @@ evaluator keeps producing verdicts at CPU speed. This script runs real work on e
 and on the real CCIP session, and compares it against CPU so a wrong-but-running kernel
 (sm_120 without matching kernels) is caught too.
 
-Run it where the GPU stack is installed — inside a GPU worker container:
+Run it where the GPU stack is installed — inside a GPU worker container. By path works
+everywhere, including containers built before scripts/ was copied into the image:
 
     docker compose -f docker-compose.yml -f docker-compose.gpu.yml \
         -f docker-compose.gpu.device.yml \
-        exec gpu-worker-light-1 python -m scripts.check_gpu_runtime
+        exec gpu-worker-light-1 python scripts/check_gpu_runtime.py
 
-    python -m scripts.check_gpu_runtime --model /path/to/model_feat.onnx   # any ONNX file
+    python scripts/check_gpu_runtime.py --model /path/to/model_feat.onnx   # any ONNX file
 
 Without `--model` it uses the staged CCIP weights (`LOCAL_FACE_WEIGHTS_DIR`) through the
 production loader; if none are staged it builds a tiny model in-process instead. Exits
@@ -29,6 +30,13 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+# Runnable as a plain file too (`python scripts/check_gpu_runtime.py`, or copied into a
+# container built before scripts/ was baked in): put the backend root on the path so the
+# `app.*` imports for the staged-CCIP checks still resolve.
+_BACKEND_ROOT = Path(__file__).resolve().parent.parent
+if (_BACKEND_ROOT / "app").is_dir() and str(_BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(_BACKEND_ROOT))
 
 FAILED = False
 
