@@ -587,7 +587,10 @@ mithril_i2v_stage_webtoon_reframe_desc,망가 패널을 세로 비율로 다시 
 mithril_i2v_stage_webtoon_composer_desc,패널을 이어 붙여 웹툰 한 화를 구성합니다.,,Stitch the panels into one webtoon episode.
 mithril_v2v_stage1_desc,원본 영상을 올리고 목표 스타일을 고릅니다.,,Upload the source video and pick a target style.
 mithril_v2v_stage2_desc,변환된 클립을 확인하고 다시 돌립니다.,,Review the restyled clips and rerun them.
-mithril_ip_stage1_desc,프롬프트만 입력하면 바로 영상이 생성됩니다.,,Just type a prompt and get a video, instantly.
+mithril_ip_stage1_desc,프롬프트를 쓰고 @로 캐릭터를 불러와 영상을 생성하세요.,,Write a prompt and @-mention a character to bring them into the video.
+mithril_ip_stage_characters,캐릭터 설정,,Character Setup
+mithril_ip_stage_characters_desc,비디오에 등장할 캐릭터를 만들어 두세요 — 이미지는 선택 사항입니다.,,Set up the characters that will appear in your video — generating an image is optional.
+mithril_ip_mention_hint,@를 입력해 캐릭터를 불러오세요,,Type @ to bring in a character
 mithril_ip_generate,생성,,Generate
 mithril_ip_regenerate,재생성,,Regenerate
 mithril_ip_status_idle,프롬프트를 입력하고 생성을 눌러보세요,,Type a prompt and hit generate

@@ -1,15 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, Wand2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Loader2, Wand2, AtSign } from "lucide-react";
 import { useProject } from "@/contexts/ProjectContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getProjectJobs, mapJobToClipUpdate } from "../services/firestore/jobQueue";
+import { getProps } from "../services/firestore/propDesigner";
+import type { PropDocument } from "../services/firestore/types";
 import { useVideoOrchestrator, type ClipUpdate } from "../VideoGenerator/useVideoOrchestrator";
 import { getProviderOptions, getDefaultProviderId } from "../VideoGenerator/providers";
 import type { AspectRatio } from "../VideoGenerator/providers/types";
 import { Button } from "@/components/shadcnUI/Button";
 import { Textarea } from "@/components/shadcnUI/Textarea";
+
+/** Escapes regex metacharacters in a character name before building a `@Name`
+ *  matcher — names are free text and can contain them. */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 // Matches the provider id union the submit route accepts (src/app/api/video/orchestrator/submit/route.ts).
 type ProviderId = "sora" | "veo3" | "seedance" | "grok_i2v" | "grok_imagine_i2v" | "wan_i2v" | "wan22_i2v";
@@ -41,7 +49,66 @@ export default function IpVideoGenerator() {
   const [error, setError] = useState<string | null>(null);
   const [checkingExisting, setCheckingExisting] = useState(true);
 
+  // Characters set up in this project's PropDesigner stage (stage 1 of the
+  // ip-to-video pipeline) — @-mentioned here to pull their reference image
+  // and/or description into the generation.
+  const [characters, setCharacters] = useState<PropDocument[]>([]);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [mentionStart, setMentionStart] = useState<number | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
   const activeProvider = providerOptions.find((p) => p.id === providerId) ?? providerOptions[0];
+
+  useEffect(() => {
+    if (!currentProjectId) return;
+    getProps(currentProjectId)
+      .then((props) => setCharacters(props.filter((p) => p.category === "character")))
+      .catch(() => {
+        // Non-fatal — @-mention just has nothing to suggest.
+      });
+  }, [currentProjectId]);
+
+  const mentionMatches = useMemo(() => {
+    if (mentionQuery === null) return [];
+    const q = mentionQuery.toLowerCase();
+    return characters.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 6);
+  }, [mentionQuery, characters]);
+
+  function handlePromptChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
+    const value = e.target.value;
+    setPrompt(value);
+    const cursor = e.target.selectionStart ?? value.length;
+    const match = /@([\w가-힣]*)$/.exec(value.slice(0, cursor));
+    if (match) {
+      setMentionQuery(match[1]);
+      setMentionStart(cursor - match[0].length);
+    } else {
+      setMentionQuery(null);
+      setMentionStart(null);
+    }
+  }
+
+  function insertMention(character: PropDocument) {
+    if (mentionStart === null) return;
+    const cursor = textareaRef.current?.selectionStart ?? prompt.length;
+    const before = prompt.slice(0, mentionStart);
+    const after = prompt.slice(cursor);
+    setPrompt(`${before}@${character.name} ${after}`);
+    setMentionQuery(null);
+    setMentionStart(null);
+    requestAnimationFrame(() => {
+      const pos = before.length + character.name.length + 2;
+      textareaRef.current?.setSelectionRange(pos, pos);
+      textareaRef.current?.focus();
+    });
+  }
+
+  // Finds every character whose `@Name` appears in the prompt, in character order.
+  const resolveMentionedCharacters = useCallback(
+    (text: string) =>
+      characters.filter((c) => c.name && new RegExp(`@${escapeRegExp(c.name)}\\b`, "i").test(text)),
+    [characters]
+  );
 
   // Prefill the editable prompt from the project doc once it loads.
   useEffect(() => {
@@ -89,28 +156,51 @@ export default function IpVideoGenerator() {
       setStatus("pending");
       setError(null);
       setVideoUrl(null);
+
+      // Resolve @-mentioned characters: the first one with a generated image
+      // becomes the provider's image-to-video reference (providers only take
+      // one); any other mentioned characters without an image at least get
+      // their text description folded into the prompt so their identity still
+      // informs generation.
+      const mentioned = resolveMentionedCharacters(text);
+      const withImage = mentioned.find(
+        (c) => c.designSheetImageRef || c.referenceImageRef || c.referenceImageRefs?.[0]
+      );
+      const imageUrl = withImage
+        ? withImage.designSheetImageRef || withImage.referenceImageRef || withImage.referenceImageRefs?.[0]
+        : undefined;
+      const textOnly = mentioned.filter((c) => c !== withImage && c.description);
+      const finalPrompt = textOnly.length
+        ? `${text.trim()} (${textOnly.map((c) => `${c.name}: ${c.description}`).join(". ")})`
+        : text.trim();
+
       try {
         await submitJob({
           projectId: currentProjectId,
           sceneIndex: SCENE_INDEX,
           clipIndex: CLIP_INDEX,
           providerId,
-          prompt: text.trim(),
+          prompt: finalPrompt,
           duration,
           aspectRatio,
+          ...(imageUrl ? { imageUrl } : {}),
         });
       } catch (err) {
         setStatus("failed");
         setError(err instanceof Error ? err.message : String(err));
       }
     },
-    [currentProjectId, providerId, duration, aspectRatio, submitJob]
+    [currentProjectId, providerId, duration, aspectRatio, submitJob, resolveMentionedCharacters]
   );
 
   // One-time, on first load: check whether a job already exists for this
   // project's single clip (revisit case) via a plain fetch — the realtime
   // subscription above only tells us "nothing queued yet" after it decides
   // to, which can't be distinguished from "hasn't loaded yet" from outside.
+  // Deliberately does NOT auto-submit on a fresh first visit anymore (unlike
+  // Part I's single-stage version): this stage now follows character setup,
+  // so the user should get a chance to @-mention a character into the
+  // prefilled prompt before the first generation, not have it fire instantly.
   const autoSubmitCheckedRef = useRef(false);
   useEffect(() => {
     if (!currentProjectId || !currentProject || autoSubmitCheckedRef.current || duration === null) return;
@@ -125,8 +215,6 @@ export default function IpVideoGenerator() {
           .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0];
         if (existing) {
           applyUpdate(mapJobToClipUpdate(existing));
-        } else if (currentProject.ipPrompt?.trim()) {
-          void doSubmit(currentProject.ipPrompt);
         }
       } finally {
         setCheckingExisting(false);
@@ -146,14 +234,41 @@ export default function IpVideoGenerator() {
       <p className="text-[14px] text-white/50 mb-8">{t("mithril_ip_stage1_desc")}</p>
 
       <div className="border border-white/[0.14] rounded-2xl bg-[#0E0E0E]/90 backdrop-blur-xl overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.55)] p-5 flex flex-col gap-4">
-        <Textarea
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          placeholder={t("mithril_home_ip_prompt_placeholder")}
-          rows={4}
-          disabled={isBusy}
-          className="!text-[15px] bg-transparent border-white/[0.14] text-white placeholder:text-white/30 resize-none"
-        />
+        <div className="relative">
+          <Textarea
+            ref={textareaRef}
+            value={prompt}
+            onChange={handlePromptChange}
+            placeholder={t("mithril_home_ip_prompt_placeholder")}
+            rows={4}
+            disabled={isBusy}
+            className="!text-[15px] bg-transparent border-white/[0.14] text-white placeholder:text-white/30 resize-none"
+          />
+          {mentionMatches.length > 0 && (
+            <div className="absolute left-0 right-0 top-full mt-1 z-20 rounded-lg border border-white/[0.14] bg-[#161616] shadow-lg overflow-hidden">
+              {mentionMatches.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onMouseDown={(e) => {
+                    // mousedown (not click) fires before the textarea's blur,
+                    // so the selection/cursor position read in insertMention
+                    // is still valid.
+                    e.preventDefault();
+                    insertMention(c);
+                  }}
+                  className="w-full flex items-center gap-1.5 text-left px-3 py-2 text-[13px] text-white/80 hover:bg-white/10"
+                >
+                  <AtSign size={12} className="text-[#619CD1]" />
+                  {c.name}
+                </button>
+              ))}
+            </div>
+          )}
+          {characters.length > 0 && mentionMatches.length === 0 && (
+            <p className="mt-1.5 text-[11px] text-white/30">{t("mithril_ip_mention_hint")}</p>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <select
