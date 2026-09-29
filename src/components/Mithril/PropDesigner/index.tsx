@@ -200,16 +200,53 @@ function DetectAllStatusText({ labels }: { labels: string[] }) {
   );
 }
 
-// #6-issue-list item: a blind 40-char cutoff slices names mid-word (e.g. "은발에
-// 붉은 눈을 가진 냉철한 용" — cut off before "병"). Prefer the text up to the first
-// natural break (comma/period/newline) when one exists early enough in the prompt;
-// fall back to the old hard truncation otherwise. No LLM call — this is a pure
-// string heuristic, so it adds no latency or cost.
-function derivePropNameFromPrompt(trimmed: string): string {
-  const breakMatch = trimmed.slice(0, 60).match(/^(.*?)[,.\n]/);
-  const candidate = breakMatch?.[1]?.trim();
-  if (candidate && candidate.length >= 2 && candidate.length <= 40) return candidate;
-  return trimmed.length > 40 ? `${trimmed.slice(0, 40).trim()}…` : trimmed;
+const PROP_NAME_MAX_LENGTH = 10;
+// How long to wait for the Gemini name call before giving up and falling back
+// to a hard truncation — character creation shouldn't stall on a slow/flaky
+// text call when a perfectly usable name already exists as an image-gen prompt.
+const PROP_NAME_TIMEOUT_MS = 15000;
+
+// Pure hard-truncate fallback — used when the Gemini name call fails, times
+// out, or isn't configured. No comma/break heuristic here: at a 10-char
+// budget a "first natural break" almost never lands under the limit anyway.
+function derivePropNameFallback(trimmed: string): string {
+  return trimmed.length > PROP_NAME_MAX_LENGTH
+    ? `${trimmed.slice(0, PROP_NAME_MAX_LENGTH).trim()}…`
+    : trimmed;
+}
+
+// IP→Video only (see docs/updates/2026-09-29-*.md): this resolves the prop's
+// `name` ONCE, before the prop is ever created, and that name is never
+// programmatically changed afterward by anything in this file. That matters —
+// `@`-mention resolution in IpVideoGenerator.tsx re-matches `@Name` against
+// the CURRENT name every time, so a rename after creation would silently
+// break any already-typed `@OldName` mention. Resolving up front sidesteps
+// that entirely. (The storyboard-based flow's character_canon.py join is a
+// separate, out-of-scope risk — this function is not used there.)
+async function resolvePropName(
+  trimmed: string,
+  category: 'character' | 'object',
+  customApiKey: string | null | undefined
+): Promise<string> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), PROP_NAME_TIMEOUT_MS);
+  try {
+    const res = await fetch('/api/generate_prop_sheet/generate-name', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ description: trimmed, category, customApiKey: customApiKey || undefined }),
+      signal: controller.signal,
+    });
+    const data = (await res.json()) as { error?: string; name?: string };
+    if (!res.ok || !data.name) throw new Error(data?.error || 'Name generation failed.');
+    return data.name;
+  } catch {
+    // Non-fatal by design — a slow/failed name call must never block
+    // character/item creation, which is why this has no setError() call.
+    return derivePropNameFallback(trimmed);
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export default function PropDesigner() {
@@ -1792,7 +1829,7 @@ export default function PropDesigner() {
       setError(null);
 
       const propId = crypto.randomUUID();
-      const name = derivePropNameFromPrompt(trimmed);
+      const name = await resolvePropName(trimmed, "character", customApiKey);
       const newProp: Prop = {
         id: propId,
         name,
@@ -1863,7 +1900,7 @@ export default function PropDesigner() {
       setError(null);
 
       const propId = crypto.randomUUID();
-      const name = derivePropNameFromPrompt(trimmed);
+      const name = await resolvePropName(trimmed, "object", customApiKey);
       const newProp: Prop = {
         id: propId,
         name,
@@ -2638,6 +2675,11 @@ export default function PropDesigner() {
                 </button>
               )}
 
+              {/* Genre isn't shown for IP→영상: it's only ever consumed as a fallback in
+                  generateIpBackground's auto-template description (no user-visible
+                  effect on character/item creation, which is prompt-only), so hiding
+                  the picker and leaving `genre` at its "Modern" default is harmless. */}
+              {!isIpToVideo && (
               <div className="flex items-center gap-2">
                 <label className="text-xs font-bold text-gray-500 uppercase">{t("propdesigner_genre_prefix")}</label>
                 <select
@@ -2655,6 +2697,7 @@ export default function PropDesigner() {
                   ))}
                 </select>
               </div>
+              )}
             </div>
 
             {/* Add manual ID — superseded for IP→영상 by the prompt-create/load cards above (#12) */}
@@ -2735,7 +2778,7 @@ export default function PropDesigner() {
       {/* IP→영상: 프롬프트로 캐릭터/아이템 만들기 (스토리보드 CSV 불필요) */}
       {isIpToVideo && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Card className="bg-gray-800/50 border-gray-700 rounded-lg p-5 space-y-3">
+          <Card className="bg-gray-800/50 border-white/10 rounded-xl p-5 space-y-3 shadow-sm">
             <p className="text-sm font-bold text-gray-200">{t("propdesigner_ip_create_prompt_title")}</p>
             <p className="text-xs text-gray-500">{t("propdesigner_ip_create_prompt_hint")}</p>
             <textarea
@@ -2744,7 +2787,7 @@ export default function PropDesigner() {
               placeholder={t("propdesigner_ip_create_prompt_placeholder")}
               rows={3}
               disabled={isCreatingIpCharacter}
-              className="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-200 placeholder-gray-600 focus:ring-1 focus:ring-teal-500 outline-none resize-none disabled:opacity-50"
+              className="w-full bg-black/30 border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 placeholder-gray-600 focus:ring-2 focus:ring-[#619CD1]/50 focus:border-[#619CD1]/50 outline-none resize-none transition-colors disabled:opacity-50"
             />
             <Button
               onClick={() => void handleCreateCharacterFromPrompt(ipCharacterPrompt)}
@@ -2759,7 +2802,7 @@ export default function PropDesigner() {
             </Button>
           </Card>
 
-          <Card className="bg-gray-800/50 border-gray-700 rounded-lg p-5 space-y-3">
+          <Card className="bg-gray-800/50 border-white/10 rounded-xl p-5 space-y-3 shadow-sm">
             <p className="text-sm font-bold text-gray-200">{t("propdesigner_ip_create_item_title")}</p>
             <p className="text-xs text-gray-500">{t("propdesigner_ip_create_item_hint")}</p>
             <textarea
@@ -2768,7 +2811,7 @@ export default function PropDesigner() {
               placeholder={t("propdesigner_ip_create_item_placeholder")}
               rows={3}
               disabled={isCreatingIpItem}
-              className="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-200 placeholder-gray-600 focus:ring-1 focus:ring-teal-500 outline-none resize-none disabled:opacity-50"
+              className="w-full bg-black/30 border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 placeholder-gray-600 focus:ring-2 focus:ring-[#619CD1]/50 focus:border-[#619CD1]/50 outline-none resize-none transition-colors disabled:opacity-50"
             />
             <Button
               onClick={() => void handleCreateItemFromPrompt(ipItemPrompt)}
@@ -2784,7 +2827,7 @@ export default function PropDesigner() {
           </Card>
 
           {currentProject?.seriesId && (
-            <Card className="md:col-span-2 bg-gray-800/50 border-gray-700 rounded-lg p-5 space-y-3">
+            <Card className="md:col-span-2 bg-gray-800/50 border-white/10 rounded-xl p-5 space-y-3 shadow-sm">
               <p className="text-sm font-bold text-gray-200">{t("propdesigner_ip_load_master_title")}</p>
               {masterCharacters.length === 0 ? (
                 <p className="text-xs text-gray-500">{t("propdesigner_ip_load_master_empty")}</p>
@@ -3116,7 +3159,7 @@ export default function PropDesigner() {
           screen reads as a sequence (character → item → background) rather than
           having the background card float above everything else. */}
       {isIpToVideo && (
-        <Card className="bg-gray-800/50 border-gray-700 rounded-lg p-4">
+        <Card className="bg-gray-800/50 border-white/10 rounded-xl p-5 shadow-sm">
           <div className="flex items-center justify-between mb-3">
             <span className="text-sm font-bold text-gray-200">{t("propdesigner_ip_background_title")}</span>
             <Button
@@ -3151,7 +3194,7 @@ export default function PropDesigner() {
             placeholder={t("propdesigner_ip_background_prompt_placeholder")}
             rows={2}
             disabled={isGeneratingIpBackground}
-            className="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-200 placeholder-gray-600 focus:ring-1 focus:ring-teal-500 outline-none resize-none disabled:opacity-50"
+            className="w-full bg-black/30 border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 placeholder-gray-600 focus:ring-2 focus:ring-[#619CD1]/50 focus:border-[#619CD1]/50 outline-none resize-none transition-colors disabled:opacity-50"
           />
         </Card>
       )}
