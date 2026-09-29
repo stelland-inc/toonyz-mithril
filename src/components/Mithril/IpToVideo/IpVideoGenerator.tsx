@@ -24,6 +24,8 @@ type ProviderId = "sora" | "veo3" | "seedance" | "grok_i2v" | "grok_imagine_i2v"
 
 type GenStatus = "idle" | "pending" | "generating" | "completed" | "failed";
 
+type VideoMode = "text-to-video" | "image-to-video";
+
 // This project type has exactly one clip — a fixed, arbitrary address the
 // orchestrator's job-queue plumbing needs, not a real scene/storyboard index.
 const SCENE_INDEX = 0;
@@ -48,6 +50,12 @@ export default function IpVideoGenerator() {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checkingExisting, setCheckingExisting] = useState(true);
+
+  // 이미지 → 영상 경로: 먼저 이미지를 만들고, 그 이미지를 영상 생성의 기준 이미지로 쓴다.
+  const [mode, setMode] = useState<VideoMode>("text-to-video");
+  const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null);
+  const [isGeneratingImage, setIsGeneratingImage] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
 
   // Characters set up in this project's PropDesigner stage (stage 1 of the
   // ip-to-video pipeline) — @-mentioned here to pull their reference image
@@ -166,9 +174,14 @@ export default function IpVideoGenerator() {
       const withImage = mentioned.find(
         (c) => c.designSheetImageRef || c.referenceImageRef || c.referenceImageRefs?.[0]
       );
-      const imageUrl = withImage
-        ? withImage.designSheetImageRef || withImage.referenceImageRef || withImage.referenceImageRefs?.[0]
-        : undefined;
+      // 이미지 → 영상 모드에서 방금 직접 만든 이미지가 있으면 그게 우선(사용자가 명시적으로
+      // 준비한 이미지이므로 @-멘션으로 자동 매칭된 캐릭터 이미지보다 우선한다).
+      const imageUrl =
+        mode === "image-to-video" && generatedImageUrl
+          ? generatedImageUrl
+          : withImage
+          ? withImage.designSheetImageRef || withImage.referenceImageRef || withImage.referenceImageRefs?.[0]
+          : undefined;
       const textOnly = mentioned.filter((c) => c !== withImage && c.description);
       const finalPrompt = textOnly.length
         ? `${text.trim()} (${textOnly.map((c) => `${c.name}: ${c.description}`).join(". ")})`
@@ -190,8 +203,29 @@ export default function IpVideoGenerator() {
         setError(err instanceof Error ? err.message : String(err));
       }
     },
-    [currentProjectId, providerId, duration, aspectRatio, submitJob, resolveMentionedCharacters]
+    [currentProjectId, providerId, duration, aspectRatio, submitJob, resolveMentionedCharacters, mode, generatedImageUrl]
   );
+
+  const handleGenerateReferenceImage = useCallback(async () => {
+    if (!prompt.trim() || isGeneratingImage) return;
+    setIsGeneratingImage(true);
+    setImageError(null);
+    try {
+      const res = await fetch("/api/generate_prop_sheet/generate-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: prompt.trim(), aspectRatio }),
+      });
+      const data = (await res.json()) as { error?: string; imageBase64?: string };
+      if (!res.ok) throw new Error(data?.error || "Image generation failed.");
+      if (!data.imageBase64) throw new Error("No image was generated.");
+      setGeneratedImageUrl(`data:image/jpeg;base64,${data.imageBase64}`);
+    } catch (err) {
+      setImageError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsGeneratingImage(false);
+    }
+  }, [prompt, aspectRatio, isGeneratingImage]);
 
   // One-time, on first load: check whether a job already exists for this
   // project's single clip (revisit case) via a plain fetch — the realtime
@@ -232,6 +266,24 @@ export default function IpVideoGenerator() {
         {t("mithril_ip_stage1")}
       </h1>
       <p className="text-[14px] text-white/50 mb-8">{t("mithril_ip_stage1_desc")}</p>
+
+      <div className="flex justify-center mb-5">
+        <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#161616] border border-white/[0.14]">
+          {(["text-to-video", "image-to-video"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setMode(m)}
+              disabled={isBusy}
+              className={`min-h-[44px] px-4 rounded-full text-[13px] font-semibold transition-colors disabled:opacity-40 ${
+                mode === m ? "bg-[#619CD1] text-white" : "text-white/60 hover:text-white/90"
+              }`}
+            >
+              {t(m === "text-to-video" ? "mithril_ip_mode_text_to_video" : "mithril_ip_mode_image_to_video")}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="border border-white/[0.14] rounded-2xl bg-[#0E0E0E]/90 backdrop-blur-xl overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.55)] p-5 flex flex-col gap-4">
         <div className="relative">
@@ -313,17 +365,66 @@ export default function IpVideoGenerator() {
             ))}
           </select>
 
-          <Button
-            onClick={() => void doSubmit(prompt)}
-            disabled={isBusy || !prompt.trim() || checkingExisting}
-            className="ml-auto h-auto px-5 py-2 rounded-full bg-[#619CD1] hover:bg-[#4A85BA] text-white text-[13px] font-semibold disabled:opacity-40"
-          >
-            {isBusy && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
-            {status === "completed" || status === "failed"
-              ? t("mithril_ip_regenerate")
-              : t("mithril_ip_generate")}
-          </Button>
+          {mode === "text-to-video" && (
+            <Button
+              onClick={() => void doSubmit(prompt)}
+              disabled={isBusy || !prompt.trim() || checkingExisting}
+              className="ml-auto h-auto px-5 py-2 rounded-full bg-[#619CD1] hover:bg-[#4A85BA] text-white text-[13px] font-semibold disabled:opacity-40"
+            >
+              {isBusy && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
+              {status === "completed" || status === "failed"
+                ? t("mithril_ip_regenerate")
+                : t("mithril_ip_generate")}
+            </Button>
+          )}
         </div>
+
+        {mode === "image-to-video" && (
+          <div className="flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-white/[0.02] p-4">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[13px] font-semibold text-white/80">
+                {t("mithril_ip_step1_generate_image")}
+              </span>
+              <Button
+                onClick={() => void handleGenerateReferenceImage()}
+                disabled={!prompt.trim() || isGeneratingImage || isBusy}
+                className="h-auto px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-[13px] font-semibold disabled:opacity-40"
+              >
+                {isGeneratingImage && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin inline" />}
+                {generatedImageUrl ? t("mithril_ip_regenerate_image") : t("mithril_ip_generate_image")}
+              </Button>
+            </div>
+
+            <div
+              className="relative w-full max-w-[280px] rounded-lg overflow-hidden bg-black/40 border border-white/[0.08]"
+              style={{ aspectRatio: aspectRatio === "16:9" ? "16 / 9" : "9 / 16" }}
+            >
+              {generatedImageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={generatedImageUrl} alt="" className="w-full h-full object-cover" />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-white/30 text-[12px]">
+                  {isGeneratingImage ? <Loader2 className="w-5 h-5 animate-spin" /> : "—"}
+                </div>
+              )}
+            </div>
+
+            {imageError && <p className="text-[13px] text-red-400">{imageError}</p>}
+
+            {generatedImageUrl && (
+              <Button
+                onClick={() => void doSubmit(prompt)}
+                disabled={isBusy || checkingExisting}
+                className="h-auto w-full min-h-[44px] px-5 py-2 rounded-full bg-[#619CD1] hover:bg-[#4A85BA] text-white text-[13px] font-semibold disabled:opacity-40"
+              >
+                {isBusy && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
+                {status === "completed" || status === "failed"
+                  ? t("mithril_ip_regenerate")
+                  : t("mithril_ip_step2_generate_video")}
+              </Button>
+            )}
+          </div>
+        )}
 
         {error && <p className="text-[13px] text-red-400">{error}</p>}
 

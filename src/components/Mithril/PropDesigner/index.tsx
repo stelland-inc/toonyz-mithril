@@ -36,6 +36,8 @@ import {
   getIdentitySheet,
 } from "../services/firestore";
 import { getStyleProfile, saveStyleProfile } from "../services/firestore/propDesigner";
+import { getBackgrounds, saveBackground, updateBackgroundAngleImage } from "../services/firestore/bgSheet";
+import { uploadBackgroundImage, uploadPropDesignSheetImage } from "../services/s3";
 import type { StyleProfile, MasterCharacterDocument } from "../services/firestore/types";
 import {
   getCustomMannequinTemplates,
@@ -279,6 +281,57 @@ export default function PropDesigner() {
 
   // Style profile for this project
   const [styleProfile, setStyleProfile] = useState<StyleProfile | null>(null);
+
+  // IP→영상 전용: 캐릭터 생성 시 자동으로 곁들이는 배경 1장. 다른 프로젝트 타입은
+  // 자체 bg-sheet 스테이지가 있으므로 이 state/로직은 projectType === 'ip-to-video'일 때만 쓰인다.
+  const isIpToVideo = projectType === "ip-to-video";
+  const [ipBackground, setIpBackground] = useState<{
+    id: string;
+    name: string;
+    imageUrl: string;
+    prompt: string;
+  } | null>(null);
+  const [isGeneratingIpBackground, setIsGeneratingIpBackground] = useState(false);
+  const ipBackgroundHydratedRef = useRef(false);
+  // Mirrors `ipBackground` for the completion-handler cascade below (handlePropOrchestratorUpdate
+  // is defined before generateIpBackground in this file — same forward-reference problem
+  // sessionsRef solves for `sessions`).
+  const ipBackgroundRef = useRef(ipBackground);
+  useEffect(() => {
+    ipBackgroundRef.current = ipBackground;
+  }, [ipBackground]);
+  // Populated once handleGenerateImage/generateIpBackground are declared further down,
+  // so the completion handler above them can still call the latest version.
+  const handleGenerateImageRef = useRef<
+    (sessionId: string, propId: string, prompt: string, referenceImages?: string[]) => Promise<void>
+  >(async () => {});
+  const generateIpBackgroundRef = useRef<() => Promise<void>>(async () => {});
+
+  // IP→영상 전용: 프롬프트로 캐릭터 만들기
+  const [ipCharacterPrompt, setIpCharacterPrompt] = useState("");
+  const [isCreatingIpCharacter, setIsCreatingIpCharacter] = useState(false);
+  const [showMasterCharacterPicker, setShowMasterCharacterPicker] = useState(false);
+
+  useEffect(() => {
+    if (!isIpToVideo || !currentProjectId || ipBackgroundHydratedRef.current) return;
+    ipBackgroundHydratedRef.current = true;
+    void getBackgrounds(currentProjectId)
+      .then((backgrounds) => {
+        const existing = backgrounds[0];
+        const mediumAngle = existing?.angles.find((a) => a.angle === "medium" && a.imageRef);
+        if (existing && mediumAngle) {
+          setIpBackground({
+            id: existing.id,
+            name: existing.name,
+            imageUrl: mediumAngle.imageRef,
+            prompt: mediumAngle.prompt || existing.description || "",
+          });
+        }
+      })
+      .catch(() => {
+        // Non-fatal: background generation stays available, just starts from scratch
+      });
+  }, [isIpToVideo, currentProjectId]);
 
   // Global custom mannequin templates (shared across all projects)
   const [customTemplates, setCustomTemplates] = useState<CustomMannequinTemplate[]>([]);
@@ -1003,6 +1056,28 @@ export default function PropDesigner() {
       if (currentProjectId) {
         void updateProp(currentProjectId, update.propId, { identitySheetSource: "local" });
       }
+
+      // IP→영상 전용: 캐릭터 생성이 끝나면 세션에 이미 추가돼 있지만 아직 생성 안 된
+      // 아이템들과 배경 1장을 자동으로 이어서 생성한다. 새 아이템을 지어내는 게 아니라
+      // 이미 있는 것들을 마저 돌리는 것 — 스토리보드가 없어 자동 탐지 근거가 없다.
+      if (isIpToVideo) {
+        const completedProp = sessionsRef.current.flatMap((s) => s.props).find((p) => p.id === update.propId);
+        if (completedProp?.category === "character") {
+          sessionsRef.current.forEach((session) => {
+            session.props.forEach((p) => {
+              if (p.category === "object" && !p.designSheetImageUrl && !p.isGenerating) {
+                const prompt =
+                  p.designSheetPrompt ||
+                  getObjectDesignSheetPrompt({ name: p.name, description: p.description || "" }, genre, styleKeyword);
+                void handleGenerateImageRef.current(session.id, p.id, prompt, p.referenceImages);
+              }
+            });
+          });
+          if (!ipBackgroundRef.current) {
+            void generateIpBackgroundRef.current();
+          }
+        }
+      }
     } else if (update.status === "failed") {
       setSessions(prev =>
         prev.map(s => ({
@@ -1014,7 +1089,7 @@ export default function PropDesigner() {
       );
       if (update.error) setError(update.error);
     }
-  }, [syncToContext, currentProjectId]);
+  }, [syncToContext, currentProjectId, isIpToVideo, genre, styleKeyword]);
 
   const { submitJob: submitPropJob } = usePropImageOrchestrator({
     projectId: currentProjectId || "",
@@ -1631,6 +1706,158 @@ export default function PropDesigner() {
     [sessions, genre, styleKeyword, submitPropJob, updateSessionProps]
   );
 
+  // IP→영상 전용: 장르/스타일만으로 배경 1장을 생성한다. 스토리보드가 없는 이 플로우에서는
+  // useGuidedPropBgDesign.ts의 배경 생성 패턴(단일 "medium" 앵글, /api/generate_bg_sheet/
+  // generate-image 동기 호출)을 그대로 재사용한다. ipPrompt나 캐릭터 설명은 절대 섞지 않는다 —
+  // 둘 다 사람/캐릭터를 언급할 수밖에 없고, 배경 생성 라우트는 사람 연관 단어가 프롬프트에
+  // 있으면 assertNoPersonAssoc()(src/lib/ai/personExclusion.ts)로 무조건 거부한다.
+  const generateIpBackground = useCallback(async () => {
+    if (!currentProjectId || isGeneratingIpBackground) return;
+    setIsGeneratingIpBackground(true);
+    setError(null);
+
+    const description = `An empty establishing-shot environment fitting a ${genre} story setting`;
+    const name = "IP Background";
+    // "no X or Y" defeats personExclusion.ts's negation stripping (it only
+    // recognizes "no <word>" immediately before each banned term) — repeat
+    // "no" per term instead of "no characters or people".
+    const prompt = `${styleKeyword}. Background art, environment only, no characters, no people. ${description}. Wide establishing shot. Art style: ${styleKeyword}.`;
+
+    try {
+      const bgId = ipBackground?.id ?? (await saveBackground(currentProjectId, { name, description, angles: [] }));
+
+      const res = await fetch("/api/generate_bg_sheet/generate-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, aspectRatio: "16:9" }),
+      });
+      const data = (await res.json()) as { error?: string; imageBase64?: string };
+      if (!res.ok) throw new Error(data?.error || "Background image generation failed.");
+      if (!data.imageBase64) throw new Error("No image was generated.");
+
+      const url = await uploadBackgroundImage(currentProjectId, bgId, "medium", data.imageBase64);
+      await updateBackgroundAngleImage(currentProjectId, bgId, "medium", url, prompt, name, description);
+
+      setIpBackground({ id: bgId, name, imageUrl: url, prompt });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Background generation failed.");
+    } finally {
+      setIsGeneratingIpBackground(false);
+    }
+  }, [currentProjectId, genre, styleKeyword, ipBackground, isGeneratingIpBackground]);
+
+  useEffect(() => {
+    handleGenerateImageRef.current = handleGenerateImage;
+  }, [handleGenerateImage]);
+  useEffect(() => {
+    generateIpBackgroundRef.current = generateIpBackground;
+  }, [generateIpBackground]);
+
+  // IP→영상 전용: 자유 텍스트 프롬프트로 캐릭터 하나를 바로 만든다. 스토리보드 감지를
+  // 거치지 않고 프롬프트를 description/designSheetPrompt에 그대로 담아 세션에 추가한 뒤
+  // /api/generate_prop_sheet/generate-image를 원문 그대로 호출한다(이 라우트는 구조화된
+  // 시트 템플릿을 요구하지 않고 순수 텍스트를 그대로 씀 — useGuidedPropBgDesign.ts와 동일 패턴).
+  // 완료 처리는 handlePropOrchestratorUpdate를 그대로 재사용해서, job-queue 경로와 똑같이
+  // 아이템/배경 자동 연쇄가 이어서 일어나게 한다.
+  const handleCreateCharacterFromPrompt = useCallback(
+    async (prompt: string) => {
+      const trimmed = prompt.trim();
+      if (!currentProjectId || !trimmed || isCreatingIpCharacter) return;
+      setIsCreatingIpCharacter(true);
+      setError(null);
+
+      const propId = crypto.randomUUID();
+      const name = trimmed.length > 40 ? `${trimmed.slice(0, 40).trim()}…` : trimmed;
+      const newProp: Prop = {
+        id: propId,
+        name,
+        category: "character",
+        description: trimmed,
+        descriptionKo: "",
+        appearingClips: [],
+        contextPrompts: [],
+        designSheetPrompt: trimmed,
+        isGenerating: true,
+      };
+
+      try {
+        // createSessionFromDetection replaces a category's session wholesale
+        // (that's what a re-run of storyboard detection wants) — merge with
+        // whatever characters already exist so this doesn't wipe them out.
+        const existingCharacterProps =
+          sessionsRef.current.find((s) => s.type === "character")?.props ?? [];
+        await createSessionFromDetection([...existingCharacterProps, newProp], "character");
+        setIpCharacterPrompt("");
+
+        const res = await fetch("/api/generate_prop_sheet/generate-image", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt: trimmed, aspectRatio: "16:9", customApiKey: customApiKey || undefined }),
+        });
+        const data = (await res.json()) as { error?: string; imageBase64?: string };
+        if (!res.ok) throw new Error(data?.error || "Character image generation failed.");
+        if (!data.imageBase64) throw new Error("No image was generated.");
+
+        const url = await uploadPropDesignSheetImage(currentProjectId, propId, data.imageBase64);
+        handlePropOrchestratorUpdate({
+          propId,
+          propName: name,
+          category: "character",
+          jobId: "local-ip-prompt",
+          status: "completed",
+          imageUrl: url,
+          s3FileName: null,
+          progress: 1,
+        });
+      } catch (err) {
+        handlePropOrchestratorUpdate({
+          propId,
+          propName: name,
+          category: "character",
+          jobId: "local-ip-prompt",
+          status: "failed",
+          imageUrl: null,
+          s3FileName: null,
+          progress: 0,
+          error: err instanceof Error ? err.message : "Character generation failed.",
+        });
+      } finally {
+        setIsCreatingIpCharacter(false);
+      }
+    },
+    [currentProjectId, isCreatingIpCharacter, customApiKey, createSessionFromDetection, handlePropOrchestratorUpdate]
+  );
+
+  // IP→영상 전용: 시리즈 캐릭터 마스터를 새 로컬 prop으로 즉시 불러온다. identitySheetRef가
+  // 있으면 그 이미지를 바로 쓰고(재생성 없음), 없으면 빈 상태로 추가해서 카드의 기존
+  // "생성" 버튼으로 이어서 만들 수 있게 한다.
+  const handleLoadMasterCharacterAsNewProp = useCallback(
+    async (master: MasterCharacterDocument) => {
+      if (!currentProjectId) return;
+      const propId = crypto.randomUUID();
+      const description = buildMasterAppearanceSeed(master) || master.summary || master.name;
+      const newProp: Prop = {
+        id: propId,
+        name: master.name,
+        category: "character",
+        description,
+        descriptionKo: "",
+        appearingClips: [],
+        contextPrompts: [],
+        designSheetPrompt: description,
+        designSheetImageUrl: master.identitySheetRef || undefined,
+        masterCharacterId: master.id,
+        identitySheetSource: master.identitySheetRef ? "series" : undefined,
+        isGenerating: false,
+      };
+      const existingCharacterProps =
+        sessionsRef.current.find((s) => s.type === "character")?.props ?? [];
+      await createSessionFromDetection([...existingCharacterProps, newProp], "character");
+      setShowMasterCharacterPicker(false);
+    },
+    [currentProjectId, createSessionFromDetection]
+  );
+
   // Set reference images for a prop (supports multiple images)
   const handleSetReferenceImages = useCallback(
     (sessionId: string, propId: string, images: string[]) => {
@@ -2154,6 +2381,13 @@ export default function PropDesigner() {
 
   // Check if storyboard is available (from context or imported CSV)
   const hasStoryboard = activeScenes && activeScenes.length > 0;
+  // Manually-added IDs (Advanced Settings > "수동 ID 추가") also populate detectedIds
+  // with zero occurrences even with no storyboard (see the ID-detection effect above) —
+  // the detect/generate panel below needs to show for those too, or there is no way to
+  // ever act on a manually-added character/item in a storyboard-less flow like IP → 영상.
+  // IP→영상은 detectedIds를 전혀 쓰지 않는다(프롬프트/불러오기로 바로 세션에 prop을
+  // 추가) — 그쪽은 prop이 하나라도 있으면 패널을 보여준다.
+  const hasWorkableProps = hasStoryboard || detectedIds.length > 0 || (isIpToVideo && allProps.length > 0);
   const hasContextStoryboard = storyboardGenerator.scenes && storyboardGenerator.scenes.length > 0;
 
   // Calculate total clips from active scenes
@@ -2163,9 +2397,11 @@ export default function PropDesigner() {
     <div className="w-full max-w-6xl mx-auto space-y-6">
       {/* Header — matches BgSheetGenerator's centered, plain-text header */}
       <div className="text-center">
-        <h2 className="text-2xl font-bold mb-2">{t("propdesigner_page_title")}</h2>
+        <h2 className="text-2xl font-bold mb-2">
+          {t(isIpToVideo ? "propdesigner_ip_page_title" : "propdesigner_page_title")}
+        </h2>
         <p className="text-gray-500 dark:text-gray-400 text-sm">
-          {t("propdesigner_page_subtitle")}
+          {t(isIpToVideo ? "propdesigner_ip_page_subtitle" : "propdesigner_page_subtitle")}
         </p>
 
         {/* CSV import and session tools (hidden) */}
@@ -2256,6 +2492,39 @@ export default function PropDesigner() {
           </div>
         </div>
       </div>
+
+      {isIpToVideo && (
+        <Card className="bg-gray-800/50 border-gray-700 rounded-lg p-4">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-sm font-bold text-gray-200">{t("propdesigner_ip_background_title")}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={isGeneratingIpBackground}
+              onClick={() => void generateIpBackground()}
+              className="text-xs text-gray-300 hover:text-white"
+            >
+              {isGeneratingIpBackground ? (
+                <span className="animate-pulse">…</span>
+              ) : (
+                t("propdesigner_ip_background_regenerate")
+              )}
+            </Button>
+          </div>
+          {ipBackground ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={ipBackground.imageUrl}
+              alt={ipBackground.name}
+              className="w-full max-h-64 object-cover rounded-md border border-gray-700"
+            />
+          ) : (
+            <div className="w-full h-32 flex items-center justify-center rounded-md border border-dashed border-gray-700 text-gray-500 text-sm">
+              {isGeneratingIpBackground ? "…" : "—"}
+            </div>
+          )}
+        </Card>
+      )}
 
       {/* Advanced Settings — Character Labeling, Genre, Style Profile */}
       <Card className="bg-gray-800/50 border-gray-700 rounded-lg">
@@ -2380,8 +2649,69 @@ export default function PropDesigner() {
       )}
 
 
+      {/* IP→영상: 프롬프트로 캐릭터 만들기 + 시리즈 캐릭터 불러오기 (스토리보드 CSV 불필요) */}
+      {isIpToVideo && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Card className="bg-gray-800/50 border-gray-700 rounded-lg p-5 space-y-3">
+            <p className="text-sm font-bold text-gray-200">{t("propdesigner_ip_create_prompt_title")}</p>
+            <p className="text-xs text-gray-500">{t("propdesigner_ip_create_prompt_hint")}</p>
+            <textarea
+              value={ipCharacterPrompt}
+              onChange={(e) => setIpCharacterPrompt(e.target.value)}
+              placeholder={t("propdesigner_ip_create_prompt_placeholder")}
+              rows={3}
+              disabled={isCreatingIpCharacter}
+              className="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-200 placeholder-gray-600 focus:ring-1 focus:ring-teal-500 outline-none resize-none disabled:opacity-50"
+            />
+            <Button
+              onClick={() => void handleCreateCharacterFromPrompt(ipCharacterPrompt)}
+              disabled={!ipCharacterPrompt.trim() || isCreatingIpCharacter}
+              className="h-auto w-full min-h-[44px] rounded-full bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-40 text-sm font-semibold"
+            >
+              {isCreatingIpCharacter ? (
+                <span className="animate-pulse">{t("propdesigner_ip_create_prompt_generating")}</span>
+              ) : (
+                t("propdesigner_ip_create_prompt_submit")
+              )}
+            </Button>
+          </Card>
+
+          {currentProject?.seriesId && (
+            <Card className="bg-gray-800/50 border-gray-700 rounded-lg p-5 space-y-3">
+              <p className="text-sm font-bold text-gray-200">{t("propdesigner_ip_load_master_title")}</p>
+              {masterCharacters.length === 0 ? (
+                <p className="text-xs text-gray-500">{t("propdesigner_ip_load_master_empty")}</p>
+              ) : (
+                <div className="grid grid-cols-3 gap-2 max-h-64 overflow-y-auto">
+                  {masterCharacters.map((master) => (
+                    <button
+                      key={master.id}
+                      onClick={() => void handleLoadMasterCharacterAsNewProp(master)}
+                      className="group flex flex-col items-center gap-1 rounded-lg border border-gray-700 hover:border-teal-500 bg-gray-900 p-2 transition-colors min-h-[44px]"
+                      title={master.name}
+                    >
+                      <div className="w-full aspect-square rounded-md overflow-hidden bg-gray-800 flex items-center justify-center">
+                        {master.identitySheetRef ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={master.identitySheetRef} alt={master.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <span className="text-gray-600 text-xs">—</span>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-gray-300 group-hover:text-white truncate w-full text-center">
+                        {master.name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
+        </div>
+      )}
+
       {/* No storyboard warning with CSV import option */}
-      {!hasStoryboard && (
+      {!isIpToVideo && !hasStoryboard && (
         <Card className="bg-gray-800/50 border-gray-700 rounded-lg p-8 text-center space-y-4">
           <div className="text-gray-400">
             <svg
@@ -2454,7 +2784,7 @@ export default function PropDesigner() {
         </Card>
       )}
 
-      {hasStoryboard && (
+      {hasWorkableProps && (
         <>
           <style>{`
             @keyframes propdesigner-shimmer-text {
@@ -2466,7 +2796,9 @@ export default function PropDesigner() {
               to { opacity: 1; transform: translateY(0); }
             }
           `}</style>
-          {/* Detect All */}
+          {/* Detect All — storyboard-driven detection has no meaning for IP→영상
+              (no storyboard, characters are created directly by prompt/load). */}
+          {!isIpToVideo && (
           <div className="flex justify-end gap-2">
             <Button
               onClick={isAnalyzingCharacters || isAnalyzingObjects ? handleCancelDetectAll : handleDetectAll}
@@ -2527,6 +2859,7 @@ export default function PropDesigner() {
               {t("propdesigner_clear_all")}
             </Button>
           </div>
+          )}
 
           {/* Storyboard Table (hidden) */}
           {false && (
@@ -2542,6 +2875,7 @@ export default function PropDesigner() {
               so the two share a positioning context. Collapsed, the rail must not cover
               the sheet, so the sheet reserves its width instead. */}
           <div className="relative">
+          {!isIpToVideo && (
           <DetectionPanel
             detectedIds={detectedIds}
             onToggleCategory={handleToggleCategory}
@@ -2555,6 +2889,7 @@ export default function PropDesigner() {
             isCollapsed={isIdSidebarCollapsed}
             onToggleCollapse={setIsIdSidebarCollapsed}
           />
+          )}
 
           {/* Character & item sheet — inline in the page body (#732) */}
           <div className={isIdSidebarCollapsed ? "pl-12" : ""}>

@@ -593,6 +593,12 @@ mithril_ip_stage_characters_desc,비디오에 등장할 캐릭터를 만들어 �
 mithril_ip_mention_hint,@를 입력해 캐릭터를 불러오세요,,Type @ to bring in a character
 mithril_ip_generate,생성,,Generate
 mithril_ip_regenerate,재생성,,Regenerate
+mithril_ip_mode_text_to_video,바로 영상,,Text to video
+mithril_ip_mode_image_to_video,이미지 → 영상,,Image to video
+mithril_ip_step1_generate_image,1. 이미지 생성,,1. Generate image
+mithril_ip_step2_generate_video,2. 이 이미지로 영상 생성,,2. Generate video from this image
+mithril_ip_generate_image,이미지 생성,,Generate image
+mithril_ip_regenerate_image,다시 생성,,Regenerate
 mithril_ip_status_idle,프롬프트를 입력하고 생성을 눌러보세요,,Type a prompt and hit generate
 mithril_ip_status_pending,대기 중...,,Queued...
 mithril_ip_status_generating,생성 중...,,Generating...
@@ -1709,6 +1715,17 @@ propdesigner_status_retrying,재시도 중,,Retrying
 propdesigner_characters_and_items,캐릭터 & 아이템,,Characters & Items
 propdesigner_page_title,아이템,,Item
 propdesigner_page_subtitle,스토리보드에서 프롭을 감지하고 디자인합니다,,Detect and design props from your storyboard
+propdesigner_ip_page_title,캐릭터 디자인,,Character Design
+propdesigner_ip_page_subtitle,"캐릭터, 아이템, 배경을 함께 디자인합니다",,"Design characters, items, and backgrounds together"
+propdesigner_ip_background_title,배경,,Background
+propdesigner_ip_background_regenerate,재생성,,Regenerate
+propdesigner_ip_create_prompt_title,프롬프트로 캐릭터 만들기,,Create character from prompt
+propdesigner_ip_create_prompt_hint,"이미지 생성 프롬프트처럼 캐릭터를 설명해보세요",,"Describe the character like an image-generation prompt"
+propdesigner_ip_create_prompt_placeholder,"예: 은발에 붉은 눈을 가진 냉철한 용병, 검은 코트 차림",,"e.g. a cool-headed mercenary with silver hair and red eyes, wearing a black coat"
+propdesigner_ip_create_prompt_submit,캐릭터 생성,,Create character
+propdesigner_ip_create_prompt_generating,생성 중…,,Generating…
+propdesigner_ip_load_master_title,캐릭터 불러오기,,Load character
+propdesigner_ip_load_master_empty,불러올 수 있는 캐릭터가 아직 없습니다,,No characters available to load yet
 propdesigner_import_csv,CSV 가져오기,,Import CSV
 propdesigner_export_session_title,세션을 JSON으로 내보내기,,Export session as JSON
 propdesigner_export,내보내기,,Export
