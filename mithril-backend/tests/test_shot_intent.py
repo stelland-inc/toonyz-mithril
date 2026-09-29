@@ -17,6 +17,7 @@ from app.core.shot_intent import (
     expected_from_label,
     parse_enum,
     parse_int,
+    score_answer,
     shot_distance,
     subsample,
 )
@@ -188,3 +189,100 @@ def test_compare_to_intent_separates_unparseable_from_wrong():
     assert not by_field["camera_movement"].unparseable
     assert not by_field["camera_movement"].agreed
     assert by_field["camera_movement"].predicted == "tilt"
+
+
+# ── Two-stage clips (#893) ───────────────────────────────────────────────────
+# 95% of labelled variant-A clips name two framings. The question asks for the shot size
+# of the clip as a whole, so the answer is scored against the whole span it travels.
+
+_ECU_TO_MS = {
+    "opening_shot": "extreme_close_up",
+    "closing_shot": "medium",
+    "primary_move": "static",
+    "is_multi_stage": True,
+}
+
+
+def test_two_stage_shot_size_agrees_anywhere_inside_the_span():
+    for answer in ("extreme_close_up", "close_up", "medium_close_up", "medium"):
+        agreed, near = score_answer("shot_type", answer, "extreme_close_up", _ECU_TO_MS)
+        assert agreed and not near, answer
+
+
+def test_two_stage_shot_size_one_rung_outside_the_span_is_a_near_miss():
+    """The first observed case: ECU -> MS read as medium_wide. Not a disagreement."""
+    agreed, near = score_answer("shot_type", "medium_wide", "extreme_close_up", _ECU_TO_MS)
+    assert not agreed and near
+
+
+def test_two_stage_shot_size_far_outside_the_span_still_disagrees():
+    agreed, near = score_answer("shot_type", "extreme_wide", "extreme_close_up", _ECU_TO_MS)
+    assert not agreed and not near
+
+
+def test_two_stage_span_works_when_the_clip_pushes_in():
+    push_in = {"opening_shot": "wide", "closing_shot": "close_up", "primary_move": "dolly"}
+    assert score_answer("shot_type", "medium", "wide", push_in) == (True, False)
+    assert score_answer("shot_type", "extreme_close_up", "wide", push_in) == (False, True)
+
+
+def test_single_stage_scoring_is_unchanged():
+    single = {"opening_shot": "medium", "closing_shot": None}
+    assert score_answer("shot_type", "medium", "medium", single) == (True, False)
+    assert score_answer("shot_type", "medium_wide", "medium", single) == (False, True)
+    assert score_answer("shot_type", "wide", "medium", single) == (False, False)
+
+
+def test_two_stage_off_ladder_framing_falls_back_to_the_opening():
+    """`over_shoulder` has no rung, so there is no span to widen to."""
+    label = {"opening_shot": "over_shoulder", "closing_shot": "close_up"}
+    assert score_answer("shot_type", "over_shoulder", "over_shoulder", label) == (True, False)
+    assert score_answer("shot_type", "close_up", "over_shoulder", label) == (False, False)
+
+
+def test_two_held_framings_leave_camera_movement_unscored():
+    """ECU fixed ... MS fixed is a cut. A cut is not a camera move, and over sampled frames
+    it reads as a zoom — scoring it only manufactures false positives."""
+    assert expected_from_label(_ECU_TO_MS, [], "camera_movement") is None
+
+
+def test_a_two_stage_clip_that_moves_is_still_scored_for_movement():
+    label = {**_ECU_TO_MS, "primary_move": "dolly"}
+    assert expected_from_label(label, [], "camera_movement") == "dolly"
+
+
+def test_single_stage_static_is_still_scored():
+    assert expected_from_label(
+        {"opening_shot": "medium", "closing_shot": None, "primary_move": "static"},
+        [], "camera_movement",
+    ) == "static"
+
+
+def test_compare_to_intent_carries_the_closing_framing_for_two_stage():
+    results = compare_to_intent(
+        ["f0.jpg"], _ECU_TO_MS, [], _fixed_predictor({"shot_type": "extreme_wide"})
+    )
+    shot = {r.field: r for r in results}["shot_type"]
+    assert shot.expected == "extreme_close_up"
+    assert shot.expected_closing == "medium"
+
+
+def test_first_observed_case_now_passes():
+    """#893's first case, `ef076e8f…`: ECU fixed -> MS fixed, one character. The VLM read
+    medium_wide / zoom_in / 1 and the old rule flagged 2 of 3 fields."""
+    from app.core.intent_verdict import build_verdict
+
+    results = compare_to_intent(
+        ["f0.jpg"],
+        _ECU_TO_MS,
+        ["C_HAN_GYEO_WOOL_PRESENT"],
+        _fixed_predictor({
+            "shot_type": "medium_wide",
+            "camera_movement": "zoom_in",
+            "character_count": "1",
+        }),
+    )
+    verdict = build_verdict(results)
+    assert verdict.verdict == "pass"
+    assert [c.field for c in verdict.near_misses] == ["shot_type"]
+    assert verdict.unlabelled == ["camera_movement"]

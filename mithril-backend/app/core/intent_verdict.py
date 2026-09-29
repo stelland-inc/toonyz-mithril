@@ -52,6 +52,13 @@ from app.core.shot_intent import FieldComparison
 MIN_DISAGREEMENTS_TO_FLAG = 1
 
 
+def _intent_text(c: FieldComparison) -> str:
+    """The intent as a reader should see it: a two-stage span as "opening → closing"."""
+    if c.expected_closing:
+        return f"{c.expected} → {c.expected_closing}"
+    return str(c.expected)
+
+
 @dataclass
 class IntentVerdict:
     verdict: str          # "needs_human_review" | "pass" | "not_applicable"
@@ -74,13 +81,19 @@ class IntentVerdict:
                     {
                         "field": c.field,
                         "expected": c.expected,
+                        "expected_closing": c.expected_closing,
                         "predicted": c.predicted,
                         "raw": c.raw[:200],
                     }
                     for c in self.disagreements
                 ],
                 "near_misses": [
-                    {"field": c.field, "expected": c.expected, "predicted": c.predicted}
+                    {
+                        "field": c.field,
+                        "expected": c.expected,
+                        "expected_closing": c.expected_closing,
+                        "predicted": c.predicted,
+                    }
                     for c in self.near_misses
                 ],
                 "unparseable": [
@@ -116,7 +129,7 @@ def build_verdict(comparisons: list[FieldComparison]) -> IntentVerdict:
 
     if len(disagreements) >= MIN_DISAGREEMENTS_TO_FLAG:
         named = ", ".join(
-            f"{c.field}: intent {c.expected}, render reads {c.predicted}"
+            f"{c.field}: intent {_intent_text(c)}, render reads {c.predicted}"
             for c in disagreements
         )
         return IntentVerdict(

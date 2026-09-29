@@ -2356,15 +2356,19 @@ export type QaGateId =
 /** The GPU `intent` evaluator's `details` shape — see `intent_verdict.py::to_dict()`. */
 export interface IntentJudgeDetails extends Record<string, unknown> {
   scored_fields: number;
+  // `expected_closing` is set for a two-stage clip (#893): the answer was scored against
+  // the span `expected` → `expected_closing`, not the opening framing alone.
   disagreements: Array<{
     field: string;
     expected: string | number | null;
+    expected_closing?: string | null;
     predicted: string | number | null;
     raw: string;
   }>;
   near_misses: Array<{
     field: string;
     expected: string | number | null;
+    expected_closing?: string | null;
     predicted: string | number | null;
   }>;
   unparseable: Array<{ field: string; raw: string }>;

@@ -129,3 +129,14 @@ def test_raw_answers_are_truncated_in_the_verdict_doc():
         _cmp("shot_type", "close_up", "wide", raw="x" * 5000),
     ]).to_dict(model=None)
     assert len(doc["details"]["disagreements"][0]["raw"]) == 200
+
+
+def test_a_two_stage_disagreement_names_the_whole_span():
+    """#893: the reason and details show opening -> closing, so a reviewer sees the span the
+    answer was scored against rather than just the opening framing."""
+    c = _cmp("shot_type", "extreme_close_up", "extreme_wide")
+    c.expected_closing = "medium"
+    verdict = build_verdict([c])
+    assert "extreme_close_up → medium" in verdict.reason
+    doc = verdict.to_dict(model="m")
+    assert doc["details"]["disagreements"][0]["expected_closing"] == "medium"

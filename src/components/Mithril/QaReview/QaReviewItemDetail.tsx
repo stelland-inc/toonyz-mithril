@@ -105,7 +105,10 @@ function IntentComparison({ details }: { details: IntentJudgeDetails }) {
             {rows.map((r) => (
               <tr key={`${r.kind}-${r.field}`} className="border-t border-gray-200 dark:border-gray-800">
                 <td className="py-1 pr-3">{INTENT_FIELD_LABELS[r.field] ?? r.field}</td>
-                <td className="py-1 pr-3 font-mono text-xs">{String(r.expected ?? "—")}</td>
+                <td className="py-1 pr-3 font-mono text-xs">
+                  {String(r.expected ?? "—")}
+                  {r.expected_closing ? ` → ${r.expected_closing}` : ""}
+                </td>
                 <td className="py-1 pr-3 font-mono text-xs">{String(r.predicted ?? "—")}</td>
                 <td className="py-1">
                   <Badge variant={r.kind === "disagree" ? "destructive" : "secondary"}>
@@ -121,7 +124,7 @@ function IntentComparison({ details }: { details: IntentJudgeDetails }) {
       )}
       {(details.unlabelled_fields?.length ?? 0) > 0 && (
         <p className="text-xs text-gray-500">
-          Not scored (storyboard names no value): {details.unlabelled_fields.join(", ")}
+          Not scored (nothing checkable in the storyboard): {details.unlabelled_fields.join(", ")}
         </p>
       )}
       {(details.unparseable?.length ?? 0) > 0 && (
