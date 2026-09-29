@@ -264,6 +264,13 @@ interface PropListViewProps {
   // Resolve+adopt a series identity sheet instead of generating. Returns true
   // when adopted (generation should be skipped).
   onTryResolveSeriesIdentitySheet?: (propId: string) => Promise<boolean>;
+  // IP→영상 only: when provided, replaces the (now-removed) standalone
+  // "create from prompt" card with a header button that opens an inline draft
+  // card at the top of this list — the list itself becomes the creation UI.
+  onCreateFromPrompt?: (prompt: string) => Promise<void>;
+  isCreatingFromPrompt?: boolean;
+  createDraftLabel?: string;
+  createDraftPlaceholder?: string;
 }
 
 /**
@@ -340,9 +347,15 @@ export default function PropListView({
   onPromoteToSeriesMaster,
   isPromoting,
   onTryResolveSeriesIdentitySheet,
+  onCreateFromPrompt,
+  isCreatingFromPrompt = false,
+  createDraftLabel,
+  createDraftPlaceholder,
 }: PropListViewProps) {
   const { t } = useLanguage();
   const resolvedTitle = title ?? t("propdesigner_title");
+  const [isDraftOpen, setIsDraftOpen] = useState(false);
+  const [draftPrompt, setDraftPrompt] = useState("");
 
   // Sort props: Protagonist first, then other defaults, then variants
   const sortedProps = useMemo(() => {
@@ -366,9 +379,14 @@ export default function PropListView({
     return map;
   }, [props]);
 
-  // Easy Mode state — controlled by parent if isEasyModeProp is provided
+  // Easy Mode state — controlled by parent if isEasyModeProp is provided.
+  // Forced off for IP→영상: with Template Reference removed there, every
+  // isEasyMode-gated behavior below (card click-to-select, the "template
+  // applied" badge, the prompt box's alternate styling) would otherwise still
+  // fire despite having nothing left to actually do — this is a single choke
+  // point so none of those sites need their own isIpToVideo check.
   const [isEasyModeLocal, setIsEasyModeLocal] = useState(true);
-  const isEasyMode = isEasyModeProp !== undefined ? isEasyModeProp : isEasyModeLocal;
+  const isEasyMode = isIpToVideo ? false : (isEasyModeProp !== undefined ? isEasyModeProp : isEasyModeLocal);
 
   // Active prop for mannequin template panel
   const [activePropId, setActivePropId] = useState<string | null>(null);
@@ -1325,7 +1343,10 @@ export default function PropListView({
     );
   };
 
-  if (props.length === 0) {
+  // IP→영상 needs the header (and its "새 캐릭터/아이템 생성" button, added below) to
+  // stay visible even with zero props yet — otherwise a brand-new project would have
+  // no way to create its first one now that the standalone prompt card is gone.
+  if (props.length === 0 && !isIpToVideo) {
     return null;
   }
 
@@ -1344,7 +1365,12 @@ export default function PropListView({
             </p>
           </div>
           <div className="flex items-center gap-4">
-            {/* Easy Mode Toggle */}
+            {/* Easy Mode Toggle — hidden for IP→영상: with Template Reference removed
+                there (see the isIpToVideo prop doc comment), this toggle no longer
+                gates any actual behavior for that type, only a stale "template
+                applied" label further down. Hiding it here, not just disabling its
+                effects, avoids showing a switch that visibly does nothing. */}
+            {!isIpToVideo && (
             <div className="flex items-center gap-2 bg-gray-900/50 px-3 py-1.5 rounded-full border border-gray-700">
               <span
                 className={`text-[10px] font-bold uppercase tracking-wider transition-colors ${
@@ -1367,6 +1393,28 @@ export default function PropListView({
                 />
               </Button>
             </div>
+            )}
+
+            {/* New Character/Item from Prompt (IP→영상 전용) */}
+            {onCreateFromPrompt && (
+              <Button
+                onClick={() => setIsDraftOpen(true)}
+                disabled={isDraftOpen}
+                className="h-auto rounded-full px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-[#619CD1]/30 text-[10px] font-bold flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  strokeWidth={2.5}
+                  stroke="currentColor"
+                  className="w-3.5 h-3.5"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+                </svg>
+                <span>{createDraftLabel || t("propdesigner_ip_new_character")}</span>
+              </Button>
+            )}
 
             {/* Batch Generate Button */}
             {projectId && (
@@ -1431,6 +1479,63 @@ export default function PropListView({
 
         {/* Content */}
         <div className="p-4 space-y-4 bg-gray-900/20">
+        {isDraftOpen && (
+          <div className="bg-gray-800 border border-[#619CD1]/60 border-l-2 border-l-[#619CD1] rounded-lg p-3 flex flex-col md:flex-row gap-4 shadow-sm items-start">
+            {/* Left Column: empty placeholder — no image until the character/item is actually created */}
+            <div className="w-full md:w-2/5 shrink-0">
+              <div className="relative w-full aspect-[16/9] bg-black/60 rounded border border-gray-900 flex items-center justify-center overflow-hidden shadow-inner">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1} stroke="currentColor" className="w-10 h-10 text-gray-700">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909M3 4.5h18v15H3v-15Z" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Right Column: prompt input */}
+            <div className="flex-1 min-w-0 w-full flex flex-col gap-2">
+              <Textarea
+                autoFocus
+                value={draftPrompt}
+                onChange={(e) => setDraftPrompt(e.target.value)}
+                placeholder={createDraftPlaceholder}
+                disabled={isCreatingFromPrompt}
+                className="w-full min-h-[80px] !text-sm bg-gray-900/60 border-gray-700 rounded-xl focus-visible:ring-[#619CD1] focus-visible:border-[#619CD1]"
+              />
+              <div className="flex items-center gap-2 justify-end">
+                <Button
+                  onClick={() => { setIsDraftOpen(false); setDraftPrompt(""); }}
+                  disabled={isCreatingFromPrompt}
+                  variant="ghost"
+                  className="h-auto min-h-[44px] px-4 py-2 text-xs font-bold text-gray-400 hover:text-gray-200 hover:bg-gray-700/50 rounded-full disabled:opacity-50"
+                >
+                  {t("propdesigner_cancel")}
+                </Button>
+                <Button
+                  onClick={async () => {
+                    const trimmed = draftPrompt.trim();
+                    if (!trimmed || !onCreateFromPrompt) return;
+                    await onCreateFromPrompt(trimmed);
+                    setIsDraftOpen(false);
+                    setDraftPrompt("");
+                  }}
+                  disabled={isCreatingFromPrompt || !draftPrompt.trim()}
+                  className="h-auto min-h-[44px] px-6 py-2 rounded-full bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-[#619CD1]/30 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {isCreatingFromPrompt ? (
+                    <>
+                      <svg className="animate-spin h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                      </svg>
+                      <span>{t("propdesigner_processing")}</span>
+                    </>
+                  ) : (
+                    <span>{t("propdesigner_generate")}</span>
+                  )}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
         {sortedProps.map((prop) => {
           const isItemLoading = activeLoadingId === prop.id;
           const imageUrl = getImageUrl(prop);
@@ -1773,7 +1878,7 @@ export default function PropListView({
                   <Button
                     onClick={(e) => { e.stopPropagation(); fileInputRefs.current[prop.id]?.click(); }}
                     disabled={isAnyLoading}
-                    className="h-auto px-2 py-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 text-[10px] font-bold rounded flex items-center gap-1"
+                    className="h-auto px-2 py-1 bg-gray-500 hover:bg-gray-400 disabled:opacity-50 text-[10px] font-bold rounded flex items-center gap-1"
                     title={t("propdesigner_upload_reference_images")}
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">

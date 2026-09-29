@@ -1729,6 +1729,7 @@ propdesigner_ip_create_prompt_title,프롬프트로 캐릭터 만들기,,Create 
 propdesigner_ip_create_prompt_hint,"이미지 생성 프롬프트처럼 캐릭터를 설명해보세요",,"Describe the character like an image-generation prompt"
 propdesigner_ip_create_prompt_placeholder,"예: 은발에 붉은 눈을 가진 냉철한 용병, 검은 코트 차림",,"e.g. a cool-headed mercenary with silver hair and red eyes, wearing a black coat"
 propdesigner_ip_create_prompt_submit,캐릭터 생성,,Create character
+propdesigner_ip_new_character,새 캐릭터 생성,,New character
 propdesigner_ip_create_prompt_generating,생성 중…,,Generating…
 propdesigner_ip_create_item_title,프롬프트로 아이템 만들기,,Create item from prompt
 propdesigner_ip_create_item_hint,"이미지 생성 프롬프트처럼 아이템을 설명해보세요",,"Describe the item like an image-generation prompt"

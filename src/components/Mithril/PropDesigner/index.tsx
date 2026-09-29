@@ -2516,8 +2516,9 @@ export default function PropDesigner() {
   // the detect/generate panel below needs to show for those too, or there is no way to
   // ever act on a manually-added character/item in a storyboard-less flow like IP → 영상.
   // IP→영상은 detectedIds를 전혀 쓰지 않는다(프롬프트/불러오기로 바로 세션에 prop을
-  // 추가) — 그쪽은 prop이 하나라도 있으면 패널을 보여준다.
-  const hasWorkableProps = hasStoryboard || detectedIds.length > 0 || (isIpToVideo && allProps.length > 0);
+  // 추가) — 캐릭터 목록 자체가 생성 UI("새 캐릭터 생성" 버튼)를 겸하므로 prop이 하나도
+  // 없는 새 프로젝트에서도 항상 이 패널을 보여줘야 한다(그래야 첫 캐릭터를 만들 수 있음).
+  const hasWorkableProps = hasStoryboard || detectedIds.length > 0 || isIpToVideo;
   const hasContextStoryboard = storyboardGenerator.scenes && storyboardGenerator.scenes.length > 0;
 
   // IP→영상 (#11): split the flat "Characters and Items" list into two sequential
@@ -2784,33 +2785,12 @@ export default function PropDesigner() {
       )}
 
 
-      {/* IP→영상: 프롬프트로 캐릭터/아이템 만들기 (스토리보드 CSV 불필요) */}
+      {/* IP→영상: 아이템 프롬프트 카드 + 시리즈 캐릭터 불러오기 (스토리보드 CSV 불필요).
+          캐릭터 프롬프트 카드는 더 이상 여기 없음 — "1. 캐릭터" 섹션 헤더의 "새 캐릭터 생성"
+          버튼(간편 모드 토글이 있던 자리)을 누르면 리스트 맨 위에 빈 카드가 생기고 거기서
+          바로 프롬프트를 입력하는 방식으로 옮겼다(사용자 요청, 목록 자체가 생성 UI가 됨). */}
       {isIpToVideo && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Card className="bg-gray-800/50 border-white/10 rounded-xl p-5 space-y-3 shadow-sm">
-            <p className="text-sm font-bold text-gray-200">{t("propdesigner_ip_create_prompt_title")}</p>
-            <p className="text-xs text-gray-500">{t("propdesigner_ip_create_prompt_hint")}</p>
-            <textarea
-              value={ipCharacterPrompt}
-              onChange={(e) => setIpCharacterPrompt(e.target.value)}
-              placeholder={t("propdesigner_ip_create_prompt_placeholder")}
-              rows={3}
-              disabled={isCreatingIpCharacter}
-              className="w-full bg-black/30 border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 placeholder-gray-600 focus:ring-2 focus:ring-[#619CD1]/50 focus:border-[#619CD1]/50 outline-none resize-none transition-colors disabled:opacity-50"
-            />
-            <Button
-              onClick={() => void handleCreateCharacterFromPrompt(ipCharacterPrompt)}
-              disabled={!ipCharacterPrompt.trim() || isCreatingIpCharacter}
-              className="h-auto w-full min-h-[44px] rounded-full bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-40 text-sm font-semibold"
-            >
-              {isCreatingIpCharacter ? (
-                <span className="animate-pulse">{t("propdesigner_ip_create_prompt_generating")}</span>
-              ) : (
-                t("propdesigner_ip_create_prompt_submit")
-              )}
-            </Button>
-          </Card>
-
+        <div className="flex flex-col gap-4">
           <Card className="bg-gray-800/50 border-white/10 rounded-xl p-5 space-y-3 shadow-sm">
             <p className="text-sm font-bold text-gray-200">{t("propdesigner_ip_create_item_title")}</p>
             <p className="text-xs text-gray-500">{t("propdesigner_ip_create_item_hint")}</p>
@@ -2836,7 +2816,7 @@ export default function PropDesigner() {
           </Card>
 
           {currentProject?.seriesId && (
-            <Card className="md:col-span-2 bg-gray-800/50 border-white/10 rounded-xl p-5 space-y-3 shadow-sm">
+            <Card className="bg-gray-800/50 border-white/10 rounded-xl p-5 space-y-3 shadow-sm">
               <p className="text-sm font-bold text-gray-200">{t("propdesigner_ip_load_master_title")}</p>
               {masterCharacters.length === 0 ? (
                 <p className="text-xs text-gray-500">{t("propdesigner_ip_load_master_empty")}</p>
@@ -3058,37 +3038,39 @@ export default function PropDesigner() {
           <div className={isIdSidebarCollapsed ? "pl-12" : ""}>
           {isIpToVideo ? (
             <div className="flex flex-col gap-6">
-              {ipCharacterProps.length > 0 && (
-                <PropListView
-                  props={ipCharacterProps}
-                  genre={genre}
-                  styleKeyword={styleKeyword}
-                  projectId={currentProjectId || undefined}
-                  customApiKey={customApiKey || undefined}
-                  onGenerateImage={(propId, prompt, refs) => handleGenerateImage(sessionIdByPropId.get(propId)!, propId, prompt, refs)}
-                  onSetReferenceImages={(propId, images) => handleSetReferenceImages(sessionIdByPropId.get(propId)!, propId, images)}
-                  onUpdateProp={(propId, updates) => handleUpdateProp(sessionIdByPropId.get(propId)!, propId, updates)}
-                  onSaveName={(propId, newName) => handleRenameProp(sessionIdByPropId.get(propId)!, propId, newName)}
-                  title={`${t("propdesigner_ip_section_characters")}${ipCharacterProps.some((p) => p.designSheetImageUrl) ? " ✓" : ""}`}
-                  accentColor="purple"
-                  isIpToVideo
-                  isEasyMode={isEasyMode}
-                  onToggleEasyMode={setIsEasyMode}
-                  customTemplates={customTemplates}
-                  onAddToTemplates={handleAddToTemplates}
-                  onDeleteCustomTemplate={handleDeleteCustomTemplate}
-                  onDeleteProp={(propId) => handleDeleteProp(sessionIdByPropId.get(propId)!, propId)}
-                  masterCharacters={masterCharacters}
-                  onLinkMasterCharacter={(propId, masterCharacterId) =>
-                    handleLinkMasterCharacter(sessionIdByPropId.get(propId)!, propId, masterCharacterId)
-                  }
-                  onPromoteToSeriesMaster={(propId) =>
-                    handlePromoteToSeriesMaster(sessionIdByPropId.get(propId)!, propId)
-                  }
-                  isPromoting={isPromoting}
-                  onTryResolveSeriesIdentitySheet={handleTryResolveSeriesIdentitySheet}
-                />
-              )}
+              <PropListView
+                props={ipCharacterProps}
+                genre={genre}
+                styleKeyword={styleKeyword}
+                projectId={currentProjectId || undefined}
+                customApiKey={customApiKey || undefined}
+                onGenerateImage={(propId, prompt, refs) => handleGenerateImage(sessionIdByPropId.get(propId)!, propId, prompt, refs)}
+                onSetReferenceImages={(propId, images) => handleSetReferenceImages(sessionIdByPropId.get(propId)!, propId, images)}
+                onUpdateProp={(propId, updates) => handleUpdateProp(sessionIdByPropId.get(propId)!, propId, updates)}
+                onSaveName={(propId, newName) => handleRenameProp(sessionIdByPropId.get(propId)!, propId, newName)}
+                title={`${t("propdesigner_ip_section_characters")}${ipCharacterProps.some((p) => p.designSheetImageUrl) ? " ✓" : ""}`}
+                accentColor="purple"
+                isIpToVideo
+                isEasyMode={isEasyMode}
+                onToggleEasyMode={setIsEasyMode}
+                customTemplates={customTemplates}
+                onAddToTemplates={handleAddToTemplates}
+                onDeleteCustomTemplate={handleDeleteCustomTemplate}
+                onDeleteProp={(propId) => handleDeleteProp(sessionIdByPropId.get(propId)!, propId)}
+                masterCharacters={masterCharacters}
+                onLinkMasterCharacter={(propId, masterCharacterId) =>
+                  handleLinkMasterCharacter(sessionIdByPropId.get(propId)!, propId, masterCharacterId)
+                }
+                onPromoteToSeriesMaster={(propId) =>
+                  handlePromoteToSeriesMaster(sessionIdByPropId.get(propId)!, propId)
+                }
+                isPromoting={isPromoting}
+                onTryResolveSeriesIdentitySheet={handleTryResolveSeriesIdentitySheet}
+                onCreateFromPrompt={handleCreateCharacterFromPrompt}
+                isCreatingFromPrompt={isCreatingIpCharacter}
+                createDraftLabel={t("propdesigner_ip_new_character")}
+                createDraftPlaceholder={t("propdesigner_ip_create_prompt_placeholder")}
+              />
               {/* #4-issue-list item 7: nudge toward the next step once a character has
                   an image, instead of leaving the user to guess what to do next. */}
               {ipCharacterProps.some((p) => p.designSheetImageUrl) && (

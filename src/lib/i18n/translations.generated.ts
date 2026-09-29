@@ -1732,6 +1732,7 @@ export const TRANSLATIONS = {
   propdesigner_ip_create_prompt_hint: { ko: "이미지 생성 프롬프트처럼 캐릭터를 설명해보세요", en: "Describe the character like an image-generation prompt" },
   propdesigner_ip_create_prompt_placeholder: { ko: "예: 은발에 붉은 눈을 가진 냉철한 용병, 검은 코트 차림", en: "e.g. a cool-headed mercenary with silver hair and red eyes, wearing a black coat" },
   propdesigner_ip_create_prompt_submit: { ko: "캐릭터 생성", en: "Create character" },
+  propdesigner_ip_new_character: { ko: "새 캐릭터 생성", en: "New character" },
   propdesigner_ip_create_prompt_generating: { ko: "생성 중…", en: "Generating…" },
   propdesigner_ip_create_item_title: { ko: "프롬프트로 아이템 만들기", en: "Create item from prompt" },
   propdesigner_ip_create_item_hint: { ko: "이미지 생성 프롬프트처럼 아이템을 설명해보세요", en: "Describe the item like an image-generation prompt" },
