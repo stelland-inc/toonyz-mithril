@@ -251,9 +251,6 @@ export default function CharacterSheetGenerator() {
   // Global Configuration box starts collapsed — just the header — so the
   // genre/style/prompt/style-slot fields don't eat the whole panel by default.
   const [isGlobalConfigOpen, setIsGlobalConfigOpen] = useState<boolean>(false);
-  // Text preview box starts collapsed too — just the filename/char count — so
-  // the uploaded manuscript text doesn't dominate the panel by default.
-  const [isTextPreviewOpen, setIsTextPreviewOpen] = useState<boolean>(false);
 
   // Custom mannequin templates offered alongside the built-in ones in the picker
   const [customTemplates, setCustomTemplates] = useState<CustomMannequinTemplate[]>([]);
@@ -1843,6 +1840,9 @@ export default function CharacterSheetGenerator() {
         </div>
       )}
 
+      {/* Basic settings + text preview side by side on desktop — both collapse to a
+          single compact header row, so putting them in one row saves vertical space. */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
       {/* Global Configuration — collapsed by default; click the header to expand. */}
       {!isLoadingData && (
         <Card className={`p-3 bg-gray-100/70 dark:bg-gray-700/40 border-gray-200 dark:border-gray-600 ${isGlobalConfigOpen ? "space-y-2.5" : ""}`}>
@@ -1932,35 +1932,19 @@ export default function CharacterSheetGenerator() {
         </Card>
       )}
 
-      {/* Text Preview from Stage 1 */}
+      {/* Text Preview from Stage 1 — filename + char count only now; the full
+          original text isn't useful at a glance here, so the expand toggle
+          (and its chevron) was removed rather than just hidden. */}
       {!isLoadingData && (originalText ? (
         <Card className="p-3 bg-gray-100/70 dark:bg-gray-700/40 border-gray-200 dark:border-gray-600">
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => setIsTextPreviewOpen((open) => !open)}
-            className="w-full h-auto justify-between gap-2 rounded-md -m-1 p-1 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
-          >
+          <div className="w-full flex items-center justify-between gap-2 p-1">
             <span className="text-sm font-medium text-gray-700 dark:text-gray-300 truncate">
               {fileName}
             </span>
-            <span className="flex items-center gap-1.5 shrink-0">
-              <span className="text-xs text-gray-500 dark:text-gray-400">
-                {originalText.length.toLocaleString()} {t("chars")}
-              </span>
-              <ChevronDown
-                className={`w-4 h-4 text-gray-500 dark:text-gray-400 transition-transform shrink-0 ${isTextPreviewOpen ? "rotate-180" : ""}`}
-              />
+            <span className="text-xs text-gray-500 dark:text-gray-400 shrink-0">
+              {originalText.length.toLocaleString()} {t("chars")}
             </span>
-          </Button>
-          {isTextPreviewOpen && (
-            <div className="max-h-24 overflow-y-auto scrollbar-hide mt-2">
-              <pre className="text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
-                {originalText.slice(0, 300)}
-                {originalText.length > 300 && "..."}
-              </pre>
-            </div>
-          )}
+          </div>
         </Card>
       ) : (
         <div className="p-4 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
@@ -1969,6 +1953,7 @@ export default function CharacterSheetGenerator() {
           </p>
         </div>
       ))}
+      </div>
 
       {/* Analyze Button - only show when no results */}
       {!isLoadingData && originalText && !isAnalyzing && characters.length === 0 && (
