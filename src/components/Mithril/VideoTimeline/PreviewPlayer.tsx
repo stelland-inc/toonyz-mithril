@@ -17,6 +17,8 @@ interface PreviewPlayerProps {
   onTimeUpdate: (sec: number) => void;
   onTogglePlay: () => void;
   onReachEnd: () => void;
+  /** Caption text for the clip currently under the playhead, or null to hide. */
+  caption?: string | null;
 }
 
 function formatTime(sec: number) {
@@ -43,6 +45,7 @@ export default function PreviewPlayer({
   onTimeUpdate,
   onTogglePlay,
   onReachEnd,
+  caption,
 }: PreviewPlayerProps) {
   const videoRefA = useRef<HTMLVideoElement | null>(null);
   const videoRefB = useRef<HTMLVideoElement | null>(null);
@@ -170,6 +173,14 @@ export default function PreviewPlayer({
         {clips.length === 0 && (
           <div className="absolute inset-0 flex items-center justify-center text-sm text-white/30">
             No clips
+          </div>
+        )}
+
+        {caption && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-6">
+            <span className="max-w-[90%] rounded-md bg-black/60 px-3 py-1.5 text-center text-sm font-medium text-white shadow-sm">
+              {caption}
+            </span>
           </div>
         )}
       </div>

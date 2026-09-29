@@ -16,7 +16,7 @@ interface ConcatRequest {
    *  `${partIndex}-${sceneIndex}-${clipIndex}` format `mapClipToTimelineClip`
    *  produces, optionally suffixed with `#...` (split/duplicate) which is
    *  stripped before parsing. */
-  timeline?: Array<{ id: string; trimIn: number; trimOut: number; playbackRate?: number }>;
+  timeline?: Array<{ id: string; trimIn: number; trimOut: number; playbackRate?: number; caption?: string }>;
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -60,7 +60,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           const clip = clipByKey.get(key);
           const url = clip ? resolveCompletedClipVideoUrl(clip) : null;
           return url
-            ? { url, trimIn: entry.trimIn, trimOut: entry.trimOut, playbackRate: entry.playbackRate }
+            ? {
+                url,
+                trimIn: entry.trimIn,
+                trimOut: entry.trimOut,
+                playbackRate: entry.playbackRate,
+                caption: entry.caption,
+              }
             : null;
         })
         .filter((c): c is ClipInput => c !== null);
