@@ -2634,7 +2634,12 @@ export default function PropDesigner() {
         </div>
       </div>
 
-      {/* Advanced Settings — Character Labeling, Genre, Style Profile */}
+      {/* Advanced Settings — Character Labeling, Genre, Style Profile. Storyboard-based
+          types only: for IP→영상 this used to end up double-nested (an outer "Advanced
+          Settings" collapsible wrapping an inner one, StyleProfilePanel's own, with
+          nothing else inside once labeling/genre/manual-ID were hidden per-type below) —
+          render StyleProfilePanel directly instead, see the isIpToVideo branch below. */}
+      {!isIpToVideo && (
       <Card className="bg-gray-800/50 border-gray-700 rounded-lg">
         <Button
           variant="ghost"
@@ -2652,9 +2657,9 @@ export default function PropDesigner() {
         </Button>
         {showAdvancedSettings && (
           <div className="px-4 pb-4 pt-4 border-t border-gray-700 space-y-4">
-            {/* Character Labeling + Genre selector — labeling is storyboard-only (#12: meaningless for IP→영상) */}
+            {/* Character Labeling + Genre selector */}
             <div className="flex items-center gap-4 flex-wrap">
-              {!isIpToVideo && characterLabelingStageId !== undefined && (
+              {characterLabelingStageId !== undefined && (
                 <button
                   onClick={() => setCurrentStage(characterLabelingStageId)}
                   className="min-h-[44px] px-3 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-white/70 hover:text-white border border-white/[0.14] hover:border-white/[0.24] rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
@@ -2664,7 +2669,7 @@ export default function PropDesigner() {
                   {t("propdesigner_character_labeling")}
                 </button>
               )}
-              {!isIpToVideo && storyboardStageId !== undefined && (
+              {storyboardStageId !== undefined && (
                 <button
                   onClick={() => setCurrentStage(storyboardStageId)}
                   className="min-h-[44px] px-3 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-white/70 hover:text-white border border-white/[0.14] hover:border-white/[0.24] rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
@@ -2675,11 +2680,6 @@ export default function PropDesigner() {
                 </button>
               )}
 
-              {/* Genre isn't shown for IP→영상: it's only ever consumed as a fallback in
-                  generateIpBackground's auto-template description (no user-visible
-                  effect on character/item creation, which is prompt-only), so hiding
-                  the picker and leaving `genre` at its "Modern" default is harmless. */}
-              {!isIpToVideo && (
               <div className="flex items-center gap-2">
                 <label className="text-xs font-bold text-gray-500 uppercase">{t("propdesigner_genre_prefix")}</label>
                 <select
@@ -2697,11 +2697,9 @@ export default function PropDesigner() {
                   ))}
                 </select>
               </div>
-              )}
             </div>
 
-            {/* Add manual ID — superseded for IP→영상 by the prompt-create/load cards above (#12) */}
-            {!isIpToVideo && (
+            {/* Add manual ID */}
             <div>
               <label className="text-xs font-bold text-gray-500 uppercase block mb-1.5">{t("propdesigner_add_manual_id")}</label>
               <div className="flex items-center gap-2">
@@ -2746,7 +2744,6 @@ export default function PropDesigner() {
               </div>
               <p className="text-[9px] text-gray-600 mt-1">{t("propdesigner_add_manual_id_hint")}</p>
             </div>
-            )}
 
             {/* Style Profile Panel */}
             {currentProjectId && (
@@ -2759,6 +2756,18 @@ export default function PropDesigner() {
           </div>
         )}
       </Card>
+      )}
+
+      {/* IP→영상: Style Profile is the only thing Advanced Settings ever held for this
+          type, so skip the outer collapsible entirely and render its own header/toggle
+          directly — no more expand-a-box-to-find-another-box. */}
+      {isIpToVideo && currentProjectId && (
+        <StyleProfilePanel
+          projectId={currentProjectId}
+          profile={styleProfile}
+          onSave={handleSaveStyleProfile}
+        />
+      )}
 
       {/* Error display */}
       {error && (
@@ -3062,9 +3071,9 @@ export default function PropDesigner() {
                   onSaveName={(propId, newName) => handleRenameProp(sessionIdByPropId.get(propId)!, propId, newName)}
                   title={`${t("propdesigner_ip_section_characters")}${ipCharacterProps.some((p) => p.designSheetImageUrl) ? " ✓" : ""}`}
                   accentColor="purple"
+                  isIpToVideo
                   isEasyMode={isEasyMode}
                   onToggleEasyMode={setIsEasyMode}
-                  suggestedStartingImages={flatSuggestedStartingImages}
                   customTemplates={customTemplates}
                   onAddToTemplates={handleAddToTemplates}
                   onDeleteCustomTemplate={handleDeleteCustomTemplate}
@@ -3100,9 +3109,9 @@ export default function PropDesigner() {
                   onSaveName={(propId, newName) => handleRenameProp(sessionIdByPropId.get(propId)!, propId, newName)}
                   title={`${t("propdesigner_ip_section_items")}${ipItemProps.some((p) => p.designSheetImageUrl) ? " ✓" : ""}`}
                   accentColor="cyan"
+                  isIpToVideo
                   isEasyMode={isEasyMode}
                   onToggleEasyMode={setIsEasyMode}
-                  suggestedStartingImages={flatSuggestedStartingImages}
                   customTemplates={customTemplates}
                   onAddToTemplates={handleAddToTemplates}
                   onDeleteCustomTemplate={handleDeleteCustomTemplate}

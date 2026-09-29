@@ -243,6 +243,11 @@ interface PropListViewProps {
   onSaveName: (propId: string, newName: string) => Promise<void>;
   title?: string;
   accentColor?: "purple" | "cyan";
+  // IP→영상 only: hides the "Template Reference" (mannequin picker) feature — that
+  // flow's characters are made from a free-text prompt, not a storyboard-detected
+  // sheet, so picking a template reference has no natural entry point / isn't a
+  // request users made for this type.
+  isIpToVideo?: boolean;
   sessionId?: string; // Session identifier
   isEasyMode?: boolean; // Controlled from parent (shared with DetectionPanel)
   onToggleEasyMode?: (enabled: boolean) => void;
@@ -321,6 +326,7 @@ export default function PropListView({
   onSaveName,
   title,
   accentColor = "cyan",
+  isIpToVideo = false,
   sessionId,
   isEasyMode: isEasyModeProp,
   onToggleEasyMode,
@@ -1718,8 +1724,9 @@ export default function PropListView({
 
                 {/* Template Reference (#595). Checked state is derived from whether this
                     character has templates picked — suggestions pre-seed two, so it starts
-                    checked. Clicking opens the picker; unchecking clears the selection. */}
-                {isCharacter && (
+                    checked. Clicking opens the picker; unchecking clears the selection.
+                    Hidden for IP→영상 (isIpToVideo) — see the prop's doc comment. */}
+                {isCharacter && !isIpToVideo && (
                   <div className="flex items-center gap-2">
                     <Button
                       variant="ghost"
