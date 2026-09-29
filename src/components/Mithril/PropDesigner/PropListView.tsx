@@ -1342,7 +1342,7 @@ export default function PropListView({
             <div className="flex items-center gap-2 bg-gray-900/50 px-3 py-1.5 rounded-full border border-gray-700">
               <span
                 className={`text-[10px] font-bold uppercase tracking-wider transition-colors ${
-                  isEasyMode ? "text-green-400" : "text-gray-500"
+                  isEasyMode ? "text-[#619CD1]" : "text-gray-500"
                 }`}
               >
                 {t("propdesigner_easy_mode")}
@@ -1351,7 +1351,7 @@ export default function PropListView({
                 variant="ghost"
                 onClick={() => toggleEasyMode(!isEasyMode)}
                 className={`relative w-8 h-4 h-auto p-0 rounded-full ${
-                  isEasyMode ? "bg-green-600 hover:bg-green-600" : "bg-gray-600 hover:bg-gray-600"
+                  isEasyMode ? "bg-[#619CD1] hover:bg-[#619CD1]" : "bg-gray-600 hover:bg-gray-600"
                 }`}
               >
                 <span
@@ -1452,7 +1452,7 @@ export default function PropListView({
               onClick={() => { if (isEasyMode && isCharacter) setActivePropId(prop.id); }}
               className={`bg-gray-800 border rounded-lg p-3 flex flex-col md:flex-row gap-4 shadow-sm items-start transition-colors ${
                 isEasyMode && isCharacter && activePropId === prop.id
-                  ? "border-green-700 border-l-2 border-l-green-500"
+                  ? "border-[#619CD1]/60 border-l-2 border-l-[#619CD1]"
                   : "border-gray-700"
               } ${isEasyMode && isCharacter ? "cursor-pointer" : ""}`}
             >
@@ -1497,7 +1497,7 @@ export default function PropListView({
                     <span
                       className={`absolute top-2 left-2 px-2 py-0.5 text-[10px] font-medium rounded ${
                         prop.identitySheetSource === "series"
-                          ? "bg-green-600/90 text-white"
+                          ? "bg-[#619CD1]/90 text-white"
                           : "bg-gray-600/90 text-white"
                       }`}
                     >
@@ -1551,12 +1551,8 @@ export default function PropListView({
                         handleGenerate(prop.id, { force: prop.identitySheetSource === "series" });
                       }}
                       disabled={isAnyLoading}
-                      className={`h-auto absolute px-8 py-2.5 rounded-full text-sm font-bold disabled:bg-gray-700 ${
+                      className={`h-auto absolute px-8 py-2.5 rounded-full text-sm font-bold disabled:bg-gray-700 bg-[#619CD1] hover:bg-[#4A84BA] ${
                         imageUrl ? "bottom-3" : ""
-                      } ${
-                        isEasyMode && isCharacter
-                          ? "bg-green-700 hover:bg-green-600"
-                          : "bg-[#619CD1] hover:bg-[#4A84BA]"
                       }`}
                     >
                       {imageUrl
@@ -1891,7 +1887,7 @@ export default function PropListView({
                                 onPromoteToSeriesMaster(prop.id);
                               }}
                               disabled={isPromoting?.[prop.id]}
-                              className="h-auto px-2 py-1 bg-green-700 hover:bg-green-600 disabled:opacity-50 text-[10px] font-bold rounded"
+                              className="h-auto px-2 py-1 bg-[#619CD1] hover:bg-[#4A84BA] disabled:opacity-50 text-[10px] font-bold rounded"
                             >
                               {isPromoting?.[prop.id]
                                 ? t("charsheet_promoting")
@@ -1902,7 +1898,7 @@ export default function PropListView({
                         {/* Starting References — selected mannequin templates (Easy Mode only) */}
                         {isEasyMode && (startingImages[prop.id]?.length ?? 0) > 0 && (
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-[8px] font-black text-green-700 uppercase tracking-widest shrink-0">
+                            <span className="text-[8px] font-black text-[#619CD1] uppercase tracking-widest shrink-0">
                               {t("propdesigner_starting_ref")}
                             </span>
                             {startingImages[prop.id].map((path, idx) => (
@@ -1910,7 +1906,7 @@ export default function PropListView({
                                 <img
                                   src={path}
                                   alt={`${t("propdesigner_template_alt_prefix")}${idx + 1}`}
-                                  className="h-8 w-8 object-contain rounded border border-green-800 bg-black/40"
+                                  className="h-8 w-8 object-contain rounded border border-[#619CD1]/40 bg-black/40"
                                 />
                                 <Button
                                   onClick={(e) => {
@@ -1962,7 +1958,7 @@ export default function PropListView({
                         <p className="text-[#619CD1]/80 flex items-center gap-1">
                           <b>{t("propdesigner_based_on")}</b> {base.name}
                           {base.designSheetImageUrl && (
-                            <span className="text-green-500 font-bold">{t("propdesigner_ref_linked")}</span>
+                            <span className="text-[#619CD1] font-bold">{t("propdesigner_ref_linked")}</span>
                           )}
                           {!base.designSheetImageUrl && (
                             <span className="text-yellow-600 italic">{t("propdesigner_no_design_sheet")}</span>
@@ -2047,7 +2043,7 @@ export default function PropListView({
                         </span>
                       )}
                       {isEasyMode && isCharacter && (
-                        <span className="text-[8px] text-green-500 animate-pulse">
+                        <span className="text-[8px] text-[#619CD1] animate-pulse">
                           {t("propdesigner_template_applied")}
                         </span>
                       )}
@@ -2069,7 +2065,7 @@ export default function PropListView({
                     }
                     className={`w-full p-2 bg-black/40 border rounded text-[10px] font-mono focus:ring-1 outline-none transition-all resize-none ${
                       isEasyMode && isCharacter
-                        ? "border-green-900 text-green-100 focus:ring-green-500"
+                        ? "border-[#619CD1]/40 text-white focus:ring-[#619CD1]"
                         : "border-gray-700 text-gray-300 focus:ring-cyan-500"
                     }`}
                   />
