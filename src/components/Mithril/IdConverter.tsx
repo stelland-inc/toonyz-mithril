@@ -1590,6 +1590,19 @@ export default function IdConverter() {
                 </Button>
               </div>
 
+              {/* #4-issue-list item: a quick-glance visual summary of the split so a
+                  long part list (e.g. 40+ episodes) reads as "here's your structure"
+                  at a glance instead of only a scrollable text list below. */}
+              <div className="flex gap-0.5 px-4 py-3 bg-gray-50 dark:bg-gray-800/50 border-t border-gray-200 dark:border-gray-700">
+                {splitParts.map((part, idx) => (
+                  <div
+                    key={idx}
+                    title={part.episodeNumber ? `EP ${part.episodeNumber}` : `${t("id_converter_part")} ${idx + 1}`}
+                    className="h-1.5 flex-1 min-w-[3px] rounded-full bg-[#619CD1]"
+                  />
+                ))}
+              </div>
+
               <div className="divide-y divide-gray-200 dark:divide-gray-700">
                 {splitParts.map((part, idx) => (
                   <div key={idx} className="p-4 space-y-2">
