@@ -38,7 +38,9 @@ REROLL_RULES: frozenset[str] = frozenset()
 
 # Must stay byte-for-byte identical to the frontend
 # (src/components/Mithril/IdConverter/idConverterChunks.ts).
-CHUNK_SIZE = 5000
+# Raised from 5000 -> 20000 (4x) to cut Gemini call count roughly 4x for a
+# given manuscript — see idConverterChunks.ts for the full rationale.
+CHUNK_SIZE = 20000
 
 
 def create_chunks(text: str) -> list[dict]:
