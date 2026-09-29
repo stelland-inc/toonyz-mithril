@@ -13,7 +13,7 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-const VIDEOS_BUCKET_NAME = "toonyzvideosbucket";
+const VIDEOS_BUCKET_NAME = process.env.VIDEOS_BUCKET_NAME || "toonyzvideosbucket";
 const VIDEOS_S3 = process.env.NEXT_PUBLIC_VIDEOS_CLOUDFRONT;
 
 /**
