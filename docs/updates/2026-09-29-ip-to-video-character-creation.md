@@ -49,3 +49,17 @@
   3. 영상 생성 화면에서 "이미지 → 영상" 모드로 전환 → 1단계 이미지 생성(모델이 이미지를 못 만드는 일시적 오류가 1회 있었으나 기존 라우트의 알려진 flakiness이고 재시도로 정상 처리, 에러 UI 정상 표시 확인) → 이미지 미리보기 렌더링 → "2. 이 이미지로 영상 생성" 버튼 노출까지 확인.
   4. "캐릭터 불러오기" 카드는 `seriesId`가 있는 프로젝트가 로컬에 없어 실제 클릭까지는 검증하지 못함 — 기존 마스터 캐릭터 로직(`getMasterCharacters`, `buildMasterAppearanceSeed`)을 그대로 재사용하므로 코드 리뷰로 대체.
   5. 실제 비디오 생성 job 제출(`submitJob` → Python 백엔드)까지는 비용 문제로 이번 검증에서 실행하지 않음 — `imageUrl` 파라미터가 기존에 이미 지원되던 경로이므로 별도 리스크로 보지 않음.
+
+## 추가 변경 (같은 날, 별도 커밋 `b018d5c3`): 캐릭터 생성을 리스트 인라인 카드로
+
+사용자가 실제로 화면을 써보다가, 위 섹션 1의 "프롬프트로 캐릭터 만들기"가 독립된 카드로 아이템 카드와 나란히 있는 것보다, 캐릭터 리스트 자체가 생성 UI를 겸하는 편이 더 자연스럽다고 요청했다(정확한 요청: "간편모드 위치의 새 캐릭터 생성 버튼을 클릭하면 ... 왼쪽 이미지는 비어있고, 캐릭터 프롬프트를 입력해서 캐릭터를 생성하는 방향").
+
+- **`PropDesigner/index.tsx`**: 섹션 1의 독립 "프롬프트로 캐릭터 만들기" 카드를 제거. 캐릭터 `PropListView` 호출에 `onCreateFromPrompt={handleCreateCharacterFromPrompt}`, `isCreatingFromPrompt`, `createDraftLabel`, `createDraftPlaceholder` prop을 추가해 생성 로직 자체(세션 append 버그 수정분 포함)는 그대로 재사용.
+- **`PropListView.tsx`**: `isEasyMode` 토글이 있던 헤더 자리(IP→영상에서는 이미 숨겨진 자리)에 "+ 새 캐릭터 생성" 버튼을 추가. 클릭하면 리스트 콘텐츠 맨 위에 draft 카드(`isDraftOpen` state)가 열리는데, 실제 캐릭터 카드와 동일한 레이아웃(`w-full md:w-2/5` 이미지 슬롯 + 우측 컬럼)을 쓰되 왼쪽은 빈 placeholder 아이콘만 보여준다. 우측엔 `draftPrompt`에 바인딩된 `Textarea` + 취소/생성 버튼. "생성" 클릭 시 `onCreateFromPrompt(draftPrompt)`를 호출하고 완료되면 draft를 닫는다 — 실패해도 기존 핸들러가 이미 안전하게 폴백하므로 draft 쪽에서 별도 에러 처리는 하지 않는다.
+- 같은 커밋에서 "레퍼런스 이미지" 업로드 버튼 색을 `bg-gray-700`에서 좀 더 밝은 `bg-gray-500`(hover `bg-gray-400`)으로 변경(사용자 요청).
+- 새 i18n 키 1개만 추가: `propdesigner_ip_new_character`("새 캐릭터 생성"/"New character"). 나머지 라벨은 기존 `propdesigner_ip_create_prompt_placeholder`/`propdesigner_cancel`/`propdesigner_generate`/`propdesigner_processing`를 재사용.
+
+### 검증 상태 (추가분)
+
+- `npx eslint`, `npx tsc --noEmit -p .` 클린(기존 베이스라인 테스트 파일 에러만).
+- 브라우저 실사용 검증(로컬 dev 서버, 로그인 상태): 새 IP→영상 프로젝트 생성 → "1. 캐릭터" 헤더의 "+ 새 캐릭터 생성" 클릭 → draft 카드(빈 이미지 + 프롬프트 입력)가 리스트 맨 위에 뜨는 것 확인 → 한국어 프롬프트("은발에 푸른 눈을 가진 냉철한 마법사 소녀") 입력 후 생성 → **Gemini가 실제로 짧은 이름("은설", 2자)을 생성해 적용되는 성공 케이스를 이번에 처음 직접 확인함**(이전 Part Q 검증에서는 매번 타임아웃 폴백만 관찰됐었음) → 이미지 생성 완료 후 draft가 자동으로 닫히고 "1. 캐릭터" 섹션에 완료 체크마크가 뜨는 것까지 확인. "레퍼런스 이미지" 버튼이 더 밝은 회색으로 바뀐 것도 확인.
