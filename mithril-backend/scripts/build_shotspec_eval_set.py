@@ -78,6 +78,7 @@ from pathlib import Path
 # the private helpers rather than reimplementing: the probe must see the frames the real
 # evaluator would see, and if WP6's sampling changes the eval set should change with it.
 from app.core.shot_prose import parse_shot_prose
+from app.core.shot_spec import find_adapted_clip
 from app.workers.handlers.video_technical_qc import (
     _download_video,
     _extract_frames,
@@ -190,57 +191,20 @@ async def _load_candidate_jobs(limit: int, project_id: str | None) -> list[dict]
 async def _load_adaptation(project_id: str, part_index: int | None) -> list[dict]:
     """`adaptedScenes` for one part, or [] if the adaptation doc is gone.
 
-    Read directly rather than through a service accessor: there is no getter for this path
-    (`firestore.py:1990` only writes it), and adding one to the service for a probe would
-    put it in the wrong place.
+    Was an inline read here while this probe was the only reader. WP5's chaining site
+    needed the same read from production code, so it is now
+    `JobQueueService.get_adapted_scenes` and this delegates.
     """
     from app.services.firestore import get_job_queue_service
 
-    db = get_job_queue_service().db
-    ref = (
-        db.collection("projects")
-        .document(project_id)
-        .collection("storyAdaptation")
-        .document("data")
-        .collection("parts")
-        .document(f"part_{part_index if part_index is not None else 0}")
-    )
-    snapshot = await ref.get()
-    if not snapshot.exists:
-        return []
-    scenes = (snapshot.to_dict() or {}).get("adaptedScenes")
-    return scenes if isinstance(scenes, list) else []
+    return await get_job_queue_service().get_adapted_scenes(project_id, part_index)
 
 
-def _find_adapted(
-    scenes: list[dict],
-    clip_uid: str | None,
-    scene_index: int | None,
-    clip_index: int | None,
-) -> tuple[dict | None, dict | None, int, int, str]:
-    """Locate (adapted_clip, scene, clip_index, clip_count, join_kind) for one render.
-
-    Prefers `clipUid` — the whole point of #867's positional-drift-safe stamp. Falls back
-    to positional indices, which is correct only if the adaptation has not been re-run
-    since the render; pairs resolved positionally are marked in the manifest so a later
-    disagreement can be attributed rather than argued about.
-    """
-    if clip_uid:
-        for scene in scenes:
-            clips = scene.get("clips")
-            if not isinstance(clips, list):
-                continue
-            for i, clip in enumerate(clips):
-                if isinstance(clip, dict) and clip.get("clipUid") == clip_uid:
-                    return clip, scene, i, len(clips), "uid"
-
-    if scene_index is not None and clip_index is not None and scene_index < len(scenes):
-        scene = scenes[scene_index]
-        clips = scene.get("clips")
-        if isinstance(clips, list) and clip_index < len(clips):
-            return clips[clip_index], scene, clip_index, len(clips), "positional"
-
-    return None, None, 0, 1, "unresolved"
+# The join moved to `app/core/shot_spec.py` when WP5's chaining site needed the identical
+# resolution order from production code. Re-exported under the old name so this script and
+# `build_face_continuity_set.py` keep working, and so there is exactly one implementation:
+# if the eval set and production joined differently, the probe's ranking would not transfer.
+_find_adapted = find_adapted_clip
 
 
 async def _build_pair(job: dict, out_dir: Path, frame_count: int) -> dict | None:

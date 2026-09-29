@@ -51,3 +51,13 @@ torchvision==0.23.0+cu128
 # needs 4.x, change it there and re-verify the model loads, do not float it back.
 transformers==5.17.0
 accelerate==1.15.0
+
+# CCIP face embeddings for the "identity" evaluator (#871/#875), run as raw ONNX rather
+# than through dghs-imgutils: imgutils pins numpy<2 and would drag sklearn/hfutils into the
+# image for two function calls. `local_embeddings._open_ccip` asks for the CUDA provider
+# and takes CPU when it is not there — CCIP is 0.5 s/face on CPU, so a CUDA mismatch on
+# the Blackwell box (sm_120, see the torch note above) costs speed, not verdicts. Verified
+# on the box 2026-09-28 (scripts/check_gpu_runtime.py): the session lands on CUDA, output
+# matches CPU (cosine 1.0), 4.9 ms vs 58.4 ms per CCIP run. Re-run that script after any
+# bump here — a CUDA provider that fails to load falls back to CPU with one warning line.
+onnxruntime-gpu==1.23.2

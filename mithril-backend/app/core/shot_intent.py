@@ -40,6 +40,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from app.core.shot_camera import VALID_CAMERA_MOVEMENTS, VALID_SHOT_TYPES
+from app.core.shot_prose import parse_shot_prose
 
 # Framing ladder, tightest to widest. `over_shoulder` and `pov` are camera positions
 # rather than sizes, so they are deliberately off it — `shot_distance` returns None for
@@ -262,3 +263,67 @@ def compare_to_intent(
             FieldComparison(name, expected, predicted, raw, agreed=agreed, near_miss=near)
         )
     return results
+
+
+def build_intent_payload(
+    video_url: str,
+    clip: dict,
+    adapted_clip: dict | None,
+    *,
+    variant: str = "a",
+    frame_count: int | None = None,
+) -> dict | None:
+    """The `intent` evaluator's payload for one completed render, or None if unlabelled.
+
+    Pure: takes the already-resolved clip and adapted clip, does no I/O. The handler owns
+    the Firestore join; this owns what the evaluator is given, so the chaining site and
+    `build_shotspec_eval_set.py` cannot drift into shipping different payload shapes for
+    the same evaluator.
+
+    Returns None when the prose names neither a framing nor a move. Such a clip carries no
+    intent to compare against, and sending it would spend GPU seconds to produce a verdict
+    of `unlabelled` on every field — noise in #870's denominator, which is the number the
+    whole lane is gated on.
+    """
+    if not video_url:
+        return None
+
+    direction = clip.get("directionAnalysis")
+    direction = direction if isinstance(direction, dict) else {}
+    prose_text = direction.get(f"dynamicDescription{(variant or 'a').upper()}")
+    prose = parse_shot_prose(prose_text)
+    if not prose.has_label:
+        return None
+
+    payload: dict = {
+        "video_url": video_url,
+        # Same keys `build_shotspec_eval_set.py` emits, so the production payload and the
+        # #875 eval set are the same shape and `probe_vlm_accuracy`'s ranking transfers.
+        "prose_label": {
+            "opening_shot": prose.opening_shot,
+            "closing_shot": prose.closing_shot,
+            "camera_moves": prose.camera_moves,
+            "primary_move": prose.primary_move,
+            "is_multi_stage": prose.is_multi_stage,
+            "angles_deg": prose.angles_deg,
+            "angle_token_mismatch": prose.angle_token_mismatch,
+            "source_text": prose_text,
+        },
+        "characters": _payload_characters(adapted_clip),
+        "clip_uid": clip.get("clipUid"),
+        "scene_uid": clip.get("sceneUid"),
+    }
+    if frame_count:
+        payload["frame_count"] = frame_count
+    return payload
+
+
+def _payload_characters(adapted_clip: dict | None) -> list[str]:
+    """`charactersFeatured`, via the same projection `ShotSpec` uses.
+
+    Imported lazily: `shot_spec` imports nothing from here, and keeping the dependency
+    one-directional and local avoids a cycle if that ever changes.
+    """
+    from app.core.shot_spec import _characters
+
+    return _characters(adapted_clip or {})
