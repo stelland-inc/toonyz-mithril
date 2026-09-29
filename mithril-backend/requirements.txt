@@ -4,7 +4,7 @@ uvicorn[standard]>=0.32.0
 anyio>=4.0.0
 
 # Task queue
-taskiq>=0.11.0
+taskiq>=0.11.0,<0.13.0   # 0.13 removed taskiq.compat.model_dump. taskiq-redis >=1.2.4 handles that but needs redis>=8 (blocked below), so a fresh build paired 0.13 with an old taskiq-redis -> ImportError at startup
 taskiq-redis>=1.0.0
 redis>=5.0.0,<8.0.0   # redis-py 8.x breaks taskiq-redis ListQueueBroker idle BRPOP (worker crash-loops on idle read timeout)
 
