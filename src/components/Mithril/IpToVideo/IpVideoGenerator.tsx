@@ -50,6 +50,10 @@ export default function IpVideoGenerator() {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checkingExisting, setCheckingExisting] = useState(true);
+  // #4-issue-list item: show a summary (prompt/provider/duration/aspect ratio/
+  // reference image) before actually submitting, instead of firing on click —
+  // a failed/misconfigured generation costs real provider credits to redo.
+  const [pendingConfirmText, setPendingConfirmText] = useState<string | null>(null);
 
   // 이미지 → 영상 경로: 먼저 이미지를 만들고, 그 이미지를 영상 생성의 기준 이미지로 쓴다.
   const [mode, setMode] = useState<VideoMode>("text-to-video");
@@ -206,6 +210,18 @@ export default function IpVideoGenerator() {
     [currentProjectId, providerId, duration, aspectRatio, submitJob, resolveMentionedCharacters, mode, generatedImageUrl]
   );
 
+  // Mirrors doSubmit's own imageUrl resolution so the confirm card previews
+  // exactly what will actually be sent.
+  const confirmPreviewImage = useMemo(() => {
+    if (pendingConfirmText === null) return undefined;
+    if (mode === "image-to-video" && generatedImageUrl) return generatedImageUrl;
+    const mentioned = resolveMentionedCharacters(pendingConfirmText);
+    const withImage = mentioned.find(
+      (c) => c.designSheetImageRef || c.referenceImageRef || c.referenceImageRefs?.[0]
+    );
+    return withImage?.designSheetImageRef || withImage?.referenceImageRef || withImage?.referenceImageRefs?.[0];
+  }, [pendingConfirmText, mode, generatedImageUrl, resolveMentionedCharacters]);
+
   const handleGenerateReferenceImage = useCallback(async () => {
     if (!prompt.trim() || isGeneratingImage) return;
     setIsGeneratingImage(true);
@@ -309,7 +325,7 @@ export default function IpVideoGenerator() {
                     e.preventDefault();
                     insertMention(c);
                   }}
-                  className="w-full flex items-center gap-1.5 text-left px-3 py-2 text-[13px] text-white/80 hover:bg-white/10"
+                  className="w-full min-h-[44px] flex items-center gap-1.5 text-left px-3 py-2 text-[13px] text-white/80 hover:bg-white/10"
                 >
                   <AtSign size={12} className="text-[#619CD1]" />
                   {c.name}
@@ -367,7 +383,7 @@ export default function IpVideoGenerator() {
 
           {mode === "text-to-video" && (
             <Button
-              onClick={() => void doSubmit(prompt)}
+              onClick={() => setPendingConfirmText(prompt)}
               disabled={isBusy || !prompt.trim() || checkingExisting}
               className="ml-auto h-auto px-5 py-2 rounded-full bg-[#619CD1] hover:bg-[#4A85BA] text-white text-[13px] font-semibold disabled:opacity-40"
             >
@@ -381,6 +397,37 @@ export default function IpVideoGenerator() {
 
         {mode === "image-to-video" && (
           <div className="flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-white/[0.02] p-4">
+            {/* #3-issue-list item: reuse an already-generated character image with one
+                click instead of only being able to @-mention it (text-only) or
+                regenerate a fresh reference image from scratch. */}
+            {characters.some((c) => c.designSheetImageRef || c.referenceImageRef || c.referenceImageRefs?.[0]) && (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[11px] text-white/40">{t("mithril_ip_use_existing_character_hint")}</span>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {characters
+                    .filter((c) => c.designSheetImageRef || c.referenceImageRef || c.referenceImageRefs?.[0])
+                    .map((c) => {
+                      const img = c.designSheetImageRef || c.referenceImageRef || c.referenceImageRefs?.[0] || "";
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => setGeneratedImageUrl(img)}
+                          disabled={isBusy}
+                          title={c.name}
+                          className={`shrink-0 w-14 h-14 min-h-[44px] rounded-lg overflow-hidden border-2 transition-colors disabled:opacity-40 ${
+                            generatedImageUrl === img ? "border-[#619CD1]" : "border-white/[0.14] hover:border-white/30"
+                          }`}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={img} alt={c.name} className="w-full h-full object-cover" />
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
             <div className="flex items-center justify-between gap-3">
               <span className="text-[13px] font-semibold text-white/80">
                 {t("mithril_ip_step1_generate_image")}
@@ -413,7 +460,7 @@ export default function IpVideoGenerator() {
 
             {generatedImageUrl && (
               <Button
-                onClick={() => void doSubmit(prompt)}
+                onClick={() => setPendingConfirmText(prompt)}
                 disabled={isBusy || checkingExisting}
                 className="h-auto w-full min-h-[44px] px-5 py-2 rounded-full bg-[#619CD1] hover:bg-[#4A85BA] text-white text-[13px] font-semibold disabled:opacity-40"
               >
@@ -449,6 +496,53 @@ export default function IpVideoGenerator() {
           )}
         </div>
       </div>
+
+      {/* #4-issue-list item: confirm-before-submit summary card. */}
+      {pendingConfirmText !== null && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm px-6">
+          <div className="w-full max-w-md rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] p-6">
+            <h3 className="text-[17px] font-semibold text-white mb-4">{t("mithril_ip_confirm_title")}</h3>
+            <div className="flex flex-col gap-3">
+              {confirmPreviewImage && (
+                <div
+                  className="w-full max-w-[220px] mx-auto rounded-lg overflow-hidden bg-black/40 border border-white/[0.14]"
+                  style={{ aspectRatio: aspectRatio === "16:9" ? "16 / 9" : "9 / 16" }}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={confirmPreviewImage} alt="" className="w-full h-full object-cover" />
+                </div>
+              )}
+              <p className="text-[13px] text-white/70 whitespace-pre-wrap line-clamp-4">{pendingConfirmText}</p>
+              <div className="flex items-center gap-2 text-[12px] text-white/40">
+                <span>{activeProvider?.name}</span>
+                <span>·</span>
+                <span>{duration}s</span>
+                <span>·</span>
+                <span>{aspectRatio}</span>
+              </div>
+            </div>
+            <div className="flex gap-2 mt-5">
+              <Button
+                variant="outline"
+                onClick={() => setPendingConfirmText(null)}
+                className="flex-1 min-h-[44px] rounded-full border-white/[0.14] text-white/70 hover:text-white hover:bg-white/5"
+              >
+                {t("mithril_ip_confirm_cancel")}
+              </Button>
+              <Button
+                onClick={() => {
+                  const text = pendingConfirmText;
+                  setPendingConfirmText(null);
+                  void doSubmit(text);
+                }}
+                className="flex-1 min-h-[44px] rounded-full bg-[#619CD1] hover:bg-[#4A85BA] text-white font-semibold"
+              >
+                {t("mithril_ip_confirm_submit")}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

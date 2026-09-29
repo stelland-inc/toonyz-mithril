@@ -200,6 +200,18 @@ function DetectAllStatusText({ labels }: { labels: string[] }) {
   );
 }
 
+// #6-issue-list item: a blind 40-char cutoff slices names mid-word (e.g. "은발에
+// 붉은 눈을 가진 냉철한 용" — cut off before "병"). Prefer the text up to the first
+// natural break (comma/period/newline) when one exists early enough in the prompt;
+// fall back to the old hard truncation otherwise. No LLM call — this is a pure
+// string heuristic, so it adds no latency or cost.
+function derivePropNameFromPrompt(trimmed: string): string {
+  const breakMatch = trimmed.slice(0, 60).match(/^(.*?)[,.\n]/);
+  const candidate = breakMatch?.[1]?.trim();
+  if (candidate && candidate.length >= 2 && candidate.length <= 40) return candidate;
+  return trimmed.length > 40 ? `${trimmed.slice(0, 40).trim()}…` : trimmed;
+}
+
 export default function PropDesigner() {
   const { t } = useLanguage();
   const { toast } = useToast();
@@ -1780,7 +1792,7 @@ export default function PropDesigner() {
       setError(null);
 
       const propId = crypto.randomUUID();
-      const name = trimmed.length > 40 ? `${trimmed.slice(0, 40).trim()}…` : trimmed;
+      const name = derivePropNameFromPrompt(trimmed);
       const newProp: Prop = {
         id: propId,
         name,
@@ -1851,7 +1863,7 @@ export default function PropDesigner() {
       setError(null);
 
       const propId = crypto.randomUUID();
-      const name = trimmed.length > 40 ? `${trimmed.slice(0, 40).trim()}…` : trimmed;
+      const name = derivePropNameFromPrompt(trimmed);
       const newProp: Prop = {
         id: propId,
         name,
@@ -2608,7 +2620,7 @@ export default function PropDesigner() {
               {!isIpToVideo && characterLabelingStageId !== undefined && (
                 <button
                   onClick={() => setCurrentStage(characterLabelingStageId)}
-                  className="px-3 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-white/70 hover:text-white border border-white/[0.14] hover:border-white/[0.24] rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
+                  className="min-h-[44px] px-3 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-white/70 hover:text-white border border-white/[0.14] hover:border-white/[0.24] rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
                   title={t("propdesigner_character_labeling_hint")}
                 >
                   <Tag className="w-4 h-4" />
@@ -2618,7 +2630,7 @@ export default function PropDesigner() {
               {!isIpToVideo && storyboardStageId !== undefined && (
                 <button
                   onClick={() => setCurrentStage(storyboardStageId)}
-                  className="px-3 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-white/70 hover:text-white border border-white/[0.14] hover:border-white/[0.24] rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
+                  className="min-h-[44px] px-3 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-white/70 hover:text-white border border-white/[0.14] hover:border-white/[0.24] rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
                   title={t("propdesigner_view_storyboard_hint")}
                 >
                   <LayoutGrid className="w-4 h-4" />
@@ -2712,7 +2724,7 @@ export default function PropDesigner() {
           <Button
             variant="ghost"
             onClick={() => setError(null)}
-            className="h-auto ml-4 p-0 text-red-400 hover:text-red-300 hover:bg-transparent"
+            className="min-h-[44px] ml-4 px-2 inline-flex items-center text-red-400 hover:text-red-300 hover:bg-transparent"
           >
             {t("propdesigner_dismiss")}
           </Button>
