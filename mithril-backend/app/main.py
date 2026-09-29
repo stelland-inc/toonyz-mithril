@@ -1,6 +1,7 @@
 """FastAPI application entry point."""
 
 import logging
+import os
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
@@ -37,6 +38,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Startup
     logger.info("Starting Mithril Backend...")
     logger.info(f"Debug mode: {settings.debug}")
+
+    # google-cloud-firestore reads FIRESTORE_EMULATOR_HOST straight from os.environ
+    # at client-construction time, not through Settings -- .env alone never reached
+    # it. Safe to set this late: get_db() (app/services/firestore.py) constructs the
+    # client lazily on first real use, which is always after startup completes.
+    if settings.firestore_emulator_host:
+        os.environ["FIRESTORE_EMULATOR_HOST"] = settings.firestore_emulator_host
+        logger.info(f"Using Firestore emulator: {settings.firestore_emulator_host}")
 
     # TODO: Initialize Firebase Admin SDK
     # TODO: Initialize Redis connection pool

@@ -22,6 +22,12 @@ class Settings(BaseSettings):
     # Firebase
     firebase_project_id: str = ""
     firebase_service_account_json: str = ""
+    # google-cloud-firestore reads this straight from os.environ at client-construction
+    # time, not through Settings -- pydantic-settings loading it from .env into this
+    # field does NOT make it visible to the SDK by itself. main.py's lifespan startup
+    # hook copies it into os.environ explicitly (safe: get_db() constructs the client
+    # lazily on first real use, which always happens after startup completes).
+    firestore_emulator_host: str = ""
 
     # AWS S3
     aws_access_key_id: str = ""
