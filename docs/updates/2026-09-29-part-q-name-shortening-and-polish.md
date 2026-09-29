@@ -1,7 +1,15 @@
 # 캐릭터/아이템 이름 10자 제한(Gemini) + 장르 제거 + 프롬프트 입력창 디자인 개선 + 토스트/초록색 정리
 
 - 브랜치: `ui-ux-integration`
-- 커밋: [`e3317175`](https://github.com/stelland-inc/toonyz-mithril/commit/e3317175) (토스트 리디자인, 초록→블루), [`4921ff78`](https://github.com/stelland-inc/toonyz-mithril/commit/4921ff78) (Part Q 본체)
+- 커밋: [`e3317175`](https://github.com/stelland-inc/toonyz-mithril/commit/e3317175) (토스트 리디자인, 초록→블루), [`4921ff78`](https://github.com/stelland-inc/toonyz-mithril/commit/4921ff78) (Part Q 본체), [`4abb5911`](https://github.com/stelland-inc/toonyz-mithril/commit/4abb5911) (Advanced Settings 이중 중첩 제거 + 템플릿 레퍼런스 제거)
+
+## 추가 수정: 고급 설정 이중 중첩 제거 + 템플릿 레퍼런스 기능 제거 (IP→영상)
+
+앞선 수정들(장르·캐릭터 라벨링·수동 ID 제거)로 IP→영상의 "고급 설정" 안에는 사실상 "스타일 프로필" 하나만 남아있었는데, `StyleProfilePanel`이 이미 자기 자신의 접기/펼치기 헤더를 갖고 있어서 "고급 설정을 펼치면 그 안에 또 접힌 스타일 프로필이 있는" 이중 중첩 구조였다. IP→영상에서는 바깥쪽 "고급 설정" 래퍼를 아예 생략하고 `StyleProfilePanel`을 바로 렌더링하도록 변경(스토리보드 기반 타입은 기존 구조 그대로 유지).
+
+캐릭터 카드마다 있던 "템플릿 레퍼런스" (마네킹 템플릿 선택) 토글도 IP→영상에서 제거했다 — 이 기능은 스토리보드에서 감지된 캐릭터의 역할(role)에 맞는 템플릿을 매칭해주는 기능이라, 프롬프트로 직접 만드는 IP→영상 캐릭터에는 애초에 맞지 않았다. `PropListView`에 `isIpToVideo` prop을 추가해 이 토글과 자동 추천 시드(`suggestedStartingImages`)를 IP→영상에서만 끔("템플릿에 추가/저장" 기능은 건드리지 않음 — 다른 기능이라 유지).
+
+브라우저로 직접 확인: "고급 설정" 텍스트가 페이지에서 완전히 사라지고 "🖌 스타일 프로필"이 바로 보이는 것, 캐릭터 카드 5개 전부에서 "템플릿 레퍼런스" 줄이 사라진 것 확인함.
 
 사용자가 브라우저로 IP→영상 화면을 직접 써보면서 짚어준 항목들을 반영했다.
 
