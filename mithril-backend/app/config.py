@@ -443,6 +443,11 @@ class Settings(BaseSettings):
     # until the injection issue (3/5) reads it.
     character_canon_enabled: bool = False
 
+    # Character consistency (CC-001..CC-012, AnimeAdapter spec 2026-09-23). Research
+    # work that runs only in the isolated sandbox deploy (`sandbox/`, own Firebase
+    # project + VM). Default OFF so nothing it gates can reach prod by accident.
+    character_consistency_enabled: bool = False
+
     @property
     def heldout_project_ids(self) -> frozenset[str]:
         return frozenset(x.strip() for x in self.heldout_project_ids_csv.split(",") if x.strip())
