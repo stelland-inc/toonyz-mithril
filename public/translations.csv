@@ -1717,7 +1717,9 @@ propdesigner_page_title,아이템,,Item
 propdesigner_page_subtitle,스토리보드에서 프롭을 감지하고 디자인합니다,,Detect and design props from your storyboard
 propdesigner_ip_page_title,캐릭터 디자인,,Character Design
 propdesigner_ip_page_subtitle,"캐릭터, 아이템, 배경을 함께 디자인합니다",,"Design characters, items, and backgrounds together"
-propdesigner_ip_background_title,배경,,Background
+propdesigner_ip_section_characters,1. 캐릭터,,1. Characters
+propdesigner_ip_section_items,2. 아이템,,2. Items
+propdesigner_ip_background_title,3. 배경,,3. Background
 propdesigner_ip_background_regenerate,재생성,,Regenerate
 propdesigner_ip_create_prompt_title,프롬프트로 캐릭터 만들기,,Create character from prompt
 propdesigner_ip_create_prompt_hint,"이미지 생성 프롬프트처럼 캐릭터를 설명해보세요",,"Describe the character like an image-generation prompt"

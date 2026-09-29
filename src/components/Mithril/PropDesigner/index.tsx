@@ -2390,6 +2390,17 @@ export default function PropDesigner() {
   const hasWorkableProps = hasStoryboard || detectedIds.length > 0 || (isIpToVideo && allProps.length > 0);
   const hasContextStoryboard = storyboardGenerator.scenes && storyboardGenerator.scenes.length > 0;
 
+  // IP→영상 (#11): split the flat "Characters and Items" list into two sequential
+  // sections so the confirm flow reads character → item instead of everything mixed.
+  const ipCharacterProps = useMemo(
+    () => (isIpToVideo ? visibleProps.filter((p) => p.category === "character") : []),
+    [isIpToVideo, visibleProps]
+  );
+  const ipItemProps = useMemo(
+    () => (isIpToVideo ? visibleProps.filter((p) => p.category === "object") : []),
+    [isIpToVideo, visibleProps]
+  );
+
   // Calculate total clips from active scenes
   const totalClips = activeScenes.reduce((acc, scene) => acc + scene.clips.length, 0);
 
@@ -2493,39 +2504,6 @@ export default function PropDesigner() {
         </div>
       </div>
 
-      {isIpToVideo && (
-        <Card className="bg-gray-800/50 border-gray-700 rounded-lg p-4">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-sm font-bold text-gray-200">{t("propdesigner_ip_background_title")}</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={isGeneratingIpBackground}
-              onClick={() => void generateIpBackground()}
-              className="text-xs text-gray-300 hover:text-white"
-            >
-              {isGeneratingIpBackground ? (
-                <span className="animate-pulse">…</span>
-              ) : (
-                t("propdesigner_ip_background_regenerate")
-              )}
-            </Button>
-          </div>
-          {ipBackground ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={ipBackground.imageUrl}
-              alt={ipBackground.name}
-              className="w-full max-h-64 object-cover rounded-md border border-gray-700"
-            />
-          ) : (
-            <div className="w-full h-32 flex items-center justify-center rounded-md border border-dashed border-gray-700 text-gray-500 text-sm">
-              {isGeneratingIpBackground ? "…" : "—"}
-            </div>
-          )}
-        </Card>
-      )}
-
       {/* Advanced Settings — Character Labeling, Genre, Style Profile */}
       <Card className="bg-gray-800/50 border-gray-700 rounded-lg">
         <Button
@@ -2544,9 +2522,9 @@ export default function PropDesigner() {
         </Button>
         {showAdvancedSettings && (
           <div className="px-4 pb-4 pt-4 border-t border-gray-700 space-y-4">
-            {/* Character Labeling + Genre selector */}
+            {/* Character Labeling + Genre selector — labeling is storyboard-only (#12: meaningless for IP→영상) */}
             <div className="flex items-center gap-4 flex-wrap">
-              {characterLabelingStageId !== undefined && (
+              {!isIpToVideo && characterLabelingStageId !== undefined && (
                 <button
                   onClick={() => setCurrentStage(characterLabelingStageId)}
                   className="px-3 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-white/70 hover:text-white border border-white/[0.14] hover:border-white/[0.24] rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
@@ -2576,7 +2554,8 @@ export default function PropDesigner() {
               </div>
             </div>
 
-            {/* Add manual ID */}
+            {/* Add manual ID — superseded for IP→영상 by the prompt-create/load cards above (#12) */}
+            {!isIpToVideo && (
             <div>
               <label className="text-xs font-bold text-gray-500 uppercase block mb-1.5">{t("propdesigner_add_manual_id")}</label>
               <div className="flex items-center gap-2">
@@ -2621,6 +2600,7 @@ export default function PropDesigner() {
               </div>
               <p className="text-[9px] text-gray-600 mt-1">{t("propdesigner_add_manual_id_hint")}</p>
             </div>
+            )}
 
             {/* Style Profile Panel */}
             {currentProjectId && (
@@ -2891,40 +2871,147 @@ export default function PropDesigner() {
           />
           )}
 
-          {/* Character & item sheet — inline in the page body (#732) */}
+          {/* Character & item sheet — inline in the page body (#732).
+              IP→영상 (#11): split into "1. 캐릭터" / "2. 아이템" sections instead of one
+              combined "Characters and Items" list, so the confirm flow reads as a
+              sequence rather than a flat pile. Storyboard-based types keep the single
+              combined view unchanged. */}
           <div className={isIdSidebarCollapsed ? "pl-12" : ""}>
-          <PropListView
-            props={visibleProps}
-            genre={genre}
-            styleKeyword={styleKeyword}
-            projectId={currentProjectId || undefined}
-            customApiKey={customApiKey || undefined}
-            onGenerateImage={(propId, prompt, refs) => handleGenerateImage(sessionIdByPropId.get(propId)!, propId, prompt, refs)}
-            onSetReferenceImages={(propId, images) => handleSetReferenceImages(sessionIdByPropId.get(propId)!, propId, images)}
-            onUpdateProp={(propId, updates) => handleUpdateProp(sessionIdByPropId.get(propId)!, propId, updates)}
-            onSaveName={(propId, newName) => handleRenameProp(sessionIdByPropId.get(propId)!, propId, newName)}
-            title={t("propdesigner_characters_and_items")}
-            accentColor="purple"
-            isEasyMode={isEasyMode}
-            onToggleEasyMode={setIsEasyMode}
-            suggestedStartingImages={flatSuggestedStartingImages}
-            customTemplates={customTemplates}
-            onAddToTemplates={handleAddToTemplates}
-            onDeleteCustomTemplate={handleDeleteCustomTemplate}
-            onDeleteProp={(propId) => handleDeleteProp(sessionIdByPropId.get(propId)!, propId)}
-            masterCharacters={masterCharacters}
-            onLinkMasterCharacter={(propId, masterCharacterId) =>
-              handleLinkMasterCharacter(sessionIdByPropId.get(propId)!, propId, masterCharacterId)
-            }
-            onPromoteToSeriesMaster={(propId) =>
-              handlePromoteToSeriesMaster(sessionIdByPropId.get(propId)!, propId)
-            }
-            isPromoting={isPromoting}
-            onTryResolveSeriesIdentitySheet={handleTryResolveSeriesIdentitySheet}
-          />
+          {isIpToVideo ? (
+            <div className="flex flex-col gap-6">
+              {ipCharacterProps.length > 0 && (
+                <PropListView
+                  props={ipCharacterProps}
+                  genre={genre}
+                  styleKeyword={styleKeyword}
+                  projectId={currentProjectId || undefined}
+                  customApiKey={customApiKey || undefined}
+                  onGenerateImage={(propId, prompt, refs) => handleGenerateImage(sessionIdByPropId.get(propId)!, propId, prompt, refs)}
+                  onSetReferenceImages={(propId, images) => handleSetReferenceImages(sessionIdByPropId.get(propId)!, propId, images)}
+                  onUpdateProp={(propId, updates) => handleUpdateProp(sessionIdByPropId.get(propId)!, propId, updates)}
+                  onSaveName={(propId, newName) => handleRenameProp(sessionIdByPropId.get(propId)!, propId, newName)}
+                  title={`${t("propdesigner_ip_section_characters")}${ipCharacterProps.some((p) => p.designSheetImageUrl) ? " ✓" : ""}`}
+                  accentColor="purple"
+                  isEasyMode={isEasyMode}
+                  onToggleEasyMode={setIsEasyMode}
+                  suggestedStartingImages={flatSuggestedStartingImages}
+                  customTemplates={customTemplates}
+                  onAddToTemplates={handleAddToTemplates}
+                  onDeleteCustomTemplate={handleDeleteCustomTemplate}
+                  onDeleteProp={(propId) => handleDeleteProp(sessionIdByPropId.get(propId)!, propId)}
+                  masterCharacters={masterCharacters}
+                  onLinkMasterCharacter={(propId, masterCharacterId) =>
+                    handleLinkMasterCharacter(sessionIdByPropId.get(propId)!, propId, masterCharacterId)
+                  }
+                  onPromoteToSeriesMaster={(propId) =>
+                    handlePromoteToSeriesMaster(sessionIdByPropId.get(propId)!, propId)
+                  }
+                  isPromoting={isPromoting}
+                  onTryResolveSeriesIdentitySheet={handleTryResolveSeriesIdentitySheet}
+                />
+              )}
+              {ipItemProps.length > 0 && (
+                <PropListView
+                  props={ipItemProps}
+                  genre={genre}
+                  styleKeyword={styleKeyword}
+                  projectId={currentProjectId || undefined}
+                  customApiKey={customApiKey || undefined}
+                  onGenerateImage={(propId, prompt, refs) => handleGenerateImage(sessionIdByPropId.get(propId)!, propId, prompt, refs)}
+                  onSetReferenceImages={(propId, images) => handleSetReferenceImages(sessionIdByPropId.get(propId)!, propId, images)}
+                  onUpdateProp={(propId, updates) => handleUpdateProp(sessionIdByPropId.get(propId)!, propId, updates)}
+                  onSaveName={(propId, newName) => handleRenameProp(sessionIdByPropId.get(propId)!, propId, newName)}
+                  title={`${t("propdesigner_ip_section_items")}${ipItemProps.some((p) => p.designSheetImageUrl) ? " ✓" : ""}`}
+                  accentColor="cyan"
+                  isEasyMode={isEasyMode}
+                  onToggleEasyMode={setIsEasyMode}
+                  suggestedStartingImages={flatSuggestedStartingImages}
+                  customTemplates={customTemplates}
+                  onAddToTemplates={handleAddToTemplates}
+                  onDeleteCustomTemplate={handleDeleteCustomTemplate}
+                  onDeleteProp={(propId) => handleDeleteProp(sessionIdByPropId.get(propId)!, propId)}
+                  masterCharacters={masterCharacters}
+                  onLinkMasterCharacter={(propId, masterCharacterId) =>
+                    handleLinkMasterCharacter(sessionIdByPropId.get(propId)!, propId, masterCharacterId)
+                  }
+                  onPromoteToSeriesMaster={(propId) =>
+                    handlePromoteToSeriesMaster(sessionIdByPropId.get(propId)!, propId)
+                  }
+                  isPromoting={isPromoting}
+                  onTryResolveSeriesIdentitySheet={handleTryResolveSeriesIdentitySheet}
+                />
+              )}
+            </div>
+          ) : (
+            <PropListView
+              props={visibleProps}
+              genre={genre}
+              styleKeyword={styleKeyword}
+              projectId={currentProjectId || undefined}
+              customApiKey={customApiKey || undefined}
+              onGenerateImage={(propId, prompt, refs) => handleGenerateImage(sessionIdByPropId.get(propId)!, propId, prompt, refs)}
+              onSetReferenceImages={(propId, images) => handleSetReferenceImages(sessionIdByPropId.get(propId)!, propId, images)}
+              onUpdateProp={(propId, updates) => handleUpdateProp(sessionIdByPropId.get(propId)!, propId, updates)}
+              onSaveName={(propId, newName) => handleRenameProp(sessionIdByPropId.get(propId)!, propId, newName)}
+              title={t("propdesigner_characters_and_items")}
+              accentColor="purple"
+              isEasyMode={isEasyMode}
+              onToggleEasyMode={setIsEasyMode}
+              suggestedStartingImages={flatSuggestedStartingImages}
+              customTemplates={customTemplates}
+              onAddToTemplates={handleAddToTemplates}
+              onDeleteCustomTemplate={handleDeleteCustomTemplate}
+              onDeleteProp={(propId) => handleDeleteProp(sessionIdByPropId.get(propId)!, propId)}
+              masterCharacters={masterCharacters}
+              onLinkMasterCharacter={(propId, masterCharacterId) =>
+                handleLinkMasterCharacter(sessionIdByPropId.get(propId)!, propId, masterCharacterId)
+              }
+              onPromoteToSeriesMaster={(propId) =>
+                handlePromoteToSeriesMaster(sessionIdByPropId.get(propId)!, propId)
+              }
+              isPromoting={isPromoting}
+              onTryResolveSeriesIdentitySheet={handleTryResolveSeriesIdentitySheet}
+            />
+          )}
           </div>
           </div>
         </>
+      )}
+
+      {/* IP→영상 (#11): "3. 배경" — moved below the character/item sections so the
+          screen reads as a sequence (character → item → background) rather than
+          having the background card float above everything else. */}
+      {isIpToVideo && (
+        <Card className="bg-gray-800/50 border-gray-700 rounded-lg p-4">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-sm font-bold text-gray-200">{t("propdesigner_ip_background_title")}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={isGeneratingIpBackground}
+              onClick={() => void generateIpBackground()}
+              className="text-xs text-gray-300 hover:text-white"
+            >
+              {isGeneratingIpBackground ? (
+                <span className="animate-pulse">…</span>
+              ) : (
+                t("propdesigner_ip_background_regenerate")
+              )}
+            </Button>
+          </div>
+          {ipBackground ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={ipBackground.imageUrl}
+              alt={ipBackground.name}
+              className="w-full max-h-64 object-cover rounded-md border border-gray-700"
+            />
+          ) : (
+            <div className="w-full h-32 flex items-center justify-center rounded-md border border-dashed border-gray-700 text-gray-500 text-sm">
+              {isGeneratingIpBackground ? "…" : "—"}
+            </div>
+          )}
+        </Card>
       )}
     </div>
   );

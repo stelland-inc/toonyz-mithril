@@ -397,7 +397,6 @@ function MithrilContent() {
           skippedHint={t("mithril_stage_skipped_single_chapter")}
           title={hasOwnHeader ? "" : (currentStageConfig?.label ?? "")}
           description={hasOwnHeader ? "" : currentStageDescription}
-          nav={stageNav}
         />
 
         <div className="flex flex-1 min-h-0 gap-3">
@@ -467,15 +466,21 @@ function MithrilContent() {
             )
           )}
 
-          {/* Center panel: Stage content. No header — StageRail carries the stage name. */}
+          {/* Center panel: Stage content. No header — StageRail carries the stage name.
+              Prev/Next lives in a non-scrolling footer sibling below the scroll area
+              (not inside StageRail up top) so it's always visible regardless of how
+              much the stage content scrolls — see docs/todo/2026-09-29-next-button-and-easy-mode-flow.md. */}
           <PanelCard className="flex-1 min-w-0">
-            <div className="flex-1 overflow-y-auto p-6">
+            <div className="flex-1 min-h-0 overflow-y-auto p-6">
               {showContinueAutomationBanner && <ContinueAutomationBanner />}
               {StageComponent ? <StageComponent /> : (
                 <div className="text-center py-12 text-gray-500">
                   Stage component not found for: {currentStageConfig?.component}
                 </div>
               )}
+            </div>
+            <div className="shrink-0 border-t border-gray-200 dark:border-gray-800 px-6 py-3 flex justify-end">
+              {stageNav}
             </div>
           </PanelCard>
         </div>
