@@ -19,6 +19,15 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+// `\b` is defined in terms of `\w` ([A-Za-z0-9_]), which Hangul isn't part of —
+// so `/@이름\b/` never matches at all for a pure-Korean name (both the last
+// name character and whatever follows it, even end-of-string, count as
+// "non-word", so no boundary ever exists there). Use a negative lookahead for
+// "not immediately followed by another name-ish character" instead, which
+// works the same for ASCII and CJK text alike.
+// eslint-disable-next-line mithril/no-raw-hangul -- Hangul syllable/jamo range in a regex character class, not user-facing text.
+const MENTION_STOP_LOOKAHEAD = "(?![\\wㄱ-힣])";
+
 // Matches the provider id union the submit route accepts (src/app/api/video/orchestrator/submit/route.ts).
 type ProviderId = "sora" | "veo3" | "seedance" | "grok_i2v" | "grok_imagine_i2v" | "wan_i2v" | "wan22_i2v";
 
@@ -118,9 +127,34 @@ export default function IpVideoGenerator() {
   // Finds every character whose `@Name` appears in the prompt, in character order.
   const resolveMentionedCharacters = useCallback(
     (text: string) =>
-      characters.filter((c) => c.name && new RegExp(`@${escapeRegExp(c.name)}\\b`, "i").test(text)),
+      characters.filter(
+        (c) => c.name && new RegExp(`@${escapeRegExp(c.name)}${MENTION_STOP_LOOKAHEAD}`, "i").test(text)
+      ),
     [characters]
   );
+
+  // Currently-referenced characters, live as the user types — drives the small
+  // "which images will this use" preview strip under the prompt box.
+  const currentMentioned = useMemo(() => resolveMentionedCharacters(prompt), [prompt, resolveMentionedCharacters]);
+
+  // Union pattern (one capturing group) for splitting the prompt into
+  // plain-text / mention segments, so mentions can be rendered as highlighted
+  // "tags" — a transparent-text overlay sits behind the real textarea and only
+  // paints a colored backdrop under matched `@Name` spans, so the real glyphs
+  // (drawn by the actual textarea on top) never shift out of alignment.
+  const mentionHighlightPattern = useMemo(() => {
+    const names = characters.map((c) => c.name).filter(Boolean);
+    if (names.length === 0) return null;
+    const alternatives = names.map(escapeRegExp).join("|");
+    return new RegExp(`(@(?:${alternatives})${MENTION_STOP_LOOKAHEAD})`, "gi");
+  }, [characters]);
+
+  const promptSegments = useMemo(
+    () => (mentionHighlightPattern ? prompt.split(mentionHighlightPattern) : [prompt]),
+    [prompt, mentionHighlightPattern]
+  );
+
+  const overlayRef = useRef<HTMLDivElement | null>(null);
 
   // Prefill the editable prompt from the project doc once it loads.
   useEffect(() => {
@@ -278,7 +312,7 @@ export default function IpVideoGenerator() {
   return (
     <div className="w-full max-w-[820px] mx-auto">
       <h1 className="text-[28px] md:text-[34px] font-semibold text-white mb-2 leading-tight flex items-center gap-2.5">
-        <Wand2 className="w-6 h-6 text-[#619CD1]" />
+        <Wand2 className="w-6 h-6 text-[#F2807D]" />
         {t("mithril_ip_stage1")}
       </h1>
       <p className="text-[14px] text-white/50 mb-8">{t("mithril_ip_stage1_desc")}</p>
@@ -292,7 +326,7 @@ export default function IpVideoGenerator() {
               onClick={() => setMode(m)}
               disabled={isBusy}
               className={`min-h-[44px] px-4 rounded-full text-[13px] font-semibold transition-colors disabled:opacity-40 ${
-                mode === m ? "bg-[#619CD1] text-white" : "text-white/60 hover:text-white/90"
+                mode === m ? "bg-[#F2807D] text-white" : "text-white/60 hover:text-white/90"
               }`}
             >
               {t(m === "text-to-video" ? "mithril_ip_mode_text_to_video" : "mithril_ip_mode_image_to_video")}
@@ -303,14 +337,37 @@ export default function IpVideoGenerator() {
 
       <div className="border border-white/[0.14] rounded-2xl bg-[#0E0E0E]/90 backdrop-blur-xl overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.55)] p-5 flex flex-col gap-4">
         <div className="relative">
+          {/* Mention-highlight backdrop: identical box (padding/border/font) to the
+              real textarea, sitting behind it. Its own text is transparent — only
+              the semi-transparent chip background behind a matched `@Name` paints
+              through, so the real glyphs (drawn by the textarea on top) never move. */}
+          <div
+            ref={overlayRef}
+            aria-hidden="true"
+            className="pointer-events-none select-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words rounded-md border border-transparent px-3 py-2 text-base md:text-sm !text-[15px] text-transparent"
+          >
+            {promptSegments.map((seg, i) =>
+              i % 2 === 1 ? (
+                <span key={i} className="rounded-[3px] bg-[rgba(177,229,230,0.35)] [box-shadow:0_0_0_3px_rgba(177,229,230,0.35)]">
+                  {seg}
+                </span>
+              ) : (
+                <span key={i}>{seg}</span>
+              )
+            )}
+            {"​"}
+          </div>
           <Textarea
             ref={textareaRef}
             value={prompt}
             onChange={handlePromptChange}
+            onScroll={(e) => {
+              if (overlayRef.current) overlayRef.current.scrollTop = e.currentTarget.scrollTop;
+            }}
             placeholder={t("mithril_home_ip_prompt_placeholder")}
             rows={4}
             disabled={isBusy}
-            className="!text-[15px] bg-transparent border-white/[0.14] text-white placeholder:text-white/30 resize-none"
+            className="relative !text-[15px] bg-transparent border-white/[0.14] text-white placeholder:text-white/30 resize-none"
           />
           {mentionMatches.length > 0 && (
             <div className="absolute left-0 right-0 top-full mt-1 z-20 rounded-lg border border-white/[0.14] bg-[#161616] shadow-lg overflow-hidden">
@@ -327,14 +384,40 @@ export default function IpVideoGenerator() {
                   }}
                   className="w-full min-h-[44px] flex items-center gap-1.5 text-left px-3 py-2 text-[13px] text-white/80 hover:bg-white/10"
                 >
-                  <AtSign size={12} className="text-[#619CD1]" />
+                  <AtSign size={12} className="text-[#5FD1D3]" />
                   {c.name}
                 </button>
               ))}
             </div>
           )}
           {characters.length > 0 && mentionMatches.length === 0 && (
-            <p className="mt-1.5 text-[11px] text-white/30">{t("mithril_ip_mention_hint")}</p>
+            <p className="mt-2.5 mb-1 min-h-[16px] text-[11px] text-white/30">{t("mithril_ip_mention_hint")}</p>
+          )}
+          {/* #4-issue-list-style follow-up: which character images a `@`-tag will
+              actually pull in, shown live as small thumbnails so the user isn't
+              guessing. */}
+          {currentMentioned.length > 0 && (
+            <div className="mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              {currentMentioned.map((c) => {
+                const img = c.designSheetImageRef || c.referenceImageRef || c.referenceImageRefs?.[0];
+                return (
+                  <div
+                    key={c.id}
+                    className="shrink-0 flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full bg-[rgba(177,229,230,0.1)] border border-[rgba(177,229,230,0.3)]"
+                  >
+                    <div className="w-5 h-5 rounded-full overflow-hidden bg-black/40 shrink-0 flex items-center justify-center">
+                      {img ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={img} alt={c.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <AtSign size={9} className="text-white/30" />
+                      )}
+                    </div>
+                    <span className="text-[11px] text-white/70 max-w-[100px] truncate">{c.name}</span>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
 
@@ -385,7 +468,7 @@ export default function IpVideoGenerator() {
             <Button
               onClick={() => setPendingConfirmText(prompt)}
               disabled={isBusy || !prompt.trim() || checkingExisting}
-              className="ml-auto h-auto px-5 py-2 rounded-full bg-[#619CD1] hover:bg-[#4A85BA] text-white text-[13px] font-semibold disabled:opacity-40"
+              className="ml-auto h-auto px-5 py-2 rounded-full bg-[#F2807D] hover:bg-[#E06663] text-white text-[13px] font-semibold disabled:opacity-40"
             >
               {isBusy && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
               {status === "completed" || status === "failed"
@@ -416,7 +499,7 @@ export default function IpVideoGenerator() {
                           disabled={isBusy}
                           title={c.name}
                           className={`shrink-0 w-14 h-14 min-h-[44px] rounded-lg overflow-hidden border-2 transition-colors disabled:opacity-40 ${
-                            generatedImageUrl === img ? "border-[#619CD1]" : "border-white/[0.14] hover:border-white/30"
+                            generatedImageUrl === img ? "border-[#F2807D]" : "border-white/[0.14] hover:border-white/30"
                           }`}
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -462,7 +545,7 @@ export default function IpVideoGenerator() {
               <Button
                 onClick={() => setPendingConfirmText(prompt)}
                 disabled={isBusy || checkingExisting}
-                className="h-auto w-full min-h-[44px] px-5 py-2 rounded-full bg-[#619CD1] hover:bg-[#4A85BA] text-white text-[13px] font-semibold disabled:opacity-40"
+                className="h-auto w-full min-h-[44px] px-5 py-2 rounded-full bg-[#F2807D] hover:bg-[#E06663] text-white text-[13px] font-semibold disabled:opacity-40"
               >
                 {isBusy && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
                 {status === "completed" || status === "failed"
@@ -535,7 +618,7 @@ export default function IpVideoGenerator() {
                   setPendingConfirmText(null);
                   void doSubmit(text);
                 }}
-                className="flex-1 min-h-[44px] rounded-full bg-[#619CD1] hover:bg-[#4A85BA] text-white font-semibold"
+                className="flex-1 min-h-[44px] rounded-full bg-[#F2807D] hover:bg-[#E06663] text-white font-semibold"
               >
                 {t("mithril_ip_confirm_submit")}
               </Button>

@@ -1350,6 +1350,16 @@ export default function PropListView({
     return null;
   }
 
+  // IP→영상 point colors (user-supplied pastel palettes — pink/rose for
+  // character-section accents, cyan/blue for item-section accents). Flat
+  // pastels read as washed-out on these dark gray-800 cards, but a fully
+  // saturated version felt too intense — user asked for a middle ground:
+  // still soft/light, just enough saturation to read clearly on dark bg.
+  // Storyboard-based project types keep the original brand blue (#619CD1).
+  const ipAccent = accentColor === "purple"
+    ? { solid: "bg-[#F2807D] hover:bg-[#E06663] disabled:bg-[#F2807D]/30", text: "text-[#F2807D]", ring: "focus-visible:ring-[#F2807D] focus-visible:border-[#F2807D]", border: "border-[#F2807D]/60 border-l-2 border-l-[#F2807D]" }
+    : { solid: "bg-[#5FD1D3] hover:bg-[#3FB8BA] disabled:bg-[#5FD1D3]/30", text: "text-[#5FD1D3]", ring: "focus-visible:ring-[#5FD1D3] focus-visible:border-[#5FD1D3]", border: "border-[#5FD1D3]/60 border-l-2 border-l-[#5FD1D3]" };
+
   return (
     <div className="w-full">
       <div className="flex gap-3 w-full items-start">
@@ -1357,7 +1367,7 @@ export default function PropListView({
         {/* Section Header */}
         <div className="p-4 border-b border-gray-700 flex justify-between items-center bg-gray-800/50">
           <div>
-            <h2 className={`text-xl font-bold ${accentColor === "purple" ? "text-[#619CD1]" : "text-cyan-400"}`}>
+            <h2 className={`text-xl font-bold ${isIpToVideo ? ipAccent.text : accentColor === "purple" ? "text-[#619CD1]" : "text-cyan-400"}`}>
               {resolvedTitle}
             </h2>
             <p className="text-[10px] text-gray-400 mt-0.5 uppercase tracking-wider">
@@ -1400,7 +1410,7 @@ export default function PropListView({
               <Button
                 onClick={() => setIsDraftOpen(true)}
                 disabled={isDraftOpen}
-                className="h-auto rounded-full px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-[#619CD1]/30 text-[10px] font-bold flex items-center gap-1.5 disabled:opacity-50"
+                className={`h-auto rounded-full px-3 py-1.5 text-[10px] font-bold flex items-center gap-1.5 disabled:opacity-50 ${ipAccent.solid}`}
               >
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
@@ -1421,7 +1431,7 @@ export default function PropListView({
               <Button
                 onClick={handleBatchGenerate}
                 disabled={isBatchGenerating || props.every((p) => p.designSheetImageUrl || p.designSheetImageBase64)}
-                className="h-auto rounded-full px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-[#619CD1]/30 text-[10px] font-bold flex items-center gap-1.5 disabled:opacity-50"
+                className={`h-auto rounded-full px-3 py-1.5 text-[10px] font-bold flex items-center gap-1.5 disabled:opacity-50 ${isIpToVideo ? ipAccent.solid : "bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-[#619CD1]/30"}`}
                 title={t("propdesigner_generate_all_missing")}
               >
                 {isBatchGenerating ? (
@@ -1480,7 +1490,7 @@ export default function PropListView({
         {/* Content */}
         <div className="p-4 space-y-4 bg-gray-900/20">
         {isDraftOpen && (
-          <div className="bg-gray-800 border border-[#619CD1]/60 border-l-2 border-l-[#619CD1] rounded-lg p-3 flex flex-col md:flex-row gap-4 shadow-sm items-start">
+          <div className={`bg-gray-800 border rounded-lg p-3 flex flex-col md:flex-row gap-4 shadow-sm items-start ${ipAccent.border}`}>
             {/* Left Column: empty placeholder — no image until the character/item is actually created */}
             <div className="w-full md:w-2/5 shrink-0">
               <div className="relative w-full aspect-[16/9] bg-black/60 rounded border border-gray-900 flex items-center justify-center overflow-hidden shadow-inner">
@@ -1498,7 +1508,7 @@ export default function PropListView({
                 onChange={(e) => setDraftPrompt(e.target.value)}
                 placeholder={createDraftPlaceholder}
                 disabled={isCreatingFromPrompt}
-                className="w-full min-h-[80px] !text-sm bg-gray-900/60 border-gray-700 rounded-xl focus-visible:ring-[#619CD1] focus-visible:border-[#619CD1]"
+                className={`w-full min-h-[80px] !text-sm bg-gray-900/60 border-gray-700 rounded-xl ${ipAccent.ring}`}
               />
               <div className="flex items-center gap-2 justify-end">
                 <Button
@@ -1518,7 +1528,7 @@ export default function PropListView({
                     setDraftPrompt("");
                   }}
                   disabled={isCreatingFromPrompt || !draftPrompt.trim()}
-                  className="h-auto min-h-[44px] px-6 py-2 rounded-full bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-[#619CD1]/30 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                  className={`h-auto min-h-[44px] px-6 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 ${ipAccent.solid}`}
                 >
                   {isCreatingFromPrompt ? (
                     <>
