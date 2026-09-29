@@ -596,8 +596,8 @@ mithril_ip_regenerate,재생성,,Regenerate
 mithril_ip_confirm_title,이대로 생성할까요?,,Generate with these settings?
 mithril_ip_confirm_cancel,취소,,Cancel
 mithril_ip_confirm_submit,"확인, 생성하기",,Confirm and generate
-mithril_ip_mode_text_to_video,바로 영상,,Text to video
-mithril_ip_mode_image_to_video,이미지 → 영상,,Image to video
+mithril_ip_mode_text_to_video,Video,,Video
+mithril_ip_mode_image_to_video,Image → Video,,Image → Video
 mithril_ip_step1_generate_image,1. 이미지 생성,,1. Generate image
 mithril_ip_use_existing_character_hint,또는 기존 캐릭터 이미지 사용,,Or use an existing character image
 mithril_ip_step2_generate_video,2. 이 이미지로 영상 생성,,2. Generate video from this image

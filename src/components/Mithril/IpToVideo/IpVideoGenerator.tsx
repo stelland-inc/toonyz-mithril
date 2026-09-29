@@ -312,7 +312,7 @@ export default function IpVideoGenerator() {
   return (
     <div className="w-full max-w-[820px] mx-auto">
       <h1 className="text-[28px] md:text-[34px] font-semibold text-white mb-2 leading-tight flex items-center gap-2.5">
-        <Wand2 className="w-6 h-6 text-[#F2807D]" />
+        <Wand2 className="w-6 h-6 text-[#8FABD4]" />
         {t("mithril_ip_stage1")}
       </h1>
       <p className="text-[14px] text-white/50 mb-8">{t("mithril_ip_stage1_desc")}</p>
@@ -326,7 +326,7 @@ export default function IpVideoGenerator() {
               onClick={() => setMode(m)}
               disabled={isBusy}
               className={`min-h-[44px] px-4 rounded-full text-[13px] font-semibold transition-colors disabled:opacity-40 ${
-                mode === m ? "bg-[#F2807D] text-white" : "text-white/60 hover:text-white/90"
+                mode === m ? "bg-[#4A70A9] text-white" : "text-white/60 hover:text-white/90"
               }`}
             >
               {t(m === "text-to-video" ? "mithril_ip_mode_text_to_video" : "mithril_ip_mode_image_to_video")}
@@ -348,7 +348,7 @@ export default function IpVideoGenerator() {
           >
             {promptSegments.map((seg, i) =>
               i % 2 === 1 ? (
-                <span key={i} className="rounded-[3px] bg-[rgba(177,229,230,0.35)] [box-shadow:0_0_0_3px_rgba(177,229,230,0.35)]">
+                <span key={i} className="rounded-[3px] bg-[rgba(143,171,212,0.35)] [box-shadow:0_0_0_3px_rgba(143,171,212,0.35)]">
                   {seg}
                 </span>
               ) : (
@@ -384,7 +384,7 @@ export default function IpVideoGenerator() {
                   }}
                   className="w-full min-h-[44px] flex items-center gap-1.5 text-left px-3 py-2 text-[13px] text-white/80 hover:bg-white/10"
                 >
-                  <AtSign size={12} className="text-[#5FD1D3]" />
+                  <AtSign size={12} className="text-[#8FABD4]" />
                   {c.name}
                 </button>
               ))}
@@ -403,7 +403,7 @@ export default function IpVideoGenerator() {
                 return (
                   <div
                     key={c.id}
-                    className="shrink-0 flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full bg-[rgba(177,229,230,0.1)] border border-[rgba(177,229,230,0.3)]"
+                    className="shrink-0 flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full bg-[rgba(143,171,212,0.1)] border border-[rgba(143,171,212,0.3)]"
                   >
                     <div className="w-5 h-5 rounded-full overflow-hidden bg-black/40 shrink-0 flex items-center justify-center">
                       {img ? (
@@ -468,7 +468,7 @@ export default function IpVideoGenerator() {
             <Button
               onClick={() => setPendingConfirmText(prompt)}
               disabled={isBusy || !prompt.trim() || checkingExisting}
-              className="ml-auto h-auto px-5 py-2 rounded-full bg-[#F2807D] hover:bg-[#E06663] text-white text-[13px] font-semibold disabled:opacity-40"
+              className="ml-auto h-auto px-5 py-2 rounded-full bg-[#4A70A9] hover:bg-[#3A5A87] text-white text-[13px] font-semibold disabled:opacity-40"
             >
               {isBusy && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
               {status === "completed" || status === "failed"
@@ -499,7 +499,7 @@ export default function IpVideoGenerator() {
                           disabled={isBusy}
                           title={c.name}
                           className={`shrink-0 w-14 h-14 min-h-[44px] rounded-lg overflow-hidden border-2 transition-colors disabled:opacity-40 ${
-                            generatedImageUrl === img ? "border-[#F2807D]" : "border-white/[0.14] hover:border-white/30"
+                            generatedImageUrl === img ? "border-[#4A70A9]" : "border-white/[0.14] hover:border-white/30"
                           }`}
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -545,7 +545,7 @@ export default function IpVideoGenerator() {
               <Button
                 onClick={() => setPendingConfirmText(prompt)}
                 disabled={isBusy || checkingExisting}
-                className="h-auto w-full min-h-[44px] px-5 py-2 rounded-full bg-[#F2807D] hover:bg-[#E06663] text-white text-[13px] font-semibold disabled:opacity-40"
+                className="h-auto w-full min-h-[44px] px-5 py-2 rounded-full bg-[#4A70A9] hover:bg-[#3A5A87] text-white text-[13px] font-semibold disabled:opacity-40"
               >
                 {isBusy && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
                 {status === "completed" || status === "failed"
@@ -618,7 +618,7 @@ export default function IpVideoGenerator() {
                   setPendingConfirmText(null);
                   void doSubmit(text);
                 }}
-                className="flex-1 min-h-[44px] rounded-full bg-[#F2807D] hover:bg-[#E06663] text-white font-semibold"
+                className="flex-1 min-h-[44px] rounded-full bg-[#4A70A9] hover:bg-[#3A5A87] text-white font-semibold"
               >
                 {t("mithril_ip_confirm_submit")}
               </Button>

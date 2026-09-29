@@ -1350,15 +1350,14 @@ export default function PropListView({
     return null;
   }
 
-  // IP→영상 point colors (user-supplied pastel palettes — pink/rose for
-  // character-section accents, cyan/blue for item-section accents). Flat
-  // pastels read as washed-out on these dark gray-800 cards, but a fully
-  // saturated version felt too intense — user asked for a middle ground:
-  // still soft/light, just enough saturation to read clearly on dark bg.
+  // IP→영상 point colors: user-supplied muted blue palette (#EFECE3 cream /
+  // #8FABD4 light blue / #4A70A9 deep blue / #000000). Character-section CTAs
+  // use the deeper blue (more "primary"), item-section CTAs the lighter blue;
+  // both sections share the light blue for title text and soft accents.
   // Storyboard-based project types keep the original brand blue (#619CD1).
   const ipAccent = accentColor === "purple"
-    ? { solid: "bg-[#F2807D] hover:bg-[#E06663] disabled:bg-[#F2807D]/30", text: "text-[#F2807D]", ring: "focus-visible:ring-[#F2807D] focus-visible:border-[#F2807D]", border: "border-[#F2807D]/60 border-l-2 border-l-[#F2807D]" }
-    : { solid: "bg-[#5FD1D3] hover:bg-[#3FB8BA] disabled:bg-[#5FD1D3]/30", text: "text-[#5FD1D3]", ring: "focus-visible:ring-[#5FD1D3] focus-visible:border-[#5FD1D3]", border: "border-[#5FD1D3]/60 border-l-2 border-l-[#5FD1D3]" };
+    ? { solid: "bg-[#4A70A9] hover:bg-[#3A5A87] disabled:bg-[#4A70A9]/30", text: "text-[#8FABD4]", ring: "focus-visible:ring-[#4A70A9] focus-visible:border-[#4A70A9]", border: "border-[#4A70A9]/60 border-l-2 border-l-[#4A70A9]" }
+    : { solid: "bg-[#8FABD4] hover:bg-[#6F91BE] disabled:bg-[#8FABD4]/30", text: "text-[#8FABD4]", ring: "focus-visible:ring-[#8FABD4] focus-visible:border-[#8FABD4]", border: "border-[#8FABD4]/60 border-l-2 border-l-[#8FABD4]" };
 
   return (
     <div className="w-full">
