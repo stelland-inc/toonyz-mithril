@@ -161,3 +161,40 @@ def build_shot_spec(
         characters=_characters(adapted_clip or {}),
         background_id=_text(clip.get("backgroundId")),
     )
+
+
+def find_adapted_clip(
+    scenes: list[dict],
+    clip_uid: str | None,
+    scene_index: int | None,
+    clip_index: int | None,
+) -> tuple[dict | None, dict | None, int, int, str]:
+    """Locate (adapted_clip, scene, clip_index, clip_count, join_kind) for one render.
+
+    Prefers `clipUid` — the whole point of #807/#867's positional-drift-safe stamp. Falls
+    back to positional indices, which is correct only if the adaptation has not been
+    re-run since the render; the returned `join_kind` says which happened, so a later
+    disagreement can be attributed rather than argued about.
+
+    Lives here rather than in a script because two callers need the identical resolution
+    order: `scripts/build_shotspec_eval_set.py`, which builds #875's labelled set, and the
+    WP5 chaining site in `video_generation.py`, which builds the production payload. If
+    those two joined differently, the probe's model ranking would not transfer to
+    production — the exact drift this module's pure-projection style exists to prevent.
+    """
+    if clip_uid:
+        for scene in scenes:
+            clips = scene.get("clips")
+            if not isinstance(clips, list):
+                continue
+            for i, clip in enumerate(clips):
+                if isinstance(clip, dict) and clip.get("clipUid") == clip_uid:
+                    return clip, scene, i, len(clips), "uid"
+
+    if scene_index is not None and clip_index is not None and scene_index < len(scenes):
+        scene = scenes[scene_index]
+        clips = scene.get("clips")
+        if isinstance(clips, list) and clip_index < len(clips):
+            return clips[clip_index], scene, clip_index, len(clips), "positional"
+
+    return None, None, 0, 1, "unresolved"

@@ -295,6 +295,14 @@ class Settings(BaseSettings):
     gpu_eval_identity_enabled: bool = False
     gpu_eval_identity_sample_rate: float = 0.30
 
+    # Directory holding the staged CCIP weights `local_embeddings._load_backend()` reads
+    # (`<dir>/<LOCAL_FACE_MODEL name>/model_feat.onnx`). Empty means "not staged" and the
+    # identity evaluator fails open to `not_applicable`. Deliberately a local path, never
+    # a hub id: the worker must not pull weights at container start. Stage once onto EBS
+    # with `scripts/stage_face_weights.py` (the instance store is wiped on stop/start),
+    # and docker-compose.gpu.yml mounts it read-only at /models/face.
+    local_face_weights_dir: str = ""
+
     # Gate "intent" (WP5): does the rendered clip show what it was generated to show?
     # "vlm" residency — a ~64GB Qwen2.5-VL-32B checkpoint held resident by one consumer,
     # so this cannot share a queue with the light evaluators.

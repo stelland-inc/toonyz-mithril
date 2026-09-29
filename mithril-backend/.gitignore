@@ -54,3 +54,5 @@ firebase-*.json
 
 # Chroma vector store (local RAG data, rebuilt by ingestion)
 chroma_data/
+# Staged CCIP face weights (scripts/stage_face_weights.py) — 150 MB binary, lives on the box.
+face_weights/

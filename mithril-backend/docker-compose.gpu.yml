@@ -4,9 +4,8 @@
 #   Local, no GPU required (the #868/#879 acceptance path):
 #     docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
 #
-#   On the real one-4-GPU-box deploy, add the device reservation (one `device_ids` entry
-#   per service — NOT `count: N`, which hands a worker all N GPUs and defeats the
-#   pinning):
+#   On the real box, add the device reservation (an explicit `device_ids` entry per
+#   service — NOT `count: N`, which hands a worker all N GPUs and defeats the pinning):
 #     docker compose -f docker-compose.yml -f docker-compose.gpu.yml \
 #                    -f docker-compose.gpu.device.yml up --build
 #
@@ -25,17 +24,30 @@
 # `gpu_eval_redis_url` in app/config.py). Batch/ASG on AWS only ever starts more copies of
 # these containers; nothing here talks to a Batch API.
 #
-# Residency (#868 amendment, resized to the real box): GPU 0 runs the VLM queue (heavy
-# checkpoint, loaded once per container, never swapped per job), GPU 1 runs the light
-# queue (identity/appearance). Reassign per week as the eval schedule demands — the split
-# is `device_ids` in the device overlay + which queue module a service's `command` points
-# at, nothing else.
+# Residency (#868 amendment): one service consumes the VLM queue (heavy checkpoint,
+# loaded once per container, never swapped per job), another the light queue
+# (identity/appearance). The split is `device_ids` in the device overlay + which queue
+# module a service's `command` points at, nothing else.
+#
+# The split is about HEAD-OF-LINE BLOCKING, not about dividing VRAM: a 30-second VLM
+# inference must not stall the cheap identity checks queued behind it. That reason holds
+# whether or not the two workers land on the same card.
 #
 # The grant box is a g7e.12xlarge with **2** RTX PRO 6000 Blackwell Server Edition cards
-# (96GB each, 48 vCPU), measured 2026-09-14 — not the 4 the epic assumed. Anything that
-# needs more parallelism than two workers scales by time-slicing the queue, not by adding
-# services: a third service would get no device_ids entry and silently see every GPU.
-# A 32B BF16 checkpoint (~64GB) still fits one card, so nothing needs tensor parallel.
+# (97887 MiB each, 48 vCPU, sm_120) — not the 4 the epic assumed. Measured 2026-09-14,
+# reconfirmed on the host 2026-09-28. So GPU 0 runs the VLM queue and GPU 1 the light
+# queue; `GPU_DEVICE_VLM` / `GPU_DEVICE_LIGHT` override that to share one card on a
+# single-GPU host.
+#
+# Count GPUs on the HOST. A container with a correct `device_ids` pin sees exactly one
+# device by construction, so "torch reports 1 GPU" inside a worker is the pin working,
+# not the box's card count. Reading it the other way once collapsed both workers onto
+# GPU 0 and idled the second card.
+#
+# A 32B BF16 checkpoint (~64GB) fits one card, so nothing needs tensor parallel. Anything
+# needing more parallelism than two workers scales by time-slicing the queue, not by
+# adding services: a third service would get no `device_ids` entry and silently see
+# every GPU.
 #
 # There is deliberately NO `CUDA_VISIBLE_DEVICES` here, and adding one back is a bug.
 # `device_ids: ["2"]` mounts exactly one physical GPU into the container, where it is
@@ -113,7 +125,13 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-    volumes: *gpu-model-cache
+    # Plus the CCIP face weights (#871/#875), read-only. FACE_WEIGHTS_HOST is an EBS path
+    # (staged by scripts/stage_face_weights.py, baked into the AMI) — NOT under the
+    # instance store, which a stop/start wipes. Set LOCAL_FACE_WEIGHTS_DIR=/models/face in
+    # .env. Unstaged, the directory is empty and the identity evaluator fails open.
+    volumes:
+      - ${HF_CACHE_HOST:-./hf_cache}:/hf
+      - ${FACE_WEIGHTS_HOST:-./face_weights}:/models/face:ro
     command: taskiq worker app.workers.gpu_broker:gpu_broker_light app.workers.gpu_tasks
     <<: *gpu-worker-runtime
 
