@@ -1,5 +1,7 @@
 # 오늘(2026-09-29) 진행할 작업: Next 버튼 위치 개선 + 간편 모드 단계별 확인 흐름 개선
 
+> ✅ **완료 (2026-09-29)**: 아래 작업 1, 2 모두 구현 완료 — 커밋 [`dbe809c3`](https://github.com/stelland-inc/toonyz-mithril/commit/dbe809c3)(작업 1, 2)와 [`f04c795f`](https://github.com/stelland-inc/toonyz-mithril/commit/f04c795f)(관련 추가 항목), `ui-ux-integration`에 push됨. 상세는 `docs/updates/2026-09-29-next-button-terminology-and-flow.md` 참고. 브라우저 실사용 검증(로그인 필요)만 남음.
+
 > 이 문서는 다른 Claude 세션이 이어서 구현할 수 있도록 남기는 작업 브리핑입니다. 이 repo의 전역 규칙(`~/.claude/CLAUDE.md`)에 따라 **코드 작성 전 기획안을 먼저 정리해 사용자 승인을 받은 후 구현을 시작**해야 합니다 — 아래는 조사된 현재 상태와 문제 설명이며, 확정된 구현 계획이 아닙니다.
 
 브랜치: `ui-ux-integration`
