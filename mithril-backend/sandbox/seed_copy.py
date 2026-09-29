@@ -67,7 +67,7 @@ from urllib.parse import unquote
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-PROD_FIREBASE_PROJECT_ID = "toonyz-mithril"
+from sandbox.guard import PROD_FIREBASE_PROJECT_ID
 
 # Frontend-only bucket (NEXT_PUBLIC_WEBTOONS_S3); the backend .env does not name it.
 EXTRA_PROD_BUCKETS = ("toonyzwebtoonsbucket",)

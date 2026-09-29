@@ -45,6 +45,8 @@ services:
       - REDIS_URL=redis://redis:6379
     ports:
       - "127.0.0.1:8000:8000"
+    # sandbox.main runs sandbox/guard.py before importing app.main.
+    command: uvicorn sandbox.main:app --host 0.0.0.0 --port 8000
     volumes:
       - chroma_data:/app/chroma_data
     depends_on:
@@ -69,7 +71,8 @@ services:
     # t3.large has 8GB; leave headroom for the API and Redis.
     mem_limit: 4g
     memswap_limit: 4g
-    command: taskiq worker app.workers.broker:broker app.workers.tasks
+    # sandbox.broker runs sandbox/guard.py before importing the prod broker.
+    command: taskiq worker sandbox.broker:broker app.workers.tasks
     restart: unless-stopped
     logging: *sandbox-logging
 
