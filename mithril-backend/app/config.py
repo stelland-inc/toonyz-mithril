@@ -16,6 +16,13 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    @field_validator("id_converter_chunk_thinking_budget", mode="before")
+    @classmethod
+    def _empty_thinking_budget_is_none(cls, v):
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
     # Redis
     redis_url: str = "redis://localhost:6379"
 
@@ -68,6 +75,10 @@ class Settings(BaseSettings):
     direction_analysis_llm_model: str = "gemini-2.5-pro"
     id_converter_llm_provider: str = "gemini"
     id_converter_llm_model: str = "gemini-2.5-flash"
+    # #897: Gemini thinking budget for the chunk-tagging call only (glossary keeps
+    # default thinking). 0 disables thinking on 2.5 Flash; empty/unset env restores
+    # the provider default. Only sent when provider is Gemini and the model accepts it.
+    id_converter_chunk_thinking_budget: int | None = 0
     # #884: tag-only chunk prompt (ID replacement, no translation). Default ON as of
     # #887 (WP3's #885 A/B read clean) — new conversions keep the Korean original
     # instead of round-tripping it through English. Flip to False to restore the old

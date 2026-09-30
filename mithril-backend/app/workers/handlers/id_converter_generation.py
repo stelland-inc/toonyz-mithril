@@ -948,6 +948,33 @@ async def process_batch_conversion(
         return await _handle_batch_error(job, video_error, state_machine, custom_api_key)
 
 
+_thinking_skip_logged = False
+
+
+def _chunk_thinking_kwargs() -> dict:
+    """``thinking_budget`` kwarg for the chunk call, only where it is valid (#897).
+
+    Gemini-only: other providers' ``generate_text`` doesn't take it. Budget 0 is
+    accepted by 2.5 Flash (incl. Flash-Lite) but not 2.5 Pro (min 128), so any
+    other model skips the budget rather than fail every chunk. Logged once.
+    """
+    global _thinking_skip_logged
+    budget = settings.id_converter_chunk_thinking_budget
+    if budget is None:
+        return {}
+    provider_id = settings.id_converter_llm_provider
+    model = settings.id_converter_llm_model
+    if provider_id == "gemini" and model.startswith("gemini-2.5-flash"):
+        return {"thinking_budget": budget}
+    if not _thinking_skip_logged:
+        _thinking_skip_logged = True
+        logger.warning(
+            "[ID-CONV] chunk thinking budget %s not applied: provider=%s model=%s does not accept it",
+            budget, provider_id, model,
+        )
+    return {}
+
+
 async def _convert_chunk_with_gemini(
     chunk_text: str,
     glossary: list[dict],
@@ -966,6 +993,7 @@ async def _convert_chunk_with_gemini(
         prompt,
         api_key=api_key,
         max_retries=1,
+        **_chunk_thinking_kwargs(),
         meta={"stage": "id_converter_chunk", "prompt_version": prompt_template.version},
     )
 

@@ -299,6 +299,7 @@ async def generate_text_with_client(
     system_instruction: str | None = None,
     temperature: float | None = None,
     max_output_tokens: int | None = None,
+    thinking_budget: int | None = None,
     max_retries: int = 1,
     initial_delay_ms: int = 2000,
     meta: dict | None = None,
@@ -307,7 +308,8 @@ async def generate_text_with_client(
 
     No ``response_schema``/JSON parsing. A ``GenerateContentConfig`` is only
     attached when one of the optional generation params is set, matching the
-    historical no-config call shape. Returns ``(text, usage_metadata)``.
+    historical no-config call shape. ``thinking_budget`` (None = provider
+    default) maps to ``ThinkingConfig``; 0 disables thinking on 2.5 Flash. Returns ``(text, usage_metadata)``.
     """
     from google.genai import types
 
@@ -315,7 +317,12 @@ async def generate_text_with_client(
     prompt_version = (meta or {}).get("prompt_version", "unknown")
 
     config = None
-    if system_instruction is not None or temperature is not None or max_output_tokens is not None:
+    if (
+        system_instruction is not None
+        or temperature is not None
+        or max_output_tokens is not None
+        or thinking_budget is not None
+    ):
         config_kwargs: dict[str, Any] = {}
         if system_instruction is not None:
             config_kwargs["system_instruction"] = system_instruction
@@ -323,6 +330,8 @@ async def generate_text_with_client(
             config_kwargs["temperature"] = temperature
         if max_output_tokens is not None:
             config_kwargs["max_output_tokens"] = max_output_tokens
+        if thinking_budget is not None:
+            config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
         config = types.GenerateContentConfig(**config_kwargs)
 
     delay_ms = initial_delay_ms
@@ -422,6 +431,7 @@ class GeminiLLMProvider(LLMProvider):
         system_instruction: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
+        thinking_budget: int | None = None,
         max_retries: int = 1,
         initial_delay_ms: int = 2000,
         meta: dict | None = None,
@@ -436,6 +446,7 @@ class GeminiLLMProvider(LLMProvider):
             system_instruction=system_instruction,
             temperature=temperature,
             max_output_tokens=max_output_tokens,
+            thinking_budget=thinking_budget,
             max_retries=max_retries,
             initial_delay_ms=initial_delay_ms,
             meta=meta,
