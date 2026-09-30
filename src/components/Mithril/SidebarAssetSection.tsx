@@ -13,9 +13,10 @@ interface AssetCardProps {
   name: string;
   onRename?: (newName: string) => Promise<void>;
   onRemove?: () => Promise<void>;
+  onClick?: () => void;
 }
 
-function AssetCard({ imageUrl, name, onRename, onRemove }: AssetCardProps) {
+function AssetCard({ imageUrl, name, onRename, onRemove, onClick }: AssetCardProps) {
   const { t } = useLanguage();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
@@ -37,9 +38,15 @@ function AssetCard({ imageUrl, name, onRename, onRemove }: AssetCardProps) {
 
   return (
     <div className="flex items-center gap-3 rounded-lg bg-gray-100 dark:bg-gray-800 p-2">
-      <div className="h-12 w-12 shrink-0 overflow-hidden rounded-md bg-gray-200 dark:bg-gray-700">
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={!onClick}
+        className="h-12 w-12 shrink-0 overflow-hidden rounded-md bg-gray-200 dark:bg-gray-700 disabled:cursor-default"
+        title={onClick ? name : undefined}
+      >
         <img src={imageUrl} alt={name} className="h-full w-full object-cover" />
-      </div>
+      </button>
       {editing ? (
         <input
           ref={inputRef}
@@ -171,6 +178,11 @@ export default function SidebarAssetSection() {
               name={p.name}
               onRename={newName => renameProp(p.id, newName)}
               onRemove={() => unpushProp(p.id)}
+              onClick={() => {
+                document
+                  .getElementById(`prop-card-${p.id}`)
+                  ?.scrollIntoView({ behavior: "smooth", block: "center" });
+              }}
             />
           ))}
         </Subsection>

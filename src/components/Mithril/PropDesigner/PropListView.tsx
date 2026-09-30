@@ -10,13 +10,11 @@ import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
 import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import TranslationBadge from "../shared/TranslationBadge";
 import PromptReadingBadge from "../shared/PromptReadingBadge";
-import TemplateImageModal from "./TemplateImageModal";
 import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
-import { getSuggestedTemplates } from "./characterTemplates";
 import type { MasterCharacterDocument } from "../services/firestore/types";
 import { extractCanonicalIdToken } from "../services/firestore/characterMasters";
 
@@ -251,7 +249,6 @@ interface PropListViewProps {
   sessionId?: string; // Session identifier
   isEasyMode?: boolean; // Controlled from parent (shared with DetectionPanel)
   onToggleEasyMode?: (enabled: boolean) => void;
-  suggestedStartingImages?: Record<string, string[]>; // propId → suggested template paths
   customTemplates?: CustomMannequinTemplate[];
   onAddToTemplates?: (prop: Prop) => void;
   onDeleteCustomTemplate?: (id: string) => void;
@@ -337,7 +334,6 @@ export default function PropListView({
   sessionId,
   isEasyMode: isEasyModeProp,
   onToggleEasyMode,
-  suggestedStartingImages,
   customTemplates,
   onAddToTemplates,
   onDeleteCustomTemplate,
@@ -390,11 +386,6 @@ export default function PropListView({
 
   // Active prop for mannequin template panel
   const [activePropId, setActivePropId] = useState<string | null>(null);
-  const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
-  const activeProp = useMemo(
-    () => props.find((p) => p.id === activePropId),
-    [props, activePropId],
-  );
   const [dismissedAutoReferences, setDismissedAutoReferences] = useState<Record<string, string[]>>({});
 
   // Per-prop toggle for the Advanced Settings section (Character Master, Starting Ref, Save Template)
@@ -407,31 +398,6 @@ export default function PropListView({
       return next;
     });
   };
-
-  // Per-prop selected template paths (for mannequin panel)
-  // Pre-populate with top 2 suggestions; user can adjust via TemplateImageModal
-  const [startingImages, setStartingImages] = useState<Record<string, string[]>>(() => {
-    if (!suggestedStartingImages) return {};
-    const initial: Record<string, string[]> = {};
-    for (const [propId, paths] of Object.entries(suggestedStartingImages)) {
-      initial[propId] = paths.slice(0, 2);
-    }
-    return initial;
-  });
-
-  // When suggestions change (e.g. new props detected), seed any prop not yet touched
-  useEffect(() => {
-    if (!suggestedStartingImages) return;
-    setStartingImages((prev) => {
-      const next = { ...prev };
-      for (const [propId, paths] of Object.entries(suggestedStartingImages)) {
-        if (!next[propId] || next[propId].length === 0) {
-          next[propId] = paths.slice(0, 2);
-        }
-      }
-      return next;
-    });
-  }, [suggestedStartingImages]);
 
   // Declared before the job-update handler below, which reads it on every
   // completion to check the prop still exists.
@@ -737,22 +703,6 @@ export default function PropListView({
           }
         });
         setEditablePrompts(newPrompts);
-
-        // Seed starting images from suggestions (only for chars without existing selection)
-        setStartingImages((prev) => {
-          const next = { ...prev };
-          sortedProps.forEach((prop) => {
-            if (prop.category === "character" && !next[prop.id]?.length) {
-              next[prop.id] = suggestedStartingImages?.[prop.id] ||
-                getSuggestedTemplates(prop);
-            }
-          });
-          return next;
-        });
-
-        // Set first character as active in the template panel
-        const firstChar = sortedProps.find((p) => p.category === "character");
-        if (firstChar) setActivePropId(firstChar.id);
       } else {
         // Revert to default prompts
         const defaultPrompts: Record<string, string> = {};
@@ -1006,8 +956,9 @@ export default function PropListView({
       // NOTE: their 4-view layout can pull the output away from the #547 identity
       // sheet's 7+6 turnaround — Easy Mode (mannequin) vs Advanced (prompt-only) is a
       // clean A/B for whether the reference helps or fights the layout.
-      const isCharacterProp = prop.category === "character";
-      const startingRefs = (isEasyMode && isCharacterProp) ? (startingImages[propId] || []) : [];
+      // Template Reference (mannequin starting-image picker) removed (#1) — the
+      // style reference set at project start covers what this used to anchor.
+      const startingRefs: string[] = [];
       // The identity anchor is pulled OUT of the generic reference stack and sent in
       // its own bucket — in the stack the backend labels it "reproduce the subject
       // faithfully", which says nothing about it being the canonical identity.
@@ -1110,7 +1061,6 @@ export default function PropListView({
       styleKeyword,
       onUpdateProp,
       isEasyMode,
-      startingImages,
       resolveReferenceImages,
       onTryResolveSeriesIdentitySheet,
       masterCharacters,
@@ -1169,8 +1119,7 @@ export default function PropListView({
     try {
       const jobs = await Promise.all(
         propsToGenerate.map(async (prop) => {
-          const isCharacterProp = prop.category === "character";
-          const startingRefs = (isEasyMode && isCharacterProp) ? (startingImages[prop.id] || []) : [];
+          const startingRefs: string[] = [];
           // Identity anchor goes in its own bucket; own refs first (init[0]
           // composition anchor), mannequin pose scaffold last.
           const seriesSheetUrl = prop.masterCharacterId
@@ -1237,8 +1186,6 @@ export default function PropListView({
     genre,
     styleKeyword,
     onUpdateProp,
-    isEasyMode,
-    startingImages,
     resolveReferenceImages,
     onTryResolveSeriesIdentitySheet,
     masterCharacters,
@@ -1569,6 +1516,7 @@ export default function PropListView({
           return (
             <div
               key={prop.id}
+              id={`prop-card-${prop.id}`}
               onClick={() => { if (isEasyMode && isCharacter) setActivePropId(prop.id); }}
               className={`bg-gray-800 border rounded-lg p-3 flex flex-col md:flex-row gap-4 shadow-sm items-start transition-colors ${
                 isEasyMode && isCharacter && activePropId === prop.id
@@ -1836,52 +1784,6 @@ export default function PropListView({
                   </div>
                 )}
 
-                {/* Template Reference (#595). Checked state is derived from whether this
-                    character has templates picked — suggestions pre-seed two, so it starts
-                    checked. Clicking opens the picker; unchecking clears the selection.
-                    Hidden for IP→영상 (isIpToVideo) — see the prop's doc comment. */}
-                {isCharacter && !isIpToVideo && (
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="ghost"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const hasTemplates = (startingImages[prop.id] || []).length > 0;
-                        if (hasTemplates) {
-                          setStartingImages((prev) => ({ ...prev, [prop.id]: [] }));
-                        } else {
-                          setActivePropId(prop.id);
-                          setIsTemplateModalOpen(true);
-                        }
-                      }}
-                      className="h-auto flex items-center gap-2 px-2 py-1 rounded hover:bg-gray-700/40"
-                      title={t("propdesigner_template_reference_hint")}
-                    >
-                      <span
-                        className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center transition-colors ${
-                          (startingImages[prop.id] || []).length > 0
-                            ? "bg-gray-200 border-gray-200"
-                            : "bg-transparent border-gray-500"
-                        }`}
-                      />
-                      <span className="text-[11px] font-bold text-gray-200">{t("propdesigner_template_reference")}</span>
-                    </Button>
-                    {(startingImages[prop.id] || []).length > 0 && (
-                      <Button
-                        variant="ghost"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setActivePropId(prop.id);
-                          setIsTemplateModalOpen(true);
-                        }}
-                        className="h-auto p-0 text-[10px] text-gray-400 hover:text-gray-200 hover:bg-transparent"
-                      >
-                        ({(startingImages[prop.id] || []).length}{t("propdesigner_template_change_suffix")})
-                      </Button>
-                    )}
-                  </div>
-                )}
-
                 {/* Reference images: upload control + the stack it feeds */}
                 <div className="space-y-2">
                   <Button
@@ -2016,38 +1918,6 @@ export default function PropListView({
                             </Button>
                           )}
 
-                        {/* Starting References — selected mannequin templates (Easy Mode only) */}
-                        {isEasyMode && (startingImages[prop.id]?.length ?? 0) > 0 && (
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-[8px] font-black text-[#619CD1] uppercase tracking-widest shrink-0">
-                              {t("propdesigner_starting_ref")}
-                            </span>
-                            {startingImages[prop.id].map((path, idx) => (
-                              <div key={idx} className="relative group">
-                                <img
-                                  src={path}
-                                  alt={`${t("propdesigner_template_alt_prefix")}${idx + 1}`}
-                                  className="h-8 w-8 object-contain rounded border border-[#619CD1]/40 bg-black/40"
-                                />
-                                <Button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setStartingImages((prev) => ({
-                                      ...prev,
-                                      [prop.id]: (prev[prop.id] || []).filter((_, i) => i !== idx),
-                                    }));
-                                  }}
-                                  className="h-auto absolute -top-1 -right-1 w-3.5 h-3.5 p-0 bg-red-900 hover:bg-red-800 rounded-full opacity-0 group-hover:opacity-100 flex items-center justify-center"
-                                >
-                                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-2.5 h-2.5">
-                                    <path fillRule="evenodd" d="M5.47 5.47a.75.75 0 0 1 1.06 0L12 10.94l5.47-5.47a.75.75 0 1 1 1.06 1.06L13.06 12l5.47 5.47a.75.75 0 1 1-1.06 1.06L12 13.06l-5.47 5.47a.75.75 0 0 1-1.06-1.06L10.94 12 5.47 6.53a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
-                                  </svg>
-                                </Button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
                         {/* Save Template */}
                         {prop.designSheetImageUrl && onAddToTemplates && (
                           <Button
@@ -2163,11 +2033,6 @@ export default function PropListView({
                           {t("prompt_translate_translating")}
                         </span>
                       )}
-                      {isEasyMode && isCharacter && (
-                        <span className="text-[8px] text-[#619CD1] animate-pulse">
-                          {t("propdesigner_template_applied")}
-                        </span>
-                      )}
                     </div>
                   </div>
                   <PromptField
@@ -2212,38 +2077,6 @@ export default function PropListView({
         </div>
       </Card>
       </div>
-
-      {/* Template Images dialog (#595) */}
-      <TemplateImageModal
-        isOpen={isTemplateModalOpen}
-        onClose={() => setIsTemplateModalOpen(false)}
-        prop={activeProp}
-        imageUrl={activeProp ? getImageUrl(activeProp) : null}
-        selectedPaths={startingImages[activePropId || ""] || []}
-        onSelectionChange={(paths) =>
-          setStartingImages((prev) => ({ ...prev, [activePropId!]: paths }))
-        }
-        customTemplates={customTemplates}
-        onDeleteCustomTemplate={onDeleteCustomTemplate}
-        promptValue={activeProp ? editablePrompts[activeProp.id] ?? "" : ""}
-        onPromptChange={(value) =>
-          activePropId && setEditablePrompts((prev) => ({ ...prev, [activePropId]: value }))
-        }
-        onGenerate={() => {
-          // Generating from this dialog is an explicit authoring action on the
-          // prompt and the template images, so it always generates locally —
-          // adopting the series sheet here would silently discard the edit
-          // the user just made (#837).
-          if (activePropId) handleGenerate(activePropId, { force: true });
-        }}
-        isGenerating={Boolean(
-          activeProp &&
-            (activeLoadingId === activeProp.id ||
-              activeProp.isGenerating ||
-              (jobStatuses[activeProp.id] &&
-                !["completed", "failed", "cancelled"].includes(jobStatuses[activeProp.id]))),
-        )}
-      />
     </div>
   );
 }

@@ -7,7 +7,6 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useToast } from "@/hooks/use-toast";
 import { Prop, DetectedId, DetectionSession, getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt, getEasyModeCharacterPrompt, isIdentitySheetPrompt } from "./types";
 import type { IdConverterEntity } from "../services/firestore/types";
-import { getSuggestedTemplates } from "./characterTemplates";
 import { getStageIdByKey } from "../config/projectTypes";
 import { Tag, ChevronDown, Settings2, LayoutGrid } from "lucide-react";
 import { Button } from "@/components/shadcnUI/Button";
@@ -404,26 +403,6 @@ export default function PropDesigner() {
   // detect pass silently produce nothing on screen.
   const visibleProps = allProps;
 
-  // Compute suggested mannequin template paths per session and prop
-  const suggestedStartingImages = useMemo(() => {
-    const map: Record<string, Record<string, string[]>> = {};
-    sessions.forEach((session) => {
-      map[session.id] = {};
-      session.props.forEach((prop) => {
-        if (prop.category === "character") {
-          map[session.id][prop.id] = getSuggestedTemplates({
-              gender: prop.gender,
-              role: prop.role,
-              age: prop.age,
-              name: prop.name,
-              description: prop.description,
-            });
-        }
-      });
-    });
-    return map;
-  }, [sessions]);
-
   // The sheet renders as one flat list in the page body (#732), but every mutation
   // handler is still keyed by session. Resolve a prop back to its owning session so
   // the flat list can call them without a per-session component instance.
@@ -434,17 +413,6 @@ export default function PropDesigner() {
     });
     return map;
   }, [sessions]);
-
-  // Same suggestions, flattened to propId → paths for the single flat list.
-  const flatSuggestedStartingImages = useMemo(() => {
-    const map: Record<string, string[]> = {};
-    Object.values(suggestedStartingImages).forEach((perProp) => {
-      Object.entries(perProp).forEach(([propId, paths]) => {
-        map[propId] = paths;
-      });
-    });
-    return map;
-  }, [suggestedStartingImages]);
 
   // IDs manually added by the user (supplement IDConverter glossary)
   const [manualIds, setManualIds] = useState<Array<{id: string; category: "character" | "object"}>>([]);
@@ -2654,6 +2622,16 @@ export default function PropDesigner() {
         </Button>
         {showAdvancedSettings && (
           <div className="px-4 pb-4 pt-4 border-t border-gray-700 space-y-4">
+            {/* Style Profile Panel — moved above the other items (#1) so the style
+                reference set at project start is the first thing seen here. */}
+            {currentProjectId && (
+              <StyleProfilePanel
+                projectId={currentProjectId}
+                profile={styleProfile}
+                onSave={handleSaveStyleProfile}
+              />
+            )}
+
             {/* Character Labeling + Genre selector */}
             <div className="flex items-center gap-4 flex-wrap">
               {characterLabelingStageId !== undefined && (
@@ -2741,15 +2719,6 @@ export default function PropDesigner() {
               </div>
               <p className="text-[9px] text-gray-600 mt-1">{t("propdesigner_add_manual_id_hint")}</p>
             </div>
-
-            {/* Style Profile Panel */}
-            {currentProjectId && (
-              <StyleProfilePanel
-                projectId={currentProjectId}
-                profile={styleProfile}
-                onSave={handleSaveStyleProfile}
-              />
-            )}
           </div>
         )}
       </Card>
@@ -3099,7 +3068,6 @@ export default function PropDesigner() {
               accentColor="purple"
               isEasyMode={isEasyMode}
               onToggleEasyMode={setIsEasyMode}
-              suggestedStartingImages={flatSuggestedStartingImages}
               customTemplates={customTemplates}
               onAddToTemplates={handleAddToTemplates}
               onDeleteCustomTemplate={handleDeleteCustomTemplate}

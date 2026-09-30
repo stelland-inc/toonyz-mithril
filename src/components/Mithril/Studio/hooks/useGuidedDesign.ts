@@ -70,7 +70,7 @@ export interface UseGuidedDesign {
   /** True while the mount-time resume read is in flight (avoids flashing the
    *  "generate" prompt before already-saved sheets load). */
   hydrating: boolean;
-  selectStyleAndRun: (styleId: string) => Promise<void>;
+  selectStyleAndRun: (styleId: string, options?: { skipAutoGenerate?: boolean }) => Promise<void>;
   regenerateItem: (item: GuidedDesignItem) => Promise<void>;
   reset: () => void;
 }
@@ -354,7 +354,7 @@ export function useGuidedDesign(): UseGuidedDesign {
 
   // ── Entry point ───────────────────────────────────────────────────────────
   const selectStyleAndRun = useCallback(
-    async (nextStyleId: string) => {
+    async (nextStyleId: string, options?: { skipAutoGenerate?: boolean }) => {
       const projectId = currentProjectId;
       if (!projectId || !currentProject) {
         setError("No project selected.");
@@ -465,6 +465,17 @@ export function useGuidedDesign(): UseGuidedDesign {
           err instanceof Error ? err.message : "Failed to prepare design step.",
         );
         setPhase("error");
+        return;
+      }
+
+      // "캐릭터 설정하기" (character-setup mode, #2 backlog): land on the character
+      // sheet with empty image boxes instead of auto-generating every portrait —
+      // the director regenerates/uploads per character from there. Skip the
+      // generation pool and go straight to "done" so the guided flow doesn't get
+      // stuck waiting on a run that never starts (the completion watcher below
+      // only fires once runningRef is true).
+      if (options?.skipAutoGenerate) {
+        setPhase("done");
         return;
       }
 
