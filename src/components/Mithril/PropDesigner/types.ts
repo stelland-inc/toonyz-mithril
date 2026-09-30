@@ -415,15 +415,21 @@ export function getEasyModeCharacterPrompt(
     });
   }
 
-  // Otherwise build from Easy Mode metadata
-  const age = prop.age || "20";
-  const gender = prop.gender || "Female";
-  const hairColor = prop.hairColor || "black";
-  const hairStyle = prop.hairStyle || "medium length";
-  const eyeColor = prop.eyeColor || "brown";
+  // Otherwise build from Easy Mode metadata. Bug (#character-sheet-easy-mode-drift):
+  // these used to default to fabricated values ("20", "Female", "black" hair, "brown"
+  // eyes, ...) whenever extraction left a field blank, and those fabricated values were
+  // then passed as `lockedAttrs` below — actively overriding the character's real
+  // appearance from `description` and producing a visibly different sheet than Expert
+  // mode (which never fabricates or locks attributes). Missing fields are now omitted
+  // instead of guessed, so only traits Easy Mode actually knows get locked.
+  const age = prop.age || "";
+  const gender = prop.gender || "";
+  const hairColor = prop.hairColor || "";
+  const hairStyle = prop.hairStyle || "";
+  const eyeColor = prop.eyeColor || "";
   const dominantOutfitColor = prop.dominantOutfitColor || "";
   const expression = prop.expression || "";
-  const personality = prop.personality || "Smart and calm";
+  const personality = prop.personality || "";
   const role = prop.role || "Companion";
   const description = prop.description || "";
 
@@ -463,16 +469,25 @@ export function getEasyModeCharacterPrompt(
     relationshipPhrase = `the protagonist's ${role.toLowerCase()}`;
   }
 
-  // Build visual features string
-  const outfitPart = dominantOutfitColor ? `, ${dominantOutfitColor} outfit` : "";
-  const visualFeatures = `${hairColor} ${hairStyle} hair, ${eyeColor} eyes${outfitPart}`;
+  // Build visual features string from only the traits Easy Mode actually knows.
+  const hairPart = hairColor || hairStyle ? `${[hairColor, hairStyle].filter(Boolean).join(" ")} hair` : "";
+  const eyePart = eyeColor ? `${eyeColor} eyes` : "";
+  const outfitPart = dominantOutfitColor ? `${dominantOutfitColor} outfit` : "";
+  const visualFeatures = [hairPart, eyePart, outfitPart].filter(Boolean).join(", ");
   const expressionPart = expression ? ` ${expression}.` : "";
+  const agePart = age ? `, ${age}-year old${gender ? ` ${gender}` : ""}` : gender ? `, ${gender}` : "";
 
-  const structuredDesc = `${relationshipPhrase}, ${age}-year old ${gender}. ${visualFeatures}. ${personality}.${expressionPart} ${description}`.trim();
+  const structuredDesc = [
+    `${relationshipPhrase}${agePart}.`,
+    visualFeatures ? `${visualFeatures}.` : "",
+    personality ? `${personality}.` : "",
+    expressionPart,
+    description,
+  ].filter(Boolean).join(" ").trim();
   return buildCharacterIdentitySheetPrompt({
     name: prop.name,
     description: structuredDesc,
     genre: genreText,
-    lockedAttrs: visualFeatures,
+    ...(visualFeatures ? { lockedAttrs: visualFeatures } : {}),
   });
 }
