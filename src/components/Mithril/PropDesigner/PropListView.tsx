@@ -10,13 +10,11 @@ import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
 import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import TranslationBadge from "../shared/TranslationBadge";
 import PromptReadingBadge from "../shared/PromptReadingBadge";
-import TemplateImageModal from "./TemplateImageModal";
 import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
-import { getSuggestedTemplates } from "./characterTemplates";
 import type { MasterCharacterDocument } from "../services/firestore/types";
 import { extractCanonicalIdToken } from "../services/firestore/characterMasters";
 
@@ -243,10 +241,14 @@ interface PropListViewProps {
   onSaveName: (propId: string, newName: string) => Promise<void>;
   title?: string;
   accentColor?: "purple" | "cyan";
+  // IP→영상 only: hides the "Template Reference" (mannequin picker) feature — that
+  // flow's characters are made from a free-text prompt, not a storyboard-detected
+  // sheet, so picking a template reference has no natural entry point / isn't a
+  // request users made for this type.
+  isIpToVideo?: boolean;
   sessionId?: string; // Session identifier
   isEasyMode?: boolean; // Controlled from parent (shared with DetectionPanel)
   onToggleEasyMode?: (enabled: boolean) => void;
-  suggestedStartingImages?: Record<string, string[]>; // propId → suggested template paths
   customTemplates?: CustomMannequinTemplate[];
   onAddToTemplates?: (prop: Prop) => void;
   onDeleteCustomTemplate?: (id: string) => void;
@@ -259,6 +261,13 @@ interface PropListViewProps {
   // Resolve+adopt a series identity sheet instead of generating. Returns true
   // when adopted (generation should be skipped).
   onTryResolveSeriesIdentitySheet?: (propId: string) => Promise<boolean>;
+  // IP→영상 only: when provided, replaces the (now-removed) standalone
+  // "create from prompt" card with a header button that opens an inline draft
+  // card at the top of this list — the list itself becomes the creation UI.
+  onCreateFromPrompt?: (prompt: string) => Promise<void>;
+  isCreatingFromPrompt?: boolean;
+  createDraftLabel?: string;
+  createDraftPlaceholder?: string;
 }
 
 /**
@@ -321,10 +330,10 @@ export default function PropListView({
   onSaveName,
   title,
   accentColor = "cyan",
+  isIpToVideo = false,
   sessionId,
   isEasyMode: isEasyModeProp,
   onToggleEasyMode,
-  suggestedStartingImages,
   customTemplates,
   onAddToTemplates,
   onDeleteCustomTemplate,
@@ -334,9 +343,15 @@ export default function PropListView({
   onPromoteToSeriesMaster,
   isPromoting,
   onTryResolveSeriesIdentitySheet,
+  onCreateFromPrompt,
+  isCreatingFromPrompt = false,
+  createDraftLabel,
+  createDraftPlaceholder,
 }: PropListViewProps) {
   const { t } = useLanguage();
   const resolvedTitle = title ?? t("propdesigner_title");
+  const [isDraftOpen, setIsDraftOpen] = useState(false);
+  const [draftPrompt, setDraftPrompt] = useState("");
 
   // Sort props: Protagonist first, then other defaults, then variants
   const sortedProps = useMemo(() => {
@@ -360,17 +375,17 @@ export default function PropListView({
     return map;
   }, [props]);
 
-  // Easy Mode state — controlled by parent if isEasyModeProp is provided
+  // Easy Mode state — controlled by parent if isEasyModeProp is provided.
+  // Forced off for IP→영상: with Template Reference removed there, every
+  // isEasyMode-gated behavior below (card click-to-select, the "template
+  // applied" badge, the prompt box's alternate styling) would otherwise still
+  // fire despite having nothing left to actually do — this is a single choke
+  // point so none of those sites need their own isIpToVideo check.
   const [isEasyModeLocal, setIsEasyModeLocal] = useState(true);
-  const isEasyMode = isEasyModeProp !== undefined ? isEasyModeProp : isEasyModeLocal;
+  const isEasyMode = isIpToVideo ? false : (isEasyModeProp !== undefined ? isEasyModeProp : isEasyModeLocal);
 
   // Active prop for mannequin template panel
   const [activePropId, setActivePropId] = useState<string | null>(null);
-  const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
-  const activeProp = useMemo(
-    () => props.find((p) => p.id === activePropId),
-    [props, activePropId],
-  );
   const [dismissedAutoReferences, setDismissedAutoReferences] = useState<Record<string, string[]>>({});
 
   // Per-prop toggle for the Advanced Settings section (Character Master, Starting Ref, Save Template)
@@ -383,31 +398,6 @@ export default function PropListView({
       return next;
     });
   };
-
-  // Per-prop selected template paths (for mannequin panel)
-  // Pre-populate with top 2 suggestions; user can adjust via TemplateImageModal
-  const [startingImages, setStartingImages] = useState<Record<string, string[]>>(() => {
-    if (!suggestedStartingImages) return {};
-    const initial: Record<string, string[]> = {};
-    for (const [propId, paths] of Object.entries(suggestedStartingImages)) {
-      initial[propId] = paths.slice(0, 2);
-    }
-    return initial;
-  });
-
-  // When suggestions change (e.g. new props detected), seed any prop not yet touched
-  useEffect(() => {
-    if (!suggestedStartingImages) return;
-    setStartingImages((prev) => {
-      const next = { ...prev };
-      for (const [propId, paths] of Object.entries(suggestedStartingImages)) {
-        if (!next[propId] || next[propId].length === 0) {
-          next[propId] = paths.slice(0, 2);
-        }
-      }
-      return next;
-    });
-  }, [suggestedStartingImages]);
 
   // Declared before the job-update handler below, which reads it on every
   // completion to check the prop still exists.
@@ -713,22 +703,6 @@ export default function PropListView({
           }
         });
         setEditablePrompts(newPrompts);
-
-        // Seed starting images from suggestions (only for chars without existing selection)
-        setStartingImages((prev) => {
-          const next = { ...prev };
-          sortedProps.forEach((prop) => {
-            if (prop.category === "character" && !next[prop.id]?.length) {
-              next[prop.id] = suggestedStartingImages?.[prop.id] ||
-                getSuggestedTemplates(prop);
-            }
-          });
-          return next;
-        });
-
-        // Set first character as active in the template panel
-        const firstChar = sortedProps.find((p) => p.category === "character");
-        if (firstChar) setActivePropId(firstChar.id);
       } else {
         // Revert to default prompts
         const defaultPrompts: Record<string, string> = {};
@@ -982,8 +956,9 @@ export default function PropListView({
       // NOTE: their 4-view layout can pull the output away from the #547 identity
       // sheet's 7+6 turnaround — Easy Mode (mannequin) vs Advanced (prompt-only) is a
       // clean A/B for whether the reference helps or fights the layout.
-      const isCharacterProp = prop.category === "character";
-      const startingRefs = (isEasyMode && isCharacterProp) ? (startingImages[propId] || []) : [];
+      // Template Reference (mannequin starting-image picker) removed (#1) — the
+      // style reference set at project start covers what this used to anchor.
+      const startingRefs: string[] = [];
       // The identity anchor is pulled OUT of the generic reference stack and sent in
       // its own bucket — in the stack the backend labels it "reproduce the subject
       // faithfully", which says nothing about it being the canonical identity.
@@ -1086,7 +1061,6 @@ export default function PropListView({
       styleKeyword,
       onUpdateProp,
       isEasyMode,
-      startingImages,
       resolveReferenceImages,
       onTryResolveSeriesIdentitySheet,
       masterCharacters,
@@ -1145,8 +1119,7 @@ export default function PropListView({
     try {
       const jobs = await Promise.all(
         propsToGenerate.map(async (prop) => {
-          const isCharacterProp = prop.category === "character";
-          const startingRefs = (isEasyMode && isCharacterProp) ? (startingImages[prop.id] || []) : [];
+          const startingRefs: string[] = [];
           // Identity anchor goes in its own bucket; own refs first (init[0]
           // composition anchor), mannequin pose scaffold last.
           const seriesSheetUrl = prop.masterCharacterId
@@ -1213,8 +1186,6 @@ export default function PropListView({
     genre,
     styleKeyword,
     onUpdateProp,
-    isEasyMode,
-    startingImages,
     resolveReferenceImages,
     onTryResolveSeriesIdentitySheet,
     masterCharacters,
@@ -1319,9 +1290,21 @@ export default function PropListView({
     );
   };
 
-  if (props.length === 0) {
+  // IP→영상 needs the header (and its "새 캐릭터/아이템 생성" button, added below) to
+  // stay visible even with zero props yet — otherwise a brand-new project would have
+  // no way to create its first one now that the standalone prompt card is gone.
+  if (props.length === 0 && !isIpToVideo) {
     return null;
   }
+
+  // IP→영상 point colors: user-supplied muted blue palette (#EFECE3 cream /
+  // #8FABD4 light blue / #4A70A9 deep blue / #000000). Character-section CTAs
+  // use the deeper blue (more "primary"), item-section CTAs the lighter blue;
+  // both sections share the light blue for title text and soft accents.
+  // Storyboard-based project types keep the original brand blue (#619CD1).
+  const ipAccent = accentColor === "purple"
+    ? { solid: "bg-[#4A70A9] hover:bg-[#3A5A87] disabled:bg-[#4A70A9]/30", text: "text-[#8FABD4]", ring: "focus-visible:ring-[#4A70A9] focus-visible:border-[#4A70A9]", border: "border-[#4A70A9]/60 border-l-2 border-l-[#4A70A9]" }
+    : { solid: "bg-[#8FABD4] hover:bg-[#6F91BE] disabled:bg-[#8FABD4]/30", text: "text-[#8FABD4]", ring: "focus-visible:ring-[#8FABD4] focus-visible:border-[#8FABD4]", border: "border-[#8FABD4]/60 border-l-2 border-l-[#8FABD4]" };
 
   return (
     <div className="w-full">
@@ -1330,7 +1313,7 @@ export default function PropListView({
         {/* Section Header */}
         <div className="p-4 border-b border-gray-700 flex justify-between items-center bg-gray-800/50">
           <div>
-            <h2 className={`text-xl font-bold ${accentColor === "purple" ? "text-[#619CD1]" : "text-cyan-400"}`}>
+            <h2 className={`text-xl font-bold ${isIpToVideo ? ipAccent.text : accentColor === "purple" ? "text-[#619CD1]" : "text-cyan-400"}`}>
               {resolvedTitle}
             </h2>
             <p className="text-[10px] text-gray-400 mt-0.5 uppercase tracking-wider">
@@ -1338,11 +1321,16 @@ export default function PropListView({
             </p>
           </div>
           <div className="flex items-center gap-4">
-            {/* Easy Mode Toggle */}
+            {/* Easy Mode Toggle — hidden for IP→영상: with Template Reference removed
+                there (see the isIpToVideo prop doc comment), this toggle no longer
+                gates any actual behavior for that type, only a stale "template
+                applied" label further down. Hiding it here, not just disabling its
+                effects, avoids showing a switch that visibly does nothing. */}
+            {!isIpToVideo && (
             <div className="flex items-center gap-2 bg-gray-900/50 px-3 py-1.5 rounded-full border border-gray-700">
               <span
                 className={`text-[10px] font-bold uppercase tracking-wider transition-colors ${
-                  isEasyMode ? "text-green-400" : "text-gray-500"
+                  isEasyMode ? "text-[#619CD1]" : "text-gray-500"
                 }`}
               >
                 {t("propdesigner_easy_mode")}
@@ -1351,7 +1339,7 @@ export default function PropListView({
                 variant="ghost"
                 onClick={() => toggleEasyMode(!isEasyMode)}
                 className={`relative w-8 h-4 h-auto p-0 rounded-full ${
-                  isEasyMode ? "bg-green-600 hover:bg-green-600" : "bg-gray-600 hover:bg-gray-600"
+                  isEasyMode ? "bg-[#619CD1] hover:bg-[#619CD1]" : "bg-gray-600 hover:bg-gray-600"
                 }`}
               >
                 <span
@@ -1361,13 +1349,35 @@ export default function PropListView({
                 />
               </Button>
             </div>
+            )}
+
+            {/* New Character/Item from Prompt (IP→영상 전용) */}
+            {onCreateFromPrompt && (
+              <Button
+                onClick={() => setIsDraftOpen(true)}
+                disabled={isDraftOpen}
+                className={`h-auto rounded-full px-3 py-1.5 text-[10px] font-bold flex items-center gap-1.5 disabled:opacity-50 ${ipAccent.solid}`}
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  strokeWidth={2.5}
+                  stroke="currentColor"
+                  className="w-3.5 h-3.5"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+                </svg>
+                <span>{createDraftLabel || t("propdesigner_ip_new_character")}</span>
+              </Button>
+            )}
 
             {/* Batch Generate Button */}
             {projectId && (
               <Button
                 onClick={handleBatchGenerate}
                 disabled={isBatchGenerating || props.every((p) => p.designSheetImageUrl || p.designSheetImageBase64)}
-                className="h-auto rounded-full px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-[#619CD1]/30 text-[10px] font-bold flex items-center gap-1.5 disabled:opacity-50"
+                className={`h-auto rounded-full px-3 py-1.5 text-[10px] font-bold flex items-center gap-1.5 disabled:opacity-50 ${isIpToVideo ? ipAccent.solid : "bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-[#619CD1]/30"}`}
                 title={t("propdesigner_generate_all_missing")}
               >
                 {isBatchGenerating ? (
@@ -1425,6 +1435,63 @@ export default function PropListView({
 
         {/* Content */}
         <div className="p-4 space-y-4 bg-gray-900/20">
+        {isDraftOpen && (
+          <div className={`bg-gray-800 border rounded-lg p-3 flex flex-col md:flex-row gap-4 shadow-sm items-start ${ipAccent.border}`}>
+            {/* Left Column: empty placeholder — no image until the character/item is actually created */}
+            <div className="w-full md:w-2/5 shrink-0">
+              <div className="relative w-full aspect-[16/9] bg-black/60 rounded border border-gray-900 flex items-center justify-center overflow-hidden shadow-inner">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1} stroke="currentColor" className="w-10 h-10 text-gray-700">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909M3 4.5h18v15H3v-15Z" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Right Column: prompt input */}
+            <div className="flex-1 min-w-0 w-full flex flex-col gap-2">
+              <Textarea
+                autoFocus
+                value={draftPrompt}
+                onChange={(e) => setDraftPrompt(e.target.value)}
+                placeholder={createDraftPlaceholder}
+                disabled={isCreatingFromPrompt}
+                className={`w-full min-h-[80px] !text-sm bg-gray-900/60 border-gray-700 rounded-xl ${ipAccent.ring}`}
+              />
+              <div className="flex items-center gap-2 justify-end">
+                <Button
+                  onClick={() => { setIsDraftOpen(false); setDraftPrompt(""); }}
+                  disabled={isCreatingFromPrompt}
+                  variant="ghost"
+                  className="h-auto min-h-[44px] px-4 py-2 text-xs font-bold text-gray-400 hover:text-gray-200 hover:bg-gray-700/50 rounded-full disabled:opacity-50"
+                >
+                  {t("propdesigner_cancel")}
+                </Button>
+                <Button
+                  onClick={async () => {
+                    const trimmed = draftPrompt.trim();
+                    if (!trimmed || !onCreateFromPrompt) return;
+                    await onCreateFromPrompt(trimmed);
+                    setIsDraftOpen(false);
+                    setDraftPrompt("");
+                  }}
+                  disabled={isCreatingFromPrompt || !draftPrompt.trim()}
+                  className={`h-auto min-h-[44px] px-6 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 ${ipAccent.solid}`}
+                >
+                  {isCreatingFromPrompt ? (
+                    <>
+                      <svg className="animate-spin h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                      </svg>
+                      <span>{t("propdesigner_processing")}</span>
+                    </>
+                  ) : (
+                    <span>{t("propdesigner_generate")}</span>
+                  )}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
         {sortedProps.map((prop) => {
           const isItemLoading = activeLoadingId === prop.id;
           const imageUrl = getImageUrl(prop);
@@ -1449,10 +1516,11 @@ export default function PropListView({
           return (
             <div
               key={prop.id}
+              id={`prop-card-${prop.id}`}
               onClick={() => { if (isEasyMode && isCharacter) setActivePropId(prop.id); }}
               className={`bg-gray-800 border rounded-lg p-3 flex flex-col md:flex-row gap-4 shadow-sm items-start transition-colors ${
                 isEasyMode && isCharacter && activePropId === prop.id
-                  ? "border-green-700 border-l-2 border-l-green-500"
+                  ? "border-[#619CD1]/60 border-l-2 border-l-[#619CD1]"
                   : "border-gray-700"
               } ${isEasyMode && isCharacter ? "cursor-pointer" : ""}`}
             >
@@ -1497,7 +1565,7 @@ export default function PropListView({
                     <span
                       className={`absolute top-2 left-2 px-2 py-0.5 text-[10px] font-medium rounded ${
                         prop.identitySheetSource === "series"
-                          ? "bg-green-600/90 text-white"
+                          ? "bg-[#619CD1]/90 text-white"
                           : "bg-gray-600/90 text-white"
                       }`}
                     >
@@ -1551,12 +1619,8 @@ export default function PropListView({
                         handleGenerate(prop.id, { force: prop.identitySheetSource === "series" });
                       }}
                       disabled={isAnyLoading}
-                      className={`h-auto absolute px-8 py-2.5 rounded-full text-sm font-bold disabled:bg-gray-700 ${
+                      className={`h-auto absolute px-8 py-2.5 rounded-full text-sm font-bold disabled:bg-gray-700 bg-[#619CD1] hover:bg-[#4A84BA] ${
                         imageUrl ? "bottom-3" : ""
-                      } ${
-                        isEasyMode && isCharacter
-                          ? "bg-green-700 hover:bg-green-600"
-                          : "bg-[#619CD1] hover:bg-[#4A84BA]"
                       }`}
                     >
                       {imageUrl
@@ -1720,57 +1784,12 @@ export default function PropListView({
                   </div>
                 )}
 
-                {/* Template Reference (#595). Checked state is derived from whether this
-                    character has templates picked — suggestions pre-seed two, so it starts
-                    checked. Clicking opens the picker; unchecking clears the selection. */}
-                {isCharacter && (
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="ghost"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const hasTemplates = (startingImages[prop.id] || []).length > 0;
-                        if (hasTemplates) {
-                          setStartingImages((prev) => ({ ...prev, [prop.id]: [] }));
-                        } else {
-                          setActivePropId(prop.id);
-                          setIsTemplateModalOpen(true);
-                        }
-                      }}
-                      className="h-auto flex items-center gap-2 px-2 py-1 rounded hover:bg-gray-700/40"
-                      title={t("propdesigner_template_reference_hint")}
-                    >
-                      <span
-                        className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center transition-colors ${
-                          (startingImages[prop.id] || []).length > 0
-                            ? "bg-gray-200 border-gray-200"
-                            : "bg-transparent border-gray-500"
-                        }`}
-                      />
-                      <span className="text-[11px] font-bold text-gray-200">{t("propdesigner_template_reference")}</span>
-                    </Button>
-                    {(startingImages[prop.id] || []).length > 0 && (
-                      <Button
-                        variant="ghost"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setActivePropId(prop.id);
-                          setIsTemplateModalOpen(true);
-                        }}
-                        className="h-auto p-0 text-[10px] text-gray-400 hover:text-gray-200 hover:bg-transparent"
-                      >
-                        ({(startingImages[prop.id] || []).length}{t("propdesigner_template_change_suffix")})
-                      </Button>
-                    )}
-                  </div>
-                )}
-
                 {/* Reference images: upload control + the stack it feeds */}
                 <div className="space-y-2">
                   <Button
                     onClick={(e) => { e.stopPropagation(); fileInputRefs.current[prop.id]?.click(); }}
                     disabled={isAnyLoading}
-                    className="h-auto px-2 py-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 text-[10px] font-bold rounded flex items-center gap-1"
+                    className="h-auto px-2 py-1 bg-gray-500 hover:bg-gray-400 disabled:opacity-50 text-[10px] font-bold rounded flex items-center gap-1"
                     title={t("propdesigner_upload_reference_images")}
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
@@ -1891,45 +1910,13 @@ export default function PropListView({
                                 onPromoteToSeriesMaster(prop.id);
                               }}
                               disabled={isPromoting?.[prop.id]}
-                              className="h-auto px-2 py-1 bg-green-700 hover:bg-green-600 disabled:opacity-50 text-[10px] font-bold rounded"
+                              className="h-auto px-2 py-1 bg-[#619CD1] hover:bg-[#4A84BA] disabled:opacity-50 text-[10px] font-bold rounded"
                             >
                               {isPromoting?.[prop.id]
                                 ? t("charsheet_promoting")
                                 : t("charsheet_promote_to_series")}
                             </Button>
                           )}
-
-                        {/* Starting References — selected mannequin templates (Easy Mode only) */}
-                        {isEasyMode && (startingImages[prop.id]?.length ?? 0) > 0 && (
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-[8px] font-black text-green-700 uppercase tracking-widest shrink-0">
-                              {t("propdesigner_starting_ref")}
-                            </span>
-                            {startingImages[prop.id].map((path, idx) => (
-                              <div key={idx} className="relative group">
-                                <img
-                                  src={path}
-                                  alt={`${t("propdesigner_template_alt_prefix")}${idx + 1}`}
-                                  className="h-8 w-8 object-contain rounded border border-green-800 bg-black/40"
-                                />
-                                <Button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setStartingImages((prev) => ({
-                                      ...prev,
-                                      [prop.id]: (prev[prop.id] || []).filter((_, i) => i !== idx),
-                                    }));
-                                  }}
-                                  className="h-auto absolute -top-1 -right-1 w-3.5 h-3.5 p-0 bg-red-900 hover:bg-red-800 rounded-full opacity-0 group-hover:opacity-100 flex items-center justify-center"
-                                >
-                                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-2.5 h-2.5">
-                                    <path fillRule="evenodd" d="M5.47 5.47a.75.75 0 0 1 1.06 0L12 10.94l5.47-5.47a.75.75 0 1 1 1.06 1.06L13.06 12l5.47 5.47a.75.75 0 1 1-1.06 1.06L12 13.06l-5.47 5.47a.75.75 0 0 1-1.06-1.06L10.94 12 5.47 6.53a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
-                                  </svg>
-                                </Button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
 
                         {/* Save Template */}
                         {prop.designSheetImageUrl && onAddToTemplates && (
@@ -1962,7 +1949,7 @@ export default function PropListView({
                         <p className="text-[#619CD1]/80 flex items-center gap-1">
                           <b>{t("propdesigner_based_on")}</b> {base.name}
                           {base.designSheetImageUrl && (
-                            <span className="text-green-500 font-bold">{t("propdesigner_ref_linked")}</span>
+                            <span className="text-[#619CD1] font-bold">{t("propdesigner_ref_linked")}</span>
                           )}
                           {!base.designSheetImageUrl && (
                             <span className="text-yellow-600 italic">{t("propdesigner_no_design_sheet")}</span>
@@ -2013,72 +2000,90 @@ export default function PropListView({
                   </div>
                 )}
 
-                {/* Design Sheet Prompt */}
-                <div className="space-y-1">
-                  <div className="flex justify-between items-end">
-                    <span className="text-[8px] font-black text-gray-500 uppercase tracking-widest">
-                      {isEasyMode && isCharacter
-                        ? t("propdesigner_design_sheet_prompt_easy")
-                        : t("propdesigner_design_sheet_prompt_advanced")}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {/* The reveal badge follows what the box is SHOWING, not the
-                          provenance of the text: whenever the box shows Korean, the
-                          half the director cannot see — and the half that reaches the
-                          provider — is the English.
+                {/* Design Sheet Prompt — always visible for characters. For items
+                    (#3 backlog) it's the actual prompt image generation reads, so it
+                    isn't deleted, just tucked behind a collapsed toggle by default
+                    (same disclosure pattern as the character Advanced Settings
+                    section) so it doesn't clutter the default item-card view. */}
+                {(isCharacter || advancedOpenIds.has(prop.id)) ? (
+                  <div className="space-y-1">
+                    {!isCharacter && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); toggleAdvancedOpen(prop.id); }}
+                        className="text-[9px] text-gray-500 hover:text-gray-300"
+                      >
+                        {t("propdesigner_hide_prompt")}
+                      </button>
+                    )}
+                    <div className="flex justify-between items-end">
+                      <span className="text-[8px] font-black text-gray-500 uppercase tracking-widest">
+                        {isEasyMode && isCharacter
+                          ? t("propdesigner_design_sheet_prompt_easy")
+                          : t("propdesigner_design_sheet_prompt_advanced")}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {/* The reveal badge follows what the box is SHOWING, not the
+                            provenance of the text: whenever the box shows Korean, the
+                            half the director cannot see — and the half that reaches the
+                            provider — is the English.
 
-                          The two are independent, not exclusive. With the reading
-                          layer on and a Korean source stored, both appear: reveal-
-                          English because the box is Korean, and the source badge
-                          because "Keep Korean" lives on it and is otherwise
-                          unreachable in a Korean-language session. */}
-                      {promptDisplay.isTranslated && (
-                        <PromptReadingBadge englishText={promptValue} />
-                      )}
-                      {prop.designSheetPromptSourceKo && (
-                        <TranslationBadge
-                          sourceKo={prop.designSheetPromptSourceKo}
-                          onKeepKorean={() => keepKoreanPrompt(prop.id)}
-                        />
-                      )}
-                      {promptDisplay.isLoading && (
-                        <span className="text-[8px] text-gray-500">
-                          {t("prompt_translate_translating")}
-                        </span>
-                      )}
-                      {isEasyMode && isCharacter && (
-                        <span className="text-[8px] text-green-500 animate-pulse">
-                          {t("propdesigner_template_applied")}
-                        </span>
-                      )}
+                            The two are independent, not exclusive. With the reading
+                            layer on and a Korean source stored, both appear: reveal-
+                            English because the box is Korean, and the source badge
+                            because "Keep Korean" lives on it and is otherwise
+                            unreachable in a Korean-language session. */}
+                        {promptDisplay.isTranslated && (
+                          <PromptReadingBadge englishText={promptValue} />
+                        )}
+                        {prop.designSheetPromptSourceKo && (
+                          <TranslationBadge
+                            sourceKo={prop.designSheetPromptSourceKo}
+                            onKeepKorean={() => keepKoreanPrompt(prop.id)}
+                          />
+                        )}
+                        {promptDisplay.isLoading && (
+                          <span className="text-[8px] text-gray-500">
+                            {t("prompt_translate_translating")}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <PromptField
+                      value={promptValue}
+                      onChange={(next) => handlePromptChange(prop.id, next)}
+                      onCommitEn={(text) => { void commitPromptEdit(prop.id, text); }}
+                      reading={
+                        promptReading.active && !promptIsKorean
+                          ? {
+                              text: promptDisplay.text,
+                              isLoading: promptDisplay.isLoading,
+                              onCommitKo: (koText) => { void commitPromptEdit(prop.id, koText); },
+                              registerNode: (el) => promptReading.registerNode(el, promptValue, "image"),
+                            }
+                          : undefined
+                      }
+                      className={`w-full p-2 bg-black/40 border rounded text-[10px] font-mono focus:ring-1 outline-none transition-all resize-none ${
+                        isEasyMode && isCharacter
+                          ? "border-[#619CD1]/40 text-white focus:ring-[#619CD1]"
+                          : "border-gray-700 text-gray-300 focus:ring-cyan-500"
+                      }`}
+                    />
+                    <div className="hidden items-center gap-2 text-[9px] text-gray-600">
+                      <span>{t("propdesigner_genre_prefix")}{genre}</span>
+                      <span>|</span>
+                      <span>{t("propdesigner_style_prefix")}{styleKeyword}</span>
                     </div>
                   </div>
-                  <PromptField
-                    value={promptValue}
-                    onChange={(next) => handlePromptChange(prop.id, next)}
-                    onCommitEn={(text) => { void commitPromptEdit(prop.id, text); }}
-                    reading={
-                      promptReading.active && !promptIsKorean
-                        ? {
-                            text: promptDisplay.text,
-                            isLoading: promptDisplay.isLoading,
-                            onCommitKo: (koText) => { void commitPromptEdit(prop.id, koText); },
-                            registerNode: (el) => promptReading.registerNode(el, promptValue, "image"),
-                          }
-                        : undefined
-                    }
-                    className={`w-full p-2 bg-black/40 border rounded text-[10px] font-mono focus:ring-1 outline-none transition-all resize-none ${
-                      isEasyMode && isCharacter
-                        ? "border-green-900 text-green-100 focus:ring-green-500"
-                        : "border-gray-700 text-gray-300 focus:ring-cyan-500"
-                    }`}
-                  />
-                  <div className="hidden items-center gap-2 text-[9px] text-gray-600">
-                    <span>{t("propdesigner_genre_prefix")}{genre}</span>
-                    <span>|</span>
-                    <span>{t("propdesigner_style_prefix")}{styleKeyword}</span>
-                  </div>
-                </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); toggleAdvancedOpen(prop.id); }}
+                    className="text-[9px] text-gray-500 hover:text-gray-300 underline"
+                  >
+                    {t("propdesigner_edit_prompt")}
+                  </button>
+                )}
 
               </div>
 
@@ -2095,38 +2100,6 @@ export default function PropListView({
         </div>
       </Card>
       </div>
-
-      {/* Template Images dialog (#595) */}
-      <TemplateImageModal
-        isOpen={isTemplateModalOpen}
-        onClose={() => setIsTemplateModalOpen(false)}
-        prop={activeProp}
-        imageUrl={activeProp ? getImageUrl(activeProp) : null}
-        selectedPaths={startingImages[activePropId || ""] || []}
-        onSelectionChange={(paths) =>
-          setStartingImages((prev) => ({ ...prev, [activePropId!]: paths }))
-        }
-        customTemplates={customTemplates}
-        onDeleteCustomTemplate={onDeleteCustomTemplate}
-        promptValue={activeProp ? editablePrompts[activeProp.id] ?? "" : ""}
-        onPromptChange={(value) =>
-          activePropId && setEditablePrompts((prev) => ({ ...prev, [activePropId]: value }))
-        }
-        onGenerate={() => {
-          // Generating from this dialog is an explicit authoring action on the
-          // prompt and the template images, so it always generates locally —
-          // adopting the series sheet here would silently discard the edit
-          // the user just made (#837).
-          if (activePropId) handleGenerate(activePropId, { force: true });
-        }}
-        isGenerating={Boolean(
-          activeProp &&
-            (activeLoadingId === activeProp.id ||
-              activeProp.isGenerating ||
-              (jobStatuses[activeProp.id] &&
-                !["completed", "failed", "cancelled"].includes(jobStatuses[activeProp.id]))),
-        )}
-      />
     </div>
   );
 }

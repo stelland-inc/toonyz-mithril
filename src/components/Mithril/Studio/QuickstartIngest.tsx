@@ -197,7 +197,12 @@ function QuickstartIngestContent() {
   useEffect(() => {
     if (step !== "design" || designStartedRef.current || design.hydrating) return;
     designStartedRef.current = true;
-    void design.selectStyleAndRun(resolvedStyleId);
+    // character-setup (#2 backlog): land on the sheet with empty image boxes
+    // instead of auto-generating every portrait — the director drives each
+    // character's generation manually from there.
+    void design.selectStyleAndRun(resolvedStyleId, {
+      skipAutoGenerate: mode === "character-setup",
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, design.hydrating]);
 

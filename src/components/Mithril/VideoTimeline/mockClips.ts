@@ -11,6 +11,9 @@ export interface TimelineClip {
    *  MIN_PLAYBACK_RATE..MAX_PLAYBACK_RATE (see useTimelinePlayback.ts) since a
    *  single ffmpeg `atempo` filter only covers 0.5x-2.0x cleanly. */
   playbackRate?: number;
+  /** Clip-level subtitle text (dialogue/narration), shown in the preview
+   *  overlay and burned into the exported video when captions are enabled. */
+  caption?: string;
 }
 
 const TEST_VIDEOS_BASE = "https://test-videos.co.uk/vids";

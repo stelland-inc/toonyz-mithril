@@ -27,6 +27,44 @@ export interface ClipInput {
   /** Playback speed multiplier, 0.5-2.0 (a single ffmpeg `atempo` filter only
    *  covers that range cleanly). Omitted/1 = normal speed. */
   playbackRate?: number;
+  /** Subtitle text burned into this clip's segment of the output, bottom-center. */
+  caption?: string;
+}
+
+// Bundled separately from the app's UI fonts (which ship as .woff2) because
+// ffmpeg's drawtext needs a file libfreetype can open directly, and the
+// ffmpeg-static binary isn't built against fontconfig to fall back on a
+// system font.
+const CAPTION_FONT_PATH = path.join(process.cwd(), 'public', 'fonts', 'NotoSansKR-Variable.ttf');
+
+// drawtext has no auto-wrap, so long dialogue is pre-wrapped into lines here —
+// a plain character-count heuristic, not word-aware line-breaking, but good
+// enough to keep a caption from running off the 1280px-wide canvas.
+function wrapCaptionText(text: string, maxCharsPerLine = 28): string {
+  const words = text.trim().split(/\s+/);
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (candidate.length > maxCharsPerLine && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.join('\n');
+}
+
+// A Windows absolute path's drive-letter colon breaks this ffmpeg build's
+// drawtext option parsing outright — `fontfile=C:\...` (escaped or not) makes
+// it report "Both text and text file provided" and abort, regardless of
+// backslash/colon escaping style. Passing the path relative to the server
+// process's cwd instead sidesteps the colon entirely (and is a no-op concern
+// on POSIX, which has no drive letters to begin with).
+function toFfmpegFilterPath(absolutePath: string): string {
+  return path.relative(process.cwd(), absolutePath).replace(/\\/g, '/');
 }
 
 async function downloadUrlToFile(url: string, localPath: string): Promise<void> {
@@ -85,8 +123,24 @@ function runFfmpegConcat(
   clipPaths: string[],
   probes: ClipProbe[],
   outputPath: string,
-  trims: Array<{ trimIn?: number; trimOut?: number; playbackRate?: number }>
+  trims: Array<{ trimIn?: number; trimOut?: number; playbackRate?: number }>,
+  captions: Array<string | undefined>,
+  // Caller-assigned, deterministic paths (one per clip, only written for clips
+  // that have a caption) — computed upfront in concatClipsToSingleVideo, same
+  // as clipPaths/outputPath, so they're covered by that function's cleanup
+  // even when this call rejects partway through.
+  captionFilePaths: Array<string | null>
 ): Promise<void> {
+  // drawtext's `textfile` reads its content at filter init, so Korean/quote/
+  // colon-heavy dialogue never has to be escaped into the filtergraph string.
+  const captionFileByClipIndex = new Map<number, string>();
+  captions.forEach((caption, i) => {
+    const filePath = captionFilePaths[i];
+    if (!caption || !filePath) return;
+    fs.writeFileSync(filePath, wrapCaptionText(caption), 'utf-8');
+    captionFileByClipIndex.set(i, filePath);
+  });
+
   return new Promise((resolve, reject) => {
     const command = ffmpeg();
     clipPaths.forEach((p, i) => {
@@ -134,8 +188,12 @@ function runFfmpegConcat(
       // setpts scales presentation timestamps — dividing by rate is what
       // actually speeds up (rate>1) or slows down (rate<1) playback.
       const rateVideoFilter = rate !== 1 ? `,setpts=${(1 / rate).toFixed(6)}*PTS` : '';
+      const captionFile = captionFileByClipIndex.get(i);
+      const captionFilter = captionFile
+        ? `,drawtext=fontfile=${toFfmpegFilterPath(CAPTION_FONT_PATH)}:textfile=${toFfmpegFilterPath(captionFile)}:fontsize=42:fontcolor=white:line_spacing=6:box=1:boxcolor=black@0.55:boxborderw=14:x=(w-text_w)/2:y=h-th-60`
+        : '';
       chains.push(
-        `[${i}:v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,settb=AVTB${rateVideoFilter}[v${i}]`
+        `[${i}:v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,settb=AVTB${rateVideoFilter}${captionFilter}[v${i}]`
       );
       const audioInput = probes[i].hasAudio ? `[${i}:a]` : `[${silentInputIndexByClip.get(i)}:a]`;
       // atempo only accepts 0.5-2.0 in one filter instance — enforced upstream
@@ -183,12 +241,14 @@ export async function concatClipsToSingleVideo(
   const tmpDir = os.tmpdir();
   const clipPaths = clips.map((_, i) => path.join(tmpDir, `concat_${id}_${i}.mp4`));
   const outputPath = path.join(tmpDir, `concat_${id}_out.mp4`);
+  const captionFilePaths = clips.map((c, i) => (c.caption ? path.join(tmpDir, `caption_${id}_${i}.txt`) : null));
 
   try {
     await Promise.all(clips.map((c, i) => downloadUrlToFile(c.url, clipPaths[i])));
     const probes = await Promise.all(clipPaths.map((p) => probeClip(p)));
     const trims = clips.map((c) => ({ trimIn: c.trimIn, trimOut: c.trimOut, playbackRate: c.playbackRate }));
-    await runFfmpegConcat(clipPaths, probes, outputPath, trims);
+    const captions = clips.map((c) => c.caption);
+    await runFfmpegConcat(clipPaths, probes, outputPath, trims, captions, captionFilePaths);
 
     const outputBuffer = fs.readFileSync(outputPath);
     const s3FileName = `projects/${projectId}/trailer/merged_${id}.mp4`;
@@ -207,7 +267,7 @@ export async function concatClipsToSingleVideo(
 
     return { s3FileName, url };
   } finally {
-    for (const p of [...clipPaths, outputPath]) {
+    for (const p of [...clipPaths, outputPath, ...captionFilePaths.filter((p): p is string => p !== null)]) {
       try {
         if (fs.existsSync(p)) fs.unlinkSync(p);
       } catch {

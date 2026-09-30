@@ -22,7 +22,7 @@ export default function FrameCard({
   layout = "stacked",
 }: FrameCardProps) {
   const { t } = useLanguage();
-  const [isRemixOpen, setIsRemixOpen] = useState(false);
+  const [isRemixOpen, setIsRemixOpen] = useState(true);
   const isSplit = layout === "split";
 
   return (

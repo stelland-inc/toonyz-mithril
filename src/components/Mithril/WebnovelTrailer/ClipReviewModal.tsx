@@ -18,6 +18,8 @@ interface ClipReviewModalProps {
   /** Same "16:9" style value the stage uses; drives the tile shape. */
   aspectRatio: string;
   onClose: () => void;
+  /** Clicking a clip's tile closes the modal and jumps to that clip's card. */
+  onSelectFrame?: (frameId: string) => void;
 }
 
 function resolveImage(frame: WebnovelTrailerFrame, variant: ReviewVariant): string | null {
@@ -35,7 +37,7 @@ function clipSeconds(frame: WebnovelTrailerFrame): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_CLIP_SECONDS;
 }
 
-export default function ClipReviewModal({ frames, aspectRatio, onClose }: ClipReviewModalProps) {
+export default function ClipReviewModal({ frames, aspectRatio, onClose, onSelectFrame }: ClipReviewModalProps) {
   const { t } = useLanguage();
   const [variant, setVariant] = useState<ReviewVariant>('selected');
 
@@ -99,7 +101,10 @@ export default function ClipReviewModal({ frames, aspectRatio, onClose }: ClipRe
             return (
               <div
                 key={frame.id}
-                className="rounded-lg overflow-hidden border border-white/10"
+                role={onSelectFrame ? "button" : undefined}
+                tabIndex={onSelectFrame ? 0 : undefined}
+                onClick={onSelectFrame ? () => { onSelectFrame(frame.id); onClose(); } : undefined}
+                className={`rounded-lg overflow-hidden border border-white/10 ${onSelectFrame ? "cursor-pointer hover:border-white/30 transition-colors" : ""}`}
               >
                 <div className="relative bg-slate-900" style={{ aspectRatio: tileAspect }}>
                   {url ? (

@@ -2112,6 +2112,32 @@ class JobQueueService:
         docs = await query.get()
         return [JobDocument(**(doc.to_dict() or {})) for doc in docs]
 
+    async def get_adapted_scenes(
+        self, project_id: str, part_index: int | None = None
+    ) -> list[dict]:
+        """`adaptedScenes` for one stage-05 part, or [] when the doc is absent.
+
+        The counterpart to the writer above. It did not exist while the only reader was
+        `scripts/build_shotspec_eval_set.py`, which read the path inline; WP5's chaining
+        site needs the same read from production code, so it belongs on the service rather
+        than being duplicated into a handler.
+
+        `part_index=None` reads `part_0`, matching the writer's default.
+        """
+        ref = (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("storyAdaptation")
+            .document("data")
+            .collection("parts")
+            .document(f"part_{part_index if part_index is not None else 0}")
+        )
+        snapshot = await ref.get()
+        if not snapshot.exists:
+            return []
+        scenes = (snapshot.to_dict() or {}).get("adaptedScenes")
+        return scenes if isinstance(scenes, list) else []
+
     async def create_gpu_eval_job(
         self,
         request: GpuEvalJobSubmitRequest,

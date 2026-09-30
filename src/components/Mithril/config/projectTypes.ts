@@ -209,10 +209,14 @@ const VIDEO_TO_VIDEO_STAGES: StageDefinition[] = [
   { id: 2, key: 'restyle-review', labelKey: 'mithril_v2v_stage2', component: 'RestyleReview' },
 ];
 
-// Stage configuration for the IP → Video direct generator — a single stage,
-// no ingest/adaptation/storyboard: type a prompt, get a video.
+// Stage configuration for "IP → Video": no ID-converter/story-adaptation —
+// straight to character setup (PropDesigner, which already supports adding
+// characters manually with no source script, and already treats its image
+// generation as optional), then a video generator that can @-mention those
+// characters into the prompt.
 const IP_TO_VIDEO_STAGES: StageDefinition[] = [
-  { id: 1, key: 'ip-video-gen', labelKey: 'mithril_ip_stage1', component: 'IpVideoGenerator' },
+  { id: 1, key: 'character-setup', labelKey: 'mithril_ip_stage_characters', component: 'PropDesigner' },
+  { id: 2, key: 'ip-video-gen', labelKey: 'mithril_ip_stage1', component: 'IpVideoGenerator' },
 ];
 
 // Stage configurations for Webnovel Trailer pipeline
@@ -430,6 +434,7 @@ const STAGE_DESCRIPTION_KEYS: Record<string, string> = {
   mithril_v2v_stage1: 'mithril_v2v_stage1_desc',
   mithril_v2v_stage2: 'mithril_v2v_stage2_desc',
   mithril_ip_stage1: 'mithril_ip_stage1_desc',
+  mithril_ip_stage_characters: 'mithril_ip_stage_characters_desc',
 };
 
 /** i18n key for a stage's one-line description, or undefined when it has none. */

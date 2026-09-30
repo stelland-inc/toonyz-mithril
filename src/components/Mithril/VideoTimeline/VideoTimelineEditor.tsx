@@ -16,13 +16,15 @@ interface VideoTimelineEditorProps {
    *  parent (e.g. the Export button) can read what the user actually did here
    *  instead of re-deriving order from the database. */
   onClipsChange?: (clips: TimelineClip[]) => void;
+  /** Whether to show each clip's caption in the preview overlay. Default true. */
+  captionsEnabled?: boolean;
 }
 
 function sameClipOrder(a: TimelineClip[], b: TimelineClip[]) {
   return a.length === b.length && a.every((clip, i) => clip.id === b[i].id);
 }
 
-export default function VideoTimelineEditor({ initialClips, onClipsChange }: VideoTimelineEditorProps) {
+export default function VideoTimelineEditor({ initialClips, onClipsChange, captionsEnabled = true }: VideoTimelineEditorProps) {
   const { t } = useLanguage();
   const {
     state: committedClips,
@@ -50,6 +52,10 @@ export default function VideoTimelineEditor({ initialClips, onClipsChange }: Vid
   const [zoomLevel, setZoomLevel] = useState(1);
 
   const { totalDuration, offsets, getLocation, getGlobalTime } = useTimelinePlayback(clips);
+
+  const currentCaption = captionsEnabled
+    ? (clips[getLocation(playheadSec).clipIndex]?.caption ?? null)
+    : null;
 
   // If a trim edit shrinks the timeline past the current playhead, clamp and resync.
   useEffect(() => {
@@ -192,6 +198,7 @@ export default function VideoTimelineEditor({ initialClips, onClipsChange }: Vid
         onTimeUpdate={handleTimeUpdate}
         onTogglePlay={() => setIsPlaying((p) => !p)}
         onReachEnd={() => setIsPlaying(false)}
+        caption={currentCaption}
       />
 
       <div className="flex items-center justify-between">

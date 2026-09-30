@@ -14,7 +14,7 @@
 # running, which is what the always-on box wants anyway.
 #
 # What is being verified (measured on the box 2026-09-14): 2 GPUs of ~96GB and 48 vCPU, a
-# driver clearing the cu124 pin in requirements-gpu.txt, the NVIDIA Container Toolkit,
+# driver clearing the cu128 pin in requirements-gpu.txt, the NVIDIA Container Toolkit,
 # HF reachable for #875's model pulls, and exactly one physical GPU per worker
 # container -- the device_ids-vs-CUDA_VISIBLE_DEVICES bug fixed in 7df2737e, which a
 # single-card laptop run cannot catch.
@@ -27,10 +27,13 @@ RUN_COMPOSE=0
 
 # Expectations. Override from the environment if the hardware turns out different:
 #   EXPECT_GPUS=2 bash scripts/check_gpu_box.sh
-EXPECT_GPUS="${EXPECT_GPUS:-2}"   # measured on the real g7e.12xlarge, 2026-09-14
+EXPECT_GPUS="${EXPECT_GPUS:-2}"   # 2x RTX PRO 6000 Blackwell (sm_120, 97887 MiB each) on
+                                  # the g7e.12xlarge, measured 2026-09-14, reconfirmed
+                                  # 2026-09-28. Count on the HOST: a correctly pinned
+                                  # container always reports 1, which is not the box.
 EXPECT_VRAM_MIB="${EXPECT_VRAM_MIB:-90000}"   # ~96GB cards, minus reserved memory
 EXPECT_VCPU="${EXPECT_VCPU:-48}"
-MIN_DRIVER="${MIN_DRIVER:-550}"               # cu124 wheels need >= 550
+MIN_DRIVER="${MIN_DRIVER:-570}"               # cu128 wheels (and Blackwell) need >= 570
 MIN_DOCKER_DISK_GB="${MIN_DOCKER_DISK_GB:-300}"
 EXPECT_REGION="${EXPECT_REGION:-us-east-2}"
 
@@ -64,7 +67,7 @@ else
     if [ "$gpu_count" -eq "$EXPECT_GPUS" ]; then
       pass "$gpu_count GPUs visible (expected $EXPECT_GPUS)"
     else
-      fail "$gpu_count GPUs visible, expected $EXPECT_GPUS -- docker-compose.gpu.device.yml pins device_ids 0..1 and must be reassigned"
+      fail "$gpu_count GPUs visible, expected $EXPECT_GPUS -- check GPU_DEVICE_VLM / GPU_DEVICE_LIGHT in docker-compose.gpu.device.yml name devices that exist"
     fi
 
     min_vram=$(echo "$gpu_csv" | awk -F', *' '{print $3}' | sort -n | head -1)
@@ -77,9 +80,9 @@ else
     driver=$(echo "$gpu_csv" | awk -F', *' '{print $4}' | head -1)
     driver_major=${driver%%.*}
     if [ "${driver_major:-0}" -ge "$MIN_DRIVER" ]; then
-      pass "driver $driver clears the cu124 minimum ($MIN_DRIVER)"
+      pass "driver $driver clears the cu128 minimum ($MIN_DRIVER)"
     else
-      fail "driver $driver is below $MIN_DRIVER -- requirements-gpu.txt pins torch==2.6.0+cu124, so the image builds green and then dies at 'import torch' on this box"
+      fail "driver $driver is below $MIN_DRIVER -- requirements-gpu.txt pins torch==2.8.0+cu128, so the image builds green and then dies at 'import torch' on this box"
     fi
   fi
 fi
@@ -237,11 +240,16 @@ else
     pass "compose up succeeded"
     docker compose $COMPOSE_FILES ps --format '        {{.Service}}  {{.Status}}'
 
-    # Each worker must see EXACTLY ONE GPU, and a different physical card per
-    # service. device_ids mounts one card and renumbers it to in-container index 0,
-    # so a worker reporting more than 1 means the device overlay did not apply and
-    # both will pile onto GPU 0. Identity is checked by UUID, not index -- the index is
-    # always 0 by construction when the pin works.
+    # Each worker must see EXACTLY ONE GPU. device_ids mounts one card and renumbers it
+    # to in-container index 0, so a worker reporting more than 1 means the device overlay
+    # did not apply. Identity is checked by UUID, not index -- the index is always 0 by
+    # construction when the pin works.
+    #
+    # Whether two services may SHARE a card depends on the host. With EXPECT_GPUS=1 they
+    # must (see docker-compose.gpu.device.yml: both default to device 0, which is safe
+    # because ~64 GiB of VLM plus ~150 MiB of CCIP fits in 95 GiB, and the two workers
+    # exist to stop head-of-line blocking, not to divide VRAM). With more than one GPU,
+    # sharing means the pin silently collapsed and is still a failure.
     probe='import torch, subprocess
 n = torch.cuda.device_count()
 uuid = subprocess.run(["nvidia-smi", "--query-gpu=uuid", "--format=csv,noheader"],
@@ -260,7 +268,11 @@ print("%d|%s|%s" % (n, ",".join(uuid), name))'
       case "$count" in
         1)
           if [ -n "$uuid" ] && echo "$seen_uuids" | grep -qF "$uuid"; then
-            fail "$svc shares a physical GPU with an earlier service ($uuid)"
+            if [ "$EXPECT_GPUS" -le 1 ]; then
+              pass "$svc -> 1 GPU, $name (shared with an earlier service, expected on a one-GPU box)"
+            else
+              fail "$svc shares a physical GPU with an earlier service ($uuid)"
+            fi
           else
             pass "$svc -> 1 GPU, $name"
             info "$uuid"

@@ -95,6 +95,12 @@ const SOURCE_TYPE_OPTIONS = [
     descriptionKey: "project_type_text_to_video_desc",
     projectType: "text-to-video",
     icon: BookText,
+    // Interim placeholder (Notion #6): a real webnovel-page/webtoon-panel/manga-panel
+    // sample per card was requested but doesn't exist in the repo yet — using an
+    // existing novel-cover sample here as a stand-in until a proper asset lands.
+    // Only "novel" gets one; webtoon/manga/ip keep the plain icon rather than show
+    // a misleading substitute image.
+    thumbnail: "/samples/thumbnails/주인공들이 동물센터로 쳐들어왔다.jpg",
   },
   {
     value: "webtoon",
@@ -650,6 +656,7 @@ function QuickstartChatBoxContent() {
             <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
               {SOURCE_TYPE_OPTIONS.map((opt) => {
                 const Icon = opt.icon;
+                const thumbnail = "thumbnail" in opt ? opt.thumbnail : undefined;
                 return (
                   <button
                     key={opt.value}
@@ -660,9 +667,16 @@ function QuickstartChatBoxContent() {
                     }}
                     className="group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.08] transition-all duration-200 p-5 flex flex-col gap-3"
                   >
-                    <span className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#619CD1]/15 text-[#619CD1]">
-                      <Icon size={18} />
-                    </span>
+                    {thumbnail ? (
+                      <span className="w-9 h-9 rounded-lg overflow-hidden">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={thumbnail} alt="" className="w-full h-full object-cover" />
+                      </span>
+                    ) : (
+                      <span className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#619CD1]/15 text-[#619CD1]">
+                        <Icon size={18} />
+                      </span>
+                    )}
                     <span>
                       <span className="block text-[15px] font-semibold text-white mb-1">{t(opt.labelKey)}</span>
                       <span className="block text-[12.5px] text-white/50 leading-[1.4]">{t(opt.descriptionKey)}</span>

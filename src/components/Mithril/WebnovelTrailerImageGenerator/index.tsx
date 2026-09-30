@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { v4 as uuidv4 } from "uuid";
-import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles, LayoutGrid, List as ListIcon, Kanban, ArrowLeft, Check, X } from "lucide-react";
+import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles, LayoutGrid, List as ListIcon, Kanban, ArrowLeft, X } from "lucide-react";
 import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
 import { useMithril } from "../MithrilContext";
 import { StageSidebarPortal } from "../StageSidebarContext";
@@ -32,7 +32,6 @@ import {
 import {
   resolvePredecessorTerminalFrame,
   resolvePredecessorFinalClip,
-  clearPredecessorTerminalFrameCache,
 } from "../services/firestore/episodeContinuity";
 import { getScenes, getClips } from "../services/firestore/storyboard";
 import { useProject } from "@/contexts/ProjectContext";
@@ -46,7 +45,6 @@ import {
 } from "../services/s3/images";
 import FrameCard from "./FrameCard";
 import ImageModal from "./ImageModal";
-import { parseCsvData, parseCellReference, colLetterToIndex } from "@/utils/csvHelper";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
@@ -108,14 +106,10 @@ export default function ImageGenerator() {
   const [backgroundAssets, setBackgroundAssets] = useState<BackgroundAssetRef[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
-  const [isBatchRunning, setIsBatchRunning] = useState(false);
-  const [batchProgress, setBatchProgress] = useState<{ current: number; total: number } | null>(null);
-  const [batchRange, setBatchRange] = useState("");
+  const [isBatchRunning] = useState(false);
   const [bulkBackgroundId, setBulkBackgroundId] = useState("");
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Track which frame IDs are finalized (selected by the user)
-  const [finalizedImages, setFinalizedImages] = useState<Set<string>>(new Set());
   const [isThumbnailDialogOpen, setIsThumbnailDialogOpen] = useState(false);
 
   // ESC to close thumbnail dialog + lock body scroll while open
@@ -132,34 +126,16 @@ export default function ImageGenerator() {
     };
   }, [isThumbnailDialogOpen]);
 
-  const toggleFinalizedImage = useCallback((frameId: string) => {
-    setFinalizedImages((prev) => {
-      const next = new Set(prev);
-      if (next.has(frameId)) next.delete(frameId);
-      else next.add(frameId);
-      return next;
-    });
-  }, []);
-
-  // CSV Import state
-  const [isCsvPanelOpen, setIsCsvPanelOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"grid" | "list" | "kanban">("grid");
   // Grid mode: clicking a thumbnail opens a focused single-cut editor with a
   // scrollable cut navigator on the left, instead of editing inline in the grid.
   const [detailFrameId, setDetailFrameId] = useState<string | null>(null);
-  const [parsedCsvData, setParsedCsvData] = useState<Record<string, string>[] | null>(null);
-  const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
-  const [csvPromptStart, setCsvPromptStart] = useState("H2");
-  const [csvPromptEnd, setCsvPromptEnd] = useState("H50");
-  const [csvEndFrameCol, setCsvEndFrameCol] = useState("I");
-  const [csvBgIdCol, setCsvBgIdCol] = useState("E");
 
   // Local uploaded assets state
   const [localAssets, setLocalAssets] = useState<LocalAssetRef[]>([]);
 
   // Refs for stable references in async operations
   const framesRef = useRef<ImageGenFrame[]>([]);
-  const isBatchRunningRef = useRef(false);
   const isMountedRef = useRef(true);
 
   // Keep refs in sync
@@ -167,16 +143,11 @@ export default function ImageGenerator() {
     framesRef.current = frames;
   }, [frames]);
 
-  useEffect(() => {
-    isBatchRunningRef.current = isBatchRunning;
-  }, [isBatchRunning]);
-
   // Cleanup on unmount
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      isBatchRunningRef.current = false;
     };
   }, []);
 
@@ -1120,81 +1091,6 @@ export default function ImageGenerator() {
     [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, currentProject, toast, setStageResult, trackImageGeneration, isClockedIn, t]
   );
 
-  // Parse batch range string
-  const parseRangeString = (rangeStr: string): [number, number][] => {
-    if (!rangeStr.trim()) return [];
-    return rangeStr
-      .split(",")
-      .map((part) => {
-        const bits = part.trim().split("-");
-        if (bits.length === 2) {
-          return [parseInt(bits[0], 10), parseInt(bits[1], 10)] as [number, number];
-        }
-        const val = parseInt(bits[0], 10);
-        return [val, val] as [number, number];
-      })
-      .filter((r) => !isNaN(r[0]));
-  };
-
-  // Check if frame number is in ranges
-  const isFrameInRanges = (frameNumber: string, ranges: [number, number][]): boolean => {
-    if (ranges.length === 0) return true;
-    const numPart = parseInt(frameNumber.replace(/\D/g, ""), 10);
-    return ranges.some(([start, end]) => numPart >= start && numPart <= end);
-  };
-
-  // Batch generate frames
-  const handleBatchGenerate = useCallback(async () => {
-    const ranges = parseRangeString(batchRange);
-    const framesToProcess = frames.filter(
-      (f) => !f.imageUrl && isFrameInRanges(f.frameNumber, ranges)
-    );
-
-    if (framesToProcess.length === 0) {
-      toast({
-        title: t("imagegen_toast_no_frames_to_process"),
-        description: t("imagegen_toast_no_frames_to_process_desc"),
-        variant: "default",
-      });
-      return;
-    }
-
-    // Fresh continuity anchor lookup per batch run (memoized across frames within it).
-    clearPredecessorTerminalFrameCache();
-
-    isBatchRunningRef.current = true;
-    setIsBatchRunning(true);
-    setBatchProgress({ current: 0, total: framesToProcess.length });
-
-    for (let i = 0; i < framesToProcess.length; i++) {
-      if (!isBatchRunningRef.current || !isMountedRef.current) break;
-
-      setBatchProgress({ current: i + 1, total: framesToProcess.length });
-      await generateFrame(framesToProcess[i].id);
-
-      // Rate limiting delay
-      if (i < framesToProcess.length - 1) {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-    }
-
-    setIsBatchRunning(false);
-    setBatchProgress(null);
-
-    toast({
-      title: t("imagegen_toast_batch_complete"),
-      description: `${t("imagegen_toast_generated_prefix")}${framesToProcess.length}${t("imagegen_toast_generated_suffix")}`,
-      variant: "default",
-    });
-  }, [frames, batchRange, customApiKey, generateFrame, toast, t]);
-
-  // Stop batch generation
-  const handleStopBatch = useCallback(() => {
-    isBatchRunningRef.current = false;
-    setIsBatchRunning(false);
-    setBatchProgress(null);
-  }, []);
-
   // Save settings to Firestore
   const handleSaveSettings = useCallback(async () => {
     if (!currentProjectId) return;
@@ -1466,159 +1362,6 @@ export default function ImageGenerator() {
     });
   }, [bulkBackgroundId, toast, t]);
 
-  // Handle CSV file upload
-  const handleCsvFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      try {
-        const { headers, data } = parseCsvData(evt.target?.result as string);
-        setCsvHeaders(headers);
-        setParsedCsvData(data);
-        toast({
-          title: t("imagegen_toast_csv_loaded"),
-          description: `${t("imagegen_toast_csv_found_prefix")}${data.length}${t("imagegen_toast_csv_found_mid")}${headers.length}${t("imagegen_toast_csv_found_suffix")}`,
-          variant: "default",
-        });
-      } catch (err: any) {
-        toast({
-          title: t("imagegen_toast_csv_parse_error"),
-          description: err.message || t("imagegen_toast_csv_parse_error_desc"),
-          variant: "destructive",
-        });
-      }
-    };
-    reader.readAsText(file);
-    // Reset input so same file can be re-uploaded
-    if (e.target) e.target.value = "";
-  }, [toast, t]);
-
-  // Load storyboard frames from CSV
-  const handleLoadCsvStoryboard = useCallback(() => {
-    if (!parsedCsvData || !csvPromptStart.trim()) {
-      toast({
-        title: t("imagegen_toast_missing_data"),
-        description: t("imagegen_toast_missing_data_desc"),
-        variant: "destructive",
-      });
-      return;
-    }
-
-    const start = parseCellReference(csvPromptStart);
-    if (!start) {
-      toast({
-        title: t("imagegen_toast_invalid_cell"),
-        description: t("imagegen_toast_invalid_cell_desc"),
-        variant: "destructive",
-      });
-      return;
-    }
-
-    const end = csvPromptEnd.trim() ? parseCellReference(csvPromptEnd) : null;
-
-    const mainColIdx = start.colIndex;
-    const endColIdx = csvEndFrameCol.trim() ? colLetterToIndex(csvEndFrameCol.trim().toUpperCase()) : -1;
-    const bgColIdx = csvBgIdCol.trim() ? colLetterToIndex(csvBgIdCol.trim().toUpperCase()) : -1;
-
-    // Calculate row range (CSV data is 0-indexed, but cell refs are 1-indexed with header at row 1)
-    const startRowIndex = start.row - 2; // -2 because row 1 is header, and array is 0-indexed
-    const endRowIndex = end ? end.row - 2 : parsedCsvData.length - 1;
-    const rows = parsedCsvData.slice(Math.max(0, startRowIndex), endRowIndex + 1);
-
-    const mainHeader = csvHeaders[mainColIdx];
-    const endHeader = endColIdx !== -1 && csvHeaders[endColIdx] ? csvHeaders[endColIdx] : null;
-    const bgHeader = bgColIdx !== -1 && csvHeaders[bgColIdx] ? csvHeaders[bgColIdx] : null;
-
-    if (!mainHeader) {
-      toast({
-        title: t("imagegen_toast_invalid_column"),
-        description: t("imagegen_toast_invalid_column_desc"),
-        variant: "destructive",
-      });
-      return;
-    }
-
-    const newFrames: ImageGenFrame[] = [];
-    let seq = 1;
-
-    rows.forEach((row, index) => {
-      const spreadsheetRow = startRowIndex + index + 2; // Convert back to spreadsheet row number
-      const frameNumBase = String(spreadsheetRow - 1).padStart(3, "0");
-
-      const startPrompt = row[mainHeader]?.trim() || "";
-      const endPrompt = endHeader ? row[endHeader]?.trim() || "" : "";
-      const bgId = bgHeader ? row[bgHeader]?.trim() || "" : "";
-
-      const baseFrame = {
-        sceneIndex: 0,
-        clipIndex: index,
-        backgroundId: bgId,
-        refFrame: "",
-        imageUrl: null,
-        imageBase64: null,
-        status: "pending" as const,
-        isLoading: false,
-        remixPrompt: "",
-        remixImageUrl: null,
-        remixImageBase64: null,
-        hasDrawingEdits: false,
-        editedImageUrl: null,
-      };
-
-      // If both start and end prompts exist, create A/B frames
-      if (startPrompt && endPrompt) {
-        newFrames.push({
-          ...baseFrame,
-          id: uuidv4(),
-          prompt: startPrompt,
-          frameLabel: `${seq}A`,
-          frameNumber: `${frameNumBase}A`,
-          shotGroup: seq,
-        });
-        newFrames.push({
-          ...baseFrame,
-          id: uuidv4(),
-          prompt: endPrompt,
-          frameLabel: `${seq}B`,
-          frameNumber: `${frameNumBase}B`,
-          shotGroup: seq,
-        });
-        seq++;
-      } else if (startPrompt || endPrompt) {
-        // Single frame
-        newFrames.push({
-          ...baseFrame,
-          id: uuidv4(),
-          prompt: startPrompt || endPrompt,
-          frameLabel: `${seq}`,
-          frameNumber: frameNumBase,
-          shotGroup: seq,
-        });
-        seq++;
-      }
-    });
-
-    if (newFrames.length === 0) {
-      toast({
-        title: t("imagegen_toast_no_frames_created"),
-        description: t("imagegen_toast_no_frames_created_desc"),
-        variant: "destructive",
-      });
-      return;
-    }
-
-    setFrames(newFrames);
-    setIsCsvPanelOpen(false);
-    setError(null);
-
-    toast({
-      title: t("imagegen_toast_storyboard_loaded"),
-      description: `${t("imagegen_toast_created_prefix")}${newFrames.length}${t("imagegen_toast_created_suffix")}`,
-      variant: "default",
-    });
-  }, [parsedCsvData, csvHeaders, csvPromptStart, csvPromptEnd, csvEndFrameCol, csvBgIdCol, toast, t]);
 
   // Handle asset file upload (characters or backgrounds)
   const handleAssetUpload = useCallback(
@@ -1839,18 +1582,7 @@ export default function ImageGenerator() {
   }
 
   const renderFrame = (frame: ImageGenFrame, cutNumber?: number) => (
-    <div
-      key={frame.id}
-      className={`relative rounded-xl overflow-hidden transition-shadow ${finalizedImages.has(frame.id) ? 'ring-2 ring-green-500' : ''}`}
-      onClick={(e: any) => {
-        const target = e.target as HTMLElement;
-        if (target.closest('button') || target.closest('input') || target.closest('textarea') || target.closest('a')) {
-          return;
-        }
-        toggleFinalizedImage(frame.id);
-      }}
-      title={finalizedImages.has(frame.id) ? t('imagegen_unfinalize') : t('imagegen_finalize')}
-    >
+    <div key={frame.id} className="relative rounded-xl overflow-hidden">
       {cutNumber !== undefined && (
         <span className="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-semibold text-slate-300 pointer-events-none">
           {t("imagegen_cut")} {cutNumber}
@@ -1872,9 +1604,6 @@ export default function ImageGenerator() {
         characterAssets={characterAssets}
         layout={viewMode === "list" ? "split" : "stacked"}
       />
-      {finalizedImages.has(frame.id) && (
-        <div className="absolute inset-0 bg-green-500/10 pointer-events-none" />
-      )}
     </div>
   );
 
@@ -1885,9 +1614,7 @@ export default function ImageGenerator() {
       key={frame.id}
       type="button"
       onClick={() => setDetailFrameId(frame.id)}
-      className={`relative rounded-xl overflow-hidden border text-left transition-colors ${
-        finalizedImages.has(frame.id) ? 'ring-2 ring-green-500 border-transparent' : 'border-white/10 hover:border-white/25'
-      }`}
+      className="relative rounded-xl overflow-hidden border text-left transition-colors border-white/10 hover:border-white/25"
     >
       <div className="aspect-video bg-black/30 flex items-center justify-center">
         {frame.isLoading ? (
@@ -1905,16 +1632,8 @@ export default function ImageGenerator() {
       <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-semibold text-slate-300 pointer-events-none">
         {t("imagegen_cut")} {cutNumber}
       </span>
-      <span
-        role="button"
-        onClick={(e) => { e.stopPropagation(); toggleFinalizedImage(frame.id); }}
-        title={finalizedImages.has(frame.id) ? t('imagegen_unfinalize') : t('imagegen_finalize')}
-        className={`absolute top-2 right-2 w-5 h-5 rounded-full flex items-center justify-center transition-colors ${
-          finalizedImages.has(frame.id) ? 'bg-green-500 text-white' : 'bg-black/70 text-slate-400 hover:text-white'
-        }`}
-      >
-        <Check className="w-3 h-3" />
-      </span>
+      {/* "클락 인"(finalize) indicator hidden (#5 backlog) — toggleFinalizedImage
+          state is untouched, just not surfaced as a control here. */}
     </button>
   );
 
@@ -1959,107 +1678,9 @@ export default function ImageGenerator() {
           </div>
         </div>
 
-        {/* CSV Import Panel */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-emerald-500/30">
-          <button
-            onClick={() => setIsCsvPanelOpen(!isCsvPanelOpen)}
-            className="w-full flex justify-between items-center text-[10px] font-bold text-emerald-400 uppercase"
-          >
-            <span>{t("imagegen_csv_import")}</span>
-            <ChevronDown
-              className={`w-4 h-4 transition-transform ${isCsvPanelOpen ? "rotate-180" : ""}`}
-            />
-          </button>
-
-          {isCsvPanelOpen && (
-            <div className="mt-4 space-y-3">
-              {/* File Upload */}
-              <div>
-                <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                  {t("imagegen_csv_upload")}
-                </label>
-                <input
-                  type="file"
-                  accept=".csv"
-                  onChange={handleCsvFileUpload}
-                  className="w-full text-[10px] text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-[10px] file:font-bold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500"
-                />
-                {parsedCsvData && (
-                  <p className="text-[9px] text-emerald-400 mt-1">
-                    {t("imagegen_csv_loaded_prefix")}{parsedCsvData.length}{t("imagegen_csv_rows_suffix")}, {csvHeaders.length}{t("imagegen_csv_columns_suffix")}
-                  </p>
-                )}
-              </div>
-
-              {/* Column Mapping */}
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    {t("imagegen_csv_start_cell")}
-                  </label>
-                  <input
-                    type="text"
-                    value={csvPromptStart}
-                    onChange={(e) => setCsvPromptStart(e.target.value)}
-                    placeholder="H2"
-                    className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    {t("imagegen_csv_end_cell")}
-                  </label>
-                  <input
-                    type="text"
-                    value={csvPromptEnd}
-                    onChange={(e) => setCsvPromptEnd(e.target.value)}
-                    placeholder="H50"
-                    className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    {t("imagegen_csv_end_frame_col")}
-                  </label>
-                  <input
-                    type="text"
-                    value={csvEndFrameCol}
-                    onChange={(e) => setCsvEndFrameCol(e.target.value)}
-                    placeholder="I"
-                    className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    {t("imagegen_csv_bg_id_col")}
-                  </label>
-                  <input
-                    type="text"
-                    value={csvBgIdCol}
-                    onChange={(e) => setCsvBgIdCol(e.target.value)}
-                    placeholder="E"
-                    className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
-                  />
-                </div>
-              </div>
-
-              {/* Load Button */}
-              <button
-                onClick={handleLoadCsvStoryboard}
-                disabled={!parsedCsvData}
-                className="w-full py-2 bg-emerald-600 text-white text-[10px] font-bold rounded-lg hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {t("imagegen_csv_load_storyboard")}
-              </button>
-
-              {/* Help Text */}
-              <p className="text-[9px] text-slate-500 italic">
-                {t("imagegen_csv_help")}
-                {t("imagegen_csv_help_frames")}
-              </p>
-            </div>
-          )}
-        </div>
+        {/* CSV Import Panel removed (#5 backlog) — imagegen_batch_start and this
+            CSV storyboard importer both went unused once character-setup no
+            longer force-generates the whole set on entry. */}
 
         {/* Character & Prop Assets */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-yellow-500/30">
@@ -2342,51 +1963,8 @@ export default function ImageGenerator() {
           )}
         </div>
 
-        {/* Batch Controls */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30 space-y-3">
-          <label className="text-[10px] font-bold text-cyan-400 uppercase block">
-            {t("imagegen_batch_range")}
-          </label>
-          <input
-            type="text"
-            value={batchRange}
-            onChange={(e) => setBatchRange(e.target.value)}
-            placeholder={t("imagegen_batch_range_placeholder")}
-            className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded-lg text-[11px] text-cyan-100 outline-none placeholder-slate-500 focus:border-cyan-500"
-          />
-          <button
-            onClick={handleBatchGenerate}
-            disabled={isBatchRunning}
-            className="w-full py-3 bg-cyan-600 text-white font-black rounded-xl hover:bg-cyan-500 shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isBatchRunning ? (
-              <span className="flex items-center justify-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                {t("imagegen_generating")} ({batchProgress?.current}/{batchProgress?.total})
-              </span>
-            ) : (
-              t("imagegen_batch_start")
-            )}
-          </button>
-          {isBatchRunning && (
-            <button
-              onClick={handleStopBatch}
-              className="w-full py-1.5 text-[10px] text-rose-400 hover:text-rose-300 transition-colors"
-            >
-              {t("imagegen_stop_batch")}
-            </button>
-          )}
-        </div>
-
-        {/* Progress Bar */}
-        {batchProgress && (
-          <div className="w-full bg-slate-700 rounded-full h-2 overflow-hidden">
-            <div
-              className="bg-cyan-500 h-2 transition-all duration-300"
-              style={{ width: `${(batchProgress.current / batchProgress.total) * 100}%` }}
-            />
-          </div>
-        )}
+        {/* Batch Controls + Progress Bar removed (#5 backlog) — 배치 스타트 deleted;
+            each frame generates individually from its own card now. */}
 
         {/* Save Action */}
         <button
@@ -2625,7 +2203,7 @@ export default function ImageGenerator() {
           onClick={() => setIsThumbnailDialogOpen(false)}
         >
           <div
-            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto relative"
+            className="w-full max-w-5xl max-h-[90vh] overflow-y-auto relative"
             onClick={(e) => e.stopPropagation()}
           >
             <button
