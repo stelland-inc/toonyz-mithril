@@ -5,13 +5,19 @@ answered and whether that matched the clip's intent, and refuses to decide what 
 This module makes that decision, in one place, so the threshold is greppable rather than
 buried in a handler.
 
-WARN-ONLY, BY CONSTRUCTION
---------------------------
+NEVER FAILS A CLIP, BY CONSTRUCTION
+-----------------------------------
 #870 gives no evaluator blocking authority until its false-positive rate is measured on
 real hardware, and nothing here has been measured. So the strongest verdict this returns
-is "warn". `fail` is not in the vocabulary — not as a disabled branch, not behind a flag.
+is "needs_human_review". `fail` is not in the vocabulary — not as a disabled branch, not
+behind a flag.
 When the FP rate exists and someone decides this gate can block, that is a deliberate edit
 here with a number attached, not a config flip that was always one boolean away.
+
+"needs_human_review", not a private "warn", because that is the value the rest of the
+harness keys on (#892): `judge_rollup._FLAGGED` and the QA Review Queue's
+`FLAGGED_VERDICTS` both select `fail` / `needs_human_review`. A "warn" was neither, so every
+disagreement was invisible to PD and #870's false-positive rate could never be computed.
 
 WHAT COUNTS AS A DISAGREEMENT
 -----------------------------
@@ -39,16 +45,23 @@ from dataclasses import dataclass
 
 from app.core.shot_intent import FieldComparison
 
-# One hard disagreement is enough to warn. Not a tuned number and not presented as one:
+# One hard disagreement is enough to flag. Not a tuned number and not presented as one:
 # with two or three scorable fields per clip there is no meaningful threshold to tune, and
 # a "2 of 3 fields" rule would mostly encode how many fields happen to be labelled. When
 # #870 measures the FP rate, THIS is the line to revisit — with data.
-MIN_DISAGREEMENTS_TO_WARN = 1
+MIN_DISAGREEMENTS_TO_FLAG = 1
+
+
+def _intent_text(c: FieldComparison) -> str:
+    """The intent as a reader should see it: a two-stage span as "opening → closing"."""
+    if c.expected_closing:
+        return f"{c.expected} → {c.expected_closing}"
+    return str(c.expected)
 
 
 @dataclass
 class IntentVerdict:
-    verdict: str          # "warn" | "pass" | "not_applicable"
+    verdict: str          # "needs_human_review" | "pass" | "not_applicable"
     reason: str
     scored: int
     disagreements: list[FieldComparison]
@@ -68,13 +81,19 @@ class IntentVerdict:
                     {
                         "field": c.field,
                         "expected": c.expected,
+                        "expected_closing": c.expected_closing,
                         "predicted": c.predicted,
                         "raw": c.raw[:200],
                     }
                     for c in self.disagreements
                 ],
                 "near_misses": [
-                    {"field": c.field, "expected": c.expected, "predicted": c.predicted}
+                    {
+                        "field": c.field,
+                        "expected": c.expected,
+                        "expected_closing": c.expected_closing,
+                        "predicted": c.predicted,
+                    }
                     for c in self.near_misses
                 ],
                 "unparseable": [
@@ -108,13 +127,13 @@ def build_verdict(comparisons: list[FieldComparison]) -> IntentVerdict:
             unlabelled=unlabelled,
         )
 
-    if len(disagreements) >= MIN_DISAGREEMENTS_TO_WARN:
+    if len(disagreements) >= MIN_DISAGREEMENTS_TO_FLAG:
         named = ", ".join(
-            f"{c.field}: intent {c.expected}, render reads {c.predicted}"
+            f"{c.field}: intent {_intent_text(c)}, render reads {c.predicted}"
             for c in disagreements
         )
         return IntentVerdict(
-            verdict="warn",
+            verdict="needs_human_review",
             reason=f"{len(disagreements)} of {len(scorable)} scored field(s) disagree — {named}",
             scored=len(scorable),
             disagreements=disagreements,

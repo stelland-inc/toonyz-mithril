@@ -29,6 +29,7 @@ import type {
   Gate7JudgeDetails,
   Gate10JudgeDetails,
   HumanReviewDecision,
+  IntentJudgeDetails,
   HumanReviewDoc,
   RegeneratePreviewResult,
 } from "@/components/Mithril/services/firestore/types";
@@ -59,6 +60,80 @@ function isGate7Details(gate: string, details: unknown): details is Gate7JudgeDe
 
 function isGate10Details(gate: string, details: unknown): details is Gate10JudgeDetails {
   return gate === "gate10_webnovel_trailer_camera" && !!details;
+}
+
+function isIntentDetails(gate: string, details: unknown): details is IntentJudgeDetails {
+  return gate === "intent" && !!details;
+}
+
+// Gates whose evidence is the rendered clip itself: the reviewer has to watch it to judge
+// the verdict, so the video is shown and Release waits for an interaction with it.
+const VIDEO_GATES = new Set(["gate10_webnovel_trailer_camera", "intent"]);
+
+const INTENT_FIELD_LABELS: Record<string, string> = {
+  shot_type: "Shot size",
+  camera_movement: "Camera movement",
+  character_count: "People on screen",
+};
+
+/**
+ * GPU `intent` evaluator: what the storyboard asked for vs what the VLM read off the
+ * render, per field. Near misses (one rung on the shot-size ladder) are shown but were
+ * not counted as disagreements — see `intent_verdict.py`.
+ */
+function IntentComparison({ details }: { details: IntentJudgeDetails }) {
+  const rows = [
+    ...(details.disagreements ?? []).map((d) => ({ ...d, kind: "disagree" as const })),
+    ...(details.near_misses ?? []).map((d) => ({ ...d, kind: "near" as const })),
+  ];
+  return (
+    <div className="space-y-2">
+      <Label className="text-xs uppercase text-gray-500">
+        Storyboard vs render ({details.scored_fields} field(s) scored)
+      </Label>
+      {rows.length > 0 ? (
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs text-gray-500">
+              <th className="py-1 pr-3 font-medium">Field</th>
+              <th className="py-1 pr-3 font-medium">Storyboard asked for</th>
+              <th className="py-1 pr-3 font-medium">Model saw</th>
+              <th className="py-1 font-medium" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={`${r.kind}-${r.field}`} className="border-t border-gray-200 dark:border-gray-800">
+                <td className="py-1 pr-3">{INTENT_FIELD_LABELS[r.field] ?? r.field}</td>
+                <td className="py-1 pr-3 font-mono text-xs">
+                  {String(r.expected ?? "—")}
+                  {r.expected_closing ? ` → ${r.expected_closing}` : ""}
+                </td>
+                <td className="py-1 pr-3 font-mono text-xs">{String(r.predicted ?? "—")}</td>
+                <td className="py-1">
+                  <Badge variant={r.kind === "disagree" ? "destructive" : "secondary"}>
+                    {r.kind === "disagree" ? "disagrees" : "near miss"}
+                  </Badge>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="text-sm text-gray-500">No per-field disagreement recorded.</p>
+      )}
+      {(details.unlabelled_fields?.length ?? 0) > 0 && (
+        <p className="text-xs text-gray-500">
+          Not scored (nothing checkable in the storyboard): {details.unlabelled_fields.join(", ")}
+        </p>
+      )}
+      {(details.unparseable?.length ?? 0) > 0 && (
+        <p className="text-xs text-gray-500">
+          Not scored (model answer unreadable): {details.unparseable.map((u) => u.field).join(", ")}
+        </p>
+      )}
+    </div>
+  );
 }
 
 /** Gate 7 result panel: original vs regenerated prop sheet, side by side. */
@@ -254,6 +329,7 @@ export function QaReviewItemDetail({ verdict, job, onClose }: QaReviewItemDetail
   }
 
   const isGate10 = verdict.gate === "gate10_webnovel_trailer_camera";
+  const isVideoGate = VIDEO_GATES.has(verdict.gate);
   const videoUrl = job?.video_url;
 
   async function handleDecision(decision: HumanReviewDecision) {
@@ -304,9 +380,11 @@ export function QaReviewItemDetail({ verdict, job, onClose }: QaReviewItemDetail
           <p className="text-sm mt-1 whitespace-pre-wrap">{verdict.reason ?? "No reason recorded."}</p>
         </div>
 
-        {isGate10 && (
+        {isVideoGate && (
           <div>
-            <Label className="text-xs uppercase text-gray-500">Trailer video</Label>
+            <Label className="text-xs uppercase text-gray-500">
+              {isGate10 ? "Trailer video" : "Rendered clip"}
+            </Label>
             {videoUrl ? (
               <video
                 src={videoUrl}
@@ -340,6 +418,10 @@ export function QaReviewItemDetail({ verdict, job, onClose }: QaReviewItemDetail
               <p>{verdict.details.requested_duration ?? "—"}s</p>
             </div>
           </div>
+        )}
+
+        {isIntentDetails(verdict.gate, verdict.details) && (
+          <IntentComparison details={verdict.details} />
         )}
 
         {isGate4Details(verdict.gate, verdict.details) && (
@@ -407,7 +489,8 @@ export function QaReviewItemDetail({ verdict, job, onClose }: QaReviewItemDetail
         {verdict.details &&
           !isGate4Details(verdict.gate, verdict.details) &&
           !isGate7Details(verdict.gate, verdict.details) &&
-          !isGate10Details(verdict.gate, verdict.details) && (
+          !isGate10Details(verdict.gate, verdict.details) &&
+          !isIntentDetails(verdict.gate, verdict.details) && (
             <pre className="text-xs bg-gray-50 dark:bg-black/30 rounded-md p-3 overflow-auto max-h-64">
               {JSON.stringify(verdict.details, null, 2)}
             </pre>
@@ -435,14 +518,14 @@ export function QaReviewItemDetail({ verdict, job, onClose }: QaReviewItemDetail
           </div>
         )}
 
-        {!hasInteracted && !isGate10 && (
+        {!hasInteracted && !isVideoGate && (
           <p className="text-xs text-gray-500 flex items-center gap-1">
             <Eye className="w-3 h-3" /> Review the reason/details above (or add a note) before releasing.
           </p>
         )}
-        {!hasInteracted && isGate10 && (
+        {!hasInteracted && isVideoGate && (
           <p className="text-xs text-gray-500 flex items-center gap-1">
-            <Eye className="w-3 h-3" /> Watch the trailer video above before releasing.
+            <Eye className="w-3 h-3" /> Watch the {isGate10 ? "trailer video" : "clip"} above before releasing.
           </p>
         )}
 

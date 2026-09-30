@@ -42,6 +42,8 @@ const REVIEW_GATES: QaGateId[] = [
   "gate4_story_adaptation_break",
   "gate7_prop_style_identity",
   "gate10_webnovel_trailer_camera",
+  "intent",
+  "identity",
 ];
 
 const GATE_LABELS: Record<QaGateId, string> = {
@@ -49,6 +51,8 @@ const GATE_LABELS: Record<QaGateId, string> = {
   gate4_story_adaptation_break: "Gate 4 — Story break",
   gate7_prop_style_identity: "Gate 7 — Prop style/identity",
   gate10_webnovel_trailer_camera: "Gate 10 — Trailer camera",
+  intent: "GPU — Shot intent",
+  identity: "GPU — Character identity",
 };
 
 function verdictBadgeVariant(
