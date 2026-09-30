@@ -6,12 +6,14 @@ import {
   IdConverterJobUpdate,
   IdConverterJobStatus,
 } from '../../services/firestore/jobQueue';
+import { getIdConverterTextKey } from '../../services/s3/types';
 
 // Re-export types
 export type { IdConverterJobUpdate, IdConverterJobStatus };
 
 interface SubmitGlossaryJobParams {
-  originalText: string;
+  /** Legacy inline text. Omit to have the backend read source.txt from S3 (#895). */
+  originalText?: string;
   fileUri?: string;
 }
 
@@ -21,7 +23,8 @@ interface SubmitBatchJobParams {
     type: string;
     variants: Array<{ id: string; description: string; tags?: string[]; ageCategory?: string }>;
   }>;
-  chunks: Array<{ originalIndex: number; originalText: string }>;
+  /** Legacy inline chunks. Omit to have the backend chunk source.txt from S3 (#895). */
+  chunks?: Array<{ originalIndex: number; originalText: string }>;
 }
 
 interface SubmitJobResponse {
@@ -92,6 +95,7 @@ export function useIdConverterOrchestrator({
         body: JSON.stringify({
           jobType: 'glossary',
           projectId,
+          sourceKey: getIdConverterTextKey(projectId),
           originalText: params.originalText,
           fileUri: params.fileUri,
           apiKey: customApiKey,
@@ -123,6 +127,7 @@ export function useIdConverterOrchestrator({
           jobType: 'batch',
           projectId,
           glossary: params.glossary,
+          sourceKey: getIdConverterTextKey(projectId),
           chunks: params.chunks,
           apiKey: customApiKey,
         }),

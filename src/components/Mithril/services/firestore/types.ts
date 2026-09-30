@@ -2059,7 +2059,9 @@ export interface IdConverterDocument {
   textFileUrl?: string;       // S3 URL for source text
   fileUri?: string;           // Gemini File API URI
   glossary: IdConverterEntity[];
-  chunks: IdConverterChunk[];
+  chunks: IdConverterChunk[]; // Legacy inline chunks; absent/empty once convertedTextUrl is set (#895)
+  convertedTextUrl?: string | null; // S3 URL of the joined converted text (#895)
+  convertedTextKey?: string | null; // S3 key of the joined converted text (#895)
   currentStep: IdConverterStep;
   uploadType?: UploadType;    // Upload type (novel or chapter) - optional for backward compat
   generatedAt: Timestamp;
@@ -2095,6 +2097,8 @@ export interface UpdateIdConverterInput {
   fileUri?: string;
   glossary?: IdConverterEntity[];
   chunks?: IdConverterChunk[];
+  convertedTextUrl?: string | null;
+  convertedTextKey?: string | null;
   currentStep?: IdConverterStep;
   uploadType?: UploadType;      // Upload type (novel or chapter)
   glossaryJobId?: string;

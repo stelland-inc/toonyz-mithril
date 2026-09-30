@@ -77,3 +77,33 @@ export const joinConvertedText = (chunks: IdConverterChunk[]): string =>
     .filter((chunk) => chunk.status === "completed" && chunk.translatedText)
     .map((chunk) => chunk.translatedText)
     .join("\n\n");
+
+/**
+ * Load the full converted text for an idConverter doc (#895).
+ *
+ * New conversions store the joined text in S3 (`convertedTextUrl`, read through
+ * the same-origin proxy). Projects converted before that have inline `chunks`
+ * and no URL, so fall back to joining those.
+ */
+export const loadConvertedText = async (
+  doc:
+    | {
+        convertedTextUrl?: string | null;
+        chunks?: IdConverterChunk[] | null;
+      }
+    | null
+    | undefined,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> => {
+  if (!doc) return "";
+  if (doc.convertedTextUrl) {
+    const res = await fetchImpl(
+      `/api/mithril/s3/proxy?url=${encodeURIComponent(doc.convertedTextUrl)}`,
+    );
+    if (!res.ok) {
+      throw new Error(`Failed to load converted text (${res.status})`);
+    }
+    return res.text();
+  }
+  return joinConvertedText(doc.chunks ?? []);
+};

@@ -13,7 +13,6 @@ import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./hooks/useIdC
 import {
   createChunks,
   glossaryForSubmission,
-  chunksForSubmission,
 } from "./idConverterChunks";
 
 /** Diagnostics for a failed conversion. See JobErrorDetails for why it's hidden. */
@@ -38,7 +37,6 @@ interface ProcessingViewProps {
   initialChunks: IdConverterChunk[];
   existingBatchJobId?: string | null;
   recovery?: BatchRecovery | null;
-  onSaveProgress: (chunks: IdConverterChunk[]) => void;
   onBatchJobStarted?: (jobId: string) => void;
   onComplete: () => void;
   apiKey?: string;
@@ -58,7 +56,6 @@ export function ProcessingView({
   initialChunks,
   existingBatchJobId,
   recovery,
-  onSaveProgress,
   onBatchJobStarted,
   onComplete,
   apiKey,
@@ -181,13 +178,6 @@ export function ProcessingView({
     }
   }, [originalText, initialChunks, existingBatchJobId]);
 
-  // Report progress
-  useEffect(() => {
-    if (chunks.length > 0 && initialized.current) {
-      onSaveProgress(chunks);
-    }
-  }, [chunks, onSaveProgress]);
-
   useEffect(() => {
     if (existingBatchJobId) {
       batchJobIdRef.current = existingBatchJobId;
@@ -205,7 +195,6 @@ export function ProcessingView({
     try {
       const result = await submitBatchJob({
         glossary: glossaryForSubmission(glossary),
-        chunks: chunksForSubmission(chunks),
       });
 
       if (!result.success) {

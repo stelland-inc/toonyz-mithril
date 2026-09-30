@@ -77,6 +77,8 @@ export async function updateIdConverter(
   if (input.fileUri !== undefined) updateData.fileUri = input.fileUri;
   if (input.glossary !== undefined) updateData.glossary = input.glossary;
   if (input.chunks !== undefined) updateData.chunks = input.chunks;
+  if (input.convertedTextUrl !== undefined) updateData.convertedTextUrl = input.convertedTextUrl;
+  if (input.convertedTextKey !== undefined) updateData.convertedTextKey = input.convertedTextKey;
   if (input.currentStep !== undefined) updateData.currentStep = input.currentStep;
   if (input.uploadType !== undefined) updateData.uploadType = input.uploadType;
   if (input.glossaryJobId !== undefined) updateData.glossaryJobId = input.glossaryJobId;

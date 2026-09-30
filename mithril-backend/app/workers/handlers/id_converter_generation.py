@@ -25,6 +25,12 @@ from app.prompts.id_converter import (
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service, get_id_converter_service
 from app.services.prompt_provenance import record_prompt_call
+from app.services.s3 import (
+    download_text_object,
+    get_id_converter_chunk_key,
+    get_id_converter_converted_key,
+    upload_text_object,
+)
 from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
@@ -106,6 +112,26 @@ async def check_cancellation(job_id: str) -> None:
         raise CancellationRequested(f"Job {job_id} was cancelled by user")
 
 
+async def _load_source_text(job: JobDocument) -> str:
+    """Novel text for a job: inline (legacy) or downloaded from S3 via `source_key` (#895).
+
+    The frontend uploads to PICTURES_BUCKET (`NEXT_PUBLIC_AWS_BUCKET_NAME`).
+    """
+    if job.original_text:
+        return job.original_text
+    if job.source_key:
+        _require_pictures_bucket()
+        return await download_text_object(job.source_key, bucket=settings.pictures_bucket)
+    return ""
+
+
+def _require_pictures_bucket() -> None:
+    # download/upload_text_object fall back to the videos bucket on an empty value,
+    # which would silently miss the frontend's upload.
+    if not settings.pictures_bucket:
+        raise VideoJobError.invalid_request("PICTURES_BUCKET is not configured")
+
+
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
     """Get API key for Gemini.
 
@@ -160,7 +186,10 @@ async def process_glossary_analysis(
 
     bind_job_context(job)
     logger.info(f"[ID-CONV-GLOSSARY] Job {job_id} loaded: project={job.project_id}, status={job.status}")
-    logger.info(f"[ID-CONV-GLOSSARY] Text length: {len(job.original_text or '')} chars")
+    logger.info(
+        f"[ID-CONV-GLOSSARY] Source: {'s3 key' if job.source_key else 'inline'}, "
+        f"inline length: {len(job.original_text or '')} chars"
+    )
     logger.info(f"[ID-CONV-GLOSSARY] Has file URI: {bool(job.file_uri)}")
 
     # Initialize state machine
@@ -178,10 +207,16 @@ async def process_glossary_analysis(
         await job_queue_service.update_job_status(job_id, JobStatus.GENERATING, progress=0.2)
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - Status updated to GENERATING")
 
+        # A re-upload cancels the old job, then overwrites source.txt; a cancelled job
+        # must not read the new text (#895).
+        await check_cancellation(job_id)
+        source_text = await _load_source_text(job)
+        logger.info(f"[ID-CONV-GLOSSARY] {job_id} - Source text: {len(source_text)} chars")
+
         # Call Gemini for glossary analysis
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - Calling Gemini API for entity extraction...")
         entities, _usage = await _analyze_glossary_with_gemini(
-            job.original_text or "",
+            source_text,
             job.file_uri,
             api_key
         )
@@ -241,7 +276,8 @@ async def process_glossary_analysis(
         # job, and enqueue it so the frontend no longer needs to trigger batch
         # conversion. Failures here must NOT fail the glossary job itself — the
         # frontend manual path can still recover.
-        await _chain_batch_conversion(job, entities, custom_api_key)
+        await check_cancellation(job_id)
+        await _chain_batch_conversion(job, entities, custom_api_key, source_text)
 
         # Deterministic rule-check QA harness (#658): non-blocking,
         # observability-only. Any exception here is caught, logged, and
@@ -249,7 +285,7 @@ async def process_glossary_analysis(
         qa_report = None
         try:
             qa_report = build_id_converter_qa_report(
-                job_id, entities, source_text=job.original_text or "",
+                job_id, entities, source_text=source_text,
                 repaired=repaired_records,
             )
             qa_items = qa_report.get("items", [])
@@ -311,6 +347,7 @@ async def _chain_batch_conversion(
     job: JobDocument,
     entities: list[dict],
     custom_api_key: str | None,
+    source_text: str,
 ) -> None:
     """Automatically create + enqueue the batch conversion job after glossary
     analysis succeeds.
@@ -323,7 +360,7 @@ async def _chain_batch_conversion(
 
     # Guard: without source text we cannot chunk (e.g. file_uri-only edge case).
     # Leave the step at "analysis" to preserve the old manual fallback.
-    if not job.original_text:
+    if not source_text:
         logger.warning(
             f"[ID-CONV-GLOSSARY] {job.id} - No original_text available; "
             f"skipping automatic batch chaining (manual fallback preserved)"
@@ -345,19 +382,31 @@ async def _chain_batch_conversion(
             )
             return
 
-        chunks = create_chunks(job.original_text)
+        chunks = create_chunks(source_text)
         logger.info(
             f"[ID-CONV-GLOSSARY] {job.id} - Chaining batch conversion: "
-            f"{len(chunks)} chunk(s) from {len(job.original_text)} chars"
+            f"{len(chunks)} chunk(s) from {len(source_text)} chars"
         )
 
-        req = IdConverterBatchJobSubmitRequest(
-            project_id=job.project_id,
-            glossary=entities,
-            chunks=chunks,
-            api_key=None,  # real key is forwarded via the task queue, never stored
-        )
-        batch_job = await job_queue_service.create_id_converter_batch_job(req, job.user_id)
+        if job.source_key:
+            # #895: the batch doc stores the key only; the worker re-chunks from S3.
+            req = IdConverterBatchJobSubmitRequest(
+                project_id=job.project_id,
+                glossary=entities,
+                source_key=job.source_key,
+                api_key=None,  # real key is forwarded via the task queue, never stored
+            )
+            batch_job = await job_queue_service.create_id_converter_batch_job(
+                req, job.user_id, total_chunks=len(chunks)
+            )
+        else:
+            req = IdConverterBatchJobSubmitRequest(
+                project_id=job.project_id,
+                glossary=entities,
+                chunks=chunks,
+                api_key=None,
+            )
+            batch_job = await job_queue_service.create_id_converter_batch_job(req, job.user_id)
 
         # Write step + batchJobId to the idConverter doc so the frontend resume
         # path picks it up immediately (avoids the race where the frontend
@@ -603,12 +652,36 @@ async def process_batch_conversion(
         # Get API key
         api_key = _get_api_key(job, custom_api_key)
 
-        chunks_data = job.chunks_data or []
+        # #895: with `source_key` the job doc holds no chunk text. Chunk the S3 source
+        # here (same `create_chunks` the glossary chain used) and keep tagged output in
+        # S3, one object per chunk. Without it, fall back to the legacy inline
+        # `chunks_data` (jobs created before #895, manual fallback submits).
+        use_s3 = bool(job.source_key)
+        if use_s3:
+            _require_pictures_bucket()
+            source_text = await download_text_object(job.source_key, bucket=settings.pictures_bucket)
+            chunks_data = create_chunks(source_text)
+        else:
+            chunks_data = job.chunks_data or []
         total_chunks = len(chunks_data)
         start_index = job.completed_chunks or 0
 
         if total_chunks == 0:
             raise VideoJobError.invalid_request("No chunks to process")
+
+        # Tagged output per chunk for the S3 path. On resume (start_index > 0) the
+        # earlier chunks are read back: chunk start_index-1 supplies `prev_text`, and
+        # all of them are needed for the final join.
+        tagged: list[str] = [""] * total_chunks
+        if use_s3 and start_index > 0:
+            resumed = await asyncio.gather(*(
+                download_text_object(
+                    get_id_converter_chunk_key(job.project_id, job_id, j),
+                    bucket=settings.pictures_bucket,
+                )
+                for j in range(min(start_index, total_chunks))
+            ))
+            tagged[: len(resumed)] = resumed
 
         # Transition to GENERATING
         state_machine.transition_to(JobStatus.GENERATING)
@@ -644,7 +717,9 @@ async def process_batch_conversion(
             else ACTIVE_ID_CONVERTER_CHUNK_PROMPT
         )
 
-        async def _persist_chunk_result(index: int, usage, chunks_snapshot: list) -> None:
+        async def _persist_chunk_result(
+            index: int, usage, chunks_snapshot: list | None, tagged_text: str = ""
+        ) -> None:
             try:
                 from app.services.credits import get_credits_service, get_text_cost_from_usage
                 _cost = get_text_cost_from_usage(settings.id_converter_llm_model, usage)
@@ -667,6 +742,21 @@ async def process_batch_conversion(
                 logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
 
             progress = (index + 1) / total_chunks
+            if use_s3:
+                # Upload BEFORE bumping completed_chunks: resume trusts the counter,
+                # so the object it points at must already exist.
+                await upload_text_object(
+                    get_id_converter_chunk_key(job.project_id, job_id, index),
+                    tagged_text,
+                    bucket=settings.pictures_bucket,
+                )
+                await job_queue_service.update_job(
+                    job_id,
+                    progress=progress,
+                    completed_chunks=index + 1,
+                    current_chunk_index=index,
+                )
+                return
             await job_queue_service.update_job(
                 job_id,
                 progress=progress,
@@ -701,16 +791,21 @@ async def process_batch_conversion(
 
             # Get context from previous chunk
             prev_text = ""
-            if i > 0 and chunks_data[i - 1].get("translatedText"):
-                prev_text = chunks_data[i - 1]["translatedText"][-1000:]
+            if use_s3:
+                if i > 0:
+                    prev_text = tagged[i - 1][-1000:]
+                await job_queue_service.update_job(job_id, current_chunk_index=i)
+            else:
+                if i > 0 and chunks_data[i - 1].get("translatedText"):
+                    prev_text = chunks_data[i - 1]["translatedText"][-1000:]
 
-            # Mark chunk as processing
-            chunks_data[i]["status"] = "processing"
-            await job_queue_service.update_job(
-                job_id,
-                current_chunk_index=i,
-                chunks_data=chunks_data,
-            )
+                # Mark chunk as processing
+                chunks_data[i]["status"] = "processing"
+                await job_queue_service.update_job(
+                    job_id,
+                    current_chunk_index=i,
+                    chunks_data=chunks_data,
+                )
 
             # Convert chunk
             try:
@@ -724,13 +819,21 @@ async def process_batch_conversion(
                 logger.info(f"[ID-CONV-BATCH] {job_id} - ✓ Chunk {i + 1} converted ({len(translated_text)} chars)")
             except Exception as e:
                 logger.error(f"[ID-CONV-BATCH] {job_id} - ✗ Chunk {i + 1} failed: {e}")
-                chunks_data[i]["status"] = "error"
+                if not use_s3:
+                    chunks_data[i]["status"] = "error"
                 raise
 
             # Validate translated output before writing to project Firestore
             validate_id_converter_batch_chunk_output(
                 {"translatedText": translated_text}, i
             )
+
+            if use_s3:
+                tagged[i] = translated_text
+                pending_persist = asyncio.create_task(
+                    _persist_chunk_result(i, _usage, None, translated_text)
+                )
+                continue
 
             # Update chunk data
             chunks_data[i]["translatedText"] = translated_text
@@ -745,6 +848,26 @@ async def process_batch_conversion(
 
         if pending_persist is not None:
             await pending_persist
+
+        if use_s3:
+            # The loop only checks cancellation before each chunk; without this a job
+            # cancelled during its last chunk would stamp its output on the new run.
+            await check_cancellation(job_id)
+            # Same join as the frontend `joinConvertedText` (completed, non-empty, "\n\n").
+            converted_key = get_id_converter_converted_key(job.project_id, job_id)
+            await upload_text_object(
+                converted_key,
+                "\n\n".join(t for t in tagged if t),
+                bucket=settings.pictures_bucket,
+            )
+            await id_converter_service.set_converted_text(
+                project_id=job.project_id,
+                converted_text_key=converted_key,
+                converted_text_url=(
+                    f"https://{settings.pictures_bucket}.s3.{settings.aws_region}.amazonaws.com/{converted_key}"
+                ),
+                batch_job_id=job_id,
+            )
 
         # Mark complete
         state_machine.transition_to(JobStatus.COMPLETED)

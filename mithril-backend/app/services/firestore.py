@@ -704,6 +704,7 @@ class JobQueueService:
             user_id=user_id,
             # ID Converter glossary-specific fields
             original_text=request.original_text,
+            source_key=request.source_key,
             file_uri=request.file_uri,
             max_retries=3,
             correlation_id=current_correlation_id(),
@@ -719,6 +720,7 @@ class JobQueueService:
         self,
         request: IdConverterBatchJobSubmitRequest,
         user_id: str,
+        total_chunks: int | None = None,
     ) -> JobDocument:
         """
         Create a new ID converter batch conversion job in the queue.
@@ -726,6 +728,8 @@ class JobQueueService:
         Args:
             request: Batch conversion job submission request
             user_id: ID of the user creating the job
+            total_chunks: Chunk count for source_key jobs, when the caller already
+                chunked the text (else the handler fills it in on start)
 
         Returns:
             Created JobDocument
@@ -733,16 +737,20 @@ class JobQueueService:
         job_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
 
-        # Prepare chunks data with proper structure
-        chunks_data = [
-            {
-                "originalIndex": chunk.get("originalIndex", i),
-                "originalText": chunk.get("originalText", ""),
-                "translatedText": "",
-                "status": "pending",
-            }
-            for i, chunk in enumerate(request.chunks)
-        ]
+        # #895: with `source_key` the job doc carries no chunk text at all — the
+        # worker downloads + chunks the source and writes tagged chunks to S3.
+        # Inline chunks_data is the legacy path (manual fallback / old clients).
+        chunks_data = None
+        if not request.source_key:
+            chunks_data = [
+                {
+                    "originalIndex": chunk.get("originalIndex", i),
+                    "originalText": chunk.get("originalText", ""),
+                    "translatedText": "",
+                    "status": "pending",
+                }
+                for i, chunk in enumerate(request.chunks or [])
+            ]
 
         job = JobDocument(
             id=job_id,
@@ -761,7 +769,8 @@ class JobQueueService:
             # ID Converter batch-specific fields
             glossary_result=request.glossary,
             chunks_data=chunks_data,
-            total_chunks=len(chunks_data),
+            source_key=request.source_key,
+            total_chunks=len(chunks_data) if chunks_data is not None else total_chunks,
             completed_chunks=0,
             current_chunk_index=0,
             max_retries=3,
@@ -771,7 +780,10 @@ class JobQueueService:
         # Store in Firestore
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
 
-        logger.info(f"Created ID converter batch job {job_id} for project {request.project_id} with {len(chunks_data)} chunks")
+        logger.info(
+            f"Created ID converter batch job {job_id} for project {request.project_id} "
+            f"with {job.total_chunks} chunks (source_key={bool(request.source_key)})"
+        )
         return job
 
     async def create_story_splitter_job(
@@ -3209,12 +3221,41 @@ class IdConverterService:
             chunks: List of chunk data with translated text
             batch_job_id: Optional job ID for tracking
         """
-        updates: dict[str, Any] = {"chunks": chunks}
+        # Legacy inline path: drop any S3 pointer so readers (which prefer it) can't
+        # serve older converted text over these chunks.
+        updates: dict[str, Any] = {
+            "chunks": chunks,
+            "convertedTextUrl": firestore.DELETE_FIELD,
+            "convertedTextKey": firestore.DELETE_FIELD,
+        }
         if batch_job_id is not None:
             updates["batchJobId"] = batch_job_id
 
         await self._doc_ref(project_id).set(updates, merge=True)
         logger.debug(f"Updated chunks in project {project_id} ({len(chunks)} chunks)")
+
+    async def set_converted_text(
+        self,
+        project_id: str,
+        converted_text_key: str,
+        converted_text_url: str,
+        batch_job_id: str,
+    ) -> None:
+        """Point the idConverter doc at the joined output in S3 (#895).
+
+        Replaces the inline `chunks` array for new conversions. The stale `chunks`
+        field from a previous run is deleted so readers that prefer `chunks` when
+        present never serve the old text.
+        """
+        await self._doc_ref(project_id).set(
+            {
+                "convertedTextKey": converted_text_key,
+                "convertedTextUrl": converted_text_url,
+                "batchJobId": batch_job_id,
+                "chunks": firestore.DELETE_FIELD,
+            },
+            merge=True,
+        )
 
     async def update_step(
         self,
