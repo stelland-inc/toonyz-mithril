@@ -2,7 +2,9 @@
 
 import asyncio
 import copy
+import json
 import logging
+import time
 from datetime import datetime, timezone
 
 from app.config import get_settings
@@ -31,7 +33,7 @@ from app.services.s3 import (
     get_id_converter_converted_key,
     upload_text_object,
 )
-from app.observability import bind_job_context
+from app.observability import bind_job_context, current_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -638,6 +640,24 @@ async def process_batch_conversion(
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
     bind_job_context(job)
+    # queue_wait_seconds is measured from created_at, which a retried job keeps —
+    # on a retry it would include the previous attempt and the backoff, so it is
+    # only reported for first attempts. None means unknown, never "instant".
+    queue_wait = (current_job_context() or {}).get("queue_wait_seconds")
+    retry_count = getattr(job, "retry_count", 0) or 0
+    print(
+        json.dumps(
+            {
+                "type": "id_converter_job_start",
+                "job_id": job_id,
+                "retry_count": retry_count,
+                "queue_wait_seconds": (
+                    round(queue_wait, 2) if queue_wait is not None and retry_count == 0 else None
+                ),
+            }
+        ),
+        flush=True,
+    )
     logger.info(f"[ID-CONV-BATCH] Job {job_id} loaded: project={job.project_id}, status={job.status}")
     logger.info(f"[ID-CONV-BATCH] Total chunks: {job.total_chunks}, Completed: {job.completed_chunks}")
     logger.info(f"[ID-CONV-BATCH] Glossary entities: {len(job.glossary_result or [])}")
@@ -777,13 +797,18 @@ async def process_batch_conversion(
         # context — but see _persist_chunk_result above for what can overlap).
         for i in range(start_index, total_chunks):
             # Check for cancellation before each chunk
+            t_cancel = time.monotonic()
             await check_cancellation(job_id)
+            cancel_check_ms = (time.monotonic() - t_cancel) * 1000
 
             # Let the previous chunk's bookkeeping finish before this
             # iteration mutates chunks_data again, so writes stay ordered
             # and a bookkeeping failure is raised promptly.
+            persist_wait_ms = 0.0
             if pending_persist is not None:
+                t_persist = time.monotonic()
                 await pending_persist
+                persist_wait_ms = (time.monotonic() - t_persist) * 1000
                 pending_persist = None
 
             chunk = chunks_data[i]
@@ -809,12 +834,29 @@ async def process_batch_conversion(
 
             # Convert chunk
             try:
+                t_llm = time.monotonic()
                 translated_text, _usage = await _convert_chunk_with_gemini(
                     chunk.get("originalText", ""),
                     job.glossary_result or [],
                     prev_text,
                     api_key,
                     chunk_prompt_template,
+                )
+                llm_ms = (time.monotonic() - t_llm) * 1000
+                print(
+                    json.dumps(
+                        {
+                            "type": "id_converter_chunk",
+                            "job_id": job_id,
+                            "index": i,
+                            "chars_in": len(chunk.get("originalText", "")),
+                            "chars_out": len(translated_text),
+                            "llm_ms": round(llm_ms, 1),
+                            "persist_wait_ms": round(persist_wait_ms, 1),
+                            "cancel_check_ms": round(cancel_check_ms, 1),
+                        }
+                    ),
+                    flush=True,
                 )
                 logger.info(f"[ID-CONV-BATCH] {job_id} - ✓ Chunk {i + 1} converted ({len(translated_text)} chars)")
             except Exception as e:

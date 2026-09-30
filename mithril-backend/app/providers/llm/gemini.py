@@ -28,16 +28,29 @@ def log_ai_call(
     latency_ms: float,
     status: str,
     error: str | None = None,
+    usage_metadata: Any = None,
 ) -> None:
-    """Print one JSON line for structured AI call logging."""
+    """Print one JSON line for structured AI call logging.
+
+    ``job_id`` comes from the bound job context so concurrent jobs' lines can be
+    told apart. Token counts come from Gemini ``usage_metadata`` when given;
+    ``thinking_tokens`` is ``thoughts_token_count`` (billed, not in output).
+    """
+    from app.observability import current_job_context
+
     record: dict[str, Any] = {
         "type": "ai_call",
+        "job_id": (current_job_context() or {}).get("job_id"),
         "stage": stage,
         "prompt_version": prompt_version,
         "model": model,
         "latency_ms": round(latency_ms, 1),
         "status": status,
     }
+    if usage_metadata is not None:
+        record["prompt_tokens"] = getattr(usage_metadata, "prompt_token_count", None)
+        record["output_tokens"] = getattr(usage_metadata, "candidates_token_count", None)
+        record["thinking_tokens"] = getattr(usage_metadata, "thoughts_token_count", None)
     if error is not None:
         record["error"] = error
     print(json.dumps(record, ensure_ascii=False), flush=True)
@@ -272,6 +285,7 @@ async def generate_structured_with_client(
         model=model,
         latency_ms=latency_ms,
         status="success",
+        usage_metadata=response.usage_metadata,
     )
 
     return result, response.usage_metadata
@@ -329,6 +343,7 @@ async def generate_text_with_client(
                 model=model,
                 latency_ms=latency_ms,
                 status="success",
+                usage_metadata=response.usage_metadata,
             )
             return response.text or "", response.usage_metadata
         except Exception as e:
