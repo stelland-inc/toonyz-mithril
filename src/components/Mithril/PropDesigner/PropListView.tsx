@@ -2000,67 +2000,90 @@ export default function PropListView({
                   </div>
                 )}
 
-                {/* Design Sheet Prompt */}
-                <div className="space-y-1">
-                  <div className="flex justify-between items-end">
-                    <span className="text-[8px] font-black text-gray-500 uppercase tracking-widest">
-                      {isEasyMode && isCharacter
-                        ? t("propdesigner_design_sheet_prompt_easy")
-                        : t("propdesigner_design_sheet_prompt_advanced")}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {/* The reveal badge follows what the box is SHOWING, not the
-                          provenance of the text: whenever the box shows Korean, the
-                          half the director cannot see — and the half that reaches the
-                          provider — is the English.
+                {/* Design Sheet Prompt — always visible for characters. For items
+                    (#3 backlog) it's the actual prompt image generation reads, so it
+                    isn't deleted, just tucked behind a collapsed toggle by default
+                    (same disclosure pattern as the character Advanced Settings
+                    section) so it doesn't clutter the default item-card view. */}
+                {(isCharacter || advancedOpenIds.has(prop.id)) ? (
+                  <div className="space-y-1">
+                    {!isCharacter && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); toggleAdvancedOpen(prop.id); }}
+                        className="text-[9px] text-gray-500 hover:text-gray-300"
+                      >
+                        {t("propdesigner_hide_prompt")}
+                      </button>
+                    )}
+                    <div className="flex justify-between items-end">
+                      <span className="text-[8px] font-black text-gray-500 uppercase tracking-widest">
+                        {isEasyMode && isCharacter
+                          ? t("propdesigner_design_sheet_prompt_easy")
+                          : t("propdesigner_design_sheet_prompt_advanced")}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {/* The reveal badge follows what the box is SHOWING, not the
+                            provenance of the text: whenever the box shows Korean, the
+                            half the director cannot see — and the half that reaches the
+                            provider — is the English.
 
-                          The two are independent, not exclusive. With the reading
-                          layer on and a Korean source stored, both appear: reveal-
-                          English because the box is Korean, and the source badge
-                          because "Keep Korean" lives on it and is otherwise
-                          unreachable in a Korean-language session. */}
-                      {promptDisplay.isTranslated && (
-                        <PromptReadingBadge englishText={promptValue} />
-                      )}
-                      {prop.designSheetPromptSourceKo && (
-                        <TranslationBadge
-                          sourceKo={prop.designSheetPromptSourceKo}
-                          onKeepKorean={() => keepKoreanPrompt(prop.id)}
-                        />
-                      )}
-                      {promptDisplay.isLoading && (
-                        <span className="text-[8px] text-gray-500">
-                          {t("prompt_translate_translating")}
-                        </span>
-                      )}
+                            The two are independent, not exclusive. With the reading
+                            layer on and a Korean source stored, both appear: reveal-
+                            English because the box is Korean, and the source badge
+                            because "Keep Korean" lives on it and is otherwise
+                            unreachable in a Korean-language session. */}
+                        {promptDisplay.isTranslated && (
+                          <PromptReadingBadge englishText={promptValue} />
+                        )}
+                        {prop.designSheetPromptSourceKo && (
+                          <TranslationBadge
+                            sourceKo={prop.designSheetPromptSourceKo}
+                            onKeepKorean={() => keepKoreanPrompt(prop.id)}
+                          />
+                        )}
+                        {promptDisplay.isLoading && (
+                          <span className="text-[8px] text-gray-500">
+                            {t("prompt_translate_translating")}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <PromptField
+                      value={promptValue}
+                      onChange={(next) => handlePromptChange(prop.id, next)}
+                      onCommitEn={(text) => { void commitPromptEdit(prop.id, text); }}
+                      reading={
+                        promptReading.active && !promptIsKorean
+                          ? {
+                              text: promptDisplay.text,
+                              isLoading: promptDisplay.isLoading,
+                              onCommitKo: (koText) => { void commitPromptEdit(prop.id, koText); },
+                              registerNode: (el) => promptReading.registerNode(el, promptValue, "image"),
+                            }
+                          : undefined
+                      }
+                      className={`w-full p-2 bg-black/40 border rounded text-[10px] font-mono focus:ring-1 outline-none transition-all resize-none ${
+                        isEasyMode && isCharacter
+                          ? "border-[#619CD1]/40 text-white focus:ring-[#619CD1]"
+                          : "border-gray-700 text-gray-300 focus:ring-cyan-500"
+                      }`}
+                    />
+                    <div className="hidden items-center gap-2 text-[9px] text-gray-600">
+                      <span>{t("propdesigner_genre_prefix")}{genre}</span>
+                      <span>|</span>
+                      <span>{t("propdesigner_style_prefix")}{styleKeyword}</span>
                     </div>
                   </div>
-                  <PromptField
-                    value={promptValue}
-                    onChange={(next) => handlePromptChange(prop.id, next)}
-                    onCommitEn={(text) => { void commitPromptEdit(prop.id, text); }}
-                    reading={
-                      promptReading.active && !promptIsKorean
-                        ? {
-                            text: promptDisplay.text,
-                            isLoading: promptDisplay.isLoading,
-                            onCommitKo: (koText) => { void commitPromptEdit(prop.id, koText); },
-                            registerNode: (el) => promptReading.registerNode(el, promptValue, "image"),
-                          }
-                        : undefined
-                    }
-                    className={`w-full p-2 bg-black/40 border rounded text-[10px] font-mono focus:ring-1 outline-none transition-all resize-none ${
-                      isEasyMode && isCharacter
-                        ? "border-[#619CD1]/40 text-white focus:ring-[#619CD1]"
-                        : "border-gray-700 text-gray-300 focus:ring-cyan-500"
-                    }`}
-                  />
-                  <div className="hidden items-center gap-2 text-[9px] text-gray-600">
-                    <span>{t("propdesigner_genre_prefix")}{genre}</span>
-                    <span>|</span>
-                    <span>{t("propdesigner_style_prefix")}{styleKeyword}</span>
-                  </div>
-                </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); toggleAdvancedOpen(prop.id); }}
+                    className="text-[9px] text-gray-500 hover:text-gray-300 underline"
+                  >
+                    {t("propdesigner_edit_prompt")}
+                  </button>
+                )}
 
               </div>
 

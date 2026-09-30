@@ -541,6 +541,7 @@ mithril_stage_character_labeling,캐릭터 라벨링,,Character Labeling
 mithril_stage_story_adaptation,스토리 각색,,Story Adaptation
 mithril_stage_video_script,비디오 스크립트,,Video Script
 mithril_stage4,스토리보드 생성기,,Storyboard Generator
+trailer_stage_video_gen_header,비디오 생성기,,Video Generator
 mithril_stage_direction_analysis,연출 분석,,Direction Analysis
 mithril_stage5_prop,아이템,,Item
 mithril_stage5,배경 시트 생성기,,BG Sheet Generator
@@ -1556,7 +1557,7 @@ trailer_merge_success,병합 완료!,,Merge complete!
 trailer_merge_failed,영상 병합에 실패했습니다.,,Failed to merge the video.
 trailer_merge_open_link,새 탭에서 열기,,Open in new tab
 trailer_clear_tooltip,모든 클립을 지우고 처음부터 시작,,Clear all clips and start over
-trailer_review,리뷰,,Review
+trailer_review,Show All,,Show All
 trailer_review_tooltip,모든 클립 이미지를 한 번에 보기,,View all clip images at once
 trailer_review_title,클립 리뷰,,Clip Review
 trailer_review_clips,개 클립,,clips
@@ -1704,6 +1705,8 @@ propdesigner_appearing_scenes_context,등장 장면 맥락,,Appearing Scenes Con
 propdesigner_more_suffix,개 더...,, more...
 propdesigner_design_sheet_prompt_easy,디자인 시트 프롬프트 (간편 모드),,Design Sheet Prompt (Easy Mode)
 propdesigner_design_sheet_prompt_advanced,디자인 시트 프롬프트 (고급),,Design Sheet Prompt (Advanced)
+propdesigner_edit_prompt,프롬프트 편집,,Edit prompt
+propdesigner_hide_prompt,프롬프트 숨기기,,Hide prompt
 propdesigner_template_applied,템플릿 적용됨,,Template Applied
 propdesigner_genre_prefix,장르: ,,Genre: 
 propdesigner_style_prefix,스타일: ,,Style: 

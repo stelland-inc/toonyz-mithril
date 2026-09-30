@@ -398,12 +398,8 @@ export function TrailerClipCard({
     return { status, videoUrl, isGenerating, isDone, isFailed, hasContent };
   };
 
-  const directingVariantDefs = VARIANT_DEFS.filter((v) => v.key !== 'A');
-  const addedDirectingVariants = directingVariantDefs.filter((v) => getVariantMeta(v).hasContent);
-  const addableDirectingVariants = directingVariantDefs.filter((v) => !getVariantMeta(v).hasContent);
-
   return (
-    <Card className="bg-gray-900 rounded-lg border-gray-700 overflow-hidden flex flex-col p-0 gap-0 shadow-md hover:shadow-xl transition-all duration-300">
+    <Card id={`trailer-clip-${frame.id}`} className="bg-gray-900 rounded-lg border-gray-700 overflow-hidden flex flex-col p-0 gap-0 shadow-md hover:shadow-xl transition-all duration-300">
       {/* Header — scene number + hook type on the left, API / duration / delete on the right (#598) */}
       <div className="bg-gray-950 px-4 py-2 border-b border-gray-800 flex justify-between items-center gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -431,9 +427,13 @@ export function TrailerClipCard({
               value={currentDuration}
               onChange={(e) => onUpdateDuration(frame.id, e.target.value)}
             >
-              <option value="5">5s</option>
-              <option value="8">8s</option>
-              <option value="10">10s</option>
+              {/* Was hardcoded to 5/8/10 regardless of provider — now reads the
+                  selected provider's real supported durations (#6 backlog bug fix).
+                  Falls back to the old hardcoded set if the provider id is
+                  unrecognized (getProviderConstraints returns undefined). */}
+              {(getProviderConstraints(effectiveProvider)?.durations ?? [5, 8, 10]).map((d) => (
+                <option key={d} value={String(d)}>{d}s</option>
+              ))}
             </select>
           </div>
           <Button
@@ -620,67 +620,9 @@ export function TrailerClipCard({
               ) : promptRendering.isTranslated ? (
                 <PromptReadingBadge englishText={promptValue} />
               ) : null}
-              {/* Added directing-style variants (B/C/D) — click to view, × to remove */}
-              {addedDirectingVariants.map((v) => {
-                const meta = getVariantMeta(v);
-                const isSelected = (frame.selectedVariant ?? 'A') === v.key;
-                const label = frame[v.attentionKey] || v.label;
-                return (
-                  <span
-                    key={v.key}
-                    className={`inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-[10px] font-bold border ${
-                      isSelected ? 'border-blue-500 bg-blue-500/10 text-blue-300' : 'border-gray-700 bg-gray-800 text-gray-400'
-                    }`}
-                  >
-                    <Button type="button" variant="ghost" onClick={() => onSelectVariant(frame.id, v.key)} className="h-auto p-0 gap-1 hover:bg-transparent">
-                      {meta.isGenerating ? (
-                        <span className="w-2 h-2 rounded-full border border-[#619CD1] border-t-transparent animate-spin shrink-0" />
-                      ) : meta.isDone ? (
-                        <span className="w-2 h-2 rounded-full bg-green-500 shrink-0" />
-                      ) : meta.isFailed ? (
-                        <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
-                      ) : null}
-                      {label}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        requestDelete(
-                          () => onRemoveVariant(frame.id, v.key),
-                          { title: `${t("trailer_confirm_delete_image_prefix")}${label}${t("trailer_confirm_delete_image_suffix")}` }
-                        );
-                      }}
-                      className="h-auto p-0 hover:text-red-400 hover:bg-transparent transition-colors"
-                      title={t("trailer_remove_image")}
-                    >
-                      <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                      </svg>
-                    </Button>
-                  </span>
-                );
-              })}
-
-              {/* Add another directing-style variant */}
-              {addableDirectingVariants.length > 0 && (
-                <select
-                  value=""
-                  onChange={(e) => {
-                    const key = e.target.value as 'B' | 'C' | 'D' | '';
-                    if (!key) return;
-                    onSelectVariant(frame.id, key);
-                    onGenerate(frame.id, key);
-                  }}
-                  className="text-[10px] font-bold bg-gray-800 border border-gray-700 rounded-full px-2 py-0.5 text-gray-400 hover:border-gray-500 focus:outline-none focus:ring-1 focus:ring-[#619CD1] transition-colors"
-                >
-                  <option value="">+ {t("trailer_add_directing_style")}</option>
-                  {addableDirectingVariants.map((v) => (
-                    <option key={v.key} value={v.key}>{v.label}</option>
-                  ))}
-                </select>
-              )}
+              {/* B/C/D directing-style variant chips + "add another variant" dropdown
+                  removed (#6 backlog) — "다른 영상 태그"/"작게 뜨는 다른 버전 영상".
+                  Only the primary (A) generation above remains. */}
 
               {(frame.dialogue || frame.sfx || frame.story) && (
                 <Button
@@ -696,7 +638,7 @@ export function TrailerClipCard({
 
           <div ref={setPromptPanelNode} className="flex flex-col flex-1 min-h-0 p-3 bg-gray-950/60 border border-gray-800 rounded-lg">
             <Textarea
-              className="w-full flex-1 min-h-[120px] bg-gray-950 border-gray-700 rounded p-2 !text-xs text-gray-300 focus-visible:ring-1 focus-visible:ring-[#619CD1] resize-vertical"
+              className="w-full flex-1 min-h-[200px] bg-gray-950 border-gray-700 rounded p-2.5 !text-sm text-gray-300 focus-visible:ring-1 focus-visible:ring-[#619CD1] resize-vertical"
               value={promptDraft ?? promptRendering.text}
               onFocus={beginPromptEdit}
               onBlur={endPromptEdit}
@@ -3783,7 +3725,7 @@ export default function WebnovelTrailer() {
               sidebar so the toolbar carries only what the mockup shows. */}
           <div className="flex justify-between items-center mb-6 gap-3 flex-wrap">
             <h2 className="text-2xl font-bold text-white">
-              {t("mithril_stage4")}
+              {t("trailer_stage_video_gen_header")}
             </h2>
 
             <div className="flex items-center gap-2 flex-wrap justify-end">
@@ -3863,29 +3805,6 @@ export default function WebnovelTrailer() {
               </DropdownMenu>
 
               <Button
-                onClick={handleOpenFinalPreview}
-                className="h-auto flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors"
-                title={t("trailer_preview_final_tooltip")}
-              >
-                <Play className="h-4 w-4" />
-                {t("trailer_preview_final")}
-              </Button>
-
-              <Button
-                onClick={handleMergeFinalVideo}
-                disabled={isMergingFinal}
-                className="h-auto flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                title={t("trailer_merge_final_tooltip")}
-              >
-                {isMergingFinal ? (
-                  <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-900 rounded-full animate-spin" />
-                ) : (
-                  <Combine className="h-4 w-4" />
-                )}
-                {t("trailer_merge_final")}
-              </Button>
-
-              <Button
                 onClick={handleClear}
                 className="h-auto flex items-center justify-center py-2 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white transition-colors"
                 title={t("trailer_clear_tooltip")}
@@ -3911,6 +3830,14 @@ export default function WebnovelTrailer() {
               frames={filteredFrames}
               aspectRatio={aspectRatio}
               onClose={() => setIsReviewOpen(false)}
+              onSelectFrame={(frameId) => {
+                setIsReviewOpen(false);
+                requestAnimationFrame(() => {
+                  document
+                    .getElementById(`trailer-clip-${frameId}`)
+                    ?.scrollIntoView({ behavior: "smooth", block: "center" });
+                });
+              }}
             />
           )}
 
