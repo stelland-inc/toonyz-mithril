@@ -8,7 +8,7 @@ import { getStageIdByKey } from "../config/projectTypes";
 import { BACKGROUND_ANGLES } from "../services/firestore/types";
 import type { BgSheetResultMetadata } from "../BgSheetGenerator/types";
 import type { CharacterAssetRef, BackgroundAssetRef } from "../ImageGenerator/types";
-import { getBackgroundSlotNumber } from "../shared/backgroundResolution";
+import { anglesWithMasterFallback, getBackgroundSlotNumber } from "../shared/backgroundResolution";
 import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 
@@ -68,7 +68,11 @@ export default function AssetSidebar({ partIndex, isOpen, children }: AssetSideb
           description: bg.description,
           partIndex: bg.partIndex,
           locationNumber: bg.locationNumber,
-          angles: bg.images.map((img) => ({ angle: img.angle, imageRef: img.imageId || "" })),
+          angles: anglesWithMasterFallback(
+            (bg.images ?? []).map((img) => ({ angle: img.angle, imageRef: img.imageId || "" })),
+            bg.referenceImageUrl || undefined,
+            `${bg.name} (Master)`
+          ),
         })),
       backgroundsMissing: false,
     };

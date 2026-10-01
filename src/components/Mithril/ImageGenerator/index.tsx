@@ -61,7 +61,7 @@ import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
 import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { StyleWarningBadge } from "../shared/StyleWarningBadge";
-import { getBackgroundSlotNumber, parseBackgroundSlot, pickBackgroundReference, resolveBackgroundForFrame } from "../shared/backgroundResolution";
+import { anglesWithMasterFallback, getBackgroundSlotNumber, parseBackgroundSlot, pickBackgroundReference, resolveBackgroundForFrame } from "../shared/backgroundResolution";
 import { useGlossaryStaleness } from "../hooks/useGlossaryStaleness";
 import { GlossaryStaleBadge } from "../shared/GlossaryStaleBadge";
 
@@ -275,10 +275,14 @@ const { t } = useLanguage();
           partIndex: bg.partIndex,
           locationNumber: bg.locationNumber,
           masterImageRef: bg.referenceImageUrl || undefined,
-          angles: bg.images.map((img) => ({
-            angle: img.angle,
-            imageRef: img.imageId || "",
-          })),
+          angles: anglesWithMasterFallback(
+            (bg.images ?? []).map((img) => ({
+              angle: img.angle,
+              imageRef: img.imageId || "",
+            })),
+            bg.referenceImageUrl || undefined,
+            `${bg.name} (Master)`
+          ),
         }))
       );
     } else {

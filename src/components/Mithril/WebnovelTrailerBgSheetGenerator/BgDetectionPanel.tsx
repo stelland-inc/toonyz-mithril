@@ -23,14 +23,11 @@ interface BgDetectionPanelProps {
   onAddBackground: (name: string) => void;
   onRemoveBackground: (id: string) => void;
   isGenerating: boolean;
-  /** Controlled by the parent so the sheet can reserve space for the collapsed rail. */
-  isCollapsed: boolean;
-  onToggleCollapse: (collapsed: boolean) => void;
 }
 
 /**
- * The 탐지된 배경 ID sidebar (#596). Mirrors PropDesigner's DetectionPanel (#595):
- * an overlay panel on the left edge of the sheet whose checkboxes scope generation
+ * The 탐지된 배경 ID sidebar (#596). Mirrors PropDesigner's DetectionPanel (#595),
+ * but lives in the app's left sidebar; its checkboxes scope generation
  * to a subset of backgrounds. With nothing checked, generation covers every
  * background, matching the pre-#596 behaviour.
  */
@@ -40,8 +37,6 @@ export default function BgDetectionPanel({
   onAddBackground,
   onRemoveBackground,
   isGenerating,
-  isCollapsed,
-  onToggleCollapse,
 }: BgDetectionPanelProps) {
   const { t } = useLanguage();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -97,53 +92,21 @@ export default function BgDetectionPanel({
     setNewIdInput("");
   };
 
-  // Collapsed: narrow rail over the left edge of the sheet. The track spans the sheet
-  // so the rail can stick while scrolling; `h-fit` keeps the rail itself at content
-  // height so it never stretches to the sheet's bottom.
-  if (isCollapsed) {
-    return (
-      <div className="absolute left-0 top-0 bottom-0 z-40 w-10 pointer-events-none">
-        <div className="sticky top-4 h-fit pointer-events-auto w-10 bg-gray-800 border border-gray-700 rounded-r-lg shadow-2xl flex flex-col items-center py-3">
-          <button
-            onClick={() => onToggleCollapse(false)}
-            className="w-7 h-7 flex items-center justify-center rounded border border-gray-700 hover:bg-gray-800 text-gray-300"
-            title={t("bgsheet_panel_expand")}
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
-              <path strokeLinecap="round" strokeLinejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
-            </svg>
-          </button>
-          <span className="mt-3 text-[9px] font-black text-gray-400 uppercase tracking-widest [writing-mode:vertical-rl]">
-            {t("bgsheet_panel_rail_title")}
-          </span>
-        </div>
-      </div>
-    );
-  }
-
-  // Expanded: overlays the page body rather than displacing it (#595/#596).
+  // Rendered into the left app sidebar via StageSidebarPortal (see the stage's index.tsx),
+  // so it flows in the sidebar column instead of floating over the sheet.
   return (
-    <div className="absolute left-0 top-0 bottom-0 z-40 w-96 pointer-events-none">
-      <div className="sticky top-4 h-fit pointer-events-auto w-96 bg-gray-800 border border-gray-700 rounded-r-lg shadow-2xl flex flex-col">
+    <div className="w-full min-w-0">
+      <div className="w-full bg-gray-800 border border-gray-700 rounded-lg flex flex-col">
         {/* Header */}
-        <div className="px-4 pt-4 flex items-start justify-between gap-2">
+        <div className="px-3 pt-3 flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h3 className="text-lg font-bold text-gray-100">{t("bgsheet_panel_title")}</h3>
+            <h3 className="text-sm font-bold text-gray-100">{t("bgsheet_panel_title")}</h3>
             <p className="text-[10px] text-gray-500 mt-0.5">{backgrounds.length}{t("bgsheet_panel_count_suffix")}</p>
           </div>
-          <button
-            onClick={() => onToggleCollapse(true)}
-            className="shrink-0 w-7 h-7 flex items-center justify-center rounded border border-gray-700 hover:bg-gray-800 text-gray-300"
-            title={t("bgsheet_panel_collapse")}
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
-              <path strokeLinecap="round" strokeLinejoin="round" d="m15.75 19.5-7.5-7.5 7.5-7.5" />
-            </svg>
-          </button>
         </div>
 
         {/* + NEW ID */}
-        <div className="px-4 pt-3 flex justify-end">
+        <div className="px-3 pt-3 flex justify-end">
           <button
             onClick={() => setIsAddingId((v) => !v)}
             className="px-3 py-1 rounded-full bg-[#8FA9D8] hover:bg-[#7E9BD0] text-[11px] font-black text-gray-900 transition-colors"
@@ -154,7 +117,7 @@ export default function BgDetectionPanel({
 
         {/* Capped rather than flex-1 so the generate button stays above the fold; the
             list scrolls internally instead. */}
-        <div className="max-h-[45vh] overflow-y-auto px-4 py-3 space-y-2">
+        <div className="max-h-[45vh] overflow-y-auto px-3 py-3 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-sm font-bold text-gray-100">Backgrounds ({backgrounds.length})</span>
             <button
@@ -189,7 +152,7 @@ export default function BgDetectionPanel({
 
         {/* Add manual background */}
         {isAddingId && (
-          <div className="px-4 py-3 border-t border-gray-700 space-y-2">
+          <div className="px-3 py-3 border-t border-gray-700 space-y-2">
             <input
               type="text"
               value={newIdInput}
@@ -209,7 +172,7 @@ export default function BgDetectionPanel({
         )}
 
         {/* Generate action. Checked backgrounds scope the run; with none checked, all run. */}
-        <div className="px-4 py-3 border-t border-gray-700">
+        <div className="px-3 py-3 border-t border-gray-700">
           <button
             onClick={handleGenerate}
             disabled={isGenerating || backgrounds.length === 0}

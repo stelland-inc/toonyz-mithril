@@ -84,9 +84,27 @@ export function pickBackgroundReference(
   angleIndex: number
 ): { imageRef: string; isMasterFallback: boolean } | null {
   if (!bg) return null;
-  const angleRef = bg.angles[angleIndex]?.imageRef;
+  const angleRef = bg.angles?.[angleIndex]?.imageRef;
   if (angleRef) return { imageRef: angleRef, isMasterFallback: false };
   if (bg.masterImageRef) return { imageRef: bg.masterImageRef, isMasterFallback: true };
   return null;
 }
 
+
+/**
+ * Angle list for asset panels. Background sheets are master-only now, so a sheet
+ * with a master image but no generated angle image is presented as ONE asset (the
+ * master); sheets that still carry angle images (legacy multi-angle) are returned
+ * unchanged.
+ */
+export function anglesWithMasterFallback(
+  angles: { angle: string; imageRef: string }[] | undefined,
+  masterImageRef: string | undefined,
+  masterLabel: string
+): { angle: string; imageRef: string }[] {
+  const list = angles ?? [];
+  if (masterImageRef && !list.some((a) => !!a.imageRef)) {
+    return [{ angle: masterLabel, imageRef: masterImageRef }];
+  }
+  return list;
+}

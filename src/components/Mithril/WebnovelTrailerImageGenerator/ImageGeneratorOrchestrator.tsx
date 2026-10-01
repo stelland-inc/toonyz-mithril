@@ -58,7 +58,7 @@ import {
 import FrameCard from "./FrameCard";
 import ImageModal from "./ImageModal";
 import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
-import { getBackgroundLocationNumber, getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame } from "../shared/backgroundResolution";
+import { anglesWithMasterFallback, getBackgroundLocationNumber, getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame } from "../shared/backgroundResolution";
 import { parseCsvData, parseCellReference, colLetterToIndex } from "@/utils/csvHelper";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import JSZip from "jszip";
@@ -458,10 +458,15 @@ export default function ImageGeneratorOrchestrator() {
           name: bg.name,
           partIndex: bg.partIndex,
           locationNumber: bg.locationNumber,
-          angles: bg.images.map((img) => ({
-            angle: img.angle,
-            imageRef: img.imageId || "",
-          })),
+          masterImageRef: bg.referenceImageUrl || undefined,
+          angles: anglesWithMasterFallback(
+            (bg.images ?? []).map((img) => ({
+              angle: img.angle,
+              imageRef: img.imageId || "",
+            })),
+            bg.referenceImageUrl || undefined,
+            `${bg.name} (Master)`
+          ),
         }))
       );
     } else {
@@ -856,7 +861,8 @@ export default function ImageGeneratorOrchestrator() {
             );
             const matchedBg = candidates.find((bg) => !!bg.angles[slot.angleIndex]?.imageRef)
               ?? candidates[0];
-            matchedImageRef = matchedBg?.angles[slot.angleIndex]?.imageRef || "";
+            // Master-only sheets have no angle images: fall back to the master.
+            matchedImageRef = matchedBg?.angles?.[slot.angleIndex]?.imageRef || matchedBg?.masterImageRef || "";
           } else {
             // Fallback: backgroundId is a raw angle name (e.g. manually typed "Front View")
             for (const bg of backgroundAssets) {

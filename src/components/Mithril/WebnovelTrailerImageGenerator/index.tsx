@@ -48,7 +48,7 @@ import ImageModal from "./ImageModal";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
-import { getBackgroundSlotNumber, parseBackgroundSlot, pickBackgroundReference, resolveBackgroundForFrame } from "../shared/backgroundResolution";
+import { anglesWithMasterFallback, getBackgroundSlotNumber, parseBackgroundSlot, pickBackgroundReference, resolveBackgroundForFrame } from "../shared/backgroundResolution";
 import { isMockPipelineEnabled, getMockImageUrl } from "../Studio/mockPipeline";
 
 // Shot group color utility for alternating group colors
@@ -185,10 +185,14 @@ export default function ImageGenerator() {
           name: bg.name,
           locationNumber: bg.locationNumber,
           masterImageRef: bg.referenceImageUrl || undefined,
-          angles: bg.images.map((img) => ({
-            angle: img.angle,
-            imageRef: img.imageId || "",
-          })),
+          angles: anglesWithMasterFallback(
+            (bg.images ?? []).map((img) => ({
+              angle: img.angle,
+              imageRef: img.imageId || "",
+            })),
+            bg.referenceImageUrl || undefined,
+            `${bg.name} (Master)`
+          ),
         }))
       );
     } else {

@@ -48,6 +48,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/s
 import { saveAs } from "file-saver";
 import BgSheetImageEditor from "./BgSheetImageEditor";
 import BgDetectionPanel from "./BgDetectionPanel";
+import { StageSidebarPortal } from "../StageSidebarContext";
 import BgViewPromptModal from "./BgViewPromptModal";
 import { useBgOrchestrator, type AngleUpdate } from "./useBgOrchestrator";
 import { getActiveProjectBgJobs, mapBgJobToAngleUpdate } from "../services/firestore/jobQueue";
@@ -571,7 +572,6 @@ export default function BgSheetGenerator() {
   const [isPlanningPrompts, setIsPlanningPrompts] = useState<Record<string, boolean>>({});
 
   // Detected-background sidebar (#596): overlays the sheet and scopes generation.
-  const [isBgSidebarCollapsed, setIsBgSidebarCollapsed] = useState(false);
 
   // Reference-view prompt popup (#596): opened by clicking a reference-view image.
   const [promptModalTarget, setPromptModalTarget] = useState<{
@@ -889,6 +889,8 @@ export default function BgSheetGenerator() {
           // directly would render a sheet with fewer than 9 slots.
           images: (() => {
             const persisted = bgMeta.images ?? [];
+            // Master-only background: nothing persisted, so no angle slots to rebuild.
+            if (persisted.length === 0) return [];
             // A CSV import uses its own angle ids ("1-3"), so those sheets keep their
             // own slot list; standard sheets always get the canonical 9.
             const isStandard = persisted.every((img) => BACKGROUND_ANGLES.includes(img.angle));
@@ -1458,45 +1460,25 @@ export default function BgSheetGenerator() {
     setIsSaved(false);
   };
 
-  // Whether a background has something for reference-view generation to anchor to.
-  // Mirrors the fallbackReferenceUrl resolution in handleGenerateSingleView: a master
-  // reference, or — for a reused sheet (#623) — any already-saved angle image.
+  // Whether a background already has its master reference image. The stage is
+  // master-only now: the nine angle views are no longer generated here, so the master
+  // is the only thing a background needs.
   const hasGenerationAnchor = (bg: Background): boolean =>
-    !!(bg.referenceImageBase64 || bg.referenceImageUrl) ||
-    (!!bg.isReusable && bg.images.some((img) => img.imageUrl || img.imageBase64));
+    !!(bg.referenceImageBase64 || bg.referenceImageUrl);
 
-  // Generates every background, or only the ids passed in — the detected-background
-  // sidebar scopes the run to its checked items (#596). Backgrounds with no anchor are
-  // skipped: generation consumes a master reference and never creates one, so running
-  // them would emit 9 unanchored images.
+  // Generates the master reference for every background, or only the ids passed in —
+  // the detected-background sidebar scopes the run to its checked items (#596).
+  // Backgrounds that already have a master are left alone unless explicitly scoped
+  // (an explicit selection is a regeneration request).
   const handleGenerateAll = async (scopedIds?: string[]) => {
     const requested = scopedIds && scopedIds.length > 0
       ? backgrounds.filter((bg) => scopedIds.includes(bg.id))
       : backgrounds;
-    const targets = requested.filter(hasGenerationAnchor);
-    const skipped = requested.filter((bg) => !hasGenerationAnchor(bg));
+    const isScoped = !!scopedIds && scopedIds.length > 0;
 
-    if (skipped.length > 0) {
-      toast({
-        variant: "destructive",
-        title: `${skipped.length}${t("bgsheet_skipped_suffix")}`,
-        description: `${skipped.map((bg) => bg.name).join(", ")} — ${t("bgsheet_no_reference_note")}`,
-      });
-    }
-
-    for (const bg of targets) {
-      const isScoped = !!scopedIds && scopedIds.includes(bg.id);
-      const needsGeneration = !bg.images || bg.images.length === 0 ||
-        bg.images.some((img) => !img.imageBase64 && !img.imageUrl);
-
-      // Everything goes through the sequential path so the planned prompts are used
-      // (#596). An explicitly scoped background whose slots are all filled is a
-      // regeneration request, so force those slots rather than skipping them.
-      if (isScoped && !needsGeneration) {
-        await handleGenerateBackgroundsSequential(bg.id, true);
-      } else if (needsGeneration) {
-        await handleGenerateBackgroundsSequential(bg.id);
-      }
+    for (const bg of requested) {
+      if (hasGenerationAnchor(bg) && !isScoped) continue;
+      await handleGenerateMasterRef(bg.id);
     }
   };
 
@@ -1509,15 +1491,7 @@ export default function BgSheetGenerator() {
         name,
         description: "",
         partIndex: selectedPartIndex,
-        images: BACKGROUND_ANGLES.map((angle) => ({
-          angle,
-          prompt: "",
-          imageBase64: "",
-          imageUrl: undefined,
-          isGenerating: false,
-          isActive: true,
-          isPromptOpen: false,
-        })),
+        images: [],
       },
     ]);
     setIsSaved(false);
@@ -1689,12 +1663,29 @@ export default function BgSheetGenerator() {
           }
         }
       }
+
+      // 1.2. Master reference: upload any master still held only as base64 (the
+      // upload in handleSetReferenceImage is skipped when it had no project yet).
+      for (let bgIndex = 0; bgIndex < updatedBackgrounds.length; bgIndex++) {
+        const bg = updatedBackgrounds[bgIndex];
+        if (bg.referenceImageBase64 && !bg.referenceImageUrl) {
+          const refUrl = await uploadBackgroundReferenceImage(currentProjectId, bg.id, bg.referenceImageBase64);
+          await updateBackgroundReferenceData(
+            currentProjectId,
+            bg.id,
+            { referenceImageRef: refUrl, referenceAnalysis: bg.referenceAnalysis || null },
+            bg.name,
+            bg.description,
+          );
+          updatedBackgrounds[bgIndex] = { ...bg, referenceImageUrl: `${refUrl}?t=${Date.now()}` };
+        }
+      }
       setBackgrounds(updatedBackgrounds);
 
       // 1.5. Persist the L_ location link once a background has generated
-      // images — closes the reuse loop for getBackgroundsByLocationId().
+      // images or a master — closes the reuse loop for getBackgroundsByLocationId().
       for (const bg of updatedBackgrounds) {
-        if (bg.matchedLocationId && bg.images.some((img) => img.imageUrl)) {
+        if (bg.matchedLocationId && (bg.referenceImageUrl || bg.images.some((img) => img.imageUrl))) {
           await updateBackgroundFirestore(currentProjectId, bg.id, {
             matchedLocationId: bg.matchedLocationId,
           });
@@ -1746,6 +1737,9 @@ export default function BgSheetGenerator() {
           description: bg.description,
           partIndex: bg.partIndex ?? 0,
           locationNumber: bg.locationNumber,
+          referenceImageUrl: bg.referenceImageUrl,
+          referenceAnalysis: bg.referenceAnalysis,
+          plannedPrompts: bg.plannedPrompts,
           images: bg.images.map((img) => ({
             angle: img.angle,
             prompt: img.prompt,
@@ -1895,7 +1889,8 @@ export default function BgSheetGenerator() {
     setIsGeneratingMaster(prev => ({ ...prev, [bgId]: true }));
 
     try {
-      const prompt = `${backgroundBasePrompt}. Description: ${bg.description}. Style: ${styleKeyword}. EMPTY SCENE, NO CHARACTERS, NO PEOPLE.`;
+      const extraDirection = remixPrompts[bgId]?.trim();
+      const prompt = `${backgroundBasePrompt}. Description: ${bg.description}. ${extraDirection ? `Additional direction: ${extraDirection}. ` : ""}Style: ${styleKeyword}. EMPTY SCENE, NO CHARACTERS, NO PEOPLE.`;
       console.log("Generating master reference with prompt:", prompt);
       const response = await fetch("/api/generate_bg_sheet/generate-image", {
         method: "POST",
@@ -1917,15 +1912,6 @@ export default function BgSheetGenerator() {
         title: t("bgsheet_toast_ref_generated"),
         description: bg.name,
       });
-
-      // The reference is what planning needs, so plan the 9 per-angle prompts right
-      // here and paste them onto the slots (#596). Both used to be manual buttons.
-      // The base64 is passed explicitly — handleSetReferenceImage's state update has
-      // not landed yet, so planning would otherwise see no reference and bail.
-      const planned = await handlePlanPrompts(bgId, data.imageBase64);
-      if (planned && planned.length > 0) {
-        handleApplyPlannedPrompts(bgId, planned);
-      }
     } catch (e: unknown) {
       const errorMessage = e instanceof Error ? e.message : t("bgsheet_unknown_error");
       toast({
@@ -1935,6 +1921,18 @@ export default function BgSheetGenerator() {
       });
     } finally {
       setIsGeneratingMaster(prev => ({ ...prev, [bgId]: false }));
+    }
+  };
+
+  // The 수정 button: edits the existing master from the prompt box (image-to-image),
+  // or generates the first master when none exists yet.
+  const handleEditMaster = async (bgId: string) => {
+    const bg = backgrounds.find(b => b.id === bgId);
+    if (!bg) return;
+    if (bg.referenceImageBase64 || bg.referenceImageUrl) {
+      await handleRemixMasterRef(bgId);
+    } else {
+      await handleGenerateMasterRef(bgId);
     }
   };
 
@@ -2358,16 +2356,12 @@ export default function BgSheetGenerator() {
   // Frame numbering: creates global frame numbers, skipping inactive frames
   // Total active frames count
   const totalActiveFrames = useMemo(() => {
-    return displayedBackgrounds.reduce((acc, bg) => {
-      return acc + bg.images.filter(img => img.isActive !== false).length;
-    }, 0);
+    return displayedBackgrounds.length;
   }, [displayedBackgrounds]);
 
   // Total active frames with images (downloadable)
   const totalDownloadableFrames = useMemo(() => {
-    return displayedBackgrounds.reduce((acc, bg) => {
-      return acc + bg.images.filter(img => img.isActive !== false && (img.imageBase64 || img.imageUrl)).length;
-    }, 0);
+    return displayedBackgrounds.filter((bg) => bg.referenceImageBase64 || bg.referenceImageUrl).length;
   }, [displayedBackgrounds]);
 
   // Toggle frame active/inactive
@@ -2892,15 +2886,7 @@ export default function BgSheetGenerator() {
             name: csvBgData.name,
             description: csvBgData.description,
             partIndex: selectedPartIndex,
-            images: BACKGROUND_ANGLES.map(angle => ({
-              angle,
-              prompt: "",
-              imageBase64: "",
-              imageUrl: undefined,
-              isGenerating: false,
-              isActive: true,
-              csvContext: csvBgData.csvContext || "",
-            })),
+            images: [],
           };
           updatedBackgrounds.push(newBg);
         }
@@ -3125,14 +3111,7 @@ export default function BgSheetGenerator() {
         description: bgData.description,
         locationNumber: bgData.locationNumber,
         partIndex: selectedPartIndex,
-        images: BACKGROUND_ANGLES.map(angle => ({
-          angle,
-          prompt: "",
-          imageBase64: "",
-          imageUrl: undefined,
-          isGenerating: false,
-          isActive: true,
-        })),
+        images: [],
       };
     });
 
@@ -3372,29 +3351,22 @@ export default function BgSheetGenerator() {
       const folder = zip.folder(folderName);
       const bgNum = getBackgroundSlotNumber(bg, bgIdx);
 
-      for (const img of bg.images) {
-        // Skip deactivated frames
-        if (img.isActive === false) continue;
-
-        const angleNum = BACKGROUND_ANGLES.indexOf(img.angle) + 1;
-        const fileName = `${bgNum}-${angleNum}.jpg`;
-
-        if (img.imageBase64) {
-          // Add base64 image to zip
-          folder?.file(fileName, img.imageBase64, { base64: true });
-          imageCount++;
-        } else if (img.imageUrl) {
-          // For S3/CloudFront URLs, fetch via proxy to bypass CORS
-          try {
-            const proxyResponse = await fetch(`/api/image-proxy?url=${encodeURIComponent(img.imageUrl)}`);
-            if (proxyResponse.ok) {
-              const { base64 } = await proxyResponse.json();
-              folder?.file(fileName, base64, { base64: true });
-              imageCount++;
-            }
-          } catch (err) {
-            console.error(`Failed to fetch image for ${bg.name}/${img.angle}:`, err);
+      // Master-only: one reference image per background.
+      const fileName = `${bgNum}.jpg`;
+      if (bg.referenceImageBase64) {
+        folder?.file(fileName, bg.referenceImageBase64, { base64: true });
+        imageCount++;
+      } else if (bg.referenceImageUrl) {
+        // For S3/CloudFront URLs, fetch via proxy to bypass CORS
+        try {
+          const proxyResponse = await fetch(`/api/image-proxy?url=${encodeURIComponent(bg.referenceImageUrl.split("?")[0])}`);
+          if (proxyResponse.ok) {
+            const { base64 } = await proxyResponse.json();
+            folder?.file(fileName, base64, { base64: true });
+            imageCount++;
           }
+        } catch (err) {
+          console.error(`Failed to fetch master image for ${bg.name}:`, err);
         }
       }
     }
@@ -3502,8 +3474,8 @@ export default function BgSheetGenerator() {
       </div>
       )}
 
-      {/* Text Preview from Stage 1 */}
-      {!isLoadingData && (originalText ? (
+      {/* Text Preview from Stage 1 — hidden: not needed on the sheet screen */}
+      {false && !isLoadingData && (originalText ? (
         <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg">
           <div className="flex justify-between items-center mb-2">
             <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -3621,27 +3593,27 @@ export default function BgSheetGenerator() {
       {/* Results */}
       {!isLoadingData && displayedBackgrounds.length > 0 && !isAnalyzing && (
         <div className="space-y-4 relative">
-          {/* Detected-background sidebar (#596). Expanded it overlays the sheet, so the
-              two share a positioning context; collapsed, the sheet reserves the rail's
-              width instead. */}
+          {/* Detected-background panel (#596) — portalled into the app's left sidebar
+              (no longer floats over the sheet). */}
+          <StageSidebarPortal>
           <BgDetectionPanel
             backgrounds={displayedBackgrounds.map((bg) => ({
               id: bg.id,
               name: bg.name,
-              generatedCount: bg.images?.filter((img) => img.imageBase64 || img.imageUrl).length ?? 0,
-              totalCount: bg.images?.length || BACKGROUND_ANGLES.length,
-              hasReference: hasGenerationAnchor(bg),
+              generatedCount: hasGenerationAnchor(bg) ? 1 : 0,
+              totalCount: 1,
+              // Generation creates the master itself, so every background is selectable.
+              hasReference: true,
               context: bg.images?.find((img) => img.csvContext)?.csvContext,
             }))}
             onGenerateSelected={(ids) => handleGenerateAll(ids)}
             onAddBackground={handleAddBackground}
             onRemoveBackground={handleRemoveBackground}
             isGenerating={displayedBackgrounds.some((bg) => bg.isSequentiallyGenerating)}
-            isCollapsed={isBgSidebarCollapsed}
-            onToggleCollapse={setIsBgSidebarCollapsed}
           />
+          </StageSidebarPortal>
 
-          <div className={`space-y-4 ${isBgSidebarCollapsed ? "pl-12" : ""}`}>
+          <div className="space-y-4">
           {/* Results Header */}
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
             <div className="flex items-center gap-3">
@@ -3848,370 +3820,73 @@ export default function BgSheetGenerator() {
                   </div>
                 </div>
 
-                {/* Two-column body: master reference on the left, 참조 뷰 grid on the
-                    right (#596). */}
-                <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,34%)_minmax(0,1fr)] gap-4 items-start">
-
-                {/* Master Reference Panel */}
-                <div className="bg-white dark:bg-gray-800 rounded-lg p-3 border border-gray-200 dark:border-gray-600">
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-1.5">
-                      <h4 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        {t("bgsheet_master_reference")}
-                      </h4>
-                      {(bg.referenceImageBase64 || bg.referenceImageUrl) && (
-                        <Button
-                          variant="ghost"
-                          onClick={() => {
-                            const filename = `${bg.name.replace(/[^a-z0-9-]/gi, "_").toLowerCase()}_ref.jpg`;
-                            if (bg.referenceImageBase64) {
-                              downloadImage(bg.referenceImageBase64, filename);
-                            } else if (bg.referenceImageUrl) {
-                              downloadImageFromUrl(bg.referenceImageUrl, filename);
-                            }
-                          }}
-                          className="h-auto p-0.5 text-gray-400 hover:text-[#E8E8E8] hover:bg-transparent"
-                          title={t("bgsheet_download_reference")}
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                        </Button>
-                      )}
-                    </div>
-                    {(bg.referenceImageBase64 || bg.referenceImageUrl) && (
-                      <Button
-                        variant="ghost"
-                        onClick={() => handleRemoveReference(bg.id)}
-                        className="h-auto p-1 text-gray-400 hover:text-red-500 hover:bg-transparent"
-                        title={t("bgsheet_remove_reference")}
-                      >
-                        <X className="w-4 h-4" />
-                      </Button>
-                    )}
-                  </div>
-
-                  {(bg.referenceImageBase64 || bg.referenceImageUrl) ? (
-                    <div className="flex flex-col gap-4">
-                      {/* Reference image. The remix row moved to the card footer (#596). */}
-                      <div className="flex flex-col gap-2">
-                        <div className="relative aspect-video rounded-lg overflow-hidden border border-gray-200 dark:border-gray-600">
+                {/* Master-only body: the enlarged master reference on the left, the edit
+                    prompt on the right with just Upload / 수정 beneath it. The nine
+                    reference views are not part of this stage any more. */}
+                {(() => {
+                  const hasMaster = !!(bg.referenceImageBase64 || bg.referenceImageUrl);
+                  const isBusy = !!(isGeneratingMaster[bg.id] || isRemixingMaster[bg.id]);
+                  return (
+                    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-4 items-stretch">
+                      <div className="relative aspect-video rounded-lg overflow-hidden border border-gray-200 dark:border-gray-600 bg-gray-200 dark:bg-gray-800">
+                        {hasMaster ? (
                           <img
                             src={bg.referenceImageBase64 ? `data:image/jpeg;base64,${bg.referenceImageBase64}` : bg.referenceImageUrl}
                             alt={t("bgsheet_master_reference")}
                             className="w-full h-full object-cover"
                           />
-                        </div>
-                        <Button
-                          variant="outline"
-                          onClick={() => handleGenerateMasterRef(bg.id)}
-                          disabled={isGeneratingMaster[bg.id] || isRemixingMaster[bg.id]}
-                          className="h-auto w-full flex items-center justify-center gap-1.5 px-2 py-2 bg-[#619CD1]/10 hover:bg-[#619CD1]/20 text-[#619CD1] border-[#619CD1]/20 disabled:opacity-50"
-                        >
-                          {isGeneratingMaster[bg.id] ? (
-                            <div className="w-3 h-3 border-2 border-[#619CD1]/30 border-t-[#619CD1] rounded-full animate-spin" />
-                          ) : (
-                            <Sparkles className="w-3 h-3" />
-                          )}
-                          <span className="text-xs font-medium">
-                            {/* A master reference exists, so this run replaces it (#596). */}
-                            {t("bgsheet_regenerate_reference")}
-                          </span>
-                        </Button>
-                      </div>
-
-                    </div>
-                  ) : (
-                    /* Empty state: a click-to-upload dropzone above the generate
-                       button, per the STEP4 mockup (#596). */
-                    <div className="flex flex-col gap-2">
-                      <label className="cursor-pointer">
-                        <div className="flex flex-col items-center justify-center gap-2 aspect-video rounded-lg border border-dashed border-gray-300 dark:border-gray-500 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors">
-                          <Upload className="w-8 h-8 text-gray-400 dark:text-gray-500" />
-                          <span className="text-xs text-gray-600 dark:text-gray-400">
-                            {t("bgsheet_upload_reference")}
-                          </span>
-                        </div>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={(e) => handleUploadReference(bg.id, e)}
-                          className="hidden"
-                        />
-                      </label>
-
-                      {/* Generate Reference Button */}
-                      <Button
-                        variant="outline"
-                        onClick={() => handleGenerateMasterRef(bg.id)}
-                        disabled={isGeneratingMaster[bg.id]}
-                        className="h-auto w-full flex items-center justify-center gap-2 px-3 py-2 bg-[#619CD1]/10 hover:bg-[#619CD1]/20 text-[#619CD1] border-[#619CD1]/20 disabled:opacity-50"
-                      >
-                        {isGeneratingMaster[bg.id] ? (
-                          <div className="w-4 h-4 border-2 border-[#619CD1]/30 border-t-[#619CD1] rounded-full animate-spin" />
                         ) : (
-                          <Sparkles className="w-4 h-4" />
+                          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-gray-400 dark:text-gray-500">
+                            <ImageIcon className="w-10 h-10" />
+                            <span className="text-xs">{t("bgsheet_master_reference")}</span>
+                          </div>
                         )}
-                        <span className="text-xs font-medium">
-                          {t("bgsheet_generate_reference")}
-                        </span>
-                      </Button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Right column: 참조 뷰 header, its controls, and the view grid (#596) */}
-                <div className="space-y-3">
-
-                {/* Generation Controls */}
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <div className="flex items-center gap-2">
-                    <h4 className="text-sm font-bold text-gray-700 dark:text-gray-200">
-                      {t("bgsheet_reference_views")}
-                    </h4>
-                    {/* 전체 생성 — the mockup's primary per-card action (#596) */}
-                    {!bg.isReusable && !bg.isSequentiallyGenerating && (
-                      <Button
-                        onClick={() => handleGenerateBackgroundsSequential(bg.id)}
-                        className="h-auto text-[11px] bg-[#619CD1] hover:bg-[#4A84BA] px-3 py-1 rounded-md font-medium"
-                      >
-                        {t("bgsheet_generate_all_views")}
-                      </Button>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {/* Clear Images Button */}
-                    {bg.images.some(img => img.imageBase64 || img.imageUrl) && (
-                      <Button
-                        variant="outline"
-                        onClick={() => handleClearPanelImages(bg.id)}
-                        className="h-auto text-xs bg-gray-500/10 text-gray-400 px-3 py-1 rounded-full border-gray-500/20 hover:bg-red-500/10 hover:text-red-400 hover:border-red-500/20"
-                        title={t("bgsheet_clear_panel_images")}
-                      >
-                        {t("bgsheet_clear_images")}
-                      </Button>
-                    )}
-                    {/* Stop — the start half of this pair is now the 전체 생성 button
-                        next to the 참조 뷰 heading (#596). */}
-                    {!bg.isReusable && bg.isSequentiallyGenerating && (
-                      <Button
-                        onClick={() => handleStopGeneration(bg.id)}
-                        className="h-auto text-xs bg-red-600 hover:bg-red-600 px-3 py-1 rounded-full font-bold animate-pulse"
-                      >
-                        {t("bgsheet_stop")}
-                      </Button>
-                    )}
-                    {/* Legacy generate all views button */}
-                    {/* <button
-                      onClick={() => handleGenerateBackgroundSheet(bg.id)}
-                      className="text-xs bg-[#619CD1]/10 text-[#619CD1] px-3 py-1 rounded-full hover:bg-[#619CD1]/20 border border-[#619CD1]/20 transition-colors"
-                    >
-                      {t("bgsheet_generate_all_views")}
-                    </button> */}
-                  </div>
-                </div>
-
-                {/* Image Grid — 5 across, so the 9 angles land as 5 + 4 like the
-                    STEP4 mockup (#596). */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
-                  {(bg.images && bg.images.length > 0 ? bg.images : BACKGROUND_ANGLES.map((angle) => ({
-                    angle,
-                    prompt: "",
-                    imageBase64: "",
-                    imageUrl: undefined,
-                    isGenerating: false,
-                    isActive: true,
-                    isPromptOpen: false,
-                    csvContext: "",
-                  }))).map((img, idx) => {
-                    const hasImage = img.imageBase64 || img.imageUrl;
-                    const imageSrc = img.imageBase64
-                      ? `data:image/jpeg;base64,${img.imageBase64}`
-                      : img.imageUrl;
-                    const isActive = img.isActive !== false;
-                    const standardAngleIndex = BACKGROUND_ANGLES.indexOf(img.angle);
-                    const slotLabel = standardAngleIndex >= 0
-                      ? `${getBackgroundSlotNumber(bg, bgSortedIndex)}-${standardAngleIndex + 1}`
-                      : img.angle;
-
-                    return (
-                      <div
-                        key={idx}
-                        className={`flex flex-col gap-1 rounded-lg border border-transparent p-1 transition-all ${!isActive ? "opacity-40 grayscale" : ""}`}
-                      >
-                        {/* Image Container */}
-                        <div
-                          className="group relative bg-gray-200 dark:bg-gray-800 rounded-lg overflow-hidden border border-gray-300 dark:border-gray-600 aspect-video"
-                        >
-                          {hasImage ? (
-                            <>
-                              {/* Clicking the image opens the prompt popup for this
-                                  slot (#596). The hover overlay sits above it, so its
-                                  own buttons still win the click. */}
-                              <img
-                                src={imageSrc}
-                                alt={img.angle}
-                                onClick={() => setPromptModalTarget({ bgId: bg.id, imageIndex: idx })}
-                                className="w-full h-full object-cover cursor-pointer"
-                              />
-                              {/* Hover overlay for edit/download/set-as-ref */}
-                              {!img.isGenerating && (
-                                <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 backdrop-blur-sm">
-                                  {(img.imageBase64 || img.imageUrl) && (
-                                    <Button
-                                      variant="ghost"
-                                      onClick={() => {
-                                        const filename = `${slotLabel}.jpg`;
-                                        if (img.imageBase64) {
-                                          downloadImage(img.imageBase64, filename);
-                                        } else if (img.imageUrl) {
-                                          downloadImageFromUrl(img.imageUrl, filename);
-                                        }
-                                      }}
-                                      className="h-auto p-1.5 bg-white/10 hover:bg-white/20 rounded-full text-white"
-                                      title={t("download")}
-                                    >
-                                      <Download className="w-4 h-4" />
-                                    </Button>
-                                  )}
-                                  {(img.imageBase64 || img.imageUrl) && (
-                                    <Button
-                                      variant="ghost"
-                                      onClick={() => handleSetGeneratedAsRef(bg.id, img.imageBase64, img.imageUrl)}
-                                      className="h-auto p-1.5 bg-white/10 hover:bg-white/20 rounded-full text-white"
-                                      title={t("bgsheet_set_as_reference")}
-                                    >
-                                      <ImageIcon className="w-4 h-4" />
-                                    </Button>
-                                  )}
-                                  <Button
-                                    onClick={() =>
-                                      handleEditImage(bg.id, idx, img.imageBase64 || img.imageUrl || "")
-                                    }
-                                    className="h-auto p-1.5 bg-[#619CD1] hover:bg-[#4A84BA] rounded-full shadow-lg"
-                                    title={t("edit")}
-                                  >
-                                    <Pencil className="w-3 h-3" />
-                                  </Button>
-                                </div>
-                              )}
-                              {/* Loading overlay for regeneration */}
-                              {img.isGenerating && (
-                                <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center backdrop-blur-sm">
-                                  <div className="animate-spin rounded-full h-6 w-6 border-t-2 border-b-2 border-[#619CD1]"></div>
-                                  <span className="mt-2 text-xs text-white">{t("bgsheet_generating")}</span>
-                                  <Button
-                                    variant="outline"
-                                    onClick={() => handleCancelImageGeneration(bg.id, img.angle)}
-                                    className="h-auto mt-2 px-3 py-1 text-xs bg-transparent border-white/30 text-white/70 hover:text-white hover:border-white/60 hover:bg-transparent"
-                                  >
-                                    {t("cancel")}
-                                  </Button>
-                                </div>
-                              )}
-                            </>
-                          ) : img.isGenerating ? (
-                            <div className="absolute inset-0 flex flex-col items-center justify-center">
-                              <div className="animate-spin rounded-full h-6 w-6 border-t-2 border-b-2 border-[#619CD1]"></div>
-                              <span className="mt-2 text-xs text-gray-400">{t("bgsheet_generating")}</span>
-                              <Button
-                                variant="outline"
-                                onClick={() => handleCancelImageGeneration(bg.id, img.angle)}
-                                className="h-auto mt-2 px-3 py-1 text-xs border-[#272727] bg-[#211F21] text-gray-400 hover:text-[#E8E8E8] hover:border-[#619CD1]"
-                              >
-                                {t("cancel")}
-                              </Button>
-                            </div>
-                          ) : (
-                            <Button
-                              variant="ghost"
-                              onClick={() => handleGenerateSingleView(bg.id, idx)}
-                              className="h-auto absolute inset-0 flex flex-col items-center justify-center text-gray-400 dark:text-gray-500 text-xs p-2 text-center hover:bg-gray-100 dark:hover:bg-gray-700 rounded-none group"
-                            >
-                              <ImageIcon className="w-6 h-6 mb-1 group-hover:text-[#619CD1] transition-colors" />
-                              <span className="group-hover:text-[#619CD1] transition-colors">
-                                {t("bgsheet_click_to_generate")}
+                        {isBusy && (
+                          <div className="absolute inset-0 bg-black/50 flex items-center justify-center backdrop-blur-sm">
+                            <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-[#619CD1]"></div>
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex flex-col gap-2 min-w-0">
+                        <Textarea
+                          value={remixPrompts[bg.id] || ""}
+                          onChange={(e) => setRemixPrompts(prev => ({ ...prev, [bg.id]: e.target.value }))}
+                          placeholder={t("bgsheet_remix_placeholder")}
+                          className="flex-1 min-h-[140px] resize-none bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-lg px-3 py-2 !text-sm text-gray-700 dark:text-gray-300 placeholder-gray-400 focus-visible:ring-1 focus-visible:ring-[#619CD1]"
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <label className="cursor-pointer shrink-0">
+                            <div className="flex items-center gap-1.5 px-3 py-2 bg-gray-200 dark:bg-gray-600 hover:bg-gray-300 dark:hover:bg-gray-500 rounded-lg text-gray-700 dark:text-gray-200 transition-colors">
+                              <Upload className="w-4 h-4" />
+                              <span className="text-xs font-medium">
+                                {t("bgsheet_upload")}
                               </span>
-                            </Button>
-                          )}
-                        </div>
-
-                        {/* Frame Info Bar — the 1-1 slot label and the 프롬프트 pill
-                            that opens the prompt popup, per the STEP4 mockup (#596).
-                            The label doubles as the active toggle: deactivated slots
-                            are skipped by 전체 생성 and left out of the ZIP. */}
-                        <div className="flex items-center gap-1.5 px-1">
+                            </div>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) => handleUploadReference(bg.id, e)}
+                              className="hidden"
+                            />
+                          </label>
                           <Button
-                            variant="ghost"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleToggleActive(bg.id, idx);
-                            }}
-                            className={`h-auto shrink-0 text-[10px] font-mono rounded px-1 py-0.5 ${
-                              isActive
-                                ? "text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700"
-                                : "text-gray-400 line-through hover:bg-gray-200 dark:hover:bg-gray-700"
-                            }`}
-                            title={`${img.angle} — ${isActive ? t("bgsheet_click_deactivate") : t("bgsheet_click_activate")}`}
+                            onClick={() => handleEditMaster(bg.id)}
+                            disabled={isBusy}
+                            className="h-auto shrink-0 flex items-center gap-1.5 px-4 py-2 bg-[#DCE9F8] hover:bg-[#CFE0F5] disabled:opacity-50 text-gray-900 rounded-lg text-xs font-bold"
+                            title={t("bgsheet_remix_title")}
                           >
-                            {slotLabel}
-                          </Button>
-                          <Button
-                            variant="secondary"
-                            onClick={() => setPromptModalTarget({ bgId: bg.id, imageIndex: idx })}
-                            className="h-auto flex-1 min-w-0 text-[10px] font-medium px-2 py-0.5 bg-gray-300 dark:bg-gray-600 hover:bg-gray-400 dark:hover:bg-gray-500 text-gray-700 dark:text-gray-200"
-                          >
-                            {t("bgsheet_prompt")}
+                            {isBusy ? (
+                              <div className="w-3 h-3 border-2 border-gray-500/30 border-t-gray-700 rounded-full animate-spin" />
+                            ) : (
+                              <Pencil className="w-3 h-3" />
+                            )}
+                            <span>{t("bgsheet_remix")}</span>
                           </Button>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-                </div>
-                </div>
-
-                {/* Card footer (#596): the remix instruction bar spanning the card,
-                    with Upload / 수정 on the right. The mockup's 저장 sits here too, but
-                    saving is sheet-wide — it stays in the results toolbar instead. */}
-                <div className="flex items-center gap-2">
-                  <div className="flex-1 min-w-0 flex items-center gap-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-lg px-3 py-2">
-                    <Pencil className="w-4 h-4 shrink-0 text-gray-400 dark:text-gray-500" />
-                    <Input
-                      type="text"
-                      value={remixPrompts[bg.id] || ""}
-                      onChange={(e) => setRemixPrompts(prev => ({ ...prev, [bg.id]: e.target.value }))}
-                      onKeyDown={(e) => { if (e.key === "Enter") handleRemixMasterRef(bg.id); }}
-                      placeholder={t("bgsheet_remix_placeholder")}
-                      className="flex-1 min-w-0 h-auto border-0 bg-transparent !text-sm text-gray-700 dark:text-gray-300 placeholder-gray-400 focus-visible:ring-0"
-                    />
-                  </div>
-                  <label className="cursor-pointer shrink-0">
-                    <div className="flex items-center gap-1.5 px-3 py-2 bg-gray-200 dark:bg-gray-600 hover:bg-gray-300 dark:hover:bg-gray-500 rounded-lg text-gray-700 dark:text-gray-200 transition-colors">
-                      <Upload className="w-4 h-4" />
-                      <span className="text-xs font-medium">
-                        {t("bgsheet_upload")}
-                      </span>
                     </div>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => handleUploadReference(bg.id, e)}
-                      className="hidden"
-                    />
-                  </label>
-                  <Button
-                    onClick={() => handleRemixMasterRef(bg.id)}
-                    disabled={isRemixingMaster[bg.id] || isGeneratingMaster[bg.id]}
-                    className="h-auto shrink-0 flex items-center gap-1.5 px-4 py-2 bg-[#DCE9F8] hover:bg-[#CFE0F5] disabled:opacity-50 text-gray-900 rounded-lg text-xs font-bold"
-                    title={t("bgsheet_remix_title")}
-                  >
-                    {isRemixingMaster[bg.id] ? (
-                      <div className="w-3 h-3 border-2 border-gray-500/30 border-t-gray-700 rounded-full animate-spin" />
-                    ) : (
-                      <Shuffle className="w-3 h-3" />
-                    )}
-                    <span>{t("bgsheet_remix")}</span>
-                  </Button>
-                </div>
+                  );
+                })()}
               </Card>
             ))}
           </div>

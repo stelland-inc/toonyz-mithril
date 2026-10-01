@@ -420,14 +420,16 @@ export async function deleteBackground(
 export async function pushBgsToAssets(projectId: string, partIndex: number): Promise<void> {
   const bgs = await getBackgrounds(projectId);
   const toUpdate = bgs.filter(
-    bg => (bg.partIndex ?? 0) === partIndex && bg.angles.some(a => !!a.imageRef)
+    bg => (bg.partIndex ?? 0) === partIndex && (bg.angles.some(a => !!a.imageRef) || !!bg.referenceImageRef)
   );
   if (toUpdate.length === 0) return;
 
   const batch = writeBatch(db);
   for (const bg of toUpdate) {
     const docRef = getBackgroundRef(projectId, bg.id);
-    const pushedAngles = bg.angles.filter(a => !!a.imageRef).map(a => a.angle);
+    // Master-only background: push the master as a single asset ("master").
+    const angleImages = bg.angles.filter(a => !!a.imageRef).map(a => a.angle);
+    const pushedAngles = angleImages.length > 0 ? angleImages : ["master"];
     batch.set(docRef, { pushedToAssets: true, pushedAngles }, { merge: true });
   }
   await batch.commit();
