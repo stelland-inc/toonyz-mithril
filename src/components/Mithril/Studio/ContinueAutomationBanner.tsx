@@ -8,6 +8,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useGuidedStoryboard } from "./hooks/useGuidedStoryboard";
 import { useGuidedPropBgDesign } from "./hooks/useGuidedPropBgDesign";
 import { useElapsed, useRotatingLabel } from "./useShimmerStatus";
+import { GUIDED_PART_INDEX } from "./guidedConfig";
 
 type RunStep = "storyboard" | "propbg";
 
@@ -27,9 +28,8 @@ function RunningLabel({ label }: { label: string }) {
   );
 }
 
-// Guided mode only ever storyboards the first split part — matches
-// useGuidedStoryboard.ts's own GUIDED_PART_INDEX.
-const GUIDED_PART_INDEX = 0;
+// This banner only repairs the FIRST episode (part GUIDED_PART_INDEX); episodes
+// 2..N are produced by useGuidedEpisodes during the quickstart run itself.
 
 // Mithril.tsx mounts this banner in both its desktop and mobile layout
 // branches — both are always in the DOM simultaneously (one is merely

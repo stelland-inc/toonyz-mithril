@@ -19,11 +19,16 @@ import { useGuidedDesign } from "./Studio/hooks/useGuidedDesign";
 import { useGuidedStoryboard } from "./Studio/hooks/useGuidedStoryboard";
 import { useGuidedPropBgDesign } from "./Studio/hooks/useGuidedPropBgDesign";
 import { useGuidedFrames } from "./Studio/hooks/useGuidedFrames";
+import { useGuidedEpisodes } from "./Studio/hooks/useGuidedEpisodes";
+import { GUIDED_PART_INDEX } from "./Studio/guidedConfig";
+import { clampEpisodeCount } from "./Studio/guidedEpisodes";
 import { GUIDED_STYLES, GUIDED_STYLE_ORDER, type GuidedStyleId } from "./Studio/styleConfig";
 import VisualStylePackGrid from "./Studio/VisualStylePackGrid";
 import PipelineProgress from "./Studio/PipelineProgress";
 import { seedMockLaterStages } from "./Studio/seedMockLaterStages";
 import { savePipelineSettings } from "./services/firestore/pipelineSettings";
+import { getChapter } from "./services/firestore/chapter";
+import { deleteStorySplits } from "./services/firestore/storySplitter";
 import { updateProject } from "./services/firestore/projects";
 import { ASPECT_RATIOS } from "./VideoGenerator/types";
 import type { AspectRatio } from "./VideoGenerator/providers/types";
@@ -48,6 +53,7 @@ type PipelineStep =
   | "storyboard"
   | "propbg"
   | "frames"
+  | "episodes"
   | "done";
 
 const DIRECT_VIDEO_STEP_ORDER: PipelineStep[] = [
@@ -68,6 +74,7 @@ const STEP_LABEL_KEYS: Record<PipelineStep, TranslationKey> = {
   storyboard: "mithril_quickstart_step_storyboard",
   propbg: "mithril_quickstart_step_propbg",
   frames: "mithril_quickstart_step_frames",
+  episodes: "mithril_quickstart_step_episodes" as TranslationKey,
   done: "mithril_quickstart_step_done",
 };
 
@@ -78,6 +85,7 @@ const STEP_ERROR_LABEL_KEYS: Record<Exclude<PipelineStep, "done">, TranslationKe
   storyboard: "mithril_quickstart_step_error_storyboard",
   propbg: "mithril_quickstart_step_error_propbg",
   frames: "mithril_quickstart_step_error_frames",
+  episodes: "mithril_quickstart_step_error_episodes" as TranslationKey,
 };
 
 // Fixed bilingual rotation (typewriter hint) — both strings show regardless
@@ -211,7 +219,7 @@ function QuickstartChatBoxContent() {
   const router = useRouter();
   const { user } = useMithrilAuth();
   const { t } = useLanguage();
-  const { currentProjectId, setCurrentStage } = useMithril();
+  const { currentProjectId, setCurrentStage, storySplitter, startStorySplit, clearStoryAdaptation } = useMithril();
   const { currentProject, setCurrentProject } = useProject();
 
   const heroPlaceholder = useHeroChatPlaceholder();
@@ -243,6 +251,8 @@ function QuickstartChatBoxContent() {
   const storyboard = useGuidedStoryboard();
   const propBg = useGuidedPropBgDesign();
   const frames = useGuidedFrames();
+  // Episodes 2..N (adaptation + storyboard each, sequentially) once episode 1 is done.
+  const episodes = useGuidedEpisodes({ adaptation, storyboard });
 
   const [mode, setMode] = useState<ChoiceMode | null>(null);
   const [showChoice, setShowChoice] = useState(false);
@@ -289,6 +299,17 @@ function QuickstartChatBoxContent() {
   const designStartedRef = useRef(false);
   const storyboardStartedRef = useRef(false);
   const framesStartedRef = useRef(false);
+  const episodesStartedRef = useRef(false);
+
+  // ── Re-split for the entered episode count ─────────────────────────────────
+  // Ingest splits before the count is known (it is asked in the settings popup),
+  // so a count > 1 re-splits the persisted chapter text and re-adapts episode 1.
+  const [resplitting, setResplitting] = useState(false);
+  const [resplitError, setResplitError] = useState<string | null>(null);
+  const resplitTargetRef = useRef(1);
+  // True once the settings popup was answered, so approving the (re-made) adaptation
+  // goes straight to the landing-spot choice instead of asking the settings again.
+  const settingsSavedRef = useRef(false);
 
   const resolvedStyleId = currentProject?.styleId ?? GUIDED_STYLE_ORDER[0];
 
@@ -302,7 +323,10 @@ function QuickstartChatBoxContent() {
   const awaitingFeedback = adaptationAwaitingNext && approvalStep === "question";
   const inputEnabled = !locked ? !submitting : awaitingFeedback;
   // Adaptation is the only step with a backend cancel endpoint today.
-  const canStop = locked && step === "adaptation" && adaptation.phase === "running";
+  const canStop =
+    locked &&
+    ((step === "adaptation" && adaptation.phase === "running") ||
+      (step === "episodes" && episodes.phase === "running"));
 
   async function handleFileSelected(file: File | null) {
     setUploadedFile(file);
@@ -466,7 +490,7 @@ function QuickstartChatBoxContent() {
   useEffect(() => {
     if (step !== "frames" || framesStartedRef.current || frames.hydrating) return;
     if (!frames.items.some((it) => it.status === "pending")) {
-      setStep("done");
+      setStep(episodes.totalEpisodes > 1 ? "episodes" : "done");
       return;
     }
     framesStartedRef.current = true;
@@ -475,8 +499,42 @@ function QuickstartChatBoxContent() {
   }, [step, frames.hydrating, frames.items]);
 
   useEffect(() => {
-    if (step === "frames" && frames.phase === "done") setStep("done");
-  }, [step, frames.phase]);
+    if (step === "frames" && frames.phase === "done") {
+      setStep(episodes.totalEpisodes > 1 ? "episodes" : "done");
+    }
+  }, [step, frames.phase, episodes.totalEpisodes]);
+
+  // ── Step 6b: episodes 2..N (direct-video, multi-episode only) ───────────────
+  useEffect(() => {
+    if (step !== "episodes" || episodesStartedRef.current) return;
+    episodesStartedRef.current = true;
+    episodes.run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
+
+  useEffect(() => {
+    if (step === "episodes" && episodes.phase === "done") setStep("done");
+  }, [step, episodes.phase]);
+
+  // Re-split finished: drop the stale (whole-story) episode-1 adaptation and redo it
+  // on the new part 0, then the usual approval question comes back.
+  useEffect(() => {
+    if (!resplitting) return;
+    if (storySplitter.error) {
+      setResplitting(false);
+      setResplitError(storySplitter.error);
+      return;
+    }
+    if (storySplitter.isLoading || !storySplitter.result) return;
+    setResplitting(false);
+    void (async () => {
+      await clearStoryAdaptation(GUIDED_PART_INDEX);
+      adaptation.reset();
+      adaptationStartedRef.current = true;
+      void adaptation.run();
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resplitting, storySplitter.isLoading, storySplitter.result, storySplitter.error]);
 
   // ── Step 7: land on Stage 8 (Video Gen) — generation itself stays manual ──
   useEffect(() => {
@@ -487,7 +545,11 @@ function QuickstartChatBoxContent() {
 
   // ── Error attribution ─────────────────────────────────────────────────────
   const errorStep: Exclude<PipelineStep, "done"> | null =
-    ingest.phase === "error"
+    resplitError || (step === "episodes" && episodes.phase === "error")
+      ? "episodes"
+      : step === "episodes"
+        ? null
+        : ingest.phase === "error"
       ? "ingest"
       : adaptation.phase === "error"
         ? "adaptation"
@@ -502,7 +564,9 @@ function QuickstartChatBoxContent() {
                 : null;
 
   const errorMessage =
-    errorStep === "ingest"
+    errorStep === "episodes"
+      ? resplitError ?? `${episodes.error ?? ""} (${episodes.currentEpisode}/${episodes.totalEpisodes})`
+      : errorStep === "ingest"
       ? ingest.error
       : errorStep === "adaptation"
         ? adaptation.error
@@ -518,6 +582,15 @@ function QuickstartChatBoxContent() {
 
   const handleRetry = () => {
     setCancelledStep(null);
+    if (errorStep === "episodes") {
+      if (resplitError) {
+        setResplitError(null);
+        void beginResplit(resplitTargetRef.current);
+      } else {
+        episodes.retry();
+      }
+      return;
+    }
     if (errorStep === "ingest") {
       ingest.reset();
       ingestStartedRef.current = false;
@@ -569,6 +642,11 @@ function QuickstartChatBoxContent() {
   const handleStopClick = () => {
     if (stopping) return;
     setStopping(true);
+    if (step === "episodes") {
+      setCancelledStep("episodes");
+      void episodes.cancel().finally(() => setStopping(false));
+      return;
+    }
     setCancelledStep("adaptation");
     void adaptation.cancel().finally(() => setStopping(false));
   };
@@ -585,20 +663,53 @@ function QuickstartChatBoxContent() {
   // Quick-reply chip — the deterministic "yes" path, alongside free typing.
   const handleProceedClick = () => {
     setSentMessages((m) => [...m, { text: t("mithril_quickstart_chat_proceed") }]);
+    if (settingsSavedRef.current) {
+      // Settings were already answered (this is the re-made episode-1 adaptation).
+      setShowChoice(true);
+      return;
+    }
     setApprovalStep("settings");
   };
 
   // "예" on the settings popup — persists settings, then reveals the choice.
+  // Splits the persisted chapter text into `count` parts; the effect above takes over
+  // once the splitter settles. Falls back to resplitError on any failure.
+  const beginResplit = async (count: number) => {
+    if (!currentProjectId) return;
+    resplitTargetRef.current = count;
+    setResplitError(null);
+    try {
+      const chapter = await getChapter(currentProjectId);
+      const text = chapter?.content;
+      if (!text?.trim()) throw new Error("No story text found to split into episodes.");
+      await deleteStorySplits(currentProjectId);
+      adaptation.reset(); // hides the adaptation result + settings popup while splitting
+      setApprovalStep("question");
+      // startStorySplit flips the splitter to loading synchronously, before the
+      // flag below is set, so the effect can never see the previous result.
+      const pending = startStorySplit(text, "", count);
+      setResplitting(true);
+      await pending;
+    } catch (err) {
+      setResplitting(false);
+      setResplitError(err instanceof Error ? err.message : "Failed to split the story into episodes.");
+    }
+  };
+
   const handleSettingsSubmit = async () => {
     if (!currentProjectId) return;
     setSettingsError(null);
     setSavingSettings(true);
     try {
+      // Episode count is only offered (and only meaningful) for novel-to-video;
+      // page-based sources and trailers stay single-piece.
+      const isEpisodic = currentProject?.projectType === "text-to-video";
+      const totalEpisodes = isEpisodic ? clampEpisodeCount(episodeCount) : 1;
       await savePipelineSettings(currentProjectId, {
         targetDuration,
         videoProvider: selectedModel,
         aspectRatio,
-        ...(currentProject?.projectType === "text-to-video" ? { episodeCount } : {}),
+        ...(isEpisodic ? { episodeCount: totalEpisodes } : {}),
         ...(genre ? { genreHint: genre } : {}),
         ...(customInstruction.trim() ? { customInstruction: customInstruction.trim() } : {}),
       });
@@ -606,6 +717,13 @@ function QuickstartChatBoxContent() {
         await updateProject(currentProjectId, { styleId: selectedStyleId });
       } else if (visualStyleId) {
         await updateProject(currentProjectId, { styleId: visualStyleId });
+      }
+      settingsSavedRef.current = true;
+      if (totalEpisodes > 1 && (storySplitter.result?.parts.length ?? 1) !== totalEpisodes) {
+        // Ingest split the story into ONE part (the count wasn't known yet). Split it
+        // for real now and redo episode 1 on its own slice; the choice appears after.
+        await beginResplit(totalEpisodes);
+        return;
       }
       setShowChoice(true);
     } catch (err) {
@@ -616,13 +734,30 @@ function QuickstartChatBoxContent() {
     }
   };
 
-  const stepOrder = mode === "direct-video" ? DIRECT_VIDEO_STEP_ORDER : CHARACTER_SETUP_STEP_ORDER;
+  const multiEpisode = episodes.totalEpisodes > 1;
+  const stepOrder: PipelineStep[] =
+    mode === "direct-video"
+      ? multiEpisode
+        ? [...DIRECT_VIDEO_STEP_ORDER, "episodes"]
+        : DIRECT_VIDEO_STEP_ORDER
+      : CHARACTER_SETUP_STEP_ORDER;
   const stepIndex = stepOrder.indexOf(step);
   // Adaptation and the ID-conversion part of ingest are the two long-running
   // waits, so their labels cycle through a few honest rephrasings
   // (PipelineProgress rotates them) instead of sitting frozen for minutes.
+  const episodeProgressLabel =
+    step === "episodes" && episodes.currentEpisode > 0
+      ? `${interpolate(
+          t("mithril_quickstart_episode_progress" as TranslationKey) || "Episode {current}/{total} in progress",
+          { current: String(episodes.currentEpisode), total: String(episodes.totalEpisodes) },
+        )}${episodes.stage ? ` · ${t(STEP_ERROR_LABEL_KEYS[episodes.stage])}` : ""}`
+      : null;
   const statusLabel: string | string[] =
-    step === "ingest" && ingest.phase === "uploading"
+    resplitting
+      ? t("mithril_quickstart_status_splitting")
+      : episodeProgressLabel
+      ? episodeProgressLabel
+      : step === "ingest" && ingest.phase === "uploading"
       ? t("mithril_quickstart_status_uploading")
       : step === "ingest" && ingest.phase === "converting"
         ? [
@@ -1215,14 +1350,14 @@ function QuickstartChatBoxContent() {
                     <p className="text-[12px] text-[#8A8480] mb-2">{t("mithril_home_quickstart_episode_label")}</p>
                     <input
                       type="number"
-                      min={2}
+                      min={1}
                       max={50}
                       value={episodeCountInput}
                       onChange={(e) => {
                         const raw = e.target.value;
                         setEpisodeCountInput(raw);
                         const parsed = parseInt(raw, 10);
-                        if (!Number.isNaN(parsed)) setEpisodeCount(Math.max(2, Math.min(50, parsed)));
+                        if (!Number.isNaN(parsed)) setEpisodeCount(clampEpisodeCount(parsed));
                       }}
                       onBlur={() => setEpisodeCountInput(String(episodeCount))}
                       className="w-24 rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[14px] text-white outline-none focus:border-[#619CD1]/60"

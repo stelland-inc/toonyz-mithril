@@ -18,6 +18,7 @@ import { useGuidedDesign } from "./hooks/useGuidedDesign";
 import { useGuidedStoryboard } from "./hooks/useGuidedStoryboard";
 import { useGuidedPropBgDesign } from "./hooks/useGuidedPropBgDesign";
 import { useGuidedFrames } from "./hooks/useGuidedFrames";
+import { useGuidedEpisodes } from "./hooks/useGuidedEpisodes";
 import { GUIDED_STYLE_ORDER } from "./styleConfig";
 import PipelineProgress from "./PipelineProgress";
 import AgentThinking from "./AgentThinking";
@@ -49,6 +50,7 @@ type PipelineStep =
   | "storyboard"
   | "propbg"
   | "frames"
+  | "episodes"
   | "done";
 
 const DIRECT_VIDEO_STEP_ORDER: PipelineStep[] = [
@@ -69,6 +71,7 @@ const STEP_LABEL_KEYS: Record<PipelineStep, TranslationKey> = {
   storyboard: "mithril_quickstart_step_storyboard",
   propbg: "mithril_quickstart_step_propbg",
   frames: "mithril_quickstart_step_frames",
+  episodes: "mithril_quickstart_step_episodes" as TranslationKey,
   done: "mithril_quickstart_step_done",
 };
 
@@ -80,6 +83,7 @@ const STEP_ERROR_LABEL_KEYS: Record<Exclude<PipelineStep, "done">, TranslationKe
   storyboard: "mithril_quickstart_step_error_storyboard",
   propbg: "mithril_quickstart_step_error_propbg",
   frames: "mithril_quickstart_step_error_frames",
+  episodes: "mithril_quickstart_step_error_episodes" as TranslationKey,
 };
 
 // Fixed top-left bar: Mithril logo (→ home) + a back arrow (→ previous page)
@@ -116,6 +120,8 @@ function QuickstartIngestContent() {
   const storyboard = useGuidedStoryboard();
   const propBg = useGuidedPropBgDesign();
   const frames = useGuidedFrames();
+  // Episodes 2..N (adaptation + storyboard each, sequentially) once episode 1 is done.
+  const episodes = useGuidedEpisodes({ adaptation, storyboard });
 
   // Ingest → adaptation now run immediately on load (chat-style auto progress);
   // the landing-spot choice appears as soon as adaptation finishes and the
@@ -144,6 +150,7 @@ function QuickstartIngestContent() {
   const designStartedRef = useRef(false);
   const storyboardStartedRef = useRef(false);
   const framesStartedRef = useRef(false);
+  const episodesStartedRef = useRef(false);
 
   // The visual/character style chosen in the quick-start settings (or a sane
   // default when left unset) — same registry as the guided Style & Design step.
@@ -244,18 +251,18 @@ function QuickstartIngestContent() {
   useEffect(() => {
     if (step !== "propbg" || propBg.phase !== "done") return;
     if (mode === "character-setup") {
-      setStep("done");
+      setStep(episodes.totalEpisodes > 1 ? "episodes" : "done");
     } else if (mode === "direct-video") {
       setStep("frames");
     }
-  }, [step, propBg.phase, mode]);
+  }, [step, propBg.phase, mode, episodes.totalEpisodes]);
 
   // ── Step 6: frame images (direct-video only) ────────────────────────────────
   useEffect(() => {
     if (step !== "frames" || framesStartedRef.current || frames.hydrating) return;
     if (!frames.items.some((it) => it.status === "pending")) {
       // Nothing to generate (e.g. an empty storyboard) — nothing to wait for.
-      setStep("done");
+      setStep(episodes.totalEpisodes > 1 ? "episodes" : "done");
       return;
     }
     framesStartedRef.current = true;
@@ -264,8 +271,24 @@ function QuickstartIngestContent() {
   }, [step, frames.hydrating, frames.items]);
 
   useEffect(() => {
-    if (step === "frames" && frames.phase === "done") setStep("done");
-  }, [step, frames.phase]);
+    if (step === "frames" && frames.phase === "done") {
+      setStep(episodes.totalEpisodes > 1 ? "episodes" : "done");
+    }
+  }, [step, frames.phase, episodes.totalEpisodes]);
+
+  // ── Step 6b: episodes 2..N (multi-episode only) ─────────────────────────────
+  // Episode 1 (part 0) has been through the whole chain above; the remaining
+  // episodes only need adaptation + storyboard, one after another.
+  useEffect(() => {
+    if (step !== "episodes" || episodesStartedRef.current) return;
+    episodesStartedRef.current = true;
+    episodes.run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
+
+  useEffect(() => {
+    if (step === "episodes" && episodes.phase === "done") setStep("done");
+  }, [step, episodes.phase]);
 
   // ── Step 7: land on the mode's final stage — generation itself stays manual ─
   // "character-setup" finishes after propbg (see above) and lands back on the
@@ -278,7 +301,11 @@ function QuickstartIngestContent() {
 
   // ── Error attribution: which step is currently failing ─────────────────────
   const errorStep: Exclude<PipelineStep, "done"> | null =
-    ingest.phase === "error"
+    step === "episodes"
+      ? episodes.phase === "error"
+        ? "episodes"
+        : null
+      : ingest.phase === "error"
       ? "ingest"
       : adaptation.phase === "error"
         ? "adaptation"
@@ -293,7 +320,9 @@ function QuickstartIngestContent() {
                 : null;
 
   const errorMessage =
-    errorStep === "ingest"
+    errorStep === "episodes"
+      ? `${episodes.error ?? ""} (${episodes.currentEpisode}/${episodes.totalEpisodes})`
+      : errorStep === "ingest"
       ? ingest.error
       : errorStep === "adaptation"
         ? adaptation.error
@@ -311,11 +340,19 @@ function QuickstartIngestContent() {
     if (stopping) return;
     setStopping(true);
     setCancelledAdaptation(true);
+    if (step === "episodes") {
+      void episodes.cancel().finally(() => setStopping(false));
+      return;
+    }
     void adaptation.cancel().finally(() => setStopping(false));
   };
 
   const handleRetry = () => {
     setCancelledAdaptation(false);
+    if (errorStep === "episodes") {
+      episodes.retry();
+      return;
+    }
     if (errorStep === "ingest") {
       // A failure this early (upload → glossary → ID conversion → split) is
       // usually the staged text itself, not a transient error — re-running
@@ -382,13 +419,24 @@ function QuickstartIngestContent() {
     setApprovalStep("question");
   };
 
-  const stepOrder = mode === "direct-video" ? DIRECT_VIDEO_STEP_ORDER : CHARACTER_SETUP_STEP_ORDER;
+  const multiEpisode = episodes.totalEpisodes > 1;
+  const baseStepOrder = mode === "direct-video" ? DIRECT_VIDEO_STEP_ORDER : CHARACTER_SETUP_STEP_ORDER;
+  const stepOrder: PipelineStep[] = multiEpisode ? [...baseStepOrder, "episodes"] : baseStepOrder;
   const stepIndex = stepOrder.indexOf(step);
   // Adaptation finished but the worker hasn't pressed Next yet — the landing
   // spot choice (character-setup vs direct-video) comes after this pause now.
   const adaptationAwaitingNext = step === "adaptation" && adaptation.phase === "done" && !showChoice;
+  const episodeProgressLabel =
+    step === "episodes" && episodes.currentEpisode > 0
+      ? `${interpolate(
+          t("mithril_quickstart_episode_progress" as TranslationKey) || "Episode {current}/{total} in progress",
+          { current: String(episodes.currentEpisode), total: String(episodes.totalEpisodes) },
+        )}${episodes.stage ? ` · ${t(STEP_ERROR_LABEL_KEYS[episodes.stage])}` : ""}`
+      : null;
   const statusLabel =
-    step === "ingest" && ingest.phase === "uploading"
+    episodeProgressLabel
+      ? episodeProgressLabel
+      : step === "ingest" && ingest.phase === "uploading"
       ? t("mithril_quickstart_status_uploading")
       : step === "ingest" && ingest.phase === "converting"
         ? t("mithril_quickstart_status_converting")
@@ -477,7 +525,7 @@ function QuickstartIngestContent() {
       <div className={`w-full flex flex-col items-center gap-5 text-center ${adaptationAwaitingNext ? "max-w-xl" : "max-w-md"}`}>
         {errorStep ? (
           <>
-            {errorStep === "adaptation" && cancelledAdaptation ? (
+            {(errorStep === "adaptation" || errorStep === "episodes") && cancelledAdaptation ? (
               <>
                 <div className="w-12 h-12 rounded-full bg-white/[0.06] flex items-center justify-center">
                   <Square className="text-white/60" size={18} fill="currentColor" stroke="none" />
@@ -655,6 +703,17 @@ function QuickstartIngestContent() {
               }
             />
             <p className="text-[13px] text-white/40 mt-1">{t("mithril_quickstart_footer_wait")}</p>
+            {step === "episodes" && episodes.phase === "running" && (
+              <button
+                type="button"
+                onClick={handleStopClick}
+                disabled={stopping}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.18] bg-white/[0.06] px-4 py-2 text-[13px] font-semibold text-white/85 transition-colors hover:bg-white/[0.12] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Square size={11} fill="currentColor" stroke="none" className="flex-shrink-0" />
+                {stopping ? t("mithril_quickstart_stopping" as TranslationKey) : t("bgsheet_stop")}
+              </button>
+            )}
           </>
         )}
       </div>

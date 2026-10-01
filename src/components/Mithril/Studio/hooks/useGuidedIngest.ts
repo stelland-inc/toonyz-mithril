@@ -96,7 +96,16 @@ export function useGuidedIngest(): UseGuidedIngest {
   // Run-scoped context captured at run() time.
   const runTextRef = useRef<string>("");
   const fileNameRef = useRef<string>("");
-  const numPartsRef = useRef<number>(DEFAULT_NUM_PARTS);
+  // Explicit caller value (opts.numParts), if any. When absent the split reads the
+  // project's 몇 화 at SPLIT time (see pipelineEpisodeCountRef), not at run() time:
+  // pipelineSettings loads asynchronously, and the split happens minutes after run().
+  const explicitNumPartsRef = useRef<number | undefined>(undefined);
+  const pipelineEpisodeCountRef = useRef<number | undefined>(pipelineSettings?.episodeCount);
+  useEffect(() => {
+    pipelineEpisodeCountRef.current = pipelineSettings?.episodeCount;
+  }, [pipelineSettings?.episodeCount]);
+  const resolveNumParts = () =>
+    explicitNumPartsRef.current ?? pipelineEpisodeCountRef.current ?? DEFAULT_NUM_PARTS;
   // Guards the story-split watcher so it only reacts to OUR split.
   const splittingRef = useRef(false);
 
@@ -209,7 +218,7 @@ export function useGuidedIngest(): UseGuidedIngest {
         // Story split.
         setPhase("splitting");
         splittingRef.current = true;
-        await startStorySplit(convertedText, "", numPartsRef.current);
+        await startStorySplit(convertedText, "", resolveNumParts());
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to finalize ID conversion.");
         setPhase("error");
@@ -363,8 +372,7 @@ export function useGuidedIngest(): UseGuidedIngest {
       fileNameRef.current = opts?.fileName || "Untitled";
       // Explicit caller value wins, then 몇 화 from Stage 1 (IdConverter), then
       // the guided-mode default of 1 (single part, no split call).
-      numPartsRef.current =
-        opts?.numParts ?? pipelineSettings?.episodeCount ?? DEFAULT_NUM_PARTS;
+      explicitNumPartsRef.current = opts?.numParts;
 
       if (isMockPipelineEnabled()) {
         try {
@@ -394,7 +402,7 @@ export function useGuidedIngest(): UseGuidedIngest {
           // is already a local-only fast path with no backend call.
           setPhase("splitting");
           splittingRef.current = true;
-          await startStorySplit(text, "", numPartsRef.current);
+          await startStorySplit(text, "", resolveNumParts());
         } catch (err) {
           setError(err instanceof Error ? err.message : "Failed to start ingest.");
           setPhase("error");
@@ -440,7 +448,7 @@ export function useGuidedIngest(): UseGuidedIngest {
         setPhase("error");
       }
     },
-    [currentProjectId, resetRefs, submitGlossaryJob, pipelineSettings, startStorySplit],
+    [currentProjectId, resetRefs, submitGlossaryJob, startStorySplit],
   );
 
   return { phase, error, progress, run, reset };

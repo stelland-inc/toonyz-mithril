@@ -11,7 +11,7 @@ import type {
   StoryAdaptationDocument,
 } from "../../services/firestore/types";
 import { resolveCompletedJob } from "../../StoryAdaptation/utils/jobReplay";
-import { formatDurationSeconds } from "../guidedConfig";
+import { formatDurationSeconds, GUIDED_PART_INDEX } from "../guidedConfig";
 import { isMockPipelineEnabled, mockDelay, buildMockAdaptedScenes, MOCK_CHARACTER_NAMES } from "../mockPipeline";
 
 /**
@@ -22,7 +22,8 @@ import { isMockPipelineEnabled, mockDelay, buildMockAdaptedScenes, MOCK_CHARACTE
  * pendingCompletedUpdates / clearPendingUpdates queue) and layers on
  * run-scoped tracking + persistence via MithrilContext.
  *
- * Guided mode adapts PART 0 ONLY. Genre/duration/format flow in from the
+ * run() adapts PART 0 by default; run(partIndex) adapts a later episode (driven
+ * sequentially by useGuidedEpisodes). Genre/duration/format flow in from the
  * PR4 guidedSettings + derived projectType. RAG runs as in expert mode
  * (skipRag: false) but its provenance UI is hidden, as are comparison and
  * config UI — the worker just reviews + inline-edits + approves via Next.
@@ -34,7 +35,8 @@ export interface UseGuidedAdaptation {
   phase: GuidedAdaptationPhase;
   error: string | null;
   result: StoryAdaptationDocument | null;
-  run: () => Promise<void>;
+  /** Adapts the given split part (default: the first episode, part 0). */
+  run: (partIndex?: number) => Promise<void>;
   updateClip: (
     sceneIndex: number,
     clipIndex: number,
@@ -44,9 +46,6 @@ export interface UseGuidedAdaptation {
   cancel: () => Promise<void>;
   reset: () => void;
 }
-
-/** Guided mode only ever adapts the first split part. */
-const GUIDED_PART_INDEX = 0;
 
 export function useGuidedAdaptation(): UseGuidedAdaptation {
   const {
@@ -73,6 +72,8 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
   const cancelledJobIdsRef = useRef<Set<string>>(new Set());
   // Set when stop is clicked before submitJob has returned a jobId.
   const cancelRequestedRef = useRef(false);
+  // The split part the current run() is adapting (0 unless run(partIndex) says otherwise).
+  const runPartIndexRef = useRef<number>(GUIDED_PART_INDEX);
 
   const adaptationMode: "animation" | "trailer" =
     projectType === "webnovel-trailer" || projectType === "webnovel-trailer-nsfw"
@@ -94,10 +95,11 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
 
   // ── Job update handler ────────────────────────────────────────────────────
   // Mirrors the expert StoryAdaptation.handleJobUpdate (index.tsx:87-105) but
-  // with partIndex pinned to 0.
+  // with the part taken from the job (falling back to the part this run targets).
   const handleJobUpdate = useCallback(
     async (update: StoryAdaptationJobUpdate) => {
       if (cancelledJobIdsRef.current.has(update.jobId)) return;
+      const partIndex = update.partIndex ?? runPartIndexRef.current;
       if (update.status === "completed" && update.result) {
         // Same replay guard as the expert stage: this queue is drained on every mount and
         // the save is a setDoc without merge, so an unguarded apply restores the AI
@@ -105,21 +107,21 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
         const { apply, persisted } = await resolveCompletedJob(
           currentProjectId,
           update,
-          GUIDED_PART_INDEX,
+          partIndex,
         );
         if (!apply) {
           // The backend writes the part document before flipping the job to `completed`,
           // so the live completion lands here. Adopt it rather than returning, or the
           // guided flow keeps spinning on a finished job.
           if (persisted) {
-            adoptStoryAdaptationPart(GUIDED_PART_INDEX, persisted);
+            adoptStoryAdaptationPart(partIndex, persisted);
           } else {
             setStoryAdaptationGenerating(false);
           }
           return;
         }
         void saveStoryAdaptationResult({
-          partIndex: GUIDED_PART_INDEX,
+          partIndex,
           adaptedScenes: update.result.adaptedScenes as AdaptedScene[],
           genre: update.result.genre,
           adaptationNotes: update.result.adaptationNotes,
@@ -171,14 +173,27 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
       setPhase("error");
       return;
     }
-    if (!storyAdaptation.isGenerating && storyAdaptation.result) {
+    // The first episode watches the context's active result (as before); a later
+    // episode watches its own part, since the active part stays on 0.
+    const runPart = runPartIndexRef.current;
+    const partResult =
+      runPart === GUIDED_PART_INDEX ? storyAdaptation.result : storyAdaptation.parts[runPart];
+    if (!storyAdaptation.isGenerating && partResult) {
       runningRef.current = false;
       setPhase("done");
     }
-  }, [storyAdaptation.isGenerating, storyAdaptation.result, storyAdaptation.error]);
+  }, [
+    storyAdaptation.isGenerating,
+    storyAdaptation.result,
+    storyAdaptation.parts,
+    storyAdaptation.error,
+  ]);
 
   // ── Entry point ───────────────────────────────────────────────────────────
-  const run = useCallback(async () => {
+  const run = useCallback(async (partIndexArg?: number) => {
+    // Defensive: `run` may be handed to an event handler, which would pass an event here.
+    const partIndex = typeof partIndexArg === "number" ? partIndexArg : GUIDED_PART_INDEX;
+    runPartIndexRef.current = partIndex;
     const projectId = currentProjectId;
     if (!projectId) {
       setError("No project selected.");
@@ -186,7 +201,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
       return;
     }
 
-    const sourceText = storySplitter.result?.parts?.[GUIDED_PART_INDEX]?.text;
+    const sourceText = storySplitter.result?.parts?.[partIndex]?.text;
     if (!sourceText?.trim()) {
       setError("Complete the Input step first — there is no story text to adapt.");
       setPhase("error");
@@ -203,12 +218,14 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
     cancelRequestedRef.current = false;
     runningRef.current = true;
     setPhase("running");
-    setStoryAdaptationGenerating(true);
+    // Also clears a stale context error from an earlier failed run, which the
+    // completion watcher would otherwise re-read as this run's failure.
+    setStoryAdaptationGenerating(true, null);
 
     if (isMockPipelineEnabled()) {
       await mockDelay(800);
       await saveStoryAdaptationResult({
-        partIndex: GUIDED_PART_INDEX,
+        partIndex,
         adaptedScenes: buildMockAdaptedScenes(),
         genre: genreHint || "fantasy",
         adaptationNotes: "Mock preview data — no real adaptation ran.",
@@ -221,7 +238,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
 
     const response = await submitJob({
       text: sourceText,
-      partIndex: GUIDED_PART_INDEX,
+      partIndex,
       targetDuration,
       genreHint,
       customInstruction: undefined,
