@@ -16,6 +16,13 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    @field_validator("id_converter_chunk_thinking_budget", mode="before")
+    @classmethod
+    def _empty_thinking_budget_is_none(cls, v):
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
     # Redis
     redis_url: str = "redis://localhost:6379"
 
@@ -68,12 +75,27 @@ class Settings(BaseSettings):
     direction_analysis_llm_model: str = "gemini-2.5-pro"
     id_converter_llm_provider: str = "gemini"
     id_converter_llm_model: str = "gemini-2.5-flash"
+    # #897: Gemini thinking budget for the chunk-tagging call only (glossary keeps
+    # default thinking). 0 disables thinking on 2.5 Flash; empty/unset env restores
+    # the provider default. Only sent when provider is Gemini and the model accepts it.
+    id_converter_chunk_thinking_budget: int | None = 0
     # #884: tag-only chunk prompt (ID replacement, no translation). Default ON as of
     # #887 (WP3's #885 A/B read clean) — new conversions keep the Korean original
     # instead of round-tripping it through English. Flip to False to restore the old
     # fused translate+tag behavior; existing converted chunks are unaffected either way
     # (#882 "What does not migrate" — the gate changes new conversions only).
     id_converter_tag_only_enabled: bool = True
+    # #898: tag chunks in parallel (tag-only output makes chunk i-1's ORIGINAL tail
+    # equivalent context), then re-run any chunk whose entity variant flips across a
+    # boundary. OFF = the sequential loop, unchanged. Only applies to the S3 path with
+    # id_converter_tag_only_enabled on. Default OFF until the sandbox sanity run passes.
+    id_converter_parallel_chunks_enabled: bool = False
+    # Per-job in-flight chunk calls. The cross-job/cross-worker cap is the
+    # "gemini_text" entry in app/core/rate_limiter.py.
+    id_converter_chunk_concurrency: int = 5
+    # Whole-project cap on concurrent Gemini TEXT calls (separate from the "gemini"
+    # image slot so tagging cannot starve image jobs). Size it to the text quota.
+    gemini_text_max_concurrent: int = 10
     storyboard_derive_llm_provider: str = "gemini"
     storyboard_derive_llm_model: str = "gemini-2.5-flash"
 

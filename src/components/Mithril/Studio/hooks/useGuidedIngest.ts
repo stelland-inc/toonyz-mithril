@@ -17,8 +17,7 @@ import {
 import {
   createChunks,
   glossaryForSubmission,
-  chunksForSubmission,
-  joinConvertedText,
+  loadConvertedText,
 } from "../../IdConverter/idConverterChunks";
 import type { IdConverterChunk } from "../../services/firestore/types";
 import { isMockPipelineEnabled, mockDelay } from "../mockPipeline";
@@ -138,7 +137,6 @@ export function useGuidedIngest(): UseGuidedIngest {
 
       const result = await submitBatchJobRef.current({
         glossary: glossaryForSubmission(glossary),
-        chunks: chunksForSubmission(chunks),
       });
       if (!result.success || !result.jobId) {
         throw new Error(result.error || "Failed to submit batch conversion job.");
@@ -162,18 +160,18 @@ export function useGuidedIngest(): UseGuidedIngest {
         // Read the doc once — used for the chunk fallback and the QA glossary.
         const idDoc = await getIdConverter(projectId);
 
-        // Build converted text from the update; fall back to Firestore chunks.
-        let chunks: IdConverterChunk[] = (update.chunksData ?? []).map((c) => ({
+        // Legacy jobs carry chunk text on the update; new jobs (#895) store the
+        // joined text in S3 and expose it via idDoc.convertedTextUrl.
+        const legacyChunks: IdConverterChunk[] = (update.chunksData ?? []).map((c) => ({
           originalIndex: c.originalIndex,
           originalText: c.originalText,
           translatedText: c.translatedText ?? "",
           status: "completed",
         }));
-        if (chunks.length === 0) {
-          chunks = idDoc?.chunks ?? [];
-        }
-
-        const convertedText = joinConvertedText(chunks);
+        const convertedText = await loadConvertedText({
+          convertedTextUrl: legacyChunks.length > 0 ? null : idDoc?.convertedTextUrl,
+          chunks: legacyChunks.length > 0 ? legacyChunks : idDoc?.chunks,
+        });
         if (!convertedText) {
           throw new Error("ID conversion produced no output.");
         }
@@ -300,7 +298,7 @@ export function useGuidedIngest(): UseGuidedIngest {
     [startBatch, finishBatch],
   );
 
-  const { submitGlossaryJob, submitBatchJob } = useIdConverterOrchestrator({
+  const { submitGlossaryJob, submitBatchJob, cancelJob } = useIdConverterOrchestrator({
     projectId: currentProjectId || "",
     customApiKey,
     onJobUpdate: handleJobUpdate,
@@ -403,6 +401,15 @@ export function useGuidedIngest(): UseGuidedIngest {
       }
 
       try {
+        // 0. Cancel any in-flight conversion BEFORE source.txt is overwritten —
+        // the worker reads the source once per attempt, so a surviving job
+        // would silently convert the new text (#895). Terminal jobs just no-op.
+        const previousDoc = await getIdConverter(projectId).catch(() => null);
+        const staleJobIds = [previousDoc?.glossaryJobId, previousDoc?.batchJobId].filter(
+          (id): id is string => !!id,
+        );
+        await Promise.all(staleJobIds.map((id) => cancelJob(id)));
+
         // 1. Upload text to S3 (avoids Firestore 1MB limit).
         setPhase("uploading");
         const s3Response = await fetch("/api/mithril/s3/text", {
@@ -428,7 +435,7 @@ export function useGuidedIngest(): UseGuidedIngest {
 
         // 3. Submit glossary analysis job.
         setPhase("converting");
-        const result = await submitGlossaryJob({ originalText: text });
+        const result = await submitGlossaryJob({});
         if (!result.success || !result.jobId) {
           throw new Error(result.error || "Failed to submit glossary job.");
         }
@@ -440,7 +447,7 @@ export function useGuidedIngest(): UseGuidedIngest {
         setPhase("error");
       }
     },
-    [currentProjectId, resetRefs, submitGlossaryJob, pipelineSettings, startStorySplit],
+    [currentProjectId, resetRefs, submitGlossaryJob, cancelJob, pipelineSettings, startStorySplit],
   );
 
   return { phase, error, progress, run, reset };

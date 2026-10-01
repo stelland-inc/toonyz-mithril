@@ -1222,6 +1222,9 @@ export interface IdConverterJobUpdate {
   // Batch results
   totalChunks?: number;
   completedChunks?: number;
+  // #898: parallel tagging finishes out of order — when present, these are the done
+  // chunks; completedChunks is only the count.
+  completedChunkIndexes?: number[];
   currentChunkIndex?: number;
   chunksData?: Array<{ originalIndex: number; originalText: string; translatedText?: string }>;
   // Error info
@@ -1312,6 +1315,7 @@ export function mapIdConverterJobToUpdate(job: JobQueueDocument): IdConverterJob
     // Batch results
     totalChunks: (job as unknown as { total_chunks?: number }).total_chunks,
     completedChunks: (job as unknown as { completed_chunks?: number }).completed_chunks,
+    completedChunkIndexes: (job as unknown as { completed_chunk_indexes?: number[] }).completed_chunk_indexes,
     currentChunkIndex: (job as unknown as { current_chunk_index?: number }).current_chunk_index,
     chunksData: chunksData?.map(chunk => ({
       originalIndex: chunk.originalIndex,

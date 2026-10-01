@@ -270,8 +270,10 @@ class JobDocument(BaseModel):
     glossary_result: list[dict] | None = None  # Extracted entities
     total_chunks: int | None = None  # For batch conversion
     completed_chunks: int | None = None  # Completed chunk count
+    completed_chunk_indexes: list[int] | None = None  # Chunks done, any order (#898 parallel tagging); completed_chunks stays the count
     current_chunk_index: int | None = None  # Currently processing chunk
-    chunks_data: list[dict] | None = None  # Array of chunk conversion data
+    chunks_data: list[dict] | None = None  # Legacy inline chunk data (pre-#895 jobs only)
+    source_key: str | None = None  # S3 key (PICTURES_BUCKET) of the uploaded source text (#895)
 
     # Story Splitter-specific fields (for type=STORY_SPLITTER)
     story_text: str | None = None  # Full story text to split
@@ -878,9 +880,18 @@ class IdConverterGlossaryJobSubmitRequest(BaseModel):
     """Request model for submitting a glossary analysis job."""
 
     project_id: str
-    original_text: str  # Full text for entity analysis
+    # Exactly one of these. `source_key` is preferred (#895): the job doc stores the
+    # key, not the novel, so it stays under the 1 MiB Firestore limit.
+    original_text: str | None = None  # Legacy: full text inline
+    source_key: str | None = None  # S3 key of the uploaded source text
     file_uri: str | None = None  # Optional Gemini File API URI
     api_key: str | None = None  # Custom API key (optional)
+
+    @model_validator(mode="after")
+    def _require_text_or_key(self) -> "IdConverterGlossaryJobSubmitRequest":
+        if not self.original_text and not self.source_key:
+            raise ValueError("Either original_text or source_key is required")
+        return self
 
 
 class IdConverterBatchJobSubmitRequest(BaseModel):
@@ -888,8 +899,17 @@ class IdConverterBatchJobSubmitRequest(BaseModel):
 
     project_id: str
     glossary: list[dict]  # List of entity objects with variants
-    chunks: list[dict]  # List of {originalIndex, originalText}
+    # Exactly one of these. `source_key` is preferred (#895): the worker downloads
+    # and chunks the text itself, and writes tagged chunks to S3.
+    chunks: list[dict] | None = None  # Legacy: list of {originalIndex, originalText}
+    source_key: str | None = None  # S3 key of the uploaded source text
     api_key: str | None = None  # Custom API key (optional)
+
+    @model_validator(mode="after")
+    def _require_chunks_or_key(self) -> "IdConverterBatchJobSubmitRequest":
+        if not self.chunks and not self.source_key:
+            raise ValueError("Either chunks or source_key is required")
+        return self
 
 
 class IdConverterChunkData(BaseModel):
