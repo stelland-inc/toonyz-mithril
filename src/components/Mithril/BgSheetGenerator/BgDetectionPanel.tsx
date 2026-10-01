@@ -17,6 +17,8 @@ export interface BgDetectionEntry {
   hasReference: boolean;
   /** Storyboard context for this location. Shown once here instead of on every angle card. */
   context?: string;
+  /** Master reference image (URL or data URI) for the row thumbnail. */
+  imageUrl?: string;
 }
 
 interface BgDetectionPanelProps {
@@ -26,6 +28,8 @@ interface BgDetectionPanelProps {
   onAddBackground: (name: string) => void;
   onRemoveBackground: (id: string) => void;
   isGenerating: boolean;
+  /** Jump to the background's card in the sheet (thumbnail click). */
+  onGoToBackground?: (id: string) => void;
 }
 
 /**
@@ -40,6 +44,7 @@ export default function BgDetectionPanel({
   onAddBackground,
   onRemoveBackground,
   isGenerating,
+  onGoToBackground,
 }: BgDetectionPanelProps) {
   const { t } = useLanguage();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -146,7 +151,9 @@ export default function BgDetectionPanel({
                   totalCount={b.totalCount}
                   isSelected={b.hasReference && selectedIds.has(b.id)}
                   isDisabled={!b.hasReference}
+                  imageUrl={b.imageUrl}
                   context={b.context}
+                  onGoTo={() => onGoToBackground?.(b.id)}
                   isContextOpen={openContextId === b.id}
                   onToggleContext={() => setOpenContextId((cur) => (cur === b.id ? null : b.id))}
                   onToggleSelect={() => toggleSelect(b.id)}
@@ -216,75 +223,95 @@ export default function BgDetectionPanel({
 // generation has nothing to anchor to — the row stays removable but not selectable.
 function BgRow({
   name,
+  imageUrl,
   generatedCount,
   totalCount,
   isSelected,
-  isDisabled,
+  isDisabled = false,
   context,
   isContextOpen,
   onToggleContext,
   onToggleSelect,
   onRemove,
+  onGoTo,
 }: {
   name: string;
+  imageUrl?: string;
   generatedCount: number;
   totalCount: number;
   isSelected: boolean;
-  isDisabled: boolean;
+  isDisabled?: boolean;
   context?: string;
   isContextOpen: boolean;
   onToggleContext: () => void;
   onToggleSelect: () => void;
   onRemove: () => void;
+  onGoTo: () => void;
 }) {
   const { t } = useLanguage();
-  const disabledReason = t("bgsheet_no_reference_note");
+  // Same look as the sidebar asset cards (SidebarAssetSection): thumbnail + name, with the
+  // selection checkbox and remove button on the right. The thumbnail jumps to the sheet card.
   return (
     <div>
-    <div
-      className={`group flex items-center gap-2 rounded-full pl-2 pr-1 py-1.5 transition-colors ${
-        isDisabled ? "bg-[#DCE9F8]/40" : "bg-[#DCE9F8] hover:bg-[#CFE0F5]"
-      }`}
-      title={isDisabled ? disabledReason : undefined}
-    >
-      <input
-        type="checkbox"
-        checked={isSelected}
-        onChange={onToggleSelect}
-        disabled={isDisabled}
-        title={isDisabled ? disabledReason : undefined}
-        className="shrink-0 w-4 h-4 accent-[#619CD1] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-      />
-      <span
-        onClick={onToggleContext}
-        className={`flex-1 min-w-0 truncate text-center text-xs font-bold cursor-pointer ${
-          isDisabled ? "text-gray-900/45" : "text-gray-900"
-        }`}
-        title={name}
+      <div
+        className="group flex items-center gap-3 rounded-lg bg-gray-100 dark:bg-gray-800 p-2"
+        title={isDisabled ? t("bgsheet_no_reference_note") : undefined}
       >
-        {name}
-        {context ? <span className="ml-1 text-[#619CD1]">{isContextOpen ? "▴" : "▾"}</span> : null}
-      </span>
-      <span className="shrink-0 text-[10px] font-mono text-gray-600">
-        {generatedCount}/{totalCount}
-      </span>
-      <button
-        onClick={onRemove}
-        className="shrink-0 w-5 h-5 flex items-center justify-center rounded-full text-gray-500 hover:text-red-600 hover:bg-red-500/10 opacity-0 group-hover:opacity-100 transition-opacity"
-        title={t("bgsheet_remove_background")}
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-        </svg>
-      </button>
-    </div>
-    {isContextOpen && (
-      <div className="mt-1 mx-2 rounded-lg bg-gray-900/60 border border-gray-700 px-3 py-2 max-h-40 overflow-y-auto">
-        <p className="text-[11px] leading-relaxed text-gray-300 whitespace-pre-wrap">
-          {context || "-"}
-        </p>
+        <button
+          type="button"
+          onClick={onGoTo}
+          title={name}
+          className="h-12 w-12 shrink-0 overflow-hidden rounded-md bg-gray-200 dark:bg-gray-700 flex items-center justify-center"
+        >
+          {imageUrl ? (
+            <img src={imageUrl} alt={name} className="h-full w-full object-cover" />
+          ) : (
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={1.5} stroke="currentColor" className="h-5 w-5 text-gray-400">
+              <path strokeLinecap="round" strokeLinejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909M3.75 21h16.5A1.5 1.5 0 0 0 21.75 19.5v-15A1.5 1.5 0 0 0 20.25 3H3.75A1.5 1.5 0 0 0 2.25 4.5v15A1.5 1.5 0 0 0 3.75 21Z" />
+            </svg>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={onToggleContext}
+          disabled={!context}
+          className="flex-1 min-w-0 text-left disabled:cursor-default"
+          title={name}
+        >
+          <p className="truncate text-xs font-medium text-gray-700 dark:text-gray-300">
+            {name}
+            {context ? <span className="ml-1 text-[#619CD1]">{isContextOpen ? "▴" : "▾"}</span> : null}
+          </p>
+          <p className="text-[10px] font-mono text-gray-500">
+            {generatedCount}/{totalCount}
+          </p>
+        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <input
+            type="checkbox"
+            checked={isSelected}
+            onChange={onToggleSelect}
+            disabled={isDisabled}
+            className="w-4 h-4 accent-[#619CD1] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+          />
+          <button
+            onClick={onRemove}
+            className="text-gray-400 hover:text-red-400 transition-colors"
+            title={t("bgsheet_remove_background")}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={2} stroke="currentColor" className="h-3 w-3">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
       </div>
-    )}
+      {isContextOpen && (
+        <div className="mt-1 mx-2 rounded-lg bg-gray-900/60 border border-gray-700 px-3 py-2 max-h-40 overflow-y-auto">
+          <p className="text-[11px] leading-relaxed text-gray-300 whitespace-pre-wrap">
+            {context || "-"}
+          </p>
+        </div>
+      )}
     </div>
   );
 }

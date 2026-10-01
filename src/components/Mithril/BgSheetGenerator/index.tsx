@@ -3605,7 +3605,15 @@ export default function BgSheetGenerator() {
               // Generation creates the master itself, so every background is selectable.
               hasReference: true,
               context: bg.images?.find((img) => img.csvContext)?.csvContext,
+              imageUrl: bg.referenceImageBase64
+                ? `data:image/jpeg;base64,${bg.referenceImageBase64}`
+                : bg.referenceImageUrl || undefined,
             }))}
+            onGoToBackground={(id) =>
+              document
+                .getElementById(`bgsheet-card-${id}`)
+                ?.scrollIntoView({ behavior: "smooth", block: "center" })
+            }
             onGenerateSelected={(ids) => handleGenerateAll(ids)}
             onAddBackground={handleAddBackground}
             onRemoveBackground={handleRemoveBackground}
@@ -3731,6 +3739,7 @@ export default function BgSheetGenerator() {
             {[...displayedBackgrounds].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map((bg, bgSortedIndex) => (
               <Card
                 key={bg.id}
+                id={`bgsheet-card-${bg.id}`}
                 className="bg-gray-100 dark:bg-gray-700 rounded-lg p-4 space-y-4 border-0"
               >
                 {isBackgroundStale(bg.id) && (

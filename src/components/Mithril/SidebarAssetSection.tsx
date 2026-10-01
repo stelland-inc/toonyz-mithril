@@ -15,9 +15,11 @@ interface AssetCardProps {
   onRename?: (newName: string) => Promise<void>;
   onRemove?: () => Promise<void>;
   onClick?: () => void;
+  /** "wide" renders the thumbnail at 4:3 (character boxes); default is square. */
+  aspect?: "square" | "wide";
 }
 
-function AssetCard({ imageUrl, name, onRename, onRemove, onClick }: AssetCardProps) {
+function AssetCard({ imageUrl, name, onRename, onRemove, onClick, aspect = "square" }: AssetCardProps) {
   const { t } = useLanguage();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
@@ -43,7 +45,7 @@ function AssetCard({ imageUrl, name, onRename, onRemove, onClick }: AssetCardPro
         type="button"
         onClick={onClick}
         disabled={!onClick}
-        className="h-12 w-12 shrink-0 overflow-hidden rounded-md bg-gray-200 dark:bg-gray-700 disabled:cursor-default"
+        className={`${aspect === "wide" ? "h-12 w-16" : "h-12 w-12"} shrink-0 overflow-hidden rounded-md bg-gray-200 dark:bg-gray-700 disabled:cursor-default`}
         title={onClick ? name : undefined}
       >
         {imageUrl ? (
@@ -255,6 +257,7 @@ export default function SidebarAssetSection() {
             ? sheetCharacters.map(c => (
                 <AssetCard
                   key={c.id}
+                  aspect="wide"
                   imageUrl={c.imageUrl}
                   name={c.name}
                   onClick={() => goToSheetCharacter(c.id)}
@@ -263,6 +266,7 @@ export default function SidebarAssetSection() {
             : characters.map(p => (
                 <AssetCard
                   key={p.id}
+                  aspect="wide"
                   imageUrl={p.designSheetImageRef}
                   name={p.name}
                   onRename={newName => renameProp(p.id, newName)}

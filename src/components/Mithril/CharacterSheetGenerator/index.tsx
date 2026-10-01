@@ -197,7 +197,6 @@ export default function CharacterSheetGenerator() {
   const [isSaved, setIsSaved] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(true);
-  const [isBulkGenerating, setIsBulkGenerating] = useState<boolean>(false);
 
   // Hidden style lock (genre / era / visual-world rules derived from the story text).
   // Resolved once per text, cached in Firestore on the character-sheet settings doc,
@@ -539,29 +538,6 @@ export default function CharacterSheetGenerator() {
       } catch (error) {
         console.error("Failed to persist template picks:", error);
       }
-    }
-  };
-
-  // Bulk generate: master sheets for every character that has no sheet image yet.
-  // Sequential on purpose (one image call at a time); a character without a profile
-  // gets its profile generated first inside handleGenerateMasterSheet. Modes are
-  // variants of an existing sheet and are not part of the bulk run.
-  const handleGenerateAll = async () => {
-    if (isBulkGenerating) return;
-    const targets = characters.filter(
-      (c) =>
-        !c.masterSheetIsGenerating &&
-        !c.isGenerating &&
-        !(c.masterSheetImageBase64 || c.masterSheetImageUrl || c.imageBase64 || c.imageUrl)
-    );
-    if (targets.length === 0) return;
-    setIsBulkGenerating(true);
-    try {
-      for (const char of targets) {
-        await handleGenerateMasterSheet(char.id);
-      }
-    } finally {
-      setIsBulkGenerating(false);
     }
   };
 
@@ -1871,14 +1847,6 @@ export default function CharacterSheetGenerator() {
             </div>
 
             <div className="flex gap-2 flex-wrap">
-              <button
-                onClick={handleGenerateAll}
-                disabled={isAnalyzing || isBulkGenerating}
-                className="flex items-center gap-2 px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-colors text-sm disabled:opacity-50"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>{t("charsheet_generate_all")}</span>
-              </button>
               <button
                 onClick={handleSave}
                 disabled={isSaved || isSaving}
