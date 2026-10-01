@@ -95,11 +95,10 @@ const SOURCE_TYPE_OPTIONS = [
     descriptionKey: "project_type_text_to_video_desc",
     projectType: "text-to-video",
     icon: BookText,
-    // Interim placeholder (Notion #6): a real webnovel-page/webtoon-panel/manga-panel
-    // sample per card was requested but doesn't exist in the repo yet — using an
-    // existing novel-cover sample here as a stand-in until a proper asset lands.
-    // Only "novel" gets one; webtoon/manga/ip keep the plain icon rather than show
-    // a misleading substitute image.
+    // Notion #6: a real webnovel-page/webtoon-panel/manga-panel sample per
+    // card was requested. This one is an existing novel-cover sample; the
+    // other three are AI-generated representative panels (nano_banana) since
+    // no real licensed webtoon/manga/IP art exists in the repo.
     thumbnail: "/samples/thumbnails/주인공들이 동물센터로 쳐들어왔다.jpg",
   },
   {
@@ -108,6 +107,7 @@ const SOURCE_TYPE_OPTIONS = [
     descriptionKey: "project_type_webtoon_to_video_desc",
     projectType: "webtoon-to-video",
     icon: Shell,
+    thumbnail: "/samples/thumbnails/webtoon-sample.jpg",
   },
   {
     value: "manga",
@@ -115,6 +115,7 @@ const SOURCE_TYPE_OPTIONS = [
     descriptionKey: "project_type_manga_to_video_desc",
     projectType: "manga-to-video",
     icon: ImagePlay,
+    thumbnail: "/samples/thumbnails/manga-sample.jpg",
   },
   // No source upload, no adaptation pipeline — just a prompt that generates one
   // video directly (Higgsfield-style). Handled as an early-return branch in
@@ -125,6 +126,7 @@ const SOURCE_TYPE_OPTIONS = [
     descriptionKey: "project_type_ip_to_video_desc",
     projectType: "ip-to-video",
     icon: Wand2,
+    thumbnail: "/samples/thumbnails/ip-sample.jpg",
   },
 ] as const;
 

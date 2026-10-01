@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { interpolate } from "@/lib/i18n";
 import { Prop, getEasyModeCharacterPrompt, getObjectDesignSheetPrompt, getCharacterDesignSheetPrompt, isIdentitySheetPrompt } from "./types";
 import { usePropImageOrchestrator, PropJobStatus, PropUpdate } from "./usePropImageOrchestrator";
 import { updatePropDesignSheetImage, updatePropDesignSheetPrompt } from "../services/firestore";
@@ -1456,6 +1457,12 @@ export default function PropListView({
                 disabled={isCreatingFromPrompt}
                 className={`w-full min-h-[80px] !text-sm bg-gray-900/60 border-gray-700 rounded-xl ${ipAccent.ring}`}
               />
+              {/* Mirrors mithril-backend/app/services/credits.py's
+                  IMAGE_COST_TABLE[("prop_design_sheet", "gemini")] — this
+                  route always resolves to that job type/provider pair. */}
+              <span className="text-[10px] text-gray-500">
+                {interpolate(t("propdesigner_estimated_cost"), { cost: "$0.039" })}
+              </span>
               <div className="flex items-center gap-2 justify-end">
                 <Button
                   onClick={() => { setIsDraftOpen(false); setDraftPrompt(""); }}

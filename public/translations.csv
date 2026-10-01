@@ -599,6 +599,7 @@ mithril_ip_regenerate,재생성,,Regenerate
 mithril_ip_confirm_title,이대로 생성할까요?,,Generate with these settings?
 mithril_ip_confirm_cancel,취소,,Cancel
 mithril_ip_confirm_submit,"확인, 생성하기",,Confirm and generate
+mithril_ip_cost_pending,비용은 생성 후 확정돼요,,Cost is finalized after generation
 mithril_ip_mode_text_to_video,Video,,Video
 mithril_ip_mode_image_to_video,Image → Video,,Image → Video
 mithril_ip_step1_generate_image,1. 이미지 생성,,1. Generate image
@@ -1675,6 +1676,7 @@ propdesigner_cancel,취소,,Cancel
 propdesigner_retry,재시도,,Retry
 propdesigner_regenerate,재생성,,Regenerate
 propdesigner_generate,생성,,Generate
+propdesigner_estimated_cost,예상 비용: {cost},,Est. cost: {cost}
 propdesigner_display_name,표시 이름,,Display Name
 propdesigner_save,저장,,Save
 propdesigner_edit_name,이름 수정,,Edit name

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Wand2, AtSign } from "lucide-react";
 import { useProject } from "@/contexts/ProjectContext";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { interpolate } from "@/lib/i18n";
 import { getProjectJobs, mapJobToClipUpdate } from "../services/firestore/jobQueue";
 import { getProps } from "../services/firestore/propDesigner";
 import type { PropDocument } from "../services/firestore/types";
@@ -12,6 +13,17 @@ import { getProviderOptions, getDefaultProviderId } from "../VideoGenerator/prov
 import type { AspectRatio } from "../VideoGenerator/providers/types";
 import { Button } from "@/components/shadcnUI/Button";
 import { Textarea } from "@/components/shadcnUI/Textarea";
+
+/** Display-only estimate mirroring mithril-backend/app/services/credits.py's
+ *  VIDEO_COST_PER_SECOND. Seedance is deliberately absent — it's priced by
+ *  actual output tokens (resolution/duration-dependent), not a flat per-second
+ *  rate, so there's no accurate static estimate to show for it. */
+const VIDEO_COST_PER_SECOND_USD: Record<string, number> = {
+  sora: 0.10,
+  veo3: 0.4,
+  grok_i2v: 0.05,
+  grok_imagine_i2v: 0.05,
+};
 
 /** Escapes regex metacharacters in a character name before building a `@Name`
  *  matcher — names are free text and can contain them. */
@@ -602,6 +614,13 @@ export default function IpVideoGenerator() {
                 <span>{duration}s</span>
                 <span>·</span>
                 <span>{aspectRatio}</span>
+              </div>
+              <div className="text-[11px] text-white/30">
+                {activeProvider && duration !== null && VIDEO_COST_PER_SECOND_USD[activeProvider.id] !== undefined
+                  ? interpolate(t("propdesigner_estimated_cost"), {
+                      cost: `$${(VIDEO_COST_PER_SECOND_USD[activeProvider.id] * duration).toFixed(2)}`,
+                    })
+                  : t("mithril_ip_cost_pending")}
               </div>
             </div>
             <div className="flex gap-2 mt-5">
