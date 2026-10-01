@@ -25,7 +25,7 @@
   },
   "character-analyze-v1": {
     "version": "1.0.0",
-    "hash": "65f4c22d45b5"
+    "hash": "d4d6b12450c9"
   },
   "character-detect-modes-v1": {
     "version": "1.0.0",
@@ -46,6 +46,10 @@
   "character-mode-v1": {
     "version": "1.1.0",
     "hash": "4ee7cd710afa"
+  },
+  "character-style-lock-v1": {
+    "version": "1.0.0",
+    "hash": "6cfe47db00fe"
   },
   "manga-analyze-storyboard-v1": {
     "version": "1.0.0",

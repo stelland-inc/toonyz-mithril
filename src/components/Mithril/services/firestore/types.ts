@@ -720,6 +720,10 @@ export interface CharacterSheetDocument {
   styleSlots: StyleSlotDocument[];
   activeStyleIndex: number | null;
   generatedAt: Timestamp;
+  /** Hidden style-lock rules derived from the story text (never shown in the UI). */
+  styleLock?: string;
+  /** hashSourceText() of the text the lock was derived from; a mismatch invalidates the cache. */
+  styleLockSourceHash?: string;
 }
 
 export interface ModeDocument {

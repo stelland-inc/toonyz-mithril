@@ -10,6 +10,8 @@ import {
   getChapter,
   updateCharacterImage,
   saveCharacterSheetSettings,
+  getCharacterSheetSettings,
+  saveCharacterSheetStyleLock,
   updateCharacter,
   updateCharacterProfileImage,
   updateCharacterMasterSheetImage,
@@ -33,6 +35,7 @@ import {
   uploadCharacterModeImage,
   uploadStyleSlotImage,
 } from "../services/s3";
+import { hashSourceText } from "@/lib/ai/styleLock";
 import type { Character, CharacterSheetResultMetadata, Mode, StyleSlot } from "./types";
 import { migrateCharacter } from "./types";
 import {
@@ -194,6 +197,14 @@ export default function CharacterSheetGenerator() {
   const [isSaved, setIsSaved] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(true);
+  const [isBulkGenerating, setIsBulkGenerating] = useState<boolean>(false);
+
+  // Hidden style lock (genre / era / visual-world rules derived from the story text).
+  // Resolved once per text, cached in Firestore on the character-sheet settings doc,
+  // and sent to the image routes — never rendered. `lock: ""` records a failed attempt
+  // so a bulk run doesn't retry the Gemini call for every character.
+  const styleLockRef = useRef<{ hash: string; lock: string } | null>(null);
+  const styleLockInflightRef = useRef<Promise<string | undefined> | null>(null);
 
   // Custom mannequin templates offered alongside the built-in ones in the picker
   const [customTemplates, setCustomTemplates] = useState<CustomMannequinTemplate[]>([]);
@@ -531,6 +542,85 @@ export default function CharacterSheetGenerator() {
     }
   };
 
+  // Bulk generate: master sheets for every character that has no sheet image yet.
+  // Sequential on purpose (one image call at a time); a character without a profile
+  // gets its profile generated first inside handleGenerateMasterSheet. Modes are
+  // variants of an existing sheet and are not part of the bulk run.
+  const handleGenerateAll = async () => {
+    if (isBulkGenerating) return;
+    const targets = characters.filter(
+      (c) =>
+        !c.masterSheetIsGenerating &&
+        !c.isGenerating &&
+        !(c.masterSheetImageBase64 || c.masterSheetImageUrl || c.imageBase64 || c.imageUrl)
+    );
+    if (targets.length === 0) return;
+    setIsBulkGenerating(true);
+    try {
+      for (const char of targets) {
+        await handleGenerateMasterSheet(char.id);
+      }
+    } finally {
+      setIsBulkGenerating(false);
+    }
+  };
+
+  // Use an uploaded image as this character's master sheet instead of generating one.
+  const handleUploadMasterSheet = async (characterId: string, file: File) => {
+    const character = characters.find((c) => c.id === characterId);
+    if (!character) return;
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+      const base64 = dataUrl.split(",")[1];
+      const mimeType = file.type || "image/png";
+      const prompt = character.masterSheetPrompt || "";
+
+      if (currentProjectId) {
+        const imageUrl = await uploadCharacterMasterSheetImage(currentProjectId, characterId, base64, mimeType);
+        await updateCharacterMasterSheetImage(currentProjectId, characterId, imageUrl, prompt);
+        await updateCharacter(currentProjectId, characterId, { identitySheetSource: "local" });
+        const urlWithCacheBust = `${imageUrl}?t=${Date.now()}`;
+        setCharacters((prev) => {
+          const updated = prev.map((c) =>
+            c.id === characterId
+              ? {
+                  ...c,
+                  masterSheetImageUrl: urlWithCacheBust,
+                  masterSheetImageBase64: "",
+                  imageUrl: urlWithCacheBust,
+                  imageBase64: "",
+                  identitySheetSource: "local" as const,
+                }
+              : c
+          );
+          syncContextResult(updated);
+          return updated;
+        });
+      } else {
+        setCharacters((prev) =>
+          prev.map((c) =>
+            c.id === characterId
+              ? { ...c, masterSheetImageBase64: base64, imageBase64: base64, identitySheetSource: "local" as const }
+              : c
+          )
+        );
+      }
+      setIsSaved(false);
+    } catch (error) {
+      console.error(`Failed to upload master sheet for ${character.name}:`, error);
+      toast({
+        variant: "destructive",
+        title: t("charsheet_toast_image_failed"),
+        description: `${character.name}: ${error instanceof Error ? error.message : t("charsheet_toast_unknown_error")}`,
+      });
+    }
+  };
+
   // Delete a character (and its modes) from state + Firestore
   const handleDeleteCharacter = async (characterId: string) => {
     setCharacters((prev) => {
@@ -607,10 +697,57 @@ export default function CharacterSheetGenerator() {
     }
   };
 
-  // Generate profile image (1:1 headshot)
-  const handleGenerateProfile = async (characterId: string) => {
+  // Fail-soft: any error resolves to undefined and generation proceeds without a lock.
+  const ensureStyleLock = async (): Promise<string | undefined> => {
+    if (!originalText) return undefined;
+    const hash = hashSourceText(originalText);
+    if (styleLockRef.current?.hash === hash) return styleLockRef.current.lock || undefined;
+    if (styleLockInflightRef.current) return styleLockInflightRef.current;
+
+    const run = async (): Promise<string | undefined> => {
+      try {
+        if (currentProjectId) {
+          const settings = await getCharacterSheetSettings(currentProjectId);
+          if (settings?.styleLock && settings.styleLockSourceHash === hash) {
+            styleLockRef.current = { hash, lock: settings.styleLock };
+            return settings.styleLock;
+          }
+        }
+        const response = await fetch("/api/generate_character_sheet/style-lock", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: originalText, customApiKey: customApiKey || undefined }),
+        });
+        const data = await response.json();
+        if (!response.ok || typeof data.styleLock !== "string" || !data.styleLock) {
+          throw new Error(data?.error || "empty style lock");
+        }
+        styleLockRef.current = { hash, lock: data.styleLock };
+        if (currentProjectId) {
+          await saveCharacterSheetStyleLock(currentProjectId, data.styleLock, hash).catch((err) =>
+            console.warn("Failed to cache style lock:", err)
+          );
+        }
+        return data.styleLock as string;
+      } catch (err) {
+        console.warn("Style lock unavailable, generating without it:", err);
+        styleLockRef.current = { hash, lock: "" };
+        return undefined;
+      }
+    };
+
+    const promise = run().finally(() => {
+      styleLockInflightRef.current = null;
+    });
+    styleLockInflightRef.current = promise;
+    return promise;
+  };
+
+  // Generate profile image (1:1 headshot). Resolves to the new image source
+  // (raw base64, or a URL in mock mode) so callers can chain a master sheet off it.
+  const handleGenerateProfile = async (characterId: string): Promise<string | undefined> => {
     const character = characters.find((c) => c.id === characterId);
-    if (!character) return;
+    if (!character) return undefined;
 
     abortControllerRef.current?.abort();
     const controller = new AbortController();
@@ -642,7 +779,7 @@ export default function CharacterSheetGenerator() {
         return updatedCharacters;
       });
       setIsSaved(false);
-      return;
+      return MOCK_IMAGE_URL;
     }
 
     try {
@@ -662,6 +799,7 @@ export default function CharacterSheetGenerator() {
 
       // Convert style reference to base64 if it's a URL
       const styleRefBase64 = await getBase64FromImageSrc(activeStyleImage || undefined);
+      const styleLock = await ensureStyleLock();
 
       const response = await fetch("/api/generate_character_sheet/generate-profile", {
         method: "POST",
@@ -671,6 +809,7 @@ export default function CharacterSheetGenerator() {
           styleReferenceBase64: styleRefBase64,
           protagonistReferenceBase64: protagonistRefBase64,
           protagonistName,
+          styleLock,
           customApiKey: customApiKey || undefined,
         }),
         signal: controller.signal,
@@ -709,8 +848,9 @@ export default function CharacterSheetGenerator() {
       }
 
       setIsSaved(false);
+      return newImageBase64;
     } catch (e: unknown) {
-      if (e instanceof Error && e.name === "AbortError") return;
+      if (e instanceof Error && e.name === "AbortError") return undefined;
       console.error(`Failed to generate profile for ${character.name}:`, e);
       toast({
         variant: "destructive",
@@ -720,6 +860,7 @@ export default function CharacterSheetGenerator() {
       setCharacters((prev) =>
         prev.map((c) => (c.id === characterId ? { ...c, profileIsGenerating: false } : c))
       );
+      return undefined;
     }
   };
 
@@ -856,15 +997,12 @@ export default function CharacterSheetGenerator() {
       if (resolved) return;
     }
 
-    // Require profile image first
-    const profileSrc = character.profileImageBase64 || character.profileImageUrl;
+    // The master sheet is anchored on the profile image. When none exists yet,
+    // generate it first so the card's generate button works from an empty box.
+    let profileSrc = character.profileImageBase64 || character.profileImageUrl;
     if (!profileSrc) {
-      toast({
-        variant: "destructive",
-        title: t("charsheet_toast_profile_required"),
-        description: t("charsheet_toast_profile_required_desc"),
-      });
-      return;
+      profileSrc = await handleGenerateProfile(characterId);
+      if (!profileSrc) return; // handleGenerateProfile already toasted the failure
     }
 
     abortControllerRef.current?.abort();
@@ -917,6 +1055,7 @@ export default function CharacterSheetGenerator() {
       // Convert images to base64 if they're URLs
       const profileRefBase64 = await getBase64FromImageSrc(profileSrc);
       const styleRefBase64 = await getBase64FromImageSrc(activeStyleImage || undefined);
+      const styleLock = await ensureStyleLock();
 
       // User uploads lead, mannequin templates last — a template is a generic pose
       // scaffold and must not dominate appearance (same ordering as PropListView).
@@ -942,6 +1081,7 @@ export default function CharacterSheetGenerator() {
           profileImageBase64: profileRefBase64,
           styleReferenceBase64: styleRefBase64,
           referenceImagesBase64: referenceImagesBase64.length > 0 ? referenceImagesBase64 : undefined,
+          styleLock,
           customApiKey: customApiKey || undefined,
         }),
         signal: controller.signal,
@@ -1732,6 +1872,14 @@ export default function CharacterSheetGenerator() {
 
             <div className="flex gap-2 flex-wrap">
               <button
+                onClick={handleGenerateAll}
+                disabled={isAnalyzing || isBulkGenerating}
+                className="flex items-center gap-2 px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-colors text-sm disabled:opacity-50"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>{t("charsheet_generate_all")}</span>
+              </button>
+              <button
                 onClick={handleSave}
                 disabled={isSaved || isSaving}
                 className={`flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium transition-colors text-sm ${
@@ -1786,6 +1934,7 @@ export default function CharacterSheetGenerator() {
             onUpdateField={updateCharacterField}
             onSetVoice={handleSetCharacterVoice}
             onGenerateMasterSheet={handleGenerateMasterSheet}
+            onUploadMasterSheet={handleUploadMasterSheet}
             onGenerateProfile={handleGenerateProfile}
             onEditProfile={handleEditProfile}
             onDeleteCharacter={handleDeleteCharacter}

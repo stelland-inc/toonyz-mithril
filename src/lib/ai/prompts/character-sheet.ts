@@ -25,6 +25,10 @@ export interface CharacterEditProfileVars {
   hasStyleReference: boolean;
 }
 
+export interface CharacterStyleLockVars {
+  text: string;
+}
+
 export interface CharacterFromSketchVars {
   prompt: string;
 }
@@ -284,6 +288,34 @@ export const characterFromSketchV1: PromptTemplate<CharacterFromSketchVars> = {
 
         User Description: ${prompt}
       `,
+};
+
+/** Hidden style-lock: story text -> short world/genre/era rules appended to image prompts. */
+export const characterStyleLockV1: PromptTemplate<CharacterStyleLockVars> = {
+  id: 'character-style-lock-v1',
+  version: '1.0.0',
+  model: 'gemini-2.5-flash',
+  render: ({ text }) => `
+      You are a visual development lead. Read the following webnovel text and write STYLE LOCK rules that an image model must obey when drawing any character from this story.
+
+      Cover only visual-world constraints:
+      - genre and tone (e.g. modern romance, dark fantasy, martial arts, sci-fi)
+      - era / period feel (clothing, architecture, technology level that fits the story)
+      - setting and culture cues (region, season, materials, color mood)
+      - things that must NOT appear (anachronisms, mismatched genres, wrong cultural styling)
+
+      Output rules:
+      1. Plain English text, 3-6 short rules separated by semicolons or line breaks, at most 500 characters total.
+      2. Describe the world, not individual characters (no names, no plot summary).
+      3. Only state what the text supports; do not invent a setting the story does not imply.
+      4. No markdown, no headings, no preamble.
+
+      Novel Text:
+      ---
+      ${text.substring(0, 30000)}
+      ---
+      (Text truncated if too long)
+    `,
 };
 
 export const ACTIVE_CHARACTER_SHEET_PROMPT = characterAnalyzeV1;

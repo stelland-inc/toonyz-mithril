@@ -5,6 +5,7 @@ import { AIOutputError } from '@/lib/ai/errors';
 import { characterMasterSheetV1 } from "@/lib/ai/prompts/character-sheet";
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 import { recordImageCredit } from "@/lib/ai/recordCredit";
+import { appendStyleLock } from "@/lib/ai/styleLock";
 
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
@@ -18,6 +19,8 @@ interface GenerateMasterSheetRequest {
   styleReferenceBase64?: string;
   /** User-uploaded references and picked mannequin templates, in send order. */
   referenceImagesBase64?: string[];
+  /** Hidden world/genre rules derived from the story; appended to the prompt, never shown in the UI. */
+  styleLock?: string;
   customApiKey?: string;
 }
 
@@ -51,7 +54,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { characterName, prompt, profileImageBase64, styleReferenceBase64, referenceImagesBase64, customApiKey } = body;
+    const { characterName, prompt, profileImageBase64, styleReferenceBase64, referenceImagesBase64, styleLock, customApiKey } = body;
 
     if (!prompt || typeof prompt !== "string") {
       return NextResponse.json(
@@ -127,7 +130,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Build the master sheet prompt
-    parts.push({ text: characterMasterSheetV1.render({ characterName, characterDetails: prompt }) });
+    parts.push({ text: characterMasterSheetV1.render({ characterName, characterDetails: appendStyleLock(prompt, styleLock) }) });
 
 
     const response = await callGeminiImage({

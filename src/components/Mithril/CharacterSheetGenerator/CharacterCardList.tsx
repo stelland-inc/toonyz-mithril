@@ -216,6 +216,8 @@ interface CharacterCardListProps {
   onSetVoice?: (characterId: string, voiceId: string) => void;
   onGenerateMasterSheet: (characterId: string, options?: GenerateMasterSheetOptions) => void;
   onGenerateProfile: (characterId: string) => void;
+  /** Use an uploaded image as the character's design sheet (empty-box upload). */
+  onUploadMasterSheet?: (characterId: string, file: File) => void;
   onEditProfile: (characterId: string, editedImageBase64: string) => void;
   onDeleteCharacter: (characterId: string) => void;
   onSetReferenceImages: (characterId: string, images: string[]) => void;
@@ -293,6 +295,7 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
   onSetVoice,
   onGenerateMasterSheet,
   onGenerateProfile,
+  onUploadMasterSheet,
   onEditProfile,
   onDeleteCharacter,
   onSetReferenceImages,
@@ -351,6 +354,8 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
     });
   }, [rows, characterBasePrompt, genre, styleKeyword]);
 
+  const sheetUploadInputs = useRef<Record<string, HTMLInputElement | null>>({});
+
   const [advancedOpen, setAdvancedOpen] = useState<Set<string>>(new Set());
   const toggleAdvanced = (key: string) =>
     setAdvancedOpen((prev) => {
@@ -407,7 +412,9 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
           ? mode!.isGenerating
           : character.masterSheetIsGenerating || character.isGenerating;
         const displayName = isMode ? mode!.name : character.name;
-        const blocked = isMode ? !baseSheet : !charProfile;
+        // Modes need a base sheet. Characters never block: generating without a
+        // profile creates the profile first.
+        const blocked = isMode ? !baseSheet : false;
 
         return (
           <div
@@ -449,6 +456,31 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
                   >
                     {src ? t("charsheet_regenerate") : t("charsheet_generate_character")}
                   </button>
+                )}
+
+                {!isGenerating && !src && !isMode && onUploadMasterSheet && (
+                  <>
+                    <button
+                      onClick={() => sheetUploadInputs.current[row.key]?.click()}
+                      disabled={disabled}
+                      className="absolute bottom-3 px-4 py-1.5 rounded-full bg-gray-700/90 hover:bg-gray-600 text-white text-xs font-bold transition-colors disabled:opacity-50"
+                    >
+                      {t("charsheet_upload_image")}
+                    </button>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      ref={(el) => {
+                        sheetUploadInputs.current[row.key] = el;
+                      }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) onUploadMasterSheet(character.id, file);
+                        e.target.value = "";
+                      }}
+                    />
+                  </>
                 )}
 
                 {!isMode && character.masterCharacterId && baseSheet && (
@@ -584,9 +616,7 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
               </div>
 
               {blocked && (
-                <p className="text-[10px] text-yellow-500">
-                  {isMode ? t("charsheet_blocked_mode_hint") : t("charsheet_blocked_char_hint")}
-                </p>
+                <p className="text-[10px] text-yellow-500">{t("charsheet_blocked_mode_hint")}</p>
               )}
 
               {/* Advanced settings — character rows only */}

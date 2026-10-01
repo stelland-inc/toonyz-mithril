@@ -1796,10 +1796,10 @@ export default function PropListView({
                   <Button
                     onClick={(e) => { e.stopPropagation(); fileInputRefs.current[prop.id]?.click(); }}
                     disabled={isAnyLoading}
-                    className="h-auto px-2 py-1 bg-gray-500 hover:bg-gray-400 disabled:opacity-50 text-[10px] font-bold rounded flex items-center gap-1"
+                    className="h-auto px-3 py-2 bg-gray-500 hover:bg-gray-400 disabled:opacity-50 text-xs font-bold rounded flex items-center gap-1.5"
                     title={t("propdesigner_upload_reference_images")}
                   >
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
                     </svg>
                     <span>{t("propdesigner_col_reference_image")}</span>
