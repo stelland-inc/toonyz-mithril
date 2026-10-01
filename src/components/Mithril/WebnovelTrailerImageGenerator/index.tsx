@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { v4 as uuidv4 } from "uuid";
-import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles, LayoutGrid, List as ListIcon, Kanban, ArrowLeft, X } from "lucide-react";
+import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles, LayoutGrid, List as ListIcon, Kanban, ArrowLeft, X, Send, Download, Wand2, RefreshCw } from "lucide-react";
 import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
 import { useMithril } from "../MithrilContext";
 import { StageSidebarPortal } from "../StageSidebarContext";
@@ -1349,6 +1349,93 @@ export default function ImageGenerator() {
     URL.revokeObjectURL(objectUrl);
   }, [frames]);
 
+  // Run a remix edit on a frame's current image. This was previously wired to
+  // a no-op (`onRemix={() => {}}` in renderFrame) — the UI/state/upload
+  // helpers (uploadImageGenRemixImage, remixPrompt/remixImageUrl fields) all
+  // existed already, but nothing actually called the edit API. Reuses the
+  // same reference-image pattern generateFrame uses for backgrounds: fetch
+  // the current image as base64 via the image-proxy, then send it alongside
+  // the remix prompt to /api/nano_banana as an image-to-image edit.
+  const handleRemix = useCallback(
+    async (frameId: string) => {
+      if (!isClockedIn) {
+        toast({
+          title: t("imagegen_toast_clock_in_required"),
+          description: t("imagegen_toast_clock_in_desc"),
+          variant: "destructive",
+        });
+        return;
+      }
+
+      const frame = frames.find((f) => f.id === frameId);
+      if (!frame || !frame.remixPrompt?.trim()) return;
+
+      const baseUrl = frame.remixImageUrl || frame.imageUrl;
+      if (!baseUrl) return;
+
+      setFrames((prev) => prev.map((f) => (f.id === frameId ? { ...f, isLoading: true, error: undefined } : f)));
+
+      try {
+        const proxyRes = await fetch(`/api/image-proxy?url=${encodeURIComponent(baseUrl)}`);
+        if (!proxyRes.ok) throw new Error("Failed to load the current image for editing.");
+        const { base64: sourceBase64, contentType: sourceMimeType } = await proxyRes.json();
+
+        const response = await fetch("/api/nano_banana", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt: frame.remixPrompt.trim(),
+            references: { backgrounds: [], characters: [{ base64: sourceBase64, mimeType: sourceMimeType }] },
+            aspectRatio: settings.aspectRatio,
+            customApiKey,
+          }),
+        });
+
+        const responseText = await response.text();
+        let data: { imageBase64?: string; error?: string };
+        try {
+          data = JSON.parse(responseText);
+        } catch {
+          throw new Error(responseText || `HTTP ${response.status}`);
+        }
+        if (!response.ok) throw new Error(data.error || "Failed to remix image");
+        if (!data.imageBase64) throw new Error("No image data received from API");
+
+        let remixImageUrl = `data:image/png;base64,${data.imageBase64}`;
+        if (currentProjectId) {
+          remixImageUrl = await uploadImageGenRemixImage(currentProjectId, frameId, data.imageBase64);
+          await saveImageGenFrame(currentProjectId, frameId, {
+            sceneIndex: frame.sceneIndex,
+            clipIndex: frame.clipIndex,
+            frameLabel: frame.frameLabel,
+            frameNumber: frame.frameNumber,
+            shotGroup: frame.shotGroup,
+            prompt: frame.prompt,
+            backgroundId: frame.backgroundId,
+            refFrame: frame.refFrame,
+            imageRef: frame.imageUrl,
+            imageUpdatedAt: frame.imageUpdatedAt,
+            status: "completed",
+            remixPrompt: frame.remixPrompt,
+            remixImageRef: remixImageUrl,
+          });
+        }
+
+        setFrames((prev) =>
+          prev.map((f) => (f.id === frameId ? { ...f, isLoading: false, remixImageUrl } : f))
+        );
+      } catch (err) {
+        setFrames((prev) => prev.map((f) => (f.id === frameId ? { ...f, isLoading: false } : f)));
+        toast({
+          title: t("imagegen_toast_remix_failed"),
+          description: err instanceof Error ? err.message : String(err),
+          variant: "destructive",
+        });
+      }
+    },
+    [frames, isClockedIn, settings.aspectRatio, customApiKey, currentProjectId, toast, t]
+  );
+
   // Apply bulk background to all frames
   const handleApplyBulkBg = useCallback(() => {
     if (!bulkBackgroundId.trim()) return;
@@ -1595,7 +1682,7 @@ export default function ImageGenerator() {
         onBgChange={handleBgChange}
         onRefChange={handleRefChange}
         onGenerate={generateFrame}
-        onRemix={() => {}}
+        onRemix={handleRemix}
         onEdit={() => {}}
         onDownload={handleDownload}
         onOpenModal={setSelectedImageUrl}
@@ -2103,9 +2190,135 @@ export default function ImageGenerator() {
                   {t("imagegen_back_to_grid")}
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto no-scrollbar p-6">
-                <div className="max-w-xl mx-auto">
-                  {renderFrame(detailFrame)}
+              {/* GPT-style edit layout (#5 backlog): large image on the left, a
+                  chat-style edit panel on the right — the remix prompt/result
+                  read as a single conversation turn instead of a collapsible
+                  box buried under the original prompt/story fields. */}
+              <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+                {/* Left: image */}
+                <div className="lg:w-3/5 flex flex-col min-h-0 gap-3 p-6 border-b lg:border-b-0 lg:border-r border-white/10">
+                  <div
+                    className="relative flex-1 min-h-0 rounded-xl overflow-hidden bg-black/30 border border-white/10 flex items-center justify-center cursor-pointer"
+                    onClick={() => {
+                      const url = detailFrame.remixImageUrl || detailFrame.imageUrl;
+                      if (url) setSelectedImageUrl(url);
+                    }}
+                  >
+                    {detailFrame.isLoading ? (
+                      <div className="flex flex-col items-center gap-2">
+                        <Loader2 className={`w-6 h-6 animate-spin ${detailFrame.status === 'retrying' ? 'text-orange-400' : 'text-[#619CD1]'}`} />
+                        {detailFrame.status === 'retrying' && (
+                          <span className="text-[11px] text-orange-400 font-medium">{t("imagegen_retrying")}</span>
+                        )}
+                      </div>
+                    ) : (detailFrame.remixImageUrl || detailFrame.imageUrl) ? (
+                      <img
+                        src={
+                          (() => {
+                            const url = detailFrame.remixImageUrl || detailFrame.imageUrl!;
+                            return url.startsWith("data:") ? url : `${url}${!detailFrame.remixImageUrl && detailFrame.imageUpdatedAt ? `?t=${detailFrame.imageUpdatedAt}` : ""}`;
+                          })()
+                        }
+                        alt={`Frame ${detailFrame.frameLabel}`}
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <ImageIcon className="w-10 h-10 text-slate-700" strokeWidth={1.25} />
+                    )}
+                    {detailFrame.remixImageUrl && !detailFrame.isLoading && (
+                      <span className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-purple-600/80 px-2 py-0.5 rounded text-[9px] font-bold text-white uppercase tracking-wide">
+                        {t("imagegen_remix_result")}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => generateFrame(detailFrame.id)}
+                      disabled={isBatchRunning || detailFrame.isLoading}
+                      className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#619CD1] text-white rounded-lg hover:bg-[#4A84BA] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {detailFrame.isLoading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : detailFrame.imageUrl ? (
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      ) : (
+                        <Wand2 className="w-3.5 h-3.5" />
+                      )}
+                      {detailFrame.imageUrl ? t("imagegen_regenerate") : t("imagegen_generate")}
+                    </button>
+                    {(detailFrame.remixImageUrl || detailFrame.imageUrl) && (
+                      <button
+                        onClick={() => handleDownload(detailFrame.id, !!detailFrame.remixImageUrl)}
+                        className="shrink-0 p-2.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors"
+                        title={t("imagegen_download")}
+                      >
+                        <Download className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Right: chat-style edit panel */}
+                <div className="lg:w-2/5 flex flex-col min-h-0">
+                  <div className="flex-1 overflow-y-auto no-scrollbar p-4 space-y-3">
+                    <div className="bg-slate-800/60 rounded-xl p-3 space-y-1">
+                      <label className="text-[10px] font-medium text-slate-500 uppercase tracking-wide">
+                        {t("imagegen_original_prompt")}
+                      </label>
+                      <textarea
+                        value={detailFrame.prompt}
+                        onChange={(e) => handlePromptChange(detailFrame.id, e.target.value)}
+                        rows={3}
+                        className="w-full text-xs text-slate-300 bg-transparent outline-none resize-none no-scrollbar"
+                      />
+                    </div>
+
+                    {detailFrame.story && (
+                      <div className="bg-slate-800/30 rounded-xl p-3 space-y-1">
+                        <label className="text-[10px] font-medium text-slate-500 uppercase tracking-wide">
+                          {t("imagegen_story")}
+                        </label>
+                        <p className="text-xs text-slate-400 whitespace-pre-wrap">{detailFrame.story}</p>
+                      </div>
+                    )}
+
+                    {/* Remix turn — shown as a chat exchange once a result exists */}
+                    {detailFrame.remixPrompt && (
+                      <div className="ml-8 bg-[#619CD1]/20 rounded-xl rounded-tr-sm p-3 text-xs text-white">
+                        {detailFrame.remixPrompt}
+                      </div>
+                    )}
+                    {detailFrame.remixImageUrl && (
+                      <div className="mr-8 bg-slate-800/60 rounded-xl rounded-tl-sm p-2">
+                        <img
+                          src={detailFrame.remixImageUrl}
+                          alt={`Remix ${detailFrame.frameLabel}`}
+                          className="w-full rounded-lg object-cover aspect-video cursor-pointer"
+                          onClick={() => setSelectedImageUrl(detailFrame.remixImageUrl!)}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Chat-style input bar — always visible once an image exists */}
+                  <div className="border-t border-white/10 p-3 flex items-end gap-2 shrink-0">
+                    <textarea
+                      value={detailFrame.remixPrompt || ""}
+                      onChange={(e) => handleRemixPromptChange(detailFrame.id, e.target.value)}
+                      placeholder={t("imagegen_remix_placeholder")}
+                      rows={2}
+                      disabled={!detailFrame.imageUrl}
+                      className="flex-1 min-w-0 resize-none text-xs text-slate-200 bg-slate-950/60 border border-slate-800 focus:border-[#619CD1] rounded-lg p-2 outline-none no-scrollbar disabled:opacity-40"
+                    />
+                    <button
+                      onClick={() => handleRemix(detailFrame.id)}
+                      disabled={detailFrame.isLoading || !detailFrame.remixPrompt?.trim() || !detailFrame.imageUrl}
+                      className="shrink-0 p-2.5 rounded-lg bg-[#619CD1] hover:bg-[#4A84BA] disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors"
+                      title={t("imagegen_run_remix")}
+                    >
+                      {detailFrame.isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

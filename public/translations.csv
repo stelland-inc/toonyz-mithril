@@ -476,6 +476,8 @@ bgsheet_title,배경 시트 생성기,,Background Sheet Generator
 bgsheet_subtitle,AI가 스토리에서 배경을 추출하고 다각도 뷰를 생성합니다,,AI extracts backgrounds from your story and generates multi-angle views
 bgsheet_loading,저장된 배경 불러오는 중...,,Loading saved backgrounds...
 bgsheet_global_config,기본 설정,,Basic Settings
+bgsheet_show_context,스토리 컨텍스트 보기,,Show story context
+bgsheet_hide_context,스토리 컨텍스트 숨기기,,Hide story context
 bgsheet_base_prompt,배경 기본 프롬프트,,Background Base Prompt
 bgsheet_base_prompt_placeholder,배경 기본 프롬프트...,,Base prompt for backgrounds...
 bgsheet_style_keywords,스타일 키워드 (전체 적용),,Style Keywords (Applied to all)
@@ -1091,6 +1093,7 @@ imagegen_toast_clock_in_desc,이미지 생성을 시작하려면 출근하세요
 imagegen_toast_project_required,프로젝트 필요,,Project Required
 imagegen_toast_project_desc,먼저 프로젝트를 저장하세요.,,Please save your project first.
 imagegen_toast_no_frames_to_process,처리할 프레임 없음,,No Frames to Process
+imagegen_toast_remix_failed,리믹스 실패,,Remix Failed
 imagegen_toast_no_frames_to_process_desc,지정한 범위의 모든 프레임에 이미 이미지가 있습니다.,,All frames in the specified range already have images.
 imagegen_toast_batch_submitted,배치 제출 완료,,Batch Submission Complete
 imagegen_toast_submitted_prefix,이미지 생성 작업 ,,"Submitted "

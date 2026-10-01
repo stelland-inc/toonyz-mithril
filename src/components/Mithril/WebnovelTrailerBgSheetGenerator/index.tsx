@@ -464,6 +464,21 @@ export default function BgSheetGenerator() {
     imageIndex: number;
   } | null>(null);
 
+  // Storyboard-context snippet per view (#4 backlog "스토리 박스") — this is a
+  // per-image excerpt, not one screen-wide story text, so there's no single
+  // place in a shared sidebar to put it without losing which view it belongs
+  // to. Collapsed by default instead (declutters the card, still one click
+  // away) rather than moving it to the sidebar.
+  const [expandedContextKeys, setExpandedContextKeys] = useState<Set<string>>(new Set());
+  const toggleContextExpanded = (key: string) => {
+    setExpandedContextKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
   const [selectedPartIndex, setSelectedPartIndex] = useState<number>(0);
 
   // Refs to avoid stale closures in async callbacks
@@ -3558,14 +3573,28 @@ export default function BgSheetGenerator() {
                           </Button>
                         </div>
 
-                        {/* Storyboard Context (csvContext) - always visible when available */}
-                        {img.csvContext && (
-                          <div className="px-1 mt-1">
-                            <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed line-clamp-3" title={img.csvContext}>
-                              {img.csvContext}
-                            </p>
-                          </div>
-                        )}
+                        {/* Storyboard Context (csvContext) — collapsed by default (#4
+                            backlog), one click to reveal instead of always-on clutter. */}
+                        {img.csvContext && (() => {
+                          const contextKey = `${bg.id}-${img.angle}`;
+                          const isExpanded = expandedContextKeys.has(contextKey);
+                          return (
+                            <div className="px-1 mt-1">
+                              <button
+                                type="button"
+                                onClick={() => toggleContextExpanded(contextKey)}
+                                className="text-[9px] text-gray-500 hover:text-gray-300 underline"
+                              >
+                                {isExpanded ? t("bgsheet_hide_context") : t("bgsheet_show_context")}
+                              </button>
+                              {isExpanded && (
+                                <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed line-clamp-3 mt-0.5" title={img.csvContext}>
+                                  {img.csvContext}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     );
                   })}
