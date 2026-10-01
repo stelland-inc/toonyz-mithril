@@ -633,7 +633,8 @@ charsheet_loading,데이터 로딩 중...,,Loading data...
 charsheet_autocontinue_running,캐릭터 설정이 끝나서 스토리보드·아이템·배경을 자동으로 이어서 생성하고 있어요,,Character setup is done — continuing automatically into storyboard, items, and backgrounds
 charsheet_autocontinue_error_title,자동 생성 중 오류가 발생했습니다,,Something went wrong during automatic generation
 charsheet_characters,캐릭터,,Characters
-charsheet_generate_all,모두 생성,,Generate All
+charsheet_generate_all,일괄 생성,,Bulk Generate
+charsheet_upload_image,이미지 업로드,,Upload Image
 charsheet_appearance,외모,,Appearance
 charsheet_clothing,의상,,Clothing
 charsheet_personality,성격,,Personality
@@ -1433,6 +1434,8 @@ trailer_generate_all_variants,4개 베리에이션 모두 생성,,Generate all 4
 trailer_all,전체,,All
 trailer_video_history,이전 버전 보기,,View previous versions
 trailer_video_history_version,버전,,Version
+trailer_video_history_download,이 버전 다운로드,,Download this version
+trailer_duration_snap_hint,→ {actual}초로 생성돼요,,"→ generated as {actual}s (nearest supported)"
 trailer_toast_import_csv_first,CSV를 먼저 불러오세요,,Import a CSV first
 trailer_toast_import_csv_first_desc,파일을 더 추가하기 전에 열 매핑을 설정하세요.,,Set up the column mapping before appending more files.
 trailer_toast_no_clips,클립을 찾지 못했습니다,,No clips found
@@ -1550,22 +1553,10 @@ trailer_create_storyboard,스토리보드 만들기,,Create Storyboard
 trailer_add_clip,클립 추가,,Add Clip
 trailer_add_clip_tooltip,빈 클립 추가,,Add a blank clip
 trailer_download_zip_tooltip,모든 영상을 ZIP으로 다운로드,,Download all videos as ZIP
-trailer_preview_final,미리보기,,Preview
-trailer_preview_final_tooltip,모든 파트의 클립을 순서대로 이어서 재생 미리보기,,Play every part's clips back-to-back as a preview
-trailer_preview_empty,아직 완성된 클립이 없어요. 영상을 먼저 생성해주세요.,,No completed clips yet — generate some videos first.
-trailer_preview_load_failed,미리보기를 불러오지 못했습니다.,,Failed to load the preview.
-trailer_preview_clip_label,클립,,Clip
-trailer_preview_part_label,파트,,Part
-trailer_preview_disclaimer,미리보기 전용 · 실제 병합 파일 아님,,Preview only · not a merged file
-trailer_merge_final,실제 병합,,Merge (real)
-trailer_merge_final_tooltip,모든 클립을 서버에서 실제로 하나의 영상 파일로 합칩니다 (시간이 걸릴 수 있어요),,Actually merges every clip into one video file on the server (can take a while)
-trailer_merge_success,병합 완료!,,Merge complete!
-trailer_merge_failed,영상 병합에 실패했습니다.,,Failed to merge the video.
-trailer_merge_open_link,새 탭에서 열기,,Open in new tab
 trailer_clear_tooltip,모든 클립을 지우고 처음부터 시작,,Clear all clips and start over
-trailer_review,Show All,,Show All
+trailer_review,전체 보기,,Show All
 trailer_review_tooltip,모든 클립 이미지를 한 번에 보기,,View all clip images at once
-trailer_review_title,클립 리뷰,,Clip Review
+trailer_review_title,전체 보기,,Show All
 trailer_review_clips,개 클립,,clips
 trailer_review_missing,개 이미지 없음,,missing
 trailer_review_variant_selected,선택됨,,Selected
@@ -1576,7 +1567,7 @@ trailer_review_pause,일시정지,,Pause
 trailer_review_no_image,이미지 없음,,No image
 trailer_review_prev,이전 클립,,Previous clip
 trailer_review_next,다음 클립,,Next clip
-trailer_review_close,리뷰 닫기,,Close review
+trailer_review_close,닫기,,Close
 trailer_edit_video_title,영상 편집,,Edit Video
 trailer_inpaint_warning_prefix,영상 인페인팅은 현재 ,,Video inpainting currently only supports 
 trailer_inpaint_warning_strong,8초 클립,,8-second clips
@@ -2360,7 +2351,7 @@ export_title_fallback,내보내기,,Export,,,,,,
 mithril_quickstart_chat_expand,더보기,,Show more,,,,,,
 mithril_quickstart_chat_collapse,접기,,Show less,,,,,,
 export_no_video_title,아직 병합된 영상이 없어요.,,No merged video yet.,,,,,,
-export_no_video_desc,"영상 생성 단계에서 ""실제 병합""을 실행하거나, 타임라인에서 내보내기를 완료하면 여기에서 확인할 수 있어요.",,"Run ""Merge (real)"" in the video generation stage, or finish exporting from the timeline, and it'll show up here.",,,,,,
+export_no_video_desc,타임라인에서 내보내기를 완료하면 여기에서 확인할 수 있어요.,,"Finish exporting from the timeline and it'll show up here.",,,,,,
 export_ready_desc,영상이 완성됐어요. 저장하거나 공유해보세요.,,Your video is ready. Save it or share it.,,,,,,
 export_download_button,영상 다운로드,,Download video,,,,,,
 export_share_section_title,다른 플랫폼에 공유하기,,Share to other platforms,,,,,,
