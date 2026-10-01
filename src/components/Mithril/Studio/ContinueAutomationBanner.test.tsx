@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, act } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { LanguageProvider } from "@/contexts/LanguageContext";
 
 // Mocked so the banner's detection condition (adaptation done, storyboard
@@ -59,6 +60,34 @@ vi.mock("./hooks/useGuidedPropBgDesign", () => ({
   }),
 }));
 
+vi.mock("./hooks/useGuidedAdaptation", () => ({
+  useGuidedAdaptation: () => ({
+    phase: "idle",
+    error: null,
+    run: vi.fn(),
+    reset: vi.fn(),
+    cancel: vi.fn(),
+  }),
+}));
+
+const episodesRun = vi.fn();
+const episodesCancel = vi.fn().mockResolvedValue(undefined);
+let mockTotalEpisodes = 1;
+let episodesPhase: "idle" | "running" | "done" | "error" = "idle";
+vi.mock("./hooks/useGuidedEpisodes", () => ({
+  useGuidedEpisodes: () => ({
+    phase: episodesPhase,
+    error: null,
+    totalEpisodes: mockTotalEpisodes,
+    currentEpisode: episodesPhase === "running" ? 2 : 0,
+    stage: episodesPhase === "running" ? "adaptation" : null,
+    run: episodesRun,
+    retry: vi.fn(),
+    cancel: episodesCancel,
+    reset: vi.fn(),
+  }),
+}));
+
 // eslint-disable-next-line import/first -- must follow the vi.mock calls above
 import ContinueAutomationBanner, { __resetStartedProjectsForTests } from "./ContinueAutomationBanner";
 
@@ -88,6 +117,9 @@ describe("ContinueAutomationBanner", () => {
     propBgRun.mockClear();
     propBgResumeGeneration.mockClear();
     propBgReset.mockClear();
+    mockTotalEpisodes = 1;
+    episodesPhase = "idle";
+    episodesRun.mockClear();
   });
 
   afterEach(() => {
@@ -238,5 +270,42 @@ describe("ContinueAutomationBanner", () => {
     expect(container.firstChild).toBeNull();
     expect(propBgRun).not.toHaveBeenCalled();
     expect(propBgResumeGeneration).not.toHaveBeenCalled();
+  });
+  // Episodes 2..N: the "Set Up Characters" path never runs the chat's own episode step, so the
+  // banner continues the chain once the first episode's storyboard + prop/bg are finished.
+  function rerenderBanner(rerender: (ui: ReactElement) => void) {
+    act(() => {
+      rerender(
+        <LanguageProvider>
+          <ContinueAutomationBanner />
+        </LanguageProvider>,
+      );
+    });
+  }
+
+  it("continues with episodes 2..N after the first episode's prop/bg finish when the story has several episodes", () => {
+    mockScenes = [];
+    mockAdaptedScenes = [{ sceneTitle: "Scene 1" }];
+    mockTotalEpisodes = 3;
+    const { rerender } = renderBanner();
+    expect(episodesRun).not.toHaveBeenCalled();
+
+    storyboardPhase = "done";
+    rerenderBanner(rerender);
+    propBgPhase = "done";
+    rerenderBanner(rerender);
+    expect(episodesRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not start an episode run for a single-episode story", () => {
+    mockScenes = [];
+    mockAdaptedScenes = [{ sceneTitle: "Scene 1" }];
+    mockTotalEpisodes = 1;
+    const { rerender } = renderBanner();
+    storyboardPhase = "done";
+    rerenderBanner(rerender);
+    propBgPhase = "done";
+    rerenderBanner(rerender);
+    expect(episodesRun).not.toHaveBeenCalled();
   });
 });

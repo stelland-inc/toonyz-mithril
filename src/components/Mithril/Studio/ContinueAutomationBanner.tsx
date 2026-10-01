@@ -7,14 +7,23 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useGuidedStoryboard } from "./hooks/useGuidedStoryboard";
 import { useGuidedPropBgDesign } from "./hooks/useGuidedPropBgDesign";
+import { useGuidedAdaptation } from "./hooks/useGuidedAdaptation";
+import { useGuidedEpisodes } from "./hooks/useGuidedEpisodes";
+import { interpolate, type TranslationKey } from "@/lib/i18n";
 import { useElapsed, useRotatingLabel } from "./useShimmerStatus";
 import { GUIDED_PART_INDEX } from "./guidedConfig";
 
-type RunStep = "storyboard" | "propbg";
+type RunStep = "storyboard" | "propbg" | "episodes";
 
-const STEP_LABEL_KEYS: Record<RunStep, "mithril_quickstart_step_storyboard" | "mithril_quickstart_step_propbg"> = {
+const STEP_LABEL_KEYS: Record<RunStep, TranslationKey> = {
   storyboard: "mithril_quickstart_step_storyboard",
   propbg: "mithril_quickstart_step_propbg",
+  episodes: "mithril_quickstart_step_episodes",
+};
+
+const EPISODE_STAGE_LABEL_KEYS: Record<"adaptation" | "storyboard", TranslationKey> = {
+  adaptation: "mithril_quickstart_step_error_adaptation",
+  storyboard: "mithril_quickstart_step_error_storyboard",
 };
 
 function RunningLabel({ label }: { label: string }) {
@@ -28,8 +37,11 @@ function RunningLabel({ label }: { label: string }) {
   );
 }
 
-// This banner only repairs the FIRST episode (part GUIDED_PART_INDEX); episodes
-// 2..N are produced by useGuidedEpisodes during the quickstart run itself.
+// The storyboard/prop/bg chain below only repairs the FIRST episode (part GUIDED_PART_INDEX).
+// When the story is split into several episodes, the same run continues with
+// useGuidedEpisodes (adaptation + storyboard for episodes 2..N, one at a time) — this is the
+// path the "Set Up Characters" quickstart mode takes, since it never runs the chat's own
+// episode step. It only continues a chain this banner started; it never starts on its own.
 
 // Mithril.tsx mounts this banner in both its desktop and mobile layout
 // branches — both are always in the DOM simultaneously (one is merely
@@ -82,6 +94,9 @@ export default function ContinueAutomationBanner() {
 
   const storyboard = useGuidedStoryboard();
   const propBg = useGuidedPropBgDesign();
+  const adaptation = useGuidedAdaptation();
+  const episodes = useGuidedEpisodes({ adaptation, storyboard });
+  const episodesStartedRef = useRef(false);
 
   const [running, setRunning] = useState(false);
   const [step, setStep] = useState<RunStep>("storyboard");
@@ -97,6 +112,9 @@ export default function ContinueAutomationBanner() {
     setStopped(false);
     setStep("storyboard");
     propBgDispatchedRef.current = false;
+    episodesStartedRef.current = false;
+    episodes.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentProjectId]);
 
   const storyboardEmpty = storyboardGenerator.scenes.length === 0;
@@ -171,11 +189,30 @@ export default function ContinueAutomationBanner() {
     void propBg.run();
   }, [running, step, propBg.phase, propBg.hydrating]);
 
+  // First episode finished: continue with episodes 2..N when the story was split.
   useEffect(() => {
-    if (running && step === "propbg" && propBg.phase === "done") setRunning(false);
-  }, [running, step, propBg.phase]);
+    if (!running || step !== "propbg" || propBg.phase !== "done") return;
+    if (episodes.totalEpisodes > 1) setStep("episodes");
+    else setRunning(false);
+  }, [running, step, propBg.phase, episodes.totalEpisodes]);
+
+  useEffect(() => {
+    if (!running || step !== "episodes" || episodesStartedRef.current) return;
+    episodesStartedRef.current = true;
+    episodes.run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, step]);
+
+  useEffect(() => {
+    if (running && step === "episodes" && episodes.phase === "done") setRunning(false);
+  }, [running, step, episodes.phase]);
 
   const handleRetry = () => {
+    if (step === "episodes") {
+      setRunning(true);
+      episodes.retry();
+      return;
+    }
     if (storyboardEmpty) {
       storyboard.reset();
       propBg.reset();
@@ -199,13 +236,31 @@ export default function ContinueAutomationBanner() {
   };
 
   const handleStop = () => {
+    if (step === "episodes") void episodes.cancel();
     setStopped(true);
     setRunning(false);
   };
 
-  const error = storyboard.phase === "error" ? storyboard.error : propBg.phase === "error" ? propBg.error : null;
+  const episodesError =
+    step === "episodes" && episodes.phase === "error"
+      ? `${episodes.error ?? ""} (${episodes.currentEpisode}/${episodes.totalEpisodes})`
+      : null;
+  const error =
+    episodesError ??
+    (storyboard.phase === "error" ? storyboard.error : propBg.phase === "error" ? propBg.error : null);
 
-  if (!shouldOffer || stopped) return null;
+  // The episode run outlives the first-episode gap (shouldOffer turns false once that is
+  // complete), so keep the banner up while it is running or failed.
+  const episodesActive = step === "episodes" && (episodes.phase === "running" || episodes.phase === "error");
+  if ((!shouldOffer && !episodesActive) || stopped) return null;
+
+  const runningLabel =
+    step === "episodes" && episodes.currentEpisode > 0
+      ? `${interpolate(t("mithril_quickstart_episode_progress"), {
+          current: String(episodes.currentEpisode),
+          total: String(episodes.totalEpisodes),
+        })}${episodes.stage ? ` · ${t(EPISODE_STAGE_LABEL_KEYS[episodes.stage])}` : ""}`
+      : t(STEP_LABEL_KEYS[step]);
 
   if (error) {
     return (
@@ -234,7 +289,7 @@ export default function ContinueAutomationBanner() {
       </svg>
       <div className="flex-1 min-w-0">
         <p className="text-xs text-gray-300">{t("charsheet_autocontinue_running")}</p>
-        <RunningLabel label={t(STEP_LABEL_KEYS[step])} />
+        <RunningLabel label={runningLabel} />
       </div>
       <button
         onClick={handleStop}
