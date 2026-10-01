@@ -14,6 +14,7 @@ import {
   getBackgrounds,
   saveBackground,
   updateBackgroundAngleImage,
+  updateBackgroundReferenceData,
   saveBgSheetSettings,
 } from "../../services/firestore/bgSheet";
 import {
@@ -23,6 +24,7 @@ import {
 import { resolveStylePrompt, type GuidedStyleId } from "../styleConfig";
 import { recordPromptProvenance } from "../../services/firestore";
 import type { PromptProvenance } from "@/lib/ai/prompts/provenance";
+import { findPersonAssoc, stripPersonAssoc } from "@/lib/ai/personExclusion";
 import { isMockPipelineEnabled, mockDelay, MOCK_IMAGE_URL, MOCK_PROP_ITEMS } from "../mockPipeline";
 
 export type GuidedPropBgPhase =
@@ -62,8 +64,9 @@ export interface UseGuidedPropBgDesign {
   reset: () => void;
 }
 
-const PROP_CONCURRENCY = 2;
-const BG_CONCURRENCY = 2;
+const PROP_CONCURRENCY = 3;
+// z-image-turbo runs as an async server-side job, so several can be in flight at once.
+const BG_CONCURRENCY = 5;
 const BG_ANGLE = "medium";
 
 /** Runs `worker` over `items` with up to `concurrency` in flight at once. */
@@ -332,6 +335,7 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
             item.name,
             "",
           );
+          await updateBackgroundReferenceData(projectId, item.id, { referenceImageRef: MOCK_IMAGE_URL }, item.name);
           patchBgItem(item.id, {
             status: "completed",
             imageUrl: `${MOCK_IMAGE_URL}?t=${Date.now()}`,
@@ -339,20 +343,35 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
           return;
         }
 
-        const res = await fetch("/api/generate_bg_sheet/generate-image", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            prompt: item.prompt,
-            aspectRatio: "16:9",
-            negativePrompt: bgNegativePrompt || undefined,
-          }),
-        });
-        const data = await res.json() as {
-          error?: string;
-          imageBase64?: string;
-          promptProvenance?: PromptProvenance;
+        const requestImage = async (prompt: string) => {
+          const response = await fetch("/api/generate_bg_sheet/generate-image", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              prompt,
+              aspectRatio: "16:9",
+              negativePrompt: bgNegativePrompt || undefined,
+            }),
+          });
+          const body = await response.json() as {
+            error?: string;
+            imageBase64?: string;
+            promptProvenance?: PromptProvenance;
+          };
+          return { response, body };
         };
+
+        let usedPrompt = item.prompt;
+        let { response: res, body: data } = await requestImage(usedPrompt);
+        // The person-exclusion guard rejects any description that mentions a person. Rather than
+        // failing the whole background, drop the offending sentences and try once more.
+        if (!res.ok && res.status === 400) {
+          const stripped = stripPersonAssoc(item.prompt);
+          if (stripped !== item.prompt && findPersonAssoc(item.prompt) !== null) {
+            usedPrompt = stripped;
+            ({ response: res, body: data } = await requestImage(usedPrompt));
+          }
+        }
         if (!res.ok) throw new Error(data?.error || "Background image generation failed.");
 
         // #712 — direct routes are the pipeline's only unversioned edge
@@ -370,10 +389,13 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
           item.id,
           BG_ANGLE,
           url,
-          item.prompt,
+          usedPrompt,
           item.name,
           "",
         );
+        // The background sheet shows a single master image per background, so the generated
+        // image is also stored as the master reference (otherwise the sheet card looks empty).
+        await updateBackgroundReferenceData(projectId, item.id, { referenceImageRef: url }, item.name);
         patchBgItem(item.id, {
           status: "completed",
           imageUrl: `${url}?t=${Date.now()}`,

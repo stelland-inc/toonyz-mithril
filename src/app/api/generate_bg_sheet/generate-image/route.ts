@@ -6,8 +6,9 @@ import { recordImageCredit } from "@/lib/ai/recordCredit";
 
 const MODELSLAB_T2I_URL = "https://modelslab.com/api/v6/images/text2img";
 const MODEL_ID = "z-image-turbo";
-const POLL_INTERVAL_MS = 5000;
-const MAX_POLL_ATTEMPTS = 24;
+// Poll often: a 5s step rounded every image up to the next 5s boundary. Total wait stays 120s.
+const POLL_INTERVAL_MS = 2000;
+const MAX_POLL_ATTEMPTS = 60;
 
 interface GenerateImageRequest {
   prompt: string;
@@ -56,8 +57,8 @@ async function pollForResult(fetchUrl: string, apiKey: string): Promise<string> 
 }
 
 async function downloadAsBase64(url: string): Promise<string> {
-  const MAX_ATTEMPTS = 8;
-  const RETRY_DELAY_MS = 5000;
+  const MAX_ATTEMPTS = 20;
+  const RETRY_DELAY_MS = 2000;
   const FETCH_TIMEOUT_MS = 20000;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
