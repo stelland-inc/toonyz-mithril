@@ -1,12 +1,12 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus, ChevronDown, ChevronLeft, ChevronRight, Eye, Play, X, Combine, History } from "lucide-react";
+import { interpolate } from "@/lib/i18n";
+import { Save, Trash2, Download, Upload, FileDown, Plus, ChevronDown, ChevronLeft, ChevronRight, Eye, Play, Combine, History } from "lucide-react";
 import { getProviderConstraints, getDefaultProviderId, getProviderOptions, isValidProviderId } from "../VideoGenerator/providers";
 import { compressBase64Image } from "../ImageToVideo/ImageToScriptWriter/utils/imageCompression";
 import { ASPECT_RATIOS, isValidAspectRatio } from "../VideoGenerator/types";
@@ -26,7 +26,6 @@ import {
   getImageGenFrames,
   resolvePredecessorFinalClip,
   loadStoryboardPart,
-  resolveCompletedClipVideoUrl,
   type WebnovelTrailerClipDocument,
 } from "../services/firestore";
 import { useVideoOrchestrator, type ClipUpdate } from "../VideoGenerator/useVideoOrchestrator";
@@ -61,8 +60,6 @@ import ClipReviewModal from "./ClipReviewModal";
 import { HookTypeBadge } from "../StoryAdaptation/components/HookTypeBadge";
 import { getStoryAdaptations } from "../services/firestore/storyAdaptation";
 import type { AdaptedScene } from "../services/firestore/types";
-import { isMockPipelineEnabled } from "../Studio/mockPipeline";
-import { MOCK_CLIPS } from "../VideoTimeline/mockClips";
 import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Textarea } from "@/components/shadcnUI/Textarea";
@@ -72,7 +69,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/shadcnUI/DropdownMenu";
-import { Dialog, DialogContent, DialogTitle } from "@/components/shadcnUI/Dialog";
 
 // ============================================================
 // Loader
@@ -143,6 +139,22 @@ type VariantKey = 'A' | 'B' | 'C' | 'D';
 type ProviderPromptField = 'soraPrompt' | 'veoPromptOverride' | 'pixaiPrompt' | 'veoPrompt';
 type VariantPromptField = 'videoPromptA' | 'videoPromptB' | 'videoPromptC' | 'videoPromptD';
 type PromptField = ProviderPromptField | VariantPromptField;
+
+const FALLBACK_CLIP_DURATIONS = [5, 8, 10];
+
+/** Whole-second range the user may pick: provider's min..max (1s steps). */
+function getDurationRange(supported: number[]): number[] {
+  const min = Math.min(...supported);
+  const max = Math.max(...supported);
+  return Array.from({ length: max - min + 1 }, (_, i) => min + i);
+}
+
+/** Nearest value the provider API actually accepts. */
+function snapToSupportedDuration(requested: number, supported: number[]): number {
+  return supported.reduce((prev, curr) =>
+    Math.abs(curr - requested) < Math.abs(prev - requested) ? curr : prev
+  );
+}
 
 function getEffectivePromptField(provider: string): ProviderPromptField {
   if (provider === 'sora') return 'soraPrompt';
@@ -306,7 +318,12 @@ export function TrailerClipCard({
   const isProcessing = selectedStatus === 'pending' || selectedStatus === 'generating' || selectedStatus === 'retrying';
   const isDone = selectedStatus === 'completed' && !!selectedVideoUrl;
   const isError = selectedStatus === 'failed';
-  const currentDuration = frame.clipLength ? frame.clipLength.replace(/[^0-9.]/g, '') : '5';
+  const supportedDurations = getProviderConstraints(effectiveProvider)?.durations ?? FALLBACK_CLIP_DURATIONS;
+  const durationOptions = getDurationRange(supportedDurations);
+  const parsedDuration = Math.round(parseFloat(frame.clipLength ? frame.clipLength.replace(/[^0-9.]/g, '') : '5')) || durationOptions[0];
+  // Clamp into the provider's range so the <select> always has a matching option.
+  const currentDuration = String(Math.min(Math.max(parsedDuration, durationOptions[0]), durationOptions[durationOptions.length - 1]));
+  const apiDuration = snapToSupportedDuration(Number(currentDuration), supportedDurations);
 
   const loadVariantImageFile = (variant: 'A' | 'B' | 'C' | 'D', file: File) => {
     setUploadingVariant(variant);
@@ -432,14 +449,18 @@ export function TrailerClipCard({
               value={currentDuration}
               onChange={(e) => onUpdateDuration(frame.id, e.target.value)}
             >
-              {/* Was hardcoded to 5/8/10 regardless of provider — now reads the
-                  selected provider's real supported durations (#6 backlog bug fix).
-                  Falls back to the old hardcoded set if the provider id is
-                  unrecognized (getProviderConstraints returns undefined). */}
-              {(getProviderConstraints(effectiveProvider)?.durations ?? [5, 8, 10]).map((d) => (
+              {/* Any whole second within the provider's min..max. Providers whose API
+                  only takes discrete lengths (Sora 4/8/12, Veo3 4/6/8, ...) get the
+                  nearest supported value at request time — see the hint below. */}
+              {durationOptions.map((d) => (
                 <option key={d} value={String(d)}>{d}s</option>
               ))}
             </select>
+            {apiDuration !== Number(currentDuration) && (
+              <span className="text-[10px] text-amber-400 whitespace-nowrap">
+                {interpolate(t("trailer_duration_snap_hint"), { actual: apiDuration })}
+              </span>
+            )}
           </div>
           <Button
             size="icon"
@@ -742,18 +763,34 @@ export function TrailerClipCard({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent className="w-60 bg-gray-800 border-gray-600 max-h-72 overflow-y-auto">
                   {[...videoHistory].reverse().map((entry, i) => (
-                    <DropdownMenuItem
-                      key={entry.createdAt}
-                      onClick={() => onRestoreVariant(frame.id, selectedVariant, entry)}
-                      className="flex-col items-start gap-0.5 text-[11px] text-gray-200 focus:bg-gray-700 focus:text-gray-200"
-                    >
-                      <span className="font-bold">
-                        {t("trailer_video_history_version")} {videoHistory.length - i}
-                      </span>
-                      <span className="text-[9px] text-gray-500">
-                        {new Date(entry.createdAt).toLocaleString()}
-                      </span>
-                    </DropdownMenuItem>
+                    <div key={entry.createdAt} className="flex items-center">
+                      <DropdownMenuItem
+                        onClick={() => onRestoreVariant(frame.id, selectedVariant, entry)}
+                        className="flex-1 flex-col items-start gap-0.5 text-[11px] text-gray-200 focus:bg-gray-700 focus:text-gray-200"
+                      >
+                        <span className="font-bold">
+                          {t("trailer_video_history_version")} {videoHistory.length - i}
+                        </span>
+                        <span className="text-[9px] text-gray-500">
+                          {new Date(entry.createdAt).toLocaleString()}
+                        </span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        asChild
+                        className="shrink-0 p-2 text-gray-300 focus:bg-gray-700 focus:text-gray-200"
+                      >
+                        <a
+                          href={entry.s3FileName
+                            ? `/api/video/download?s3FileName=${encodeURIComponent(entry.s3FileName)}&downloadFileName=${encodeURIComponent(`clip_${frame.frameNumber}_${selectedVariant}_v${videoHistory.length - i}.mp4`)}`
+                            : entry.url}
+                          download
+                          title={t("trailer_video_history_download")}
+                          aria-label={t("trailer_video_history_download")}
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                        </a>
+                      </DropdownMenuItem>
+                    </div>
                   ))}
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -815,7 +852,6 @@ export default function WebnovelTrailer() {
   } = useMithril();
   const { currentProject } = useProject();
   const { toast } = useToast();
-  const router = useRouter();
   const { save: translatePromptOnSave } = useTranslateOnSave();
   // #804: one reading layer for the whole clip grid — shared observer + batching.
   const readTranslation = usePromptReadingTranslation(currentProjectId);
@@ -884,7 +920,6 @@ export default function WebnovelTrailer() {
   // ── Video generation state ───────────────────────────────
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
   const [selectedProvider, setSelectedProvider] = useState(getDefaultProviderId());
-  const [isGeneratingAll, setIsGeneratingAll] = useState(false);
   const [translatingFrameIds, setTranslatingFrameIds] = useState<Set<string>>(new Set());
   const [isSaving, setIsSaving] = useState(false);
 
@@ -2612,11 +2647,9 @@ export default function WebnovelTrailer() {
       try {
         const effectiveProvider = frame.videoApi || selectedProvider;
         const constraints = getProviderConstraints(effectiveProvider);
-        const validDurations = constraints?.durations || [5, 8, 10];
+        const validDurations = constraints?.durations || FALLBACK_CLIP_DURATIONS;
         const parsed = parseInt(frame.clipLength || '5', 10);
-        const duration = validDurations.reduce((prev, curr) =>
-          Math.abs(curr - parsed) < Math.abs(prev - parsed) ? curr : prev
-        );
+        const duration = snapToSupportedDuration(parsed, validDurations);
 
         // Use the specific variant's image URL, falling back to A's shared
         // reference image — B/C/D are directing-attention style picks (Action/
@@ -2882,24 +2915,6 @@ export default function WebnovelTrailer() {
     [currentProjectId]
   );
 
-  const handleGenerateAll = useCallback(async () => {
-    shouldStopRef.current = false;
-    setIsGeneratingAll(true);
-
-    for (const frame of filteredFrames) {
-      if (shouldStopRef.current || !isMountedRef.current) break;
-      const selectedVariant = frame.selectedVariant ?? 'A';
-      const vStatus = getVariantStatus(frame, selectedVariant);
-      if (vStatus === 'completed') continue;
-      if (!frame[`imageUrl${selectedVariant}` as keyof WebnovelTrailerFrame] && !frame.imageData) continue;
-
-      await generateFrame(frame.id, selectedVariant);
-      await new Promise((res) => setTimeout(res, 200));
-    }
-
-    if (isMountedRef.current) setIsGeneratingAll(false);
-  }, [filteredFrames, generateFrame]);
-
   const handleCancelClip = useCallback(async (id: string, variant: 'A' | 'B' | 'C' | 'D') => {
     const frame = frames.find((f) => f.id === id);
     const jobIdKey = `jobId${variant}` as keyof WebnovelTrailerFrame;
@@ -3047,24 +3062,6 @@ export default function WebnovelTrailer() {
     }
   }, [currentProjectId, frames.length, toast, t, selectedPartIndex]);
 
-  const handleStop = useCallback(() => {
-    shouldStopRef.current = true;
-    setIsGeneratingAll(false);
-
-    activeJobsRef.current.forEach((jobId) => {
-      cancelJob({ jobId }).catch(console.error);
-    });
-    activeJobsRef.current.clear();
-
-    setFrames((prev) =>
-      prev.map((f) =>
-        f.status === 'pending' || f.status === 'generating'
-          ? { ...f, status: 'idle', jobId: null }
-          : f
-      )
-    );
-  }, [cancelJob]);
-
   const handleSave = useCallback(async () => {
     if (!currentProjectId) return;
     setIsSaving(true);
@@ -3110,124 +3107,6 @@ export default function WebnovelTrailer() {
       { title: `${t("trailer_confirm_clear_part_prefix")}${selectedPartIndex + 1}${t("trailer_confirm_clear_part_suffix")}` }
     );
   }, [currentProjectId, requestDelete, clearPart, t, selectedPartIndex]);
-
-  // ── Final video preview (UI-only) ─────────────────────────
-  // Plays every completed clip across every part back-to-back in one <video>
-  // element, advancing on `onEnded`, so it looks and feels like a single merged
-  // trailer. There is no server-side stitching behind this — it's a client-side
-  // sequencing trick for previewing what a merged export would look like.
-  interface FinalPreviewClip { url: string; partIndex: number; sceneIndex: number; clipIndex: number }
-  const [isFinalPreviewOpen, setIsFinalPreviewOpen] = useState(false);
-  const [isLoadingFinalPreview, setIsLoadingFinalPreview] = useState(false);
-  const [finalPreviewClips, setFinalPreviewClips] = useState<FinalPreviewClip[]>([]);
-  const [finalPreviewIndex, setFinalPreviewIndex] = useState(0);
-  // True when the modal holds one real merged file (handleMergeFinalVideo) rather
-  // than several clips being sequenced client-side (handleOpenFinalPreview).
-  const [isFinalPreviewRealMerge, setIsFinalPreviewRealMerge] = useState(false);
-
-  const handleOpenFinalPreview = useCallback(async () => {
-    if (!currentProjectId) return;
-    setIsFinalPreviewOpen(true);
-    setIsLoadingFinalPreview(true);
-    setFinalPreviewClips([]);
-    setFinalPreviewIndex(0);
-    setIsFinalPreviewRealMerge(false);
-
-    try {
-      const partIndices = [...availablePartIndices].sort((a, b) => a - b);
-      const clipsByPart = await Promise.all(
-        partIndices.map((partIndex) => getWebnovelTrailerClipsByPart(currentProjectId, partIndex))
-      );
-
-      const ordered: FinalPreviewClip[] = [];
-      clipsByPart.forEach((clips, i) => {
-        const partIndex = partIndices[i];
-        [...clips]
-          .sort((a, b) => a.sceneIndex - b.sceneIndex || a.clipIndex - b.clipIndex)
-          .forEach((clip) => {
-            const url = resolveCompletedClipVideoUrl(clip);
-            if (url) ordered.push({ url, partIndex, sceneIndex: clip.sceneIndex, clipIndex: clip.clipIndex });
-          });
-      });
-
-      // UI/UX preview: with no real completed clips yet, fall back to the same
-      // sample footage the Timeline Review stage uses, so both screens are
-      // consistent when nothing's been generated. Only under the mock pipeline.
-      if (ordered.length === 0 && isMockPipelineEnabled()) {
-        MOCK_CLIPS.forEach((clip, i) => {
-          ordered.push({ url: clip.s3ClipUrl, partIndex: 0, sceneIndex: 0, clipIndex: i });
-        });
-      }
-
-      setFinalPreviewClips(ordered);
-      if (ordered.length === 0) {
-        toast({
-          title: t("sora_toast_error"),
-          description: t("trailer_preview_empty"),
-          variant: 'destructive',
-        });
-      }
-    } catch (error) {
-      console.error('Final preview load error:', error);
-      toast({
-        title: t("sora_toast_error"),
-        description: t("trailer_preview_load_failed"),
-        variant: 'destructive',
-      });
-    } finally {
-      setIsLoadingFinalPreview(false);
-    }
-  }, [currentProjectId, availablePartIndices, toast, t]);
-
-  const handleFinalPreviewEnded = useCallback(() => {
-    setFinalPreviewIndex((i) => (i + 1 < finalPreviewClips.length ? i + 1 : i));
-  }, [finalPreviewClips.length]);
-
-  const handleCloseFinalPreview = useCallback(() => {
-    setIsFinalPreviewOpen(false);
-    setFinalPreviewIndex(0);
-    setIsFinalPreviewRealMerge(false);
-  }, []);
-
-  // ── Real merge (server-side ffmpeg concat) ────────────────
-  // Unlike handleOpenFinalPreview (client-side sequential playback), this
-  // actually downloads every completed clip, concatenates them into one mp4
-  // on the server, and uploads the result — a real, if slow, merged export.
-  const [isMergingFinal, setIsMergingFinal] = useState(false);
-
-  const handleMergeFinalVideo = useCallback(async () => {
-    if (!currentProjectId) return;
-    setIsMergingFinal(true);
-
-    try {
-      const response = await fetch('/api/mithril/trailer/concat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId: currentProjectId, partIndices: availablePartIndices }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Failed to merge clips.');
-
-      // Persist so the completion screen (and a page reload/revisit) can read
-      // it back — the merge response itself is otherwise only ever transient.
-      await updateProject(currentProjectId, { finalVideoUrl: data.mergedVideoUrl });
-
-      toast({
-        title: t("sora_toast_success"),
-        description: t("trailer_merge_success"),
-      });
-      router.push(`/mithril/export?projectId=${currentProjectId}`);
-    } catch (error) {
-      console.error('Merge final video error:', error);
-      toast({
-        title: t("sora_toast_error"),
-        description: error instanceof Error ? error.message : t("trailer_merge_failed"),
-        variant: 'destructive',
-      });
-    } finally {
-      setIsMergingFinal(false);
-    }
-  }, [currentProjectId, availablePartIndices, toast, t, router]);
 
   // ── ZIP download ────────────────────────────────────────
   const [isDownloadingZip, setIsDownloadingZip] = useState(false);
@@ -3887,25 +3766,6 @@ export default function WebnovelTrailer() {
                 {t("trailer_review")}
               </Button>
 
-              {isGeneratingAll ? (
-                <Button
-                  onClick={handleStop}
-                  className="h-auto flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-red-600 hover:bg-red-500 text-white transition-colors"
-                >
-                  <StopCircle className="h-4 w-4" />
-                  {t("sora_stop")}
-                </Button>
-              ) : (
-                <Button
-                  onClick={handleGenerateAll}
-                  disabled={imagesAssignedCount === 0}
-                  className="h-auto flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-[#619CD1] hover:bg-[#4A84BA] text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  {t("sora_generate_all")}
-                </Button>
-              )}
-
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -3952,16 +3812,6 @@ export default function WebnovelTrailer() {
             </div>
           </div>
 
-          {/* Progress bar */}
-          {isGeneratingAll && filteredFrames.length > 0 && (
-            <div className="w-full bg-gray-800 rounded-full h-2 mb-4">
-              <div
-                className="bg-[#619CD1] h-2 rounded-full transition-all duration-300"
-                style={{ width: `${(completedCount / filteredFrames.length) * 100}%` }}
-              />
-            </div>
-          )}
-
           {/* ── Clip Review Modal ── */}
           {isReviewOpen && (
             <ClipReviewModal
@@ -3971,84 +3821,12 @@ export default function WebnovelTrailer() {
               onSelectFrame={(frameId) => {
                 setIsReviewOpen(false);
                 requestAnimationFrame(() => {
-                  document
-                    .getElementById(`trailer-clip-${frameId}`)
-                    ?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  const card = document.getElementById(`trailer-clip-${frameId}`);
+                  // Land on the video part of the card when it has one, else the card itself.
+                  (card?.querySelector("video") ?? card)?.scrollIntoView({ behavior: "smooth", block: "center" });
                 });
               }}
             />
-          )}
-
-          {/* ── Final video preview (UI-only sequential playback, see handleOpenFinalPreview) ── */}
-          {isFinalPreviewOpen && (
-            <Dialog open onOpenChange={(open) => { if (!open) handleCloseFinalPreview(); }}>
-              <DialogContent
-                closeOnOutsideClick
-                className="max-w-xl w-full gap-0 border-none bg-transparent p-4 shadow-none"
-              >
-              <DialogTitle className="sr-only">{t("trailer_preview_final")}</DialogTitle>
-              <div className="relative w-full max-w-xl">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={handleCloseFinalPreview}
-                  className="h-auto w-auto p-0 absolute -top-10 right-0 text-white/60 hover:text-white hover:bg-transparent transition-colors"
-                  aria-label="Close"
-                >
-                  <X className="h-6 w-6" />
-                </Button>
-
-                <div className="rounded-xl border border-white/10 bg-[#0a0a0a] overflow-hidden">
-                  <div
-                    className="relative w-full bg-black flex items-center justify-center"
-                    style={{ aspectRatio: aspectRatio.replace(':', ' / ') }}
-                  >
-                    {isLoadingFinalPreview ? (
-                      <div className="w-8 h-8 border-2 border-white/20 border-t-white rounded-full animate-spin" />
-                    ) : finalPreviewClips.length === 0 ? (
-                      <p className="text-sm text-white/50 px-6 text-center">{t("trailer_preview_empty")}</p>
-                    ) : (
-                      <video
-                        key={finalPreviewIndex}
-                        src={finalPreviewClips[finalPreviewIndex]?.url}
-                        className="w-full h-full object-contain"
-                        autoPlay
-                        onEnded={handleFinalPreviewEnded}
-                        controls
-                      />
-                    )}
-                  </div>
-
-                  {finalPreviewClips.length > 0 && (
-                    <div className="flex items-center justify-between px-4 py-3 text-xs text-white/60">
-                      {isFinalPreviewRealMerge ? (
-                        <>
-                          <span className="text-emerald-400">{t("trailer_merge_success")}</span>
-                          <a
-                            href={finalPreviewClips[0].url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-[#619CD1] hover:underline"
-                          >
-                            {t("trailer_merge_open_link")}
-                          </a>
-                        </>
-                      ) : (
-                        <>
-                          <span>
-                            {t("trailer_preview_clip_label")} {finalPreviewIndex + 1} / {finalPreviewClips.length}
-                            {' · '}
-                            {t("trailer_preview_part_label")} {finalPreviewClips[finalPreviewIndex].partIndex + 1}
-                          </span>
-                          <span className="text-white/30">{t("trailer_preview_disclaimer")}</span>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-              </DialogContent>
-            </Dialog>
           )}
 
           {/* Clip cards */}
