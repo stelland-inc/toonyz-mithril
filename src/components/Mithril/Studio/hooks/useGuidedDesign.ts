@@ -11,6 +11,7 @@ import {
   updateCharacterMasterSheetImage,
 } from "../../services/firestore/characterSheet";
 import { getIdConverter } from "../../services/firestore/idConverter";
+import { getChapter } from "../../services/firestore/chapter";
 import type { IdConverterEntity } from "../../services/firestore/types";
 import { saveImageGenMeta } from "../../services/firestore/imageGen";
 import { uploadCharacterMasterSheetImage } from "../../services/s3";
@@ -104,17 +105,33 @@ function findGlossaryEntity(
   );
 }
 
+/** Fields the expert CharacterSheetGenerator's analyze step extracts from the
+ *  source text (same shape as /api/generate_character_sheet/analyze's output
+ *  and CharacterDocument) — optional here since guided mode falls back to a
+ *  bare name whenever analysis hasn't run or didn't find this character. */
+interface AnalyzedCharacterDetails {
+  age?: string;
+  gender?: string;
+  traits?: string;
+  appearance?: string;
+  clothing?: string;
+  personality?: string;
+}
+
 /** Plain-language character description, fed as both the profile-generation
- *  prompt and the `characterDetails` the master-sheet template renders —
- *  guided state only has a bare name (no analyzed appearance/clothing), so
- *  this is all the detail there is to give either call. */
+ *  prompt and the `characterDetails` the master-sheet template renders. When
+ *  `analyzed` data is available (from running the same analyze step the
+ *  expert CharacterSheetGenerator uses — see selectStyleAndRun), this closes
+ *  the quality gap that previously left guided-mode sheets looking different
+ *  from expert mode; otherwise it falls back to name/genre/style only. */
 function buildCharacterDetails(
   name: string,
   genre: string,
   stylePrompt: string,
+  analyzed?: AnalyzedCharacterDetails,
 ): string {
   return `Name: ${name}
-Genre: ${genre || "general"}
+${analyzed?.age ? `Age: ${analyzed.age}\n` : ""}${analyzed?.gender ? `Gender: ${analyzed.gender}\n` : ""}${analyzed?.traits ? `Features: ${analyzed.traits}\n` : ""}${analyzed?.appearance ? `Appearance: ${analyzed.appearance}\n` : ""}${analyzed?.clothing ? `Clothing: ${analyzed.clothing}\n` : ""}${analyzed?.personality ? `Personality: ${analyzed.personality}\n` : ""}Genre: ${genre || "general"}
 Style: ${stylePrompt}`;
 }
 
@@ -259,6 +276,7 @@ export function useGuidedDesign(): UseGuidedDesign {
       name: string,
       genre: string,
       stylePrompt: string,
+      analyzed?: AnalyzedCharacterDetails,
     ) => {
       patchItem(characterId, { status: "generating", error: undefined });
       try {
@@ -280,9 +298,9 @@ export function useGuidedDesign(): UseGuidedDesign {
         // Every character goes through the same two-stage pipeline as the
         // expert CharacterSheetGenerator: a fast 1K profile locks the face,
         // then the master-sheet prompt (turnaround + expressions) anchors to
-        // that profile. Guided state only has a bare name (no analyzed
-        // appearance), so `characterDetails` is as much detail as we have.
-        const characterDetails = buildCharacterDetails(name, genre, stylePrompt);
+        // that profile. `analyzed` carries the same appearance/clothing/
+        // personality fields expert mode's analyze step extracts, when available.
+        const characterDetails = buildCharacterDetails(name, genre, stylePrompt, analyzed);
 
         const profileResponse = await fetch(
           "/api/generate_character_sheet/generate-profile",
@@ -385,8 +403,40 @@ export function useGuidedDesign(): UseGuidedDesign {
       // Declared out here so the generation pool below can resolve ids without
       // relying on a synchronous setItems updater read.
       let seeded: GuidedDesignItem[] = [];
+      // Same analyze-by-name map built below, kept in scope for the generation
+      // pool worker further down (outside this try block).
+      let analyzedByName = new Map<string, AnalyzedCharacterDetails>();
 
       try {
+        // Close the "guided sheets look different from expert mode" gap: run
+        // the same /analyze step the expert CharacterSheetGenerator runs on
+        // the Stage 1 chapter text, so characters get real appearance/
+        // clothing/personality instead of a bare name. Non-fatal — if there's
+        // no chapter text yet or the call fails, fall back to name-only like
+        // before (same pattern as the canonicalIds glossary lookup below).
+        try {
+          const chapter = await getChapter(projectId);
+          if (chapter?.content) {
+            const analyzeRes = await fetch("/api/generate_character_sheet/analyze", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ text: chapter.content }),
+            });
+            if (analyzeRes.ok) {
+              const analyzeData = await analyzeRes.json();
+              const analyzedCharacters: Array<AnalyzedCharacterDetails & { name?: string }> =
+                analyzeData?.characters ?? [];
+              analyzedByName = new Map(
+                analyzedCharacters
+                  .filter((c) => c.name)
+                  .map((c) => [normalizeForMatch(c.name as string), c]),
+              );
+            }
+          }
+        } catch {
+          // Non-fatal — characters fall back to name-only details.
+        }
+
         // Persist style selection on the project doc (mirror TypeGenreStep) so
         // it survives reload and the in-memory project reflects it immediately.
         const existing = currentProject.guidedSettings;
@@ -416,15 +466,19 @@ export function useGuidedDesign(): UseGuidedDesign {
         seeded = [];
         for (const name of names) {
           const match = byName.get(name.toLowerCase());
+          const analyzed = analyzedByName.get(normalizeForMatch(name));
           let id: string;
           if (match) {
             id = match.id;
           } else {
             id = await saveCharacter(projectId, {
               name,
-              appearance: "",
-              clothing: "",
-              personality: "",
+              age: analyzed?.age || "",
+              gender: analyzed?.gender || "",
+              traits: analyzed?.traits || "",
+              appearance: analyzed?.appearance || "",
+              clothing: analyzed?.clothing || "",
+              personality: analyzed?.personality || "",
               backgroundStory: "",
             });
           }
@@ -494,7 +548,8 @@ export function useGuidedDesign(): UseGuidedDesign {
           if (name === undefined) break;
           const id = idByName.get(name);
           if (!id) continue;
-          await generateCharacter(projectId, id, name, genre, stylePrompt);
+          const analyzed = analyzedByName.get(normalizeForMatch(name));
+          await generateCharacter(projectId, id, name, genre, stylePrompt, analyzed);
         }
       };
 
@@ -525,9 +580,30 @@ export function useGuidedDesign(): UseGuidedDesign {
         stylePromptRef.current ||
         resolveStylePrompt(currentProject?.guidedSettings?.styleId ?? "anime-2d");
 
+      // Read back whatever appearance/clothing/personality the initial seeding
+      // analyze step saved on this character doc (see selectStyleAndRun) —
+      // avoids re-running analyze on every single regenerate.
+      let analyzed: AnalyzedCharacterDetails | undefined;
+      try {
+        const chars = await getCharacters(projectId);
+        const char = chars.find((c) => c.id === item.id);
+        if (char && (char.appearance || char.clothing || char.personality)) {
+          analyzed = {
+            age: char.age,
+            gender: char.gender,
+            traits: char.traits,
+            appearance: char.appearance,
+            clothing: char.clothing,
+            personality: char.personality,
+          };
+        }
+      } catch {
+        // Non-fatal — falls back to name-only details.
+      }
+
       runningRef.current = true;
       setPhase("running");
-      await generateCharacter(projectId, item.id, item.name, genre, stylePrompt);
+      await generateCharacter(projectId, item.id, item.name, genre, stylePrompt, analyzed);
     },
     [currentProjectId, currentProject, generateCharacter],
   );
