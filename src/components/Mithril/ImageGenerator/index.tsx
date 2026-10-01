@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { v4 as uuidv4 } from "uuid";
-import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles } from "lucide-react";
+import { Loader2, Image as ImageIcon, Trash2, Sparkles, ArrowLeft, Download, RefreshCw, Wand2, Send } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
@@ -56,13 +56,12 @@ import {
 import FrameCard from "./FrameCard";
 import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import ImageModal from "./ImageModal";
-import { parseCsvData, parseCellReference, colLetterToIndex } from "@/utils/csvHelper";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
 import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { StyleWarningBadge } from "../shared/StyleWarningBadge";
-import { getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame } from "../shared/backgroundResolution";
+import { getBackgroundSlotNumber, parseBackgroundSlot, pickBackgroundReference, resolveBackgroundForFrame } from "../shared/backgroundResolution";
 import { useGlossaryStaleness } from "../hooks/useGlossaryStaleness";
 import { GlossaryStaleBadge } from "../shared/GlossaryStaleBadge";
 
@@ -119,7 +118,7 @@ export default function ImageGenerator() {
 const { t } = useLanguage();
   const { currentProject } = useProject();
   const { toast } = useToast();
-  const { trackImageGeneration, isClockedIn } = useCostTracker();
+  const { trackImageGeneration } = useCostTracker();
   // #804: one reading-layer instance for the whole frames grid, so the
   // IntersectionObserver and the request batching are shared across cards.
   const readTranslation = usePromptReadingTranslation(currentProjectId);
@@ -147,14 +146,8 @@ const { t } = useLanguage();
   const [error, setError] = useState<string | null>(null);
   const [selectedPartIndex, setSelectedPartIndex] = useState<number>(0);
 
-  // CSV Import state
-  const [isCsvPanelOpen, setIsCsvPanelOpen] = useState(false);
-  const [parsedCsvData, setParsedCsvData] = useState<Record<string, string>[] | null>(null);
-  const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
-  const [csvPromptStart, setCsvPromptStart] = useState("H2");
-  const [csvPromptEnd, setCsvPromptEnd] = useState("H50");
-  const [csvEndFrameCol, setCsvEndFrameCol] = useState("I");
-  const [csvBgIdCol, setCsvBgIdCol] = useState("E");
+  // Focused single-cut editor (image left, chat-style remix panel right)
+  const [detailFrameId, setDetailFrameId] = useState<string | null>(null);
 
   // Local uploaded assets state
   const [localAssets, setLocalAssets] = useState<LocalAssetRef[]>([]);
@@ -281,6 +274,7 @@ const { t } = useLanguage();
           name: bg.name,
           partIndex: bg.partIndex,
           locationNumber: bg.locationNumber,
+          masterImageRef: bg.referenceImageUrl || undefined,
           angles: bg.images.map((img) => ({
             angle: img.angle,
             imageRef: img.imageId || "",
@@ -674,6 +668,8 @@ const { t } = useLanguage();
     [backgroundAssets, allPartIndices.length, selectedPartIndex]
   );
 
+  const detailFrame = detailFrameId ? frames.find((f) => f.id === detailFrameId) ?? null : null;
+
   // Group frames by shotGroup for display
   const groupedFrames = useMemo(() => {
     const groups: Record<number, ImageGenFrame[]> = {};
@@ -688,16 +684,6 @@ const { t } = useLanguage();
   // Generate image for a single frame
   const generateFrame = useCallback(
     async (frameId: string) => {
-      // Require clock-in to generate images
-      if (!isClockedIn) {
-        toast({
-          title: t("imagegen_toast_clock_in_required"),
-          description: t("imagegen_toast_clock_in_desc"),
-          variant: "destructive",
-        });
-        return;
-      }
-
       const frame = frames.find((f) => f.id === frameId);
       if (!frame) return;
 
@@ -782,8 +768,9 @@ const { t } = useLanguage();
                 backgroundAssets,
                 frame.partIndex ?? 0
               )[0];
-              if (matchedBg?.angles[slot.angleIndex]?.imageRef) {
-                matchedAngle = matchedBg.angles[slot.angleIndex];
+              const picked = pickBackgroundReference(matchedBg, slot.angleIndex);
+              if (picked) {
+                matchedAngle = { angle: matchedBg.angles[slot.angleIndex]?.angle ?? "master", imageRef: picked.imageRef };
                 matchedBgName = matchedBg.name;
               }
             } else {
@@ -1155,7 +1142,7 @@ const { t } = useLanguage();
         });
       }
     },
-    [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, toast, t, setStageResult, trackImageGeneration, isClockedIn, buildCharacterMergedPrompt, masterCharacters]
+    [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, toast, t, setStageResult, trackImageGeneration, buildCharacterMergedPrompt, masterCharacters]
   );
 
   // Parse batch range string
@@ -1556,6 +1543,82 @@ const { t } = useLanguage();
     document.body.removeChild(a);
   }, [frames]);
 
+  // Run a remix edit on a frame's current image (image-to-image via
+  // /api/nano_banana). Mirrors WebnovelTrailerImageGenerator.handleRemix: the
+  // current image is fetched as base64 through the image-proxy and sent along
+  // with the remix prompt; the result lands in remixImageUrl until the
+  // director chooses "use" (handleUseRemix).
+  const handleRemix = useCallback(
+    async (frameId: string) => {
+      const frame = frames.find((f) => f.id === frameId);
+      if (!frame || !frame.remixPrompt?.trim()) return;
+
+      const baseUrl = frame.remixImageUrl || frame.imageUrl;
+      if (!baseUrl) return;
+
+      setFrames((prev) => prev.map((f) => (f.id === frameId ? { ...f, isLoading: true, error: undefined } : f)));
+
+      try {
+        const proxyRes = await fetch(`/api/image-proxy?url=${encodeURIComponent(baseUrl)}`);
+        if (!proxyRes.ok) throw new Error("Failed to load the current image for editing.");
+        const { base64: sourceBase64, contentType: sourceMimeType } = await proxyRes.json();
+
+        const response = await fetch("/api/nano_banana", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt: frame.remixPrompt.trim(),
+            references: { backgrounds: [], characters: [{ base64: sourceBase64, mimeType: sourceMimeType }] },
+            aspectRatio: settings.aspectRatio,
+            customApiKey,
+          }),
+        });
+
+        const responseText = await response.text();
+        let data: { imageBase64?: string; error?: string };
+        try {
+          data = JSON.parse(responseText);
+        } catch {
+          throw new Error(responseText || `HTTP ${response.status}`);
+        }
+        if (!response.ok) throw new Error(data.error || "Failed to remix image");
+        if (!data.imageBase64) throw new Error("No image data received from API");
+
+        let remixImageUrl = `data:image/png;base64,${data.imageBase64}`;
+        if (currentProjectId) {
+          remixImageUrl = await uploadImageGenRemixImage(currentProjectId, frameId, data.imageBase64);
+          await saveImageGenFrame(currentProjectId, frameId, {
+            sceneIndex: frame.sceneIndex,
+            clipIndex: frame.clipIndex,
+            frameLabel: frame.frameLabel,
+            frameNumber: frame.frameNumber,
+            shotGroup: frame.shotGroup,
+            prompt: frame.prompt,
+            backgroundId: frame.backgroundId,
+            refFrame: frame.refFrame,
+            imageRef: frame.imageUrl ?? undefined,
+            imageUpdatedAt: frame.imageUpdatedAt,
+            status: "completed",
+            remixPrompt: frame.remixPrompt,
+            remixImageRef: remixImageUrl,
+          });
+        }
+
+        setFrames((prev) =>
+          prev.map((f) => (f.id === frameId ? { ...f, isLoading: false, remixImageUrl } : f))
+        );
+      } catch (err) {
+        setFrames((prev) => prev.map((f) => (f.id === frameId ? { ...f, isLoading: false } : f)));
+        toast({
+          title: t("imagegen_toast_remix_failed"),
+          description: err instanceof Error ? err.message : String(err),
+          variant: "destructive",
+        });
+      }
+    },
+    [frames, settings.aspectRatio, customApiKey, currentProjectId, toast, t]
+  );
+
   // Apply bulk background to all frames
   const handleApplyBulkBg = useCallback(() => {
     if (!bulkBackgroundId.trim()) return;
@@ -1568,162 +1631,6 @@ const { t } = useLanguage();
       variant: "default",
     });
   }, [bulkBackgroundId, toast, t]);
-
-  // Handle CSV file upload
-  const handleCsvFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      try {
-        const { headers, data } = parseCsvData(evt.target?.result as string);
-        setCsvHeaders(headers);
-        setParsedCsvData(data);
-        toast({
-          title: t("imagegen_toast_csv_loaded"),
-          description: `${t("imagegen_toast_csv_found_prefix")}${data.length}${t("imagegen_toast_csv_found_mid")}${headers.length}${t("imagegen_toast_csv_found_suffix")}`,
-          variant: "default",
-        });
-      } catch (err: any) {
-        toast({
-          title: t("imagegen_toast_csv_parse_error"),
-          description: err.message || t("imagegen_toast_csv_parse_error_desc"),
-          variant: "destructive",
-        });
-      }
-    };
-    reader.readAsText(file);
-    // Reset input so same file can be re-uploaded
-    if (e.target) e.target.value = "";
-  }, [toast, t]);
-
-  // Load storyboard frames from CSV
-  const handleLoadCsvStoryboard = useCallback(() => {
-    if (!parsedCsvData || !csvPromptStart.trim()) {
-      toast({
-        title: t("imagegen_toast_missing_data"),
-        description: t("imagegen_toast_missing_data_desc"),
-        variant: "destructive",
-      });
-      return;
-    }
-
-    const start = parseCellReference(csvPromptStart);
-    if (!start) {
-      toast({
-        title: t("imagegen_toast_invalid_cell"),
-        description: t("imagegen_toast_invalid_cell_desc"),
-        variant: "destructive",
-      });
-      return;
-    }
-
-    const end = csvPromptEnd.trim() ? parseCellReference(csvPromptEnd) : null;
-
-    const mainColIdx = start.colIndex;
-    const endColIdx = csvEndFrameCol.trim() ? colLetterToIndex(csvEndFrameCol.trim().toUpperCase()) : -1;
-    const bgColIdx = csvBgIdCol.trim() ? colLetterToIndex(csvBgIdCol.trim().toUpperCase()) : -1;
-
-    // Calculate row range (CSV data is 0-indexed, but cell refs are 1-indexed with header at row 1)
-    const startRowIndex = start.row - 2; // -2 because row 1 is header, and array is 0-indexed
-    const endRowIndex = end ? end.row - 2 : parsedCsvData.length - 1;
-    const rows = parsedCsvData.slice(Math.max(0, startRowIndex), endRowIndex + 1);
-
-    const mainHeader = csvHeaders[mainColIdx];
-    const endHeader = endColIdx !== -1 && csvHeaders[endColIdx] ? csvHeaders[endColIdx] : null;
-    const bgHeader = bgColIdx !== -1 && csvHeaders[bgColIdx] ? csvHeaders[bgColIdx] : null;
-
-    if (!mainHeader) {
-      toast({
-        title: t("imagegen_toast_invalid_column"),
-        description: t("imagegen_toast_invalid_column_desc"),
-        variant: "destructive",
-      });
-      return;
-    }
-
-    const newFrames: ImageGenFrame[] = [];
-    let seq = 1;
-
-    rows.forEach((row, index) => {
-      const spreadsheetRow = startRowIndex + index + 2; // Convert back to spreadsheet row number
-      const frameNumBase = String(spreadsheetRow - 1).padStart(3, "0");
-
-      const startPrompt = row[mainHeader]?.trim() || "";
-      const endPrompt = endHeader ? row[endHeader]?.trim() || "" : "";
-      const bgId = bgHeader ? row[bgHeader]?.trim() || "" : "";
-
-      const baseFrame = {
-        sceneIndex: 0,
-        clipIndex: index,
-        story: "",
-        backgroundId: bgId,
-        refFrame: "",
-        imageUrl: null,
-        imageBase64: null,
-        status: "pending" as const,
-        isLoading: false,
-        remixPrompt: "",
-        remixImageUrl: null,
-        remixImageBase64: null,
-        hasDrawingEdits: false,
-        editedImageUrl: null,
-        inpaintedImageUrl: null,
-      };
-
-      // If both start and end prompts exist, create A/B frames
-      if (startPrompt && endPrompt) {
-        newFrames.push({
-          ...baseFrame,
-          id: uuidv4(),
-          prompt: startPrompt,
-          frameLabel: `${seq}A`,
-          frameNumber: `${frameNumBase}A`,
-          shotGroup: seq,
-        });
-        newFrames.push({
-          ...baseFrame,
-          id: uuidv4(),
-          prompt: endPrompt,
-          frameLabel: `${seq}B`,
-          frameNumber: `${frameNumBase}B`,
-          shotGroup: seq,
-        });
-        seq++;
-      } else if (startPrompt || endPrompt) {
-        // Single frame
-        newFrames.push({
-          ...baseFrame,
-          id: uuidv4(),
-          prompt: startPrompt || endPrompt,
-          frameLabel: `${seq}`,
-          frameNumber: frameNumBase,
-          shotGroup: seq,
-        });
-        seq++;
-      }
-    });
-
-    if (newFrames.length === 0) {
-      toast({
-        title: t("imagegen_toast_no_frames_created"),
-        description: t("imagegen_toast_no_frames_created_desc"),
-        variant: "destructive",
-      });
-      return;
-    }
-
-    setFrames(newFrames);
-    setIsCsvPanelOpen(false);
-    setError(null);
-
-    toast({
-      title: t("imagegen_toast_storyboard_loaded"),
-      description: `${t("imagegen_toast_created_prefix")}${newFrames.length}${t("imagegen_toast_created_suffix")}`,
-      variant: "default",
-    });
-  }, [parsedCsvData, csvHeaders, csvPromptStart, csvPromptEnd, csvEndFrameCol, csvBgIdCol, toast, t]);
 
   // Handle asset file upload (characters or backgrounds)
   const handleAssetUpload = useCallback(
@@ -2025,108 +1932,6 @@ const { t } = useLanguage();
           </div>
         </div>
 
-        {/* CSV Import Panel */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-emerald-500/30">
-          <button
-            onClick={() => setIsCsvPanelOpen(!isCsvPanelOpen)}
-            className="w-full flex justify-between items-center text-[10px] font-bold text-emerald-400 uppercase"
-          >
-            <span>{t("imagegen_csv_import")}</span>
-            <ChevronDown
-              className={`w-4 h-4 transition-transform ${isCsvPanelOpen ? "rotate-180" : ""}`}
-            />
-          </button>
-
-          {isCsvPanelOpen && (
-            <div className="mt-4 space-y-3">
-              {/* File Upload */}
-              <div>
-                <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                  {t("imagegen_csv_upload")}
-                </label>
-                <input
-                  type="file"
-                  accept=".csv"
-                  onChange={handleCsvFileUpload}
-                  className="w-full text-[10px] text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-[10px] file:font-bold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500"
-                />
-                {parsedCsvData && (
-                  <p className="text-[9px] text-emerald-400 mt-1">
-                    {t("imagegen_csv_loaded_prefix")}{parsedCsvData.length}{t("imagegen_csv_rows_suffix")}, {csvHeaders.length}{t("imagegen_csv_columns_suffix")}
-                  </p>
-                )}
-              </div>
-
-              {/* Column Mapping */}
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    {t("imagegen_csv_start_cell")}
-                  </label>
-                  <input
-                    type="text"
-                    value={csvPromptStart}
-                    onChange={(e) => setCsvPromptStart(e.target.value)}
-                    placeholder="H2"
-                    className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    {t("imagegen_csv_end_cell")}
-                  </label>
-                  <input
-                    type="text"
-                    value={csvPromptEnd}
-                    onChange={(e) => setCsvPromptEnd(e.target.value)}
-                    placeholder="H50"
-                    className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    {t("imagegen_csv_end_frame_col")}
-                  </label>
-                  <input
-                    type="text"
-                    value={csvEndFrameCol}
-                    onChange={(e) => setCsvEndFrameCol(e.target.value)}
-                    placeholder="I"
-                    className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    {t("imagegen_csv_bg_id_col")}
-                  </label>
-                  <input
-                    type="text"
-                    value={csvBgIdCol}
-                    onChange={(e) => setCsvBgIdCol(e.target.value)}
-                    placeholder="E"
-                    className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
-                  />
-                </div>
-              </div>
-
-              {/* Load Button */}
-              <button
-                onClick={handleLoadCsvStoryboard}
-                disabled={!parsedCsvData}
-                className="w-full py-2 bg-emerald-600 text-white text-[10px] font-bold rounded-lg hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {t("imagegen_csv_load_storyboard")}
-              </button>
-
-              {/* Help Text */}
-              <p className="text-[9px] text-slate-500 italic">
-                {t("imagegen_csv_help")}{" "}
-                {t("imagegen_csv_help_frames")}
-              </p>
-            </div>
-          )}
-        </div>
-
         {/* Character & Prop Assets */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-yellow-500/30">
           <div className="flex justify-between items-center mb-3">
@@ -2409,52 +2214,6 @@ const { t } = useLanguage();
           )}
         </div>
 
-        {/* Batch Controls */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30 space-y-3">
-          <label className="text-[10px] font-bold text-cyan-400 uppercase block">
-            {t("imagegen_batch_range")}
-          </label>
-          <input
-            type="text"
-            value={batchRange}
-            onChange={(e) => setBatchRange(e.target.value)}
-            placeholder={t("imagegen_batch_range_placeholder")}
-            className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded-lg text-[11px] text-cyan-100 outline-none placeholder-slate-500 focus:border-cyan-500"
-          />
-          <button
-            onClick={handleBatchGenerate}
-            disabled={isBatchRunning}
-            className="w-full py-3 bg-cyan-600 text-white font-black rounded-xl hover:bg-cyan-500 shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isBatchRunning ? (
-              <span className="flex items-center justify-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                {t("imagegen_generating")} ({batchProgress?.current}/{batchProgress?.total})
-              </span>
-            ) : (
-              t("imagegen_batch_start")
-            )}
-          </button>
-          {isBatchRunning && (
-            <button
-              onClick={handleStopBatch}
-              className="w-full py-1.5 text-[10px] text-rose-400 hover:text-rose-300 transition-colors"
-            >
-              {t("imagegen_stop_batch")}
-            </button>
-          )}
-        </div>
-
-        {/* Progress Bar */}
-        {batchProgress && (
-          <div className="w-full bg-slate-700 rounded-full h-2 overflow-hidden">
-            <div
-              className="bg-cyan-500 h-2 transition-all duration-300"
-              style={{ width: `${(batchProgress.current / batchProgress.total) * 100}%` }}
-            />
-          </div>
-        )}
-
         {/* Save Action */}
         <button
           onClick={handleSaveSettings}
@@ -2499,6 +2258,32 @@ const { t } = useLanguage();
               {t("imagegen_storyboard")}
             </h2>
             <div className="flex items-center gap-2">
+              {/* Batch generate — header toolbar so it sits next to the other main actions */}
+              <div className="flex items-center gap-2 bg-slate-800/80 p-1.5 rounded-xl border border-cyan-500/30">
+                <input
+                  type="text"
+                  value={batchRange}
+                  onChange={(e) => setBatchRange(e.target.value)}
+                  placeholder={t("imagegen_batch_range_placeholder")}
+                  title={t("imagegen_batch_range")}
+                  className="p-1.5 text-[10px] bg-slate-900 border border-slate-700 rounded-lg w-24 outline-none text-cyan-100 placeholder-slate-500 focus:border-cyan-500"
+                />
+                <button
+                  onClick={isBatchRunning ? handleStopBatch : handleBatchGenerate}
+                  className={`px-3 py-1.5 text-[10px] text-white rounded-lg font-black transition-all ${
+                    isBatchRunning ? "bg-rose-600 hover:bg-rose-500" : "bg-cyan-600 hover:bg-cyan-500"
+                  }`}
+                >
+                  {isBatchRunning ? (
+                    <span className="flex items-center gap-1.5">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      {batchProgress?.current}/{batchProgress?.total} · {t("imagegen_stop_batch")}
+                    </span>
+                  ) : (
+                    t("imagegen_batch_start")
+                  )}
+                </button>
+              </div>
               <div className="flex items-center gap-3 bg-slate-800/80 p-1.5 rounded-xl border border-slate-700">
                 <input
                   type="text"
@@ -2528,7 +2313,168 @@ const { t } = useLanguage();
           </div>
         </div>
 
+        {/* Batch progress — shown under the header while a batch run is active */}
+        {batchProgress && (
+          <div className="flex-shrink-0 w-full bg-slate-700 h-1.5 overflow-hidden">
+            <div
+              className="bg-cyan-500 h-1.5 transition-all duration-300"
+              style={{ width: `${(batchProgress.current / batchProgress.total) * 100}%` }}
+            />
+          </div>
+        )}
+
         {/* Frames Content */}
+        {detailFrame ? (
+          <div className="flex-1 min-h-0 flex flex-col">
+            <div className="px-4 py-3 border-b border-white/10 shrink-0">
+              <button
+                type="button"
+                onClick={() => setDetailFrameId(null)}
+                className="flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-white transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                {t("imagegen_back_to_grid")}
+              </button>
+            </div>
+            {/* GPT-style edit layout: large image on the left, a chat-style
+                edit panel on the right (mirrors WebnovelTrailerImageGenerator). */}
+            <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+              {/* Left: image */}
+              <div className="lg:w-3/5 flex flex-col min-h-0 gap-3 p-6 border-b lg:border-b-0 lg:border-r border-white/10">
+                <div
+                  className="relative flex-1 min-h-0 rounded-xl overflow-hidden bg-black/30 border border-white/10 flex items-center justify-center cursor-pointer"
+                  onClick={() => {
+                    const url = detailFrame.remixImageUrl || detailFrame.imageUrl;
+                    if (url) setSelectedImageUrl(url);
+                  }}
+                >
+                  {detailFrame.isLoading ? (
+                    <div className="flex flex-col items-center gap-2">
+                      <Loader2 className={`w-6 h-6 animate-spin ${detailFrame.status === "retrying" ? "text-orange-400" : "text-[#619CD1]"}`} />
+                      {detailFrame.status === "retrying" && (
+                        <span className="text-[11px] text-orange-400 font-medium">{t("imagegen_retrying")}</span>
+                      )}
+                    </div>
+                  ) : (detailFrame.remixImageUrl || detailFrame.imageUrl) ? (
+                    <img
+                      src={(() => {
+                        const url = detailFrame.remixImageUrl || detailFrame.imageUrl!;
+                        return url.startsWith("data:") ? url : `${url}${!detailFrame.remixImageUrl && detailFrame.imageUpdatedAt ? `?t=${detailFrame.imageUpdatedAt}` : ""}`;
+                      })()}
+                      alt={`Frame ${detailFrame.frameLabel}`}
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <ImageIcon className="w-10 h-10 text-slate-700" strokeWidth={1.25} />
+                  )}
+                  {detailFrame.remixImageUrl && !detailFrame.isLoading && (
+                    <span className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-purple-600/80 px-2 py-0.5 rounded text-[9px] font-bold text-white uppercase tracking-wide">
+                      {t("imagegen_remix_result")}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => generateFrame(detailFrame.id)}
+                    disabled={isBatchRunning || detailFrame.isLoading}
+                    className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#619CD1] text-white rounded-lg hover:bg-[#4A84BA] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {detailFrame.isLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : detailFrame.imageUrl ? (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    ) : (
+                      <Wand2 className="w-3.5 h-3.5" />
+                    )}
+                    {detailFrame.imageUrl ? t("imagegen_regenerate") : t("imagegen_generate")}
+                  </button>
+                  {(detailFrame.remixImageUrl || detailFrame.imageUrl) && (
+                    <button
+                      onClick={() => handleDownload(detailFrame.id, !!detailFrame.remixImageUrl)}
+                      className="shrink-0 p-2.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors"
+                      title={t("imagegen_download")}
+                    >
+                      <Download className="w-4 h-4" />
+                    </button>
+                  )}
+                  {detailFrame.remixImageUrl && (
+                    <button
+                      onClick={() => handleUseRemix(detailFrame.id)}
+                      disabled={detailFrame.isLoading}
+                      className="shrink-0 px-3 py-2 text-xs font-medium bg-purple-600 text-white rounded-lg hover:bg-purple-500 transition-colors disabled:opacity-40"
+                      title={t("imagegen_use_as_main")}
+                    >
+                      {t("imagegen_use")}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Right: chat-style edit panel */}
+              <div className="lg:w-2/5 flex flex-col min-h-0">
+                <div className="flex-1 overflow-y-auto no-scrollbar p-4 space-y-3">
+                  <div className="bg-slate-800/60 rounded-xl p-3 space-y-1">
+                    <label className="text-[10px] font-medium text-slate-500 uppercase tracking-wide">
+                      {t("imagegen_original_prompt")}
+                    </label>
+                    <textarea
+                      value={detailFrame.prompt}
+                      onChange={(e) => handlePromptChange(detailFrame.id, e.target.value)}
+                      rows={3}
+                      className="w-full text-xs text-slate-300 bg-transparent outline-none resize-none no-scrollbar"
+                    />
+                  </div>
+
+                  {detailFrame.story && (
+                    <div className="bg-slate-800/30 rounded-xl p-3 space-y-1">
+                      <label className="text-[10px] font-medium text-slate-500 uppercase tracking-wide">
+                        {t("imagegen_story")}
+                      </label>
+                      <p className="text-xs text-slate-400 whitespace-pre-wrap">{detailFrame.story}</p>
+                    </div>
+                  )}
+
+                  {/* Remix turn — shown as a chat exchange once a result exists */}
+                  {detailFrame.remixPrompt && detailFrame.remixImageUrl && (
+                    <div className="ml-8 bg-[#619CD1]/20 rounded-xl rounded-tr-sm p-3 text-xs text-white">
+                      {detailFrame.remixPrompt}
+                    </div>
+                  )}
+                  {detailFrame.remixImageUrl && (
+                    <div className="mr-8 bg-slate-800/60 rounded-xl rounded-tl-sm p-2">
+                      <img
+                        src={detailFrame.remixImageUrl}
+                        alt={`Remix ${detailFrame.frameLabel}`}
+                        className="w-full rounded-lg object-cover aspect-video cursor-pointer"
+                        onClick={() => setSelectedImageUrl(detailFrame.remixImageUrl!)}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Chat-style input bar — enabled once an image exists */}
+                <div className="border-t border-white/10 p-3 flex items-end gap-2 shrink-0">
+                  <textarea
+                    value={detailFrame.remixPrompt || ""}
+                    onChange={(e) => handleRemixPromptChange(detailFrame.id, e.target.value)}
+                    placeholder={t("imagegen_remix_placeholder")}
+                    rows={2}
+                    disabled={!detailFrame.imageUrl}
+                    className="flex-1 min-w-0 resize-none text-xs text-slate-200 bg-slate-950/60 border border-slate-800 focus:border-[#619CD1] rounded-lg p-2 outline-none no-scrollbar disabled:opacity-40"
+                  />
+                  <button
+                    onClick={() => handleRemix(detailFrame.id)}
+                    disabled={detailFrame.isLoading || !detailFrame.remixPrompt?.trim() || !detailFrame.imageUrl}
+                    className="shrink-0 p-2.5 rounded-lg bg-[#619CD1] hover:bg-[#4A84BA] disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors"
+                    title={t("imagegen_run_remix")}
+                  >
+                    {detailFrame.isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="p-6 space-y-10 overflow-y-auto flex-1 no-scrollbar">
           {groupedFrames.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20">
@@ -2585,6 +2531,7 @@ const { t } = useLanguage();
                       readTranslation={readTranslation}
                       onPromptSourceKoChange={handlePromptSourceKoChange}
                       projectId={currentProjectId ?? undefined}
+                      onOpenEditor={setDetailFrameId}
                     />
                   ))}
                 </div>
@@ -2592,6 +2539,7 @@ const { t } = useLanguage();
             ))
           )}
         </div>
+        )}
       </div>
 
       {/* Image Modal */}

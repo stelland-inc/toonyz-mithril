@@ -120,6 +120,7 @@ export interface BackgroundAssetRef {
   referenceAnalysis?: BackgroundReferenceAnalysis;
   partIndex?: number;
   locationNumber?: string; // Storyboard "N" of an "N-M" backgroundId slot (#768)
+  masterImageRef?: string; // Location master image; fallback when an angle view was never generated
   angles: {
     angle: string;
     imageRef: string;
@@ -189,6 +190,8 @@ export interface FrameCardProps {
   onUseInpaint?: (id: string) => void;
   onDownload: (id: string, isRemix?: boolean) => void;
   onOpenModal: (url: string) => void;
+  /** Opens the focused single-cut editor (image + chat-style remix panel). */
+  onOpenEditor?: (id: string) => void;
   isBatchRunning: boolean;
   isInpainting?: boolean;
   globalIdx: number;

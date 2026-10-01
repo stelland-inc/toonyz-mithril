@@ -48,7 +48,7 @@ import ImageModal from "./ImageModal";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
-import { getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame } from "../shared/backgroundResolution";
+import { getBackgroundSlotNumber, parseBackgroundSlot, pickBackgroundReference, resolveBackgroundForFrame } from "../shared/backgroundResolution";
 import { isMockPipelineEnabled, getMockImageUrl } from "../Studio/mockPipeline";
 
 // Shot group color utility for alternating group colors
@@ -94,7 +94,7 @@ export default function ImageGenerator() {
   const { currentProject } = useProject();
   const { t } = useLanguage();
   const { toast } = useToast();
-  const { trackImageGeneration, isClockedIn } = useCostTracker();
+  const { trackImageGeneration } = useCostTracker();
 
   // Local state
   const [frames, setFrames] = useState<ImageGenFrame[]>([]);
@@ -184,6 +184,7 @@ export default function ImageGenerator() {
           id: bg.id,
           name: bg.name,
           locationNumber: bg.locationNumber,
+          masterImageRef: bg.referenceImageUrl || undefined,
           angles: bg.images.map((img) => ({
             angle: img.angle,
             imageRef: img.imageId || "",
@@ -671,16 +672,6 @@ export default function ImageGenerator() {
   // Generate image for a single frame
   const generateFrame = useCallback(
     async (frameId: string) => {
-      // Require clock-in to generate images
-      if (!isClockedIn) {
-        toast({
-          title: t("imagegen_toast_clock_in_required"),
-          description: t("imagegen_toast_clock_in_desc"),
-          variant: "destructive",
-        });
-        return;
-      }
-
       const frame = frames.find((f) => f.id === frameId);
       if (!frame) return;
 
@@ -765,8 +756,9 @@ export default function ImageGenerator() {
                 backgroundAssets,
                 frame.partIndex ?? 0
               )[0];
-              if (matchedBg?.angles[slot.angleIndex]?.imageRef) {
-                matchedAngle = matchedBg.angles[slot.angleIndex];
+              const picked = pickBackgroundReference(matchedBg, slot.angleIndex);
+              if (picked) {
+                matchedAngle = { angle: matchedBg.angles[slot.angleIndex]?.angle ?? "master", imageRef: picked.imageRef };
                 matchedBgName = matchedBg.name;
               }
             } else {
@@ -1088,7 +1080,7 @@ export default function ImageGenerator() {
         });
       }
     },
-    [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, currentProject, toast, setStageResult, trackImageGeneration, isClockedIn, t]
+    [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, currentProject, toast, setStageResult, trackImageGeneration, t]
   );
 
   // Save settings to Firestore
@@ -1358,15 +1350,6 @@ export default function ImageGenerator() {
   // the remix prompt to /api/nano_banana as an image-to-image edit.
   const handleRemix = useCallback(
     async (frameId: string) => {
-      if (!isClockedIn) {
-        toast({
-          title: t("imagegen_toast_clock_in_required"),
-          description: t("imagegen_toast_clock_in_desc"),
-          variant: "destructive",
-        });
-        return;
-      }
-
       const frame = frames.find((f) => f.id === frameId);
       if (!frame || !frame.remixPrompt?.trim()) return;
 
@@ -1433,7 +1416,7 @@ export default function ImageGenerator() {
         });
       }
     },
-    [frames, isClockedIn, settings.aspectRatio, customApiKey, currentProjectId, toast, t]
+    [frames, settings.aspectRatio, customApiKey, currentProjectId, toast, t]
   );
 
   // Apply bulk background to all frames

@@ -68,3 +68,25 @@ export function resolveBackgroundForFrame<T extends BackgroundLike>(
       return (a.partIndex ?? 0) - (b.partIndex ?? 0);
     });
 }
+
+interface BackgroundWithAngles {
+  masterImageRef?: string;
+  angles: { angle: string; imageRef: string }[];
+}
+
+/**
+ * Reference image for a frame's background slot: the requested angle's image when it
+ * exists, otherwise the location's master image. Angle views are optional, so a slot
+ * pointing at an angle that was never generated must not silently drop the background.
+ */
+export function pickBackgroundReference(
+  bg: BackgroundWithAngles | undefined,
+  angleIndex: number
+): { imageRef: string; isMasterFallback: boolean } | null {
+  if (!bg) return null;
+  const angleRef = bg.angles[angleIndex]?.imageRef;
+  if (angleRef) return { imageRef: angleRef, isMasterFallback: false };
+  if (bg.masterImageRef) return { imageRef: bg.masterImageRef, isMasterFallback: true };
+  return null;
+}
+

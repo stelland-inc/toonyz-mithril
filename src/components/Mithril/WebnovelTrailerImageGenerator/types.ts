@@ -93,6 +93,7 @@ export interface BackgroundAssetRef {
   id: string;
   name: string;
   partIndex?: number;
+  masterImageRef?: string; // Location master image; fallback when an angle view was never generated
   angles: {
     angle: string;
     imageRef: string;

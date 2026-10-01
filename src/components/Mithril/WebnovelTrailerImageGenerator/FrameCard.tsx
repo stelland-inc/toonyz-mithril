@@ -202,8 +202,8 @@ export default function FrameCard({
                   value={frame.remixPrompt || ""}
                   onChange={(e) => onRemixPromptChange(frame.id, e.target.value)}
                   placeholder={t("imagegen_remix_placeholder")}
-                  className="w-full text-xs text-purple-100 bg-slate-950/60 p-2 rounded-md border border-purple-500/20 focus:border-purple-400 outline-none resize-none no-scrollbar"
-                  rows={3}
+                  className="w-full min-h-[8rem] text-sm text-purple-100 bg-slate-950/60 p-2.5 rounded-md border border-purple-500/20 focus:border-purple-400 outline-none resize-y no-scrollbar"
+                  rows={6}
                 />
                 <button
                   onClick={() => onRemix(frame.id)}
