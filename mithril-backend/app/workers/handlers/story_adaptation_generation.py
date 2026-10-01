@@ -869,14 +869,26 @@ async def process_story_adaptation(
     bind_job_context(job)
     # Load source text from S3
     source_text = ""
+    s3_download_error: Exception | None = None
     if job.story_adaptation_text_s3_key:
         try:
             from app.services.s3 import download_text_object
             source_text = await download_text_object(job.story_adaptation_text_s3_key)
         except Exception as exc:
-            logger.warning(f"[STORY-ADAPTATION] Failed to download source text from S3: {exc}")
+            s3_download_error = exc
+            logger.error(
+                f"[STORY-ADAPTATION] Failed to download source text from S3 "
+                f"key={job.story_adaptation_text_s3_key}: {type(exc).__name__}: {exc}"
+            )
     if not source_text:
         source_text = job.story_adaptation_text or ""
+
+    if not source_text and s3_download_error is not None:
+        # The text exists in S3 but could not be read (e.g. network down) — surface the real
+        # cause as retryable instead of masquerading as a bad request.
+        message = f"Failed to read source text from S3: {type(s3_download_error).__name__}: {s3_download_error}"
+        await job_queue_service.fail_job(job_id, "source_text_unavailable", message, retryable=True)
+        return {"job_id": job_id, "status": "failed", "error": message}
 
     if not source_text:
         await job_queue_service.fail_job(job_id, "invalid_request", "No source text provided", retryable=False)
