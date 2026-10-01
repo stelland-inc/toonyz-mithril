@@ -53,7 +53,8 @@ export const characterAnalyzeV1: PromptTemplate<CharacterAnalyzeVars> = {
       2. Only ONE character should have isProtagonist: true (the main hero/protagonist).
       3. If a character's appearance changes significantly (e.g., time skip, costume change), create separate entries using "Name_Situation" format.
       4. For traits, focus on visual features useful for character art: hair style, hair color, eye color, scars, tattoos, etc.
-      5. Output the result in the specified JSON format only.
+      5. A character's name or nickname is often a metaphor or epithet (e.g. a person called "the Crocodile" or "Fox" for being ruthless or cunning), not a literal species. Only describe non-human physical features (scales, fur, animal ears, a literal animal body, etc.) in appearance/traits when the text explicitly states the character IS that creature or has that literal trait — never infer it from the name/nickname alone. When in doubt, describe the character as human.
+      6. Output the result in the specified JSON format only.
 
       Examples for role assignment:
       - protagonist: The main character the story follows

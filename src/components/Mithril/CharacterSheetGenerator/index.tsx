@@ -842,13 +842,19 @@ export default function CharacterSheetGenerator() {
     options: GenerateMasterSheetOptions = {}
   ) => {
     const { force = false, promptOverride, templateImages } = options;
-    if (!force) {
+    const character = characters.find((c) => c.id === characterId);
+    if (!character) return;
+
+    // Bug fix: a manually-added reference image is a deliberate per-generation
+    // input. Resolving to the cached series master sheet here would silently
+    // ignore it and hand back the old sheet — "regenerate does nothing" from
+    // the user's side. Only take the series-cache shortcut when there's no
+    // reference image asking for a fresh generation.
+    const hasManualReferenceImages = (character.referenceImages || []).length > 0;
+    if (!force && !hasManualReferenceImages) {
       const resolved = await tryResolveSeriesIdentitySheet(characterId);
       if (resolved) return;
     }
-
-    const character = characters.find((c) => c.id === characterId);
-    if (!character) return;
 
     // Require profile image first
     const profileSrc = character.profileImageBase64 || character.profileImageUrl;

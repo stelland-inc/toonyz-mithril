@@ -7,6 +7,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import type { PropMetadata } from "./PropDesigner/types";
 import type { BackgroundMetadata } from "./BgSheetGenerator/types";
 import { getBackgroundSlotNumber } from "./shared/backgroundResolution";
+import { getPipelineStages } from "./config/projectTypes";
 
 interface AssetCardProps {
   imageUrl: string;
@@ -133,7 +134,33 @@ type BackgroundWithImage = { bg: BackgroundMetadata; imageUrl: string; angle: st
 
 export default function SidebarAssetSection() {
   const { t } = useLanguage();
-  const { propDesignerGenerator, bgSheetGenerator, renameProp, unpushProp, unpushBg } = useMithril();
+  const {
+    propDesignerGenerator, bgSheetGenerator, renameProp, unpushProp, unpushBg,
+    currentStage, setCurrentStage, projectType, uiMode,
+  } = useMithril();
+
+  // Bug fix: this used to just scroll to `prop-card-{id}`, which only works
+  // when PropDesigner is already mounted on screen. From any other stage the
+  // element doesn't exist, so the click silently did nothing. Navigate to the
+  // PropDesigner stage first (when not already there), then scroll once its
+  // cards have had a chance to mount.
+  const goToCharacterCard = (propId: string) => {
+    const propDesignerStage = getPipelineStages(projectType, uiMode).find(
+      (s) => s.component === "PropDesigner"
+    );
+    const scrollToCard = () => {
+      document
+        .getElementById(`prop-card-${propId}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+    if (propDesignerStage && currentStage !== propDesignerStage.id) {
+      setCurrentStage(propDesignerStage.id);
+      // Give PropDesigner a render pass to mount before scrolling to the card.
+      setTimeout(scrollToCard, 300);
+    } else {
+      scrollToCard();
+    }
+  };
 
   const allProps = propDesignerGenerator.result?.props ?? [];
   const characters = allProps.filter((p): p is PropWithImage =>
@@ -178,11 +205,7 @@ export default function SidebarAssetSection() {
               name={p.name}
               onRename={newName => renameProp(p.id, newName)}
               onRemove={() => unpushProp(p.id)}
-              onClick={() => {
-                document
-                  .getElementById(`prop-card-${p.id}`)
-                  ?.scrollIntoView({ behavior: "smooth", block: "center" });
-              }}
+              onClick={() => goToCharacterCard(p.id)}
             />
           ))}
         </Subsection>
