@@ -13,8 +13,10 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
+from app.core.id_converter_boundary import find_variant_flips
 from app.core.id_converter_qa import build_id_converter_qa_report, repair_tag_prefixes
 from app.core.qa_reroll import select_reroll_targets
+from app.core.rate_limiter import distributed_rate_limit
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_id_converter_glossary_output, validate_id_converter_batch_chunk_output
@@ -615,9 +617,11 @@ async def process_batch_conversion(
     Process all chunks in a batch conversion job.
 
     Key features:
-    - Processes chunks sequentially (each needs context from previous)
+    - Processes chunks sequentially (each needs context from previous), unless
+      ID_CONVERTER_PARALLEL_CHUNKS_ENABLED: then tag-only chunks run concurrently (#898)
+      and a boundary check re-runs chunks whose entity variant flips across a boundary
     - Updates progress after each chunk
-    - Can resume from last completed chunk if job is restarted
+    - Can resume from completed chunks if job is restarted
     - Updates Firestore idConverter document with converted chunks
 
     Args:
@@ -684,34 +688,54 @@ async def process_batch_conversion(
         else:
             chunks_data = job.chunks_data or []
         total_chunks = len(chunks_data)
-        start_index = job.completed_chunks or 0
 
         if total_chunks == 0:
             raise VideoJobError.invalid_request("No chunks to process")
 
-        # Tagged output per chunk for the S3 path. On resume (start_index > 0) the
-        # earlier chunks are read back: chunk start_index-1 supplies `prev_text`, and
-        # all of them are needed for the final join.
+        parallel = (
+            use_s3
+            and settings.id_converter_parallel_chunks_enabled
+            and settings.id_converter_tag_only_enabled
+        )
+        # #898: parallel tagging completes out of order, so resume tracks a set of
+        # indexes. Jobs without one (sequential / pre-#898) are a prefix of length
+        # completed_chunks. The sequential loop resumes from the contiguous prefix,
+        # which covers a job that switched flag off between attempts.
+        recorded = getattr(job, "completed_chunk_indexes", None)
+        if recorded is not None:
+            done_indexes = {j for j in recorded if 0 <= j < total_chunks}
+        else:
+            done_indexes = set(range(min(job.completed_chunks or 0, total_chunks)))
+        start_index = 0
+        while start_index in done_indexes:
+            start_index += 1
+
+        # Tagged output per chunk for the S3 path. On resume, chunks already done are
+        # read back — all of `done_indexes` when parallel, the contiguous prefix when
+        # sequential (chunk start_index-1 supplies `prev_text`) — for the final join.
         tagged: list[str] = [""] * total_chunks
-        if use_s3 and start_index > 0:
+        resume_indexes = sorted(done_indexes) if parallel else list(range(start_index))
+        if use_s3 and resume_indexes:
             resumed = await asyncio.gather(*(
                 download_text_object(
                     get_id_converter_chunk_key(job.project_id, job_id, j),
                     bucket=settings.pictures_bucket,
                 )
-                for j in range(min(start_index, total_chunks))
+                for j in resume_indexes
             ))
-            tagged[: len(resumed)] = resumed
+            for j, text in zip(resume_indexes, resumed):
+                tagged[j] = text
 
         # Transition to GENERATING
         state_machine.transition_to(JobStatus.GENERATING)
-        initial_progress = start_index / total_chunks if total_chunks > 0 else 0
+        initial_done = len(done_indexes) if parallel else start_index
+        initial_progress = initial_done / total_chunks
         await job_queue_service.update_job_status(
             job_id,
             JobStatus.GENERATING,
             progress=initial_progress,
             total_chunks=total_chunks,
-            completed_chunks=start_index,
+            completed_chunks=initial_done,
         )
         logger.info(f"[ID-CONV-BATCH] {job_id} - Status updated to GENERATING, starting from chunk {start_index}")
 
@@ -762,6 +786,24 @@ async def process_batch_conversion(
                 logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
 
             progress = (index + 1) / total_chunks
+            if use_s3 and parallel:
+                # Upload BEFORE recording the index, same as below. The lock keeps the
+                # written set monotonic: each write is the full current set, so the
+                # last write always wins with a superset.
+                await upload_text_object(
+                    get_id_converter_chunk_key(job.project_id, job_id, index),
+                    tagged_text,
+                    bucket=settings.pictures_bucket,
+                )
+                async with persist_lock:
+                    done_indexes.add(index)
+                    await job_queue_service.update_job(
+                        job_id,
+                        progress=len(done_indexes) / total_chunks,
+                        completed_chunks=len(done_indexes),
+                        completed_chunk_indexes=sorted(done_indexes),
+                    )
+                return
             if use_s3:
                 # Upload BEFORE bumping completed_chunks: resume trusts the counter,
                 # so the object it points at must already exist.
@@ -792,10 +834,101 @@ async def process_batch_conversion(
 
         pending_persist: asyncio.Task | None = None
 
+        async def _run_parallel_chunk(i: int, prev_text: str) -> tuple[str, object]:
+            """One rate-limited tagging call + validation, with the per-chunk timing log."""
+            chunk_text = chunks_data[i].get("originalText", "")
+            t_wait = time.monotonic()
+            async with distributed_rate_limit("gemini_text"):
+                wait_ms = (time.monotonic() - t_wait) * 1000
+                t_llm = time.monotonic()
+                text, usage = await _convert_chunk_with_gemini(
+                    chunk_text, job.glossary_result or [], prev_text, api_key, chunk_prompt_template
+                )
+                llm_ms = (time.monotonic() - t_llm) * 1000
+            print(
+                json.dumps(
+                    {
+                        "type": "id_converter_chunk",
+                        "job_id": job_id,
+                        "index": i,
+                        "chars_in": len(chunk_text),
+                        "chars_out": len(text),
+                        "llm_ms": round(llm_ms, 1),
+                        "wait_ms": round(wait_ms, 1),
+                        "parallel": True,
+                    }
+                ),
+                flush=True,
+            )
+            validate_id_converter_batch_chunk_output({"translatedText": text}, i)
+            return text, usage
+
+        async def _tag_chunks_parallel() -> None:
+            # `PREVIOUS CONTEXT` is the ORIGINAL tail of chunk i-1 (tag-only output is the
+            # same text with IDs, so it carries the same continuity clues), which exists
+            # from the start and removes the chunk-to-chunk dependency.
+            sem = asyncio.Semaphore(max(1, settings.id_converter_chunk_concurrency))
+
+            async def _one(i: int) -> None:
+                async with sem:
+                    await check_cancellation(job_id)
+                    prev_text = chunks_data[i - 1].get("originalText", "")[-1000:] if i > 0 else ""
+                    text, usage = await _run_parallel_chunk(i, prev_text)
+                    tagged[i] = text
+                    await _persist_chunk_result(i, usage, None, text)
+
+            tasks = [
+                asyncio.create_task(_one(i))
+                for i in range(total_chunks)
+                if i not in done_indexes
+            ]
+            try:
+                await asyncio.gather(*tasks)
+            except BaseException:
+                # Finished chunks are already in S3 + the index set; drop in-flight ones.
+                for t in tasks:
+                    t.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                raise
+
+        async def _boundary_check() -> None:
+            # In order, so a re-run chunk's new output is what the next boundary is
+            # checked against. At most one re-run per boundary, so never more than
+            # total_chunks - 1 of them.
+            for k in range(total_chunks - 1):
+                flips = find_variant_flips(tagged[k], tagged[k + 1], job.glossary_result or [])
+                if not flips:
+                    continue
+                await check_cancellation(job_id)
+                before = tagged[k + 1]
+                text, usage = await _run_parallel_chunk(k + 1, tagged[k][-1000:])
+                tagged[k + 1] = text
+                await _persist_chunk_result(k + 1, usage, None, text)
+                for flip in flips:
+                    print(
+                        json.dumps(
+                            {
+                                "type": "id_converter_boundary_rerun",
+                                "job_id": job_id,
+                                "index": k + 1,
+                                "entity": flip.entity,
+                                "from": flip.from_id,
+                                "to": flip.to_id,
+                                "changed": text != before,
+                            }
+                        ),
+                        flush=True,
+                    )
+
+        persist_lock = asyncio.Lock()
+        if parallel:
+            await _tag_chunks_parallel()
+            await _boundary_check()
+
         # Process each chunk sequentially (the LLM calls themselves can't be
         # parallelized — each needs the previous chunk's converted tail as
         # context — but see _persist_chunk_result above for what can overlap).
-        for i in range(start_index, total_chunks):
+        for i in range(total_chunks if parallel else start_index, total_chunks):
             # Check for cancellation before each chunk
             t_cancel = time.monotonic()
             await check_cancellation(job_id)

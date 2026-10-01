@@ -270,6 +270,7 @@ class JobDocument(BaseModel):
     glossary_result: list[dict] | None = None  # Extracted entities
     total_chunks: int | None = None  # For batch conversion
     completed_chunks: int | None = None  # Completed chunk count
+    completed_chunk_indexes: list[int] | None = None  # Chunks done, any order (#898 parallel tagging); completed_chunks stays the count
     current_chunk_index: int | None = None  # Currently processing chunk
     chunks_data: list[dict] | None = None  # Legacy inline chunk data (pre-#895 jobs only)
     source_key: str | None = None  # S3 key (PICTURES_BUCKET) of the uploaded source text (#895)

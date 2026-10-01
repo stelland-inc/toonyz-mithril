@@ -88,13 +88,22 @@ export function ProcessingView({
       if (update.completedChunks !== undefined && update.totalChunks !== undefined) {
         setChunks((prevChunks) => {
           const newChunks = [...prevChunks];
-          for (let i = 0; i < update.completedChunks!; i++) {
+          // Parallel tagging (#898) completes out of order: prefer the index set,
+          // fall back to the first `completedChunks` for sequential jobs.
+          const doneIndexes =
+            update.completedChunkIndexes ??
+            Array.from({ length: update.completedChunks! }, (_, i) => i);
+          for (const i of doneIndexes) {
             if (newChunks[i] && newChunks[i].status !== "completed") {
               newChunks[i] = { ...newChunks[i], status: "completed" };
             }
           }
           const currentIdx = update.currentChunkIndex;
-          if (currentIdx !== undefined && currentIdx < newChunks.length) {
+          if (
+            currentIdx !== undefined &&
+            currentIdx < newChunks.length &&
+            newChunks[currentIdx].status !== "completed"
+          ) {
             newChunks[currentIdx] = { ...newChunks[currentIdx], status: "processing" };
           }
           return newChunks;

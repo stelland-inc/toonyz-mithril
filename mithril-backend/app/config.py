@@ -85,6 +85,17 @@ class Settings(BaseSettings):
     # fused translate+tag behavior; existing converted chunks are unaffected either way
     # (#882 "What does not migrate" — the gate changes new conversions only).
     id_converter_tag_only_enabled: bool = True
+    # #898: tag chunks in parallel (tag-only output makes chunk i-1's ORIGINAL tail
+    # equivalent context), then re-run any chunk whose entity variant flips across a
+    # boundary. OFF = the sequential loop, unchanged. Only applies to the S3 path with
+    # id_converter_tag_only_enabled on. Default OFF until the sandbox sanity run passes.
+    id_converter_parallel_chunks_enabled: bool = False
+    # Per-job in-flight chunk calls. The cross-job/cross-worker cap is the
+    # "gemini_text" entry in app/core/rate_limiter.py.
+    id_converter_chunk_concurrency: int = 5
+    # Whole-project cap on concurrent Gemini TEXT calls (separate from the "gemini"
+    # image slot so tagging cannot starve image jobs). Size it to the text quota.
+    gemini_text_max_concurrent: int = 10
     storyboard_derive_llm_provider: str = "gemini"
     storyboard_derive_llm_model: str = "gemini-2.5-flash"
 

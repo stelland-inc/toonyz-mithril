@@ -66,6 +66,13 @@ PROVIDER_RATE_CONFIGS: dict[str, dict] = {
         "max_concurrent": 6,
         "cooldown_seconds": 0,
     },
+    # Gemini TEXT calls (IdConverter parallel chunk tagging, #898). Separate from
+    # "gemini" above, which is image generation + style scoring — reusing it would
+    # let N users x 5 chunks starve image jobs.
+    "gemini_text": {
+        "max_concurrent": get_settings().gemini_text_max_concurrent,
+        "cooldown_seconds": 0,
+    },
     # Creator tier allows 5 concurrent TTS requests; ELEVENLABS_MAX_CONCURRENT
     # keeps it env-driven so a tier upgrade needs no code change. This is the
     # whole-account cap, so it is shared across every process (API + workers).
