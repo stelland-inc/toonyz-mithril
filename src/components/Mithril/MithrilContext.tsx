@@ -2068,8 +2068,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         });
       }
 
+      // A master-only sheet (no angle images, just the master reference) is
+      // user work too, so it counts as filled.
       const hasFilledAngle = (bg: BackgroundDocument) =>
-        (bg.angles || []).some((a) => a.imageRef);
+        !!bg.referenceImageRef || (bg.angles || []).some((a) => a.imageRef);
 
       // Find the existing doc this analyzed background maps to, if any.
       // Matched → by L_ id. Unmatched → by name among other unmatched docs.
@@ -2486,8 +2488,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         result: {
           ...prev.result,
           backgrounds: prev.result.backgrounds.map(bg => {
-            if ((bg.partIndex ?? 0) !== partIndex || !bg.images.some(i => i.imageId)) return bg;
-            const pushedAngles = bg.images.filter(i => !!i.imageId).map(i => i.angle);
+            const hasAngleImages = bg.images.some(i => i.imageId);
+            if ((bg.partIndex ?? 0) !== partIndex || (!hasAngleImages && !bg.referenceImageUrl)) return bg;
+            // Master-only background: the master is pushed as a single asset ("master").
+            const pushedAngles = hasAngleImages
+              ? bg.images.filter(i => !!i.imageId).map(i => i.angle)
+              : ["master"];
             return { ...bg, pushedToAssets: true, pushedAngles };
           }),
         },

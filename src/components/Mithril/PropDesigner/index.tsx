@@ -8,11 +8,11 @@ import { useToast } from "@/hooks/use-toast";
 import { Prop, DetectedId, DetectionSession, getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt, getEasyModeCharacterPrompt, isIdentitySheetPrompt } from "./types";
 import type { IdConverterEntity } from "../services/firestore/types";
 import { getStageIdByKey } from "../config/projectTypes";
+import { StageSidebarPortal } from "../StageSidebarContext";
 import { Tag, ChevronDown, Settings2, LayoutGrid } from "lucide-react";
 import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Input } from "@/components/shadcnUI/Input";
-import DetectionPanel from "./DetectionPanel";
 import PropListView from "./PropListView";
 import StoryboardTable from "./StoryboardTable";
 import StyleProfilePanel from "./StyleProfilePanel";
@@ -304,7 +304,6 @@ export default function PropDesigner() {
   const [isAnalyzingCharacters, setIsAnalyzingCharacters] = useState(false);
   const [isAnalyzingObjects, setIsAnalyzingObjects] = useState(false);
   const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
-  const [isIdSidebarCollapsed, setIsIdSidebarCollapsed] = useState(false);
   // Manual ID input (Advanced Settings) — mirrors DetectionPanel's add-ID control
   const [newIdInput, setNewIdInput] = useState("");
   const [newIdCategory, setNewIdCategory] = useState<"character" | "object">("character");
@@ -1680,15 +1679,11 @@ export default function PropDesigner() {
     t,
   ]);
 
-  // Detect all characters and objects in one pass. Runs sequentially so the two
-  // detection sessions build on each other (createSessionFromDetection reads
-  // sessionsRef, which is updated synchronously between the calls).
-  const handleDetectAll = useCallback(async () => {
-    const hasCharacters = detectedIds.some((d) => d.category === "character");
-    const hasObjects = detectedIds.some((d) => d.category === "object");
-    if (hasCharacters) await handleDetectCharacters();
-    if (hasObjects) await handleDetectObjects();
-  }, [detectedIds, handleDetectCharacters, handleDetectObjects]);
+  // Item-sheet count for the sidebar button (object-category IDs only).
+  const itemIdCount = useMemo(
+    () => detectedIds.filter((d) => d.category === "object").length,
+    [detectedIds]
+  );
 
   // Lets the worker back out mid-analysis instead of being stuck waiting.
   const handleCancelDetectAll = useCallback(() => {
@@ -2614,7 +2609,7 @@ export default function PropDesigner() {
         >
           <span className="text-sm font-bold text-gray-200 flex items-center gap-2">
             <Settings2 className="w-4 h-4" />
-            {t("propdesigner_advanced_settings")}
+            {t("propdesigner_style_settings")}
           </span>
           <ChevronDown
             className={`w-4 h-4 text-gray-400 transition-transform ${showAdvancedSettings ? "rotate-180" : ""}`}
@@ -2876,69 +2871,62 @@ export default function PropDesigner() {
               to { opacity: 1; transform: translateY(0); }
             }
           `}</style>
-          {/* Detect All — storyboard-driven detection has no meaning for IP→영상
-              (no storyboard, characters are created directly by prompt/load). */}
+          {/* 아이템 시트 전체 생성 — lives in the app's left sidebar (portal), not in this
+              panel. Runs object-category detection/sheet generation ONLY; characters are
+              never touched (they have their own detect button in DetectionPanel).
+              Storyboard-driven detection has no meaning for IP→영상. */}
           {!isIpToVideo && (
-          <div className="flex justify-end gap-2">
-            <Button
-              onClick={isAnalyzingCharacters || isAnalyzingObjects ? handleCancelDetectAll : handleDetectAll}
-              onMouseEnter={() => setIsHoveringDetectAll(true)}
-              onMouseLeave={() => setIsHoveringDetectAll(false)}
-              disabled={!(isAnalyzingCharacters || isAnalyzingObjects) && detectedIds.length === 0}
-              className={`h-auto rounded-full px-3 py-1.5 disabled:opacity-40 text-xs font-semibold flex items-center gap-1.5 ${
-                isAnalyzingCharacters || isAnalyzingObjects
-                  ? isHoveringDetectAll
-                    ? "bg-red-500 hover:bg-red-400"
-                    : "bg-[#619CD1] hover:bg-[#619CD1]"
-                  : "bg-[#619CD1] hover:bg-[#4A85BA]"
-              }`}
-              title={isAnalyzingCharacters || isAnalyzingObjects ? t("propdesigner_stop_analyzing") : t("propdesigner_detect_all_hint")}
-            >
-              {isAnalyzingCharacters || isAnalyzingObjects ? (
-                isHoveringDetectAll ? (
-                  <>
-                    <svg xmlns="http://www.w3.org/2000/svg" className="w-3 h-3" viewBox="0 0 24 24" fill="currentColor">
-                      <rect x="6" y="6" width="12" height="12" rx="1.5" />
-                    </svg>
-                    {t("propdesigner_stop_analyzing")}
-                  </>
+          <StageSidebarPortal>
+            <div className="flex flex-col gap-1.5">
+              <Button
+                onClick={() => (isAnalyzingCharacters || isAnalyzingObjects ? handleCancelDetectAll() : void handleDetectObjects())}
+                onMouseEnter={() => setIsHoveringDetectAll(true)}
+                onMouseLeave={() => setIsHoveringDetectAll(false)}
+                disabled={!(isAnalyzingCharacters || isAnalyzingObjects) && itemIdCount === 0}
+                className={`h-auto w-full rounded-full px-3 py-2 disabled:opacity-40 text-xs font-semibold flex items-center justify-center gap-1.5 ${
+                  isAnalyzingCharacters || isAnalyzingObjects
+                    ? isHoveringDetectAll
+                      ? "bg-red-500 hover:bg-red-400"
+                      : "bg-[#619CD1] hover:bg-[#619CD1]"
+                    : "bg-[#619CD1] hover:bg-[#4A85BA]"
+                }`}
+                title={isAnalyzingCharacters || isAnalyzingObjects ? t("propdesigner_stop_analyzing") : t("propdesigner_generate_item_sheets_hint")}
+              >
+                {isAnalyzingCharacters || isAnalyzingObjects ? (
+                  isHoveringDetectAll ? (
+                    <>
+                      <svg xmlns="http://www.w3.org/2000/svg" className="w-3 h-3" viewBox="0 0 24 24" fill="currentColor">
+                        <rect x="6" y="6" width="12" height="12" rx="1.5" />
+                      </svg>
+                      {t("propdesigner_stop_analyzing")}
+                    </>
+                  ) : (
+                    <>
+                      <svg className="animate-spin h-3 w-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                      </svg>
+                      <DetectAllStatusText
+                        labels={[
+                          t("propdesigner_analyzing"),
+                          t("propdesigner_analyzing_alt1"),
+                          t("propdesigner_analyzing_alt2"),
+                        ]}
+                      />
+                    </>
+                  )
                 ) : (
                   <>
-                    <svg className="animate-spin h-3 w-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456Z" />
                     </svg>
-                    <DetectAllStatusText
-                      labels={[
-                        t("propdesigner_analyzing"),
-                        t("propdesigner_analyzing_alt1"),
-                        t("propdesigner_analyzing_alt2"),
-                      ]}
-                    />
+                    {t("propdesigner_generate_item_sheets")} ({itemIdCount})
                   </>
-                )
-              ) : (
-                <>
-                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456Z" />
-                  </svg>
-                  {t("propdesigner_generate_sheets")} ({detectedIds.length})
-                </>
-              )}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={async () => {
-                if (!confirm(t("propdesigner_clear_all_confirm"))) return;
-                await handleClearAll();
-              }}
-              disabled={sessions.length === 0}
-              className="hidden h-auto rounded-full px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 disabled:opacity-40 text-red-400 border-red-500/20 hover:border-red-500/30 text-sm font-medium"
-              title={t("propdesigner_clear_all_title")}
-            >
-              {t("propdesigner_clear_all")}
-            </Button>
-          </div>
+                )}
+              </Button>
+              <p className="text-[10px] leading-snug text-gray-500">{t("propdesigner_generate_item_sheets_hint")}</p>
+            </div>
+          </StageSidebarPortal>
           )}
 
           {/* Storyboard Table (hidden) */}
@@ -2955,28 +2943,15 @@ export default function PropDesigner() {
               so the two share a positioning context. Collapsed, the rail must not cover
               the sheet, so the sheet reserves its width instead. */}
           <div className="relative">
-          {!isIpToVideo && (
-          <DetectionPanel
-            detectedIds={detectedIds}
-            onToggleCategory={handleToggleCategory}
-            onRemoveId={handleRemoveId}
-            onDetectCharacters={handleDetectCharacters}
-            onDetectObjects={handleDetectObjects}
-            onAddId={handleAddManualId}
-            isAnalyzingCharacters={isAnalyzingCharacters}
-            isAnalyzingObjects={isAnalyzingObjects}
-            totalClips={totalClips}
-            isCollapsed={isIdSidebarCollapsed}
-            onToggleCollapse={setIsIdSidebarCollapsed}
-          />
-          )}
+          {/* Detected-ID overlay panel removed — character/item sheets are driven from the
+              left sidebar and the character sheet stage. */}
 
           {/* Character & item sheet — inline in the page body (#732).
               IP→영상 (#11): split into "1. 캐릭터" / "2. 아이템" sections instead of one
               combined "Characters and Items" list, so the confirm flow reads as a
               sequence rather than a flat pile. Storyboard-based types keep the single
               combined view unchanged. */}
-          <div className={isIdSidebarCollapsed ? "pl-12" : ""}>
+          <div>
           {isIpToVideo ? (
             <div className="flex flex-col gap-6">
               <PropListView

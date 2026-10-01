@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, ComponentType } from "react";
+import { useEffect, useMemo, useState, ComponentType } from "react";
 import { useRouter } from "next/navigation";
 import { Clock, Download, RotateCcw, ChevronLeft, ChevronRight, Settings, User, Package, Image as ImageIcon } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
@@ -354,12 +354,26 @@ function MithrilContent() {
   // if a new stage starts portalling controls into the slot below and none of the
   // existing flags cover it, add one, or the panel will stay unmounted and the portal
   // will silently render nothing.
-  const showSidebar = !hideSidebar && (showCostTracker || showAssetSection || showCharacterHub);
+  // Stages that portal their own controls into the sidebar slot: PropDesigner's
+  // "아이템 시트 전체 생성" button and the background stages' detected-background panel.
+  // IP→영상 never renders either (no storyboard-driven detection), so it is excluded.
+  const showStageControls =
+    projectType !== 'ip-to-video' &&
+    ['PropDesigner', 'BgSheetGenerator', 'WebnovelTrailerBgSheetGenerator'].includes(
+      currentStageConfig?.component ?? ''
+    );
+  const showSidebar = !hideSidebar && (showCostTracker || showAssetSection || showCharacterHub || showStageControls);
   // Lets the worker collapse the settings panel to give the center stage (e.g.
   // the video-gen clip grid) the full width. Resets are unnecessary — this is
   // a pure viewing preference, not tied to stage/project state. Defaults
   // collapsed so the center stage gets the extra width from the first render.
   const [isSettingsCollapsed, setIsSettingsCollapsed] = useState(true);
+  // Stages whose controls live in the sidebar must not start hidden behind the
+  // collapsed 32px rail — open it when the worker lands on one. They can still
+  // collapse it afterwards (this only fires when the stage changes).
+  useEffect(() => {
+    if (showStageControls) setIsSettingsCollapsed(false);
+  }, [showStageControls, currentStage]);
 
   const prevLabel = phrase(dictionary, "mithril_previous", language);
   const nextLabel = phrase(dictionary, "mithril_next", language);
@@ -458,7 +472,9 @@ function MithrilContent() {
                   )}
                   <div className={`flex flex-col gap-4 ${showCharacterHub ? 'border-t border-white/10 pt-4' : ''}`}>
                     {showCostTracker && <CostTrackerDashboard />}
-                    <div ref={setSidebarNode} />
+                    {/* Stage-specific actions/details (portal slot) sit BELOW the asset list on the
+                        hub stages (character/item/background), so the list stays on top. */}
+                    <div ref={setSidebarNode} className={showCharacterHub ? 'order-1' : undefined} />
                     {showAssetSection && <SidebarAssetSection />}
                   </div>
                 </div>

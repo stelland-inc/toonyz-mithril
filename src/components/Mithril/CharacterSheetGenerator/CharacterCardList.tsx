@@ -419,6 +419,7 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
         return (
           <div
             key={row.key}
+            id={isMode ? undefined : `charsheet-card-${character.id}`}
             className={`bg-gray-800 border rounded-lg p-3 flex flex-col md:flex-row gap-4 shadow-sm ${
               isMode ? "border-gray-700/60 md:ml-6" : "border-gray-700"
             }`}
