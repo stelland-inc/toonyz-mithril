@@ -3631,6 +3631,7 @@ export default function BgSheetGenerator() {
               generatedCount: bg.images?.filter((img) => img.imageBase64 || img.imageUrl).length ?? 0,
               totalCount: bg.images?.length || BACKGROUND_ANGLES.length,
               hasReference: hasGenerationAnchor(bg),
+              context: bg.images?.find((img) => img.csvContext)?.csvContext,
             }))}
             onGenerateSelected={(ids) => handleGenerateAll(ids)}
             onAddBackground={handleAddBackground}
@@ -4161,15 +4162,6 @@ export default function BgSheetGenerator() {
                             {t("bgsheet_prompt")}
                           </Button>
                         </div>
-
-                        {/* Storyboard Context (csvContext) - always visible when available */}
-                        {img.csvContext && (
-                          <div className="px-1 mt-1">
-                            <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed line-clamp-3" title={img.csvContext}>
-                              {img.csvContext}
-                            </p>
-                          </div>
-                        )}
                       </div>
                     );
                   })}

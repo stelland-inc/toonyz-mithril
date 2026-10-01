@@ -12,6 +12,8 @@ export interface BgDetectionEntry {
   totalCount: number;
   /** Whether a master reference exists — drives the Generate/Regenerate wording. */
   hasReference: boolean;
+  /** Storyboard context for this location. Shown once here instead of on every angle card. */
+  context?: string;
 }
 
 interface BgDetectionPanelProps {
@@ -45,6 +47,7 @@ export default function BgDetectionPanel({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [newIdInput, setNewIdInput] = useState("");
   const [isAddingId, setIsAddingId] = useState(false);
+  const [openContextId, setOpenContextId] = useState<string | null>(null);
 
   const toggleSelect = useCallback((id: string) => {
     setSelectedIds((prev) => {
@@ -173,6 +176,9 @@ export default function BgDetectionPanel({
                   generatedCount={b.generatedCount}
                   totalCount={b.totalCount}
                   isSelected={selectedIds.has(b.id)}
+                  context={b.context}
+                  isContextOpen={openContextId === b.id}
+                  onToggleContext={() => setOpenContextId((cur) => (cur === b.id ? null : b.id))}
                   onToggleSelect={() => toggleSelect(b.id)}
                   onRemove={() => handleRemove(b.id)}
                 />
@@ -236,6 +242,9 @@ function BgRow({
   generatedCount,
   totalCount,
   isSelected,
+  context,
+  isContextOpen,
+  onToggleContext,
   onToggleSelect,
   onRemove,
 }: {
@@ -243,11 +252,15 @@ function BgRow({
   generatedCount: number;
   totalCount: number;
   isSelected: boolean;
+  context?: string;
+  isContextOpen: boolean;
+  onToggleContext: () => void;
   onToggleSelect: () => void;
   onRemove: () => void;
 }) {
   const { t } = useLanguage();
   return (
+    <div>
     <div className="group flex items-center gap-2 rounded-full bg-[#DCE9F8] hover:bg-[#CFE0F5] pl-2 pr-1 py-1.5 transition-colors">
       <input
         type="checkbox"
@@ -255,8 +268,13 @@ function BgRow({
         onChange={onToggleSelect}
         className="shrink-0 w-4 h-4 accent-[#619CD1] cursor-pointer"
       />
-      <span className="flex-1 min-w-0 truncate text-center text-xs font-bold text-gray-900" title={name}>
+      <span
+        onClick={onToggleContext}
+        className="flex-1 min-w-0 truncate text-center text-xs font-bold text-gray-900 cursor-pointer"
+        title={name}
+      >
         {name}
+        {context ? <span className="ml-1 text-[#619CD1]">{isContextOpen ? "▴" : "▾"}</span> : null}
       </span>
       <span className="shrink-0 text-[10px] font-mono text-gray-600">
         {generatedCount}/{totalCount}
@@ -270,6 +288,14 @@ function BgRow({
           <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
         </svg>
       </button>
+    </div>
+    {isContextOpen && (
+      <div className="mt-1 mx-2 rounded-lg bg-gray-900/60 border border-gray-700 px-3 py-2 max-h-40 overflow-y-auto">
+        <p className="text-[11px] leading-relaxed text-gray-300 whitespace-pre-wrap">
+          {context || "-"}
+        </p>
+      </div>
+    )}
     </div>
   );
 }
