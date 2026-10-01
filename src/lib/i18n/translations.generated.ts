@@ -1434,6 +1434,8 @@ export const TRANSLATIONS = {
   trailer_regenerate_full_hint: { ko: "프롬프트로 영상 전체를 다시 생성", en: "Regenerate the whole video from the prompt" },
   trailer_generate_all_variants: { ko: "4개 베리에이션 모두 생성", en: "Generate all 4 variants" },
   trailer_all: { ko: "전체", en: "All" },
+  trailer_video_history: { ko: "이전 버전 보기", en: "View previous versions" },
+  trailer_video_history_version: { ko: "버전", en: "Version" },
   trailer_toast_import_csv_first: { ko: "CSV를 먼저 불러오세요", en: "Import a CSV first" },
   trailer_toast_import_csv_first_desc: { ko: "파일을 더 추가하기 전에 열 매핑을 설정하세요.", en: "Set up the column mapping before appending more files." },
   trailer_toast_no_clips: { ko: "클립을 찾지 못했습니다", en: "No clips found" },

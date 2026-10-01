@@ -2,6 +2,16 @@ export type { CsvColumnMapping, CsvFrame, CsvFrameStatus } from '../ImageToVideo
 import type { CsvColumnMapping, CsvFrame } from '../ImageToVideo/CsvVideoGenerator/types';
 import type { DirectionAnalysis } from '../services/firestore/types';
 
+/** One previously-current video that got replaced by a regeneration. The S3
+ *  file itself is never deleted (generate_video_filename always produces a
+ *  unique, timestamped name) — only the Firestore pointer used to move on
+ *  without a way back. This records what it used to point to. */
+export interface VideoHistoryEntry {
+  url: string;
+  s3FileName: string | null;
+  createdAt: number;
+}
+
 // ============================================================
 // Extended frame type for the 4-variant model
 // ============================================================
@@ -55,6 +65,11 @@ export interface WebnovelTrailerFrame extends CsvFrame {
   s3FileNameB?: string | null;
   s3FileNameC?: string | null;
   s3FileNameD?: string | null;
+  // Previous videos a regeneration replaced, most recent last.
+  videoHistoryA?: VideoHistoryEntry[];
+  videoHistoryB?: VideoHistoryEntry[];
+  videoHistoryC?: VideoHistoryEntry[];
+  videoHistoryD?: VideoHistoryEntry[];
   // Dialogue-audio embed fields (#801)
   dialogueAudioHashA?: string | null;
   dialogueAudioHashB?: string | null;

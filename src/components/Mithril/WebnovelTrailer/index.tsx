@@ -6,7 +6,7 @@ import Image from "next/image";
 import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus, ChevronDown, ChevronLeft, ChevronRight, Eye, Play, X, Combine } from "lucide-react";
+import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus, ChevronDown, ChevronLeft, ChevronRight, Eye, Play, X, Combine, History } from "lucide-react";
 import { getProviderConstraints, getDefaultProviderId, getProviderOptions, isValidProviderId } from "../VideoGenerator/providers";
 import { compressBase64Image } from "../ImageToVideo/ImageToScriptWriter/utils/imageCompression";
 import { ASPECT_RATIOS, isValidAspectRatio } from "../VideoGenerator/types";
@@ -44,7 +44,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { updateProject } from "../services/firestore/projects";
 import { GUIDED_STYLES, GUIDED_STYLE_ORDER, resolveStylePrompt, type GuidedStyleId } from "../Studio/styleConfig";
-import type { WebnovelTrailerFrame, WebnovelTrailerColumnMapping } from "./types";
+import type { WebnovelTrailerFrame, WebnovelTrailerColumnMapping, VideoHistoryEntry } from "./types";
 import { DEFAULT_WEBNOVEL_MAPPING } from "./types";
 import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
 import TranslationBadge from "../shared/TranslationBadge";
@@ -112,6 +112,9 @@ interface TrailerClipCardProps {
   onSelectVariant: (id: string, variant: 'A' | 'B' | 'C' | 'D') => void;
   onRemoveVariant: (id: string, variant: 'B' | 'C' | 'D') => void;
   onEdit: (frameId: string, variant: 'A' | 'B' | 'C' | 'D', videoUrl: string) => void;
+  /** Swaps the current video for a previously-replaced one from videoHistory{Variant},
+   *  pushing the current one into history in its place — a true swap, nothing lost. */
+  onRestoreVariant: (frameId: string, variant: 'A' | 'B' | 'C' | 'D', entry: VideoHistoryEntry) => void;
   /** #598: every destructive action inside the card confirms before it runs. */
   requestDelete: (action: () => void, options?: ConfirmDeleteOptions) => void;
   /** #598: the mockup labels each card with its scene number and hook type. */
@@ -259,6 +262,7 @@ export function TrailerClipCard({
   onSelectVariant,
   onRemoveVariant,
   onEdit,
+  onRestoreVariant,
   requestDelete,
   hookType,
   readTranslation,
@@ -295,6 +299,7 @@ export function TrailerClipCard({
 
   const selectedVideoUrl = getVariantVideoUrl(frame, selectedVariant);
   const selectedStatus = getVariantStatus(frame, selectedVariant);
+  const videoHistory = (frame[`videoHistory${selectedVariant}` as keyof WebnovelTrailerFrame] as VideoHistoryEntry[] | undefined) ?? [];
   // B/C/D fall back to A's shared reference image (see generateFrame) — they're
   // directing-attention style picks on the same image, not independent uploads.
   const canGenerate = !!((frame[`imageUrl${selectedVariant}` as keyof WebnovelTrailerFrame] as string | null) || frame.imageUrlA || frame.imageData) && !!promptValue.trim() && !isPromptTranslating;
@@ -669,6 +674,8 @@ export function TrailerClipCard({
 
             {/* Generate / Stop / Regenerate — lives with the prompt it acts on */}
             <div className="mt-2">
+            <div className="flex items-start gap-1.5">
+            <div className="flex-1 min-w-0">
               {isProcessing ? (
                 <Button
                   onClick={() => onCancel(frame.id, selectedVariant)}
@@ -721,6 +728,37 @@ export function TrailerClipCard({
                   {`${t("sora_clip_generate")} ${selectedVariant}`}
                 </Button>
               )}
+            </div>
+            {videoHistory.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    title={t("trailer_video_history")}
+                    className="h-auto shrink-0 p-2.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300"
+                  >
+                    <History className="w-4 h-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="w-60 bg-gray-800 border-gray-600 max-h-72 overflow-y-auto">
+                  {[...videoHistory].reverse().map((entry, i) => (
+                    <DropdownMenuItem
+                      key={entry.createdAt}
+                      onClick={() => onRestoreVariant(frame.id, selectedVariant, entry)}
+                      className="flex-col items-start gap-0.5 text-[11px] text-gray-200 focus:bg-gray-700 focus:text-gray-200"
+                    >
+                      <span className="font-bold">
+                        {t("trailer_video_history_version")} {videoHistory.length - i}
+                      </span>
+                      <span className="text-[9px] text-gray-500">
+                        {new Date(entry.createdAt).toLocaleString()}
+                      </span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            </div>
               <Button
                 onClick={() => onGenerateAllVariants(frame.id)}
                 disabled={!promptValue.trim() || isProcessing || !!isPromptTranslating}
@@ -876,6 +914,13 @@ export default function WebnovelTrailer() {
   const [dialogueLanguage, setDialogueLanguage] = useState<DialogueLanguage>('en');
   // Maps jobId → { frameId, variant } so handleClipUpdate can route per-variant jobs
   const variantJobMapRef          = useRef<Map<string, { frameId: string; variant: 'A' | 'B' | 'C' | 'D' }>>(new Map());
+  // regenerateFrame clears videoUrl{Variant}/s3FileName{Variant} to null in-memory
+  // (and framesRef mirrors that) before the new job even starts, so by the time
+  // handleClipUpdate's completion branch runs there is nothing left in the frame
+  // to diff the new video against for history purposes. Stash what regeneration
+  // is about to replace here, keyed by `${frameId}:${variant}`, so the completion
+  // handler can still record it.
+  const pendingRegenHistoryRef    = useRef<Map<string, VideoHistoryEntry>>(new Map());
   // Keep framesRef current on every render so handleClipUpdate can read the latest
   // frames synchronously without relying on setState updater side-effects.
   framesRef.current = frames;
@@ -1157,6 +1202,7 @@ export default function WebnovelTrailer() {
       const videoUrlKey = `videoUrl${variant}` as keyof WebnovelTrailerFrame;
       const s3FileNameKey = `s3FileName${variant}` as keyof WebnovelTrailerFrame;
       const jobIdKey = `jobId${variant}` as keyof WebnovelTrailerFrame;
+      const historyKey = `videoHistory${variant}` as keyof WebnovelTrailerFrame;
 
       const currentFrames = framesRef.current;
       const syncTarget = currentFrames.find((f) => f.id === frameId) ?? null;
@@ -1185,6 +1231,32 @@ export default function WebnovelTrailer() {
         }
       }
 
+      // A regeneration (not the first-ever generation for this variant) means
+      // the video this is about to replace had its own completed, different
+      // URL — record it so it isn't lost. The S3 file itself is never deleted
+      // (generate_video_filename always produces a unique, timestamped name);
+      // only the Firestore pointer used to move on with no way back.
+      // regenerateFrame nulls out videoUrl{Variant} in-memory before the job
+      // even starts, so `syncTarget` alone can't tell a regeneration from a
+      // first-ever generation here — pendingRegenHistoryRef (stashed by
+      // regenerateFrame) is checked first.
+      const pendingHistoryKey = `${frameId}:${variant}`;
+      const pendingEntry = pendingRegenHistoryRef.current.get(pendingHistoryKey) ?? null;
+      const previousVideoUrl = pendingEntry?.url ?? (syncTarget?.[videoUrlKey] as string | null) ?? null;
+      const isRegeneration =
+        update.status === 'completed' && update.videoUrl &&
+        previousVideoUrl && previousVideoUrl !== update.videoUrl;
+      const historyEntry: VideoHistoryEntry | null = isRegeneration
+        ? pendingEntry ?? {
+            url: previousVideoUrl!,
+            s3FileName: (syncTarget?.[s3FileNameKey] as string | null) ?? null,
+            createdAt: Date.now(),
+          }
+        : null;
+      if (update.status === 'completed') {
+        pendingRegenHistoryRef.current.delete(pendingHistoryKey);
+      }
+
       setFrames((prev) => {
         const targetIndex = prev.findIndex((f) => f.id === frameId);
         if (targetIndex === -1) return prev;
@@ -1200,6 +1272,9 @@ export default function WebnovelTrailer() {
                 : 'generating',
           [videoUrlKey]: update.videoUrl ?? (target[videoUrlKey] as string | null),
           [s3FileNameKey]: update.s3FileName ?? (target[s3FileNameKey] as string | null),
+          ...(historyEntry
+            ? { [historyKey]: [...((target[historyKey] as VideoHistoryEntry[] | undefined) ?? []), historyEntry] }
+            : {}),
         } as WebnovelTrailerFrame;
         return next;
       });
@@ -1210,6 +1285,9 @@ export default function WebnovelTrailer() {
           [`s3FileName${variant}`]: update.s3FileName ?? undefined,
           [`jobId${variant}`]: update.jobId,
           [`status${variant}`]: 'completed',
+          ...(historyEntry
+            ? { [`videoHistory${variant}`]: [...((syncTarget[historyKey] as VideoHistoryEntry[] | undefined) ?? []), historyEntry] }
+            : {}),
         } as Parameters<typeof updateWebnovelTrailerClipStatus>[2]).catch(console.error);
 
         // Auto-embed dialogue audio into the freshly generated clip video (#801).
@@ -1511,6 +1589,10 @@ export default function WebnovelTrailer() {
           s3FileNameB: clip.s3FileNameB ?? null,
           s3FileNameC: clip.s3FileNameC ?? null,
           s3FileNameD: clip.s3FileNameD ?? null,
+          videoHistoryA: clip.videoHistoryA ?? undefined,
+          videoHistoryB: clip.videoHistoryB ?? undefined,
+          videoHistoryC: clip.videoHistoryC ?? undefined,
+          videoHistoryD: clip.videoHistoryD ?? undefined,
           dialogueAudioHashA: clip.dialogueAudioHashA ?? null,
           dialogueAudioHashB: clip.dialogueAudioHashB ?? null,
           dialogueAudioHashC: clip.dialogueAudioHashC ?? null,
@@ -2732,6 +2814,19 @@ export default function WebnovelTrailer() {
       const videoUrlKey = `videoUrl${variant}` as keyof WebnovelTrailerFrame;
       const jobIdKey = `jobId${variant}` as keyof WebnovelTrailerFrame;
       const s3FileNameKey = `s3FileName${variant}` as keyof WebnovelTrailerFrame;
+
+      // Stash the video this regeneration is about to clear so the completion
+      // handler can still record it in history once the new one lands.
+      const existing = framesRef.current.find((f) => f.id === frameId);
+      const existingUrl = (existing?.[videoUrlKey] as string | null) ?? null;
+      if (existingUrl) {
+        pendingRegenHistoryRef.current.set(`${frameId}:${variant}`, {
+          url: existingUrl,
+          s3FileName: (existing?.[s3FileNameKey] as string | null) ?? null,
+          createdAt: Date.now(),
+        });
+      }
+
       setFrames((prev) =>
         prev.map((f) =>
           f.id === frameId
@@ -2742,6 +2837,49 @@ export default function WebnovelTrailer() {
       await generateFrame(frameId, variant);
     },
     [generateFrame]
+  );
+
+  // Swaps the current video for a chosen history entry — the current video is
+  // pushed into history in the entry's place, so this is a true swap, never a
+  // delete. Mirrors the completion handler's Firestore write shape.
+  const restoreVideoVersion = useCallback(
+    (frameId: string, variant: 'A' | 'B' | 'C' | 'D', entry: VideoHistoryEntry) => {
+      if (!currentProjectId) return;
+      const frame = framesRef.current.find((f) => f.id === frameId);
+      if (!frame) return;
+
+      const videoUrlKey = `videoUrl${variant}` as keyof WebnovelTrailerFrame;
+      const s3FileNameKey = `s3FileName${variant}` as keyof WebnovelTrailerFrame;
+      const historyKey = `videoHistory${variant}` as keyof WebnovelTrailerFrame;
+
+      const currentUrl = (frame[videoUrlKey] as string | null) ?? null;
+      const currentS3FileName = (frame[s3FileNameKey] as string | null) ?? null;
+      const existingHistory = (frame[historyKey] as VideoHistoryEntry[] | undefined) ?? [];
+      const historyWithoutEntry = existingHistory.filter((h) => h.createdAt !== entry.createdAt);
+      const newHistory = currentUrl
+        ? [...historyWithoutEntry, { url: currentUrl, s3FileName: currentS3FileName, createdAt: Date.now() }]
+        : historyWithoutEntry;
+
+      setFrames((prev) =>
+        prev.map((f) =>
+          f.id === frameId
+            ? ({
+                ...f,
+                [videoUrlKey]: entry.url,
+                [s3FileNameKey]: entry.s3FileName,
+                [historyKey]: newHistory,
+              } as WebnovelTrailerFrame)
+            : f
+        )
+      );
+
+      updateWebnovelTrailerClipStatus(currentProjectId, buildClipId(frame), {
+        [`videoRef${variant}`]: entry.url,
+        [`s3FileName${variant}`]: entry.s3FileName ?? undefined,
+        [`videoHistory${variant}`]: newHistory,
+      } as Parameters<typeof updateWebnovelTrailerClipStatus>[2]).catch(console.error);
+    },
+    [currentProjectId]
   );
 
   const handleGenerateAll = useCallback(async () => {
@@ -3970,6 +4108,7 @@ export default function WebnovelTrailer() {
                 onSelectVariant={selectVariant}
                 onRemoveVariant={removeVariant}
                 onEdit={(frameId, variant, videoUrl) => setInpaintModal({ frameId, variant, videoUrl })}
+                onRestoreVariant={restoreVideoVersion}
                 requestDelete={requestDelete}
                 readTranslation={readTranslation}
                 isPromptTranslating={translatingFrameIds.has(frame.id)}

@@ -93,6 +93,7 @@ function renderCard(props: Partial<ComponentProps<typeof TrailerClipCard>> = {})
         onSelectVariant={vi.fn()}
         onRemoveVariant={vi.fn()}
         onEdit={vi.fn()}
+        onRestoreVariant={vi.fn()}
         requestDelete={vi.fn()}
         readTranslation={makeReadTranslation(true)}
         {...props}

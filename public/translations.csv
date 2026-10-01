@@ -1431,6 +1431,8 @@ trailer_ready,준비됨,,Ready
 trailer_regenerate_full_hint,프롬프트로 영상 전체를 다시 생성,,Regenerate the whole video from the prompt
 trailer_generate_all_variants,4개 베리에이션 모두 생성,,Generate all 4 variants
 trailer_all,전체,,All
+trailer_video_history,이전 버전 보기,,View previous versions
+trailer_video_history_version,버전,,Version
 trailer_toast_import_csv_first,CSV를 먼저 불러오세요,,Import a CSV first
 trailer_toast_import_csv_first_desc,파일을 더 추가하기 전에 열 매핑을 설정하세요.,,Set up the column mapping before appending more files.
 trailer_toast_no_clips,클립을 찾지 못했습니다,,No clips found
