@@ -55,6 +55,15 @@ IMAGE_COST_TABLE: dict[tuple[str, str], float] = {
     ("storyboard_editor", "gemini"): 0.039,
     ("webtoon_panel", "gemini"): 0.039,
     ("webtoon_panel", "gemini_flash"): 0.039,
+    # CharacterSheetGenerator — a synchronous frontend route with no backend
+    # job_id (see character_labeling_judge.py), so these direct image calls
+    # were entirely invisible to Cost by Stage until this entry was added.
+    ("character_sheet_profile", "gemini"): 0.039,  # single 1:1 headshot
+    ("character_sheet_master", "gemini"): 0.134,  # 16:9 4-view sheet, same tier as "panel"
+    # generate_bg_sheet/generate-image calls ModelsLab z-image-turbo, not
+    # Gemini — same subscription-plan, no-per-call-cost model as the other
+    # z_image_turbo entries below. Recorded as $0 so the stage still shows up.
+    ("background", "z_image_turbo"): 0.0,
     # xAI Grok image
     ("panel", "grok"): 0.02,
     ("panel_colorizer", "grok"): 0.02,

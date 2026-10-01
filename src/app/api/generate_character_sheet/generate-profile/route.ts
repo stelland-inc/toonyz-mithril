@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
 import { validateCharacterSheetOutput } from '@/lib/ai/validators/characterSheet';
 import { AIOutputError } from '@/lib/ai/errors';
+import { recordImageCredit } from '@/lib/ai/recordCredit';
 
 interface GenerateProfileRequest {
   prompt: string;
@@ -125,6 +126,7 @@ export async function POST(request: NextRequest) {
             }
             throw err;
           }
+          await recordImageCredit({ jobType: "character_sheet_profile", providerId: "gemini" });
           return NextResponse.json({ imageBase64 });
         }
       }

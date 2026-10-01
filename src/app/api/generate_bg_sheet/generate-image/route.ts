@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { assertNoPersonAssoc } from "@/lib/ai/personExclusion";
 import { bgGenerateImageNegativeV1 } from '@/lib/ai/prompts/bg-sheet';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+import { recordImageCredit } from "@/lib/ai/recordCredit";
 
 const MODELSLAB_T2I_URL = "https://modelslab.com/api/v6/images/text2img";
 const MODEL_ID = "z-image-turbo";
@@ -169,6 +170,7 @@ export async function POST(request: NextRequest) {
     }
 
     const imageBase64 = await downloadAsBase64(imageUrl);
+    await recordImageCredit({ jobType: "background", providerId: "z_image_turbo" });
     return NextResponse.json({
       imageBase64,
       // Not a Gemini wrapper call, so there is no `meta` to carry a version --

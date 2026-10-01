@@ -4,6 +4,7 @@ import { validateCharacterSheetOutput } from '@/lib/ai/validators/characterSheet
 import { AIOutputError } from '@/lib/ai/errors';
 import { characterMasterSheetV1 } from "@/lib/ai/prompts/character-sheet";
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+import { recordImageCredit } from "@/lib/ai/recordCredit";
 
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
@@ -161,6 +162,7 @@ export async function POST(request: NextRequest) {
             }
             throw err;
           }
+          await recordImageCredit({ jobType: "character_sheet_master", providerId: "gemini" });
           return NextResponse.json({
             imageBase64,
             promptProvenance: buildPromptProvenance(characterMasterSheetV1, MODEL, STAGE),

@@ -1413,7 +1413,7 @@ export default function ImageGenerator() {
             prompt: frame.prompt,
             backgroundId: frame.backgroundId,
             refFrame: frame.refFrame,
-            imageRef: frame.imageUrl,
+            imageRef: frame.imageUrl ?? undefined,
             imageUpdatedAt: frame.imageUpdatedAt,
             status: "completed",
             remixPrompt: frame.remixPrompt,

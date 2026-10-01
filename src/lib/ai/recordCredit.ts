@@ -54,3 +54,46 @@ export async function recordTextCredit(params: RecordTextCreditParams): Promise<
     console.warn("[recordTextCredit] failed to record credit usage:", err);
   }
 }
+
+interface RecordImageCreditParams {
+  jobType: string;
+  providerId?: string; // default "gemini"
+  projectId?: string;
+  userId?: string; // if omitted, resolve current session
+}
+
+/**
+ * Same fire-and-forget contract as recordTextCredit, but for a direct
+ * (non-orchestrated) image generation call. These routes have no token
+ * usage to report, so the backend looks up a flat per-image cost by
+ * (jobType, providerId) instead of computing it from tokens.
+ */
+export async function recordImageCredit(params: RecordImageCreditParams): Promise<void> {
+  try {
+    let userId = params.userId;
+    if (!userId) {
+      const session = await getCurrentSession();
+      userId = session?.userId;
+    }
+    if (!userId) {
+      return;
+    }
+
+    await fetch(`${BACKEND_URL}/api/v1/credits/record`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Internal-Secret": INTERNAL_SECRET,
+        "X-User-Id": userId,
+      },
+      body: JSON.stringify({
+        job_type: params.jobType,
+        provider_id: params.providerId ?? "gemini",
+        project_id: params.projectId,
+        cost_kind: "image",
+      }),
+    });
+  } catch (err) {
+    console.warn("[recordImageCredit] failed to record credit usage:", err);
+  }
+}
