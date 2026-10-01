@@ -2363,6 +2363,7 @@ export_share_section_title,다른 플랫폼에 공유하기,,Share to other plat
 export_share_disclaimer,"X를 제외한 플랫폼은 영상 파일을 웹에서 바로 업로드하는 방법이 없어서, 링크를 복사해 각 앱에서 직접 붙여넣는 방식으로 동작해요.","","Except for X, these platforms don't support uploading a video file straight from the web — copy the link and paste it in each app yourself.",,,,,,
 timeline_export_failed_title,내보내기 실패,,Export failed,,,,,,
 timeline_export_failed_desc,영상을 내보내지 못했습니다.,,Couldn't export the video.,,,,,,
+timeline_export_warning_title,일부 클립 누락,,Some clips were skipped,,,,,,
 timeline_exporting,내보내는 중…,,Exporting…,,,,,,
 timeline_export,내보내기,,Export,,,,,,
 mithril_home_error_docx_parse,.docx 파일을 읽지 못했습니다. 다른 파일을 시도해주세요.,,Couldn't read the .docx file. Please try a different file.,,,,,,

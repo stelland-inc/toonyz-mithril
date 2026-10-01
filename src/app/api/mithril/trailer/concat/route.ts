@@ -42,6 +42,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     );
 
     let orderedClips: ClipInput[];
+    // Total clips the request actually asked for, so a URL-resolution miss
+    // (clip never finished rendering, or its video doc is missing) can be
+    // surfaced as a warning instead of silently shrinking the merged output
+    // with no indication anything was dropped.
+    const requestedClipCount = timeline && timeline.length > 0
+      ? timeline.length
+      : clipsByPart.reduce((sum, clips) => sum + clips.length, 0);
 
     if (timeline && timeline.length > 0) {
       // Honor the timeline editor's committed order/trim exactly, instead of
@@ -88,10 +95,18 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     const result = await concatClipsToSingleVideo(orderedClips, projectId);
 
+    const droppedCount = requestedClipCount - orderedClips.length;
+    if (droppedCount > 0) {
+      console.warn(
+        `[mithril/trailer/concat] ${droppedCount} of ${requestedClipCount} clip(s) had no resolved video URL and were skipped.`
+      );
+    }
+
     return NextResponse.json({
       mergedS3FileName: result.s3FileName,
       mergedVideoUrl: result.url,
       clipCount: orderedClips.length,
+      ...(droppedCount > 0 ? { warning: `${droppedCount} clip(s) were not finished and were skipped from the merge.` } : {}),
     });
   } catch (err) {
     Sentry.captureException(err);

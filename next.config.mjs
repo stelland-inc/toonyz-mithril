@@ -13,6 +13,14 @@ const nextConfig = {
         // which fails strict JSON parsing. Keep them external so Node just
         // requires them at runtime instead.
         serverComponentsExternalPackages: ['@ffprobe-installer/ffprobe'],
+        // The trailer concat route reads public/fonts/NotoSansKR-Variable.ttf
+        // from disk at runtime (ffmpeg drawtext needs a real file path, not a
+        // URL) via a dynamic path.join(process.cwd(), ...) call. Next's
+        // automatic output file tracing can miss that pattern, which would
+        // make caption burn-in fail only in production — force-include it.
+        outputFileTracingIncludes: {
+            '/api/mithril/trailer/concat': ['./public/fonts/**/*'],
+        },
     },
     webpack: (config) => {
         // This is to handle the PDF.js worker

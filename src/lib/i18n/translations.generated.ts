@@ -2356,6 +2356,7 @@ export const TRANSLATIONS = {
   export_share_disclaimer: { ko: "X를 제외한 플랫폼은 영상 파일을 웹에서 바로 업로드하는 방법이 없어서, 링크를 복사해 각 앱에서 직접 붙여넣는 방식으로 동작해요.", en: "Except for X, these platforms don't support uploading a video file straight from the web — copy the link and paste it in each app yourself." },
   timeline_export_failed_title: { ko: "내보내기 실패", en: "Export failed" },
   timeline_export_failed_desc: { ko: "영상을 내보내지 못했습니다.", en: "Couldn't export the video." },
+  timeline_export_warning_title: { ko: "일부 클립 누락", en: "Some clips were skipped" },
   timeline_exporting: { ko: "내보내는 중…", en: "Exporting…" },
   timeline_export: { ko: "내보내기", en: "Export" },
   mithril_home_error_docx_parse: { ko: ".docx 파일을 읽지 못했습니다. 다른 파일을 시도해주세요.", en: "Couldn't read the .docx file. Please try a different file." },

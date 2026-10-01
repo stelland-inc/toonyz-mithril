@@ -177,8 +177,29 @@ export default function WebnovelTrailerTimelineReview() {
           })),
         }),
       });
-      const data = await response.json();
+      // A platform timeout (maxDuration=300 on the concat route) or similar
+      // infra error returns an HTML/plain-text body instead of JSON, which
+      // used to surface as a cryptic "Unexpected token <" parse error.
+      const responseText = await response.text();
+      let data: { error?: string; warning?: string; mergedVideoUrl?: string };
+      try {
+        data = JSON.parse(responseText);
+      } catch {
+        throw new Error(
+          response.status === 504 || !responseText
+            ? "Export timed out — the video may be too long to merge in one request."
+            : responseText.slice(0, 200)
+        );
+      }
       if (!response.ok) throw new Error(data.error || "Failed to export video.");
+
+      if (data.warning) {
+        toast({
+          variant: "destructive",
+          title: t("timeline_export_warning_title"),
+          description: data.warning,
+        });
+      }
 
       await updateMetadata(currentProjectId, { finalVideoUrl: data.mergedVideoUrl });
       router.push(`/mithril/export?projectId=${currentProjectId}`);
