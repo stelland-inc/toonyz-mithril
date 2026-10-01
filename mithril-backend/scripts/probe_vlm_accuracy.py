@@ -81,9 +81,7 @@ from pathlib import Path
 from app.core.shot_intent import (  # noqa: E402
     FIELDS,
     expected_from_label,
-)
-from app.core.shot_intent import (
-    shot_distance as _shot_distance,
+    score_answer,
 )
 from app.core.shot_intent import (
     subsample as _subsample,
@@ -143,9 +141,8 @@ def _expected(pair: dict, field_name: str):
     against — and its override is what the video prompt was written from. Scoring against
     the enums would measure that override, not the VLM. See `build_shotspec_eval_set.py`.
 
-    A two-stage clip is scored on its OPENING framing. There is no single correct answer
-    for "ECU ... then pulls out to a CU", so the close is carried in the manifest for
-    attribution and never silently credited as a second right answer.
+    A two-stage clip returns its OPENING framing here; `score_answer` widens that to the
+    opening..closing span, the same rule the WP5 evaluator enforces (#893).
     """
     return expected_from_label(
         pair.get("prose_label") or {},
@@ -235,14 +232,16 @@ def measure_cell(
                 result.per_item[pair["job_id"]][name] = False
                 continue
 
-            agreed = predicted == expected
+            agreed, near = score_answer(
+                name, predicted, expected, pair.get("prose_label") or {}
+            )
             result.per_item[pair["job_id"]][name] = agreed
             if agreed:
                 score.agreed += 1
                 continue
 
             score.confusions.append(f"{expected}->{predicted}")
-            if name == "shot_type" and _shot_distance(str(predicted), str(expected)) == 1:
+            if near:
                 score.near_miss += 1
             disagreements.append({
                 "job_id": pair["job_id"],

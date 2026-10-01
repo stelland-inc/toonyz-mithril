@@ -2372,7 +2372,33 @@ export type QaGateId =
   | 'gate3_character_labeling_role'
   | 'gate4_story_adaptation_break'
   | 'gate7_prop_style_identity'
-  | 'gate10_webnovel_trailer_camera';
+  | 'gate10_webnovel_trailer_camera'
+  // GPU eval lane (#877). The gate id is the evaluator name — `gpu_eval_generation.py`
+  // writes `gate: evaluator_name` to eval_scores/judge_{evaluator}.
+  | 'intent'
+  | 'identity';
+
+/** The GPU `intent` evaluator's `details` shape — see `intent_verdict.py::to_dict()`. */
+export interface IntentJudgeDetails extends Record<string, unknown> {
+  scored_fields: number;
+  // `expected_closing` is set for a two-stage clip (#893): the answer was scored against
+  // the span `expected` → `expected_closing`, not the opening framing alone.
+  disagreements: Array<{
+    field: string;
+    expected: string | number | null;
+    expected_closing?: string | null;
+    predicted: string | number | null;
+    raw: string;
+  }>;
+  near_misses: Array<{
+    field: string;
+    expected: string | number | null;
+    expected_closing?: string | null;
+    predicted: string | number | null;
+  }>;
+  unparseable: Array<{ field: string; raw: string }>;
+  unlabelled_fields: string[];
+}
 
 /** Gate 4's `details` shape — see `story_adaptation_judge.py::combine()`. */
 export interface Gate4JudgeDetails extends Record<string, unknown> {
