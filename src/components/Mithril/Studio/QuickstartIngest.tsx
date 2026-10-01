@@ -330,7 +330,9 @@ function QuickstartIngestContent() {
     if (errorStep === "design") {
       design.reset();
       designStartedRef.current = false;
-      void design.selectStyleAndRun(resolvedStyleId);
+      void design.selectStyleAndRun(resolvedStyleId, {
+        skipAutoGenerate: mode === "character-setup",
+      });
       designStartedRef.current = true;
       return;
     }

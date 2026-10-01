@@ -416,7 +416,10 @@ function QuickstartChatBoxContent() {
   useEffect(() => {
     if (step !== "design" || designStartedRef.current || design.hydrating) return;
     designStartedRef.current = true;
-    void design.selectStyleAndRun(resolvedStyleId);
+    // character-setup: land on the sheet with empty image boxes (no auto-generation).
+    void design.selectStyleAndRun(resolvedStyleId, {
+      skipAutoGenerate: mode === "character-setup",
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, design.hydrating]);
 
@@ -531,7 +534,9 @@ function QuickstartChatBoxContent() {
     if (errorStep === "design") {
       design.reset();
       designStartedRef.current = false;
-      void design.selectStyleAndRun(resolvedStyleId);
+      void design.selectStyleAndRun(resolvedStyleId, {
+        skipAutoGenerate: mode === "character-setup",
+      });
       designStartedRef.current = true;
       return;
     }
