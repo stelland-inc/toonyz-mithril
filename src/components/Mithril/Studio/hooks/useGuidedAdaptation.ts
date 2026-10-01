@@ -67,6 +67,12 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
   // so it only reacts to our own run() (mirrors splittingRef in useGuidedIngest).
   const activeJobIdRef = useRef<string | null>(null);
   const runningRef = useRef(false);
+  // Jobs the user stopped. Any late update for them (e.g. the job finishing just
+  // before the cancel lands) is ignored so it can't overwrite the result or flip
+  // the generating flag back on after the UI already showed "stopped".
+  const cancelledJobIdsRef = useRef<Set<string>>(new Set());
+  // Set when stop is clicked before submitJob has returned a jobId.
+  const cancelRequestedRef = useRef(false);
 
   const adaptationMode: "animation" | "trailer" =
     projectType === "webnovel-trailer" || projectType === "webnovel-trailer-nsfw"
@@ -91,6 +97,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
   // with partIndex pinned to 0.
   const handleJobUpdate = useCallback(
     async (update: StoryAdaptationJobUpdate) => {
+      if (cancelledJobIdsRef.current.has(update.jobId)) return;
       if (update.status === "completed" && update.result) {
         // Same replay guard as the expert stage: this queue is drained on every mount and
         // the save is a setDoc without merge, so an unguarded apply restores the AI
@@ -193,6 +200,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
     const genreHint = settings?.genre?.trim() || undefined;
 
     setError(null);
+    cancelRequestedRef.current = false;
     runningRef.current = true;
     setPhase("running");
     setStoryAdaptationGenerating(true);
@@ -221,6 +229,17 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
       skipRag: false,
     });
 
+    // Stop was clicked while the submit was still in flight: the UI already shows
+    // "stopped", so cancel the freshly created job instead of tracking it.
+    if (cancelRequestedRef.current) {
+      cancelRequestedRef.current = false;
+      if (response.success && response.jobId) {
+        cancelledJobIdsRef.current.add(response.jobId);
+        await cancelJob(response.jobId);
+      }
+      return;
+    }
+
     if (!response.success) {
       runningRef.current = false;
       setStoryAdaptationGenerating(false, response.error || "Job submission failed.");
@@ -236,6 +255,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
     storySplitter.result,
     adaptationMode,
     submitJob,
+    cancelJob,
     setStoryAdaptationGenerating,
   ]);
 
@@ -243,14 +263,16 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
   // Cancels the in-flight backend job, then surfaces as the same "error" phase
   // the retry UI already handles — reset() + run() from there just resubmits.
   const cancel = useCallback(async () => {
+    if (!runningRef.current) return;
     const jobId = activeJobIdRef.current;
-    if (!jobId || !runningRef.current) return;
     runningRef.current = false;
     activeJobIdRef.current = null;
+    if (jobId) cancelledJobIdsRef.current.add(jobId);
+    else cancelRequestedRef.current = true;
     setStoryAdaptationGenerating(false);
     setError("Cancelled by user.");
     setPhase("error");
-    await cancelJob(jobId);
+    if (jobId) await cancelJob(jobId);
   }, [cancelJob, setStoryAdaptationGenerating]);
 
   // ── Inline clip edit ──────────────────────────────────────────────────────

@@ -821,6 +821,43 @@ async def _chain_story_adaptation_enrichment(job_id: str) -> None:
         )
 
 
+# Minimum gap between Firestore reads of `cancellation_requested` while a generation
+# call is in flight.
+_CANCEL_POLL_INTERVAL_SECONDS = 2.0
+
+
+async def _run_cancellable(coro, job_queue_service, job_id: str, poll_interval: float = _CANCEL_POLL_INTERVAL_SECONDS):
+    """Await `coro` while polling the job's cancellation flag every `poll_interval` seconds.
+
+    Returns `(cancelled, result)`. When the flag flips true the in-flight task is cancelled
+    (CancelledError suppressed) and `(True, None)` is returned. Exceptions raised by the
+    coroutine propagate unchanged; polling errors are logged and ignored.
+    """
+    task = asyncio.ensure_future(coro)
+    try:
+        while True:
+            done, _ = await asyncio.wait({task}, timeout=poll_interval)
+            if done:
+                return False, task.result()
+            try:
+                refreshed = await job_queue_service.get_job(job_id)
+            except Exception:
+                logger.warning(f"Cancellation poll failed for job {job_id}", exc_info=True)
+                continue
+            if refreshed and refreshed.cancellation_requested:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+                except Exception:
+                    logger.debug(f"Job {job_id} generation errored while cancelling", exc_info=True)
+                return True, None
+    finally:
+        if not task.done():
+            task.cancel()
+
+
 async def process_story_adaptation(
     job_id: str,
     custom_api_key: str | None = None,
@@ -1044,7 +1081,12 @@ async def process_story_adaptation(
             if gate_attempt > 1 and best_result is not None:
                 prompt = base_prompt + _build_gate_feedback(best_share, threshold)
 
-            result = await _generate_adaptation(prompt)
+            cancelled, result = await _run_cancellable(
+                _generate_adaptation(prompt), job_queue_service, job_id
+            )
+            if cancelled:
+                await job_queue_service.cancel_job(job_id)
+                return {"job_id": job_id, "status": "cancelled"}
             share = _reorder_visualize_share(result["adaptedScenes"])
 
             if share > best_share:

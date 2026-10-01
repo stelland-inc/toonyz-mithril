@@ -264,6 +264,9 @@ function QuickstartChatBoxContent() {
   // this" from a real failure in the shared error bubble below, since both
   // land in the same guided-hook `phase: "error"`.
   const [cancelledStep, setCancelledStep] = useState<Exclude<PipelineStep, "done"> | null>(null);
+  // True while a stop request is in flight — disables repeat clicks and swaps the
+  // in-bubble button label to "stopping…".
+  const [stopping, setStopping] = useState(false);
 
   // ── Settings popup fields ──────────────────────────────────────────────
   const [genre, setGenre] = useState<typeof GENRE_OPTIONS[number]["value"] | null>(null);
@@ -564,8 +567,10 @@ function QuickstartChatBoxContent() {
   // (see useStoryAdaptationOrchestrator.cancelJob); the send/stop button only
   // offers this while that step is the one actually running.
   const handleStopClick = () => {
+    if (stopping) return;
+    setStopping(true);
     setCancelledStep("adaptation");
-    void adaptation.cancel();
+    void adaptation.cancel().finally(() => setStopping(false));
   };
 
   // Feedback typed into the persistent input while awaiting approval — just
@@ -827,6 +832,17 @@ function QuickstartChatBoxContent() {
                           : undefined
                       }
                     />
+                    {canStop && (
+                      <button
+                        type="button"
+                        onClick={handleStopClick}
+                        disabled={stopping}
+                        className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-white/[0.18] bg-white/[0.06] px-3.5 py-1.5 text-[12px] font-semibold text-white/85 transition-colors hover:bg-white/[0.12] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Square size={11} fill="currentColor" stroke="none" className="flex-shrink-0" />
+                        {stopping ? t("mithril_quickstart_stopping" as TranslationKey) : t("bgsheet_stop")}
+                      </button>
+                    )}
                   </AssistantBubble>
                 )}
 

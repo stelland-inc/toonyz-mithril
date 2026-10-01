@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowLeft } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Square } from "lucide-react";
 import { ThinkingOrb } from "thinking-orbs";
 import { CostProvider } from "../CostContext";
 import { StageSidebarProvider } from "../StageSidebarContext";
@@ -135,6 +135,9 @@ function QuickstartIngestContent() {
   // a different tab, a cleared session, or a quota guard refusing to write it.
   // Surface that as a recoverable error instead of leaving the spinner running.
   const [missingStagedText, setMissingStagedText] = useState(false);
+  // Stop support is adaptation-only (the only step with a backend cancel).
+  const [cancelledAdaptation, setCancelledAdaptation] = useState(false);
+  const [stopping, setStopping] = useState(false);
 
   const ingestStartedRef = useRef(false);
   const adaptationStartedRef = useRef(false);
@@ -304,7 +307,15 @@ function QuickstartIngestContent() {
                 ? frames.error
                 : null;
 
+  const handleStopClick = () => {
+    if (stopping) return;
+    setStopping(true);
+    setCancelledAdaptation(true);
+    void adaptation.cancel().finally(() => setStopping(false));
+  };
+
   const handleRetry = () => {
+    setCancelledAdaptation(false);
     if (errorStep === "ingest") {
       // A failure this early (upload → glossary → ID conversion → split) is
       // usually the staged text itself, not a transient error — re-running
@@ -466,15 +477,28 @@ function QuickstartIngestContent() {
       <div className={`w-full flex flex-col items-center gap-5 text-center ${adaptationAwaitingNext ? "max-w-xl" : "max-w-md"}`}>
         {errorStep ? (
           <>
-            <div className="w-12 h-12 rounded-full bg-red-500/10 flex items-center justify-center">
-              <AlertTriangle className="text-red-400" size={22} />
-            </div>
-            <div>
-              <p className="text-[15px] font-semibold text-white mb-1">
-                {interpolate(t("mithril_quickstart_error_step_failed"), { step: t(STEP_ERROR_LABEL_KEYS[errorStep]) })}
-              </p>
-              <p className="text-[13px] text-white/50">{errorMessage || t("mithril_quickstart_error_unknown")}</p>
-            </div>
+            {errorStep === "adaptation" && cancelledAdaptation ? (
+              <>
+                <div className="w-12 h-12 rounded-full bg-white/[0.06] flex items-center justify-center">
+                  <Square className="text-white/60" size={18} fill="currentColor" stroke="none" />
+                </div>
+                <p className="text-[15px] font-semibold text-white mb-1">
+                  {interpolate(t("mithril_quickstart_stopped_step"), { step: t(STEP_ERROR_LABEL_KEYS[errorStep]) })}
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="w-12 h-12 rounded-full bg-red-500/10 flex items-center justify-center">
+                  <AlertTriangle className="text-red-400" size={22} />
+                </div>
+                <div>
+                  <p className="text-[15px] font-semibold text-white mb-1">
+                    {interpolate(t("mithril_quickstart_error_step_failed"), { step: t(STEP_ERROR_LABEL_KEYS[errorStep]) })}
+                  </p>
+                  <p className="text-[13px] text-white/50">{errorMessage || t("mithril_quickstart_error_unknown")}</p>
+                </div>
+              </>
+            )}
             <div className="flex items-center gap-3 mt-2">
               <button
                 onClick={handleRetry}
@@ -601,10 +625,23 @@ function QuickstartIngestContent() {
             )}
           </div>
         ) : step === "adaptation" ? (
+          <>
           <AgentThinking
             label={t(STEP_LABEL_KEYS.adaptation)}
             description={t("mithril_quickstart_footer_wait")}
           />
+          {adaptation.phase === "running" && (
+            <button
+              type="button"
+              onClick={handleStopClick}
+              disabled={stopping}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.18] bg-white/[0.06] px-4 py-2 text-[13px] font-semibold text-white/85 transition-colors hover:bg-white/[0.12] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Square size={11} fill="currentColor" stroke="none" className="flex-shrink-0" />
+              {stopping ? t("mithril_quickstart_stopping" as TranslationKey) : t("bgsheet_stop")}
+            </button>
+          )}
+          </>
         ) : (
           <>
             <PipelineProgress
