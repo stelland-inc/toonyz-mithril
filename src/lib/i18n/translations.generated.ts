@@ -1430,8 +1430,6 @@ export const TRANSLATIONS = {
   trailer_upload_image: { ko: "이미지 업로드", en: "Upload image" },
   trailer_cancel_generation: { ko: "생성 취소", en: "Cancel generation" },
   trailer_regenerate_video: { ko: "영상 재생성", en: "Regenerate video" },
-  trailer_btn_generate_video: { ko: "비디오 생성", en: "Generate video" },
-  trailer_btn_regenerate_video: { ko: "비디오 재생성", en: "Regenerate video" },
   trailer_generate_video: { ko: "영상 생성", en: "Generate video" },
   trailer_confirm_delete_image_prefix: { ko: "이미지 ", en: "Delete image " },
   trailer_confirm_delete_image_suffix: { ko: " 을(를) 삭제할까요?", en: "?" },

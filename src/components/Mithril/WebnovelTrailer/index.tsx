@@ -717,7 +717,7 @@ export function TrailerClipCard({
                         canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
                       }`}
                     >
-                      {t("trailer_btn_regenerate_video")}
+                      {t("imagegen_regenerate")}
                       <ChevronDown className="w-3 h-3" />
                     </Button>
                   </DropdownMenuTrigger>
@@ -750,7 +750,7 @@ export function TrailerClipCard({
                     canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
                   }`}
                 >
-                  {t("trailer_btn_generate_video")}
+                  {t("sora_clip_generate")}
                 </Button>
               )}
             </div>
