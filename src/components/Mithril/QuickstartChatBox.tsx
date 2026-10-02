@@ -902,7 +902,7 @@ function QuickstartChatBoxContent() {
                       }
                       void startIpProject();
                     }}
-                    className={`group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.08] transition-all duration-200 px-5 py-[30px] flex flex-col gap-3 ${
+                    className={`group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.08] transition-all duration-200 px-5 py-[45px] flex flex-col gap-3 ${
                       cardBackground ? "relative overflow-hidden" : ""
                     }`}
                   >

@@ -2524,6 +2524,7 @@ export const TRANSLATIONS = {
   ipv_delete: { ko: "삭제", en: "Delete" },
   ipv_delete_confirm: { ko: "이 영상 카드를 삭제할까요? 생성 기록도 함께 사라집니다.", en: "Delete this video card? Its generation history will be removed too." },
   ipv_confirm_refs: { ko: "참고 이미지 {count}장", en: "{count} reference images" },
+  sbv_background: { ko: "배경", en: "Background" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

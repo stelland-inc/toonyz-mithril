@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ImageOff, Loader2 } from "lucide-react";
+import { ChevronDown, ImageOff, Loader2, MapPin, User } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/shadcnUI/Dialog";
 import { loadStoryboardPart } from "../services/firestore/storyboard";
@@ -9,7 +9,7 @@ import { getImageGenFrames } from "../services/firestore";
 import type { AdaptedScene, ClipDocument, SceneDocument } from "../services/firestore/types";
 import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { ReadingContext, ReadingText } from "./components/ReadingText";
-import { shortDisplayName, formatDialogue } from "../shared/displayName";
+import { shortDisplayName, formatDialogue, humanizeIdTokens } from "../shared/displayName";
 
 /**
  * Read-only viewer for a part's storyboard — the production design built from the script:
@@ -31,6 +31,27 @@ const TABS: { id: TabId; labelKey: string }[] = [
 ];
 
 const HANGUL = /[가-힣]/;
+
+const fmtTime = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.max(0, Math.round(sec % 60))).padStart(2, "0")}`;
+
+/** "0:00-0:10" from the cut's length ("10초") and the running total at its end ("00:10"). */
+function timeRange(clip: ClipDocument): string | null {
+  const len = Number((clip.length ?? "").replace(/[^0-9.]/g, ""));
+  const end = /^(\d+):(\d{2})$/.exec(clip.accumulatedTime ?? "");
+  if (!end || !Number.isFinite(len) || len <= 0) return clip.length || null;
+  const endSec = Number(end[1]) * 60 + Number(end[2]);
+  return `${fmtTime(endSec - len)}–${fmtTime(endSec)}`;
+}
+
+/** Characters appearing in a cut, read from the character tokens in its image prompt. */
+function cutCharacters(clip: ClipDocument): string[] {
+  const names = new Set<string>();
+  for (const token of (clip.imagePrompt ?? "").match(/C_[A-Za-z0-9가-힣_]+/g) ?? []) {
+    const name = humanizeIdTokens(token);
+    if (name) names.add(name);
+  }
+  return [...names];
+}
 
 export function Field({ label, value }: { label: string; value?: string | null }) {
   const text = (value ?? "").trim();
@@ -135,6 +156,7 @@ function ClipCard({
   tr: (key: string) => string;
 }) {
   const [promptsOpen, setPromptsOpen] = useState(false);
+  const characters = cutCharacters(clip);
   const [tab, setTab] = useState<Exclude<TabId, "story">>("image");
   const dialogue = lang === "en" ? clip.dialogueEn || clip.dialogue : clip.dialogue || clip.dialogueEn;
   const narration = lang === "en" ? clip.narrationEn || clip.narration : clip.narration || clip.narrationEn;
@@ -161,8 +183,8 @@ function ClipCard({
         <span className="absolute left-2 top-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-semibold text-white">
           {number}
         </span>
-        {clip.length && (
-          <span className="absolute right-2 top-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] text-white/90">{clip.length}</span>
+        {timeRange(clip) && (
+          <span className="absolute right-2 top-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] tabular-nums text-white/90">{timeRange(clip)}</span>
         )}
       </div>
 
@@ -181,6 +203,23 @@ function ClipCard({
           <p className="text-xs text-gray-400">
             {HANGUL.test(narration) ? narration : <ReadingText text={narration} />}
           </p>
+        )}
+
+        {(characters.length > 0 || clip.backgroundId) && (
+          <div className="flex flex-wrap gap-1.5">
+            {characters.map((name) => (
+              <span key={name} className="inline-flex items-center gap-1 rounded-full border border-[#619CD1]/30 bg-[#619CD1]/10 px-2 py-0.5 text-[11px] text-[#8DB9E3]">
+                <User className="h-3 w-3" />
+                {name}
+              </span>
+            ))}
+            {clip.backgroundId && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] text-gray-300">
+                <MapPin className="h-3 w-3" />
+                {tr("sbv_background")} {clip.backgroundId}
+              </span>
+            )}
+          </div>
         )}
 
         <button

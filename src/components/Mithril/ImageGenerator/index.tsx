@@ -68,6 +68,7 @@ import { anglesWithMasterFallback, getBackgroundSlotNumber, parseBackgroundSlot,
 import { useGlossaryStaleness } from "../hooks/useGlossaryStaleness";
 import { GlossaryStaleBadge } from "../shared/GlossaryStaleBadge";
 import { shortDisplayName } from "../shared/displayName";
+import { StoryboardViewerPopup } from "../StoryAdaptation/StoryboardViewerPopup";
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -156,6 +157,7 @@ const { t } = useLanguage();
   const selectedPartIndexRef = useRef(selectedPartIndex);
   selectedPartIndexRef.current = selectedPartIndex;
   const [scriptPopupOpen, setScriptPopupOpen] = useState(false);
+  const [storyboardViewerOpen, setStoryboardViewerOpen] = useState(false);
   const scriptPartIndex = selectedPartIndex;
   const partScriptScenes = storyAdaptation.parts[scriptPartIndex]?.adaptedScenes ?? [];
   const hasPartScript = partScriptScenes.length > 0;
@@ -2343,6 +2345,15 @@ const { t } = useLanguage();
                 {t("imagegen_script_button")}
               </button>
               <button
+                type="button"
+                onClick={() => setStoryboardViewerOpen(true)}
+                title={t("sbv_open_hint")}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-medium transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                {t("sbv_open_button")}
+              </button>
+              <button
                 onClick={() => {
                   setFrames([]);
                   setStageResult(7, null);
@@ -2593,6 +2604,12 @@ const { t } = useLanguage();
           onClose={() => setSelectedImageUrl(null)}
         />
       )}
+      <StoryboardViewerPopup
+        open={storyboardViewerOpen}
+        onClose={() => setStoryboardViewerOpen(false)}
+        projectId={currentProjectId}
+        partIndex={scriptPartIndex}
+      />
       <StoryboardPopup
         open={scriptPopupOpen}
         readOnly
