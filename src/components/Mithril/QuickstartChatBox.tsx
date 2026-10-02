@@ -96,6 +96,15 @@ const HERO_CHAT_PROMPTS = [
   "Upload a web novel or enter your story idea. Mithril plans it and produces the video.",
 ];
 
+// Novel → Video project variants, same options as the new-project screen.
+const NOVEL_VARIANTS = [
+  { type: "text-to-video", label: "General", nsfw: false },
+  { type: "text-to-video-nsfw", label: "NSFW", nsfw: true },
+  { type: "text-to-video-anime-bg", label: "General (3D BG)", nsfw: false },
+  { type: "text-to-video-nsfw-anime-bg", label: "NSFW (3D BG)", nsfw: true },
+] as const;
+type NovelVariantType = (typeof NOVEL_VARIANTS)[number]["type"];
+
 const SOURCE_TYPE_OPTIONS = [
   {
     value: "novel",
@@ -114,6 +123,9 @@ const SOURCE_TYPE_OPTIONS = [
     labelKey: "mithril_home_side_webtoon",
     descriptionKey: "project_type_webtoon_to_video_desc",
     projectType: "webtoon-to-video",
+    // Image pages, not text: starts in the same place as expert mode (new-project page ->
+    // image pipeline) instead of the story adaptation agent.
+    expertHref: "/mithril/new-project?category=webtoon-to-video",
     icon: Shell,
     thumbnail: "/samples/thumbnails/webtoon-sample.jpg",
   },
@@ -122,6 +134,7 @@ const SOURCE_TYPE_OPTIONS = [
     labelKey: "mithril_home_side_manga",
     descriptionKey: "project_type_manga_to_video_desc",
     projectType: "manga-to-video",
+    expertHref: "/mithril/new-project?category=manga-to-video",
     icon: ImagePlay,
     thumbnail: "/samples/thumbnails/manga-sample.jpg",
   },
@@ -224,6 +237,8 @@ function QuickstartChatBoxContent() {
 
   const heroPlaceholder = useHeroChatPlaceholder();
   const [storyText, setStoryText] = useState("");
+  const [projectName, setProjectName] = useState("");
+  const [novelVariant, setNovelVariant] = useState<NovelVariantType>("text-to-video");
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
@@ -310,6 +325,9 @@ function QuickstartChatBoxContent() {
   // True once the settings popup was answered, so approving the (re-made) adaptation
   // goes straight to the landing-spot choice instead of asking the settings again.
   const settingsSavedRef = useRef(false);
+  // Blocks a second createProject while the first send is still in flight (or navigating) —
+  // state-based `submitting` lags a render behind rapid clicks / Enter presses.
+  const sendLockRef = useRef(false);
 
   const resolvedStyleId = currentProject?.styleId ?? GUIDED_STYLE_ORDER[0];
 
@@ -346,6 +364,12 @@ function QuickstartChatBoxContent() {
   // adaptation looks right): free text there just means "no, change this".
   async function handleSendClick() {
     const text = storyText.trim();
+
+    if (!locked && sourceType === "novel" && !projectName.trim()) {
+      setSubmitError(t("mithril_home_error_no_title"));
+      return;
+    }
+
     if (!text) {
       setSubmitError(t("mithril_home_error_no_text"));
       return;
@@ -367,6 +391,8 @@ function QuickstartChatBoxContent() {
     // `setLocked(true)` are touched, so none of the ingest/adaptation/etc.
     // useEffects below (all gated on those) ever fire for this path.
     if (sourceType === "ip") {
+      if (sendLockRef.current) return;
+      sendLockRef.current = true;
       setSubmitError(null);
       setSubmitting(true);
       try {
@@ -376,28 +402,36 @@ function QuickstartChatBoxContent() {
           ownerId: user.id,
           ipPrompt: text,
         });
+        // Stay "submitting" on success: the route change can take a while, and re-enabling the
+        // button here let repeated clicks create one project per click.
         router.push(`/mithril?project=${projectId}&stage=1`);
       } catch (err) {
         console.error("Failed to start IP video project:", err);
         setSubmitError(t("mithril_home_error_project_create"));
-      } finally {
+        sendLockRef.current = false;
         setSubmitting(false);
       }
       return;
     }
 
+    if (sendLockRef.current) return;
+    sendLockRef.current = true;
     setSubmitError(null);
     setSubmitting(true);
     try {
-      const projectType = SOURCE_TYPE_OPTIONS.find((opt) => opt.value === sourceType)!.projectType;
+      const projectType =
+        sourceType === "novel"
+          ? novelVariant
+          : SOURCE_TYPE_OPTIONS.find((opt) => opt.value === sourceType)!.projectType;
       const projectId = await createProject({
-        name: text.slice(0, 40) || "New project",
+        name: (sourceType === "novel" ? projectName.trim() : "") || text.slice(0, 40) || "New project",
         projectType,
         ownerId: user.id,
       });
       const project = await getProject(projectId, { id: user.id, role: user.role });
       if (!project) {
         setSubmitError(t("mithril_home_error_project_create"));
+        sendLockRef.current = false;
         return;
       }
       textRef.current = { text, fileName: uploadedFile?.name || "Story text" };
@@ -408,6 +442,7 @@ function QuickstartChatBoxContent() {
     } catch (err) {
       console.error("Failed to start quick project:", err);
       setSubmitError(t("mithril_home_error_project_create"));
+      sendLockRef.current = false;
     } finally {
       setSubmitting(false);
     }
@@ -703,7 +738,7 @@ function QuickstartChatBoxContent() {
     try {
       // Episode count is only offered (and only meaningful) for novel-to-video;
       // page-based sources and trailers stay single-piece.
-      const isEpisodic = currentProject?.projectType === "text-to-video";
+      const isEpisodic = Boolean(currentProject?.projectType?.startsWith("text-to-video"));
       const totalEpisodes = isEpisodic ? clampEpisodeCount(episodeCount) : 1;
       await savePipelineSettings(currentProjectId, {
         targetDuration,
@@ -809,6 +844,10 @@ function QuickstartChatBoxContent() {
                     key={opt.value}
                     type="button"
                     onClick={() => {
+                      if ("expertHref" in opt && opt.expertHref) {
+                        router.push(opt.expertHref);
+                        return;
+                      }
                       setSourceType(opt.value);
                       setSourcePickerOpen(false);
                     }}
@@ -850,7 +889,13 @@ function QuickstartChatBoxContent() {
             <button
               key={opt.value}
               type="button"
-              onClick={() => setSourceType(opt.value)}
+              onClick={() => {
+                if ("expertHref" in opt && opt.expertHref) {
+                  router.push(opt.expertHref);
+                  return;
+                }
+                setSourceType(opt.value);
+              }}
               disabled={submitting || locked}
               className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium border transition-colors duration-150 disabled:opacity-40 ${
                 sourceType === opt.value
@@ -864,17 +909,62 @@ function QuickstartChatBoxContent() {
         </div>
 
         {!locked ? (
+          <>
+            {sourceType === "novel" && (
+              <div className="px-[22px] pt-5 flex flex-col gap-4">
+                <div>
+                  <p className="text-[13px] text-white/60 mb-2">{t("mithril_home_select_variant")}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {NOVEL_VARIANTS.map((variant) => (
+                      <button
+                        key={variant.type}
+                        type="button"
+                        onClick={() => setNovelVariant(variant.type)}
+                        disabled={submitting}
+                        className={`px-4 py-2 rounded-full text-[13px] font-medium border transition-colors duration-150 disabled:opacity-40 flex items-center gap-2 ${
+                          novelVariant === variant.type
+                            ? "border-[#619CD1] bg-[#619CD1]/15 text-white"
+                            : "border-white/[0.14] text-white/70 hover:text-white hover:border-white/30"
+                        }`}
+                      >
+                        {variant.label}
+                        {variant.nsfw && (
+                          <span className="rounded px-1.5 py-0.5 text-[10px] font-bold bg-red-500/20 text-red-300">18+</span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <p className="text-[13px] text-white/60 mb-2">{t("mithril_home_project_name")}</p>
+                  <input
+                    type="text"
+                    value={projectName}
+                    onChange={(e) => setProjectName(e.target.value)}
+                    placeholder={t("mithril_home_project_name_placeholder")}
+                    disabled={submitting}
+                    maxLength={80}
+                    className="w-full rounded-lg bg-white/[0.04] border border-white/[0.14] px-3.5 py-2.5 text-[14px] text-white placeholder:text-[#8A8480] outline-none focus:border-[#619CD1]/60 disabled:opacity-40"
+                  />
+                </div>
+              </div>
+            )}
           <div className="px-[22px] h-[110px] flex items-center">
             <textarea
               value={storyText}
               onChange={(e) => setStoryText(e.target.value)}
-              placeholder={sourceType === "ip" ? t("mithril_home_ip_prompt_placeholder") : heroPlaceholder || " "}
+              placeholder={
+                sourceType === "ip"
+                  ? t("mithril_home_ip_prompt_placeholder")
+                  : heroPlaceholder || " "
+              }
               rows={3}
               disabled={submitting}
               className="w-full resize-none bg-transparent min-w-0 text-[16px] md:text-[17px] leading-[1.5] text-white placeholder:text-[#8A8480] outline-none focus:outline-none focus:ring-0 focus:shadow-none border-0"
               style={{ outline: "none", boxShadow: "none" }}
             />
           </div>
+          </>
         ) : (
           <div className="px-[22px] py-4 flex flex-col gap-3 max-h-[460px] overflow-y-auto">
             {/* Growing transcript of everything the worker has sent — initial
@@ -1345,7 +1435,7 @@ function QuickstartChatBoxContent() {
                   </div>
                 )}
 
-                {currentProject?.projectType === "text-to-video" && (
+                {currentProject?.projectType?.startsWith("text-to-video") && (
                   <div>
                     <p className="text-[12px] text-[#8A8480] mb-2">{t("mithril_home_quickstart_episode_label")}</p>
                     <input

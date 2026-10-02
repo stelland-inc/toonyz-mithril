@@ -182,7 +182,7 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
       | Array<{ id: string; name: string; description: string }>
       | undefined;
     let locationsSource: "glossary" | "empty" | "unavailable" | undefined;
-    if (projectType === "text-to-video") {
+    if (projectType.startsWith("text-to-video")) {
       const load = await loadDetectedLocations(projectId);
       if (load.status === "ok") {
         detectedLocations = load.locations;
