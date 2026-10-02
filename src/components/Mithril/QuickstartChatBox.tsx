@@ -389,7 +389,8 @@ function QuickstartChatBoxContent() {
         projectType: "ip-to-video",
         ownerId: user.id,
       });
-      router.push(`/mithril?project=${projectId}&stage=1`);
+      // Stage 2 = the video generator (prompt -> video). Characters (stage 1) stay one step back.
+      router.push(`/mithril?project=${projectId}&stage=2`);
     } catch (err) {
       console.error("Failed to start IP video project:", err);
       setSubmitError(t("mithril_home_error_project_create"));
