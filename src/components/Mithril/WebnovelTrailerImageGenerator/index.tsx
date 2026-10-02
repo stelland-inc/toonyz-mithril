@@ -44,6 +44,7 @@ import {
   deleteImageGenReplacementAsset,
 } from "../services/s3/images";
 import FrameCard from "./FrameCard";
+import BackgroundSlotSelect from "../shared/BackgroundSlotSelect";
 import ImageModal from "./ImageModal";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
@@ -1688,7 +1689,7 @@ export default function ImageGenerator() {
       key={frame.id}
       type="button"
       onClick={() => setDetailFrameId(frame.id)}
-      className="relative rounded-xl overflow-hidden border text-left transition-colors border-white/10 hover:border-white/25"
+      className="group relative rounded-xl overflow-hidden border text-left transition-colors border-white/10 hover:border-white/25"
     >
       <div className="aspect-video bg-black/30 flex items-center justify-center">
         {frame.isLoading ? (
@@ -1703,6 +1704,30 @@ export default function ImageGenerator() {
           <ImageIcon className="w-6 h-6 text-slate-700" strokeWidth={1.25} />
         )}
       </div>
+      {/* Empty tile: hover/keyboard-focus reveals a one-click generate. The
+          tile itself (anywhere else) still opens the detail editor. */}
+      {!frame.imageUrl && !frame.isLoading && (
+        <span
+          role="button"
+          tabIndex={0}
+          aria-disabled={isBatchRunning}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!isBatchRunning) generateFrame(frame.id);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              e.stopPropagation();
+              if (!isBatchRunning) generateFrame(frame.id);
+            }
+          }}
+          className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#619CD1] text-white text-xs font-medium shadow-lg opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity hover:bg-[#4A84BA] ${isBatchRunning ? "pointer-events-none !opacity-40" : ""}`}
+        >
+          <Wand2 className="w-3.5 h-3.5" />
+          {t("imagegen_hover_generate")}
+        </span>
+      )}
       <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-semibold text-slate-300 pointer-events-none">
         {t("imagegen_cut")} {cutNumber}
       </span>
@@ -1718,21 +1743,21 @@ export default function ImageGenerator() {
       <StageSidebarPortal>
       <div className="space-y-4">
         {/* Style Section */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50">
-          <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-2">
+        <div className="bg-white/[0.04] rounded-xl p-4 border border-white/[0.08]">
+          <label className="text-[10px] font-bold text-white/45 uppercase tracking-wider block mb-2">
             {t("imagegen_style_prompt")}
           </label>
           <textarea
             value={settings.stylePrompt}
             onChange={(e) => setSettings((prev) => ({ ...prev, stylePrompt: e.target.value }))}
             placeholder={t("imagegen_style_prompt_placeholder")}
-            className="w-full h-20 bg-slate-900/80 border border-slate-700 rounded-lg p-3 text-sm text-slate-200 focus:border-cyan-500 outline-none resize-none"
+            className="w-full h-20 bg-black/40 border border-white/[0.12] rounded-lg p-3 text-sm text-white/90 placeholder-white/35 focus:border-[#619CD1] focus:ring-1 focus:ring-[#619CD1] outline-none resize-none"
           />
         </div>
 
         {/* Aspect Ratio */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50">
-          <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-2">
+        <div className="bg-white/[0.04] rounded-xl p-4 border border-white/[0.08]">
+          <label className="text-[10px] font-bold text-white/45 uppercase tracking-wider block mb-2">
             {t("imagegen_aspect_ratio")}
           </label>
           <div className="grid grid-cols-3 gap-2">
@@ -1742,8 +1767,8 @@ export default function ImageGenerator() {
                 onClick={() => setSettings((prev) => ({ ...prev, aspectRatio: r.value as ImageGenAspectRatio }))}
                 className={`py-2 text-[10px] font-bold rounded-lg border transition-all ${
                   settings.aspectRatio === r.value
-                    ? "bg-yellow-500 text-slate-900 border-yellow-500"
-                    : "bg-slate-900 text-slate-400 border-slate-700 hover:border-slate-600"
+                    ? "bg-[#619CD1]/[0.12] text-[#8DB9E3] border-[#619CD1]/40"
+                    : "bg-white/[0.04] text-white/55 border-white/[0.08] hover:bg-white/[0.07] hover:border-white/[0.14]"
                 }`}
               >
                 {t(r.labelKey)}
@@ -1757,12 +1782,12 @@ export default function ImageGenerator() {
             longer force-generates the whole set on entry. */}
 
         {/* Character & Prop Assets */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-yellow-500/30">
+        <div className="bg-white/[0.04] rounded-xl p-4 border border-white/[0.08]">
           <div className="flex justify-between items-center mb-3">
-            <h3 className="text-[10px] font-black text-yellow-500 uppercase">
+            <h3 className="text-[10px] font-black text-white/55 uppercase tracking-wider">
               {t("imagegen_characters_props")} ({visibleCharacterAssets.length + localCharacterAssets.length})
             </h3>
-            <label className="cursor-pointer bg-yellow-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-yellow-400 transition-colors">
+            <label className="cursor-pointer bg-[#619CD1] text-white text-[9px] font-black px-3 py-1 rounded-full hover:bg-[#4A85BA] transition-colors">
               {t("imagegen_upload")}
               <input
                 type="file"
@@ -1774,7 +1799,7 @@ export default function ImageGenerator() {
             </label>
           </div>
           {visibleCharacterAssets.length === 0 && localCharacterAssets.length === 0 ? (
-            <p className="text-[10px] text-slate-500 italic text-center py-2">
+            <p className="text-[10px] text-white/45 italic text-center py-2">
               {t("imagegen_no_assets")}
             </p>
           ) : (
@@ -1796,8 +1821,8 @@ export default function ImageGenerator() {
                 return (
                   <div
                     key={char.id}
-                    className={`bg-slate-900 rounded-lg overflow-hidden border group relative ${
-                      replaced ? "border-green-500" : "border-slate-700"
+                    className={`bg-white/[0.04] rounded-lg overflow-hidden border group relative ${
+                      replaced ? "border-green-500" : "border-white/[0.08]"
                     }`}
                     title={char.name}
                   >
@@ -1809,8 +1834,8 @@ export default function ImageGenerator() {
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-slate-800">
-                          <span className="text-[10px] text-slate-500">{t("imagegen_no_img")}</span>
+                        <div className="w-full h-full flex items-center justify-center bg-white/[0.06]">
+                          <span className="text-[10px] text-white/45">{t("imagegen_no_img")}</span>
                         </div>
                       )}
                       {replaced ? (
@@ -1849,8 +1874,8 @@ export default function ImageGenerator() {
                         </div>
                       )}
                     </div>
-                    <div className={`px-1 py-0.5 bg-slate-900 border-t ${replaced ? "border-green-500" : "border-slate-700"}`}>
-                      <span className="text-[8px] text-yellow-200 font-bold truncate block">
+                    <div className={`px-1 py-0.5 bg-white/[0.04] border-t ${replaced ? "border-green-500" : "border-white/[0.08]"}`}>
+                      <span className="text-[8px] text-white/70 font-bold truncate block">
                         {char.name}
                       </span>
                     </div>
@@ -1866,7 +1891,7 @@ export default function ImageGenerator() {
                 return (
                   <div
                     key={asset.id}
-                    className="bg-slate-900 rounded-lg overflow-hidden border border-yellow-500/50 group relative"
+                    className="bg-white/[0.04] rounded-lg overflow-hidden border border-[#619CD1]/40 group relative"
                     title={asset.name}
                   >
                     <div className="aspect-square bg-black/40 relative">
@@ -1883,8 +1908,8 @@ export default function ImageGenerator() {
                         ×
                       </button>
                     </div>
-                    <div className="px-1 py-0.5 bg-slate-900 border-t border-yellow-500/50">
-                      <span className="text-[8px] text-yellow-200 font-bold truncate block">
+                    <div className="px-1 py-0.5 bg-white/[0.04] border-t border-[#619CD1]/40">
+                      <span className="text-[8px] text-white/70 font-bold truncate block">
                         {asset.name}
                       </span>
                     </div>
@@ -1896,12 +1921,12 @@ export default function ImageGenerator() {
         </div>
 
         {/* Background Assets */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30">
+        <div className="bg-white/[0.04] rounded-xl p-4 border border-white/[0.08]">
           <div className="flex justify-between items-center mb-3">
-            <h3 className="text-[10px] font-black text-cyan-400 uppercase">
+            <h3 className="text-[10px] font-black text-white/55 uppercase tracking-wider">
               {t("imagegen_backgrounds")} ({backgroundAssets.reduce((acc, bg) => acc + (bg.angles?.length || 0), 0) + localBackgroundAssets.length})
             </h3>
-            <label className="cursor-pointer bg-cyan-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-cyan-400 transition-colors">
+            <label className="cursor-pointer bg-[#619CD1] text-white text-[9px] font-black px-3 py-1 rounded-full hover:bg-[#4A85BA] transition-colors">
               {t("imagegen_upload")}
               <input
                 type="file"
@@ -1913,7 +1938,7 @@ export default function ImageGenerator() {
             </label>
           </div>
           {backgroundAssets.length === 0 && localBackgroundAssets.length === 0 ? (
-            <p className="text-[10px] text-slate-500 italic text-center py-2">
+            <p className="text-[10px] text-white/45 italic text-center py-2">
               {t("imagegen_no_backgrounds")}
             </p>
           ) : (
@@ -1946,8 +1971,8 @@ export default function ImageGenerator() {
                   return (
                     <div
                       key={`${bg.id}-${angleIndex}`}
-                      className={`bg-slate-900 rounded-lg overflow-hidden border group relative ${
-                        replaced ? "border-green-500" : "border-slate-700"
+                      className={`bg-white/[0.04] rounded-lg overflow-hidden border group relative ${
+                        replaced ? "border-green-500" : "border-white/[0.08]"
                       }`}
                       title={`${bg.name} - ${slotLabel}`}
                     >
@@ -1959,8 +1984,8 @@ export default function ImageGenerator() {
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <div className="w-full h-full flex items-center justify-center bg-slate-800">
-                            <span className="text-[8px] text-slate-500">{t("imagegen_no_img")}</span>
+                          <div className="w-full h-full flex items-center justify-center bg-white/[0.06]">
+                            <span className="text-[8px] text-white/45">{t("imagegen_no_img")}</span>
                           </div>
                         )}
                         {replaced ? (
@@ -1990,8 +2015,8 @@ export default function ImageGenerator() {
                           </div>
                         )}
                       </div>
-                      <div className={`px-1 py-0.5 bg-slate-900 border-t ${replaced ? "border-green-500" : "border-slate-700"}`}>
-                        <span className="text-[8px] text-cyan-200 font-bold truncate block">
+                      <div className={`px-1 py-0.5 bg-white/[0.04] border-t ${replaced ? "border-green-500" : "border-white/[0.08]"}`}>
+                        <span className="text-[8px] text-white/70 font-bold truncate block">
                           {slotLabel}
                         </span>
                       </div>
@@ -2008,7 +2033,7 @@ export default function ImageGenerator() {
                 return (
                   <div
                     key={asset.id}
-                    className="bg-slate-900 rounded-lg overflow-hidden border border-cyan-500/50 group relative"
+                    className="bg-white/[0.04] rounded-lg overflow-hidden border border-[#619CD1]/40 group relative"
                     title={asset.name}
                   >
                     <div className="aspect-video bg-black/40 relative">
@@ -2025,8 +2050,8 @@ export default function ImageGenerator() {
                         ×
                       </button>
                     </div>
-                    <div className="px-1 py-0.5 bg-slate-900 border-t border-cyan-500/50">
-                      <span className="text-[8px] text-cyan-200 font-bold truncate block">
+                    <div className="px-1 py-0.5 bg-white/[0.04] border-t border-[#619CD1]/40">
+                      <span className="text-[8px] text-white/70 font-bold truncate block">
                         {asset.id}
                       </span>
                     </div>
@@ -2043,7 +2068,7 @@ export default function ImageGenerator() {
         {/* Save Action */}
         <button
           onClick={handleSaveSettings}
-          className="w-full py-2 bg-green-700 text-white text-[10px] font-bold rounded-lg hover:bg-green-600 transition-colors"
+          className="w-full py-2 bg-[#619CD1] text-white text-[10px] font-bold rounded-lg hover:bg-[#4A85BA] transition-colors"
         >
           {t("imagegen_save_all")}
         </button>
@@ -2088,16 +2113,15 @@ export default function ImageGenerator() {
                 ))}
               </div>
               <div className="flex items-center gap-1.5 bg-white/5 p-1 rounded-lg border border-white/10">
-                <input
-                  type="text"
-                  placeholder={t("imagegen_bulk_bg_id_placeholder")}
+                <BackgroundSlotSelect
+                  backgrounds={backgroundAssets}
                   value={bulkBackgroundId}
-                  onChange={(e) => setBulkBackgroundId(e.target.value)}
-                  className="px-2.5 py-1.5 text-[13px] bg-slate-900/80 border border-slate-700 rounded-md w-28 outline-none text-slate-200 placeholder-slate-500 focus:border-[#619CD1] transition-colors"
+                  onChange={setBulkBackgroundId}
                 />
                 <button
                   onClick={handleApplyBulkBg}
-                  className="px-3 py-1.5 text-[13px] font-medium bg-[#619CD1] text-white rounded-md hover:bg-[#4A84BA] transition-colors"
+                  disabled={!bulkBackgroundId}
+                  className="px-3 py-1.5 text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed bg-[#619CD1] text-white rounded-md hover:bg-[#4A84BA] transition-colors"
                 >
                   {t("imagegen_apply_all")}
                 </button>

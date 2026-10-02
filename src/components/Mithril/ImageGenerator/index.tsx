@@ -61,6 +61,7 @@ import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
 import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { StyleWarningBadge } from "../shared/StyleWarningBadge";
+import BackgroundSlotSelect from "../shared/BackgroundSlotSelect";
 import { anglesWithMasterFallback, getBackgroundSlotNumber, parseBackgroundSlot, pickBackgroundReference, resolveBackgroundForFrame } from "../shared/backgroundResolution";
 import { useGlossaryStaleness } from "../hooks/useGlossaryStaleness";
 import { GlossaryStaleBadge } from "../shared/GlossaryStaleBadge";
@@ -2289,16 +2290,15 @@ const { t } = useLanguage();
                 </button>
               </div>
               <div className="flex items-center gap-3 bg-slate-800/80 p-1.5 rounded-xl border border-slate-700">
-                <input
-                  type="text"
-                  placeholder={t("imagegen_bulk_bg_id_placeholder")}
+                <BackgroundSlotSelect
+                  backgrounds={filteredBackgroundAssets}
                   value={bulkBackgroundId}
-                  onChange={(e) => setBulkBackgroundId(e.target.value)}
-                  className="p-1.5 text-[10px] bg-slate-900 border border-slate-700 rounded-lg w-24 outline-none text-slate-300 placeholder-slate-500"
+                  onChange={setBulkBackgroundId}
                 />
                 <button
                   onClick={handleApplyBulkBg}
-                  className="px-3 py-1.5 text-[10px] bg-purple-600 text-white rounded-lg font-black hover:bg-purple-500 transition-all"
+                  disabled={!bulkBackgroundId}
+                  className="px-3 py-1.5 text-[10px] disabled:opacity-40 disabled:cursor-not-allowed bg-purple-600 text-white rounded-lg font-black hover:bg-purple-500 transition-all"
                 >
                   {t("imagegen_apply_all")}
                 </button>
