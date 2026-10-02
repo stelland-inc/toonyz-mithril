@@ -5,6 +5,7 @@ import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { getProjectStylePrompt, pickStageStyle } from "../Studio/styleConfig";
 import { phrase } from "@/utils/phrases";
 import { recordPromptProvenance, getChapter, saveBgSheetSettings, updateBackgroundAngleImage, saveBackground, saveBackgroundWithId, updateBackgroundReferenceData, getBackgrounds, clearBgSheet, clearBackgroundAngles, deleteBackground } from "../services/firestore";
 import { uploadBackgroundImage, uploadBackgroundReferenceImage, deleteBackgroundReferenceImage, deleteBackgroundImage } from "../services/s3";
@@ -423,6 +424,8 @@ const QUICK_EDIT_CHIP_KEYS = [
   "bgsheet_chip_wider",
 ] as const;
 
+const DEFAULT_BG_STYLE_KEYWORD = "2020 Japanese Anime Style, Pastel Color";
+
 export default function BgSheetGenerator() {
   const {
     setStageResult,
@@ -437,7 +440,7 @@ export default function BgSheetGenerator() {
   } = useMithril();
   const { toast } = useToast();
   const { t } = useLanguage();
-  const { currentProjectId } = useProject();
+  const { currentProjectId, currentProject } = useProject();
   const { resolveMatchedLocationId } = useLocationRegistry();
   const { getGlossaryVersion } = useGlossaryStaleness(currentProjectId);
   const { isAnalyzing, error: analysisError, result: contextResult } = bgSheetGenerator;
@@ -458,8 +461,9 @@ export default function BgSheetGenerator() {
   const hasHydratedRef = useRef<boolean>(false);
 
   // Global settings
+  // Project style pack is only the initial value; a saved user value wins (see hydrate).
   const [styleKeyword, setStyleKeyword] = useState<string>(
-    "2020 Japanese Anime Style, Pastel Color"
+    () => pickStageStyle("", getProjectStylePrompt(currentProject), DEFAULT_BG_STYLE_KEYWORD)
   );
   const [backgroundBasePrompt, setBackgroundBasePrompt] = useState<string>(
     "2D anime background art, clean linework, soft cel shading with gradients, bright and vibrant colors, clean anime aesthetic."
@@ -791,7 +795,9 @@ export default function BgSheetGenerator() {
         hasHydratedRef.current = true;
 
         setBackgrounds(backgroundsWithImages);
-        setStyleKeyword(contextResult.styleKeyword);
+        setStyleKeyword(
+          pickStageStyle(contextResult.styleKeyword, getProjectStylePrompt(currentProject), DEFAULT_BG_STYLE_KEYWORD)
+        );
         setBackgroundBasePrompt(contextResult.backgroundBasePrompt);
         setIsSaved(true);
 

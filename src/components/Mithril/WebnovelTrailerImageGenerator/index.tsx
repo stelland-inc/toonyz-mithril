@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { v4 as uuidv4 } from "uuid";
-import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles, LayoutGrid, List as ListIcon, Kanban, ArrowLeft, X, Send, Download, Wand2, RefreshCw } from "lucide-react";
+import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles, LayoutGrid, List as ListIcon, Kanban, ArrowLeft, X, Send, Download, Wand2, RefreshCw, FileText } from "lucide-react";
 import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
 import { useMithril } from "../MithrilContext";
 import { StageSidebarPortal } from "../StageSidebarContext";
@@ -35,6 +35,7 @@ import {
 } from "../services/firestore/episodeContinuity";
 import { getScenes, getClips } from "../services/firestore/storyboard";
 import { useProject } from "@/contexts/ProjectContext";
+import { getProjectStylePrompt, pickStageStyle } from "../Studio/styleConfig";
 import {
   uploadImageGenFrameImage,
   uploadImageGenRemixImage,
@@ -45,6 +46,7 @@ import {
 } from "../services/s3/images";
 import FrameCard from "./FrameCard";
 import BackgroundSlotSelect from "../shared/BackgroundSlotSelect";
+import { StoryboardPopup } from "../StoryAdaptation/StoryboardPopup";
 import ImageModal from "./ImageModal";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
@@ -82,6 +84,8 @@ const BACKGROUND_ANGLES = [
   "Floor Close-up",
 ];
 
+const DEFAULT_IMAGEGEN_STYLE_PROMPT = "2D Anime, High Quality, Cinematic Lighting";
+
 export default function ImageGenerator() {
   const {
     currentStage,
@@ -91,8 +95,13 @@ export default function ImageGenerator() {
     customApiKey,
     isLoading: isContextLoading,
     propDesignerGenerator,
+    storyAdaptation,
   } = useMithril();
   const { currentProject } = useProject();
+  const [scriptPopupOpen, setScriptPopupOpen] = useState(false);
+  const scriptPartIndex = storyAdaptation.activePartIndex ?? 0;
+  const partScriptScenes = storyAdaptation.parts[scriptPartIndex]?.adaptedScenes ?? [];
+  const hasPartScript = partScriptScenes.length > 0;
   const { t } = useLanguage();
   const { toast } = useToast();
   const { trackImageGeneration } = useCostTracker();
@@ -100,7 +109,7 @@ export default function ImageGenerator() {
   // Local state
   const [frames, setFrames] = useState<ImageGenFrame[]>([]);
   const [settings, setSettings] = useState<ImageGenSettings>({
-    stylePrompt: "2D Anime, High Quality, Cinematic Lighting",
+    stylePrompt: pickStageStyle("", getProjectStylePrompt(currentProject), DEFAULT_IMAGEGEN_STYLE_PROMPT),
     aspectRatio: "16:9",
   });
   const [characterAssets, setCharacterAssets] = useState<CharacterAssetRef[]>([]);
@@ -408,7 +417,10 @@ export default function ImageGenerator() {
         // Load settings if they exist
         if (savedMeta) {
           setSettings({
-            stylePrompt: savedMeta.stylePrompt || "",
+            // Saved user value wins; empty / old default falls back to the project style pack.
+            stylePrompt: getProjectStylePrompt(currentProject)
+              ? pickStageStyle(savedMeta.stylePrompt, getProjectStylePrompt(currentProject), DEFAULT_IMAGEGEN_STYLE_PROMPT)
+              : savedMeta.stylePrompt || "",
             aspectRatio: savedMeta.aspectRatio || "16:9",
           });
           // Load local assets metadata (lazy loading - base64 loaded on-demand during generation)
@@ -426,6 +438,14 @@ export default function ImageGenerator() {
               });
             });
             setLocalAssets(Array.from(seen.values()));
+          }
+        } else {
+          const projectStyle = getProjectStylePrompt(currentProject);
+          if (projectStyle) {
+            setSettings((prev) => ({
+              ...prev,
+              stylePrompt: pickStageStyle(prev.stylePrompt, projectStyle, DEFAULT_IMAGEGEN_STYLE_PROMPT),
+            }));
           }
         }
 
@@ -2126,6 +2146,16 @@ export default function ImageGenerator() {
                   {t("imagegen_apply_all")}
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={() => setScriptPopupOpen(true)}
+                disabled={!hasPartScript}
+                title={hasPartScript ? t("imagegen_script_button") : t("imagegen_script_button_empty")}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] disabled:opacity-40 disabled:cursor-not-allowed border border-white/[0.12] text-white/90 text-xs font-medium transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                {t("imagegen_script_button")}
+              </button>
               {currentProjectId && thumbnailClips.length > 0 && (
                 <button
                   onClick={() => setIsThumbnailDialogOpen(true)}
@@ -2446,6 +2476,14 @@ export default function ImageGenerator() {
         </div>,
         document.body
       )}
+      <StoryboardPopup
+        open={scriptPopupOpen}
+        readOnly
+        scenes={partScriptScenes}
+        onClose={() => setScriptPopupOpen(false)}
+        projectName={currentProject?.name}
+        partNumber={scriptPartIndex + 1}
+      />
     </div>
   );
 }

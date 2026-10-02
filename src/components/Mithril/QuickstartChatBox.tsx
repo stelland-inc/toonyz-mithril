@@ -329,7 +329,12 @@ function QuickstartChatBoxContent() {
   // state-based `submitting` lags a render behind rapid clicks / Enter presses.
   const sendLockRef = useRef(false);
 
-  const resolvedStyleId = currentProject?.styleId ?? GUIDED_STYLE_ORDER[0];
+  // The pack chosen in the settings popup wins over the (possibly stale) context value.
+  const resolvedStyleId =
+    visualStyleId ??
+    (currentProject?.styleId && currentProject.styleId in GUIDED_STYLES
+      ? (currentProject.styleId as GuidedStyleId)
+      : GUIDED_STYLE_ORDER[0]);
 
   // Adaptation finished but the worker hasn't answered the approval question
   // yet — declared up top (ahead of every handler/effect that reads it) so
@@ -748,10 +753,11 @@ function QuickstartChatBoxContent() {
         ...(genre ? { genreHint: genre } : {}),
         ...(customInstruction.trim() ? { customInstruction: customInstruction.trim() } : {}),
       });
-      if (selectedStyleId) {
-        await updateProject(currentProjectId, { styleId: selectedStyleId });
-      } else if (visualStyleId) {
-        await updateProject(currentProjectId, { styleId: visualStyleId });
+      const chosenStyleId = selectedStyleId ?? visualStyleId;
+      if (chosenStyleId) {
+        await updateProject(currentProjectId, { styleId: chosenStyleId });
+        // updateProject doesn't touch ProjectContext; keep it in sync so guided design reads the pick.
+        if (currentProject) setCurrentProject({ ...currentProject, styleId: chosenStyleId });
       }
       settingsSavedRef.current = true;
       if (totalEpisodes > 1 && (storySplitter.result?.parts.length ?? 1) !== totalEpisodes) {

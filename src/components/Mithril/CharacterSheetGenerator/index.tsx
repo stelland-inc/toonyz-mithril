@@ -6,6 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useProject } from "@/contexts/ProjectContext";
 import type { Translate } from "@/lib/i18n";
+import { getProjectStylePrompt, pickStageStyle } from "../Studio/styleConfig";
 import {
   getChapter,
   updateCharacterImage,
@@ -101,6 +102,8 @@ function AnalyzingStatusText({ labels }: { labels: string[] }) {
     </span>
   );
 }
+
+const DEFAULT_STYLE_KEYWORD = "2020 Japanese Anime Style, Pastel Color";
 
 // JSON Export/Import types
 interface CharacterSheetExport {
@@ -226,8 +229,9 @@ export default function CharacterSheetGenerator() {
 
   // Global settings
   const [genre, setGenre] = useState<string>("fantasy");
+  // Project-level visual style pack is only the initial value; a saved user value wins (see hydrate).
   const [styleKeyword, setStyleKeyword] = useState<string>(
-    "2020 Japanese Anime Style, Pastel Color"
+    () => pickStageStyle("", getProjectStylePrompt(currentProject), DEFAULT_STYLE_KEYWORD)
   );
   const [characterBasePrompt, setCharacterBasePrompt] = useState<string>(
     "An anime-style full-body illustration, Masterpiece, Best quality, Ultra-detailed, High resolution, 8k, Sharp focus, Clean lines"
@@ -360,7 +364,9 @@ export default function CharacterSheetGenerator() {
     hasHydratedRef.current = true;
 
     setCharacters(charactersWithImages);
-    setStyleKeyword(contextResult.styleKeyword);
+    setStyleKeyword(
+      pickStageStyle(contextResult.styleKeyword, getProjectStylePrompt(currentProject), DEFAULT_STYLE_KEYWORD)
+    );
     setCharacterBasePrompt(contextResult.characterBasePrompt);
 
     // Load genre if available

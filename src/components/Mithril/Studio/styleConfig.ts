@@ -417,3 +417,40 @@ export function resolveStylePrompt(id: string): string {
   const preset = GUIDED_STYLES[id as GuidedStyleId];
   return preset ? preset.stylePrompt : GUIDED_STYLES['anime-2d'].stylePrompt;
 }
+
+/** Strip a leading "STYLE:" label — callers prepend their own "STYLE:"/"Style:". */
+export function normalizeStylePrompt(prompt: string | null | undefined): string {
+  return (prompt ?? '').trim().replace(/^style\s*:\s*/i, '').trim();
+}
+
+/**
+ * The visual-style prompt text chosen for a project, or '' when none was chosen.
+ * Order: project.styleId (when it is a GUIDED_STYLES key) -> guidedSettings.stylePrompt -> ''.
+ * Unlike resolveStylePrompt there is NO anime-2d fallback, so '' means "unselected".
+ */
+export function getProjectStylePrompt(
+  project:
+    | { styleId?: string | null; guidedSettings?: { stylePrompt?: string | null } | null }
+    | null
+    | undefined,
+): string {
+  const id = project?.styleId;
+  if (id && Object.prototype.hasOwnProperty.call(GUIDED_STYLES, id)) {
+    return normalizeStylePrompt(GUIDED_STYLES[id as GuidedStyleId].stylePrompt);
+  }
+  return normalizeStylePrompt(project?.guidedSettings?.stylePrompt);
+}
+
+/**
+ * Initial/fallback style text for an expert stage: a saved user value wins; when it is
+ * empty or still the stage's old hardcoded default, the project style pack (if any) is used.
+ */
+export function pickStageStyle(
+  saved: string | null | undefined,
+  projectStyle: string,
+  stageDefault: string,
+): string {
+  const s = (saved ?? '').trim();
+  if (s && s !== stageDefault.trim()) return saved as string;
+  return projectStyle || (s ? (saved as string) : stageDefault);
+}

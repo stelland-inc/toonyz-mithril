@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { v4 as uuidv4 } from "uuid";
-import { Loader2, Image as ImageIcon, Trash2, Sparkles, ArrowLeft, Download, RefreshCw, Wand2, Send } from "lucide-react";
+import { Loader2, Image as ImageIcon, Trash2, Sparkles, ArrowLeft, Download, RefreshCw, Wand2, Send, FileText } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
@@ -60,8 +60,10 @@ import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
 import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
+import { getProjectStylePrompt, pickStageStyle } from "../Studio/styleConfig";
 import { StyleWarningBadge } from "../shared/StyleWarningBadge";
 import BackgroundSlotSelect from "../shared/BackgroundSlotSelect";
+import { StoryboardPopup } from "../StoryAdaptation/StoryboardPopup";
 import { anglesWithMasterFallback, getBackgroundSlotNumber, parseBackgroundSlot, pickBackgroundReference, resolveBackgroundForFrame } from "../shared/backgroundResolution";
 import { useGlossaryStaleness } from "../hooks/useGlossaryStaleness";
 import { GlossaryStaleBadge } from "../shared/GlossaryStaleBadge";
@@ -102,6 +104,8 @@ function aspectRatioToFormat(ar: string): "landscape" | "portrait" | "square" {
   return "landscape";
 }
 
+const DEFAULT_IMAGEGEN_STYLE_PROMPT = "2D Anime, High Quality, Cinematic Lighting";
+
 export default function ImageGenerator() {
   const {
     currentStage,
@@ -111,6 +115,7 @@ export default function ImageGenerator() {
     customApiKey,
     isLoading: isContextLoading,
     propDesignerGenerator,
+    storyAdaptation,
     getScenesForPart,
     getGeneratedPartIndices,
     getStoryPartIndices,
@@ -129,7 +134,7 @@ const { t } = useLanguage();
   // Local state
   const [frames, setFrames] = useState<ImageGenFrame[]>([]);
   const [settings, setSettings] = useState<ImageGenSettings>({
-    stylePrompt: "2D Anime, High Quality, Cinematic Lighting",
+    stylePrompt: pickStageStyle("", getProjectStylePrompt(currentProject), DEFAULT_IMAGEGEN_STYLE_PROMPT),
     aspectRatio: "16:9",
     styleId: undefined,
   });
@@ -146,6 +151,10 @@ const { t } = useLanguage();
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedPartIndex, setSelectedPartIndex] = useState<number>(0);
+  const [scriptPopupOpen, setScriptPopupOpen] = useState(false);
+  const scriptPartIndex = selectedPartIndex;
+  const partScriptScenes = storyAdaptation.parts[scriptPartIndex]?.adaptedScenes ?? [];
+  const hasPartScript = partScriptScenes.length > 0;
 
   // Focused single-cut editor (image left, chat-style remix panel right)
   const [detailFrameId, setDetailFrameId] = useState<string | null>(null);
@@ -155,7 +164,8 @@ const { t } = useLanguage();
 
   // Derived: directing-style validation warnings (non-blocking, advisory only)
   const styleWarnings = useMemo(() => {
-    if (!settings.styleId) return [];
+    // project.styleId may hold a visual-style pack id, which the directing registry does not know.
+    if (!settings.styleId || !getStyleEntry(settings.styleId)) return [];
     const projectFormat = aspectRatioToFormat(settings.aspectRatio);
     return resolveStyle(settings.styleId, { projectFormat }).warnings;
   }, [settings.styleId, settings.aspectRatio]);
@@ -401,7 +411,10 @@ const { t } = useLanguage();
         // Load settings if they exist
         if (savedMeta) {
           setSettings({
-            stylePrompt: savedMeta.stylePrompt || "",
+            // Saved user value wins; empty / old default falls back to the project style pack.
+            stylePrompt: getProjectStylePrompt(currentProject)
+              ? pickStageStyle(savedMeta.stylePrompt, getProjectStylePrompt(currentProject), DEFAULT_IMAGEGEN_STYLE_PROMPT)
+              : savedMeta.stylePrompt || "",
             aspectRatio: savedMeta.aspectRatio || "16:9",
             styleId: savedMeta.styleId,
           });
@@ -420,6 +433,14 @@ const { t } = useLanguage();
               });
             });
             setLocalAssets(Array.from(seen.values()));
+          }
+        } else {
+          const projectStyle = getProjectStylePrompt(currentProject);
+          if (projectStyle) {
+            setSettings((prev) => ({
+              ...prev,
+              stylePrompt: pickStageStyle(prev.stylePrompt, projectStyle, DEFAULT_IMAGEGEN_STYLE_PROMPT),
+            }));
           }
         }
 
@@ -2304,6 +2325,16 @@ const { t } = useLanguage();
                 </button>
               </div>
               <button
+                type="button"
+                onClick={() => setScriptPopupOpen(true)}
+                disabled={!hasPartScript}
+                title={hasPartScript ? t("imagegen_script_button") : t("imagegen_script_button_empty")}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-700 text-slate-200 text-[10px] font-black transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                {t("imagegen_script_button")}
+              </button>
+              <button
                 onClick={() => {
                   setFrames([]);
                   setStageResult(7, null);
@@ -2554,6 +2585,14 @@ const { t } = useLanguage();
           onClose={() => setSelectedImageUrl(null)}
         />
       )}
+      <StoryboardPopup
+        open={scriptPopupOpen}
+        readOnly
+        scenes={partScriptScenes}
+        onClose={() => setScriptPopupOpen(false)}
+        projectName={currentProject?.name}
+        partNumber={scriptPartIndex + 1}
+      />
     </div>
   );
 }

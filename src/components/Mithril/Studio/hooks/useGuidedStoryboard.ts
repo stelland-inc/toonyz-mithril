@@ -8,7 +8,7 @@ import { savePartScene, savePartClip } from "../../services/firestore/storyboard
 import type { Scene, Continuity } from "../../StoryboardGenerator/types";
 import type { SaveClipInput } from "../../services/firestore/types";
 import { formatDurationSeconds, GUIDED_PART_INDEX } from "../guidedConfig";
-import { resolveStylePrompt, type GuidedStyleId } from "../styleConfig";
+import { getProjectStylePrompt, resolveStylePrompt, type GuidedStyleId } from "../styleConfig";
 import { isMockPipelineEnabled, mockDelay } from "../mockPipeline";
 
 function buildMockContinuity(focusCharacter: string, action: string): Continuity {
@@ -163,10 +163,11 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
     // prompt via the existing free-text imageGuide param. Prefer the persisted
     // resolved prompt; fall back to resolving the preset id (default anime-2d).
     const stylePrompt =
-      currentProject?.guidedSettings?.stylePrompt ??
-      resolveStylePrompt(
-        (currentProject?.guidedSettings?.styleId as GuidedStyleId) ?? "anime-2d",
-      );
+      getProjectStylePrompt(currentProject) ||
+      (currentProject?.guidedSettings?.stylePrompt ??
+        resolveStylePrompt(
+          (currentProject?.guidedSettings?.styleId as GuidedStyleId) ?? "anime-2d",
+        ));
 
     // Map the guided duration onto the storyboard targetTime ("MM:SS").
     const durationSeconds = currentProject?.guidedSettings?.durationSeconds;

@@ -21,7 +21,7 @@ import {
   uploadPropDesignSheetImage,
   uploadBackgroundImage,
 } from "../../services/s3";
-import { resolveStylePrompt, type GuidedStyleId } from "../styleConfig";
+import { getProjectStylePrompt, resolveStylePrompt, type GuidedStyleId } from "../styleConfig";
 import { recordPromptProvenance } from "../../services/firestore";
 import type { PromptProvenance } from "@/lib/ai/prompts/provenance";
 import { findPersonAssoc, stripPersonAssoc } from "@/lib/ai/personExclusion";
@@ -428,10 +428,11 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
     }
 
     const stylePrompt =
-      currentProject.guidedSettings?.stylePrompt ??
-      resolveStylePrompt(
-        (currentProject.guidedSettings?.styleId as GuidedStyleId) ?? "anime-2d",
-      );
+      getProjectStylePrompt(currentProject) ||
+      (currentProject.guidedSettings?.stylePrompt ??
+        resolveStylePrompt(
+          (currentProject.guidedSettings?.styleId as GuidedStyleId) ?? "anime-2d",
+        ));
     stylePromptRef.current = stylePrompt;
     const genre = currentProject.guidedSettings?.genre?.trim() ?? "";
     const scenes = storyboardGenerator.scenes;

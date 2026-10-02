@@ -3,6 +3,7 @@
 import React, { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { useMithril } from "../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { getProjectStylePrompt, pickStageStyle } from "../Studio/styleConfig";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useToast } from "@/hooks/use-toast";
 import { Prop, DetectedId, DetectionSession, getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt, getEasyModeCharacterPrompt, isIdentitySheetPrompt } from "./types";
@@ -248,6 +249,8 @@ async function resolvePropName(
   }
 }
 
+const DEFAULT_PROP_STYLE_KEYWORD = "anime 2d style";
+
 export default function PropDesigner() {
   const { t } = useLanguage();
   const { toast } = useToast();
@@ -299,7 +302,9 @@ export default function PropDesigner() {
   }, [sessions]);
   const [detectedIds, setDetectedIds] = useState<DetectedId[]>([]);
   const [genre, setGenre] = useState<string>("Modern");
-  const [styleKeyword, setStyleKeyword] = useState<string>("anime 2d style");
+  const [styleKeyword, setStyleKeyword] = useState<string>(
+    () => pickStageStyle("", getProjectStylePrompt(currentProject), DEFAULT_PROP_STYLE_KEYWORD)
+  );
   const [isEasyMode, setIsEasyMode] = useState(true);
   const [isAnalyzingCharacters, setIsAnalyzingCharacters] = useState(false);
   const [isAnalyzingObjects, setIsAnalyzingObjects] = useState(false);
@@ -674,7 +679,9 @@ export default function PropDesigner() {
         (result.sessions?.length ?? 0) > 0 || (result.props?.length ?? 0) > 0;
 
       setGenre(result.settings?.genre || "Modern");
-      setStyleKeyword(result.settings?.styleKeyword || "anime 2d style");
+      setStyleKeyword(
+        pickStageStyle(result.settings?.styleKeyword, getProjectStylePrompt(currentProject), DEFAULT_PROP_STYLE_KEYWORD)
+      );
       setDetectedIds(result.detectedIds || []);
       setManualIds(result.manualIds || []);
 

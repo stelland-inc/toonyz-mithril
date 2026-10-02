@@ -16,7 +16,7 @@ import type { IdConverterEntity } from "../../services/firestore/types";
 import { saveImageGenMeta } from "../../services/firestore/imageGen";
 import { uploadCharacterMasterSheetImage } from "../../services/s3";
 import type { GuidedSettings } from "../../services/firestore/types";
-import { resolveStylePrompt } from "../styleConfig";
+import { normalizeStylePrompt, resolveStylePrompt } from "../styleConfig";
 import { DEFAULT_GUIDED_ASPECT } from "../guidedConfig";
 import { isMockPipelineEnabled, mockDelay, MOCK_IMAGE_URL } from "../mockPipeline";
 
@@ -392,7 +392,7 @@ export function useGuidedDesign(): UseGuidedDesign {
         return;
       }
 
-      const stylePrompt = resolveStylePrompt(nextStyleId);
+      const stylePrompt = normalizeStylePrompt(resolveStylePrompt(nextStyleId));
       stylePromptRef.current = stylePrompt;
       const genre = currentProject.guidedSettings?.genre?.trim() || "";
 
