@@ -11,20 +11,22 @@ import type { PromptTemplate } from './types';
 
 export interface PropNameVars {
   description: string;
-  category: 'character' | 'object';
+  category: 'character' | 'object' | 'background';
+  /** Output language override; defaults to the language of the description. */
+  language?: 'ko' | 'en';
 }
 
 export const propNameV1: PromptTemplate<PropNameVars> = {
   id: 'prop-name-v1',
   version: '1.0.0',
   model: 'gemini-2.5-flash',
-  render: ({ description, category }) => `Give a short display name for this ${category === 'character' ? 'character' : 'item/prop'}, based on its description below.
+  render: ({ description, category, language }) => `Give a short display name for this ${category === 'character' ? 'character' : category === 'background' ? 'background location (a place/setting)' : 'item/prop'}, based on its description below.
 
 Rules:
 - Respond with ONLY the name. No quotes, no punctuation around it, no explanation.
 - 10 characters or fewer (count characters, not words — this includes Korean/Japanese/Chinese text, where 10 characters is enough for a short phrase).
-- Same language as the description below.
-- Prefer a proper-noun-style name over a generic label when the description implies one (e.g. a person's name, or an evocative item name), but a short descriptive label is fine if no name is implied.
+- ${language === 'ko' ? 'Write the name in Korean.' : language === 'en' ? 'Write the name in English.' : 'Same language as the description below.'}
+${category === 'background' ? '- Name the PLACE only (e.g. a rooftop at night, a school corridor, a riverside path). Ignore camera/shot wording, art style and lighting boilerplate in the description.\n' : ''}- Prefer a proper-noun-style name over a generic label when the description implies one (e.g. a person's name, or an evocative item name), but a short descriptive label is fine if no name is implied.
 
 Description:
 ${description}`,

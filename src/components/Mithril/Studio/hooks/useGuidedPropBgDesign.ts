@@ -26,6 +26,8 @@ import { recordPromptProvenance } from "../../services/firestore";
 import type { PromptProvenance } from "@/lib/ai/prompts/provenance";
 import { findPersonAssoc, stripPersonAssoc } from "@/lib/ai/personExclusion";
 import { isMockPipelineEnabled, mockDelay, MOCK_IMAGE_URL, MOCK_PROP_ITEMS } from "../mockPipeline";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { dedupeBgNames, resolveBgName } from "../bgNames";
 
 export type GuidedPropBgPhase =
   | "idle"
@@ -124,6 +126,7 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
     customApiKey,
     isLoading: projectLoading,
   } = useMithril();
+  const { language } = useLanguage();
   const { currentProject, currentProjectId } = useProject();
 
   // Style-aware negatives are stable per project run; recompute only on change.
@@ -556,10 +559,24 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
       }
     }
 
+    // Short, distinct display names: descriptions all open with the same style/shot wording, so
+    // the old first-clause name made every background look identical. Resolved in parallel with a
+    // timeout and a local fallback, so naming can never block or fail the run.
+    const bgDescriptions = Array.from(bgRegistry.values());
+    const resolvedBgNames = dedupeBgNames(
+      await Promise.all(
+        bgDescriptions.map((description, i) =>
+          isMockPipelineEnabled()
+            ? Promise.resolve(deriveBgName(description, i))
+            : resolveBgName(description, language === "en" ? "en" : "ko", customApiKey, deriveBgName(description, i)),
+        ),
+      ),
+    );
+
     let seededBgs: GuidedPropBgItem[] = [];
     let bgIndex = 0;
-    for (const description of bgRegistry.values()) {
-      const name = deriveBgName(description, bgIndex);
+    for (const description of bgDescriptions) {
+      const name = resolvedBgNames[bgIndex];
       const prompt = buildBgImagePrompt(stylePrompt, description);
       try {
         const bgId = await saveBackground(projectId, {
@@ -603,6 +620,7 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
     currentProject,
     storyboardGenerator.scenes,
     customApiKey,
+    language,
     generatePropItem,
     generateBgItem,
   ]);

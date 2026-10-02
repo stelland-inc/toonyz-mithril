@@ -9,7 +9,8 @@ const MAX_LENGTH = 10;
 
 interface GenerateNameRequest {
   description: string;
-  category: "character" | "object";
+  category: "character" | "object" | "background";
+  language?: "ko" | "en";
   customApiKey?: string;
 }
 
@@ -23,13 +24,13 @@ function hardTruncate(text: string): string {
 export async function POST(request: NextRequest) {
   try {
     const body: GenerateNameRequest = await request.json();
-    const { description, category, customApiKey } = body;
+    const { description, category, language, customApiKey } = body;
 
     if (!description || typeof description !== "string") {
       return NextResponse.json({ error: "description is required" }, { status: 400 });
     }
-    if (category !== "character" && category !== "object") {
-      return NextResponse.json({ error: "category must be 'character' or 'object'" }, { status: 400 });
+    if (category !== "character" && category !== "object" && category !== "background") {
+      return NextResponse.json({ error: "category must be 'character', 'object' or 'background'" }, { status: 400 });
     }
 
     const apiKey = customApiKey || process.env.GEMINI_API_KEY;
@@ -37,7 +38,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "GEMINI_API_KEY is not configured" }, { status: 500 });
     }
 
-    const prompt = propNameV1.render({ description, category });
+    const prompt = propNameV1.render({ description, category, language: language === "ko" || language === "en" ? language : undefined });
 
     const response = await callGeminiText({
       apiKey,
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest) {
     await recordTextCredit({
       model: MODEL,
       usageMetadata: response.usageMetadata,
-      jobType: "prop_generate_name",
+      jobType: category === "background" ? "bg_generate_name" : "prop_generate_name",
     });
 
     const text = response.text?.trim();
