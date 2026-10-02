@@ -416,6 +416,18 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
         // Modes need a base sheet. Characters never block: generating without a
         // profile creates the profile first.
         const blocked = isMode ? !baseSheet : false;
+        const handleGenerateClick = () =>
+          isMode
+            ? onGenerateMode(character.id, mode!.id)
+            : onGenerateMasterSheet(character.id, {
+                force: character.identitySheetSource === "series",
+                promptOverride: prompts[row.key],
+              });
+        const generateTitle = blocked
+          ? isMode
+            ? t("charsheet_generate_sheet_first")
+            : t("charsheet_generate_profile_first")
+          : undefined;
 
         return (
           <div
@@ -434,29 +446,15 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
                   <img src={src} alt={displayName} className="w-full h-full object-contain" />
                 ) : null}
 
-                {!isGenerating && (
+                {/* With an image on screen, regenerate sits next to the prompt (right column). */}
+                {!isGenerating && !src && (
                   <button
-                    onClick={() =>
-                      isMode
-                        ? onGenerateMode(character.id, mode!.id)
-                        : onGenerateMasterSheet(character.id, {
-                            force: character.identitySheetSource === "series",
-                            promptOverride: prompts[row.key],
-                          })
-                    }
+                    onClick={handleGenerateClick}
                     disabled={disabled || blocked}
-                    title={
-                      blocked
-                        ? isMode
-                          ? t("charsheet_generate_sheet_first")
-                          : t("charsheet_generate_profile_first")
-                        : undefined
-                    }
-                    className={`absolute px-8 py-2.5 rounded-full text-white text-sm font-bold transition-colors disabled:bg-gray-700 disabled:cursor-not-allowed ${
-                      src ? "bottom-3 bg-[#619CD1]/90 hover:bg-[#4A84BA]" : "bg-[#619CD1] hover:bg-[#4A84BA]"
-                    }`}
+                    title={generateTitle}
+                    className="absolute px-8 py-2.5 rounded-full text-white text-sm font-bold transition-colors disabled:bg-gray-700 disabled:cursor-not-allowed bg-[#619CD1] hover:bg-[#4A84BA]"
                   >
-                    {src ? t("charsheet_regenerate") : t("charsheet_generate_character")}
+                    {t("charsheet_generate_character")}
                   </button>
                 )}
 
@@ -615,6 +613,18 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
                   rows={6}
                   className="w-full p-2.5 bg-black/40 border border-gray-700 rounded text-xs font-mono text-gray-300 focus:ring-1 focus:ring-[#619CD1] outline-none resize-y"
                 />
+                {src && !isGenerating && (
+                  <div className="flex justify-end pt-1">
+                    <button
+                      onClick={handleGenerateClick}
+                      disabled={disabled || blocked}
+                      title={generateTitle}
+                      className="px-5 py-2 rounded-full text-white text-xs font-bold transition-colors disabled:bg-gray-700 disabled:cursor-not-allowed bg-[#619CD1] hover:bg-[#4A84BA]"
+                    >
+                      {t("charsheet_regenerate")}
+                    </button>
+                  </div>
+                )}
               </div>
 
               {blocked && (
