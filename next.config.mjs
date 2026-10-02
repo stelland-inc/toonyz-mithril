@@ -7,6 +7,28 @@ const nextConfig = {
     // Without it the server-side Sentry init never runs.
     experimental: {
         instrumentationHook: true,
+        // Barrel imports pull in whole packages in dev; Next rewrites these to per-module imports.
+        // (lucide-react and date-fns are already covered by Next's defaults.)
+        optimizePackageImports: [
+            'framer-motion',
+            '@radix-ui/react-accordion',
+            '@radix-ui/react-alert-dialog',
+            '@radix-ui/react-avatar',
+            '@radix-ui/react-checkbox',
+            '@radix-ui/react-collapsible',
+            '@radix-ui/react-dialog',
+            '@radix-ui/react-dropdown-menu',
+            '@radix-ui/react-hover-card',
+            '@radix-ui/react-menubar',
+            '@radix-ui/react-navigation-menu',
+            '@radix-ui/react-popover',
+            '@radix-ui/react-scroll-area',
+            '@radix-ui/react-select',
+            '@radix-ui/react-slider',
+            '@radix-ui/react-tabs',
+            '@radix-ui/react-toast',
+            '@radix-ui/react-tooltip',
+        ],
         // These installer packages do a dynamic require(path.join(__dirname, ...))
         // on their own directory. Webpack turns that into a context module that
         // tries to bundle every file in the dir — including their tsconfig.json,

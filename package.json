@@ -6,7 +6,7 @@
     "node": ">=21.0.0"
   },
   "scripts": {
-    "dev": "concurrently \"next dev\" \"npx firebase emulators:start --only firestore --import=./firebase-data --export-on-exit=./firebase-data\" \"node scripts/auto-export-emulator.js\"",
+    "dev": "concurrently \"next dev\" \"npx firebase emulators:start --only firestore --import=./firebase-data --export-on-exit=./firebase-data\" \"node scripts/auto-export-emulator.js\" \"node scripts/warmup-dev-routes.js\"",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
