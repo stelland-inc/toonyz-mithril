@@ -376,11 +376,18 @@ function MithrilContent() {
   // Stages whose controls live in the sidebar must not start hidden behind the
   // collapsed 32px rail — open it when the worker lands on one. They can still
   // collapse it afterwards (this only fires when the stage changes).
+  // Image and video generation work on a wide grid; their settings are one click away on the
+  // rail, so these stages start with the panel collapsed instead of forcing it open.
+  const isGenerationStage = /ImageGenerator$|^WebnovelTrailer$|VideoGenerator/.test(currentStageConfig?.component ?? '');
   useEffect(() => {
+    if (isGenerationStage) {
+      setIsSettingsCollapsed(true);
+      return;
+    }
     // The character/item/background hub keeps its asset list in this panel, so it
     // is always open when the worker enters those stages.
     if (showStageControls || showCharacterHub) setIsSettingsCollapsed(false);
-  }, [showStageControls, showCharacterHub, currentStage]);
+  }, [showStageControls, showCharacterHub, isGenerationStage, currentStage]);
 
   const prevLabel = phrase(dictionary, "mithril_previous", language);
   const nextLabel = phrase(dictionary, "mithril_next", language);

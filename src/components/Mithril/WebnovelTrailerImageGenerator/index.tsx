@@ -55,6 +55,8 @@ import { anglesWithMasterFallback, getBackgroundSlotNumber, parseBackgroundSlot,
 import { isMockPipelineEnabled, getMockImageUrl } from "../Studio/mockPipeline";
 import { shortDisplayName } from "../shared/displayName";
 import { StoryboardViewerPopup } from "../StoryAdaptation/StoryboardViewerPopup";
+import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
+import { humanizeIdTokens } from "../shared/displayName";
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -101,6 +103,8 @@ export default function ImageGenerator() {
   } = useMithril();
   const { currentProject } = useProject();
   const [scriptPopupOpen, setScriptPopupOpen] = useState(false);
+  // Scene one-liners come from the (often English) script; show a Korean reading on a Korean UI.
+  const synopsisReading = usePromptReadingTranslation(currentProjectId);
   const [storyboardViewerOpen, setStoryboardViewerOpen] = useState(false);
   const scriptPartIndex = storyAdaptation.activePartIndex ?? 0;
   const partScriptScenes = storyAdaptation.parts[scriptPartIndex]?.adaptedScenes ?? [];
@@ -2141,20 +2145,6 @@ export default function ImageGenerator() {
                   </button>
                 ))}
               </div>
-              <div className="flex items-center gap-1.5 bg-white/5 p-1 rounded-lg border border-white/10">
-                <BackgroundSlotSelect
-                  backgrounds={backgroundAssets}
-                  value={bulkBackgroundId}
-                  onChange={setBulkBackgroundId}
-                />
-                <button
-                  onClick={handleApplyBulkBg}
-                  disabled={!bulkBackgroundId}
-                  className="px-3 py-1.5 text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed bg-[#619CD1] text-white rounded-md hover:bg-[#4A84BA] transition-colors"
-                >
-                  {t("imagegen_apply_all")}
-                </button>
-              </div>
               <button
                 type="button"
                 onClick={() => setScriptPopupOpen(true)}
@@ -2420,7 +2410,12 @@ export default function ImageGenerator() {
                       <span className="text-[11px] text-slate-600 ml-auto">{scene.cuts.length}</span>
                     </div>
                     {scene.synopsis && (
-                      <p className="text-[11px] text-slate-500 line-clamp-2">{scene.synopsis}</p>
+                      <p
+                        ref={(el) => synopsisReading.registerNode(el, scene.synopsis, "video")}
+                        className="text-[11px] text-slate-500 line-clamp-2"
+                      >
+                        {humanizeIdTokens(synopsisReading.getDisplay(scene.synopsis, undefined).text)}
+                      </p>
                     )}
                   </div>
                   <div className="flex flex-col gap-3 p-3 overflow-y-auto no-scrollbar">
@@ -2442,7 +2437,12 @@ export default function ImageGenerator() {
                     <span className="text-[11px] text-slate-600 ml-auto">{scene.cuts.length}</span>
                   </div>
                   {scene.synopsis && (
-                    <p className="text-[11px] text-slate-500 truncate">{scene.synopsis}</p>
+                    <p
+                      ref={(el) => synopsisReading.registerNode(el, scene.synopsis, "video")}
+                      className="text-[11px] text-slate-500 truncate"
+                    >
+                      {humanizeIdTokens(synopsisReading.getDisplay(scene.synopsis, undefined).text)}
+                    </p>
                   )}
                 </div>
 
