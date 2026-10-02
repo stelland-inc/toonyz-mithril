@@ -19,15 +19,8 @@ export function RagProvenancePanel({ references, skipped, idPrefix = "" }: RagPr
 
   const hasReferences = !skipped && Array.isArray(references) && references.length > 0;
 
-  // Empty / skip state — single muted, non-expandable line.
-  if (!hasReferences) {
-    return (
-      <div className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-100 px-4 py-2.5 text-sm text-gray-500 dark:border-gray-800 dark:bg-gray-900/60 dark:text-gray-500">
-        <BookOpen className="h-4 w-4 shrink-0" />
-        <span>{t("story_adaptation_rag_skipped")}</span>
-      </div>
-    );
-  }
+  // Nothing to show when no reference was used (RAG skipped): no placeholder line.
+  if (!hasReferences) return null;
 
   const refs = references as RagReference[];
 
