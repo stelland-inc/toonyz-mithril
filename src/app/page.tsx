@@ -22,6 +22,7 @@ import { NoiseBackground } from '@/components/aceternity/noise-background'
 import { RainbowButton } from '@/components/magicui/rainbow-button'
 import CreatorPricingCards from '@/components/pricing/CreatorPricingCards'
 import SideNav from '@/components/Mithril/SideNav'
+import HomeShowcase from '@/components/Home/HomeShowcase'
 
 const instrumentSans = Instrument_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], style: ['normal', 'italic'] })
 const cinzel = instrumentSans
@@ -52,13 +53,6 @@ const COLS: number[][] = [
 const DURATIONS = [28, 22, 32, 25]
 const ITEM_H = 192
 
-// Marketing assets served from the public videos CloudFront distribution
-const VIDEOS_CDN = process.env.NEXT_PUBLIC_VIDEOS_CLOUDFRONT || 'd3uvbun1kv4j3g.cloudfront.net'
-const HOW_IT_WORKS_VIDEO = `https://${VIDEOS_CDN}/marketing/how-it-works/${encodeURIComponent('미스릴 가이드 영상.mp4')}`
-// Local static frame — the source video is ~120MB, so without this the demo
-// player sits blank for several seconds while it buffers before first paint.
-const HOW_IT_WORKS_POSTER = '/marketing/how-it-works-poster.jpg'
-
 function ScrollColumn({ indices, duration, reversed }: { indices: number[]; duration: number; reversed?: boolean }) {
   const totalH = indices.length * (ITEM_H + 8)
   return (
@@ -84,6 +78,7 @@ function ScrollColumn({ indices, duration, reversed }: { indices: number[]; dura
   )
 }
 
+
 // ── Fade-in on scroll ───────────────────────────────────────────────────────
 
 function FadeIn({ children, delay = 0, className = '' }: { children: React.ReactNode; delay?: number; className?: string }) {
@@ -103,79 +98,6 @@ function FadeIn({ children, delay = 0, className = '' }: { children: React.React
 }
 
 // ── Data ────────────────────────────────────────────────────────────────────
-
-const FEATURES = [
-  {
-    titleKey: 'mithril_home_feature1_title',
-    descKey: 'mithril_home_feature1_desc',
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="w-5 h-5">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" />
-      </svg>
-    ),
-    accent: '#619CD1',
-    glow: 'rgba(97,156,209,0.2)',
-    formatKeys: ['mithril_home_feature1_fmt1', 'mithril_home_feature1_fmt2', 'mithril_home_feature1_fmt3', 'mithril_home_feature1_fmt4'],
-    previewImages: [
-      '/samples/features/source-structuring/01.webp',
-      '/samples/features/source-structuring/02.webp',
-      '/samples/features/source-structuring/03.webp',
-      '/samples/features/source-structuring/04.webp',
-    ],
-  },
-  {
-    titleKey: 'mithril_home_feature2_title',
-    descKey: 'mithril_home_feature2_desc',
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="w-5 h-5">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
-      </svg>
-    ),
-    accent: '#7C3AED',
-    glow: 'rgba(124,58,237,0.2)',
-    formatKeys: ['mithril_home_feature2_fmt1', 'mithril_home_feature2_fmt2', 'mithril_home_feature2_fmt3', 'mithril_home_feature2_fmt4'],
-    previewImages: [
-      '/samples/features/scene-script/01.webp',
-      '/samples/features/scene-script/02.webp',
-      '/samples/features/scene-script/03.webp',
-    ],
-  },
-  {
-    titleKey: 'mithril_home_feature3_title',
-    descKey: 'mithril_home_feature3_desc',
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="w-5 h-5">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M3.375 19.5h17.25m-17.25 0a1.125 1.125 0 01-1.125-1.125M3.375 19.5h7.5c.621 0 1.125-.504 1.125-1.125m-9.75 0V5.625m0 12.75v-1.5c0-.621.504-1.125 1.125-1.125m18.375 2.625V5.625m0 12.75c0 .621-.504 1.125-1.125 1.125m1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125m0 3.75h-7.5A1.125 1.125 0 0112 18.375m9.75-12.75c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125m19.5 0v1.5c0 .621-.504 1.125-1.125 1.125M2.25 5.625v1.5c0 .621.504 1.125 1.125 1.125m0 0h17.25m-17.25 0h7.5c.621 0 1.125.504 1.125 1.125M3.375 8.25c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375z" />
-      </svg>
-    ),
-    accent: '#0EA5E9',
-    glow: 'rgba(14,165,233,0.2)',
-    formatKeys: ['mithril_home_feature3_fmt1', 'mithril_home_feature3_fmt2', 'mithril_home_feature3_fmt3', 'mithril_home_feature3_fmt4'],
-    previewImages: [
-      '/samples/features/draft-output/01.webp',
-      '/samples/features/draft-output/02.webp',
-      '/samples/features/draft-output/03.webp',
-      '/samples/features/draft-output/04.webp',
-      '/samples/features/draft-output/05.webp',
-      '/samples/features/draft-output/06.webp',
-      '/samples/features/draft-output/07.webp',
-    ],
-  },
-] as const
-
-const STEPS = [
-  { n: '01', titleKey: 'mithril_home_step1_title', descKey: 'mithril_home_step1_desc' },
-  { n: '02', titleKey: 'mithril_home_step2_title', descKey: 'mithril_home_step2_desc' },
-  { n: '03', titleKey: 'mithril_home_step3_title', descKey: 'mithril_home_step3_desc' },
-  { n: '04', titleKey: 'mithril_home_step4_title', descKey: 'mithril_home_step4_desc' },
-  { n: '05', titleKey: 'mithril_home_step5_title', descKey: 'mithril_home_step5_desc' },
-] as const
-
-const AUDIENCES = [
-  { labelKey: 'mithril_home_audience1_label', descKey: 'mithril_home_audience1_desc', icon: '✦' },
-  { labelKey: 'mithril_home_audience2_label', descKey: 'mithril_home_audience2_desc', icon: '✦' },
-  { labelKey: 'mithril_home_audience3_label', descKey: 'mithril_home_audience3_desc', icon: '✦' },
-] as const
 
 // Priced per finished delivery — the two B2B production formats
 const B2B_ITEMS = [
@@ -311,11 +233,6 @@ export default function HomePage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [isDragOver, setIsDragOver] = useState(false)
   const heroPlaceholder = useHeroChatPlaceholder()
-  // Active feature card whose preview slider is revealed (hover on desktop, tap on mobile)
-  const [activeFeature, setActiveFeature] = useState<number | null>(null)
-  const sliderRef = useRef<HTMLDivElement>(null)
-  const scrollSlider = (dir: number) =>
-    sliderRef.current?.scrollBy({ left: dir * 460, behavior: 'smooth' })
 
   // ── Quick-start: chat box → project creation ────────────────────────────
   const [storyText, setStoryText] = useState('')
@@ -1426,318 +1343,7 @@ export default function HomePage() {
         )}
       </AnimatePresence>
 
-      {/* ── Features ── */}
-      <section id="features" className="pt-12 pb-32 px-6 md:px-10">
-        <div className="max-w-6xl mx-auto">
-          <FadeIn className="mb-16 max-w-2xl">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_features_eyebrow')}</p>
-            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(20px, 2.4vw, 36px)', letterSpacing: '-0.03em' }}>
-              {t('mithril_home_features_heading_1')} <span>{t('mithril_home_features_heading_2')}</span>
-            </h2>
-          </FadeIn>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {FEATURES.map((f, i) => {
-              const isActive = activeFeature === i
-              return (
-              <FadeIn key={f.titleKey} delay={i * 0.1}>
-                <button
-                  type="button"
-                  aria-expanded={isActive}
-                  onMouseEnter={() => setActiveFeature(i)}
-                  onMouseLeave={() => setActiveFeature((prev) => (prev === i ? null : prev))}
-                  onClick={() => setActiveFeature((prev) => (prev === i ? null : i))}
-                  onFocus={() => setActiveFeature(i)}
-                  className={`group relative w-full text-left rounded-2xl border h-full overflow-hidden transition-all duration-300 cursor-pointer flex flex-col ${
-                    isActive ? '' : 'border-white/[0.07] hover:border-white/[0.13]'
-                  }`}
-                  style={{
-                    background: '#0F0E0E',
-                    borderColor: isActive ? `${f.accent}66` : undefined,
-                    boxShadow: isActive ? `0 0 0 1px ${f.accent}40, 0 20px 60px -30px ${f.accent}` : undefined,
-                  }}
-                >
-                  {/* Cover image — same full-bleed-photo-with-gradient treatment as the
-                      hero's trailer/series quick-pick cards, so this section reads as an
-                      extension of the hero instead of a flatter, icon-driven section. */}
-                  <div className="relative h-[172px] flex-shrink-0 overflow-hidden">
-                    <Image
-                      src={f.previewImages[0]}
-                      alt=""
-                      fill
-                      sizes="(max-width: 768px) 100vw, 33vw"
-                      className="object-cover transition-transform duration-500 group-hover:scale-105"
-                    />
-                    <span className="absolute inset-0 bg-gradient-to-t from-[#0F0E0E] via-[#0F0E0E]/15 to-transparent" />
-                  </div>
-
-                  {/* Hover glow */}
-                  <div
-                    className={`absolute -top-16 -right-16 w-48 h-48 rounded-full transition-opacity duration-500 pointer-events-none ${
-                      isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-                    }`}
-                    style={{ background: `radial-gradient(circle, ${f.glow} 0%, transparent 70%)` }}
-                  />
-
-                  <div className="relative z-10 p-7 pt-5 flex-1 flex flex-col">
-                    {/* Icon */}
-                    <div
-                      className="w-9 h-9 rounded-xl flex items-center justify-center mb-5"
-                      style={{ background: `${f.accent}18`, color: f.accent }}
-                    >
-                      {f.icon}
-                    </div>
-
-                    <h3 className="text-[17px] font-semibold text-white mb-3 leading-snug">{t(f.titleKey)}</h3>
-                    <p className={`${dmSans.className} text-[16px] text-[#7E7B78] leading-[1.3] mb-6`}>{t(f.descKey)}</p>
-
-                    {/* Format pills */}
-                    <div className="flex flex-wrap gap-1.5 mt-auto">
-                      {f.formatKeys.map((tagKey) => (
-                        <span
-                          key={tagKey}
-                          className="text-[10px] tracking-[0.15em] uppercase px-2.5 py-1 rounded-full font-medium"
-                          style={{ background: `${f.accent}12`, color: f.accent }}
-                        >
-                          {t(tagKey)}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </button>
-              </FadeIn>
-              )
-            })}
-          </div>
-
-          {/* Preview projection strip — hidden until a card is hovered (desktop) or tapped (mobile) */}
-          <AnimatePresence initial={false} mode="wait">
-            {activeFeature !== null && FEATURES[activeFeature].previewImages.length > 0 && (() => {
-              const af = FEATURES[activeFeature]
-              return (
-              <motion.div
-                key={activeFeature}
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-                className="overflow-hidden"
-                onMouseEnter={() => setActiveFeature(activeFeature)}
-                onMouseLeave={() => setActiveFeature(null)}
-              >
-                <div className="relative pt-5">
-                  {/* Caret pointing up to the active card (desktop 3-col only) */}
-                  <div
-                    className="hidden md:block absolute -top-0.5 w-3 h-3 rotate-45 border-l border-t transition-[left] duration-500 ease-out"
-                    style={{
-                      left: `calc(${((activeFeature + 0.5) / FEATURES.length) * 100}% - 6px)`,
-                      background: '#0C0B0B',
-                      borderColor: `${af.accent}66`,
-                    }}
-                  />
-
-                  <motion.div
-                    initial={{ y: -8 }}
-                    animate={{ y: 0 }}
-                    transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-                    className="relative rounded-2xl border overflow-hidden"
-                    style={{
-                      borderColor: `${af.accent}33`,
-                      background:
-                        `radial-gradient(120% 140% at 50% -20%, ${af.glow} 0%, transparent 55%), #0C0B0B`,
-                      boxShadow: `inset 0 1px 0 0 ${af.accent}1f`,
-                    }}
-                  >
-                    {/* Header */}
-                    <div className="flex items-center justify-between px-5 pt-4 pb-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="relative flex h-1.5 w-1.5 flex-shrink-0">
-                          <span className="absolute inline-flex h-full w-full rounded-full opacity-60 animate-ping" style={{ background: af.accent }} />
-                          <span className="relative inline-flex h-1.5 w-1.5 rounded-full" style={{ background: af.accent }} />
-                        </span>
-                        <span className="text-[10px] tracking-[0.28em] uppercase font-medium truncate" style={{ color: af.accent }}>
-                          {interpolate(t('mithril_home_preview_label'), { name: t(af.titleKey) })}
-                        </span>
-                      </div>
-                      {/* Scroll controls (desktop) */}
-                      <div className="hidden sm:flex items-center gap-1.5">
-                        {[-1, 1].map((dir) => (
-                          <button
-                            key={dir}
-                            type="button"
-                            aria-label={dir < 0 ? 'Scroll left' : 'Scroll right'}
-                            onClick={() => scrollSlider(dir)}
-                            className="w-7 h-7 rounded-full flex items-center justify-center border border-white/10 text-white/60 hover:text-white hover:border-white/25 transition-colors"
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={`w-3.5 h-3.5 ${dir < 0 ? '' : 'rotate-180'}`}>
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-                            </svg>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Film strip */}
-                    <div className="relative">
-                      {/* Edge fades — also signal horizontal scroll */}
-                      <div className="pointer-events-none absolute inset-y-0 left-0 w-12 z-10" style={{ background: 'linear-gradient(90deg, #0C0B0B, transparent)' }} />
-                      <div className="pointer-events-none absolute inset-y-0 right-0 w-12 z-10" style={{ background: 'linear-gradient(270deg, #0C0B0B, transparent)' }} />
-
-                      <div ref={sliderRef} className="no-scrollbar flex gap-4 overflow-x-auto snap-x snap-mandatory px-5 pb-5">
-                        {af.previewImages.map((src, idx) => (
-                          <motion.div
-                            key={src}
-                            initial={{ opacity: 0, y: 16, scale: 0.98 }}
-                            animate={{ opacity: 1, y: 0, scale: 1 }}
-                            transition={{ duration: 0.45, delay: 0.08 + idx * 0.07, ease: [0.16, 1, 0.3, 1] }}
-                            className="group/frame relative flex-shrink-0 snap-start rounded-xl overflow-hidden w-[78vw] sm:w-[440px]"
-                            style={{ aspectRatio: '16 / 10', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06)' }}
-                          >
-                            <Image
-                              src={src}
-                              alt={`${t(af.titleKey)} preview ${idx + 1}`}
-                              fill
-                              sizes="(max-width: 640px) 78vw, 440px"
-                              className="object-cover transition-transform duration-[1.2s] ease-out group-hover/frame:scale-[1.04]"
-                            />
-                            {/* Accent ring on hover */}
-                            <div
-                              className="pointer-events-none absolute inset-0 rounded-xl opacity-0 group-hover/frame:opacity-100 transition-opacity duration-300"
-                              style={{ boxShadow: `inset 0 0 0 1px ${af.accent}80` }}
-                            />
-                          </motion.div>
-                        ))}
-                      </div>
-                    </div>
-                  </motion.div>
-                </div>
-              </motion.div>
-              )
-            })()}
-          </AnimatePresence>
-        </div>
-      </section>
-
-      {/* ── How it works ── */}
-      <section id="how-it-works" className="py-32 px-6 md:px-10 border-t border-white/[0.06]">
-        <div className="max-w-6xl mx-auto">
-          <FadeIn className="mb-16 max-w-2xl">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_process_eyebrow')}</p>
-            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
-              {t('mithril_home_process_heading_1')}<br />
-              <span>{t('mithril_home_process_heading_2')}</span>
-            </h2>
-          </FadeIn>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-12 lg:gap-16 items-start">
-            {/* Steps */}
-            <div className="max-w-2xl">
-              {STEPS.map((step, i) => (
-                <FadeIn key={step.n} delay={i * 0.1}>
-                  <div className="flex gap-6 pb-10 last:pb-0">
-                    {/* Step indicator + connector */}
-                    <div className="flex flex-col items-center flex-shrink-0">
-                      <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center border border-[#619CD130] bg-[#619CD10D] flex-shrink-0"
-                      >
-                        <span className={`${cinzel.className} text-[11px] font-bold text-[#619CD1]`}>{step.n}</span>
-                      </div>
-                      {i < STEPS.length - 1 && (
-                        <div className="w-px flex-1 mt-2" style={{ background: 'linear-gradient(to bottom, #619CD128, transparent)' }} />
-                      )}
-                    </div>
-
-                    {/* Content */}
-                    <div className="pt-1.5 pb-2">
-                      <h3 className="text-[17px] font-semibold text-white mb-2">{t(step.titleKey)}</h3>
-                      <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{t(step.descKey)}</p>
-                    </div>
-                  </div>
-                </FadeIn>
-              ))}
-            </div>
-
-            {/* Demo video — sticky alongside the steps */}
-            <FadeIn delay={0.15} className="md:sticky md:top-24">
-              <div
-                className="relative rounded-2xl border overflow-hidden"
-                style={{
-                  borderColor: '#619CD133',
-                  background: 'radial-gradient(120% 140% at 50% -20%, rgba(97,156,209,0.18) 0%, transparent 55%), #0C0B0B',
-                  boxShadow: 'inset 0 1px 0 0 rgba(97,156,209,0.12)',
-                }}
-              >
-                {/* Header */}
-                <div className="flex items-center gap-2.5 px-5 pt-4 pb-3">
-                  <span className="relative flex h-1.5 w-1.5 flex-shrink-0">
-                    <span className="absolute inline-flex h-full w-full rounded-full opacity-60 animate-ping bg-[#619CD1]" />
-                    <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#619CD1]" />
-                  </span>
-                  <span className="text-[10px] tracking-[0.28em] uppercase font-medium text-[#619CD1]">
-                    {t('mithril_home_watch_pipeline')}
-                  </span>
-                </div>
-
-                {/* Video frame */}
-                <div className="relative mx-5 mb-5 rounded-xl overflow-hidden" style={{ aspectRatio: '16 / 9', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06)' }}>
-                  <video
-                    className="absolute inset-0 w-full h-full object-contain"
-                    autoPlay
-                    muted
-                    loop
-                    playsInline
-                    preload="metadata"
-                    poster={HOW_IT_WORKS_POSTER}
-                  >
-                    <source src={HOW_IT_WORKS_VIDEO} type="video/mp4" />
-                  </video>
-                </div>
-              </div>
-            </FadeIn>
-          </div>
-        </div>
-      </section>
-
-      {/* ── Who it's for ── */}
-      <section id="for-who" className="py-32 px-6 md:px-10">
-        <div className="max-w-6xl mx-auto">
-          <FadeIn className="mb-16 text-center">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_forwho_eyebrow')}</p>
-            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
-              {t('mithril_home_forwho_heading_1')}<br />
-              <span>{t('mithril_home_forwho_heading_2')}</span>
-            </h2>
-          </FadeIn>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {AUDIENCES.map((a, i) => (
-              <FadeIn key={a.labelKey} delay={i * 0.1}>
-                <div
-                  className="group relative rounded-2xl border border-white/[0.07] p-8 h-full overflow-hidden transition-all duration-300 hover:border-white/[0.12]"
-                  style={{ background: '#0F0E0E' }}
-                >
-                  {/* Hover glow — same technique as the Features cards, so the two
-                      sections share one "comes alive on touch" interaction language. */}
-                  <div
-                    className="absolute -top-16 -right-16 w-48 h-48 rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
-                    style={{ background: 'radial-gradient(circle, rgba(97,156,209,0.2) 0%, transparent 70%)' }}
-                  />
-                  <div className="relative z-10">
-                    <div
-                      className="w-9 h-9 rounded-xl flex items-center justify-center mb-5"
-                      style={{ background: '#619CD118', color: '#619CD1' }}
-                    >
-                      <span className="text-lg leading-none">✦</span>
-                    </div>
-                    <h3 className={`${exo2.className} text-[28px] font-semibold text-white mb-3`}>{t(a.labelKey)}</h3>
-                    <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{t(a.descKey)}</p>
-                  </div>
-                </div>
-              </FadeIn>
-            ))}
-          </div>
-        </div>
-      </section>
+      <HomeShowcase t={t} />
 
       {/* ── Pricing ── */}
       <section id="pricing" className="py-32 px-6 md:px-10 border-t border-white/[0.06]">
