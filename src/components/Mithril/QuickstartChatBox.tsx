@@ -836,7 +836,7 @@ function QuickstartChatBoxContent() {
           ancestor for `fixed` to get trapped in. */}
       {sourcePickerOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm px-6">
-          <div className="relative w-full max-w-2xl rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] px-8 pt-16 pb-9 text-left">
+          <div className="relative w-full max-w-[692px] rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] px-8 pt-16 pb-9 text-left">
             <button
               type="button"
               onClick={() => {
@@ -889,7 +889,7 @@ function QuickstartChatBoxContent() {
                       </>
                     )}
                     <span className="relative">
-                      <span className="block text-[25px] leading-tight font-semibold text-white mb-1.5">{t(opt.labelKey)}</span>
+                      <span className="block text-[20px] leading-tight font-semibold text-white mb-1.5">{t(opt.labelKey)}</span>
                       <span className="block text-[12.5px] text-white/50 leading-[1.4]">{t(opt.descriptionKey)}</span>
                     </span>
                   </button>
