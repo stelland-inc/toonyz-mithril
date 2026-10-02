@@ -41,7 +41,7 @@ Episode Text:
 
 ACTIVE_CHARACTER_LABELING_PROMPT = PromptTemplate(
     id="character_labeling",
-    version="v1",
+    version="v2",
     model=MODEL_NAME,
     _render=_render,
 )
