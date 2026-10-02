@@ -1747,7 +1747,7 @@ export default function HomePage() {
           </FadeIn>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Creator subscription — Free / Pro / Plus with a monthly/yearly toggle */}
+            {/* Creator subscription — Starter / Creator / Studio with a monthly/yearly toggle */}
             <FadeIn className="md:col-span-3">
               <CreatorPricingCards />
             </FadeIn>
