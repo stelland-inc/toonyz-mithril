@@ -855,7 +855,7 @@ function QuickstartChatBoxContent() {
               : t(STEP_LABEL_KEYS[step]);
 
   return (
-    <div className="w-full max-w-[1000px] mx-auto text-center">
+    <div className="w-full max-w-[1100px] mx-auto text-center">
       {/* Entry gate — shown on every fresh mount, before any input. Same visual
           language as the homepage's trailer/series intro modal (page.tsx), just
           with 4 cards instead of 2. No outside-click/Escape dismissal: picking
