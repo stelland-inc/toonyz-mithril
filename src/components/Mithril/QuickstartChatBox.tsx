@@ -108,6 +108,8 @@ type NovelVariantType = (typeof NOVEL_VARIANTS)[number]["type"];
 const SOURCE_TYPE_OPTIONS = [
   {
     value: "novel",
+    // Whole picker card is painted with this image, under a 60% black overlay.
+    cardBackground: "/samples/thumbnails/novel-bg.jpg",
     labelKey: "mithril_home_side_novel",
     descriptionKey: "project_type_text_to_video_desc",
     projectType: "text-to-video",
@@ -845,6 +847,7 @@ function QuickstartChatBoxContent() {
               {SOURCE_TYPE_OPTIONS.map((opt) => {
                 const Icon = opt.icon;
                 const thumbnail = "thumbnail" in opt ? opt.thumbnail : undefined;
+                const cardBackground = "cardBackground" in opt ? opt.cardBackground : undefined;
                 return (
                   <button
                     key={opt.value}
@@ -857,19 +860,33 @@ function QuickstartChatBoxContent() {
                       setSourceType(opt.value);
                       setSourcePickerOpen(false);
                     }}
-                    className="group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.08] transition-all duration-200 p-5 flex flex-col gap-3"
+                    className={`group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.08] transition-all duration-200 p-5 flex flex-col gap-3 ${
+                      cardBackground ? "relative overflow-hidden" : ""
+                    }`}
                   >
+                    {cardBackground && (
+                      <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={cardBackground}
+                          alt=""
+                          aria-hidden="true"
+                          className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        />
+                        <span aria-hidden="true" className="absolute inset-0 bg-black/60" />
+                      </>
+                    )}
                     {thumbnail ? (
-                      <span className="w-9 h-9 rounded-lg overflow-hidden">
+                      <span className="relative w-9 h-9 rounded-lg overflow-hidden">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={thumbnail} alt="" className="w-full h-full object-cover" />
                       </span>
                     ) : (
-                      <span className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#619CD1]/15 text-[#619CD1]">
+                      <span className="relative w-9 h-9 rounded-lg flex items-center justify-center bg-[#619CD1]/15 text-[#619CD1]">
                         <Icon size={18} />
                       </span>
                     )}
-                    <span>
+                    <span className="relative">
                       <span className="block text-[15px] font-semibold text-white mb-1">{t(opt.labelKey)}</span>
                       <span className="block text-[12.5px] text-white/50 leading-[1.4]">{t(opt.descriptionKey)}</span>
                     </span>
