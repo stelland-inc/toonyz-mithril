@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { ChevronDown, ImageOff, Loader2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/shadcnUI/Dialog";
 import { loadStoryboardPart } from "../services/firestore/storyboard";
+import { getImageGenFrames } from "../services/firestore";
 import type { AdaptedScene, ClipDocument, SceneDocument } from "../services/firestore/types";
 import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { ReadingContext, ReadingText } from "./components/ReadingText";
@@ -101,8 +102,121 @@ interface ViewerProps {
   /** Loads only while active (a popup passes its `open`). */
   active?: boolean;
   className?: string;
-  /** The script (story adaptation). When given, each clip shows its script line next to the storyboard. */
+  /** The script (story adaptation). When given, each card shows the script line it was built from. */
   adaptedScenes?: AdaptedScene[];
+}
+
+/** Generated frame image per `${sceneIndex}_${clipIndex}` (edited image wins), for the thumbnails. */
+function pickFrameImages(frames: { sceneIndex: number; clipIndex: number; partIndex?: number; frameLabel?: string; imageRef?: string; editedImageRef?: string | null }[], partIndex: number) {
+  const map = new Map<string, string>();
+  const sorted = [...frames]
+    .filter((f) => (f.partIndex ?? 0) === partIndex && (f.editedImageRef || f.imageRef))
+    .sort((x, y) => (x.frameLabel ?? "").localeCompare(y.frameLabel ?? ""));
+  for (const f of sorted) {
+    const key = `${f.sceneIndex}_${f.clipIndex}`;
+    if (!map.has(key)) map.set(key, (f.editedImageRef || f.imageRef) as string);
+  }
+  return map;
+}
+
+function ClipCard({
+  clip,
+  number,
+  imageUrl,
+  scriptLine,
+  lang,
+  tr,
+}: {
+  clip: ClipDocument;
+  number: number;
+  imageUrl?: string;
+  scriptLine?: string;
+  lang: "ko" | "en";
+  tr: (key: string) => string;
+}) {
+  const [promptsOpen, setPromptsOpen] = useState(false);
+  const [tab, setTab] = useState<Exclude<TabId, "story">>("image");
+  const dialogue = lang === "en" ? clip.dialogueEn || clip.dialogue : clip.dialogue || clip.dialogueEn;
+  const narration = lang === "en" ? clip.narrationEn || clip.narration : clip.narration || clip.narrationEn;
+  // One readable line per cut: the script's action if we have it, else the storyboard's own story text.
+  const summary = (scriptLine || clip.story || "").trim();
+  const tabs: { id: Exclude<TabId, "story">; label: string }[] = [
+    { id: "image", label: tr("sbv_tab_image") },
+    { id: "video", label: tr("sbv_tab_video") },
+    { id: "background", label: tr("sbv_tab_background") },
+  ];
+
+  return (
+    <section className="flex flex-col overflow-hidden rounded-xl border border-gray-800 bg-gray-950/60">
+      <div className="relative aspect-video w-full bg-gray-900">
+        {imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={imageUrl} alt="" className="h-full w-full object-cover" />
+        ) : (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-gray-600">
+            <ImageOff className="h-6 w-6" />
+            <span className="text-[11px]">{tr("sbv_no_image")}</span>
+          </div>
+        )}
+        <span className="absolute left-2 top-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-semibold text-white">
+          {number}
+        </span>
+        {clip.length && (
+          <span className="absolute right-2 top-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] text-white/90">{clip.length}</span>
+        )}
+      </div>
+
+      <div className="flex flex-1 flex-col gap-2 p-3">
+        {summary && (
+          <p className="line-clamp-4 text-sm leading-relaxed text-gray-100">
+            {HANGUL.test(summary) ? summary : <ReadingText text={summary} />}
+          </p>
+        )}
+        {dialogue?.trim() && (
+          <p className="border-l-2 border-[#619CD1]/60 pl-2 text-sm italic text-gray-300">
+            “{HANGUL.test(dialogue) ? dialogue : <ReadingText text={dialogue} />}”
+          </p>
+        )}
+        {!dialogue?.trim() && narration?.trim() && (
+          <p className="text-xs text-gray-400">
+            {HANGUL.test(narration) ? narration : <ReadingText text={narration} />}
+          </p>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setPromptsOpen((open) => !open)}
+          aria-expanded={promptsOpen}
+          className="mt-auto flex w-fit items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#8DB9E3] hover:bg-[#619CD1]/10"
+        >
+          <ChevronDown className={`h-3 w-3 transition-transform ${promptsOpen ? "rotate-180" : ""}`} />
+          {promptsOpen ? tr("sbv_prompts_hide") : tr("sbv_prompts_show")}
+        </button>
+
+        {promptsOpen && (
+          <div className="rounded-lg border border-gray-800 bg-gray-900/70 p-3">
+            <div role="tablist" className="mb-3 inline-flex flex-wrap gap-1 rounded-md border border-gray-700 p-0.5">
+              {tabs.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === item.id}
+                  onClick={() => setTab(item.id)}
+                  className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    tab === item.id ? "bg-[#619CD1] text-white" : "text-gray-400 hover:bg-gray-800 hover:text-gray-100"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <ClipBody tab={tab} clip={clip} lang={lang} tr={tr} />
+          </div>
+        )}
+      </div>
+    </section>
+  );
 }
 
 export function StoryboardViewer({ projectId, partIndex, active = true, className = "", adaptedScenes }: ViewerProps) {
@@ -114,27 +228,26 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
   const [failed, setFailed] = useState(false);
   const [scenes, setScenes] = useState<SceneDocument[]>([]);
   const [clips, setClips] = useState<ClipDocument[][]>([]);
-  const [selected, setSelected] = useState(0);
-  const [tab, setTab] = useState<TabId>("story");
+  const [images, setImages] = useState<Map<string, string>>(new Map());
 
   useEffect(() => {
     if (!active || !projectId) return;
     let cancelled = false;
     setLoading(true);
     setFailed(false);
-    loadStoryboardPart(projectId, partIndex)
-      .then((data) => {
+    Promise.all([loadStoryboardPart(projectId, partIndex), getImageGenFrames(projectId).catch(() => [])])
+      .then(([data, frames]) => {
         if (cancelled) return;
         setScenes(data.scenes);
         setClips(data.clips);
-        setSelected(0);
+        setImages(pickFrameImages(frames, partIndex));
       })
       .catch(() => { if (!cancelled) setFailed(true); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [active, projectId, partIndex]);
 
-  // clipUid -> script action, so a storyboard clip can show the script line it was built from.
+  // clipUid -> script action, so a card can show the script line it was built from.
   const scriptLineByClipUid = useMemo(() => {
     const map = new Map<string, string>();
     for (const scene of adaptedScenes ?? []) {
@@ -145,29 +258,11 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
     return map;
   }, [adaptedScenes]);
 
-  const current = scenes[selected];
-  const currentClips = clips[selected] ?? [];
+  const totalClips = clips.reduce((n, c) => n + c.length, 0);
 
   return (
     <ReadingContext.Provider value={reading}>
       <div className={`flex min-h-0 flex-col ${className}`}>
-        <div role="tablist" className="mb-3 inline-flex w-fit flex-wrap gap-1 rounded-lg border border-gray-700 p-1">
-          {TABS.map((item) => (
-            <button
-              key={item.id}
-              role="tab"
-              type="button"
-              aria-selected={tab === item.id}
-              onClick={() => setTab(item.id)}
-              className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-                tab === item.id ? "bg-[#619CD1] text-white" : "text-gray-400 hover:bg-gray-800 hover:text-gray-100"
-              }`}
-            >
-              {tr(item.labelKey)}
-            </button>
-          ))}
-        </div>
-
         {loading ? (
           <div className="flex flex-1 items-center justify-center gap-2 py-10 text-sm text-gray-400">
             <Loader2 className="h-4 w-4 animate-spin" /> {tr("sbv_loading")}
@@ -175,50 +270,37 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
         ) : failed || scenes.length === 0 ? (
           <div className="flex flex-1 items-center justify-center py-10 text-sm text-gray-500">{tr("sbv_empty")}</div>
         ) : (
-          <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-gray-800 bg-gray-900 text-gray-100">
-            <nav className="w-60 shrink-0 space-y-1 overflow-y-auto border-r border-gray-800 p-3">
-              {scenes.map((scene, index) => (
-                <button
-                  key={scene.sceneIndex}
-                  type="button"
-                  onClick={() => setSelected(index)}
-                  className={`w-full rounded-lg border px-3 py-2 text-left transition-colors ${
-                    selected === index ? "border-[#619CD1]/50 bg-[#619CD1]/10" : "border-transparent hover:bg-gray-800"
-                  }`}
-                >
-                  <span className="block truncate text-sm font-medium text-gray-100">
-                    {index + 1}. {scene.sceneTitle ? shortDisplayName(scene.sceneTitle) : `${tr("story_adaptation_scene")} ${index + 1}`}
+          <div className="min-h-0 flex-1 space-y-6 overflow-y-auto pr-1">
+            <p className="text-xs text-gray-400">
+              {scenes.length} {tr("story_adaptation_scenes_suffix")} · {totalClips} {tr("story_adaptation_clips_suffix")} — {tr("sbv_easy_hint")}
+            </p>
+            {scenes.map((scene, sceneIdx) => (
+              <div key={scene.sceneIndex}>
+                <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-100">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#619CD1]/20 text-xs text-[#8DB9E3]">
+                    {sceneIdx + 1}
                   </span>
-                  <span className="block text-[11px] text-gray-500">
-                    {(clips[index] ?? []).length} {tr("story_adaptation_clips_suffix")}
+                  <span className="truncate">
+                    {scene.sceneTitle ? (
+                      HANGUL.test(scene.sceneTitle) ? shortDisplayName(scene.sceneTitle) : <ReadingText text={shortDisplayName(scene.sceneTitle)} />
+                    ) : `${tr("story_adaptation_scene")} ${sceneIdx + 1}`}
                   </span>
-                </button>
-              ))}
-            </nav>
-
-            <div className="min-w-0 flex-1 space-y-3 overflow-y-auto p-5">
-              {current && (
-                <h3 className="text-base font-semibold text-gray-100">
-                  {tr("story_adaptation_scene")} {selected + 1}
-                  {current.sceneTitle ? ` · ${current.sceneTitle}` : ""}
                 </h3>
-              )}
-              {currentClips.map((clip, clipIndex) => (
-                <section key={clip.clipUid ?? clipIndex} className="rounded-xl border border-gray-800 bg-gray-950/50 p-4">
-                  <p className="mb-3 text-xs font-semibold text-[#8DB9E3]">
-                    {tr("sbv_clip")} {clipIndex + 1}
-                    {clip.length ? ` · ${clip.length}` : ""}
-                  </p>
-                  {clip.clipUid && scriptLineByClipUid.get(clip.clipUid) && (
-                    <p className="mb-3 line-clamp-2 rounded-md bg-gray-800/70 px-2.5 py-1.5 text-xs text-gray-300">
-                      <span className="mr-1.5 font-semibold text-gray-400">{tr("sbv_script_line")}</span>
-                      <ReadingText text={scriptLineByClipUid.get(clip.clipUid) ?? ""} />
-                    </p>
-                  )}
-                  <ClipBody tab={tab} clip={clip} lang={lang} tr={tr} />
-                </section>
-              ))}
-            </div>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {(clips[sceneIdx] ?? []).map((clip, clipIdx) => (
+                    <ClipCard
+                      key={clip.clipUid ?? `${sceneIdx}-${clipIdx}`}
+                      clip={clip}
+                      number={clipIdx + 1}
+                      imageUrl={images.get(`${scene.sceneIndex}_${clip.clipIndex}`)}
+                      scriptLine={clip.clipUid ? scriptLineByClipUid.get(clip.clipUid) : undefined}
+                      lang={lang}
+                      tr={tr}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </div>
