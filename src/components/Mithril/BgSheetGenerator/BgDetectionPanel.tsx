@@ -249,14 +249,21 @@ function BgRow({
   onGoTo: () => void;
 }) {
   const { t } = useLanguage();
-  // Same look as the sidebar asset cards (SidebarAssetSection): thumbnail + name, with the
-  // selection checkbox and remove button on the right. The thumbnail jumps to the sheet card.
+  // Same look as the sidebar asset cards (SidebarAssetSection): selection checkbox on the left,
+  // then thumbnail + name, with the remove button on the right. The thumbnail jumps to the sheet card.
   return (
     <div>
       <div
         className="group flex items-center gap-3 rounded-lg bg-gray-100 dark:bg-gray-800 p-2"
         title={isDisabled ? t("bgsheet_no_reference_note") : undefined}
       >
+        <input
+          type="checkbox"
+          checked={isSelected}
+          onChange={onToggleSelect}
+          disabled={isDisabled}
+          className="shrink-0 w-4 h-4 accent-[#619CD1] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+        />
         <button
           type="button"
           onClick={onGoTo}
@@ -286,14 +293,7 @@ function BgRow({
             {generatedCount}/{totalCount}
           </p>
         </button>
-        <div className="flex shrink-0 items-center gap-2">
-          <input
-            type="checkbox"
-            checked={isSelected}
-            onChange={onToggleSelect}
-            disabled={isDisabled}
-            className="w-4 h-4 accent-[#619CD1] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-          />
+        <div className="flex shrink-0 items-center gap-1">
           <button
             onClick={onRemove}
             className="text-gray-400 hover:text-red-400 transition-colors"

@@ -414,6 +414,15 @@ interface BgSheetProjectExport {
   }>;
 }
 
+// One-click edit instructions shown under the master-edit prompt of each background card.
+const QUICK_EDIT_CHIP_KEYS = [
+  "bgsheet_chip_night",
+  "bgsheet_chip_rain",
+  "bgsheet_chip_warm_light",
+  "bgsheet_chip_fog",
+  "bgsheet_chip_wider",
+] as const;
+
 export default function BgSheetGenerator() {
   const {
     setStageResult,
@@ -3270,10 +3279,41 @@ export default function BgSheetGenerator() {
                         <Textarea
                           value={remixPrompts[bg.id] || ""}
                           onChange={(e) => setRemixPrompts(prev => ({ ...prev, [bg.id]: e.target.value }))}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                              e.preventDefault();
+                              if (!isBusy && (!hasMaster || (remixPrompts[bg.id] || "").trim())) {
+                                handleEditMaster(bg.id);
+                              }
+                            }
+                          }}
                           placeholder={t("bgsheet_remix_placeholder")}
-                          className="flex-1 min-h-[140px] resize-none bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-lg px-3 py-2 !text-sm text-gray-700 dark:text-gray-300 placeholder-gray-400 focus-visible:ring-1 focus-visible:ring-[#619CD1]"
+                          className="flex-1 min-h-[140px] resize-none bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-lg px-3 py-2 !text-sm text-gray-700 dark:text-gray-300 placeholder-gray-400 focus:placeholder:text-transparent focus-visible:ring-1 focus-visible:ring-[#619CD1]"
                         />
-                        <div className="flex items-center justify-end gap-2">
+                        <div className="flex flex-wrap gap-1.5">
+                          {QUICK_EDIT_CHIP_KEYS.map((chipKey) => (
+                            <button
+                              key={chipKey}
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                setRemixPrompts((prev) => {
+                                  const current = (prev[bg.id] || "").trim();
+                                  const chip = t(chipKey);
+                                  return { ...prev, [bg.id]: current ? `${current} ${chip}` : chip };
+                                })
+                              }
+                              className="px-2.5 py-1 rounded-full text-[11px] font-medium border border-gray-300 dark:border-gray-500 text-gray-600 dark:text-gray-300 hover:border-[#619CD1] hover:text-[#619CD1] disabled:opacity-40 transition-colors"
+                            >
+                              {t(chipKey)}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-gray-400 dark:text-gray-500 hidden sm:inline">
+                            {t("bgsheet_edit_shortcut_hint")}
+                          </span>
+                          <div className="flex items-center gap-2 ml-auto">
                           <label className="cursor-pointer shrink-0">
                             <div className="flex items-center gap-1.5 px-3 py-2 bg-gray-200 dark:bg-gray-600 hover:bg-gray-300 dark:hover:bg-gray-500 rounded-lg text-gray-700 dark:text-gray-200 transition-colors">
                               <Upload className="w-4 h-4" />
@@ -3290,7 +3330,7 @@ export default function BgSheetGenerator() {
                           </label>
                           <Button
                             onClick={() => handleEditMaster(bg.id)}
-                            disabled={isBusy}
+                            disabled={isBusy || (hasMaster && !(remixPrompts[bg.id] || "").trim())}
                             className="h-auto shrink-0 flex items-center gap-1.5 px-4 py-2 bg-[#DCE9F8] hover:bg-[#CFE0F5] disabled:opacity-50 text-gray-900 rounded-lg text-xs font-bold"
                             title={t("bgsheet_remix_title")}
                           >
@@ -3299,8 +3339,9 @@ export default function BgSheetGenerator() {
                             ) : (
                               <Pencil className="w-3 h-3" />
                             )}
-                            <span>{t("bgsheet_remix")}</span>
+                            <span>{hasMaster ? t("bgsheet_remix") : t("bgsheet_generate_master")}</span>
                           </Button>
+                          </div>
                         </div>
                       </div>
                     </div>
