@@ -171,12 +171,6 @@ const STEPS = [
   { n: '05', titleKey: 'mithril_home_step5_title', descKey: 'mithril_home_step5_desc' },
 ] as const
 
-const AUDIENCES = [
-  { labelKey: 'mithril_home_audience1_label', descKey: 'mithril_home_audience1_desc', icon: '✦' },
-  { labelKey: 'mithril_home_audience2_label', descKey: 'mithril_home_audience2_desc', icon: '✦' },
-  { labelKey: 'mithril_home_audience3_label', descKey: 'mithril_home_audience3_desc', icon: '✦' },
-] as const
-
 // Priced per finished delivery — the two B2B production formats
 const B2B_ITEMS = [
   { nameKey: 'mithril_home_b2b1_name', descKey: 'mithril_home_b2b1_desc', price: '$250' },
@@ -658,7 +652,6 @@ export default function HomePage() {
           <nav className="hidden md:flex items-center gap-8 text-[15px] text-[#7A7672] absolute left-1/2 -translate-x-1/2 md:left-[calc(230px+(100%-230px)/2)]">
             <a href="#features" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_features')}</a>
             <a href="#how-it-works" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_how')}</a>
-            <a href="#for-who" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_for_who')}</a>
             <a href="#pricing" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_pricing')}</a>
           </nav>
 
@@ -1694,47 +1687,6 @@ export default function HomePage() {
                 </div>
               </div>
             </FadeIn>
-          </div>
-        </div>
-      </section>
-
-      {/* ── Who it's for ── */}
-      <section id="for-who" className="py-32 px-6 md:px-10">
-        <div className="max-w-6xl mx-auto">
-          <FadeIn className="mb-16 text-center">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_forwho_eyebrow')}</p>
-            <h2 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white leading-tight`}>
-              {t('mithril_home_forwho_heading_1')}<br />
-              <span>{t('mithril_home_forwho_heading_2')}</span>
-            </h2>
-          </FadeIn>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {AUDIENCES.map((a, i) => (
-              <FadeIn key={a.labelKey} delay={i * 0.1}>
-                <div
-                  className="group relative rounded-2xl border border-white/[0.07] p-8 h-full overflow-hidden transition-all duration-300 hover:border-white/[0.12]"
-                  style={{ background: '#0F0E0E' }}
-                >
-                  {/* Hover glow — same technique as the Features cards, so the two
-                      sections share one "comes alive on touch" interaction language. */}
-                  <div
-                    className="absolute -top-16 -right-16 w-48 h-48 rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
-                    style={{ background: 'radial-gradient(circle, rgba(97,156,209,0.2) 0%, transparent 70%)' }}
-                  />
-                  <div className="relative z-10">
-                    <div
-                      className="w-9 h-9 rounded-xl flex items-center justify-center mb-5"
-                      style={{ background: '#619CD118', color: '#619CD1' }}
-                    >
-                      <span className="text-lg leading-none">✦</span>
-                    </div>
-                    <h3 className={`${exo2.className} text-[28px] font-semibold text-white mb-3`}>{t(a.labelKey)}</h3>
-                    <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{t(a.descKey)}</p>
-                  </div>
-                </div>
-              </FadeIn>
-            ))}
           </div>
         </div>
       </section>
