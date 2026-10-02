@@ -122,6 +122,8 @@ const SOURCE_TYPE_OPTIONS = [
   },
   {
     value: "webtoon",
+    // Whole picker card is painted with this image, under a 60% black overlay.
+    cardBackground: "/samples/thumbnails/webtoon-bg.jpg",
     labelKey: "mithril_home_side_webtoon",
     descriptionKey: "project_type_webtoon_to_video_desc",
     projectType: "webtoon-to-video",
@@ -147,6 +149,8 @@ const SOURCE_TYPE_OPTIONS = [
   // handleSendClick() below, never touches the ingest/adaptation useEffect chain.
   {
     value: "ip",
+    // Whole picker card is painted with this image, under a 60% black overlay.
+    cardBackground: "/samples/thumbnails/ip-bg.jpg",
     labelKey: "mithril_home_side_ip",
     descriptionKey: "project_type_ip_to_video_desc",
     projectType: "ip-to-video",
