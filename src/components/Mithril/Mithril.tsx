@@ -111,22 +111,22 @@ function CostTrackerDashboard() {
   } = useCostTracker();
 
   return (
-    <div className="flex flex-col gap-2 bg-slate-800/80 p-3 rounded-xl border border-slate-700 shadow-inner">
+    <div className="flex flex-col gap-2 bg-white/[0.04] p-3 rounded-xl border border-white/[0.08]">
       <div className="flex gap-3 flex-wrap">
         <div className="flex flex-col">
-          <span className="text-[10px] text-slate-400 font-bold uppercase">Total Cost</span>
-          <span className={`font-mono font-black ${isClockedIn ? 'text-green-400' : 'text-slate-200'}`}>
+          <span className="text-[10px] text-white/55 font-bold uppercase tracking-wide">Total Cost</span>
+          <span className={`font-mono font-black ${isClockedIn ? 'text-green-400' : 'text-white/90'}`}>
             ${totalCost.toFixed(3)}
           </span>
         </div>
         {(isClockedIn || isSessionEnded) && (
           <>
-            <div className="flex flex-col border-l border-slate-600 pl-3">
-              <span className="text-[9px] text-slate-500 font-bold uppercase">Text</span>
+            <div className="flex flex-col border-l border-white/[0.12] pl-3">
+              <span className="text-[9px] text-white/45 font-bold uppercase tracking-wide">Text</span>
               <span className="font-mono text-xs text-amber-300">{textCount} (${textCost.toFixed(3)})</span>
             </div>
-            <div className="flex flex-col border-l border-slate-600 pl-3">
-              <span className="text-[9px] text-slate-500 font-bold uppercase">Images</span>
+            <div className="flex flex-col border-l border-white/[0.12] pl-3">
+              <span className="text-[9px] text-white/45 font-bold uppercase tracking-wide">Images</span>
               <span className="font-mono text-xs text-cyan-300">{imageCount} (${imageCost.toFixed(3)})</span>
             </div>
           </>
@@ -134,23 +134,23 @@ function CostTrackerDashboard() {
       </div>
       <div className="flex flex-wrap gap-2">
         {!isClockedIn && !isSessionEnded && (
-          <button onClick={clockIn} className="px-3 py-1.5 bg-green-600 hover:bg-green-500 text-white text-xs font-bold rounded-lg shadow-lg transition-all flex items-center gap-1">
+          <button onClick={clockIn} className="px-3 py-1.5 bg-green-700 hover:bg-green-600 text-white text-xs font-bold rounded-lg transition-colors flex items-center gap-1">
             <Clock className="w-3 h-3" />
             CLOCK IN
           </button>
         )}
         {isClockedIn && (
-          <button onClick={clockOut} className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-lg shadow-lg transition-all animate-pulse">
+          <button onClick={clockOut} className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-lg transition-colors animate-pulse">
             CLOCK OUT
           </button>
         )}
         {isSessionEnded && (
           <div className="flex gap-2">
-            <button onClick={downloadInvoice} className="px-2 py-1.5 bg-slate-600 hover:bg-slate-500 text-white text-xs font-bold rounded-lg transition-all flex items-center gap-1">
+            <button onClick={downloadInvoice} className="px-2 py-1.5 bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] text-white/90 text-xs font-bold rounded-lg transition-colors flex items-center gap-1">
               <Download className="w-3 h-3" />
               INVOICE
             </button>
-            <button onClick={restartSession} className="px-2 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg shadow-lg transition-all flex items-center gap-1">
+            <button onClick={restartSession} className="px-2 py-1.5 bg-[#619CD1] hover:bg-[#4A85BA] text-white text-xs font-bold rounded-lg transition-colors flex items-center gap-1">
               <RotateCcw className="w-3 h-3" />
               RESTART
             </button>
@@ -460,8 +460,8 @@ function MithrilContent() {
                           onClick={() => setCurrentStage(item.id)}
                           className={`flex items-center gap-2.5 text-left px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                             currentStage === item.id
-                              ? 'bg-[#619CD1]/15 text-[#619CD1]'
-                              : 'text-gray-400 hover:bg-white/5 hover:text-gray-100'
+                              ? 'border border-[#619CD1]/40 bg-[#619CD1]/[0.12] text-[#8DB9E3]'
+                              : 'border border-transparent text-white/55 hover:border-white/[0.14] hover:bg-white/[0.07] hover:text-white/90'
                           }`}
                         >
                           <item.icon className="w-4 h-4 shrink-0" />
@@ -470,7 +470,7 @@ function MithrilContent() {
                       ))}
                     </div>
                   )}
-                  <div className={`flex flex-col gap-4 ${showCharacterHub ? 'border-t border-white/10 pt-4' : ''}`}>
+                  <div className={`flex flex-col gap-4 ${showCharacterHub ? 'border-t border-white/[0.08] pt-4' : ''}`}>
                     {showCostTracker && <CostTrackerDashboard />}
                     {/* Stage-specific actions/details (portal slot) sit BELOW the asset list on the
                         hub stages (character/item/background), so the list stays on top. */}

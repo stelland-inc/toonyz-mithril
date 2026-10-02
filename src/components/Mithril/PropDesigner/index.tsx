@@ -2924,7 +2924,7 @@ export default function PropDesigner() {
                   </>
                 )}
               </Button>
-              <p className="text-[10px] leading-snug text-gray-500">{t("propdesigner_generate_item_sheets_hint")}</p>
+              <p className="text-[10px] leading-snug text-white/45">{t("propdesigner_generate_item_sheets_hint")}</p>
             </div>
           </StageSidebarPortal>
           )}

@@ -40,18 +40,18 @@ function AssetCard({ imageUrl, name, onRename, onRemove, onClick, aspect = "squa
   };
 
   return (
-    <div className="flex items-center gap-3 rounded-lg bg-gray-100 dark:bg-gray-800 p-2">
+    <div className="flex items-center gap-3 rounded-lg bg-white/[0.04] border border-white/[0.08] hover:bg-white/[0.07] hover:border-white/[0.14] transition-colors p-2">
       <button
         type="button"
         onClick={onClick}
         disabled={!onClick}
-        className={`${aspect === "wide" ? "h-12 w-16" : "h-12 w-12"} shrink-0 overflow-hidden rounded-md bg-gray-200 dark:bg-gray-700 disabled:cursor-default`}
+        className={`${aspect === "wide" ? "h-12 w-16" : "h-12 w-12"} shrink-0 overflow-hidden rounded-md bg-white/[0.06] disabled:cursor-default`}
         title={onClick ? name : undefined}
       >
         {imageUrl ? (
           <img src={imageUrl} alt={name} className="h-full w-full object-cover" />
         ) : (
-          <User className="m-auto h-5 w-5 text-gray-400" />
+          <User className="m-auto h-5 w-5 text-white/35" />
         )}
       </button>
       {editing ? (
@@ -64,16 +64,16 @@ function AssetCard({ imageUrl, name, onRename, onRemove, onClick, aspect = "squa
             if (e.key === "Enter") commit();
             if (e.key === "Escape") { setDraft(name); setEditing(false); }
           }}
-          className="flex-1 min-w-0 rounded bg-gray-700 px-1.5 py-0.5 text-xs font-medium text-gray-200 outline-none focus:ring-1 focus:ring-teal-500"
+          className="flex-1 min-w-0 rounded border border-white/[0.12] bg-black/40 px-1.5 py-0.5 text-xs font-medium text-white/90 outline-none focus:ring-1 focus:ring-[#619CD1]"
         />
       ) : (
-        <p className="flex-1 truncate text-xs font-medium text-gray-700 dark:text-gray-300">{name}</p>
+        <p className="flex-1 truncate text-xs font-medium text-white/90">{name}</p>
       )}
       <div className="flex shrink-0 items-center gap-1">
         {onRename && !editing && (
           <button
             onClick={() => { setDraft(name); setEditing(true); }}
-            className="text-gray-400 hover:text-gray-200 transition-colors"
+            className="text-white/55 hover:text-white/90 transition-colors"
             title={t("mithril_asset_rename")}
           >
             <Pencil className="h-3 w-3" />
@@ -82,7 +82,7 @@ function AssetCard({ imageUrl, name, onRename, onRemove, onClick, aspect = "squa
         {onRemove && (
           <button
             onClick={onRemove}
-            className="text-gray-400 hover:text-red-400 transition-colors"
+            className="text-white/55 hover:text-red-400 transition-colors"
             title={t("mithril_asset_remove")}
           >
             <X className="h-3 w-3" />
@@ -109,14 +109,14 @@ function Subsection({ label, icon, count, children }: SubsectionProps) {
         className="flex w-full items-center gap-1.5 text-left"
       >
         {open
-          ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-gray-500 dark:text-gray-400" />
-          : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-gray-500 dark:text-gray-400" />
+          ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-white/45" />
+          : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-white/45" />
         }
-        <span className="flex items-center gap-1 text-xs font-medium text-gray-600 dark:text-gray-300">
+        <span className="flex items-center gap-1 text-xs font-medium text-white/55">
           {icon}
           {label}
         </span>
-        <span className="ml-auto text-xs text-gray-400 dark:text-gray-500">{count}</span>
+        <span className="ml-auto text-xs tabular-nums text-white/45">{count}</span>
       </button>
       {open && <div className="flex flex-col gap-1.5">{children}</div>}
     </div>
@@ -244,7 +244,7 @@ export default function SidebarAssetSection() {
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+      <p className="text-xs font-semibold uppercase tracking-wider text-white/45">
         {t("mithril_assets_section")}
       </p>
       {showCharacters && (

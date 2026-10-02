@@ -107,12 +107,12 @@ export default function BgDetectionPanel({
   // so it flows in the sidebar column instead of floating over the sheet.
   return (
     <div className="w-full min-w-0">
-      <div className="w-full bg-gray-800 border border-gray-700 rounded-lg flex flex-col">
+      <div className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg flex flex-col">
         {/* Header */}
         <div className="px-3 pt-3 flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h3 className="text-sm font-bold text-gray-100">{t("bgsheet_panel_title")}</h3>
-            <p className="text-[10px] text-gray-500 mt-0.5">{backgrounds.length}{t("bgsheet_panel_count_suffix")}</p>
+            <h3 className="text-sm font-bold text-white/90">{t("bgsheet_panel_title")}</h3>
+            <p className="text-[10px] text-white/45 mt-0.5">{backgrounds.length}{t("bgsheet_panel_count_suffix")}</p>
           </div>
         </div>
 
@@ -120,7 +120,7 @@ export default function BgDetectionPanel({
         <div className="px-3 pt-3 flex justify-end">
           <button
             onClick={() => setIsAddingId((v) => !v)}
-            className="px-3 py-1 rounded-full bg-[#8FA9D8] hover:bg-[#7E9BD0] text-[11px] font-black text-gray-900 transition-colors"
+            className="px-3 py-1 rounded-full border border-[#619CD1]/40 bg-[#619CD1]/[0.12] hover:bg-[#619CD1]/20 text-[11px] font-black text-[#8DB9E3] transition-colors"
           >
             {t("bgsheet_panel_new_id")}
           </button>
@@ -130,18 +130,18 @@ export default function BgDetectionPanel({
             list scrolls internally instead. */}
         <div className="max-h-[45vh] overflow-y-auto px-3 py-3 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-bold text-gray-100">Backgrounds ({backgrounds.length})</span>
+            <span className="text-sm font-bold text-white/90">Backgrounds ({backgrounds.length})</span>
             <button
               onClick={() => toggleSelectAll(eligible.map((b) => b.id))}
               disabled={eligible.length === 0}
-              className="text-[10px] text-gray-400 hover:text-gray-200 disabled:opacity-40 transition-colors"
+              className="text-[10px] text-white/55 hover:text-white/90 disabled:opacity-40 transition-colors"
             >
               {t("bgsheet_select_all")}
             </button>
           </div>
           <div className="space-y-2">
             {backgrounds.length === 0 ? (
-              <span className="text-xs text-gray-600 italic">{t("bgsheet_none_detected")}</span>
+              <span className="text-xs text-white/45 italic">{t("bgsheet_none_detected")}</span>
             ) : (
               backgrounds.map((b) => (
                 <BgRow
@@ -166,19 +166,19 @@ export default function BgDetectionPanel({
 
         {/* Add manual background */}
         {isAddingId && (
-          <div className="px-3 py-3 border-t border-gray-700 space-y-2">
+          <div className="px-3 py-3 border-t border-white/[0.08] space-y-2">
             <input
               type="text"
               value={newIdInput}
               onChange={(e) => setNewIdInput(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleAddId()}
               placeholder={t("bgsheet_panel_new_id_placeholder")}
-              className="w-full bg-gray-900/60 border border-gray-600 rounded px-2 py-1.5 text-xs text-gray-300 placeholder-gray-600 focus:ring-1 focus:ring-[#619CD1] outline-none"
+              className="w-full bg-black/40 border border-white/[0.12] rounded px-2 py-1.5 text-xs text-white/90 placeholder-white/35 focus:ring-1 focus:ring-[#619CD1] outline-none"
             />
             <button
               onClick={handleAddId}
               disabled={!newIdInput.trim()}
-              className="w-full px-3 py-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 text-gray-300 rounded text-xs font-bold transition-colors"
+              className="w-full px-3 py-1 bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] disabled:opacity-40 text-white/90 rounded text-xs font-bold transition-colors"
             >
               {t("bgsheet_panel_add")}
             </button>
@@ -186,11 +186,11 @@ export default function BgDetectionPanel({
         )}
 
         {/* Generate action. Checked backgrounds scope the run; with none checked, all run. */}
-        <div className="px-3 py-3 border-t border-gray-700">
+        <div className="px-3 py-3 border-t border-white/[0.08]">
           <button
             onClick={handleGenerate}
             disabled={isGenerating || eligible.length === 0}
-            className="w-full px-3 py-2 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-700 disabled:opacity-50 text-white rounded text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+            className="w-full px-3 py-2 bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-40 disabled:hover:bg-[#619CD1] disabled:cursor-not-allowed text-white rounded text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
           >
             {isGenerating ? (
               <>
@@ -254,7 +254,7 @@ function BgRow({
   return (
     <div>
       <div
-        className="group flex items-center gap-3 rounded-lg bg-gray-100 dark:bg-gray-800 p-2"
+        className="group flex items-center gap-3 rounded-lg bg-white/[0.04] border border-white/[0.08] hover:bg-white/[0.07] hover:border-white/[0.14] transition-colors p-2"
         title={isDisabled ? t("bgsheet_no_reference_note") : undefined}
       >
         <input
@@ -268,12 +268,12 @@ function BgRow({
           type="button"
           onClick={onGoTo}
           title={name}
-          className="h-12 w-12 shrink-0 overflow-hidden rounded-md bg-gray-200 dark:bg-gray-700 flex items-center justify-center"
+          className="h-12 w-12 shrink-0 overflow-hidden rounded-md bg-white/[0.06] flex items-center justify-center"
         >
           {imageUrl ? (
             <img src={imageUrl} alt={name} className="h-full w-full object-cover" />
           ) : (
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={1.5} stroke="currentColor" className="h-5 w-5 text-gray-400">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={1.5} stroke="currentColor" className="h-5 w-5 text-white/35">
               <path strokeLinecap="round" strokeLinejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909M3.75 21h16.5A1.5 1.5 0 0 0 21.75 19.5v-15A1.5 1.5 0 0 0 20.25 3H3.75A1.5 1.5 0 0 0 2.25 4.5v15A1.5 1.5 0 0 0 3.75 21Z" />
             </svg>
           )}
@@ -285,18 +285,18 @@ function BgRow({
           className="flex-1 min-w-0 text-left disabled:cursor-default"
           title={name}
         >
-          <p className="truncate text-xs font-medium text-gray-700 dark:text-gray-300">
+          <p className="truncate text-xs font-medium text-white/90">
             {name}
             {context ? <span className="ml-1 text-[#619CD1]">{isContextOpen ? "▴" : "▾"}</span> : null}
           </p>
-          <p className="text-[10px] font-mono text-gray-500">
+          <p className="text-[10px] font-mono text-white/45">
             {generatedCount}/{totalCount}
           </p>
         </button>
         <div className="flex shrink-0 items-center gap-1">
           <button
             onClick={onRemove}
-            className="text-gray-400 hover:text-red-400 transition-colors"
+            className="text-white/55 hover:text-red-400 transition-colors"
             title={t("bgsheet_remove_background")}
           >
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={2} stroke="currentColor" className="h-3 w-3">
@@ -306,8 +306,8 @@ function BgRow({
         </div>
       </div>
       {isContextOpen && (
-        <div className="mt-1 mx-2 rounded-lg bg-gray-900/60 border border-gray-700 px-3 py-2 max-h-40 overflow-y-auto">
-          <p className="text-[11px] leading-relaxed text-gray-300 whitespace-pre-wrap">
+        <div className="mt-1 mx-2 rounded-lg bg-black/40 border border-white/[0.08] px-3 py-2 max-h-40 overflow-y-auto">
+          <p className="text-[11px] leading-relaxed text-white/70 whitespace-pre-wrap">
             {context || "-"}
           </p>
         </div>
