@@ -323,12 +323,6 @@ export default function IpVideoGenerator() {
 
   return (
     <div className="w-full max-w-[820px] mx-auto">
-      <h1 className="text-[28px] md:text-[34px] font-semibold text-white mb-2 leading-tight flex items-center gap-2.5">
-        <Wand2 className="w-6 h-6 text-[#8FABD4]" />
-        {t("mithril_ip_stage1")}
-      </h1>
-      <p className="text-[14px] text-white/50 mb-8">{t("mithril_ip_stage1_desc")}</p>
-
       <div className="flex justify-center mb-5">
         <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#161616] border border-white/[0.14]">
           {(["text-to-video", "image-to-video"] as const).map((m) => (
@@ -463,18 +457,36 @@ export default function IpVideoGenerator() {
             ))}
           </select>
 
-          <select
-            value={aspectRatio}
-            onChange={(e) => setAspectRatio(e.target.value as AspectRatio)}
-            disabled={isBusy}
-            className="px-3 py-1.5 rounded-lg text-[13px] bg-[#161616] border border-white/[0.14] text-white/80 disabled:opacity-40"
-          >
-            {(activeProvider?.constraints.aspectRatios ?? []).map((ar) => (
-              <option key={ar.value} value={ar.value}>
-                {ar.label}
-              </option>
-            ))}
-          </select>
+          {/* Aspect ratio as icon buttons: the little frame shows the shape of the video. */}
+          <div role="radiogroup" aria-label="Aspect ratio" className="inline-flex items-center gap-1 rounded-lg border border-white/[0.14] bg-[#161616] p-0.5">
+            {(activeProvider?.constraints.aspectRatios ?? []).map((ar) => {
+              const [w, h] = String(ar.value).split(":").map(Number);
+              const long = 16;
+              const frameW = w >= h ? long : Math.round((long * w) / h);
+              const frameH = h >= w ? long : Math.round((long * h) / w);
+              const selected = aspectRatio === ar.value;
+              return (
+                <button
+                  key={ar.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={isBusy}
+                  onClick={() => setAspectRatio(ar.value as AspectRatio)}
+                  className={`flex items-center gap-2 rounded-md px-2.5 py-1 text-[13px] transition-colors disabled:opacity-40 ${
+                    selected ? "bg-[#4A70A9] text-white" : "text-white/70 hover:bg-white/[0.08] hover:text-white"
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`inline-block rounded-[3px] border-2 ${selected ? "border-white" : "border-white/60"}`}
+                    style={{ width: frameW, height: frameH }}
+                  />
+                  {ar.label}
+                </button>
+              );
+            })}
+          </div>
 
           {mode === "text-to-video" && (
             <Button

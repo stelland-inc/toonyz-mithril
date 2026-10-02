@@ -1309,8 +1309,8 @@ export default function PropListView({
   // both sections share the light blue for title text and soft accents.
   // Storyboard-based project types keep the original brand blue (#619CD1).
   const ipAccent = accentColor === "purple"
-    ? { solid: "bg-[#4A70A9] hover:bg-[#3A5A87] disabled:bg-[#4A70A9]/30", text: "text-[#8FABD4]", ring: "focus-visible:ring-[#4A70A9] focus-visible:border-[#4A70A9]", border: "border-[#4A70A9]/60 border-l-2 border-l-[#4A70A9]" }
-    : { solid: "bg-[#8FABD4] hover:bg-[#6F91BE] disabled:bg-[#8FABD4]/30", text: "text-[#8FABD4]", ring: "focus-visible:ring-[#8FABD4] focus-visible:border-[#8FABD4]", border: "border-[#8FABD4]/60 border-l-2 border-l-[#8FABD4]" };
+    ? { solid: "bg-[#3B6AA0] hover:bg-[#2F5A8A] text-white disabled:bg-[#3B6AA0]/40 disabled:text-white/60", text: "text-[#8FABD4]", ring: "focus-visible:ring-[#4A70A9] focus-visible:border-[#4A70A9]", border: "border-[#4A70A9]/60 border-l-2 border-l-[#4A70A9]" }
+    : { solid: "bg-[#3B73B0] hover:bg-[#2F5F96] text-white disabled:bg-[#3B73B0]/40 disabled:text-white/60", text: "text-[#8FABD4]", ring: "focus-visible:ring-[#8FABD4] focus-visible:border-[#8FABD4]", border: "border-[#8FABD4]/60 border-l-2 border-l-[#8FABD4]" };
 
   return (
     <div className="w-full">
@@ -1383,7 +1383,7 @@ export default function PropListView({
               <Button
                 onClick={handleBatchGenerate}
                 disabled={isBatchGenerating || props.every((p) => p.designSheetImageUrl || p.designSheetImageBase64)}
-                className={`h-auto rounded-full px-3 py-1.5 text-[10px] font-bold flex items-center gap-1.5 disabled:opacity-50 ${isIpToVideo ? ipAccent.solid : "bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-[#619CD1]/30"}`}
+                className={`h-auto rounded-full px-3 py-1.5 text-[10px] font-bold flex items-center gap-1.5 disabled:opacity-50 ${isIpToVideo ? ipAccent.solid : "bg-[#3B73B0] hover:bg-[#2F5F96] text-white disabled:bg-[#3B73B0]/40 disabled:text-white/60"}`}
                 title={t("propdesigner_generate_all_missing")}
               >
                 {isBatchGenerating ? (
