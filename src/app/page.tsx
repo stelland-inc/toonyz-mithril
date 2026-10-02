@@ -1431,7 +1431,7 @@ export default function HomePage() {
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 max-w-2xl">
             <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_features_eyebrow')}</p>
-            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(20px, 2.4vw, 36px)', letterSpacing: '-0.03em' }}>
+            <h2 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white leading-tight`}>
               {t('mithril_home_features_heading_1')} <span>{t('mithril_home_features_heading_2')}</span>
             </h2>
           </FadeIn>
@@ -1623,7 +1623,7 @@ export default function HomePage() {
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 max-w-2xl">
             <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_process_eyebrow')}</p>
-            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
+            <h2 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white leading-tight`}>
               {t('mithril_home_process_heading_1')}<br />
               <span>{t('mithril_home_process_heading_2')}</span>
             </h2>
@@ -1703,7 +1703,7 @@ export default function HomePage() {
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 text-center">
             <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_forwho_eyebrow')}</p>
-            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
+            <h2 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white leading-tight`}>
               {t('mithril_home_forwho_heading_1')}<br />
               <span>{t('mithril_home_forwho_heading_2')}</span>
             </h2>
@@ -1838,8 +1838,7 @@ export default function HomePage() {
               <div>
                 <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_contact_eyebrow')}</p>
                 <h2
-                  className={`${exo2.className} font-light text-white leading-tight`}
-                  style={{ fontSize: 'clamp(28px, 3vw, 38px)', letterSpacing: '-0.03em' }}
+                  className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white leading-tight`}
                 >
                   {t('mithril_home_contact_heading')}
                 </h2>
