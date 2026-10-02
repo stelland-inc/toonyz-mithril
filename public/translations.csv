@@ -1570,6 +1570,8 @@ trailer_clear_tooltip,모든 클립을 지우고 처음부터 시작,,Clear all 
 trailer_review,전체 보기,,Show All
 trailer_review_tooltip,모든 클립 이미지를 한 번에 보기,,View all clip images at once
 trailer_review_title,전체 보기,,Show All
+trailer_timeline_show_captions,자막 표시,,Show captions
+trailer_timeline_lang_ko,한국어,,Korean
 trailer_review_clips,개 클립,,clips
 trailer_review_missing,개 이미지 없음,,missing
 trailer_review_variant_selected,선택됨,,Selected

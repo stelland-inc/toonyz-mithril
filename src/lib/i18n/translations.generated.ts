@@ -1573,6 +1573,8 @@ export const TRANSLATIONS = {
   trailer_review: { ko: "전체 보기", en: "Show All" },
   trailer_review_tooltip: { ko: "모든 클립 이미지를 한 번에 보기", en: "View all clip images at once" },
   trailer_review_title: { ko: "전체 보기", en: "Show All" },
+  trailer_timeline_show_captions: { ko: "자막 표시", en: "Show captions" },
+  trailer_timeline_lang_ko: { ko: "한국어", en: "Korean" },
   trailer_review_clips: { ko: "개 클립", en: "clips" },
   trailer_review_missing: { ko: "개 이미지 없음", en: "missing" },
   trailer_review_variant_selected: { ko: "선택됨", en: "Selected" },
