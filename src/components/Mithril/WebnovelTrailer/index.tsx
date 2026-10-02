@@ -49,8 +49,12 @@ import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
 import TranslationBadge from "../shared/TranslationBadge";
 import PromptReadingBadge from "../shared/PromptReadingBadge";
 import { usePromptReadingTranslation, type PromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
+import { getModeStages } from "../config/projectTypes";
 import { parseCSV, autoDetectMapping, applyMapping } from "./utils/csvHelpers";
 import { buildFramesFromStoryboardClips } from "./utils/storyboardImport";
+import { repairImageGenFramePartIndex, assignImageGenFramesToPart } from "../services/firestore/imageGenRepair";
+import { mergeStage7Images, type Stage7ImageUpdate } from "./utils/stage7ImageSync";
+import type { FrameGenerator } from "./utils/frameLabelVariant";
 import { detectSeedanceAlert, requiresBgmStripping, stripBgmFromPrompt } from "./utils/apiSelector";
 import VideoInpaintEditor from "@/components/Mithril/VideoInpaint/VideoInpaintEditor";
 import { useConfirmDelete, type ConfirmDeleteOptions } from "../shared/ConfirmDeleteDialog";
@@ -525,6 +529,7 @@ export function TrailerClipCard({
             (B/C/D = Action/Expression/Mood) are added/removed from the dropdown
             and chips next to the prompt label below instead of living here as
             fixed always-visible tiles. */}
+        <div className="flex items-start gap-2">
         <div className="w-28 shrink-0">
           {(() => {
             const v = VARIANT_DEFS[0];
@@ -631,6 +636,21 @@ export function TrailerClipCard({
               </button>
             );
           })()}
+        </div>
+        {/* End frame (Stage 7 'B' frame of a start/end pair) — a second small box next to the start image */}
+        {frame.endImageUrl && (
+          <div
+            className="w-20 shrink-0 opacity-60"
+            title={t("trailer_end_frame_unsupported")}
+          >
+            <div className="relative w-full rounded overflow-hidden border-2 border-gray-700" style={{ aspectRatio: '4/3' }}>
+              <img src={frame.endImageUrl} alt={t("trailer_end_frame")} className="w-full h-full object-cover" />
+              <div className="absolute bottom-0 left-0 right-0 px-1 py-0.5 text-center text-[9px] font-bold truncate pointer-events-none bg-black/60 text-gray-300">
+                {t("trailer_end_frame")}
+              </div>
+            </div>
+          </div>
+        )}
         </div>
 
         {/* Section 2: Prompt — always visible and directly editable (Higgsfield-style side panel) */}
@@ -837,6 +857,26 @@ export function TrailerClipCard({
 // Main Component
 // ============================================================
 
+// Persist Stage 7 image URLs onto the matching clip docs (only the variants that changed).
+async function persistStage7ImageUpdates(
+  projectId: string,
+  partIndex: number,
+  updates: Stage7ImageUpdate[],
+): Promise<void> {
+  if (updates.length === 0) return;
+  await Promise.all(
+    updates.map(({ rowIndex, variants }) =>
+      updateWebnovelTrailerClipStatus(projectId, `${partIndex}_${rowIndex}`, {
+        imageUrlA: variants.A ?? undefined,
+        imageUrlB: variants.B ?? undefined,
+        imageUrlC: variants.C ?? undefined,
+        imageUrlD: variants.D ?? undefined,
+        endImageUrl: variants.end ?? undefined,
+      })
+    )
+  );
+}
+
 // Hangul syllables. Presence in a clip's authored `dialogue` column is what
 // marks a project as Korean-scripted; `dialogueEn` holds the translation.
 const HANGUL_RE = /[가-힣]/;
@@ -849,9 +889,24 @@ export default function WebnovelTrailer() {
     getGeneratedPartIndices,
     getStoryPartIndices,
     pipelineSettings,
+    currentStage,
+    projectType,
+    uiMode,
   } = useMithril();
   const { currentProject } = useProject();
+  // Which Stage 7 generator feeds this project: decides how frame labels map to
+  // clip slots (webnovel: 3 / 3A start / 3B end; regular: 3A..3D = directing variants).
+  const stage7GeneratorRef = useRef<FrameGenerator | null>(null);
+  {
+    const stage7Component = getModeStages(projectType, uiMode).find(
+      (s) => s.component === 'WebnovelTrailerImageGenerator' || s.component === 'ImageGenerator',
+    )?.component;
+    stage7GeneratorRef.current =
+      stage7Component === 'WebnovelTrailerImageGenerator' ? 'webnovel' : stage7Component === 'ImageGenerator' ? 'regular' : null;
+  }
   const { toast } = useToast();
+  // Stage 7 frames stored as part 0 that may belong to the selected part (manual banner)
+  const [unattributedImageFrameIds, setUnattributedImageFrameIds] = useState<string[]>([]);
   const { save: translatePromptOnSave } = useTranslateOnSave();
   // #804: one reading layer for the whole clip grid — shared observer + batching.
   const readTranslation = usePromptReadingTranslation(currentProjectId);
@@ -1608,6 +1663,7 @@ export default function WebnovelTrailer() {
           imageUrlB: clip.imageUrlB ?? null,
           imageUrlC: clip.imageUrlC ?? null,
           imageUrlD: clip.imageUrlD ?? null,
+          endImageUrl: clip.endImageUrl ?? null,
           videoUrlA: clip.videoRefA ?? null,
           videoUrlB: clip.videoRefB ?? null,
           videoUrlC: clip.videoRefC ?? null,
@@ -1835,52 +1891,17 @@ export default function WebnovelTrailer() {
 
         // Auto-pull matching images from Stage 7 (ImageGenerator) — no manual click needed
         try {
-          const imageGenFrames = await getImageGenFrames(currentProjectId);
-          const withImage = imageGenFrames.filter((f) => f.imageRef && (f.partIndex ?? 0) === selectedPartIndex);
-
-          if (withImage.length > 0) {
-            const variantMap = new Map<string, { A?: string; B?: string; C?: string; D?: string }>();
-            for (const igFrame of withImage) {
-              const key = `${igFrame.sceneIndex}_${igFrame.clipIndex}`;
-              const variant = igFrame.frameLabel?.slice(-1).toUpperCase() as 'A' | 'B' | 'C' | 'D' | undefined;
-              if (!variant || !['A', 'B', 'C', 'D'].includes(variant)) continue;
-              const url = igFrame.editedImageRef || igFrame.imageRef;
-              if (!url) continue;
-              const existing = variantMap.get(key) ?? {};
-              existing[variant] = url;
-              variantMap.set(key, existing);
-            }
-
-            const stage7Updates: Array<{ rowIndex: number; variants: { A?: string; B?: string; C?: string; D?: string } }> = [];
-            restoredFrames = restoredFrames.map((f) => {
-              const variants = variantMap.get(`${f.sceneIndex}_${f.clipIndex}`);
-              if (!variants || !(variants.A || variants.B || variants.C || variants.D)) return f;
-              stage7Updates.push({ rowIndex: f.rowIndex, variants });
-              const { A, B, C, D } = variants;
-              const selectedUrl = { A, B, C, D }[f.selectedVariant ?? 'A'] ?? A ?? f.imageUrl;
-              return {
-                ...f,
-                imageUrlA: A ?? f.imageUrlA,
-                imageUrlB: B ?? f.imageUrlB,
-                imageUrlC: C ?? f.imageUrlC,
-                imageUrlD: D ?? f.imageUrlD,
-                imageUrl: selectedUrl,
-              };
-            });
-
-            if (stage7Updates.length > 0) {
-              await Promise.all(
-                stage7Updates.map(({ rowIndex, variants }) =>
-                  updateWebnovelTrailerClipStatus(currentProjectId, `${selectedPartIndex}_${rowIndex}`, {
-                    imageUrlA: variants.A ?? undefined,
-                    imageUrlB: variants.B ?? undefined,
-                    imageUrlC: variants.C ?? undefined,
-                    imageUrlD: variants.D ?? undefined,
-                  })
-                )
-              );
-            }
+          // Old saves wrote partIndex 0 for every part: re-attribute unambiguous ones first.
+          try {
+            const repair = await repairImageGenFramePartIndex(currentProjectId, selectedPartIndex);
+            if (!cancelled) setUnattributedImageFrameIds(repair.unattributed);
+          } catch (repairErr) {
+            console.warn('WebnovelTrailer: Stage 7 part repair skipped', repairErr);
           }
+          const imageGenFrames = await getImageGenFrames(currentProjectId);
+          const merged = mergeStage7Images(restoredFrames, imageGenFrames, selectedPartIndex, { generator: stage7GeneratorRef.current });
+          restoredFrames = merged.frames;
+          await persistStage7ImageUpdates(currentProjectId, selectedPartIndex, merged.updates);
         } catch (err) {
           console.error('WebnovelTrailer: failed to auto-load Stage 7 images', err);
         }
@@ -1900,6 +1921,53 @@ export default function WebnovelTrailer() {
 
     return () => { cancelled = true; };
   }, [currentProjectId, isContextLoading, hasLoaded, selectedPartIndex, currentProject]);
+
+  // Re-sync Stage 7 images after the initial load: when this stage becomes active again
+  // or the tab/window regains focus, re-read Stage 7 frames and refresh only the
+  // start-image slots (imageUrlA~D) of clips whose image actually changed.
+  useEffect(() => {
+    if (!currentProjectId || isContextLoading || !hasLoaded || isLoadingData) return;
+    let cancelled = false;
+    const syncStage7Images = async () => {
+      try {
+        const imageGenFrames = await getImageGenFrames(currentProjectId);
+        if (cancelled) return;
+        const { updates } = mergeStage7Images(framesRef.current, imageGenFrames, selectedPartIndex, { generator: stage7GeneratorRef.current });
+        if (updates.length === 0) return;
+        setFrames((prev) => mergeStage7Images(prev, imageGenFrames, selectedPartIndex, { generator: stage7GeneratorRef.current }).frames);
+        await persistStage7ImageUpdates(currentProjectId, selectedPartIndex, updates);
+      } catch (err) {
+        console.error('WebnovelTrailer: failed to re-sync Stage 7 images', err);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void syncStage7Images();
+    };
+    const onFocus = () => { void syncStage7Images(); };
+    void syncStage7Images();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [currentProjectId, isContextLoading, hasLoaded, isLoadingData, selectedPartIndex, currentStage]);
+
+  const handleAssignUnattributedImages = useCallback(async () => {
+    if (!currentProjectId || unattributedImageFrameIds.length === 0) return;
+    try {
+      await assignImageGenFramesToPart(currentProjectId, unattributedImageFrameIds, selectedPartIndex);
+      setUnattributedImageFrameIds([]);
+      const imageGenFrames = await getImageGenFrames(currentProjectId);
+      const { frames: merged, updates } = mergeStage7Images(framesRef.current, imageGenFrames, selectedPartIndex, { generator: stage7GeneratorRef.current });
+      setFrames(merged);
+      await persistStage7ImageUpdates(currentProjectId, selectedPartIndex, updates);
+    } catch (err) {
+      console.error('WebnovelTrailer: failed to assign Stage 7 images to part', err);
+      toast({ title: t("trailer_stage7_assign_failed"), variant: 'destructive' });
+    }
+  }, [currentProjectId, unattributedImageFrameIds, selectedPartIndex, toast, t]);
 
   // ── CSV Import handlers ──────────────────────────────────
 
@@ -3506,6 +3574,22 @@ export default function WebnovelTrailer() {
               {t("trailer_part")} {partIdx + 1}
             </Button>
           ))}
+        </div>
+      )}
+
+      {/* Stage 7 images saved before part tracking existed: let the user claim them for this part */}
+      {unattributedImageFrameIds.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+          <span className="flex-1">
+            {t("trailer_stage7_unattributed_prefix")} {unattributedImageFrameIds.length}{t("trailer_stage7_unattributed_suffix")}
+          </span>
+          <Button
+            size="sm"
+            className="bg-[#619CD1] text-white hover:bg-[#4A84BA]"
+            onClick={handleAssignUnattributedImages}
+          >
+            {t("trailer_stage7_assign_to_part")}
+          </Button>
         </div>
       )}
 

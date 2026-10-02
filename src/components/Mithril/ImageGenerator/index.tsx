@@ -151,6 +151,9 @@ const { t } = useLanguage();
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedPartIndex, setSelectedPartIndex] = useState<number>(0);
+  // Latest selected part for save callbacks (fallback when a frame carries no partIndex)
+  const selectedPartIndexRef = useRef(selectedPartIndex);
+  selectedPartIndexRef.current = selectedPartIndex;
   const [scriptPopupOpen, setScriptPopupOpen] = useState(false);
   const scriptPartIndex = selectedPartIndex;
   const partScriptScenes = storyAdaptation.parts[scriptPartIndex]?.adaptedScenes ?? [];
@@ -1085,6 +1088,7 @@ const { t } = useLanguage();
             await saveImageGenFrame(currentProjectId, frameId, {
               sceneIndex: frame.sceneIndex,
               clipIndex: frame.clipIndex,
+              partIndex: frame.partIndex ?? selectedPartIndexRef.current,
               frameLabel: frame.frameLabel,
               frameNumber: frame.frameNumber,
               shotGroup: frame.shotGroup,
@@ -1340,6 +1344,7 @@ const { t } = useLanguage();
         input: {
           sceneIndex: f.sceneIndex,
           clipIndex: f.clipIndex,
+          partIndex: f.partIndex,
           frameLabel: f.frameLabel,
           frameNumber: f.frameNumber,
           shotGroup: f.shotGroup,
@@ -1537,6 +1542,7 @@ const { t } = useLanguage();
       await saveImageGenFrame(currentProjectId, frame.id, {
         sceneIndex: frame.sceneIndex,
         clipIndex: frame.clipIndex,
+        partIndex: frame.partIndex ?? selectedPartIndexRef.current,
         frameLabel: frame.frameLabel,
         frameNumber: frame.frameNumber,
         shotGroup: frame.shotGroup,
@@ -1616,6 +1622,7 @@ const { t } = useLanguage();
           await saveImageGenFrame(currentProjectId, frameId, {
             sceneIndex: frame.sceneIndex,
             clipIndex: frame.clipIndex,
+            partIndex: frame.partIndex ?? selectedPartIndexRef.current,
             frameLabel: frame.frameLabel,
             frameNumber: frame.frameNumber,
             shotGroup: frame.shotGroup,

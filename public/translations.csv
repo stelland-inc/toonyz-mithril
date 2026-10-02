@@ -1403,6 +1403,12 @@ charsheet_style_click_select,클릭해 선택,,Click to select
 charsheet_style_slot_prefix,스타일,,Style
 charsheet_style_select_hint,스타일 이미지를 클릭해 활성 참조로 선택하세요.,,Click on a style image to select it as the active reference.
 charlabel_episode_placeholder,1화,,Ep. 1
+trailer_stage7_unattributed_prefix,이미지 생성 단계에서 만든 이미지 ,,Images from the image-generation stage:
+trailer_stage7_unattributed_suffix,장이 이 화에 속하는지 자동으로 판단하지 못했습니다. 이 화의 이미지라면 지정해 주세요.,,"could not be matched to a part automatically. If they belong to this part, assign them."
+trailer_stage7_assign_to_part,이 화로 지정,,Assign to this part
+trailer_stage7_assign_failed,이미지를 이 화로 지정하지 못했습니다,,Could not assign the images to this part
+trailer_end_frame,끝 프레임,,End frame
+trailer_end_frame_unsupported,"끝 프레임 — 저장만 되며 영상 생성에는 아직 사용되지 않습니다",,"End frame — saved only; not used for video generation yet"
 trailer_assets_incomplete,미완료,,Incomplete
 trailer_assets_characters_items,캐릭터 & 아이템,,Characters & Items
 trailer_assets_characters_empty,캐릭터 시트 없음 — 캐릭터 & 아이템 단계에서 생성,,No character sheets — generate them in the Characters & Items stage

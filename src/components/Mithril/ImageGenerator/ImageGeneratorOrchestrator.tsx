@@ -171,6 +171,9 @@ const { t } = useLanguage();
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedPartIndex, setSelectedPartIndex] = useState<number>(0);
+  // Latest selected part for save callbacks (fallback when a frame carries no partIndex)
+  const selectedPartIndexRef = useRef(selectedPartIndex);
+  selectedPartIndexRef.current = selectedPartIndex;
 
   // Advanced Settings collapse (style prompt, aspect ratio, CSV import)
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
@@ -412,7 +415,7 @@ const { t } = useLanguage();
         await saveImageGenFrame(projectId, frame.id, {
           sceneIndex: frame.sceneIndex,
           clipIndex: frame.clipIndex,
-          partIndex: frame.partIndex ?? 0,
+          partIndex: frame.partIndex ?? selectedPartIndexRef.current,
           frameLabel: frame.frameLabel,
           frameNumber: frame.frameNumber,
           shotGroup: frame.shotGroup,
@@ -1619,7 +1622,7 @@ const { t } = useLanguage();
         input: {
           sceneIndex: f.sceneIndex,
           clipIndex: f.clipIndex,
-          partIndex: f.partIndex ?? 0,
+          partIndex: f.partIndex,
           frameLabel: f.frameLabel,
           frameNumber: f.frameNumber,
           shotGroup: f.shotGroup,
@@ -1833,7 +1836,7 @@ const { t } = useLanguage();
       await saveImageGenFrame(currentProjectId, frameId, {
         sceneIndex: frame.sceneIndex,
         clipIndex: frame.clipIndex,
-        partIndex: frame.partIndex ?? 0,
+        partIndex: frame.partIndex ?? selectedPartIndexRef.current,
         frameLabel: frame.frameLabel,
         frameNumber: frame.frameNumber,
         shotGroup: frame.shotGroup,

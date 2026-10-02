@@ -1425,6 +1425,13 @@ export interface ImageGenFrameDocument {
   promptVariant?: 'A' | 'B' | 'C';
   clipNumber?: number;
   isFinalized?: boolean;
+  /** Stable identity of the storyboard clip this frame was generated from (survives part/index moves). */
+  clipUid?: string;
+  sceneUid?: string;
+  /** What the frame is for in Stage 8: single / start / end (webnovel generator) or a directing variant. */
+  frameRole?: 'single' | 'start' | 'end' | 'variant';
+  /** Directing variant letter when frameRole is 'variant'. */
+  variant?: 'A' | 'B' | 'C' | 'D';
 }
 
 export interface SaveImageGenFrameInput {
@@ -1452,6 +1459,13 @@ export interface SaveImageGenFrameInput {
   promptVariant?: 'A' | 'B' | 'C';
   clipNumber?: number;
   isFinalized?: boolean;
+  /** Stable identity of the storyboard clip this frame was generated from (survives part/index moves). */
+  clipUid?: string;
+  sceneUid?: string;
+  /** What the frame is for in Stage 8: single / start / end (webnovel generator) or a directing variant. */
+  frameRole?: 'single' | 'start' | 'end' | 'variant';
+  /** Directing variant letter when frameRole is 'variant'. */
+  variant?: 'A' | 'B' | 'C' | 'D';
 }
 
 export interface UpdateImageGenFrameInput {

@@ -154,6 +154,9 @@ export default function ImageGeneratorOrchestrator() {
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedPartIndex, setSelectedPartIndex] = useState(0);
+  // Latest selected part for save callbacks (fallback when a frame carries no partIndex)
+  const selectedPartIndexRef = useRef(selectedPartIndex);
+  selectedPartIndexRef.current = selectedPartIndex;
 
   // Thumbnail Creator dialog
   const [isThumbnailDialogOpen, setIsThumbnailDialogOpen] = useState(false);
@@ -293,7 +296,7 @@ export default function ImageGeneratorOrchestrator() {
         await saveImageGenFrame(projectId, frame.id, {
           sceneIndex: frame.sceneIndex,
           clipIndex: frame.clipIndex,
-          partIndex: frame.partIndex ?? 0,
+          partIndex: frame.partIndex ?? selectedPartIndexRef.current,
           frameLabel: frame.frameLabel,
           frameNumber: frame.frameNumber,
           shotGroup: frame.shotGroup,
@@ -1177,7 +1180,7 @@ export default function ImageGeneratorOrchestrator() {
         input: {
           sceneIndex: f.sceneIndex,
           clipIndex: f.clipIndex,
-          partIndex: f.partIndex ?? 0,
+          partIndex: f.partIndex,
           frameLabel: f.frameLabel,
           frameNumber: f.frameNumber,
           shotGroup: f.shotGroup,
@@ -1276,7 +1279,7 @@ export default function ImageGeneratorOrchestrator() {
           input: {
             sceneIndex: f.sceneIndex,
             clipIndex: f.clipIndex,
-            partIndex: f.partIndex ?? 0,
+            partIndex: f.partIndex,
             frameLabel: f.frameLabel,
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
@@ -1618,7 +1621,7 @@ export default function ImageGeneratorOrchestrator() {
           input: {
             sceneIndex: f.sceneIndex,
             clipIndex: f.clipIndex,
-            partIndex: f.partIndex ?? 0,
+            partIndex: f.partIndex,
             frameLabel: f.frameLabel,
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
