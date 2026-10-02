@@ -2509,6 +2509,21 @@ export const TRANSLATIONS = {
   sbv_prompts_hide: { ko: "프롬프트 접기", en: "Hide prompts" },
   sbv_easy_hint: { ko: "컷마다 내용을 보고, 제작용 프롬프트는 \"프롬프트 보기\"에서 확인합니다.", en: "Read each cut here; open \"Show prompts\" for the production prompts." },
   propdesigner_draft_name_placeholder: { ko: "이름 (선택) - 비워 두면 자동으로 정해집니다", en: "Name (optional) - leave empty to generate one" },
+  ipv_new_video: { ko: "새 영상 생성", en: "New video" },
+  ipv_video_title: { ko: "영상", en: "Video" },
+  ipv_view_list: { ko: "목록", en: "List" },
+  ipv_view_grid: { ko: "그리드", en: "Grid" },
+  ipv_history: { ko: "기록", en: "History" },
+  ipv_pick_character: { ko: "캐릭터 선택", en: "Pick characters" },
+  ipv_no_characters: { ko: "캐릭터 설정 단계에서 만든 캐릭터가 아직 없습니다.", en: "No characters have been created in the character step yet." },
+  ipv_add_reference: { ko: "참고 이미지 추가", en: "Add reference image" },
+  ipv_generate_reference: { ko: "프롬프트로 이미지 만들기", en: "Make an image from the prompt" },
+  ipv_first_only_hint: { ko: "이 모델은 참고 이미지를 한 장(첫 번째)만 사용합니다. 여러 장을 쓰려면 Seedance를 선택하세요.", en: "This model uses only one reference image (the first). Choose Seedance to use several." },
+  ipv_upload_failed: { ko: "이미지를 올리지 못했습니다.", en: "Could not upload the image." },
+  ipv_duplicate: { ko: "복제", en: "Duplicate" },
+  ipv_delete: { ko: "삭제", en: "Delete" },
+  ipv_delete_confirm: { ko: "이 영상 카드를 삭제할까요? 생성 기록도 함께 사라집니다.", en: "Delete this video card? Its generation history will be removed too." },
+  ipv_confirm_refs: { ko: "참고 이미지 {count}장", en: "{count} reference images" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
