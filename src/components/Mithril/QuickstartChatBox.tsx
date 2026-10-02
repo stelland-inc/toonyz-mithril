@@ -113,6 +113,8 @@ const SOURCE_TYPE_OPTIONS = [
     labelKey: "mithril_home_side_novel",
     descriptionKey: "project_type_text_to_video_desc",
     projectType: "text-to-video",
+    // Like webtoon / manga: starts on the new-project page (variant + project name) first.
+    expertHref: "/mithril/new-project?category=novel-to-video",
     icon: BookText,
     // Notion #6: a real webnovel-page/webtoon-panel/manga-panel sample per
     // card was requested. This one is an existing novel-cover sample; the
@@ -892,16 +894,13 @@ function QuickstartChatBoxContent() {
                     key={opt.value}
                     type="button"
                     onClick={() => {
+                      // Every card leaves this page: webnovel / webtoon / manga open the new-project
+                      // page, IP opens the IP video generator.
                       if ("expertHref" in opt && opt.expertHref) {
                         router.push(opt.expertHref);
                         return;
                       }
-                      if (opt.value === "ip") {
-                        void startIpProject();
-                        return;
-                      }
-                      setSourceType(opt.value);
-                      setSourcePickerOpen(false);
+                      void startIpProject();
                     }}
                     className={`group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.08] transition-all duration-200 px-5 py-[30px] flex flex-col gap-3 ${
                       cardBackground ? "relative overflow-hidden" : ""
