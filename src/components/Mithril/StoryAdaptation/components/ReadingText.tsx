@@ -11,9 +11,10 @@ export const ReadingContext = createContext<PromptReadingTranslation | null>(nul
 
 export function ReadingText({ text, className }: { text: string; className?: string }) {
   const reading = useContext(ReadingContext);
-  const display = reading?.active && text.trim() ? reading.getDisplay(text, undefined) : null;
+  const translatable = !!reading?.active && /[A-Za-z]{3,}/.test(text);
+  const display = translatable && reading ? reading.getDisplay(text, undefined) : null;
   return (
-    <span ref={(el) => { if (reading?.active) reading.registerNode(el, text, "video"); }} className={className}>
+    <span ref={(el) => { if (translatable && reading) reading.registerNode(el, text, "video"); }} className={className}>
       {humanizeIdTokens(display?.isTranslated ? display.text : text)}
     </span>
   );

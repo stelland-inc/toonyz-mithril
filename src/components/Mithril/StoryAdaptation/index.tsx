@@ -63,6 +63,7 @@ import { Button } from "@/components/shadcnUI/Button";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import { AdaptationOverview } from "./components/AdaptationOverview";
+import { StoryboardViewer } from "./StoryboardViewerPopup";
 
 export default function StoryAdaptation() {
   const {
@@ -112,6 +113,9 @@ export default function StoryAdaptation() {
   const [storyboardPopupOpen, setStoryboardPopupOpen] = useState(false);
   // Default: a readable scene/clip overview; the editable script table is one click away.
   const [showEditTable, setShowEditTable] = useState(false);
+  // Expert mode works from the storyboard (prompts, backgrounds) once it exists; the readable script
+  // overview stays one click away. Simple mode keeps the overview.
+  const [expertView, setExpertView] = useState<"storyboard" | "script">("storyboard");
   /** #736: captured corrections still missing a reason code. Reloaded per project, so a
    *  dismissed prompt comes back on the next visit. */
   const [pendingPairs, setPendingPairs] = useState<AdaptationPairDocument[]>([]);
@@ -1421,12 +1425,42 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
 
           <RagProvenancePanel references={resultForPart.ragReferences} skipped={resultForPart.ragSkipped} />
 
-          <AdaptationOverview
-            scenes={resultForPart.adaptedScenes}
-            projectId={currentProjectId}
-            partIndex={selectedPartIndex}
-            hasStoryboard={storyboardScenesForPart.length > 0}
-          />
+          {uiMode === "expert" && storyboardScenesForPart.length > 0 && (
+            <div role="tablist" className="inline-flex gap-1 rounded-lg border border-gray-200 p-1 dark:border-gray-700">
+              {(["storyboard", "script"] as const).map((view) => (
+                <button
+                  key={view}
+                  type="button"
+                  role="tab"
+                  aria-selected={expertView === view}
+                  onClick={() => setExpertView(view)}
+                  className={`rounded-md px-4 py-1.5 text-sm font-medium transition-colors ${
+                    expertView === view
+                      ? "bg-[#619CD1] text-white"
+                      : "text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+                  }`}
+                >
+                  {view === "storyboard" ? t("sbv_view_storyboard") : t("sbv_view_script")}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {uiMode === "expert" && storyboardScenesForPart.length > 0 && expertView === "storyboard" ? (
+            <StoryboardViewer
+              projectId={currentProjectId}
+              partIndex={selectedPartIndex}
+              adaptedScenes={resultForPart.adaptedScenes}
+              className="h-[70vh]"
+            />
+          ) : (
+            <AdaptationOverview
+              scenes={resultForPart.adaptedScenes}
+              projectId={currentProjectId}
+              partIndex={selectedPartIndex}
+              hasStoryboard={storyboardScenesForPart.length > 0}
+            />
+          )}
 
           <div className="flex justify-end">
             <Button

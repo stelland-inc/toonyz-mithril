@@ -22,6 +22,8 @@ import { useGuidedEpisodes } from "./hooks/useGuidedEpisodes";
 import { GUIDED_STYLE_ORDER } from "./styleConfig";
 import PipelineProgress from "./PipelineProgress";
 import AgentThinking from "./AgentThinking";
+import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
+import { ReadingContext, ReadingText } from "../StoryAdaptation/components/ReadingText";
 
 /**
  * Headless bridge for the homepage / "New Project → Trailer" quick-start flow:
@@ -110,6 +112,8 @@ function QuickstartTopBar() {
 
 function QuickstartIngestContent() {
   const { currentProjectId, setCurrentStage } = useMithril();
+  // The adaptation summary comes back in the source's language (often English); show it in Korean on a Korean UI.
+  const summaryReading = usePromptReadingTranslation(currentProjectId);
   const { currentProject } = useProject();
   const { t } = useLanguage();
   const router = useRouter();
@@ -600,6 +604,7 @@ function QuickstartIngestContent() {
                       {t("mithril_quickstart_chat_adaptation_intro")}
                     </p>
                     {adaptation.result && (
+                      <ReadingContext.Provider value={summaryReading}>
                       <div className="flex flex-col gap-2.5 text-[13px]">
                         {[
                           { label: t("mithril_quickstart_chat_genre"), value: adaptation.result.genre },
@@ -616,10 +621,13 @@ function QuickstartIngestContent() {
                             style={{ animation: `qc-fade-up 320ms cubic-bezier(0.23,1,0.32,1) ${80 + i * 90}ms both` }}
                           >
                             <span className="text-white/40 w-20 flex-shrink-0">{row.label}</span>
-                            <span className={row.muted ? "text-white/60" : "text-white/80"}>{row.value}</span>
+                            <span className={row.muted ? "text-white/60" : "text-white/80"}>
+                              <ReadingText text={String(row.value ?? "")} />
+                            </span>
                           </div>
                         ))}
                       </div>
+                      </ReadingContext.Provider>
                     )}
                   </div>
                 </div>
