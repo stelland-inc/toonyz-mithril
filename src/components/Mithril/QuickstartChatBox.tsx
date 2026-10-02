@@ -920,7 +920,6 @@ function QuickstartChatBoxContent() {
                     )}
                     <span className="relative">
                       <span className="block text-[20px] leading-tight font-semibold text-white mb-1.5">{t(opt.labelKey)}</span>
-                      <span className="block text-[12.5px] text-white/50 leading-[1.4]">{t(opt.descriptionKey)}</span>
                     </span>
                   </button>
                 );

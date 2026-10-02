@@ -100,6 +100,9 @@ class JobSubmitRequest(BaseModel):
     prompt: str
     image_url: str | None = None
     image_end_url: str | None = None  # Optional end frame
+    # Extra reference images (character sheets, uploads). Only providers that accept several
+    # references (Seedance) use them; the rest keep using image_url alone.
+    reference_image_urls: list[str] = Field(default_factory=list, max_length=9)
     duration: int = Field(ge=4, le=240)
     aspect_ratio: Literal["16:9", "9:16"]
     api_key: str | None = None  # Custom API key (optional)
@@ -179,6 +182,7 @@ class JobDocument(BaseModel):
     prompt: str
     image_url: str | None = None  # Video: source image for video generation
     image_end_url: str | None = None  # Video: optional end frame
+    video_reference_image_urls: list[str] = []  # Video: extra reference images (multi-reference providers)
     duration: int | None = None  # Video only
     aspect_ratio: str
     api_key_hash: str | None = None  # Hashed for audit
