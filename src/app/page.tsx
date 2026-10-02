@@ -943,7 +943,9 @@ export default function HomePage() {
                     className="group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_28px_rgba(97,156,209,0.35)] hover:scale-[1.02] transition-all duration-300 ease-out overflow-hidden"
                   >
                     <video
-                      src="/images/동물센터.mp4"
+                      src="/images/intro/intro-trailer.mp4"
+                      poster="/images/intro/intro-trailer-poster.jpg"
+                      preload="auto"
                       className="w-full aspect-video object-cover bg-black"
                       autoPlay
                       muted
@@ -961,7 +963,9 @@ export default function HomePage() {
                     className="group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_28px_rgba(97,156,209,0.35)] hover:scale-[1.02] transition-all duration-300 ease-out overflow-hidden"
                   >
                     <video
-                      src="/images/팔찌의%20주인.mp4"
+                      src="/images/intro/intro-series.mp4"
+                      poster="/images/intro/intro-series-poster.jpg"
+                      preload="auto"
                       className="w-full aspect-video object-cover bg-black"
                       autoPlay
                       muted
