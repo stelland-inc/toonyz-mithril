@@ -446,7 +446,7 @@ export function getStageDescriptionKey(stage: StageDefinition): string | undefin
  * Stage keys that are demoted to `visibility: 'tool'` in simple mode.
  *
  * Simple mode is not a separate shell — it is the same stepper with fewer
- * numbered steps. These four still *run* (the guided hooks drive them headlessly
+ * numbered steps. These still *run* (the guided hooks drive them headlessly
  * between the visible steps); they just lose their own step and stay reachable
  * by direct navigation, exactly like any other tool-only stage.
  *
@@ -454,10 +454,24 @@ export function getStageDescriptionKey(stage: StageDefinition): string | undefin
  * of truth, so a stage never disappears from the professional stepper.
  */
 const SIMPLE_MODE_TOOL_KEYS: ReadonlySet<string> = new Set([
-  'story-adaptation',
   'prop-designer',
   'bg-sheet',
   'storyboard',
+]);
+
+/**
+ * Stage keys demoted to tools in simple mode ONLY when the project type also
+ * defines a story-adaptation stage (see `simpleModeHasAdaptation`).
+ *
+ * In the guided flow the user supplies the source file at the very start and the
+ * quickstart already runs ID conversion headlessly as part of its ingest, so
+ * Story Adaptation is the first numbered step and the ID Converter is reduced to
+ * a small status/re-run button on that page (it stays reachable as a tool stage).
+ * Types without a story-adaptation stage (e.g. the 3D-BG variants) keep the
+ * ID Converter as their first step.
+ */
+const SIMPLE_MODE_TOOL_IF_ADAPTATION_KEYS: ReadonlySet<string> = new Set([
+  'id-converter',
 ]);
 
 /**
@@ -480,10 +494,17 @@ const DEFAULT_HELPER_UI_MODE: UiMode = 'expert';
  * stage declares one, and demote the keys in SIMPLE_MODE_TOOL_KEYS to tools.
  * In expert mode this is the identity function (same object reference).
  */
-function resolveStageForMode(stage: StageDefinition, uiMode: UiMode): StageDefinition {
+function resolveStageForMode(
+  stage: StageDefinition,
+  uiMode: UiMode,
+  hasAdaptation = false,
+): StageDefinition {
   if (uiMode !== 'simple') return stage;
 
-  const needsDemotion = SIMPLE_MODE_TOOL_KEYS.has(stage.key) && isPipelineStage(stage);
+  const needsDemotion =
+    (SIMPLE_MODE_TOOL_KEYS.has(stage.key) ||
+      (hasAdaptation && SIMPLE_MODE_TOOL_IF_ADAPTATION_KEYS.has(stage.key))) &&
+    isPipelineStage(stage);
   const needsPromotion = SIMPLE_MODE_STEP_KEYS.has(stage.key) && !isPipelineStage(stage);
   if (!needsDemotion && !needsPromotion && !stage.simpleComponent) return stage;
 
@@ -498,6 +519,30 @@ function resolveStageForMode(stage: StageDefinition, uiMode: UiMode): StageDefin
   };
 }
 
+/** True when the type's stage list contains a story-adaptation stage. */
+function simpleModeHasAdaptation(stages: StageDefinition[]): boolean {
+  return stages.some(s => s.key === 'story-adaptation');
+}
+
+/**
+ * Simple-mode ordering. The expert array lists character-sheet (3) before
+ * story-adaptation (35) because 3 is a tool there, but in simple mode both are
+ * numbered steps and the guided order is adaptation -> character sheet. Move the
+ * character sheet to sit right after story-adaptation (stage ids are untouched,
+ * and the expert order is never reordered). No-op when either stage is absent or
+ * already in order.
+ */
+function reorderForSimpleMode(stages: StageDefinition[]): StageDefinition[] {
+  const adaptIdx = stages.findIndex(s => s.key === 'story-adaptation');
+  const sheetIdx = stages.findIndex(s => s.key === 'character-sheet');
+  if (adaptIdx === -1 || sheetIdx === -1 || sheetIdx > adaptIdx) return stages;
+  const next = stages.slice();
+  const [sheet] = next.splice(sheetIdx, 1);
+  // adaptIdx is still valid: the sheet came from before it, so adaptation shifted left by one.
+  next.splice(adaptIdx, 0, sheet);
+  return next;
+}
+
 export function isPipelineStage(stage: StageDefinition): boolean {
   return (stage.visibility ?? 'pipeline') === 'pipeline';
 }
@@ -508,7 +553,12 @@ export function isPipelineStage(stage: StageDefinition): boolean {
  * resolved `component` matters.
  */
 export function getModeStages(type: ProjectType, uiMode: UiMode = DEFAULT_HELPER_UI_MODE): StageDefinition[] {
-  return PROJECT_TYPE_CONFIGS[type]?.stages.map(s => resolveStageForMode(s, uiMode)) ?? [];
+  const stages = PROJECT_TYPE_CONFIGS[type]?.stages;
+  if (!stages) return [];
+  if (uiMode !== 'simple') return stages.map(s => resolveStageForMode(s, uiMode));
+  const hasAdaptation = simpleModeHasAdaptation(stages);
+  const resolved = stages.map(s => resolveStageForMode(s, uiMode, hasAdaptation));
+  return hasAdaptation ? reorderForSimpleMode(resolved) : resolved;
 }
 
 export function getPipelineStages(type: ProjectType, uiMode: UiMode = DEFAULT_HELPER_UI_MODE): StageDefinition[] {
@@ -531,8 +581,11 @@ export function getStageConfig(
   stageId: number,
   uiMode: UiMode = DEFAULT_HELPER_UI_MODE,
 ): StageDefinition | undefined {
-  const stage = PROJECT_TYPE_CONFIGS[type]?.stages.find(s => s.id === stageId);
-  return stage ? resolveStageForMode(stage, uiMode) : undefined;
+  const stages = PROJECT_TYPE_CONFIGS[type]?.stages;
+  const stage = stages?.find(s => s.id === stageId);
+  return stage && stages
+    ? resolveStageForMode(stage, uiMode, simpleModeHasAdaptation(stages))
+    : undefined;
 }
 
 /**

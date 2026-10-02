@@ -22,6 +22,7 @@ import { RagProvenancePanel } from "./components/RagProvenancePanel";
 import { AdaptationComparisonView } from "./components/AdaptationComparisonView";
 import { CollapsibleBar } from "./components/CollapsibleBar";
 import { ScriptTable } from "./components/ScriptTable";
+import { IdConversionChip } from "./components/IdConversionChip";
 import { ReasonCodePrompt } from "./components/ReasonCodePrompt";
 import { StoryboardPopup } from "./StoryboardPopup";
 import { useMithrilAuth } from "../auth/MithrilAuthContext";
@@ -74,6 +75,7 @@ export default function StoryAdaptation() {
     isStageSkipped,
     customApiKey,
     projectType,
+    uiMode,
     pipelineSettings,
     setPipelineSettings,
     setCurrentStage,
@@ -984,6 +986,11 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
 
   return (
     <div className="space-y-6">
+      {/* Simple mode: Story Adaptation is the first step, so ID conversion (already run
+          headlessly by the guided ingest) is just a small status/re-run chip here. It
+          never gates adaptation. Expert mode keeps the full ID Converter as step 1. */}
+      {uiMode === "simple" && <IdConversionChip />}
+
       {/* Shortcut tip — always visible */}
       <div className="flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-sm text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
         <ChevronRight className="mt-0.5 h-4 w-4 shrink-0" />

@@ -7,7 +7,7 @@ import type { BgSheetResultMetadata } from "./BgSheetGenerator/types";
 import type { CharacterSheetResultMetadata, Character } from "./CharacterSheetGenerator/types";
 import type { PropDesignerResultMetadata, Prop, DetectedId, PropDesignerSettings } from "./PropDesigner/types";
 import { useProject } from "@/contexts/ProjectContext";
-import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, getModeStages, isPipelineStage, getStageConfig, getProjectTypeConfig, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
+import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, getModeStages, isPipelineStage, getStageConfig, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
 import { isMockPipelineEnabled, mockDelay, MOCK_CHARACTER_NAMES, MOCK_IMAGE_URL } from "./Studio/mockPipeline";
 import { useUiMode } from "./hooks/useUiMode";
 
@@ -2607,19 +2607,29 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     // in pipelineStageIds, so the lookup above always misses and Next silently
     // no-ops. Walk the project type's full stage list (tool stages included)
     // forward from here to the next stage that IS in the visible pipeline.
-    const allStages = getProjectTypeConfig(projectType).stages;
+    // Mode-resolved (identity in expert) so simple mode follows its own order
+    // (e.g. the demoted ID Converter -> Story Adaptation first, not Character).
+    const allStages = getModeStages(projectType, uiMode);
     const rawIdx = allStages.findIndex(s => s.id === currentStage);
     if (rawIdx === -1) return;
     const next = allStages.slice(rawIdx + 1).find(s => pipelineStageIds.includes(s.id));
     if (next) setCurrentStage(next.id);
-  }, [currentStage, pipelineStageIds, setCurrentStage, projectType]);
+  }, [currentStage, pipelineStageIds, setCurrentStage, projectType, uiMode]);
 
   const goToPreviousStage = useCallback(() => {
     const idx = pipelineStageIds.indexOf(currentStage);
     if (idx > 0) {
       setCurrentStage(pipelineStageIds[idx - 1]);
+      return;
     }
-  }, [currentStage, pipelineStageIds, setCurrentStage]);
+    // Simple mode only: a demoted tool stage (e.g. the full ID Converter opened
+    // from Story Adaptation) has no pipeline predecessor — Back returns to the
+    // nearest visible step instead of silently doing nothing.
+    if (idx === -1 && uiMode === 'simple') {
+      const target = normalizeStageForPipeline(currentStage);
+      if (target !== currentStage) setCurrentStage(target);
+    }
+  }, [currentStage, pipelineStageIds, setCurrentStage, uiMode, normalizeStageForPipeline]);
 
   // File management methods
   const addFile = (file: File) => {

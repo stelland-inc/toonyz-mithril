@@ -163,6 +163,8 @@ function CostTrackerDashboard() {
 
 interface PrevNextButtonsProps {
   currentStage: number;
+  /** First visible step: simple mode starts at Story Adaptation (35), not stage 1. */
+  firstStageId?: number;
   lastStageId: number;
   onPrev: () => void;
   onNext: () => void;
@@ -175,16 +177,17 @@ interface PrevNextButtonsProps {
   nextBlockedReason?: string | null;
 }
 
-function PrevNextButtons({ currentStage, lastStageId, onPrev, onNext, onFinish, prevLabel, nextLabel, finishLabel, stacked = false, nextBlockedReason = null }: PrevNextButtonsProps) {
+function PrevNextButtons({ currentStage, firstStageId = 1, lastStageId, onPrev, onNext, onFinish, prevLabel, nextLabel, finishLabel, stacked = false, nextBlockedReason = null }: PrevNextButtonsProps) {
   const isLastStage = currentStage === lastStageId;
+  const isFirstStage = currentStage === firstStageId;
   const isNextBlocked = !!nextBlockedReason;
   return (
     <div className={stacked ? "flex flex-col gap-2 w-full" : "flex items-center gap-2"}>
       <button
         onClick={onPrev}
-        disabled={currentStage === 1}
+        disabled={isFirstStage}
         className={`flex items-center gap-1 px-4 py-2 rounded-full text-sm font-medium border transition-colors duration-150 ${stacked ? "w-full justify-center" : ""} ${
-          currentStage === 1
+          isFirstStage
             ? "text-gray-300 dark:text-gray-600 border-transparent cursor-not-allowed"
             : "text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800"
         }`}
@@ -255,6 +258,8 @@ function MithrilContent() {
     })),
     [pipelineStages, dictionary, language]
   );
+  // First visible step (35 in simple mode, 1 in expert) — disables the Back button.
+  const firstStageId = useMemo(() => stages[0]?.id ?? 1, [stages]);
   const lastStageId = useMemo(() => {
     const unskipped = stages.filter(stage => !isStageSkipped(stage.id));
     let last = unskipped[unskipped.length - 1]?.id ?? stages[stages.length - 1]?.id ?? 1;
@@ -383,6 +388,7 @@ function MithrilContent() {
   const stageNav = (
     <PrevNextButtons
       currentStage={currentStage}
+      firstStageId={firstStageId}
       lastStageId={lastStageId}
       onPrev={goToPreviousStage}
       onNext={goToNextStage}
@@ -563,6 +569,7 @@ function MithrilContent() {
         <div className="p-4 pb-8">
           <PrevNextButtons
             currentStage={currentStage}
+            firstStageId={firstStageId}
             lastStageId={lastStageId}
             onPrev={goToPreviousStage}
             onNext={goToNextStage}
