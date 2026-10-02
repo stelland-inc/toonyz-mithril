@@ -991,13 +991,16 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
           never gates adaptation. Expert mode keeps the full ID Converter as step 1. */}
       {uiMode === "simple" && <IdConversionChip />}
 
-      {/* Shortcut tip — always visible */}
-      <div className="flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-sm text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
-        <ChevronRight className="mt-0.5 h-4 w-4 shrink-0" />
-        <span>
-          <strong>{t("story_adaptation_tip_title")}</strong> {t("story_adaptation_tip_body")}
-        </span>
-      </div>
+      {/* Shortcut tip — expert mode only. In simple mode adaptation is already the first step and
+          the source is loaded, so "start here without a previous step / import a .txt" is misleading. */}
+      {uiMode !== "simple" && (
+        <div className="flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-sm text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
+          <ChevronRight className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            <strong>{t("story_adaptation_tip_title")}</strong> {t("story_adaptation_tip_body")}
+          </span>
+        </div>
+      )}
 
       {/* Part switcher — deliberately outside the 생성 조건 bar. That bar unmounts
           once a part has a saved script (`showConfig`), so keeping the chips in
