@@ -1200,6 +1200,8 @@ imagegen_csv_help_bg_id,배경 ID 열이 배경 레퍼런스를 지정합니다.
 imagegen_aspect_landscape,가로 (16:9),,Landscape (16:9)
 imagegen_aspect_portrait,세로 (9:16),,Portrait (9:16)
 imagegen_aspect_square,정사각 (1:1),,Square (1:1)
+imagegen_script_button,스크립트,,Script
+imagegen_script_button_empty,이 화의 스크립트가 아직 없어요,,No script for this part yet
 charlabel_back,뒤로,,Back
 charlabel_series_id,시리즈 ID,,Series ID
 charlabel_link_to_project,프로젝트에 연결,,Link to Project
@@ -1916,7 +1918,7 @@ llm_provider_anthropic,Anthropic,,Anthropic
 story_adaptation_cancel,생성 취소,,Cancel Generation
 story_adaptation_generate_script,스토리 각색 생성,,Generate Adaptation
 story_adaptation_regenerate_adaptation,스토리 각색 재생성,,Regenerate Adaptation
-story_adaptation_regenerate_script,스크립트 재생성,,Regenerate Script
+story_adaptation_regenerate_script,각색 다시 만들기,,Redo Adaptation
 story_adaptation_compare,컨텍스트 사용/미사용 비교,,Compare with/without context
 story_adaptation_compare_hint,데이터셋 컨텍스트를 사용한 경우와 사용하지 않은 경우로 각색을 두 번 실행해 차이를 비교합니다.,,Run the adaptation twice — with and without dataset context — to compare the difference.
 story_adaptation_generating,스크립트 생성 중,,Generating script
@@ -1926,6 +1928,32 @@ story_adaptation_clips_suffix,클립,,clips
 story_adaptation_clip_singular,클립,,clip
 story_adaptation_video_script,비디오 스크립트,,Video Script
 story_adaptation_video_script_hint,"이 에피소드의 비디오 스크립트를 확인합니다 — 장면별 연출 의도, 액션 스크립트, 대사",,"Read this episode's Video Script — directing intent, action script and dialogue per scene"
+story_adaptation_id_button,아이디 변환,,ID Conversion
+story_adaptation_id_button_hint,ID 변환 상태를 확인하고 필요하면 다시 실행합니다,,Check ID conversion status and re-run it if needed
+story_adaptation_id_status_none,미실행,,Not run
+story_adaptation_id_status_running,진행 중,,In progress
+story_adaptation_id_status_done,완료,,Done
+story_adaptation_id_characters,캐릭터,,Characters
+story_adaptation_id_locations,장소,,Locations
+story_adaptation_id_items,소품,,Items
+story_adaptation_id_title,아이디 변환,,ID Conversion
+story_adaptation_id_desc,"등장인물·장소·소품에 고유 ID를 붙여 이야기 전체에서 일관되게 쓰이게 합니다. 파일을 처음 올릴 때 이미 자동으로 실행되었으며, 각색은 이 단계를 기다리지 않습니다.",,"Assigns unique IDs to characters, locations and props so they stay consistent across the story. It already ran automatically when you uploaded your file, and adaptation does not wait on it."
+story_adaptation_id_entities_title,감지된 항목,,Detected entities
+story_adaptation_id_entities_empty,감지된 항목이 없습니다.,,No entities detected.
+story_adaptation_id_rerun,다시 변환,,Re-run conversion
+story_adaptation_id_retry,다시 시도,,Try again
+story_adaptation_id_rerun_warning_title,다시 변환하기 전에 확인해 주세요,,Please confirm before re-running
+story_adaptation_id_rerun_warning,다시 변환하면 변환된 원문과 스토리 분할 결과가 새로 만들어져 교체됩니다. 이미 생성한 각색 결과는 새 분할 기준과 맞지 않을 수 있어 다시 생성해야 할 수 있습니다.,,Re-running replaces the converted text and the story-split parts. Adaptations you already generated may no longer match the new parts and may need to be regenerated.
+story_adaptation_id_confirm,계속 진행,,Continue
+story_adaptation_id_cancel,취소,,Cancel
+story_adaptation_id_close,닫기,,Close
+story_adaptation_id_open_full,전체 ID 변환기 열기,,Open full ID Converter
+story_adaptation_id_running_busy,변환이 끝날 때까지 이 창을 닫지 마세요.,,Please keep this window open until the conversion finishes.
+story_adaptation_id_phase_uploading,원문을 준비하는 중,,Preparing the source text
+story_adaptation_id_phase_converting,ID 변환 중,,Converting IDs
+story_adaptation_id_phase_splitting,스토리를 나누는 중,,Splitting the story
+story_adaptation_id_done_msg,변환이 완료되었습니다.,,Conversion finished.
+story_adaptation_id_no_source,원본 텍스트를 찾을 수 없습니다. 전체 ID 변환기에서 파일을 다시 올려 주세요.,,Could not find the original text. Please re-upload the file in the full ID Converter.
 story_adaptation_popup_title,스토리보드 보기·편집,,Storyboard view and edit
 story_adaptation_popup_description,장면별 내용을 읽고 바로 수정할 수 있습니다. 저장을 눌러야 반영됩니다.,,Read each scene and edit it in place. Changes apply only after you save.
 story_adaptation_popup_unsaved,저장 안 된 변경,,Unsaved changes
@@ -1988,13 +2016,13 @@ story_adaptation_direction_validation,연출 문법 검증:,,Direction validatio
 story_adaptation_severity_hard,경고,,HARD
 story_adaptation_severity_warn,주의,,WARN
 story_adaptation_severity_info,정보,,INFO
-story_adaptation_generate_storyboard,스크립트 생성,,Generate Script
+story_adaptation_generate_storyboard,스토리보드 생성,,Generate Storyboard
 story_adaptation_cancel_storyboard,스크립트 생성 취소,,Cancel Script Generation
 story_adaptation_storyboard_generating,스크립트 생성 중,,Generating script...
 story_adaptation_storyboard_failed,스크립트 생성 실패,,Script generation failed
 story_adaptation_storyboard_generated,스크립트 생성 완료,,Script generated
-story_adaptation_storyboard_needs_script,먼저 위에서 스크립트를 생성하세요,,Generate a script above first
-story_adaptation_storyboard_script_regenerating,스크립트를 재생성하는 중입니다,,Script is regenerating
+story_adaptation_storyboard_needs_script,먼저 위에서 스토리 각색을 생성하세요,,Generate the adaptation above first
+story_adaptation_storyboard_script_regenerating,각색을 다시 만드는 중입니다,,Adaptation is regenerating
 story_adaptation_no_source_title,원문 없음,,No source text
 story_adaptation_no_source_desc,먼저 원고를 가져오거나 2단계 분할을 완료해 주세요.,,Upload story text first or complete Stage 2 splitting.
 story_adaptation_submit_failed_title,제출 실패,,Submission failed
