@@ -133,6 +133,8 @@ const SOURCE_TYPE_OPTIONS = [
   },
   {
     value: "manga",
+    // Whole picker card is painted with this image, under a 60% black overlay.
+    cardBackground: "/samples/thumbnails/manga-bg.jpg",
     labelKey: "mithril_home_side_manga",
     descriptionKey: "project_type_manga_to_video_desc",
     projectType: "manga-to-video",
