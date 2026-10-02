@@ -2023,6 +2023,7 @@ story_adaptation_severity_hard,경고,,HARD
 story_adaptation_severity_warn,주의,,WARN
 story_adaptation_severity_info,정보,,INFO
 story_adaptation_generate_storyboard,스토리보드 생성,,Generate Storyboard
+story_adaptation_regenerate_storyboard,스토리보드 재생성,,Regenerate Storyboard
 story_adaptation_cancel_storyboard,스크립트 생성 취소,,Cancel Script Generation
 story_adaptation_storyboard_generating,스토리보드 생성 중,,Generating storyboard...
 story_adaptation_storyboard_failed,스토리보드 생성 실패,,Storyboard generation failed
