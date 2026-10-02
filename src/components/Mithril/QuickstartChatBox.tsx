@@ -859,7 +859,6 @@ function QuickstartChatBoxContent() {
             <h2 className="mt-4 text-[22px] md:text-[26px] font-semibold text-white">
               {t("mithril_quickstart_picker_title")}
             </h2>
-            <p className="mt-1.5 text-[13px] text-white/50">{t("mithril_quickstart_picker_subtitle")}</p>
 
             <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
               {SOURCE_TYPE_OPTIONS.map((opt) => {
@@ -889,7 +888,7 @@ function QuickstartChatBoxContent() {
                           aria-hidden="true"
                           className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                         />
-                        <span aria-hidden="true" className="absolute inset-0 bg-black/60" />
+                        <span aria-hidden="true" className="absolute inset-0 bg-black/70" />
                       </>
                     )}
                     <span className="relative">

@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { ChevronDown, Clock, Download, Film, Loader2, MapPin, MessageSquare, Search, Users } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { useProject } from "@/contexts/ProjectContext";
+import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
+import { ReadingContext, ReadingText } from "./components/ReadingText";
 import {
   Dialog,
   DialogContent,
@@ -78,13 +81,31 @@ function EditableText({
   className: string;
   textClassName?: string;
 }) {
-  if (readOnly) {
-    return <p className={`whitespace-pre-wrap break-words ${textClassName}`}>{value || "-"}</p>;
+  const reading = useContext(ReadingContext);
+  const [editing, setEditing] = useState(false);
+  const showReading = !!reading?.active && !!value.trim();
+
+  if (readOnly || (showReading && !editing)) {
+    const display = showReading ? reading!.getDisplay(value, undefined) : null;
+    const shown = display?.isTranslated ? display.text : value;
+    const clickable = !readOnly && showReading;
+    return (
+      <p
+        ref={(el) => { if (showReading) reading!.registerNode(el, value, "video"); }}
+        onClick={clickable ? () => setEditing(true) : undefined}
+        className={`whitespace-pre-wrap break-words ${textClassName} ${
+          clickable ? "cursor-text rounded border border-dashed border-transparent px-1 -mx-1 hover:border-gray-600" : ""
+        }`}
+      >
+        {shown || "-"}
+      </p>
+    );
   }
+  const stopEditing = () => setEditing(false);
   return multiline ? (
-    <Textarea rows={rows} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className={className} />
+    <Textarea rows={rows} value={value} placeholder={placeholder} autoFocus={editing} onBlur={stopEditing} onChange={(e) => onChange(e.target.value)} className={className} />
   ) : (
-    <Input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className={className} />
+    <Input value={value} placeholder={placeholder} autoFocus={editing} onBlur={stopEditing} onChange={(e) => onChange(e.target.value)} className={className} />
   );
 }
 
@@ -95,6 +116,8 @@ function clipWhere(clip: AdaptedClip, scene: AdaptedScene): string | undefined {
 
 export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClose, onGoToVideoScript, projectName, partNumber }: StoryboardPopupProps) {
   const { t, language } = useLanguage();
+  const { currentProjectId } = useProject();
+  const reading = usePromptReadingTranslation(currentProjectId);
   const labelLang = language === 'ko' ? 'ko' : 'en';
   const [draft, setDraft] = useState<AdaptedScene[]>(scenes);
   const [selected, setSelected] = useState(0);
@@ -241,6 +264,7 @@ export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClos
   };
 
   return (
+    <ReadingContext.Provider value={reading}>
     <Dialog open={open} onOpenChange={(next) => { if (!next) requestClose(); }}>
       <DialogContent
         className="flex h-[88vh] max-w-6xl flex-col gap-0 overflow-hidden border-gray-700 bg-gray-900 p-0 text-gray-100"
@@ -346,7 +370,7 @@ export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClos
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-gray-100">
-                      {scene.sceneTitle || `${t("story_adaptation_scene")} ${index + 1}`}
+                      {scene.sceneTitle ? <ReadingText text={scene.sceneTitle} /> : `${t("story_adaptation_scene")} ${index + 1}`}
                     </span>
                     <span className="block text-[11px] text-gray-500">
                       {scene.clips?.length ?? 0} {t("story_adaptation_clips_suffix")} · {formatSeconds(sceneSeconds(scene))}
@@ -471,7 +495,7 @@ export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClos
                             <Chip icon={<Users className="h-3 w-3" />}>{clip.charactersFeatured.join(", ")}</Chip>
                           )}
                           {where && <Chip icon={<MapPin className="h-3 w-3" />}>{where}</Chip>}
-                          {clip.emotionalBeat && <Chip>{clip.emotionalBeat}</Chip>}
+                          {clip.emotionalBeat && <Chip><ReadingText text={clip.emotionalBeat} /></Chip>}
                         </div>
 
                         <div className="space-y-2">
@@ -628,5 +652,6 @@ export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClos
         </div>
       </DialogContent>
     </Dialog>
+    </ReadingContext.Provider>
   );
 }

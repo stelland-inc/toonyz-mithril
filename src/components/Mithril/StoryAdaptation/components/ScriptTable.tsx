@@ -14,6 +14,7 @@ import type {
 } from "../../services/firestore/types";
 import type { DirectionGoal } from "../../config/directionGrammar";
 import { Button } from "@/components/shadcnUI/Button";
+import { ReadingText } from "./ReadingText";
 
 /** Normalize a hook label for taxonomy matching: lowercase, trim,
  *  and treat spaces/hyphens as underscores. */
@@ -155,7 +156,7 @@ export function ScriptTable({
               </span>
 
               <span className="flex-1 truncate text-sm font-bold text-gray-900 dark:text-gray-100">
-                {t("story_adaptation_scene")} {sceneIndex + 1}: {scene.sceneTitle}
+                {t("story_adaptation_scene")} {sceneIndex + 1}: <ReadingText text={scene.sceneTitle} />
               </span>
 
               <div className="flex shrink-0 items-center gap-2">
@@ -228,7 +229,7 @@ export function ScriptTable({
                     {sceneIndex + 1}-{clipIndex + 1}
                   </div>
                   <div className="flex-1 whitespace-pre-wrap break-words border-r border-gray-200 px-3 py-2.5 dark:border-gray-800">
-                    {clip.action}
+                    <ReadingText text={clip.action} />
                   </div>
                   <div className="flex-1 whitespace-pre-wrap break-words px-3 py-2.5">
                     {clip.dialogue?.trim() || (

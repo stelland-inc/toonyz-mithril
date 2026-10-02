@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Sparkles, X, ChevronRight, Trash2, Loader2, Upload, Download, GitCompare, FileText, CheckCircle } from "lucide-react";
+import { Sparkles, X, ChevronRight, Trash2, Loader2, Upload, Download, GitCompare, FileText, CheckCircle, Film } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useEvalScores } from "../shared/useEvalScores";
 import { EvalBadge } from "../shared/EvalBadge";
@@ -25,6 +25,8 @@ import { ScriptTable } from "./components/ScriptTable";
 import { IdConversionChip } from "./components/IdConversionChip";
 import { ReasonCodePrompt } from "./components/ReasonCodePrompt";
 import { StoryboardPopup } from "./StoryboardPopup";
+import { ReadingContext } from "./components/ReadingText";
+import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { useMithrilAuth } from "../auth/MithrilAuthContext";
 import {
   captureAdaptationPair,
@@ -60,6 +62,7 @@ import type { StoryAdaptationJobUpdate, StoryAdaptationJobStatus } from "./hooks
 import { Button } from "@/components/shadcnUI/Button";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
+import { StoryboardViewerPopup } from "./StoryboardViewerPopup";
 
 export default function StoryAdaptation() {
   const {
@@ -96,6 +99,7 @@ export default function StoryAdaptation() {
       : "animation";
 
   const { currentProjectId, currentProject } = useProject();
+  const reading = usePromptReadingTranslation(currentProjectId);
   const { user } = useMithrilAuth();
   const { toast } = useToast();
   const { t } = useLanguage();
@@ -106,6 +110,7 @@ export default function StoryAdaptation() {
   const [openSceneIndex, setOpenSceneIndex] = useState<number | null>(null);
   /** Storyboard view/edit popup opened from the header 비디오 스크립트 button. */
   const [storyboardPopupOpen, setStoryboardPopupOpen] = useState(false);
+  const [storyboardViewerOpen, setStoryboardViewerOpen] = useState(false);
   /** #736: captured corrections still missing a reason code. Reloaded per project, so a
    *  dismissed prompt comes back on the next visit. */
   const [pendingPairs, setPendingPairs] = useState<AdaptationPairDocument[]>([]);
@@ -985,6 +990,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
   }, [cancelStoryboardGeneration, toast, t]);
 
   return (
+    <ReadingContext.Provider value={reading}>
     <div className="space-y-6">
       {/* Simple mode: Story Adaptation is the first step, so ID conversion (already run
           headlessly by the guided ingest) is just a small status/re-run chip here. It
@@ -1349,6 +1355,17 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                   {t("story_adaptation_video_script")}
                 </Button>
               )}
+              {storyboardScenesForPart.length > 0 && (
+                <Button
+                  variant="outline"
+                  onClick={() => setStoryboardViewerOpen(true)}
+                  className="h-auto gap-2 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border-gray-300 rounded text-sm font-bold dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-300 dark:border-gray-600"
+                  title={t("sbv_open_hint")}
+                >
+                  <Film className="w-4 h-4" />
+                  {t("sbv_open_button")}
+                </Button>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -1429,7 +1446,13 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
           {/* #736 — asks why, after the fact. Never gates the edit. */}
           <ReasonCodePrompt pairs={pendingPairs} onSubmit={handleSubmitReason} />
 
-          <StoryboardPopup
+          <StoryboardViewerPopup
+        open={storyboardViewerOpen}
+        onClose={() => setStoryboardViewerOpen(false)}
+        projectId={currentProjectId}
+        partIndex={selectedPartIndex}
+      />
+      <StoryboardPopup
             open={storyboardPopupOpen}
             scenes={resultForPart.adaptedScenes}
             onSave={handleSaveStoryboardScenes}
@@ -1522,5 +1545,6 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
           </div>
         )}
     </div>
+    </ReadingContext.Provider>
   );
 }

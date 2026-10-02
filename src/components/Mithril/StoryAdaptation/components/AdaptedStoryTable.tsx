@@ -11,6 +11,7 @@ import type { AdaptedScene, AdaptedClip, ImportanceRanking, RagReference, Direct
 import { joinActionScript } from "../../services/firestore/types";
 import type { DirectionGoal } from "../../config/directionGrammar";
 import { Button } from "@/components/shadcnUI/Button";
+import { ReadingText } from "./ReadingText";
 
 interface AdaptedStoryTableProps {
   scenes: AdaptedScene[];
@@ -148,7 +149,7 @@ export function AdaptedStoryTable({
 
                 {/* Scene title */}
                 <span className="flex-1 text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">
-                  {scene.sceneTitle}
+                  <ReadingText text={scene.sceneTitle} />
                 </span>
 
                 {/* Badges + clip count */}
@@ -208,7 +209,7 @@ export function AdaptedStoryTable({
                   {(scene.narrativeBeat || scene.cinematicApproach) && (
                     <div className="rounded bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:bg-gray-800/60 dark:text-gray-400 space-y-0.5">
                       {scene.narrativeBeat && (
-                        <p><span className="font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_beat")}</span>{scene.narrativeBeat}</p>
+                        <p><span className="font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_beat")}</span><ReadingText text={scene.narrativeBeat} /></p>
                       )}
                       {scene.cinematicApproach && (
                         <p><span className="font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_cinematic")}</span>{scene.cinematicApproach}</p>

@@ -54,6 +54,7 @@ import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
 import { anglesWithMasterFallback, getBackgroundSlotNumber, parseBackgroundSlot, pickBackgroundReference, resolveBackgroundForFrame } from "../shared/backgroundResolution";
 import { isMockPipelineEnabled, getMockImageUrl } from "../Studio/mockPipeline";
 import { shortDisplayName } from "../shared/displayName";
+import { StoryboardViewerPopup } from "../StoryAdaptation/StoryboardViewerPopup";
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -100,6 +101,7 @@ export default function ImageGenerator() {
   } = useMithril();
   const { currentProject } = useProject();
   const [scriptPopupOpen, setScriptPopupOpen] = useState(false);
+  const [storyboardViewerOpen, setStoryboardViewerOpen] = useState(false);
   const scriptPartIndex = storyAdaptation.activePartIndex ?? 0;
   const partScriptScenes = storyAdaptation.parts[scriptPartIndex]?.adaptedScenes ?? [];
   const hasPartScript = partScriptScenes.length > 0;
@@ -2163,6 +2165,15 @@ export default function ImageGenerator() {
                 <FileText className="w-3.5 h-3.5" />
                 {t("imagegen_script_button")}
               </button>
+              <button
+                type="button"
+                onClick={() => setStoryboardViewerOpen(true)}
+                title={t("sbv_open_hint")}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] text-white/90 text-xs font-medium transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                {t("sbv_open_button")}
+              </button>
               {currentProjectId && thumbnailClips.length > 0 && (
                 <button
                   onClick={() => setIsThumbnailDialogOpen(true)}
@@ -2483,6 +2494,12 @@ export default function ImageGenerator() {
         </div>,
         document.body
       )}
+      <StoryboardViewerPopup
+        open={storyboardViewerOpen}
+        onClose={() => setStoryboardViewerOpen(false)}
+        projectId={currentProjectId}
+        partIndex={scriptPartIndex}
+      />
       <StoryboardPopup
         open={scriptPopupOpen}
         readOnly

@@ -557,7 +557,7 @@ mithril_i2v_stage2_colorizer,패널 컬러라이저,,Panel Colorizer
 mithril_i2v_stage3,스크립트 작성기,,Script Writer
 mithril_i2v_stage4,스토리보드 편집기,,Storyboard Editor
 mithril_i2v_stage_style_converter,스타일 변환기,,Style Converter
-mithril_i2v_stage_character_designer,캐릭터 디자이너,,Character Designer
+mithril_i2v_stage_character_designer,캐릭터 디자인,,Character Design
 mithril_i2v_stage5,비디오 생성기,,Video Generator
 mithril_i2v_stage_webtoon_reframe,웹툰 리프레임,,Webtoon Reframe
 mithril_i2v_stage_webtoon_composer,웹툰 컴포저,,Webtoon Composer
@@ -2475,3 +2475,30 @@ timeline_export_aspect,화면 비율,,Aspect ratio,,,,,,
 timeline_export_resolution,해상도,,Resolution,,,,,,
 timeline_export_mov_hint,"MOV는 편집 프로그램(Final Cut, Premiere)과 맥에서 다루기 좋은 형식입니다.",,"MOV works well with editing software such as Final Cut and Premiere, and on macOS.",,,,,,
 timeline_export_start,내보내기 시작,,Start export,,,,,,
+sbv_title,스토리보드 보기,,Storyboard,,,,,,
+sbv_desc,스크립트의 클립마다 이미지·영상 제작에 쓰는 설계 정보입니다. 프롬프트 수정은 이미지 생성 단계에서 합니다.,,"Per-clip production design built from the script, used for image and video generation. Edit prompts in the Image Generation stage.",,,,,,
+sbv_tab_story,스토리,,Story,,,,,,
+sbv_tab_image,이미지 프롬프트,,Image prompts,,,,,,
+sbv_tab_video,영상 프롬프트,,Video prompts,,,,,,
+sbv_tab_background,배경·인물,,Background & characters,,,,,,
+sbv_story,내용,,Story,,,,,,
+sbv_dialogue,대사,,Dialogue,,,,,,
+sbv_narration,내레이션,,Narration,,,,,,
+sbv_sfx,효과음,,Sound effects,,,,,,
+sbv_bgm,배경음악,,Music,,,,,,
+sbv_length,길이,,Length,,,,,,
+sbv_image_main,이미지 프롬프트,,Image prompt,,,,,,
+sbv_image_end,끝 이미지 프롬프트,,End image prompt,,,,,,
+sbv_var_a,장치,,Device,,,,,,
+sbv_var_b,동작,,Action,,,,,,
+sbv_var_c,표정,,Expression,,,,,,
+sbv_var_d,분위기,,Mood,,,,,,
+sbv_video_main,영상 프롬프트,,Video prompt,,,,,,
+sbv_bg_id,배경 번호,,Background ID,,,,,,
+sbv_bg_prompt,배경 프롬프트,,Background prompt,,,,,,
+sbv_characters,등장인물,,Characters,,,,,,
+sbv_clip,클립,,Clip,,,,,,
+sbv_loading,불러오는 중…,,Loading…,,,,,,
+sbv_empty,아직 만들어진 스토리보드가 없습니다.,,No storyboard has been generated yet.,,,,,,
+sbv_open_button,스토리보드 보기,,View storyboard,,,,,,
+sbv_open_hint,클립마다 이미지·영상 프롬프트와 배경을 분류해서 봅니다,,"Browse each clip's image and video prompts and background, sorted by type",,,,,,
