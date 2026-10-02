@@ -2020,9 +2020,9 @@ story_adaptation_severity_warn,주의,,WARN
 story_adaptation_severity_info,정보,,INFO
 story_adaptation_generate_storyboard,스토리보드 생성,,Generate Storyboard
 story_adaptation_cancel_storyboard,스크립트 생성 취소,,Cancel Script Generation
-story_adaptation_storyboard_generating,스크립트 생성 중,,Generating script...
-story_adaptation_storyboard_failed,스크립트 생성 실패,,Script generation failed
-story_adaptation_storyboard_generated,스크립트 생성 완료,,Script generated
+story_adaptation_storyboard_generating,스토리보드 생성 중,,Generating storyboard...
+story_adaptation_storyboard_failed,스토리보드 생성 실패,,Storyboard generation failed
+story_adaptation_storyboard_generated,스토리보드 생성 완료,,Storyboard generated
 story_adaptation_storyboard_needs_script,먼저 위에서 스토리 각색을 생성하세요,,Generate the adaptation above first
 story_adaptation_storyboard_script_regenerating,각색을 다시 만드는 중입니다,,Adaptation is regenerating
 story_adaptation_no_source_title,원문 없음,,No source text
