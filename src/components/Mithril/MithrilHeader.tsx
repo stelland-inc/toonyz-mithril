@@ -103,7 +103,7 @@ export default function MithrilHeader() {
 
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 h-14 z-20
+      <header className="fixed top-0 left-0 right-0 h-16 z-20
                          bg-black/90 backdrop-blur-xl
                          border-b border-white/[0.08]
                          flex items-center justify-between px-4">

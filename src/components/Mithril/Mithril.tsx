@@ -364,7 +364,7 @@ function MithrilContent() {
   // IP→영상 never renders either (no storyboard-driven detection), so it is excluded.
   const showStageControls =
     projectType !== 'ip-to-video' &&
-    ['PropDesigner', 'BgSheetGenerator', 'WebnovelTrailerBgSheetGenerator'].includes(
+    ['PropDesigner', 'BgSheetGenerator', 'WebnovelTrailerBgSheetGenerator', 'WebnovelTrailer'].includes(
       currentStageConfig?.component ?? ''
     );
   const showSidebar = !hideSidebar && (showCostTracker || showAssetSection || showCharacterHub || showStageControls);
@@ -377,8 +377,10 @@ function MithrilContent() {
   // collapsed 32px rail — open it when the worker lands on one. They can still
   // collapse it afterwards (this only fires when the stage changes).
   useEffect(() => {
-    if (showStageControls) setIsSettingsCollapsed(false);
-  }, [showStageControls, currentStage]);
+    // The character/item/background hub keeps its asset list in this panel, so it
+    // is always open when the worker enters those stages.
+    if (showStageControls || showCharacterHub) setIsSettingsCollapsed(false);
+  }, [showStageControls, showCharacterHub, currentStage]);
 
   const prevLabel = phrase(dictionary, "mithril_previous", language);
   const nextLabel = phrase(dictionary, "mithril_next", language);
@@ -407,7 +409,7 @@ function MithrilContent() {
       <MithrilHeader />
 
       {/* ── DESKTOP: stage rail over a 2-panel card layout ── */}
-      <div className="hidden md:flex flex-col fixed top-14 left-0 right-0 bottom-0 gap-3 p-3 bg-[#f0f4f9] dark:bg-[#111]">
+      <div className="hidden md:flex flex-col fixed top-16 left-0 right-0 bottom-0 gap-3 p-3 bg-[#f0f4f9] dark:bg-[#111]">
 
         <StageRail
           steps={stages}
@@ -510,11 +512,11 @@ function MithrilContent() {
       </div>
 
       {/* ── MOBILE: vertical stack (below header) ── */}
-      <div className="md:hidden flex flex-col min-h-screen pt-14">
+      <div className="md:hidden flex flex-col min-h-screen pt-16">
 
         {/* Mobile stepper — same rail, compact single-row variant. Prev/next stays
             at the bottom of the mobile stack rather than in the rail. */}
-        <div className="sticky top-14 z-10 shadow-sm">
+        <div className="sticky top-16 z-10 shadow-sm">
           <StageRail
             compact
             steps={stages}

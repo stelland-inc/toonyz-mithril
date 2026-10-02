@@ -1619,22 +1619,18 @@ export default function PropListView({
                     >
                       {t("propdesigner_retry")}
                     </Button>
-                  ) : (
+                  ) : imageUrl ? null : (
+                    // With an image on screen, regenerate lives next to the prompt (right column)
+                    // so it is right there after an edit.
                     <Button
                       onClick={(e) => {
                         e.stopPropagation();
                         handleGenerate(prop.id, { force: prop.identitySheetSource === "series" });
                       }}
                       disabled={isAnyLoading}
-                      className={`h-auto absolute px-8 py-2.5 rounded-full text-sm font-bold disabled:bg-gray-700 bg-[#619CD1] hover:bg-[#4A84BA] ${
-                        imageUrl ? "bottom-3" : ""
-                      }`}
+                      className="h-auto absolute px-8 py-2.5 rounded-full text-sm font-bold disabled:bg-gray-700 bg-[#619CD1] hover:bg-[#4A84BA]"
                     >
-                      {imageUrl
-                        ? t("propdesigner_regenerate")
-                        : isCharacter
-                        ? t("propdesigner_generate_character")
-                        : t("propdesigner_generate")}
+                      {isCharacter ? t("propdesigner_generate_character") : t("propdesigner_generate")}
                     </Button>
                   )}
                 </div>
@@ -2007,22 +2003,11 @@ export default function PropListView({
                   </div>
                 )}
 
-                {/* Design Sheet Prompt — always visible for characters. For items
-                    (#3 backlog) it's the actual prompt image generation reads, so it
-                    isn't deleted, just tucked behind a collapsed toggle by default
-                    (same disclosure pattern as the character Advanced Settings
-                    section) so it doesn't clutter the default item-card view. */}
-                {(isCharacter || advancedOpenIds.has(prop.id)) ? (
+                {/* Design Sheet Prompt — always visible, for characters and items
+                    alike: it is the actual prompt image generation reads, and it is
+                    editable in place without opening anything first. */}
+                {(
                   <div className="space-y-1">
-                    {!isCharacter && (
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); toggleAdvancedOpen(prop.id); }}
-                        className="text-[9px] text-gray-500 hover:text-gray-300"
-                      >
-                        {t("propdesigner_hide_prompt")}
-                      </button>
-                    )}
                     <div className="flex justify-between items-end">
                       <span className="text-[8px] font-black text-gray-500 uppercase tracking-widest">
                         {isEasyMode && isCharacter
@@ -2076,20 +2061,25 @@ export default function PropListView({
                           : "border-gray-700 text-gray-300 focus:ring-cyan-500"
                       }`}
                     />
+                    {imageUrl && !isAnyLoading && (
+                      <div className="flex justify-end pt-1">
+                        <Button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleGenerate(prop.id, { force: prop.identitySheetSource === "series" });
+                          }}
+                          className="h-auto px-5 py-2 rounded-full text-xs font-bold bg-[#619CD1] hover:bg-[#4A84BA]"
+                        >
+                          {t("propdesigner_regenerate")}
+                        </Button>
+                      </div>
+                    )}
                     <div className="hidden items-center gap-2 text-[9px] text-gray-600">
                       <span>{t("propdesigner_genre_prefix")}{genre}</span>
                       <span>|</span>
                       <span>{t("propdesigner_style_prefix")}{styleKeyword}</span>
                     </div>
                   </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); toggleAdvancedOpen(prop.id); }}
-                    className="text-[9px] text-gray-500 hover:text-gray-300 underline"
-                  >
-                    {t("propdesigner_edit_prompt")}
-                  </button>
                 )}
 
               </div>

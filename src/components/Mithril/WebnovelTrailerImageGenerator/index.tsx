@@ -681,11 +681,17 @@ export default function ImageGenerator() {
         );
         return {
           sceneIndex,
-          synopsis: sorted.find((f) => f.prompt?.trim())?.prompt?.trim() || '',
+          // One-line scene description from the story adaptation; the first frame's
+          // image prompt is only a fallback for scenes without adaptation data.
+          synopsis:
+            partScriptScenes[sceneIndex]?.narrativeBeat?.trim() ||
+            partScriptScenes[sceneIndex]?.sceneTitle?.trim() ||
+            sorted.find((f) => f.prompt?.trim())?.prompt?.trim() ||
+            '',
           cuts: sorted.map((frame, i) => ({ cutNumber: i + 1, frame })),
         };
       });
-  }, [frames]);
+  }, [frames, partScriptScenes]);
 
   // Flat scene/cut order for the detail-view cut navigator (left column).
   const flatCuts = useMemo(

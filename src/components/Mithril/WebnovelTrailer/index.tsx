@@ -58,7 +58,7 @@ import type { FrameGenerator } from "./utils/frameLabelVariant";
 import { detectSeedanceAlert, requiresBgmStripping, stripBgmFromPrompt } from "./utils/apiSelector";
 import VideoInpaintEditor from "@/components/Mithril/VideoInpaint/VideoInpaintEditor";
 import { useConfirmDelete, type ConfirmDeleteOptions } from "../shared/ConfirmDeleteDialog";
-import AssetSidebar from "./AssetSidebar";
+import { StageSidebarPortal } from "../StageSidebarContext";
 import AudioExportPanel from "../audio/AudioExportPanel";
 import ClipReviewModal from "./ClipReviewModal";
 import { HookTypeBadge } from "../StoryAdaptation/components/HookTypeBadge";
@@ -953,7 +953,6 @@ export default function WebnovelTrailer() {
   // storyboard is adapted scene N and sceneIndex maps directly.
   const [adaptedScenesByPart, setAdaptedScenesByPart] = useState<Record<number, AdaptedScene[]>>({});
   // The panel floats over the grid instead of taking a column, and starts closed.
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   // ── Video generation state ───────────────────────────────
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
@@ -3352,23 +3351,9 @@ export default function WebnovelTrailer() {
   // ============================================================
   return (
     <div className="relative flex flex-col lg:flex-row gap-6 w-full">
-      {/* #598: sidebar toggle — the asset panel floats over the grid. When open the
-          panel spans left-0..left-72 on lg, so the toggle rides its right edge
-          instead of sitting on top of the panel's content. */}
-      <Button
-        type="button"
-        variant="ghost"
-        onClick={() => setIsSidebarOpen((open) => !open)}
-        aria-expanded={isSidebarOpen}
-        aria-label={isSidebarOpen ? t("trailer_close_asset_panel") : t("trailer_open_asset_panel")}
-        className={`h-auto w-auto p-0 absolute top-2 left-0 z-40 flex items-center justify-center w-6 h-10 rounded-r-lg bg-slate-800 border border-l-0 border-slate-600 text-slate-300 hover:bg-slate-700 transition-all ${
-          isSidebarOpen ? "lg:left-72" : ""
-        }`}
-      >
-        {isSidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-      </Button>
-
-      <AssetSidebar partIndex={selectedPartIndex} isOpen={isSidebarOpen}>
+      {/* Stage settings live in the pipeline's shared left sidebar (Mithril.tsx), next to the
+          asset list, instead of a second floating panel over the clip grid. */}
+      <StageSidebarPortal>
         {/* Settings the mockup keeps out of the toolbar (#598) */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50 space-y-4">
           <h3 className="text-[10px] font-black text-slate-300 uppercase">{t("trailer_settings")}</h3>
@@ -3532,13 +3517,11 @@ export default function WebnovelTrailer() {
             </div>
           )}
         </div>
-      </AssetSidebar>
+      </StageSidebarPortal>
 
       {confirmDeleteDialog}
 
-      {/* lg:pl-8 keeps the content clear of the w-6 sidebar toggle pinned at left-0;
-          on smaller screens the toggle sits above the content instead (pt-12). */}
-      <div className="flex-1 min-w-0 space-y-6 pb-12 pt-12 lg:pt-0 lg:pl-8">
+      <div className="flex-1 min-w-0 space-y-6 pb-12">
       {/* Part selector - mirrors BgSheetGenerator behavior */}
       {availablePartIndices.length > 1 && (
         <div className="mb-4 p-1 rounded-lg flex gap-1 flex-wrap">
