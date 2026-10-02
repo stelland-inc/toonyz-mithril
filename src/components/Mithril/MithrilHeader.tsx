@@ -168,6 +168,12 @@ export default function MithrilHeader() {
             </Button>
           )}
         </div>
+        {/* Centre slot: the stage stepper (StageRail) portals into this on wide screens. Empty on
+            pages without a stepper. */}
+        <div
+          id="mithril-header-stage-rail"
+          className="hidden xl:flex absolute left-1/2 top-0 h-full -translate-x-1/2 items-center justify-center pointer-events-none"
+        />
         <div className="flex items-center gap-1">
           {isAuthenticated && user && (
             <div
