@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shortDisplayName } from './displayName';
+import { shortDisplayName, humanizeIdTokens } from './displayName';
 
 describe('shortDisplayName', () => {
   it('cuts at the first colon', () => {
@@ -15,5 +15,18 @@ describe('shortDisplayName', () => {
   it('never returns an empty label', () => {
     expect(shortDisplayName(': only description')).toBe(': only description');
     expect(shortDisplayName(undefined)).toBe('');
+  });
+});
+
+describe('humanizeIdTokens', () => {
+  it('turns ID tokens into readable names and drops state tags', () => {
+    expect(humanizeIdTokens('A man, C_WICHEOLYONG_CONST_ADULT, smiles at [C_SEOLYONGHO_BEFORE_ADULT].')).toBe(
+      'A man, Wicheolyong, smiles at Seolyongho.',
+    );
+    expect(humanizeIdTokens('C_한세훈_PRESENT 가 웃는다')).toBe('한세훈 가 웃는다');
+  });
+  it('leaves ordinary text alone', () => {
+    expect(humanizeIdTokens('A_B is not an id, nor is CAR_PARK')).toBe('A_B is not an id, nor is CAR_PARK');
+    expect(humanizeIdTokens('')).toBe('');
   });
 });

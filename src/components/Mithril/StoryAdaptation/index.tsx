@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Sparkles, X, ChevronRight, Trash2, Loader2, Upload, Download, GitCompare, FileText, CheckCircle, Film } from "lucide-react";
+import { Sparkles, X, ChevronRight, Trash2, Loader2, Upload, Download, GitCompare, FileText, CheckCircle } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useEvalScores } from "../shared/useEvalScores";
 import { EvalBadge } from "../shared/EvalBadge";
@@ -25,7 +25,7 @@ import { ScriptTable } from "./components/ScriptTable";
 import { IdConversionChip } from "./components/IdConversionChip";
 import { ReasonCodePrompt } from "./components/ReasonCodePrompt";
 import { StoryboardPopup } from "./StoryboardPopup";
-import { ReadingContext } from "./components/ReadingText";
+import { ReadingContext, ReadingText } from "./components/ReadingText";
 import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { useMithrilAuth } from "../auth/MithrilAuthContext";
 import {
@@ -62,7 +62,7 @@ import type { StoryAdaptationJobUpdate, StoryAdaptationJobStatus } from "./hooks
 import { Button } from "@/components/shadcnUI/Button";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
-import { StoryboardViewerPopup } from "./StoryboardViewerPopup";
+import { StoryboardViewer } from "./StoryboardViewerPopup";
 
 export default function StoryAdaptation() {
   const {
@@ -110,7 +110,9 @@ export default function StoryAdaptation() {
   const [openSceneIndex, setOpenSceneIndex] = useState<number | null>(null);
   /** Storyboard view/edit popup opened from the header 비디오 스크립트 button. */
   const [storyboardPopupOpen, setStoryboardPopupOpen] = useState(false);
-  const [storyboardViewerOpen, setStoryboardViewerOpen] = useState(false);
+  // Script and storyboard are two views of the same scenes/clips: the storyboard (production design)
+  // is the default once it exists, the script (what happens) one click away.
+  const [resultView, setResultView] = useState<"storyboard" | "script">("storyboard");
   /** #736: captured corrections still missing a reason code. Reloaded per project, so a
    *  dismissed prompt comes back on the next visit. */
   const [pendingPairs, setPendingPairs] = useState<AdaptationPairDocument[]>([]);
@@ -1355,17 +1357,6 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                   {t("story_adaptation_video_script")}
                 </Button>
               )}
-              {storyboardScenesForPart.length > 0 && (
-                <Button
-                  variant="outline"
-                  onClick={() => setStoryboardViewerOpen(true)}
-                  className="h-auto gap-2 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border-gray-300 rounded text-sm font-bold dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-300 dark:border-gray-600"
-                  title={t("sbv_open_hint")}
-                >
-                  <Film className="w-4 h-4" />
-                  {t("sbv_open_button")}
-                </Button>
-              )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -1412,7 +1403,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
 
           {resultForPart.adaptationNotes && (
             <p className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700 dark:bg-gray-800 dark:text-gray-300">
-              {resultForPart.adaptationNotes}
+              <ReadingText text={resultForPart.adaptationNotes} />
             </p>
           )}
 
@@ -1431,6 +1422,37 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
 
           <RagProvenancePanel references={resultForPart.ragReferences} skipped={resultForPart.ragSkipped} />
 
+          {storyboardScenesForPart.length > 0 && (
+            <div role="tablist" className="inline-flex gap-1 rounded-lg border border-gray-200 p-1 dark:border-gray-700">
+              {(["storyboard", "script"] as const).map((view) => (
+                <button
+                  key={view}
+                  type="button"
+                  role="tab"
+                  aria-selected={resultView === view}
+                  onClick={() => setResultView(view)}
+                  className={`rounded-md px-4 py-1.5 text-sm font-medium transition-colors ${
+                    resultView === view
+                      ? "bg-[#619CD1] text-white"
+                      : "text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+                  }`}
+                >
+                  {view === "storyboard" ? t("sbv_view_storyboard") : t("sbv_view_script")}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {storyboardScenesForPart.length > 0 && resultView === "storyboard" && (
+            <StoryboardViewer
+              projectId={currentProjectId}
+              partIndex={selectedPartIndex}
+              adaptedScenes={resultForPart.adaptedScenes}
+              className="h-[70vh]"
+            />
+          )}
+
+          {(storyboardScenesForPart.length === 0 || resultView === "script") && (
           <ScriptTable
             scenes={resultForPart.adaptedScenes}
             openSceneIndex={openSceneIndex}
@@ -1442,17 +1464,12 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
             references={resultForPart.ragReferences}
             directionValidation={resultForPart.directionValidation}
           />
+          )}
 
           {/* #736 — asks why, after the fact. Never gates the edit. */}
           <ReasonCodePrompt pairs={pendingPairs} onSubmit={handleSubmitReason} />
 
-          <StoryboardViewerPopup
-        open={storyboardViewerOpen}
-        onClose={() => setStoryboardViewerOpen(false)}
-        projectId={currentProjectId}
-        partIndex={selectedPartIndex}
-      />
-      <StoryboardPopup
+          <StoryboardPopup
             open={storyboardPopupOpen}
             scenes={resultForPart.adaptedScenes}
             onSave={handleSaveStoryboardScenes}

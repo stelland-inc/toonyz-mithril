@@ -6,6 +6,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { ReadingContext, ReadingText } from "./components/ReadingText";
+import { humanizeIdTokens } from "../shared/displayName";
 import {
   Dialog,
   DialogContent,
@@ -87,7 +88,7 @@ function EditableText({
 
   if (readOnly || (showReading && !editing)) {
     const display = showReading ? reading!.getDisplay(value, undefined) : null;
-    const shown = display?.isTranslated ? display.text : value;
+    const shown = humanizeIdTokens(display?.isTranslated ? display.text : value);
     const clickable = !readOnly && showReading;
     return (
       <p
@@ -495,7 +496,11 @@ export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClos
                             <Chip icon={<Users className="h-3 w-3" />}>{clip.charactersFeatured.join(", ")}</Chip>
                           )}
                           {where && <Chip icon={<MapPin className="h-3 w-3" />}>{where}</Chip>}
-                          {clip.emotionalBeat && <Chip><ReadingText text={clip.emotionalBeat} /></Chip>}
+                          {clip.emotionalBeat && (
+                            <Chip>
+                              <ReadingText text={clip.emotionalBeat} className="block max-w-[280px] truncate" />
+                            </Chip>
+                          )}
                         </div>
 
                         <div className="space-y-2">
@@ -551,11 +556,16 @@ export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClos
 
                         {detailsOpen && (
                           <div className="mt-2 grid grid-cols-1 gap-2 border-t border-dashed border-gray-700 pt-2 sm:grid-cols-2">
-                            <div className="sm:col-span-2 flex flex-wrap gap-1.5 text-[11px] text-gray-400">
-                              <Chip>{t("story_adaptation_popup_shot")}: {shotTypeLabel(clip.shotType, labelLang)}</Chip>
-                              <Chip>{t("story_adaptation_popup_camera")}: {cameraMovementLabel(clip.cameraMovement, labelLang)}</Chip>
-                              <Chip>{t("story_adaptation_popup_transition")}: {transitionLabel(clip.transitionOut, labelLang)}</Chip>
-                            </div>
+                            {/* medium / static / cut on every clip is the pass-A placeholder, not a decision:
+                                the real shot sizes live in the scene's shot plan. Show the chips only when a
+                                clip carries something else. */}
+                            {!(clip.shotType === "medium" && clip.cameraMovement === "static" && clip.transitionOut === "cut") && (
+                              <div className="sm:col-span-2 flex flex-wrap gap-1.5 text-[11px] text-gray-400">
+                                <Chip>{t("story_adaptation_popup_shot")}: {shotTypeLabel(clip.shotType, labelLang)}</Chip>
+                                <Chip>{t("story_adaptation_popup_camera")}: {cameraMovementLabel(clip.cameraMovement, labelLang)}</Chip>
+                                <Chip>{t("story_adaptation_popup_transition")}: {transitionLabel(clip.transitionOut, labelLang)}</Chip>
+                              </div>
+                            )}
                             <div>
                               <label className={labelCls}>{t("story_adaptation_clip_background_context")}</label>
                               <EditableText

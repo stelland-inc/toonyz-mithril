@@ -1927,7 +1927,7 @@ export const TRANSLATIONS = {
   story_adaptation_cancel: { ko: "생성 취소", en: "Cancel Generation" },
   story_adaptation_generate_script: { ko: "스토리 각색 생성", en: "Generate Adaptation" },
   story_adaptation_regenerate_adaptation: { ko: "스토리 각색 재생성", en: "Regenerate Adaptation" },
-  story_adaptation_regenerate_script: { ko: "각색 다시 만들기", en: "Redo Adaptation" },
+  story_adaptation_regenerate_script: { ko: "각색 재생성", en: "Regenerate Adaptation" },
   story_adaptation_compare: { ko: "컨텍스트 사용/미사용 비교", en: "Compare with/without context" },
   story_adaptation_compare_hint: { ko: "데이터셋 컨텍스트를 사용한 경우와 사용하지 않은 경우로 각색을 두 번 실행해 차이를 비교합니다.", en: "Run the adaptation twice — with and without dataset context — to compare the difference." },
   story_adaptation_generating: { ko: "스크립트 생성 중", en: "Generating script" },
@@ -2495,6 +2495,9 @@ export const TRANSLATIONS = {
   sbv_empty: { ko: "아직 만들어진 스토리보드가 없습니다.", en: "No storyboard has been generated yet." },
   sbv_open_button: { ko: "스토리보드 보기", en: "View storyboard" },
   sbv_open_hint: { ko: "클립마다 이미지·영상 프롬프트와 배경을 분류해서 봅니다", en: "Browse each clip's image and video prompts and background, sorted by type" },
+  sbv_view_storyboard: { ko: "스토리보드", en: "Storyboard" },
+  sbv_view_script: { ko: "스크립트", en: "Script" },
+  sbv_script_line: { ko: "스크립트", en: "Script" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
