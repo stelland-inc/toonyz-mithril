@@ -23,6 +23,7 @@ import { AdaptationComparisonView } from "./components/AdaptationComparisonView"
 import { CollapsibleBar } from "./components/CollapsibleBar";
 import { ScriptTable } from "./components/ScriptTable";
 import { ReasonCodePrompt } from "./components/ReasonCodePrompt";
+import { StoryboardPopup } from "./StoryboardPopup";
 import { useMithrilAuth } from "../auth/MithrilAuthContext";
 import {
   captureAdaptationPair,
@@ -101,6 +102,8 @@ export default function StoryAdaptation() {
   const [selectedPartIndex, setSelectedPartIndex] = useState(storyAdaptation.activePartIndex);
   /** Scene whose detail panel is open in the 스크립트 table, or null. */
   const [openSceneIndex, setOpenSceneIndex] = useState<number | null>(null);
+  /** Storyboard view/edit popup opened from the header 비디오 스크립트 button. */
+  const [storyboardPopupOpen, setStoryboardPopupOpen] = useState(false);
   /** #736: captured corrections still missing a reason code. Reloaded per project, so a
    *  dismissed prompt comes back on the next visit. */
   const [pendingPairs, setPendingPairs] = useState<AdaptationPairDocument[]>([]);
@@ -583,6 +586,36 @@ export default function StoryAdaptation() {
     const editedScene = saved?.adaptedScenes?.[sceneIndex];
     await capturePair(saved, 'patch', editedScene?.sceneUid, editedScene ?? null);
   }, [result, selectedPartIndex, saveStoryAdaptationResult, capturePair]);
+
+  /**
+   * 저장 in the storyboard popup — one write for every edited scene, through the same
+   * `saveStoryAdaptationResult` the scene-detail panel uses (which also syncs context state).
+   * Looping `handleUpdateScene` would race on the stale `result` closure, so the full
+   * scene list is committed once and an adaptation pair is captured per changed scene.
+   */
+  const handleSaveStoryboardScenes = useCallback(
+    async (scenes: AdaptedScene[], changedIndices: number[]) => {
+      if (!result) return;
+      const saved = await saveStoryAdaptationResult({
+        partIndex: result.partIndex ?? selectedPartIndex,
+        adaptedScenes: scenes,
+        genre: result.genre,
+        adaptationNotes: result.adaptationNotes,
+        estimatedTotalDuration: result.estimatedTotalDuration,
+        characterSummary: result.characterSummary,
+        ragReferences: result.ragReferences,
+        ragSkipped: result.ragSkipped,
+        directionValidation: result.directionValidation,
+        jobId: result.jobId,
+      });
+      if (!saved) throw new Error("story adaptation save failed");
+      for (const index of changedIndices) {
+        const editedScene = saved.adaptedScenes?.[index];
+        await capturePair(saved, 'patch', editedScene?.sceneUid, editedScene ?? null);
+      }
+    },
+    [result, selectedPartIndex, saveStoryAdaptationResult, capturePair]
+  );
 
   /** 저장 in the scene-detail panel — commits the whole scene's clip drafts. */
   const handleSaveSceneClips = useCallback(
@@ -1298,7 +1331,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
               {videoScriptStageId !== undefined && (
                 <Button
                   variant="outline"
-                  onClick={() => setCurrentStage(videoScriptStageId)}
+                  onClick={() => setStoryboardPopupOpen(true)}
                   className="h-auto gap-2 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border-gray-300 rounded text-sm font-bold dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-300 dark:border-gray-600"
                   title={t("story_adaptation_video_script_hint")}
                 >
@@ -1385,6 +1418,18 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
 
           {/* #736 — asks why, after the fact. Never gates the edit. */}
           <ReasonCodePrompt pairs={pendingPairs} onSubmit={handleSubmitReason} />
+
+          <StoryboardPopup
+            open={storyboardPopupOpen}
+            scenes={resultForPart.adaptedScenes}
+            onSave={handleSaveStoryboardScenes}
+            onClose={() => setStoryboardPopupOpen(false)}
+            projectName={currentProject?.name}
+            partNumber={(resultForPart.partIndex ?? selectedPartIndex) + 1}
+            onGoToVideoScript={
+              videoScriptStageId !== undefined ? () => setCurrentStage(videoScriptStageId) : undefined
+            }
+          />
         </div>
       )}
 
