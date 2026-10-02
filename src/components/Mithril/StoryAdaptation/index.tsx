@@ -62,7 +62,7 @@ import type { StoryAdaptationJobUpdate, StoryAdaptationJobStatus } from "./hooks
 import { Button } from "@/components/shadcnUI/Button";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
-import { StoryboardViewer } from "./StoryboardViewerPopup";
+import { AdaptationOverview } from "./components/AdaptationOverview";
 
 export default function StoryAdaptation() {
   const {
@@ -110,9 +110,8 @@ export default function StoryAdaptation() {
   const [openSceneIndex, setOpenSceneIndex] = useState<number | null>(null);
   /** Storyboard view/edit popup opened from the header 비디오 스크립트 button. */
   const [storyboardPopupOpen, setStoryboardPopupOpen] = useState(false);
-  // Script and storyboard are two views of the same scenes/clips: the storyboard (production design)
-  // is the default once it exists, the script (what happens) one click away.
-  const [resultView, setResultView] = useState<"storyboard" | "script">("storyboard");
+  // Default: a readable scene/clip overview; the editable script table is one click away.
+  const [showEditTable, setShowEditTable] = useState(false);
   /** #736: captured corrections still missing a reason code. Reloaded per project, so a
    *  dismissed prompt comes back on the next visit. */
   const [pendingPairs, setPendingPairs] = useState<AdaptationPairDocument[]>([]);
@@ -1422,37 +1421,26 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
 
           <RagProvenancePanel references={resultForPart.ragReferences} skipped={resultForPart.ragSkipped} />
 
-          {storyboardScenesForPart.length > 0 && (
-            <div role="tablist" className="inline-flex gap-1 rounded-lg border border-gray-200 p-1 dark:border-gray-700">
-              {(["storyboard", "script"] as const).map((view) => (
-                <button
-                  key={view}
-                  type="button"
-                  role="tab"
-                  aria-selected={resultView === view}
-                  onClick={() => setResultView(view)}
-                  className={`rounded-md px-4 py-1.5 text-sm font-medium transition-colors ${
-                    resultView === view
-                      ? "bg-[#619CD1] text-white"
-                      : "text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
-                  }`}
-                >
-                  {view === "storyboard" ? t("sbv_view_storyboard") : t("sbv_view_script")}
-                </button>
-              ))}
-            </div>
-          )}
+          <AdaptationOverview
+            scenes={resultForPart.adaptedScenes}
+            projectId={currentProjectId}
+            partIndex={selectedPartIndex}
+            hasStoryboard={storyboardScenesForPart.length > 0}
+          />
 
-          {storyboardScenesForPart.length > 0 && resultView === "storyboard" && (
-            <StoryboardViewer
-              projectId={currentProjectId}
-              partIndex={selectedPartIndex}
-              adaptedScenes={resultForPart.adaptedScenes}
-              className="h-[70vh]"
-            />
-          )}
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowEditTable((open) => !open)}
+              aria-expanded={showEditTable}
+              className="h-auto gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium"
+            >
+              {showEditTable ? t("ov_edit_table_hide") : t("ov_edit_table_show")}
+            </Button>
+          </div>
 
-          {(storyboardScenesForPart.length === 0 || resultView === "script") && (
+          {showEditTable && (
           <ScriptTable
             scenes={resultForPart.adaptedScenes}
             openSceneIndex={openSceneIndex}

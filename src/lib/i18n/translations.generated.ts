@@ -2498,6 +2498,12 @@ export const TRANSLATIONS = {
   sbv_view_storyboard: { ko: "스토리보드", en: "Storyboard" },
   sbv_view_script: { ko: "스크립트", en: "Script" },
   sbv_script_line: { ko: "스크립트", en: "Script" },
+  ov_hint: { ko: "장면을 눌러 클립별 내용을 읽고, \"자세히\"에서 감정·프롬프트 같은 제작 정보를 봅니다.", en: "Open a scene to read it clip by clip; \"Details\" shows emotions, prompts and other production info." },
+  ov_detail_show: { ko: "자세히", en: "Details" },
+  ov_detail_hide: { ko: "접기", en: "Hide" },
+  ov_tab_script: { ko: "스크립트", en: "Script" },
+  ov_edit_table_show: { ko: "표로 편집", en: "Edit as table" },
+  ov_edit_table_hide: { ko: "편집 표 닫기", en: "Close table" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

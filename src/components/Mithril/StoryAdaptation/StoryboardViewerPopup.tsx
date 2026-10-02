@@ -31,7 +31,7 @@ const TABS: { id: TabId; labelKey: string }[] = [
 
 const HANGUL = /[가-힣]/;
 
-function Field({ label, value }: { label: string; value?: string | null }) {
+export function Field({ label, value }: { label: string; value?: string | null }) {
   const text = (value ?? "").trim();
   if (!text) return null;
   return (
@@ -44,7 +44,7 @@ function Field({ label, value }: { label: string; value?: string | null }) {
   );
 }
 
-function ClipBody({ tab, clip, lang, tr }: { tab: TabId; clip: ClipDocument; lang: "ko" | "en"; tr: (key: string) => string }) {
+export function ClipBody({ tab, clip, lang, tr }: { tab: TabId; clip: ClipDocument; lang: "ko" | "en"; tr: (key: string) => string }) {
   if (tab === "story") {
     const dialogue = lang === "en" ? clip.dialogueEn || clip.dialogue : clip.dialogue || clip.dialogueEn;
     const narration = lang === "en" ? clip.narrationEn || clip.narration : clip.narration || clip.narrationEn;
