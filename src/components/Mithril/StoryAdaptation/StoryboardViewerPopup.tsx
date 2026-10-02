@@ -9,7 +9,7 @@ import { getImageGenFrames } from "../services/firestore";
 import type { AdaptedScene, ClipDocument, SceneDocument } from "../services/firestore/types";
 import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { ReadingContext, ReadingText } from "./components/ReadingText";
-import { shortDisplayName } from "../shared/displayName";
+import { shortDisplayName, formatDialogue } from "../shared/displayName";
 
 /**
  * Read-only viewer for a part's storyboard — the production design built from the script:
@@ -54,7 +54,7 @@ export function ClipBody({ tab, clip, lang, tr }: { tab: TabId; clip: ClipDocume
     return (
       <div className="space-y-3">
         <Field label={tr("sbv_story")} value={clip.story} />
-        <Field label={tr("sbv_dialogue")} value={dialogue} />
+        <Field label={tr("sbv_dialogue")} value={dialogue ? formatDialogue(dialogue) : dialogue} />
         <Field label={tr("sbv_narration")} value={narration} />
         <Field label={tr("sbv_sfx")} value={sfx} />
         <Field label={tr("sbv_bgm")} value={bgm} />
@@ -173,8 +173,8 @@ function ClipCard({
           </p>
         )}
         {dialogue?.trim() && (
-          <p className="border-l-2 border-[#619CD1]/60 pl-2 text-sm italic text-gray-300">
-            “{HANGUL.test(dialogue) ? dialogue : <ReadingText text={dialogue} />}”
+          <p className="border-l-2 border-[#619CD1]/60 pl-2 text-sm text-gray-300">
+            {HANGUL.test(dialogue) ? formatDialogue(dialogue) : <ReadingText text={dialogue} />}
           </p>
         )}
         {!dialogue?.trim() && narration?.trim() && (

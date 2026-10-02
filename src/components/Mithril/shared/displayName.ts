@@ -10,12 +10,13 @@ const ID_STATE_TAGS = new Set([
  */
 export function humanizeIdTokens(text: string): string {
   if (!text) return text;
-  return text.replace(/\[?\b([CIB])_([A-Za-z0-9가-힣]+(?:_[A-Za-z0-9가-힣]+)*)\b\]?/g, (match, _kind: string, rest: string) => {
+  return text.replace(/\[?(?<![A-Za-z0-9가-힣_])([CIB])_([A-Za-z0-9가-힣]+(?:_[A-Za-z0-9가-힣]+)*)(?![A-Za-z0-9가-힣_])\]?/g, (match, _kind: string, rest: string) => {
     const parts = rest.split('_').filter(Boolean);
     while (parts.length > 1 && ID_STATE_TAGS.has(parts[parts.length - 1].toUpperCase())) parts.pop();
+    // A Korean name token carries state tags after the name (C_설용호_ADULT_BEFORE_REGRESSION): keep the name only.
+    if (/[가-힣]/.test(parts[0])) return parts[0];
     const name = parts.join(' ');
     if (!name) return match;
-    if (/[가-힣]/.test(name)) return name;
     return name.toLowerCase().replace(/(^|\s)([a-z])/g, (_m, sp: string, ch: string) => sp + ch.toUpperCase());
   });
 }
@@ -28,6 +29,22 @@ export function humanizeIdTokens(text: string): string {
  * must stay as-is (backend character matching reads it), so screens show only the part
  * before the first colon: "C_한세훈_PRESENT".
  */
+/**
+ * Storyboard dialogue is stored as `C_ID[emotion](line)`. Shows it as "Name (emotion): line";
+ * lines without a speaker (system messages) pass through unchanged. Display only.
+ */
+export function formatDialogue(text: string): string {
+  if (!text) return text;
+  const withSpeakers = text.replace(
+    /\[?(?:[CIB]_[A-Za-z0-9가-힣_]+)\]?\[([^\]]*)\]\(([^)]*)\)/g,
+    (match: string, emotion: string, line: string) => {
+      const id = match.match(/[CIB]_[A-Za-z0-9가-힣_]+/)?.[0] ?? '';
+      return `${humanizeIdTokens(id)}${emotion ? ` (${emotion})` : ''}: ${line}`;
+    },
+  );
+  return humanizeIdTokens(withSpeakers);
+}
+
 export function shortDisplayName(name: string | null | undefined): string {
   const full = (name ?? '').trim();
   const colon = full.search(/[:：]/);
