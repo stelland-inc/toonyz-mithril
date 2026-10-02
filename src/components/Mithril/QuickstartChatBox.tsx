@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
-import { AlertTriangle, FileText, Square, BookText, Shell, ImagePlay, Wand2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, FileText, Square, BookText, Shell, ImagePlay, Wand2 } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import { createProject, getProject } from "@/components/Mithril/services/firestore";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -834,7 +834,19 @@ function QuickstartChatBoxContent() {
           ancestor for `fixed` to get trapped in. */}
       {sourcePickerOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm px-6">
-          <div className="relative w-full max-w-2xl rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] px-8 py-9 text-left">
+          <div className="relative w-full max-w-2xl rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] px-8 pt-16 pb-9 text-left">
+            <button
+              type="button"
+              onClick={() => {
+                // Go back to wherever the user came from; fall back to home when there is no history.
+                if (typeof window !== "undefined" && window.history.length > 1) router.back();
+                else router.push("/");
+              }}
+              className="absolute top-4 left-5 flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[13px] text-white/60 hover:text-white hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#619CD1]"
+            >
+              <ArrowLeft size={16} />
+              {t("back")}
+            </button>
             <span className="text-[11px] font-medium tracking-[0.18em] text-[#619CD1] border border-[#619CD140] px-1.5 py-0.5 rounded uppercase">
               MITHRIL
             </span>
@@ -845,8 +857,6 @@ function QuickstartChatBoxContent() {
 
             <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
               {SOURCE_TYPE_OPTIONS.map((opt) => {
-                const Icon = opt.icon;
-                const thumbnail = "thumbnail" in opt ? opt.thumbnail : undefined;
                 const cardBackground = "cardBackground" in opt ? opt.cardBackground : undefined;
                 return (
                   <button
@@ -860,7 +870,7 @@ function QuickstartChatBoxContent() {
                       setSourceType(opt.value);
                       setSourcePickerOpen(false);
                     }}
-                    className={`group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.08] transition-all duration-200 p-5 flex flex-col gap-3 ${
+                    className={`group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.08] transition-all duration-200 px-5 py-[30px] flex flex-col gap-3 ${
                       cardBackground ? "relative overflow-hidden" : ""
                     }`}
                   >
@@ -876,18 +886,8 @@ function QuickstartChatBoxContent() {
                         <span aria-hidden="true" className="absolute inset-0 bg-black/60" />
                       </>
                     )}
-                    {thumbnail ? (
-                      <span className="relative w-9 h-9 rounded-lg overflow-hidden">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={thumbnail} alt="" className="w-full h-full object-cover" />
-                      </span>
-                    ) : (
-                      <span className="relative w-9 h-9 rounded-lg flex items-center justify-center bg-[#619CD1]/15 text-[#619CD1]">
-                        <Icon size={18} />
-                      </span>
-                    )}
                     <span className="relative">
-                      <span className="block text-[15px] font-semibold text-white mb-1">{t(opt.labelKey)}</span>
+                      <span className="block text-[25px] leading-tight font-semibold text-white mb-1.5">{t(opt.labelKey)}</span>
                       <span className="block text-[12.5px] text-white/50 leading-[1.4]">{t(opt.descriptionKey)}</span>
                     </span>
                   </button>
