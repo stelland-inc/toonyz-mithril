@@ -375,6 +375,29 @@ function QuickstartChatBoxContent() {
   // automation) all renders inline above as the box grows into a
   // conversation. Later sends (while the worker is asked whether the
   // adaptation looks right): free text there just means "no, change this".
+  // Picking "IP → Video" skips the chat/adaptation screen entirely: create the project and open
+  // its generator page, where the prompt is written. (Doing it from the picker is why this is not
+  // folded into handleSendClick, which needs typed text.)
+  const startIpProject = async () => {
+    if (!user || sendLockRef.current) return;
+    sendLockRef.current = true;
+    setSubmitError(null);
+    setSubmitting(true);
+    try {
+      const projectId = await createProject({
+        name: "New project",
+        projectType: "ip-to-video",
+        ownerId: user.id,
+      });
+      router.push(`/mithril?project=${projectId}&stage=1`);
+    } catch (err) {
+      console.error("Failed to start IP video project:", err);
+      setSubmitError(t("mithril_home_error_project_create"));
+      sendLockRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
   async function handleSendClick() {
     const text = storyText.trim();
 
@@ -872,6 +895,10 @@ function QuickstartChatBoxContent() {
                         router.push(opt.expertHref);
                         return;
                       }
+                      if (opt.value === "ip") {
+                        void startIpProject();
+                        return;
+                      }
                       setSourceType(opt.value);
                       setSourcePickerOpen(false);
                     }}
@@ -910,20 +937,16 @@ function QuickstartChatBoxContent() {
         {t("id_converter_subtitle")}
       </p>
 
-      <div className="min-h-[337px] border border-white/[0.14] rounded-2xl bg-[#0E0E0E]/90 backdrop-blur-xl overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.55)] text-left">
+      <div className="flex flex-col min-h-[337px] border border-white/[0.14] rounded-2xl bg-[#0E0E0E]/90 backdrop-blur-xl overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.55)] text-left">
         <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.08] flex-wrap">
           <span className="text-[14px] font-semibold text-white mr-2">Mithril</span>
-          {SOURCE_TYPE_OPTIONS.map((opt) => (
+          {/* Webtoon / manga / IP are chosen in the entry popup and open their own pages, so only the
+              novel tab stays here. */}
+          {SOURCE_TYPE_OPTIONS.filter((opt) => opt.value === "novel").map((opt) => (
             <button
               key={opt.value}
               type="button"
-              onClick={() => {
-                if ("expertHref" in opt && opt.expertHref) {
-                  router.push(opt.expertHref);
-                  return;
-                }
-                setSourceType(opt.value);
-              }}
+              onClick={() => setSourceType(opt.value)}
               disabled={submitting || locked}
               className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium border transition-colors duration-150 disabled:opacity-40 ${
                 sourceType === opt.value
@@ -1198,7 +1221,7 @@ function QuickstartChatBoxContent() {
         )}
 
         {!locked ? (
-          <div className="flex items-center gap-2.5 px-4 pb-4 pt-3.5 flex-wrap">
+          <div className="mt-auto flex items-center gap-2.5 px-4 pb-4 pt-3.5 flex-wrap">
             <input
               ref={fileInputRef}
               type="file"
@@ -1266,7 +1289,7 @@ function QuickstartChatBoxContent() {
                 </button>
               </div>
             )}
-            <div className="flex items-center gap-2.5 px-4 pb-4 pt-2 flex-wrap">
+            <div className="mt-auto flex items-center gap-2.5 px-4 pb-4 pt-2 flex-wrap">
               <textarea
                 value={storyText}
                 onChange={(e) => setStoryText(e.target.value)}
