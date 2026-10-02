@@ -8,6 +8,7 @@ import type { PropMetadata } from "./PropDesigner/types";
 import type { BackgroundMetadata } from "./BgSheetGenerator/types";
 import { getBackgroundSlotNumber } from "./shared/backgroundResolution";
 import { getPipelineStages } from "./config/projectTypes";
+import { shortDisplayName } from "./shared/displayName";
 
 interface AssetCardProps {
   imageUrl: string;
@@ -67,7 +68,7 @@ function AssetCard({ imageUrl, name, onRename, onRemove, onClick, aspect = "squa
           className="flex-1 min-w-0 rounded border border-white/[0.12] bg-black/40 px-1.5 py-0.5 text-xs font-medium text-white/90 outline-none focus:ring-1 focus:ring-[#619CD1]"
         />
       ) : (
-        <p className="flex-1 truncate text-xs font-medium text-white/90">{name}</p>
+        <p className="flex-1 truncate text-xs font-medium text-white/90" title={name}>{shortDisplayName(name)}</p>
       )}
       <div className="flex shrink-0 items-center gap-1">
         {onRename && !editing && (

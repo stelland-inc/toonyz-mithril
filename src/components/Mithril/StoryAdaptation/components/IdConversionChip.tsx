@@ -98,7 +98,9 @@ export function IdConversionChip() {
         <Button
           variant="outline"
           onClick={() => setOpen(true)}
-          className={`h-auto gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${tone}`}
+          className={`h-auto gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${tone} active:!border-white/20 active:!bg-black active:!text-white ${
+            open ? "!border-white/20 !bg-black !text-white" : ""
+          }`}
           title={t("story_adaptation_id_button_hint")}
         >
           {status.state === "running" ? (

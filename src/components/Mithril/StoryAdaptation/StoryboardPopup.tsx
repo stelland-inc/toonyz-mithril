@@ -13,6 +13,7 @@ import { Button } from "@/components/shadcnUI/Button";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import type { AdaptedClip, AdaptedScene } from "../services/firestore/types";
+import { shotTypeLabel, cameraMovementLabel, transitionLabel } from "./utils/cinematicLabels";
 import {
   changedSceneIndices,
   computeStoryboardTotals,
@@ -93,7 +94,8 @@ function clipWhere(clip: AdaptedClip, scene: AdaptedScene): string | undefined {
 }
 
 export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClose, onGoToVideoScript, projectName, partNumber }: StoryboardPopupProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const labelLang = language === 'ko' ? 'ko' : 'en';
   const [draft, setDraft] = useState<AdaptedScene[]>(scenes);
   const [selected, setSelected] = useState(0);
   const [query, setQuery] = useState("");
@@ -526,9 +528,9 @@ export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClos
                         {detailsOpen && (
                           <div className="mt-2 grid grid-cols-1 gap-2 border-t border-dashed border-gray-700 pt-2 sm:grid-cols-2">
                             <div className="sm:col-span-2 flex flex-wrap gap-1.5 text-[11px] text-gray-400">
-                              <Chip>{t("story_adaptation_popup_shot")}: {clip.shotType}</Chip>
-                              <Chip>{t("story_adaptation_popup_camera")}: {clip.cameraMovement}</Chip>
-                              <Chip>{t("story_adaptation_popup_transition")}: {clip.transitionOut}</Chip>
+                              <Chip>{t("story_adaptation_popup_shot")}: {shotTypeLabel(clip.shotType, labelLang)}</Chip>
+                              <Chip>{t("story_adaptation_popup_camera")}: {cameraMovementLabel(clip.cameraMovement, labelLang)}</Chip>
+                              <Chip>{t("story_adaptation_popup_transition")}: {transitionLabel(clip.transitionOut, labelLang)}</Chip>
                             </div>
                             <div>
                               <label className={labelCls}>{t("story_adaptation_clip_background_context")}</label>

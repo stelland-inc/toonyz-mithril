@@ -20,6 +20,7 @@ import type { MasterCharacterDocument } from "../services/firestore/types";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
 import { ProfileEditModal } from "./ProfileEditModal";
 import { TTS_VOICES, assignVoiceToCharacter } from "@/utils/voiceAssignment";
+import { shortDisplayName } from "../shared/displayName";
 
 /** Fixed sample line for character-card voice preview — no dialogue exists yet at this stage.
  * Spoken TTS input, not displayed UI copy, so it stays one fixed sentence regardless of locale. */
@@ -411,7 +412,7 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
         const isGenerating = isMode
           ? mode!.isGenerating
           : character.masterSheetIsGenerating || character.isGenerating;
-        const displayName = isMode ? mode!.name : character.name;
+        const displayName = isMode ? mode!.name : shortDisplayName(character.name);
         // Modes need a base sheet. Characters never block: generating without a
         // profile creates the profile first.
         const blocked = isMode ? !baseSheet : false;

@@ -88,6 +88,7 @@ import { Card } from "@/components/shadcnUI/Card";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import { Dialog, DialogContent, DialogTitle } from "@/components/shadcnUI/Dialog";
+import { shortDisplayName } from "../shared/displayName";
 
 const ID_CANDIDATE_REGEX = /(?:^|[^A-Z0-9_-])([A-Z][A-Z0-9_-]{2,})(?=$|[^A-Z0-9_-])/g;
 function extractIdCandidates(prompt: string): string[] {
@@ -2821,13 +2822,13 @@ const { t } = useLanguage();
                     className={`bg-slate-900 rounded-lg overflow-hidden border group relative ${
                       replaced ? "border-green-500" : "border-slate-700"
                     }`}
-                    title={char.name}
+                    title={shortDisplayName(char.name)}
                   >
                     <div className="aspect-square bg-black/40 relative">
                       {hasImage ? (
                         <img
                           src={replaced && replacementAsset ? replacementSrc : char.imageUrl || ""}
-                          alt={char.name}
+                          alt={shortDisplayName(char.name)}
                           className="w-full h-full object-cover"
                         />
                       ) : (
@@ -2891,7 +2892,7 @@ const { t } = useLanguage();
                           title={t("imagegen_double_click_rename")}
                           onDoubleClick={() => { setEditingAssetId(char.id); setEditingAssetName(char.name); }}
                         >
-                          {char.name}
+                          {shortDisplayName(char.name)}
                         </span>
                       )}
                     </div>
@@ -2906,12 +2907,12 @@ const { t } = useLanguage();
                   <div
                     key={asset.id}
                     className="bg-slate-900 rounded-lg overflow-hidden border border-yellow-500/50 group relative"
-                    title={asset.name}
+                    title={shortDisplayName(asset.name)}
                   >
                     <div className="aspect-square bg-black/40 relative">
                       <img
                         src={imgSrc}
-                        alt={asset.name}
+                        alt={shortDisplayName(asset.name)}
                         className="w-full h-full object-cover"
                       />
                       <button
@@ -2941,7 +2942,7 @@ const { t } = useLanguage();
                           title={t("imagegen_double_click_rename")}
                           onDoubleClick={() => { setEditingAssetId(asset.id); setEditingAssetName(asset.name); }}
                         >
-                          {asset.name}
+                          {shortDisplayName(asset.name)}
                         </span>
                       )}
                     </div>
@@ -3090,12 +3091,12 @@ const { t } = useLanguage();
                   <div
                     key={asset.id}
                     className="bg-slate-900 rounded-lg overflow-hidden border border-cyan-500/50 group relative"
-                    title={asset.name}
+                    title={shortDisplayName(asset.name)}
                   >
                     <div className="aspect-video bg-black/40 relative">
                       <img
                         src={imgSrc}
-                        alt={asset.name}
+                        alt={shortDisplayName(asset.name)}
                         className="w-full h-full object-cover"
                       />
                       <button

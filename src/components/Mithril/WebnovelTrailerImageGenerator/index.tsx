@@ -53,6 +53,7 @@ import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
 import { anglesWithMasterFallback, getBackgroundSlotNumber, parseBackgroundSlot, pickBackgroundReference, resolveBackgroundForFrame } from "../shared/backgroundResolution";
 import { isMockPipelineEnabled, getMockImageUrl } from "../Studio/mockPipeline";
+import { shortDisplayName } from "../shared/displayName";
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -1850,13 +1851,13 @@ export default function ImageGenerator() {
                     className={`bg-white/[0.04] rounded-lg overflow-hidden border group relative ${
                       replaced ? "border-green-500" : "border-white/[0.08]"
                     }`}
-                    title={char.name}
+                    title={shortDisplayName(char.name)}
                   >
                     <div className="aspect-square bg-black/40 relative">
                       {hasImage ? (
                         <img
                           src={replaced && replacementAsset ? replacementSrc : char.imageUrl || ""}
-                          alt={char.name}
+                          alt={shortDisplayName(char.name)}
                           className="w-full h-full object-cover"
                         />
                       ) : (
@@ -1902,7 +1903,7 @@ export default function ImageGenerator() {
                     </div>
                     <div className={`px-1 py-0.5 bg-white/[0.04] border-t ${replaced ? "border-green-500" : "border-white/[0.08]"}`}>
                       <span className="text-[8px] text-white/70 font-bold truncate block">
-                        {char.name}
+                        {shortDisplayName(char.name)}
                       </span>
                     </div>
                   </div>
@@ -1918,12 +1919,12 @@ export default function ImageGenerator() {
                   <div
                     key={asset.id}
                     className="bg-white/[0.04] rounded-lg overflow-hidden border border-[#619CD1]/40 group relative"
-                    title={asset.name}
+                    title={shortDisplayName(asset.name)}
                   >
                     <div className="aspect-square bg-black/40 relative">
                       <img
                         src={imgSrc}
-                        alt={asset.name}
+                        alt={shortDisplayName(asset.name)}
                         className="w-full h-full object-cover"
                       />
                       <button
@@ -1936,7 +1937,7 @@ export default function ImageGenerator() {
                     </div>
                     <div className="px-1 py-0.5 bg-white/[0.04] border-t border-[#619CD1]/40">
                       <span className="text-[8px] text-white/70 font-bold truncate block">
-                        {asset.name}
+                        {shortDisplayName(asset.name)}
                       </span>
                     </div>
                   </div>
@@ -2060,12 +2061,12 @@ export default function ImageGenerator() {
                   <div
                     key={asset.id}
                     className="bg-white/[0.04] rounded-lg overflow-hidden border border-[#619CD1]/40 group relative"
-                    title={asset.name}
+                    title={shortDisplayName(asset.name)}
                   >
                     <div className="aspect-video bg-black/40 relative">
                       <img
                         src={imgSrc}
-                        alt={asset.name}
+                        alt={shortDisplayName(asset.name)}
                         className="w-full h-full object-cover"
                       />
                       <button

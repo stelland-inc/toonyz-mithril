@@ -67,6 +67,7 @@ import { StoryboardPopup } from "../StoryAdaptation/StoryboardPopup";
 import { anglesWithMasterFallback, getBackgroundSlotNumber, parseBackgroundSlot, pickBackgroundReference, resolveBackgroundForFrame } from "../shared/backgroundResolution";
 import { useGlossaryStaleness } from "../hooks/useGlossaryStaleness";
 import { GlossaryStaleBadge } from "../shared/GlossaryStaleBadge";
+import { shortDisplayName } from "../shared/displayName";
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -2008,13 +2009,13 @@ const { t } = useLanguage();
                     className={`bg-slate-900 rounded-lg overflow-hidden border group relative ${
                       replaced ? "border-green-500" : "border-slate-700"
                     }`}
-                    title={char.name}
+                    title={shortDisplayName(char.name)}
                   >
                     <div className="aspect-square bg-black/40 relative">
                       {hasImage ? (
                         <img
                           src={replaced && replacementAsset ? replacementSrc : char.imageUrl || ""}
-                          alt={char.name}
+                          alt={shortDisplayName(char.name)}
                           className="w-full h-full object-cover"
                         />
                       ) : (
@@ -2060,7 +2061,7 @@ const { t } = useLanguage();
                     </div>
                     <div className={`px-1 py-0.5 bg-slate-900 border-t ${replaced ? "border-green-500" : "border-slate-700"}`}>
                       <span className="text-[8px] text-yellow-200 font-bold truncate block">
-                        {char.name}
+                        {shortDisplayName(char.name)}
                       </span>
                     </div>
                   </div>
@@ -2076,12 +2077,12 @@ const { t } = useLanguage();
                   <div
                     key={asset.id}
                     className="bg-slate-900 rounded-lg overflow-hidden border border-yellow-500/50 group relative"
-                    title={asset.name}
+                    title={shortDisplayName(asset.name)}
                   >
                     <div className="aspect-square bg-black/40 relative">
                       <img
                         src={imgSrc}
-                        alt={asset.name}
+                        alt={shortDisplayName(asset.name)}
                         className="w-full h-full object-cover"
                       />
                       <button
@@ -2094,7 +2095,7 @@ const { t } = useLanguage();
                     </div>
                     <div className="px-1 py-0.5 bg-slate-900 border-t border-yellow-500/50">
                       <span className="text-[8px] text-yellow-200 font-bold truncate block">
-                        {asset.name}
+                        {shortDisplayName(asset.name)}
                       </span>
                     </div>
                   </div>
@@ -2219,12 +2220,12 @@ const { t } = useLanguage();
                   <div
                     key={asset.id}
                     className="bg-slate-900 rounded-lg overflow-hidden border border-cyan-500/50 group relative"
-                    title={asset.name}
+                    title={shortDisplayName(asset.name)}
                   >
                     <div className="aspect-video bg-black/40 relative">
                       <img
                         src={imgSrc}
-                        alt={asset.name}
+                        alt={shortDisplayName(asset.name)}
                         className="w-full h-full object-cover"
                       />
                       <button

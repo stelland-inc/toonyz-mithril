@@ -18,6 +18,7 @@ import { Textarea } from "@/components/shadcnUI/Textarea";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
 import type { MasterCharacterDocument } from "../services/firestore/types";
 import { extractCanonicalIdToken } from "../services/firestore/characterMasters";
+import { shortDisplayName } from "../shared/displayName";
 
 // Status badge component for job statuses
 function JobStatusBadge({ status }: { status: PropJobStatus | null }) {
@@ -1671,7 +1672,7 @@ export default function PropListView({
                           isCharacter ? "bg-[#619CD1]" : "bg-cyan-500"
                         }`}
                       />
-                      <span className="truncate">{prop.name}</span>
+                      <span className="truncate" title={prop.name}>{shortDisplayName(prop.name)}</span>
                       {/* {prop.isVariant && (
                         <span className="text-[8px] bg-[#619CD1]/10 text-[#619CD1]/80 px-1 rounded border border-[#619CD1]/40">
                           VARIANT
