@@ -180,7 +180,11 @@ function CreateProjectPageContent() {
   const [visualStyleId, setVisualStyleId] = useState<GuidedStyleId | undefined>(undefined);
   const [customInstruction, setCustomInstruction] = useState('');
   const packOptions = GUIDED_STYLE_ORDER.filter((id) => GUIDED_STYLES[id].pack);
-  const showFullSettings = Boolean(selectedType && isTextToVideoType(selectedType));
+  // Novel to Video asks only for the variant and the project name here; the story text and the
+  // video settings are collected in the pipeline's first stage. Trailer still collects them inline.
+  const showFullSettings = Boolean(
+    selectedType && isTextToVideoType(selectedType) && selectedCategory !== 'novel-to-video'
+  );
   // Only Trailer skips straight to the auto-ingest quickstart flow (the
   // character-sheet/video-gen choice screen) — that bridge (QuickstartIngest)
   // is built around Trailer's reduced pipeline specifically. Novel to Video

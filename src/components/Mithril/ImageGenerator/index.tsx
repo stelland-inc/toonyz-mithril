@@ -69,6 +69,7 @@ import { useGlossaryStaleness } from "../hooks/useGlossaryStaleness";
 import { GlossaryStaleBadge } from "../shared/GlossaryStaleBadge";
 import { shortDisplayName } from "../shared/displayName";
 import { StoryboardViewerPopup } from "../StoryAdaptation/StoryboardViewerPopup";
+import { matchSheetsForPrompt } from "../shared/sheetMatching";
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -838,20 +839,16 @@ const { t } = useLanguage();
 
         // Track which character IDs have been matched to avoid duplicates
         const matchedCharacterIds = new Set<string>();
+        // Sheets this prompt refers to: exact id/name, or the same character under another state tag.
+        const sheetMatchIds = new Set(
+          matchSheetsForPrompt(promptText, [...localAssets.filter((a) => a.category === "character"), ...characterAssets]).map((a) => a.id)
+        );
 
         // Check local uploaded/replacement character assets FIRST (priority over Prop Designer)
         const localCharacters = localAssets.filter((a) => a.category === "character");
         
         for (const asset of localCharacters) {
-          const escapedId = asset.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          const escapedName = asset.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          const regexId = new RegExp(`(^|[^a-zA-Z0-9가-힣])${escapedId}(?![a-zA-Z0-9가-힣])`, "i");
-          const regexName = new RegExp(`(^|[^a-zA-Z0-9가-힣])${escapedName}(?![a-zA-Z0-9가-힣])`, "i");
-
-          const idMatch = regexId.test(promptText);
-          const nameMatch = regexName.test(promptText);
-          
-          if (idMatch || nameMatch) {
+          if (sheetMatchIds.has(asset.id)) {
             // Explicitly removed original asset: match it to block PropDesigner fallback.
             if (asset.isRemoved) {
               matchedCharacterIds.add(asset.id);
@@ -914,14 +911,7 @@ const { t } = useLanguage();
             continue;
           }
 
-          // Escape special regex characters in character ID/name
-          const escapedId = char.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          const escapedName = char.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          // Regex to find character ID or name as a whole word in prompt
-          const regexId = new RegExp(`(^|[^a-zA-Z0-9가-힣])${escapedId}(?![a-zA-Z0-9가-힣])`, "i");
-          const regexName = new RegExp(`(^|[^a-zA-Z0-9가-힣])${escapedName}(?![a-zA-Z0-9가-힣])`, "i");
-
-          if (regexId.test(promptText) || regexName.test(promptText)) {
+          if (sheetMatchIds.has(char.id)) {
             // Character found in prompt, fetch and compress their image
             if (char.imageUrl) {
               try {

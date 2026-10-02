@@ -89,6 +89,7 @@ import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import { Dialog, DialogContent, DialogTitle } from "@/components/shadcnUI/Dialog";
 import { shortDisplayName } from "../shared/displayName";
+import { matchSheetsForPrompt } from "../shared/sheetMatching";
 
 const ID_CANDIDATE_REGEX = /(?:^|[^A-Z0-9_-])([A-Z][A-Z0-9_-]{2,})(?=$|[^A-Z0-9_-])/g;
 function extractIdCandidates(prompt: string): string[] {
@@ -1291,15 +1292,15 @@ const { t } = useLanguage();
       // 2. Auto-detect characters in prompt and add their images
       const promptText = frame.prompt;
       const matchedCharacterIds = new Set<string>();
+      // Sheets this prompt refers to: exact id/name, or the same character under another state tag.
+      const sheetMatchIds = new Set(
+        matchSheetsForPrompt(promptText, [...localAssets.filter((a) => a.category === "character"), ...characterAssets]).map((a) => a.id)
+      );
 
       // Check local replacement assets first
       for (const asset of localAssets.filter((a) => a.category === "character")) {
-        const escapedId = asset.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const escapedName = asset.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const regexId = new RegExp(`(^|[^a-zA-Z0-9가-힣])${escapedId}(?![a-zA-Z0-9가-힣])`, "i");
-        const regexName = new RegExp(`(^|[^a-zA-Z0-9가-힣])${escapedName}(?![a-zA-Z0-9가-힣])`, "i");
 
-        if (regexId.test(promptText) || regexName.test(promptText)) {
+        if (sheetMatchIds.has(asset.id)) {
           // Explicitly removed original asset: match it to block PropDesigner fallback.
           if (asset.isRemoved) {
             matchedCharacterIds.add(asset.id);
@@ -1316,12 +1317,8 @@ const { t } = useLanguage();
       for (const char of characterAssets) {
         if (matchedCharacterIds.has(char.id)) continue;
 
-        const escapedId = char.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const escapedName = char.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const regexId = new RegExp(`(^|[^a-zA-Z0-9가-힣])${escapedId}(?![a-zA-Z0-9가-힣])`, "i");
-        const regexName = new RegExp(`(^|[^a-zA-Z0-9가-힣])${escapedName}(?![a-zA-Z0-9가-힣])`, "i");
 
-        if ((regexId.test(promptText) || regexName.test(promptText)) && char.imageUrl) {
+        if (sheetMatchIds.has(char.id) && char.imageUrl) {
           referenceUrls.push(char.imageUrl);
         }
       }
