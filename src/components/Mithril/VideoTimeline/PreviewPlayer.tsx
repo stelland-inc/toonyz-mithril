@@ -75,6 +75,8 @@ export default function PreviewPlayer({
       clipIndexForSlotRef.current[slot] = clipIndex;
     }
     el.playbackRate = clip.playbackRate ?? 1;
+    // Browsers cap element volume at 1; the export applies the full 0-2 gain.
+    el.volume = Math.min(1, Math.max(0, clip.volume ?? 1));
     const applySeek = () => {
       el.currentTime = seekTo;
     };

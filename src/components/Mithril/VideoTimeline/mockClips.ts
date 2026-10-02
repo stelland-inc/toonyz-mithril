@@ -14,6 +14,11 @@ export interface TimelineClip {
   /** Clip-level subtitle text (dialogue/narration), shown in the preview
    *  overlay and burned into the exported video when captions are enabled. */
   caption?: string;
+  /** Audio gain, 0 (mute) - 2. Unset = 1. */
+  volume?: number;
+  /** Fade-in / fade-out length in seconds, applied to video and audio on export. Unset/0 = none. */
+  fadeIn?: number;
+  fadeOut?: number;
 }
 
 const TEST_VIDEOS_BASE = "https://test-videos.co.uk/vids";

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/mithrilAuth";
 import { getWebnovelTrailerClipsByPart, resolveCompletedClipVideoUrl, type WebnovelTrailerClipDocument } from "@/components/Mithril/services/firestore/webnovelTrailer";
 import { concatClipsToSingleVideo, type ClipInput } from "@/utils/video/concatClips";
+import { normalizeExportOptions, formatSpec } from "@/utils/video/exportSpec";
 
 import * as Sentry from "@sentry/nextjs";
 export const maxDuration = 300;
@@ -16,7 +17,18 @@ interface ConcatRequest {
    *  `${partIndex}-${sceneIndex}-${clipIndex}` format `mapClipToTimelineClip`
    *  produces, optionally suffixed with `#...` (split/duplicate) which is
    *  stripped before parsing. */
-  timeline?: Array<{ id: string; trimIn: number; trimOut: number; playbackRate?: number; caption?: string }>;
+  timeline?: Array<{
+    id: string;
+    trimIn: number;
+    trimOut: number;
+    playbackRate?: number;
+    caption?: string;
+    volume?: number;
+    fadeIn?: number;
+    fadeOut?: number;
+  }>;
+  /** Output container / canvas: `{ format: 'mp4' | 'mov', aspect, resolution }`. Invalid or missing fields use defaults. */
+  exportOptions?: unknown;
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -28,6 +40,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     const body: ConcatRequest = await request.json();
     const { projectId, partIndices, timeline } = body;
+    const exportOptions = normalizeExportOptions(body.exportOptions);
 
     if (!projectId || !Array.isArray(partIndices) || partIndices.length === 0) {
       return NextResponse.json(
@@ -73,6 +86,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
                 trimOut: entry.trimOut,
                 playbackRate: entry.playbackRate,
                 caption: entry.caption,
+                volume: entry.volume,
+                fadeIn: entry.fadeIn,
+                fadeOut: entry.fadeOut,
               }
             : null;
         })
@@ -93,7 +109,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ error: "No completed clips to merge." }, { status: 400 });
     }
 
-    const result = await concatClipsToSingleVideo(orderedClips, projectId);
+    const result = await concatClipsToSingleVideo(orderedClips, projectId, exportOptions);
 
     const droppedCount = requestedClipCount - orderedClips.length;
     if (droppedCount > 0) {
@@ -105,6 +121,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({
       mergedS3FileName: result.s3FileName,
       mergedVideoUrl: result.url,
+      format: exportOptions.format,
+      downloadFileName: `trailer.${formatSpec(exportOptions.format).extension}`,
       clipCount: orderedClips.length,
       ...(droppedCount > 0 ? { warning: `${droppedCount} clip(s) were not finished and were skipped from the merge.` } : {}),
     });

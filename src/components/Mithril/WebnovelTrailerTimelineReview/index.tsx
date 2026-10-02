@@ -11,6 +11,8 @@ import { getVoiceConfig } from "../services/firestore/voiceConfig";
 import type { DialogueLanguage } from "../services/firestore/types";
 import type { Continuity, Scene } from "../StoryboardGenerator/types";
 import VideoTimelineEditor from "../VideoTimeline/VideoTimelineEditor";
+import ExportDialog from "../VideoTimeline/ExportDialog";
+import type { ExportOptions } from "@/utils/video/exportSpec";
 import { MOCK_CLIPS, type TimelineClip } from "../VideoTimeline/mockClips";
 import { isMockPipelineEnabled } from "../Studio/mockPipeline";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -91,6 +93,7 @@ export default function WebnovelTrailerTimelineReview() {
   const [error, setError] = useState<string | null>(null);
   const [partIndices, setPartIndices] = useState<number[]>([]);
   const [isExporting, setIsExporting] = useState(false);
+  const [exportDialogOpen, setExportDialogOpen] = useState(false);
   // The timeline editor's live committed state (order + trim), kept in sync via
   // onClipsChange so Export can send what the user actually did here instead of
   // re-deriving order from Firestore.
@@ -158,7 +161,7 @@ export default function WebnovelTrailerTimelineReview() {
   // on the server and hands off to the completion screen. `timeline` carries
   // exactly what the editor below committed — the concat route uses it as-is
   // instead of re-deriving order from Firestore when present.
-  const handleExport = async () => {
+  const handleExport = async (exportOptions: ExportOptions) => {
     if (!currentProjectId || partIndices.length === 0) return;
     setIsExporting(true);
     try {
@@ -174,14 +177,18 @@ export default function WebnovelTrailerTimelineReview() {
             trimOut: c.trimOut,
             playbackRate: c.playbackRate,
             caption: captionsEnabled ? c.caption : undefined,
+            volume: c.volume,
+            fadeIn: c.fadeIn,
+            fadeOut: c.fadeOut,
           })),
+          exportOptions,
         }),
       });
       // A platform timeout (maxDuration=300 on the concat route) or similar
       // infra error returns an HTML/plain-text body instead of JSON, which
       // used to surface as a cryptic "Unexpected token <" parse error.
       const responseText = await response.text();
-      let data: { error?: string; warning?: string; mergedVideoUrl?: string };
+      let data: { error?: string; warning?: string; mergedVideoUrl?: string; mergedS3FileName?: string; downloadFileName?: string };
       try {
         data = JSON.parse(responseText);
       } catch {
@@ -202,6 +209,17 @@ export default function WebnovelTrailerTimelineReview() {
       }
 
       await updateMetadata(currentProjectId, { finalVideoUrl: data.mergedVideoUrl });
+
+      // Hand the finished file to the browser right away, in the chosen format.
+      if (data.mergedS3FileName) {
+        const link = document.createElement("a");
+        link.href = `/api/video/download?s3FileName=${encodeURIComponent(data.mergedS3FileName)}&downloadFileName=${encodeURIComponent(data.downloadFileName ?? `trailer.${exportOptions.format}`)}`;
+        link.download = data.downloadFileName ?? `trailer.${exportOptions.format}`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      }
+      setExportDialogOpen(false);
       router.push(`/mithril/export?projectId=${currentProjectId}`);
     } catch (err) {
       toast({
@@ -264,7 +282,7 @@ export default function WebnovelTrailerTimelineReview() {
         </div>
         <button
           type="button"
-          onClick={() => void handleExport()}
+          onClick={() => setExportDialogOpen(true)}
           disabled={isExporting}
           className="flex items-center gap-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-60 disabled:cursor-not-allowed px-4 py-2 text-sm font-semibold text-white transition-colors"
         >
@@ -272,6 +290,12 @@ export default function WebnovelTrailerTimelineReview() {
           {isExporting ? t("timeline_exporting") : t("timeline_export")}
         </button>
       </div>
+      <ExportDialog
+        open={exportDialogOpen}
+        isExporting={isExporting}
+        onOpenChange={setExportDialogOpen}
+        onConfirm={(options) => void handleExport(options)}
+      />
       {/* Remounts on language change so newly-fetched captions (dialogueLanguage
           is a dep of the clip-loading effect above) become the editor's seed —
           trim/reorder edits made before a language switch are not preserved. */}

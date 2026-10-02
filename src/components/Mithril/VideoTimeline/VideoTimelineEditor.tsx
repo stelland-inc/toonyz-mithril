@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Undo2, Redo2, ZoomIn, ZoomOut, Scissors } from "lucide-react";
+import { DEFAULT_FADE_SEC } from "@/utils/video/exportSpec";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { MOCK_CLIPS, type TimelineClip } from "./mockClips";
 import { useTimelinePlayback, MIN_CLIP_SEC } from "./useTimelinePlayback";
@@ -104,6 +105,36 @@ export default function VideoTimelineEditor({ initialClips, onClipsChange, capti
   const handleRateChange = useCallback(
     (clipId: string, rate: number) => {
       commitClips(committedClips.map((c) => (c.id === clipId ? { ...c, playbackRate: rate } : c)));
+    },
+    [committedClips, commitClips]
+  );
+
+  const handleVolumeChange = useCallback(
+    (clipId: string, volume: number) => {
+      commitClips(committedClips.map((c) => (c.id === clipId ? { ...c, volume } : c)));
+    },
+    [committedClips, commitClips]
+  );
+
+  // One-click fade: both ends at once, or both off.
+  const handleFadeToggle = useCallback(
+    (clipId: string) => {
+      commitClips(
+        committedClips.map((c) => {
+          if (c.id !== clipId) return c;
+          const on = (c.fadeIn ?? 0) > 0 || (c.fadeOut ?? 0) > 0;
+          return { ...c, fadeIn: on ? 0 : DEFAULT_FADE_SEC, fadeOut: on ? 0 : DEFAULT_FADE_SEC };
+        })
+      );
+    },
+    [committedClips, commitClips]
+  );
+
+  // The last remaining clip can't be removed: an empty timeline has nothing to export.
+  const handleDelete = useCallback(
+    (clipId: string) => {
+      if (committedClips.length <= 1) return;
+      commitClips(committedClips.filter((c) => c.id !== clipId));
     },
     [committedClips, commitClips]
   );
@@ -265,6 +296,10 @@ export default function VideoTimelineEditor({ initialClips, onClipsChange, capti
         onTrimChange={handleTrimChange}
         onRateChange={handleRateChange}
         onDuplicate={handleDuplicate}
+        onVolumeChange={handleVolumeChange}
+        onFadeToggle={handleFadeToggle}
+        onDelete={handleDelete}
+        canDelete={committedClips.length > 1}
         onSeek={seekTo}
       />
     </div>

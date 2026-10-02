@@ -259,17 +259,18 @@ export default function ProjectListPage() {
     return projects.filter((p) => TYPE_CATEGORY_MAP[p.projectType] === selectedCategory);
   }, [projects, selectedCategory]);
 
-  // In simple (guided) mode the create entry point is the guided Home at
-  // /mithril/studio; in expert mode it's the full category/variant picker.
-  // When a category is already selected (e.g. arriving via /projects?category=...),
-  // skip straight to that category's variant picker instead of the guided Home
-  // or the full category grid.
+  // New Project opens the 4-way source picker (novel / webtoon / manga / IP) that
+  // /mithril/video shows before anything else; the choice there decides where the
+  // user lands (novel and IP stay in the quickstart, webtoon and manga continue to
+  // /mithril/new-project?category=...). When a category is already selected (e.g.
+  // arriving via /projects?category=...), skip the picker and go straight to that
+  // category's variant picker.
   function handleNewProject() {
     if (selectedCategory) {
       router.push(`/mithril/new-project?category=${selectedCategory}`);
       return;
     }
-    router.push(uiMode === 'simple' ? '/mithril/studio' : '/mithril/new-project');
+    router.push('/mithril/video');
   }
 
   function handleProjectClick(project: ProjectMetadata) {

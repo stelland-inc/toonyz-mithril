@@ -2462,6 +2462,13 @@ export const TRANSLATIONS = {
   timeline_exporting: { ko: "내보내는 중…", en: "Exporting…" },
   timeline_export: { ko: "내보내기", en: "Export" },
   mithril_home_error_docx_parse: { ko: ".docx 파일을 읽지 못했습니다. 다른 파일을 시도해주세요.", en: "Couldn't read the .docx file. Please try a different file." },
+  timeline_export_dialog_title: { ko: "내보내기 설정", en: "Export settings" },
+  timeline_export_dialog_desc: { ko: "파일 형식과 화면 비율, 해상도를 고르세요.", en: "Choose the file format, aspect ratio and resolution." },
+  timeline_export_format: { ko: "파일 형식", en: "File format" },
+  timeline_export_aspect: { ko: "화면 비율", en: "Aspect ratio" },
+  timeline_export_resolution: { ko: "해상도", en: "Resolution" },
+  timeline_export_mov_hint: { ko: "MOV는 편집 프로그램(Final Cut, Premiere)과 맥에서 다루기 좋은 형식입니다.", en: "MOV works well with editing software such as Final Cut and Premiere, and on macOS." },
+  timeline_export_start: { ko: "내보내기 시작", en: "Start export" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

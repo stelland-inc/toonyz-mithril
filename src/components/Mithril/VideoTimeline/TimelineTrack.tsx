@@ -20,6 +20,10 @@ interface TimelineTrackProps {
   onTrimChange: (clipId: string, next: { trimIn: number; trimOut: number }) => void;
   onRateChange: (clipId: string, rate: number) => void;
   onDuplicate: (clipId: string) => void;
+  onVolumeChange: (clipId: string, volume: number) => void;
+  onFadeToggle: (clipId: string) => void;
+  onDelete: (clipId: string) => void;
+  canDelete: boolean;
   onSeek: (sec: number) => void;
 }
 
@@ -34,6 +38,10 @@ export default function TimelineTrack({
   onTrimChange,
   onRateChange,
   onDuplicate,
+  onVolumeChange,
+  onFadeToggle,
+  onDelete,
+  canDelete,
   onSeek,
 }: TimelineTrackProps) {
   const pixelsPerSecond = BASE_PIXELS_PER_SECOND * zoomLevel;
@@ -80,6 +88,10 @@ export default function TimelineTrack({
               onTrimChange={onTrimChange}
               onRateChange={onRateChange}
               onDuplicate={onDuplicate}
+              onVolumeChange={onVolumeChange}
+              onFadeToggle={onFadeToggle}
+              onDelete={onDelete}
+              canDelete={canDelete}
               onReorderCommit={onReorderCommit}
             />
           ))}
