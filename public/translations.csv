@@ -926,6 +926,13 @@ bgsheet_prompts_ready,개 프롬프트 준비 완료,," prompts ready"
 bgsheet_regenerate_reference,마스터 레퍼런스 재생성,,Regenerate Master Reference
 bgsheet_remix,수정,,Remix
 bgsheet_remix_placeholder,예시) 밤 시간대로 설정해줘.,,e.g. make it night time.
+bgsheet_chip_night,밤 시간대로 바꿔줘,,Make it night time,,,,,,
+bgsheet_chip_rain,비 오는 날씨로 바꿔줘,,Make it rainy,,,,,,
+bgsheet_chip_warm_light,따뜻한 조명으로 바꿔줘,,Use warm lighting,,,,,,
+bgsheet_chip_fog,새벽 안개가 낀 분위기로 바꿔줘,,Add dawn fog,,,,,,
+bgsheet_chip_wider,더 넓은 공간으로 보이게 해줘,,Make the space feel wider,,,,,,
+bgsheet_generate_master,생성,,Generate,,,,,,
+bgsheet_edit_shortcut_hint,Ctrl + Enter로 바로 적용,,Press Ctrl + Enter to apply,,,,,,
 bgsheet_set_as_reference,레퍼런스로 지정,,Set as Reference
 bgsheet_stop,중지,,Stop
 bgsheet_toast_planning_failed,프롬프트 계획 실패,,Planning Failed
@@ -2194,6 +2201,10 @@ mithril_home_login_submitting,로그인하는 중...,,Signing in...,,,,,,
 mithril_home_login_submit,로그인,,Sign In,,,,,,
 mithril_home_error_project_create,프로젝트 생성에 실패했습니다. 다시 시도해주세요.,,Failed to create the project. Please try again.,,,,,,
 mithril_home_error_no_text,원고 텍스트를 입력하거나 파일을 업로드해주세요.,,Please enter your story text or upload a file.,,,,,,
+mithril_home_select_variant,유형 선택,,Select variant,,,,,,
+mithril_home_project_name,프로젝트 이름,,Project name,,,,,,
+mithril_home_project_name_placeholder,예: 내 이야기 1화,,"e.g., My Story Chapter 1",,,,,,
+mithril_home_error_no_title,프로젝트 이름을 입력해 주세요.,,Please enter a project name.,,,,,,
 mithril_home_error_login_fields,이메일과 비밀번호를 입력해주세요.,,Please enter your email and password.,,,,,,
 mithril_home_error_login_failed,로그인에 실패했습니다.,,Sign in failed.,,,,,,
 mithril_home_register_title,회원가입,,Sign Up,,,,,,
