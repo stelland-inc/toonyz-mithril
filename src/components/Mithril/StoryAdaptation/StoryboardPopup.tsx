@@ -33,7 +33,9 @@ interface StoryboardPopupProps {
   /** The current part's persisted scenes. The popup edits a local copy of these. */
   scenes: AdaptedScene[];
   /** Commits the full edited scene list through the page's existing save path. */
-  onSave: (scenes: AdaptedScene[], changedIndices: number[]) => Promise<void>;
+  onSave?: (scenes: AdaptedScene[], changedIndices: number[]) => Promise<void>;
+  /** View-only: no inline editing, no save/cancel - just a close button. */
+  readOnly?: boolean;
   onClose: () => void;
   /** Old behaviour of the header button — jump to the video-script stage. */
   onGoToVideoScript?: () => void;
@@ -56,12 +58,41 @@ function Chip({ icon, children }: { icon?: React.ReactNode; children: React.Reac
   );
 }
 
+function EditableText({
+  readOnly,
+  value,
+  onChange,
+  multiline,
+  rows,
+  placeholder,
+  className,
+  textClassName = "text-sm text-gray-100",
+}: {
+  readOnly: boolean;
+  value: string;
+  onChange: (value: string) => void;
+  multiline?: boolean;
+  rows?: number;
+  placeholder?: string;
+  className: string;
+  textClassName?: string;
+}) {
+  if (readOnly) {
+    return <p className={`whitespace-pre-wrap break-words ${textClassName}`}>{value || "-"}</p>;
+  }
+  return multiline ? (
+    <Textarea rows={rows} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className={className} />
+  ) : (
+    <Input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className={className} />
+  );
+}
+
 function clipWhere(clip: AdaptedClip, scene: AdaptedScene): string | undefined {
   const place = clip.location ?? scene.environment?.location;
   return [place, clip.timeOfDay ?? scene.environment?.timeOfDay].filter(Boolean).join(" · ") || undefined;
 }
 
-export function StoryboardPopup({ open, scenes, onSave, onClose, onGoToVideoScript, projectName, partNumber }: StoryboardPopupProps) {
+export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClose, onGoToVideoScript, projectName, partNumber }: StoryboardPopupProps) {
   const { t } = useLanguage();
   const [draft, setDraft] = useState<AdaptedScene[]>(scenes);
   const [selected, setSelected] = useState(0);
@@ -86,7 +117,7 @@ export function StoryboardPopup({ open, scenes, onSave, onClose, onGoToVideoScri
   }, [open]);
 
   const changed = useMemo(() => changedSceneIndices(scenes, draft), [scenes, draft]);
-  const dirty = changed.length > 0;
+  const dirty = !readOnly && changed.length > 0;
   const totals = useMemo(() => computeStoryboardTotals(draft), [draft]);
   const visible = useMemo(
     () => draft.map((scene, index) => ({ scene, index })).filter(({ scene }) => sceneMatchesQuery(scene, query)),
@@ -187,6 +218,7 @@ export function StoryboardPopup({ open, scenes, onSave, onClose, onGoToVideoScri
   };
 
   const handleSave = async () => {
+    if (!onSave) return;
     setSaving(true);
     setError(false);
     try {
@@ -364,18 +396,22 @@ export function StoryboardPopup({ open, scenes, onSave, onClose, onGoToVideoScri
                 <div className="space-y-3 rounded-lg border border-gray-800 bg-gray-950/60 p-3">
                   <div>
                     <label className={labelCls}>{t("story_adaptation_popup_scene_title")}</label>
-                    <Input
+                    <EditableText
+                      readOnly={readOnly}
                       value={current.sceneTitle ?? ""}
-                      onChange={(e) => patchScene(selected, { sceneTitle: e.target.value })}
+                      onChange={(v) => patchScene(selected, { sceneTitle: v })}
                       className={`${fieldCls} !text-base font-semibold`}
+                      textClassName="text-base font-semibold text-gray-100"
                     />
                   </div>
                   <div>
                     <label className={labelCls}>{t("story_adaptation_popup_scene_summary")}</label>
-                    <Textarea
+                    <EditableText
+                      multiline
+                      readOnly={readOnly}
                       rows={2}
                       value={current.narrativeBeat ?? ""}
-                      onChange={(e) => patchScene(selected, { narrativeBeat: e.target.value })}
+                      onChange={(v) => patchScene(selected, { narrativeBeat: v })}
                       className={`${fieldCls} resize-y`}
                     />
                   </div>
@@ -409,18 +445,24 @@ export function StoryboardPopup({ open, scenes, onSave, onClose, onGoToVideoScri
                           </span>
                           <label className="flex items-center gap-1 text-[11px] text-gray-400">
                             <Clock className="h-3 w-3" />
-                            <Input
-                              type="number"
-                              min={0}
-                              step={1}
-                              value={Number.isFinite(clip.estimatedDurationSeconds) ? clip.estimatedDurationSeconds : 0}
-                              onChange={(e) =>
-                                patchClip(selected, clipIndex, {
-                                  estimatedDurationSeconds: Math.max(0, Number(e.target.value) || 0),
-                                })
-                              }
-                              className={`${fieldCls} !w-16 !py-0.5 !text-xs`}
-                            />
+                            {readOnly ? (
+                              <span className="font-medium text-gray-200">
+                                {Number.isFinite(clip.estimatedDurationSeconds) ? clip.estimatedDurationSeconds : 0}
+                              </span>
+                            ) : (
+                              <Input
+                                type="number"
+                                min={0}
+                                step={1}
+                                value={Number.isFinite(clip.estimatedDurationSeconds) ? clip.estimatedDurationSeconds : 0}
+                                onChange={(e) =>
+                                  patchClip(selected, clipIndex, {
+                                    estimatedDurationSeconds: Math.max(0, Number(e.target.value) || 0),
+                                  })
+                                }
+                                className={`${fieldCls} !w-16 !py-0.5 !text-xs`}
+                              />
+                            )}
                             {t("story_adaptation_popup_seconds")}
                           </label>
                           {clip.charactersFeatured?.length > 0 && (
@@ -433,10 +475,12 @@ export function StoryboardPopup({ open, scenes, onSave, onClose, onGoToVideoScri
                         <div className="space-y-2">
                           <div>
                             <label className={labelCls}>{t("story_adaptation_popup_what_happens")}</label>
-                            <Textarea
+                            <EditableText
+                              multiline
+                              readOnly={readOnly}
                               rows={2}
                               value={clip.action ?? ""}
-                              onChange={(e) => patchClip(selected, clipIndex, { action: e.target.value })}
+                              onChange={(v) => patchClip(selected, clipIndex, { action: v })}
                               className={`${fieldCls} resize-y`}
                             />
                           </div>
@@ -446,21 +490,25 @@ export function StoryboardPopup({ open, scenes, onSave, onClose, onGoToVideoScri
                               {t("story_adaptation_popup_dialogue")}
                               {clip.focusCharacter ? ` (${clip.focusCharacter})` : ""}
                             </label>
-                            <Textarea
+                            <EditableText
+                              multiline
+                              readOnly={readOnly}
                               rows={2}
                               value={clip.dialogue ?? ""}
                               placeholder={t("story_adaptation_clip_dialogue_placeholder")}
-                              onChange={(e) => patchClip(selected, clipIndex, { dialogue: e.target.value || undefined })}
+                              onChange={(v) => patchClip(selected, clipIndex, { dialogue: v || undefined })}
                               className={`${fieldCls} resize-y`}
                             />
                           </div>
                           <div>
                             <label className={labelCls}>{t("story_adaptation_popup_narration")}</label>
-                            <Textarea
+                            <EditableText
+                              multiline
+                              readOnly={readOnly}
                               rows={1}
                               value={clip.internalThought ?? ""}
                               placeholder={t("story_adaptation_clip_optional_placeholder")}
-                              onChange={(e) => patchClip(selected, clipIndex, { internalThought: e.target.value || undefined })}
+                              onChange={(v) => patchClip(selected, clipIndex, { internalThought: v || undefined })}
                               className={`${fieldCls} resize-y`}
                             />
                           </div>
@@ -484,33 +532,37 @@ export function StoryboardPopup({ open, scenes, onSave, onClose, onGoToVideoScri
                             </div>
                             <div>
                               <label className={labelCls}>{t("story_adaptation_clip_background_context")}</label>
-                              <Input
+                              <EditableText
+                                readOnly={readOnly}
                                 value={clip.backgroundContext ?? ""}
-                                onChange={(e) => patchClip(selected, clipIndex, { backgroundContext: e.target.value || undefined })}
+                                onChange={(v) => patchClip(selected, clipIndex, { backgroundContext: v || undefined })}
                                 className={fieldCls}
                               />
                             </div>
                             <div>
                               <label className={labelCls}>{t("story_adaptation_clip_atmosphere")}</label>
-                              <Input
+                              <EditableText
+                                readOnly={readOnly}
                                 value={clip.atmosphere ?? ""}
-                                onChange={(e) => patchClip(selected, clipIndex, { atmosphere: e.target.value })}
+                                onChange={(v) => patchClip(selected, clipIndex, { atmosphere: v })}
                                 className={fieldCls}
                               />
                             </div>
                             <div>
                               <label className={labelCls}>{t("story_adaptation_clip_prop_notes")}</label>
-                              <Input
+                              <EditableText
+                                readOnly={readOnly}
                                 value={clip.propNotes ?? ""}
-                                onChange={(e) => patchClip(selected, clipIndex, { propNotes: e.target.value || undefined })}
+                                onChange={(v) => patchClip(selected, clipIndex, { propNotes: v || undefined })}
                                 className={fieldCls}
                               />
                             </div>
                             <div>
                               <label className={labelCls}>{t("story_adaptation_popup_sound")}</label>
-                              <Input
+                              <EditableText
+                                readOnly={readOnly}
                                 value={clip.soundDesignHint ?? ""}
-                                onChange={(e) => patchClip(selected, clipIndex, { soundDesignHint: e.target.value || undefined })}
+                                onChange={(v) => patchClip(selected, clipIndex, { soundDesignHint: v || undefined })}
                                 className={fieldCls}
                               />
                             </div>
@@ -539,6 +591,16 @@ export function StoryboardPopup({ open, scenes, onSave, onClose, onGoToVideoScri
           ) : (
             <span />
           )}
+          {readOnly ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              className="h-auto border-gray-600 bg-transparent px-4 py-1.5 text-sm text-gray-200 hover:bg-gray-800"
+            >
+              {t("close")}
+            </Button>
+          ) : (
           <div className="flex items-center gap-2">
             {error && <span className="text-xs text-red-400">{t("story_adaptation_popup_save_failed")}</span>}
             <Button
@@ -560,6 +622,7 @@ export function StoryboardPopup({ open, scenes, onSave, onClose, onGoToVideoScri
               {t("story_adaptation_detail_save")}
             </Button>
           </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>
