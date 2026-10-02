@@ -118,7 +118,7 @@ const startEditing = () => editor().focus();
 const stopEditing = () => fireEvent.blur(editor());
 
 const generateButton = () =>
-  screen.getByText(`${translate('sora_clip_generate', 'ko')} A`) as HTMLButtonElement;
+  screen.getByText(translate('trailer_btn_generate_video', 'ko')) as HTMLButtonElement;
 
 afterEach(cleanup);
 

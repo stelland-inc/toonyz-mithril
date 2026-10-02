@@ -28,8 +28,6 @@ export interface WebnovelTrailerFrame extends CsvFrame {
   imageUrlB: string | null;
   imageUrlC: string | null;
   imageUrlD: string | null;
-  // End frame of a start/end pair from Stage 7 (webnovel generator 'B' frame). NOT a directing variant.
-  endImageUrl?: string | null;
   // Per-variant image prompts (from CSV)
   imagePromptA?: string;
   imagePromptB?: string;

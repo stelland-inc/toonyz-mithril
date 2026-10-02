@@ -52,7 +52,6 @@ export interface WebnovelTrailerClipDocument {
   imageUrlB?: string | null;
   imageUrlC?: string | null;
   imageUrlD?: string | null;
-  endImageUrl?: string | null; // Stage 7 end frame (webnovel start/end pair)
   selectedVariant?: 'A' | 'B' | 'C' | 'D';
   // Shot group metadata
   shotGroup?: number;
@@ -156,7 +155,6 @@ export interface SaveWebnovelTrailerClipInput {
   imageUrlB?: string | null;
   imageUrlC?: string | null;
   imageUrlD?: string | null;
-  endImageUrl?: string | null; // Stage 7 end frame (webnovel start/end pair)
   selectedVariant?: 'A' | 'B' | 'C' | 'D';
   shotGroup?: number;
   partIndex?: number;
@@ -194,7 +192,6 @@ export interface UpdateWebnovelTrailerClipInput {
   imageUrlB?: string | null;
   imageUrlC?: string | null;
   imageUrlD?: string | null;
-  endImageUrl?: string | null; // Stage 7 end frame (webnovel start/end pair)
   selectedVariant?: 'A' | 'B' | 'C' | 'D';
   shotGroup?: number;
   imagePromptA?: string;
@@ -363,7 +360,6 @@ export async function saveWebnovelTrailerClip(
     imageUrlB:           input.imageUrlB ?? null,
     imageUrlC:           input.imageUrlC ?? null,
     imageUrlD:           input.imageUrlD ?? null,
-    endImageUrl:         input.endImageUrl ?? null,
     selectedVariant:     input.selectedVariant ?? 'A',
     shotGroup:           input.shotGroup ?? null,
     imagePromptA:        input.imagePromptA ?? null,
@@ -417,7 +413,6 @@ export async function saveWebnovelTrailerClipsBatch(
         imageUrlB:           input.imageUrlB ?? null,
         imageUrlC:           input.imageUrlC ?? null,
         imageUrlD:           input.imageUrlD ?? null,
-        endImageUrl:         input.endImageUrl ?? null,
         selectedVariant:     input.selectedVariant ?? 'A',
         shotGroup:           input.shotGroup ?? null,
         imagePromptA:        input.imagePromptA ?? null,

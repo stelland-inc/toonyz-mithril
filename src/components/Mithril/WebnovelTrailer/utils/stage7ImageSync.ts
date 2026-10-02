@@ -2,7 +2,7 @@ import type { ImageGenFrameDocument } from '../../services/firestore/types';
 import type { WebnovelTrailerFrame } from '../types';
 import { resolveFrameRole, type ClipVariant, type FrameGenerator } from './frameLabelVariant';
 
-export type Stage7Variants = Partial<Record<ClipVariant, string>> & { end?: string };
+export type Stage7Variants = Partial<Record<ClipVariant, string>>;
 
 export interface Stage7ImageUpdate {
   rowIndex: number;
@@ -14,7 +14,7 @@ export interface Stage7ImageUpdate {
  *
  * Role mapping (see resolveFrameRole):
  *  - 'single' / 'start' -> start image slot A
- *  - 'end'              -> endImageUrl (the clip's end frame, NOT a directing variant)
+ *  - 'end'              -> skipped (a 3B frame is never a directing variant)
  *  - 'variant'          -> imageUrlA~D by letter (regular ImageGenerator)
  *
  * Only these slots (and imageUrl, derived from the selected variant) are touched,
@@ -34,10 +34,10 @@ export function mergeStage7Images(
     if (!resolved) continue;
     const url = igFrame.editedImageRef || igFrame.imageRef;
     if (!url) continue;
+    if (resolved.role === 'end') continue; // 3B of a webnovel pair: never a variant slot
     const key = `${igFrame.sceneIndex}_${igFrame.clipIndex}`;
     const existing = slotMap.get(key) ?? {};
-    if (resolved.role === 'end') existing.end = url;
-    else if (resolved.role === 'variant') existing[resolved.variant ?? 'A'] = url;
+    if (resolved.role === 'variant') existing[resolved.variant ?? 'A'] = url;
     else existing.A = url; // single / start
     slotMap.set(key, existing);
   }
@@ -47,14 +47,13 @@ export function mergeStage7Images(
 
   const frames = clipFrames.map((f) => {
     const slots = slotMap.get(`${f.sceneIndex}_${f.clipIndex}`);
-    if (!slots || !(slots.A || slots.B || slots.C || slots.D || slots.end)) return f;
-    const { A, B, C, D, end } = slots;
+    if (!slots || !(slots.A || slots.B || slots.C || slots.D)) return f;
+    const { A, B, C, D } = slots;
     const changed =
       (A !== undefined && A !== f.imageUrlA) ||
       (B !== undefined && B !== f.imageUrlB) ||
       (C !== undefined && C !== f.imageUrlC) ||
-      (D !== undefined && D !== f.imageUrlD) ||
-      (end !== undefined && end !== (f.endImageUrl ?? undefined));
+      (D !== undefined && D !== f.imageUrlD);
     if (!changed) return f;
     updates.push({ rowIndex: f.rowIndex, variants: slots });
     const selectedUrl = { A, B, C, D }[f.selectedVariant ?? 'A'] ?? A ?? f.imageUrl;
@@ -64,7 +63,6 @@ export function mergeStage7Images(
       imageUrlB: B ?? f.imageUrlB,
       imageUrlC: C ?? f.imageUrlC,
       imageUrlD: D ?? f.imageUrlD,
-      endImageUrl: end ?? f.endImageUrl,
       imageUrl: selectedUrl,
     };
   });

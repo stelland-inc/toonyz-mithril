@@ -529,7 +529,6 @@ export function TrailerClipCard({
             (B/C/D = Action/Expression/Mood) are added/removed from the dropdown
             and chips next to the prompt label below instead of living here as
             fixed always-visible tiles. */}
-        <div className="flex items-start gap-2">
         <div className="w-28 shrink-0">
           {(() => {
             const v = VARIANT_DEFS[0];
@@ -637,21 +636,6 @@ export function TrailerClipCard({
             );
           })()}
         </div>
-        {/* End frame (Stage 7 'B' frame of a start/end pair) — a second small box next to the start image */}
-        {frame.endImageUrl && (
-          <div
-            className="w-20 shrink-0 opacity-60"
-            title={t("trailer_end_frame_unsupported")}
-          >
-            <div className="relative w-full rounded overflow-hidden border-2 border-gray-700" style={{ aspectRatio: '4/3' }}>
-              <img src={frame.endImageUrl} alt={t("trailer_end_frame")} className="w-full h-full object-cover" />
-              <div className="absolute bottom-0 left-0 right-0 px-1 py-0.5 text-center text-[9px] font-bold truncate pointer-events-none bg-black/60 text-gray-300">
-                {t("trailer_end_frame")}
-              </div>
-            </div>
-          </div>
-        )}
-        </div>
 
         {/* Section 2: Prompt — always visible and directly editable (Higgsfield-style side panel) */}
         <div className="flex flex-col flex-1 min-h-0">
@@ -733,7 +717,7 @@ export function TrailerClipCard({
                         canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
                       }`}
                     >
-                      {t("imagegen_regenerate")} {selectedVariant}
+                      {t("trailer_btn_regenerate_video")}
                       <ChevronDown className="w-3 h-3" />
                     </Button>
                   </DropdownMenuTrigger>
@@ -766,7 +750,7 @@ export function TrailerClipCard({
                     canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
                   }`}
                 >
-                  {`${t("sora_clip_generate")} ${selectedVariant}`}
+                  {t("trailer_btn_generate_video")}
                 </Button>
               )}
             </div>
@@ -871,7 +855,6 @@ async function persistStage7ImageUpdates(
         imageUrlB: variants.B ?? undefined,
         imageUrlC: variants.C ?? undefined,
         imageUrlD: variants.D ?? undefined,
-        endImageUrl: variants.end ?? undefined,
       })
     )
   );
@@ -1663,7 +1646,6 @@ export default function WebnovelTrailer() {
           imageUrlB: clip.imageUrlB ?? null,
           imageUrlC: clip.imageUrlC ?? null,
           imageUrlD: clip.imageUrlD ?? null,
-          endImageUrl: clip.endImageUrl ?? null,
           videoUrlA: clip.videoRefA ?? null,
           videoUrlB: clip.videoRefB ?? null,
           videoUrlC: clip.videoRefC ?? null,
