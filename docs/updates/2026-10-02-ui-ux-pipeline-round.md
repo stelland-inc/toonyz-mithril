@@ -64,3 +64,15 @@
 - 로컬 백엔드는 WSL의 `~/mithril-backend` 복사본에서 실행한다(`/mnt/c`에서는 시작이 매우 느림). 코드를 고치면 복사본에 동기화해야 한다.
 - 새 번역 키는 `public/translations.csv`를 고친 뒤 `npm run i18n:generate`로 생성한다(`translations.generated.ts` 직접 수정 금지).
 - 프롬프트를 바꾸면 버전을 올리고 `npm run prompts:lock`(프론트), `python -m scripts.prompts lock`(백엔드)로 잠금 파일을 갱신한다.
+
+## 6. 용어 정리 (화면에서 헷갈리던 이름)
+
+| 이름 | 무엇인가 |
+|---|---|
+| 스토리 각색 | 원작을 장면·클립으로 재구성한 **대본 내용**. 버튼: "스토리 각색 생성", 결과 위 "각색 다시 만들기"(설정 패널만 연다), "스크립트 보기·편집"(팝업) |
+| 스토리보드 | 각색 클립마다 이미지 프롬프트·배경·인물을 붙인 **제작용 설계도**. 버튼: 맨 아래 "스토리보드 생성"(진행·완료 문구도 "스토리보드") |
+| 영상 대본 | 같은 각색 문서를 감독 시점(연출 의도·감정 곡선·카메라 전략·샷)으로 읽는 읽기 전용 단계. 팝업 안의 링크: "연출 대본 보기" |
+
+## 7. 보관된 미완성 작업 (이 PR에 포함되지 않음)
+
+이미지 단계(7) → 영상 단계(8) 연결 수정을 진행하던 중 중단했고, 검증되지 않은 변경을 `git stash`(메시지 `WIP (stopped, unverified): stage7->8 image link fixes, frame repair, end-frame support`)에 보관했다. 내용: 라벨 매칭(`frameLabelVariant`), `partIndex` 보존과 merge 저장(`imageGen.ts`), 영상 단계 재동기화(`stage7ImageSync`), 잘못 저장된 프레임 자동 복구 매칭(`imageGenRepairMatch`)과 "이 화로 지정" 배너, 시작/끝 프레임 역할 구분과 영상 모델별 끝 프레임 지원 플래그. 이어서 하려면 `git stash show -p stash@{0}`로 먼저 확인한다(작성 중인 코드라 타입·테스트 검증 전).
