@@ -2026,6 +2026,7 @@ export const TRANSLATIONS = {
   story_adaptation_severity_warn: { ko: "주의", en: "WARN" },
   story_adaptation_severity_info: { ko: "정보", en: "INFO" },
   story_adaptation_generate_storyboard: { ko: "스토리보드 생성", en: "Generate Storyboard" },
+  story_adaptation_regenerate_storyboard: { ko: "스토리보드 재생성", en: "Regenerate Storyboard" },
   story_adaptation_cancel_storyboard: { ko: "스크립트 생성 취소", en: "Cancel Script Generation" },
   story_adaptation_storyboard_generating: { ko: "스토리보드 생성 중", en: "Generating storyboard..." },
   story_adaptation_storyboard_failed: { ko: "스토리보드 생성 실패", en: "Storyboard generation failed" },

@@ -366,6 +366,8 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
       return next;
     });
 
+  // Which card's prompt box has focus: the regenerate button only shows while it does.
+  const [promptFocusKey, setPromptFocusKey] = useState<string | null>(null);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
 
@@ -600,7 +602,14 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
               ) : null}
 
               {/* Prompt */}
-              <div className="space-y-1">
+              <div
+                className="space-y-1"
+                onFocus={() => setPromptFocusKey(row.key)}
+                  onBlur={(e) => {
+                    // Stay visible while focus moves to the regenerate button inside the same block.
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPromptFocusKey(null);
+                  }}
+              >
                 <label className="text-[8px] font-black text-gray-500 uppercase tracking-widest block">
                   {isMode ? t("charsheet_mode_prompt") : t("charsheet_character_design_prompt")}
                 </label>
@@ -613,9 +622,10 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
                   rows={6}
                   className="w-full p-2.5 bg-black/40 border border-gray-700 rounded text-xs font-mono text-gray-300 focus:ring-1 focus:ring-[#619CD1] outline-none resize-y"
                 />
-                {src && !isGenerating && (
+                {src && !isGenerating && promptFocusKey === row.key && (
                   <div className="flex justify-end pt-1">
                     <button
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={handleGenerateClick}
                       disabled={disabled || blocked}
                       title={generateTitle}

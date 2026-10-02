@@ -1485,7 +1485,9 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
             }
           >
             <Sparkles className="h-4 w-4" />
-            {t("story_adaptation_generate_storyboard")}
+            {storyboardScenesForPart.length > 0
+              ? t("story_adaptation_regenerate_storyboard")
+              : t("story_adaptation_generate_storyboard")}
           </Button>
         )}
       </div>

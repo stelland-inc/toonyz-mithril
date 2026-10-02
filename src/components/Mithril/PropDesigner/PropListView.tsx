@@ -391,6 +391,8 @@ export default function PropListView({
   const [dismissedAutoReferences, setDismissedAutoReferences] = useState<Record<string, string[]>>({});
 
   // Per-prop toggle for the Advanced Settings section (Character Master, Starting Ref, Save Template)
+  // Which card's prompt box has focus: the regenerate button only shows while it does.
+  const [promptFocusId, setPromptFocusId] = useState<string | null>(null);
   const [advancedOpenIds, setAdvancedOpenIds] = useState<Set<string>>(new Set());
   const toggleAdvancedOpen = (propId: string) => {
     setAdvancedOpenIds((prev) => {
@@ -2008,7 +2010,14 @@ export default function PropListView({
                     alike: it is the actual prompt image generation reads, and it is
                     editable in place without opening anything first. */}
                 {(
-                  <div className="space-y-1">
+                  <div
+                    className="space-y-1"
+                    onFocus={() => setPromptFocusId(prop.id)}
+                  onBlur={(e) => {
+                    // Stay visible while focus moves to the regenerate button inside the same block.
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPromptFocusId(null);
+                  }}
+                  >
                     <div className="flex justify-between items-end">
                       <span className="text-[8px] font-black text-gray-500 uppercase tracking-widest">
                         {isEasyMode && isCharacter
@@ -2062,9 +2071,10 @@ export default function PropListView({
                           : "border-gray-700 text-gray-300 focus:ring-cyan-500"
                       }`}
                     />
-                    {imageUrl && !isAnyLoading && (
+                    {imageUrl && !isAnyLoading && promptFocusId === prop.id && (
                       <div className="flex justify-end pt-1">
                         <Button
+                          onMouseDown={(e) => e.preventDefault()}
                           onClick={(e) => {
                             e.stopPropagation();
                             handleGenerate(prop.id, { force: prop.identitySheetSource === "series" });
