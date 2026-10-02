@@ -67,6 +67,7 @@ import type { AdaptedScene } from "../services/firestore/types";
 import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Textarea } from "@/components/shadcnUI/Textarea";
+import { matchSheetsForPrompt } from "../shared/sheetMatching";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -875,6 +876,7 @@ export default function WebnovelTrailer() {
     currentStage,
     projectType,
     uiMode,
+    propDesignerGenerator,
   } = useMithril();
   const { currentProject } = useProject();
   // Which Stage 7 generator feeds this project: decides how frame labels map to
@@ -2783,6 +2785,17 @@ export default function WebnovelTrailer() {
           revoiceCoords.clipIndex
         );
 
+        // Seedance takes several reference images: besides the clip's image, send the character and item
+        // sheets this clip's prompts name, so the video keeps the designed look (other models take one image).
+        const sheetAssets = (propDesignerGenerator.result?.props ?? [])
+          .filter((p) => (p.category === 'character' || p.category === 'object') && !!p.designSheetImageRef)
+          .map((p) => ({ id: p.id, name: p.name, imageUrl: p.designSheetImageRef as string }));
+        const sheetUrls = matchSheetsForPrompt(`${frame.imagePromptA ?? ''} ${prompt}`, sheetAssets).map((a) => a.imageUrl);
+        const referenceImageUrls =
+          effectiveProvider === 'seedance'
+            ? [...new Set([resolvedStartImageUrl, ...sheetUrls])].slice(0, 9)
+            : undefined;
+
         const response = await submitJob({
           projectId:   currentProjectId,
           sceneIndex:  0,
@@ -2790,6 +2803,7 @@ export default function WebnovelTrailer() {
           providerId:  effectiveProvider as 'sora' | 'veo3' | 'seedance' | 'grok_i2v' | 'grok_imagine_i2v' | 'wan_i2v' | 'wan22_i2v',
           prompt,
           imageUrl:    resolvedStartImageUrl,
+          ...(referenceImageUrls && referenceImageUrls.length > 1 ? { referenceImageUrls } : {}),
           duration,
           aspectRatio,
           apiKey:      videoApiKey || undefined,
