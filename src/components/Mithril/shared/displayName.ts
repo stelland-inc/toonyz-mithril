@@ -1,3 +1,5 @@
+import { STATE_TAGS } from './sheetMatching';
+
 // Trailing state/age tags the ID converter appends to a character token.
 const ID_STATE_TAGS = new Set([
   'PRESENT', 'PAST', 'FUTURE', 'ADULT', 'CHILD', 'YOUNG', 'OLD', 'TEEN', 'CONST', 'BEFORE', 'AFTER', 'DEFAULT', 'BASE',
@@ -12,9 +14,9 @@ export function humanizeIdTokens(text: string): string {
   if (!text) return text;
   return text.replace(/\[?(?<![A-Za-z0-9가-힣_])([CIB])_([A-Za-z0-9가-힣]+(?:_[A-Za-z0-9가-힣]+)*)(?![A-Za-z0-9가-힣_])\]?/g, (match, _kind: string, rest: string) => {
     const parts = rest.split('_').filter(Boolean);
-    while (parts.length > 1 && ID_STATE_TAGS.has(parts[parts.length - 1].toUpperCase())) parts.pop();
-    // A Korean name token carries state tags after the name (C_설용호_ADULT_BEFORE_REGRESSION): keep the name only.
-    if (/[가-힣]/.test(parts[0])) return parts[0];
+    while (parts.length > 1 && (ID_STATE_TAGS.has(parts[parts.length - 1].toUpperCase()) || STATE_TAGS.has(parts[parts.length - 1].toUpperCase()))) parts.pop();
+    // Korean names keep every word (C_멸망을_노래하는_고룡 -> 멸망을 노래하는 고룡); only the English state tags go.
+    if (/[가-힣]/.test(parts[0])) return parts.join(' ');
     const name = parts.join(' ');
     if (!name) return match;
     return name.toLowerCase().replace(/(^|\s)([a-z])/g, (_m, sp: string, ch: string) => sp + ch.toUpperCase());

@@ -9,6 +9,7 @@ describe('characterBaseKey', () => {
     expect(characterBaseKey('C_설용호_YOUNG_ADULT_AFTER_REGRESSION')).toBe('설용호');
     expect(characterBaseKey('C_SEOLYONGHO_BEFORE_ADULT')).toBe('SEOLYONGHO');
     expect(characterBaseKey('C_WICHEOLYONG_CONST_ADULT')).toBe('WICHEOLYONG');
+    expect(characterBaseKey('C_멸망을_노래하는_고룡_부활')).toBe('멸망을_노래하는_고룡_부활');
   });
   it('ignores items and backgrounds', () => {
     expect(characterBaseKey('I_진홍빛_바위_심장')).toBeNull();

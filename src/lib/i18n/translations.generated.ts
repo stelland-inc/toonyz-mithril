@@ -2525,6 +2525,8 @@ export const TRANSLATIONS = {
   ipv_delete_confirm: { ko: "이 영상 카드를 삭제할까요? 생성 기록도 함께 사라집니다.", en: "Delete this video card? Its generation history will be removed too." },
   ipv_confirm_refs: { ko: "참고 이미지 {count}장", en: "{count} reference images" },
   sbv_background: { ko: "배경", en: "Background" },
+  sheets_missing_title: { ko: "캐릭터 시트가 없는 인물이 있습니다", en: "Some characters have no design sheet" },
+  sheets_missing_body: { ko: "시트가 없으면 컷마다 모습이 달라질 수 있습니다. 캐릭터 디자인 단계에서 먼저 만들어 주세요.", en: "without a sheet they can look different in every frame. Create their sheets in the character design step first." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

@@ -192,6 +192,9 @@ class JobDocument(BaseModel):
     frame_label: str | None = None
     style_prompt: str | None = None
     reference_urls: list[str] = []  # S3 URLs for reference images (backgrounds, characters)
+    # One short label per reference_urls entry ("Character: ...", "Item: ...", "Background: ..."), so the model
+    # knows which image shows what. Same length and order as reference_urls, or empty.
+    reference_labels: list[str] = []
 
     # Background-specific fields (for type=BACKGROUND)
     bg_id: str | None = None  # Background ID
@@ -512,6 +515,7 @@ class ImageJobSubmitRequest(BaseModel):
     prompt: str
     style_prompt: str | None = None
     reference_urls: list[str] = []  # Pre-uploaded S3 URLs for reference images
+    reference_labels: list[str] = []  # What each reference shows (same order as reference_urls)
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
     api_key: str | None = None  # Custom API key (optional)
     correlation_id: str | None = None  # End-to-end correlation ID for tracing

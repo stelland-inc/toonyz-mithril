@@ -70,6 +70,8 @@ import { GlossaryStaleBadge } from "../shared/GlossaryStaleBadge";
 import { shortDisplayName } from "../shared/displayName";
 import { StoryboardViewerPopup } from "../StoryAdaptation/StoryboardViewerPopup";
 import { matchSheetsForPrompt } from "../shared/sheetMatching";
+import MissingSheetsNotice from "../shared/MissingSheetsNotice";
+import { referenceLabel, labelReferenceUrls } from "../shared/referenceLabels";
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -777,12 +779,14 @@ const { t } = useLanguage();
                 references.backgrounds.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: "Background: location reference",
                 });
               } catch {
                 // Fall back to original if compression fails
                 references.backgrounds.push({
                   base64: bgBase64,
                   mimeType: localBg.mimeType,
+                  label: "Background: location reference",
                 });
               }
               bgIdForPrompt = localBg.id;
@@ -825,6 +829,7 @@ const { t } = useLanguage();
                 references.backgrounds.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: "Background: location reference",
                 });
                 bgIdForPrompt = matchedBgName || frame.backgroundId;
               } catch (err) {
@@ -888,6 +893,7 @@ const { t } = useLanguage();
               references.characters.push({
                 base64: compressed.base64,
                 mimeType: compressed.mimeType,
+                label: "Character reference",
               });
             } catch (err) {
               console.warn(`[ImageGen] Compression failed for ${asset.id}, using original:`, err);
@@ -895,6 +901,7 @@ const { t } = useLanguage();
               references.characters.push({
                 base64: assetBase64,
                 mimeType: asset.mimeType,
+                label: "Character reference",
               });
             }
             // Mark this ID as matched so Prop Designer won't add it again
@@ -919,6 +926,7 @@ const { t } = useLanguage();
                 references.characters.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: referenceLabel(char.id, char.name),
                 });
               } catch (err) {
                 console.warn(`Failed to fetch/compress character image for ${char.id}:`, err);
@@ -947,6 +955,7 @@ const { t } = useLanguage();
             references.characters.push({
               base64: compressed.base64,
               mimeType: compressed.mimeType,
+              label: "Character: canonical reference sheet",
             });
           } catch (err) {
             console.warn(`Failed to fetch/compress master character reference image ${referenceUrl}:`, err);
@@ -977,6 +986,7 @@ const { t } = useLanguage();
                 references.characters.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: "Final shot of the previous episode",
                 });
                 continuityHint = "CONTINUITY: opening continues directly from the previous episode's final shot; match lighting, palette, and character appearance.\n";
               }
@@ -998,12 +1008,14 @@ const { t } = useLanguage();
                 references.characters.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: "Previous frame referenced for this shot",
                 });
               } else {
                 const compressed = await compressImage(refFrame.imageUrl, "image/webp", 768, 768, 0.7);
                 references.characters.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: "Previous frame referenced for this shot",
                 });
               }
             } catch (err) {
@@ -2279,6 +2291,11 @@ const { t } = useLanguage();
               ))}
             </div>
           )}
+          <MissingSheetsNotice
+            ready={hasLoaded && !isLoadingData}
+            prompts={frames.map((f) => f.prompt)}
+            assets={[...characterAssets, ...localAssets.filter((a) => a.category === "character" && !a.isRemoved)]}
+          />
           <div className="flex justify-between items-center">
             <h2 className="text-xl font-black text-cyan-400 uppercase tracking-widest">
               {t("imagegen_storyboard")}

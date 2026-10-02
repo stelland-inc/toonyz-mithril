@@ -43,6 +43,18 @@ GEMINI_IMAGE_CONSTRAINTS = ImageProviderConstraints(
 )
 
 
+def named_references(request) -> bool:
+    """True when every reference image has a label (labels are all-or-nothing, same order as the images)."""
+    labels = getattr(request, "reference_labels", None) or []
+    return len(labels) == len(request.reference_images) and any(label.strip() for label in labels)
+
+
+def reference_intro(index: int, label: str) -> str:
+    """The line that names one reference image to the model."""
+    text = label.strip() or "reference"
+    return f"Reference image {index + 1} — {text}:"
+
+
 def _handle_common_errors(error: Exception) -> None:
     """Handle common API errors and re-raise with clearer messages."""
     error_msg = str(error)
@@ -218,6 +230,13 @@ class GeminiImageProvider(ImageProvider):
                     "hair color, eye color, or clothing — the character's identity comes from "
                     "the description in the prompt:"
                 )
+            elif named_references(request):
+                ref_label = (
+                    "NAMED REFERENCE IMAGES — each image below is introduced by a line saying what it shows "
+                    "(a character, an item, a background or a previous frame). Draw every named character and "
+                    "item exactly as its reference image shows it: same face, hair, outfit, colors and proportions. "
+                    "Use background references for the setting. Apply the style from the STYLE ANCHORS above:"
+                )
             else:
                 ref_label = (
                     "PROP REFERENCE IMAGES — these define the subject (shape, design, and form of the prop). "
@@ -226,6 +245,8 @@ class GeminiImageProvider(ImageProvider):
             parts.append(types.Part.from_text(text=ref_label))
             for i, img_bytes in enumerate(request.reference_images):
                 mime_type = _detect_mime_type(img_bytes)
+                if named_references(request) and not request.subject_is_character:
+                    parts.append(types.Part.from_text(text=reference_intro(i, request.reference_labels[i])))
                 parts.append(types.Part.from_bytes(data=img_bytes, mime_type=mime_type))
                 logger.info(f"[GEMINI-IMAGE] ✓ Added prop reference {i+1}/{len(request.reference_images)}: {mime_type}, {len(img_bytes)} bytes")
 

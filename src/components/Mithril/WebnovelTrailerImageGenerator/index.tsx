@@ -58,6 +58,8 @@ import { StoryboardViewerPopup } from "../StoryAdaptation/StoryboardViewerPopup"
 import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { humanizeIdTokens } from "../shared/displayName";
 import { matchSheetsForPrompt } from "../shared/sheetMatching";
+import MissingSheetsNotice from "../shared/MissingSheetsNotice";
+import { referenceLabel, labelReferenceUrls } from "../shared/referenceLabels";
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -771,12 +773,14 @@ export default function ImageGenerator() {
                 references.backgrounds.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: "Background: location reference",
                 });
               } catch {
                 // Fall back to original if compression fails
                 references.backgrounds.push({
                   base64: bgBase64,
                   mimeType: localBg.mimeType,
+                  label: "Background: location reference",
                 });
               }
               bgIdForPrompt = localBg.id;
@@ -819,6 +823,7 @@ export default function ImageGenerator() {
                 references.backgrounds.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: "Background: location reference",
                 });
                 bgIdForPrompt = matchedBgName || frame.backgroundId;
               } catch (err) {
@@ -882,6 +887,7 @@ export default function ImageGenerator() {
               references.characters.push({
                 base64: compressed.base64,
                 mimeType: compressed.mimeType,
+                label: "Character reference",
               });
             } catch (err) {
               console.warn(`[ImageGen] Compression failed for ${asset.id}, using original:`, err);
@@ -889,6 +895,7 @@ export default function ImageGenerator() {
               references.characters.push({
                 base64: assetBase64,
                 mimeType: asset.mimeType,
+                label: "Character reference",
               });
             }
             // Mark this ID as matched so Prop Designer won't add it again
@@ -913,6 +920,7 @@ export default function ImageGenerator() {
                 references.characters.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: referenceLabel(char.id, char.name),
                 });
               } catch (err) {
                 console.warn(`Failed to fetch/compress character image for ${char.id}:`, err);
@@ -933,12 +941,14 @@ export default function ImageGenerator() {
                 references.characters.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: "Previous frame referenced for this shot",
                 });
               } else {
                 const compressed = await compressImage(refFrame.imageUrl, "image/webp", 768, 768, 0.7);
                 references.characters.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: "Previous frame referenced for this shot",
                 });
               }
             } catch (err) {
@@ -971,6 +981,7 @@ export default function ImageGenerator() {
                 references.characters.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: "Final shot of the previous episode",
                 });
                 continuityHint = "CONTINUITY: opening continues directly from the previous episode's final shot; match lighting, palette, and character appearance.\n";
               }
@@ -2109,6 +2120,11 @@ export default function ImageGenerator() {
       <div className="flex-1 min-w-0 bg-[#0B0B0D] rounded-2xl border border-white/10 h-[calc(100vh-6rem)] flex flex-col">
         {/* Sticky Header */}
         <div className="flex-shrink-0 bg-[#0B0B0D]/95 backdrop-blur-md border-b border-white/10 px-5 py-3.5">
+          <MissingSheetsNotice
+            ready={hasLoaded && !isLoadingData}
+            prompts={frames.map((f) => f.prompt)}
+            assets={[...characterAssets, ...localAssets.filter((a) => a.category === "character" && !a.isRemoved)]}
+          />
           <div className="flex justify-between items-center gap-3">
             <h2 className="text-base font-semibold text-slate-100">
               {t("imagegen_storyboard")}

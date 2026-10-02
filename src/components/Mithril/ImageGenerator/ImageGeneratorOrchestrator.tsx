@@ -90,6 +90,8 @@ import { Textarea } from "@/components/shadcnUI/Textarea";
 import { Dialog, DialogContent, DialogTitle } from "@/components/shadcnUI/Dialog";
 import { shortDisplayName } from "../shared/displayName";
 import { matchSheetsForPrompt } from "../shared/sheetMatching";
+import MissingSheetsNotice from "../shared/MissingSheetsNotice";
+import { referenceLabel, labelReferenceUrls } from "../shared/referenceLabels";
 
 const ID_CANDIDATE_REGEX = /(?:^|[^A-Z0-9_-])([A-Z][A-Z0-9_-]{2,})(?=$|[^A-Z0-9_-])/g;
 function extractIdCandidates(prompt: string): string[] {
@@ -1412,6 +1414,10 @@ const { t } = useLanguage();
           prompt: finalPrompt,
           stylePrompt: settings.stylePrompt,
           referenceUrls,
+          referenceLabels: labelReferenceUrls(referenceUrls, {
+            assets: [...characterAssets, ...localAssets],
+            backgrounds: backgroundAssets.map((bg) => ({ name: bg.name, masterImageRef: bg.masterImageRef, angles: bg.angles })),
+          }),
           aspectRatio: settings.aspectRatio,
           apiKey: customApiKey || undefined,
         });
@@ -3237,6 +3243,11 @@ const { t } = useLanguage();
             </div>
           )}
           {/* Header follows the STEP5 mockup: title, 썸네일 생성, 다운로드, delete */}
+          <MissingSheetsNotice
+            ready={hasLoaded && !isLoadingData}
+            prompts={frames.map((f) => f.prompt)}
+            assets={[...characterAssets, ...localAssets.filter((a) => a.category === "character" && !a.isRemoved)]}
+          />
           <div className="flex justify-between items-center">
             <h2 className="text-xl font-black text-white-400 tracking-widest">
               {t("imagegen_storyboard")}

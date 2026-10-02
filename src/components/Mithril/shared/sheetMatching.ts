@@ -14,7 +14,7 @@ export interface SheetLike {
 }
 
 // Trailing age / state tags the ID converter appends to a character token.
-const STATE_TAGS = new Set([
+export const STATE_TAGS = new Set([
   'PRESENT', 'PAST', 'FUTURE', 'ADULT', 'CHILD', 'YOUNG', 'OLD', 'TEEN', 'CONST', 'BEFORE', 'AFTER', 'DEFAULT', 'BASE',
   'REGRESSION', 'REGRESSED', 'FLASHBACK', 'DREAM', 'SOUL', 'AWAKENED',
 ]);
@@ -35,7 +35,6 @@ export function characterBaseKey(token: string): string | null {
   if (!m) return null;
   const parts = m[1].split('_').filter(Boolean);
   if (parts.length === 0) return null;
-  if (/[가-힣]/.test(parts[0])) return parts[0];
   const kept: string[] = [];
   for (const part of parts) {
     if (STATE_TAGS.has(part.toUpperCase()) && kept.length > 0) break;

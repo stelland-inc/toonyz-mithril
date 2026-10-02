@@ -34,7 +34,7 @@ describe('humanizeIdTokens', () => {
 describe('formatDialogue', () => {
   it('turns C_ID[emotion](line) into a readable speaker line', () => {
     expect(formatDialogue('C_설용호_ADULT_BEFORE_REGRESSION[절규](부서져라! 제발!)')).toBe('설용호 (절규): 부서져라! 제발!');
-    expect(formatDialogue('C_위철용_성좌[열정적](본존은 말이다!)')).toBe('위철용 (열정적): 본존은 말이다!');
+    expect(formatDialogue('C_위철용_성좌[열정적](본존은 말이다!)')).toBe('위철용 성좌 (열정적): 본존은 말이다!');
   });
   it('leaves plain lines alone', () => {
     expect(formatDialogue('공격대 우두머리 공략에 실패했습니다.')).toBe('공격대 우두머리 공략에 실패했습니다.');
