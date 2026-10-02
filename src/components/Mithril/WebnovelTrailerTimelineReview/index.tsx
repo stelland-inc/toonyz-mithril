@@ -245,7 +245,7 @@ export default function WebnovelTrailerTimelineReview() {
               onChange={(e) => setCaptionsEnabled(e.target.checked)}
               className="h-4 w-4 accent-[#619CD1]"
             />
-            자막 표시
+            {t("trailer_timeline_show_captions")}
           </label>
           <div className="flex items-center gap-1 rounded-md border border-white/10 p-0.5">
             {(["ko", "en"] as const).map((lang) => (
@@ -257,7 +257,7 @@ export default function WebnovelTrailerTimelineReview() {
                   dialogueLanguage === lang ? "bg-white text-black" : "text-white/50 hover:text-white"
                 }`}
               >
-                {lang === "ko" ? "한국어" : "English"}
+                {lang === "ko" ? t("trailer_timeline_lang_ko") : "English"}
               </button>
             ))}
           </div>
