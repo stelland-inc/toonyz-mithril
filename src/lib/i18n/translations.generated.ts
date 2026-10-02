@@ -2508,6 +2508,7 @@ export const TRANSLATIONS = {
   sbv_prompts_show: { ko: "프롬프트 보기", en: "Show prompts" },
   sbv_prompts_hide: { ko: "프롬프트 접기", en: "Hide prompts" },
   sbv_easy_hint: { ko: "컷마다 내용을 보고, 제작용 프롬프트는 \"프롬프트 보기\"에서 확인합니다.", en: "Read each cut here; open \"Show prompts\" for the production prompts." },
+  propdesigner_draft_name_placeholder: { ko: "이름 (선택) - 비워 두면 자동으로 정해집니다", en: "Name (optional) - leave empty to generate one" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

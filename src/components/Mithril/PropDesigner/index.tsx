@@ -1790,14 +1790,15 @@ export default function PropDesigner() {
   // 완료 처리는 handlePropOrchestratorUpdate를 그대로 재사용해서, job-queue 경로와 똑같이
   // 아이템/배경 자동 연쇄가 이어서 일어나게 한다.
   const handleCreateCharacterFromPrompt = useCallback(
-    async (prompt: string) => {
+    async (prompt: string, customName?: string) => {
       const trimmed = prompt.trim();
       if (!currentProjectId || !trimmed || isCreatingIpCharacter) return;
       setIsCreatingIpCharacter(true);
       setError(null);
 
       const propId = crypto.randomUUID();
-      const name = await resolvePropName(trimmed, "character", customApiKey);
+      // A name typed in the form wins; otherwise one is generated from the prompt.
+      const name = customName?.trim() || (await resolvePropName(trimmed, "character", customApiKey));
       const newProp: Prop = {
         id: propId,
         name,
@@ -1860,14 +1861,14 @@ export default function PropDesigner() {
   // IP→영상 전용: handleCreateCharacterFromPrompt와 동일한 패턴으로 아이템(category:
   // "object")을 프롬프트로 즉시 만든다. 캐릭터 쪽과 다른 건 category와 세션 타입뿐.
   const handleCreateItemFromPrompt = useCallback(
-    async (prompt: string) => {
+    async (prompt: string, customName?: string) => {
       const trimmed = prompt.trim();
       if (!currentProjectId || !trimmed || isCreatingIpItem) return;
       setIsCreatingIpItem(true);
       setError(null);
 
       const propId = crypto.randomUUID();
-      const name = await resolvePropName(trimmed, "object", customApiKey);
+      const name = customName?.trim() || (await resolvePropName(trimmed, "object", customApiKey));
       const newProp: Prop = {
         id: propId,
         name,

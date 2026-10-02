@@ -266,7 +266,8 @@ interface PropListViewProps {
   // IP→영상 only: when provided, replaces the (now-removed) standalone
   // "create from prompt" card with a header button that opens an inline draft
   // card at the top of this list — the list itself becomes the creation UI.
-  onCreateFromPrompt?: (prompt: string) => Promise<void>;
+  /** `name` is the optional name typed in the form; omitted -> the name is generated. */
+  onCreateFromPrompt?: (prompt: string, name?: string) => Promise<void>;
   isCreatingFromPrompt?: boolean;
   createDraftLabel?: string;
   createDraftPlaceholder?: string;
@@ -354,6 +355,7 @@ export default function PropListView({
   const resolvedTitle = title ?? t("propdesigner_title");
   const [isDraftOpen, setIsDraftOpen] = useState(false);
   const [draftPrompt, setDraftPrompt] = useState("");
+  const [draftName, setDraftName] = useState("");
 
   // Sort props: Protagonist first, then other defaults, then variants
   const sortedProps = useMemo(() => {
@@ -1452,6 +1454,14 @@ export default function PropListView({
 
             {/* Right Column: prompt input */}
             <div className="flex-1 min-w-0 w-full flex flex-col gap-2">
+              <Input
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                placeholder={t("propdesigner_draft_name_placeholder")}
+                maxLength={30}
+                disabled={isCreatingFromPrompt}
+                className={`w-full h-auto !text-sm bg-gray-900/60 border-gray-700 rounded-xl px-3 py-2 ${ipAccent.ring}`}
+              />
               <Textarea
                 autoFocus
                 value={draftPrompt}
@@ -1468,7 +1478,7 @@ export default function PropListView({
               </span>
               <div className="flex items-center gap-2 justify-end">
                 <Button
-                  onClick={() => { setIsDraftOpen(false); setDraftPrompt(""); }}
+                  onClick={() => { setIsDraftOpen(false); setDraftPrompt(""); setDraftName(""); }}
                   disabled={isCreatingFromPrompt}
                   variant="ghost"
                   className="h-auto min-h-[44px] px-4 py-2 text-xs font-bold text-gray-400 hover:text-gray-200 hover:bg-gray-700/50 rounded-full disabled:opacity-50"
@@ -1479,9 +1489,10 @@ export default function PropListView({
                   onClick={async () => {
                     const trimmed = draftPrompt.trim();
                     if (!trimmed || !onCreateFromPrompt) return;
-                    await onCreateFromPrompt(trimmed);
+                    await onCreateFromPrompt(trimmed, draftName.trim() || undefined);
                     setIsDraftOpen(false);
                     setDraftPrompt("");
+                    setDraftName("");
                   }}
                   disabled={isCreatingFromPrompt || !draftPrompt.trim()}
                   className={`h-auto min-h-[44px] px-6 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 ${ipAccent.solid}`}
