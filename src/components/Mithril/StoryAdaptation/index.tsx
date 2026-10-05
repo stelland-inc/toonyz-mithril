@@ -182,6 +182,9 @@ export default function StoryAdaptation() {
   }, [pipelineSettings]);
 
   const activeJobIdRef = useRef<string | null>(null);
+  // Set when this screen submits an adaptation: the storyboard follows by itself once a *new* script
+  // (a jobId other than `baseJobId`) lands, so nobody has to press a second generate button.
+  const autoStoryboardRef = useRef<{ baseJobId: string | null } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { isGenerating, error, result } = storyAdaptation;
@@ -453,7 +456,9 @@ export default function StoryAdaptation() {
     }
 
     activeJobIdRef.current = response.jobId ?? null;
+    autoStoryboardRef.current = { baseJobId: latestJobId };
   }, [
+    latestJobId,
     splitParts,
     selectedPartIndex,
     currentProjectId,
@@ -474,6 +479,7 @@ export default function StoryAdaptation() {
     if (!activeJobIdRef.current) return;
     await cancelJob(activeJobIdRef.current);
     activeJobIdRef.current = null;
+    autoStoryboardRef.current = null;
     setStoryAdaptationGenerating(false);
     setConfigRevealed(true);
   }, [cancelJob, setStoryAdaptationGenerating]);
@@ -966,6 +972,20 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
     toast,
     t,
   ]);
+
+  // The storyboard is part of the script step: once a freshly generated script is saved, build the
+  // storyboard from it right away (there is no separate button anymore).
+  useEffect(() => {
+    const pending = autoStoryboardRef.current;
+    if (!pending || isGenerating) return;
+    if (error) {
+      autoStoryboardRef.current = null;
+      return;
+    }
+    if (!resultForPart?.jobId || resultForPart.jobId === pending.baseJobId) return;
+    autoStoryboardRef.current = null;
+    void handleGenerateStoryboard();
+  }, [isGenerating, error, resultForPart, handleGenerateStoryboard]);
 
   /**
    * Storyboard job feedback for the part on screen (#731 follow-up). The Storyboard
@@ -1505,10 +1525,8 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
         </div>
       )}
 
-      {/* Generate Storyboard (#729) — a second, independent trigger for the same
-          background storyboard job the Storyboard stage screen submits. Sits below
-          the 스크립트 table: the script is what the operator reviews before firing
-          the storyboard job, so the trigger reads as the step after that review. */}
+      {/* The storyboard is generated automatically once the script is saved (see the effect above).
+          Only 취소 while it runs and 다시 시도 after a failure are offered here. */}
       <div className="flex items-center justify-center gap-3">
         {/* #733 — sits before the storyboard trigger because that is the order of the work:
             read the script, sign off, then fire the job. Never gates anything; a director
@@ -1524,32 +1542,13 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
           {isReviewed ? t("story_adaptation_review_done") : t("story_adaptation_review_mark")}
         </Button>
 
-        {storyboardGenerator.isGenerating ? (
+        {storyboardGenerator.isGenerating && (
           <Button
             className="h-auto gap-1.5 rounded-md bg-[#B4514F] px-5 py-2 text-sm font-medium hover:bg-[#9C4341]"
             onClick={handleCancelStoryboard}
           >
             <X className="h-4 w-4" />
             {t("story_adaptation_cancel_storyboard")}
-          </Button>
-        ) : (
-          <Button
-            variant="outline"
-            className="h-auto gap-2 rounded-full border-[#619CD1] bg-white px-8 py-2.5 text-sm font-semibold text-[#619CD1] hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-900 dark:hover:bg-gray-800"
-            onClick={handleGenerateStoryboard}
-            disabled={!resultForPart || isGenerating}
-            title={
-              !resultForPart
-                ? t("story_adaptation_storyboard_needs_script")
-                : isGenerating
-                  ? t("story_adaptation_storyboard_script_regenerating")
-                  : undefined
-            }
-          >
-            <Sparkles className="h-4 w-4" />
-            {storyboardScenesForPart.length > 0
-              ? t("story_adaptation_regenerate_storyboard")
-              : t("story_adaptation_generate_storyboard")}
           </Button>
         )}
       </div>
@@ -1563,11 +1562,20 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
       )}
 
       {!storyboardGenerator.isGenerating && storyboardGenerator.error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
+        <div className="flex flex-wrap items-center rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
           <strong className="font-semibold">
             {t("story_adaptation_storyboard_failed")}:{" "}
           </strong>
           <span>{storyboardGenerator.error}</span>
+          <Button
+            variant="outline"
+            className="ml-3 h-auto gap-1.5 rounded-md px-3 py-1 text-xs"
+            onClick={handleGenerateStoryboard}
+            disabled={!resultForPart || isGenerating}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {t("story_adaptation_regenerate_storyboard")}
+          </Button>
         </div>
       )}
 
