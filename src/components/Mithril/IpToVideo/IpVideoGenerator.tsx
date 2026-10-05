@@ -125,7 +125,7 @@ export default function IpVideoGenerator() {
       if (list.length === 0) {
         const now = Date.now();
         const first: IpVideoClipDocument = {
-          id: crypto.randomUUID(),
+          id: "first-card", // fixed id: a double mount (dev StrictMode, two tabs) writes the same document instead of two cards
           seq: 0, // legacy single-clip projects addressed their job as clip 0, so old runs reconcile into this card
           order: 0,
           prompt: currentProject.ipPrompt ?? "",
