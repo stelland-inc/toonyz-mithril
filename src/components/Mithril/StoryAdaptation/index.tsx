@@ -1,5 +1,6 @@
 "use client";
 
+import { GUIDED_PART_INDEX } from "../Studio/guidedConfig";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Sparkles, X, ChevronRight, Trash2, Loader2, Upload, Download, GitCompare, FileText, CheckCircle } from "lucide-react";
 import { useMithril } from "../MithrilContext";
@@ -973,20 +974,6 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
     t,
   ]);
 
-  // The storyboard is part of the script step: once a freshly generated script is saved, build the
-  // storyboard from it right away (there is no separate button anymore).
-  useEffect(() => {
-    const pending = autoStoryboardRef.current;
-    if (!pending || isGenerating) return;
-    if (error) {
-      autoStoryboardRef.current = null;
-      return;
-    }
-    if (!resultForPart?.jobId || resultForPart.jobId === pending.baseJobId) return;
-    autoStoryboardRef.current = null;
-    void handleGenerateStoryboard();
-  }, [isGenerating, error, resultForPart, handleGenerateStoryboard]);
-
   /**
    * Storyboard job feedback for the part on screen (#731 follow-up). The Storyboard
    * stage is `visibility: 'tool'` now, so this page is the only surface a normal
@@ -999,6 +986,28 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
     (acc, scene) => acc + scene.clips.length,
     0
   );
+
+  // The storyboard is part of the script step: once a freshly generated script is saved, build the
+  // storyboard from it right away (there is no separate button anymore).
+  useEffect(() => {
+    const pending = autoStoryboardRef.current;
+    if (!pending || isGenerating) return;
+    if (error) {
+      autoStoryboardRef.current = null;
+      return;
+    }
+    if (!resultForPart?.jobId || resultForPart.jobId === pending.baseJobId) return;
+    autoStoryboardRef.current = null;
+    // First episode with no storyboard yet and the split text at hand: ContinueAutomationBanner
+    // (mounted page-wide) already starts storyboard + props + backgrounds for exactly this case,
+    // so starting it here too would create the same job twice.
+    const bannerHandlesIt =
+      selectedPartIndex === GUIDED_PART_INDEX &&
+      storyboardScenesForPart.length === 0 &&
+      Boolean(storySplitter.result?.parts?.[selectedPartIndex]?.text?.trim());
+    if (bannerHandlesIt) return;
+    void handleGenerateStoryboard();
+  }, [isGenerating, error, resultForPart, handleGenerateStoryboard, selectedPartIndex, storyboardScenesForPart.length, storySplitter.result]);
 
   const handleCancelStoryboard = useCallback(async () => {
     try {

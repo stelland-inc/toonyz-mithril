@@ -179,8 +179,12 @@ export default function ContinueAutomationBanner() {
   // Advance storyboard → propbg once each finishes — same chain shape as
   // QuickstartIngestContent, minus the frame-generation step it also drives.
   useEffect(() => {
-    if (running && step === "storyboard" && storyboard.phase === "done") setStep("propbg");
-  }, [running, step, storyboard.phase]);
+    // "error" with scenes present: the guided run could not start (e.g. no split text) but the
+    // storyboard was produced another way (the script step starts one itself), so carry on.
+    if (running && step === "storyboard" && (storyboard.phase === "done" || (storyboard.phase === "error" && !storyboardEmpty))) {
+      setStep("propbg");
+    }
+  }, [running, step, storyboard.phase, storyboardEmpty]);
 
   useEffect(() => {
     if (!running || step !== "propbg" || propBg.phase !== "idle" || propBg.hydrating) return;
@@ -247,7 +251,7 @@ export default function ContinueAutomationBanner() {
       : null;
   const error =
     episodesError ??
-    (storyboard.phase === "error" ? storyboard.error : propBg.phase === "error" ? propBg.error : null);
+    (storyboard.phase === "error" && storyboardEmpty ? storyboard.error : propBg.phase === "error" ? propBg.error : null);
 
   // The episode run outlives the first-episode gap (shouldOffer turns false once that is
   // complete), so keep the banner up while it is running or failed.
