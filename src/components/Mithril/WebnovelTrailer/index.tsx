@@ -71,6 +71,7 @@ import { matchSheetsForPrompt } from "../shared/sheetMatching";
 import { withCharacterStageSheets } from "../shared/characterSheetAssets";
 import { formatDialogue, humanizeIdTokens } from "../shared/displayName";
 import { VideoPromptEditor } from "./VideoPromptEditor";
+import { clipTokenText, clipTokens } from "./utils/clipTokens";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -379,13 +380,9 @@ export function TrailerClipCard({
   const promptFieldLabel = `${t("trailer_video_prompt")} (${selectedVariant})`;
   // Characters and items of this clip, read from the ID tokens in its prompts: shown as tags above the prompt
   // and offered in the prompt editor's character field.
-  const clipTokenText = `${frame.imagePromptA ?? ""} ${promptValue ?? ""}`;
-  const detectedClipCharacters = Array.from(
-    new Set((clipTokenText.match(/C_[A-Za-z0-9가-힣_]+/g) ?? []).map((token) => humanizeIdTokens(token)).filter(Boolean)),
-  );
-  const detectedClipItems = Array.from(
-    new Set((clipTokenText.match(/I_[A-Za-z0-9가-힣_]+/g) ?? []).map((token) => humanizeIdTokens(token)).filter(Boolean)),
-  );
+  const clipText = clipTokenText(frame, promptValue);
+  const detectedClipCharacters = Array.from(new Set(clipTokens(clipText, "C").map((token) => humanizeIdTokens(token)).filter(Boolean)));
+  const detectedClipItems = Array.from(new Set(clipTokens(clipText, "I").map((token) => humanizeIdTokens(token)).filter(Boolean)));
 
   // Editing starts from whatever is on screen: if the clip has no manual prompt yet the
   // DirectionAnalysis text is copied into videoPrompt(A-D) so the box opens populated and
@@ -2832,7 +2829,7 @@ export default function WebnovelTrailer() {
             .map((p) => ({ id: p.id, name: p.name, imageUrl: p.designSheetImageRef as string })),
           characterSheetGenerator.result?.characters,
         );
-        const sheetUrls = matchSheetsForPrompt(`${frame.imagePromptA ?? ''} ${prompt}`, sheetAssets).map((a) => a.imageUrl);
+        const sheetUrls = matchSheetsForPrompt(clipTokenText(frame, prompt), sheetAssets).map((a) => a.imageUrl);
         const referenceImageUrls =
           effectiveProvider === 'seedance'
             ? [...new Set([resolvedStartImageUrl, ...sheetUrls])].slice(0, 9)
