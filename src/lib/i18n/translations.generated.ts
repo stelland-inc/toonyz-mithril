@@ -2585,6 +2585,22 @@ export const TRANSLATIONS = {
   sheetgrid_prompt: { ko: "프롬프트", en: "Prompt" },
   sheetgrid_items: { ko: "아이템", en: "Items" },
   sheetgrid_backgrounds: { ko: "배경 시트", en: "Background sheets" },
+  vpe_action: { ko: "액션", en: "Action" },
+  vpe_camera: { ko: "카메라 무빙", en: "Camera movement" },
+  vpe_angle: { ko: "카메라 각도", en: "Camera angle" },
+  vpe_characters: { ko: "출연 캐릭터", en: "Characters" },
+  vpe_dialogue: { ko: "대사", en: "Dialogue" },
+  vpe_style: { ko: "스타일", en: "Style" },
+  vpe_direction: { ko: "연출", en: "Direction" },
+  vpe_action_hint: { ko: "예: 과격하게 침", en: "e.g., strikes it violently" },
+  vpe_camera_hint: { ko: "예: 천천히 앞으로 다가감", en: "e.g., slow push in" },
+  vpe_angle_hint: { ko: "예: 로우 앵글 30도", en: "e.g., low angle, 30 degrees" },
+  vpe_characters_hint: { ko: "예: 설용호_과거, 신지현", en: "e.g., Seol Yong-ho (past), Shin Ji-hyeon" },
+  vpe_dialogue_hint: { ko: "예: 설용호: 내가 아니랬잖아", en: "e.g., Seol: I told you it was not me" },
+  vpe_style_hint: { ko: "예: 어둡고 긴장감 있는 분위기", en: "e.g., dark and tense" },
+  vpe_direction_hint: { ko: "예: 무너진 신전, 정면 구도", en: "e.g., ruined temple, frontal framing" },
+  vpe_show_raw: { ko: "원문 프롬프트 보기", en: "Show raw prompt" },
+  vpe_show_fields: { ko: "항목으로 보기", en: "Show as fields" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

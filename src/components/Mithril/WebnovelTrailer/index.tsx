@@ -6,7 +6,7 @@ import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
-import { Save, Trash2, Download, Upload, FileDown, Plus, ChevronDown, ChevronLeft, ChevronRight, Eye, Play, Combine, History } from "lucide-react";
+import { Save, Trash2, Download, Upload, FileDown, Plus, ChevronDown, ChevronLeft, ChevronRight, Eye, Play, Combine, History, User as UserIcon, Package } from "lucide-react";
 import { getProviderConstraints, getDefaultProviderId, getProviderOptions, isValidProviderId } from "../VideoGenerator/providers";
 import { compressBase64Image } from "../ImageToVideo/ImageToScriptWriter/utils/imageCompression";
 import { ASPECT_RATIOS, isValidAspectRatio } from "../VideoGenerator/types";
@@ -69,6 +69,8 @@ import { Card } from "@/components/shadcnUI/Card";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import { matchSheetsForPrompt } from "../shared/sheetMatching";
 import { withCharacterStageSheets } from "../shared/characterSheetAssets";
+import { formatDialogue, humanizeIdTokens } from "../shared/displayName";
+import { VideoPromptEditor } from "./VideoPromptEditor";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -375,6 +377,15 @@ export function TrailerClipCard({
   }, [isPromptEditing, koReading, isPromptDirty, promptRendering.isTranslated, promptRendering.text]);
 
   const promptFieldLabel = `${t("trailer_video_prompt")} (${selectedVariant})`;
+  // Characters and items of this clip, read from the ID tokens in its prompts: shown as tags above the prompt
+  // and offered in the prompt editor's character field.
+  const clipTokenText = `${frame.imagePromptA ?? ""} ${promptValue ?? ""}`;
+  const detectedClipCharacters = Array.from(
+    new Set((clipTokenText.match(/C_[A-Za-z0-9가-힣_]+/g) ?? []).map((token) => humanizeIdTokens(token)).filter(Boolean)),
+  );
+  const detectedClipItems = Array.from(
+    new Set((clipTokenText.match(/I_[A-Za-z0-9가-힣_]+/g) ?? []).map((token) => humanizeIdTokens(token)).filter(Boolean)),
+  );
 
   // Editing starts from whatever is on screen: if the clip has no manual prompt yet the
   // DirectionAnalysis text is copied into videoPrompt(A-D) so the box opens populated and
@@ -639,6 +650,30 @@ export function TrailerClipCard({
           })()}
         </div>
 
+        {/* Characters and items this clip's video uses, as tags (their sheets go to the model as references) */}
+        {(detectedClipCharacters.length > 0 || detectedClipItems.length > 0) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {detectedClipCharacters.map((name) => (
+              <span
+                key={`c-${name}`}
+                className="flex items-center gap-1.5 rounded-full border border-[rgba(143,171,212,0.3)] bg-[rgba(143,171,212,0.1)] py-1 pl-1.5 pr-2.5 text-[11px] text-white/80"
+              >
+                <UserIcon className="h-3.5 w-3.5 text-[#8DB9E3]" />
+                <span className="max-w-[140px] truncate">{name}</span>
+              </span>
+            ))}
+            {detectedClipItems.map((name) => (
+              <span
+                key={`i-${name}`}
+                className="flex items-center gap-1.5 rounded-full border border-amber-300/30 bg-amber-300/10 py-1 pl-1.5 pr-2.5 text-[11px] text-white/80"
+              >
+                <Package className="h-3.5 w-3.5 text-amber-200" />
+                <span className="max-w-[140px] truncate">{name}</span>
+              </span>
+            ))}
+          </div>
+        )}
+
         {/* Section 2: Prompt — always visible and directly editable (Higgsfield-style side panel) */}
         <div className="flex flex-col flex-1 min-h-0">
           <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
@@ -669,19 +704,20 @@ export function TrailerClipCard({
           </div>
 
           <div ref={setPromptPanelNode} className="flex flex-col flex-1 min-h-0 p-3 bg-gray-950/60 border border-gray-800 rounded-lg">
-            <Textarea
-              className="w-full flex-1 min-h-[200px] bg-gray-950 border-gray-700 rounded p-2.5 !text-sm text-gray-300 focus-visible:ring-1 focus-visible:ring-[#619CD1] resize-vertical"
+            <VideoPromptEditor
               value={promptDraft ?? promptRendering.text}
               onFocus={beginPromptEdit}
               onBlur={endPromptEdit}
               disabled={promptRendering.isLoading}
-              onChange={(e) => {
-                setPromptDraft(e.target.value);
+              detectedCharacters={detectedClipCharacters}
+              dialogueHint={frame.dialogue ? formatDialogue(frame.dialogue) : undefined}
+              onChange={(next) => {
+                setPromptDraft(next);
                 setIsPromptDirty(true);
                 // Korean mode keeps the keystrokes local: the canonical
                 // field must not hold Korean, or a Generate before the
                 // commit would send it straight to the provider.
-                if (!koReading) onUpdatePrompt(frame.id, promptField, e.target.value);
+                if (!koReading) onUpdatePrompt(frame.id, promptField, next);
               }}
               placeholder={`${promptFieldLabel}...`}
             />
