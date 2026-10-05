@@ -1,8 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Pencil } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Textarea } from "@/components/shadcnUI/Textarea";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/shadcnUI/Dialog";
 import type { TranslationKey } from "@/lib/i18n";
 import {
   VIDEO_PROMPT_FIELD_ORDER,
@@ -37,9 +39,10 @@ interface Props {
   disabled?: boolean;
   /** Called with the rebuilt prompt whenever a field changes. */
   onChange: (next: string) => void;
+  /** The edit window opened / closed: one edit session per visit, not per keystroke or field. */
   onFocus?: () => void;
   onBlur?: () => void;
-  /** Characters in this clip, read from the storyboard; shown in the field until the director types their own. */
+  /** Characters in this clip, read from the storyboard; shown until the director types their own. */
   detectedCharacters?: string[];
   /** The clip's dialogue from the storyboard, offered as a placeholder for the dialogue field. */
   dialogueHint?: string;
@@ -47,14 +50,20 @@ interface Props {
 }
 
 /**
- * The video prompt as plain fields (action, camera, angle, characters, dialogue, style, direction) instead of
- * the raw "Action: ... Camera: ..." text. Editing a field rewrites the prompt behind it; "원문 보기" switches to
- * the raw text for anyone who wants it.
+ * The video prompt for people: a short read-only summary (action, camera, angle, characters, dialogue, style,
+ * direction) instead of the raw "Action: ... Camera: ..." text. Clicking the summary opens a window where the
+ * fields (or the raw prompt) can be edited; editing a field rewrites the prompt behind it.
  */
 export function VideoPromptEditor({ value, disabled, onChange, onFocus, onBlur, detectedCharacters = [], dialogueHint, placeholder }: Props) {
   const { t } = useLanguage();
+  const [open, setOpen] = useState(false);
   const [raw, setRaw] = useState(false);
   const parsed = useMemo(() => parseVideoPrompt(value), [value]);
+
+  const shown = (key: VideoPromptFieldKey): string => {
+    if (key === "characters" && !parsed.fields.characters) return detectedCharacters.join(", ");
+    return parsed.fields[key];
+  };
 
   const update = (key: VideoPromptFieldKey, next: string) => {
     // A prompt without labels is one block of text: editing it as the action keeps it that way, so a plain
@@ -66,52 +75,79 @@ export function VideoPromptEditor({ value, disabled, onChange, onFocus, onBlur, 
     onChange(composeVideoPrompt({ ...parsed.fields, [key]: next }, { lead: parsed.lead, lang: parsed.lang }));
   };
 
-  const shown = (key: VideoPromptFieldKey): string => {
-    if (key === "characters" && !parsed.fields.characters) return detectedCharacters.join(", ");
-    return parsed.fields[key];
+  const openEditor = () => {
+    if (disabled) return;
+    setOpen(true);
+    onFocus?.();
+  };
+  const closeEditor = () => {
+    setOpen(false);
+    onBlur?.();
   };
 
-  return (
-    <div className="flex flex-1 min-h-0 flex-col gap-2">
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={() => setRaw((v) => !v)}
-          className="text-[10px] text-gray-500 transition-colors hover:text-gray-300"
-        >
-          {raw ? t("vpe_show_fields") : t("vpe_show_raw")}
-        </button>
-      </div>
+  const filled = VIDEO_PROMPT_FIELD_ORDER.filter((key) => shown(key).trim());
 
-      {raw ? (
-        <Textarea
-          className="w-full flex-1 min-h-[200px] bg-gray-950 border-gray-700 rounded p-2.5 !text-sm text-gray-300 focus-visible:ring-1 focus-visible:ring-[#619CD1] resize-vertical"
-          value={value}
-          disabled={disabled}
-          onFocus={onFocus}
-          onBlur={onBlur}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-        />
-      ) : (
-        <div className="flex flex-col gap-2.5 overflow-y-auto">
-          {VIDEO_PROMPT_FIELD_ORDER.map((key) => (
-            <label key={key} className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-gray-400">{t(FIELD_LABEL_KEYS[key])}</span>
-              <Textarea
-                rows={key === "action" || key === "direction" ? 3 : 2}
-                className="w-full bg-gray-950 border-gray-700 rounded p-2 !text-sm text-gray-200 focus-visible:ring-1 focus-visible:ring-[#619CD1] resize-y"
-                value={shown(key)}
-                disabled={disabled}
-                onFocus={onFocus}
-                onBlur={onBlur}
-                onChange={(e) => update(key, e.target.value)}
-                placeholder={key === "dialogue" && dialogueHint ? dialogueHint : t(FIELD_HINT_KEYS[key])}
-              />
-            </label>
-          ))}
-        </div>
-      )}
-    </div>
+  return (
+    <>
+      <button
+        type="button"
+        onClick={openEditor}
+        disabled={disabled}
+        title={t("vpe_click_to_edit")}
+        className="group flex w-full min-h-[120px] flex-1 flex-col gap-1.5 rounded border border-gray-700 bg-gray-950 p-2.5 text-left transition-colors hover:border-[#619CD1]/60 disabled:opacity-60"
+      >
+        {filled.length === 0 ? (
+          <span className="text-sm text-gray-500">{placeholder || t("vpe_empty")}</span>
+        ) : (
+          filled.map((key) => (
+            <span key={key} className="flex gap-2 text-[13px] leading-snug">
+              <span className="w-[4.5rem] shrink-0 text-gray-500">{t(FIELD_LABEL_KEYS[key])}</span>
+              <span className="min-w-0 flex-1 line-clamp-2 text-gray-200">{shown(key)}</span>
+            </span>
+          ))
+        )}
+        <span className="mt-auto flex items-center gap-1 pt-1 text-[11px] text-[#8DB9E3] opacity-70 group-hover:opacity-100">
+          <Pencil className="h-3 w-3" />
+          {t("vpe_click_to_edit")}
+        </span>
+      </button>
+
+      <Dialog open={open} onOpenChange={(next) => (next ? openEditor() : closeEditor())}>
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{t("vpe_dialog_title")}</DialogTitle>
+          </DialogHeader>
+          <div className="flex justify-end">
+            <button type="button" onClick={() => setRaw((v) => !v)} className="text-xs text-gray-500 transition-colors hover:text-gray-300">
+              {raw ? t("vpe_show_fields") : t("vpe_show_raw")}
+            </button>
+          </div>
+
+          {raw ? (
+            <Textarea
+              className="min-h-[260px] w-full rounded border-gray-700 bg-gray-950 p-2.5 !text-sm text-gray-300 focus-visible:ring-1 focus-visible:ring-[#619CD1]"
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+              placeholder={placeholder}
+            />
+          ) : (
+            <div className="flex flex-col gap-3">
+              {VIDEO_PROMPT_FIELD_ORDER.map((key) => (
+                <label key={key} className="flex flex-col gap-1">
+                  <span className="text-xs font-semibold text-gray-400">{t(FIELD_LABEL_KEYS[key])}</span>
+                  <Textarea
+                    rows={key === "action" || key === "direction" ? 3 : 2}
+                    className="w-full resize-y rounded border-gray-700 bg-gray-950 p-2 !text-sm text-gray-200 focus-visible:ring-1 focus-visible:ring-[#619CD1]"
+                    value={shown(key)}
+                    onChange={(e) => update(key, e.target.value)}
+                    placeholder={key === "dialogue" && dialogueHint ? dialogueHint : t(FIELD_HINT_KEYS[key])}
+                  />
+                </label>
+              ))}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

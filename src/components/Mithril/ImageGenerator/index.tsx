@@ -70,6 +70,8 @@ import { GlossaryStaleBadge } from "../shared/GlossaryStaleBadge";
 import { shortDisplayName } from "../shared/displayName";
 import { StoryboardViewerPopup } from "../StoryAdaptation/StoryboardViewerPopup";
 import { matchSheetsForPrompt } from "../shared/sheetMatching";
+import { downloadFramesZip } from "../shared/frameZip";
+import { interpolate } from "@/lib/i18n";
 import { withCharacterStageSheets } from "../shared/characterSheetAssets";
 import MissingSheetsNotice from "../shared/MissingSheetsNotice";
 import { referenceLabel, labelReferenceUrls } from "../shared/referenceLabels";
@@ -1570,6 +1572,25 @@ const { t } = useLanguage();
     }
   }, [frames, currentProjectId]);
 
+  const [isZipping, setIsZipping] = useState(false);
+  const handleDownloadAll = useCallback(async () => {
+    if (isZipping) return;
+    setIsZipping(true);
+    try {
+      const { added } = await downloadFramesZip(frames, currentProject?.name || "project");
+      if (added === 0) {
+        toast({ variant: "destructive", title: t("imagegen_zip_none") });
+      } else {
+        toast({ variant: "success", title: interpolate(t("imagegen_zip_done"), { count: String(added) }) });
+      }
+    } catch (err) {
+      console.error("[ImageGen] zip download failed", err);
+      toast({ variant: "destructive", title: t("imagegen_zip_failed") });
+    } finally {
+      setIsZipping(false);
+    }
+  }, [isZipping, frames, currentProject?.name, toast, t]);
+
   const handleDownload = useCallback((id: string, isRemix?: boolean) => {
     const frame = frames.find((f) => f.id === id);
     if (!frame) return;
@@ -2354,6 +2375,15 @@ const { t } = useLanguage();
               >
                 <FileText className="w-3.5 h-3.5" />
                 {t("sbv_open_button")}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDownloadAll()}
+                disabled={isZipping || !frames.some((f) => f.imageUrl || f.imageBase64)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-600 text-slate-200 text-xs font-medium transition-colors"
+              >
+                {isZipping ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                {isZipping ? t("imagegen_zip_downloading") : t("imagegen_zip_download")}
               </button>
               <button
                 onClick={() => {

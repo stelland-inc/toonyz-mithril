@@ -444,6 +444,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
     if (isPipelineStage(stageConfig)) return stage;
 
+    // The character stage (3) is tool-only, but for the character-hub project types it is a real page (the 캐릭터
+    // tab). A link or reload on ?stage=3 must land there, not on the nearest earlier step (the ID converter).
+    if (stage === 3 && (CHARACTER_HUB_PROJECT_TYPES as readonly string[]).includes(projectType)) return stage;
+
     // Tool-only: land on the nearest *visible* step at or before it in stage order.
     // Resolved positionally rather than as a hardcoded ID because which stages are
     // tool-only now depends on uiMode — simple mode demotes prop-designer (5), so

@@ -611,9 +611,9 @@ mithril_ip_status_idle,프롬프트를 입력하고 생성을 눌러보세요,,T
 mithril_ip_status_pending,대기 중...,,Queued...
 mithril_ip_status_generating,생성 중...,,Generating...
 mithril_ip_status_failed,생성에 실패했습니다. 다시 시도해 주세요.,,Generation failed. Please try again.
-project_type_manga_to_webtoon,망가 투 웹툰,,Manga to Webtoon
+project_type_manga_to_webtoon,망가 → 웹툰,,Manga to Webtoon
 project_type_manga_to_webtoon_desc,망가 패널을 세로형 웹툰 형식으로 리프레임하고 재구성합니다.,,Reframe and recompose manga panels into a vertical webtoon format.
-project_type_manga_to_webtoon_nsfw,망가 투 웹툰 (NSFW),,Manga to Webtoon (NSFW)
+project_type_manga_to_webtoon_nsfw,망가 → 웹툰 (NSFW),,Manga to Webtoon (NSFW)
 project_type_manga_to_webtoon_nsfw_desc,망가 패널을 세로형 웹툰 형식으로 리프레임하고 재구성합니다 (NSFW).,,Reframe and recompose manga panels into a vertical webtoon format (NSFW).
 mithril_previous,이전,,Previous
 mithril_next,다음,,Next
@@ -810,33 +810,33 @@ directing_style_title_ryokuin,공간감 형성,,Spatial Depth Formation
 directing_style_title_daredare,효과 강조,,Effect Emphasis
 directing_style_title_jamamono,속도감 연출,,Pace Direction
 directing_style_title_osusume,다양한 크기 샷 연결,,Varied Shot-Size Linking
-project_type_text_to_video,텍스트 투 비디오,,Text to Video
+project_type_text_to_video,웹소설 → 비디오,,Text to Video
 project_type_text_to_video_desc,웹소설 텍스트를 스토리보드와 영상으로 변환합니다.,,Turn webnovel text into a storyboard and a video.
-project_type_text_to_video_nsfw,텍스트 투 비디오 (NSFW),,Text to Video (NSFW)
+project_type_text_to_video_nsfw,웹소설 → 비디오 (NSFW),,Text to Video (NSFW)
 project_type_text_to_video_nsfw_desc,웹소설 텍스트를 스토리보드와 영상으로 변환합니다 (NSFW).,,Turn webnovel text into a storyboard and a video (NSFW).
-project_type_text_to_video_3d_bg,텍스트 투 비디오 (3D 배경),,Text to Video (3D Background)
+project_type_text_to_video_3d_bg,웹소설 → 비디오 (3D 배경),,Text to Video (3D Background)
 project_type_text_to_video_3d_bg_desc,3D 애니메 배경 스튜디오를 사용해 텍스트를 영상으로 변환합니다.,,Turn text into a video using the 3D anime background studio.
-project_type_text_to_video_nsfw_3d_bg,텍스트 투 비디오 (NSFW · 3D 배경),,Text to Video (NSFW · 3D Background)
+project_type_text_to_video_nsfw_3d_bg,웹소설 → 비디오 (NSFW · 3D 배경),,Text to Video (NSFW · 3D Background)
 project_type_text_to_video_nsfw_3d_bg_desc,3D 애니메 배경 스튜디오를 사용해 텍스트를 영상으로 변환합니다 (NSFW).,,Turn text into a video using the 3D anime background studio (NSFW).
-project_type_manga_to_video,망가 투 비디오,,Manga to Video
+project_type_manga_to_video,망가 → 비디오,,Manga to Video
 project_type_manga_to_video_desc,망가 패널을 분할하고 대본을 만들어 영상으로 변환합니다.,,Split manga panels and write a script to generate a video.
-project_type_manga_to_video_nsfw,망가 투 비디오 (NSFW),,Manga to Video (NSFW)
+project_type_manga_to_video_nsfw,망가 → 비디오 (NSFW),,Manga to Video (NSFW)
 project_type_manga_to_video_nsfw_desc,망가 패널을 분할하고 대본을 만들어 영상으로 변환합니다 (NSFW).,,Split manga panels and write a script to generate a video (NSFW).
-project_type_webtoon_to_video,웹툰 투 비디오,,Webtoon to Video
+project_type_webtoon_to_video,웹툰 → 비디오,,Webtoon to Video
 project_type_webtoon_to_video_desc,웹툰 패널에서 스토리보드를 만들고 영상으로 변환합니다.,,Build a storyboard from webtoon panels and generate a video.
-project_type_webtoon_to_video_nsfw,웹툰 투 비디오 (NSFW),,Webtoon to Video (NSFW)
+project_type_webtoon_to_video_nsfw,웹툰 → 비디오 (NSFW),,Webtoon to Video (NSFW)
 project_type_webtoon_to_video_nsfw_desc,웹툰 패널에서 스토리보드를 만들고 영상으로 변환합니다 (NSFW).,,Build a storyboard from webtoon panels and generate a video (NSFW).
 project_type_webnovel_trailer,웹소설 트레일러,,Webnovel Trailer
 project_type_webnovel_trailer_desc,웹소설로 짧은 홍보 트레일러 영상을 만듭니다.,,Create a short promotional trailer video from a webnovel.
 project_type_webnovel_trailer_nsfw,웹소설 트레일러 (NSFW),,Webnovel Trailer (NSFW)
 project_type_webnovel_trailer_nsfw_desc,웹소설로 짧은 홍보 트레일러 영상을 만듭니다 (NSFW).,,Create a short promotional trailer video from a webnovel (NSFW).
-project_type_video_to_video,비디오 투 비디오,,Video to Video
+project_type_video_to_video,비디오 → 비디오,,Video to Video
 project_type_video_to_video_desc,실사 영상을 애니메 스타일로 리스타일합니다.,,Restyle live-action footage into an anime look.
-project_type_video_to_video_nsfw,비디오 투 비디오 (NSFW),,Video to Video (NSFW)
+project_type_video_to_video_nsfw,비디오 → 비디오 (NSFW),,Video to Video (NSFW)
 project_type_video_to_video_nsfw_desc,실사 영상을 애니메 스타일로 리스타일합니다 (NSFW).,,Restyle live-action footage into an anime look (NSFW).
-project_type_image_to_video,이미지 투 비디오 (레거시),,Image to Video (Legacy)
+project_type_image_to_video,이미지 → 비디오 (레거시),,Image to Video (Legacy)
 project_type_image_to_video_desc,기존 프로젝트를 위한 레거시 파이프라인입니다. 새 프로젝트에는 사용하지 않습니다.,,Legacy pipeline kept for existing projects. Not used for new ones.
-project_type_ip_to_video,IP 투 비디오,,IP to Video
+project_type_ip_to_video,IP → 비디오,,IP to Video
 project_type_ip_to_video_desc,프롬프트만으로 바로 영상을 생성합니다.,,Generate a video directly from just a prompt.
 id_converter_error,문제가 발생했습니다. 파일을 다시 업로드해 주세요.,,Something went wrong. Please upload the file again.
 id_converter_ready,스토리 준비 완료 — 다음 단계로 진행하세요,,Story ready — continue to the next stage
@@ -2613,3 +2613,11 @@ ipv_aspect_ratio,화면 비율,,Aspect ratio,,,,,,
 ipv_need_prompt,프롬프트를 먼저 입력해 주세요. 입력한 내용으로 참고 이미지를 만듭니다.,,Write a prompt first. The reference image is made from it.,,,,,,
 ipv_ref_full,참고 이미지는 최대 9장까지 쓸 수 있어요.,,A video can use at most 9 reference images.,,,,,,
 ipv_busy_hint,영상을 만드는 동안에는 바꿀 수 없어요.,,Not available while the video is being generated.,,,,,,
+vpe_click_to_edit,클릭해서 수정,,Click to edit,,,,,,
+vpe_empty,아직 입력된 내용이 없습니다. 클릭해서 입력하세요.,,Nothing here yet. Click to write.,,,,,,
+vpe_dialog_title,영상 프롬프트 수정,,Edit video prompt,,,,,,
+imagegen_zip_download,전체 이미지 ZIP,,Download all (ZIP),,,,,,
+imagegen_zip_downloading,압축하는 중...,,Zipping...,,,,,,
+imagegen_zip_done,이미지 {count}장을 ZIP으로 내려받았습니다.,,{count} images downloaded as a ZIP.,,,,,,
+imagegen_zip_none,내려받을 이미지가 아직 없습니다.,,There are no images to download yet.,,,,,,
+imagegen_zip_failed,ZIP 파일을 만들지 못했습니다. 다시 시도해 주세요.,,Could not create the ZIP. Please try again.,,,,,,
