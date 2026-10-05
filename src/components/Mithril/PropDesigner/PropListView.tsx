@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import React, { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
@@ -269,6 +270,8 @@ interface PropListViewProps {
   /** `onCreated` is called as soon as the new card exists, before its image is generated. */
   onCreateFromPrompt?: (prompt: string, name?: string, onCreated?: () => void) => Promise<void>;
   isCreatingFromPrompt?: boolean;
+  /** The item page puts "전체 생성" in its own header: the button renders into this element. */
+  batchButtonSlot?: HTMLElement | null;
   createDraftLabel?: string;
   createDraftPlaceholder?: string;
 }
@@ -348,6 +351,7 @@ export default function PropListView({
   onTryResolveSeriesIdentitySheet,
   onCreateFromPrompt,
   isCreatingFromPrompt = false,
+  batchButtonSlot,
   createDraftLabel,
   createDraftPlaceholder,
 }: PropListViewProps) {
@@ -1312,51 +1316,11 @@ export default function PropListView({
     ? { solid: "bg-[#3B6AA0] hover:bg-[#2F5A8A] text-white disabled:bg-[#3B6AA0]/40 disabled:text-white/60", text: "text-[#8FABD4]", ring: "focus-visible:ring-[#4A70A9] focus-visible:border-[#4A70A9]", border: "border-[#4A70A9]/60 border-l-2 border-l-[#4A70A9]" }
     : { solid: "bg-[#3B73B0] hover:bg-[#2F5F96] text-white disabled:bg-[#3B73B0]/40 disabled:text-white/60", text: "text-[#8FABD4]", ring: "focus-visible:ring-[#8FABD4] focus-visible:border-[#8FABD4]", border: "border-[#8FABD4]/60 border-l-2 border-l-[#8FABD4]" };
 
-  return (
-    <div className="w-full">
-      <div className="flex gap-3 w-full items-start">
-      <Card className="bg-gray-800 border-gray-700 rounded-xl shadow-lg flex-1 flex flex-col overflow-hidden min-w-0">
-        {/* Section Header */}
-        <div className="p-4 border-b border-gray-700 flex justify-between items-center bg-gray-800/50">
-          <div>
-            <h2 className={`text-xl font-bold ${isIpToVideo ? ipAccent.text : accentColor === "purple" ? "text-[#619CD1]" : "text-cyan-400"}`}>
-              {resolvedTitle}
-            </h2>
-            <p className="text-[10px] text-gray-400 mt-0.5 uppercase tracking-wider">
-              {accentColor === "purple" ? t("propdesigner_subtitle_character") : t("propdesigner_subtitle_prop")}
-            </p>
-          </div>
-          <div className="flex items-center gap-4">
-            {/* The 간편 모드 switch is gone from this header: the sheet prompts always use the easy-mode layout the page
-                starts in, and the header keeps only what the director acts on. */}
-
-            {/* New Character/Item from Prompt (IP→영상 전용) */}
-            {onCreateFromPrompt && (
-              <Button
-                onClick={() => setIsDraftOpen(true)}
-                disabled={isDraftOpen}
-                className={`h-auto rounded-full px-3 py-1.5 text-[10px] font-bold flex items-center gap-1.5 disabled:opacity-50 ${ipAccent.solid}`}
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth={2.5}
-                  stroke="currentColor"
-                  className="w-3.5 h-3.5"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-                </svg>
-                <span>{createDraftLabel || t("propdesigner_ip_new_character")}</span>
-              </Button>
-            )}
-
-            {/* Batch Generate Button */}
-            {projectId && (
+  const batchButton = projectId ? (
               <Button
                 onClick={handleBatchGenerate}
                 disabled={isBatchGenerating || props.every((p) => p.designSheetImageUrl || p.designSheetImageBase64)}
-                className={`h-auto rounded-full px-3 py-1.5 text-[10px] font-bold flex items-center gap-1.5 disabled:opacity-50 ${isIpToVideo ? ipAccent.solid : "bg-[#3B73B0] hover:bg-[#2F5F96] text-white disabled:bg-[#3B73B0]/40 disabled:text-white/60"}`}
+                className={isIpToVideo ? `h-auto rounded-full px-3 py-1.5 text-[10px] font-bold flex items-center gap-1.5 disabled:opacity-50 ${ipAccent.solid}` : "h-auto flex items-center gap-2 rounded-lg bg-[#3B73B0] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#2F5F96] disabled:bg-[#3B73B0]/40 disabled:text-white/60"}
                 title={t("propdesigner_generate_all_missing")}
               >
                 {isBatchGenerating ? (
@@ -1407,10 +1371,55 @@ export default function PropListView({
                   </>
                 )}
               </Button>
+  ) : null;
+
+  return (
+    <div className="w-full">
+      <div className="flex gap-3 w-full items-start">
+      <Card className="bg-gray-800 border-gray-700 rounded-xl shadow-lg flex-1 flex flex-col overflow-hidden min-w-0">
+        {/* Section Header */}
+        {isIpToVideo && (
+        <div className="p-4 border-b border-gray-700 flex justify-between items-center bg-gray-800/50">
+          <div>
+            <h2 className={`text-xl font-bold ${isIpToVideo ? ipAccent.text : accentColor === "purple" ? "text-[#619CD1]" : "text-cyan-400"}`}>
+              {resolvedTitle}
+            </h2>
+            <p className="text-[10px] text-gray-400 mt-0.5 uppercase tracking-wider">
+              {accentColor === "purple" ? t("propdesigner_subtitle_character") : t("propdesigner_subtitle_prop")}
+            </p>
+          </div>
+          <div className="flex items-center gap-4">
+            {/* The 간편 모드 switch is gone from this header: the sheet prompts always use the easy-mode layout the page
+                starts in, and the header keeps only what the director acts on. */}
+
+            {/* New Character/Item from Prompt (IP→영상 전용) */}
+            {onCreateFromPrompt && (
+              <Button
+                onClick={() => setIsDraftOpen(true)}
+                disabled={isDraftOpen}
+                className={`h-auto rounded-full px-3 py-1.5 text-[10px] font-bold flex items-center gap-1.5 disabled:opacity-50 ${ipAccent.solid}`}
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  strokeWidth={2.5}
+                  stroke="currentColor"
+                  className="w-3.5 h-3.5"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+                </svg>
+                <span>{createDraftLabel || t("propdesigner_ip_new_character")}</span>
+              </Button>
             )}
+
+            {isIpToVideo ? batchButton : null}
 
           </div>
         </div>
+        )}
+
+        {!isIpToVideo && batchButton && batchButtonSlot ? createPortal(batchButton, batchButtonSlot) : null}
 
         {/* Content */}
         <div className="p-4 space-y-4 bg-gray-900/20">

@@ -409,6 +409,8 @@ export default function PropDesigner() {
   // detect pass silently produce nothing on screen.
   const visibleProps = allProps;
   const [itemsView, changeItemsView] = useSheetView();
+  // 전체 생성 lives in the page header; the list renders it into this slot.
+  const [batchSlot, setBatchSlot] = useState<HTMLDivElement | null>(null);
 
   // The sheet renders as one flat list in the page body (#732), but every mutation
   // handler is still keyed by session. Resolve a prop back to its owning session so
@@ -2546,6 +2548,7 @@ export default function PropDesigner() {
             count={visibleProps.filter((p) => p.category === "object").length}
           >
             <SheetViewToggle view={itemsView} onChange={changeItemsView} />
+            <div ref={setBatchSlot} className="contents" />
             <button
               type="button"
               onClick={() => void handleSaveItems()}
@@ -3113,7 +3116,9 @@ export default function PropDesigner() {
                 createDraftPlaceholder={t("propdesigner_ip_create_item_placeholder")}
               />
             </div>
-          ) : itemsView === "grid" ? (
+          ) : (
+            <>
+            {itemsView === "grid" && (
             <SheetGrid
               items={visibleProps
                 .filter((p) => p.category === "object")
@@ -3125,8 +3130,10 @@ export default function PropDesigner() {
                   details: p.description ? [["", p.description] as [string, string]] : [],
                 }))}
             />
-          ) : (
+            )}
+            <div className={itemsView === "grid" ? "hidden" : undefined}>
             <PropListView
+              batchButtonSlot={batchSlot}
               props={visibleProps}
               genre={genre}
               styleKeyword={styleKeyword}
@@ -3154,6 +3161,8 @@ export default function PropDesigner() {
               isPromoting={isPromoting}
               onTryResolveSeriesIdentitySheet={handleTryResolveSeriesIdentitySheet}
             />
+            </div>
+            </>
           )}
           </div>
           </div>
