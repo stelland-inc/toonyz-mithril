@@ -95,6 +95,7 @@ export default function IpVideoClipCard({
   function handlePromptChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
     const value = e.target.value;
     onChange({ prompt: value });
+    if (value.trim()) setRefError(null);
     const cursor = e.target.selectionStart ?? value.length;
     const match = /@([\w가-힣]*)$/.exec(value.slice(0, cursor));
     setMentionQuery(match ? match[1] : null);
