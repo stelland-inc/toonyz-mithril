@@ -3,7 +3,11 @@
 const http = require('http')
 
 const PORT = process.env.PORT || 3000
-const ROUTES = ['/', '/projects', '/mithril/login', '/mithril', '/mithril/video', '/mithril/new-project']
+const ROUTES = [
+  '/api/mithril/auth/session',
+  '/api/mithril/user/preferences',
+  '/', '/projects', '/mithril/login', '/mithril', '/mithril/video', '/mithril/new-project',
+]
 
 function get(path) {
   return new Promise((resolve) => {
@@ -17,7 +21,8 @@ function get(path) {
 }
 
 async function waitForServer() {
-  for (let i = 0; i < 120; i++) {
+  // A cold `next dev` can take five minutes to answer the first request.
+  for (let i = 0; i < 600; i++) {
     if (await get('/api/mithril/auth/session')) return true
     await new Promise((r) => setTimeout(r, 1000))
   }

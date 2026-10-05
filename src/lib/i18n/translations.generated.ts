@@ -2614,6 +2614,12 @@ export const TRANSLATIONS = {
   imagegen_zip_done: { ko: "이미지 {count}장을 ZIP으로 내려받았습니다.", en: "{count} images downloaded as a ZIP." },
   imagegen_zip_none: { ko: "내려받을 이미지가 아직 없습니다.", en: "There are no images to download yet." },
   imagegen_zip_failed: { ko: "ZIP 파일을 만들지 못했습니다. 다시 시도해 주세요.", en: "Could not create the ZIP. Please try again." },
+  mithril_quickstart_story_title: { ko: "원문을 알려 주세요", en: "Share your story" },
+  mithril_quickstart_story_body: { ko: "웹소설 원문을 붙여넣거나 .txt 파일을 올려 주세요.", en: "Paste your webnovel text or upload a .txt file." },
+  mithril_quickstart_story_placeholder: { ko: "여기에 원문을 붙여넣으세요...", en: "Paste your story here..." },
+  mithril_quickstart_story_upload: { ko: ".txt 파일 올리기", en: "Upload .txt" },
+  mithril_quickstart_story_start: { ko: "시작하기", en: "Start" },
+  mithril_quickstart_story_hint: { ko: "시작하면 스토리 각색부터 캐릭터·스토리보드까지 자동으로 이어집니다.", en: "After you start, adaptation, characters and the storyboard follow automatically." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

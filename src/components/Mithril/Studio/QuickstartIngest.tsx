@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowLeft, Square } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Square, Upload } from "lucide-react";
 import { ThinkingOrb } from "thinking-orbs";
 import { CostProvider } from "../CostContext";
 import { StageSidebarProvider } from "../StageSidebarContext";
@@ -145,6 +145,11 @@ function QuickstartIngestContent() {
   // a different tab, a cleared session, or a quota guard refusing to write it.
   // Surface that as a recoverable error instead of leaving the spinner running.
   const [missingStagedText, setMissingStagedText] = useState(false);
+  // Bumped when the director hands over the story text on the input screen, so the ingest effect runs again.
+  const [stagedTextVersion, setStagedTextVersion] = useState(0);
+  const [storyDraft, setStoryDraft] = useState("");
+  const [storyFileName, setStoryFileName] = useState("");
+  const storyFileInputRef = useRef<HTMLInputElement>(null);
   // Stop support is adaptation-only (the only step with a backend cancel).
   const [cancelledAdaptation, setCancelledAdaptation] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -177,10 +182,11 @@ function QuickstartIngestContent() {
       setMissingStagedText(true);
       return;
     }
+    setMissingStagedText(false);
     ingestStartedRef.current = true;
     void ingest.run(staged.text, { fileName: staged.fileName });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentProjectId]);
+  }, [currentProjectId, stagedTextVersion]);
 
   useEffect(() => {
     if (ingest.phase !== "done" || !currentProjectId) return;
@@ -448,24 +454,88 @@ function QuickstartIngestContent() {
           ? t("mithril_quickstart_status_splitting")
           : t(STEP_LABEL_KEYS[step]);
 
+  // No story text yet (a project made from the "New project" wizard, or the staged copy is gone): ask for it
+  // here, chat-style, then carry on with the automatic ingest → adaptation → design → storyboard run.
   if (missingStagedText) {
+    const submitStory = () => {
+      const text = storyDraft.trim();
+      if (!text || !currentProjectId) return;
+      try {
+        sessionStorage.setItem(
+          `mithril_quickstart_text_${currentProjectId}`,
+          JSON.stringify({ text, fileName: storyFileName || "Story text" })
+        );
+      } catch (error) {
+        console.error("Failed to stage the story text:", error);
+        return;
+      }
+      setMissingStagedText(false);
+      setStagedTextVersion((v) => v + 1);
+    };
+    const readFile = (file: File | undefined) => {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = typeof reader.result === "string" ? reader.result : "";
+        if (text) {
+          setStoryDraft(text);
+          setStoryFileName(file.name);
+        }
+      };
+      reader.readAsText(file);
+    };
     return (
       <div className="min-h-screen bg-[#0A0A0A] text-white flex items-center justify-center px-6">
         <QuickstartTopBar />
-        <div className="w-full max-w-md flex flex-col items-center gap-5 text-center">
-          <div className="w-12 h-12 rounded-full bg-red-500/10 flex items-center justify-center">
-            <AlertTriangle className="text-red-400" size={22} />
+        <div className="w-full max-w-2xl flex flex-col gap-4">
+          <div className="text-center">
+            <h1 className="text-[22px] font-semibold mb-2">{t("mithril_quickstart_story_title")}</h1>
+            <p className="text-[13px] text-white/50">{t("mithril_quickstart_story_body")}</p>
           </div>
-          <div>
-            <p className="text-[15px] font-semibold text-white mb-1">{t("mithril_quickstart_missing_text_title")}</p>
-            <p className="text-[13px] text-white/50">{t("mithril_quickstart_missing_text_body")}</p>
+          <div className="rounded-2xl border border-white/[0.14] bg-white/[0.03] p-3">
+            <textarea
+              value={storyDraft}
+              onChange={(e) => {
+                setStoryDraft(e.target.value);
+                setStoryFileName("");
+              }}
+              rows={10}
+              placeholder={t("mithril_quickstart_story_placeholder")}
+              className="w-full resize-none bg-transparent px-2 py-1 text-[14px] text-white placeholder:text-white/30 outline-none"
+            />
+            <div className="mt-2 flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <input
+                  ref={storyFileInputRef}
+                  type="file"
+                  accept=".txt,text/plain"
+                  className="hidden"
+                  onChange={(e) => {
+                    readFile(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => storyFileInputRef.current?.click()}
+                  className="flex items-center gap-1.5 rounded-lg border border-white/[0.14] px-3 py-1.5 text-[12px] text-white/70 hover:text-white"
+                >
+                  <Upload size={14} />
+                  {t("mithril_quickstart_story_upload")}
+                </button>
+                {storyFileName && <span className="truncate text-[12px] text-white/50">{storyFileName}</span>}
+              </div>
+              <button
+                type="button"
+                onClick={submitStory}
+                disabled={!storyDraft.trim()}
+                className="rounded-full bg-[#4A70A9] px-5 py-2 text-[13px] font-semibold text-white hover:bg-[#3A5A87] disabled:opacity-40"
+              >
+                {t("mithril_quickstart_story_start")}
+              </button>
+            </div>
           </div>
-          <a
-            href="/"
-            className="flex items-center gap-1.5 px-5 py-2 rounded-lg border border-white/10 text-white/60 hover:text-white hover:border-white/20 text-[13px] transition-colors"
-          >
-            <ArrowLeft size={14} /> {t("mithril_quickstart_go_home")}
-          </a>
+          <p className="text-center text-[12px] text-white/30">{t("mithril_quickstart_story_hint")}</p>
         </div>
       </div>
     );

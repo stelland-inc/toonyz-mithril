@@ -269,7 +269,11 @@ function CreateProjectPageContent() {
       if (!newProject) return;
 
       if (!showFullSettings) {
-        router.push('/mithril?project=' + projectId);
+        // Novel to Video: the wizard only took the variant and name, so the next screen asks for the story text
+        // (chat-style) and then runs the whole pipeline. Other categories keep their own editor.
+        router.push(
+          isTextToVideoType(selectedType) ? `/mithril/quickstart?project=${projectId}` : '/mithril?project=' + projectId
+        );
         return;
       }
 
