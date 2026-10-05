@@ -68,6 +68,7 @@ import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import { matchSheetsForPrompt } from "../shared/sheetMatching";
+import { withCharacterStageSheets } from "../shared/characterSheetAssets";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -877,6 +878,7 @@ export default function WebnovelTrailer() {
     projectType,
     uiMode,
     propDesignerGenerator,
+    characterSheetGenerator,
   } = useMithril();
   const { currentProject } = useProject();
   // Which Stage 7 generator feeds this project: decides how frame labels map to
@@ -2787,9 +2789,12 @@ export default function WebnovelTrailer() {
 
         // Seedance takes several reference images: besides the clip's image, send the character and item
         // sheets this clip's prompts name, so the video keeps the designed look (other models take one image).
-        const sheetAssets = (propDesignerGenerator.result?.props ?? [])
-          .filter((p) => (p.category === 'character' || p.category === 'object') && !!p.designSheetImageRef)
-          .map((p) => ({ id: p.id, name: p.name, imageUrl: p.designSheetImageRef as string }));
+        const sheetAssets = withCharacterStageSheets(
+          (propDesignerGenerator.result?.props ?? [])
+            .filter((p) => (p.category === 'character' || p.category === 'object') && !!p.designSheetImageRef)
+            .map((p) => ({ id: p.id, name: p.name, imageUrl: p.designSheetImageRef as string })),
+          characterSheetGenerator.result?.characters,
+        );
         const sheetUrls = matchSheetsForPrompt(`${frame.imagePromptA ?? ''} ${prompt}`, sheetAssets).map((a) => a.imageUrl);
         const referenceImageUrls =
           effectiveProvider === 'seedance'

@@ -90,6 +90,7 @@ import { Textarea } from "@/components/shadcnUI/Textarea";
 import { Dialog, DialogContent, DialogTitle } from "@/components/shadcnUI/Dialog";
 import { shortDisplayName } from "../shared/displayName";
 import { matchSheetsForPrompt } from "../shared/sheetMatching";
+import { withCharacterStageSheets } from "../shared/characterSheetAssets";
 import MissingSheetsNotice from "../shared/MissingSheetsNotice";
 import { referenceLabel, labelReferenceUrls } from "../shared/referenceLabels";
 
@@ -143,6 +144,7 @@ export default function ImageGeneratorOrchestrator() {
     customApiKey,
     isLoading: isContextLoading,
     propDesignerGenerator,
+    characterSheetGenerator,
     getScenesForPart,
     getGeneratedPartIndices,
     getStoryPartIndices,
@@ -632,17 +634,21 @@ const { t } = useLanguage();
         p => (p.category === 'character' || p.category === 'object') && !!p.designSheetImageRef
       );
       setCharacterAssets(
-        characterAndObjectProps.map((prop) => ({
-          id: prop.id,
-          name: prop.name,
-          imageUrl: prop.designSheetImageRef,
-        }))
+        withCharacterStageSheets(
+          characterAndObjectProps.map((prop) => ({
+            id: prop.id,
+            name: prop.name,
+            imageUrl: prop.designSheetImageRef as string,
+          })),
+          characterSheetGenerator.result?.characters,
+        )
       );
       setAssetLoadFailed((prev) => ({ ...prev, characters: false }));
     } else {
-      setCharacterAssets([]);
+      const stageSheets = withCharacterStageSheets([], characterSheetGenerator.result?.characters);
+      setCharacterAssets(stageSheets);
       // No upstream result at all — the character design task never completed (#597).
-      setAssetLoadFailed((prev) => ({ ...prev, characters: true }));
+      setAssetLoadFailed((prev) => ({ ...prev, characters: stageSheets.length === 0 }));
     }
 
     // Load backgrounds from Stage 6
@@ -673,7 +679,7 @@ const { t } = useLanguage();
       // No upstream result at all — the background sheet task never completed (#597).
       setAssetLoadFailed((prev) => ({ ...prev, backgrounds: true }));
     }
-  }, [propDesignerGenerator.result, getStageResult]);
+  }, [propDesignerGenerator.result, characterSheetGenerator.result, getStageResult]);
 
   // Reload assets whenever PropDesigner or Stage 6 data changes
   useEffect(() => {

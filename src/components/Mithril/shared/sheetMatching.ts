@@ -31,7 +31,8 @@ function appearsInPrompt(prompt: string, value: string): boolean {
 
 /** `C_설용호_ADULT_BEFORE_REGRESSION` -> `설용호`; `C_SEOLYONGHO_BEFORE_ADULT` -> `SEOLYONGHO`; non-character tokens -> null. */
 export function characterBaseKey(token: string): string | null {
-  const m = /^C_(.+)$/i.exec(token.trim());
+  // "C_한세훈_PRESENT: The handsome hunter..." -> only the token before the description counts.
+  const m = /^C_(.+)$/i.exec(token.split(/[:：]/)[0].trim());
   if (!m) return null;
   const parts = m[1].split('_').filter(Boolean);
   if (parts.length === 0) return null;
@@ -56,7 +57,7 @@ const keysOf = (asset: SheetLike) => [characterBaseKey(asset.id), characterBaseK
 export function matchSheetsForPrompt<T extends SheetLike>(prompt: string, assets: T[]): T[] {
   const matched = new Set<T>();
   for (const asset of assets) {
-    if (appearsInPrompt(prompt, asset.id) || appearsInPrompt(prompt, asset.name)) matched.add(asset);
+    if (appearsInPrompt(prompt, asset.id) || appearsInPrompt(prompt, asset.name.split(/[:：]/)[0].trim())) matched.add(asset);
   }
   for (const token of characterTokens(prompt)) {
     const key = characterBaseKey(token);
@@ -76,7 +77,7 @@ export function missingCharacterSheets(prompts: string[], assets: SheetLike[]): 
     for (const token of characterTokens(prompt)) {
       const key = characterBaseKey(token);
       if (!key || missing.has(key)) continue;
-      const covered = assets.some((a) => keysOf(a).includes(key) || appearsInPrompt(token, a.id) || appearsInPrompt(token, a.name));
+      const covered = assets.some((a) => keysOf(a).includes(key) || appearsInPrompt(token, a.id) || appearsInPrompt(token, a.name.split(/[:：]/)[0].trim()));
       if (!covered) missing.set(key, token);
     }
   }

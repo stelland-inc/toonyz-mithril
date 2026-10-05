@@ -58,6 +58,7 @@ import { StoryboardViewerPopup } from "../StoryAdaptation/StoryboardViewerPopup"
 import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { humanizeIdTokens } from "../shared/displayName";
 import { matchSheetsForPrompt } from "../shared/sheetMatching";
+import { withCharacterStageSheets } from "../shared/characterSheetAssets";
 import MissingSheetsNotice from "../shared/MissingSheetsNotice";
 import { referenceLabel, labelReferenceUrls } from "../shared/referenceLabels";
 
@@ -102,6 +103,7 @@ export default function ImageGenerator() {
     customApiKey,
     isLoading: isContextLoading,
     propDesignerGenerator,
+    characterSheetGenerator,
     storyAdaptation,
   } = useMithril();
   const { currentProject } = useProject();
@@ -179,21 +181,24 @@ export default function ImageGenerator() {
       // Include both characters and objects as selectable assets
       const characterAndObjectProps = propResult.props.filter(p => p.category === 'character' || p.category === 'object');
       setCharacterAssets(
-        characterAndObjectProps.map((prop) => {
-          // Use designSheetImageRef, referenceImageRef, or first item from referenceImageRefs
-          let imageUrl = prop.designSheetImageRef || prop.referenceImageRef || "";
-          if (!imageUrl && prop.referenceImageRefs && prop.referenceImageRefs.length > 0) {
-            imageUrl = prop.referenceImageRefs[0];
-          }
-          return {
-            id: prop.id,
-            name: prop.name,
-            imageUrl,
-          };
-        })
+        withCharacterStageSheets(
+          characterAndObjectProps.map((prop) => {
+            // Use designSheetImageRef, referenceImageRef, or first item from referenceImageRefs
+            let imageUrl = prop.designSheetImageRef || prop.referenceImageRef || "";
+            if (!imageUrl && prop.referenceImageRefs && prop.referenceImageRefs.length > 0) {
+              imageUrl = prop.referenceImageRefs[0];
+            }
+            return {
+              id: prop.id,
+              name: prop.name,
+              imageUrl,
+            };
+          }),
+          characterSheetGenerator.result?.characters,
+        )
       );
     } else {
-      setCharacterAssets([]);
+      setCharacterAssets(withCharacterStageSheets([], characterSheetGenerator.result?.characters));
     }
 
     // Load backgrounds from Stage 6
@@ -218,7 +223,7 @@ export default function ImageGenerator() {
     } else {
       setBackgroundAssets([]);
     }
-  }, [propDesignerGenerator.result, getStageResult]);
+  }, [propDesignerGenerator.result, characterSheetGenerator.result, getStageResult]);
 
   // Reload assets whenever PropDesigner or Stage 6 data changes
   useEffect(() => {

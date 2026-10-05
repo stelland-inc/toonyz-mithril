@@ -77,6 +77,7 @@ import { Textarea } from "@/components/shadcnUI/Textarea";
 import { Dialog, DialogContent, DialogTitle } from "@/components/shadcnUI/Dialog";
 import { shortDisplayName } from "../shared/displayName";
 import { matchSheetsForPrompt } from "../shared/sheetMatching";
+import { withCharacterStageSheets } from "../shared/characterSheetAssets";
 import MissingSheetsNotice from "../shared/MissingSheetsNotice";
 import { referenceLabel, labelReferenceUrls } from "../shared/referenceLabels";
 
@@ -130,6 +131,7 @@ export default function ImageGeneratorOrchestrator() {
     customApiKey,
     isLoading: isContextLoading,
     propDesignerGenerator,
+    characterSheetGenerator,
     getScenesForPart,
     getGeneratedPartIndices,
     renameProp,
@@ -446,14 +448,17 @@ export default function ImageGeneratorOrchestrator() {
         p => (p.category === 'character' || p.category === 'object') && !!p.designSheetImageRef
       );
       setCharacterAssets(
-        characterAndObjectProps.map((prop) => ({
-          id: prop.id,
-          name: prop.name,
-          imageUrl: prop.designSheetImageRef,
-        }))
+        withCharacterStageSheets(
+          characterAndObjectProps.map((prop) => ({
+            id: prop.id,
+            name: prop.name,
+            imageUrl: prop.designSheetImageRef as string,
+          })),
+          characterSheetGenerator.result?.characters,
+        )
       );
     } else {
-      setCharacterAssets([]);
+      setCharacterAssets(withCharacterStageSheets([], characterSheetGenerator.result?.characters));
     }
 
     // Load backgrounds from Stage 6
@@ -479,7 +484,7 @@ export default function ImageGeneratorOrchestrator() {
     } else {
       setBackgroundAssets([]);
     }
-  }, [propDesignerGenerator.result, getStageResult]);
+  }, [propDesignerGenerator.result, characterSheetGenerator.result, getStageResult]);
 
   // Reload assets whenever PropDesigner or Stage 6 data changes
   useEffect(() => {

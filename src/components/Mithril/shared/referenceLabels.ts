@@ -1,10 +1,10 @@
-import { humanizeIdTokens } from "./displayName";
+import { humanizeIdTokens, shortDisplayName } from "./displayName";
 
 /** "Character: 설용호" / "Item: 진홍빛 바위 심장" for a sheet, from its id or name token. */
 export function referenceLabel(id: string, name: string): string {
   const token = [id, name].find((v) => /^[CIB]_/i.test(v)) ?? name;
   const kind = /^I_/i.test(token) ? "Item" : /^B_/i.test(token) ? "Background" : "Character";
-  const readable = humanizeIdTokens(name || id) || name || id;
+  const readable = humanizeIdTokens(shortDisplayName(name) || id) || name || id;
   return `${kind}: ${readable}`;
 }
 

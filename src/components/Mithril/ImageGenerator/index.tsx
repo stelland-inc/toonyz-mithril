@@ -70,6 +70,7 @@ import { GlossaryStaleBadge } from "../shared/GlossaryStaleBadge";
 import { shortDisplayName } from "../shared/displayName";
 import { StoryboardViewerPopup } from "../StoryAdaptation/StoryboardViewerPopup";
 import { matchSheetsForPrompt } from "../shared/sheetMatching";
+import { withCharacterStageSheets } from "../shared/characterSheetAssets";
 import MissingSheetsNotice from "../shared/MissingSheetsNotice";
 import { referenceLabel, labelReferenceUrls } from "../shared/referenceLabels";
 
@@ -120,6 +121,7 @@ export default function ImageGenerator() {
     customApiKey,
     isLoading: isContextLoading,
     propDesignerGenerator,
+    characterSheetGenerator,
     storyAdaptation,
     getScenesForPart,
     getGeneratedPartIndices,
@@ -275,14 +277,17 @@ const { t } = useLanguage();
         p => (p.category === 'character' || p.category === 'object') && !!p.designSheetImageRef
       );
       setCharacterAssets(
-        characterAndObjectProps.map((prop) => ({
-          id: prop.id,
-          name: prop.name,
-          imageUrl: prop.designSheetImageRef,
-        }))
+        withCharacterStageSheets(
+          characterAndObjectProps.map((prop) => ({
+            id: prop.id,
+            name: prop.name,
+            imageUrl: prop.designSheetImageRef as string,
+          })),
+          characterSheetGenerator.result?.characters,
+        )
       );
     } else {
-      setCharacterAssets([]);
+      setCharacterAssets(withCharacterStageSheets([], characterSheetGenerator.result?.characters));
     }
 
     // Load backgrounds from Stage 6
@@ -308,7 +313,7 @@ const { t } = useLanguage();
     } else {
       setBackgroundAssets([]);
     }
-  }, [propDesignerGenerator.result, getStageResult]);
+  }, [propDesignerGenerator.result, characterSheetGenerator.result, getStageResult]);
 
   // Reload assets whenever PropDesigner or Stage 6 data changes
   useEffect(() => {
