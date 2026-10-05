@@ -2620,6 +2620,8 @@ export const TRANSLATIONS = {
   mithril_quickstart_story_upload: { ko: ".txt 파일 올리기", en: "Upload .txt" },
   mithril_quickstart_story_start: { ko: "시작하기", en: "Start" },
   mithril_quickstart_story_hint: { ko: "시작하면 스토리 각색부터 캐릭터·스토리보드까지 자동으로 이어집니다.", en: "After you start, adaptation, characters and the storyboard follow automatically." },
+  propdesigner_saved: { ko: "저장됨", en: "Saved" },
+  propdesigner_saved_toast: { ko: "아이템을 저장했습니다.", en: "Items saved." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

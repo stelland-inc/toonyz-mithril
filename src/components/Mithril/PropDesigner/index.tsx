@@ -10,7 +10,7 @@ import { Prop, DetectedId, DetectionSession, getCharacterDesignSheetPrompt, getO
 import type { IdConverterEntity } from "../services/firestore/types";
 import { getStageIdByKey } from "../config/projectTypes";
 import { StageSidebarPortal } from "../StageSidebarContext";
-import { Tag, ChevronDown, Settings2, LayoutGrid } from "lucide-react";
+import { Tag, ChevronDown, Settings2, LayoutGrid, Save as SaveIcon, FileDown, Trash2 } from "lucide-react";
 import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Input } from "@/components/shadcnUI/Input";
@@ -2366,6 +2366,23 @@ export default function PropDesigner() {
   const jsonInputRef = useRef<HTMLInputElement>(null);
 
   // Export session as JSON
+  // 저장 / 내보내기 / 삭제 in the page header, like the character page. Every edit is already saved as it happens;
+  // 저장 writes the whole snapshot again and says so.
+  const [itemsSaveState, setItemsSaveState] = useState<"idle" | "saving" | "saved">("idle");
+  const handleSaveItems = useCallback(async () => {
+    if (itemsSaveState === "saving") return;
+    setItemsSaveState("saving");
+    try {
+      await persistPropDesignerSnapshot(sessionsRef.current);
+      setItemsSaveState("saved");
+      toast({ variant: "success", title: t("propdesigner_saved_toast") });
+    } catch (err) {
+      console.error("[PropDesigner] save failed", err);
+      setItemsSaveState("idle");
+      toast({ variant: "destructive", title: t("propdesigner_save_failed") });
+    }
+  }, [itemsSaveState, persistPropDesignerSnapshot, toast, t]);
+
   const handleExportSession = useCallback(() => {
     const exportData = {
       version: "2.0",
@@ -2529,6 +2546,47 @@ export default function PropDesigner() {
             count={visibleProps.filter((p) => p.category === "object").length}
           >
             <SheetViewToggle view={itemsView} onChange={changeItemsView} />
+            <button
+              type="button"
+              onClick={() => void handleSaveItems()}
+              disabled={itemsSaveState === "saving"}
+              className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+                itemsSaveState === "saved"
+                  ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
+                  : "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
+              } disabled:cursor-wait disabled:opacity-70`}
+            >
+              {itemsSaveState === "saving" ? (
+                <div className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+              ) : (
+                <SaveIcon className="h-4 w-4" />
+              )}
+              <span>
+                {itemsSaveState === "saving" ? t("propdesigner_saving") : itemsSaveState === "saved" ? t("propdesigner_saved") : t("propdesigner_save")}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportSession}
+              disabled={allProps.length === 0}
+              title={t("propdesigner_export_session_title")}
+              className="flex items-center gap-2 rounded-lg bg-gray-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-gray-700 disabled:opacity-50"
+            >
+              <FileDown className="h-4 w-4" />
+              <span>{t("propdesigner_export")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(t("propdesigner_clear_all_confirm"))) void handleClearAll();
+              }}
+              disabled={allProps.length === 0}
+              title={t("propdesigner_clear_all_title")}
+              aria-label={t("propdesigner_clear_all")}
+              className="flex items-center gap-2 rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
           </SheetSectionHeader>
         )}
 

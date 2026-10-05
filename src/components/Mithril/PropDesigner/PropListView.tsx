@@ -1328,35 +1328,8 @@ export default function PropListView({
             </p>
           </div>
           <div className="flex items-center gap-4">
-            {/* Easy Mode Toggle — hidden for IP→영상: with Template Reference removed
-                there (see the isIpToVideo prop doc comment), this toggle no longer
-                gates any actual behavior for that type, only a stale "template
-                applied" label further down. Hiding it here, not just disabling its
-                effects, avoids showing a switch that visibly does nothing. */}
-            {!isIpToVideo && (
-            <div className="flex items-center gap-2 bg-gray-900/50 px-3 py-1.5 rounded-full border border-gray-700">
-              <span
-                className={`text-[10px] font-bold uppercase tracking-wider transition-colors ${
-                  isEasyMode ? "text-[#619CD1]" : "text-gray-500"
-                }`}
-              >
-                {t("propdesigner_easy_mode")}
-              </span>
-              <Button
-                variant="ghost"
-                onClick={() => toggleEasyMode(!isEasyMode)}
-                className={`relative w-8 h-4 h-auto p-0 rounded-full ${
-                  isEasyMode ? "bg-[#619CD1] hover:bg-[#619CD1]" : "bg-gray-600 hover:bg-gray-600"
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 left-0.5 w-3 h-3 bg-white rounded-full transition-transform duration-200 ${
-                    isEasyMode ? "translate-x-4" : "translate-x-0"
-                  }`}
-                />
-              </Button>
-            </div>
-            )}
+            {/* The 간편 모드 switch is gone from this header: the sheet prompts always use the easy-mode layout the page
+                starts in, and the header keeps only what the director acts on. */}
 
             {/* New Character/Item from Prompt (IP→영상 전용) */}
             {onCreateFromPrompt && (
