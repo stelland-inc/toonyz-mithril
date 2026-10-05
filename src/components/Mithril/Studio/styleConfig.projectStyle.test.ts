@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GUIDED_STYLES, getProjectStylePrompt, normalizeStylePrompt, pickStageStyle } from "./styleConfig";
+import { GUIDED_STYLES, applyProjectStyle, getProjectStylePrompt, isAutoStyleText, normalizeStylePrompt, pickStageStyle, withProjectStyleLine } from "./styleConfig";
 
 describe("normalizeStylePrompt", () => {
   it("strips a leading STYLE: prefix", () => {
@@ -43,5 +43,44 @@ describe("pickStageStyle", () => {
   it("falls back to saved/default when no project style", () => {
     expect(pickStageStyle(D, "", D)).toBe(D);
     expect(pickStageStyle("", "", D)).toBe(D);
+  });
+});
+
+describe("an app-written style never outranks the project style", () => {
+  const PACK = "Visual style: Original cinematic 2D animation";
+  it("treats saved defaults and preset prompts as auto text", () => {
+    expect(isAutoStyleText("2D Anime, High Quality, Cinematic Lighting")).toBe(true);
+    expect(isAutoStyleText("2020 Japanese Anime Style, Pastel Color")).toBe(true);
+    expect(isAutoStyleText(GUIDED_STYLES["pack-original-cinematic-2d"].stylePrompt)).toBe(true);
+    expect(isAutoStyleText("my own watercolor look")).toBe(false);
+  });
+  it("lets the project style beat a stale saved default", () => {
+    expect(pickStageStyle("2D Anime, High Quality, Cinematic Lighting", PACK, "2020 Japanese Anime Style, Pastel Color")).toBe(PACK);
+  });
+  it("still keeps what the director typed", () => {
+    expect(pickStageStyle("my own watercolor look", PACK, "2020 Japanese Anime Style, Pastel Color")).toBe("my own watercolor look");
+  });
+  it("without a project style the saved value stays", () => {
+    expect(pickStageStyle("2D Anime, High Quality, Cinematic Lighting", "", "x")).toBe("2D Anime, High Quality, Cinematic Lighting");
+  });
+});
+
+describe("applyProjectStyle", () => {
+  const PACK = "Visual style: Original cinematic 2D animation";
+  it("swaps the old style text in a stored prompt", () => {
+    expect(applyProjectStyle("Object: a sword., 2D Anime, High Quality, Cinematic Lighting", PACK)).toBe(`Object: a sword., ${PACK}`);
+    expect(applyProjectStyle("Name: X | Style: 2020 Japanese Anime Style, Pastel Color", PACK)).toBe(`Name: X | Style: ${PACK}`);
+  });
+  it("leaves prompts without known style text, and an empty project style, alone", () => {
+    expect(applyProjectStyle("a sword on a table", PACK)).toBe("a sword on a table");
+    expect(applyProjectStyle("x, 2D Anime, High Quality, Cinematic Lighting", "")).toBe("x, 2D Anime, High Quality, Cinematic Lighting");
+  });
+});
+
+describe("withProjectStyleLine", () => {
+  it("appends the style once", () => {
+    expect(withProjectStyleLine("Action: He runs.", "Visual style: X")).toBe("Action: He runs. Visual style: X");
+    expect(withProjectStyleLine("Action: He runs. Visual style: X", "Visual style: X")).toBe("Action: He runs. Visual style: X");
+    expect(withProjectStyleLine("Action: He runs.", "")).toBe("Action: He runs.");
   });
 });

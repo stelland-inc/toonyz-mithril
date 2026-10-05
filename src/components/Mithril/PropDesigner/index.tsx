@@ -3,7 +3,7 @@
 import React, { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { useMithril } from "../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
-import { getProjectStylePrompt, pickStageStyle } from "../Studio/styleConfig";
+import { applyProjectStyle, getProjectStylePrompt, pickStageStyle } from "../Studio/styleConfig";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useToast } from "@/hooks/use-toast";
 import { Prop, DetectedId, DetectionSession, getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt, getEasyModeCharacterPrompt, isIdentitySheetPrompt } from "./types";
@@ -1720,7 +1720,7 @@ export default function PropDesigner() {
         propId,
         propName: prop.name,
         category: prop.category,
-        prompt,
+        prompt: applyProjectStyle(prompt, styleKeyword),
         genre,
         styleKeyword,
         referenceImages,

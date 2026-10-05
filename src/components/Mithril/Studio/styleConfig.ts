@@ -442,8 +442,30 @@ export function getProjectStylePrompt(
 }
 
 /**
- * Initial/fallback style text for an expert stage: a saved user value wins; when it is
- * empty or still the stage's old hardcoded default, the project style pack (if any) is used.
+ * Style strings the app itself writes when nothing was chosen: each stage's hardcoded default and the
+ * guided flow's default `stylePrompt`. A saved value equal to one of these is not something the director
+ * typed, so it must never outrank the style pack chosen for the project.
+ */
+const AUTO_STYLE_TEXTS: string[] = [
+  '2020 Japanese Anime Style, Pastel Color',
+  'anime 2d style',
+  '2D Anime, High Quality, Cinematic Lighting',
+];
+
+/** True for an app-written default or any preset's style prompt (never for text the director wrote). */
+export function isAutoStyleText(text: string | null | undefined): boolean {
+  const t = normalizeStylePrompt(text);
+  if (!t) return false;
+  const lower = t.toLowerCase();
+  if (AUTO_STYLE_TEXTS.some((auto) => auto.toLowerCase() === lower)) return true;
+  return Object.values(GUIDED_STYLES).some((preset) => normalizeStylePrompt(preset.stylePrompt).toLowerCase() === lower);
+}
+
+/**
+ * Initial/fallback style text for an expert stage: text the director saved wins; when it is empty, the
+ * stage's old hardcoded default, or a preset/default the app wrote on its own, the project style pack
+ * (if any) is used. Without the last case a stale "2D Anime, High Quality…" saved by an earlier stage
+ * silently beat the style chosen when the project was created.
  */
 export function pickStageStyle(
   saved: string | null | undefined,
@@ -451,6 +473,32 @@ export function pickStageStyle(
   stageDefault: string,
 ): string {
   const s = (saved ?? '').trim();
-  if (s && s !== stageDefault.trim()) return saved as string;
+  if (s && s !== stageDefault.trim() && !(projectStyle && isAutoStyleText(s))) return saved as string;
   return projectStyle || (s ? (saved as string) : stageDefault);
+}
+
+/**
+ * A prompt stored before the style was chosen (or while an app default was in force) still carries that old
+ * style text. Swaps every app-written style string found in `prompt` for the project's style; a prompt the
+ * director wrote, or one with no known style text, is returned unchanged.
+ */
+export function applyProjectStyle(prompt: string, projectStyle: string): string {
+  const style = normalizeStylePrompt(projectStyle);
+  if (!prompt || !style) return prompt;
+  let out = prompt;
+  const candidates = [
+    ...AUTO_STYLE_TEXTS,
+    ...Object.values(GUIDED_STYLES).map((preset) => normalizeStylePrompt(preset.stylePrompt)),
+  ].filter((text) => text && text !== style);
+  for (const old of candidates) {
+    if (out.includes(old)) out = out.split(old).join(style);
+  }
+  return out;
+}
+
+/** Adds the project style to a prompt that does not mention it yet (video prompts, which carry no style of their own). */
+export function withProjectStyleLine(prompt: string, projectStyle: string): string {
+  const style = normalizeStylePrompt(projectStyle);
+  if (!style || !prompt || prompt.includes(style)) return prompt;
+  return `${prompt.trim()} ${style}`;
 }

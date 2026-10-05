@@ -42,7 +42,7 @@ import { getClips } from "../services/firestore/storyboard";
 import { useProject } from "@/contexts/ProjectContext";
 import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { updateProject } from "../services/firestore/projects";
-import { GUIDED_STYLES, GUIDED_STYLE_ORDER, resolveStylePrompt, type GuidedStyleId } from "../Studio/styleConfig";
+import { GUIDED_STYLES, GUIDED_STYLE_ORDER, getProjectStylePrompt, resolveStylePrompt, withProjectStyleLine, type GuidedStyleId } from "../Studio/styleConfig";
 import type { WebnovelTrailerFrame, WebnovelTrailerColumnMapping, VideoHistoryEntry } from "./types";
 import { DEFAULT_WEBNOVEL_MAPPING } from "./types";
 import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
@@ -2785,9 +2785,10 @@ export default function WebnovelTrailer() {
         const movementTokens = selectedStyleId
           ? resolveStyle(selectedStyleId, { projectFormat: aspectRatio === '9:16' ? 'portrait' : 'landscape' }).movementTokens
           : [];
+        // The style chosen when the project was created applies to video too, unless another one is picked here.
         const styledBasePrompt = selectedVisualStyleId
           ? `${resolveStylePrompt(selectedVisualStyleId)}. ${basePrompt}`
-          : basePrompt;
+          : withProjectStyleLine(basePrompt, getProjectStylePrompt(currentProject));
         const prompt = movementTokens.length > 0
           ? `${movementTokens.join("; ")}. ${styledBasePrompt}`
           : styledBasePrompt;
@@ -2942,7 +2943,7 @@ export default function WebnovelTrailer() {
         }
       }
     },
-    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId, selectedVisualStyleId, audioEmbedCoords, resolveDialogueAndVoice, resolveOriginUids, submitEmbedJob]
+    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId, selectedVisualStyleId, currentProject, audioEmbedCoords, resolveDialogueAndVoice, resolveOriginUids, submitEmbedJob]
   );
 
   const regenerateFrame = useCallback(

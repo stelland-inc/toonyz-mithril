@@ -21,6 +21,7 @@ import type { CustomMannequinTemplate } from "../services/firestore/mannequinTem
 import { ProfileEditModal } from "./ProfileEditModal";
 import { TTS_VOICES, assignVoiceToCharacter } from "@/utils/voiceAssignment";
 import { shortDisplayName } from "../shared/displayName";
+import { applyProjectStyle } from "../Studio/styleConfig";
 
 /** Fixed sample line for character-card voice preview — no dialogue exists yet at this stage.
  * Spoken TTS input, not displayed UI copy, so it stays one fixed sentence regardless of locale. */
@@ -338,12 +339,14 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
       const live = new Set(rows.map((r) => r.key));
       for (const row of rows) {
         if (next[row.key] !== undefined) continue;
-        next[row.key] =
+        next[row.key] = applyProjectStyle(
           row.kind === "character"
             ? row.character.masterSheetPrompt ||
-              row.character.imagePrompt ||
-              buildMasterSheetDetails(row.character, { characterBasePrompt, genre, styleKeyword })
-            : row.mode.prompt;
+                row.character.imagePrompt ||
+                buildMasterSheetDetails(row.character, { characterBasePrompt, genre, styleKeyword })
+            : row.mode.prompt,
+          styleKeyword,
+        );
         changed = true;
       }
       for (const key of Object.keys(next)) {
