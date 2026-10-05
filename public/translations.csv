@@ -2608,3 +2608,8 @@ vpe_style_hint,예: 어둡고 긴장감 있는 분위기,,"e.g., dark and tense"
 vpe_direction_hint,"예: 무너진 신전, 정면 구도",,"e.g., ruined temple, frontal framing",,,,,,
 vpe_show_raw,원문 프롬프트 보기,,Show raw prompt,,,,,,
 vpe_show_fields,항목으로 보기,,Show as fields,,,,,,
+ipv_length,길이,,Length,,,,,,
+ipv_aspect_ratio,화면 비율,,Aspect ratio,,,,,,
+ipv_need_prompt,프롬프트를 먼저 입력해 주세요. 입력한 내용으로 참고 이미지를 만듭니다.,,Write a prompt first. The reference image is made from it.,,,,,,
+ipv_ref_full,참고 이미지는 최대 9장까지 쓸 수 있어요.,,A video can use at most 9 reference images.,,,,,,
+ipv_busy_hint,영상을 만드는 동안에는 바꿀 수 없어요.,,Not available while the video is being generated.,,,,,,

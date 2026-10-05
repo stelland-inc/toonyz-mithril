@@ -2601,6 +2601,11 @@ export const TRANSLATIONS = {
   vpe_direction_hint: { ko: "예: 무너진 신전, 정면 구도", en: "e.g., ruined temple, frontal framing" },
   vpe_show_raw: { ko: "원문 프롬프트 보기", en: "Show raw prompt" },
   vpe_show_fields: { ko: "항목으로 보기", en: "Show as fields" },
+  ipv_length: { ko: "길이", en: "Length" },
+  ipv_aspect_ratio: { ko: "화면 비율", en: "Aspect ratio" },
+  ipv_need_prompt: { ko: "프롬프트를 먼저 입력해 주세요. 입력한 내용으로 참고 이미지를 만듭니다.", en: "Write a prompt first. The reference image is made from it." },
+  ipv_ref_full: { ko: "참고 이미지는 최대 9장까지 쓸 수 있어요.", en: "A video can use at most 9 reference images." },
+  ipv_busy_hint: { ko: "영상을 만드는 동안에는 바꿀 수 없어요.", en: "Not available while the video is being generated." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

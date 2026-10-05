@@ -267,7 +267,8 @@ interface PropListViewProps {
   // "create from prompt" card with a header button that opens an inline draft
   // card at the top of this list — the list itself becomes the creation UI.
   /** `name` is the optional name typed in the form; omitted -> the name is generated. */
-  onCreateFromPrompt?: (prompt: string, name?: string) => Promise<void>;
+  /** `onCreated` is called as soon as the new card exists, before its image is generated. */
+  onCreateFromPrompt?: (prompt: string, name?: string, onCreated?: () => void) => Promise<void>;
   isCreatingFromPrompt?: boolean;
   createDraftLabel?: string;
   createDraftPlaceholder?: string;
@@ -1489,10 +1490,14 @@ export default function PropListView({
                   onClick={async () => {
                     const trimmed = draftPrompt.trim();
                     if (!trimmed || !onCreateFromPrompt) return;
-                    await onCreateFromPrompt(trimmed, draftName.trim() || undefined);
-                    setIsDraftOpen(false);
-                    setDraftPrompt("");
-                    setDraftName("");
+                    const closeDraft = () => {
+                      setIsDraftOpen(false);
+                      setDraftPrompt("");
+                      setDraftName("");
+                    };
+                    await onCreateFromPrompt(trimmed, draftName.trim() || undefined, closeDraft);
+                    // Covers a failure before the card was created, and handlers that never call onCreated.
+                    closeDraft();
                   }}
                   disabled={isCreatingFromPrompt || !draftPrompt.trim()}
                   className={`h-auto min-h-[44px] px-6 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 ${ipAccent.solid}`}
@@ -2030,7 +2035,7 @@ export default function PropListView({
                   }}
                   >
                     <div className="flex justify-between items-end">
-                      <span className="text-[8px] font-black text-gray-500 uppercase tracking-widest">
+                      <span className="text-[11px] font-semibold text-gray-400">
                         {isEasyMode && isCharacter
                           ? t("propdesigner_design_sheet_prompt_easy")
                           : t("propdesigner_design_sheet_prompt_advanced")}
@@ -2076,7 +2081,7 @@ export default function PropListView({
                             }
                           : undefined
                       }
-                      className={`w-full p-2 bg-black/40 border rounded text-[10px] font-mono focus:ring-1 outline-none transition-all resize-none ${
+                      className={`w-full p-2 bg-black/40 border rounded text-xs leading-relaxed focus:ring-1 outline-none transition-all resize-none ${
                         isEasyMode && isCharacter
                           ? "border-[#619CD1]/40 text-white focus:ring-[#619CD1]"
                           : "border-gray-700 text-gray-300 focus:ring-cyan-500"

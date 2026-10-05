@@ -162,7 +162,12 @@ export default function IpVideoClipCard({
   }
 
   async function handleGenerateReference() {
-    if (!clip.prompt.trim() || uploading || room <= 0) return;
+    if (uploading || room <= 0) return;
+    if (!clip.prompt.trim()) {
+      setRefError(tr("ipv_need_prompt"));
+      textareaRef.current?.focus();
+      return;
+    }
     setUploading(true);
     setRefError(null);
     try {
@@ -403,6 +408,7 @@ export default function IpVideoClipCard({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={uploading || room <= 0 || busy}
+              title={room <= 0 ? tr("ipv_ref_full") : busy ? tr("ipv_busy_hint") : undefined}
               className="flex h-11 items-center gap-1.5 rounded-md border border-dashed border-white/25 px-3 text-[12px] text-white/70 hover:border-white/50 hover:text-white disabled:opacity-40"
             >
               {uploading ? <Loader2 size={14} className="animate-spin" /> : <ImagePlus size={14} />}
@@ -411,7 +417,8 @@ export default function IpVideoClipCard({
             <button
               type="button"
               onClick={() => void handleGenerateReference()}
-              disabled={uploading || !clip.prompt.trim() || room <= 0 || busy}
+              disabled={uploading || room <= 0 || busy}
+              title={room <= 0 ? tr("ipv_ref_full") : busy ? tr("ipv_busy_hint") : undefined}
               className="flex h-11 items-center gap-1.5 rounded-md border border-white/[0.14] px-3 text-[12px] text-white/70 hover:text-white disabled:opacity-40"
             >
               <Sparkles size={14} />
@@ -442,42 +449,42 @@ export default function IpVideoClipCard({
               </option>
             ))}
           </select>
+          {(() => {
+            const lengths = provider?.constraints.durations ?? [];
+            if (lengths.length === 0) return null;
+            const found = lengths.indexOf(clip.duration ?? -1);
+            const index = found >= 0 ? found : 0;
+            return (
+              <label className="flex items-center gap-2 rounded-lg border border-white/[0.14] bg-[#161616] px-3 py-1.5 text-[13px] text-white/80">
+                <span className="text-white/50">{tr("ipv_length")}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={lengths.length - 1}
+                  step={1}
+                  value={index}
+                  disabled={busy || lengths.length < 2}
+                  onChange={(e) => onChange({ duration: lengths[Number(e.target.value)] })}
+                  aria-label={tr("ipv_length")}
+                  className="h-1.5 w-28 cursor-pointer accent-[#619CD1] disabled:opacity-40"
+                />
+                <span className="w-9 text-right tabular-nums text-white">{lengths[index]}s</span>
+              </label>
+            );
+          })()}
           <select
-            value={clip.duration ?? ""}
-            onChange={(e) => onChange({ duration: Number(e.target.value) })}
+            value={clip.aspectRatio}
+            onChange={(e) => onChange({ aspectRatio: e.target.value as "16:9" | "9:16" })}
             disabled={busy}
+            aria-label={tr("ipv_aspect_ratio")}
             className="rounded-lg border border-white/[0.14] bg-[#161616] px-3 py-1.5 text-[13px] text-white/80 disabled:opacity-40"
           >
-            {provider?.constraints.durations.map((d) => (
-              <option key={d} value={d}>
-                {d}s
+            {(provider?.constraints.aspectRatios ?? []).map((ar) => (
+              <option key={ar.value} value={ar.value}>
+                {ar.label}
               </option>
             ))}
           </select>
-          <div role="radiogroup" aria-label="Aspect ratio" className="inline-flex items-center gap-1 rounded-lg border border-white/[0.14] bg-[#161616] p-0.5">
-            {(provider?.constraints.aspectRatios ?? []).map((ar) => {
-              const [w, h] = String(ar.value).split(":").map(Number);
-              const frameW = w >= h ? 16 : Math.round((16 * w) / h);
-              const frameH = h >= w ? 16 : Math.round((16 * h) / w);
-              const selected = clip.aspectRatio === ar.value;
-              return (
-                <button
-                  key={ar.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  disabled={busy}
-                  onClick={() => onChange({ aspectRatio: ar.value as "16:9" | "9:16" })}
-                  className={`flex items-center gap-2 rounded-md px-2.5 py-1 text-[13px] transition-colors disabled:opacity-40 ${
-                    selected ? "bg-[#4A70A9] text-white" : "text-white/70 hover:bg-white/[0.08] hover:text-white"
-                  }`}
-                >
-                  <span aria-hidden="true" className={`inline-block rounded-[3px] border-2 ${selected ? "border-white" : "border-white/60"}`} style={{ width: frameW, height: frameH }} />
-                  {ar.label}
-                </button>
-              );
-            })}
-          </div>
           <Button
             onClick={onGenerate}
             disabled={busy || !clip.prompt.trim()}

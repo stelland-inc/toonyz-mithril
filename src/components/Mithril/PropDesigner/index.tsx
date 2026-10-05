@@ -1793,7 +1793,7 @@ export default function PropDesigner() {
   // 완료 처리는 handlePropOrchestratorUpdate를 그대로 재사용해서, job-queue 경로와 똑같이
   // 아이템/배경 자동 연쇄가 이어서 일어나게 한다.
   const handleCreateCharacterFromPrompt = useCallback(
-    async (prompt: string, customName?: string) => {
+    async (prompt: string, customName?: string, onCreated?: () => void) => {
       const trimmed = prompt.trim();
       if (!currentProjectId || !trimmed || isCreatingIpCharacter) return;
       setIsCreatingIpCharacter(true);
@@ -1802,6 +1802,10 @@ export default function PropDesigner() {
       const propId = crypto.randomUUID();
       // A name typed in the form wins; otherwise one is generated from the prompt.
       const name = customName?.trim() || (await resolvePropName(trimmed, "character", customApiKey));
+      // The same identity-sheet prompt the novel flow builds for its characters (turnaround, expressions, ...), so
+      // a character made from a text prompt comes out in the same sheet layout; the project style rides along.
+      const identityPrompt = getCharacterDesignSheetPrompt({ name, description: trimmed }, genre || "Modern", styleKeyword);
+      const sheetPrompt = styleKeyword.trim() ? `${identityPrompt} Style: ${styleKeyword.trim()}` : identityPrompt;
       const newProp: Prop = {
         id: propId,
         name,
@@ -1810,7 +1814,7 @@ export default function PropDesigner() {
         descriptionKo: "",
         appearingClips: [],
         contextPrompts: [],
-        designSheetPrompt: trimmed,
+        designSheetPrompt: sheetPrompt,
         isGenerating: true,
       };
 
@@ -1821,11 +1825,13 @@ export default function PropDesigner() {
         const existingCharacterProps =
           sessionsRef.current.find((s) => s.type === "character")?.props ?? [];
         await createSessionFromDetection([...existingCharacterProps, newProp], "character");
+        // The new card is on screen: the input card can close instead of sitting above a duplicate of itself.
+        onCreated?.();
 
         const res = await fetch("/api/generate_prop_sheet/generate-image", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: trimmed, aspectRatio: "16:9", customApiKey: customApiKey || undefined }),
+          body: JSON.stringify({ prompt: sheetPrompt, aspectRatio: "16:9", customApiKey: customApiKey || undefined }),
         });
         const data = (await res.json()) as { error?: string; imageBase64?: string };
         if (!res.ok) throw new Error(data?.error || "Character image generation failed.");
@@ -1858,13 +1864,13 @@ export default function PropDesigner() {
         setIsCreatingIpCharacter(false);
       }
     },
-    [currentProjectId, isCreatingIpCharacter, customApiKey, createSessionFromDetection, handlePropOrchestratorUpdate]
+    [currentProjectId, isCreatingIpCharacter, customApiKey, genre, styleKeyword, createSessionFromDetection, handlePropOrchestratorUpdate]
   );
 
   // IP→영상 전용: handleCreateCharacterFromPrompt와 동일한 패턴으로 아이템(category:
   // "object")을 프롬프트로 즉시 만든다. 캐릭터 쪽과 다른 건 category와 세션 타입뿐.
   const handleCreateItemFromPrompt = useCallback(
-    async (prompt: string, customName?: string) => {
+    async (prompt: string, customName?: string, onCreated?: () => void) => {
       const trimmed = prompt.trim();
       if (!currentProjectId || !trimmed || isCreatingIpItem) return;
       setIsCreatingIpItem(true);
@@ -1872,6 +1878,8 @@ export default function PropDesigner() {
 
       const propId = crypto.randomUUID();
       const name = customName?.trim() || (await resolvePropName(trimmed, "object", customApiKey));
+      // Same item sheet prompt as the novel flow (white-background product sheet in the project style).
+      const sheetPrompt = getObjectDesignSheetPrompt({ name, description: trimmed }, genre || "Modern", styleKeyword);
       const newProp: Prop = {
         id: propId,
         name,
@@ -1880,7 +1888,7 @@ export default function PropDesigner() {
         descriptionKo: "",
         appearingClips: [],
         contextPrompts: [],
-        designSheetPrompt: trimmed,
+        designSheetPrompt: sheetPrompt,
         isGenerating: true,
       };
 
@@ -1888,11 +1896,12 @@ export default function PropDesigner() {
         const existingItemProps =
           sessionsRef.current.find((s) => s.type === "object")?.props ?? [];
         await createSessionFromDetection([...existingItemProps, newProp], "object");
+        onCreated?.();
 
         const res = await fetch("/api/generate_prop_sheet/generate-image", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: trimmed, aspectRatio: "16:9", customApiKey: customApiKey || undefined }),
+          body: JSON.stringify({ prompt: sheetPrompt, aspectRatio: "16:9", customApiKey: customApiKey || undefined }),
         });
         const data = (await res.json()) as { error?: string; imageBase64?: string };
         if (!res.ok) throw new Error(data?.error || "Item image generation failed.");
@@ -1925,7 +1934,7 @@ export default function PropDesigner() {
         setIsCreatingIpItem(false);
       }
     },
-    [currentProjectId, isCreatingIpItem, customApiKey, createSessionFromDetection, handlePropOrchestratorUpdate]
+    [currentProjectId, isCreatingIpItem, customApiKey, genre, styleKeyword, createSessionFromDetection, handlePropOrchestratorUpdate]
   );
 
   // IP→영상 전용: 시리즈 캐릭터 마스터를 새 로컬 prop으로 즉시 불러온다. identitySheetRef가
