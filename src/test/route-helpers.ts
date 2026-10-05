@@ -43,14 +43,15 @@ export interface RouteResult {
 }
 
 /** Calls a route handler function and wraps the Response so both `.json()` and `.text()` work. */
-export async function invokeRoute(
-  handler: (req: Request) => Promise<Response>,
+export async function invokeRoute<Req extends Request>(
+  // App Router handlers take a NextRequest; the plain Request built here is cast to whatever the handler wants.
+  handler: (req: Req) => Promise<Response>,
   method: string,
   body?: unknown,
   headers: Record<string, string> = {}
 ): Promise<RouteResult> {
   const req = makeRequest(method, body, headers)
-  const res = await handler(req as Parameters<typeof handler>[0])
+  const res = await handler(req as Req)
   return {
     status: res.status,
     json: () => res.json() as Promise<unknown>,
