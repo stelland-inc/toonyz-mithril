@@ -86,7 +86,6 @@ export default function StoryAdaptation() {
     setCurrentStage,
     storyboardGenerator,
     startStoryboardGeneration,
-    cancelStoryboardGeneration,
     getScenesForPart,
   } = useMithril();
 
@@ -823,6 +822,16 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
   // 생성 취소 stays reachable even when a previous result is on screen.
   const showConfig = isGenerating || !resultForPart || configRevealed;
 
+  // A part with no script yet starts with 생성 조건 open: that is where the .txt import lives, and a
+  // collapsed bar left new projects with nothing to click. Opened once per part, so a later collapse sticks.
+  const conditionsAutoOpenedRef = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    if (resultForPart || isGenerating) return;
+    if (conditionsAutoOpenedRef.current.has(selectedPartIndex)) return;
+    conditionsAutoOpenedRef.current.add(selectedPartIndex);
+    setShowConditions(true);
+  }, [resultForPart, isGenerating, selectedPartIndex]);
+
   /**
    * Second, independent trigger for storyboard generation (#729) — reuses the
    * same background `startStoryboardGeneration` fire-and-forget flow the
@@ -952,12 +961,6 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
       // for a storyboard run.
       llmProvider: llmProvider || undefined,
     }, selectedPartIndex);
-
-    toast({
-      variant: "success",
-      title: t("story_adaptation_storyboard_started_title"),
-      description: t("story_adaptation_storyboard_started_desc"),
-    });
   }, [
     resultForPart,
     splitParts,
@@ -982,10 +985,6 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
    * accessor tracks `activePartIndex` which the Storyboard screen also moves.
    */
   const storyboardScenesForPart = getScenesForPart(selectedPartIndex);
-  const storyboardClipCount = storyboardScenesForPart.reduce(
-    (acc, scene) => acc + scene.clips.length,
-    0
-  );
 
   // The storyboard is part of the script step: once a freshly generated script is saved, build the
   // storyboard from it right away (there is no separate button anymore).
@@ -1008,20 +1007,6 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
     if (bannerHandlesIt) return;
     void handleGenerateStoryboard();
   }, [isGenerating, error, resultForPart, handleGenerateStoryboard, selectedPartIndex, storyboardScenesForPart.length, storySplitter.result]);
-
-  const handleCancelStoryboard = useCallback(async () => {
-    try {
-      await cancelStoryboardGeneration();
-      toast({ variant: "success", title: t("story_adaptation_storyboard_cancelled") });
-    } catch (err: unknown) {
-      toast({
-        variant: "destructive",
-        title: t("story_adaptation_storyboard_cancel_failed"),
-        description:
-          err instanceof Error ? err.message : t("story_adaptation_unknown_error"),
-      });
-    }
-  }, [cancelStoryboardGeneration, toast, t]);
 
   return (
     <ReadingContext.Provider value={reading}>
@@ -1534,8 +1519,8 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
         </div>
       )}
 
-      {/* The storyboard is generated automatically once the script is saved (see the effect above).
-          Only 취소 while it runs and 다시 시도 after a failure are offered here. */}
+      {/* The storyboard is generated automatically once the script is saved (see the effect above) and says
+          nothing about it unless it fails, in which case 다시 시도 is offered below. */}
       <div className="flex items-center justify-center gap-3">
         {/* #733 — sits before the storyboard trigger because that is the order of the work:
             read the script, sign off, then fire the job. Never gates anything; a director
@@ -1551,25 +1536,9 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
           {isReviewed ? t("story_adaptation_review_done") : t("story_adaptation_review_mark")}
         </Button>
 
-        {storyboardGenerator.isGenerating && (
-          <Button
-            className="h-auto gap-1.5 rounded-md bg-[#B4514F] px-5 py-2 text-sm font-medium hover:bg-[#9C4341]"
-            onClick={handleCancelStoryboard}
-          >
-            <X className="h-4 w-4" />
-            {t("story_adaptation_cancel_storyboard")}
-          </Button>
-        )}
       </div>
 
       {/* Storyboard job status — running / failed / done for the selected part. */}
-      {storyboardGenerator.isGenerating && (
-        <div className="flex items-center justify-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-          <Loader2 className="h-4 w-4 animate-spin text-[#619CD1]" />
-          <span>{t("story_adaptation_storyboard_generating")}</span>
-        </div>
-      )}
-
       {!storyboardGenerator.isGenerating && storyboardGenerator.error && (
         <div className="flex flex-wrap items-center rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
           <strong className="font-semibold">
@@ -1588,18 +1557,6 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
         </div>
       )}
 
-      {!storyboardGenerator.isGenerating &&
-        !storyboardGenerator.error &&
-        storyboardScenesForPart.length > 0 && (
-          <div className="flex flex-wrap items-center justify-center gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200">
-            <CheckCircle className="h-4 w-4 shrink-0 text-green-600 dark:text-green-400" />
-            <span>
-              {t("story_adaptation_storyboard_generated")} —{" "}
-              {storyboardScenesForPart.length} {t("story_adaptation_scenes_suffix")},{" "}
-              {storyboardClipCount} {t("story_adaptation_clips_suffix")}
-            </span>
-          </div>
-        )}
     </div>
     </ReadingContext.Provider>
   );

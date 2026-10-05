@@ -388,7 +388,7 @@ toonyz_post_service_preparing,이 서비스는 준비중 입니다.,,This featur
 choose_pictures,영상화할 그림을 고르세요,,Choose pictures to make a video
 storysplitter_title,클리프행어 스토리 분할기,,Cliffhanger Story Splitter
 storysplitter_subtitle,AI가 스토리를 분할하기 위한 최적의 클리프행어 지점을 찾습니다,,AI finds optimal cliffhanger points to split your story
-storysplitter_upload_file_first,먼저 Stage 1에서 텍스트 파일을 업로드해 주세요.,,Please upload a text file in Stage 1 first.
+storysplitter_upload_file_first,먼저 원문(.txt)을 가져와 주세요. 스토리 각색 단계에서 가져올 수 있습니다.,,Please import the source text (.txt) first. You can import it in the Story Adaptation step.
 storysplitter_ai_guidelines,AI 가이드라인,,AI Guidelines
 storysplitter_analyzing,분석 중...,,Analyzing...
 storysplitter_split_story,스토리 분할,,Split Story
@@ -1886,7 +1886,7 @@ story_adaptation_part,파트,,Part
 story_adaptation_preview,미리보기,,Preview
 story_adaptation_chars,자,,chars
 story_adaptation_source_missing,"이 파트의 원문이 지금은 불러와 있지 않습니다. 파트를 전환해 저장된 각색을 검토하거나, .txt 파일을 가져와 다시 생성할 수 있습니다.",,"Source text for this saved part is not loaded right now. You can still switch parts and review the saved adaptation below, or import a .txt file to regenerate it."
-story_adaptation_no_parts_hint,위에서 .txt 파일을 가져와 시작하세요 — 전체 파이프라인 흐름을 원한다면 2단계(스토리 분할)를 먼저 완료해 주세요.,,Import a .txt file above to get started — or complete Stage 2 (Story Splitter) first if you prefer the full pipeline flow.
+story_adaptation_no_parts_hint,위에서 .txt 파일을 가져와 시작하세요.,,Import a .txt file above to get started.
 story_adaptation_conditions,생성 조건,,Generation Conditions
 story_adaptation_source_text,원문,,Source Text
 story_adaptation_import_txt,.txt 가져오기,,Import .txt
@@ -2534,3 +2534,48 @@ ipv_confirm_refs,참고 이미지 {count}장,,{count} reference images,,,,,,
 sbv_background,배경,,Background,,,,,,
 sheets_missing_title,캐릭터 시트가 없는 인물이 있습니다,,Some characters have no design sheet,,,,,,
 sheets_missing_body,시트가 없으면 컷마다 모습이 달라질 수 있습니다. 캐릭터 디자인 단계에서 먼저 만들어 주세요.,,"without a sheet they can look different in every frame. Create their sheets in the character design step first.",,,,,,
+newproj_title,새 프로젝트,,New Project,,,,,,
+newproj_go_back,뒤로 가기,,Go back,,,,,,
+newproj_select_variant,변형 선택,,Select variant,,,,,,
+newproj_project_name,프로젝트 이름,,Project name,,,,,,
+newproj_name_placeholder,예: 나의 웹소설 1화,,"e.g., My Story Chapter 1",,,,,,
+newproj_start,시작,,Start,,,,,,
+newproj_creating,만드는 중...,,Creating...,,,,,,
+newproj_back,뒤로,,Back,,,,,,
+newproj_err_name,프로젝트 이름을 입력해 주세요.,,Project name is required,,,,,,
+newproj_err_type,프로젝트 종류를 선택해 주세요.,,Please select a project type,,,,,,
+newproj_err_story,먼저 스토리 텍스트를 붙여넣어 주세요.,,Please paste your story text first,,,,,,
+newproj_err_login,프로젝트를 만들려면 로그인해야 합니다.,,You must be logged in to create a project,,,,,,
+newproj_err_stage,스토리 텍스트를 준비하지 못했습니다. 다시 시도해 주세요.,,Could not stage your story text. Please try again.,,,,,,
+newproj_err_create,프로젝트를 만들지 못했습니다. 다시 시도해 주세요.,,Failed to create project. Please try again.,,,,,,
+newproj_variant_general,일반,,General,,,,,,
+newproj_variant_nsfw,NSFW,,NSFW,,,,,,
+newproj_variant_general_3d,일반 (3D 배경),,General (3D BG),,,,,,
+newproj_variant_nsfw_3d,NSFW (3D 배경),,NSFW (3D BG),,,,,,
+newproj_cat_webnovel-trailer_title,트레일러,,Trailer,,,,,,
+newproj_cat_webnovel-trailer_desc,웹소설 텍스트로 영화 같은 북 트레일러를 만듭니다. 원작에서 제작용 초안까지 빠르게 진행합니다.,,Create cinematic book trailers from webnovel text — fast pre-production from source material to production-ready drafts.,,,,,,
+newproj_cat_novel-to-video_title,웹소설 → 영상,,Novel to Video,,,,,,
+newproj_cat_novel-to-video_desc,웹소설 작가가 자신의 이야기를 애니메이션 숏폼으로 시각화해 기획·제작 속도를 높입니다.,,Web novel writers who want to visualize their story as an animated short and accelerate the pitch or production process.,,,,,,
+newproj_cat_manga-to-video_title,만화 → 영상,,Manga to Video,,,,,,
+newproj_cat_manga-to-video_desc,"흑백 컷에서 구조화된 애니메이션 초안까지, 처음부터 다시 시작하지 않고 빠르게 만듭니다.",,Manga and comic creators who need a fast path from their B&W panels to a structured animation draft — without starting from scratch.,,,,,,
+newproj_cat_webtoon-to-video_title,웹툰 → 영상,,Webtoon to Video,,,,,,
+newproj_cat_webtoon-to-video_desc,컬러 웹툰 컷을 AI 스토리보드로 역동적인 영상 콘텐츠로 바꿉니다.,,Webtoon artists converting colored panels into dynamic animated video content with AI-assisted storyboarding.,,,,,,
+newproj_cat_manga-to-webtoon_title,만화 → 웹툰,,Manga to Webtoon,,,,,,
+newproj_cat_manga-to-webtoon_desc,만화 컷을 세로 스크롤 웹툰 형식으로 AI 레이아웃과 함께 재구성합니다.,,"Reframe and recompose manga panels into a vertical, scrollable webtoon format with AI-assisted layout.",,,,,,
+newproj_cat_video-to-video_title,영상 → 영상,,Video to Video,,,,,,
+newproj_cat_video-to-video_desc,실사 영상을 원본 움직임은 유지한 채 2D 애니메이션으로 바꿉니다.,,Restyle live-action clips into 2D animation — rotoscope and style-transfer keeping the source motion.,,,,,,
+newproj_story_text,스토리 텍스트,,Story text,,,,,,
+newproj_story_placeholder,웹소설 텍스트를 여기에 붙여넣으세요...,,Paste your webnovel text here...,,,,,,
+newproj_video_model,영상 모델,,Video model,,,,,,
+newproj_upload_type,업로드 유형,,Upload type,,,,,,
+newproj_full_novel,전체 소설,,Full Novel,,,,,,
+newproj_single_chapter,단일 챕터,,Single Chapter,,,,,,
+newproj_episode_count,에피소드 수,,Episode count,,,,,,
+newproj_duration,길이,,Duration,,,,,,
+newproj_aspect_ratio,화면 비율,,Aspect ratio,,,,,,
+newproj_directing_style,디렉팅 스타일,,Directing style,,,,,,
+newproj_style_none,스타일: 선택 안 함,,Style: None,,,,,,
+newproj_visual_style_pack,비주얼 스타일 팩,,Visual style pack,,,,,,
+newproj_instructions,추가 지시,,Instructions,,,,,,
+newproj_optional,(선택),,(optional),,,,,,
+newproj_instructions_placeholder,각색에 대한 추가 지시가 있으면 적어 주세요...,,Any extra direction for adaptation...,,,,,,
