@@ -10,7 +10,6 @@ import { containsHangul, isPredominantlyKorean } from "@/lib/promptTranslate";
 import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
 import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import TranslationBadge from "../shared/TranslationBadge";
-import PromptReadingBadge from "../shared/PromptReadingBadge";
 import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Input } from "@/components/shadcnUI/Input";
@@ -2024,9 +2023,7 @@ export default function PropListView({
                             English because the box is Korean, and the source badge
                             because "Keep Korean" lives on it and is otherwise
                             unreachable in a Korean-language session. */}
-                        {promptDisplay.isTranslated && (
-                          <PromptReadingBadge englishText={promptValue} />
-                        )}
+                        {/* The Korean reading is simply shown; no badge to reveal the English behind it. */}
                         {prop.designSheetPromptSourceKo && (
                           <TranslationBadge
                             sourceKo={prop.designSheetPromptSourceKo}
