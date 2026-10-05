@@ -2348,16 +2348,6 @@ const { t } = useLanguage();
               </div>
               <button
                 type="button"
-                onClick={() => setScriptPopupOpen(true)}
-                disabled={!hasPartScript}
-                title={hasPartScript ? t("imagegen_script_button") : t("imagegen_script_button_empty")}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-700 text-slate-200 text-[10px] font-black transition-colors"
-              >
-                <FileText className="w-3.5 h-3.5" />
-                {t("imagegen_script_button")}
-              </button>
-              <button
-                type="button"
                 onClick={() => setStoryboardViewerOpen(true)}
                 title={t("sbv_open_hint")}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-medium transition-colors"

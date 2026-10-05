@@ -31,6 +31,9 @@ const TABS: { id: TabId; labelKey: string }[] = [
 ];
 
 const HANGUL = /[가-힣]/;
+// ID tokens like C_설용호_ADULT hold Hangul even in an English sentence, so they must not count as "already Korean".
+const ID_TOKEN = /[CIB]_[A-Za-z0-9가-힣_]+/g;
+const isKorean = (text: string) => HANGUL.test(text.replace(ID_TOKEN, ""));
 
 const fmtTime = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.max(0, Math.round(sec % 60))).padStart(2, "0")}`;
 
@@ -60,7 +63,7 @@ export function Field({ label, value }: { label: string; value?: string | null }
     <div>
       <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500">{label}</p>
       <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-100">
-        {HANGUL.test(text) ? text : <ReadingText text={text} />}
+        {isKorean(text) ? humanizeIdTokens(text) : <ReadingText text={text} />}
       </p>
     </div>
   );
@@ -191,17 +194,17 @@ function ClipCard({
       <div className="flex flex-1 flex-col gap-2 p-3">
         {summary && (
           <p className="line-clamp-4 text-sm leading-relaxed text-gray-100">
-            {HANGUL.test(summary) ? summary : <ReadingText text={summary} />}
+            {isKorean(summary) ? humanizeIdTokens(summary) : <ReadingText text={summary} />}
           </p>
         )}
         {dialogue?.trim() && (
           <p className="border-l-2 border-[#619CD1]/60 pl-2 text-sm text-gray-300">
-            {HANGUL.test(dialogue) ? formatDialogue(dialogue) : <ReadingText text={dialogue} />}
+            {isKorean(dialogue) ? formatDialogue(dialogue) : <ReadingText text={dialogue} />}
           </p>
         )}
         {!dialogue?.trim() && narration?.trim() && (
           <p className="text-xs text-gray-400">
-            {HANGUL.test(narration) ? narration : <ReadingText text={narration} />}
+            {isKorean(narration) ? humanizeIdTokens(narration) : <ReadingText text={narration} />}
           </p>
         )}
 
@@ -321,7 +324,7 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
                   </span>
                   <span className="truncate">
                     {scene.sceneTitle ? (
-                      HANGUL.test(scene.sceneTitle) ? shortDisplayName(scene.sceneTitle) : <ReadingText text={shortDisplayName(scene.sceneTitle)} />
+                      isKorean(scene.sceneTitle) ? shortDisplayName(scene.sceneTitle) : <ReadingText text={shortDisplayName(scene.sceneTitle)} />
                     ) : `${tr("story_adaptation_scene")} ${sceneIdx + 1}`}
                   </span>
                 </h3>

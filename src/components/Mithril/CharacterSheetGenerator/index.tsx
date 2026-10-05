@@ -49,6 +49,9 @@ import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { createEmptyStyleSlots } from "./StyleSlots";
 import { CharacterCardList, type GenerateMasterSheetOptions } from "./CharacterCardList";
+import { CharacterGridView } from "./CharacterGridView";
+import { SheetViewToggle, useSheetView } from "../shared/SheetViews";
+import { SheetOverviewSections } from "../shared/SheetOverviewSections";
 import { buildMasterSheetDetails, buildProfilePrompt } from "./prompts";
 import {
   getCustomMannequinTemplates,
@@ -198,6 +201,8 @@ export default function CharacterSheetGenerator() {
   const [characters, setCharacters] = useState<Character[]>([]);
   const [error, setError] = useState<string>("");
   const [isSaved, setIsSaved] = useState<boolean>(false);
+  // List = the editable cards with prompts; grid = image and name only, a card opens image + prompt.
+  const [characterView, changeCharacterView] = useSheetView();
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(true);
 
@@ -1853,6 +1858,7 @@ export default function CharacterSheetGenerator() {
             </div>
 
             <div className="flex gap-2 flex-wrap">
+              <SheetViewToggle view={characterView} onChange={changeCharacterView} />
               <button
                 onClick={handleSave}
                 disabled={isSaved || isSaving}
@@ -1892,6 +1898,9 @@ export default function CharacterSheetGenerator() {
           </div>
 
           {/* Card list — characters and their modes as sibling cards */}
+          {characterView === "grid" ? (
+            <CharacterGridView characters={characters} />
+          ) : (
           <CharacterCardList
             characters={characters}
             genre={genre}
@@ -1922,9 +1931,12 @@ export default function CharacterSheetGenerator() {
             onAddMode={handleAddMode}
             onDetectModes={handleDetectModes}
           />
+          )}
         </div>
       )}
 
+      {/* One scroll covers the whole design set: items and background sheets follow the characters. */}
+      <SheetOverviewSections />
     </div>
   );
 }

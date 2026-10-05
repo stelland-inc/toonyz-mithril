@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { SheetGrid, SheetViewToggle, useSheetView } from "../shared/SheetViews";
 import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -546,6 +547,7 @@ export default function BgSheetGenerator() {
   const [backgrounds, setBackgrounds] = useState<Background[]>([]);
   const [error, setError] = useState<string>("");
   const [isSaved, setIsSaved] = useState<boolean>(false);
+  const [bgView, changeBgView] = useSheetView();
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(true);
 
@@ -3411,13 +3413,7 @@ export default function BgSheetGenerator() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="text-center">
-        <h2 className="text-2xl font-bold mb-2">{t("bgsheet_title")}</h2>
-        <p className="text-gray-500 dark:text-gray-400 text-sm">
-          {t("bgsheet_subtitle")}
-        </p>
-      </div>
+      {/* The page title is the "배경 시트 (N)" header of the results below, matching the character page. */}
 
       {/* Loading State */}
       {isLoadingData && (
@@ -3642,13 +3638,14 @@ export default function BgSheetGenerator() {
             <div className="flex items-center gap-3">
               <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
                 <span className="w-1 h-5 bg-[#619CD1] rounded-full"></span>
-                {t("bgsheet_backgrounds")} ({displayedBackgrounds.length})
+                {t("sheetgrid_backgrounds")} ({displayedBackgrounds.length})
               </h3>
               <span className="text-xs text-gray-500 dark:text-gray-400 bg-gray-200 dark:bg-gray-600 px-2 py-1 rounded">
                 {totalActiveFrames} {t("bgsheet_active_frames")}
               </span>
             </div>
             <div className="flex gap-2 flex-wrap">
+              <SheetViewToggle view={bgView} onChange={changeBgView} />
               <Button
                 onClick={handleSave}
                 disabled={isSaved || isSaving}
@@ -3750,6 +3747,18 @@ export default function BgSheetGenerator() {
           </div>
 
           {/* Background Cards */}
+          {bgView === "grid" ? (
+            <SheetGrid
+              items={[...displayedBackgrounds]
+                .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+                .map((bg) => ({
+                  key: bg.id,
+                  name: bg.name,
+                  imageSrc: bg.referenceImageUrl || (bg.referenceImageBase64 ? `data:image/jpeg;base64,${bg.referenceImageBase64}` : null),
+                  prompt: bg.description || "",
+                }))}
+            />
+          ) : (
           <div className="space-y-6 max-h-[100vh] overflow-y-auto pr-1 scrollbar-hide">
             {[...displayedBackgrounds].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map((bg, bgSortedIndex) => (
               <Card
@@ -3946,6 +3955,7 @@ export default function BgSheetGenerator() {
               </Card>
             ))}
           </div>
+          )}
           </div>
         </div>
       )}

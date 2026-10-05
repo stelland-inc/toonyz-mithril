@@ -2493,7 +2493,7 @@ export const TRANSLATIONS = {
   sbv_clip: { ko: "클립", en: "Clip" },
   sbv_loading: { ko: "불러오는 중…", en: "Loading…" },
   sbv_empty: { ko: "아직 만들어진 스토리보드가 없습니다.", en: "No storyboard has been generated yet." },
-  sbv_open_button: { ko: "스토리보드 보기", en: "View storyboard" },
+  sbv_open_button: { ko: "전체 내용 보기", en: "View full content" },
   sbv_open_hint: { ko: "클립마다 이미지·영상 프롬프트와 배경을 분류해서 봅니다", en: "Browse each clip's image and video prompts and background, sorted by type" },
   sbv_view_storyboard: { ko: "스토리보드", en: "Storyboard" },
   sbv_view_script: { ko: "스크립트", en: "Script" },
@@ -2572,6 +2572,19 @@ export const TRANSLATIONS = {
   newproj_instructions: { ko: "추가 지시", en: "Instructions" },
   newproj_optional: { ko: "(선택)", en: "(optional)" },
   newproj_instructions_placeholder: { ko: "각색에 대한 추가 지시가 있으면 적어 주세요...", en: "Any extra direction for adaptation..." },
+  charsheet_view_list: { ko: "목록", en: "List" },
+  charsheet_view_grid: { ko: "그리드", en: "Grid" },
+  charsheet_grid_no_image: { ko: "이미지 없음", en: "No image" },
+  charsheet_grid_prompt: { ko: "캐릭터 프롬프트", en: "Character prompt" },
+  charsheet_grid_no_prompt: { ko: "아직 프롬프트가 없습니다.", en: "No prompt yet." },
+  charsheet_grid_role: { ko: "역할", en: "Role" },
+  charsheet_grid_age: { ko: "나이", en: "Age" },
+  charsheet_grid_gender: { ko: "성별", en: "Gender" },
+  charsheet_grid_appearance: { ko: "외형", en: "Appearance" },
+  sheetgrid_empty: { ko: "아직 만들어진 항목이 없습니다.", en: "Nothing here yet." },
+  sheetgrid_prompt: { ko: "프롬프트", en: "Prompt" },
+  sheetgrid_items: { ko: "아이템", en: "Items" },
+  sheetgrid_backgrounds: { ko: "배경 시트", en: "Background sheets" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

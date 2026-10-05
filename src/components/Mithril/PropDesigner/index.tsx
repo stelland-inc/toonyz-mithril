@@ -15,6 +15,8 @@ import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Input } from "@/components/shadcnUI/Input";
 import PropListView from "./PropListView";
+import { shortDisplayName } from "../shared/displayName";
+import { SheetGrid, SheetSectionHeader, SheetViewToggle, useSheetView } from "../shared/SheetViews";
 import StoryboardTable from "./StoryboardTable";
 import StyleProfilePanel from "./StyleProfilePanel";
 import { usePropImageOrchestrator } from "./usePropImageOrchestrator";
@@ -406,6 +408,7 @@ export default function PropDesigner() {
   // character is ever seen — filtering the list to objects made the character
   // detect pass silently produce nothing on screen.
   const visibleProps = allProps;
+  const [itemsView, changeItemsView] = useSheetView();
 
   // The sheet renders as one flat list in the page body (#732), but every mutation
   // handler is still keyed by session. Resolve a prop back to its owning session so
@@ -2504,14 +2507,21 @@ export default function PropDesigner() {
 
   return (
     <div className="w-full max-w-6xl mx-auto space-y-6">
-      {/* Header — matches BgSheetGenerator's centered, plain-text header */}
-      <div className="text-center">
-        <h2 className="text-2xl font-bold mb-2">
-          {t(isIpToVideo ? "propdesigner_ip_page_title" : "propdesigner_page_title")}
-        </h2>
-        <p className="text-gray-500 dark:text-gray-400 text-sm">
-          {t(isIpToVideo ? "propdesigner_ip_page_subtitle" : "propdesigner_page_subtitle")}
-        </p>
+      {/* Header — same blue-bar "이름 (N)" header as the character page, with the list / grid switch */}
+      <div>
+        {isIpToVideo ? (
+          <>
+            <h2 className="text-2xl font-bold mb-2 text-center">{t("propdesigner_ip_page_title")}</h2>
+            <p className="text-gray-500 dark:text-gray-400 text-sm text-center">{t("propdesigner_ip_page_subtitle")}</p>
+          </>
+        ) : (
+          <SheetSectionHeader
+            title={t("sheetgrid_items")}
+            count={visibleProps.filter((p) => p.category === "object").length}
+          >
+            <SheetViewToggle view={itemsView} onChange={changeItemsView} />
+          </SheetSectionHeader>
+        )}
 
         {/* CSV import and session tools (hidden) */}
         <div className="hidden items-center gap-4">
@@ -3036,6 +3046,18 @@ export default function PropDesigner() {
                 createDraftPlaceholder={t("propdesigner_ip_create_item_placeholder")}
               />
             </div>
+          ) : itemsView === "grid" ? (
+            <SheetGrid
+              items={visibleProps
+                .filter((p) => p.category === "object")
+                .map((p) => ({
+                  key: p.id,
+                  name: shortDisplayName(p.name),
+                  imageSrc: p.designSheetImageUrl || (p.designSheetImageBase64 ? `data:image/png;base64,${p.designSheetImageBase64}` : null),
+                  prompt: p.designSheetPrompt || "",
+                  details: p.description ? [["", p.description] as [string, string]] : [],
+                }))}
+            />
           ) : (
             <PropListView
               props={visibleProps}
