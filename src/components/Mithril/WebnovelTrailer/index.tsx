@@ -1,12 +1,13 @@
 "use client";
 
+import { PageLoading } from "../shared/PageLoading";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import Image from "next/image";
 import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
-import { Save, Trash2, Download, Upload, FileDown, Plus, ChevronDown, ChevronLeft, ChevronRight, Eye, Play, Combine, History, User as UserIcon, Package } from "lucide-react";
+import { Save, Trash2, Download, Upload, FileDown, Plus, ChevronDown, ChevronLeft, ChevronRight, Eye, Play, Combine, History, User as UserIcon, Package, ImagePlus, X } from "lucide-react";
 import { getProviderConstraints, getDefaultProviderId, getProviderOptions, isValidProviderId } from "../VideoGenerator/providers";
 import { compressBase64Image } from "../ImageToVideo/ImageToScriptWriter/utils/imageCompression";
 import { ASPECT_RATIOS, isValidAspectRatio } from "../VideoGenerator/types";
@@ -68,9 +69,10 @@ import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import { matchSheetsForPrompt } from "../shared/sheetMatching";
-import { withCharacterStageSheets } from "../shared/characterSheetAssets";
+import { withCharacterStageSheets, type SheetAsset } from "../shared/characterSheetAssets";
 import { formatDialogue, humanizeIdTokens } from "../shared/displayName";
 import { VideoPromptEditor } from "./VideoPromptEditor";
+import { parseVideoPrompt, composeVideoPrompt } from "./utils/videoPromptFields";
 import { clipTokenText, clipTokens } from "./utils/clipTokens";
 import {
   DropdownMenu,
@@ -84,12 +86,7 @@ import {
 // ============================================================
 
 function Loader({ message }: { message: string }) {
-  return (
-    <div className="flex flex-col items-center justify-center space-y-4 py-8">
-      <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
-      <p className="text-sm text-gray-400">{message}</p>
-    </div>
-  );
+  return <PageLoading message={message} />;
 }
 
 
@@ -99,6 +96,11 @@ function Loader({ message }: { message: string }) {
 
 interface TrailerClipCardProps {
   frame: WebnovelTrailerFrame;
+  /** Character and item sheets of the project: the clip's tags show the sheet of the character / item they name. */
+  sheetAssets?: SheetAsset[];
+  /** Add / remove a reference image of this clip (the "+ 참고 이미지" button of the tag row). */
+  onAddReferenceImage?: (id: string, data: string) => void;
+  onRemoveReferenceImage?: (id: string, url: string) => void;
   globalProvider: string;
   onGenerate: (id: string, variant: 'A' | 'B' | 'C' | 'D') => void;
   onRegenerate: (id: string, variant: 'A' | 'B' | 'C' | 'D') => void;
@@ -267,6 +269,9 @@ function parseBulkVariantFilename(fileName: string): { sequenceNumber: string; v
  */
 export function TrailerClipCard({
   frame,
+  sheetAssets,
+  onAddReferenceImage,
+  onRemoveReferenceImage,
   globalProvider,
   onGenerate,
   onRegenerate,
@@ -381,8 +386,42 @@ export function TrailerClipCard({
   // Characters and items of this clip, read from the ID tokens in its prompts: shown as tags above the prompt
   // and offered in the prompt editor's character field.
   const clipText = clipTokenText(frame, promptValue);
-  const detectedClipCharacters = Array.from(new Set(clipTokens(clipText, "C").map((token) => humanizeIdTokens(token)).filter(Boolean)));
-  const detectedClipItems = Array.from(new Set(clipTokens(clipText, "I").map((token) => humanizeIdTokens(token)).filter(Boolean)));
+  const clipTags = (kind: "C" | "I") => {
+    const byName = new Map<string, string | null>();
+    for (const token of clipTokens(clipText, kind)) {
+      const name = humanizeIdTokens(token);
+      if (!name) continue;
+      const sheet = sheetAssets ? matchSheetsForPrompt(token, sheetAssets)[0] : undefined;
+      if (!byName.has(name) || (!byName.get(name) && sheet)) byName.set(name, sheet?.imageUrl ?? null);
+    }
+    return Array.from(byName, ([name, imageUrl]) => ({ name, imageUrl }));
+  };
+  const clipCharacterTags = clipTags("C");
+  const clipItemTags = clipTags("I");
+  // Sheets of the project that this clip does not use yet, offered by the "+ 캐릭터" button.
+  const usedSheets = new Set((sheetAssets ?? []).flatMap((a) => (matchSheetsForPrompt(clipText, [a]).length ? [a.id] : [])));
+  const sheetLabel = (asset: SheetAsset) => humanizeIdTokens(asset.name.split(/[:：]/)[0].trim()) || asset.name;
+  const taggedNames = new Set([...clipCharacterTags, ...clipItemTags].map((tag) => tag.name));
+  const addableSheets = (sheetAssets ?? []).filter(
+    (a, i, all) => !usedSheets.has(a.id) && !taggedNames.has(sheetLabel(a)) && all.findIndex((b) => sheetLabel(b) === sheetLabel(a)) === i,
+  );
+  const detectedClipCharacters = clipCharacterTags.map((tag) => tag.name);
+  const detectedClipItems = clipItemTags.map((tag) => tag.name);
+
+  // Adding a character / item from the tag row writes its ID token into the video prompt, which is what both the
+  // tags and the reference sheets sent to the model are read from.
+  const addSheetToPrompt = (asset: SheetAsset) => {
+    const token = asset.name.split(/[:：]/)[0].trim();
+    if (!token) return;
+    // The token goes into the stored (English) prompt directly: running it through the Korean-to-English commit
+    // would transliterate the name inside the token and break the match with the character's sheet.
+    const parsed = parseVideoPrompt(promptValue);
+    const characters = [parsed.fields.characters, token].filter((part) => part && part.trim()).join(", ");
+    const next = composeVideoPrompt({ ...parsed.fields, characters }, { lead: parsed.lead, lang: parsed.lang });
+    onUpdatePrompt(frame.id, promptField, next);
+    setPromptDraft(null);
+    setIsPromptDirty(false);
+  };
 
   // Editing starts from whatever is on screen: if the clip has no manual prompt yet the
   // DirectionAnalysis text is copied into videoPrompt(A-D) so the box opens populated and
@@ -647,29 +686,95 @@ export function TrailerClipCard({
           })()}
         </div>
 
-        {/* Characters and items this clip's video uses, as tags (their sheets go to the model as references) */}
-        {(detectedClipCharacters.length > 0 || detectedClipItems.length > 0) && (
-          <div className="flex flex-wrap items-center gap-2">
-            {detectedClipCharacters.map((name) => (
-              <span
-                key={`c-${name}`}
-                className="flex items-center gap-1.5 rounded-full border border-[rgba(143,171,212,0.3)] bg-[rgba(143,171,212,0.1)] py-1 pl-1.5 pr-2.5 text-[11px] text-white/80"
-              >
+        {/* Characters and items this clip's video uses, as tags (their sheets go to the model as references),
+            plus reference images the director added, and buttons to add either. */}
+        <div className="flex flex-wrap items-center gap-2">
+          {clipCharacterTags.map(({ name, imageUrl }) => (
+            <span
+              key={`c-${name}`}
+              className="flex items-center gap-1.5 rounded-full border border-[rgba(143,171,212,0.3)] bg-[rgba(143,171,212,0.1)] py-1 pl-1.5 pr-2.5 text-[11px] text-white/80"
+            >
+              {imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={imageUrl} alt={name} className="h-7 w-10 rounded object-cover" />
+              ) : (
                 <UserIcon className="h-3.5 w-3.5 text-[#8DB9E3]" />
-                <span className="max-w-[140px] truncate">{name}</span>
-              </span>
-            ))}
-            {detectedClipItems.map((name) => (
-              <span
-                key={`i-${name}`}
-                className="flex items-center gap-1.5 rounded-full border border-amber-300/30 bg-amber-300/10 py-1 pl-1.5 pr-2.5 text-[11px] text-white/80"
-              >
+              )}
+              <span className="max-w-[140px] truncate">{name}</span>
+            </span>
+          ))}
+          {clipItemTags.map(({ name, imageUrl }) => (
+            <span
+              key={`i-${name}`}
+              className="flex items-center gap-1.5 rounded-full border border-amber-300/30 bg-amber-300/10 py-1 pl-1.5 pr-2.5 text-[11px] text-white/80"
+            >
+              {imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={imageUrl} alt={name} className="h-7 w-10 rounded object-cover" />
+              ) : (
                 <Package className="h-3.5 w-3.5 text-amber-200" />
-                <span className="max-w-[140px] truncate">{name}</span>
-              </span>
-            ))}
-          </div>
-        )}
+              )}
+              <span className="max-w-[140px] truncate">{name}</span>
+            </span>
+          ))}
+          {(frame.extraReferenceUrls ?? []).map((url) => (
+            <span key={url} className="group relative h-9 w-12 overflow-hidden rounded border border-white/15">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={url} alt={t("trailer_reference_image")} className="h-full w-full object-cover" />
+              <button
+                type="button"
+                onClick={() => onRemoveReferenceImage?.(frame.id, url)}
+                title={t("trailer_remove_image")}
+                className="absolute right-0 top-0 hidden rounded-bl bg-black/70 p-0.5 text-white hover:bg-red-600 group-hover:block"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+
+          {addableSheets.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="flex items-center gap-1 rounded-full border border-dashed border-white/25 px-2.5 py-1 text-[11px] text-white/60 transition-colors hover:border-[#619CD1] hover:text-white"
+                >
+                  <Plus className="h-3 w-3" />
+                  {t("trailer_add_character")}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="max-h-72 overflow-y-auto">
+                {addableSheets.map((asset) => (
+                  <DropdownMenuItem key={asset.id} onClick={() => addSheetToPrompt(asset)}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={asset.imageUrl} alt="" className="h-7 w-10 shrink-0 rounded object-cover" />
+                    <span className="truncate">{sheetLabel(asset)}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+
+          {onAddReferenceImage && (frame.extraReferenceUrls ?? []).length < 4 && (
+            <label className="flex cursor-pointer items-center gap-1 rounded-full border border-dashed border-white/25 px-2.5 py-1 text-[11px] text-white/60 transition-colors hover:border-[#619CD1] hover:text-white">
+              <ImagePlus className="h-3 w-3" />
+              {t("trailer_add_reference_image")}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = (evt) => onAddReferenceImage(frame.id, evt.target?.result as string);
+                  reader.readAsDataURL(file);
+                }}
+              />
+            </label>
+          )}
+        </div>
 
         {/* Section 2: Prompt — always visible and directly editable (Higgsfield-style side panel) */}
         <div className="flex flex-col flex-1 min-h-0">
@@ -969,6 +1074,16 @@ export default function WebnovelTrailer() {
     return [0];
   }, [getStoryPartIndices, storyboardPartIndices]);
   const filteredFrames = frames;
+  const clipSheetAssets = useMemo(
+    () =>
+      withCharacterStageSheets(
+        (propDesignerGenerator.result?.props ?? [])
+          .filter((p) => (p.category === 'character' || p.category === 'object') && !!p.designSheetImageRef)
+          .map((p) => ({ id: p.id, name: p.name, imageUrl: p.designSheetImageRef as string })),
+        characterSheetGenerator.result?.characters,
+      ),
+    [propDesignerGenerator.result?.props, characterSheetGenerator.result?.characters],
+  );
   const buildClipId = (frame: WebnovelTrailerFrame) => `${frame.partIndex ?? 0}_${frame.rowIndex}`;
 
   // ── CSV import state ─────────────────────────────────────
@@ -1698,6 +1813,7 @@ export default function WebnovelTrailer() {
           s3FileNameB: clip.s3FileNameB ?? null,
           s3FileNameC: clip.s3FileNameC ?? null,
           s3FileNameD: clip.s3FileNameD ?? null,
+          extraReferenceUrls: clip.extraReferenceUrls ?? undefined,
           videoHistoryA: clip.videoHistoryA ?? undefined,
           videoHistoryB: clip.videoHistoryB ?? undefined,
           videoHistoryC: clip.videoHistoryC ?? undefined,
@@ -2684,6 +2800,48 @@ export default function WebnovelTrailer() {
     }
   }, [frames, currentProjectId, toast, t]);
 
+  // Reference images the director adds to a clip. They are stored under a frame index of their own so they never
+  // overwrite a variant image, and persisted on the clip so they survive a reload.
+  const MAX_EXTRA_REFERENCES = 4;
+  const addReferenceImage = useCallback(async (id: string, data: string) => {
+    const frame = frames.find((f) => f.id === id);
+    if (!frame || !currentProjectId) return;
+    const current = frame.extraReferenceUrls ?? [];
+    if (current.length >= MAX_EXTRA_REFERENCES) return;
+    try {
+      const base64 = await compressBase64Image(data.split(',')[1], 1500, 0.8);
+      const response = await fetch('/api/mithril/s3/image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId: currentProjectId,
+          imageType: 'csv-frame',
+          csvFrameIndex: 1_000_000 + frame.rowIndex * 10 + current.length,
+          base64,
+          mimeType: 'image/jpeg',
+        }),
+      });
+      const result: { success: boolean; url?: string } = await response.json();
+      if (!result.success || !result.url) throw new Error('upload failed');
+      const next = [...current, `${result.url}?t=${Date.now()}`];
+      setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, extraReferenceUrls: next } : f)));
+      await updateWebnovelTrailerClipStatus(currentProjectId, buildClipId(frame), { extraReferenceUrls: next });
+    } catch (err) {
+      console.error('WebnovelTrailer: failed to upload reference image', err);
+      toast({ title: t("trailer_toast_upload_failed"), variant: 'destructive' });
+    }
+  }, [frames, currentProjectId, toast, t]);
+
+  const removeReferenceImage = useCallback(async (id: string, url: string) => {
+    const frame = frames.find((f) => f.id === id);
+    if (!frame) return;
+    const next = (frame.extraReferenceUrls ?? []).filter((u) => u !== url);
+    setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, extraReferenceUrls: next } : f)));
+    if (currentProjectId) {
+      await updateWebnovelTrailerClipStatus(currentProjectId, buildClipId(frame), { extraReferenceUrls: next }).catch(console.error);
+    }
+  }, [frames, currentProjectId]);
+
   const updateDuration = useCallback((id: string, duration: string) => {
     setFrames((prev) => {
       const updated = prev.map((f) => (f.id === id ? { ...f, clipLength: duration } : f));
@@ -2832,7 +2990,7 @@ export default function WebnovelTrailer() {
         const sheetUrls = matchSheetsForPrompt(clipTokenText(frame, prompt), sheetAssets).map((a) => a.imageUrl);
         const referenceImageUrls =
           effectiveProvider === 'seedance'
-            ? [...new Set([resolvedStartImageUrl, ...sheetUrls])].slice(0, 9)
+            ? [...new Set([resolvedStartImageUrl, ...sheetUrls, ...(frame.extraReferenceUrls ?? [])])].slice(0, 9)
             : undefined;
 
         const response = await submitJob({
@@ -3971,6 +4129,9 @@ export default function WebnovelTrailer() {
               <TrailerClipCard
                 key={frame.id}
                 frame={frame}
+                sheetAssets={clipSheetAssets}
+                onAddReferenceImage={addReferenceImage}
+                onRemoveReferenceImage={removeReferenceImage}
                 globalProvider={selectedProvider}
                 hookType={adaptedScenesByPart[frame.partIndex ?? 0]?.[frame.sceneIndex]?.hookType}
                 onGenerate={generateFrame}

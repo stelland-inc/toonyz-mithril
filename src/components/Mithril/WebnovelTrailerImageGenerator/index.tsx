@@ -1,5 +1,6 @@
 "use client";
 
+import { PageLoading } from "../shared/PageLoading";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { v4 as uuidv4 } from "uuid";
@@ -1690,12 +1691,7 @@ export default function ImageGenerator() {
 
   // Loading state
   if (isLoadingData) {
-    return (
-      <div className="flex flex-col items-center justify-center py-16 space-y-4">
-        <Loader2 className="w-12 h-12 animate-spin text-cyan-500" />
-        <p className="text-sm text-slate-400">{t("mithril_loading")}</p>
-      </div>
-    );
+    return <PageLoading message={t("mithril_loading")} />;
   }
 
   // Error state
@@ -2143,7 +2139,7 @@ export default function ImageGenerator() {
       </StageSidebarPortal>
 
       {/* Storyboard — now the sole column since settings moved to the pipeline sidebar */}
-      <div className="flex-1 min-w-0 bg-[#0B0B0D] rounded-2xl border border-white/10 h-[calc(100vh-6rem)] flex flex-col">
+      <div className="flex-1 min-w-0 bg-[#0B0B0D] rounded-2xl border border-white/10 h-[calc(100vh-18rem)] min-h-[480px] flex flex-col">
         {/* Sticky Header */}
         <div className="flex-shrink-0 bg-[#0B0B0D]/95 backdrop-blur-md border-b border-white/10 px-5 py-3.5">
           <MissingSheetsNotice
@@ -2404,7 +2400,7 @@ export default function ImageGenerator() {
             </div>
           </div>
         ) : (
-        <div className="p-6 space-y-6 overflow-y-auto flex-1 no-scrollbar">
+        <div className="p-6 space-y-6 overflow-y-auto flex-1 thin-scrollbar">
           {groupedByScene.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20">
               <ImageIcon className="w-14 h-14 text-slate-700" strokeWidth={1.25} />

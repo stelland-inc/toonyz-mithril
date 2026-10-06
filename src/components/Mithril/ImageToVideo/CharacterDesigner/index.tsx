@@ -1,5 +1,6 @@
 "use client";
 
+import { PageLoading } from "../../shared/PageLoading";
 import { Check, AlertTriangle, ArrowLeft, RefreshCw } from 'lucide-react';
 import { useMithril } from '../../MithrilContext';
 import { useToast } from '@/hooks/use-toast';
@@ -54,12 +55,7 @@ export default function CharacterDesigner() {
   };
 
   if (isLoadingPages) {
-    return (
-      <div className="flex items-center justify-center h-64 text-gray-400">
-        <SpinnerIcon className="w-6 h-6 mr-2" />
-        Loading panels…
-      </div>
-    );
+    return <PageLoading message="Loading panels…" />;
   }
 
   if (!hasCompletedPanels) {

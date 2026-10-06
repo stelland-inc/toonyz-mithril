@@ -13,6 +13,7 @@
  * Enable by setting NEXT_PUBLIC_USE_IMAGE_ORCHESTRATOR=true
  */
 
+import { PageLoading } from "../shared/PageLoading";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { Loader2, Image as ImageIcon, ChevronDown, ChevronLeft, ChevronRight, Trash2, Sparkles } from "lucide-react";
@@ -2542,12 +2543,7 @@ const { t } = useLanguage();
 
   // Loading state
   if (isLoadingData) {
-    return (
-      <div className="flex flex-col items-center justify-center py-16 space-y-4">
-        <Loader2 className="w-12 h-12 animate-spin text-cyan-500" />
-        <p className="text-sm text-slate-400">{t("mithril_loading")}</p>
-      </div>
-    );
+    return <PageLoading message={t("mithril_loading")} />;
   }
 
   // Error state
@@ -3225,7 +3221,7 @@ const { t } = useLanguage();
 
 
         {/* Right Side - Storyboard */}
-        <div className="bg-slate-900/40 rounded-2xl border border-slate-700/50 shadow-inner h-[calc(100vh-6rem)] flex flex-col">
+        <div className="bg-slate-900/40 rounded-2xl border border-slate-700/50 shadow-inner h-[calc(100vh-18rem)] min-h-[480px] flex flex-col">
         {/* Sticky Header */}
         <div className="flex-shrink-0 bg-slate-900/95 backdrop-blur-md border-b border-slate-700/50 p-4">
           {/* Part selector - visible when at least one storyboard part exists */}

@@ -29,6 +29,16 @@ export function mentionedCharacters(text: string, characters: PropDocument[]): P
   );
 }
 
+/** "@이미지2" / "@image2": names the 2nd reference image of a clip so the prompt can talk about it. */
+// eslint-disable-next-line mithril/no-raw-hangul -- the Korean spelling of the tag, matched as well as the English one.
+export const IMAGE_TAG_PREFIX = "@(?:\\uC774\\uBBF8\\uC9C0|image)\\s?";
+/** Same tag without a capture group, for splitting text around it. */
+export const IMAGE_TAG_SOURCE = `${IMAGE_TAG_PREFIX}\\d+`;
+
+export function referenceImageTag(position: number, label: string): string {
+  return `@${label}${position}`;
+}
+
 export interface ClipSubmission {
   /** Prompt with the descriptions of image-less characters folded in. */
   prompt: string;
@@ -61,7 +71,12 @@ export function buildClipSubmission(clip: IpVideoClipDocument, characters: PropD
   const referenceImageUrls = urls.slice(0, MAX_REFERENCE_IMAGES);
 
   const textOnly = used.filter((c) => !characterImage(c) && c.description);
-  const text = clip.prompt.trim();
+  // "@이미지2" means the 2nd uploaded image; the model sees the whole list (sheets first), so name that slot.
+  const text = clip.prompt.trim().replace(new RegExp(`${IMAGE_TAG_PREFIX}(\\d+)`, "gi"), (whole, n: string) => {
+    const url = clip.referenceImageUrls[Number(n) - 1];
+    const slot = url ? referenceImageUrls.indexOf(url) : -1;
+    return slot >= 0 ? `[Image ${slot + 1}]` : whole;
+  });
   const prompt = textOnly.length ? `${text} (${textOnly.map((c) => `${c.name}: ${c.description}`).join(". ")})` : text;
 
   return { prompt, imageUrl: referenceImageUrls[0], referenceImageUrls, characters: used };

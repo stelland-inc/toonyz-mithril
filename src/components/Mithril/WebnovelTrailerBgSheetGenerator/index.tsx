@@ -1,5 +1,7 @@
 "use client";
 
+import { PageLoading } from "../shared/PageLoading";
+import { focusCard } from "../shared/SheetViews";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
@@ -2911,14 +2913,7 @@ export default function BgSheetGenerator() {
       </div>
 
       {/* Loading State */}
-      {isLoadingData && (
-        <div className="flex flex-col items-center justify-center space-y-4 py-12">
-          <div className="animate-spin rounded-full h-10 w-10 border-t-4 border-b-4 border-[#619CD1]"></div>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            {t("bgsheet_loading")}
-          </p>
-        </div>
-      )}
+      {isLoadingData && <PageLoading message={t("bgsheet_loading")} />}
 
       {/* Global Configuration */}
       {!isLoadingData && (
@@ -3115,11 +3110,8 @@ export default function BgSheetGenerator() {
                 ? `data:image/jpeg;base64,${bg.referenceImageBase64}`
                 : bg.referenceImageUrl || undefined,
             }))}
-            onGoToBackground={(id) =>
-              document
-                .getElementById(`bgsheet-card-${id}`)
-                ?.scrollIntoView({ behavior: "smooth", block: "center" })
-            }
+            onGoToBackground={(id) => focusCard(`bgsheet-card-${id}`)}
+            onRenameBackground={(id, name) => updateBackground(id, "name", name)}
             onGenerateSelected={(ids) => handleGenerateAll(ids)}
             onAddBackground={handleAddBackground}
             onRemoveBackground={handleRemoveBackground}

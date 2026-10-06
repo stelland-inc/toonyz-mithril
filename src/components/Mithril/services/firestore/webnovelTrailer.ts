@@ -99,6 +99,7 @@ export interface WebnovelTrailerClipDocument {
   s3FileNameB?: string | null;
   s3FileNameC?: string | null;
   s3FileNameD?: string | null;
+  extraReferenceUrls?: string[];
   // Previous videos a regeneration replaced, most recent last.
   videoHistoryA?: VideoHistoryEntry[];
   videoHistoryB?: VideoHistoryEntry[];
@@ -233,6 +234,7 @@ export interface UpdateWebnovelTrailerClipInput {
   s3FileNameB?: string | null;
   s3FileNameC?: string | null;
   s3FileNameD?: string | null;
+  extraReferenceUrls?: string[];
   videoHistoryA?: VideoHistoryEntry[];
   videoHistoryB?: VideoHistoryEntry[];
   videoHistoryC?: VideoHistoryEntry[];

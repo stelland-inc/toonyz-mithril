@@ -9,8 +9,6 @@ export default function FrameCard({
   frame,
   onPromptChange,
   onRemixPromptChange,
-  onBgChange,
-  onRefChange,
   onGenerate,
   onRemix,
   onEdit,
@@ -81,6 +79,13 @@ export default function FrameCard({
                 <Download className="w-3.5 h-3.5" />
               </button>
             )}
+            <button
+              onClick={() => onEdit(frame.id)}
+              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-md transition-colors"
+              title={t("imagegen_edit")}
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
             <button
               onClick={() => onGenerate(frame.id)}
               disabled={isBatchRunning || frame.isLoading}
@@ -217,33 +222,6 @@ export default function FrameCard({
             )}
           </div>
         )}
-
-        {/* Bottom Controls Row */}
-        <div className="flex items-center gap-1.5 pt-0.5">
-          <input
-            type="text"
-            value={frame.backgroundId}
-            onChange={(e) => onBgChange(frame.id, e.target.value)}
-            className="flex-1 min-w-0 text-[11px] bg-slate-950/60 px-2 py-1.5 rounded-md border border-slate-800 text-slate-300 focus:border-[#619CD1] outline-none"
-            placeholder={t("imagegen_bg_id_placeholder")}
-            title={t("imagegen_bg_id_tooltip")}
-          />
-          <input
-            type="text"
-            value={frame.refFrame}
-            onChange={(e) => onRefChange(frame.id, e.target.value)}
-            className="w-14 shrink-0 text-[11px] bg-slate-950/60 px-2 py-1.5 rounded-md border border-slate-800 text-slate-300 focus:border-[#619CD1] outline-none"
-            placeholder={t("imagegen_ref")}
-            title={t("imagegen_ref_tooltip")}
-          />
-          <button
-            onClick={() => onEdit(frame.id)}
-            className="shrink-0 p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-md transition-colors"
-            title={t("imagegen_edit")}
-          >
-            <Pencil className="w-3.5 h-3.5" />
-          </button>
-        </div>
       </div>
       </div>
 

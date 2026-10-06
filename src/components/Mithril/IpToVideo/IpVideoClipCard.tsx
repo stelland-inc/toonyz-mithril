@@ -15,7 +15,9 @@ import {
   MULTI_REFERENCE_PROVIDERS,
   buildClipSubmission,
   characterImage,
+  IMAGE_TAG_SOURCE,
   escapeRegExp,
+  referenceImageTag,
   visibleEntry,
   type IpProviderId,
 } from "./ipVideoUtils";
@@ -76,17 +78,31 @@ export default function IpVideoClipCard({
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionStart, setMentionStart] = useState<number | null>(null);
+  const imageLabel = tr("ipv_image_tag");
+  // Everything the prompt can @-mention: the project's characters and this clip's reference images.
+  type MentionItem = { key: string; label: string; image?: string };
+  const mentionItems = useMemo<MentionItem[]>(
+    () => [
+      ...characters.map((c) => ({ key: c.id, label: c.name, image: characterImage(c) })),
+      ...clip.referenceImageUrls.map((url, i) => ({ key: `img-${i}`, label: `${imageLabel}${i + 1}`, image: url })),
+    ],
+    [characters, clip.referenceImageUrls, imageLabel]
+  );
   const mentionMatches = useMemo(() => {
     if (mentionQuery === null) return [];
     const q = mentionQuery.toLowerCase();
-    return characters.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 6);
-  }, [mentionQuery, characters]);
+    return mentionItems.filter((m) => m.label.toLowerCase().includes(q)).slice(0, 8);
+  }, [mentionQuery, mentionItems]);
 
   const highlightPattern = useMemo(() => {
     const names = characters.map((c) => c.name).filter(Boolean);
-    if (names.length === 0) return null;
-    return new RegExp(`(@(?:${names.map(escapeRegExp).join("|")})${MENTION_STOP_LOOKAHEAD})`, "gi");
-  }, [characters]);
+    const parts = [
+      ...(names.length ? [`@(?:${names.map(escapeRegExp).join("|")})${MENTION_STOP_LOOKAHEAD}`] : []),
+      ...(clip.referenceImageUrls.length ? [IMAGE_TAG_SOURCE] : []),
+    ];
+    if (parts.length === 0) return null;
+    return new RegExp(`(${parts.join("|")})`, "gi");
+  }, [characters, clip.referenceImageUrls.length]);
   const segments = useMemo(
     () => (highlightPattern ? clip.prompt.split(highlightPattern) : [clip.prompt]),
     [clip.prompt, highlightPattern]
@@ -102,17 +118,33 @@ export default function IpVideoClipCard({
     setMentionStart(match ? cursor - match[0].length : null);
   }
 
-  function insertMention(character: PropDocument) {
+  function insertMention(label: string) {
     if (mentionStart === null) return;
     const cursor = textareaRef.current?.selectionStart ?? clip.prompt.length;
     const before = clip.prompt.slice(0, mentionStart);
-    onChange({ prompt: `${before}@${character.name} ${clip.prompt.slice(cursor)}` });
+    onChange({ prompt: `${before}@${label} ${clip.prompt.slice(cursor)}` });
     setMentionQuery(null);
     setMentionStart(null);
     requestAnimationFrame(() => {
-      const pos = before.length + character.name.length + 2;
+      const pos = before.length + label.length + 2;
       textareaRef.current?.setSelectionRange(pos, pos);
       textareaRef.current?.focus();
+    });
+  }
+
+  // Clicking a reference image's thumbnail writes its tag into the prompt at the cursor.
+  function insertImageTag(position: number) {
+    const tag = referenceImageTag(position, imageLabel);
+    const el = textareaRef.current;
+    const start = el?.selectionStart ?? clip.prompt.length;
+    const end = el?.selectionEnd ?? start;
+    const before = clip.prompt.slice(0, start);
+    const spacer = before && !/\s$/.test(before) ? " " : "";
+    onChange({ prompt: `${before}${spacer}${tag} ${clip.prompt.slice(end)}` });
+    requestAnimationFrame(() => {
+      const pos = before.length + spacer.length + tag.length + 1;
+      el?.focus();
+      el?.setSelectionRange(pos, pos);
     });
   }
 
@@ -127,6 +159,18 @@ export default function IpVideoClipCard({
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [pickerOpen]);
+
+  // The length shows as a compact "길이 5s" box; clicking it opens the slider.
+  const [lengthOpen, setLengthOpen] = useState(false);
+  const lengthBoxRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!lengthOpen) return;
+    const close = (e: MouseEvent) => {
+      if (!lengthBoxRef.current?.contains(e.target as Node)) setLengthOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [lengthOpen]);
 
   const toggleCharacter = (id: string) =>
     onChange({
@@ -360,23 +404,28 @@ export default function IpVideoClipCard({
           />
           {mentionMatches.length > 0 && (
             <div className="absolute left-0 right-0 top-full z-20 mt-1 overflow-hidden rounded-lg border border-white/[0.14] bg-[#161616] shadow-lg">
-              {mentionMatches.map((c) => (
+              {mentionMatches.map((m) => (
                 <button
-                  key={c.id}
+                  key={m.key}
                   type="button"
                   onMouseDown={(e) => {
                     e.preventDefault();
-                    insertMention(c);
+                    insertMention(m.label);
                   }}
-                  className="flex min-h-[40px] w-full items-center gap-1.5 px-3 py-2 text-left text-[13px] text-white/80 hover:bg-white/10"
+                  className="flex min-h-[40px] w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-white/80 hover:bg-white/10"
                 >
-                  <AtSign size={12} className="text-[#8FABD4]" />
-                  {c.name}
+                  {m.image ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={m.image} alt="" className="h-6 w-6 shrink-0 rounded object-cover" />
+                  ) : (
+                    <AtSign size={12} className="text-[#8FABD4]" />
+                  )}
+                  {m.label}
                 </button>
               ))}
             </div>
           )}
-          {characters.length > 0 && mentionMatches.length === 0 && (
+          {mentionItems.length > 0 && mentionMatches.length === 0 && (
             <p className="mt-1.5 text-[11px] text-white/30">{tr("mithril_ip_mention_hint")}</p>
           )}
         </div>
@@ -390,17 +439,27 @@ export default function IpVideoClipCard({
                 <img src={characterImage(c)} alt={c.name} className="h-full w-full object-cover" />
               </span>
             ))}
-            {clip.referenceImageUrls.map((url) => (
+            {clip.referenceImageUrls.map((url, i) => (
               <span key={url} className="group relative h-11 w-11 overflow-hidden rounded-md border border-white/[0.14] bg-black/40">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={url} alt="" className="h-full w-full object-cover" />
+                <button
+                  type="button"
+                  onClick={() => insertImageTag(i + 1)}
+                  title={`@${imageLabel}${i + 1}`}
+                  className="h-full w-full"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={url} alt="" className="h-full w-full object-cover" />
+                </button>
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/70 text-center text-[9px] leading-tight text-[#8FABD4]">
+                  @{imageLabel}{i + 1}
+                </span>
                 <button
                   type="button"
                   onClick={() => onChange({ referenceImageUrls: clip.referenceImageUrls.filter((u) => u !== url) })}
                   aria-label="remove reference"
-                  className="absolute inset-0 hidden items-center justify-center bg-black/60 text-white group-hover:flex"
+                  className="absolute right-0 top-0 hidden rounded-bl bg-black/70 p-0.5 text-white hover:bg-red-600 group-hover:block"
                 >
-                  <X size={14} />
+                  <X size={10} />
                 </button>
               </span>
             ))}
@@ -456,21 +515,36 @@ export default function IpVideoClipCard({
             const found = lengths.indexOf(clip.duration ?? -1);
             const index = found >= 0 ? found : 0;
             return (
-              <label className="flex items-center gap-2 rounded-lg border border-white/[0.14] bg-[#161616] px-3 py-1.5 text-[13px] text-white/80">
-                <span className="text-white/50">{tr("ipv_length")}</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={lengths.length - 1}
-                  step={1}
-                  value={index}
-                  disabled={busy || lengths.length < 2}
-                  onChange={(e) => onChange({ duration: lengths[Number(e.target.value)] })}
+              <div ref={lengthBoxRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setLengthOpen((v) => !v)}
+                  disabled={busy}
+                  aria-expanded={lengthOpen}
                   aria-label={tr("ipv_length")}
-                  className="h-1.5 w-28 cursor-pointer accent-[#619CD1] disabled:opacity-40"
-                />
-                <span className="w-9 text-right tabular-nums text-white">{lengths[index]}s</span>
-              </label>
+                  className="flex items-center gap-2 rounded-lg border border-white/[0.14] bg-[#161616] px-3 py-1.5 text-[13px] text-white/80 transition-colors hover:border-[#619CD1]/60 disabled:opacity-40"
+                >
+                  <span className="text-white/50">{tr("ipv_length")}</span>
+                  <span className="tabular-nums text-white">{lengths[index]}s</span>
+                  <ChevronDown className={`h-3.5 w-3.5 text-white/50 transition-transform ${lengthOpen ? "rotate-180" : ""}`} />
+                </button>
+                {lengthOpen && (
+                  <div className="absolute left-0 top-full z-20 mt-1 flex items-center gap-2 rounded-lg border border-white/[0.14] bg-[#161616] px-3 py-2 shadow-xl">
+                    <input
+                      type="range"
+                      min={0}
+                      max={lengths.length - 1}
+                      step={1}
+                      value={index}
+                      disabled={busy || lengths.length < 2}
+                      onChange={(e) => onChange({ duration: lengths[Number(e.target.value)] })}
+                      aria-label={tr("ipv_length")}
+                      className="h-1.5 w-32 cursor-pointer accent-[#619CD1] disabled:opacity-40"
+                    />
+                    <span className="w-9 text-right text-[13px] tabular-nums text-white">{lengths[index]}s</span>
+                  </div>
+                )}
+              </div>
             );
           })()}
           <select

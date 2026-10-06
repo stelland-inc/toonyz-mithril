@@ -1,5 +1,6 @@
 "use client";
 
+import { PageLoading } from "../../shared/PageLoading";
 import React, { useRef, useCallback, useState, useEffect } from 'react';
 import {
   ArrowLeft,
@@ -131,12 +132,7 @@ export default function StoryboardEditor() {
 
   // Show loading indicator while data is being loaded
   if (isLoadingData) {
-    return (
-      <div className="flex flex-col items-center justify-center space-y-4 py-16">
-        <Loader2 className="w-12 h-12 text-[#619CD1] animate-spin" />
-        <p className="text-sm text-gray-500 dark:text-gray-400">Loading storyboard data...</p>
-      </div>
-    );
+    return <PageLoading message="Loading..." />;
   }
 
   return (

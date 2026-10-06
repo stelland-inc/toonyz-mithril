@@ -408,7 +408,7 @@ export default function PropDesigner() {
   // character is ever seen — filtering the list to objects made the character
   // detect pass silently produce nothing on screen.
   const visibleProps = allProps;
-  const [itemsView, changeItemsView] = useSheetView();
+  const [itemsView, changeItemsView] = useSheetView("prop-card-");
   // 전체 생성 lives in the page header; the list renders it into this slot.
   const [batchSlot, setBatchSlot] = useState<HTMLDivElement | null>(null);
 
@@ -2550,25 +2550,6 @@ export default function PropDesigner() {
           >
             <SheetViewToggle view={itemsView} onChange={changeItemsView} />
             <div ref={setBatchSlot} className="contents" />
-            <button
-              type="button"
-              onClick={() => void handleSaveItems()}
-              disabled={itemsSaveState === "saving"}
-              className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
-                itemsSaveState === "saved"
-                  ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
-                  : "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
-              } disabled:cursor-wait disabled:opacity-70`}
-            >
-              {itemsSaveState === "saving" ? (
-                <div className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-              ) : (
-                <SaveIcon className="h-4 w-4" />
-              )}
-              <span>
-                {itemsSaveState === "saving" ? t("propdesigner_saving") : itemsSaveState === "saved" ? t("propdesigner_saved") : t("propdesigner_save")}
-              </span>
-            </button>
             <button
               type="button"
               onClick={handleExportSession}

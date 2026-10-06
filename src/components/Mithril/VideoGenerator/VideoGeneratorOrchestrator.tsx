@@ -13,6 +13,7 @@
  * Enable by setting NEXT_PUBLIC_USE_VIDEO_ORCHESTRATOR=true
  */
 
+import { PageLoading } from "../shared/PageLoading";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
@@ -48,12 +49,7 @@ interface LoaderProps {
   message: string;
 }
 
-const Loader: React.FC<LoaderProps> = ({ message }) => (
-  <div className="flex flex-col items-center justify-center space-y-4 py-8">
-    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
-    <p className="text-sm text-gray-500 dark:text-gray-400">{message}</p>
-  </div>
-);
+const Loader: React.FC<LoaderProps> = ({ message }) => <PageLoading message={message} />;
 
 export default function VideoGeneratorOrchestrator() {
   const {

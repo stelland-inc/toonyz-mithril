@@ -8,10 +8,21 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/s
 export type SheetView = "list" | "grid";
 
 const STORAGE_KEY = "mithril.sheetView";
+const FOCUS_CARD_EVENT = "mithril-focus-card";
 
 /** List / grid choice shared by the character, item and background pages; remembered per browser. */
-export function useSheetView(): [SheetView, (next: SheetView) => void] {
+export function useSheetView(cardIdPrefix?: string): [SheetView, (next: SheetView) => void] {
   const [view, setView] = useState<SheetView>("list");
+  // A card asked for from elsewhere (the sidebar) only exists in the list view: switch this page to it first.
+  useEffect(() => {
+    if (!cardIdPrefix) return;
+    const onFocusCard = (event: Event) => {
+      const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+      if (id && id.startsWith(cardIdPrefix)) setView("list");
+    };
+    window.addEventListener(FOCUS_CARD_EVENT, onFocusCard);
+    return () => window.removeEventListener(FOCUS_CARD_EVENT, onFocusCard);
+  }, [cardIdPrefix]);
   useEffect(() => {
     try {
       if (window.localStorage.getItem(STORAGE_KEY) === "grid") setView("grid");
@@ -189,8 +200,14 @@ export function focusOwnCard(elementId: string) {
   window.setTimeout(() => {
     const el = visibleById(elementId);
     if (!el) return;
-    el.scrollIntoView({ block: "start" });
+    el.scrollIntoView({ block: "center" });
     el.classList.add("ring-2", "ring-[#619CD1]");
     window.setTimeout(() => el.classList.remove("ring-2", "ring-[#619CD1]"), 1800);
   }, 150);
+}
+
+/** Bring a sheet card into view from anywhere: its page switches to the list view, then the card is scrolled to. */
+export function focusCard(elementId: string) {
+  window.dispatchEvent(new CustomEvent(FOCUS_CARD_EVENT, { detail: { id: elementId } }));
+  focusOwnCard(elementId);
 }

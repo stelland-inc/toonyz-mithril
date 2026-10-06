@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback } from "react";
-import { ChevronDown, ChevronRight, ImageIcon } from "lucide-react";
+import { ChevronDown, ChevronRight, ImageIcon, Pencil } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 
 export interface BgDetectionEntry {
@@ -31,6 +31,8 @@ interface BgDetectionPanelProps {
   isGenerating: boolean;
   /** Jump to the background's card in the sheet (thumbnail click). */
   onGoToBackground?: (id: string) => void;
+  /** Rename a background from its sidebar row (the pencil beside the x). */
+  onRenameBackground?: (id: string, name: string) => void;
 }
 
 /**
@@ -46,6 +48,7 @@ export default function BgDetectionPanel({
   onRemoveBackground,
   isGenerating,
   onGoToBackground,
+  onRenameBackground,
 }: BgDetectionPanelProps) {
   const { t } = useLanguage();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -53,6 +56,8 @@ export default function BgDetectionPanel({
   const [isAddingId, setIsAddingId] = useState(false);
   const [openContextId, setOpenContextId] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(true);
+  // Checkboxes appear only after 선택 is pressed; leaving select mode clears the choice, so the run covers all again.
+  const [selectMode, setSelectMode] = useState(false);
 
   const toggleSelect = useCallback((id: string) => {
     setSelectedIds((prev) => {
@@ -134,11 +139,13 @@ export default function BgDetectionPanel({
                   name={b.name}
                   generatedCount={b.generatedCount}
                   totalCount={b.totalCount}
+                  showCheckbox={selectMode}
                   isSelected={b.hasReference && selectedIds.has(b.id)}
                   isDisabled={!b.hasReference}
                   imageUrl={b.imageUrl}
                   context={b.context}
                   onGoTo={() => onGoToBackground?.(b.id)}
+                  onRename={onRenameBackground ? (name) => onRenameBackground(b.id, name) : undefined}
                   isContextOpen={openContextId === b.id}
                   onToggleContext={() => setOpenContextId((cur) => (cur === b.id ? null : b.id))}
                   onToggleSelect={() => toggleSelect(b.id)}
@@ -150,15 +157,38 @@ export default function BgDetectionPanel({
         )}
       </div>
 
-      {/* Select all / new id: small text actions under the list, like the other asset groups' quiet controls */}
-      <div className="flex items-center justify-between">
-        <button
-          onClick={() => toggleSelectAll(eligible.map((b) => b.id))}
-          disabled={eligible.length === 0}
-          className="text-[11px] text-white/55 transition-colors hover:text-white/90 disabled:opacity-40"
-        >
-          {t("bgsheet_select_all")}
-        </button>
+      {/* 선택 turns the checkboxes on; 전체 선택 / 완료 only exist while it is on */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          {selectMode ? (
+            <>
+              <button
+                onClick={() => toggleSelectAll(eligible.map((b) => b.id))}
+                disabled={eligible.length === 0}
+                className="text-[11px] text-white/55 transition-colors hover:text-white/90 disabled:opacity-40"
+              >
+                {t("bgsheet_select_all")}
+              </button>
+              <button
+                onClick={() => {
+                  setSelectMode(false);
+                  setSelectedIds(new Set());
+                }}
+                className="text-[11px] text-[#8DB9E3] transition-colors hover:text-white"
+              >
+                {t("bgsheet_select_done")}
+              </button>
+            </>
+          ) : (
+            <button
+              onClick={() => setSelectMode(true)}
+              disabled={backgrounds.length === 0}
+              className="rounded-full border border-white/[0.14] px-3 py-1 text-[11px] font-medium text-white/70 transition-colors hover:border-white/30 hover:text-white disabled:opacity-40"
+            >
+              {t("bgsheet_select_mode")}
+            </button>
+          )}
+        </div>
         <button
           onClick={() => setIsAddingId((v) => !v)}
           className="rounded-full border border-[#619CD1]/40 bg-[#619CD1]/[0.12] px-3 py-1 text-[11px] font-black text-[#8DB9E3] transition-colors hover:bg-[#619CD1]/20"
@@ -229,6 +259,7 @@ function BgRow({
   generatedCount,
   totalCount,
   isSelected,
+  showCheckbox = false,
   isDisabled = false,
   context,
   isContextOpen,
@@ -236,12 +267,14 @@ function BgRow({
   onToggleSelect,
   onRemove,
   onGoTo,
+  onRename,
 }: {
   name: string;
   imageUrl?: string;
   generatedCount: number;
   totalCount: number;
   isSelected: boolean;
+  showCheckbox?: boolean;
   isDisabled?: boolean;
   context?: string;
   isContextOpen: boolean;
@@ -249,8 +282,17 @@ function BgRow({
   onToggleSelect: () => void;
   onRemove: () => void;
   onGoTo: () => void;
+  onRename?: (name: string) => void;
 }) {
   const { t } = useLanguage();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(name);
+  const commitName = () => {
+    const trimmed = draft.trim();
+    if (trimmed && trimmed !== name) onRename?.(trimmed);
+    else setDraft(name);
+    setEditing(false);
+  };
   // Same look as the sidebar asset cards (SidebarAssetSection): selection checkbox on the left,
   // then thumbnail + name, with the remove button on the right. The thumbnail jumps to the sheet card.
   return (
@@ -259,13 +301,15 @@ function BgRow({
         className="group flex items-center gap-3 rounded-lg bg-white/[0.04] border border-white/[0.08] hover:bg-white/[0.07] hover:border-white/[0.14] transition-colors p-2"
         title={isDisabled ? t("bgsheet_no_reference_note") : undefined}
       >
-        <input
+        {showCheckbox && (
+          <input
           type="checkbox"
           checked={isSelected}
           onChange={onToggleSelect}
           disabled={isDisabled}
           className="shrink-0 w-4 h-4 accent-[#619CD1] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
         />
+        )}
         <button
           type="button"
           onClick={onGoTo}
@@ -280,22 +324,51 @@ function BgRow({
             </svg>
           )}
         </button>
-        <button
-          type="button"
-          onClick={onToggleContext}
-          disabled={!context}
-          className="flex-1 min-w-0 text-left disabled:cursor-default"
-          title={name}
-        >
-          <p className="truncate text-xs font-medium text-white/90">
-            {name}
-            {context ? <span className="ml-1 text-[#619CD1]">{isContextOpen ? "▴" : "▾"}</span> : null}
-          </p>
-          <p className="text-[10px] font-mono text-white/45">
-            {generatedCount}/{totalCount}
-          </p>
-        </button>
+        {editing ? (
+          <input
+            autoFocus
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commitName}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") commitName();
+              if (e.key === "Escape") {
+                setDraft(name);
+                setEditing(false);
+              }
+            }}
+            className="flex-1 min-w-0 rounded border border-white/[0.12] bg-black/40 px-1.5 py-0.5 text-xs font-medium text-white/90 outline-none focus:ring-1 focus:ring-[#619CD1]"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={onToggleContext}
+            disabled={!context}
+            className="flex-1 min-w-0 text-left disabled:cursor-default"
+            title={name}
+          >
+            <p className="truncate text-xs font-medium text-white/90">
+              {name}
+              {context ? <span className="ml-1 text-[#619CD1]">{isContextOpen ? "▴" : "▾"}</span> : null}
+            </p>
+            <p className="text-[10px] font-mono text-white/45">
+              {generatedCount}/{totalCount}
+            </p>
+          </button>
+        )}
         <div className="flex shrink-0 items-center gap-1">
+          {onRename && !editing && (
+            <button
+              onClick={() => {
+                setDraft(name);
+                setEditing(true);
+              }}
+              className="text-white/55 transition-colors hover:text-white/90"
+              title={t("mithril_asset_rename")}
+            >
+              <Pencil className="h-3 w-3" />
+            </button>
+          )}
           <button
             onClick={onRemove}
             className="text-white/55 hover:text-red-400 transition-colors"

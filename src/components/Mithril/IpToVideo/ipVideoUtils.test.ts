@@ -47,6 +47,17 @@ describe('buildClipSubmission', () => {
     expect(s.prompt).toBe('@Kai watches (Kai: a cold assassin)');
     expect(s.referenceImageUrls).toEqual([]);
   });
+  it('names the slot of an @image tag in the final reference list (character sheets come first)', () => {
+    const s = buildClipSubmission(
+      clip({ characterIds: ['h'], prompt: '@설용호 stands in front of @이미지2, near @image1', referenceImageUrls: ['https://x/a.png', 'https://x/b.png'] }),
+      [hero],
+    );
+    expect(s.referenceImageUrls).toEqual(['https://x/hero.png', 'https://x/a.png', 'https://x/b.png']);
+    expect(s.prompt).toBe('@설용호 stands in front of [Image 3], near [Image 2]');
+  });
+  it('leaves a tag alone when that image does not exist', () => {
+    expect(buildClipSubmission(clip({ prompt: 'look at @image4' }), []).prompt).toBe('look at @image4');
+  });
   it('caps the reference images', () => {
     const urls = Array.from({ length: 12 }, (_, i) => `https://x/${i}.png`);
     expect(buildClipSubmission(clip({ referenceImageUrls: urls }), []).referenceImageUrls).toHaveLength(MAX_REFERENCE_IMAGES);

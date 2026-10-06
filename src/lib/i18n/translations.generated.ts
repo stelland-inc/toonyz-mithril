@@ -2622,6 +2622,14 @@ export const TRANSLATIONS = {
   mithril_quickstart_story_hint: { ko: "시작하면 스토리 각색부터 캐릭터·스토리보드까지 자동으로 이어집니다.", en: "After you start, adaptation, characters and the storyboard follow automatically." },
   propdesigner_saved: { ko: "저장됨", en: "Saved" },
   propdesigner_saved_toast: { ko: "아이템을 저장했습니다.", en: "Items saved." },
+  bgsheet_select_mode: { ko: "선택", en: "Select" },
+  bgsheet_select_done: { ko: "완료", en: "Done" },
+  bgsheet_favorite: { ko: "즐겨찾기", en: "Favorite" },
+  bgsheet_unfavorite: { ko: "즐겨찾기 해제", en: "Remove from favorites" },
+  trailer_add_character: { ko: "캐릭터 추가", en: "Add character" },
+  trailer_add_reference_image: { ko: "참고 이미지", en: "Reference image" },
+  trailer_reference_image: { ko: "참고 이미지", en: "Reference image" },
+  ipv_image_tag: { ko: "이미지", en: "Image" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

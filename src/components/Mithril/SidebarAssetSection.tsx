@@ -9,6 +9,8 @@ import type { BackgroundMetadata } from "./BgSheetGenerator/types";
 import { getBackgroundSlotNumber } from "./shared/backgroundResolution";
 import { getPipelineStages } from "./config/projectTypes";
 import { shortDisplayName } from "./shared/displayName";
+import { focusCard } from "./shared/SheetViews";
+import { CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
 
 interface AssetCardProps {
   imageUrl: string;
@@ -151,7 +153,16 @@ export default function SidebarAssetSection() {
   // element doesn't exist, so the click silently did nothing. Navigate to the
   // PropDesigner stage first (when not already there), then scroll once its
   // cards have had a chance to mount.
+  // On the character hub every sheet is on the page already (characters, items and backgrounds are stacked), so a
+  // click only has to bring the card into view: no stage change, and it works whichever tab is on top.
+  const inHub =
+    (CHARACTER_HUB_PROJECT_TYPES as readonly string[]).includes(projectType) && [3, 5, 6].includes(currentStage);
+
   const goToCharacterCard = (propId: string) => {
+    if (inHub) {
+      focusCard(`prop-card-${propId}`);
+      return;
+    }
     const propDesignerStage = getPipelineStages(projectType, uiMode).find(
       (s) => s.component === "PropDesigner"
     );
@@ -172,6 +183,10 @@ export default function SidebarAssetSection() {
   // Characters of the character-sheet stage: the sidebar lists these (image optional —
   // boxes start empty in character-setup mode) and jumps to the matching card on click.
   const goToSheetCharacter = (characterId: string) => {
+    if (inHub) {
+      focusCard(`charsheet-card-${characterId}`);
+      return;
+    }
     const sheetStage = getPipelineStages(projectType, uiMode).find(
       (s) => s.component === "CharacterSheetGenerator"
     );

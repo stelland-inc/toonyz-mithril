@@ -1,5 +1,7 @@
 "use client";
 
+import { PageLoading } from "../shared/PageLoading";
+import { focusCard } from "../shared/SheetViews";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { SheetGrid, SheetViewToggle, focusOwnCard, useSheetView } from "../shared/SheetViews";
 import { useMithril } from "../MithrilContext";
@@ -520,7 +522,6 @@ const QUICK_EDIT_CHIP_KEYS = [
   "bgsheet_chip_rain",
   "bgsheet_chip_warm_light",
   "bgsheet_chip_fog",
-  "bgsheet_chip_wider",
 ] as const;
 
 const DEFAULT_BG_STYLE_KEYWORD = "2020 Japanese Anime Style, Pastel Color";
@@ -547,7 +548,7 @@ export default function BgSheetGenerator() {
   const [backgrounds, setBackgrounds] = useState<Background[]>([]);
   const [error, setError] = useState<string>("");
   const [isSaved, setIsSaved] = useState<boolean>(false);
-  const [bgView, changeBgView] = useSheetView();
+  const [bgView, changeBgView] = useSheetView("bgsheet-card-");
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(true);
 
@@ -1110,6 +1111,12 @@ export default function BgSheetGenerator() {
     setBackgrounds((bgs) =>
       bgs.map((b) => (b.id === id ? { ...b, [field]: value } : b))
     );
+    setIsSaved(false);
+  };
+
+  // The star pins a background to the top of the list; un-starring sends it back to its name order.
+  const toggleFavorite = (id: string) => {
+    setBackgrounds((bgs) => bgs.map((b) => (b.id === id ? { ...b, isFavorite: !b.isFavorite } : b)));
     setIsSaved(false);
   };
 
@@ -3416,14 +3423,7 @@ export default function BgSheetGenerator() {
       {/* The page title is the "배경 시트 (N)" header of the results below, matching the character page. */}
 
       {/* Loading State */}
-      {isLoadingData && (
-        <div className="flex flex-col items-center justify-center space-y-4 py-12">
-          <div className="animate-spin rounded-full h-10 w-10 border-t-4 border-b-4 border-[#619CD1]"></div>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            {t("bgsheet_loading")}
-          </p>
-        </div>
-      )}
+      {isLoadingData && <PageLoading message={t("bgsheet_loading")} />}
 
       {/* Global Configuration */}
       {false && !isLoadingData && (
@@ -3620,11 +3620,8 @@ export default function BgSheetGenerator() {
                 ? `data:image/jpeg;base64,${bg.referenceImageBase64}`
                 : bg.referenceImageUrl || undefined,
             }))}
-            onGoToBackground={(id) =>
-              document
-                .getElementById(`bgsheet-card-${id}`)
-                ?.scrollIntoView({ behavior: "smooth", block: "center" })
-            }
+            onGoToBackground={(id) => focusCard(`bgsheet-card-${id}`)}
+            onRenameBackground={(id, name) => updateBackground(id, "name", name)}
             onGenerateSelected={(ids) => handleGenerateAll(ids)}
             onAddBackground={handleAddBackground}
             onRemoveBackground={handleRemoveBackground}
@@ -3647,38 +3644,19 @@ export default function BgSheetGenerator() {
             <div className="flex gap-2 flex-wrap">
               <SheetViewToggle view={bgView} onChange={changeBgView} />
               <Button
-                onClick={handleSave}
-                disabled={isSaved || isSaving}
-                className={`h-auto rounded-full flex items-center gap-2 px-3 py-1.5 font-medium text-sm ${
-                  isSaved
-                    ? "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 hover:bg-green-100"
-                    : isSaving
-                    ? "bg-[#619CD1]/70 cursor-wait"
-                    : "bg-[#619CD1] hover:bg-[#4A84BA]"
-                }`}
-              >
-                {isSaving ? (
-                  <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                ) : (
-                  <Save className="w-4 h-4" />
-                )}
-                <span>{isSaving ? t("bgsheet_saving") : isSaved ? t("bgsheet_saved") : t("bgsheet_save")}</span>
-              </Button>
-              <Button
                 onClick={() => handleGenerateAll()}
                 disabled={isAnalyzing}
-                className="h-auto rounded-full flex items-center gap-2 px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] font-medium text-sm disabled:opacity-50"
+                className="h-auto flex items-center gap-2 rounded-lg bg-[#3B73B0] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#2F5F96] disabled:bg-[#3B73B0]/40 disabled:text-white/60"
               >
-                <Sparkles className="w-4 h-4" />
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5"><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25A2.25 2.25 0 0 1 13.5 18v-2.25Z" /></svg>
                 <span>{t("bgsheet_generate_all")}</span>
               </Button>
               {/* Export dropdown (CSV / JSON) */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="secondary" className="h-auto rounded-full flex items-center gap-2 bg-gray-600 hover:bg-gray-700 text-white font-medium px-3 py-1.5 text-sm">
-                    <FileDown className="w-4 h-4" />
+                  <Button variant="secondary" className="h-auto flex items-center gap-2 rounded-lg bg-gray-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-gray-700 disabled:opacity-50">
+                    <FileDown className="h-4 w-4" />
                     <span>{t("bgsheet_export")}</span>
-                    <ChevronDown className="w-3.5 h-3.5" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start">
@@ -3735,9 +3713,9 @@ export default function BgSheetGenerator() {
                   setBackgrounds(prev => prev.filter(bg => (bg.partIndex ?? 0) !== selectedPartIndex));
                   if (generatedPartIndices.length <= 1) clearBgSheetAnalysis();
                 }}
-                className="h-auto rounded-full flex items-center gap-2 bg-red-600 hover:bg-red-700 font-medium px-3 py-1.5 text-sm"
+                className="h-auto flex items-center gap-2 rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-50"
               >
-                <Trash2 className="w-4 h-4" />
+                <Trash2 className="h-4 w-4" />
               </Button>
             </div>
           </div>
@@ -3750,7 +3728,7 @@ export default function BgSheetGenerator() {
                 focusOwnCard(`bgsheet-card-${id}`);
               }}
               items={[...displayedBackgrounds]
-                .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+                .sort((a, b) => Number(!!b.isFavorite) - Number(!!a.isFavorite) || a.name.localeCompare(b.name, undefined, { numeric: true }))
                 .map((bg) => ({
                   key: bg.id,
                   name: bg.name,
@@ -3760,7 +3738,7 @@ export default function BgSheetGenerator() {
             />
           ) : (
           <div className="space-y-6">
-            {[...displayedBackgrounds].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map((bg, bgSortedIndex) => (
+            {[...displayedBackgrounds].sort((a, b) => Number(!!b.isFavorite) - Number(!!a.isFavorite) || a.name.localeCompare(b.name, undefined, { numeric: true })).map((bg, bgSortedIndex) => (
               <Card
                 key={bg.id}
                 id={`bgsheet-card-${bg.id}`}
@@ -3785,7 +3763,15 @@ export default function BgSheetGenerator() {
                     card's own download / delete actions, per the STEP4 mockup. */}
                 <div className="flex items-start gap-3 md:col-start-2 md:mb-3">
                   <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
-                    <span className="text-[#619CD1] text-sm leading-none">★</span>
+                    <button
+                      type="button"
+                      onClick={() => toggleFavorite(bg.id)}
+                      aria-pressed={!!bg.isFavorite}
+                      title={t(bg.isFavorite ? "bgsheet_unfavorite" : "bgsheet_favorite")}
+                      className={`text-lg leading-none transition-colors ${bg.isFavorite ? "text-yellow-400" : "text-gray-500 hover:text-gray-300"}`}
+                    >
+                      {bg.isFavorite ? "★" : "☆"}
+                    </button>
                     <Input
                       type="text"
                       value={bg.name}
@@ -3793,48 +3779,7 @@ export default function BgSheetGenerator() {
                       className="w-40 h-auto bg-transparent px-1 py-0.5 !text-lg font-bold text-white rounded border-0 focus-visible:ring-1 focus-visible:ring-[#619CD1]"
                     />
                   </div>
-                  <div className="flex-1 min-w-0">
-                    {(() => {
-                      // The description is machine-authored English. In Korean
-                      // it is rendered for reading (#804) and edited as Korean,
-                      // round-tripping back to English on blur (#803).
-                      const descriptionRendering = readTranslation.active
-                        ? readTranslation.getDisplay(bg.description, bg.descriptionSourceKo)
-                        : null;
-                      return (
-                        <EditableField
-                          label={t("bgsheet_visual_description")}
-                          value={bg.description}
-                          onChange={(v) => updateBackground(bg.id, "description", v)}
-                          onBlur={() => void commitDescriptionTranslation(bg.id)}
-                          collapsible
-                          defaultCollapsed
-                          reading={
-                            descriptionRendering
-                              ? {
-                                  text: descriptionRendering.text,
-                                  isLoading: descriptionRendering.isLoading,
-                                  onCommitKo: (koText) => void commitDescriptionKo(bg.id, koText),
-                                  registerNode: (el) =>
-                                    readTranslation.registerNode(el, bg.description, "image"),
-                                }
-                              : undefined
-                          }
-                          translationBadge={
-                            bg.descriptionSourceKo ? (
-                              <TranslationBadge
-                                sourceKo={bg.descriptionSourceKo}
-                                onKeepKorean={() => keepKoreanDescription(bg.id)}
-                              />
-                            ) : descriptionRendering?.isTranslated ? (
-                              <PromptReadingBadge englishText={bg.description} />
-                            ) : undefined
-                          }
-                        />
-                      );
-                    })()}
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="ml-auto flex items-center gap-2 shrink-0">
                     <Button
                       variant="secondary"
                       onClick={() => handleDownloadBackground(bg)}
@@ -3881,6 +3826,47 @@ export default function BgSheetGenerator() {
                         )}
                       </div>
                       <div className="flex flex-col gap-2 min-w-0 md:col-start-2">
+                  <div className="min-w-0">
+                    {(() => {
+                      // The description is machine-authored English. In Korean
+                      // it is rendered for reading (#804) and edited as Korean,
+                      // round-tripping back to English on blur (#803).
+                      const descriptionRendering = readTranslation.active
+                        ? readTranslation.getDisplay(bg.description, bg.descriptionSourceKo)
+                        : null;
+                      return (
+                        <EditableField
+                          label={t("bgsheet_visual_description")}
+                          value={bg.description}
+                          onChange={(v) => updateBackground(bg.id, "description", v)}
+                          onBlur={() => void commitDescriptionTranslation(bg.id)}
+                          collapsible
+                          defaultCollapsed
+                          reading={
+                            descriptionRendering
+                              ? {
+                                  text: descriptionRendering.text,
+                                  isLoading: descriptionRendering.isLoading,
+                                  onCommitKo: (koText) => void commitDescriptionKo(bg.id, koText),
+                                  registerNode: (el) =>
+                                    readTranslation.registerNode(el, bg.description, "image"),
+                                }
+                              : undefined
+                          }
+                          translationBadge={
+                            bg.descriptionSourceKo ? (
+                              <TranslationBadge
+                                sourceKo={bg.descriptionSourceKo}
+                                onKeepKorean={() => keepKoreanDescription(bg.id)}
+                              />
+                            ) : descriptionRendering?.isTranslated ? (
+                              <PromptReadingBadge englishText={bg.description} />
+                            ) : undefined
+                          }
+                        />
+                      );
+                    })()}
+                  </div>
                         <Textarea
                           value={remixPrompts[bg.id] || ""}
                           onChange={(e) => setRemixPrompts(prev => ({ ...prev, [bg.id]: e.target.value }))}
@@ -3893,7 +3879,7 @@ export default function BgSheetGenerator() {
                             }
                           }}
                           placeholder={t("bgsheet_remix_placeholder")}
-                          className="flex-1 min-h-[140px] resize-none bg-black/40 border border-gray-700 rounded px-3 py-2 !text-sm text-gray-300 placeholder-gray-500 focus:placeholder:text-transparent focus-visible:ring-1 focus-visible:ring-[#619CD1]"
+                          className="flex-1 min-h-[110px] resize-none bg-black/40 border border-gray-700 rounded px-3 py-2 !text-sm text-gray-300 placeholder-gray-500 focus:placeholder:text-transparent focus-visible:ring-1 focus-visible:ring-[#619CD1]"
                         />
                         <div className="flex flex-wrap gap-1.5">
                           {QUICK_EDIT_CHIP_KEYS.map((chipKey) => (

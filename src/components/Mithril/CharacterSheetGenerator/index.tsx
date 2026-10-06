@@ -1,5 +1,6 @@
 "use client";
 
+import { PageLoading } from "../shared/PageLoading";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
@@ -201,7 +202,7 @@ export default function CharacterSheetGenerator() {
   const [error, setError] = useState<string>("");
   const [isSaved, setIsSaved] = useState<boolean>(false);
   // List = the editable cards with prompts; grid = image and name only, a card opens image + prompt.
-  const [characterView, changeCharacterView] = useSheetView();
+  const [characterView, changeCharacterView] = useSheetView("charsheet-card-");
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(true);
 
@@ -1775,14 +1776,7 @@ export default function CharacterSheetGenerator() {
   return (
     <div className="space-y-6">
       {/* Loading State */}
-      {isLoadingData && (
-        <div className="flex flex-col items-center justify-center space-y-4 py-12">
-          <div className="animate-spin rounded-full h-10 w-10 border-t-4 border-b-4 border-[#619CD1]"></div>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            {t("charsheet_loading")}
-          </p>
-        </div>
-      )}
+      {isLoadingData && <PageLoading message={t("charsheet_loading")} />}
 
       {/* Global Configuration card and the Story-text preview were both removed
           (#2 backlog) — genre/style-keyword/base-prompt/StyleSlots and the raw

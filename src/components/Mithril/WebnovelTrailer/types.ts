@@ -65,6 +65,8 @@ export interface WebnovelTrailerFrame extends CsvFrame {
   s3FileNameB?: string | null;
   s3FileNameC?: string | null;
   s3FileNameD?: string | null;
+  /** Extra reference images the director added to this clip (sent to the video model with the character sheets). */
+  extraReferenceUrls?: string[];
   // Previous videos a regeneration replaced, most recent last.
   videoHistoryA?: VideoHistoryEntry[];
   videoHistoryB?: VideoHistoryEntry[];

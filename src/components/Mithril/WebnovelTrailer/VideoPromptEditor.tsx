@@ -113,7 +113,12 @@ export function VideoPromptEditor({ value, disabled, onChange, onFocus, onBlur, 
       </button>
 
       <Dialog open={open} onOpenChange={(next) => (next ? openEditor() : closeEditor())}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogContent
+          showCloseButton
+          closeOnOutsideClick
+          overlayClassName="!bg-black/90 !bg-none !backdrop-blur-none"
+          className="max-h-[80vh] max-w-lg overflow-y-auto border-white/10 bg-black p-5 text-white"
+        >
           <DialogHeader>
             <DialogTitle>{t("vpe_dialog_title")}</DialogTitle>
           </DialogHeader>
@@ -125,7 +130,7 @@ export function VideoPromptEditor({ value, disabled, onChange, onFocus, onBlur, 
 
           {raw ? (
             <Textarea
-              className="min-h-[260px] w-full rounded border-gray-700 bg-gray-950 p-2.5 !text-sm text-gray-300 focus-visible:ring-1 focus-visible:ring-[#619CD1]"
+              className="min-h-[180px] w-full rounded border-gray-700 bg-gray-950 p-2.5 !text-sm text-gray-300 focus-visible:ring-1 focus-visible:ring-[#619CD1]"
               value={value}
               onChange={(e) => onChange(e.target.value)}
               placeholder={placeholder}
@@ -136,7 +141,7 @@ export function VideoPromptEditor({ value, disabled, onChange, onFocus, onBlur, 
                 <label key={key} className="flex flex-col gap-1">
                   <span className="text-xs font-semibold text-gray-400">{t(FIELD_LABEL_KEYS[key])}</span>
                   <Textarea
-                    rows={key === "action" || key === "direction" ? 3 : 2}
+                    rows={key === "action" || key === "direction" ? 2 : 1}
                     className="w-full resize-y rounded border-gray-700 bg-gray-950 p-2 !text-sm text-gray-200 focus-visible:ring-1 focus-visible:ring-[#619CD1]"
                     value={shown(key)}
                     onChange={(e) => update(key, e.target.value)}
