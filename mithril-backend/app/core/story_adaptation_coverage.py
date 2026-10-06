@@ -36,11 +36,11 @@ CoverageStatus = Literal["full", "partial", "unverified"]
 # flagged 94% as partial).
 # - Internal gaps are structural, not drops: a 30-90s budget leaves 3-6 scenes over a long
 #   source, so 55-69% stretches between scenes are normal. 1.0 = never flagged.
-# - Head gaps are mostly title/chapter headers and front matter ("FILE: x.epub", "Chapter 3"),
-#   so the head limit is looser than the tail's.
-# - Tail gaps are the real signal (the #906 report: episodes 9-10 dropped = ~20% tail), so the
-#   tail keeps 0.15.
-HEAD_MAX_RATIO = 0.30
+# - Head and tail gaps are real drops, so both keep 0.15. The #906 report (episodes 9-10
+#   dropped) is a ~20% tail. A head gap's preview starts with the title line ("FILE: x.epub",
+#   "Chapter 3"), but the header is <1% of the source: in the 54%-head job the first half of
+#   the chapter had no scene. Do not loosen the head limit for "front matter".
+HEAD_MAX_RATIO = 0.15
 TAIL_MAX_RATIO = 0.15
 INTERNAL_GAP_MAX_RATIO = 1.0
 # `unverified` when fewer than this many scenes (absolute / share of all scenes) are located.

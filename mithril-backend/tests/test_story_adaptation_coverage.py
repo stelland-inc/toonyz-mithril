@@ -440,11 +440,26 @@ def test_calibrated_defaults_flag_episodes_nine_and_ten_dropped(monkeypatch):
     assert report.gaps[0].start_ratio > 0.7
 
 
-def test_calibrated_defaults_tolerate_front_matter_head(monkeypatch):
-    """#908: a ~20% head (title / chapter-header front matter) is under the 0.30 head limit."""
+def test_calibrated_defaults_flag_dropped_opening_episodes(monkeypatch):
+    """#908: episodes 1-2 left out (~20% head) is a real drop, not front matter."""
     monkeypatch.undo()
     source = _ko_source()
     scenes = [_scene(_ko_excerpt(n)) for n in range(3, 11)]
     scenes[-1] = _scene(_ko_last_sentence(10))
+
+    report = evaluate_source_coverage(source, scenes)
+
+    assert report.status == "partial"
+    assert len(report.gaps) == 1
+    assert report.gaps[0].start_char == 0
+    assert report.gaps[0].preview.startswith("1화")
+
+
+def test_calibrated_defaults_tolerate_short_title_head(monkeypatch):
+    """#908: a title/header line before the first scene is far under the head limit."""
+    monkeypatch.undo()
+    source = "### FILE: novel_001.epub ###\nTitle: 테스트 소설\n\n" + _ko_source()
+    scenes = [_scene(_ko_excerpt(n)) for n in range(1, N_EPISODES + 1)]
+    scenes[-1] = _scene(_ko_last_sentence(N_EPISODES))
 
     assert evaluate_source_coverage(source, scenes).status == "full"

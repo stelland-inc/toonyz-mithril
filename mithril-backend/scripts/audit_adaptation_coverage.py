@@ -66,6 +66,8 @@ I2V_MARKERS = ("manga", "webtoon", "image-to-video")
 # Candidate (head, tail, internal) thresholds for the sweep.
 SWEEP = [
     (0.15, 0.15, 0.25),
+    (0.15, 0.15, 1.0),
+    (0.20, 0.15, 1.0),
     (0.30, 0.15, 0.25),
     (0.30, 0.15, 1.0),
     (0.30, 0.20, 1.0),
@@ -88,6 +90,17 @@ def _ts(value) -> datetime | None:
             return None
         return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
     return None
+
+
+def _target_seconds(target_duration) -> int | None:
+    """parse_target_seconds plus the "30s" form older jobs stored before the submit proxy
+    started stripping the suffix (src/app/api/story-adaptation/orchestrator/submit/route.ts)."""
+    seconds = parse_target_seconds(target_duration)
+    if seconds is None and isinstance(target_duration, str):
+        stripped = target_duration.strip()
+        if stripped[-1:].lower() == "s" and stripped[:-1].isdigit():
+            seconds = int(stripped[:-1])
+    return seconds
 
 
 def _is_i2v(project_type: str | None) -> bool:
@@ -314,7 +327,7 @@ async def audit(days: int, limit: int, project_id: str | None, csv_path: str | N
             skipped_other += 1
             continue
         target = job.get("target_duration") or "-"
-        seconds = parse_target_seconds(job.get("target_duration"))
+        seconds = _target_seconds(job.get("target_duration"))
         rows.append({
             **raw,
             "id": job["id"],
