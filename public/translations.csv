@@ -1845,7 +1845,8 @@ story_adaptation_meta_est_clip_duration,"예상 클립 길이: ",,"Est. Clip Dur
 story_adaptation_budget_over,목표 시간 초과,,Over target by
 story_adaptation_budget_actual,실제,,actual
 story_adaptation_budget_target,목표,,target
-story_adaptation_budget_note,분할된 클립은 최소 길이에 고정되어 더 이상 줄일 수 없습니다.,,Split clips are pinned at the grid floor and cannot be shortened further to close the gap.
+story_adaptation_budget_note,분할·멀티샷 클립은 길이가 고정되어 더 이상 줄일 수 없습니다.,,Split and multi-shot clips have fixed lengths and cannot be shortened further to close the gap.
+story_adaptation_budget_too_many_clips,"클립 {clips}개 × 최소 5초 = {min}이므로, 목표 {target}에는 최대 {max}개 클립만 들어갑니다. 다시 생성하거나 씬을 줄여 주세요.",,"{clips} clips × 5s minimum = {min}, so a {target} target fits at most {max} clips. Regenerate or remove scenes to close the gap."
 story_adaptation_direction_validation,연출 문법 검증:,,Direction validation:
 story_adaptation_severity_hard,경고,,HARD
 story_adaptation_severity_warn,주의,,WARN

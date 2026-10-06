@@ -33,6 +33,7 @@ import { markAdaptationReviewed } from "../services/firestore/storyAdaptation";
 import { remapValidationAfterDelete, remapOpenSceneAfterDelete } from "./utils/sceneDelete";
 import { resolveCompletedJob } from "./utils/jobReplay";
 import { useLanguage } from "../../../contexts/LanguageContext";
+import { interpolate } from "@/lib/i18n";
 import { ALL_STYLE_IDS, resolveStyle } from "@/lib/ai/directing-style";
 import { useDirectingStyle } from "../hooks/useDirectingStyle";
 import { getClipCountLimits, getClipCountOptions, resolveClipCount } from "../config/clipCount";
@@ -54,6 +55,9 @@ import type {
 import { getStageIdByKey } from "../config/projectTypes";
 import type { DirectionGoal } from "../config/directionGrammar";
 import type { StoryAdaptationJobUpdate, StoryAdaptationJobStatus } from "./hooks/useStoryAdaptationOrchestrator";
+
+/** Seedance grid floor — mirrors SEEDANCE_DURATIONS[0] in mithril-backend/app/core/clip_duration.py. */
+const MIN_CLIP_SECONDS = 5;
 
 export default function StoryAdaptation() {
   const {
@@ -1323,7 +1327,16 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
               {t("story_adaptation_budget_over")} {formatDuration(resultForPart.budgetOvershoot ?? 0)} —{" "}
               {t("story_adaptation_budget_actual")} {formatDuration(resultForPart.totalDurationSeconds ?? 0)} /{" "}
               {t("story_adaptation_budget_target")} {formatDuration(resultForPart.targetDurationSeconds ?? 0)}.{" "}
-              {t("story_adaptation_budget_note")}
+              {/* Rebalancing only shortens clips, never drops them: once every clip is
+                  at the 5s floor, the clip count alone decides whether the target fits. */}
+              {totalClips * MIN_CLIP_SECONDS > (resultForPart.targetDurationSeconds ?? 0)
+                ? interpolate(t("story_adaptation_budget_too_many_clips"), {
+                    clips: totalClips,
+                    min: formatDuration(totalClips * MIN_CLIP_SECONDS),
+                    target: formatDuration(resultForPart.targetDurationSeconds ?? 0),
+                    max: Math.floor((resultForPart.targetDurationSeconds ?? 0) / MIN_CLIP_SECONDS),
+                  })
+                : t("story_adaptation_budget_note")}
             </p>
           )}
 

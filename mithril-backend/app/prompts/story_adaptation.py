@@ -6,6 +6,7 @@ app.workers.handlers.story_adaptation_generation.
 
 import inspect
 
+from app.core.clip_duration import SEEDANCE_DURATIONS, parse_target_seconds
 from app.core.direction_grammar import build_classifier_context
 from app.core.story_reasoning import _NARRATIVE_FUNCTIONS, _REVEAL_TIMINGS
 from app.prompts.base import PromptTemplate
@@ -494,6 +495,28 @@ _OPEN_QUESTION_INSTRUCTION = """- openQuestionCount: 이 씬을 본 직후 시�
 - 위 두 값은 각색 품질을 측정하기 위한 관찰용 지표입니다. 이 숫자를 좋게 만들려고 각색 방식(씬 순서, adaptationAction, 클립 구성)을 바꾸지 마세요 — 각색은 위 원칙 그대로 수행하고, 그 결과를 있는 그대로 측정해 기입하세요."""
 
 
+# Clip budget. Rebalancing (`core/clip_duration.py`) can only shorten clips, never drop
+# them, so the clip COUNT is the model's call alone — and 8 clips can never fit 30s on a
+# 5s-floor grid. State the ceiling as a number derived from the target instead of
+# leaving "목표 영상 길이" for the model to divide out. `recommended` assumes the 8s
+# floor that core/standard clips snap to.
+def _build_clip_budget_line(target_duration: str) -> str:
+    target_seconds = parse_target_seconds(target_duration)
+    if not target_seconds:
+        return ""
+    min_clip = SEEDANCE_DURATIONS[0]
+    max_clips = max(1, target_seconds // min_clip)
+    recommended = max(1, min(max_clips, round(target_seconds / 8)))
+    return (
+        f"\n클립 예산 (엄격 준수): 목표 길이는 {target_seconds}초입니다. 모든 클립 길이의 합계가 "
+        f"{target_seconds}초를 넘지 않아야 하며, 클립 최소 길이가 {min_clip}초이므로 전체 클립 수"
+        f"(모든 씬 합계)는 최대 {max_clips}개입니다. 핵심·일반 씬의 클립은 보통 8초 이상으로 "
+        f"확정되므로 {recommended}개 내외를 권장합니다. 이 총량 제한은 아래 '각 씬 2~8개 클립' "
+        f"규칙보다 우선합니다 — 예산을 넘을 것 같으면 씬 수를 줄이고 merge·compress·omit으로 "
+        f"압축하세요."
+    )
+
+
 # Source-provenance fields (#759, A4 sheet spec A4b_원작별_작성규칙). sourceSegmentId's
 # format and compressionNote's semantics both branch by source type — do not collapse
 # to one regex/sentence, the spec is explicit that this breaks parsing downstream.
@@ -533,11 +556,12 @@ def _build_animation_prompt(
         f"\n{_SOURCE_PROVENANCE_INSTRUCTION_IMAGE}" if image_to_video else f"\n{_SOURCE_PROVENANCE_INSTRUCTION_NOVEL}"
     )
     classifier_section = build_classifier_context()
+    clip_budget_line = _build_clip_budget_line(target_duration)
     return f"""당신은 숏폼 애니메이션 각색 전문가입니다.
 
 소설/스토리를 숏폼 애니메이션에 최적화된 구조로 재구성하세요.
 {genre_line}{global_constraints}{rag_section}
-목표 영상 길이: {target_duration}
+목표 영상 길이: {target_duration}{clip_budget_line}
 {custom_line}
 
 **[각색 예시 - 아래 발췌문과 결과를 참고하여 동일한 수준의 각색 강도를 적용하세요]**
@@ -654,11 +678,12 @@ def _build_trailer_prompt(
         f"\n{_SOURCE_PROVENANCE_INSTRUCTION_IMAGE}" if image_to_video else f"\n{_SOURCE_PROVENANCE_INSTRUCTION_NOVEL}"
     )
     classifier_section = build_classifier_context()
+    clip_budget_line = _build_clip_budget_line(target_duration)
     return f"""당신은 숏폼 트레일러 각색 전문가입니다.
 
 소설/스토리에서 가장 자극적이고 매력적인 장면들을 선별해 트레일러 구조로 재구성하세요.
 {genre_line}{global_constraints}{rag_section}
-목표 영상 길이: {target_duration}
+목표 영상 길이: {target_duration}{clip_budget_line}
 {custom_line}
 
 **[각색 예시 - 아래 발췌문과 결과를 참고하여 동일한 수준의 각색 강도를 적용하세요]**
@@ -1004,10 +1029,11 @@ sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # direction to be wrong in and the same trade the frontend's `hashPromptModule`
 # already makes.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v6", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v7", model=MODEL_NAME, _render=_build_prompt,
     _hash_extra=(
         inspect.getsource(_build_animation_prompt),
         inspect.getsource(_build_trailer_prompt),
+        inspect.getsource(_build_clip_budget_line),
         inspect.getsource(_character_canon),
     ),
 )
