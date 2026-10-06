@@ -1143,6 +1143,17 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         storySplitterPendingTimeoutRef.current = null;
         const jobId = storySplitterJobIdRef.current;
         if (!jobId) return; // Already resolved
+        // The Firestore snapshot that clears this timer can lag or be missed.
+        // Ask the backend before giving up: only a job still `pending` means
+        // the worker never picked it up.
+        try {
+          const statusRes = await fetch(`/api/story-splitter/orchestrator/status?jobId=${jobId}`);
+          if (statusRes.ok) {
+            const { status } = await statusRes.json();
+            if (status && status !== "pending") return; // worker has it; subscription will resolve
+          }
+        } catch { /* status check failed — fall through to the stale path */ }
+        if (storySplitterJobIdRef.current !== jobId) return; // resolved while checking
         try {
           await fetch(`/api/story-splitter/orchestrator/cancel?jobId=${jobId}`, { method: "POST" });
         } catch { /* best effort */ }
