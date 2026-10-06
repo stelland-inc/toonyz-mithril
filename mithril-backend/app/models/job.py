@@ -404,6 +404,11 @@ class JobDocument(BaseModel):
     story_adaptation_result: dict | None = None  # {adaptedScenes, genre, adaptationNotes, ...}
     cliffhanger_sentence: str | None = None  # #704: this part's cliffhanger, if the episode-split path produced one — steers emotionCurve's endpoint
     project_type: str | None = None  # #759: frontend ProjectType, picks sourceSegmentId's format
+    # "Generate all parts": parts still to adapt after this one, in order, as
+    # [{part_index, text_s3_key}]. The worker submits the head as a new job when this
+    # one completes, carrying the tail — so the run survives the user leaving the page.
+    story_adaptation_chain: list[dict] = []
+    chained_from_job_id: str | None = None  # Previous job in a "generate all parts" run
 
     # Direction Analysis-specific fields (for type=DIRECTION_ANALYSIS)
     direction_analysis_clips_count: int | None = None
@@ -1435,6 +1440,13 @@ class VideoInpaintJobStatusResponse(BaseModel):
 # ============================================================================
 
 
+class StoryAdaptationChainPart(BaseModel):
+    """One queued part of a "generate all parts" run."""
+
+    part_index: int
+    text: str
+
+
 class StoryAdaptationJobSubmitRequest(BaseModel):
     """Request model for submitting a story adaptation job."""
 
@@ -1461,6 +1473,9 @@ class StoryAdaptationJobSubmitRequest(BaseModel):
     # Per-job override of the deploy-wide STORY_ADAPTATION_LLM_PROVIDER default.
     # Omitted/None uses the backend-configured provider, unchanged.
     llm_provider: Literal["gemini", "openai", "anthropic"] | None = None
+    # "Generate all parts": parts to adapt one after another once this job completes,
+    # with the same settings. Empty adapts this part only, as before.
+    chain_parts: list[StoryAdaptationChainPart] = []
 
 
 class AdaptedClip(CamelCompatModel):

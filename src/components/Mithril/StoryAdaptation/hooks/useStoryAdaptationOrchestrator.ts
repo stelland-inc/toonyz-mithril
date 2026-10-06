@@ -24,6 +24,9 @@ interface SubmitJobParams {
   projectType?: string;
   // #861: per-job override of the deploy-wide STORY_ADAPTATION_LLM_PROVIDER default.
   llmProvider?: "gemini" | "openai" | "anthropic";
+  // "Generate all parts": parts the worker adapts one after another once this job
+  // completes, with the same settings. Each becomes its own job, tracked below.
+  chainParts?: Array<{ partIndex: number; text: string }>;
 }
 
 interface SubmitJobResponse {
@@ -55,7 +58,10 @@ export function useStoryAdaptationOrchestrator({
 }: UseStoryAdaptationOrchestratorOptions) {
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const onJobUpdateRef = useRef(onJobUpdate);
-  const activeJobIdRef = useRef<string | null>(null);
+  // A set, not a single id: in a "generate all parts" run the next part's job can
+  // appear in the same snapshot that completes the previous one, and both must be
+  // forwarded.
+  const activeJobIdsRef = useRef<Set<string>>(new Set());
   const initialSnapshotRef = useRef(true);
   const processedJobIdsRef = useRef<Set<string>>(new Set());
   const [pendingCompletedUpdates, setPendingCompletedUpdates] = useState<StoryAdaptationJobUpdate[]>([]);
@@ -72,7 +78,7 @@ export function useStoryAdaptationOrchestrator({
   useEffect(() => {
     initialSnapshotRef.current = true;
     processedJobIdsRef.current = new Set();
-    activeJobIdRef.current = null;
+    activeJobIdsRef.current = new Set();
     setPendingCompletedUpdates([]);
   }, [projectId]);
 
@@ -106,7 +112,7 @@ export function useStoryAdaptationOrchestrator({
 
           if (!terminalStatuses.includes(update.status)) {
             // Re-track in-flight job
-            activeJobIdRef.current = latestJob.id;
+            activeJobIdsRef.current.add(latestJob.id);
           } else if (!processedJobIdsRef.current.has(latestJob.id)) {
             // Queue completed job for deferred application
             processedJobIdsRef.current.add(latestJob.id);
@@ -116,18 +122,32 @@ export function useStoryAdaptationOrchestrator({
         return;
       }
 
-      // Subsequent snapshots: forward updates for tracked/new jobs
-      jobs.forEach((job) => {
+      // Subsequent snapshots: forward updates for tracked/new jobs. Oldest first, so a
+      // finished part is applied before the part chained after it starts.
+      const ordered = [...jobs].sort((a, b) =>
+        String(a.created_at ?? '').localeCompare(String(b.created_at ?? ''))
+      );
+      ordered.forEach((job) => {
         if (!job.id) return;
         const update = mapStoryAdaptationJobToUpdate(job);
-        const isTracked = activeJobIdRef.current === job.id;
         const terminalStatuses: StoryAdaptationJobStatus[] = ['completed', 'failed', 'cancelled'];
         const isTerminal = terminalStatuses.includes(update.status);
 
-        if (isTracked) {
+        // "Generate all parts": the worker submits each next part itself. Adopt it when
+        // it follows a job this hook tracked, so the run stays visible part by part.
+        const parentId = update.chainedFromJobId;
+        if (
+          parentId &&
+          !processedJobIdsRef.current.has(job.id) &&
+          (activeJobIdsRef.current.has(parentId) || processedJobIdsRef.current.has(parentId))
+        ) {
+          activeJobIdsRef.current.add(job.id);
+        }
+
+        if (activeJobIdsRef.current.has(job.id)) {
           if (isTerminal && !processedJobIdsRef.current.has(job.id)) {
             processedJobIdsRef.current.add(job.id);
-            activeJobIdRef.current = null;
+            activeJobIdsRef.current.delete(job.id);
           }
           onJobUpdateRef.current?.(update);
         }
@@ -161,6 +181,7 @@ export function useStoryAdaptationOrchestrator({
           apiKey: customApiKey,
           projectType: params.projectType,
           llmProvider: params.llmProvider,
+          chainParts: params.chainParts,
         }),
       });
 
@@ -170,7 +191,7 @@ export function useStoryAdaptationOrchestrator({
         return { success: false, error: data.error || 'Failed to submit story adaptation job' };
       }
 
-      activeJobIdRef.current = data.jobId;
+      activeJobIdsRef.current.add(data.jobId);
       return { success: true, jobId: data.jobId, status: data.status, createdAt: data.createdAt };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
@@ -191,7 +212,7 @@ export function useStoryAdaptationOrchestrator({
         return { success: false, error: data.error || 'Failed to cancel job' };
       }
 
-      activeJobIdRef.current = null;
+      activeJobIdsRef.current.delete(jobId);
       return { success: true };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };

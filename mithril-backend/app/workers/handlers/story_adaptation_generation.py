@@ -701,6 +701,34 @@ def _log_adaptation_action_distribution(job_id: str, scenes: list[dict]) -> None
     )
 
 
+async def _continue_part_chain(job_id: str, custom_api_key: str | None) -> None:
+    """"Generate all parts": queue the next part once this one has completed.
+
+    Only a completed job continues the run — a failed or cancelled part stops it,
+    leaving the remaining parts for the user to start again. A cancel that lands
+    while the job is finishing also stops it. Never raises: this part's result is
+    already saved, and a chaining failure must not turn it into a failed job.
+    """
+    try:
+        job_queue_service = get_job_queue_service()
+        job = await job_queue_service.get_job(job_id)
+        if not job or not job.story_adaptation_chain:
+            return
+        if job.cancellation_requested:
+            logger.info(f"[STORY-ADAPTATION] Job {job_id} cancelled at completion — stopping part chain")
+            return
+
+        next_job = await job_queue_service.create_chained_story_adaptation_job(job)
+        if not next_job:
+            return
+
+        from app.workers.tasks import process_story_adaptation_job
+        await process_story_adaptation_job.kiq(next_job.id, custom_api_key)
+        logger.info(f"[STORY-ADAPTATION] Chained part {next_job.part_index} as job {next_job.id} after {job_id}")
+    except Exception as exc:
+        logger.warning(f"[STORY-ADAPTATION] Failed to chain next part after job {job_id}: {exc}")
+
+
 async def process_story_adaptation(
     job_id: str,
     custom_api_key: str | None = None,
@@ -1192,6 +1220,8 @@ async def process_story_adaptation(
                 logger.info(f"[STORY-ADAPTATION] Dispatched Gate 4 judge for job {job_id}")
         except Exception as _judge_exc:
             logger.warning(f"[STORY-ADAPTATION] Failed to dispatch Gate 4 judge for job {job_id}: {_judge_exc}")
+
+        await _continue_part_chain(job_id, custom_api_key)
 
         return {"job_id": job_id, "status": "completed", "result": result}
 

@@ -256,6 +256,9 @@ export interface JobQueueDocument {
   // When false, this is a throwaway comparison run (without-RAG-context A/B side);
   // the canonical orchestrator must ignore it so it never persists as the result.
   persist_result?: boolean;
+  // "Generate all parts": parts still queued after this job, and the job it follows.
+  story_adaptation_chain?: Array<{ part_index: number; text_s3_key: string }>;
+  chained_from_job_id?: string | null;
   // Direction Analysis-specific fields
   direction_analysis_clips_count?: number;
   direction_analysis_completed_count?: number;
@@ -2394,6 +2397,10 @@ export interface StoryAdaptationJobUpdate {
   status: StoryAdaptationJobStatus;
   progress: number;
   partIndex?: number;
+  /** "Generate all parts": how many parts are still queued after this one. */
+  chainRemaining?: number;
+  /** "Generate all parts": the job this one was chained from, if any. */
+  chainedFromJobId?: string;
   result?: {
     adaptedScenes: Array<{
       sceneTitle: string;
@@ -2448,6 +2455,8 @@ export function mapStoryAdaptationJobToUpdate(job: JobQueueDocument): StoryAdapt
     status: mapJobStatusToStoryAdaptationStatus(job.status, job.retry_count),
     progress: job.progress,
     partIndex: job.part_index,
+    chainRemaining: job.story_adaptation_chain?.length ?? 0,
+    chainedFromJobId: job.chained_from_job_id ?? undefined,
     result: job.story_adaptation_result,
     error: job.error_message,
   };

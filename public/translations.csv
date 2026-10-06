@@ -1831,6 +1831,9 @@ story_adaptation_regenerate_script,스크립트 재생성,,Regenerate Script
 story_adaptation_compare,컨텍스트 사용/미사용 비교,,Compare with/without context
 story_adaptation_compare_hint,데이터셋 컨텍스트를 사용한 경우와 사용하지 않은 경우로 각색을 두 번 실행해 차이를 비교합니다.,,Run the adaptation twice — with and without dataset context — to compare the difference.
 story_adaptation_generating,스크립트 생성 중,,Generating script
+story_adaptation_generate_all,남은 파트 모두 생성 ({count}),,Generate All Remaining Parts ({count})
+story_adaptation_generate_all_confirm,"{count}개 파트의 스크립트를 순서대로 자동 생성합니다. 파트마다 별도로 과금됩니다. 계속할까요?",,"Scripts for {count} parts will be generated one after another. Each part is billed as a separate generation. Continue?"
+story_adaptation_chain_progress,파트 {part} 생성 중 · 대기 중인 파트 {remaining}개,,Generating part {part} · {remaining} more queued
 story_adaptation_script,스크립트,,Script
 story_adaptation_scenes_suffix,장면,,scenes
 story_adaptation_clips_suffix,클립,,clips

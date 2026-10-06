@@ -1912,6 +1912,14 @@ class JobQueueService:
         text_s3_key = f"story-adaptation/{request.project_id}/{job_id}/source.txt"
         await _upload_text(text_s3_key, request.text)
 
+        # "Generate all parts": upload every queued part now, so each chained job
+        # starts from an S3 key exactly like a hand-submitted one.
+        chain: list[dict] = []
+        for part in request.chain_parts:
+            part_key = f"story-adaptation/{request.project_id}/{job_id}/chain_part_{part.part_index}.txt"
+            await _upload_text(part_key, part.text)
+            chain.append({"part_index": part.part_index, "text_s3_key": part_key})
+
         job = JobDocument(
             id=job_id,
             type=JobType.STORY_ADAPTATION,
@@ -1939,12 +1947,65 @@ class JobQueueService:
             series_id=request.series_id,
             project_type=request.project_type,
             llm_provider=request.llm_provider,
+            story_adaptation_chain=chain,
             max_retries=3,
             correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
         logger.info(f"Created story adaptation job {job_id} for project {request.project_id}")
+        return job
+
+    async def create_chained_story_adaptation_job(self, previous: JobDocument) -> JobDocument | None:
+        """Create the next job of a "generate all parts" run, or None when the run is done.
+
+        Copies every setting from the job that just completed and points at the next
+        queued part's already-uploaded text; the rest of the queue rides along.
+        """
+        if not previous.story_adaptation_chain:
+            return None
+
+        head, *tail = previous.story_adaptation_chain
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.STORY_ADAPTATION,
+            project_id=previous.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id=previous.provider_id,
+            prompt="",
+            aspect_ratio="",
+            api_key_hash=previous.api_key_hash,
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=previous.user_id,
+            part_index=head["part_index"],
+            story_adaptation_text=None,
+            story_adaptation_text_s3_key=head["text_s3_key"],
+            genre_hint=previous.genre_hint,
+            target_duration=previous.target_duration,
+            custom_instruction=previous.custom_instruction,
+            story_adaptation_mode=previous.story_adaptation_mode,
+            skip_rag=previous.skip_rag,
+            persist_result=previous.persist_result,
+            series_id=previous.series_id,
+            project_type=previous.project_type,
+            llm_provider=previous.llm_provider,
+            story_adaptation_chain=tail,
+            chained_from_job_id=previous.id,
+            max_retries=3,
+            correlation_id=current_correlation_id(),
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+        logger.info(
+            f"Created chained story adaptation job {job_id} (part {head['part_index']}, "
+            f"{len(tail)} left) after {previous.id} for project {previous.project_id}"
+        )
         return job
 
     async def update_story_adaptation_result(
