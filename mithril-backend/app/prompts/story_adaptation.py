@@ -8,6 +8,7 @@ import inspect
 
 from app.core.clip_duration import SEEDANCE_DURATIONS, parse_target_seconds
 from app.core.direction_grammar import build_classifier_context
+from app.core.story_adaptation_coverage import CoverageReport
 from app.core.story_reasoning import _NARRATIVE_FUNCTIONS, _REVEAL_TIMINGS
 from app.prompts.base import PromptTemplate
 from app.prompts import character_canon as _character_canon
@@ -808,6 +809,31 @@ def _build_gate_feedback(current_share: float, target_share: float) -> str:
         f"원작에 없는 사건을 새로 만들어내지 말고, 각 씬의 adaptationAction 값은 실제 각색 방식을 "
         f"정확히 반영해야 합니다."
     )
+
+
+def build_gap_feedback(report: CoverageReport) -> str:
+    """Korean feedback block appended to the prompt on the coverage retry (#909), naming
+    each uncovered stretch by position and opening text. Empty when there is nothing to
+    ask for — only a `partial` report with gaps produces feedback. Sibling of
+    `_build_gate_feedback`; the report comes from `core/story_adaptation_coverage.py`."""
+    if report.status != "partial" or not report.gaps:
+        return ""
+    lines = [
+        "\n\n[재각색 피드백]",
+        "직전 결과에는 원작의 아래 구간을 다루는 씬이 하나도 없었습니다. "
+        "원작을 처음부터 끝까지 각색해야 합니다.\n",
+    ]
+    for i, gap in enumerate(report.gaps, start=1):
+        lines.append(
+            f"{i}. 원작의 {gap.start_ratio * 100:.0f}%~{gap.end_ratio * 100:.0f}% 구간 "
+            f'(시작: "{gap.preview}")'
+        )
+    lines.append(
+        "\n위 구간마다 씬을 최소 하나 이상 포함하세요. 모든 문장을 각색할 필요는 없으며 "
+        "merge·compress·omit으로 압축해도 됩니다. 다만 구간 전체를 통째로 빼지는 마세요. "
+        "원작에 없는 사건을 새로 만들어내지 말고, 각 씬의 sourceExcerpt는 원문 그대로 인용하세요."
+    )
+    return "\n".join(lines)
 
 
 def _build_reasoning_prompt(scenes: list[dict]) -> str:

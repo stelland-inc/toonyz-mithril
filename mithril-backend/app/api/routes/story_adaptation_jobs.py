@@ -111,6 +111,8 @@ async def get_story_adaptation_job_status(
                 episode_goal=episode_goal,
                 emotion_curve=emotion_curve,
             ),
+            # #909: advisory source-coverage report; absent on jobs from before #909.
+            coverage=raw.get("coverage"),
         )
 
     return StoryAdaptationJobStatusResponse(

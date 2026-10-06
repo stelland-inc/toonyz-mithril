@@ -165,6 +165,9 @@ class Settings(BaseSettings):
     # Enforces a minimum reorder/visualize share by regenerating weak-but-valid results.
     story_adaptation_min_reorder_visualize_ratio: float = 0.0  # Threshold 0.0-1.0; 0.0 = gate disabled
     story_adaptation_gate_max_attempts: int = 2                # Total generation attempts the gate may make (>= 1)
+    # #909: regenerate once (animation mode) when scenes leave a stretch of the source uncovered.
+    # Shares the gate's attempt budget (max(gate, 2)); the coverage report is persisted either way.
+    story_adaptation_coverage_retry_enabled: bool = False
 
     # B5a (#677) — per-scene openQuestionCount / spoilerScore telemetry for the Gate 4
     # story-break judge. Default OFF: flipping it on adds two schema properties and one

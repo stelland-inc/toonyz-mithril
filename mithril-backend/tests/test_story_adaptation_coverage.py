@@ -3,10 +3,8 @@
 import pytest
 
 from app.core import story_adaptation_coverage as coverage
-from app.core.story_adaptation_coverage import (
-    build_gap_feedback,
-    evaluate_source_coverage,
-)
+from app.core.story_adaptation_coverage import evaluate_source_coverage
+from app.prompts.story_adaptation import build_gap_feedback
 
 N_EPISODES = 10
 
