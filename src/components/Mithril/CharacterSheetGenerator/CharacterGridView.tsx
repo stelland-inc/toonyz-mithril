@@ -38,7 +38,7 @@ function modeItem(character: Character, mode: Mode): SheetGridItem {
 }
 
 /** The character sheets as a grid: protagonist first, each character followed by its modes. */
-export function CharacterGridView({ characters }: { characters: Character[] }) {
+export function CharacterGridView({ characters, onSelect }: { characters: Character[]; onSelect?: (key: string) => void }) {
   const { t } = useLanguage();
   const items = useMemo<SheetGridItem[]>(() => {
     const labels = {
@@ -50,5 +50,5 @@ export function CharacterGridView({ characters }: { characters: Character[] }) {
     const ordered = [...characters].sort((a, b) => Number(b.isProtagonist) - Number(a.isProtagonist));
     return ordered.flatMap((character) => [characterItem(character, labels), ...character.modes.map((mode) => modeItem(character, mode))]);
   }, [characters, t]);
-  return <SheetGrid items={items} />;
+  return <SheetGrid items={items} onSelect={onSelect} />;
 }

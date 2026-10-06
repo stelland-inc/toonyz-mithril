@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { SheetGrid, SheetViewToggle, useSheetView } from "../shared/SheetViews";
+import { SheetGrid, SheetViewToggle, focusOwnCard, useScrollToOwnSet, useSheetView } from "../shared/SheetViews";
+import { SheetOverviewSections } from "../shared/SheetOverviewSections";
 import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -654,6 +655,8 @@ export default function BgSheetGenerator() {
       : backgrounds,
     [backgrounds, generatedPartIndices.length, selectedPartIndex]
   );
+  // Opening this page brings the background set to the top; characters and items are one scroll above.
+  useScrollToOwnSet("sheet-own-backgrounds", displayedBackgrounds.length > 0);
 
   // Handle angle updates from orchestrator
   const handleAngleUpdate = useCallback((update: AngleUpdate) => {
@@ -3414,6 +3417,8 @@ export default function BgSheetGenerator() {
   return (
     <div className="space-y-6">
       {/* The page title is the "배경 시트 (N)" header of the results below, matching the character page. */}
+      {/* Scrolling up shows the characters and items (read-only); the background set is edited below. */}
+      <SheetOverviewSections sections={["characters", "items"]} edge="above" />
 
       {/* Loading State */}
       {isLoadingData && (
@@ -3634,7 +3639,7 @@ export default function BgSheetGenerator() {
 
           <div className="space-y-4">
           {/* Results Header */}
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+          <div id="sheet-own-backgrounds" className="flex scroll-mt-2 flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
             <div className="flex items-center gap-3">
               <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
                 <span className="w-1 h-5 bg-[#619CD1] rounded-full"></span>
@@ -3690,20 +3695,16 @@ export default function BgSheetGenerator() {
                     <FileJson className="w-4 h-4" />
                     <span>{t("bgsheet_export_json")}</span>
                   </DropdownMenuItem>
+                  {/* ZIP download lives in the export menu now, not as a button of its own */}
+                  <DropdownMenuItem onClick={handleZipDownload} disabled={totalDownloadableFrames === 0 || isZipping}>
+                    {isZipping ? <Loader2 className="w-4 h-4 animate-spin" /> : <Package className="w-4 h-4" />}
+                    <span>{t("bgsheet_download_zip")}</span>
+                    <span className="ml-2 rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-bold">
+                      {totalDownloadableFrames}/{totalActiveFrames}
+                    </span>
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-              {/* ZIP Download */}
-              <Button
-                onClick={handleZipDownload}
-                disabled={totalDownloadableFrames === 0 || isZipping}
-                className="h-auto rounded-full flex items-center gap-2 bg-[#619CD1] hover:bg-[#4A84BA] font-medium px-3 py-1.5 text-sm disabled:opacity-50"
-              >
-                {isZipping ? <Loader2 className="w-4 h-4 animate-spin" /> : <Package className="w-4 h-4" />}
-                <span>{t("bgsheet_download_zip")}</span>
-                <span className="bg-white/20 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[20px] text-center">
-                  {totalDownloadableFrames}/{totalActiveFrames}
-                </span>
-              </Button>
               {false && (
               <button
                 onClick={async () => {
@@ -3749,6 +3750,10 @@ export default function BgSheetGenerator() {
           {/* Background Cards */}
           {bgView === "grid" ? (
             <SheetGrid
+              onSelect={(id) => {
+                changeBgView("list");
+                focusOwnCard(`bgsheet-card-${id}`);
+              }}
               items={[...displayedBackgrounds]
                 .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
                 .map((bg) => ({
@@ -3759,21 +3764,21 @@ export default function BgSheetGenerator() {
                 }))}
             />
           ) : (
-          <div className="space-y-6 max-h-[100vh] overflow-y-auto pr-1 scrollbar-hide">
+          <div className="space-y-6">
             {[...displayedBackgrounds].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map((bg, bgSortedIndex) => (
               <Card
                 key={bg.id}
                 id={`bgsheet-card-${bg.id}`}
-                className="bg-gray-100 dark:bg-gray-700 rounded-lg p-4 space-y-4 border-0"
+                className="flex flex-col gap-4 rounded-lg border border-gray-700 bg-gray-800 p-3 shadow-sm md:grid md:grid-cols-[2fr_3fr] md:items-start md:gap-x-4 md:gap-y-0"
               >
                 {isBackgroundStale(bg.id) && (
-                  <div className="flex">
+                  <div className="flex md:col-start-2 md:mb-3">
                     <GlossaryStaleBadge />
                   </div>
                 )}
 
                 {bg.isReusable && bg.matchedLocationId && (
-                  <div className="flex items-center gap-2 px-3 py-1.5 bg-green-500/10 text-green-600 dark:text-green-400 rounded-lg border border-green-500/20 text-xs font-medium">
+                  <div className="flex items-center gap-2 px-3 py-1.5 bg-green-500/10 text-green-600 dark:text-green-400 rounded-lg border border-green-500/20 text-xs font-medium md:col-start-2 md:mb-3">
                     <span>✓</span>
                     <span>
                       {t("bgsheet_reusable_detected")} ({bg.matchedLocationId})
@@ -3783,14 +3788,14 @@ export default function BgSheetGenerator() {
 
                 {/* Card header (#596): name, the collapsible 시각적 설명 field, and the
                     card's own download / delete actions, per the STEP4 mockup. */}
-                <div className="flex items-start gap-3">
+                <div className="flex items-start gap-3 md:col-start-2 md:mb-3">
                   <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
                     <span className="text-[#619CD1] text-sm leading-none">★</span>
                     <Input
                       type="text"
                       value={bg.name}
                       onChange={(e) => updateBackground(bg.id, "name", e.target.value)}
-                      className="w-40 h-auto bg-transparent px-1 py-0.5 !text-base font-bold text-gray-900 dark:text-gray-100 rounded border-0 focus-visible:ring-1 focus-visible:ring-[#619CD1]"
+                      className="w-40 h-auto bg-transparent px-1 py-0.5 !text-lg font-bold text-white rounded border-0 focus-visible:ring-1 focus-visible:ring-[#619CD1]"
                     />
                   </div>
                   <div className="flex-1 min-w-0">
@@ -3838,7 +3843,7 @@ export default function BgSheetGenerator() {
                     <Button
                       variant="secondary"
                       onClick={() => handleDownloadBackground(bg)}
-                      className="h-auto flex items-center justify-center w-9 h-8 rounded-lg bg-gray-200 dark:bg-gray-600 hover:bg-gray-300 dark:hover:bg-gray-500 text-gray-600 dark:text-gray-200"
+                      className="h-auto flex items-center justify-center w-9 h-8 rounded-lg bg-gray-700 hover:bg-gray-600 text-gray-200"
                       title={t("bgsheet_download_background")}
                     >
                       <Download className="w-4 h-4" />
@@ -3860,8 +3865,8 @@ export default function BgSheetGenerator() {
                   const hasMaster = !!(bg.referenceImageBase64 || bg.referenceImageUrl);
                   const isBusy = !!(isGeneratingMaster[bg.id] || isRemixingMaster[bg.id]);
                   return (
-                    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-4 items-stretch">
-                      <div className="relative aspect-video rounded-lg overflow-hidden border border-gray-200 dark:border-gray-600 bg-gray-200 dark:bg-gray-800">
+                    <div className="grid grid-cols-1 gap-4 md:contents">
+                      <div className="relative aspect-[16/9] rounded border border-gray-900 bg-black/60 shadow-inner overflow-hidden md:col-start-1 md:row-start-1 md:row-span-4 md:self-center">
                         {hasMaster ? (
                           <img
                             src={bg.referenceImageBase64 ? `data:image/jpeg;base64,${bg.referenceImageBase64}` : bg.referenceImageUrl}
@@ -3880,7 +3885,7 @@ export default function BgSheetGenerator() {
                           </div>
                         )}
                       </div>
-                      <div className="flex flex-col gap-2 min-w-0">
+                      <div className="flex flex-col gap-2 min-w-0 md:col-start-2">
                         <Textarea
                           value={remixPrompts[bg.id] || ""}
                           onChange={(e) => setRemixPrompts(prev => ({ ...prev, [bg.id]: e.target.value }))}
@@ -3893,7 +3898,7 @@ export default function BgSheetGenerator() {
                             }
                           }}
                           placeholder={t("bgsheet_remix_placeholder")}
-                          className="flex-1 min-h-[140px] resize-none bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-lg px-3 py-2 !text-sm text-gray-700 dark:text-gray-300 placeholder-gray-400 focus:placeholder:text-transparent focus-visible:ring-1 focus-visible:ring-[#619CD1]"
+                          className="flex-1 min-h-[140px] resize-none bg-black/40 border border-gray-700 rounded px-3 py-2 !text-sm text-gray-300 placeholder-gray-500 focus:placeholder:text-transparent focus-visible:ring-1 focus-visible:ring-[#619CD1]"
                         />
                         <div className="flex flex-wrap gap-1.5">
                           {QUICK_EDIT_CHIP_KEYS.map((chipKey) => (
@@ -3908,7 +3913,7 @@ export default function BgSheetGenerator() {
                                   return { ...prev, [bg.id]: current ? `${current} ${chip}` : chip };
                                 })
                               }
-                              className="px-2.5 py-1 rounded-full text-[11px] font-medium border border-gray-300 dark:border-gray-500 text-gray-600 dark:text-gray-300 hover:border-[#619CD1] hover:text-[#619CD1] disabled:opacity-40 transition-colors"
+                              className="px-2.5 py-1 rounded-full text-[11px] font-medium border border-gray-600 text-gray-300 hover:border-[#619CD1] hover:text-[#619CD1] disabled:opacity-40 transition-colors"
                             >
                               {t(chipKey)}
                             </button>
@@ -3920,7 +3925,7 @@ export default function BgSheetGenerator() {
                           </span>
                           <div className="flex items-center gap-2 ml-auto">
                           <label className="cursor-pointer shrink-0">
-                            <div className="flex items-center gap-1.5 px-3 py-2 bg-gray-200 dark:bg-gray-600 hover:bg-gray-300 dark:hover:bg-gray-500 rounded-lg text-gray-700 dark:text-gray-200 transition-colors">
+                            <div className="flex items-center gap-1.5 px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-gray-200 transition-colors">
                               <Upload className="w-4 h-4" />
                               <span className="text-xs font-medium">
                                 {t("bgsheet_upload")}
@@ -3936,11 +3941,11 @@ export default function BgSheetGenerator() {
                           <Button
                             onClick={() => handleEditMaster(bg.id)}
                             disabled={isBusy || (hasMaster && !(remixPrompts[bg.id] || "").trim())}
-                            className="h-auto shrink-0 flex items-center gap-1.5 px-4 py-2 bg-[#DCE9F8] hover:bg-[#CFE0F5] disabled:opacity-50 text-gray-900 rounded-lg text-xs font-bold"
+                            className="h-auto shrink-0 flex items-center gap-1.5 px-4 py-2 bg-[#619CD1] hover:bg-[#4A84BA] disabled:opacity-50 text-white rounded-lg text-xs font-bold"
                             title={t("bgsheet_remix_title")}
                           >
                             {isBusy ? (
-                              <div className="w-3 h-3 border-2 border-gray-500/30 border-t-gray-700 rounded-full animate-spin" />
+                              <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                             ) : (
                               <Pencil className="w-3 h-3" />
                             )}

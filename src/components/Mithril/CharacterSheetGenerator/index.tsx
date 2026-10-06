@@ -50,7 +50,7 @@ import { Card } from "@/components/shadcnUI/Card";
 import { createEmptyStyleSlots } from "./StyleSlots";
 import { CharacterCardList, type GenerateMasterSheetOptions } from "./CharacterCardList";
 import { CharacterGridView } from "./CharacterGridView";
-import { SheetViewToggle, useSheetView } from "../shared/SheetViews";
+import { SheetViewToggle, focusOwnCard, useSheetView } from "../shared/SheetViews";
 import { SheetOverviewSections } from "../shared/SheetOverviewSections";
 import { buildMasterSheetDetails, buildProfilePrompt } from "./prompts";
 import {
@@ -1899,7 +1899,14 @@ export default function CharacterSheetGenerator() {
 
           {/* Card list — characters and their modes as sibling cards */}
           {characterView === "grid" ? (
-            <CharacterGridView characters={characters} />
+            <CharacterGridView
+              characters={characters}
+              onSelect={(key) => {
+                changeCharacterView("list");
+                // a mode card's key is "characterId:modeId": its character's card is the one to show
+                focusOwnCard(`charsheet-card-${key.split(":")[0]}`);
+              }}
+            />
           ) : (
           <CharacterCardList
             characters={characters}
@@ -1936,7 +1943,7 @@ export default function CharacterSheetGenerator() {
       )}
 
       {/* One scroll covers the whole design set: items and background sheets follow the characters. */}
-      <SheetOverviewSections />
+      <SheetOverviewSections sections={["items", "backgrounds"]} edge="below" />
     </div>
   );
 }

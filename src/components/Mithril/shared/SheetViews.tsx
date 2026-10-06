@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ImageOff, LayoutGrid, List as ListIcon, User as UserIcon } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/shadcnUI/Dialog";
@@ -57,9 +57,9 @@ export function SheetViewToggle({ view, onChange }: { view: SheetView; onChange:
 }
 
 /** "아이템 (3)" with the blue bar the character page uses, and room on the right for the view toggle. */
-export function SheetSectionHeader({ title, count, children }: { title: string; count: number; children?: React.ReactNode }) {
+export function SheetSectionHeader({ title, count, children, id }: { title: string; count: number; children?: React.ReactNode; id?: string }) {
   return (
-    <div className="flex flex-col items-start justify-between gap-2 sm:flex-row sm:items-center">
+    <div id={id} className="flex scroll-mt-2 flex-col items-start justify-between gap-2 sm:flex-row sm:items-center">
       <h3 className="flex items-center gap-2 text-lg font-semibold text-gray-800 dark:text-gray-100">
         <span className="h-5 w-1 rounded-full bg-[#619CD1]" />
         {title} ({count})
@@ -80,9 +80,10 @@ export interface SheetGridItem {
 
 /**
  * Image and name per card, no prompt. Clicking a card opens the image large with its prompt.
- * Editing and generating stay in the list view.
+ * Editing and generating stay in the list view. With `onSelect` a click hands the card to the page instead
+ * (the background page opens its own full card rather than a popup).
  */
-export function SheetGrid({ items }: { items: SheetGridItem[] }) {
+export function SheetGrid({ items, onSelect }: { items: SheetGridItem[]; onSelect?: (key: string) => void }) {
   const { t } = useLanguage();
   const [openKey, setOpenKey] = useState<string | null>(null);
   const open = items.find((item) => item.key === openKey) ?? null;
@@ -98,7 +99,7 @@ export function SheetGrid({ items }: { items: SheetGridItem[] }) {
           <button
             key={item.key}
             type="button"
-            onClick={() => setOpenKey(item.key)}
+            onClick={() => (onSelect ? onSelect(item.key) : setOpenKey(item.key))}
             className="group flex flex-col overflow-hidden rounded-xl border border-gray-800 bg-gray-950/60 text-left transition-colors hover:border-[#619CD1]/60"
           >
             <div className="relative aspect-video w-full bg-gray-900">
@@ -121,7 +122,12 @@ export function SheetGrid({ items }: { items: SheetGridItem[] }) {
       </div>
 
       <Dialog open={open !== null} onOpenChange={(next) => !next && setOpenKey(null)}>
-        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+        <DialogContent
+          showCloseButton
+          closeOnOutsideClick
+          overlayClassName="!bg-black/90 !bg-none !backdrop-blur-none"
+          className="max-h-[90vh] max-w-3xl overflow-y-auto border-white/10 bg-black text-white"
+        >
           {open && (
             <>
               <DialogHeader>
@@ -164,4 +170,45 @@ export function SheetGrid({ items }: { items: SheetGridItem[] }) {
       </Dialog>
     </>
   );
+}
+
+/**
+ * All three sheet pages show the same three sets (characters, items, backgrounds) in one scroll. When a page
+ * opens, it brings its own set to the top, so the sidebar's 아이템 / 배경 tab lands on items / backgrounds and
+ * the other sets are one scroll away. `ready` waits for the page's own header to exist; the second pass catches
+ * a layout that settled after the first.
+ */
+export function useScrollToOwnSet(id: string, ready = true) {
+  const done = useRef(false);
+  useEffect(() => {
+    if (!ready || done.current) return;
+    done.current = true;
+    const go = () => visibleById(id)?.scrollIntoView({ block: "start" });
+    go();
+    const timer = window.setTimeout(go, 900);
+    return () => window.clearTimeout(timer);
+  }, [id, ready]);
+}
+
+/**
+ * The page renders a desktop and a mobile layout side by side (one is hidden), so an id can exist twice:
+ * the one that is actually on screen is the one to scroll to.
+ */
+function visibleById(id: string): HTMLElement | null {
+  const matches = Array.from(document.querySelectorAll<HTMLElement>(`[id="${id}"]`));
+  return matches.find((el) => el.getBoundingClientRect().height > 0) ?? matches[0] ?? null;
+}
+
+/**
+ * A grid card on the page's own set opens that set's real card in the list view, not a popup: switch to the
+ * list, wait a frame for it to render, scroll the card into view and flash its border so it is easy to find.
+ */
+export function focusOwnCard(elementId: string) {
+  window.setTimeout(() => {
+    const el = visibleById(elementId);
+    if (!el) return;
+    el.scrollIntoView({ block: "start" });
+    el.classList.add("ring-2", "ring-[#619CD1]");
+    window.setTimeout(() => el.classList.remove("ring-2", "ring-[#619CD1]"), 1800);
+  }, 150);
 }
