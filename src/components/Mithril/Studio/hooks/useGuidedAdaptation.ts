@@ -12,6 +12,7 @@ import type {
 } from "../../services/firestore/types";
 import { resolveCompletedJob } from "../../StoryAdaptation/utils/jobReplay";
 import { resolveGuidedDurationSeconds } from "../guidedConfig";
+import { isTrailerProjectType } from "../../config/projectTypes";
 import { isMockPipelineEnabled, mockDelay, buildMockAdaptedScenes, MOCK_CHARACTER_NAMES } from "../mockPipeline";
 
 /**
@@ -68,10 +69,9 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
   const activeJobIdRef = useRef<string | null>(null);
   const runningRef = useRef(false);
 
-  const adaptationMode: "animation" | "trailer" =
-    projectType === "webnovel-trailer" || projectType === "webnovel-trailer-nsfw"
-      ? "trailer"
-      : "animation";
+  const adaptationMode: "animation" | "trailer" = isTrailerProjectType(projectType)
+    ? "trailer"
+    : "animation";
 
   const reset = useCallback(() => {
     runningRef.current = false;
@@ -120,6 +120,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
           characterSummary: update.result.characterSummary,
           ragReferences: update.result.ragReferences,
           ragSkipped: update.result.ragSkipped,
+          coverage: update.result.coverage,
           jobId: update.jobId,
           llmProvider: update.result.llmProvider,
           llmModel: update.result.llmModel,

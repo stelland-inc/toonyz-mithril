@@ -545,6 +545,14 @@ export function isTextToVideoType(type: ProjectType): boolean {
 }
 
 /**
+ * Returns true for the webnovel trailer types. Their Story Adaptation runs in `trailer`
+ * mode: it picks highlights and may leave parts of the source out on purpose (#906).
+ */
+export function isTrailerProjectType(type: ProjectType | null | undefined): boolean {
+  return type === 'webnovel-trailer' || type === 'webnovel-trailer-nsfw';
+}
+
+/**
  * Returns true for any Image-to-Video variant (manga, webtoon, legacy, general or NSFW)
  */
 export function isImageToVideoType(type: ProjectType): boolean {

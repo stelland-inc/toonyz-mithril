@@ -682,6 +682,65 @@ describe('saveStoryAdaptation — director sign-off (#733)', () => {
   });
 });
 
+describe('saveStoryAdaptation — source coverage report (#911)', () => {
+  const coverage = {
+    status: 'partial' as const,
+    coveredRatio: 0.8,
+    gaps: [{ startRatio: 0.8, endRatio: 1, startChar: 800, endChar: 1000, preview: 'Episode 9' }],
+    unlocatedSceneCount: 0,
+    locatedSceneCount: 5,
+  };
+
+  it('keeps the report across a director edit of the same draft', async () => {
+    existingDoc({ jobId: 'job-1', coverage });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1' }));
+
+    expect(writtenPartDoc().coverage).toEqual(coverage);
+  });
+
+  it('drops the previous draft report when a new job brings none', async () => {
+    existingDoc({ jobId: 'job-1', coverage });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-2' }));
+
+    expect(writtenPartDoc().coverage).toBeUndefined();
+  });
+
+  it('drops the report on a JSON import', async () => {
+    existingDoc({ jobId: 'job-1', coverage });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: undefined }));
+
+    expect(writtenPartDoc().coverage).toBeUndefined();
+  });
+
+  it('keeps the report on the comparison with-context save, which passes it with the same job', async () => {
+    existingDoc({ jobId: 'job-1', coverage });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1', coverage }));
+
+    expect(writtenPartDoc().coverage).toEqual(coverage);
+  });
+
+  it('lets a caller-supplied report win over the stored one', async () => {
+    existingDoc({ jobId: 'job-1', coverage });
+    const fresh = { ...coverage, status: 'full' as const, gaps: [] };
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1', coverage: fresh }));
+
+    expect(writtenPartDoc().coverage).toEqual(fresh);
+  });
+
+  it('keeps an explicit null (check failed) rather than resurrecting the old report', async () => {
+    existingDoc({ jobId: 'job-1', coverage });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1', coverage: null }));
+
+    expect(writtenPartDoc().coverage).toBeNull();
+  });
+});
+
 describe('saveStoryAdaptation — LLM provenance (#865)', () => {
   const llm = { llmProvider: 'openai' as const, llmModel: 'gpt-5.6-terra' };
 

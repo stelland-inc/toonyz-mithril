@@ -34,6 +34,7 @@ import { remapValidationAfterDelete, remapOpenSceneAfterDelete } from "./utils/s
 import { resolveCompletedJob } from "./utils/jobReplay";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
+import { AdaptationCoverageNotice } from "./components/AdaptationCoverageNotice";
 import { ALL_STYLE_IDS, resolveStyle } from "@/lib/ai/directing-style";
 import { useDirectingStyle } from "../hooks/useDirectingStyle";
 import { getClipCountLimits, getClipCountOptions, resolveClipCount } from "../config/clipCount";
@@ -52,7 +53,7 @@ import type {
   StoryAdaptationDocument,
   PipelineSettings,
 } from "../services/firestore/types";
-import { getStageIdByKey } from "../config/projectTypes";
+import { getStageIdByKey, isTrailerProjectType } from "../config/projectTypes";
 import type { DirectionGoal } from "../config/directionGrammar";
 import type { StoryAdaptationJobUpdate, StoryAdaptationJobStatus } from "./hooks/useStoryAdaptationOrchestrator";
 
@@ -87,10 +88,9 @@ export default function StoryAdaptation() {
   // document it renders. Undefined on project types without a story-adaptation stage.
   const videoScriptStageId = getStageIdByKey(projectType, 'video-script');
 
-  const adaptationMode: "animation" | "trailer" =
-    projectType === "webnovel-trailer" || projectType === "webnovel-trailer-nsfw"
-      ? "trailer"
-      : "animation";
+  const adaptationMode: "animation" | "trailer" = isTrailerProjectType(projectType)
+    ? "trailer"
+    : "animation";
 
   const { currentProjectId, currentProject } = useProject();
   const { user } = useMithrilAuth();
@@ -256,6 +256,7 @@ export default function StoryAdaptation() {
         targetDurationSeconds: update.result.targetDurationSeconds,
         totalDurationSeconds: update.result.totalDurationSeconds,
         budgetOvershoot: update.result.budgetOvershoot,
+        coverage: update.result.coverage,
         llmProvider: update.result.llmProvider,
         llmModel: update.result.llmModel,
         jobId: update.jobId,
@@ -331,6 +332,7 @@ export default function StoryAdaptation() {
       targetDurationSeconds: withUpdate.result.targetDurationSeconds,
       totalDurationSeconds: withUpdate.result.totalDurationSeconds,
       budgetOvershoot: withUpdate.result.budgetOvershoot,
+      coverage: withUpdate.result.coverage,
       llmProvider: withUpdate.result.llmProvider,
       llmModel: withUpdate.result.llmModel,
       jobId: comparisonRun.withId,
@@ -1472,6 +1474,13 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                 : t("story_adaptation_budget_note")}
             </p>
           )}
+
+          <AdaptationCoverageNotice
+            coverage={resultForPart.coverage}
+            projectType={projectType}
+            adaptedScenes={resultForPart.adaptedScenes}
+            originalScenes={resultForPart.originalScenes}
+          />
 
           {resultForPart.adaptationNotes && (
             <p className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700 dark:bg-gray-800 dark:text-gray-300">

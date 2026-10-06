@@ -20,6 +20,7 @@ import { useGuidedPropBgDesign } from "./hooks/useGuidedPropBgDesign";
 import { useGuidedFrames } from "./hooks/useGuidedFrames";
 import { GUIDED_STYLE_ORDER } from "./styleConfig";
 import PipelineProgress from "./PipelineProgress";
+import { AdaptationCoverageNotice } from "../StoryAdaptation/components/AdaptationCoverageNotice";
 
 /**
  * Headless bridge for the homepage / "New Project → Trailer" quick-start flow:
@@ -522,6 +523,13 @@ function QuickstartIngestContent() {
                           </div>
                         ))}
                       </div>
+                    )}
+                    {adaptation.result && (
+                      <AdaptationCoverageNotice
+                        coverage={adaptation.result.coverage}
+                        projectType={currentProject?.projectType}
+                        surface="onDark"
+                      />
                     )}
                   </div>
                 </div>

@@ -15,6 +15,7 @@ import { StageSidebarProvider } from "./StageSidebarContext";
 import { MithrilProvider, useMithril } from "./MithrilContext";
 import { useGuidedIngest } from "./Studio/hooks/useGuidedIngest";
 import { useGuidedAdaptation } from "./Studio/hooks/useGuidedAdaptation";
+import { AdaptationCoverageNotice } from "./StoryAdaptation/components/AdaptationCoverageNotice";
 import { useGuidedDesign } from "./Studio/hooks/useGuidedDesign";
 import { useGuidedStoryboard } from "./Studio/hooks/useGuidedStoryboard";
 import { useGuidedPropBgDesign } from "./Studio/hooks/useGuidedPropBgDesign";
@@ -653,6 +654,11 @@ function QuickstartChatBoxContent() {
                             <span className="text-white/60">{adaptation.result.adaptationNotes}</span>
                           </div>
                         )}
+                        <AdaptationCoverageNotice
+                          coverage={adaptation.result.coverage}
+                          projectType={currentProject?.projectType}
+                          surface="onDark"
+                        />
                       </div>
                     )}
                   </AssistantBubble>

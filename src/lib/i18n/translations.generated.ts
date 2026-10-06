@@ -2268,6 +2268,14 @@ export const TRANSLATIONS = {
   timeline_export_failed_desc: { ko: "영상을 내보내지 못했습니다.", en: "Couldn't export the video." },
   timeline_exporting: { ko: "내보내는 중…", en: "Exporting…" },
   timeline_export: { ko: "내보내기", en: "Export" },
+  story_adaptation_coverage_partial_title: { ko: "원문 일부가 각색되지 않았습니다.", en: "Part of the source was not adapted." },
+  story_adaptation_coverage_partial_trailer: { ko: "트레일러는 하이라이트만 골라 담기 때문에 원문 일부가 빠져 있을 수 있습니다.", en: "Some parts of the source are not in this trailer. That is expected: a trailer picks highlights." },
+  story_adaptation_coverage_gap_head: { ko: "원문 앞부분 (처음 약 {percent}%)", en: "Start of the source (about the first {percent}%)" },
+  story_adaptation_coverage_gap_tail: { ko: "원문 뒷부분 (마지막 약 {percent}%)", en: "End of the source (about the last {percent}%)" },
+  story_adaptation_coverage_gap_middle: { ko: "원문 중간 (약 {start}%–{end}% 구간)", en: "Middle of the source (about {start}%–{end}%)" },
+  story_adaptation_coverage_internal_note: { ko: "원문 중간의 빈 구간은 검사하지 않습니다.", en: "Gaps in the middle of the source are not checked." },
+  story_adaptation_coverage_unverified: { ko: "원문 전체가 각색되었는지 확인하지 못했습니다.", en: "Couldn't verify that the whole source was adapted." },
+  story_adaptation_coverage_draft_note: { ko: "AI 초안 기준입니다. 이후 씬을 수정했다면 결과가 달라졌을 수 있습니다.", en: "Based on the AI draft. Scene edits since then may have changed this." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

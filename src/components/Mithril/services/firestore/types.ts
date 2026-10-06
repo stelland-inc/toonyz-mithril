@@ -520,6 +520,25 @@ export function joinActionScript(actionScript: AdaptedScene['actionScript']): st
   return actionScript ?? '';
 }
 
+/** Source-coverage report written by the backend (#909, epic #906). Advisory only.
+ *  `gaps` are stretches of the source with no scene; ratios are 0-1 over the NFKC-normalized
+ *  source. `unverified` means too few scene excerpts could be located to judge. */
+export interface AdaptationCoverageGap {
+  startRatio: number;
+  endRatio: number;
+  startChar: number;
+  endChar: number;
+  preview: string;
+}
+
+export interface AdaptationCoverage {
+  status: 'full' | 'partial' | 'unverified';
+  coveredRatio: number;
+  gaps: AdaptationCoverageGap[];
+  unlocatedSceneCount: number;
+  locatedSceneCount: number;
+}
+
 export interface StoryAdaptationDocument {
   projectId: string;
   partIndex?: number;
@@ -545,6 +564,10 @@ export interface StoryAdaptationDocument {
   targetDurationSeconds?: number | null;
   totalDurationSeconds?: number | null;
   budgetOvershoot?: number | null;
+  /** Source-coverage report (#909). Absent on documents generated before it landed; `null`
+   *  when the backend check itself failed. Tied to the draft that produced it — see
+   *  `resolveCoverage`. */
+  coverage?: AdaptationCoverage | null;
   /** Episode Video Script §5.1 (#704) — top-level, since Pass A produces scenes. */
   episodeGoal?: string | null;
   emotionCurve?: string | null;
