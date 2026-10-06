@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { ImageOff, LayoutGrid, List as ListIcon, User as UserIcon } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/shadcnUI/Dialog";
@@ -170,24 +170,6 @@ export function SheetGrid({ items, onSelect }: { items: SheetGridItem[]; onSelec
       </Dialog>
     </>
   );
-}
-
-/**
- * All three sheet pages show the same three sets (characters, items, backgrounds) in one scroll. When a page
- * opens, it brings its own set to the top, so the sidebar's 아이템 / 배경 tab lands on items / backgrounds and
- * the other sets are one scroll away. `ready` waits for the page's own header to exist; the second pass catches
- * a layout that settled after the first.
- */
-export function useScrollToOwnSet(id: string, ready = true) {
-  const done = useRef(false);
-  useEffect(() => {
-    if (!ready || done.current) return;
-    done.current = true;
-    const go = () => visibleById(id)?.scrollIntoView({ block: "start" });
-    go();
-    const timer = window.setTimeout(go, 900);
-    return () => window.clearTimeout(timer);
-  }, [id, ready]);
 }
 
 /**

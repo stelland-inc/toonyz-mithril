@@ -16,8 +16,7 @@ import { Card } from "@/components/shadcnUI/Card";
 import { Input } from "@/components/shadcnUI/Input";
 import PropListView from "./PropListView";
 import { shortDisplayName } from "../shared/displayName";
-import { SheetGrid, SheetSectionHeader, SheetViewToggle, focusOwnCard, useScrollToOwnSet, useSheetView } from "../shared/SheetViews";
-import { SheetOverviewSections } from "../shared/SheetOverviewSections";
+import { SheetGrid, SheetSectionHeader, SheetViewToggle, focusOwnCard, useSheetView } from "../shared/SheetViews";
 import StoryboardTable from "./StoryboardTable";
 import StyleProfilePanel from "./StyleProfilePanel";
 import { usePropImageOrchestrator } from "./usePropImageOrchestrator";
@@ -410,7 +409,6 @@ export default function PropDesigner() {
   // detect pass silently produce nothing on screen.
   const visibleProps = allProps;
   const [itemsView, changeItemsView] = useSheetView();
-  useScrollToOwnSet("sheet-own-items", !isIpToVideo);
   // 전체 생성 lives in the page header; the list renders it into this slot.
   const [batchSlot, setBatchSlot] = useState<HTMLDivElement | null>(null);
 
@@ -2537,8 +2535,6 @@ export default function PropDesigner() {
 
   return (
     <div className="w-full max-w-6xl mx-auto space-y-6">
-      {/* Scrolling up shows the characters, scrolling down the backgrounds (read-only; the item set is edited below). */}
-      {!isIpToVideo && <SheetOverviewSections sections={["characters"]} edge="above" />}
       {/* Header — same blue-bar "이름 (N)" header as the character page, with the list / grid switch */}
       <div>
         {isIpToVideo ? (
@@ -3177,8 +3173,6 @@ export default function PropDesigner() {
           </div>
         </>
       )}
-
-      {!isIpToVideo && <SheetOverviewSections sections={["backgrounds"]} edge="below" />}
 
       {/* IP→영상 (#11): "3. 배경" — moved below the character/item sections so the
           screen reads as a sequence (character → item → background) rather than

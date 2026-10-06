@@ -47,6 +47,7 @@ import WebnovelTrailerImageGeneratorWrapper from "./WebnovelTrailerImageGenerato
 import { MithrilProvider, useMithril } from "./MithrilContext";
 import { CostProvider, useCostTracker } from "./CostContext";
 import { StageSidebarProvider, useStageSidebar } from "./StageSidebarContext";
+import CharacterHubStack from "./CharacterHubStack";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import { getPipelineStages, getStageConfig, getStageDescriptionKey, isTextToVideoType, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
@@ -342,6 +343,16 @@ function MithrilContent() {
   const showCharacterHub =
     (CHARACTER_HUB_PROJECT_TYPES as readonly string[]).includes(projectType) &&
     (CHARACTER_HUB_STAGES as readonly number[]).includes(currentStage);
+  // The three hub screens for this project type (e.g. the trailer uses its own background screen); the desktop
+  // panel draws them one under the other so a single scroll covers characters, items and backgrounds.
+  const hubComponents = useMemo(() => {
+    const out: Partial<Record<number, React.ComponentType>> = {};
+    for (const id of CHARACTER_HUB_STAGES) {
+      const config = getStageConfig(projectType, id, uiMode);
+      if (config) out[id] = STAGE_COMPONENTS[config.component];
+    }
+    return out;
+  }, [projectType, uiMode]);
 
   // Same project-type gate as the hub itself (character/storyboard/item/bg
   // only make sense together on these types) but NOT stage-restricted — the
@@ -504,7 +515,9 @@ function MithrilContent() {
           <PanelCard className="flex-1 min-w-0">
             <div className="flex-1 min-h-0 overflow-y-auto p-6">
               {showContinueAutomationBanner && <ContinueAutomationBanner />}
-              {StageComponent ? <StageComponent /> : (
+              {showCharacterHub ? (
+                <CharacterHubStack currentStage={currentStage} components={hubComponents} />
+              ) : StageComponent ? <StageComponent /> : (
                 <div className="text-center py-12 text-gray-500">
                   Stage component not found for: {currentStageConfig?.component}
                 </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useCallback } from "react";
+import { ChevronDown, ChevronRight, ImageIcon } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 
 export interface BgDetectionEntry {
@@ -51,6 +52,7 @@ export default function BgDetectionPanel({
   const [newIdInput, setNewIdInput] = useState("");
   const [isAddingId, setIsAddingId] = useState(false);
   const [openContextId, setOpenContextId] = useState<string | null>(null);
+  const [listOpen, setListOpen] = useState(true);
 
   const toggleSelect = useCallback((id: string) => {
     setSelectedIds((prev) => {
@@ -106,42 +108,25 @@ export default function BgDetectionPanel({
   // Rendered into the left app sidebar via StageSidebarPortal (see the stage's index.tsx),
   // so it flows in the sidebar column instead of floating over the sheet.
   return (
-    <div className="w-full min-w-0">
-      <div className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg flex flex-col">
-        {/* Header */}
-        <div className="px-3 pt-3 flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className="text-sm font-bold text-white/90">{t("bgsheet_panel_title")}</h3>
-            <p className="text-[10px] text-white/45 mt-0.5">{backgrounds.length}{t("bgsheet_panel_count_suffix")}</p>
-          </div>
-        </div>
-
-        {/* + NEW ID */}
-        <div className="px-3 pt-3 flex justify-end">
-          <button
-            onClick={() => setIsAddingId((v) => !v)}
-            className="px-3 py-1 rounded-full border border-[#619CD1]/40 bg-[#619CD1]/[0.12] hover:bg-[#619CD1]/20 text-[11px] font-black text-[#8DB9E3] transition-colors"
-          >
-            {t("bgsheet_panel_new_id")}
-          </button>
-        </div>
-
-        {/* Capped rather than flex-1 so the generate button stays above the fold; the
-            list scrolls internally instead. */}
-        <div className="max-h-[45vh] overflow-y-auto px-3 py-3 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-bold text-white/90">Backgrounds ({backgrounds.length})</span>
-            <button
-              onClick={() => toggleSelectAll(eligible.map((b) => b.id))}
-              disabled={eligible.length === 0}
-              className="text-[10px] text-white/55 hover:text-white/90 disabled:opacity-40 transition-colors"
-            >
-              {t("bgsheet_select_all")}
-            </button>
-          </div>
-          <div className="space-y-2">
+    <div className="flex w-full min-w-0 flex-col gap-3">
+      {/* Same group as the character / item assets: a collapsible title with the count, then one card per row. */}
+      <div className="flex flex-col gap-2">
+        <button type="button" onClick={() => setListOpen((v) => !v)} className="flex w-full items-center gap-1.5 text-left">
+          {listOpen ? (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-white/45" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-white/45" />
+          )}
+          <span className="flex items-center gap-1 text-xs font-medium text-white/55">
+            <ImageIcon className="h-3 w-3" />
+            {t("sheetgrid_backgrounds")}
+          </span>
+          <span className="ml-auto text-xs tabular-nums text-white/45">{backgrounds.length}</span>
+        </button>
+        {listOpen && (
+          <div className="flex max-h-[45vh] flex-col gap-1.5 overflow-y-auto">
             {backgrounds.length === 0 ? (
-              <span className="text-xs text-white/45 italic">{t("bgsheet_none_detected")}</span>
+              <span className="text-xs italic text-white/45">{t("bgsheet_none_detected")}</span>
             ) : (
               backgrounds.map((b) => (
                 <BgRow
@@ -162,11 +147,29 @@ export default function BgDetectionPanel({
               ))
             )}
           </div>
-        </div>
+        )}
+      </div>
+
+      {/* Select all / new id: small text actions under the list, like the other asset groups' quiet controls */}
+      <div className="flex items-center justify-between">
+        <button
+          onClick={() => toggleSelectAll(eligible.map((b) => b.id))}
+          disabled={eligible.length === 0}
+          className="text-[11px] text-white/55 transition-colors hover:text-white/90 disabled:opacity-40"
+        >
+          {t("bgsheet_select_all")}
+        </button>
+        <button
+          onClick={() => setIsAddingId((v) => !v)}
+          className="rounded-full border border-[#619CD1]/40 bg-[#619CD1]/[0.12] px-3 py-1 text-[11px] font-black text-[#8DB9E3] transition-colors hover:bg-[#619CD1]/20"
+        >
+          {t("bgsheet_panel_new_id")}
+        </button>
+      </div>
 
         {/* Add manual background */}
         {isAddingId && (
-          <div className="px-3 py-3 border-t border-white/[0.08] space-y-2">
+          <div className="space-y-2">
             <input
               type="text"
               value={newIdInput}
@@ -186,7 +189,7 @@ export default function BgDetectionPanel({
         )}
 
         {/* Generate action. Checked backgrounds scope the run; with none checked, all run. */}
-        <div className="px-3 py-3 border-t border-white/[0.08]">
+        <div>
           <button
             onClick={handleGenerate}
             disabled={isGenerating || eligible.length === 0}
@@ -213,7 +216,6 @@ export default function BgDetectionPanel({
             </p>
           )}
         </div>
-      </div>
     </div>
   );
 }
@@ -268,7 +270,7 @@ function BgRow({
           type="button"
           onClick={onGoTo}
           title={name}
-          className="h-12 w-12 shrink-0 overflow-hidden rounded-md bg-white/[0.06] flex items-center justify-center"
+          className="h-12 w-16 shrink-0 overflow-hidden rounded-md bg-white/[0.06] flex items-center justify-center"
         >
           {imageUrl ? (
             <img src={imageUrl} alt={name} className="h-full w-full object-cover" />

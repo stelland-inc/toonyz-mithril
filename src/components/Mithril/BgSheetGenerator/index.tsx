@@ -1,8 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { SheetGrid, SheetViewToggle, focusOwnCard, useScrollToOwnSet, useSheetView } from "../shared/SheetViews";
-import { SheetOverviewSections } from "../shared/SheetOverviewSections";
+import { SheetGrid, SheetViewToggle, focusOwnCard, useSheetView } from "../shared/SheetViews";
 import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -655,8 +654,6 @@ export default function BgSheetGenerator() {
       : backgrounds,
     [backgrounds, generatedPartIndices.length, selectedPartIndex]
   );
-  // Opening this page brings the background set to the top; characters and items are one scroll above.
-  useScrollToOwnSet("sheet-own-backgrounds", displayedBackgrounds.length > 0);
 
   // Handle angle updates from orchestrator
   const handleAngleUpdate = useCallback((update: AngleUpdate) => {
@@ -3417,8 +3414,6 @@ export default function BgSheetGenerator() {
   return (
     <div className="space-y-6">
       {/* The page title is the "배경 시트 (N)" header of the results below, matching the character page. */}
-      {/* Scrolling up shows the characters and items (read-only); the background set is edited below. */}
-      <SheetOverviewSections sections={["characters", "items"]} edge="above" />
 
       {/* Loading State */}
       {isLoadingData && (

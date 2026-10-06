@@ -51,7 +51,6 @@ import { createEmptyStyleSlots } from "./StyleSlots";
 import { CharacterCardList, type GenerateMasterSheetOptions } from "./CharacterCardList";
 import { CharacterGridView } from "./CharacterGridView";
 import { SheetViewToggle, focusOwnCard, useSheetView } from "../shared/SheetViews";
-import { SheetOverviewSections } from "../shared/SheetOverviewSections";
 import { buildMasterSheetDetails, buildProfilePrompt } from "./prompts";
 import {
   getCustomMannequinTemplates,
@@ -1942,8 +1941,6 @@ export default function CharacterSheetGenerator() {
         </div>
       )}
 
-      {/* One scroll covers the whole design set: items and background sheets follow the characters. */}
-      <SheetOverviewSections sections={["items", "backgrounds"]} edge="below" />
     </div>
   );
 }
