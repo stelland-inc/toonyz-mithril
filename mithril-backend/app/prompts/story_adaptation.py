@@ -501,27 +501,38 @@ _OPEN_QUESTION_INSTRUCTION = """- openQuestionCount: 이 씬을 본 직후 시�
 # 5s-floor grid. State the ceiling as a number derived from the target instead of
 # leaving "목표 영상 길이" for the model to divide out. `recommended` assumes the 8s
 # floor that core/standard clips snap to.
-def _build_clip_budget_line(target_duration: str) -> str:
+#
+# The over-budget instruction differs by mode (#910). Animation must cover the source
+# start to end (#906), so it compresses evenly and never drops a stretch. A trailer picks
+# highlights and hides the ending by design, so leaving parts out is fine there and it
+# keeps the plain "fewer scenes" wording.
+def _build_clip_budget_line(target_duration: str, adaptation_mode: str = "animation") -> str:
     target_seconds = parse_target_seconds(target_duration)
     if not target_seconds:
         return ""
     min_clip = SEEDANCE_DURATIONS[0]
     max_clips = max(1, target_seconds // min_clip)
     recommended = max(1, min(max_clips, round(target_seconds / 8)))
+    if adaptation_mode == "trailer":
+        over_budget = "예산을 넘을 것 같으면 씬 수를 줄이고 merge·compress·omit으로 압축하세요."
+    else:
+        over_budget = (
+            "예산을 넘을 것 같으면 원작 전체에 걸쳐 고르게 merge·compress·omit으로 압축하세요. "
+            "씬 수를 줄이더라도 어느 한 구간(특히 뒷부분)을 통째로 빼지 마세요."
+        )
     return (
         f"\n클립 예산 (엄격 준수): 목표 길이는 {target_seconds}초입니다. 모든 클립 길이의 합계가 "
         f"{target_seconds}초를 넘지 않아야 하며, 클립 최소 길이가 {min_clip}초이므로 전체 클립 수"
         f"(모든 씬 합계)는 최대 {max_clips}개입니다. 핵심·일반 씬의 클립은 보통 8초 이상으로 "
         f"확정되므로 {recommended}개 내외를 권장합니다. 이 총량 제한은 아래 '각 씬 2~8개 클립' "
-        f"규칙보다 우선합니다 — 예산을 넘을 것 같으면 씬 수를 줄이고 merge·compress·omit으로 "
-        f"압축하세요."
+        f"규칙보다 우선합니다 — {over_budget}"
     )
 
 
 # Source-provenance fields (#759, A4 sheet spec A4b_원작별_작성규칙). sourceSegmentId's
 # format and compressionNote's semantics both branch by source type — do not collapse
 # to one regex/sentence, the spec is explicit that this breaks parsing downstream.
-_SOURCE_PROVENANCE_INSTRUCTION_NOVEL = """- sourceExcerpt: 이 씬이 각색된 원작 발췌 구간을 원문 그대로 2~3문장 인용하세요. 요약하지 말고 원작 문장을 그대로 가져오세요.
+_SOURCE_PROVENANCE_INSTRUCTION_NOVEL = """- sourceExcerpt: 이 씬이 각색된 원작 발췌 구간을 원문 그대로 2~3문장 인용하세요. 요약하지 말고 원작 문장을 그대로 가져오세요. 원작에 C_로 시작하는 ID 태그(예: C_SUARE_PRESENT_ADULT)가 있으면 이름으로 바꾸지 말고 태그 그대로 인용하세요.
 - compressionNote: 이 씬을 만들며 원작에서 무엇이 제거되었는지 한 줄로 요약하세요 (어떤 서술/묘사/문단이 생략되었는지). 아무것도 생략하지 않았다면(keep) "없음"으로 기입하세요.
 - sourceSegmentId: 이 씬이 원작 어디에서 왔는지 나타내는 식별자를 "seg_{episode}_{paragraph}" 형식으로 기입하세요 (예: seg_13_004 = 13화 4번째 문단). episode는 주어지지 않으면 1로 기입하고, paragraph는 원작 텍스트 내 문단 순번(1부터)입니다."""
 
@@ -588,6 +599,7 @@ def _build_animation_prompt(
 구분할 것. 원작에 없는 사건은 절대 창작하지 말 것.
 
 각색 원칙:
+- 전체 범위 각색: 원작의 처음부터 끝까지 모두 각색하세요. 뒷부분을 후속편·시퀄·다음 영상용으로 남겨두지 마세요. 원작의 마지막 구간을 다루는 씬이 반드시 있어야 합니다 (씬의 배치 순서는 아래 오프닝 훅 전치 원칙을 따릅니다). 예산이 부족하면 뒷부분을 자르지 말고 전체에 걸쳐 고르게 compress/merge하세요
 - 오프닝 훅 전치: 원작에서 가장 강렬한 훅 비트(반전·배신·위기 등 reveal/climax급 사건)를 첫 장면으로 끌어오세요. 해당 비트가 원작 시간 순서상 뒤에 있더라도 가장 먼저 보여주는 것을 우선하세요. 단, 나머지 사건들은 서로의 상대적 순서를 유지하세요 (전치되는 것은 가장 강력한 훅 하나뿐입니다)
 - 타임라인 배분: 목표 영상 길이({target_duration})에 비례하여 씬·클립 배치를 조율하세요. openingHook은 전체 타임라인의 약 첫 10% 구간(예: 30초 영상이라면 0~3초)에 배치하고, cliffhanger는 마지막 약 15~20% 구간(예: 30초 영상이라면 25~30초)에 배치하세요. 위 30초 예시는 비율 감각을 보여주기 위한 예시일 뿐이며, 실제 목표 길이에 맞게 비례적으로 조정하세요
 - 필러 압축: 세계관 설명, 긴 독백, 부연 묘사는 자막 한 줄로 압축하거나 과감히 생략하세요. 이렇게 절약한 시간과 분량은 표정 묘사와 신체 동작 묘사에 재배분하세요
@@ -679,7 +691,7 @@ def _build_trailer_prompt(
         f"\n{_SOURCE_PROVENANCE_INSTRUCTION_IMAGE}" if image_to_video else f"\n{_SOURCE_PROVENANCE_INSTRUCTION_NOVEL}"
     )
     classifier_section = build_classifier_context()
-    clip_budget_line = _build_clip_budget_line(target_duration)
+    clip_budget_line = _build_clip_budget_line(target_duration, adaptation_mode="trailer")
     return f"""당신은 숏폼 트레일러 각색 전문가입니다.
 
 소설/스토리에서 가장 자극적이고 매력적인 장면들을 선별해 트레일러 구조로 재구성하세요.
@@ -1054,13 +1066,22 @@ sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # comment or docstring edit there forces a version bump, which is the correct
 # direction to be wrong in and the same trade the frontend's `hashPromptModule`
 # already makes.
+#
+# **The instruction constants, by value (#910).** Both builders interpolate module
+# constants by name, so `getsource` saw `{source_provenance_line}`, never the text: an
+# edit to `_SOURCE_PROVENANCE_INSTRUCTION_NOVEL` could ship unversioned with CI green. Any new
+# constant a builder interpolates must be added here too.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v7", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v8", model=MODEL_NAME, _render=_build_prompt,
     _hash_extra=(
         inspect.getsource(_build_animation_prompt),
         inspect.getsource(_build_trailer_prompt),
         inspect.getsource(_build_clip_budget_line),
         inspect.getsource(_character_canon),
+        _SHOTS_INSTRUCTION,
+        _OPEN_QUESTION_INSTRUCTION,
+        _SOURCE_PROVENANCE_INSTRUCTION_NOVEL,
+        _SOURCE_PROVENANCE_INSTRUCTION_IMAGE,
     ),
 )
 ACTIVE_STORY_ADAPTATION_REASONING_PROMPT = PromptTemplate(
