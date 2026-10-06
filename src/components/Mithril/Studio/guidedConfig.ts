@@ -76,8 +76,30 @@ export const GUIDED_ASPECT_OPTIONS: GuidedAspectOption[] = [
 ];
 
 /**
+ * The target length, in seconds, the guided adaptation/storyboard steps should use.
+ *
+ * Quickstart (homepage and QuickstartChatBox) records the user's pick as
+ * `pipelineSettings.targetDuration` ("30s"/"60s"/"90s") and never writes
+ * `guidedSettings` before adaptation runs — reading only `guidedSettings` sent an
+ * empty target and the backend fell back to 5분. The explicit pipeline value wins:
+ * `useGuidedDesign` later writes `guidedSettings.durationSeconds` with an invented
+ * 15s default, which must not override what the user chose.
+ */
+export function resolveGuidedDurationSeconds(
+  pipelineTargetDuration: string | undefined,
+  guidedSettings: GuidedSettings | undefined,
+): number | undefined {
+  const match = /^(\d+)s$/i.exec(pipelineTargetDuration?.trim() ?? "");
+  if (match && Number(match[1]) > 0) return Number(match[1]);
+  const guided = guidedSettings?.durationSeconds;
+  return typeof guided === "number" && guided > 0 ? guided : undefined;
+}
+
+/**
  * Format a duration in seconds into the forms downstream steps need.
- *  - `human`: friendly label (e.g. "30 sec", "3 min") — maps to `targetDuration`.
+ *  - `human`: friendly label (e.g. "30 sec", "3 min"). Not a `targetDuration`:
+ *    the backend's parse_target_seconds can't read "30 sec", so the budget and
+ *    clip-count line would silently drop. Send `${seconds}s` instead.
  *  - `clock`: "MM:SS" (e.g. "00:30", "03:00") — maps to storyboard `targetTime`.
  *  - `label`: what the duration selector shows in the UI.
  */

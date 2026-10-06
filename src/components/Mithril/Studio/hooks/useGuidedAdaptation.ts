@@ -11,7 +11,7 @@ import type {
   StoryAdaptationDocument,
 } from "../../services/firestore/types";
 import { resolveCompletedJob } from "../../StoryAdaptation/utils/jobReplay";
-import { formatDurationSeconds } from "../guidedConfig";
+import { resolveGuidedDurationSeconds } from "../guidedConfig";
 import { isMockPipelineEnabled, mockDelay, buildMockAdaptedScenes, MOCK_CHARACTER_NAMES } from "../mockPipeline";
 
 /**
@@ -56,6 +56,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
     setStoryAdaptationGenerating,
     customApiKey,
     projectType,
+    pipelineSettings,
   } = useMithril();
   const { currentProject, currentProjectId } = useProject();
 
@@ -186,9 +187,13 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
     }
 
     const settings = currentProject?.guidedSettings;
-    const targetDuration = settings
-      ? formatDurationSeconds(settings.durationSeconds).human
-      : undefined;
+    const durationSeconds = resolveGuidedDurationSeconds(
+      pipelineSettings?.targetDuration,
+      settings,
+    );
+    // "30s" — the submit proxy normalizes it to the bare seconds the backend parses.
+    const targetDuration =
+      durationSeconds !== undefined ? `${durationSeconds}s` : undefined;
     const genreHint = settings?.genre?.trim() || undefined;
 
     setError(null);
@@ -232,6 +237,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
   }, [
     currentProjectId,
     currentProject,
+    pipelineSettings?.targetDuration,
     storySplitter.result,
     adaptationMode,
     submitJob,

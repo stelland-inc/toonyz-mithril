@@ -7,7 +7,7 @@ import { loadDetectedLocations } from "../../services/firestore";
 import { savePartScene, savePartClip } from "../../services/firestore/storyboard";
 import type { Scene, Continuity } from "../../StoryboardGenerator/types";
 import type { SaveClipInput } from "../../services/firestore/types";
-import { formatDurationSeconds } from "../guidedConfig";
+import { formatDurationSeconds, resolveGuidedDurationSeconds } from "../guidedConfig";
 import { resolveStylePrompt, type GuidedStyleId } from "../styleConfig";
 import { isMockPipelineEnabled, mockDelay } from "../mockPipeline";
 
@@ -78,6 +78,7 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
     startStoryboardGeneration,
     setStoryboardGenerator,
     projectType,
+    pipelineSettings,
   } = useMithril();
   const { currentProject, currentProjectId } = useProject();
 
@@ -159,9 +160,12 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
       );
 
     // Map the guided duration onto the storyboard targetTime ("MM:SS").
-    const durationSeconds = currentProject?.guidedSettings?.durationSeconds;
+    const durationSeconds = resolveGuidedDurationSeconds(
+      pipelineSettings?.targetDuration,
+      currentProject?.guidedSettings,
+    );
     const targetTime =
-      typeof durationSeconds === "number"
+      durationSeconds !== undefined
         ? formatDurationSeconds(durationSeconds).clock
         : undefined;
 
@@ -264,6 +268,7 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
   }, [
     currentProjectId,
     currentProject,
+    pipelineSettings?.targetDuration,
     storySplitter.result,
     storyAdaptation.parts,
     projectType,
