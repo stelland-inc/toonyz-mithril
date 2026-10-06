@@ -2425,7 +2425,7 @@ export default function ImageGenerator() {
               )}
             </div>
           ) : viewMode === "kanban" ? (
-            <div className="flex gap-4 overflow-x-auto h-full pb-2 no-scrollbar">
+            <div className="flex gap-4 overflow-x-auto h-full pb-2 thin-scrollbar">
               {groupedByScene.map((scene, sceneIdx) => (
                 <div
                   key={scene.sceneIndex}
@@ -2445,7 +2445,7 @@ export default function ImageGenerator() {
                       </p>
                     )}
                   </div>
-                  <div className="flex flex-col gap-3 p-3 overflow-y-auto no-scrollbar">
+                  <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 thin-scrollbar [&>*]:shrink-0">
                     {scene.cuts.map(({ cutNumber, frame }) => renderFrame(frame, cutNumber))}
                   </div>
                 </div>
