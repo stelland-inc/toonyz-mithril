@@ -32,9 +32,17 @@ from typing import Literal
 
 CoverageStatus = Literal["full", "partial", "unverified"]
 
-# Thresholds are module constants; #906 2/5 (#908) tunes them from past adaptations.
-HEAD_TAIL_MAX_RATIO = 0.15
-INTERNAL_GAP_MAX_RATIO = 0.25
+# Calibrated in #908 over 33 verified animation adaptations (old: head/tail 0.15, internal 0.25
+# flagged 94% as partial).
+# - Internal gaps are structural, not drops: a 30-90s budget leaves 3-6 scenes over a long
+#   source, so 55-69% stretches between scenes are normal. 1.0 = never flagged.
+# - Head gaps are mostly title/chapter headers and front matter ("FILE: x.epub", "Chapter 3"),
+#   so the head limit is looser than the tail's.
+# - Tail gaps are the real signal (the #906 report: episodes 9-10 dropped = ~20% tail), so the
+#   tail keeps 0.15.
+HEAD_MAX_RATIO = 0.30
+TAIL_MAX_RATIO = 0.15
+INTERNAL_GAP_MAX_RATIO = 1.0
 # `unverified` when fewer than this many scenes (absolute / share of all scenes) are located.
 MIN_LOCATED_SCENES = 2
 MIN_LOCATED_SHARE = 0.5
@@ -268,7 +276,7 @@ def evaluate_source_coverage(source_text: str, scenes: list[dict]) -> CoverageRe
     spans.sort()
     gaps: list[CoverageGap] = []
 
-    if spans[0][0] / total > HEAD_TAIL_MAX_RATIO:
+    if spans[0][0] / total > HEAD_MAX_RATIO:
         gaps.append(_make_gap(source_text, 0, spans[0][0]))
 
     reach = spans[0][1]
@@ -277,7 +285,7 @@ def evaluate_source_coverage(source_text: str, scenes: list[dict]) -> CoverageRe
             gaps.append(_make_gap(source_text, reach, start))
         reach = max(reach, end)
 
-    if (total - reach) / total > HEAD_TAIL_MAX_RATIO:
+    if (total - reach) / total > TAIL_MAX_RATIO:
         gaps.append(_make_gap(source_text, reach, total))
 
     covered = max(0.0, 1.0 - sum(g.end_ratio - g.start_ratio for g in gaps))

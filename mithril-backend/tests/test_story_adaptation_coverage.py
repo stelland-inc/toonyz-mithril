@@ -1,11 +1,23 @@
 """Tests for the pure source-coverage check (#907, epic #906)."""
 
+import pytest
+
+from app.core import story_adaptation_coverage as coverage
 from app.core.story_adaptation_coverage import (
     build_gap_feedback,
     evaluate_source_coverage,
 )
 
 N_EPISODES = 10
+
+
+@pytest.fixture(autouse=True)
+def _mechanics_thresholds(monkeypatch):
+    """The detection tests use a 10-episode source where a missing episode is ~10% of it, so
+    they pin the pre-#908 thresholds. The calibrated defaults are covered at the bottom."""
+    monkeypatch.setattr(coverage, "HEAD_MAX_RATIO", 0.15)
+    monkeypatch.setattr(coverage, "TAIL_MAX_RATIO", 0.15)
+    monkeypatch.setattr(coverage, "INTERNAL_GAP_MAX_RATIO", 0.25)
 
 
 def _ko_episode(n: int) -> str:
@@ -387,3 +399,52 @@ def test_gap_feedback_names_gap_preview_for_partial_only():
 
     full = evaluate_source_coverage(source, [_scene(_ko_excerpt(n)) for n in range(1, 11)])
     assert build_gap_feedback(full) == ""
+
+
+def test_calibrated_defaults_ignore_internal_gaps(monkeypatch):
+    """#908: a 3-6 scene adaptation of a long source always has wide internal gaps."""
+    monkeypatch.undo()
+    source = _ko_source()
+    scenes = [_scene(_ko_excerpt(n)) for n in (1, 2, 3, 9, 10)]
+    scenes[-1] = _scene(_ko_last_sentence(10))
+
+    report = evaluate_source_coverage(source, scenes)
+
+    assert report.status == "full"
+    assert report.gaps == []
+
+
+def test_calibrated_defaults_flag_dropped_tail(monkeypatch):
+    """#908: the #906 case (episodes 6-10 left out, ~50% tail) is still flagged."""
+    monkeypatch.undo()
+    source = _ko_source()
+    scenes = [_scene(_ko_excerpt(n)) for n in range(1, 6)]
+
+    report = evaluate_source_coverage(source, scenes)
+
+    assert report.status == "partial"
+    assert len(report.gaps) == 1
+    assert report.gaps[0].end_char == len(source)
+
+
+def test_calibrated_defaults_flag_episodes_nine_and_ten_dropped(monkeypatch):
+    """#908: the original #906 report (~20% tail) must stay flagged: tail limit is 0.15."""
+    monkeypatch.undo()
+    source = _ko_source()
+    scenes = [_scene(_ko_excerpt(n)) for n in range(1, 9)]
+
+    report = evaluate_source_coverage(source, scenes)
+
+    assert report.status == "partial"
+    assert report.gaps[0].end_char == len(source)
+    assert report.gaps[0].start_ratio > 0.7
+
+
+def test_calibrated_defaults_tolerate_front_matter_head(monkeypatch):
+    """#908: a ~20% head (title / chapter-header front matter) is under the 0.30 head limit."""
+    monkeypatch.undo()
+    source = _ko_source()
+    scenes = [_scene(_ko_excerpt(n)) for n in range(3, 11)]
+    scenes[-1] = _scene(_ko_last_sentence(10))
+
+    assert evaluate_source_coverage(source, scenes).status == "full"
