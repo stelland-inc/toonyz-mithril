@@ -10,6 +10,7 @@ import type { SaveClipInput } from "../../services/firestore/types";
 import { formatDurationSeconds, resolveGuidedDurationSeconds } from "../guidedConfig";
 import { resolveStylePrompt, type GuidedStyleId } from "../styleConfig";
 import { isMockPipelineEnabled, mockDelay } from "../mockPipeline";
+import { resolveStyle } from "@/lib/ai/directing-style";
 
 function buildMockContinuity(focusCharacter: string, action: string): Continuity {
   return {
@@ -53,7 +54,8 @@ function buildMockClipInput(focusCharacter: string, action: string): SaveClipInp
  * storyboardGenerator.scenes from Firestore on project load.
  *
  * Guided mode generates PART 0 ONLY. Style flows in (frontend-only) as the
- * existing free-text imageGuide param from the PR6 guidedSettings.stylePrompt.
+ * existing free-text imageGuide param from the PR6 guidedSettings.stylePrompt;
+ * a directing style on the project root goes in as styleHint.
  */
 
 export type GuidedStoryboardPhase = "idle" | "running" | "done" | "error";
@@ -159,6 +161,16 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
         (currentProject?.guidedSettings?.styleId as GuidedStyleId) ?? "anime-2d",
       );
 
+    // Directing style (project-root styleId) → storyboard styleHint, as the
+    // expert Storyboard stage does. resolveStyle returns an empty hint for an
+    // unknown id, which covers a visual style pack stored in the same field.
+    const directingStyleId = currentProject?.styleId;
+    const styleHint = directingStyleId
+      ? resolveStyle(directingStyleId, {
+          projectFormat: pipelineSettings?.aspectRatio === "9:16" ? "portrait" : "landscape",
+        }).storyboardHint || undefined
+      : undefined;
+
     // Map the guided duration onto the storyboard targetTime ("MM:SS").
     const durationSeconds = resolveGuidedDurationSeconds(
       pipelineSettings?.targetDuration,
@@ -255,6 +267,7 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
           adaptedScenes,
           genre,
           adaptationVersion: isV2 ? "v2" : undefined,
+          styleHint,
         },
         GUIDED_PART_INDEX,
       );
@@ -269,6 +282,7 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
     currentProjectId,
     currentProject,
     pipelineSettings?.targetDuration,
+    pipelineSettings?.aspectRatio,
     storySplitter.result,
     storyAdaptation.parts,
     projectType,

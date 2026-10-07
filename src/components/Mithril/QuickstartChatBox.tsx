@@ -307,7 +307,12 @@ function QuickstartChatBoxContent() {
   const storyboardStartedRef = useRef(false);
   const framesStartedRef = useRef(false);
 
-  const resolvedStyleId = currentProject?.styleId ?? GUIDED_STYLE_ORDER[0];
+  // project.styleId holds either a visual style pack (a guided style) or a
+  // directing style. Only the former is an art look for design; a directing
+  // style is applied at storyboard/video instead, so design gets the default.
+  const projectStyleId = currentProject?.styleId;
+  const resolvedStyleId =
+    projectStyleId && projectStyleId in GUIDED_STYLES ? projectStyleId : GUIDED_STYLE_ORDER[0];
   // Episode count only applies to a full novel split into parts.
   const showEpisodeCount = sourceType === "novel" && uploadType === "novel";
 
@@ -602,10 +607,12 @@ function QuickstartChatBoxContent() {
         videoProvider: selectedModel,
         aspectRatio,
       });
-      if (selectedStyleId) {
-        await updateProject(currentProjectId, { styleId: selectedStyleId });
-      } else if (visualStyleId) {
-        await updateProject(currentProjectId, { styleId: visualStyleId });
+      const styleId = selectedStyleId ?? visualStyleId;
+      if (styleId) {
+        await updateProject(currentProjectId, { styleId });
+        // ProjectContext doesn't subscribe to the project doc — update the
+        // in-memory copy too, or design runs with the style it had before.
+        if (currentProject) setCurrentProject({ ...currentProject, styleId });
       }
       setShowChoice(true);
     } catch (err) {
