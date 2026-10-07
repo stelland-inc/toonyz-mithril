@@ -32,9 +32,10 @@ import { ALL_STYLE_IDS, getStyleEntry } from "@/lib/ai/directing-style";
 /**
  * Standalone version of the homepage hero's quick-start chat box (see
  * src/app/page.tsx). Sending a message stays on THIS page/box — no route
- * change: it creates the project, then runs ingest → adaptation right inside
- * the same box, growing it into a conversation thread (status → adaptation
- * summary → yes/no approval → settings → character/video choice → automation)
+ * change: it asks the story settings, creates the project, then runs ingest →
+ * adaptation right inside the same box, growing it into a conversation thread
+ * (status → adaptation summary → yes/no approval → video settings →
+ * character/video choice → automation)
  * until the guided pipeline is done, at which point it finally hands off to
  * the real Studio (/mithril?project=...&stage=...).
  */
@@ -94,8 +95,9 @@ const SOURCE_TYPE_OPTIONS = [
   { value: "manga", labelKey: "mithril_home_side_manga", projectType: "manga-to-video" },
 ] as const;
 
-// Settings popup option lists — same fields the old pre-project popup asked
-// for, now asked after the worker approves the adaptation instead.
+// Settings popup option lists. Duration/genre/episodes/instruction shape the
+// adaptation, so they're asked before the project is created; model/aspect/
+// style only matter from design onward, so they're asked after approval.
 const QUICKSTART_DURATIONS = [
   { value: "30s", labelKey: "mithril_home_duration_30s" },
   { value: "60s", labelKey: "mithril_home_duration_60s" },
@@ -171,6 +173,72 @@ function AssistantBubble({ children }: { children: ReactNode }) {
   );
 }
 
+// Modal shell shared by the story-settings and video-settings popups.
+function SettingsDialog({
+  title,
+  subtitle,
+  saving,
+  error,
+  onSubmit,
+  onCancel,
+  children,
+}: {
+  title: string;
+  subtitle: string;
+  saving: boolean;
+  error: string | null;
+  onSubmit: () => void;
+  onCancel: () => void;
+  children: ReactNode;
+}) {
+  const { t } = useLanguage();
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm px-6"
+      onClick={() => !saving && onCancel()}
+    >
+      <motion.div
+        initial={{ opacity: 0, y: 16, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 16, scale: 0.98 }}
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-[600px] rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
+      >
+        <div className="px-6 pt-6 pb-5 border-b border-white/[0.08]">
+          <h3 className="text-[18px] font-semibold text-white">{title}</h3>
+          <p className="text-[13px] text-[#8A8480] mt-1">{subtitle}</p>
+        </div>
+
+        <div className="px-6 py-5 flex flex-col gap-5 max-h-[60vh] overflow-y-auto">
+          {children}
+          {error && <p className="text-[12px] text-red-400">{error}</p>}
+        </div>
+
+        <div className="px-6 pb-6 pt-1 flex items-center gap-3">
+          <button
+            onClick={onSubmit}
+            disabled={saving}
+            className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[14px] font-semibold transition-colors duration-150"
+          >
+            {saving ? t("mithril_home_quickstart_submitting") : t("mithril_home_quickstart_start")}
+          </button>
+          <button
+            onClick={onCancel}
+            disabled={saving}
+            className="px-5 py-3 rounded-xl border border-white/[0.14] text-white/60 hover:text-white hover:border-white/30 text-[14px] transition-colors duration-150 disabled:opacity-60"
+          >
+            {t("mithril_home_cancel")}
+          </button>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}
+
 function QuickstartChatBoxContent() {
   const router = useRouter();
   const { user } = useMithrilAuth();
@@ -186,6 +254,9 @@ function QuickstartChatBoxContent() {
   const [sourceType, setSourceType] = useState<typeof SOURCE_TYPE_OPTIONS[number]["value"]>(SOURCE_TYPE_OPTIONS[0].value);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // First send opens the story-settings popup; the project is only created
+  // once it's confirmed, so the adaptation sees those settings.
+  const [storySettingsOpen, setStorySettingsOpen] = useState(false);
 
   // Once a project exists, the box stops accepting new compose input and
   // grows into a conversation thread instead — see the render below.
@@ -230,13 +301,15 @@ function QuickstartChatBoxContent() {
   const [settingsError, setSettingsError] = useState<string | null>(null);
 
   const ingestStartedRef = useRef(false);
-  const textRef = useRef<{ text: string; fileName: string } | null>(null);
+  const textRef = useRef<{ text: string; fileName: string; numParts?: number } | null>(null);
   const adaptationStartedRef = useRef(false);
   const designStartedRef = useRef(false);
   const storyboardStartedRef = useRef(false);
   const framesStartedRef = useRef(false);
 
   const resolvedStyleId = currentProject?.styleId ?? GUIDED_STYLE_ORDER[0];
+  // Episode count only applies to a full novel split into parts.
+  const showEpisodeCount = sourceType === "novel" && uploadType === "novel";
 
   // Adaptation finished but the worker hasn't answered the approval question
   // yet — declared up top (ahead of every handler/effect that reads it) so
@@ -259,11 +332,12 @@ function QuickstartChatBoxContent() {
     }
   }
 
-  // First send: creates the project and immediately starts ingest — the rest
-  // of the guided pipeline (adaptation, approval, settings, choice,
-  // automation) all renders inline above as the box grows into a
-  // conversation. Later sends (while the worker is asked whether the
-  // adaptation looks right): free text there just means "no, change this".
+  // First send: opens the story-settings popup (handleStartProject creates the
+  // project once it's confirmed) — the rest of the guided pipeline
+  // (adaptation, approval, video settings, choice, automation) all renders
+  // inline above as the box grows into a conversation. Later sends (while the
+  // worker is asked whether the adaptation looks right): free text there just
+  // means "no, change this".
   async function handleSendClick() {
     const text = storyText.trim();
     if (!text) {
@@ -279,7 +353,16 @@ function QuickstartChatBoxContent() {
       return;
     }
 
-    if (!user) return; // MithrilAuthGate guarantees this in practice.
+    setSubmitError(null);
+    setStorySettingsOpen(true);
+  }
+
+  // Story-settings popup confirmed — create the project and write the settings
+  // that shape the adaptation BEFORE ingest/adaptation start, so both read
+  // them (MithrilContext loads pipeline settings when the project opens).
+  async function handleStartProject() {
+    const text = storyText.trim();
+    if (!text || !user) return; // MithrilAuthGate guarantees a user in practice.
 
     setSubmitError(null);
     setSubmitting(true);
@@ -290,15 +373,27 @@ function QuickstartChatBoxContent() {
         projectType,
         ownerId: user.id,
       });
+      const numParts = showEpisodeCount ? episodeCount : undefined;
+      // Firestore's setDoc rejects explicit `undefined` field values, so only
+      // include the optional ones when they actually have a value.
+      await savePipelineSettings(projectId, {
+        targetDuration,
+        ...(numParts !== undefined ? { episodeCount: numParts } : {}),
+        ...(genre ? { genreHint: genre } : {}),
+        ...(customInstruction.trim() ? { customInstruction: customInstruction.trim() } : {}),
+      });
       const project = await getProject(projectId, { id: user.id, role: user.role });
       if (!project) {
         setSubmitError(t("mithril_home_error_project_create"));
         return;
       }
-      textRef.current = { text, fileName: uploadedFile?.name || "Story text" };
+      // numParts goes to ingest explicitly: the context's pipeline-settings
+      // load races the ingest effect, which fires on the same project change.
+      textRef.current = { text, fileName: uploadedFile?.name || "Story text", numParts };
       setSentMessages([text]);
       setStoryText("");
       setCurrentProject(project);
+      setStorySettingsOpen(false);
       setLocked(true);
     } catch (err) {
       console.error("Failed to start quick project:", err);
@@ -312,7 +407,10 @@ function QuickstartChatBoxContent() {
   useEffect(() => {
     if (!currentProjectId || ingestStartedRef.current || !textRef.current) return;
     ingestStartedRef.current = true;
-    void ingest.run(textRef.current.text, { fileName: textRef.current.fileName });
+    void ingest.run(textRef.current.text, {
+      fileName: textRef.current.fileName,
+      numParts: textRef.current.numParts,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentProjectId]);
 
@@ -438,7 +536,10 @@ function QuickstartChatBoxContent() {
       ingestStartedRef.current = false;
       if (textRef.current) {
         ingestStartedRef.current = true;
-        void ingest.run(textRef.current.text, { fileName: textRef.current.fileName });
+        void ingest.run(textRef.current.text, {
+          fileName: textRef.current.fileName,
+          numParts: textRef.current.numParts,
+        });
       }
       return;
     }
@@ -491,19 +592,15 @@ function QuickstartChatBoxContent() {
     setApprovalStep("settings");
   };
 
-  // "예" on the settings popup — persists settings, then reveals the choice.
+  // "예" on the video-settings popup — persists settings, then reveals the choice.
   const handleSettingsSubmit = async () => {
     if (!currentProjectId) return;
     setSettingsError(null);
     setSavingSettings(true);
     try {
       await savePipelineSettings(currentProjectId, {
-        targetDuration,
         videoProvider: selectedModel,
         aspectRatio,
-        ...(currentProject?.projectType === "text-to-video" ? { episodeCount } : {}),
-        ...(genre ? { genreHint: genre } : {}),
-        ...(customInstruction.trim() ? { customInstruction: customInstruction.trim() } : {}),
       });
       if (selectedStyleId) {
         await updateProject(currentProjectId, { styleId: selectedStyleId });
@@ -827,223 +924,204 @@ function QuickstartChatBoxContent() {
         )}
       </div>
 
+      {/* ── Story settings popup — asked on the first send, before the project
+          exists, because these fields shape the adaptation. ── */}
+      <AnimatePresence>
+        {storySettingsOpen && !locked && (
+          <SettingsDialog
+            title={t("mithril_quickstart_story_settings_title")}
+            subtitle={t("mithril_quickstart_story_settings_subtitle")}
+            saving={submitting}
+            error={submitError}
+            onSubmit={() => void handleStartProject()}
+            onCancel={() => setStorySettingsOpen(false)}
+          >
+            <div>
+              <p className="text-[12px] text-[#8A8480] mb-2">{t("mithril_home_quickstart_duration_label")}</p>
+              <div className="flex gap-2">
+                {QUICKSTART_DURATIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    onClick={() => setTargetDuration(opt.value)}
+                    className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors duration-150 ${
+                      targetDuration === opt.value
+                        ? "border-[#619CD1] bg-[#619CD1]/15 text-white"
+                        : "border-white/[0.14] text-white/60 hover:text-white hover:border-white/30"
+                    }`}
+                  >
+                    {t(opt.labelKey)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <p className="text-[12px] text-[#8A8480] mb-2">{t("charsheet_genre_label")}</p>
+              <div className="flex flex-wrap gap-2">
+                {GENRE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setGenre((g) => (g === opt.value ? null : opt.value))}
+                    className={`px-3.5 py-1.5 rounded-full text-[13px] font-medium border transition-colors duration-150 ${
+                      genre === opt.value
+                        ? "border-[#619CD1] bg-[#619CD1]/15 text-[#619CD1]"
+                        : "border-white/[0.14] text-white/60 hover:text-white hover:border-white/30"
+                    }`}
+                  >
+                    {t(opt.labelKey)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {showEpisodeCount && (
+              <div>
+                <p className="text-[12px] text-[#8A8480] mb-2">{t("mithril_home_quickstart_episode_label")}</p>
+                <input
+                  type="number"
+                  min={2}
+                  max={50}
+                  value={episodeCountInput}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setEpisodeCountInput(raw);
+                    const parsed = parseInt(raw, 10);
+                    if (!Number.isNaN(parsed)) setEpisodeCount(Math.max(2, Math.min(50, parsed)));
+                  }}
+                  onBlur={() => setEpisodeCountInput(String(episodeCount))}
+                  className="w-24 rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[14px] text-white outline-none focus:border-[#619CD1]/60"
+                />
+              </div>
+            )}
+
+            <div>
+              <p className="text-[12px] text-[#8A8480] mb-2">
+                {t("mithril_home_quickstart_instruction_label")} <span className="text-white/30">{t("mithril_home_optional")}</span>
+              </p>
+              <textarea
+                value={customInstruction}
+                onChange={(e) => setCustomInstruction(e.target.value)}
+                placeholder={t("mithril_home_quickstart_instruction_placeholder")}
+                rows={2}
+                className="w-full resize-none rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[13px] text-white placeholder:text-white/25 outline-none focus:border-[#619CD1]/60"
+              />
+            </div>
+          </SettingsDialog>
+        )}
+      </AnimatePresence>
+
       {/* ── Video settings popup — asked once the worker approves the adaptation,
           right before the character-setup / direct-video choice. ── */}
       <AnimatePresence>
         {adaptationAwaitingNext && approvalStep === "settings" && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm px-6"
-            onClick={() => !savingSettings && setApprovalStep("question")}
+          <SettingsDialog
+            title={t("mithril_home_quickstart_title")}
+            subtitle={t("mithril_home_quickstart_subtitle")}
+            saving={savingSettings}
+            error={settingsError}
+            onSubmit={() => void handleSettingsSubmit()}
+            onCancel={() => setApprovalStep("question")}
           >
-            <motion.div
-              initial={{ opacity: 0, y: 16, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 16, scale: 0.98 }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[600px] rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
-            >
-              <div className="px-6 pt-6 pb-5 border-b border-white/[0.08]">
-                <h3 className="text-[18px] font-semibold text-white">{t("mithril_home_quickstart_title")}</h3>
-                <p className="text-[13px] text-[#8A8480] mt-1">{t("mithril_home_quickstart_subtitle")}</p>
-              </div>
-
-              <div className="px-6 py-5 flex flex-col gap-5 max-h-[60vh] overflow-y-auto">
-                <div>
-                  <p className="text-[12px] text-[#8A8480] mb-2">{t("charsheet_genre_label")}</p>
-                  <div className="flex flex-wrap gap-2">
-                    {GENRE_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setGenre((g) => (g === opt.value ? null : opt.value))}
-                        className={`px-3.5 py-1.5 rounded-full text-[13px] font-medium border transition-colors duration-150 ${
-                          genre === opt.value
-                            ? "border-[#619CD1] bg-[#619CD1]/15 text-[#619CD1]"
-                            : "border-white/[0.14] text-white/60 hover:text-white hover:border-white/30"
-                        }`}
-                      >
-                        {t(opt.labelKey)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <p className="text-[12px] text-[#8A8480] mb-2">{t("mithril_home_quickstart_model_label")}</p>
-                  <div className="flex gap-2">
-                    {MODEL_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        onClick={() => setSelectedModel(opt.value)}
-                        className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors duration-150 ${
-                          selectedModel === opt.value
-                            ? "border-[#619CD1] bg-[#619CD1]/15 text-white"
-                            : "border-white/[0.14] text-white/60 hover:text-white hover:border-white/30"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <p className="text-[12px] text-[#8A8480] mb-2">{t("mithril_home_quickstart_duration_label")}</p>
-                  <div className="flex gap-2">
-                    {QUICKSTART_DURATIONS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        onClick={() => setTargetDuration(opt.value)}
-                        className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors duration-150 ${
-                          targetDuration === opt.value
-                            ? "border-[#619CD1] bg-[#619CD1]/15 text-white"
-                            : "border-white/[0.14] text-white/60 hover:text-white hover:border-white/30"
-                        }`}
-                      >
-                        {t(opt.labelKey)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <p className="text-[12px] text-[#8A8480] mb-2">{t("trailer_aspect_ratio")}</p>
-                  <div className="flex gap-2">
-                    {ASPECT_RATIOS.map((ar) => (
-                      <button
-                        key={ar.value}
-                        onClick={() => {
-                          setAspectRatio(ar.value);
-                          setAspectPreview((prev) => (prev === ar.value ? null : ar.value));
-                        }}
-                        className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors duration-150 ${
-                          aspectRatio === ar.value
-                            ? "border-[#619CD1] bg-[#619CD1]/15 text-white"
-                            : "border-white/[0.14] text-white/60 hover:text-white hover:border-white/30"
-                        }`}
-                      >
-                        {ar.value}
-                      </button>
-                    ))}
-                  </div>
-
-                  <AnimatePresence initial={false}>
-                    {aspectPreview && (
-                      <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: "auto" }}
-                        exit={{ opacity: 0, height: 0 }}
-                        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                        className="overflow-hidden"
-                      >
-                        <div className="mt-3 flex items-center justify-center h-[120px] rounded-lg border border-white/[0.08] bg-white/[0.02]">
-                          <div
-                            className="rounded-md border-2 border-[#619CD1] bg-[#619CD1]/10 flex items-center justify-center flex-shrink-0"
-                            style={{ aspectRatio: aspectPreview.replace(":", " / "), height: "82%" }}
-                          >
-                            <span className="text-[11px] text-white/50 font-medium">{aspectPreview}</span>
-                          </div>
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-
-                <div>
-                  <p className="text-[12px] text-[#8A8480] mb-2">{t("trailer_directing_style")}</p>
-                  <select
-                    value={selectedStyleId ?? ""}
-                    onChange={(e) => {
-                      setSelectedStyleId(e.target.value || undefined);
-                      if (e.target.value) setVisualStyleId(undefined);
-                    }}
-                    className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[13px] text-white outline-none focus:border-[#619CD1]/60"
+            <div>
+              <p className="text-[12px] text-[#8A8480] mb-2">{t("mithril_home_quickstart_model_label")}</p>
+              <div className="flex gap-2">
+                {MODEL_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    onClick={() => setSelectedModel(opt.value)}
+                    className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors duration-150 ${
+                      selectedModel === opt.value
+                        ? "border-[#619CD1] bg-[#619CD1]/15 text-white"
+                        : "border-white/[0.14] text-white/60 hover:text-white hover:border-white/30"
+                    }`}
                   >
-                    <option value="" className="bg-[#0E0E0E]">{t("trailer_style_none")}</option>
-                    {ALL_STYLE_IDS.map((id) => {
-                      const entry = getStyleEntry(id);
-                      if (!entry) return null;
-                      return (
-                        <option key={id} value={id} className="bg-[#0E0E0E]">
-                          {entry.preset.displayName} / {t(entry.card.titleKey)}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-                {visualStylePackOptions.length > 0 && (
-                  <div>
-                    <p className="text-[12px] text-[#8A8480] mb-2">{t("trailer_visual_style_pack")}</p>
-                    <VisualStylePackGrid
-                      options={visualStylePackOptions}
-                      selectedId={visualStyleId}
-                      onSelect={(id) => {
-                        setVisualStyleId(id);
-                        setSelectedStyleId(undefined);
-                      }}
-                    />
-                  </div>
-                )}
-
-                {currentProject?.projectType === "text-to-video" && (
-                  <div>
-                    <p className="text-[12px] text-[#8A8480] mb-2">{t("mithril_home_quickstart_episode_label")}</p>
-                    <input
-                      type="number"
-                      min={2}
-                      max={50}
-                      value={episodeCountInput}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        setEpisodeCountInput(raw);
-                        const parsed = parseInt(raw, 10);
-                        if (!Number.isNaN(parsed)) setEpisodeCount(Math.max(2, Math.min(50, parsed)));
-                      }}
-                      onBlur={() => setEpisodeCountInput(String(episodeCount))}
-                      className="w-24 rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[14px] text-white outline-none focus:border-[#619CD1]/60"
-                    />
-                  </div>
-                )}
-
-                <div>
-                  <p className="text-[12px] text-[#8A8480] mb-2">
-                    {t("mithril_home_quickstart_instruction_label")} <span className="text-white/30">{t("mithril_home_optional")}</span>
-                  </p>
-                  <textarea
-                    value={customInstruction}
-                    onChange={(e) => setCustomInstruction(e.target.value)}
-                    placeholder={t("mithril_home_quickstart_instruction_placeholder")}
-                    rows={2}
-                    className="w-full resize-none rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[13px] text-white placeholder:text-white/25 outline-none focus:border-[#619CD1]/60"
-                  />
-                </div>
-
-                {settingsError && <p className="text-[12px] text-red-400">{settingsError}</p>}
+            <div>
+              <p className="text-[12px] text-[#8A8480] mb-2">{t("trailer_aspect_ratio")}</p>
+              <div className="flex gap-2">
+                {ASPECT_RATIOS.map((ar) => (
+                  <button
+                    key={ar.value}
+                    onClick={() => {
+                      setAspectRatio(ar.value);
+                      setAspectPreview((prev) => (prev === ar.value ? null : ar.value));
+                    }}
+                    className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors duration-150 ${
+                      aspectRatio === ar.value
+                        ? "border-[#619CD1] bg-[#619CD1]/15 text-white"
+                        : "border-white/[0.14] text-white/60 hover:text-white hover:border-white/30"
+                    }`}
+                  >
+                    {ar.value}
+                  </button>
+                ))}
               </div>
 
-              <div className="px-6 pb-6 pt-1 flex items-center gap-3">
-                <button
-                  onClick={() => void handleSettingsSubmit()}
-                  disabled={savingSettings}
-                  className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[14px] font-semibold transition-colors duration-150"
-                >
-                  {savingSettings ? t("mithril_home_quickstart_submitting") : t("mithril_home_quickstart_start")}
-                </button>
-                <button
-                  onClick={() => setApprovalStep("question")}
-                  disabled={savingSettings}
-                  className="px-5 py-3 rounded-xl border border-white/[0.14] text-white/60 hover:text-white hover:border-white/30 text-[14px] transition-colors duration-150 disabled:opacity-60"
-                >
-                  {t("mithril_home_cancel")}
-                </button>
+              <AnimatePresence initial={false}>
+                {aspectPreview && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                    className="overflow-hidden"
+                  >
+                    <div className="mt-3 flex items-center justify-center h-[120px] rounded-lg border border-white/[0.08] bg-white/[0.02]">
+                      <div
+                        className="rounded-md border-2 border-[#619CD1] bg-[#619CD1]/10 flex items-center justify-center flex-shrink-0"
+                        style={{ aspectRatio: aspectPreview.replace(":", " / "), height: "82%" }}
+                      >
+                        <span className="text-[11px] text-white/50 font-medium">{aspectPreview}</span>
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
+            <div>
+              <p className="text-[12px] text-[#8A8480] mb-2">{t("trailer_directing_style")}</p>
+              <select
+                value={selectedStyleId ?? ""}
+                onChange={(e) => {
+                  setSelectedStyleId(e.target.value || undefined);
+                  if (e.target.value) setVisualStyleId(undefined);
+                }}
+                className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[13px] text-white outline-none focus:border-[#619CD1]/60"
+              >
+                <option value="" className="bg-[#0E0E0E]">{t("trailer_style_none")}</option>
+                {ALL_STYLE_IDS.map((id) => {
+                  const entry = getStyleEntry(id);
+                  if (!entry) return null;
+                  return (
+                    <option key={id} value={id} className="bg-[#0E0E0E]">
+                      {entry.preset.displayName} / {t(entry.card.titleKey)}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            {visualStylePackOptions.length > 0 && (
+              <div>
+                <p className="text-[12px] text-[#8A8480] mb-2">{t("trailer_visual_style_pack")}</p>
+                <VisualStylePackGrid
+                  options={visualStylePackOptions}
+                  selectedId={visualStyleId}
+                  onSelect={(id) => {
+                    setVisualStyleId(id);
+                    setSelectedStyleId(undefined);
+                  }}
+                />
               </div>
-            </motion.div>
-          </motion.div>
+            )}
+          </SettingsDialog>
         )}
       </AnimatePresence>
     </div>

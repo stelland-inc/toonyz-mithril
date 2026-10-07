@@ -195,7 +195,11 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
     // "30s" — the submit proxy normalizes it to the bare seconds the backend parses.
     const targetDuration =
       durationSeconds !== undefined ? `${durationSeconds}s` : undefined;
-    const genreHint = settings?.genre?.trim() || undefined;
+    // Guided settings win; otherwise fall back to the pipeline settings the
+    // /mithril/video quickstart and Stage 1 write before this step runs.
+    const genreHint =
+      settings?.genre?.trim() || pipelineSettings?.genreHint?.trim() || undefined;
+    const customInstruction = pipelineSettings?.customInstruction?.trim() || undefined;
 
     setError(null);
     runningRef.current = true;
@@ -221,7 +225,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
       partIndex: GUIDED_PART_INDEX,
       targetDuration,
       genreHint,
-      customInstruction: undefined,
+      customInstruction,
       adaptationMode,
       skipRag: false,
     });
@@ -239,6 +243,8 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
     currentProjectId,
     currentProject,
     pipelineSettings?.targetDuration,
+    pipelineSettings?.genreHint,
+    pipelineSettings?.customInstruction,
     storySplitter.result,
     adaptationMode,
     submitJob,
