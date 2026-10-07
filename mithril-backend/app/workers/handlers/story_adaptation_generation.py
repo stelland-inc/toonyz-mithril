@@ -1,5 +1,6 @@
 """Story Adaptation generation task handler."""
 
+import asyncio
 import logging
 
 from app.config import get_settings
@@ -224,9 +225,10 @@ async def _generate_action_script(
 async def _generate_direction(job_id: str, job: JobDocument, api_key: str, scenes: list[dict]) -> None:
     """Pass B (direction, issue #653/SAS-2) — fail-open post-hoc pass that decides
     directorial intent (directionArchetype/directionStyleMood/cinematicApproach) and
-    clip-level visual/atmosphere/sound fields, taking Pass A's finished scenes as read-only
-    context. Any failure leaves the SAS-1 present-but-default values (None/'medium'/'static'/
-    'cut'/[]/'') untouched — B is additive, never blocking."""
+    clip-level visual/atmosphere/sound fields from the adapted scenes. It reads nothing
+    Pass A writes, so the two run concurrently. Any failure leaves the SAS-1
+    present-but-default values (None/'medium'/'static'/'cut'/[]/'') untouched — B is
+    additive, never blocking."""
     if not any(s.get("clips") for s in scenes):
         return
     try:
@@ -261,6 +263,20 @@ async def _generate_direction(job_id: str, job: JobDocument, api_key: str, scene
             _apply_direction(scenes, items)
     except Exception as exc:
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} direction pass failed, keeping default direction fields: {exc}")
+
+
+async def _generate_action_script_and_direction(
+    job_id: str, job: JobDocument, api_key: str, scenes: list[dict], result: dict,
+) -> None:
+    """Run Pass A and Pass B concurrently. They are independent: B reads none of A's
+    outputs (actionScript/clipNarrative/episodeGoal/emotionCurve) and the two write disjoint
+    fields. A reads clip `transitionOut`, which B writes — but both prompts are built before
+    either result is applied, so A sees the main call's value, exactly as it did when it ran
+    first. Both passes are fail-open, so neither can cancel the other."""
+    await asyncio.gather(
+        _generate_action_script(job_id, job, api_key, scenes, result),
+        _generate_direction(job_id, job, api_key, scenes),
+    )
 
 
 # Fail-closed defaults for the global-context pass-0 call (issue #635). Unlike the other
@@ -1113,13 +1129,13 @@ async def process_story_adaptation(
         result["shotPlan"] = build_shot_plan(result["adaptedScenes"])
 
         # Pass A (issue #584) — weave each scene's ordered clips into a continuous action-line
-        # prose script written onto the scene as `actionScript`. Fail-open; derived post-hoc.
-        await _generate_action_script(job_id, job, api_key, result["adaptedScenes"], result)
-
-        # Pass B (direction, issue #653/SAS-2) — directorial intent + clip visual/atmosphere/
-        # sound, decided over Pass A's finished scenes. Fail-open; leaves SAS-1's
+        # prose script written onto the scene as `actionScript` — and Pass B (direction,
+        # issue #653/SAS-2) — directorial intent + clip visual/atmosphere/sound — run
+        # concurrently; they are independent. Both fail-open; B leaves SAS-1's
         # present-but-default values untouched on failure.
-        await _generate_direction(job_id, job, api_key, result["adaptedScenes"])
+        await _generate_action_script_and_direction(
+            job_id, job, api_key, result["adaptedScenes"], result
+        )
 
         # Run direction-grammar validation on the final coerced scenes.
         # DG_UNKNOWN_PATTERN and DG_GOAL_PATTERN_MISMATCH won't fire here because
