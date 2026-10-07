@@ -373,6 +373,39 @@ export interface ImportanceRanking {
   ignore?: string[];
 }
 
+export type DirectionSelectionStep =
+  | { stage: 'parse'; action: 'kept' }
+  | { stage: 'parse'; action: 'invalid_goal_dropped' | 'invalid_id_dropped'; value: unknown }
+  | { stage: 'parse'; action: 'goal_corrected'; from: DirectionGoal; to: DirectionGoal }
+  | { stage: 'parse'; action: 'goal_from_purpose'; scenePurpose: string; to: DirectionGoal }
+  | { stage: 'parse'; action: 'default_filled'; to: string }
+  | {
+      stage: 'reasoning_override';
+      rule: 'arc_to_shock' | 'conflict_start_rising_arc' | 'emotional_transition';
+      revealTiming: string | null;
+      fromGoal: DirectionGoal | null;
+      toGoal: DirectionGoal;
+      from: string | null;
+      to: string;
+    };
+
+/** Provenance of a scene's direction pattern (backend `select_direction_pattern`). */
+export interface DirectionSelectionTrace {
+  /** The stage-35 LLM's raw answer, before any validation or fallback. */
+  llm: {
+    goal: unknown;
+    patternId: unknown;
+    confidence: unknown;
+    triggers: unknown;
+  };
+  steps: DirectionSelectionStep[];
+  final: {
+    goal: DirectionGoal | null;
+    patternId: string | null;
+    source: 'llm' | 'default' | 'reasoning' | null;
+  };
+}
+
 export interface AdaptedScene {
   /**
    * Stable per-scene identity (#734), backfilled by `saveStoryAdaptation` on every write.
@@ -407,6 +440,12 @@ export interface AdaptedScene {
   directionPatternId?: string;
   directionPatternConfidence?: number;
   directionMatchedTriggers?: string[];
+  /**
+   * How `directionGoal`/`directionPatternId` were chosen. Backend-written, read-only here.
+   * A `final` that no longer matches the scene's fields means the user edited the pattern
+   * after generation. Absent on documents generated before the trace landed.
+   */
+  directionSelectionTrace?: DirectionSelectionTrace;
   /**
    * Curiosity/spoiler telemetry for the Gate 4 story-break judge (#677 B5a).
    * `openQuestionCount` is how many reader questions are still unanswered after this

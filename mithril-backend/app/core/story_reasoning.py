@@ -6,7 +6,7 @@ app.workers.handlers.story_adaptation_generation, which owns the actual Gemini c
 
 import re
 
-from app.core.direction_grammar import get_patterns_by_goal
+from app.core.direction_grammar import get_pattern, get_patterns_by_goal
 
 _NARRATIVE_FUNCTIONS = (
     "foreshadowing", "conflict_start", "twist", "emotional_transition",
@@ -96,17 +96,23 @@ def _rising_arc(arc_from: str, arc_to: str) -> bool:
     return bool(arc_from) and bool(arc_to) and arc_from.strip().lower() != arc_to.strip().lower()
 
 
-def _bias_goal_from_reasoning(reasoning: dict) -> str | None:
-    """First-match-wins per spec §4 pseudo-code. Returns None when reasoning gives no basis
-    to override — caller must then leave the existing directionGoal untouched (no regression)."""
+def _bias_rule_from_reasoning(reasoning: dict) -> tuple[str, str] | None:
+    """First-match-wins per spec §4 pseudo-code. Returns (goal, rule name) — the rule name is
+    recorded in the direction selection trace — or None when reasoning gives no basis to
+    override, in which case the caller must leave the existing directionGoal untouched."""
     arc = reasoning.get("emotionalArc") or {}
     if (arc.get("to") or "").strip().lower() == "shock":
-        return "shock"
+        return "shock", "arc_to_shock"
     if reasoning.get("narrativeFunction") == "conflict_start" and _rising_arc(arc.get("from", ""), arc.get("to", "")):
-        return "tension"
+        return "tension", "conflict_start_rising_arc"
     if reasoning.get("narrativeFunction") == "emotional_transition":
-        return "emotion"
+        return "emotion", "emotional_transition"
     return None
+
+
+def _bias_goal_from_reasoning(reasoning: dict) -> str | None:
+    matched = _bias_rule_from_reasoning(reasoning)
+    return matched[0] if matched else None
 
 
 def _preferred_pattern_id(goal: str, reveal_timing: str | None) -> str:
@@ -124,16 +130,101 @@ def _apply_reasoning_direction_prior(scenes: list[dict]) -> None:
     """Override directionGoal/directionPatternId using reasoning as a stronger prior than the
     cold classification. Only touches scenes where reasoning was attached (RS-2 fail-open) and
     where a rule actually matches — leaves directionMatchedTriggers/directionPatternConfidence
-    untouched, since those remain diagnostics from the original classification pass."""
+    untouched, since those remain diagnostics from the original classification pass.
+
+    Appends a `reasoning_override` step to the scene's `directionSelectionTrace` whenever a
+    rule fires, including when the result equals what was already there."""
     for scene in scenes:
         reasoning = scene.get("reasoning")
         if not reasoning:
             continue
-        biased_goal = _bias_goal_from_reasoning(reasoning)
-        if biased_goal is None:
+        matched = _bias_rule_from_reasoning(reasoning)
+        if matched is None:
             continue
+        biased_goal, rule = matched
+        reveal_timing = reasoning.get("revealTiming")
+        from_goal = scene.get("directionGoal")
+        from_pattern = scene.get("directionPatternId")
         scene["directionGoal"] = biased_goal
-        scene["directionPatternId"] = _preferred_pattern_id(biased_goal, reasoning.get("revealTiming"))
+        scene["directionPatternId"] = _preferred_pattern_id(biased_goal, reveal_timing)
+        trace = scene.get("directionSelectionTrace")
+        if isinstance(trace, dict):
+            trace.setdefault("steps", []).append({
+                "stage": "reasoning_override",
+                "rule": rule,
+                "revealTiming": reveal_timing,
+                "fromGoal": from_goal,
+                "toGoal": biased_goal,
+                "from": from_pattern,
+                "to": scene["directionPatternId"],
+            })
+            trace["final"] = {
+                "goal": biased_goal,
+                "patternId": scene["directionPatternId"],
+                "source": "reasoning",
+            }
+
+
+def select_direction_pattern(
+    raw_goal: object,
+    raw_pattern_id: object,
+    scene_purpose: str | None,
+    confidence: object = None,
+    triggers: object = None,
+) -> tuple[str | None, str | None, dict]:
+    """Coerce the stage-35 LLM's direction classification into a valid (goal, pattern id)
+    and record how it got there.
+
+    Returns (goal, pattern_id, trace). The trace keeps the LLM's raw answer under `llm` —
+    the only place it survives, since the coerced values overwrite it on the scene — plus
+    one `parse` step per correction applied, and `final` with the value's `source`:
+    `llm` (the model's pattern stood), `default` (the family default filled a gap), or
+    None (no goal could be resolved, so no pattern either). `_apply_reasoning_direction_prior`
+    later appends its own step and rewrites `final`.
+    """
+    goal = raw_goal or None
+    pattern_id = raw_pattern_id or None
+    steps: list[dict] = []
+
+    if goal is not None and goal not in tuple(_GOAL_DEFAULT_PATTERN):
+        steps.append({"stage": "parse", "action": "invalid_goal_dropped", "value": goal})
+        goal = None
+
+    if pattern_id is not None:
+        matched = get_pattern(pattern_id) if isinstance(pattern_id, str) else None
+        if not matched:
+            steps.append({"stage": "parse", "action": "invalid_id_dropped", "value": pattern_id})
+            pattern_id = None
+        elif goal and matched["goal"] != goal:
+            # Mismatch: trust the pattern id, correct the goal
+            steps.append({"stage": "parse", "action": "goal_corrected", "from": goal, "to": matched["goal"]})
+            goal = matched["goal"]
+
+    if goal is None:
+        goal = _SCENE_PURPOSE_TO_GOAL.get(scene_purpose or "")
+        if goal is not None:
+            steps.append({"stage": "parse", "action": "goal_from_purpose", "scenePurpose": scene_purpose, "to": goal})
+
+    source: str | None = "llm" if pattern_id is not None else None
+    if goal is not None and pattern_id is None:
+        pattern_id = _GOAL_DEFAULT_PATTERN[goal]
+        source = "default"
+        steps.append({"stage": "parse", "action": "default_filled", "to": pattern_id})
+
+    if not steps and pattern_id is not None:
+        steps.append({"stage": "parse", "action": "kept"})
+
+    trace = {
+        "llm": {
+            "goal": raw_goal or None,
+            "patternId": raw_pattern_id or None,
+            "confidence": confidence,
+            "triggers": triggers,
+        },
+        "steps": steps,
+        "final": {"goal": goal, "patternId": pattern_id, "source": source},
+    }
+    return goal, pattern_id, trace
 
 
 # ── RS-4 (spec §5 Pass 2) — clip authoring honors importance/emotionalArc ────────────────

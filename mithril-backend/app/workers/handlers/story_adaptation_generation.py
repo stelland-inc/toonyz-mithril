@@ -15,7 +15,6 @@ from app.core.clip_splitting import (
     renumber_clip_indices,
     subjects_differ,
 )
-from app.core.direction_grammar import DIRECTION_PATTERNS
 from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.episode_video_script import build_episode_video_script
 from app.core.errors import VideoJobError, classify_exception
@@ -26,8 +25,6 @@ from app.core.qa_reroll import select_reroll_targets
 from app.core.story_adaptation_coverage import CoverageReport, evaluate_source_coverage
 from app.core.story_adaptation_qa import build_story_adaptation_qa_report, repair_clip_durations
 from app.core.story_reasoning import (
-    _GOAL_DEFAULT_PATTERN,
-    _SCENE_PURPOSE_TO_GOAL,
     _apply_action_script,
     _apply_direction,
     _apply_emotion_progression,
@@ -35,6 +32,7 @@ from app.core.story_reasoning import (
     _apply_scene_reasoning,
     _seed_focus_character,
     _suppress_ignored_hints,
+    select_direction_pattern,
 )
 from app.models.job import JobDocument, JobStatus
 from app.prompts.story_adaptation import (
@@ -575,28 +573,15 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
         scene_env = _to_camel_environment(s.get("environment"))
         _normalize_clip_env_overrides(clips, scene_env)
 
-        direction_goal = s.get("direction_goal") or None
-        direction_pattern_id = s.get("direction_pattern_id") or None
-
-        # Validate goal value; ignore unknown strings
-        if direction_goal not in ("shock", "tension", "emotion"):
-            direction_goal = None
-
-        # Validate pattern id against known library (must match goal prefix)
-        if direction_pattern_id:
-            matched = DIRECTION_PATTERNS.get(direction_pattern_id)
-            if not matched:
-                direction_pattern_id = None
-            elif direction_goal and matched["goal"] != direction_goal:
-                # Mismatch: trust the pattern id, correct the goal
-                direction_goal = matched["goal"]
-
-        # Fallback: infer goal from scenePurpose when model abstained
-        if direction_goal is None:
-            scene_purpose = s.get("scene_purpose")
-            direction_goal = _SCENE_PURPOSE_TO_GOAL.get(scene_purpose or "", None)
-        if direction_goal is not None and direction_pattern_id is None:
-            direction_pattern_id = _GOAL_DEFAULT_PATTERN[direction_goal]
+        # Validate goal/pattern against the library, fall back to scenePurpose and the
+        # family default, and keep a trace of the model's raw answer + each correction.
+        direction_goal, direction_pattern_id, direction_trace = select_direction_pattern(
+            s.get("direction_goal"),
+            s.get("direction_pattern_id"),
+            s.get("scene_purpose"),
+            confidence=s.get("direction_pattern_confidence"),
+            triggers=s.get("direction_matched_triggers"),
+        )
 
         scenes.append({
             "sceneTitle": s.get("scene_title", ""),
@@ -617,6 +602,7 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             "directionPatternId": direction_pattern_id,
             "directionPatternConfidence": s.get("direction_pattern_confidence"),
             "directionMatchedTriggers": s.get("direction_matched_triggers"),
+            "directionSelectionTrace": direction_trace,
             # B5a (#677) telemetry — None whenever the flag is off (field never requested)
             # or the model omitted it. Never derived, never defaulted to 0: an absent value
             # and a genuine 0 must stay distinguishable for the Gate 4 judge and the A/B.

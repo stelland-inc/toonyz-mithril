@@ -1524,6 +1524,10 @@ class AdaptedScene(CamelCompatModel):
     direction_pattern_id: str | None = None    # e.g. 'S-04'
     direction_pattern_confidence: float | None = None
     direction_matched_triggers: list[str] | None = None
+    # How directionGoal/directionPatternId were chosen: the LLM's raw answer, each
+    # correction step (parse fallbacks, reasoning override), and the final source.
+    # Built by app.core.story_reasoning.select_direction_pattern. None on older docs.
+    direction_selection_trace: dict | None = None
     # B5a (#677) — curiosity/spoiler telemetry for the Gate 4 story-break judge.
     # Only populated when story_adaptation_open_question_fields_enabled is on; None on
     # every legacy document and whenever the model omitted the field.
