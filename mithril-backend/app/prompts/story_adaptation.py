@@ -532,7 +532,7 @@ def _build_clip_budget_line(target_duration: str, adaptation_mode: str = "animat
 # Source-provenance fields (#759, A4 sheet spec A4b_원작별_작성규칙). sourceSegmentId's
 # format and compressionNote's semantics both branch by source type — do not collapse
 # to one regex/sentence, the spec is explicit that this breaks parsing downstream.
-_SOURCE_PROVENANCE_INSTRUCTION_NOVEL = """- sourceExcerpt: 이 씬이 각색된 원작 발췌 구간을 원문 그대로 2~3문장 인용하세요. 요약하지 말고 원작 문장을 그대로 가져오세요. 원작에 C_로 시작하는 ID 태그(예: C_SUARE_PRESENT_ADULT)가 있으면 이름으로 바꾸지 말고 태그 그대로 인용하세요.
+_SOURCE_PROVENANCE_INSTRUCTION_NOVEL = """- sourceExcerpt: 이 씬이 각색한 원작 구간에서 원문 그대로 2~3문장을 인용하세요. 첫 문장은 반드시 그 구간이 시작되는 지점의 문장이어야 합니다 — 이 씬에서 compress·omit으로 줄이거나 생략한 앞부분까지 포함해, 이 씬이 다루는 원작 구간의 맨 처음 문장입니다. 그 문장이 공백·문장부호를 빼고 15자 미만이거나(예: 짧은 대사 한 줄) 원작에 같은 문장이 여러 번 나오면, 구간 안에서 그 뒤에 처음 나오는 15자 이상의 문장을 첫 문장으로 쓰세요. 나머지 1~2문장은 이 씬의 핵심 문장을 인용하세요. 요약하지 말고 원작 문장을 그대로 가져오세요. 원작에 C_로 시작하는 ID 태그(예: C_SUARE_PRESENT_ADULT)가 있으면 이름으로 바꾸지 말고 태그 그대로 인용하세요.
 - compressionNote: 이 씬을 만들며 원작에서 무엇이 제거되었는지 한 줄로 요약하세요 (어떤 서술/묘사/문단이 생략되었는지). 아무것도 생략하지 않았다면(keep) "없음"으로 기입하세요.
 - sourceSegmentId: 이 씬이 원작 어디에서 왔는지 나타내는 식별자를 "seg_{episode}_{paragraph}" 형식으로 기입하세요 (예: seg_13_004 = 13화 4번째 문단). episode는 주어지지 않으면 1로 기입하고, paragraph는 원작 텍스트 내 문단 순번(1부터)입니다."""
 
@@ -1072,7 +1072,7 @@ sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # edit to `_SOURCE_PROVENANCE_INSTRUCTION_NOVEL` could ship unversioned with CI green. Any new
 # constant a builder interpolates must be added here too.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v8", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v9", model=MODEL_NAME, _render=_build_prompt,
     _hash_extra=(
         inspect.getsource(_build_animation_prompt),
         inspect.getsource(_build_trailer_prompt),

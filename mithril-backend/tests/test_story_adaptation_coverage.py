@@ -4,7 +4,7 @@ import pytest
 
 from app.core import story_adaptation_coverage as coverage
 from app.core.story_adaptation_coverage import evaluate_source_coverage
-from app.prompts.story_adaptation import build_gap_feedback
+from app.prompts.story_adaptation import _build_prompt, build_gap_feedback
 
 N_EPISODES = 10
 
@@ -461,3 +461,86 @@ def test_calibrated_defaults_tolerate_short_title_head(monkeypatch):
     scenes[-1] = _scene(_ko_last_sentence(N_EPISODES))
 
     assert evaluate_source_coverage(source, scenes).status == "full"
+
+
+# #912: a scene that compresses the opening used to quote only its payoff lines, so the
+# lead-up read as "no scene at all". v9 asks for the excerpt to start at the first
+# sentence of the stretch the scene adapts. The module is unchanged; these pin why the
+# anchor alone closes the gap, and what the anchor has to look like to count.
+
+
+def _ko_episode_first_sentence(n: int) -> str:
+    return f"주인공은 {n}번째 아침에 낯선 편지를 받았다."
+
+
+def _ko_payoff(n: int) -> str:
+    return f"항구에는 {n}척의 배가 정박해 있었고 안개가 짙게 깔려 있었다."
+
+
+def _opening_scene_covers_episodes_one_to_three(first_sentence: str | None) -> list[dict]:
+    payoff = _ko_payoff(3)
+    excerpt = f"{first_sentence} ... {payoff}" if first_sentence else payoff
+    scenes = [_scene(excerpt)]
+    scenes += [_scene(_ko_excerpt(n)) for n in range(4, N_EPISODES + 1)]
+    scenes[-1] = _scene(_ko_last_sentence(N_EPISODES))
+    return scenes
+
+
+def test_calibrated_defaults_payoff_only_opening_excerpt_reads_as_head_gap(monkeypatch):
+    """#912: the v8 pattern — the opening is adapted, but only its payoff is quoted."""
+    monkeypatch.undo()
+    source = _ko_source()
+
+    report = evaluate_source_coverage(source, _opening_scene_covers_episodes_one_to_three(None))
+
+    assert report.status == "partial"
+    assert report.gaps[0].start_char == 0
+
+
+def test_calibrated_defaults_anchored_opening_excerpt_closes_head_gap(monkeypatch):
+    """#912: the same scene, its excerpt starting at the stretch's first sentence."""
+    monkeypatch.undo()
+    source = _ko_source()
+    scenes = _opening_scene_covers_episodes_one_to_three(_ko_episode_first_sentence(1))
+
+    report = evaluate_source_coverage(source, scenes)
+
+    assert report.status == "full"
+    assert report.gaps == []
+
+
+def test_calibrated_defaults_short_anchor_is_skipped_and_gap_stays(monkeypatch):
+    """#912: "1화 시작." is under MIN_SENTENCE_CHARS, so it cannot anchor — why the v9
+    instruction says to start at the first sentence of 15+ characters instead."""
+    monkeypatch.undo()
+    source = _ko_source()
+
+    report = evaluate_source_coverage(source, _opening_scene_covers_episodes_one_to_three("1화 시작."))
+
+    assert report.status == "partial"
+    assert report.gaps[0].start_char == 0
+
+
+def test_calibrated_defaults_anchored_excerpts_still_flag_dropped_tail(monkeypatch):
+    """#912: anchoring moves where a scene starts, never how far the last scene reaches —
+    the #906 tail drop (episodes 9-10) is still flagged."""
+    monkeypatch.undo()
+    source = _ko_source()
+    scenes = [_scene(f"{_ko_episode_first_sentence(n)} ... {_ko_payoff(n)}") for n in range(1, 9)]
+
+    report = evaluate_source_coverage(source, scenes)
+
+    assert report.status == "partial"
+    assert report.gaps[0].end_char == len(source)
+    assert report.gaps[0].start_ratio > 0.7
+
+
+@pytest.mark.parametrize("mode", ["animation", "trailer"])
+def test_novel_excerpt_instruction_asks_for_stretch_start_anchor(mode):
+    """#912: both prompts carry the anchor rule for novel sources; I2V keeps its own."""
+    prompt = _build_prompt("본문", "", "30", "", adaptation_mode=mode)
+    assert "첫 문장은 반드시 그 구간이 시작되는 지점의 문장" in prompt
+    assert "15자 이상의 문장" in prompt
+
+    i2v = _build_prompt("본문", "", "30", "", adaptation_mode=mode, image_to_video=True)
+    assert "첫 문장은 반드시 그 구간이 시작되는 지점의 문장" not in i2v
