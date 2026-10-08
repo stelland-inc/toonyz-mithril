@@ -24,6 +24,12 @@ import { useGuidedEpisodes } from "./Studio/hooks/useGuidedEpisodes";
 import { GUIDED_STYLES, GUIDED_STYLE_ORDER, type GuidedStyleId } from "./Studio/styleConfig";
 import VisualStylePackGrid from "./Studio/VisualStylePackGrid";
 import PipelineProgress from "./Studio/PipelineProgress";
+import SettingsDialog from "./Studio/SettingsDialog";
+import StorySettingsFields, {
+  DEFAULT_STORY_SETTINGS,
+  storySettingsPatch,
+  type StorySettingsValue,
+} from "./Studio/StorySettingsFields";
 import { seedMockLaterStages } from "./Studio/seedMockLaterStages";
 import { savePipelineSettings } from "./services/firestore/pipelineSettings";
 import { updateProject } from "./services/firestore/projects";
@@ -159,32 +165,12 @@ const SOURCE_TYPE_OPTIONS = [
   },
 ] as const;
 
-// Settings popup option lists. Duration/genre/episodes/instruction shape the
-// adaptation, so they're asked before the project is created; model/aspect/
-// style only matter from design onward, so they're asked after approval.
-const QUICKSTART_DURATIONS = [
-  { value: "30s", labelKey: "mithril_home_duration_30s" },
-  { value: "60s", labelKey: "mithril_home_duration_60s" },
-  { value: "90s", labelKey: "mithril_home_duration_90s" },
-] as const;
-
+// Video settings popup option lists (model/aspect/style only matter from design
+// onward, so they're asked after approval). Story settings live in StorySettingsFields.
 const MODEL_OPTIONS = [
   { value: "seedance", label: "Seedance 2.5" },
   { value: "veo3", label: "Veo 3" },
 ] as const;
-
-const GENRE_OPTIONS = [
-  { value: "fantasy", labelKey: "charsheet_genre_fantasy" },
-  { value: "sci-fi", labelKey: "charsheet_genre_scifi" },
-  { value: "romance", labelKey: "charsheet_genre_romance" },
-  { value: "action", labelKey: "charsheet_genre_action" },
-  { value: "slice-of-life", labelKey: "charsheet_genre_slice_of_life" },
-  { value: "horror", labelKey: "charsheet_genre_horror" },
-  { value: "mystery", labelKey: "charsheet_genre_mystery" },
-  { value: "isekai", labelKey: "charsheet_genre_isekai" },
-] as const;
-
-const DEFAULT_EPISODE_COUNT = 8;
 
 function nextRandomIndex(current: number, length: number) {
   if (length <= 1) return 0;
@@ -233,72 +219,6 @@ function AssistantBubble({ children }: { children: ReactNode }) {
       <div className="rounded-xl rounded-tl-sm bg-white/[0.06] px-3.5 py-2.5 text-[13px] text-white/85 leading-relaxed">
         {children}
       </div>
-    </motion.div>
-  );
-}
-
-// Modal shell shared by the story-settings and video-settings popups.
-function SettingsDialog({
-  title,
-  subtitle,
-  saving,
-  error,
-  onSubmit,
-  onCancel,
-  children,
-}: {
-  title: string;
-  subtitle: string;
-  saving: boolean;
-  error: string | null;
-  onSubmit: () => void;
-  onCancel: () => void;
-  children: ReactNode;
-}) {
-  const { t } = useLanguage();
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm px-6"
-      onClick={() => !saving && onCancel()}
-    >
-      <motion.div
-        initial={{ opacity: 0, y: 16, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 16, scale: 0.98 }}
-        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[600px] rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
-      >
-        <div className="px-6 pt-6 pb-5 border-b border-white/[0.08]">
-          <h3 className="text-[18px] font-semibold text-white">{title}</h3>
-          <p className="text-[13px] text-[#8A8480] mt-1">{subtitle}</p>
-        </div>
-
-        <div className="px-6 py-5 flex flex-col gap-5 max-h-[60vh] overflow-y-auto">
-          {children}
-          {error && <p className="text-[12px] text-red-400">{error}</p>}
-        </div>
-
-        <div className="px-6 pb-6 pt-1 flex items-center gap-3">
-          <button
-            onClick={onSubmit}
-            disabled={saving}
-            className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[14px] font-semibold transition-colors duration-150"
-          >
-            {saving ? t("mithril_home_quickstart_submitting") : t("mithril_home_quickstart_start")}
-          </button>
-          <button
-            onClick={onCancel}
-            disabled={saving}
-            className="px-5 py-3 rounded-xl border border-white/[0.14] text-white/60 hover:text-white hover:border-white/30 text-[14px] transition-colors duration-150 disabled:opacity-60"
-          >
-            {t("mithril_home_cancel")}
-          </button>
-        </div>
-      </motion.div>
     </motion.div>
   );
 }
@@ -372,17 +292,13 @@ function QuickstartChatBoxContent() {
   const [stopping, setStopping] = useState(false);
 
   // ── Settings popup fields ──────────────────────────────────────────────
-  const [genre, setGenre] = useState<typeof GENRE_OPTIONS[number]["value"] | null>(null);
+  const [storySettings, setStorySettings] = useState<StorySettingsValue>(DEFAULT_STORY_SETTINGS);
   const [selectedModel, setSelectedModel] = useState<typeof MODEL_OPTIONS[number]["value"]>(MODEL_OPTIONS[0].value);
-  const [targetDuration, setTargetDuration] = useState<typeof QUICKSTART_DURATIONS[number]["value"]>(QUICKSTART_DURATIONS[0].value);
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("16:9");
   const [aspectPreview, setAspectPreview] = useState<AspectRatio | null>(null);
   const [selectedStyleId, setSelectedStyleId] = useState<string | undefined>(undefined);
   const [visualStyleId, setVisualStyleId] = useState<GuidedStyleId | undefined>(undefined);
   const visualStylePackOptions = GUIDED_STYLE_ORDER.filter((id) => GUIDED_STYLES[id].pack);
-  const [episodeCount, setEpisodeCount] = useState(DEFAULT_EPISODE_COUNT);
-  const [episodeCountInput, setEpisodeCountInput] = useState(String(DEFAULT_EPISODE_COUNT));
-  const [customInstruction, setCustomInstruction] = useState("");
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
 
@@ -543,15 +459,8 @@ function QuickstartChatBoxContent() {
         projectType,
         ownerId: user.id,
       });
-      const numParts = showEpisodeCount ? episodeCount : undefined;
-      // Firestore's setDoc rejects explicit `undefined` field values, so only
-      // include the optional ones when they actually have a value.
-      await savePipelineSettings(projectId, {
-        targetDuration,
-        ...(numParts !== undefined ? { episodeCount: numParts } : {}),
-        ...(genre ? { genreHint: genre } : {}),
-        ...(customInstruction.trim() ? { customInstruction: customInstruction.trim() } : {}),
-      });
+      const numParts = showEpisodeCount ? storySettings.episodeCount : undefined;
+      await savePipelineSettings(projectId, storySettingsPatch(storySettings, numParts));
       const project = await getProject(projectId, { id: user.id, role: user.role });
       if (!project) {
         setSubmitError(t("mithril_home_error_project_create"));
@@ -1363,77 +1272,11 @@ function QuickstartChatBoxContent() {
             onSubmit={() => void handleStartProject()}
             onCancel={() => setStorySettingsOpen(false)}
           >
-            <div>
-              <p className="text-[12px] text-[#8A8480] mb-2">{t("mithril_home_quickstart_duration_label")}</p>
-              <div className="flex gap-2">
-                {QUICKSTART_DURATIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    onClick={() => setTargetDuration(opt.value)}
-                    className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors duration-150 ${
-                      targetDuration === opt.value
-                        ? "border-[#619CD1] bg-[#619CD1]/15 text-white"
-                        : "border-white/[0.14] text-white/60 hover:text-white hover:border-white/30"
-                    }`}
-                  >
-                    {t(opt.labelKey)}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <p className="text-[12px] text-[#8A8480] mb-2">{t("charsheet_genre_label")}</p>
-              <div className="flex flex-wrap gap-2">
-                {GENRE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setGenre((g) => (g === opt.value ? null : opt.value))}
-                    className={`px-3.5 py-1.5 rounded-full text-[13px] font-medium border transition-colors duration-150 ${
-                      genre === opt.value
-                        ? "border-[#619CD1] bg-[#619CD1]/15 text-[#619CD1]"
-                        : "border-white/[0.14] text-white/60 hover:text-white hover:border-white/30"
-                    }`}
-                  >
-                    {t(opt.labelKey)}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {showEpisodeCount && (
-              <div>
-                <p className="text-[12px] text-[#8A8480] mb-2">{t("mithril_home_quickstart_episode_label")}</p>
-                <input
-                  type="number"
-                  min={2}
-                  max={50}
-                  value={episodeCountInput}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    setEpisodeCountInput(raw);
-                    const parsed = parseInt(raw, 10);
-                    if (!Number.isNaN(parsed)) setEpisodeCount(Math.max(2, Math.min(50, parsed)));
-                  }}
-                  onBlur={() => setEpisodeCountInput(String(episodeCount))}
-                  className="w-24 rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[14px] text-white outline-none focus:border-[#619CD1]/60"
-                />
-              </div>
-            )}
-
-            <div>
-              <p className="text-[12px] text-[#8A8480] mb-2">
-                {t("mithril_home_quickstart_instruction_label")} <span className="text-white/30">{t("mithril_home_optional")}</span>
-              </p>
-              <textarea
-                value={customInstruction}
-                onChange={(e) => setCustomInstruction(e.target.value)}
-                placeholder={t("mithril_home_quickstart_instruction_placeholder")}
-                rows={2}
-                className="w-full resize-none rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[13px] text-white placeholder:text-white/25 outline-none focus:border-[#619CD1]/60"
-              />
-            </div>
+            <StorySettingsFields
+              value={storySettings}
+              onChange={setStorySettings}
+              showEpisodeCount={showEpisodeCount}
+            />
           </SettingsDialog>
         )}
       </AnimatePresence>
