@@ -6,6 +6,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeft, Square, Upload } from "lucide-react";
 import { ThinkingOrb } from "thinking-orbs";
+import { AnimatePresence } from "framer-motion";
 import { CostProvider } from "../CostContext";
 import { StageSidebarProvider } from "../StageSidebarContext";
 import { MithrilProvider, useMithril } from "../MithrilContext";
@@ -21,6 +22,14 @@ import { useGuidedFrames } from "./hooks/useGuidedFrames";
 import { useGuidedEpisodes } from "./hooks/useGuidedEpisodes";
 import { GUIDED_STYLE_ORDER } from "./styleConfig";
 import PipelineProgress from "./PipelineProgress";
+import SettingsDialog from "./SettingsDialog";
+import StorySettingsFields, {
+  DEFAULT_STORY_SETTINGS,
+  storySettingsPatch,
+  type StorySettingsValue,
+  type StoryUploadType,
+} from "./StorySettingsFields";
+import { isTrailerProjectType } from "../config/projectTypes";
 import AgentThinking from "./AgentThinking";
 import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { ReadingContext, ReadingText } from "../StoryAdaptation/components/ReadingText";
@@ -112,7 +121,7 @@ function QuickstartTopBar() {
 }
 
 function QuickstartIngestContent() {
-  const { currentProjectId, setCurrentStage } = useMithril();
+  const { currentProjectId, setCurrentStage, setPipelineSettings } = useMithril();
   // The adaptation summary comes back in the source's language (often English); show it in Korean on a Korean UI.
   const summaryReading = usePromptReadingTranslation(currentProjectId);
   const { currentProject } = useProject();
@@ -151,6 +160,15 @@ function QuickstartIngestContent() {
   const [storyDraft, setStoryDraft] = useState("");
   const [storyFileName, setStoryFileName] = useState("");
   const storyFileInputRef = useRef<HTMLInputElement>(null);
+  // Story settings (duration/genre/episodes/instruction) asked when the story is handed
+  // over, before ingest: the split needs the episode count before part 1 is adapted.
+  // Trailer projects already chose these in the New Project wizard.
+  const asksStorySettings = !isTrailerProjectType(currentProject?.projectType);
+  const [storySettingsOpen, setStorySettingsOpen] = useState(false);
+  const [storySettings, setStorySettings] = useState<StorySettingsValue>(DEFAULT_STORY_SETTINGS);
+  const [storyUploadType, setStoryUploadType] = useState<StoryUploadType>("novel");
+  const [savingStorySettings, setSavingStorySettings] = useState(false);
+  const [storySettingsError, setStorySettingsError] = useState<string | null>(null);
   // Stop support is adaptation-only (the only step with a backend cancel).
   const [cancelledAdaptation, setCancelledAdaptation] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -172,7 +190,7 @@ function QuickstartIngestContent() {
   useEffect(() => {
     if (!currentProjectId || ingestStartedRef.current) return;
     const key = `mithril_quickstart_text_${currentProjectId}`;
-    let staged: { text: string; fileName: string } | null = null;
+    let staged: { text: string; fileName: string; numParts?: number } | null = null;
     try {
       const raw = sessionStorage.getItem(key);
       staged = raw ? JSON.parse(raw) : null;
@@ -185,7 +203,9 @@ function QuickstartIngestContent() {
     }
     setMissingStagedText(false);
     ingestStartedRef.current = true;
-    void ingest.run(staged.text, { fileName: staged.fileName });
+    // numParts goes to ingest explicitly: the context's pipeline settings may not
+    // have caught up with the story-settings save by the time the split runs.
+    void ingest.run(staged.text, { fileName: staged.fileName, numParts: staged.numParts });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentProjectId, stagedTextVersion]);
 
@@ -458,20 +478,49 @@ function QuickstartIngestContent() {
   // No story text yet (a project made from the "New project" wizard, or the staged copy is gone): ask for it
   // here, chat-style, then carry on with the automatic ingest → adaptation → design → storyboard run.
   if (missingStagedText) {
-    const submitStory = () => {
+    const stageStory = (numParts?: number): boolean => {
       const text = storyDraft.trim();
-      if (!text || !currentProjectId) return;
+      if (!text || !currentProjectId) return false;
       try {
         sessionStorage.setItem(
           `mithril_quickstart_text_${currentProjectId}`,
-          JSON.stringify({ text, fileName: storyFileName || "Story text" })
+          JSON.stringify({ text, fileName: storyFileName || "Story text", numParts })
         );
       } catch (error) {
         console.error("Failed to stage the story text:", error);
-        return;
+        return false;
       }
       setMissingStagedText(false);
       setStagedTextVersion((v) => v + 1);
+      return true;
+    };
+    const submitStory = () => {
+      if (!storyDraft.trim()) return;
+      if (asksStorySettings) {
+        setStorySettingsError(null);
+        setStorySettingsOpen(true);
+        return;
+      }
+      stageStory();
+    };
+    // Story-settings popup confirmed: save the settings first (the adaptation reads
+    // them from the context), then hand the story to ingest with the episode count.
+    const confirmStorySettings = async () => {
+      const numParts = storyUploadType === "novel" ? storySettings.episodeCount : 1;
+      setSavingStorySettings(true);
+      setStorySettingsError(null);
+      try {
+        await setPipelineSettings(
+          storySettingsPatch(storySettings, storyUploadType === "novel" ? numParts : undefined),
+        );
+      } catch (error) {
+        console.error("Failed to save the story settings:", error);
+        setStorySettingsError(t("mithril_home_error_project_create"));
+        setSavingStorySettings(false);
+        return;
+      }
+      setSavingStorySettings(false);
+      if (stageStory(numParts)) setStorySettingsOpen(false);
     };
     const readFile = (file: File | undefined) => {
       if (!file) return;
@@ -538,6 +587,27 @@ function QuickstartIngestContent() {
           </div>
           <p className="text-center text-[12px] text-white/30">{t("mithril_quickstart_story_hint")}</p>
         </div>
+
+        <AnimatePresence>
+          {storySettingsOpen && (
+            <SettingsDialog
+              title={t("mithril_quickstart_story_settings_title")}
+              subtitle={t("mithril_quickstart_story_settings_subtitle")}
+              saving={savingStorySettings}
+              error={storySettingsError}
+              onSubmit={() => void confirmStorySettings()}
+              onCancel={() => setStorySettingsOpen(false)}
+            >
+              <StorySettingsFields
+                value={storySettings}
+                onChange={setStorySettings}
+                showEpisodeCount={storyUploadType === "novel"}
+                uploadType={storyUploadType}
+                onUploadTypeChange={setStoryUploadType}
+              />
+            </SettingsDialog>
+          )}
+        </AnimatePresence>
       </div>
     );
   }
