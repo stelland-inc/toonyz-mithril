@@ -537,6 +537,31 @@ def _parse_spoiler_score(raw: object) -> float | None:
         return None
 
 
+def _derive_character_summary(scenes: list[dict]) -> list[str]:
+    """The part's cast: every scene- and clip-level `charactersFeatured` value, deduped,
+    in first-appearance order.
+
+    Derived rather than taken from the model's `character_summary`, which is unchecked
+    free text — it listed characters that never appear in this part's adaptation, and
+    the guided flow designs characters from this list.
+    """
+    seen: set[str] = set()
+    cast: list[str] = []
+
+    def _add(names: object) -> None:
+        for name in names if isinstance(names, list) else []:
+            clean = str(name or "").strip()
+            if clean and clean not in seen:
+                seen.add(clean)
+                cast.append(clean)
+
+    for scene in scenes:
+        _add(scene.get("charactersFeatured"))
+        for clip in scene.get("clips") or []:
+            _add(clip.get("charactersFeatured"))
+    return cast
+
+
 def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
     scenes = []
     for s in raw.get("adapted_scenes", []):
@@ -640,7 +665,7 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
         "genre": raw.get("genre", ""),
         "adaptationNotes": raw.get("adaptation_notes", ""),
         "estimatedTotalDuration": raw.get("estimated_total_duration", ""),
-        "characterSummary": raw.get("character_summary", []),
+        "characterSummary": _derive_character_summary(scenes),
         "totalClipCount": total_clip_count,
     }
 
