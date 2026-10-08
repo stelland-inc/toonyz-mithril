@@ -103,7 +103,7 @@ export default function MithrilHeader() {
 
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 h-14 z-20
+      <header className="fixed top-0 left-0 right-0 h-16 z-20
                          bg-black/90 backdrop-blur-xl
                          border-b border-white/[0.08]
                          flex items-center justify-between px-4">
@@ -120,16 +120,17 @@ export default function MithrilHeader() {
           </Link>
           <DropdownMenu onOpenChange={handleProjectsDropdownOpen}>
             <DropdownMenuTrigger asChild>
-              <button
+              <Button
+                variant="ghost"
                 title={phrase(dictionary, "sidebar_projects", language) || "Projects"}
-                className={`ml-1 p-2 rounded-lg transition-colors ${
+                className={`h-auto w-auto ml-1 p-2 rounded-lg transition-colors ${
                   pathname === '/projects' || pathname === '/'
-                    ? "text-[#619CD1] bg-[#619CD1]/10"
+                    ? "text-[#619CD1] bg-[#619CD1]/10 hover:bg-[#619CD1]/10"
                     : "text-white/50 hover:text-white hover:bg-white/[0.06]"
                 }`}
               >
                 <FolderOpen size={18} />
-              </button>
+              </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-56 bg-[#141416] border-white/[0.1] text-white/80">
               <DropdownMenuItem asChild>
@@ -154,18 +155,25 @@ export default function MithrilHeader() {
             </DropdownMenuContent>
           </DropdownMenu>
           {currentProject?.name && pathname.startsWith('/mithril') && (
-            <button
+            <Button
+              variant="ghost"
               onClick={() => setIsRenameModalOpen(true)}
               title="Rename project"
-              className="group flex items-center gap-1.5 ml-1 px-2 py-1 rounded-lg text-white/70 hover:text-white hover:bg-white/[0.06] transition-colors min-w-0"
+              className="h-auto group gap-1.5 ml-1 px-2 py-1 rounded-lg text-white/70 hover:text-white hover:bg-white/[0.06] transition-colors min-w-0"
             >
               <span className="text-sm font-medium truncate max-w-[240px] hidden sm:block">
                 {currentProject.name}
               </span>
               <Pencil size={13} className="opacity-0 group-hover:opacity-60 transition-opacity flex-shrink-0 hidden sm:block" />
-            </button>
+            </Button>
           )}
         </div>
+        {/* Centre slot: the stage stepper (StageRail) portals into this on wide screens. Empty on
+            pages without a stepper. */}
+        <div
+          id="mithril-header-stage-rail"
+          className="hidden xl:flex absolute left-1/2 top-0 h-full -translate-x-1/2 items-center justify-center pointer-events-none"
+        />
         <div className="flex items-center gap-1">
           {isAuthenticated && user && (
             <div
@@ -188,13 +196,14 @@ export default function MithrilHeader() {
               />
             </label>
           )}
-          <button
+          <Button
+            variant="ghost"
             onClick={() => setOpenLanguageDialog(true)}
             title={phrase(dictionary, "language", language) || "Language"}
-            className="p-2 rounded-lg text-white/50 hover:text-white hover:bg-white/[0.06] transition-colors"
+            className="h-auto w-auto p-2 rounded-lg text-white/50 hover:text-white hover:bg-white/[0.06] transition-colors"
           >
             <Globe size={18} />
-          </button>
+          </Button>
           {isAdmin && (
             <Link
               href="/mithril/admin"
@@ -209,13 +218,14 @@ export default function MithrilHeader() {
             </Link>
           )}
           {isAuthenticated && (
-            <button
+            <Button
+              variant="ghost"
               onClick={() => logout()}
               title={phrase(dictionary, "logout", language) || "Logout"}
-              className="p-2 rounded-lg text-white/50 hover:text-white hover:bg-white/[0.06] transition-colors"
+              className="h-auto w-auto p-2 rounded-lg text-white/50 hover:text-white hover:bg-white/[0.06] transition-colors"
             >
               <LogOut size={18} />
-            </button>
+            </Button>
           )}
         </div>
       </header>

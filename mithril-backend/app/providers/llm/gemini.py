@@ -144,6 +144,7 @@ async def generate_structured_with_client(
     system_instruction: str | None = None,
     temperature: float | None = None,
     max_output_tokens: int | None = None,
+    thinking_budget: int | None = None,
     file_uri: str | None = None,
     file_mime_type: str = "text/plain",
     max_retries: int = 3,
@@ -178,6 +179,8 @@ async def generate_structured_with_client(
                 config_kwargs["temperature"] = temperature
             if max_output_tokens is not None:
                 config_kwargs["max_output_tokens"] = max_output_tokens
+            if thinking_budget is not None:
+                config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
 
             response = await client.aio.models.generate_content(
                 model=model,
@@ -261,6 +264,8 @@ async def generate_structured_with_client(
                     retry_config_kwargs["temperature"] = temperature
                 if max_output_tokens is not None:
                     retry_config_kwargs["max_output_tokens"] = max_output_tokens
+                if thinking_budget is not None:
+                    retry_config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
 
                 retry_response = await client.aio.models.generate_content(
                     model=model,
@@ -397,6 +402,7 @@ class GeminiLLMProvider(LLMProvider):
         system_instruction: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
+        thinking_budget: int | None = None,
         file_uri: str | None = None,
         file_mime_type: str = "text/plain",
         max_retries: int = 3,
@@ -414,6 +420,7 @@ class GeminiLLMProvider(LLMProvider):
             system_instruction=system_instruction,
             temperature=temperature,
             max_output_tokens=max_output_tokens,
+            thinking_budget=thinking_budget,
             file_uri=file_uri,
             file_mime_type=file_mime_type,
             max_retries=max_retries,

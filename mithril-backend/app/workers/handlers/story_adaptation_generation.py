@@ -92,6 +92,22 @@ _IMAGE_TO_VIDEO_PROJECT_TYPES = frozenset({
 REROLL_RULES: frozenset[str] = frozenset()
 
 
+def _thinking_budget_for(model: str) -> int | None:
+    """thinking_budget to pass for this model's generate_structured call.
+
+    All six story-adaptation calls were switched to thinking_budget=0 to cut
+    latency and truncated output (see this file's module docstring / commit
+    history). That's a valid setting on the "flash" models this stage
+    normally uses, but Gemini's "pro" models reject budget=0 outright
+    ("This model only works in thinking mode") — so if a deploy ever points
+    story_adaptation_llm_model at a pro model (as this local .env does by
+    default), the call fails 400 on every attempt. Returning None here lets
+    generate_structured omit thinking_config entirely, so a pro model falls
+    back to its own required default instead of erroring.
+    """
+    return None if "pro" in model.lower() else 0
+
+
 async def _generate_scene_reasoning(job_id: str, job: JobDocument, api_key: str, scenes: list[dict]) -> None:
     """Run Pass 1 (Reasoning) and merge onto `scenes` in place. Never raises — any failure
     (bad JSON, API error, validation failure) leaves reasoning/importance absent so the
@@ -111,6 +127,7 @@ async def _generate_scene_reasoning(job_id: str, job: JobDocument, api_key: str,
             api_key=api_key,
             max_output_tokens=resolve_max_output_tokens(model, None),
             temperature=0.4,
+            thinking_budget=_thinking_budget_for(model),
             max_retries=1,
             meta={"stage": "story_adaptation_reasoning", "prompt_version": ACTIVE_STORY_ADAPTATION_REASONING_PROMPT.version},
         )
@@ -150,6 +167,7 @@ async def _generate_clip_emotion_progression(job_id: str, job: JobDocument, api_
             api_key=api_key,
             max_output_tokens=resolve_max_output_tokens(model, None),
             temperature=0.4,
+            thinking_budget=_thinking_budget_for(model),
             max_retries=1,
             meta={"stage": "story_adaptation_emotion_progression", "prompt_version": ACTIVE_STORY_ADAPTATION_EMOTION_PROGRESSION_PROMPT.version},
         )
@@ -195,6 +213,7 @@ async def _generate_action_script(
             api_key=api_key,
             max_output_tokens=resolve_max_output_tokens(model, None),
             temperature=0.4,
+            thinking_budget=_thinking_budget_for(model),
             max_retries=1,
             meta={"stage": "story_adaptation_action_script", "prompt_version": ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT.version},
         )
@@ -244,6 +263,7 @@ async def _generate_direction(job_id: str, job: JobDocument, api_key: str, scene
             api_key=api_key,
             max_output_tokens=resolve_max_output_tokens(model, None),
             temperature=0.7,
+            thinking_budget=_thinking_budget_for(model),
             max_retries=1,
             meta={"stage": "story_adaptation_direction", "prompt_version": ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT.version},
         )
@@ -317,6 +337,7 @@ async def _generate_global_context(job_id: str, job: JobDocument, api_key: str, 
             api_key=api_key,
             max_output_tokens=resolve_max_output_tokens(model, None),
             temperature=0.2,
+            thinking_budget=_thinking_budget_for(model),
             max_retries=1,
             meta={"stage": "story_adaptation_global_context", "prompt_version": ACTIVE_STORY_ADAPTATION_GLOBAL_CONTEXT_PROMPT.version},
         )
@@ -730,6 +751,147 @@ def _log_adaptation_action_distribution(job_id: str, scenes: list[dict]) -> None
     )
 
 
+async def _persist_adaptation_result(job_id: str, job: JobDocument, result: dict) -> None:
+    """Write `result` onto the job document and the authoritative per-part Firestore
+    doc. Shared by both the main-adaptation phase and the enrichment phase (#XXX
+    perceived-latency split) — the enrichment phase calls this a second time with
+    the same result dict now carrying reasoning/emotion/actionScript/direction/
+    qaReport, and the `merge=True` write below folds those fields in without
+    disturbing anything else a director may have edited on the doc since."""
+    job_queue_service = get_job_queue_service()
+
+    # Save result to job document
+    await job_queue_service.update_story_adaptation_result(job_id, result)
+
+    # Save to storyAdaptation Firestore collection.
+    # Writes the AUTHORITATIVE per-part doc
+    # (projects/{projectId}/storyAdaptation/data/parts/part_{partIndex}) — the same
+    # location the frontend reads/writes as the source of truth (see
+    # src/components/Mithril/services/firestore/storyAdaptation.ts getPartRef). This
+    # avoids drift with the legacy root data doc.
+    # When persist_result is False (comparison "without RAG context" run), skip
+    # writing the per-part doc so it never clobbers the saved adaptation. The job
+    # result above is written either way. Missing field on older in-flight job docs
+    # is treated as True (default behavior).
+    if not getattr(job, "persist_result", True):
+        logger.info(f"[STORY-ADAPTATION] persist_result=False — skipping authoritative storyAdaptation/data/parts/part_<partIndex> write for comparison job {job_id}")
+        return
+
+    from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+    from app.services.firestore import get_db
+    db = get_db()
+    part_index = job.part_index if job.part_index is not None else 0
+    adaptation_ref = (
+        db.collection("projects")
+        .document(job.project_id)
+        .collection("storyAdaptation")
+        .document("data")
+        .collection("parts")
+        .document(f"part_{part_index}")
+    )
+    adaptation_doc = {
+        "projectId": job.project_id,
+        "partIndex": part_index,
+        "adaptedScenes": result["adaptedScenes"],
+        "episodeGoal": result.get("episodeGoal"),
+        "emotionCurve": result.get("emotionCurve"),
+        # #909: advisory source-coverage report; None when the check itself failed.
+        "coverage": result.get("coverage"),
+        # #704 (spec Part B) — projection over the fields above, not a stored
+        # generation output. Rebuilt on every write so it never drifts from scenes.
+        "episodeVideoScript": build_episode_video_script(
+            result["adaptedScenes"],
+            part_index=part_index,
+            # episode_number: not yet sourced onto JobDocument — falls back to
+            # part_index keying (D0), which is always sufficient per spec.
+            episode_goal=result.get("episodeGoal"),
+            emotion_curve=result.get("emotionCurve"),
+        ),
+        "shotPlan": result.get("shotPlan", []),
+        "targetDurationSeconds": result.get("targetDurationSeconds"),
+        "totalDurationSeconds": result.get("totalDurationSeconds"),
+        "budgetOvershoot": result.get("budgetOvershoot"),
+        "genre": result["genre"],
+        "techLevel": result.get("techLevel"),
+        "visualTheme": result.get("visualTheme"),
+        "adaptationNotes": result["adaptationNotes"],
+        "estimatedTotalDuration": result["estimatedTotalDuration"],
+        "characterSummary": result["characterSummary"],
+        "totalClipCount": result["totalClipCount"],
+        "ragReferences": result["ragReferences"],
+        "ragSkipped": result["ragSkipped"],
+        "directionValidation": result.get("directionValidation", []),
+        "jobId": job_id,
+        "llmProvider": result.get("llmProvider"),
+        "llmModel": result.get("llmModel"),
+        "updatedAt": SERVER_TIMESTAMP,
+    }
+    # createdAt is write-once: only stamp it when the doc doesn't exist yet,
+    # so re-adaptation doesn't clobber the original creation time.
+    existing = await adaptation_ref.get()
+    if not existing.exists:
+        adaptation_doc["createdAt"] = SERVER_TIMESTAMP
+    await adaptation_ref.set(adaptation_doc, merge=True)
+
+
+async def _chain_story_adaptation_enrichment(job_id: str) -> None:
+    """Enqueue the enrichment follow-up job right after the main adaptation
+    completes. Mirrors the id-converter glossary->batch chaining pattern
+    (id_converter_generation.py's _maybe_chain_batch_conversion): best-effort,
+    never fails the main job if enqueueing itself breaks."""
+    try:
+        from app.workers.tasks import process_story_adaptation_enrichment_job
+        await process_story_adaptation_enrichment_job.kiq(job_id)
+        logger.info(f"[STORY-ADAPTATION] {job_id} - Enqueued enrichment follow-up job")
+    except Exception:
+        logger.exception(
+            f"[STORY-ADAPTATION] {job_id} - Failed to chain enrichment job; "
+            f"main result is still complete and usable, just without reasoning/"
+            f"emotion/action-script/direction enrichment"
+        )
+
+
+# Minimum gap between Firestore reads of `cancellation_requested` while a generation
+# call is in flight.
+_CANCEL_POLL_INTERVAL_SECONDS = 2.0
+
+
+async def _run_cancellable(coro, job_queue_service, job_id: str, poll_interval: float = _CANCEL_POLL_INTERVAL_SECONDS):
+    """Await `coro` while polling the job's cancellation flag every `poll_interval` seconds.
+
+    Returns `(cancelled, result)`. When the flag flips true the in-flight task is cancelled
+    (CancelledError suppressed) and `(True, None)` is returned. Exceptions raised by the
+    coroutine propagate unchanged; polling errors are logged and ignored.
+    """
+    task = asyncio.ensure_future(coro)
+    try:
+        while True:
+            done, _ = await asyncio.wait({task}, timeout=poll_interval)
+            if done:
+                return False, task.result()
+            try:
+                refreshed = await job_queue_service.get_job(job_id)
+            except Exception:
+                logger.warning(f"Cancellation poll failed for job {job_id}", exc_info=True)
+                continue
+            if refreshed and refreshed.cancellation_requested:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+                except Exception:
+                    logger.debug(f"Job {job_id} generation errored while cancelling", exc_info=True)
+                return True, None
+    finally:
+        if not task.done():
+            task.cancel()
+
+
+class _AdaptationCancelled(Exception):
+    """Raised out of a generation attempt when the stop button lands mid-call."""
+
+
 def _coverage_retry_enabled(retry_flag: bool, adaptation_mode: str | None) -> bool:
     """The coverage retry runs for animation-mode jobs only. Trailer mode picks highlights
     and hides the ending by design, so it gets the report but never the retry (#906).
@@ -906,11 +1068,21 @@ async def process_story_adaptation(
     worker_id: str = "worker-1",
 ) -> dict:
     """
-    Adapt a story for short-form animation.
+    Adapt a story for short-form animation — the main-adaptation phase only.
+
+    This job covers the part of the pipeline the frontend is actually waiting on
+    (RAG/global-context, the main scene/clip generation, deterministic durations
+    and shot plan) and completes as soon as that is ready, so the worker sees
+    scenes without also waiting on the four post-hoc enrichment passes
+    (reasoning, emotion progression, action script, direction). Those run in a
+    separately chained `process_story_adaptation_enrichment` job that merges its
+    fields onto the same job/Firestore doc once done — see that function's
+    docstring. Splitting perceived latency this way changes nothing about what
+    gets computed or in what order; it only changes when the UI is unblocked.
 
     Pipeline:
     1. PENDING -> GENERATING: Call Gemini to restructure story
-    2. GENERATING -> COMPLETED: Save result to Firestore
+    2. GENERATING -> COMPLETED: Save result to Firestore, chain enrichment job
 
     Args:
         job_id: The job ID to process
@@ -938,14 +1110,26 @@ async def process_story_adaptation(
     bind_job_context(job)
     # Load source text from S3
     source_text = ""
+    s3_download_error: Exception | None = None
     if job.story_adaptation_text_s3_key:
         try:
             from app.services.s3 import download_text_object
             source_text = await download_text_object(job.story_adaptation_text_s3_key)
         except Exception as exc:
-            logger.warning(f"[STORY-ADAPTATION] Failed to download source text from S3: {exc}")
+            s3_download_error = exc
+            logger.error(
+                f"[STORY-ADAPTATION] Failed to download source text from S3 "
+                f"key={job.story_adaptation_text_s3_key}: {type(exc).__name__}: {exc}"
+            )
     if not source_text:
         source_text = job.story_adaptation_text or ""
+
+    if not source_text and s3_download_error is not None:
+        # The text exists in S3 but could not be read (e.g. network down) — surface the real
+        # cause as retryable instead of masquerading as a bad request.
+        message = f"Failed to read source text from S3: {type(s3_download_error).__name__}: {s3_download_error}"
+        await job_queue_service.fail_job(job_id, "source_text_unavailable", message, retryable=True)
+        return {"job_id": job_id, "status": "failed", "error": message}
 
     if not source_text:
         await job_queue_service.fail_job(job_id, "invalid_request", "No source text provided", retryable=False)
@@ -957,37 +1141,35 @@ async def process_story_adaptation(
 
     api_key = _get_api_key(job, custom_api_key)
 
-    examples: list[dict] = []
-    rag_skipped: bool = job.skip_rag
-
-    if job.skip_rag:
-        rag_context = ""
-        examples = []
-        rag_skipped = True
-        logger.info(f"[STORY-ADAPTATION] RAG skipped (skip_rag=True) for job {job_id}")
-    else:
+    async def _run_rag() -> tuple[list[dict], str, bool]:
+        """Independent of global-context (genre/tech/theme inference) — both only need
+        source_text, so they run concurrently below instead of back-to-back."""
+        if job.skip_rag:
+            logger.info(f"[STORY-ADAPTATION] RAG skipped (skip_rag=True) for job {job_id}")
+            return [], "", True
         try:
-            examples = query_examples(
+            found = await asyncio.to_thread(
+                query_examples,
                 genre=job.genre_hint or "general",
                 source_text=source_text[:600],
                 api_key=api_key,
                 n_results=5,
                 heldout_project_ids=settings.heldout_project_ids,
             )
-            rag_context = _format_rag_context(examples)
-            rag_skipped = False
-            logger.info(f"[STORY-ADAPTATION] Retrieved {len(examples)} RAG examples for genre={job.genre_hint}")
+            logger.info(f"[STORY-ADAPTATION] Retrieved {len(found)} RAG examples for genre={job.genre_hint}")
+            return found, _format_rag_context(found), False
         except Exception as exc:
             logger.warning(f"[STORY-ADAPTATION] RAG query failed, proceeding without context: {exc}")
-            rag_context = ""
-            examples = []
-            rag_skipped = True
+            return [], "", True
 
     # Global tier foundation (issue #635) — infer + freeze {genre, techLevel, visualTheme}
     # once over the whole story, BEFORE the main per-scene prompt is built, so it can be
-    # injected as a hard constraint. genre_hint / RAG behavior is left untouched (still flows
-    # to query_examples above as before) — this only adds new frozen constraints.
-    global_context = await _generate_global_context(job_id, job, api_key, source_text)
+    # injected as a hard constraint. Runs alongside the RAG lookup (both read-only over
+    # source_text, neither depends on the other's result).
+    (examples, rag_context, rag_skipped), global_context = await asyncio.gather(
+        _run_rag(),
+        _generate_global_context(job_id, job, api_key, source_text),
+    )
     global_constraints_line = _build_global_constraints_line(global_context)
 
     # Series Video Guide (#702) — the series' frozen directing identity, injected
@@ -1046,6 +1228,7 @@ async def process_story_adaptation(
                     api_key=api_key,
                     max_output_tokens=resolve_max_output_tokens(model, None),
                     temperature=1.0,
+                    thinking_budget=_thinking_budget_for(model),
                     max_retries=1,
                     meta={"stage": "story_adaptation", "prompt_version": ACTIVE_STORY_ADAPTATION_PROMPT.version},
                 )
@@ -1071,10 +1254,9 @@ async def process_story_adaptation(
                 return result
             except Exception as exc:
                 last_exc = exc
-                _, retryable = classify_exception(exc)
+                retryable = classify_exception(exc).retryable
                 logger.warning(f"[STORY-ADAPTATION] Attempt {attempt + 1}/{max_retries} failed: {exc}")
                 if attempt < max_retries - 1 and retryable:
-                    import asyncio
                     await asyncio.sleep(2 ** attempt)
                     continue
                 raise
@@ -1086,18 +1268,30 @@ async def process_story_adaptation(
         return bool(refreshed and refreshed.cancellation_requested)
 
     try:
-        outcome = await _run_generation_attempts(
-            generate=_generate_adaptation,
-            base_prompt=base_prompt,
-            source_text=source_text,
-            job_id=job_id,
-            share_threshold=settings.story_adaptation_min_reorder_visualize_ratio,
-            gate_max_attempts=settings.story_adaptation_gate_max_attempts,
-            coverage_retry=_coverage_retry_enabled(
-                settings.story_adaptation_coverage_retry_enabled, job.story_adaptation_mode
-            ),
-            is_cancelled=_cancelled,
-        )
+        async def _generate_or_cancel(prompt: str) -> dict:
+            # Stop button: poll the cancel flag while the main call is in flight.
+            cancelled, generated = await _run_cancellable(
+                _generate_adaptation(prompt), job_queue_service, job_id
+            )
+            if cancelled:
+                raise _AdaptationCancelled()
+            return generated
+
+        try:
+            outcome = await _run_generation_attempts(
+                generate=_generate_or_cancel,
+                base_prompt=base_prompt,
+                source_text=source_text,
+                job_id=job_id,
+                share_threshold=settings.story_adaptation_min_reorder_visualize_ratio,
+                gate_max_attempts=settings.story_adaptation_gate_max_attempts,
+                coverage_retry=_coverage_retry_enabled(
+                    settings.story_adaptation_coverage_retry_enabled, job.story_adaptation_mode
+                ),
+                is_cancelled=_cancelled,
+            )
+        except _AdaptationCancelled:
+            outcome = None
         if outcome is None:
             await job_queue_service.cancel_job(job_id)
             return {"job_id": job_id, "status": "cancelled"}
@@ -1109,26 +1303,12 @@ async def process_story_adaptation(
         result["llmProvider"] = resolved_provider_id
         result["llmModel"] = model
 
-        # Pass 1 (Reasoning) — spec docs/story-reasoning-schema-spec.md §5. Runs against the
-        # final scenes so reasoning stays index-aligned with what's persisted. Fail-open:
-        # never blocks or fails the adaptation.
-        await _generate_scene_reasoning(job_id, job, api_key, result["adaptedScenes"])
-
-        # RS-3 (spec §4) — feed the reasoning into directionGoal selection as a stronger prior
-        # than the cold classification. No-op on scenes without reasoning (fail open, no
-        # regression for old docs / failed reasoning passes).
-        _apply_reasoning_direction_prior(result["adaptedScenes"])
-
-        # RS-4 (spec §5 Pass 2) — clip authoring honors importance/emotionalArc. Deterministic
-        # seeding/suppression first, then the fail-open emotional-progression revision pass.
-        for scene in result["adaptedScenes"]:
-            _seed_focus_character(scene)
-            _suppress_ignored_hints(scene)
-        await _generate_clip_emotion_progression(job_id, job, api_key, result["adaptedScenes"])
-
         # Deterministic clip-duration assignment (Seedance 5/8/10 grid) + budget
         # rebalancing. Runs after sceneTier is final and before persistence so
         # estimatedDurationSeconds is authoritative downstream. Pure, fail-soft.
+        # Moved ahead of the reasoning/emotion/action/direction passes (now in the
+        # enrichment job) since it has no dependency on any of them — scenes/durations
+        # are already final right out of the main generation call.
         budget_info = apply_clip_durations(result["adaptedScenes"], job.target_duration)
 
         # #708 (C.6): target_duration is advisory — split clips are pinned and
@@ -1153,6 +1333,105 @@ async def process_story_adaptation(
         # entry per scene with clips) regardless of CLIP_SPLITTING_ENABLED.
         result["shotPlan"] = build_shot_plan(result["adaptedScenes"])
 
+        # Safe deterministic repair (#660): snap numeric off-grid clip durations
+        # onto the Seedance grid (7->8, 11->10). Moved up alongside the rest of the
+        # deterministic duration work — no dependency on the enrichment passes.
+        try:
+            repaired_records = repair_clip_durations(result["adaptedScenes"])
+            if repaired_records:
+                logger.info(
+                    "[STORY-ADAPTATION] %s - repaired %d off-grid clip duration(s)",
+                    job_id, len(repaired_records),
+                )
+        except Exception:
+            logger.warning(f"[STORY-ADAPTATION] {job_id} - clip-duration repair failed", exc_info=True)
+
+        # #806: mint stable scene/clip identities before either write, so the
+        # enrichment job (which re-reads this same persisted result) merges its
+        # reasoning/emotion/action/direction fields onto the SAME scene/clip
+        # identities rather than re-minting a second, divergent set.
+        result["adaptedScenes"] = backfill_scene_and_clip_uids(result["adaptedScenes"])
+
+        # Persist the main-adaptation result now — this is what the frontend is
+        # waiting on. qaReport/directionValidation/episodeGoal/emotionCurve are
+        # absent at this point (`result.get(...)` below falls back to None/[]),
+        # exactly the same present-but-default shape as if the enrichment passes
+        # had failed outright, which every consumer already tolerates.
+        await _persist_adaptation_result(job_id, job, result)
+
+        state_machine.transition_to(JobStatus.COMPLETED)
+        await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED, qa_report=None)
+        logger.info(f"[STORY-ADAPTATION] Job {job_id} completed with {len(result['adaptedScenes'])} scenes, {result['totalClipCount']} clips — chaining enrichment")
+
+        # Reasoning/emotion-progression/action-script/direction + QA report/live-eval/
+        # Gate 4 continue in the background from here (process_story_adaptation_enrichment)
+        # so the worker isn't blocked on four more sequential Gemini calls to see scenes.
+        await _chain_story_adaptation_enrichment(job_id)
+
+        # "Generate all parts": the next part starts once this one's script is ready.
+        # Chained from here, not the enrichment job, which runs without custom_api_key.
+        await _continue_part_chain(job_id, custom_api_key)
+
+        return {"job_id": job_id, "status": "completed", "result": result}
+
+    except Exception as exc:
+        classified = classify_exception(exc)
+        logger.warning(f"[STORY-ADAPTATION] Job {job_id} failed: {exc}")
+        await job_queue_service.fail_job(job_id, classified.code.value, str(exc), retryable=classified.retryable)
+        return {"job_id": job_id, "status": "failed", "error": str(exc)}
+
+
+async def process_story_adaptation_enrichment(job_id: str, custom_api_key: str | None = None) -> dict:
+    """Post-hoc enrichment phase — runs after `process_story_adaptation` has already
+    completed and persisted a usable result. Adds the four passes that were split
+    out to unblock the frontend sooner (see that function's docstring): scene
+    reasoning, clip emotion progression, the action-script pass, and direction —
+    then the QA report, live eval, and Gate 4 judge that read the finished result.
+
+    Every pass here was already fail-open by design (a failure leaves present-but-
+    default fields untouched, never fails the job) — this function extends that
+    same guarantee to the whole enrichment phase: the main job is already
+    COMPLETED with a usable result by the time this runs, so nothing here is
+    allowed to regress it. Any exception is logged and swallowed, not raised.
+    """
+    job_queue_service = get_job_queue_service()
+
+    job = await job_queue_service.get_job(job_id)
+    if not job:
+        logger.error(f"[STORY-ADAPTATION-ENRICH] Job {job_id} not found in Firestore")
+        return {"job_id": job_id, "status": "error", "error": "Job not found"}
+
+    bind_job_context(job)
+
+    result = dict(job.story_adaptation_result or {})
+    scenes = result.get("adaptedScenes")
+    if not scenes:
+        logger.warning(
+            f"[STORY-ADAPTATION-ENRICH] {job_id} - No adaptedScenes on job.story_adaptation_result; "
+            f"nothing to enrich (main job may have used persist_result=False)"
+        )
+        return {"job_id": job_id, "status": "skipped"}
+
+    try:
+        api_key = _get_api_key(job, custom_api_key)
+
+        # Pass 1 (Reasoning) — spec docs/story-reasoning-schema-spec.md §5. Runs against the
+        # final scenes so reasoning stays index-aligned with what's persisted. Fail-open:
+        # never blocks or fails the adaptation.
+        await _generate_scene_reasoning(job_id, job, api_key, scenes)
+
+        # RS-3 (spec §4) — feed the reasoning into directionGoal selection as a stronger prior
+        # than the cold classification. No-op on scenes without reasoning (fail open, no
+        # regression for old docs / failed reasoning passes).
+        _apply_reasoning_direction_prior(scenes)
+
+        # RS-4 (spec §5 Pass 2) — clip authoring honors importance/emotionalArc. Deterministic
+        # seeding/suppression first, then the fail-open emotional-progression revision pass.
+        for scene in scenes:
+            _seed_focus_character(scene)
+            _suppress_ignored_hints(scene)
+        await _generate_clip_emotion_progression(job_id, job, api_key, scenes)
+
         # Pass A (issue #584) — weave each scene's ordered clips into a continuous action-line
         # prose script written onto the scene as `actionScript` — and Pass B (direction,
         # issue #653/SAS-2) — directorial intent + clip visual/atmosphere/sound — run
@@ -1166,7 +1445,7 @@ async def process_story_adaptation(
         # DG_UNKNOWN_PATTERN and DG_GOAL_PATTERN_MISMATCH won't fire here because
         # _parse_adapted_story already coerces those fields — no double-correction.
         # HARD messages (e.g. DG_TRIPLE_SAME_GOAL) are advisory; they do not fail the job.
-        dg_result = validate_direction_sequence(result["adaptedScenes"])
+        dg_result = validate_direction_sequence(scenes)
         result["directionValidation"] = [
             {
                 "ruleId": m.rule_id,
@@ -1184,39 +1463,23 @@ async def process_story_adaptation(
         if severity_counts:
             log_fn = logger.warning if not dg_result.is_valid else logger.info
             log_fn(
-                f"[STORY-ADAPTATION] Job {job_id} direction-grammar validation: {severity_counts}"
+                f"[STORY-ADAPTATION-ENRICH] Job {job_id} direction-grammar validation: {severity_counts}"
             )
         else:
             logger.info(
-                f"[STORY-ADAPTATION] Job {job_id} direction-grammar validation: clean"
+                f"[STORY-ADAPTATION-ENRICH] Job {job_id} direction-grammar validation: clean"
             )
 
-        _log_adaptation_action_distribution(job_id, result["adaptedScenes"])
-
-        # Safe deterministic repair (#660): snap numeric off-grid clip durations
-        # onto the Seedance grid (7->8, 11->10). Runs BEFORE the QA report and
-        # the result persist so the stored scenes carry the snapped durations.
-        # Mutates result["adaptedScenes"] in place; non-blocking.
-        repaired_records: list[dict] = []
-        try:
-            repaired_records = repair_clip_durations(result["adaptedScenes"])
-            if repaired_records:
-                logger.info(
-                    "[STORY-ADAPTATION] %s - repaired %d off-grid clip duration(s)",
-                    job_id, len(repaired_records),
-                )
-        except Exception:
-            logger.warning(f"[STORY-ADAPTATION] {job_id} - clip-duration repair failed", exc_info=True)
-            repaired_records = []
+        _log_adaptation_action_distribution(job_id, scenes)
 
         # Deterministic rule-check QA harness (#660): non-blocking,
         # observability-only. Any exception here is caught, logged, and
         # results in qa_report=None — it must never fail or gate the job.
+        # `repaired=[]` — the duration repair itself already ran in the main
+        # adaptation phase, before this job ever saw the scenes.
         qa_report = None
         try:
-            qa_report = build_story_adaptation_qa_report(
-                job_id, result["adaptedScenes"], repaired=repaired_records,
-            )
+            qa_report = build_story_adaptation_qa_report(job_id, scenes, repaired=[])
             qa_items = qa_report.get("items", [])
             failed_items = [i["item"] for i in qa_items if i.get("status") == "fail"]
             # Warns are logged separately because they do not move `overall_pass`
@@ -1224,7 +1487,7 @@ async def process_story_adaptation(
             # this line is the only place a Stage 05 rubric result is observable.
             warned_items = [i["item"] for i in qa_items if i.get("status") == "warn"]
             logger.info(
-                "[STORY-ADAPTATION] %s - QA harness: overall_pass=%s failed_items=%s warned_items=%s",
+                "[STORY-ADAPTATION-ENRICH] %s - QA harness: overall_pass=%s failed_items=%s warned_items=%s",
                 job_id, qa_report.get("overall_pass"), failed_items, warned_items,
             )
 
@@ -1236,104 +1499,28 @@ async def process_story_adaptation(
             reroll_targets = select_reroll_targets(qa_items, REROLL_RULES)
             if reroll_targets:
                 logger.info(
-                    "[STORY-ADAPTATION] %s - %d QA rule(s) opted into reroll: %s",
+                    "[STORY-ADAPTATION-ENRICH] %s - %d QA rule(s) opted into reroll: %s",
                     job_id, len(reroll_targets),
                     [t.rule_item for t in reroll_targets],
                 )
         except Exception:
-            logger.warning(f"[STORY-ADAPTATION] {job_id} - QA harness failed to build report", exc_info=True)
+            logger.warning(f"[STORY-ADAPTATION-ENRICH] {job_id} - QA harness failed to build report", exc_info=True)
             qa_report = None
         result["qaReport"] = qa_report
+        result["adaptedScenes"] = scenes
 
-        # #806: mint stable scene/clip identities before either write. Done here rather
-        # than only in the per-part doc so the job document carries the same uids —
-        # downstream provenance reads them off `job.adapted_scenes`.
-        result["adaptedScenes"] = backfill_scene_and_clip_uids(result["adaptedScenes"])
-
-        # Save result to job document
-        await job_queue_service.update_story_adaptation_result(job_id, result)
-
-        # Save to storyAdaptation Firestore collection.
-        # Writes the AUTHORITATIVE per-part doc
-        # (projects/{projectId}/storyAdaptation/data/parts/part_{partIndex}) — the same
-        # location the frontend reads/writes as the source of truth (see
-        # src/components/Mithril/services/firestore/storyAdaptation.ts getPartRef). This
-        # avoids drift with the legacy root data doc.
-        # When persist_result is False (comparison "without RAG context" run), skip
-        # writing the per-part doc so it never clobbers the saved adaptation. The job
-        # result above is written either way. Missing field on older in-flight job docs
-        # is treated as True (default behavior).
-        if getattr(job, "persist_result", True):
-            from google.cloud.firestore_v1 import SERVER_TIMESTAMP
-            from app.services.firestore import get_db
-            db = get_db()
-            part_index = job.part_index if job.part_index is not None else 0
-            adaptation_ref = (
-                db.collection("projects")
-                .document(job.project_id)
-                .collection("storyAdaptation")
-                .document("data")
-                .collection("parts")
-                .document(f"part_{part_index}")
-            )
-            adaptation_doc = {
-                "projectId": job.project_id,
-                "partIndex": part_index,
-                "adaptedScenes": result["adaptedScenes"],
-                "episodeGoal": result.get("episodeGoal"),
-                "emotionCurve": result.get("emotionCurve"),
-                # #909: advisory source-coverage report; None when the check itself failed.
-                "coverage": result.get("coverage"),
-                # #704 (spec Part B) — projection over the fields above, not a stored
-                # generation output. Rebuilt on every write so it never drifts from scenes.
-                "episodeVideoScript": build_episode_video_script(
-                    result["adaptedScenes"],
-                    part_index=part_index,
-                    # episode_number: not yet sourced onto JobDocument — falls back to
-                    # part_index keying (D0), which is always sufficient per spec.
-                    episode_goal=result.get("episodeGoal"),
-                    emotion_curve=result.get("emotionCurve"),
-                ),
-                "shotPlan": result.get("shotPlan", []),
-                "targetDurationSeconds": result.get("targetDurationSeconds"),
-                "totalDurationSeconds": result.get("totalDurationSeconds"),
-                "budgetOvershoot": result.get("budgetOvershoot"),
-                "genre": result["genre"],
-                "techLevel": result.get("techLevel"),
-                "visualTheme": result.get("visualTheme"),
-                "adaptationNotes": result["adaptationNotes"],
-                "estimatedTotalDuration": result["estimatedTotalDuration"],
-                "characterSummary": result["characterSummary"],
-                "totalClipCount": result["totalClipCount"],
-                "ragReferences": result["ragReferences"],
-                "ragSkipped": result["ragSkipped"],
-                "directionValidation": result.get("directionValidation", []),
-                "jobId": job_id,
-                "llmProvider": result.get("llmProvider"),
-                "llmModel": result.get("llmModel"),
-                "updatedAt": SERVER_TIMESTAMP,
-            }
-            # createdAt is write-once: only stamp it when the doc doesn't exist yet,
-            # so re-adaptation doesn't clobber the original creation time.
-            existing = await adaptation_ref.get()
-            if not existing.exists:
-                adaptation_doc["createdAt"] = SERVER_TIMESTAMP
-            await adaptation_ref.set(adaptation_doc, merge=True)
-        else:
-            logger.info(f"[STORY-ADAPTATION] persist_result=False — skipping authoritative storyAdaptation/data/parts/part_<partIndex> write for comparison job {job_id}")
-
-        state_machine.transition_to(JobStatus.COMPLETED)
-        await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED, qa_report=qa_report)
-        logger.info(f"[STORY-ADAPTATION] Job {job_id} completed with {len(result['adaptedScenes'])} scenes, {result['totalClipCount']} clips")
+        await _persist_adaptation_result(job_id, job, result)
+        await job_queue_service.update_job(job_id, qa_report=qa_report)
+        logger.info(f"[STORY-ADAPTATION-ENRICH] Job {job_id} enrichment complete")
 
         try:
             from app.config import get_settings as _get_settings
             if _get_settings().live_eval_enabled:
                 from app.workers.tasks import run_live_eval_job
                 await run_live_eval_job.kiq(job_id, job.type.value, result)
-                logger.info(f"[STORY-ADAPTATION] Dispatched live eval task for job {job_id}")
+                logger.info(f"[STORY-ADAPTATION-ENRICH] Dispatched live eval task for job {job_id}")
         except Exception as _eval_exc:
-            logger.warning(f"[STORY-ADAPTATION] Failed to dispatch live eval task for job {job_id}: {_eval_exc}")
+            logger.warning(f"[STORY-ADAPTATION-ENRICH] Failed to dispatch live eval task for job {job_id}: {_eval_exc}")
 
         # Gate 4 (#677 B5b) — warn-only dual-model story-break judge. Dispatched only
         # for jobs that actually persisted an adaptation: the judge reads the per-part
@@ -1346,16 +1533,15 @@ async def process_story_adaptation(
             ):
                 from app.workers.tasks import run_gate4_judge_job
                 await run_gate4_judge_job.kiq(job_id)
-                logger.info(f"[STORY-ADAPTATION] Dispatched Gate 4 judge for job {job_id}")
+                logger.info(f"[STORY-ADAPTATION-ENRICH] Dispatched Gate 4 judge for job {job_id}")
         except Exception as _judge_exc:
-            logger.warning(f"[STORY-ADAPTATION] Failed to dispatch Gate 4 judge for job {job_id}: {_judge_exc}")
+            logger.warning(f"[STORY-ADAPTATION-ENRICH] Failed to dispatch Gate 4 judge for job {job_id}: {_judge_exc}")
 
-        await _continue_part_chain(job_id, custom_api_key)
-
-        return {"job_id": job_id, "status": "completed", "result": result}
+        return {"job_id": job_id, "status": "enriched", "result": result}
 
     except Exception as exc:
-        error_code, retryable = classify_exception(exc)
-        logger.warning(f"[STORY-ADAPTATION] Job {job_id} failed: {exc}")
-        await job_queue_service.fail_job(job_id, error_code, str(exc), retryable=retryable)
-        return {"job_id": job_id, "status": "failed", "error": str(exc)}
+        # Fail-open at the phase level too: the main job is already COMPLETED and
+        # usable, so an enrichment-phase exception is logged, never surfaced as a
+        # job failure.
+        logger.exception(f"[STORY-ADAPTATION-ENRICH] Job {job_id} enrichment failed, main result stands as-is: {exc}")
+        return {"job_id": job_id, "status": "error", "error": str(exc)}

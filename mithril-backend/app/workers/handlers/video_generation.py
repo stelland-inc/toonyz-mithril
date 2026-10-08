@@ -161,6 +161,23 @@ async def process_video_generation(
         except Exception as _qc_exc:
             logger.warning(f"[{worker_id}] Job {job_id} - Failed to dispatch WP6 technical QC task: {_qc_exc}")
 
+        # WP5 intent evaluator (#868/#875) — warn-only, sampled; never gates this job.
+        # Chained here rather than called by the frontend, the same way the storyboard
+        # handler kicks DirectionAnalysis. Writes a PENDING gpu_eval doc only; the GPU
+        # box's `gpu_poller.py` is what enqueues it, because the backend's Redis (Seoul)
+        # and the workers' Redis (us-east-2) are different Redises and Firestore is the
+        # only channel that crosses that boundary.
+        #
+        # Its sibling `identity` is deliberately NOT chained here: it scores consecutive
+        # clips WITHIN one scene (`identity_continuity.score_continuity`), so a one-clip
+        # payload returns `not_applicable` every time. Its trigger is scene/assembly level.
+        try:
+            await _dispatch_intent_eval(job, result.get("video_url"), worker_id)
+        except Exception as _intent_exc:  # noqa: BLE001 - never affects the render
+            logger.warning(
+                f"[{worker_id}] Job {job_id} - Failed to dispatch WP5 intent eval: {_intent_exc}"
+            )
+
         logger.info(f"[{worker_id}] Job {job_id} completed successfully")
         return {
             "job_id": job_id,
@@ -216,6 +233,106 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
         return settings.ark_api_key
     else:
         raise VideoJobError.invalid_request(f"Unknown provider: {job.provider_id}")
+
+
+async def _resolve_origin_clip(job: JobDocument) -> tuple[dict | None, dict | None]:
+    """(storyboard clip, adapted clip) this render came from, via the #867 origin stamp.
+
+    Prefers `origin_clip_uid` — that is the whole point of the positional-drift-safe
+    stamp — and falls back to the positional indices. Same resolution order as
+    `scripts/build_shotspec_eval_set.py`, so a render joins to the same clip in production
+    as it does in the #875 eval set.
+    """
+    from app.core.shot_spec import find_adapted_clip
+    from app.services.firestore import get_job_queue_service, get_storyboard_service
+
+    project_id = job.project_id
+    if not project_id:
+        return None, None
+
+    clips = await get_storyboard_service().get_all_clips(
+        project_id, part_index=job.origin_part_index
+    )
+    clip = None
+    if job.origin_clip_uid:
+        clip = next((c for c in clips if c.get("clipUid") == job.origin_clip_uid), None)
+    if clip is None and job.origin_clip_index is not None:
+        clip = next(
+            (
+                c
+                for c in clips
+                if c.get("__clip_index") == job.origin_clip_index
+                and (
+                    job.origin_scene_index is None
+                    or c.get("__scene_index") == job.origin_scene_index
+                )
+            ),
+            None,
+        )
+    if clip is None:
+        return None, None
+
+    scenes = await get_job_queue_service().get_adapted_scenes(
+        project_id, job.origin_part_index
+    )
+    adapted_clip, _scene, _i, _n, _kind = find_adapted_clip(
+        scenes, clip.get("clipUid"), job.origin_scene_index, job.origin_clip_index
+    )
+    return clip, adapted_clip
+
+
+async def _dispatch_intent_eval(
+    job: JobDocument, video_url: str | None, worker_id: str
+) -> None:
+    """Chain WP5's output-vs-intent evaluator for one completed render.
+
+    The gate is checked BEFORE the Firestore join and before the job doc is written: a
+    disabled evaluator must cost nothing, not one storyboard read and one doc per clip.
+    """
+    from app.core.shot_intent import build_intent_payload
+    from app.models.job import GpuEvalJobSubmitRequest
+    from app.services.firestore import DuplicateGpuEvalJob, get_job_queue_service
+    from app.workers.handlers.gpu_eval_generation import resolve_gate
+
+    enabled, sample_rate = resolve_gate("intent")
+    if not enabled or not should_sample(job.id, sample_rate):
+        return
+    if not video_url:
+        return
+
+    clip, adapted_clip = await _resolve_origin_clip(job)
+    if clip is None:
+        logger.info(
+            f"[{worker_id}] Job {job.id} - intent eval skipped: no origin clip joined"
+        )
+        return
+
+    payload = build_intent_payload(
+        video_url, clip, adapted_clip, variant=job.origin_variant or "a"
+    )
+    if payload is None:
+        # Prose names neither a framing nor a move — nothing to compare against.
+        logger.info(f"[{worker_id}] Job {job.id} - intent eval skipped: clip is unlabelled")
+        return
+
+    try:
+        eval_job = await get_job_queue_service().create_gpu_eval_job(
+            GpuEvalJobSubmitRequest(
+                project_id=job.project_id,
+                source_job_id=job.id,
+                evaluator="intent",
+                payload=payload,
+            ),
+            job.user_id,
+        )
+    except DuplicateGpuEvalJob:
+        # This render already has an intent verdict. A second one would overwrite the
+        # single `eval_scores/judge_intent` doc a human decision joins to, corrupting
+        # #870's false-positive rate — so re-running is an explicit act, never automatic.
+        logger.info(f"[{worker_id}] Job {job.id} - intent eval already exists, not replacing")
+        return
+
+    logger.info(f"[{worker_id}] Job {job.id} - Dispatched WP5 intent eval {eval_job.id}")
 
 
 # Seedance rejects a reference audio track shorter than this:
@@ -392,6 +509,7 @@ async def _stage_submit(
         prompt=job.prompt,
         image_url=job.image_url,
         image_end_url=job.image_end_url,
+        reference_image_urls=job.video_reference_image_urls or [],
         duration=job.duration,
         aspect_ratio=job.aspect_ratio,
     )

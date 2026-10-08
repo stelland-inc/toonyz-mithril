@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
   const s3FileName = searchParams.get("s3FileName");
   const downloadFileName = searchParams.get("downloadFileName");
 
-  if (!s3FileName || !s3FileName.endsWith(".mp4")) {
+  if (!s3FileName || !(s3FileName.endsWith(".mp4") || s3FileName.endsWith(".mov"))) {
     return NextResponse.json({ error: "Invalid s3FileName" }, { status: 400 });
   }
 
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
     return new NextResponse(stream, {
       status: 200,
       headers: {
-        "Content-Type": "video/mp4",
+        "Content-Type": s3FileName.endsWith(".mov") ? "video/quicktime" : "video/mp4",
         "Content-Disposition": `attachment; filename="${fileName}"`,
         ...(response.ContentLength && {
           "Content-Length": response.ContentLength.toString(),

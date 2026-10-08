@@ -7,7 +7,7 @@ import type { BgSheetResultMetadata } from "./BgSheetGenerator/types";
 import type { CharacterSheetResultMetadata, Character } from "./CharacterSheetGenerator/types";
 import type { PropDesignerResultMetadata, Prop, DetectedId, PropDesignerSettings } from "./PropDesigner/types";
 import { useProject } from "@/contexts/ProjectContext";
-import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, getModeStages, isPipelineStage, getStageConfig, getProjectTypeConfig } from "./config/projectTypes";
+import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, getModeStages, isPipelineStage, getStageConfig, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
 import { isMockPipelineEnabled, mockDelay, MOCK_CHARACTER_NAMES, MOCK_IMAGE_URL } from "./Studio/mockPipeline";
 import { useUiMode } from "./hooks/useUiMode";
 
@@ -23,6 +23,7 @@ import {
 import {
   getMetadata,
   updateCurrentStage as updateCurrentStageFirestore,
+  markStageVisited as markStageVisitedFirestore,
   getChapter,
   getPipelineSettings as getPipelineSettingsFirestore,
   savePipelineSettings as savePipelineSettingsFirestore,
@@ -443,6 +444,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
     if (isPipelineStage(stageConfig)) return stage;
 
+    // The character stage (3) is tool-only, but for the character-hub project types it is a real page (the 캐릭터
+    // tab). A link or reload on ?stage=3 must land there, not on the nearest earlier step (the ID converter).
+    if (stage === 3 && (CHARACTER_HUB_PROJECT_TYPES as readonly string[]).includes(projectType)) return stage;
+
     // Tool-only: land on the nearest *visible* step at or before it in stage order.
     // Resolved positionally rather than as a hardcoded ID because which stages are
     // tool-only now depends on uiMode — simple mode demotes prop-designer (5), so
@@ -465,6 +470,22 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   useEffect(() => {
     currentStageRef.current = currentStage;
   }, [currentStage]);
+
+  // Stages the user has navigated into at least once for the current project
+  // (Firestore-backed via markStageVisitedFirestore below). A ref, not state,
+  // so goToNextStage can read it synchronously on the very next click without
+  // waiting on a Firestore round-trip. Reset on project switch; hydrated (and
+  // re-hydrated on every snapshot, union-only so it never loses an optimistic
+  // add) from currentProject.visitedStages.
+  const visitedStagesRef = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    visitedStagesRef.current = new Set();
+  }, [currentProjectId]);
+  useEffect(() => {
+    for (const stage of currentProject?.visitedStages ?? []) {
+      visitedStagesRef.current.add(stage);
+    }
+  }, [currentProject?.visitedStages]);
 
   // Track if we've initialized from URL to avoid overwriting with Firestore value
   const initializedFromUrl = useRef(false);
@@ -981,6 +1002,19 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         await updateCurrentStageFirestore(currentProjectId, stage);
       } catch (error) {
         console.error("Error updating current stage in Firestore:", error);
+      }
+
+      // Record Item (5) / Background (6) visits — goToNextStage reads this
+      // (via visitedStagesRef, updated synchronously below) to decide whether
+      // leaving the Character hub should detour through them or skip straight
+      // to Image Gen. Synchronous local update first so the very next click
+      // sees it even before the Firestore write resolves; the write itself is
+      // fire-and-forget (arrayUnion, so never races or duplicates).
+      if (stage === 5 || stage === 6) {
+        visitedStagesRef.current.add(stage);
+        markStageVisitedFirestore(currentProjectId, stage).catch((error) => {
+          console.error("Error recording stage visit in Firestore:", error);
+        });
       }
     }
   }, [currentProjectId, router, searchParams]);
@@ -2049,8 +2083,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         });
       }
 
+      // A master-only sheet (no angle images, just the master reference) is
+      // user work too, so it counts as filled.
       const hasFilledAngle = (bg: BackgroundDocument) =>
-        (bg.angles || []).some((a) => a.imageRef);
+        !!bg.referenceImageRef || (bg.angles || []).some((a) => a.imageRef);
 
       // Find the existing doc this analyzed background maps to, if any.
       // Matched → by L_ id. Unmatched → by name among other unmatched docs.
@@ -2467,8 +2503,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         result: {
           ...prev.result,
           backgrounds: prev.result.backgrounds.map(bg => {
-            if ((bg.partIndex ?? 0) !== partIndex || !bg.images.some(i => i.imageId)) return bg;
-            const pushedAngles = bg.images.filter(i => !!i.imageId).map(i => i.angle);
+            const hasAngleImages = bg.images.some(i => i.imageId);
+            if ((bg.partIndex ?? 0) !== partIndex || (!hasAngleImages && !bg.referenceImageUrl)) return bg;
+            // Master-only background: the master is pushed as a single asset ("master").
+            const pushedAngles = hasAngleImages
+              ? bg.images.filter(i => !!i.imageId).map(i => i.angle)
+              : ["master"];
             return { ...bg, pushedToAssets: true, pushedAngles };
           }),
         },
@@ -2554,6 +2594,22 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // Navigation methods (follow pipeline order, skipping tool-only and skipped stages)
   const goToNextStage = useCallback(() => {
+    // Character (3, tool-only — see CHARACTER_HUB_PROJECT_TYPES) gets a
+    // dedicated Next behavior instead of the generic raw-array-walk fallback
+    // below: first visit, detour through Item (5) then Background (6) before
+    // Image Gen; once both have been visited at least once, skip straight to
+    // Image Gen (7) so a returning worker doesn't retread them every time.
+    if (currentStage === 3 && (CHARACTER_HUB_PROJECT_TYPES as readonly string[]).includes(projectType)) {
+      if (!visitedStagesRef.current.has(5)) {
+        setCurrentStage(5);
+      } else if (!visitedStagesRef.current.has(6)) {
+        setCurrentStage(6);
+      } else {
+        setCurrentStage(7);
+      }
+      return;
+    }
+
     const idx = pipelineStageIds.indexOf(currentStage);
     if (idx !== -1) {
       if (idx < pipelineStageIds.length - 1) {
@@ -2566,19 +2622,29 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     // in pipelineStageIds, so the lookup above always misses and Next silently
     // no-ops. Walk the project type's full stage list (tool stages included)
     // forward from here to the next stage that IS in the visible pipeline.
-    const allStages = getProjectTypeConfig(projectType).stages;
+    // Mode-resolved (identity in expert) so simple mode follows its own order
+    // (e.g. the demoted ID Converter -> Story Adaptation first, not Character).
+    const allStages = getModeStages(projectType, uiMode);
     const rawIdx = allStages.findIndex(s => s.id === currentStage);
     if (rawIdx === -1) return;
     const next = allStages.slice(rawIdx + 1).find(s => pipelineStageIds.includes(s.id));
     if (next) setCurrentStage(next.id);
-  }, [currentStage, pipelineStageIds, setCurrentStage, projectType]);
+  }, [currentStage, pipelineStageIds, setCurrentStage, projectType, uiMode]);
 
   const goToPreviousStage = useCallback(() => {
     const idx = pipelineStageIds.indexOf(currentStage);
     if (idx > 0) {
       setCurrentStage(pipelineStageIds[idx - 1]);
+      return;
     }
-  }, [currentStage, pipelineStageIds, setCurrentStage]);
+    // Simple mode only: a demoted tool stage (e.g. the full ID Converter opened
+    // from Story Adaptation) has no pipeline predecessor — Back returns to the
+    // nearest visible step instead of silently doing nothing.
+    if (idx === -1 && uiMode === 'simple') {
+      const target = normalizeStageForPipeline(currentStage);
+      if (target !== currentStage) setCurrentStage(target);
+    }
+  }, [currentStage, pipelineStageIds, setCurrentStage, uiMode, normalizeStageForPipeline]);
 
   // File management methods
   const addFile = (file: File) => {

@@ -2,12 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
 import { validateCharacterSheetOutput } from '@/lib/ai/validators/characterSheet';
 import { AIOutputError } from '@/lib/ai/errors';
+import { recordImageCredit } from '@/lib/ai/recordCredit';
+import { appendStyleLock } from '@/lib/ai/styleLock';
 
 interface GenerateProfileRequest {
   prompt: string;
   styleReferenceBase64?: string;
   protagonistReferenceBase64?: string;
   protagonistName?: string;
+  /** Hidden world/genre rules derived from the story; appended to the prompt, never shown in the UI. */
+  styleLock?: string;
   customApiKey?: string;
 }
 
@@ -41,6 +45,7 @@ export async function POST(request: NextRequest) {
       styleReferenceBase64,
       protagonistReferenceBase64,
       protagonistName,
+      styleLock,
       customApiKey,
     } = body;
 
@@ -89,7 +94,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Add the main prompt
-    parts.push({ text: prompt });
+    parts.push({ text: appendStyleLock(prompt, styleLock) });
 
 
     const response = await callGeminiImage({
@@ -125,6 +130,7 @@ export async function POST(request: NextRequest) {
             }
             throw err;
           }
+          await recordImageCredit({ jobType: "character_sheet_profile", providerId: "gemini" });
           return NextResponse.json({ imageBase64 });
         }
       }

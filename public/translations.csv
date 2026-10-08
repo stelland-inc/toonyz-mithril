@@ -388,7 +388,7 @@ toonyz_post_service_preparing,이 서비스는 준비중 입니다.,,This featur
 choose_pictures,영상화할 그림을 고르세요,,Choose pictures to make a video
 storysplitter_title,클리프행어 스토리 분할기,,Cliffhanger Story Splitter
 storysplitter_subtitle,AI가 스토리를 분할하기 위한 최적의 클리프행어 지점을 찾습니다,,AI finds optimal cliffhanger points to split your story
-storysplitter_upload_file_first,먼저 Stage 1에서 텍스트 파일을 업로드해 주세요.,,Please upload a text file in Stage 1 first.
+storysplitter_upload_file_first,먼저 원문(.txt)을 가져와 주세요. 스토리 각색 단계에서 가져올 수 있습니다.,,Please import the source text (.txt) first. You can import it in the Story Adaptation step.
 storysplitter_ai_guidelines,AI 가이드라인,,AI Guidelines
 storysplitter_analyzing,분석 중...,,Analyzing...
 storysplitter_split_story,스토리 분할,,Split Story
@@ -475,7 +475,9 @@ drive_saved,저장됨!,,Saved!
 bgsheet_title,배경 시트 생성기,,Background Sheet Generator
 bgsheet_subtitle,AI가 스토리에서 배경을 추출하고 다각도 뷰를 생성합니다,,AI extracts backgrounds from your story and generates multi-angle views
 bgsheet_loading,저장된 배경 불러오는 중...,,Loading saved backgrounds...
-bgsheet_global_config,전역 설정,,Global Configuration
+bgsheet_global_config,기본 설정,,Basic Settings
+bgsheet_show_context,스토리 컨텍스트 보기,,Show story context
+bgsheet_hide_context,스토리 컨텍스트 숨기기,,Hide story context
 bgsheet_base_prompt,배경 기본 프롬프트,,Background Base Prompt
 bgsheet_base_prompt_placeholder,배경 기본 프롬프트...,,Base prompt for backgrounds...
 bgsheet_style_keywords,스타일 키워드 (전체 적용),,Style Keywords (Applied to all)
@@ -514,6 +516,7 @@ editor_processing,처리 중...,,Processing...
 editor_apply_to_frame,프레임에 적용,,Apply to Frame
 video_timeline_undo,실행 취소 (Ctrl+Z),,Undo (Ctrl+Z)
 video_timeline_redo,다시 실행 (Ctrl+Shift+Z),,Redo (Ctrl+Shift+Z)
+video_timeline_split,재생헤드에서 자르기 (S),,Split at playhead (S)
 video_timeline_zoom_out,축소 (Ctrl+-),,Zoom out (Ctrl+-)
 video_timeline_zoom_in,확대 (Ctrl+=),,Zoom in (Ctrl+=)
 upload_title,스토리 선택기,,Story Selector
@@ -535,11 +538,12 @@ mithril_stage_id_converter,ID 변환기,,ID Converter
 id_converter_title,스토리각색 AI 에이전트,,Story Adaptation AI Agent
 id_converter_subtitle,원작을 캐릭터 ID가 포함된 영상 클립 단위 스크립트로 각색합니다,,Adapts the source into clip-sized scripts with character IDs
 mithril_stage2,스토리 분할기,,Story Splitter
-mithril_stage3,프롭 디자이너,,Prop Designer
+mithril_stage3,캐릭터 디자인,,Character Design
 mithril_stage_character_labeling,캐릭터 라벨링,,Character Labeling
 mithril_stage_story_adaptation,스토리 각색,,Story Adaptation
 mithril_stage_video_script,비디오 스크립트,,Video Script
 mithril_stage4,스토리보드 생성기,,Storyboard Generator
+trailer_stage_video_gen_header,비디오 생성기,,Video Generator
 mithril_stage_direction_analysis,연출 분석,,Direction Analysis
 mithril_stage5_prop,아이템,,Item
 mithril_stage5,배경 시트 생성기,,BG Sheet Generator
@@ -553,15 +557,16 @@ mithril_i2v_stage2_colorizer,패널 컬러라이저,,Panel Colorizer
 mithril_i2v_stage3,스크립트 작성기,,Script Writer
 mithril_i2v_stage4,스토리보드 편집기,,Storyboard Editor
 mithril_i2v_stage_style_converter,스타일 변환기,,Style Converter
-mithril_i2v_stage_character_designer,캐릭터 디자이너,,Character Designer
+mithril_i2v_stage_character_designer,캐릭터 디자인,,Character Design
 mithril_i2v_stage5,비디오 생성기,,Video Generator
 mithril_i2v_stage_webtoon_reframe,웹툰 리프레임,,Webtoon Reframe
 mithril_i2v_stage_webtoon_composer,웹툰 컴포저,,Webtoon Composer
 mithril_v2v_stage1,클립 업로드,,Clip Upload
 mithril_v2v_stage2,리스타일 검토,,Restyle Review
+mithril_ip_stage1,영상 생성,,Generate Video
 mithril_stage_id_converter_desc,원문 파일을 불러와 캐릭터 ID가 붙은 스크립트로 변환합니다.,,Load the source file and convert it into a script with character IDs.
 mithril_stage2_desc,긴 원문을 에피소드 단위로 나눕니다.,,Split a long source into episodes.
-mithril_stage3_desc,스토리보드에서 프롭을 감지하고 디자인합니다,,Detect and design props from your storyboard
+mithril_stage3_desc,스토리보드에서 캐릭터를 감지하고 디자인합니다,,Detect and design characters from your storyboard
 mithril_stage_character_labeling_desc,각 컷에 등장하는 캐릭터를 지정합니다.,,Tag which characters appear in each frame.
 mithril_stage_story_adaptation_desc,스토리를 영상 클립 단위로 각색합니다.,,Adapt the story into video clips.
 mithril_stage_video_script_desc,클립별 대사와 나레이션을 정리합니다.,,Lay out dialogue and narration for each clip.
@@ -585,25 +590,51 @@ mithril_i2v_stage_webtoon_reframe_desc,망가 패널을 세로 비율로 다시 
 mithril_i2v_stage_webtoon_composer_desc,패널을 이어 붙여 웹툰 한 화를 구성합니다.,,Stitch the panels into one webtoon episode.
 mithril_v2v_stage1_desc,원본 영상을 올리고 목표 스타일을 고릅니다.,,Upload the source video and pick a target style.
 mithril_v2v_stage2_desc,변환된 클립을 확인하고 다시 돌립니다.,,Review the restyled clips and rerun them.
-project_type_manga_to_webtoon,망가 투 웹툰,,Manga to Webtoon
+mithril_ip_stage1_desc,프롬프트를 쓰고 @로 캐릭터를 불러와 영상을 생성하세요.,,Write a prompt and @-mention a character to bring them into the video.
+mithril_ip_stage_characters,캐릭터 설정,,Character Setup
+mithril_ip_stage_characters_desc,비디오에 등장할 캐릭터를 만들어 두세요 — 이미지는 선택 사항입니다.,,Set up the characters that will appear in your video — generating an image is optional.
+mithril_ip_mention_hint,@를 입력해 캐릭터를 불러오세요,,Type @ to bring in a character
+mithril_ip_generate,생성,,Generate
+mithril_ip_regenerate,재생성,,Regenerate
+mithril_ip_confirm_title,이대로 생성할까요?,,Generate with these settings?
+mithril_ip_confirm_cancel,취소,,Cancel
+mithril_ip_confirm_submit,"확인, 생성하기",,Confirm and generate
+mithril_ip_cost_pending,비용은 생성 후 확정돼요,,Cost is finalized after generation
+mithril_ip_mode_text_to_video,Video,,Video
+mithril_ip_mode_image_to_video,Image → Video,,Image → Video
+mithril_ip_step1_generate_image,1. 이미지 생성,,1. Generate image
+mithril_ip_use_existing_character_hint,또는 기존 캐릭터 이미지 사용,,Or use an existing character image
+mithril_ip_step2_generate_video,2. 이 이미지로 영상 생성,,2. Generate video from this image
+mithril_ip_generate_image,이미지 생성,,Generate image
+mithril_ip_regenerate_image,다시 생성,,Regenerate
+mithril_ip_status_idle,프롬프트를 입력하고 생성을 눌러보세요,,Type a prompt and hit generate
+mithril_ip_status_pending,대기 중...,,Queued...
+mithril_ip_status_generating,생성 중...,,Generating...
+mithril_ip_status_failed,생성에 실패했습니다. 다시 시도해 주세요.,,Generation failed. Please try again.
+project_type_manga_to_webtoon,망가 → 웹툰,,Manga to Webtoon
 project_type_manga_to_webtoon_desc,망가 패널을 세로형 웹툰 형식으로 리프레임하고 재구성합니다.,,Reframe and recompose manga panels into a vertical webtoon format.
-project_type_manga_to_webtoon_nsfw,망가 투 웹툰 (NSFW),,Manga to Webtoon (NSFW)
+project_type_manga_to_webtoon_nsfw,망가 → 웹툰 (NSFW),,Manga to Webtoon (NSFW)
 project_type_manga_to_webtoon_nsfw_desc,망가 패널을 세로형 웹툰 형식으로 리프레임하고 재구성합니다 (NSFW).,,Reframe and recompose manga panels into a vertical webtoon format (NSFW).
 mithril_previous,이전,,Previous
 mithril_next,다음,,Next
 mithril_finish,완료,,Finish
 charsheet_title,캐릭터 시트 생성기,,Character Sheet Generator
 charsheet_subtitle,스토리에서 캐릭터를 추출하고 디자인 시트를 생성합니다,,Extract characters from your story and generate design sheets
-charsheet_global_config,전역 설정,,Global Configuration
+charsheet_global_config,기본 설정,,Basic Settings
 charsheet_base_prompt,캐릭터 기본 프롬프트,,Character Base Prompt
 charsheet_base_prompt_placeholder,캐릭터 생성을 위한 기본 프롬프트...,,Base prompt for characters...
 charsheet_style_keywords,스타일 키워드 (전체 적용),,Style Keywords (Applied to all)
 charsheet_style_placeholder,"예: 애니메 스타일, 사실적, 수채화",,"e.g., anime style, photorealistic, watercolor"
 charsheet_analyze_text,텍스트 분석,,Analyze Text
 charsheet_ai_analyzing,AI가 캐릭터를 분석하고 있습니다...,,AI is analyzing characters...
+charsheet_ai_analyzing_alt1,등장인물 정보 정리하는 중...,,Organizing character details...
+charsheet_ai_analyzing_alt2,특징과 관계 파악하는 중...,,Identifying traits and relationships...
 charsheet_loading,데이터 로딩 중...,,Loading data...
+charsheet_autocontinue_running,캐릭터 설정이 끝나서 스토리보드·아이템·배경을 자동으로 이어서 생성하고 있어요,,Character setup is done — continuing automatically into storyboard, items, and backgrounds
+charsheet_autocontinue_error_title,자동 생성 중 오류가 발생했습니다,,Something went wrong during automatic generation
 charsheet_characters,캐릭터,,Characters
-charsheet_generate_all,모두 생성,,Generate All
+charsheet_generate_all,일괄 생성,,Bulk Generate
+charsheet_upload_image,이미지 업로드,,Upload Image
 charsheet_appearance,외모,,Appearance
 charsheet_clothing,의상,,Clothing
 charsheet_personality,성격,,Personality
@@ -779,32 +810,34 @@ directing_style_title_ryokuin,공간감 형성,,Spatial Depth Formation
 directing_style_title_daredare,효과 강조,,Effect Emphasis
 directing_style_title_jamamono,속도감 연출,,Pace Direction
 directing_style_title_osusume,다양한 크기 샷 연결,,Varied Shot-Size Linking
-project_type_text_to_video,텍스트 투 비디오,,Text to Video
+project_type_text_to_video,웹소설 → 비디오,,Text to Video
 project_type_text_to_video_desc,웹소설 텍스트를 스토리보드와 영상으로 변환합니다.,,Turn webnovel text into a storyboard and a video.
-project_type_text_to_video_nsfw,텍스트 투 비디오 (NSFW),,Text to Video (NSFW)
+project_type_text_to_video_nsfw,웹소설 → 비디오 (NSFW),,Text to Video (NSFW)
 project_type_text_to_video_nsfw_desc,웹소설 텍스트를 스토리보드와 영상으로 변환합니다 (NSFW).,,Turn webnovel text into a storyboard and a video (NSFW).
-project_type_text_to_video_3d_bg,텍스트 투 비디오 (3D 배경),,Text to Video (3D Background)
+project_type_text_to_video_3d_bg,웹소설 → 비디오 (3D 배경),,Text to Video (3D Background)
 project_type_text_to_video_3d_bg_desc,3D 애니메 배경 스튜디오를 사용해 텍스트를 영상으로 변환합니다.,,Turn text into a video using the 3D anime background studio.
-project_type_text_to_video_nsfw_3d_bg,텍스트 투 비디오 (NSFW · 3D 배경),,Text to Video (NSFW · 3D Background)
+project_type_text_to_video_nsfw_3d_bg,웹소설 → 비디오 (NSFW · 3D 배경),,Text to Video (NSFW · 3D Background)
 project_type_text_to_video_nsfw_3d_bg_desc,3D 애니메 배경 스튜디오를 사용해 텍스트를 영상으로 변환합니다 (NSFW).,,Turn text into a video using the 3D anime background studio (NSFW).
-project_type_manga_to_video,망가 투 비디오,,Manga to Video
+project_type_manga_to_video,망가 → 비디오,,Manga to Video
 project_type_manga_to_video_desc,망가 패널을 분할하고 대본을 만들어 영상으로 변환합니다.,,Split manga panels and write a script to generate a video.
-project_type_manga_to_video_nsfw,망가 투 비디오 (NSFW),,Manga to Video (NSFW)
+project_type_manga_to_video_nsfw,망가 → 비디오 (NSFW),,Manga to Video (NSFW)
 project_type_manga_to_video_nsfw_desc,망가 패널을 분할하고 대본을 만들어 영상으로 변환합니다 (NSFW).,,Split manga panels and write a script to generate a video (NSFW).
-project_type_webtoon_to_video,웹툰 투 비디오,,Webtoon to Video
+project_type_webtoon_to_video,웹툰 → 비디오,,Webtoon to Video
 project_type_webtoon_to_video_desc,웹툰 패널에서 스토리보드를 만들고 영상으로 변환합니다.,,Build a storyboard from webtoon panels and generate a video.
-project_type_webtoon_to_video_nsfw,웹툰 투 비디오 (NSFW),,Webtoon to Video (NSFW)
+project_type_webtoon_to_video_nsfw,웹툰 → 비디오 (NSFW),,Webtoon to Video (NSFW)
 project_type_webtoon_to_video_nsfw_desc,웹툰 패널에서 스토리보드를 만들고 영상으로 변환합니다 (NSFW).,,Build a storyboard from webtoon panels and generate a video (NSFW).
 project_type_webnovel_trailer,웹소설 트레일러,,Webnovel Trailer
 project_type_webnovel_trailer_desc,웹소설로 짧은 홍보 트레일러 영상을 만듭니다.,,Create a short promotional trailer video from a webnovel.
 project_type_webnovel_trailer_nsfw,웹소설 트레일러 (NSFW),,Webnovel Trailer (NSFW)
 project_type_webnovel_trailer_nsfw_desc,웹소설로 짧은 홍보 트레일러 영상을 만듭니다 (NSFW).,,Create a short promotional trailer video from a webnovel (NSFW).
-project_type_video_to_video,비디오 투 비디오,,Video to Video
+project_type_video_to_video,비디오 → 비디오,,Video to Video
 project_type_video_to_video_desc,실사 영상을 애니메 스타일로 리스타일합니다.,,Restyle live-action footage into an anime look.
-project_type_video_to_video_nsfw,비디오 투 비디오 (NSFW),,Video to Video (NSFW)
+project_type_video_to_video_nsfw,비디오 → 비디오 (NSFW),,Video to Video (NSFW)
 project_type_video_to_video_nsfw_desc,실사 영상을 애니메 스타일로 리스타일합니다 (NSFW).,,Restyle live-action footage into an anime look (NSFW).
-project_type_image_to_video,이미지 투 비디오 (레거시),,Image to Video (Legacy)
+project_type_image_to_video,이미지 → 비디오 (레거시),,Image to Video (Legacy)
 project_type_image_to_video_desc,기존 프로젝트를 위한 레거시 파이프라인입니다. 새 프로젝트에는 사용하지 않습니다.,,Legacy pipeline kept for existing projects. Not used for new ones.
+project_type_ip_to_video,IP → 비디오,,IP to Video
+project_type_ip_to_video_desc,프롬프트만으로 바로 영상을 생성합니다.,,Generate a video directly from just a prompt.
 id_converter_error,문제가 발생했습니다. 파일을 다시 업로드해 주세요.,,Something went wrong. Please upload the file again.
 id_converter_ready,스토리 준비 완료 — 다음 단계로 진행하세요,,Story ready — continue to the next stage
 id_converter_video_config,영상 구성,,Video Configuration
@@ -815,6 +848,10 @@ id_converter_episode_count,몇 화,,Episodes
 id_converter_series_id,시리즈 ID (선택 사항),,Series ID (optional)
 id_converter_custom_instruction,맞춤형 지침 (선택 사항),,Custom Instruction (optional)
 id_converter_next_blocked,스토리 준비가 끝나면 다음 단계로 진행할 수 있습니다,,You can continue to the next stage once the story is ready
+id_converter_video_config_required,영상 구성에서 목표 시간·장르·몇 화를 선택해주세요,,Please select target duration/genre/episode count in Video Configuration
+id_converter_video_config_required_short,필수 선택 항목입니다,,Required
+id_converter_video_config_selected,선택됨,,Selected
+id_converter_select_placeholder,선택하세요,,Select
 id_converter_settings_saved,저장됨,,Saved
 id_converter_splitting,스토리 분할 중...,,Splitting story...
 id_converter_regenerate_split,다시 생성,,Regenerate
@@ -889,6 +926,13 @@ bgsheet_prompts_ready,개 프롬프트 준비 완료,," prompts ready"
 bgsheet_regenerate_reference,마스터 레퍼런스 재생성,,Regenerate Master Reference
 bgsheet_remix,수정,,Remix
 bgsheet_remix_placeholder,예시) 밤 시간대로 설정해줘.,,e.g. make it night time.
+bgsheet_chip_night,밤 시간대로 바꿔줘,,Make it night time,,,,,,
+bgsheet_chip_rain,비 오는 날씨로 바꿔줘,,Make it rainy,,,,,,
+bgsheet_chip_warm_light,따뜻한 조명으로 바꿔줘,,Use warm lighting,,,,,,
+bgsheet_chip_fog,새벽 안개가 낀 분위기로 바꿔줘,,Add dawn fog,,,,,,
+bgsheet_chip_wider,더 넓은 공간으로 보이게 해줘,,Make the space feel wider,,,,,,
+bgsheet_generate_master,생성,,Generate,,,,,,
+bgsheet_edit_shortcut_hint,Ctrl + Enter로 바로 적용,,Press Ctrl + Enter to apply,,,,,,
 bgsheet_set_as_reference,레퍼런스로 지정,,Set as Reference
 bgsheet_stop,중지,,Stop
 bgsheet_toast_planning_failed,프롬프트 계획 실패,,Planning Failed
@@ -988,7 +1032,7 @@ imagegen_csv_help,"CSV 1행에 헤더가 있어야 합니다. 프롬프트 열�
 imagegen_csv_help_frames,엔드 프레임 열은 A/B 프레임을 만들고 배경 ID 열은 배경 레퍼런스를 지정합니다.,,End Frame column creates A/B frames. BG ID column sets background reference.
 imagegen_characters_props,캐릭터 & 소품,,Characters & Props
 imagegen_upload,업로드,,UPLOAD
-imagegen_no_assets,애셋 없음 - 업로드하거나 프롭 디자이너를 사용하세요,,No assets - upload or use Prop Designer
+imagegen_no_assets,애셋 없음 - 업로드하거나 캐릭터 디자인을 사용하세요,,No assets - upload or use Character Design
 imagegen_no_img,이미지 없음,,No img
 imagegen_restore_original,원본 이미지 복원,,Restore original image
 imagegen_remove_replacement,교체 이미지 제거,,Remove replacement
@@ -1031,7 +1075,7 @@ imagegen_open_settings,설정 패널 열기,,Open settings panel
 imagegen_orchestrator_mode,오케스트레이터 모드 (실시간 업데이트),,Orchestrator Mode (Real-time Updates)
 imagegen_advanced_settings,고급 설정,,Advanced Settings
 imagegen_incomplete,미완료,,Incomplete
-imagegen_characters_load_failed,프롭 디자이너 단계에서 캐릭터 디자인 데이터를 불러오지 못했습니다,,Character design data could not be loaded from the Prop Designer stage
+imagegen_characters_load_failed,캐릭터 디자인 단계에서 캐릭터 디자인 데이터를 불러오지 못했습니다,,Character design data could not be loaded from the Character Design stage
 imagegen_backgrounds_load_failed,BG 시트 단계에서 배경 시트 데이터를 불러오지 못했습니다,,Background sheet data could not be loaded from the BG Sheet stage
 imagegen_detected_ids,감지된 캐릭터 / ID,,Detected Characters / IDs
 imagegen_detected_ids_suffix,개 ID,," IDs"
@@ -1058,6 +1102,7 @@ imagegen_toast_clock_in_desc,이미지 생성을 시작하려면 출근하세요
 imagegen_toast_project_required,프로젝트 필요,,Project Required
 imagegen_toast_project_desc,먼저 프로젝트를 저장하세요.,,Please save your project first.
 imagegen_toast_no_frames_to_process,처리할 프레임 없음,,No Frames to Process
+imagegen_toast_remix_failed,리믹스 실패,,Remix Failed
 imagegen_toast_no_frames_to_process_desc,지정한 범위의 모든 프레임에 이미 이미지가 있습니다.,,All frames in the specified range already have images.
 imagegen_toast_batch_submitted,배치 제출 완료,,Batch Submission Complete
 imagegen_toast_submitted_prefix,이미지 생성 작업 ,,"Submitted "
@@ -1115,6 +1160,10 @@ imagegen_toast_original_hidden,원본 숨김,,Original Hidden
 imagegen_toast_original_hidden_suffix,은(는) 더 이상 레퍼런스 이미지로 사용되지 않습니다.,," will no longer be used as a reference image."
 mithril_loading,불러오는 중...,,Loading...
 imagegen_bg_id_placeholder,배경 ID,,BG ID
+imagegen_hover_generate,생성,,Generate
+imagegen_bulk_bg_select_placeholder,배경 선택,,Select background
+imagegen_bulk_bg_none,선택 안 함,,None
+imagegen_bulk_bg_empty,생성된 배경이 없습니다,,No generated backgrounds yet
 imagegen_original_prompt,원본 프롬프트,,Original Prompt
 imagegen_close_remix,리믹스 패널 닫기,,Close Remix Panel
 imagegen_open_remix,리믹스 / 인비트윈 열기,,Open Remix / In-Between
@@ -1151,6 +1200,8 @@ imagegen_csv_help_bg_id,배경 ID 열이 배경 레퍼런스를 지정합니다.
 imagegen_aspect_landscape,가로 (16:9),,Landscape (16:9)
 imagegen_aspect_portrait,세로 (9:16),,Portrait (9:16)
 imagegen_aspect_square,정사각 (1:1),,Square (1:1)
+imagegen_script_button,스크립트,,Script
+imagegen_script_button_empty,이 화의 스크립트가 아직 없어요,,No script for this part yet
 charlabel_back,뒤로,,Back
 charlabel_series_id,시리즈 ID,,Series ID
 charlabel_link_to_project,프로젝트에 연결,,Link to Project
@@ -1221,7 +1272,7 @@ charsheet_genre_slice_of_life,일상,,Slice of Life
 charsheet_genre_horror,호러,,Horror
 charsheet_genre_mystery,미스터리,,Mystery
 charsheet_genre_isekai,이세계,,Isekai
-charsheet_add_character,캐릭터 추가,,Add Character
+charsheet_add_character,빈 캐릭터 직접 추가,,Add Blank Character
 charsheet_add_character_title,캐릭터를 직접 추가합니다,,Add character manually
 charsheet_add,추가,,Add
 charsheet_add_new_character_title,새 캐릭터 추가,,Add new character
@@ -1290,6 +1341,12 @@ charsheet_delete_character,캐릭터 삭제,,Delete character
 charsheet_field_role,역할,,Role
 charsheet_field_age,나이,,Age
 charsheet_field_gender,성별,,Gender
+charsheet_voice_label,보이스,,Voice
+charsheet_voice_auto_badge,자동,,Auto
+charsheet_voice_reset_auto,자동 배정으로 되돌리기,,Reset to auto
+charsheet_voice_preview,미리듣기,,Preview
+charsheet_voice_gender_male,남성,,Male
+charsheet_voice_gender_female,여성,,Female
 charsheet_field_traits,"특징 (머리, 눈, 이목구비)",,"Traits (hair, eyes, features)"
 charsheet_based_on,기반 캐릭터:,,Based on:
 charsheet_sheet_linked,시트 연결됨,,sheet linked
@@ -1346,10 +1403,14 @@ charsheet_style_click_select,클릭해 선택,,Click to select
 charsheet_style_slot_prefix,스타일,,Style
 charsheet_style_select_hint,스타일 이미지를 클릭해 활성 참조로 선택하세요.,,Click on a style image to select it as the active reference.
 charlabel_episode_placeholder,1화,,Ep. 1
+trailer_stage7_unattributed_prefix,이미지 생성 단계에서 만든 이미지 ,,Images from the image-generation stage:
+trailer_stage7_unattributed_suffix,장이 이 화에 속하는지 자동으로 판단하지 못했습니다. 이 화의 이미지라면 지정해 주세요.,,"could not be matched to a part automatically. If they belong to this part, assign them."
+trailer_stage7_assign_to_part,이 화로 지정,,Assign to this part
+trailer_stage7_assign_failed,이미지를 이 화로 지정하지 못했습니다,,Could not assign the images to this part
 trailer_assets_incomplete,미완료,,Incomplete
 trailer_assets_characters_items,캐릭터 & 아이템,,Characters & Items
 trailer_assets_characters_empty,캐릭터 시트 없음 — 캐릭터 & 아이템 단계에서 생성,,No character sheets — generate them in the Characters & Items stage
-trailer_assets_characters_missing,프롭 디자이너 단계에서 캐릭터 디자인 데이터를 불러오지 못했습니다,,Character design data could not be loaded from the Prop Designer stage
+trailer_assets_characters_missing,캐릭터 디자인 단계에서 캐릭터 디자인 데이터를 불러오지 못했습니다,,Character design data could not be loaded from the Character Design stage
 trailer_assets_backgrounds,배경,,Backgrounds
 trailer_assets_backgrounds_empty,배경 없음 — 배경 단계에서 생성,,No backgrounds — generate them in the Background stage
 trailer_assets_backgrounds_missing,배경 시트 단계에서 배경 데이터를 불러오지 못했습니다,,Background sheet data could not be loaded from the BG Sheet stage
@@ -1388,6 +1449,10 @@ trailer_ready,준비됨,,Ready
 trailer_regenerate_full_hint,프롬프트로 영상 전체를 다시 생성,,Regenerate the whole video from the prompt
 trailer_generate_all_variants,4개 베리에이션 모두 생성,,Generate all 4 variants
 trailer_all,전체,,All
+trailer_video_history,이전 버전 보기,,View previous versions
+trailer_video_history_version,버전,,Version
+trailer_video_history_download,이 버전 다운로드,,Download this version
+trailer_duration_snap_hint,→ {actual}초로 생성돼요,,"→ generated as {actual}s (nearest supported)"
 trailer_toast_import_csv_first,CSV를 먼저 불러오세요,,Import a CSV first
 trailer_toast_import_csv_first_desc,파일을 더 추가하기 전에 열 매핑을 설정하세요.,,Set up the column mapping before appending more files.
 trailer_toast_no_clips,클립을 찾지 못했습니다,,No clips found
@@ -1462,7 +1527,7 @@ trailer_stylepack_retro_limited_desc,"레트로 리미티드 애니메이션 룩
 trailer_stylepack_comic_motion_label,코믹 모션,,Comic Motion,,,,,,
 trailer_stylepack_comic_motion_desc,"강렬한 선화와 그래픽한 그림자, 하프톤 질감이 돋보이는 다이나믹한 코믹풍 스타일.",,"Bold comic-inspired style with strong linework, graphic shadows, halftone texture, and dynamic perspective.",,,,,,
 trailer_stylepack_vintage_ink_manga_label,빈티지 잉크 만화,,Vintage Ink Manga,,,,,,
-trailer_stylepack_vintage_ink_manga_desc,"손으로 그린 빈티지 만화 일러스트 — 세밀한 펜선과 빛바랜 인쇄 톤, 고정된 레드밥 캐릭터 디자인.",,"Hand-inked vintage manga illustration — fine cross-hatching, muted print colors, and a fixed red-bob character design.",,,,,,
+trailer_stylepack_vintage_ink_manga_desc,"손으로 그린 빈티지 만화 일러스트 — 세밀한 펜선과 빛바랜 인쇄 톤.",,"Hand-inked vintage manga illustration — fine cross-hatching and muted print colors.",,,,,,
 trailer_stylepack_krw_webtoon_render_label,한국 로판 웹툰 렌더링,,Korean RF Webtoon Render,,,,,,
 trailer_stylepack_krw_webtoon_render_desc,정교한 한국 로맨스판타지 웹툰 렌더링 — 실버 림라이트와 셀·그라데이션 셰이딩. 스타일만 적용되고 캐릭터는 고정되지 않음.,,"Polished Korean romance-fantasy webtoon rendering — silver rim light, crisp cel-and-gradient shading. Style transfer only, no fixed character.",,,,,,
 trailer_stylepack_watercolor_shoujo_fantasy_label,수채 순정 판타지,,Watercolor Shoujo Fantasy,,,,,,
@@ -1505,22 +1570,12 @@ trailer_create_storyboard,스토리보드 만들기,,Create Storyboard
 trailer_add_clip,클립 추가,,Add Clip
 trailer_add_clip_tooltip,빈 클립 추가,,Add a blank clip
 trailer_download_zip_tooltip,모든 영상을 ZIP으로 다운로드,,Download all videos as ZIP
-trailer_preview_final,미리보기,,Preview
-trailer_preview_final_tooltip,모든 파트의 클립을 순서대로 이어서 재생 미리보기,,Play every part's clips back-to-back as a preview
-trailer_preview_empty,아직 완성된 클립이 없어요. 영상을 먼저 생성해주세요.,,No completed clips yet — generate some videos first.
-trailer_preview_load_failed,미리보기를 불러오지 못했습니다.,,Failed to load the preview.
-trailer_preview_clip_label,클립,,Clip
-trailer_preview_part_label,파트,,Part
-trailer_preview_disclaimer,미리보기 전용 · 실제 병합 파일 아님,,Preview only · not a merged file
-trailer_merge_final,실제 병합,,Merge (real)
-trailer_merge_final_tooltip,모든 클립을 서버에서 실제로 하나의 영상 파일로 합칩니다 (시간이 걸릴 수 있어요),,Actually merges every clip into one video file on the server (can take a while)
-trailer_merge_success,병합 완료!,,Merge complete!
-trailer_merge_failed,영상 병합에 실패했습니다.,,Failed to merge the video.
-trailer_merge_open_link,새 탭에서 열기,,Open in new tab
 trailer_clear_tooltip,모든 클립을 지우고 처음부터 시작,,Clear all clips and start over
-trailer_review,리뷰,,Review
+trailer_review,전체 보기,,Show All
 trailer_review_tooltip,모든 클립 이미지를 한 번에 보기,,View all clip images at once
-trailer_review_title,클립 리뷰,,Clip Review
+trailer_review_title,전체 보기,,Show All
+trailer_timeline_show_captions,자막 표시,,Show captions
+trailer_timeline_lang_ko,한국어,,Korean
 trailer_review_clips,개 클립,,clips
 trailer_review_missing,개 이미지 없음,,missing
 trailer_review_variant_selected,선택됨,,Selected
@@ -1531,7 +1586,7 @@ trailer_review_pause,일시정지,,Pause
 trailer_review_no_image,이미지 없음,,No image
 trailer_review_prev,이전 클립,,Previous clip
 trailer_review_next,다음 클립,,Next clip
-trailer_review_close,리뷰 닫기,,Close review
+trailer_review_close,닫기,,Close
 trailer_edit_video_title,영상 편집,,Edit Video
 trailer_inpaint_warning_prefix,영상 인페인팅은 현재 ,,Video inpainting currently only supports 
 trailer_inpaint_warning_strong,8초 클립,,8-second clips
@@ -1553,6 +1608,8 @@ propdesigner_move_to_characters,클릭하면 캐릭터로 이동합니다.,,Clic
 propdesigner_toggle_category,분류 전환,,Toggle category
 propdesigner_add,+ 추가,,+ Add
 propdesigner_analyzing,분석 중...,,Analyzing...
+propdesigner_analyzing_alt1,장면 정보 확인하는 중...,,Reviewing scene details...
+propdesigner_analyzing_alt2,특징 정리하는 중...,,Organizing key features...
 propdesigner_detect_selected_characters,선택 캐릭터 감지,,Detect Selected Characters
 propdesigner_detect_all_characters,전체 캐릭터 감지,,Detect All Characters
 propdesigner_detect_selected_items,선택 아이템 감지,,Detect Selected Items
@@ -1631,6 +1688,7 @@ propdesigner_cancel,취소,,Cancel
 propdesigner_retry,재시도,,Retry
 propdesigner_regenerate,재생성,,Regenerate
 propdesigner_generate,생성,,Generate
+propdesigner_estimated_cost,예상 비용: {cost},,Est. cost: {cost}
 propdesigner_display_name,표시 이름,,Display Name
 propdesigner_save,저장,,Save
 propdesigner_edit_name,이름 수정,,Edit name
@@ -1647,6 +1705,7 @@ propdesigner_upload_reference_images,레퍼런스 이미지 업로드 (여러 �
 propdesigner_reference_alt_prefix,레퍼런스 ,,Reference 
 propdesigner_remove_reference_prefix,레퍼런스 제거 ,,Remove reference 
 propdesigner_advanced_settings,고급 설정,,Advanced Settings
+propdesigner_style_settings,스타일 설정,,Style Settings
 propdesigner_character_master,캐릭터 마스터:,,Character Master:
 propdesigner_character_master_hint,이 캐릭터를 시리즈 캐릭터 마스터에 연결합니다. 외형이 시드로 적용되고 프롬프트 매칭을 위해 해당 ID가 기록됩니다.,,"Link this character to a series character master, seeding its appearance and recording this ID for prompt matching"
 propdesigner_not_linked,연결 안 됨,,Not linked
@@ -1664,6 +1723,8 @@ propdesigner_appearing_scenes_context,등장 장면 맥락,,Appearing Scenes Con
 propdesigner_more_suffix,개 더...,, more...
 propdesigner_design_sheet_prompt_easy,디자인 시트 프롬프트 (간편 모드),,Design Sheet Prompt (Easy Mode)
 propdesigner_design_sheet_prompt_advanced,디자인 시트 프롬프트 (고급),,Design Sheet Prompt (Advanced)
+propdesigner_edit_prompt,프롬프트 편집,,Edit prompt
+propdesigner_hide_prompt,프롬프트 숨기기,,Hide prompt
 propdesigner_template_applied,템플릿 적용됨,,Template Applied
 propdesigner_genre_prefix,장르: ,,Genre: 
 propdesigner_style_prefix,스타일: ,,Style: 
@@ -1679,6 +1740,28 @@ propdesigner_status_retrying,재시도 중,,Retrying
 propdesigner_characters_and_items,캐릭터 & 아이템,,Characters & Items
 propdesigner_page_title,아이템,,Item
 propdesigner_page_subtitle,스토리보드에서 프롭을 감지하고 디자인합니다,,Detect and design props from your storyboard
+propdesigner_ip_page_title,캐릭터 디자인,,Character Design
+propdesigner_ip_page_subtitle,"캐릭터, 아이템, 배경을 함께 디자인합니다",,"Design characters, items, and backgrounds together"
+propdesigner_ip_section_characters,1. 캐릭터,,1. Characters
+propdesigner_ip_section_items,2. 아이템,,2. Items
+propdesigner_ip_background_title,3. 배경,,3. Background
+propdesigner_ip_background_regenerate,재생성,,Regenerate
+propdesigner_ip_create_prompt_title,프롬프트로 캐릭터 만들기,,Create character from prompt
+propdesigner_ip_create_prompt_hint,"이미지 생성 프롬프트처럼 캐릭터를 설명해보세요",,"Describe the character like an image-generation prompt"
+propdesigner_ip_create_prompt_placeholder,"예: 은발에 붉은 눈을 가진 냉철한 용병, 검은 코트 차림",,"e.g. a cool-headed mercenary with silver hair and red eyes, wearing a black coat"
+propdesigner_ip_create_prompt_submit,캐릭터 생성,,Create character
+propdesigner_ip_new_character,새 캐릭터 생성,,New character
+propdesigner_ip_new_item,새 아이템 생성,,New item
+propdesigner_ip_create_prompt_generating,생성 중…,,Generating…
+propdesigner_ip_create_item_title,프롬프트로 아이템 만들기,,Create item from prompt
+propdesigner_ip_create_item_hint,"이미지 생성 프롬프트처럼 아이템을 설명해보세요",,"Describe the item like an image-generation prompt"
+propdesigner_ip_create_item_placeholder,"예: 은은하게 빛나는 룬이 새겨진 고대의 검",,"e.g. an ancient sword engraved with faintly glowing runes"
+propdesigner_ip_create_item_submit,아이템 생성,,Create item
+propdesigner_ip_create_item_generating,생성 중…,,Generating…
+propdesigner_ip_background_prompt_placeholder,"(선택) 원하는 배경을 설명해보세요 — 비워두면 장르·스타일 기준으로 자동 생성됩니다",,"(optional) Describe the background you want — leave blank to auto-generate from genre and style"
+propdesigner_ip_character_next_hint,마음에 드시나요? 이제 아이템을 만들어보세요 ↓,,Happy with it? Now try creating an item ↓
+propdesigner_ip_load_master_title,캐릭터 불러오기,,Load character
+propdesigner_ip_load_master_empty,불러올 수 있는 캐릭터가 아직 없습니다,,No characters available to load yet
 propdesigner_import_csv,CSV 가져오기,,Import CSV
 propdesigner_export_session_title,세션을 JSON으로 내보내기,,Export session as JSON
 propdesigner_export,내보내기,,Export
@@ -1686,6 +1769,8 @@ propdesigner_import_session_title,JSON에서 세션 가져오기,,Import session
 propdesigner_import,가져오기,,Import
 propdesigner_character_labeling_hint,캐릭터 라벨링 도구로 이동해 이 시리즈의 마스터 캐릭터를 에피소드와 대조합니다,,Jump to the Character Labeling tool to sync this series' master characters against an episode
 propdesigner_character_labeling,캐릭터 라벨링,,Character Labeling
+propdesigner_view_storyboard_hint,스토리보드 화면으로 이동합니다,,Jump to the storyboard screen
+propdesigner_view_storyboard,스토리보드 보기,,View Storyboard
 propdesigner_genre_placeholder,예: 하이 판타지,,"e.g., High Fantasy"
 propdesigner_add_manual_id,수동 ID 추가,,Add Manual ID
 propdesigner_add_manual_id_hint,IDConverter 용어집에 없는 ID를 직접 추가합니다.,,Manually add IDs missing from the IDConverter glossary.
@@ -1699,8 +1784,10 @@ propdesigner_clear_import,가져오기 해제,,Clear Import
 propdesigner_detect_all_hint,모든 캐릭터와 아이템에 대해 감지를 실행합니다,,Run detection for all characters and objects
 propdesigner_stop_analyzing,분석 중지,,Stop analyzing
 propdesigner_generate_sheets,시트 생성,,Generate Sheets
-propdesigner_clear_all_confirm,프롭 디자이너 데이터를 모두 삭제할까요? Firestore 프롭과 S3 이미지가 삭제됩니다.,,Clear all PropDesigner data? This deletes Firestore props and S3 images.
-propdesigner_clear_all_title,프롭 디자이너 데이터 전체 삭제 (Firestore + S3),,Clear all PropDesigner data (Firestore + S3)
+propdesigner_generate_item_sheets,아이템 시트 전체 생성,,Generate All Item Sheets
+propdesigner_generate_item_sheets_hint,아이템(오브젝트) 시트만 생성합니다. 캐릭터 시트는 포함되지 않습니다,,Generates item (object) sheets only. Character sheets are not included
+propdesigner_clear_all_confirm,캐릭터 디자인 데이터를 모두 삭제할까요? Firestore 프롭과 S3 이미지가 삭제됩니다.,,Clear all Character Design data? This deletes Firestore props and S3 images.
+propdesigner_clear_all_title,캐릭터 디자인 데이터 전체 삭제 (Firestore + S3),,Clear all Character Design data (Firestore + S3)
 propdesigner_clear_all,전체 삭제,,Clear All
 propdesigner_detect_characters_failed,캐릭터 감지에 실패했습니다,,Failed to detect characters
 propdesigner_detect_objects_failed,아이템 감지에 실패했습니다,,Failed to detect objects
@@ -1799,13 +1886,23 @@ story_adaptation_part,파트,,Part
 story_adaptation_preview,미리보기,,Preview
 story_adaptation_chars,자,,chars
 story_adaptation_source_missing,"이 파트의 원문이 지금은 불러와 있지 않습니다. 파트를 전환해 저장된 각색을 검토하거나, .txt 파일을 가져와 다시 생성할 수 있습니다.",,"Source text for this saved part is not loaded right now. You can still switch parts and review the saved adaptation below, or import a .txt file to regenerate it."
-story_adaptation_no_parts_hint,위에서 .txt 파일을 가져와 시작하세요 — 전체 파이프라인 흐름을 원한다면 2단계(스토리 분할)를 먼저 완료해 주세요.,,Import a .txt file above to get started — or complete Stage 2 (Story Splitter) first if you prefer the full pipeline flow.
+story_adaptation_no_parts_hint,위에서 .txt 파일을 가져와 시작하세요.,,Import a .txt file above to get started.
 story_adaptation_conditions,생성 조건,,Generation Conditions
 story_adaptation_source_text,원문,,Source Text
 story_adaptation_import_txt,.txt 가져오기,,Import .txt
 story_adaptation_target_duration,목표 시간,,Target Duration
 story_adaptation_genre,장르,,Genre
 story_adaptation_genre_auto,자동 감지,,Auto-detect
+genre_fantasy,판타지,,Fantasy
+genre_romance,로맨스,,Romance
+genre_action,액션,,Action
+genre_thriller,스릴러,,Thriller
+genre_horror,호러,,Horror
+genre_comedy,코미디,,Comedy
+genre_drama,드라마,,Drama
+genre_scifi,SF,,Sci-Fi
+genre_mystery,미스터리,,Mystery
+genre_slice_of_life,일상,,Slice of Life
 story_adaptation_composition,생성 구성,,Generation Setup
 story_adaptation_cut_count,총 컷 갯수,,Total Cut Count
 story_adaptation_cut_count_hint,누적 시간에 관계없이 정확히 이 수만큼 클립을 생성합니다 (스토리 보드 단계에 적용),,Generates exactly this many clips regardless of total duration (applied at the storyboard stage)
@@ -1827,19 +1924,91 @@ llm_provider_anthropic,Anthropic,,Anthropic
 story_adaptation_cancel,생성 취소,,Cancel Generation
 story_adaptation_generate_script,스토리 각색 생성,,Generate Adaptation
 story_adaptation_regenerate_adaptation,스토리 각색 재생성,,Regenerate Adaptation
-story_adaptation_regenerate_script,스크립트 재생성,,Regenerate Script
+story_adaptation_regenerate_script,각색 재생성,,Regenerate Adaptation
 story_adaptation_compare,컨텍스트 사용/미사용 비교,,Compare with/without context
 story_adaptation_compare_hint,데이터셋 컨텍스트를 사용한 경우와 사용하지 않은 경우로 각색을 두 번 실행해 차이를 비교합니다.,,Run the adaptation twice — with and without dataset context — to compare the difference.
 story_adaptation_generating,스크립트 생성 중,,Generating script
-story_adaptation_generate_all,남은 파트 모두 생성 ({count}),,Generate All Remaining Parts ({count})
-story_adaptation_generate_all_confirm,"{count}개 파트의 스크립트를 순서대로 자동 생성합니다. 파트마다 별도로 과금됩니다. 계속할까요?",,"Scripts for {count} parts will be generated one after another. Each part is billed as a separate generation. Continue?"
-story_adaptation_chain_progress,파트 {part} 생성 중 · 대기 중인 파트 {remaining}개,,Generating part {part} · {remaining} more queued
 story_adaptation_script,스크립트,,Script
 story_adaptation_scenes_suffix,장면,,scenes
 story_adaptation_clips_suffix,클립,,clips
 story_adaptation_clip_singular,클립,,clip
-story_adaptation_video_script,비디오 스크립트,,Video Script
-story_adaptation_video_script_hint,"이 에피소드의 비디오 스크립트를 확인합니다 — 장면별 연출 의도, 액션 스크립트, 대사",,"Read this episode's Video Script — directing intent, action script and dialogue per scene"
+story_adaptation_video_script,스크립트 보기·편집,,View / Edit Script
+story_adaptation_video_script_hint,"이 에피소드의 장면별 내용(행동, 대사, 내레이션)을 읽고 바로 수정합니다",,"Read and edit this episode's scene-by-scene content (action, dialogue, narration)"
+story_adaptation_id_button,아이디 변환,,ID Conversion
+story_adaptation_id_button_hint,ID 변환 상태를 확인하고 필요하면 다시 실행합니다,,Check ID conversion status and re-run it if needed
+story_adaptation_id_status_none,미실행,,Not run
+story_adaptation_id_status_running,진행 중,,In progress
+story_adaptation_id_status_done,완료,,Done
+story_adaptation_id_characters,캐릭터,,Characters
+story_adaptation_id_locations,장소,,Locations
+story_adaptation_id_items,소품,,Items
+story_adaptation_id_title,아이디 변환,,ID Conversion
+story_adaptation_id_desc,"등장인물·장소·소품에 고유 ID를 붙여 이야기 전체에서 일관되게 쓰이게 합니다. 파일을 처음 올릴 때 이미 자동으로 실행되었으며, 각색은 이 단계를 기다리지 않습니다.",,"Assigns unique IDs to characters, locations and props so they stay consistent across the story. It already ran automatically when you uploaded your file, and adaptation does not wait on it."
+story_adaptation_id_entities_title,감지된 항목,,Detected entities
+story_adaptation_id_entities_empty,감지된 항목이 없습니다.,,No entities detected.
+story_adaptation_id_rerun,다시 변환,,Re-run conversion
+story_adaptation_id_retry,다시 시도,,Try again
+story_adaptation_id_rerun_warning_title,다시 변환하기 전에 확인해 주세요,,Please confirm before re-running
+story_adaptation_id_rerun_warning,다시 변환하면 변환된 원문과 스토리 분할 결과가 새로 만들어져 교체됩니다. 이미 생성한 각색 결과는 새 분할 기준과 맞지 않을 수 있어 다시 생성해야 할 수 있습니다.,,Re-running replaces the converted text and the story-split parts. Adaptations you already generated may no longer match the new parts and may need to be regenerated.
+story_adaptation_id_confirm,계속 진행,,Continue
+story_adaptation_id_cancel,취소,,Cancel
+story_adaptation_id_close,닫기,,Close
+story_adaptation_id_open_full,전체 ID 변환기 열기,,Open full ID Converter
+story_adaptation_id_running_busy,변환이 끝날 때까지 이 창을 닫지 마세요.,,Please keep this window open until the conversion finishes.
+story_adaptation_id_phase_uploading,원문을 준비하는 중,,Preparing the source text
+story_adaptation_id_phase_converting,ID 변환 중,,Converting IDs
+story_adaptation_id_phase_splitting,스토리를 나누는 중,,Splitting the story
+story_adaptation_id_done_msg,변환이 완료되었습니다.,,Conversion finished.
+story_adaptation_id_no_source,원본 텍스트를 찾을 수 없습니다. 전체 ID 변환기에서 파일을 다시 올려 주세요.,,Could not find the original text. Please re-upload the file in the full ID Converter.
+story_adaptation_popup_title,스크립트 보기·편집,,Script view and edit
+story_adaptation_popup_description,장면별 내용을 읽고 바로 수정할 수 있습니다. 저장을 눌러야 반영됩니다.,,Read each scene and edit it in place. Changes apply only after you save.
+story_adaptation_popup_unsaved,저장 안 된 변경,,Unsaved changes
+story_adaptation_popup_total_duration,총 길이,,Total duration
+story_adaptation_popup_search_placeholder,장면·대사 검색,,Search scenes or dialogue
+story_adaptation_popup_no_match,검색 결과가 없습니다.,,No matching scenes.
+story_adaptation_popup_scene_title,장면 제목,,Scene title
+story_adaptation_popup_scene_summary,장면 요약,,Scene summary
+story_adaptation_popup_seconds,초,,sec
+story_adaptation_popup_what_happens,무슨 일이 일어나나요,,What happens
+story_adaptation_popup_dialogue,대사,,Dialogue
+story_adaptation_popup_narration,내레이션·속마음,,Narration / inner thought
+story_adaptation_popup_details,상세 정보,,Details
+story_adaptation_popup_shot,샷,,Shot
+story_adaptation_popup_camera,카메라,,Camera
+story_adaptation_popup_transition,전환,,Transition
+story_adaptation_popup_sound,사운드 힌트,,Sound hint
+story_adaptation_popup_go_video_script,연출 대본 보기,,Open the director's script
+story_adaptation_popup_cancel,취소,,Cancel
+story_adaptation_popup_save_failed,저장에 실패했습니다. 다시 시도해 주세요.,,Save failed. Please try again.
+story_adaptation_popup_discard_confirm,저장하지 않은 변경 사항이 있습니다. 버리고 닫을까요?,,You have unsaved changes. Discard them and close?
+story_adaptation_popup_view_summary,요약 보기,,Summary view
+story_adaptation_popup_view_full,전체 보기 (축약 없음),,Full view (unabridged)
+story_adaptation_popup_download,내려받기,,Download
+story_adaptation_popup_download_md,Markdown (.md),,Markdown (.md)
+story_adaptation_popup_download_txt,텍스트 (.txt),,Plain text (.txt)
+story_adaptation_popup_note_draft,팝업에서 편집 중인 내용 기준 (저장 전 변경 포함),,Based on the current popup draft (includes unsaved changes)
+story_adaptation_popup_note_saved,저장된 내용 기준,,Based on saved content
+story_adaptation_popup_full_hint,모든 장면의 모든 항목을 줄임 없이 표시합니다. 수정은 요약 보기에서 할 수 있습니다.,,Shows every field of every scene in full. Edit in the summary view.
+story_adaptation_popup_jump_to_scene,장면 바로가기,,Jump to scene
+story_adaptation_popup_f_clip,클립,,Clip
+story_adaptation_popup_f_location,장소,,Location
+story_adaptation_popup_f_time_of_day,시간대,,Time of day
+story_adaptation_popup_f_weather,날씨,,Weather
+story_adaptation_popup_f_duration,길이,,Duration
+story_adaptation_popup_f_hook_type,훅 유형,,Hook type
+story_adaptation_popup_f_intent,연출 의도,,Directing intent
+story_adaptation_popup_f_emotion,감정 흐름,,Emotional flow
+story_adaptation_popup_f_approach,시네마틱 접근,,Cinematic approach
+story_adaptation_popup_f_rhythm,리듬,,Rhythm
+story_adaptation_popup_f_movement,카메라 움직임(장면),,Scene camera movement
+story_adaptation_popup_f_source_excerpt,원문 발췌,,Source excerpt
+story_adaptation_popup_f_compression_note,축약 메모,,Compression note
+story_adaptation_popup_f_source_segment_id,원문 구간 ID,,Source segment ID
+story_adaptation_popup_f_conversion_reason,변환 보류 사유,,Conversion note
+story_adaptation_popup_f_narrative,클립 서사,,Clip narrative
+story_adaptation_popup_f_camera_speed,움직임 속도,,Movement speed
+story_adaptation_popup_f_lighting,조명,,Lighting
+story_adaptation_popup_f_palette,색상 팔레트,,Color palette
 story_adaptation_download,다운로드,,Download
 story_adaptation_delete,삭제,,Delete
 story_adaptation_meta_genre,"장르: ",,"Genre: "
@@ -1849,18 +2018,18 @@ story_adaptation_budget_over,목표 시간 초과,,Over target by
 story_adaptation_budget_actual,실제,,actual
 story_adaptation_budget_target,목표,,target
 story_adaptation_budget_note,분할·멀티샷 클립은 길이가 고정되어 더 이상 줄일 수 없습니다.,,Split and multi-shot clips have fixed lengths and cannot be shortened further to close the gap.
-story_adaptation_budget_too_many_clips,"클립 {clips}개 × 최소 5초 = {min}이므로, 목표 {target}에는 최대 {max}개 클립만 들어갑니다. 다시 생성하거나 씬을 줄여 주세요.",,"{clips} clips × 5s minimum = {min}, so a {target} target fits at most {max} clips. Regenerate or remove scenes to close the gap."
 story_adaptation_direction_validation,연출 문법 검증:,,Direction validation:
 story_adaptation_severity_hard,경고,,HARD
 story_adaptation_severity_warn,주의,,WARN
 story_adaptation_severity_info,정보,,INFO
-story_adaptation_generate_storyboard,스크립트 생성,,Generate Script
+story_adaptation_generate_storyboard,스토리보드 생성,,Generate Storyboard
+story_adaptation_regenerate_storyboard,스토리보드 재생성,,Regenerate Storyboard
 story_adaptation_cancel_storyboard,스크립트 생성 취소,,Cancel Script Generation
-story_adaptation_storyboard_generating,스크립트 생성 중,,Generating script...
-story_adaptation_storyboard_failed,스크립트 생성 실패,,Script generation failed
-story_adaptation_storyboard_generated,스크립트 생성 완료,,Script generated
-story_adaptation_storyboard_needs_script,먼저 위에서 스크립트를 생성하세요,,Generate a script above first
-story_adaptation_storyboard_script_regenerating,스크립트를 재생성하는 중입니다,,Script is regenerating
+story_adaptation_storyboard_generating,스토리보드 생성 중,,Generating storyboard...
+story_adaptation_storyboard_failed,스토리보드 생성 실패,,Storyboard generation failed
+story_adaptation_storyboard_generated,스토리보드 생성 완료,,Storyboard generated
+story_adaptation_storyboard_needs_script,먼저 위에서 스토리 각색을 생성하세요,,Generate the adaptation above first
+story_adaptation_storyboard_script_regenerating,각색을 다시 만드는 중입니다,,Adaptation is regenerating
 story_adaptation_no_source_title,원문 없음,,No source text
 story_adaptation_no_source_desc,먼저 원고를 가져오거나 2단계 분할을 완료해 주세요.,,Upload story text first or complete Stage 2 splitting.
 story_adaptation_submit_failed_title,제출 실패,,Submission failed
@@ -2066,6 +2235,10 @@ mithril_home_studio_badge,스튜디오,,Studio,,,,,,
 mithril_home_side_novel,웹소설 → 영상,,Novel to Video,,,,,,
 mithril_home_side_manga,만화 → 영상,,Manga to Video,,,,,,
 mithril_home_side_webtoon,웹툰 → 영상,,Webtoon to Video,,,,,,
+mithril_home_side_ip,IP → 영상,,IP to Video,,,,,,
+mithril_quickstart_picker_title,무엇을 만들고 싶으세요?,,What do you want to make?,,,,,,
+mithril_quickstart_picker_subtitle,나중에 위 탭에서 언제든 바꿀 수 있어요.,,You can switch anytime using the tabs above.,,,,,,
+mithril_home_ip_prompt_placeholder,만들고 싶은 영상을 설명해 보세요...,,Describe the video you want to make...,,,,,,
 mithril_home_side_trailer,트레일러,,Trailer,,,,,,
 mithril_home_side_video_gen,비디오 생성,,Video Generation,,,,,,
 mithril_home_side_my_projects,내 프로젝트,,My Projects,,,,,,
@@ -2116,6 +2289,10 @@ mithril_home_login_submitting,로그인하는 중...,,Signing in...,,,,,,
 mithril_home_login_submit,로그인,,Sign In,,,,,,
 mithril_home_error_project_create,프로젝트 생성에 실패했습니다. 다시 시도해주세요.,,Failed to create the project. Please try again.,,,,,,
 mithril_home_error_no_text,원고 텍스트를 입력하거나 파일을 업로드해주세요.,,Please enter your story text or upload a file.,,,,,,
+mithril_home_select_variant,유형 선택,,Select variant,,,,,,
+mithril_home_project_name,프로젝트 이름,,Project name,,,,,,
+mithril_home_project_name_placeholder,예: 내 이야기 1화,,"e.g., My Story Chapter 1",,,,,,
+mithril_home_error_no_title,프로젝트 이름을 입력해 주세요.,,Please enter a project name.,,,,,,
 mithril_home_error_login_fields,이메일과 비밀번호를 입력해주세요.,,Please enter your email and password.,,,,,,
 mithril_home_error_login_failed,로그인에 실패했습니다.,,Sign in failed.,,,,,,
 mithril_home_register_title,회원가입,,Sign Up,,,,,,
@@ -2143,10 +2320,16 @@ mithril_hub_background,배경,,Background,,,,,,
 mithril_hub_image,이미지,,Images,,,,,,
 mithril_quickstart_step_ingest,원고를 준비하는 중...,,Preparing your manuscript...,,,,,,
 mithril_quickstart_step_adaptation,스토리를 각색하는 중...,,Adapting the story...,,,,,,
+mithril_quickstart_step_adaptation_alt1,이야기를 다듬는 중...,,Polishing the story...,,,,,,
+mithril_quickstart_step_adaptation_alt2,장면을 구성하는 중...,,Building out the scenes...,,,,,,
 mithril_quickstart_step_design,캐릭터를 디자인하는 중...,,Designing characters...,,,,,,
+mithril_quickstart_step_design_alt1,캐릭터 외형을 그리는 중...,,Sketching character looks...,,,,,,
+mithril_quickstart_step_design_alt2,캐릭터 시트를 만드는 중...,,Building character sheets...,,,,,,
 mithril_quickstart_step_storyboard,스토리보드를 만드는 중...,,Building the storyboard...,,,,,,
 mithril_quickstart_step_propbg,소품·배경을 만드는 중...,,Creating props and backgrounds...,,,,,,
 mithril_quickstart_step_frames,이미지를 생성하는 중...,,Generating images...,,,,,,
+mithril_quickstart_step_episodes,나머지 화를 만드는 중...,,Creating the remaining episodes...,,,,,,
+mithril_quickstart_episode_progress,{current}/{total}화 진행 중,,Episode {current}/{total} in progress,,,,,,
 mithril_quickstart_step_done,영상 생성 단계로 이동하는 중...,,Moving to video generation...,,,,,,
 mithril_quickstart_step_error_ingest,원고 준비,,manuscript preparation,,,,,,
 mithril_quickstart_step_error_adaptation,스토리 각색,,story adaptation,,,,,,
@@ -2154,19 +2337,23 @@ mithril_quickstart_step_error_design,캐릭터 디자인,,character design,,,,,,
 mithril_quickstart_step_error_storyboard,스토리보드 생성,,storyboard generation,,,,,,
 mithril_quickstart_step_error_propbg,소품·배경 생성,,prop and background generation,,,,,,
 mithril_quickstart_step_error_frames,이미지 생성,,image generation,,,,,,
+mithril_quickstart_step_error_episodes,에피소드 생성,,episode generation,,,,,,
 mithril_quickstart_status_uploading,원고를 업로드하는 중...,,Uploading your manuscript...,,,,,,
 mithril_quickstart_status_converting,캐릭터 ID를 분석하는 중...,,Analyzing character IDs...,,,,,,
+mithril_quickstart_status_converting_alt1,캐릭터와 아이템을 정리하는 중...,,Organizing characters and items...,,,,,,
+mithril_quickstart_status_converting_alt2,이름을 캐릭터 ID로 바꾸는 중...,,Converting names to character IDs...,,,,,,
 mithril_quickstart_status_splitting,스토리를 분할하는 중...,,Splitting the story...,,,,,,
 mithril_quickstart_error_step_failed,{step} 단계에서 실패했어요,,Something went wrong during {step},,,,,,
 mithril_quickstart_error_unknown,알 수 없는 오류가 발생했습니다.,,An unknown error occurred.,,,,,,
 mithril_quickstart_retry,다시 시도,,Retry,,,,,,
+mithril_quickstart_stop,멈추기,,Stop,,,,,,
+mithril_quickstart_stopping,중지 중…,,Stopping…,,,,,,
+mithril_quickstart_stopped_step,{step} 진행을 멈췄어요,,Stopped {step},,,,,,
 mithril_quickstart_go_home,홈으로,,Go home,,,,,,
 mithril_quickstart_footer_wait,잠시만 기다려주세요 — 자동으로 다음 단계로 이동합니다.,,Please wait — moving to the next step automatically.,,,,,,
 mithril_quickstart_chat_approve_question,예시로 만든 각색이에요. 혹시 또 수정하고 싶으신 게 있으신가요? 있다면 아래에 편하게 말씀해주세요.,,This is a mock adaptation. Is there anything else you'd like to change? Just type it below.,,,,,,
 mithril_quickstart_chat_feedback_placeholder,수정하고 싶은 내용을 입력해주세요...,,Type what you'd like to change...,,,,,,
 mithril_quickstart_chat_proceed,"네, 이대로 진행할게요",,"Yes, let's proceed",,,,,,
-mithril_quickstart_story_settings_title,스토리 설정,,Story Settings,,,,,,
-mithril_quickstart_story_settings_subtitle,"길이와 장르를 정하면, 미쓰릴이 이 설정에 맞춰 각색할게요.",,"Pick the length and genre, and Mithril will adapt your story to match.",,,,,,
 mithril_quickstart_chat_revise,수정하고 싶어요,,I'd like to change something,,,,,,
 mithril_quickstart_chat_revise_submit,다시 각색하기,,Re-adapt,,,,,,
 mithril_quickstart_missing_text_title,원고를 찾을 수 없어요,,We couldn't find your manuscript,,,,,,
@@ -2267,16 +2454,195 @@ export_copy_link_label,링크 복사,,Copy link,,,,,,
 export_share_generic_hint,어디에나 붙여넣어 공유할 수 있어요.,,Paste this anywhere to share it.,,,,,,
 export_back_to_project,← 프로젝트로,,← Back to project,,,,,,
 export_title_fallback,내보내기,,Export,,,,,,
+mithril_quickstart_chat_expand,더보기,,Show more,,,,,,
+mithril_quickstart_chat_collapse,접기,,Show less,,,,,,
 export_no_video_title,아직 병합된 영상이 없어요.,,No merged video yet.,,,,,,
-export_no_video_desc,"영상 생성 단계에서 ""실제 병합""을 실행하거나, 타임라인에서 내보내기를 완료하면 여기에서 확인할 수 있어요.",,"Run ""Merge (real)"" in the video generation stage, or finish exporting from the timeline, and it'll show up here.",,,,,,
+export_no_video_desc,타임라인에서 내보내기를 완료하면 여기에서 확인할 수 있어요.,,"Finish exporting from the timeline and it'll show up here.",,,,,,
 export_ready_desc,영상이 완성됐어요. 저장하거나 공유해보세요.,,Your video is ready. Save it or share it.,,,,,,
 export_download_button,영상 다운로드,,Download video,,,,,,
 export_share_section_title,다른 플랫폼에 공유하기,,Share to other platforms,,,,,,
 export_share_disclaimer,"X를 제외한 플랫폼은 영상 파일을 웹에서 바로 업로드하는 방법이 없어서, 링크를 복사해 각 앱에서 직접 붙여넣는 방식으로 동작해요.","","Except for X, these platforms don't support uploading a video file straight from the web — copy the link and paste it in each app yourself.",,,,,,
 timeline_export_failed_title,내보내기 실패,,Export failed,,,,,,
 timeline_export_failed_desc,영상을 내보내지 못했습니다.,,Couldn't export the video.,,,,,,
+timeline_export_warning_title,일부 클립 누락,,Some clips were skipped,,,,,,
 timeline_exporting,내보내는 중…,,Exporting…,,,,,,
 timeline_export,내보내기,,Export,,,,,,
+mithril_home_error_docx_parse,.docx 파일을 읽지 못했습니다. 다른 파일을 시도해주세요.,,Couldn't read the .docx file. Please try a different file.,,,,,,
+timeline_export_dialog_title,내보내기 설정,,Export settings,,,,,,
+timeline_export_dialog_desc,"파일 형식과 화면 비율, 해상도를 고르세요.",,"Choose the file format, aspect ratio and resolution.",,,,,,
+timeline_export_format,파일 형식,,File format,,,,,,
+timeline_export_aspect,화면 비율,,Aspect ratio,,,,,,
+timeline_export_resolution,해상도,,Resolution,,,,,,
+timeline_export_mov_hint,"MOV는 편집 프로그램(Final Cut, Premiere)과 맥에서 다루기 좋은 형식입니다.",,"MOV works well with editing software such as Final Cut and Premiere, and on macOS.",,,,,,
+timeline_export_start,내보내기 시작,,Start export,,,,,,
+sbv_title,스토리보드 보기,,Storyboard,,,,,,
+sbv_desc,스크립트의 클립마다 이미지·영상 제작에 쓰는 설계 정보입니다. 프롬프트 수정은 이미지 생성 단계에서 합니다.,,"Per-clip production design built from the script, used for image and video generation. Edit prompts in the Image Generation stage.",,,,,,
+sbv_tab_story,스토리,,Story,,,,,,
+sbv_tab_image,이미지 프롬프트,,Image prompts,,,,,,
+sbv_tab_video,영상 프롬프트,,Video prompts,,,,,,
+sbv_tab_background,배경·인물,,Background & characters,,,,,,
+sbv_story,내용,,Story,,,,,,
+sbv_dialogue,대사,,Dialogue,,,,,,
+sbv_narration,내레이션,,Narration,,,,,,
+sbv_sfx,효과음,,Sound effects,,,,,,
+sbv_bgm,배경음악,,Music,,,,,,
+sbv_length,길이,,Length,,,,,,
+sbv_image_main,이미지 프롬프트,,Image prompt,,,,,,
+sbv_image_end,끝 이미지 프롬프트,,End image prompt,,,,,,
+sbv_var_a,장치,,Device,,,,,,
+sbv_var_b,동작,,Action,,,,,,
+sbv_var_c,표정,,Expression,,,,,,
+sbv_var_d,분위기,,Mood,,,,,,
+sbv_video_main,영상 프롬프트,,Video prompt,,,,,,
+sbv_bg_id,배경 번호,,Background ID,,,,,,
+sbv_bg_prompt,배경 프롬프트,,Background prompt,,,,,,
+sbv_characters,등장인물,,Characters,,,,,,
+sbv_clip,클립,,Clip,,,,,,
+sbv_loading,불러오는 중…,,Loading…,,,,,,
+sbv_empty,아직 만들어진 스토리보드가 없습니다.,,No storyboard has been generated yet.,,,,,,
+sbv_open_button,전체 내용 보기,,View full content,,,,,,
+sbv_open_hint,클립마다 이미지·영상 프롬프트와 배경을 분류해서 봅니다,,"Browse each clip's image and video prompts and background, sorted by type",,,,,,
+sbv_view_storyboard,스토리보드,,Storyboard,,,,,,
+sbv_view_script,스크립트,,Script,,,,,,
+sbv_script_line,스크립트,,Script,,,,,,
+ov_hint,"장면을 눌러 클립별 내용을 읽고, ""자세히""에서 감정·프롬프트 같은 제작 정보를 봅니다.",,"Open a scene to read it clip by clip; ""Details"" shows emotions, prompts and other production info.",,,,,,
+ov_detail_show,자세히,,Details,,,,,,
+ov_detail_hide,접기,,Hide,,,,,,
+ov_tab_script,스크립트,,Script,,,,,,
+ov_edit_table_show,표로 편집,,Edit as table,,,,,,
+ov_edit_table_hide,편집 표 닫기,,Close table,,,,,,
+sbv_no_image,이미지 생성 전,,Not generated yet,,,,,,
+sbv_prompts_show,프롬프트 보기,,Show prompts,,,,,,
+sbv_prompts_hide,프롬프트 접기,,Hide prompts,,,,,,
+sbv_easy_hint,"컷마다 내용을 보고, 제작용 프롬프트는 ""프롬프트 보기""에서 확인합니다.",,"Read each cut here; open ""Show prompts"" for the production prompts.",,,,,,
+propdesigner_draft_name_placeholder,이름 (선택) - 비워 두면 자동으로 정해집니다,,Name (optional) - leave empty to generate one,,,,,,
+ipv_new_video,새 영상 생성,,New video,,,,,,
+ipv_video_title,영상,,Video,,,,,,
+ipv_view_list,목록,,List,,,,,,
+ipv_view_grid,그리드,,Grid,,,,,,
+ipv_history,기록,,History,,,,,,
+ipv_pick_character,캐릭터 선택,,Pick characters,,,,,,
+ipv_no_characters,캐릭터 설정 단계에서 만든 캐릭터가 아직 없습니다.,,No characters have been created in the character step yet.,,,,,,
+ipv_add_reference,참고 이미지 추가,,Add reference image,,,,,,
+ipv_generate_reference,프롬프트로 이미지 만들기,,Make an image from the prompt,,,,,,
+ipv_first_only_hint,이 모델은 참고 이미지를 한 장(첫 번째)만 사용합니다. 여러 장을 쓰려면 Seedance를 선택하세요.,,This model uses only one reference image (the first). Choose Seedance to use several.,,,,,,
+ipv_upload_failed,이미지를 올리지 못했습니다.,,Could not upload the image.,,,,,,
+ipv_duplicate,복제,,Duplicate,,,,,,
+ipv_delete,삭제,,Delete,,,,,,
+ipv_delete_confirm,이 영상 카드를 삭제할까요? 생성 기록도 함께 사라집니다.,,Delete this video card? Its generation history will be removed too.,,,,,,
+ipv_confirm_refs,참고 이미지 {count}장,,{count} reference images,,,,,,
+sbv_background,배경,,Background,,,,,,
+sheets_missing_title,캐릭터 시트가 없는 인물이 있습니다,,Some characters have no design sheet,,,,,,
+sheets_missing_body,시트가 없으면 컷마다 모습이 달라질 수 있습니다. 캐릭터 디자인 단계에서 먼저 만들어 주세요.,,"without a sheet they can look different in every frame. Create their sheets in the character design step first.",,,,,,
+newproj_title,새 프로젝트,,New Project,,,,,,
+newproj_go_back,뒤로 가기,,Go back,,,,,,
+newproj_select_variant,변형 선택,,Select variant,,,,,,
+newproj_project_name,프로젝트 이름,,Project name,,,,,,
+newproj_name_placeholder,예: 나의 웹소설 1화,,"e.g., My Story Chapter 1",,,,,,
+newproj_start,시작,,Start,,,,,,
+newproj_creating,만드는 중...,,Creating...,,,,,,
+newproj_back,뒤로,,Back,,,,,,
+newproj_err_name,프로젝트 이름을 입력해 주세요.,,Project name is required,,,,,,
+newproj_err_type,프로젝트 종류를 선택해 주세요.,,Please select a project type,,,,,,
+newproj_err_story,먼저 스토리 텍스트를 붙여넣어 주세요.,,Please paste your story text first,,,,,,
+newproj_err_login,프로젝트를 만들려면 로그인해야 합니다.,,You must be logged in to create a project,,,,,,
+newproj_err_stage,스토리 텍스트를 준비하지 못했습니다. 다시 시도해 주세요.,,Could not stage your story text. Please try again.,,,,,,
+newproj_err_create,프로젝트를 만들지 못했습니다. 다시 시도해 주세요.,,Failed to create project. Please try again.,,,,,,
+newproj_variant_general,일반,,General,,,,,,
+newproj_variant_nsfw,NSFW,,NSFW,,,,,,
+newproj_variant_general_3d,일반 (3D 배경),,General (3D BG),,,,,,
+newproj_variant_nsfw_3d,NSFW (3D 배경),,NSFW (3D BG),,,,,,
+newproj_cat_webnovel-trailer_title,트레일러,,Trailer,,,,,,
+newproj_cat_webnovel-trailer_desc,웹소설 텍스트로 영화 같은 북 트레일러를 만듭니다. 원작에서 제작용 초안까지 빠르게 진행합니다.,,Create cinematic book trailers from webnovel text — fast pre-production from source material to production-ready drafts.,,,,,,
+newproj_cat_novel-to-video_title,웹소설 → 영상,,Novel to Video,,,,,,
+newproj_cat_novel-to-video_desc,웹소설 작가가 자신의 이야기를 애니메이션 숏폼으로 시각화해 기획·제작 속도를 높입니다.,,Web novel writers who want to visualize their story as an animated short and accelerate the pitch or production process.,,,,,,
+newproj_cat_manga-to-video_title,만화 → 영상,,Manga to Video,,,,,,
+newproj_cat_manga-to-video_desc,"흑백 컷에서 구조화된 애니메이션 초안까지, 처음부터 다시 시작하지 않고 빠르게 만듭니다.",,Manga and comic creators who need a fast path from their B&W panels to a structured animation draft — without starting from scratch.,,,,,,
+newproj_cat_webtoon-to-video_title,웹툰 → 영상,,Webtoon to Video,,,,,,
+newproj_cat_webtoon-to-video_desc,컬러 웹툰 컷을 AI 스토리보드로 역동적인 영상 콘텐츠로 바꿉니다.,,Webtoon artists converting colored panels into dynamic animated video content with AI-assisted storyboarding.,,,,,,
+newproj_cat_manga-to-webtoon_title,만화 → 웹툰,,Manga to Webtoon,,,,,,
+newproj_cat_manga-to-webtoon_desc,만화 컷을 세로 스크롤 웹툰 형식으로 AI 레이아웃과 함께 재구성합니다.,,"Reframe and recompose manga panels into a vertical, scrollable webtoon format with AI-assisted layout.",,,,,,
+newproj_cat_video-to-video_title,영상 → 영상,,Video to Video,,,,,,
+newproj_cat_video-to-video_desc,실사 영상을 원본 움직임은 유지한 채 2D 애니메이션으로 바꿉니다.,,Restyle live-action clips into 2D animation — rotoscope and style-transfer keeping the source motion.,,,,,,
+newproj_story_text,스토리 텍스트,,Story text,,,,,,
+newproj_story_placeholder,웹소설 텍스트를 여기에 붙여넣으세요...,,Paste your webnovel text here...,,,,,,
+newproj_video_model,영상 모델,,Video model,,,,,,
+newproj_upload_type,업로드 유형,,Upload type,,,,,,
+newproj_full_novel,전체 소설,,Full Novel,,,,,,
+newproj_single_chapter,단일 챕터,,Single Chapter,,,,,,
+newproj_episode_count,에피소드 수,,Episode count,,,,,,
+newproj_duration,길이,,Duration,,,,,,
+newproj_aspect_ratio,화면 비율,,Aspect ratio,,,,,,
+newproj_directing_style,디렉팅 스타일,,Directing style,,,,,,
+newproj_style_none,스타일: 선택 안 함,,Style: None,,,,,,
+newproj_visual_style_pack,비주얼 스타일 팩,,Visual style pack,,,,,,
+newproj_instructions,추가 지시,,Instructions,,,,,,
+newproj_optional,(선택),,(optional),,,,,,
+newproj_instructions_placeholder,각색에 대한 추가 지시가 있으면 적어 주세요...,,Any extra direction for adaptation...,,,,,,
+charsheet_view_list,목록,,List,,,,,,
+charsheet_view_grid,그리드,,Grid,,,,,,
+charsheet_grid_no_image,이미지 없음,,No image,,,,,,
+charsheet_grid_prompt,캐릭터 프롬프트,,Character prompt,,,,,,
+charsheet_grid_no_prompt,아직 프롬프트가 없습니다.,,No prompt yet.,,,,,,
+charsheet_grid_role,역할,,Role,,,,,,
+charsheet_grid_age,나이,,Age,,,,,,
+charsheet_grid_gender,성별,,Gender,,,,,,
+charsheet_grid_appearance,외형,,Appearance,,,,,,
+sheetgrid_empty,아직 만들어진 항목이 없습니다.,,Nothing here yet.,,,,,,
+sheetgrid_prompt,프롬프트,,Prompt,,,,,,
+sheetgrid_items,아이템,,Items,,,,,,
+sheetgrid_backgrounds,배경 시트,,Background sheets,,,,,,
+vpe_action,액션,,Action,,,,,,
+vpe_camera,카메라 무빙,,Camera movement,,,,,,
+vpe_angle,카메라 각도,,Camera angle,,,,,,
+vpe_characters,출연 캐릭터,,Characters,,,,,,
+vpe_dialogue,대사,,Dialogue,,,,,,
+vpe_style,스타일,,Style,,,,,,
+vpe_direction,연출,,Direction,,,,,,
+vpe_action_hint,예: 과격하게 침,,"e.g., strikes it violently",,,,,,
+vpe_camera_hint,예: 천천히 앞으로 다가감,,"e.g., slow push in",,,,,,
+vpe_angle_hint,예: 로우 앵글 30도,,"e.g., low angle, 30 degrees",,,,,,
+vpe_characters_hint,"예: 설용호_과거, 신지현",,"e.g., Seol Yong-ho (past), Shin Ji-hyeon",,,,,,
+vpe_dialogue_hint,예: 설용호: 내가 아니랬잖아,,"e.g., Seol: I told you it was not me",,,,,,
+vpe_style_hint,예: 어둡고 긴장감 있는 분위기,,"e.g., dark and tense",,,,,,
+vpe_direction_hint,"예: 무너진 신전, 정면 구도",,"e.g., ruined temple, frontal framing",,,,,,
+vpe_show_raw,원문 프롬프트 보기,,Show raw prompt,,,,,,
+vpe_show_fields,항목으로 보기,,Show as fields,,,,,,
+ipv_length,길이,,Length,,,,,,
+ipv_aspect_ratio,화면 비율,,Aspect ratio,,,,,,
+ipv_need_prompt,프롬프트를 먼저 입력해 주세요. 입력한 내용으로 참고 이미지를 만듭니다.,,Write a prompt first. The reference image is made from it.,,,,,,
+ipv_ref_full,참고 이미지는 최대 9장까지 쓸 수 있어요.,,A video can use at most 9 reference images.,,,,,,
+ipv_busy_hint,영상을 만드는 동안에는 바꿀 수 없어요.,,Not available while the video is being generated.,,,,,,
+vpe_click_to_edit,클릭해서 수정,,Click to edit,,,,,,
+vpe_empty,아직 입력된 내용이 없습니다. 클릭해서 입력하세요.,,Nothing here yet. Click to write.,,,,,,
+vpe_dialog_title,영상 프롬프트 수정,,Edit video prompt,,,,,,
+imagegen_zip_download,전체 이미지 ZIP,,Download all (ZIP),,,,,,
+imagegen_zip_downloading,압축하는 중...,,Zipping...,,,,,,
+imagegen_zip_done,이미지 {count}장을 ZIP으로 내려받았습니다.,,{count} images downloaded as a ZIP.,,,,,,
+imagegen_zip_none,내려받을 이미지가 아직 없습니다.,,There are no images to download yet.,,,,,,
+imagegen_zip_failed,ZIP 파일을 만들지 못했습니다. 다시 시도해 주세요.,,Could not create the ZIP. Please try again.,,,,,,
+mithril_quickstart_story_title,원문을 알려 주세요,,Share your story,,,,,,
+mithril_quickstart_story_body,웹소설 원문을 붙여넣거나 .txt 파일을 올려 주세요.,,Paste your webnovel text or upload a .txt file.,,,,,,
+mithril_quickstart_story_placeholder,여기에 원문을 붙여넣으세요...,,Paste your story here...,,,,,,
+mithril_quickstart_story_upload,.txt 파일 올리기,,Upload .txt,,,,,,
+mithril_quickstart_story_start,시작하기,,Start,,,,,,
+mithril_quickstart_story_hint,시작하면 스토리 각색부터 캐릭터·스토리보드까지 자동으로 이어집니다.,,"After you start, adaptation, characters and the storyboard follow automatically.",,,,,,
+propdesigner_saved,저장됨,,Saved,,,,,,
+propdesigner_saved_toast,아이템을 저장했습니다.,,Items saved.,,,,,,
+bgsheet_select_mode,선택,,Select,,,,,,
+bgsheet_select_done,완료,,Done,,,,,,
+bgsheet_favorite,즐겨찾기,,Favorite,,,,,,
+bgsheet_unfavorite,즐겨찾기 해제,,Remove from favorites,,,,,,
+trailer_add_character,캐릭터 추가,,Add character,,,,,,
+trailer_add_reference_image,참고 이미지,,Reference image,,,,,,
+trailer_reference_image,참고 이미지,,Reference image,,,,,,
+ipv_image_tag,이미지,,Image,,,,,,
+story_adaptation_generate_all,남은 파트 모두 생성 ({count}),,Generate All Remaining Parts ({count})
+story_adaptation_generate_all_confirm,"{count}개 파트의 스크립트를 순서대로 자동 생성합니다. 파트마다 별도로 과금됩니다. 계속할까요?",,"Scripts for {count} parts will be generated one after another. Each part is billed as a separate generation. Continue?"
+story_adaptation_chain_progress,파트 {part} 생성 중 · 대기 중인 파트 {remaining}개,,Generating part {part} · {remaining} more queued
+story_adaptation_budget_too_many_clips,"클립 {clips}개 × 최소 5초 = {min}이므로, 목표 {target}에는 최대 {max}개 클립만 들어갑니다. 다시 생성하거나 씬을 줄여 주세요.",,"{clips} clips × 5s minimum = {min}, so a {target} target fits at most {max} clips. Regenerate or remove scenes to close the gap."
+mithril_quickstart_story_settings_title,스토리 설정,,Story Settings,,,,,,
+mithril_quickstart_story_settings_subtitle,"길이와 장르를 정하면, 미쓰릴이 이 설정에 맞춰 각색할게요.",,"Pick the length and genre, and Mithril will adapt your story to match.",,,,,,
 story_adaptation_coverage_partial_title,원문 일부가 각색되지 않았습니다.,,Part of the source was not adapted.,,,,,,
 story_adaptation_coverage_partial_trailer,트레일러는 하이라이트만 골라 담기 때문에 원문 일부가 빠져 있을 수 있습니다.,,Some parts of the source are not in this trailer. That is expected: a trailer picks highlights.,,,,,,
 story_adaptation_coverage_gap_head,원문 앞부분 (처음 약 {percent}%),,Start of the source (about the first {percent}%),,,,,,

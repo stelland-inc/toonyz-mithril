@@ -1,5 +1,6 @@
 "use client";
 
+import { GUIDED_PART_INDEX } from "../Studio/guidedConfig";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Sparkles, X, ChevronRight, Trash2, Loader2, Upload, Download, GitCompare, FileText, CheckCircle } from "lucide-react";
 import { useMithril } from "../MithrilContext";
@@ -22,7 +23,11 @@ import { RagProvenancePanel } from "./components/RagProvenancePanel";
 import { AdaptationComparisonView } from "./components/AdaptationComparisonView";
 import { CollapsibleBar } from "./components/CollapsibleBar";
 import { ScriptTable } from "./components/ScriptTable";
+import { IdConversionChip } from "./components/IdConversionChip";
 import { ReasonCodePrompt } from "./components/ReasonCodePrompt";
+import { StoryboardPopup } from "./StoryboardPopup";
+import { ReadingContext, ReadingText } from "./components/ReadingText";
+import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { useMithrilAuth } from "../auth/MithrilAuthContext";
 import {
   captureAdaptationPair,
@@ -33,6 +38,7 @@ import { markAdaptationReviewed } from "../services/firestore/storyAdaptation";
 import { remapValidationAfterDelete, remapOpenSceneAfterDelete } from "./utils/sceneDelete";
 import { resolveCompletedJob } from "./utils/jobReplay";
 import { useLanguage } from "../../../contexts/LanguageContext";
+import type { TranslationKey } from "@/lib/i18n";
 import { interpolate } from "@/lib/i18n";
 import { AdaptationCoverageNotice } from "./components/AdaptationCoverageNotice";
 import { ALL_STYLE_IDS, resolveStyle } from "@/lib/ai/directing-style";
@@ -56,6 +62,11 @@ import type {
 import { getStageIdByKey, isTrailerProjectType } from "../config/projectTypes";
 import type { DirectionGoal } from "../config/directionGrammar";
 import type { StoryAdaptationJobUpdate, StoryAdaptationJobStatus } from "./hooks/useStoryAdaptationOrchestrator";
+import { Button } from "@/components/shadcnUI/Button";
+import { Input } from "@/components/shadcnUI/Input";
+import { Textarea } from "@/components/shadcnUI/Textarea";
+import { AdaptationOverview } from "./components/AdaptationOverview";
+import { StoryboardViewer } from "./StoryboardViewerPopup";
 
 /** Seedance grid floor — mirrors SEEDANCE_DURATIONS[0] in mithril-backend/app/core/clip_duration.py. */
 const MIN_CLIP_SECONDS = 5;
@@ -74,12 +85,12 @@ export default function StoryAdaptation() {
     isStageSkipped,
     customApiKey,
     projectType,
+    uiMode,
     pipelineSettings,
     setPipelineSettings,
     setCurrentStage,
     storyboardGenerator,
     startStoryboardGeneration,
-    cancelStoryboardGeneration,
     getScenesForPart,
   } = useMithril();
 
@@ -93,6 +104,7 @@ export default function StoryAdaptation() {
     : "animation";
 
   const { currentProjectId, currentProject } = useProject();
+  const reading = usePromptReadingTranslation(currentProjectId);
   const { user } = useMithrilAuth();
   const { toast } = useToast();
   const { t } = useLanguage();
@@ -101,11 +113,20 @@ export default function StoryAdaptation() {
   const [selectedPartIndex, setSelectedPartIndex] = useState(storyAdaptation.activePartIndex);
   /** Scene whose detail panel is open in the 스크립트 table, or null. */
   const [openSceneIndex, setOpenSceneIndex] = useState<number | null>(null);
+  /** Storyboard view/edit popup opened from the header 비디오 스크립트 button. */
+  const [storyboardPopupOpen, setStoryboardPopupOpen] = useState(false);
+  // Default: a readable scene/clip overview; the editable script table is one click away.
+  const [showEditTable, setShowEditTable] = useState(false);
+  // Expert mode works from the storyboard (prompts, backgrounds) once it exists; the readable script
+  // overview stays one click away. Simple mode keeps the overview.
+  const [expertView, setExpertView] = useState<"storyboard" | "script">("storyboard");
   /** #736: captured corrections still missing a reason code. Reloaded per project, so a
    *  dismissed prompt comes back on the next visit. */
   const [pendingPairs, setPendingPairs] = useState<AdaptationPairDocument[]>([]);
 
   const durationOptions = ["30s", "90s", "180s"];
+  // Values stay English (sent to the backend as genre_hint); only the
+  // displayed <option> label is localized via GENRE_LABEL_KEYS below.
   const genreOptions = [
     "Fantasy",
     "Romance",
@@ -118,6 +139,18 @@ export default function StoryAdaptation() {
     "Mystery",
     "Slice of Life",
   ];
+  const GENRE_LABEL_KEYS: Record<string, TranslationKey> = {
+    "Fantasy": "genre_fantasy",
+    "Romance": "genre_romance",
+    "Action": "genre_action",
+    "Thriller": "genre_thriller",
+    "Horror": "genre_horror",
+    "Comedy": "genre_comedy",
+    "Drama": "genre_drama",
+    "Sci-Fi": "genre_scifi",
+    "Mystery": "genre_mystery",
+    "Slice of Life": "genre_slice_of_life",
+  };
   const [targetDuration, setTargetDuration] = useState(durationOptions[1]);
   const [genreHint, setGenreHint] = useState("");
   const [customInstruction, setCustomInstruction] = useState("");
@@ -153,6 +186,9 @@ export default function StoryAdaptation() {
   }, [pipelineSettings]);
 
   const activeJobIdRef = useRef<string | null>(null);
+  // Set when this screen submits an adaptation: the storyboard follows by itself once a *new* script
+  // (a jobId other than `baseJobId`) lands, so nobody has to press a second generate button.
+  const autoStoryboardRef = useRef<{ baseJobId: string | null } | null>(null);
   /** Part the running job adapts, or null when it is the selected one (single-part runs). */
   const [runningPartIndex, setRunningPartIndex] = useState<number | null>(null);
   /** "Generate all parts": parts still queued behind the running one. */
@@ -455,10 +491,12 @@ export default function StoryAdaptation() {
     }
 
     activeJobIdRef.current = response.jobId ?? null;
+    autoStoryboardRef.current = { baseJobId: latestJobId };
     followedJobIdRef.current = response.jobId ?? null;
     setRunningPartIndex(selectedPartIndex);
     setChainRemaining(0);
   }, [
+    latestJobId,
     splitParts,
     selectedPartIndex,
     currentProjectId,
@@ -559,6 +597,7 @@ export default function StoryAdaptation() {
     // only chains the next part from a completed one.
     await cancelJob(activeJobIdRef.current);
     activeJobIdRef.current = null;
+    autoStoryboardRef.current = null;
     setChainRemaining(0);
     setRunningPartIndex(null);
     setStoryAdaptationGenerating(false);
@@ -685,6 +724,36 @@ export default function StoryAdaptation() {
     const editedScene = saved?.adaptedScenes?.[sceneIndex];
     await capturePair(saved, 'patch', editedScene?.sceneUid, editedScene ?? null);
   }, [result, selectedPartIndex, saveStoryAdaptationResult, capturePair]);
+
+  /**
+   * 저장 in the storyboard popup — one write for every edited scene, through the same
+   * `saveStoryAdaptationResult` the scene-detail panel uses (which also syncs context state).
+   * Looping `handleUpdateScene` would race on the stale `result` closure, so the full
+   * scene list is committed once and an adaptation pair is captured per changed scene.
+   */
+  const handleSaveStoryboardScenes = useCallback(
+    async (scenes: AdaptedScene[], changedIndices: number[]) => {
+      if (!result) return;
+      const saved = await saveStoryAdaptationResult({
+        partIndex: result.partIndex ?? selectedPartIndex,
+        adaptedScenes: scenes,
+        genre: result.genre,
+        adaptationNotes: result.adaptationNotes,
+        estimatedTotalDuration: result.estimatedTotalDuration,
+        characterSummary: result.characterSummary,
+        ragReferences: result.ragReferences,
+        ragSkipped: result.ragSkipped,
+        directionValidation: result.directionValidation,
+        jobId: result.jobId,
+      });
+      if (!saved) throw new Error("story adaptation save failed");
+      for (const index of changedIndices) {
+        const editedScene = saved.adaptedScenes?.[index];
+        await capturePair(saved, 'patch', editedScene?.sceneUid, editedScene ?? null);
+      }
+    },
+    [result, selectedPartIndex, saveStoryAdaptationResult, capturePair]
+  );
 
   /** 저장 in the scene-detail panel — commits the whole scene's clip drafts. */
   const handleSaveSceneClips = useCallback(
@@ -877,6 +946,16 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
     isGenerating && (runningPartIndex === null || runningPartIndex === selectedPartIndex);
   const showConfig = isGeneratingHere || !resultForPart || configRevealed;
 
+  // A part with no script yet starts with 생성 조건 open: that is where the .txt import lives, and a
+  // collapsed bar left new projects with nothing to click. Opened once per part, so a later collapse sticks.
+  const conditionsAutoOpenedRef = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    if (resultForPart || isGenerating) return;
+    if (conditionsAutoOpenedRef.current.has(selectedPartIndex)) return;
+    conditionsAutoOpenedRef.current.add(selectedPartIndex);
+    setShowConditions(true);
+  }, [resultForPart, isGenerating, selectedPartIndex]);
+
   /**
    * Second, independent trigger for storyboard generation (#729) — reuses the
    * same background `startStoryboardGeneration` fire-and-forget flow the
@@ -1006,12 +1085,6 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
       // for a storyboard run.
       llmProvider: llmProvider || undefined,
     }, selectedPartIndex);
-
-    toast({
-      variant: "success",
-      title: t("story_adaptation_storyboard_started_title"),
-      description: t("story_adaptation_storyboard_started_desc"),
-    });
   }, [
     resultForPart,
     splitParts,
@@ -1036,34 +1109,47 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
    * accessor tracks `activePartIndex` which the Storyboard screen also moves.
    */
   const storyboardScenesForPart = getScenesForPart(selectedPartIndex);
-  const storyboardClipCount = storyboardScenesForPart.reduce(
-    (acc, scene) => acc + scene.clips.length,
-    0
-  );
 
-  const handleCancelStoryboard = useCallback(async () => {
-    try {
-      await cancelStoryboardGeneration();
-      toast({ variant: "success", title: t("story_adaptation_storyboard_cancelled") });
-    } catch (err: unknown) {
-      toast({
-        variant: "destructive",
-        title: t("story_adaptation_storyboard_cancel_failed"),
-        description:
-          err instanceof Error ? err.message : t("story_adaptation_unknown_error"),
-      });
+  // The storyboard is part of the script step: once a freshly generated script is saved, build the
+  // storyboard from it right away (there is no separate button anymore).
+  useEffect(() => {
+    const pending = autoStoryboardRef.current;
+    if (!pending || isGenerating) return;
+    if (error) {
+      autoStoryboardRef.current = null;
+      return;
     }
-  }, [cancelStoryboardGeneration, toast, t]);
+    if (!resultForPart?.jobId || resultForPart.jobId === pending.baseJobId) return;
+    autoStoryboardRef.current = null;
+    // First episode with no storyboard yet and the split text at hand: ContinueAutomationBanner
+    // (mounted page-wide) already starts storyboard + props + backgrounds for exactly this case,
+    // so starting it here too would create the same job twice.
+    const bannerHandlesIt =
+      selectedPartIndex === GUIDED_PART_INDEX &&
+      storyboardScenesForPart.length === 0 &&
+      Boolean(storySplitter.result?.parts?.[selectedPartIndex]?.text?.trim());
+    if (bannerHandlesIt) return;
+    void handleGenerateStoryboard();
+  }, [isGenerating, error, resultForPart, handleGenerateStoryboard, selectedPartIndex, storyboardScenesForPart.length, storySplitter.result]);
 
   return (
+    <ReadingContext.Provider value={reading}>
     <div className="space-y-6">
-      {/* Shortcut tip — always visible */}
-      <div className="flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-sm text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
-        <ChevronRight className="mt-0.5 h-4 w-4 shrink-0" />
-        <span>
-          <strong>{t("story_adaptation_tip_title")}</strong> {t("story_adaptation_tip_body")}
-        </span>
-      </div>
+      {/* Simple mode: Story Adaptation is the first step, so ID conversion (already run
+          headlessly by the guided ingest) is just a small status/re-run chip here. It
+          never gates adaptation. Expert mode keeps the full ID Converter as step 1. */}
+      {uiMode === "simple" && <IdConversionChip />}
+
+      {/* Shortcut tip — expert mode only. In simple mode adaptation is already the first step and
+          the source is loaded, so "start here without a previous step / import a .txt" is misleading. */}
+      {uiMode !== "simple" && (
+        <div className="flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-sm text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
+          <ChevronRight className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            <strong>{t("story_adaptation_tip_title")}</strong> {t("story_adaptation_tip_body")}
+          </span>
+        </div>
+      )}
 
       {/* Part switcher — deliberately outside the 생성 조건 bar. That bar unmounts
           once a part has a saved script (`showConfig`), so keeping the chips in
@@ -1072,11 +1158,12 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
       {availablePartIndices.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {availablePartIndices.map((index) => (
-            <button
+            <Button
               key={index}
-              className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+              variant="ghost"
+              className={`h-auto px-4 py-2 rounded-lg text-sm font-medium ${
                 selectedPartIndex === index
-                  ? "bg-[#619CD1] text-white"
+                  ? "bg-[#619CD1] text-white hover:bg-[#619CD1]"
                   : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
               }`}
               onClick={() => {
@@ -1086,7 +1173,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
               }}
             >
               {t("story_adaptation_part")} {index + 1}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -1104,14 +1191,15 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
                   {t("story_adaptation_source_text")}
                 </label>
-                <button
-                  className="inline-flex items-center gap-1.5 rounded-md border border-sky-400 bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-700 transition-colors hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-sky-700 dark:bg-sky-950 dark:text-sky-300 dark:hover:bg-sky-900"
+                <Button
+                  variant="outline"
+                  className="h-auto gap-1.5 rounded-md border-sky-400 bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-700 hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-sky-700 dark:bg-sky-950 dark:text-sky-300 dark:hover:bg-sky-900"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={isGenerating}
                 >
                   <Upload className="h-3.5 w-3.5" />
                   {t("story_adaptation_import_txt")}
-                </button>
+                </Button>
                 <input
                   type="file"
                   accept=".txt,text/plain"
@@ -1159,19 +1247,20 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                   </label>
                   <div className="flex flex-wrap gap-2">
                     {durationOptions.map((option) => (
-                      <button
+                      <Button
                         key={option}
                         type="button"
-                        className={`px-4 py-2 rounded-full text-sm font-medium transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
+                        variant="ghost"
+                        className={`h-auto px-4 py-2 rounded-full text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
                           targetDuration === option
-                            ? "bg-[#619CD1] text-white"
+                            ? "bg-[#619CD1] text-white hover:bg-[#619CD1]"
                             : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
                         }`}
                         onClick={() => setTargetDuration(option)}
                         disabled={isGenerating}
                       >
                         {option}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 </div>
@@ -1188,7 +1277,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                   >
                     <option value="">{t("story_adaptation_genre_auto")}</option>
                     {genreOptions.map((option) => (
-                      <option key={option} value={option}>{option}</option>
+                      <option key={option} value={option}>{t(GENRE_LABEL_KEYS[option])}</option>
                     ))}
                   </select>
                 </div>
@@ -1275,9 +1364,9 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                     <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
                       {t("story_adaptation_custom_instructions")}
                     </label>
-                    <textarea
+                    <Textarea
                       rows={3}
-                      className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
+                      className="block w-full p-2.5 !text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border-gray-300 dark:border-gray-600 focus-visible:ring-[#619CD1] resize-none"
                       placeholder={t("story_adaptation_custom_instructions_placeholder")}
                       value={customInstruction}
                       onChange={(e) => setCustomInstruction(e.target.value)}
@@ -1314,16 +1403,16 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
           {/* Primary action / cancel */}
           <div className="flex items-center justify-center gap-3 pt-1">
             {isGenerating ? (
-              <button
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#B4514F] px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-[#9C4341]"
+              <Button
+                className="h-auto gap-1.5 rounded-md bg-[#B4514F] px-5 py-2 text-sm font-medium hover:bg-[#9C4341]"
                 onClick={handleCancel}
               >
                 <X className="h-4 w-4" />
                 {t("story_adaptation_cancel")}
-              </button>
+              </Button>
             ) : (
-              <button
-                className="inline-flex items-center gap-2 rounded-full bg-[#619CD1] px-10 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#4A84BA] disabled:cursor-not-allowed disabled:opacity-50"
+              <Button
+                className="h-auto gap-2 rounded-full bg-[#619CD1] px-10 py-2.5 text-sm font-semibold hover:bg-[#4A84BA] disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={handleGenerate}
                 disabled={splitParts.length === 0}
               >
@@ -1331,7 +1420,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                 {resultForPart
                   ? t("story_adaptation_regenerate_adaptation")
                   : t("story_adaptation_generate_script")}
-              </button>
+              </Button>
             )}
 
             {!isGenerating && missingPartIndices.length > 1 && (
@@ -1414,38 +1503,40 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                 llmModel={resultForPart.llmModel}
               />
               {videoScriptStageId !== undefined && (
-                <button
-                  onClick={() => setCurrentStage(videoScriptStageId)}
-                  className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 rounded text-sm font-bold transition-colors flex items-center gap-2 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-300 dark:border-gray-600"
+                <Button
+                  variant="outline"
+                  onClick={() => setStoryboardPopupOpen(true)}
+                  className="h-auto gap-2 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border-gray-300 rounded text-sm font-bold dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-300 dark:border-gray-600"
                   title={t("story_adaptation_video_script_hint")}
                 >
                   <FileText className="w-4 h-4" />
                   {t("story_adaptation_video_script")}
-                </button>
+                </Button>
               )}
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                className="rounded-md bg-[#619CD1] px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#4A84BA]"
+              <Button
+                className="h-auto rounded-md bg-[#619CD1] px-4 py-1.5 text-sm font-medium hover:bg-[#4A84BA]"
                 onClick={() => setConfigRevealed((prev) => !prev)}
               >
                 {t("story_adaptation_regenerate_script")}
-              </button>
-              <button
-                className="inline-flex items-center gap-1 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
+              </Button>
+              <Button
+                variant="outline"
+                className="h-auto gap-1 rounded-md border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
                 onClick={handleExportJSON}
               >
                 <Download className="h-4 w-4" />
                 {t("story_adaptation_download")}
-              </button>
-              <button
-                className="inline-flex items-center gap-1 rounded-md bg-[#B4514F] px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#9C4341]"
+              </Button>
+              <Button
+                className="h-auto gap-1 rounded-md bg-[#B4514F] px-3 py-1.5 text-sm font-medium hover:bg-[#9C4341]"
                 onClick={handleClear}
               >
                 <Trash2 className="h-4 w-4" />
                 {t("story_adaptation_delete")}
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -1484,7 +1575,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
 
           {resultForPart.adaptationNotes && (
             <p className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700 dark:bg-gray-800 dark:text-gray-300">
-              {resultForPart.adaptationNotes}
+              <ReadingText text={resultForPart.adaptationNotes} />
             </p>
           )}
 
@@ -1503,6 +1594,56 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
 
           <RagProvenancePanel references={resultForPart.ragReferences} skipped={resultForPart.ragSkipped} />
 
+          {uiMode === "expert" && storyboardScenesForPart.length > 0 && (
+            <div role="tablist" className="inline-flex gap-1 rounded-lg border border-gray-200 p-1 dark:border-gray-700">
+              {(["storyboard", "script"] as const).map((view) => (
+                <button
+                  key={view}
+                  type="button"
+                  role="tab"
+                  aria-selected={expertView === view}
+                  onClick={() => setExpertView(view)}
+                  className={`rounded-md px-4 py-1.5 text-sm font-medium transition-colors ${
+                    expertView === view
+                      ? "bg-[#619CD1] text-white"
+                      : "text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+                  }`}
+                >
+                  {view === "storyboard" ? t("sbv_view_storyboard") : t("sbv_view_script")}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {uiMode === "expert" && storyboardScenesForPart.length > 0 && expertView === "storyboard" ? (
+            <StoryboardViewer
+              projectId={currentProjectId}
+              partIndex={selectedPartIndex}
+              adaptedScenes={resultForPart.adaptedScenes}
+              className="h-[70vh]"
+            />
+          ) : (
+            <AdaptationOverview
+              scenes={resultForPart.adaptedScenes}
+              projectId={currentProjectId}
+              partIndex={selectedPartIndex}
+              hasStoryboard={storyboardScenesForPart.length > 0}
+            />
+          )}
+
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowEditTable((open) => !open)}
+              aria-expanded={showEditTable}
+              className="h-auto gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium"
+            >
+              {showEditTable ? t("ov_edit_table_hide") : t("ov_edit_table_show")}
+            </Button>
+          </div>
+
+          {showEditTable && (
           <ScriptTable
             scenes={resultForPart.adaptedScenes}
             openSceneIndex={openSceneIndex}
@@ -1514,86 +1655,64 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
             references={resultForPart.ragReferences}
             directionValidation={resultForPart.directionValidation}
           />
+          )}
 
           {/* #736 — asks why, after the fact. Never gates the edit. */}
           <ReasonCodePrompt pairs={pendingPairs} onSubmit={handleSubmitReason} />
+
+          <StoryboardPopup
+            open={storyboardPopupOpen}
+            scenes={resultForPart.adaptedScenes}
+            onSave={handleSaveStoryboardScenes}
+            onClose={() => setStoryboardPopupOpen(false)}
+            projectName={currentProject?.name}
+            partNumber={(resultForPart.partIndex ?? selectedPartIndex) + 1}
+            onGoToVideoScript={
+              videoScriptStageId !== undefined ? () => setCurrentStage(videoScriptStageId) : undefined
+            }
+          />
         </div>
       )}
 
-      {/* Generate Storyboard (#729) — a second, independent trigger for the same
-          background storyboard job the Storyboard stage screen submits. Sits below
-          the 스크립트 table: the script is what the operator reviews before firing
-          the storyboard job, so the trigger reads as the step after that review. */}
+      {/* The storyboard is generated automatically once the script is saved (see the effect above) and says
+          nothing about it unless it fails, in which case 다시 시도 is offered below. */}
       <div className="flex items-center justify-center gap-3">
         {/* #733 — sits before the storyboard trigger because that is the order of the work:
             read the script, sign off, then fire the job. Never gates anything; a director
             can generate the storyboard without pressing it. */}
-        <button
-          className="inline-flex items-center gap-2 rounded-full border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+        <Button
+          variant="outline"
+          className="h-auto gap-2 rounded-full border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
           onClick={handleMarkReviewed}
           disabled={!resultForPart?.jobId || isReviewed || isGenerating}
           title={t("story_adaptation_review_hint")}
         >
           <CheckCircle className="h-4 w-4" />
           {isReviewed ? t("story_adaptation_review_done") : t("story_adaptation_review_mark")}
-        </button>
+        </Button>
 
-        {storyboardGenerator.isGenerating ? (
-          <button
-            className="inline-flex items-center gap-1.5 rounded-md bg-[#B4514F] px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-[#9C4341]"
-            onClick={handleCancelStoryboard}
-          >
-            <X className="h-4 w-4" />
-            {t("story_adaptation_cancel_storyboard")}
-          </button>
-        ) : (
-          <button
-            className="inline-flex items-center gap-2 rounded-full border border-[#619CD1] bg-white px-8 py-2.5 text-sm font-semibold text-[#619CD1] transition-colors hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-900 dark:hover:bg-gray-800"
-            onClick={handleGenerateStoryboard}
-            disabled={!resultForPart || isGenerating}
-            title={
-              !resultForPart
-                ? t("story_adaptation_storyboard_needs_script")
-                : isGenerating
-                  ? t("story_adaptation_storyboard_script_regenerating")
-                  : undefined
-            }
-          >
-            <Sparkles className="h-4 w-4" />
-            {t("story_adaptation_generate_storyboard")}
-          </button>
-        )}
       </div>
 
       {/* Storyboard job status — running / failed / done for the selected part. */}
-      {storyboardGenerator.isGenerating && (
-        <div className="flex items-center justify-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-          <Loader2 className="h-4 w-4 animate-spin text-[#619CD1]" />
-          <span>{t("story_adaptation_storyboard_generating")}</span>
-        </div>
-      )}
-
       {!storyboardGenerator.isGenerating && storyboardGenerator.error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
+        <div className="flex flex-wrap items-center rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
           <strong className="font-semibold">
             {t("story_adaptation_storyboard_failed")}:{" "}
           </strong>
           <span>{storyboardGenerator.error}</span>
+          <Button
+            variant="outline"
+            className="ml-3 h-auto gap-1.5 rounded-md px-3 py-1 text-xs"
+            onClick={handleGenerateStoryboard}
+            disabled={!resultForPart || isGenerating}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {t("story_adaptation_regenerate_storyboard")}
+          </Button>
         </div>
       )}
 
-      {!storyboardGenerator.isGenerating &&
-        !storyboardGenerator.error &&
-        storyboardScenesForPart.length > 0 && (
-          <div className="flex flex-wrap items-center justify-center gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200">
-            <CheckCircle className="h-4 w-4 shrink-0 text-green-600 dark:text-green-400" />
-            <span>
-              {t("story_adaptation_storyboard_generated")} —{" "}
-              {storyboardScenesForPart.length} {t("story_adaptation_scenes_suffix")},{" "}
-              {storyboardClipCount} {t("story_adaptation_clips_suffix")}
-            </span>
-          </div>
-        )}
     </div>
+    </ReadingContext.Provider>
   );
 }

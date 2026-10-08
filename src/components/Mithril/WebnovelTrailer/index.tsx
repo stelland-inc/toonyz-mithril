@@ -1,12 +1,13 @@
 "use client";
 
+import { PageLoading } from "../shared/PageLoading";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus, ChevronDown, ChevronLeft, ChevronRight, Eye, Play, X, Combine } from "lucide-react";
+import { interpolate } from "@/lib/i18n";
+import { Save, Trash2, Download, Upload, FileDown, Plus, ChevronDown, ChevronLeft, ChevronRight, Eye, Play, Combine, History, User as UserIcon, Package, ImagePlus, X } from "lucide-react";
 import { getProviderConstraints, getDefaultProviderId, getProviderOptions, isValidProviderId } from "../VideoGenerator/providers";
 import { compressBase64Image } from "../ImageToVideo/ImageToScriptWriter/utils/imageCompression";
 import { ASPECT_RATIOS, isValidAspectRatio } from "../VideoGenerator/types";
@@ -26,7 +27,6 @@ import {
   getImageGenFrames,
   resolvePredecessorFinalClip,
   loadStoryboardPart,
-  resolveCompletedClipVideoUrl,
   type WebnovelTrailerClipDocument,
 } from "../services/firestore";
 import { useVideoOrchestrator, type ClipUpdate } from "../VideoGenerator/useVideoOrchestrator";
@@ -43,38 +43,50 @@ import { getClips } from "../services/firestore/storyboard";
 import { useProject } from "@/contexts/ProjectContext";
 import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { updateProject } from "../services/firestore/projects";
-import { GUIDED_STYLES, GUIDED_STYLE_ORDER, resolveStylePrompt, type GuidedStyleId } from "../Studio/styleConfig";
-import type { WebnovelTrailerFrame, WebnovelTrailerColumnMapping } from "./types";
+import { GUIDED_STYLES, GUIDED_STYLE_ORDER, getProjectStylePrompt, resolveStylePrompt, withProjectStyleLine, type GuidedStyleId } from "../Studio/styleConfig";
+import type { WebnovelTrailerFrame, WebnovelTrailerColumnMapping, VideoHistoryEntry } from "./types";
 import { DEFAULT_WEBNOVEL_MAPPING } from "./types";
 import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
 import TranslationBadge from "../shared/TranslationBadge";
 import PromptReadingBadge from "../shared/PromptReadingBadge";
 import { usePromptReadingTranslation, type PromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
+import { getModeStages } from "../config/projectTypes";
 import { parseCSV, autoDetectMapping, applyMapping } from "./utils/csvHelpers";
 import { buildFramesFromStoryboardClips } from "./utils/storyboardImport";
+import { repairImageGenFramePartIndex, assignImageGenFramesToPart } from "../services/firestore/imageGenRepair";
+import { mergeStage7Images, type Stage7ImageUpdate } from "./utils/stage7ImageSync";
+import type { FrameGenerator } from "./utils/frameLabelVariant";
 import { detectSeedanceAlert, requiresBgmStripping, stripBgmFromPrompt } from "./utils/apiSelector";
 import VideoInpaintEditor from "@/components/Mithril/VideoInpaint/VideoInpaintEditor";
 import { useConfirmDelete, type ConfirmDeleteOptions } from "../shared/ConfirmDeleteDialog";
-import AssetSidebar from "./AssetSidebar";
+import { StageSidebarPortal } from "../StageSidebarContext";
 import AudioExportPanel from "../audio/AudioExportPanel";
 import ClipReviewModal from "./ClipReviewModal";
 import { HookTypeBadge } from "../StoryAdaptation/components/HookTypeBadge";
 import { getStoryAdaptations } from "../services/firestore/storyAdaptation";
 import type { AdaptedScene } from "../services/firestore/types";
-import { isMockPipelineEnabled } from "../Studio/mockPipeline";
-import { MOCK_CLIPS } from "../VideoTimeline/mockClips";
+import { Button } from "@/components/shadcnUI/Button";
+import { Card } from "@/components/shadcnUI/Card";
+import { Textarea } from "@/components/shadcnUI/Textarea";
+import { matchSheetsForPrompt } from "../shared/sheetMatching";
+import { withCharacterStageSheets, type SheetAsset } from "../shared/characterSheetAssets";
+import { formatDialogue, humanizeIdTokens } from "../shared/displayName";
+import { VideoPromptEditor } from "./VideoPromptEditor";
+import { parseVideoPrompt, composeVideoPrompt } from "./utils/videoPromptFields";
+import { clipTokenText, clipTokens } from "./utils/clipTokens";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/shadcnUI/DropdownMenu";
 
 // ============================================================
 // Loader
 // ============================================================
 
 function Loader({ message }: { message: string }) {
-  return (
-    <div className="flex flex-col items-center justify-center space-y-4 py-8">
-      <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
-      <p className="text-sm text-gray-400">{message}</p>
-    </div>
-  );
+  return <PageLoading message={message} />;
 }
 
 
@@ -84,6 +96,11 @@ function Loader({ message }: { message: string }) {
 
 interface TrailerClipCardProps {
   frame: WebnovelTrailerFrame;
+  /** Character and item sheets of the project: the clip's tags show the sheet of the character / item they name. */
+  sheetAssets?: SheetAsset[];
+  /** Add / remove a reference image of this clip (the "+ 참고 이미지" button of the tag row). */
+  onAddReferenceImage?: (id: string, data: string) => void;
+  onRemoveReferenceImage?: (id: string, url: string) => void;
   globalProvider: string;
   onGenerate: (id: string, variant: 'A' | 'B' | 'C' | 'D') => void;
   onRegenerate: (id: string, variant: 'A' | 'B' | 'C' | 'D') => void;
@@ -102,6 +119,9 @@ interface TrailerClipCardProps {
   onSelectVariant: (id: string, variant: 'A' | 'B' | 'C' | 'D') => void;
   onRemoveVariant: (id: string, variant: 'B' | 'C' | 'D') => void;
   onEdit: (frameId: string, variant: 'A' | 'B' | 'C' | 'D', videoUrl: string) => void;
+  /** Swaps the current video for a previously-replaced one from videoHistory{Variant},
+   *  pushing the current one into history in its place — a true swap, nothing lost. */
+  onRestoreVariant: (frameId: string, variant: 'A' | 'B' | 'C' | 'D', entry: VideoHistoryEntry) => void;
   /** #598: every destructive action inside the card confirms before it runs. */
   requestDelete: (action: () => void, options?: ConfirmDeleteOptions) => void;
   /** #598: the mockup labels each card with its scene number and hook type. */
@@ -130,6 +150,22 @@ type VariantKey = 'A' | 'B' | 'C' | 'D';
 type ProviderPromptField = 'soraPrompt' | 'veoPromptOverride' | 'pixaiPrompt' | 'veoPrompt';
 type VariantPromptField = 'videoPromptA' | 'videoPromptB' | 'videoPromptC' | 'videoPromptD';
 type PromptField = ProviderPromptField | VariantPromptField;
+
+const FALLBACK_CLIP_DURATIONS = [5, 8, 10];
+
+/** Whole-second range the user may pick: provider's min..max (1s steps). */
+function getDurationRange(supported: number[]): number[] {
+  const min = Math.min(...supported);
+  const max = Math.max(...supported);
+  return Array.from({ length: max - min + 1 }, (_, i) => min + i);
+}
+
+/** Nearest value the provider API actually accepts. */
+function snapToSupportedDuration(requested: number, supported: number[]): number {
+  return supported.reduce((prev, curr) =>
+    Math.abs(curr - requested) < Math.abs(prev - requested) ? curr : prev
+  );
+}
 
 function getEffectivePromptField(provider: string): ProviderPromptField {
   if (provider === 'sora') return 'soraPrompt';
@@ -233,6 +269,9 @@ function parseBulkVariantFilename(fileName: string): { sequenceNumber: string; v
  */
 export function TrailerClipCard({
   frame,
+  sheetAssets,
+  onAddReferenceImage,
+  onRemoveReferenceImage,
   globalProvider,
   onGenerate,
   onRegenerate,
@@ -249,6 +288,7 @@ export function TrailerClipCard({
   onSelectVariant,
   onRemoveVariant,
   onEdit,
+  onRestoreVariant,
   requestDelete,
   hookType,
   readTranslation,
@@ -267,26 +307,6 @@ export function TrailerClipCard({
   const [isPromptDirty, setIsPromptDirty] = useState(false);
   const [isPromptEditing, setIsPromptEditing] = useState(false);
   const [uploadingVariant, setUploadingVariant] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
-  // #598: regenerate is a dropdown once a video exists — full regeneration rebuilds
-  // the clip from the prompt, partial opens the video inpaint editor for a region.
-  const [isRegenMenuOpen, setIsRegenMenuOpen] = useState(false);
-  const regenMenuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!isRegenMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (!regenMenuRef.current?.contains(e.target as Node)) setIsRegenMenuOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsRegenMenuOpen(false);
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [isRegenMenuOpen]);
 
   const effectiveProvider = frame.videoApi || globalProvider;
   const selectedVariant = frame.selectedVariant ?? 'A';
@@ -305,13 +325,19 @@ export function TrailerClipCard({
 
   const selectedVideoUrl = getVariantVideoUrl(frame, selectedVariant);
   const selectedStatus = getVariantStatus(frame, selectedVariant);
+  const videoHistory = (frame[`videoHistory${selectedVariant}` as keyof WebnovelTrailerFrame] as VideoHistoryEntry[] | undefined) ?? [];
   // B/C/D fall back to A's shared reference image (see generateFrame) — they're
   // directing-attention style picks on the same image, not independent uploads.
   const canGenerate = !!((frame[`imageUrl${selectedVariant}` as keyof WebnovelTrailerFrame] as string | null) || frame.imageUrlA || frame.imageData) && !!promptValue.trim() && !isPromptTranslating;
   const isProcessing = selectedStatus === 'pending' || selectedStatus === 'generating' || selectedStatus === 'retrying';
   const isDone = selectedStatus === 'completed' && !!selectedVideoUrl;
   const isError = selectedStatus === 'failed';
-  const currentDuration = frame.clipLength ? frame.clipLength.replace(/[^0-9.]/g, '') : '5';
+  const supportedDurations = getProviderConstraints(effectiveProvider)?.durations ?? FALLBACK_CLIP_DURATIONS;
+  const durationOptions = getDurationRange(supportedDurations);
+  const parsedDuration = Math.round(parseFloat(frame.clipLength ? frame.clipLength.replace(/[^0-9.]/g, '') : '5')) || durationOptions[0];
+  // Clamp into the provider's range so the <select> always has a matching option.
+  const currentDuration = String(Math.min(Math.max(parsedDuration, durationOptions[0]), durationOptions[durationOptions.length - 1]));
+  const apiDuration = snapToSupportedDuration(Number(currentDuration), supportedDurations);
 
   const loadVariantImageFile = (variant: 'A' | 'B' | 'C' | 'D', file: File) => {
     setUploadingVariant(variant);
@@ -357,6 +383,45 @@ export function TrailerClipCard({
   }, [isPromptEditing, koReading, isPromptDirty, promptRendering.isTranslated, promptRendering.text]);
 
   const promptFieldLabel = `${t("trailer_video_prompt")} (${selectedVariant})`;
+  // Characters and items of this clip, read from the ID tokens in its prompts: shown as tags above the prompt
+  // and offered in the prompt editor's character field.
+  const clipText = clipTokenText(frame, promptValue);
+  const clipTags = (kind: "C" | "I") => {
+    const byName = new Map<string, string | null>();
+    for (const token of clipTokens(clipText, kind)) {
+      const name = humanizeIdTokens(token);
+      if (!name) continue;
+      const sheet = sheetAssets ? matchSheetsForPrompt(token, sheetAssets)[0] : undefined;
+      if (!byName.has(name) || (!byName.get(name) && sheet)) byName.set(name, sheet?.imageUrl ?? null);
+    }
+    return Array.from(byName, ([name, imageUrl]) => ({ name, imageUrl }));
+  };
+  const clipCharacterTags = clipTags("C");
+  const clipItemTags = clipTags("I");
+  // Sheets of the project that this clip does not use yet, offered by the "+ 캐릭터" button.
+  const usedSheets = new Set((sheetAssets ?? []).flatMap((a) => (matchSheetsForPrompt(clipText, [a]).length ? [a.id] : [])));
+  const sheetLabel = (asset: SheetAsset) => humanizeIdTokens(asset.name.split(/[:：]/)[0].trim()) || asset.name;
+  const taggedNames = new Set([...clipCharacterTags, ...clipItemTags].map((tag) => tag.name));
+  const addableSheets = (sheetAssets ?? []).filter(
+    (a, i, all) => !usedSheets.has(a.id) && !taggedNames.has(sheetLabel(a)) && all.findIndex((b) => sheetLabel(b) === sheetLabel(a)) === i,
+  );
+  const detectedClipCharacters = clipCharacterTags.map((tag) => tag.name);
+  const detectedClipItems = clipItemTags.map((tag) => tag.name);
+
+  // Adding a character / item from the tag row writes its ID token into the video prompt, which is what both the
+  // tags and the reference sheets sent to the model are read from.
+  const addSheetToPrompt = (asset: SheetAsset) => {
+    const token = asset.name.split(/[:：]/)[0].trim();
+    if (!token) return;
+    // The token goes into the stored (English) prompt directly: running it through the Korean-to-English commit
+    // would transliterate the name inside the token and break the match with the character's sheet.
+    const parsed = parseVideoPrompt(promptValue);
+    const characters = [parsed.fields.characters, token].filter((part) => part && part.trim()).join(", ");
+    const next = composeVideoPrompt({ ...parsed.fields, characters }, { lead: parsed.lead, lang: parsed.lang });
+    onUpdatePrompt(frame.id, promptField, next);
+    setPromptDraft(null);
+    setIsPromptDirty(false);
+  };
 
   // Editing starts from whatever is on screen: if the clip has no manual prompt yet the
   // DirectionAnalysis text is copied into videoPrompt(A-D) so the box opens populated and
@@ -408,12 +473,8 @@ export function TrailerClipCard({
     return { status, videoUrl, isGenerating, isDone, isFailed, hasContent };
   };
 
-  const directingVariantDefs = VARIANT_DEFS.filter((v) => v.key !== 'A');
-  const addedDirectingVariants = directingVariantDefs.filter((v) => getVariantMeta(v).hasContent);
-  const addableDirectingVariants = directingVariantDefs.filter((v) => !getVariantMeta(v).hasContent);
-
   return (
-    <div className="bg-gray-900 rounded-lg border border-gray-700 overflow-hidden flex flex-col shadow-md hover:shadow-xl transition-all duration-300">
+    <Card id={`trailer-clip-${frame.id}`} className="bg-gray-900 rounded-lg border-gray-700 overflow-hidden flex flex-col p-0 gap-0 shadow-md hover:shadow-xl transition-all duration-300">
       {/* Header — scene number + hook type on the left, API / duration / delete on the right (#598) */}
       <div className="bg-gray-950 px-4 py-2 border-b border-gray-800 flex justify-between items-center gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -441,21 +502,31 @@ export function TrailerClipCard({
               value={currentDuration}
               onChange={(e) => onUpdateDuration(frame.id, e.target.value)}
             >
-              <option value="5">5s</option>
-              <option value="8">8s</option>
-              <option value="10">10s</option>
+              {/* Any whole second within the provider's min..max. Providers whose API
+                  only takes discrete lengths (Sora 4/8/12, Veo3 4/6/8, ...) get the
+                  nearest supported value at request time — see the hint below. */}
+              {durationOptions.map((d) => (
+                <option key={d} value={String(d)}>{d}s</option>
+              ))}
             </select>
+            {apiDuration !== Number(currentDuration) && (
+              <span className="text-[10px] text-amber-400 whitespace-nowrap">
+                {interpolate(t("trailer_duration_snap_hint"), { actual: apiDuration })}
+              </span>
+            )}
           </div>
-          <button
+          <Button
+            size="icon"
+            variant="ghost"
             onClick={() => requestDelete(
               () => onDelete(frame.id),
               { title: `${t("trailer_confirm_delete_clip_prefix")}${frame.frameNumber}${t("trailer_confirm_delete_clip_suffix")}` }
             )}
-            className="p-1 text-red-500/80 hover:text-red-400 transition-colors"
+            className="h-auto w-auto p-1 text-red-500/80 hover:text-red-400 hover:bg-transparent transition-colors"
             title={t("trailer_delete_clip")}
           >
             <Trash2 className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -489,7 +560,7 @@ export function TrailerClipCard({
           ) : isError ? (
             <div className="text-center px-2">
               <p className="text-red-400 text-xs">{(frame as unknown as Record<string, string>)[`error${selectedVariant}`] || t("trailer_failed")}</p>
-              <button onClick={() => onRegenerate(frame.id, selectedVariant)} className="mt-1 text-xs underline text-gray-400 hover:text-white">{t("trailer_retry")}</button>
+              <Button variant="ghost" onClick={() => onRegenerate(frame.id, selectedVariant)} className="h-auto p-0 mt-1 text-xs underline text-gray-400 hover:text-white hover:bg-transparent">{t("trailer_retry")}</Button>
             </div>
           ) : (
             <div className="text-center opacity-30">
@@ -615,6 +686,96 @@ export function TrailerClipCard({
           })()}
         </div>
 
+        {/* Characters and items this clip's video uses, as tags (their sheets go to the model as references),
+            plus reference images the director added, and buttons to add either. */}
+        <div className="flex flex-wrap items-center gap-2">
+          {clipCharacterTags.map(({ name, imageUrl }) => (
+            <span
+              key={`c-${name}`}
+              className="flex items-center gap-1.5 rounded-full border border-[rgba(143,171,212,0.3)] bg-[rgba(143,171,212,0.1)] py-1 pl-1.5 pr-2.5 text-[11px] text-white/80"
+            >
+              {imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={imageUrl} alt={name} className="h-7 w-10 rounded object-cover" />
+              ) : (
+                <UserIcon className="h-3.5 w-3.5 text-[#8DB9E3]" />
+              )}
+              <span className="max-w-[140px] truncate">{name}</span>
+            </span>
+          ))}
+          {clipItemTags.map(({ name, imageUrl }) => (
+            <span
+              key={`i-${name}`}
+              className="flex items-center gap-1.5 rounded-full border border-amber-300/30 bg-amber-300/10 py-1 pl-1.5 pr-2.5 text-[11px] text-white/80"
+            >
+              {imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={imageUrl} alt={name} className="h-7 w-10 rounded object-cover" />
+              ) : (
+                <Package className="h-3.5 w-3.5 text-amber-200" />
+              )}
+              <span className="max-w-[140px] truncate">{name}</span>
+            </span>
+          ))}
+          {(frame.extraReferenceUrls ?? []).map((url) => (
+            <span key={url} className="group relative h-9 w-12 overflow-hidden rounded border border-white/15">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={url} alt={t("trailer_reference_image")} className="h-full w-full object-cover" />
+              <button
+                type="button"
+                onClick={() => onRemoveReferenceImage?.(frame.id, url)}
+                title={t("trailer_remove_image")}
+                className="absolute right-0 top-0 hidden rounded-bl bg-black/70 p-0.5 text-white hover:bg-red-600 group-hover:block"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+
+          {addableSheets.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="flex items-center gap-1 rounded-full border border-dashed border-white/25 px-2.5 py-1 text-[11px] text-white/60 transition-colors hover:border-[#619CD1] hover:text-white"
+                >
+                  <Plus className="h-3 w-3" />
+                  {t("trailer_add_character")}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="max-h-72 overflow-y-auto">
+                {addableSheets.map((asset) => (
+                  <DropdownMenuItem key={asset.id} onClick={() => addSheetToPrompt(asset)}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={asset.imageUrl} alt="" className="h-7 w-10 shrink-0 rounded object-cover" />
+                    <span className="truncate">{sheetLabel(asset)}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+
+          {onAddReferenceImage && (frame.extraReferenceUrls ?? []).length < 4 && (
+            <label className="flex cursor-pointer items-center gap-1 rounded-full border border-dashed border-white/25 px-2.5 py-1 text-[11px] text-white/60 transition-colors hover:border-[#619CD1] hover:text-white">
+              <ImagePlus className="h-3 w-3" />
+              {t("trailer_add_reference_image")}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = (evt) => onAddReferenceImage(frame.id, evt.target?.result as string);
+                  reader.readAsDataURL(file);
+                }}
+              />
+            </label>
+          )}
+        </div>
+
         {/* Section 2: Prompt — always visible and directly editable (Higgsfield-style side panel) */}
         <div className="flex flex-col flex-1 min-h-0">
           <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
@@ -628,92 +789,37 @@ export function TrailerClipCard({
               ) : promptRendering.isTranslated ? (
                 <PromptReadingBadge englishText={promptValue} />
               ) : null}
-              {/* Added directing-style variants (B/C/D) — click to view, × to remove */}
-              {addedDirectingVariants.map((v) => {
-                const meta = getVariantMeta(v);
-                const isSelected = (frame.selectedVariant ?? 'A') === v.key;
-                const label = frame[v.attentionKey] || v.label;
-                return (
-                  <span
-                    key={v.key}
-                    className={`inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-[10px] font-bold border ${
-                      isSelected ? 'border-blue-500 bg-blue-500/10 text-blue-300' : 'border-gray-700 bg-gray-800 text-gray-400'
-                    }`}
-                  >
-                    <button type="button" onClick={() => onSelectVariant(frame.id, v.key)} className="flex items-center gap-1">
-                      {meta.isGenerating ? (
-                        <span className="w-2 h-2 rounded-full border border-[#619CD1] border-t-transparent animate-spin shrink-0" />
-                      ) : meta.isDone ? (
-                        <span className="w-2 h-2 rounded-full bg-green-500 shrink-0" />
-                      ) : meta.isFailed ? (
-                        <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
-                      ) : null}
-                      {label}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        requestDelete(
-                          () => onRemoveVariant(frame.id, v.key),
-                          { title: `${t("trailer_confirm_delete_image_prefix")}${label}${t("trailer_confirm_delete_image_suffix")}` }
-                        );
-                      }}
-                      className="hover:text-red-400 transition-colors"
-                      title={t("trailer_remove_image")}
-                    >
-                      <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                      </svg>
-                    </button>
-                  </span>
-                );
-              })}
-
-              {/* Add another directing-style variant */}
-              {addableDirectingVariants.length > 0 && (
-                <select
-                  value=""
-                  onChange={(e) => {
-                    const key = e.target.value as 'B' | 'C' | 'D' | '';
-                    if (!key) return;
-                    onSelectVariant(frame.id, key);
-                    onGenerate(frame.id, key);
-                  }}
-                  className="text-[10px] font-bold bg-gray-800 border border-gray-700 rounded-full px-2 py-0.5 text-gray-400 hover:border-gray-500 focus:outline-none focus:ring-1 focus:ring-[#619CD1] transition-colors"
-                >
-                  <option value="">+ {t("trailer_add_directing_style")}</option>
-                  {addableDirectingVariants.map((v) => (
-                    <option key={v.key} value={v.key}>{v.label}</option>
-                  ))}
-                </select>
-              )}
+              {/* B/C/D directing-style variant chips + "add another variant" dropdown
+                  removed (#6 backlog) — "다른 영상 태그"/"작게 뜨는 다른 버전 영상".
+                  Only the primary (A) generation above remains. */}
 
               {(frame.dialogue || frame.sfx || frame.story) && (
-                <button
+                <Button
+                  variant="ghost"
                   onClick={() => setShowContext((v) => !v)}
-                  className="text-[10px] text-gray-500 hover:text-gray-300 transition-colors flex-shrink-0"
+                  className="h-auto p-0 text-[10px] text-gray-500 hover:text-gray-300 hover:bg-transparent transition-colors flex-shrink-0"
                 >
                   {showContext ? t("trailer_hide_context") : t("trailer_context")}
-                </button>
+                </Button>
               )}
             </div>
           </div>
 
           <div ref={setPromptPanelNode} className="flex flex-col flex-1 min-h-0 p-3 bg-gray-950/60 border border-gray-800 rounded-lg">
-            <textarea
-              className="w-full flex-1 min-h-[120px] bg-gray-950 border border-gray-700 rounded p-2 text-xs text-gray-300 focus:outline-none focus:ring-1 focus:ring-[#619CD1] resize-vertical"
+            <VideoPromptEditor
               value={promptDraft ?? promptRendering.text}
               onFocus={beginPromptEdit}
               onBlur={endPromptEdit}
               disabled={promptRendering.isLoading}
-              onChange={(e) => {
-                setPromptDraft(e.target.value);
+              detectedCharacters={detectedClipCharacters}
+              dialogueHint={frame.dialogue ? formatDialogue(frame.dialogue) : undefined}
+              onChange={(next) => {
+                setPromptDraft(next);
                 setIsPromptDirty(true);
                 // Korean mode keeps the keystrokes local: the canonical
                 // field must not hold Korean, or a Generate before the
                 // commit would send it straight to the provider.
-                if (!koReading) onUpdatePrompt(frame.id, promptField, e.target.value);
+                if (!koReading) onUpdatePrompt(frame.id, promptField, next);
               }}
               placeholder={`${promptFieldLabel}...`}
             />
@@ -733,77 +839,117 @@ export function TrailerClipCard({
 
             {/* Generate / Stop / Regenerate — lives with the prompt it acts on */}
             <div className="mt-2">
+            <div className="flex items-start gap-1.5">
+            <div className="flex-1 min-w-0">
               {isProcessing ? (
-                <button
+                <Button
                   onClick={() => onCancel(frame.id, selectedVariant)}
-                  className="w-full text-sm font-bold py-2 px-4 rounded-lg bg-red-700 hover:bg-red-600 text-white transition-colors"
+                  className="h-auto w-full text-sm font-bold py-2 px-4 rounded-lg bg-red-700 hover:bg-red-600 text-white transition-colors"
                 >
                   {t("sora_stop")}
-                </button>
+                </Button>
               ) : isDone ? (
-                <div className="relative" ref={regenMenuRef}>
-                  <button
-                    onClick={() => setIsRegenMenuOpen((open) => !open)}
-                    disabled={!canGenerate}
-                    aria-haspopup="menu"
-                    aria-expanded={isRegenMenuOpen}
-                    className={`w-full flex items-center justify-center gap-1 text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
-                      canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
-                    }`}
-                  >
-                    {t("imagegen_regenerate")} {selectedVariant}
-                    <ChevronDown className="w-3 h-3" />
-                  </button>
-
-                  {isRegenMenuOpen && (
-                    <div
-                      role="menu"
-                      className="absolute left-0 bottom-full mb-1 z-20 w-56 bg-gray-800 border border-gray-600 rounded-lg shadow-xl overflow-hidden"
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      disabled={!canGenerate}
+                      className={`h-auto w-full flex items-center justify-center gap-1 text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
+                        canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
+                      }`}
                     >
-                      <button
-                        role="menuitem"
-                        onClick={() => { setIsRegenMenuOpen(false); onRegenerate(frame.id, selectedVariant); }}
-                        className="w-full px-3 py-2 text-left text-[11px] font-bold text-gray-200 hover:bg-gray-700 transition-colors"
-                      >
-                        {t("imagegen_regenerate_full")}
-                        <span className="block text-[9px] font-normal text-gray-500">
-                          {t("trailer_regenerate_full_hint")}
-                        </span>
-                      </button>
-                      <button
-                        role="menuitem"
-                        onClick={() => { setIsRegenMenuOpen(false); onEdit(frame.id, selectedVariant, selectedVideoUrl!); }}
-                        className="w-full px-3 py-2 text-left text-[11px] font-bold text-blue-300 hover:bg-gray-700 transition-colors border-t border-gray-700"
-                      >
-                        {t("imagegen_regenerate_partial")}
-                        <span className="block text-[9px] font-normal text-gray-500">
-                          {t("imagegen_regenerate_partial_hint")}
-                        </span>
-                      </button>
-                    </div>
-                  )}
-                </div>
+                      {t("imagegen_regenerate")}
+                      <ChevronDown className="w-3 h-3" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent className="w-56 bg-gray-800 border-gray-600">
+                    <DropdownMenuItem
+                      onClick={() => onRegenerate(frame.id, selectedVariant)}
+                      className="flex-col items-start gap-0 text-[11px] font-bold text-gray-200 focus:bg-gray-700 focus:text-gray-200"
+                    >
+                      {t("imagegen_regenerate_full")}
+                      <span className="block text-[9px] font-normal text-gray-500">
+                        {t("trailer_regenerate_full_hint")}
+                      </span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => onEdit(frame.id, selectedVariant, selectedVideoUrl!)}
+                      className="flex-col items-start gap-0 text-[11px] font-bold text-blue-300 border-t border-gray-700 focus:bg-gray-700 focus:text-blue-300"
+                    >
+                      {t("imagegen_regenerate_partial")}
+                      <span className="block text-[9px] font-normal text-gray-500">
+                        {t("imagegen_regenerate_partial_hint")}
+                      </span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               ) : (
-                <button
+                <Button
                   onClick={() => onGenerate(frame.id, selectedVariant)}
                   disabled={!canGenerate}
-                  className={`w-full text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
+                  className={`h-auto w-full text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
                     canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
                   }`}
                 >
-                  {`${t("sora_clip_generate")} ${selectedVariant}`}
-                </button>
+                  {t("sora_clip_generate")}
+                </Button>
               )}
-              <button
+            </div>
+            {videoHistory.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    title={t("trailer_video_history")}
+                    className="h-auto shrink-0 p-2.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300"
+                  >
+                    <History className="w-4 h-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="w-60 bg-gray-800 border-gray-600 max-h-72 overflow-y-auto">
+                  {[...videoHistory].reverse().map((entry, i) => (
+                    <div key={entry.createdAt} className="flex items-center">
+                      <DropdownMenuItem
+                        onClick={() => onRestoreVariant(frame.id, selectedVariant, entry)}
+                        className="flex-1 flex-col items-start gap-0.5 text-[11px] text-gray-200 focus:bg-gray-700 focus:text-gray-200"
+                      >
+                        <span className="font-bold">
+                          {t("trailer_video_history_version")} {videoHistory.length - i}
+                        </span>
+                        <span className="text-[9px] text-gray-500">
+                          {new Date(entry.createdAt).toLocaleString()}
+                        </span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        asChild
+                        className="shrink-0 p-2 text-gray-300 focus:bg-gray-700 focus:text-gray-200"
+                      >
+                        <a
+                          href={entry.s3FileName
+                            ? `/api/video/download?s3FileName=${encodeURIComponent(entry.s3FileName)}&downloadFileName=${encodeURIComponent(`clip_${frame.frameNumber}_${selectedVariant}_v${videoHistory.length - i}.mp4`)}`
+                            : entry.url}
+                          download
+                          title={t("trailer_video_history_download")}
+                          aria-label={t("trailer_video_history_download")}
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                        </a>
+                      </DropdownMenuItem>
+                    </div>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            </div>
+              <Button
                 onClick={() => onGenerateAllVariants(frame.id)}
                 disabled={!promptValue.trim() || isProcessing || !!isPromptTranslating}
                 title={t("trailer_generate_all_variants")}
-                className={`mt-1.5 w-full text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
+                className={`h-auto mt-1.5 w-full text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
                   promptValue.trim() && !isProcessing && !isPromptTranslating ? 'bg-gray-700 hover:bg-gray-600 text-white' : 'bg-gray-800 text-gray-600 cursor-not-allowed'
                 }`}
               >
                 {t("trailer_all")}
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -827,13 +973,32 @@ export function TrailerClipCard({
         </div>
 
       </div>
-    </div>
+    </Card>
   );
 }
 
 // ============================================================
 // Main Component
 // ============================================================
+
+// Persist Stage 7 image URLs onto the matching clip docs (only the variants that changed).
+async function persistStage7ImageUpdates(
+  projectId: string,
+  partIndex: number,
+  updates: Stage7ImageUpdate[],
+): Promise<void> {
+  if (updates.length === 0) return;
+  await Promise.all(
+    updates.map(({ rowIndex, variants }) =>
+      updateWebnovelTrailerClipStatus(projectId, `${partIndex}_${rowIndex}`, {
+        imageUrlA: variants.A ?? undefined,
+        imageUrlB: variants.B ?? undefined,
+        imageUrlC: variants.C ?? undefined,
+        imageUrlD: variants.D ?? undefined,
+      })
+    )
+  );
+}
 
 // Hangul syllables. Presence in a clip's authored `dialogue` column is what
 // marks a project as Korean-scripted; `dialogueEn` holds the translation.
@@ -847,10 +1012,26 @@ export default function WebnovelTrailer() {
     getGeneratedPartIndices,
     getStoryPartIndices,
     pipelineSettings,
+    currentStage,
+    projectType,
+    uiMode,
+    propDesignerGenerator,
+    characterSheetGenerator,
   } = useMithril();
   const { currentProject } = useProject();
+  // Which Stage 7 generator feeds this project: decides how frame labels map to
+  // clip slots (webnovel: 3 / 3A start / 3B end; regular: 3A..3D = directing variants).
+  const stage7GeneratorRef = useRef<FrameGenerator | null>(null);
+  {
+    const stage7Component = getModeStages(projectType, uiMode).find(
+      (s) => s.component === 'WebnovelTrailerImageGenerator' || s.component === 'ImageGenerator',
+    )?.component;
+    stage7GeneratorRef.current =
+      stage7Component === 'WebnovelTrailerImageGenerator' ? 'webnovel' : stage7Component === 'ImageGenerator' ? 'regular' : null;
+  }
   const { toast } = useToast();
-  const router = useRouter();
+  // Stage 7 frames stored as part 0 that may belong to the selected part (manual banner)
+  const [unattributedImageFrameIds, setUnattributedImageFrameIds] = useState<string[]>([]);
   const { save: translatePromptOnSave } = useTranslateOnSave();
   // #804: one reading layer for the whole clip grid — shared observer + batching.
   const readTranslation = usePromptReadingTranslation(currentProjectId);
@@ -893,6 +1074,16 @@ export default function WebnovelTrailer() {
     return [0];
   }, [getStoryPartIndices, storyboardPartIndices]);
   const filteredFrames = frames;
+  const clipSheetAssets = useMemo(
+    () =>
+      withCharacterStageSheets(
+        (propDesignerGenerator.result?.props ?? [])
+          .filter((p) => (p.category === 'character' || p.category === 'object') && !!p.designSheetImageRef)
+          .map((p) => ({ id: p.id, name: p.name, imageUrl: p.designSheetImageRef as string })),
+        characterSheetGenerator.result?.characters,
+      ),
+    [propDesignerGenerator.result?.props, characterSheetGenerator.result?.characters],
+  );
   const buildClipId = (frame: WebnovelTrailerFrame) => `${frame.partIndex ?? 0}_${frame.rowIndex}`;
 
   // ── CSV import state ─────────────────────────────────────
@@ -914,17 +1105,12 @@ export default function WebnovelTrailer() {
   // storyboard is adapted scene N and sceneIndex maps directly.
   const [adaptedScenesByPart, setAdaptedScenesByPart] = useState<Record<number, AdaptedScene[]>>({});
   // The panel floats over the grid instead of taking a column, and starts closed.
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   // ── Video generation state ───────────────────────────────
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
   const [selectedProvider, setSelectedProvider] = useState(getDefaultProviderId());
-  const [isGeneratingAll, setIsGeneratingAll] = useState(false);
   const [translatingFrameIds, setTranslatingFrameIds] = useState<Set<string>>(new Set());
   const [isSaving, setIsSaving] = useState(false);
-  // Save + ZIP download merged into one dropdown (#toolbar cleanup).
-  const [isSaveMenuOpen, setIsSaveMenuOpen] = useState(false);
-  const saveMenuRef = useRef<HTMLDivElement>(null);
 
   const shouldStopRef             = useRef(false);
   const isMountedRef              = useRef(true);
@@ -952,6 +1138,13 @@ export default function WebnovelTrailer() {
   const [dialogueLanguage, setDialogueLanguage] = useState<DialogueLanguage>('en');
   // Maps jobId → { frameId, variant } so handleClipUpdate can route per-variant jobs
   const variantJobMapRef          = useRef<Map<string, { frameId: string; variant: 'A' | 'B' | 'C' | 'D' }>>(new Map());
+  // regenerateFrame clears videoUrl{Variant}/s3FileName{Variant} to null in-memory
+  // (and framesRef mirrors that) before the new job even starts, so by the time
+  // handleClipUpdate's completion branch runs there is nothing left in the frame
+  // to diff the new video against for history purposes. Stash what regeneration
+  // is about to replace here, keyed by `${frameId}:${variant}`, so the completion
+  // handler can still record it.
+  const pendingRegenHistoryRef    = useRef<Map<string, VideoHistoryEntry>>(new Map());
   // Keep framesRef current on every render so handleClipUpdate can read the latest
   // frames synchronously without relying on setState updater side-effects.
   framesRef.current = frames;
@@ -1233,6 +1426,7 @@ export default function WebnovelTrailer() {
       const videoUrlKey = `videoUrl${variant}` as keyof WebnovelTrailerFrame;
       const s3FileNameKey = `s3FileName${variant}` as keyof WebnovelTrailerFrame;
       const jobIdKey = `jobId${variant}` as keyof WebnovelTrailerFrame;
+      const historyKey = `videoHistory${variant}` as keyof WebnovelTrailerFrame;
 
       const currentFrames = framesRef.current;
       const syncTarget = currentFrames.find((f) => f.id === frameId) ?? null;
@@ -1261,6 +1455,32 @@ export default function WebnovelTrailer() {
         }
       }
 
+      // A regeneration (not the first-ever generation for this variant) means
+      // the video this is about to replace had its own completed, different
+      // URL — record it so it isn't lost. The S3 file itself is never deleted
+      // (generate_video_filename always produces a unique, timestamped name);
+      // only the Firestore pointer used to move on with no way back.
+      // regenerateFrame nulls out videoUrl{Variant} in-memory before the job
+      // even starts, so `syncTarget` alone can't tell a regeneration from a
+      // first-ever generation here — pendingRegenHistoryRef (stashed by
+      // regenerateFrame) is checked first.
+      const pendingHistoryKey = `${frameId}:${variant}`;
+      const pendingEntry = pendingRegenHistoryRef.current.get(pendingHistoryKey) ?? null;
+      const previousVideoUrl = pendingEntry?.url ?? (syncTarget?.[videoUrlKey] as string | null) ?? null;
+      const isRegeneration =
+        update.status === 'completed' && update.videoUrl &&
+        previousVideoUrl && previousVideoUrl !== update.videoUrl;
+      const historyEntry: VideoHistoryEntry | null = isRegeneration
+        ? pendingEntry ?? {
+            url: previousVideoUrl!,
+            s3FileName: (syncTarget?.[s3FileNameKey] as string | null) ?? null,
+            createdAt: Date.now(),
+          }
+        : null;
+      if (update.status === 'completed') {
+        pendingRegenHistoryRef.current.delete(pendingHistoryKey);
+      }
+
       setFrames((prev) => {
         const targetIndex = prev.findIndex((f) => f.id === frameId);
         if (targetIndex === -1) return prev;
@@ -1276,6 +1496,9 @@ export default function WebnovelTrailer() {
                 : 'generating',
           [videoUrlKey]: update.videoUrl ?? (target[videoUrlKey] as string | null),
           [s3FileNameKey]: update.s3FileName ?? (target[s3FileNameKey] as string | null),
+          ...(historyEntry
+            ? { [historyKey]: [...((target[historyKey] as VideoHistoryEntry[] | undefined) ?? []), historyEntry] }
+            : {}),
         } as WebnovelTrailerFrame;
         return next;
       });
@@ -1286,6 +1509,9 @@ export default function WebnovelTrailer() {
           [`s3FileName${variant}`]: update.s3FileName ?? undefined,
           [`jobId${variant}`]: update.jobId,
           [`status${variant}`]: 'completed',
+          ...(historyEntry
+            ? { [`videoHistory${variant}`]: [...((syncTarget[historyKey] as VideoHistoryEntry[] | undefined) ?? []), historyEntry] }
+            : {}),
         } as Parameters<typeof updateWebnovelTrailerClipStatus>[2]).catch(console.error);
 
         // Auto-embed dialogue audio into the freshly generated clip video (#801).
@@ -1587,6 +1813,11 @@ export default function WebnovelTrailer() {
           s3FileNameB: clip.s3FileNameB ?? null,
           s3FileNameC: clip.s3FileNameC ?? null,
           s3FileNameD: clip.s3FileNameD ?? null,
+          extraReferenceUrls: clip.extraReferenceUrls ?? undefined,
+          videoHistoryA: clip.videoHistoryA ?? undefined,
+          videoHistoryB: clip.videoHistoryB ?? undefined,
+          videoHistoryC: clip.videoHistoryC ?? undefined,
+          videoHistoryD: clip.videoHistoryD ?? undefined,
           dialogueAudioHashA: clip.dialogueAudioHashA ?? null,
           dialogueAudioHashB: clip.dialogueAudioHashB ?? null,
           dialogueAudioHashC: clip.dialogueAudioHashC ?? null,
@@ -1794,52 +2025,17 @@ export default function WebnovelTrailer() {
 
         // Auto-pull matching images from Stage 7 (ImageGenerator) — no manual click needed
         try {
-          const imageGenFrames = await getImageGenFrames(currentProjectId);
-          const withImage = imageGenFrames.filter((f) => f.imageRef && (f.partIndex ?? 0) === selectedPartIndex);
-
-          if (withImage.length > 0) {
-            const variantMap = new Map<string, { A?: string; B?: string; C?: string; D?: string }>();
-            for (const igFrame of withImage) {
-              const key = `${igFrame.sceneIndex}_${igFrame.clipIndex}`;
-              const variant = igFrame.frameLabel?.slice(-1).toUpperCase() as 'A' | 'B' | 'C' | 'D' | undefined;
-              if (!variant || !['A', 'B', 'C', 'D'].includes(variant)) continue;
-              const url = igFrame.editedImageRef || igFrame.imageRef;
-              if (!url) continue;
-              const existing = variantMap.get(key) ?? {};
-              existing[variant] = url;
-              variantMap.set(key, existing);
-            }
-
-            const stage7Updates: Array<{ rowIndex: number; variants: { A?: string; B?: string; C?: string; D?: string } }> = [];
-            restoredFrames = restoredFrames.map((f) => {
-              const variants = variantMap.get(`${f.sceneIndex}_${f.clipIndex}`);
-              if (!variants || !(variants.A || variants.B || variants.C || variants.D)) return f;
-              stage7Updates.push({ rowIndex: f.rowIndex, variants });
-              const { A, B, C, D } = variants;
-              const selectedUrl = { A, B, C, D }[f.selectedVariant ?? 'A'] ?? A ?? f.imageUrl;
-              return {
-                ...f,
-                imageUrlA: A ?? f.imageUrlA,
-                imageUrlB: B ?? f.imageUrlB,
-                imageUrlC: C ?? f.imageUrlC,
-                imageUrlD: D ?? f.imageUrlD,
-                imageUrl: selectedUrl,
-              };
-            });
-
-            if (stage7Updates.length > 0) {
-              await Promise.all(
-                stage7Updates.map(({ rowIndex, variants }) =>
-                  updateWebnovelTrailerClipStatus(currentProjectId, `${selectedPartIndex}_${rowIndex}`, {
-                    imageUrlA: variants.A ?? undefined,
-                    imageUrlB: variants.B ?? undefined,
-                    imageUrlC: variants.C ?? undefined,
-                    imageUrlD: variants.D ?? undefined,
-                  })
-                )
-              );
-            }
+          // Old saves wrote partIndex 0 for every part: re-attribute unambiguous ones first.
+          try {
+            const repair = await repairImageGenFramePartIndex(currentProjectId, selectedPartIndex);
+            if (!cancelled) setUnattributedImageFrameIds(repair.unattributed);
+          } catch (repairErr) {
+            console.warn('WebnovelTrailer: Stage 7 part repair skipped', repairErr);
           }
+          const imageGenFrames = await getImageGenFrames(currentProjectId);
+          const merged = mergeStage7Images(restoredFrames, imageGenFrames, selectedPartIndex, { generator: stage7GeneratorRef.current });
+          restoredFrames = merged.frames;
+          await persistStage7ImageUpdates(currentProjectId, selectedPartIndex, merged.updates);
         } catch (err) {
           console.error('WebnovelTrailer: failed to auto-load Stage 7 images', err);
         }
@@ -1859,6 +2055,53 @@ export default function WebnovelTrailer() {
 
     return () => { cancelled = true; };
   }, [currentProjectId, isContextLoading, hasLoaded, selectedPartIndex, currentProject]);
+
+  // Re-sync Stage 7 images after the initial load: when this stage becomes active again
+  // or the tab/window regains focus, re-read Stage 7 frames and refresh only the
+  // start-image slots (imageUrlA~D) of clips whose image actually changed.
+  useEffect(() => {
+    if (!currentProjectId || isContextLoading || !hasLoaded || isLoadingData) return;
+    let cancelled = false;
+    const syncStage7Images = async () => {
+      try {
+        const imageGenFrames = await getImageGenFrames(currentProjectId);
+        if (cancelled) return;
+        const { updates } = mergeStage7Images(framesRef.current, imageGenFrames, selectedPartIndex, { generator: stage7GeneratorRef.current });
+        if (updates.length === 0) return;
+        setFrames((prev) => mergeStage7Images(prev, imageGenFrames, selectedPartIndex, { generator: stage7GeneratorRef.current }).frames);
+        await persistStage7ImageUpdates(currentProjectId, selectedPartIndex, updates);
+      } catch (err) {
+        console.error('WebnovelTrailer: failed to re-sync Stage 7 images', err);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void syncStage7Images();
+    };
+    const onFocus = () => { void syncStage7Images(); };
+    void syncStage7Images();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [currentProjectId, isContextLoading, hasLoaded, isLoadingData, selectedPartIndex, currentStage]);
+
+  const handleAssignUnattributedImages = useCallback(async () => {
+    if (!currentProjectId || unattributedImageFrameIds.length === 0) return;
+    try {
+      await assignImageGenFramesToPart(currentProjectId, unattributedImageFrameIds, selectedPartIndex);
+      setUnattributedImageFrameIds([]);
+      const imageGenFrames = await getImageGenFrames(currentProjectId);
+      const { frames: merged, updates } = mergeStage7Images(framesRef.current, imageGenFrames, selectedPartIndex, { generator: stage7GeneratorRef.current });
+      setFrames(merged);
+      await persistStage7ImageUpdates(currentProjectId, selectedPartIndex, updates);
+    } catch (err) {
+      console.error('WebnovelTrailer: failed to assign Stage 7 images to part', err);
+      toast({ title: t("trailer_stage7_assign_failed"), variant: 'destructive' });
+    }
+  }, [currentProjectId, unattributedImageFrameIds, selectedPartIndex, toast, t]);
 
   // ── CSV Import handlers ──────────────────────────────────
 
@@ -2557,6 +2800,48 @@ export default function WebnovelTrailer() {
     }
   }, [frames, currentProjectId, toast, t]);
 
+  // Reference images the director adds to a clip. They are stored under a frame index of their own so they never
+  // overwrite a variant image, and persisted on the clip so they survive a reload.
+  const MAX_EXTRA_REFERENCES = 4;
+  const addReferenceImage = useCallback(async (id: string, data: string) => {
+    const frame = frames.find((f) => f.id === id);
+    if (!frame || !currentProjectId) return;
+    const current = frame.extraReferenceUrls ?? [];
+    if (current.length >= MAX_EXTRA_REFERENCES) return;
+    try {
+      const base64 = await compressBase64Image(data.split(',')[1], 1500, 0.8);
+      const response = await fetch('/api/mithril/s3/image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId: currentProjectId,
+          imageType: 'csv-frame',
+          csvFrameIndex: 1_000_000 + frame.rowIndex * 10 + current.length,
+          base64,
+          mimeType: 'image/jpeg',
+        }),
+      });
+      const result: { success: boolean; url?: string } = await response.json();
+      if (!result.success || !result.url) throw new Error('upload failed');
+      const next = [...current, `${result.url}?t=${Date.now()}`];
+      setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, extraReferenceUrls: next } : f)));
+      await updateWebnovelTrailerClipStatus(currentProjectId, buildClipId(frame), { extraReferenceUrls: next });
+    } catch (err) {
+      console.error('WebnovelTrailer: failed to upload reference image', err);
+      toast({ title: t("trailer_toast_upload_failed"), variant: 'destructive' });
+    }
+  }, [frames, currentProjectId, toast, t]);
+
+  const removeReferenceImage = useCallback(async (id: string, url: string) => {
+    const frame = frames.find((f) => f.id === id);
+    if (!frame) return;
+    const next = (frame.extraReferenceUrls ?? []).filter((u) => u !== url);
+    setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, extraReferenceUrls: next } : f)));
+    if (currentProjectId) {
+      await updateWebnovelTrailerClipStatus(currentProjectId, buildClipId(frame), { extraReferenceUrls: next }).catch(console.error);
+    }
+  }, [frames, currentProjectId]);
+
   const updateDuration = useCallback((id: string, duration: string) => {
     setFrames((prev) => {
       const updated = prev.map((f) => (f.id === id ? { ...f, clipLength: duration } : f));
@@ -2606,11 +2891,9 @@ export default function WebnovelTrailer() {
       try {
         const effectiveProvider = frame.videoApi || selectedProvider;
         const constraints = getProviderConstraints(effectiveProvider);
-        const validDurations = constraints?.durations || [5, 8, 10];
+        const validDurations = constraints?.durations || FALLBACK_CLIP_DURATIONS;
         const parsed = parseInt(frame.clipLength || '5', 10);
-        const duration = validDurations.reduce((prev, curr) =>
-          Math.abs(curr - parsed) < Math.abs(prev - parsed) ? curr : prev
-        );
+        const duration = snapToSupportedDuration(parsed, validDurations);
 
         // Use the specific variant's image URL, falling back to A's shared
         // reference image — B/C/D are directing-attention style picks (Action/
@@ -2657,9 +2940,10 @@ export default function WebnovelTrailer() {
         const movementTokens = selectedStyleId
           ? resolveStyle(selectedStyleId, { projectFormat: aspectRatio === '9:16' ? 'portrait' : 'landscape' }).movementTokens
           : [];
+        // The style chosen when the project was created applies to video too, unless another one is picked here.
         const styledBasePrompt = selectedVisualStyleId
           ? `${resolveStylePrompt(selectedVisualStyleId)}. ${basePrompt}`
-          : basePrompt;
+          : withProjectStyleLine(basePrompt, getProjectStylePrompt(currentProject));
         const prompt = movementTokens.length > 0
           ? `${movementTokens.join("; ")}. ${styledBasePrompt}`
           : styledBasePrompt;
@@ -2695,6 +2979,20 @@ export default function WebnovelTrailer() {
           revoiceCoords.clipIndex
         );
 
+        // Seedance takes several reference images: besides the clip's image, send the character and item
+        // sheets this clip's prompts name, so the video keeps the designed look (other models take one image).
+        const sheetAssets = withCharacterStageSheets(
+          (propDesignerGenerator.result?.props ?? [])
+            .filter((p) => (p.category === 'character' || p.category === 'object') && !!p.designSheetImageRef)
+            .map((p) => ({ id: p.id, name: p.name, imageUrl: p.designSheetImageRef as string })),
+          characterSheetGenerator.result?.characters,
+        );
+        const sheetUrls = matchSheetsForPrompt(clipTokenText(frame, prompt), sheetAssets).map((a) => a.imageUrl);
+        const referenceImageUrls =
+          effectiveProvider === 'seedance'
+            ? [...new Set([resolvedStartImageUrl, ...sheetUrls, ...(frame.extraReferenceUrls ?? [])])].slice(0, 9)
+            : undefined;
+
         const response = await submitJob({
           projectId:   currentProjectId,
           sceneIndex:  0,
@@ -2702,6 +3000,7 @@ export default function WebnovelTrailer() {
           providerId:  effectiveProvider as 'sora' | 'veo3' | 'seedance' | 'grok_i2v' | 'grok_imagine_i2v' | 'wan_i2v' | 'wan22_i2v',
           prompt,
           imageUrl:    resolvedStartImageUrl,
+          ...(referenceImageUrls && referenceImageUrls.length > 1 ? { referenceImageUrls } : {}),
           duration,
           aspectRatio,
           apiKey:      videoApiKey || undefined,
@@ -2799,7 +3098,7 @@ export default function WebnovelTrailer() {
         }
       }
     },
-    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId, selectedVisualStyleId, audioEmbedCoords, resolveDialogueAndVoice, resolveOriginUids, submitEmbedJob]
+    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId, selectedVisualStyleId, currentProject, audioEmbedCoords, resolveDialogueAndVoice, resolveOriginUids, submitEmbedJob]
   );
 
   const regenerateFrame = useCallback(
@@ -2808,6 +3107,19 @@ export default function WebnovelTrailer() {
       const videoUrlKey = `videoUrl${variant}` as keyof WebnovelTrailerFrame;
       const jobIdKey = `jobId${variant}` as keyof WebnovelTrailerFrame;
       const s3FileNameKey = `s3FileName${variant}` as keyof WebnovelTrailerFrame;
+
+      // Stash the video this regeneration is about to clear so the completion
+      // handler can still record it in history once the new one lands.
+      const existing = framesRef.current.find((f) => f.id === frameId);
+      const existingUrl = (existing?.[videoUrlKey] as string | null) ?? null;
+      if (existingUrl) {
+        pendingRegenHistoryRef.current.set(`${frameId}:${variant}`, {
+          url: existingUrl,
+          s3FileName: (existing?.[s3FileNameKey] as string | null) ?? null,
+          createdAt: Date.now(),
+        });
+      }
+
       setFrames((prev) =>
         prev.map((f) =>
           f.id === frameId
@@ -2820,23 +3132,48 @@ export default function WebnovelTrailer() {
     [generateFrame]
   );
 
-  const handleGenerateAll = useCallback(async () => {
-    shouldStopRef.current = false;
-    setIsGeneratingAll(true);
+  // Swaps the current video for a chosen history entry — the current video is
+  // pushed into history in the entry's place, so this is a true swap, never a
+  // delete. Mirrors the completion handler's Firestore write shape.
+  const restoreVideoVersion = useCallback(
+    (frameId: string, variant: 'A' | 'B' | 'C' | 'D', entry: VideoHistoryEntry) => {
+      if (!currentProjectId) return;
+      const frame = framesRef.current.find((f) => f.id === frameId);
+      if (!frame) return;
 
-    for (const frame of filteredFrames) {
-      if (shouldStopRef.current || !isMountedRef.current) break;
-      const selectedVariant = frame.selectedVariant ?? 'A';
-      const vStatus = getVariantStatus(frame, selectedVariant);
-      if (vStatus === 'completed') continue;
-      if (!frame[`imageUrl${selectedVariant}` as keyof WebnovelTrailerFrame] && !frame.imageData) continue;
+      const videoUrlKey = `videoUrl${variant}` as keyof WebnovelTrailerFrame;
+      const s3FileNameKey = `s3FileName${variant}` as keyof WebnovelTrailerFrame;
+      const historyKey = `videoHistory${variant}` as keyof WebnovelTrailerFrame;
 
-      await generateFrame(frame.id, selectedVariant);
-      await new Promise((res) => setTimeout(res, 200));
-    }
+      const currentUrl = (frame[videoUrlKey] as string | null) ?? null;
+      const currentS3FileName = (frame[s3FileNameKey] as string | null) ?? null;
+      const existingHistory = (frame[historyKey] as VideoHistoryEntry[] | undefined) ?? [];
+      const historyWithoutEntry = existingHistory.filter((h) => h.createdAt !== entry.createdAt);
+      const newHistory = currentUrl
+        ? [...historyWithoutEntry, { url: currentUrl, s3FileName: currentS3FileName, createdAt: Date.now() }]
+        : historyWithoutEntry;
 
-    if (isMountedRef.current) setIsGeneratingAll(false);
-  }, [filteredFrames, generateFrame]);
+      setFrames((prev) =>
+        prev.map((f) =>
+          f.id === frameId
+            ? ({
+                ...f,
+                [videoUrlKey]: entry.url,
+                [s3FileNameKey]: entry.s3FileName,
+                [historyKey]: newHistory,
+              } as WebnovelTrailerFrame)
+            : f
+        )
+      );
+
+      updateWebnovelTrailerClipStatus(currentProjectId, buildClipId(frame), {
+        [`videoRef${variant}`]: entry.url,
+        [`s3FileName${variant}`]: entry.s3FileName ?? undefined,
+        [`videoHistory${variant}`]: newHistory,
+      } as Parameters<typeof updateWebnovelTrailerClipStatus>[2]).catch(console.error);
+    },
+    [currentProjectId]
+  );
 
   const handleCancelClip = useCallback(async (id: string, variant: 'A' | 'B' | 'C' | 'D') => {
     const frame = frames.find((f) => f.id === id);
@@ -2985,24 +3322,6 @@ export default function WebnovelTrailer() {
     }
   }, [currentProjectId, frames.length, toast, t, selectedPartIndex]);
 
-  const handleStop = useCallback(() => {
-    shouldStopRef.current = true;
-    setIsGeneratingAll(false);
-
-    activeJobsRef.current.forEach((jobId) => {
-      cancelJob({ jobId }).catch(console.error);
-    });
-    activeJobsRef.current.clear();
-
-    setFrames((prev) =>
-      prev.map((f) =>
-        f.status === 'pending' || f.status === 'generating'
-          ? { ...f, status: 'idle', jobId: null }
-          : f
-      )
-    );
-  }, [cancelJob]);
-
   const handleSave = useCallback(async () => {
     if (!currentProjectId) return;
     setIsSaving(true);
@@ -3048,124 +3367,6 @@ export default function WebnovelTrailer() {
       { title: `${t("trailer_confirm_clear_part_prefix")}${selectedPartIndex + 1}${t("trailer_confirm_clear_part_suffix")}` }
     );
   }, [currentProjectId, requestDelete, clearPart, t, selectedPartIndex]);
-
-  // ── Final video preview (UI-only) ─────────────────────────
-  // Plays every completed clip across every part back-to-back in one <video>
-  // element, advancing on `onEnded`, so it looks and feels like a single merged
-  // trailer. There is no server-side stitching behind this — it's a client-side
-  // sequencing trick for previewing what a merged export would look like.
-  interface FinalPreviewClip { url: string; partIndex: number; sceneIndex: number; clipIndex: number }
-  const [isFinalPreviewOpen, setIsFinalPreviewOpen] = useState(false);
-  const [isLoadingFinalPreview, setIsLoadingFinalPreview] = useState(false);
-  const [finalPreviewClips, setFinalPreviewClips] = useState<FinalPreviewClip[]>([]);
-  const [finalPreviewIndex, setFinalPreviewIndex] = useState(0);
-  // True when the modal holds one real merged file (handleMergeFinalVideo) rather
-  // than several clips being sequenced client-side (handleOpenFinalPreview).
-  const [isFinalPreviewRealMerge, setIsFinalPreviewRealMerge] = useState(false);
-
-  const handleOpenFinalPreview = useCallback(async () => {
-    if (!currentProjectId) return;
-    setIsFinalPreviewOpen(true);
-    setIsLoadingFinalPreview(true);
-    setFinalPreviewClips([]);
-    setFinalPreviewIndex(0);
-    setIsFinalPreviewRealMerge(false);
-
-    try {
-      const partIndices = [...availablePartIndices].sort((a, b) => a - b);
-      const clipsByPart = await Promise.all(
-        partIndices.map((partIndex) => getWebnovelTrailerClipsByPart(currentProjectId, partIndex))
-      );
-
-      const ordered: FinalPreviewClip[] = [];
-      clipsByPart.forEach((clips, i) => {
-        const partIndex = partIndices[i];
-        [...clips]
-          .sort((a, b) => a.sceneIndex - b.sceneIndex || a.clipIndex - b.clipIndex)
-          .forEach((clip) => {
-            const url = resolveCompletedClipVideoUrl(clip);
-            if (url) ordered.push({ url, partIndex, sceneIndex: clip.sceneIndex, clipIndex: clip.clipIndex });
-          });
-      });
-
-      // UI/UX preview: with no real completed clips yet, fall back to the same
-      // sample footage the Timeline Review stage uses, so both screens are
-      // consistent when nothing's been generated. Only under the mock pipeline.
-      if (ordered.length === 0 && isMockPipelineEnabled()) {
-        MOCK_CLIPS.forEach((clip, i) => {
-          ordered.push({ url: clip.s3ClipUrl, partIndex: 0, sceneIndex: 0, clipIndex: i });
-        });
-      }
-
-      setFinalPreviewClips(ordered);
-      if (ordered.length === 0) {
-        toast({
-          title: t("sora_toast_error"),
-          description: t("trailer_preview_empty"),
-          variant: 'destructive',
-        });
-      }
-    } catch (error) {
-      console.error('Final preview load error:', error);
-      toast({
-        title: t("sora_toast_error"),
-        description: t("trailer_preview_load_failed"),
-        variant: 'destructive',
-      });
-    } finally {
-      setIsLoadingFinalPreview(false);
-    }
-  }, [currentProjectId, availablePartIndices, toast, t]);
-
-  const handleFinalPreviewEnded = useCallback(() => {
-    setFinalPreviewIndex((i) => (i + 1 < finalPreviewClips.length ? i + 1 : i));
-  }, [finalPreviewClips.length]);
-
-  const handleCloseFinalPreview = useCallback(() => {
-    setIsFinalPreviewOpen(false);
-    setFinalPreviewIndex(0);
-    setIsFinalPreviewRealMerge(false);
-  }, []);
-
-  // ── Real merge (server-side ffmpeg concat) ────────────────
-  // Unlike handleOpenFinalPreview (client-side sequential playback), this
-  // actually downloads every completed clip, concatenates them into one mp4
-  // on the server, and uploads the result — a real, if slow, merged export.
-  const [isMergingFinal, setIsMergingFinal] = useState(false);
-
-  const handleMergeFinalVideo = useCallback(async () => {
-    if (!currentProjectId) return;
-    setIsMergingFinal(true);
-
-    try {
-      const response = await fetch('/api/mithril/trailer/concat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId: currentProjectId, partIndices: availablePartIndices }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Failed to merge clips.');
-
-      // Persist so the completion screen (and a page reload/revisit) can read
-      // it back — the merge response itself is otherwise only ever transient.
-      await updateProject(currentProjectId, { finalVideoUrl: data.mergedVideoUrl });
-
-      toast({
-        title: t("sora_toast_success"),
-        description: t("trailer_merge_success"),
-      });
-      router.push(`/mithril/export?projectId=${currentProjectId}`);
-    } catch (error) {
-      console.error('Merge final video error:', error);
-      toast({
-        title: t("sora_toast_error"),
-        description: error instanceof Error ? error.message : t("trailer_merge_failed"),
-        variant: 'destructive',
-      });
-    } finally {
-      setIsMergingFinal(false);
-    }
-  }, [currentProjectId, availablePartIndices, toast, t, router]);
 
   // ── ZIP download ────────────────────────────────────────
   const [isDownloadingZip, setIsDownloadingZip] = useState(false);
@@ -3229,21 +3430,6 @@ export default function WebnovelTrailer() {
     }
   }, [filteredFrames, toast, t]);
 
-  useEffect(() => {
-    if (!isSaveMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (!saveMenuRef.current?.contains(e.target as Node)) setIsSaveMenuOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsSaveMenuOpen(false);
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [isSaveMenuOpen]);
 
   // ── Project export/import ───────────────────────────────
   const handleExportProject = useCallback(() => {
@@ -3376,22 +3562,9 @@ export default function WebnovelTrailer() {
   // ============================================================
   return (
     <div className="relative flex flex-col lg:flex-row gap-6 w-full">
-      {/* #598: sidebar toggle — the asset panel floats over the grid. When open the
-          panel spans left-0..left-72 on lg, so the toggle rides its right edge
-          instead of sitting on top of the panel's content. */}
-      <button
-        type="button"
-        onClick={() => setIsSidebarOpen((open) => !open)}
-        aria-expanded={isSidebarOpen}
-        aria-label={isSidebarOpen ? t("trailer_close_asset_panel") : t("trailer_open_asset_panel")}
-        className={`absolute top-2 left-0 z-40 flex items-center justify-center w-6 h-10 rounded-r-lg bg-slate-800 border border-l-0 border-slate-600 text-slate-300 hover:bg-slate-700 transition-all ${
-          isSidebarOpen ? "lg:left-72" : ""
-        }`}
-      >
-        {isSidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-      </button>
-
-      <AssetSidebar partIndex={selectedPartIndex} isOpen={isSidebarOpen}>
+      {/* Stage settings live in the pipeline's shared left sidebar (Mithril.tsx), next to the
+          asset list, instead of a second floating panel over the clip grid. */}
+      <StageSidebarPortal>
         {/* Settings the mockup keeps out of the toolbar (#598) */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50 space-y-4">
           <h3 className="text-[10px] font-black text-slate-300 uppercase">{t("trailer_settings")}</h3>
@@ -3420,27 +3593,29 @@ export default function WebnovelTrailer() {
             <div>
               <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">{t("trailer_visual_style_pack")}</label>
               <div className="grid grid-cols-3 gap-1.5">
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   onClick={() => setSelectedVisualStyleId(undefined)}
-                  className={`flex flex-col items-center justify-center h-14 rounded-lg border text-[9px] font-bold uppercase transition-colors ${
+                  className={`h-auto flex flex-col items-center justify-center h-14 rounded-lg border text-[9px] font-bold uppercase transition-colors ${
                     !selectedVisualStyleId
-                      ? "border-purple-400 bg-purple-500/10 text-purple-300"
-                      : "border-slate-700 bg-slate-900 text-slate-500 hover:border-slate-600"
+                      ? "border-purple-400 bg-purple-500/10 text-purple-300 hover:bg-purple-500/10"
+                      : "border-slate-700 bg-slate-900 text-slate-500 hover:border-slate-600 hover:bg-slate-900"
                   }`}
                 >
                   {t("trailer_style_none")}
-                </button>
+                </Button>
                 {visualStylePackOptions.map((id) => {
                   const style = GUIDED_STYLES[id];
                   const selected = selectedVisualStyleId === id;
                   return (
-                    <button
+                    <Button
                       key={id}
                       type="button"
+                      variant="ghost"
                       onClick={() => setSelectedVisualStyleId(id)}
                       title={style.description}
-                      className={`relative h-14 rounded-lg overflow-hidden border transition-colors ${
+                      className={`h-auto p-0 relative h-14 rounded-lg overflow-hidden border transition-colors ${
                         selected ? "border-purple-400 ring-1 ring-purple-400" : "border-slate-700 hover:border-slate-600"
                       }`}
                     >
@@ -3448,7 +3623,7 @@ export default function WebnovelTrailer() {
                       <span className="absolute bottom-0 left-0 right-0 px-1 py-0.5 text-[8px] font-bold text-white text-center bg-black/60">
                         {style.label}
                       </span>
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
@@ -3459,15 +3634,16 @@ export default function WebnovelTrailer() {
             <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">{t("trailer_aspect_ratio")}</label>
             <div className="bg-slate-900 rounded-lg p-1 flex text-xs font-bold">
               {ASPECT_RATIOS.map((ar) => (
-                <button
+                <Button
                   key={ar.value}
+                  variant="ghost"
                   onClick={() => setAspectRatio(ar.value as AspectRatio)}
-                  className={`flex-1 px-2 py-1 rounded ${
-                    aspectRatio === ar.value ? 'bg-slate-600 text-white' : 'text-slate-400 hover:text-white'
+                  className={`h-auto flex-1 px-2 py-1 rounded ${
+                    aspectRatio === ar.value ? 'bg-slate-600 text-white hover:bg-slate-600' : 'text-slate-400 hover:text-white hover:bg-transparent'
                   }`}
                 >
                   {ar.value}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -3478,17 +3654,18 @@ export default function WebnovelTrailer() {
             </label>
             <div className="bg-slate-900 rounded-lg p-1 flex text-xs font-bold">
               {LANGUAGE_OPTIONS.map((option) => (
-                <button
+                <Button
                   key={option.value}
+                  variant="ghost"
                   onClick={() => handleDialogueLanguageChange(option.value)}
-                  className={`flex-1 px-2 py-1 rounded ${
+                  className={`h-auto flex-1 px-2 py-1 rounded ${
                     dialogueLanguage === option.value
-                      ? 'bg-slate-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-slate-600 text-white hover:bg-slate-600'
+                      : 'text-slate-400 hover:text-white hover:bg-transparent'
                   }`}
                 >
                   {option.label}
-                </button>
+                </Button>
               ))}
             </div>
             <p className="text-[9px] text-slate-500 mt-1 leading-snug">
@@ -3496,26 +3673,27 @@ export default function WebnovelTrailer() {
             </p>
           </div>
 
-          <button
+          <Button
             onClick={handleExportProject}
             disabled={frames.length === 0}
-            className="w-full flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-bold bg-slate-700 hover:bg-slate-600 text-white transition-colors disabled:opacity-40"
+            className="h-auto w-full flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-bold bg-slate-700 hover:bg-slate-600 text-white transition-colors disabled:opacity-40"
           >
             <FileDown className="h-3.5 w-3.5" />
             {t("trailer_export")}
-          </button>
+          </Button>
         </div>
 
         {/* Bulk variant image upload + CSV append */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-emerald-500/30">
-          <button
+          <Button
+            variant="ghost"
             onClick={() => setShowImageUploader((v) => !v)}
             aria-expanded={showImageUploader}
-            className="w-full flex justify-between items-center text-[10px] font-black text-emerald-400 uppercase"
+            className="h-auto w-full justify-between p-0 text-[10px] font-black text-emerald-400 uppercase hover:bg-transparent"
           >
             <span>{t("trailer_import_images_csv")}</span>
             <ChevronDown className={`w-4 h-4 transition-transform ${showImageUploader ? 'rotate-180' : ''}`} />
-          </button>
+          </Button>
 
           {showImageUploader && (
             <div className="mt-3 space-y-3">
@@ -3550,29 +3728,44 @@ export default function WebnovelTrailer() {
             </div>
           )}
         </div>
-      </AssetSidebar>
+      </StageSidebarPortal>
 
       {confirmDeleteDialog}
 
-      {/* lg:pl-8 keeps the content clear of the w-6 sidebar toggle pinned at left-0;
-          on smaller screens the toggle sits above the content instead (pt-12). */}
-      <div className="flex-1 min-w-0 space-y-6 pb-12 pt-12 lg:pt-0 lg:pl-8">
+      <div className="flex-1 min-w-0 space-y-6 pb-12">
       {/* Part selector - mirrors BgSheetGenerator behavior */}
       {availablePartIndices.length > 1 && (
         <div className="mb-4 p-1 rounded-lg flex gap-1 flex-wrap">
           {availablePartIndices.map((partIdx) => (
-            <button
+            <Button
               key={partIdx}
+              variant="ghost"
               onClick={() => setSelectedPartIndex(partIdx)}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+              className={`h-auto px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
                 selectedPartIndex === partIdx
                   ? "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
-                  : "text-gray-400 hover:text-[#E8E8E8]"
+                  : "text-gray-400 hover:text-[#E8E8E8] hover:bg-transparent"
               }`}
             >
               {t("trailer_part")} {partIdx + 1}
-            </button>
+            </Button>
           ))}
+        </div>
+      )}
+
+      {/* Stage 7 images saved before part tracking existed: let the user claim them for this part */}
+      {unattributedImageFrameIds.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+          <span className="flex-1">
+            {t("trailer_stage7_unattributed_prefix")} {unattributedImageFrameIds.length}{t("trailer_stage7_unattributed_suffix")}
+          </span>
+          <Button
+            size="sm"
+            className="bg-[#619CD1] text-white hover:bg-[#4A84BA]"
+            onClick={handleAssignUnattributedImages}
+          >
+            {t("trailer_stage7_assign_to_part")}
+          </Button>
         </div>
       )}
 
@@ -3782,18 +3975,19 @@ export default function WebnovelTrailer() {
               </div>
 
               <div className="flex justify-between pt-6">
-                <button
+                <Button
+                  variant="ghost"
                   onClick={() => setCsvStep(1)}
-                  className="text-gray-400 hover:text-white text-sm underline"
+                  className="h-auto p-0 text-gray-400 hover:text-white hover:bg-transparent text-sm underline"
                 >
                   ← {t("trailer_back")}
-                </button>
-                <button
+                </Button>
+                <Button
                   onClick={handleConfirmMapping}
-                  className="bg-[#619CD1] hover:bg-[#4A84BA] text-white font-bold py-2 px-6 rounded-lg shadow-lg transform transition hover:-translate-y-0.5"
+                  className="h-auto bg-[#619CD1] hover:bg-[#4A84BA] text-white font-bold py-2 px-6 rounded-lg shadow-lg transform transition hover:-translate-y-0.5"
                 >
                   {t("trailer_create_storyboard")}
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -3808,136 +4002,75 @@ export default function WebnovelTrailer() {
               sidebar so the toolbar carries only what the mockup shows. */}
           <div className="flex justify-between items-center mb-6 gap-3 flex-wrap">
             <h2 className="text-2xl font-bold text-white">
-              {t("mithril_stage4")}
+              {t("trailer_stage_video_gen_header")}
             </h2>
 
             <div className="flex items-center gap-2 flex-wrap justify-end">
-              <button
+              <Button
                 onClick={handleAddFrame}
                 disabled={!currentProjectId}
-                className="flex items-center gap-1 py-2 px-4 rounded-lg text-sm font-medium bg-gray-800 hover:bg-gray-700 text-white transition-colors disabled:opacity-50"
+                className="h-auto flex items-center gap-1 py-2 px-4 rounded-lg text-sm font-medium bg-gray-800 hover:bg-gray-700 text-white transition-colors disabled:opacity-50"
                 title={t("trailer_add_clip_tooltip")}
               >
                 <Plus className="h-4 w-4" />
                 {t("trailer_add_clip")}
-              </button>
+              </Button>
 
-              <button
+              <Button
                 onClick={() => setIsReviewOpen(true)}
                 disabled={filteredFrames.length === 0}
-                className="flex items-center gap-1 py-2 px-4 rounded-lg text-sm font-medium bg-gray-800 hover:bg-gray-700 text-white transition-colors disabled:opacity-50"
+                className="h-auto flex items-center gap-1 py-2 px-4 rounded-lg text-sm font-medium bg-gray-800 hover:bg-gray-700 text-white transition-colors disabled:opacity-50"
                 title={t("trailer_review_tooltip")}
               >
                 <Eye className="h-4 w-4" />
                 {t("trailer_review")}
-              </button>
+              </Button>
 
-              {isGeneratingAll ? (
-                <button
-                  onClick={handleStop}
-                  className="flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-red-600 hover:bg-red-500 text-white transition-colors"
-                >
-                  <StopCircle className="h-4 w-4" />
-                  {t("sora_stop")}
-                </button>
-              ) : (
-                <button
-                  onClick={handleGenerateAll}
-                  disabled={imagesAssignedCount === 0}
-                  className="flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-[#619CD1] hover:bg-[#4A84BA] text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  {t("sora_generate_all")}
-                </button>
-              )}
-
-              <div className="relative" ref={saveMenuRef}>
-                <button
-                  onClick={() => setIsSaveMenuOpen((open) => !open)}
-                  disabled={isSaving || isDownloadingZip}
-                  aria-haspopup="menu"
-                  aria-expanded={isSaveMenuOpen}
-                  className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-50"
-                >
-                  {isSaving || isDownloadingZip ? (
-                    <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-900 rounded-full animate-spin" />
-                  ) : (
-                    <Save className="h-4 w-4" />
-                  )}
-                  {isSaving ? t("sora_saving") : t("sora_save")}
-                  <ChevronDown className="h-3.5 w-3.5" />
-                </button>
-
-                {isSaveMenuOpen && (
-                  <div
-                    role="menu"
-                    className="absolute right-0 top-full mt-1 z-20 w-48 bg-gray-800 border border-gray-600 rounded-lg shadow-xl overflow-hidden"
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    disabled={isSaving || isDownloadingZip}
+                    className="h-auto flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-50"
                   >
-                    <button
-                      role="menuitem"
-                      onClick={() => { setIsSaveMenuOpen(false); handleSave(); }}
-                      disabled={isSaving}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-left text-[13px] font-medium text-gray-200 hover:bg-gray-700 transition-colors disabled:opacity-50"
-                    >
-                      <Save className="h-3.5 w-3.5" />
-                      {isSaving ? t("sora_saving") : t("sora_save")}
-                    </button>
-                    <button
-                      role="menuitem"
-                      onClick={() => { setIsSaveMenuOpen(false); handleDownloadAll(); }}
-                      disabled={isDownloadingZip || completedCount === 0}
-                      title={t("trailer_download_zip_tooltip")}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-left text-[13px] font-medium text-gray-200 hover:bg-gray-700 transition-colors border-t border-gray-700 disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      {isDownloadingZip ? t("sora_saving") : "ZIP"}
-                    </button>
-                  </div>
-                )}
-              </div>
+                    {isSaving || isDownloadingZip ? (
+                      <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-900 rounded-full animate-spin" />
+                    ) : (
+                      <Save className="h-4 w-4" />
+                    )}
+                    {isSaving ? t("sora_saving") : t("sora_save")}
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="w-48 bg-gray-800 border-gray-600">
+                  <DropdownMenuItem
+                    onClick={handleSave}
+                    disabled={isSaving}
+                    className="gap-2 text-[13px] font-medium text-gray-200 focus:bg-gray-700 focus:text-gray-200"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {isSaving ? t("sora_saving") : t("sora_save")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={handleDownloadAll}
+                    disabled={isDownloadingZip || completedCount === 0}
+                    title={t("trailer_download_zip_tooltip")}
+                    className="gap-2 text-[13px] font-medium text-gray-200 border-t border-gray-700 focus:bg-gray-700 focus:text-gray-200"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {isDownloadingZip ? t("sora_saving") : "ZIP"}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
 
-              <button
-                onClick={handleOpenFinalPreview}
-                className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors"
-                title={t("trailer_preview_final_tooltip")}
-              >
-                <Play className="h-4 w-4" />
-                {t("trailer_preview_final")}
-              </button>
-
-              <button
-                onClick={handleMergeFinalVideo}
-                disabled={isMergingFinal}
-                className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                title={t("trailer_merge_final_tooltip")}
-              >
-                {isMergingFinal ? (
-                  <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-900 rounded-full animate-spin" />
-                ) : (
-                  <Combine className="h-4 w-4" />
-                )}
-                {t("trailer_merge_final")}
-              </button>
-
-              <button
+              <Button
                 onClick={handleClear}
-                className="flex items-center justify-center py-2 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white transition-colors"
+                className="h-auto flex items-center justify-center py-2 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white transition-colors"
                 title={t("trailer_clear_tooltip")}
               >
                 <Trash2 className="h-4 w-4" />
-              </button>
+              </Button>
             </div>
           </div>
-
-          {/* Progress bar */}
-          {isGeneratingAll && filteredFrames.length > 0 && (
-            <div className="w-full bg-gray-800 rounded-full h-2 mb-4">
-              <div
-                className="bg-[#619CD1] h-2 rounded-full transition-all duration-300"
-                style={{ width: `${(completedCount / filteredFrames.length) * 100}%` }}
-              />
-            </div>
-          )}
 
           {/* ── Clip Review Modal ── */}
           {isReviewOpen && (
@@ -3945,71 +4078,15 @@ export default function WebnovelTrailer() {
               frames={filteredFrames}
               aspectRatio={aspectRatio}
               onClose={() => setIsReviewOpen(false)}
+              onSelectFrame={(frameId) => {
+                setIsReviewOpen(false);
+                requestAnimationFrame(() => {
+                  const card = document.getElementById(`trailer-clip-${frameId}`);
+                  // Land on the video part of the card when it has one, else the card itself.
+                  (card?.querySelector("video") ?? card)?.scrollIntoView({ behavior: "smooth", block: "center" });
+                });
+              }}
             />
-          )}
-
-          {/* ── Final video preview (UI-only sequential playback, see handleOpenFinalPreview) ── */}
-          {isFinalPreviewOpen && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4">
-              <div className="relative w-full max-w-xl">
-                <button
-                  onClick={handleCloseFinalPreview}
-                  className="absolute -top-10 right-0 text-white/60 hover:text-white transition-colors"
-                  aria-label="Close"
-                >
-                  <X className="h-6 w-6" />
-                </button>
-
-                <div className="rounded-xl border border-white/10 bg-[#0a0a0a] overflow-hidden">
-                  <div
-                    className="relative w-full bg-black flex items-center justify-center"
-                    style={{ aspectRatio: aspectRatio.replace(':', ' / ') }}
-                  >
-                    {isLoadingFinalPreview ? (
-                      <div className="w-8 h-8 border-2 border-white/20 border-t-white rounded-full animate-spin" />
-                    ) : finalPreviewClips.length === 0 ? (
-                      <p className="text-sm text-white/50 px-6 text-center">{t("trailer_preview_empty")}</p>
-                    ) : (
-                      <video
-                        key={finalPreviewIndex}
-                        src={finalPreviewClips[finalPreviewIndex]?.url}
-                        className="w-full h-full object-contain"
-                        autoPlay
-                        onEnded={handleFinalPreviewEnded}
-                        controls
-                      />
-                    )}
-                  </div>
-
-                  {finalPreviewClips.length > 0 && (
-                    <div className="flex items-center justify-between px-4 py-3 text-xs text-white/60">
-                      {isFinalPreviewRealMerge ? (
-                        <>
-                          <span className="text-emerald-400">{t("trailer_merge_success")}</span>
-                          <a
-                            href={finalPreviewClips[0].url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-[#619CD1] hover:underline"
-                          >
-                            {t("trailer_merge_open_link")}
-                          </a>
-                        </>
-                      ) : (
-                        <>
-                          <span>
-                            {t("trailer_preview_clip_label")} {finalPreviewIndex + 1} / {finalPreviewClips.length}
-                            {' · '}
-                            {t("trailer_preview_part_label")} {finalPreviewClips[finalPreviewIndex].partIndex + 1}
-                          </span>
-                          <span className="text-white/30">{t("trailer_preview_disclaimer")}</span>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
           )}
 
           {/* Clip cards */}
@@ -4052,6 +4129,9 @@ export default function WebnovelTrailer() {
               <TrailerClipCard
                 key={frame.id}
                 frame={frame}
+                sheetAssets={clipSheetAssets}
+                onAddReferenceImage={addReferenceImage}
+                onRemoveReferenceImage={removeReferenceImage}
                 globalProvider={selectedProvider}
                 hookType={adaptedScenesByPart[frame.partIndex ?? 0]?.[frame.sceneIndex]?.hookType}
                 onGenerate={generateFrame}
@@ -4069,6 +4149,7 @@ export default function WebnovelTrailer() {
                 onSelectVariant={selectVariant}
                 onRemoveVariant={removeVariant}
                 onEdit={(frameId, variant, videoUrl) => setInpaintModal({ frameId, variant, videoUrl })}
+                onRestoreVariant={restoreVideoVersion}
                 requestDelete={requestDelete}
                 readTranslation={readTranslation}
                 isPromptTranslating={translatingFrameIds.has(frame.id)}

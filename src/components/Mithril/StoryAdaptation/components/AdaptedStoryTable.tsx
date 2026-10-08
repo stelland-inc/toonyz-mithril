@@ -10,6 +10,8 @@ import { useLanguage } from "../../../../contexts/LanguageContext";
 import type { AdaptedScene, AdaptedClip, ImportanceRanking, RagReference, DirectionValidationMessage } from "../../services/firestore/types";
 import { joinActionScript } from "../../services/firestore/types";
 import type { DirectionGoal } from "../../config/directionGrammar";
+import { Button } from "@/components/shadcnUI/Button";
+import { ReadingText } from "./ReadingText";
 
 interface AdaptedStoryTableProps {
   scenes: AdaptedScene[];
@@ -55,13 +57,14 @@ export function AdaptedStoryTable({
     <div className="space-y-2">
       {/* Expand / Collapse all */}
       <div className="flex justify-end">
-        <button
+        <Button
           type="button"
-          className="text-xs font-medium text-[#619CD1] hover:underline"
+          variant="ghost"
+          className="h-auto p-0 text-xs font-medium text-[#619CD1] hover:underline hover:bg-transparent"
           onClick={handleToggleAll}
         >
           {allExpanded ? t("story_adaptation_collapse_all") : t("story_adaptation_expand_all")}
-        </button>
+        </Button>
       </div>
 
       {/* Scene list */}
@@ -99,10 +102,12 @@ export function AdaptedStoryTable({
                 {/* Reorder controls */}
                 {onReorderScene && (
                   <div className="flex shrink-0 flex-col -my-1">
-                    <button
+                    <Button
                       type="button"
+                      size="icon"
+                      variant="ghost"
                       aria-label={t("story_adaptation_move_scene_up")}
-                      className="text-gray-400 hover:text-[#619CD1] disabled:cursor-not-allowed disabled:opacity-30 dark:text-gray-500"
+                      className="h-auto w-auto p-0.5 text-gray-400 hover:text-[#619CD1] hover:bg-transparent disabled:cursor-not-allowed disabled:opacity-30 dark:text-gray-500"
                       disabled={sceneIndex === 0}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -110,11 +115,13 @@ export function AdaptedStoryTable({
                       }}
                     >
                       <ArrowUp className="h-3.5 w-3.5" />
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
+                      size="icon"
+                      variant="ghost"
                       aria-label={t("story_adaptation_move_scene_down")}
-                      className="text-gray-400 hover:text-[#619CD1] disabled:cursor-not-allowed disabled:opacity-30 dark:text-gray-500"
+                      className="h-auto w-auto p-0.5 text-gray-400 hover:text-[#619CD1] hover:bg-transparent disabled:cursor-not-allowed disabled:opacity-30 dark:text-gray-500"
                       disabled={sceneIndex === scenes.length - 1}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -122,7 +129,7 @@ export function AdaptedStoryTable({
                       }}
                     >
                       <ArrowDown className="h-3.5 w-3.5" />
-                    </button>
+                    </Button>
                   </div>
                 )}
 
@@ -142,7 +149,7 @@ export function AdaptedStoryTable({
 
                 {/* Scene title */}
                 <span className="flex-1 text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">
-                  {scene.sceneTitle}
+                  <ReadingText text={scene.sceneTitle} />
                 </span>
 
                 {/* Badges + clip count */}
@@ -202,7 +209,7 @@ export function AdaptedStoryTable({
                   {(scene.narrativeBeat || scene.cinematicApproach) && (
                     <div className="rounded bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:bg-gray-800/60 dark:text-gray-400 space-y-0.5">
                       {scene.narrativeBeat && (
-                        <p><span className="font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_beat")}</span>{scene.narrativeBeat}</p>
+                        <p><span className="font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_beat")}</span><ReadingText text={scene.narrativeBeat} /></p>
                       )}
                       {scene.cinematicApproach && (
                         <p><span className="font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_cinematic")}</span>{scene.cinematicApproach}</p>

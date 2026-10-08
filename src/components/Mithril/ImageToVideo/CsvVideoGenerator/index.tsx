@@ -28,6 +28,8 @@ import {
 import { useVideoOrchestrator, type ClipUpdate } from "../../VideoGenerator/useVideoOrchestrator";
 import type { CsvFrame, CsvColumnMapping } from "./types";
 import { parseCSV, autoDetectMapping, applyMapping } from "./utils/csvHelpers";
+import { Button } from "@/components/shadcnUI/Button";
+import { Textarea } from "@/components/shadcnUI/Textarea";
 
 // ============================================================
 // Constants
@@ -141,13 +143,14 @@ function StoryboardItemCard({
 
         <div className="flex items-center gap-2">
           {/* Delete frame */}
-          <button
+          <Button
+            variant="ghost"
             onClick={() => onDelete(frame.id)}
-            className="text-gray-600 hover:text-red-500 transition-colors p-0.5"
+            className="h-auto w-auto text-gray-600 hover:text-red-500 hover:bg-transparent transition-colors p-0.5"
             title="Delete this frame"
           >
             <Trash2 className="h-3.5 w-3.5" />
-          </button>
+          </Button>
           {/* Per-frame Provider Selector */}
           <div className="flex items-center gap-1">
             <span className="text-[10px] text-gray-500 uppercase font-bold">API:</span>
@@ -212,15 +215,16 @@ function StoryboardItemCard({
                       </svg>
                       Replace
                     </label>
-                    <button
+                    <Button
+                      variant="ghost"
                       onClick={() => onUpdateStartImage(frame.id, null)}
-                      className="flex items-center gap-1 bg-gray-800/90 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors"
+                      className="h-auto gap-1 bg-gray-800/90 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors"
                     >
                       <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
                         <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
                       </svg>
                       Remove
-                    </button>
+                    </Button>
                   </div>
                 </>
               ) : (
@@ -252,15 +256,16 @@ function StoryboardItemCard({
                     alt="End"
                     className="w-full h-full object-contain"
                   />
-                  <button
+                  <Button
+                    variant="ghost"
                     onClick={() => onUpdateEndFrame(frame.id, null)}
-                    className="absolute top-2 right-2 bg-red-500/80 hover:bg-red-600 text-white rounded-full p-1 shadow-lg transition-colors"
+                    className="h-auto w-auto absolute top-2 right-2 bg-red-500/80 hover:bg-red-600 text-white rounded-full p-1 shadow-lg transition-colors"
                     title="Remove End Frame"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" className="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
                       <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
                     </svg>
-                  </button>
+                  </Button>
                 </>
               ) : (
                 <label className="flex flex-col items-center justify-center w-full h-full cursor-pointer text-gray-500 hover:text-gray-300 transition-colors">
@@ -303,8 +308,8 @@ function StoryboardItemCard({
             <label className="text-xs text-gray-500 uppercase font-bold mb-1 block">
               {phrase(dictionary, 'prompt', language) || 'Veo Prompt'}
             </label>
-            <textarea
-              className="w-full flex-1 min-h-[80px] bg-gray-950 border border-gray-700 rounded p-2 text-sm text-gray-300 focus:outline-none focus:ring-0 resize-vertical"
+            <Textarea
+              className="w-full flex-1 min-h-[80px] bg-gray-950 border-gray-700 p-2 !text-sm text-gray-300 resize-vertical"
               value={frame.veoPrompt}
               onChange={(e) => onUpdatePrompt(frame.id, e.target.value)}
               placeholder="Enter video prompt..."
@@ -366,12 +371,13 @@ function StoryboardItemCard({
                     <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
                   </svg>
                   <p className="text-red-400 text-xs mt-1">{frame.error || 'Failed'}</p>
-                  <button
+                  <Button
+                    variant="ghost"
                     onClick={() => onRegenerate(frame.id)}
-                    className="mt-2 text-xs underline text-gray-400 hover:text-white"
+                    className="h-auto p-0 mt-2 text-xs underline text-gray-400 hover:text-white hover:bg-transparent"
                   >
                     Retry
-                  </button>
+                  </Button>
                 </div>
               ) : (
                 <div className="text-center opacity-30">
@@ -410,18 +416,18 @@ function StoryboardItemCard({
         </div>
 
         {isProcessing ? (
-          <button
+          <Button
             onClick={() => onCancel(frame.id)}
-            className="text-xs font-bold py-1.5 px-4 rounded transition-colors bg-red-700 hover:bg-red-600 text-white flex items-center gap-1"
+            className="h-auto text-xs font-bold py-1.5 px-4 rounded transition-colors bg-red-700 hover:bg-red-600 text-white gap-1"
           >
             <StopCircle className="h-3.5 w-3.5" />
             Cancel
-          </button>
+          </Button>
         ) : (
-          <button
+          <Button
             onClick={() => (isDone ? onRegenerate(frame.id) : onGenerate(frame.id))}
             disabled={!canGenerate}
-            className={`text-xs font-bold py-1.5 px-4 rounded transition-colors ${
+            className={`h-auto text-xs font-bold py-1.5 px-4 rounded transition-colors ${
               canGenerate
                 ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white'
                 : 'bg-gray-800 text-gray-500 cursor-not-allowed'
@@ -430,7 +436,7 @@ function StoryboardItemCard({
             {isDone
               ? (phrase(dictionary, 'sora_clip_regenerate', language) || 'Regenerate')
               : (phrase(dictionary, 'sora_clip_generate', language) || 'Generate')}
-          </button>
+          </Button>
         )}
       </div>
     </div>
@@ -1560,18 +1566,19 @@ export default function CsvVideoGenerator() {
               </div>
 
               <div className="flex justify-between pt-6">
-                <button
+                <Button
+                  variant="ghost"
                   onClick={() => setCsvStep(1)}
-                  className="text-gray-400 hover:text-white text-sm underline"
+                  className="h-auto p-0 text-gray-400 hover:text-white hover:bg-transparent text-sm underline"
                 >
                   ← Back
-                </button>
-                <button
+                </Button>
+                <Button
                   onClick={handleConfirmMapping}
-                  className="bg-[#619CD1] hover:bg-[#4A84BA] text-white font-bold py-2 px-6 rounded-lg shadow-lg transform transition hover:-translate-y-0.5"
+                  className="h-auto bg-[#619CD1] hover:bg-[#4A84BA] text-white font-bold py-2 px-6 rounded-lg shadow-lg transform transition hover:-translate-y-0.5"
                 >
                   {phrase(dictionary, 'csv_import_confirm', language) || 'Create Storyboard'}
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -1635,12 +1642,13 @@ export default function CsvVideoGenerator() {
                   {frames.length} frames • {matchedImagesCount} images ready
                   {completedCount > 0 && ` • ${completedCount}/${frames.length} completed`}
                 </p>
-                <button
+                <Button
+                  variant="ghost"
                   onClick={() => setShowImageUploader((v) => !v)}
-                  className="text-xs text-[#619CD1] hover:text-[#4A84BA] underline ml-2"
+                  className="h-auto p-0 text-xs text-[#619CD1] hover:text-[#4A84BA] hover:bg-transparent underline ml-2"
                 >
                   {showImageUploader ? 'Hide Upload' : 'Replace / Add Images'}
-                </button>
+                </Button>
               </div>
             </div>
 
@@ -1666,37 +1674,38 @@ export default function CsvVideoGenerator() {
               {/* Aspect ratio toggle */}
               <div className="bg-gray-800 rounded-lg p-1 flex text-xs font-bold">
                 {ASPECT_RATIOS.map((ar) => (
-                  <button
+                  <Button
                     key={ar.value}
+                    variant="ghost"
                     onClick={() => setAspectRatio(ar.value as AspectRatio)}
-                    className={`px-3 py-1 rounded ${
+                    className={`h-auto px-3 py-1 rounded ${
                       aspectRatio === ar.value
-                        ? 'bg-gray-600 text-white'
-                        : 'text-gray-400 hover:text-white'
+                        ? 'bg-gray-600 text-white hover:bg-gray-600'
+                        : 'text-gray-400 hover:text-white hover:bg-transparent'
                     }`}
                   >
                     {ar.value}
-                  </button>
+                  </Button>
                 ))}
               </div>
 
               {/* Action buttons */}
-              <button
+              <Button
                 onClick={handleSave}
                 disabled={isSaving}
-                className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-gray-600 text-white transition-colors"
+                className="h-auto gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-gray-600 text-white transition-colors"
               >
                 <Save className="h-4 w-4" />
                 {isSaving
                   ? (phrase(dictionary, 'sora_saving', language) || 'Saving...')
                   : (phrase(dictionary, 'sora_save', language) || 'Save')}
-              </button>
+              </Button>
 
               {completedCount > 0 && (
-                <button
+                <Button
                   onClick={handleDownloadAll}
                   disabled={isDownloadingZip}
-                  className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-gray-600 text-white transition-colors disabled:opacity-50"
+                  className="h-auto gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-gray-600 text-white transition-colors disabled:opacity-50"
                   title="Download all videos as ZIP"
                 >
                   {isDownloadingZip ? (
@@ -1705,54 +1714,54 @@ export default function CsvVideoGenerator() {
                     <Download className="h-4 w-4" />
                   )}
                   {isDownloadingZip ? 'Downloading...' : 'ZIP'}
-                </button>
+                </Button>
               )}
 
-              <button
+              <Button
                 onClick={handleExportProject}
                 disabled={frames.length === 0}
-                className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-gray-600 text-white transition-colors disabled:opacity-50"
+                className="h-auto gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-gray-600 text-white transition-colors disabled:opacity-50"
                 title="Export project as JSON"
               >
                 <FileDown className="h-4 w-4" />
                 Export
-              </button>
+              </Button>
 
-              <button
+              <Button
                 onClick={handleClear}
-                className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-red-700 text-white transition-colors"
+                className="h-auto gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-red-700 text-white transition-colors"
                 title="Clear all frames and start over"
               >
                 <Trash2 className="h-4 w-4" />
-              </button>
+              </Button>
 
-              <button
+              <Button
                 onClick={handleAddFrame}
                 disabled={!currentProjectId}
-                className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-gray-600 text-white transition-colors disabled:opacity-50"
+                className="h-auto gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-gray-600 text-white transition-colors disabled:opacity-50"
                 title="Add a blank frame"
               >
                 <Plus className="h-4 w-4" />
                 Add Frame
-              </button>
+              </Button>
 
               {isGeneratingAll ? (
-                <button
+                <Button
                   onClick={handleStop}
-                  className="flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-red-600 hover:bg-red-500 text-white transition-all"
+                  className="h-auto gap-2 py-2 px-5 rounded-lg font-bold bg-red-600 hover:bg-red-500 text-white transition-all"
                 >
                   <StopCircle className="h-5 w-5" />
                   {phrase(dictionary, 'sora_stop', language) || 'Stop'}
-                </button>
+                </Button>
               ) : (
                 matchedImagesCount > 0 && (
-                  <button
+                  <Button
                     onClick={handleGenerateAll}
-                    className="flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-[#619CD1] hover:bg-[#4A84BA] text-white shadow-xl transform transition hover:-translate-y-0.5"
+                    className="h-auto gap-2 py-2 px-5 rounded-lg font-bold bg-[#619CD1] hover:bg-[#4A84BA] text-white shadow-xl transform transition hover:-translate-y-0.5"
                   >
                     <Sparkles className="h-5 w-5" />
                     {phrase(dictionary, 'sora_generate_all', language) || 'Generate All'}
-                  </button>
+                  </Button>
                 )
               )}
             </div>
@@ -1791,15 +1800,15 @@ export default function CsvVideoGenerator() {
           {/* Scroll to top */}
           {frames.length > 0 && (
             <div className="sticky bottom-2 flex justify-end">
-              <button
+              <Button
                 onClick={() => workspaceRef.current?.scrollIntoView({ behavior: 'smooth' })}
-                className="flex items-center gap-1.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-sm font-medium px-4 py-2.5 rounded-full shadow-lg transition-colors"
+                className="h-auto gap-1.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-sm font-medium px-4 py-2.5 rounded-full shadow-lg transition-colors"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 11l7-7 7 7M5 19l7-7 7 7" />
                 </svg>
                 Top
-              </button>
+              </Button>
             </div>
           )}
         </div>

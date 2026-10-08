@@ -80,6 +80,22 @@ export async function saveCharacterSheetSettings(
 }
 
 /**
+ * Cache the hidden style-lock on the settings doc. Merge-only, so it never
+ * clobbers the style/genre fields saved by saveCharacterSheetSettings.
+ */
+export async function saveCharacterSheetStyleLock(
+  projectId: string,
+  styleLock: string,
+  sourceHash: string
+): Promise<void> {
+  await setDoc(
+    getSettingsRef(projectId),
+    { styleLock, styleLockSourceHash: sourceHash },
+    { merge: true }
+  );
+}
+
+/**
  * Get all characters
  */
 export async function getCharacters(projectId: string): Promise<CharacterDocument[]> {
@@ -131,6 +147,7 @@ export async function saveCharacter(
     // Series linking (#551)
     ...(input.masterCharacterId !== undefined && { masterCharacterId: input.masterCharacterId }),
     ...(input.identitySheetSource !== undefined && { identitySheetSource: input.identitySheetSource }),
+    ...(input.voiceId !== undefined && { voiceId: input.voiceId }),
   });
 
   return newDocRef.id;

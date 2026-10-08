@@ -16,6 +16,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/shadcnUI/Select';
+import { Button } from '@/components/shadcnUI/Button';
+import { Input } from '@/components/shadcnUI/Input';
+import { Textarea } from '@/components/shadcnUI/Textarea';
 
 // Helper to read file to base64 for saving JSON
 const fileToBase64Full = (file: File): Promise<string> => {
@@ -507,23 +510,25 @@ export default function PanelColorizer() {
                   alt="Reference"
                   className="w-16 h-16 object-cover rounded border border-gray-300 dark:border-gray-600"
                 />
-                <button
+                <Button
+                  variant="ghost"
                   onClick={() => removeReferenceImage(ref.id)}
-                  className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full text-xs flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                  className="h-auto w-4 min-w-0 absolute -top-1 -right-1 bg-red-500 hover:bg-red-500 text-white rounded-full text-xs p-0 opacity-0 group-hover:opacity-100 transition-opacity"
                 >
                   x
-                </button>
+                </Button>
               </div>
             ))}
-            <button
+            <Button
+              variant="ghost"
               onClick={() => referenceInputRef.current?.click()}
-              className="w-16 h-16 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded flex items-center justify-center text-gray-400 hover:border-[#619CD1] hover:text-[#619CD1] transition-colors"
+              className="h-16 w-16 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded text-gray-400 hover:border-[#619CD1] hover:text-[#619CD1] hover:bg-transparent transition-colors"
               disabled={isProcessing}
             >
               <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
               </svg>
-            </button>
+            </Button>
           </div>
           <input
             ref={referenceInputRef}
@@ -554,11 +559,11 @@ export default function PanelColorizer() {
           <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
             Scene Description (Optional)
           </label>
-          <textarea
+          <Textarea
             value={globalPrompt}
             onChange={(e) => setGlobalPrompt(e.target.value)}
             placeholder="Describe lighting, atmosphere, time of day, color palette... (e.g., 'warm sunset lighting, golden hour, soft shadows')"
-            className="w-full px-3 py-2 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#619CD1]"
+            className="w-full px-3 py-2 !text-sm bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-200 placeholder-gray-400 focus-visible:ring-2 focus-visible:ring-[#619CD1]"
             rows={2}
             disabled={isProcessing}
           />
@@ -579,62 +584,67 @@ export default function PanelColorizer() {
         </div>
         <div className="flex items-center gap-2">
           {successCount > 0 && (
-            <button
+            <Button
+              variant="outline"
               onClick={handleDownloadAll}
-              className="px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600"
+              className="h-auto px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600"
             >
               Download ZIP
-            </button>
+            </Button>
           )}
           {characters.length > 0 && (
-            <button
+            <Button
+              variant="outline"
               onClick={() => setViewMode('character-review')}
-              className="px-3 py-1.5 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/40"
+              className="h-auto px-3 py-1.5 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-700 hover:bg-blue-100 dark:hover:bg-blue-900/40"
               title="Review every panel for one character side by side to spot color drift"
             >
               Review by character →
-            </button>
+            </Button>
           )}
           {successCount > 0 && (
-            <button
+            <Button
+              variant="outline"
               onClick={() => setViewMode('editor')}
-              className="px-3 py-1.5 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/40"
+              className="h-auto px-3 py-1.5 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-700 hover:bg-blue-100 dark:hover:bg-blue-900/40"
             >
               Go to Editor →
-            </button>
+            </Button>
           )}
           {successCount > 0 && !isProcessing && (
-            <button
+            <Button
+              variant="outline"
               onClick={cleanupAllPanels}
-              className="px-4 py-1.5 text-xs font-medium text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-800 rounded-md hover:bg-teal-100 dark:hover:bg-teal-900/40"
+              className="h-auto px-4 py-1.5 text-xs font-medium text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-900/20 border-teal-200 dark:border-teal-800 hover:bg-teal-100 dark:hover:bg-teal-900/40"
             >
               ✂ Clean Up All
-            </button>
+            </Button>
           )}
           {panels.length > 0 && !isProcessing && (
-            <button
+            <Button
+              variant="outline"
               onClick={handleClearAll}
-              className="px-4 py-1.5 text-xs font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-md hover:bg-red-100 dark:hover:bg-red-900/40"
+              className="h-auto px-4 py-1.5 text-xs font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 hover:bg-red-100 dark:hover:bg-red-900/40"
               title="Remove all panels from the workspace (keeps reference images and character palettes)"
             >
               🗑 Clear All
-            </button>
+            </Button>
           )}
           {isProcessing ? (
-            <button
+            <Button
               onClick={cancelProcessing}
-              className="px-4 py-1.5 text-xs font-medium text-white bg-red-500 hover:bg-red-600 rounded-md"
+              className="h-auto px-4 py-1.5 text-xs font-medium text-white bg-red-500 hover:bg-red-600 rounded-md"
             >
               Cancel
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button
               onClick={processAllPanels}
               disabled={panels.length === 0}
-              className="px-4 py-1.5 text-xs font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded-md disabled:opacity-50 disabled:cursor-not-allowed"
+              className="h-auto px-4 py-1.5 text-xs font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded-md disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Colorize All
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -647,51 +657,55 @@ export default function PanelColorizer() {
               <span className="text-sm font-semibold text-[#619CD1] dark:text-blue-300">
                 {selected.size} selected
               </span>
-              <button
+              <Button
+                variant="ghost"
                 onClick={clearSelection}
-                className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 underline"
+                className="h-auto p-0 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-transparent underline"
               >
                 Clear selection
-              </button>
+              </Button>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
-              <button
+              <Button
                 onClick={batchCopyFromPrevious}
-                className="px-3 py-1.5 text-xs font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded-md"
+                className="h-auto px-3 py-1.5 text-xs font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded-md"
                 title="For each selected panel, inherit the tags of the panel immediately before it"
               >
                 Copy tags from previous
-              </button>
+              </Button>
               <div className="flex items-center gap-1">
-                <button
+                <Button
+                  variant="outline"
                   onClick={batchApplyToNext}
-                  className="px-3 py-1.5 text-xs font-medium text-[#619CD1] dark:text-blue-300 bg-white dark:bg-gray-700 border border-blue-200 dark:border-blue-700 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/40"
+                  className="h-auto px-3 py-1.5 text-xs font-medium text-[#619CD1] dark:text-blue-300 bg-white dark:bg-gray-700 border-blue-200 dark:border-blue-700 hover:bg-blue-100 dark:hover:bg-blue-900/40"
                   title="Copy the anchor panel's tags to the next N panels"
                 >
                   Apply to next
-                </button>
-                <input
+                </Button>
+                <Input
                   type="number"
                   min={1}
                   value={applyToNextN}
                   onChange={(e) => setApplyToNextN(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                  className="w-14 px-2 py-1.5 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-[#619CD1]"
+                  className="w-14 h-auto px-2 py-1.5 !text-xs bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-200 focus-visible:ring-1 focus-visible:ring-[#619CD1]"
                 />
               </div>
-              <button
+              <Button
+                variant="outline"
                 onClick={batchClearTags}
-                className="px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600"
+                className="h-auto px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600"
                 title="Remove all tags from selected panels (revert to full cast)"
               >
                 Clear tags
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="outline"
                 onClick={batchRetry}
-                className="px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-md hover:bg-amber-100 dark:hover:bg-amber-900/40"
+                className="h-auto px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/40"
                 title="Retry colorization for selected panels (only Error/Colorized panels)"
               >
                 Retry selected
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -706,20 +720,22 @@ export default function PanelColorizer() {
                   key={character.id}
                   className="inline-flex items-center gap-1 px-2 py-0.5 text-xs rounded-full border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-300"
                 >
-                  <button
+                  <Button
+                    variant="ghost"
                     onClick={() => batchAddCharacter(character.id)}
-                    className="hover:text-[#619CD1]"
+                    className="h-auto p-0 hover:text-[#619CD1] hover:bg-transparent"
                     title={`Add ${character.name} to all selected panels`}
                   >
                     {character.name}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="ghost"
                     onClick={() => batchRemoveCharacter(character.id)}
-                    className="text-gray-400 hover:text-red-500 dark:hover:text-red-400"
+                    className="h-auto p-0 text-gray-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-transparent"
                     title={`Remove ${character.name} from all selected panels`}
                   >
                     ×
-                  </button>
+                  </Button>
                 </span>
               ))}
             </div>
@@ -772,56 +788,60 @@ export default function PanelColorizer() {
               </span>
               <div className="flex items-center gap-2">
                 {selectedLibraryFiles.size > 0 && (
-                  <button
+                  <Button
+                    variant="ghost"
                     onClick={() => setSelectedLibraryFiles(new Set())}
-                    className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 underline whitespace-nowrap"
+                    className="h-auto p-0 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-transparent underline whitespace-nowrap"
                   >
                     Clear selection
-                  </button>
+                  </Button>
                 )}
-                <button
+                <Button
+                  variant="ghost"
                   onClick={() => setSelectedLibraryFiles(new Set(Object.keys(fileLibrary)))}
-                  className="text-xs text-[#619CD1] dark:text-blue-400 hover:underline whitespace-nowrap"
+                  className="h-auto p-0 text-xs text-[#619CD1] dark:text-blue-400 hover:underline hover:bg-transparent whitespace-nowrap"
                 >
                   Select all
-                </button>
+                </Button>
               </div>
             </div>
             <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto">
               {Object.keys(fileLibrary).map((name) => {
                 const isSelected = selectedLibraryFiles.has(name);
                 return (
-                  <button
+                  <Button
                     key={name}
+                    variant="ghost"
                     onClick={() => toggleLibraryFile(name)}
                     title={isSelected ? 'Selected — click to deselect' : 'Click to select'}
-                    className={`text-xs px-2 py-0.5 rounded border transition-colors ${
+                    className={`h-auto text-xs px-2 py-0.5 rounded border transition-colors ${
                       isSelected
-                        ? 'bg-blue-100 dark:bg-blue-900/40 text-[#619CD1] dark:text-blue-300 border-blue-300 dark:border-blue-600'
-                        : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 border-transparent hover:border-gray-300 dark:hover:border-gray-500'
+                        ? 'bg-blue-100 dark:bg-blue-900/40 text-[#619CD1] dark:text-blue-300 border-blue-300 dark:border-blue-600 hover:bg-blue-100 dark:hover:bg-blue-900/40'
+                        : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 border-transparent hover:border-gray-300 dark:hover:border-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700'
                     }`}
                   >
                     {isSelected && <span className="mr-1">✓</span>}
                     {name}
-                  </button>
+                  </Button>
                 );
               })}
             </div>
             <div className="flex items-center justify-end gap-2">
               {selectedLibraryFiles.size > 0 && (
-                <button
+                <Button
                   onClick={handleImportSelected}
-                  className="px-3 py-1.5 text-xs font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded-md whitespace-nowrap"
+                  className="h-auto px-3 py-1.5 text-xs font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded-md whitespace-nowrap"
                 >
                   Import Selected ({selectedLibraryFiles.size})
-                </button>
+                </Button>
               )}
-              <button
+              <Button
+                variant="outline"
                 onClick={handleImportAll}
-                className="px-3 py-1.5 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/40 whitespace-nowrap"
+                className="h-auto px-3 py-1.5 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-700 hover:bg-blue-100 dark:hover:bg-blue-900/40 whitespace-nowrap"
               >
                 Import All
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -847,17 +867,18 @@ export default function PanelColorizer() {
               ] as const).map((opt) => {
                 const active = filter.kind === opt.kind;
                 return (
-                  <button
+                  <Button
                     key={opt.kind}
+                    variant="ghost"
                     onClick={() => applyFilter({ kind: opt.kind })}
-                    className={`px-3 py-1 text-xs rounded-md border transition-colors ${
+                    className={`h-auto px-3 py-1 text-xs rounded-md border transition-colors ${
                       active
-                        ? 'bg-[#619CD1] border-[#619CD1] text-white'
-                        : 'bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:border-[#619CD1] hover:text-[#619CD1]'
+                        ? 'bg-[#619CD1] border-[#619CD1] text-white hover:bg-[#619CD1]'
+                        : 'bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:border-[#619CD1] hover:text-[#619CD1] hover:bg-white dark:hover:bg-gray-700'
                     }`}
                   >
                     {opt.label}
-                  </button>
+                  </Button>
                 );
               })}
               {characters.length > 0 && (
@@ -889,12 +910,13 @@ export default function PanelColorizer() {
                 {displayedPanels.length} shown
               </span>
               {displayedPanels.length > 0 && (
-                <button
+                <Button
+                  variant="ghost"
                   onClick={selectAllVisible}
-                  className="text-xs text-[#619CD1] dark:text-blue-400 hover:text-[#4A84BA] underline"
+                  className="h-auto p-0 text-xs text-[#619CD1] dark:text-blue-400 hover:text-[#4A84BA] hover:bg-transparent underline"
                 >
                   Select all visible
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -977,13 +999,14 @@ function CharacterPaletteBuilder({
             Define character colors to guide the AI colorization for each character
           </p>
         </div>
-        <button
+        <Button
+          variant="outline"
           onClick={() => onAddCharacter('Character')}
           disabled={isProcessing}
-          className="px-2.5 py-1 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded hover:bg-blue-100 dark:hover:bg-blue-900/40 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+          className="h-auto px-2.5 py-1 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-700 hover:bg-blue-100 dark:hover:bg-blue-900/40 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
         >
           + Add Character
-        </button>
+        </Button>
       </div>
 
       {characters.length > 0 && (
@@ -1012,16 +1035,17 @@ function CharacterPaletteBuilder({
                           className="w-full h-full object-cover"
                         />
                         {!isProcessing && (
-                          <button
+                          <Button
+                            variant="ghost"
                             onClick={(e) => {
                               e.stopPropagation();
                               onRemoveCharacterReference(character.id);
                             }}
-                            className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs rounded"
+                            className="h-auto w-auto absolute inset-0 bg-black/60 hover:bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity text-white text-xs rounded"
                             title="Remove reference image"
                           >
                             Remove
-                          </button>
+                          </Button>
                         )}
                       </>
                     ) : (
@@ -1046,35 +1070,36 @@ function CharacterPaletteBuilder({
 
                 {/* Name + description */}
                 <div className="flex-1 min-w-0 space-y-1.5">
-                  <input
+                  <Input
                     type="text"
                     value={character.name}
                     onChange={(e) => onUpdateCharacter(character.id, { name: e.target.value })}
                     disabled={isProcessing}
                     placeholder="Character name"
-                    className="w-full px-2 py-1 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded text-gray-800 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-[#619CD1] disabled:opacity-60"
+                    className="w-full h-auto px-2 py-1 !text-sm bg-gray-50 dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-200 placeholder-gray-400 focus-visible:ring-1 focus-visible:ring-[#619CD1] disabled:opacity-60"
                   />
-                  <input
+                  <Input
                     type="text"
                     value={character.description ?? ''}
                     onChange={(e) => onUpdateCharacter(character.id, { description: e.target.value })}
                     disabled={isProcessing}
                     placeholder="Physical traits to help AI identify in panel"
-                    className="w-full px-2 py-1 text-xs bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded text-gray-800 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-[#619CD1] disabled:opacity-60"
+                    className="w-full h-auto px-2 py-1 !text-xs bg-gray-50 dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-200 placeholder-gray-400 focus-visible:ring-1 focus-visible:ring-[#619CD1] disabled:opacity-60"
                   />
                 </div>
 
                 {/* Remove character */}
-                <button
+                <Button
+                  variant="ghost"
                   onClick={() => onRemoveCharacter(character.id)}
                   disabled={isProcessing}
-                  className="flex-shrink-0 w-5 h-5 flex items-center justify-center text-gray-400 hover:text-red-500 dark:hover:text-red-400 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="h-auto w-auto flex-shrink-0 p-0.5 text-gray-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-transparent rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   title="Remove character"
                 >
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                   </svg>
-                </button>
+                </Button>
               </div>
 
               {/* Color swatches */}
@@ -1089,33 +1114,35 @@ function CharacterPaletteBuilder({
                       className="w-5 h-5 rounded cursor-pointer border-0 p-0 bg-transparent disabled:cursor-not-allowed"
                       title={colorEntry.hex}
                     />
-                    <input
+                    <Input
                       type="text"
                       value={colorEntry.role}
                       onChange={(e) => onUpdateCharacterColor(character.id, colorEntry.id, { role: e.target.value })}
                       disabled={isProcessing}
-                      className="w-16 text-xs bg-transparent border-0 text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-0 disabled:opacity-60"
+                      className="w-16 h-auto !text-xs bg-transparent border-0 text-gray-700 dark:text-gray-300 focus-visible:ring-0 disabled:opacity-60"
                       placeholder="Role"
                     />
-                    <button
+                    <Button
+                      variant="ghost"
                       onClick={() => onRemoveCharacterColor(character.id, colorEntry.id)}
                       disabled={isProcessing}
-                      className="text-gray-400 hover:text-red-500 dark:hover:text-red-400 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="h-auto w-auto p-0 text-gray-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-transparent transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       title="Remove color"
                     >
                       <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                       </svg>
-                    </button>
+                    </Button>
                   </div>
                 ))}
-                <button
+                <Button
+                  variant="ghost"
                   onClick={() => onAddCharacterColor(character.id, 'Hair', '#000000')}
                   disabled={isProcessing}
-                  className="text-xs text-[#619CD1] dark:text-blue-400 hover:text-[#4A84BA] dark:hover:text-blue-300 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="h-auto p-0 text-xs text-[#619CD1] dark:text-blue-400 hover:text-[#4A84BA] dark:hover:text-blue-300 hover:bg-transparent transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   + Add Color
-                </button>
+                </Button>
               </div>
             </div>
           ))}
@@ -1231,62 +1258,68 @@ function PanelCard({
                   {tagged.length} tagged
                 </span>
               )}
-              <button
+              <Button
+                variant="ghost"
                 onClick={() => setTagsOpen((v) => !v)}
-                className={`px-2 py-1 text-xs rounded transition-colors ${
+                className={`h-auto px-2 py-1 text-xs rounded transition-colors ${
                   tagsOpen
-                    ? 'text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20'
+                    ? 'text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 hover:bg-blue-50 dark:hover:bg-blue-900/20'
                     : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'
                 }`}
                 title="Tag the characters in this panel"
               >
                 Characters
-              </button>
+              </Button>
             </>
           )}
           {panel.status === ProcessingStatus.Idle && (
-            <button
+            <Button
+              variant="ghost"
               onClick={() => onColorize(panel.id)}
-              className="px-2 py-1 text-xs text-[#619CD1] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded"
+              className="h-auto px-2 py-1 text-xs text-[#619CD1] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded"
               title="Colorize this panel"
             >
               Colorize
-            </button>
+            </Button>
           )}
           {(panel.status === ProcessingStatus.Error || panel.status === ProcessingStatus.Success) && (
-            <button
+            <Button
+              variant="ghost"
               onClick={() => onRetry(panel.id)}
-              className="px-2 py-1 text-xs text-[#619CD1] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded"
+              className="h-auto px-2 py-1 text-xs text-[#619CD1] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded"
               title="Retry colorization"
             >
               Retry
-            </button>
+            </Button>
           )}
           {panel.status === ProcessingStatus.Success && panel.resultUrl && (
-            <button
+            <Button
+              variant="ghost"
               onClick={() => onCleanup(panel.id)}
-              className="px-2 py-1 text-xs text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/20 rounded"
+              className="h-auto px-2 py-1 text-xs text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/20 rounded"
               title="Remove text, speech bubbles, and panel borders"
             >
               ✂ Clean Up
-            </button>
+            </Button>
           )}
           {panel.status === ProcessingStatus.Success && panel.resultUrl && (
-            <button
+            <Button
+              variant="ghost"
               onClick={() => setIsColorReplaceOpen(true)}
-              className="px-2 py-1 text-xs text-violet-600 dark:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-900/20 rounded"
+              className="h-auto px-2 py-1 text-xs text-violet-600 dark:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-900/20 rounded"
               title="Replace colors by clicking on a region"
             >
               Edit Colors
-            </button>
+            </Button>
           )}
-          <button
+          <Button
+            variant="ghost"
             onClick={() => onRemove(panel.id)}
-            className="px-2 py-1 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
+            className="h-auto px-2 py-1 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
             title="Remove"
           >
             Remove
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -1296,28 +1329,30 @@ function PanelCard({
           {characters.map((character) => {
             const isTagged = tagged.includes(character.id);
             return (
-              <button
+              <Button
                 key={character.id}
+                variant="ghost"
                 onClick={() => toggleTag(character.id)}
-                className={`px-2 py-0.5 text-xs rounded-full border transition-colors ${
+                className={`h-auto px-2 py-0.5 text-xs rounded-full border transition-colors ${
                   isTagged
                     ? 'bg-[#619CD1] border-[#619CD1] text-white hover:bg-[#4A84BA]'
-                    : 'bg-transparent border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:border-[#619CD1] hover:text-[#619CD1]'
+                    : 'bg-transparent border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:border-[#619CD1] hover:text-[#619CD1] hover:bg-transparent'
                 }`}
                 title={isTagged ? `Remove ${character.name} from this panel` : `Tag ${character.name} in this panel`}
               >
                 {character.name}
-              </button>
+              </Button>
             );
           })}
           {!usesFullCast && (
-            <button
+            <Button
+              variant="ghost"
               onClick={() => onTag(panel.id, [])}
-              className="px-2 py-0.5 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300"
+              className="h-auto p-0 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-transparent"
               title="Clear tags — revert to sending the full cast"
             >
               Clear
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -1365,7 +1400,8 @@ function PanelCard({
                   className="max-w-full max-h-full object-contain"
                 />
                 <div className="absolute bottom-2 right-2 opacity-0 group-hover/img:opacity-100 transition-opacity flex gap-2">
-                  <button
+                  <Button
+                    variant="ghost"
                     onClick={async () => {
                       try {
                         const response = await fetch(resultSrc);
@@ -1382,13 +1418,13 @@ function PanelCard({
                         console.error('Failed to download image', err);
                       }
                     }}
-                    className="bg-black/70 text-white p-2 rounded hover:bg-black/90"
+                    className="h-auto w-auto bg-black/70 hover:bg-black/90 text-white p-2 rounded"
                     title="Download Image"
                   >
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                     </svg>
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : panel.status === ProcessingStatus.Error ? (
@@ -1484,12 +1520,13 @@ function CharacterReview({
           <div>
             <h3 className="text-lg font-bold text-gray-800 dark:text-gray-200">Review by Character</h3>
           </div>
-          <button
+          <Button
+            variant="ghost"
             onClick={onBack}
-            className="px-3 py-1.5 text-xs font-medium text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
+            className="h-auto px-3 py-1.5 text-xs font-medium text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
           >
             ← Back to Upload
-          </button>
+          </Button>
         </div>
         <div className="py-16 text-center text-gray-500 dark:text-gray-400">
           <p>Define characters in the palette builder, then tag panels to review them here.</p>
@@ -1508,12 +1545,13 @@ function CharacterReview({
             Compare a character&apos;s colors across every tagged panel to catch drift
           </p>
         </div>
-        <button
+        <Button
+          variant="ghost"
           onClick={onBack}
-          className="px-3 py-1.5 text-xs font-medium text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
+          className="h-auto px-3 py-1.5 text-xs font-medium text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
         >
           ← Back to Upload
-        </button>
+        </Button>
       </div>
 
       {/* Character selector */}
@@ -1522,13 +1560,14 @@ function CharacterReview({
           const count = countByCharacter[character.id] ?? 0;
           const active = character.id === selectedId;
           return (
-            <button
+            <Button
               key={character.id}
+              variant="ghost"
               onClick={() => setSelectedId(character.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md border transition-colors ${
+              className={`h-auto gap-1.5 px-3 py-1.5 text-xs rounded-md border transition-colors ${
                 active
-                  ? 'bg-[#619CD1] border-[#619CD1] text-white'
-                  : 'bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:border-[#619CD1] hover:text-[#619CD1]'
+                  ? 'bg-[#619CD1] border-[#619CD1] text-white hover:bg-[#619CD1]'
+                  : 'bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:border-[#619CD1] hover:text-[#619CD1] hover:bg-white dark:hover:bg-gray-700'
               }`}
               title={`${count} panel${count === 1 ? '' : 's'} tagged with ${character.name}`}
             >
@@ -1542,7 +1581,7 @@ function CharacterReview({
               >
                 {count}
               </span>
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -1652,47 +1691,50 @@ function CharacterReviewCard({
         </span>
         {remixOpen ? (
           <div className="space-y-1.5">
-            <textarea
-              className="w-full px-2 py-1.5 text-xs bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-gray-800 dark:text-gray-200 placeholder-gray-400 resize-none focus:outline-none focus:ring-1 focus:ring-[#619CD1]"
+            <Textarea
+              className="w-full px-2 py-1.5 !text-xs bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-200 placeholder-gray-400 resize-none focus-visible:ring-1 focus-visible:ring-[#619CD1]"
               placeholder="e.g. match hair color to reference..."
               rows={2}
               value={remixPrompt}
               onChange={(e) => setRemixPrompt(e.target.value)}
             />
             <div className="flex gap-1.5">
-              <button
+              <Button
                 onClick={handleRemixSubmit}
                 disabled={!remixPrompt.trim()}
-                className="flex-1 px-2 py-1 text-[11px] font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded disabled:opacity-50"
+                className="h-auto flex-1 px-2 py-1 text-[11px] font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded disabled:opacity-50"
               >
                 Remix
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
                 onClick={() => setRemixOpen(false)}
-                className="px-2 py-1 text-[11px] font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+                className="h-auto px-2 py-1 text-[11px] font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
               >
                 Cancel
-              </button>
+              </Button>
             </div>
           </div>
         ) : (
           <div className="flex gap-1.5">
-            <button
+            <Button
+              variant="ghost"
               onClick={() => onRetry(panel.id)}
               disabled={isProcessing}
-              className="flex-1 px-2 py-1 text-[11px] font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-50"
+              className="h-auto flex-1 px-2 py-1 text-[11px] font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-50"
               title="Re-run colorization for this panel"
             >
               🔄 Retry
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="ghost"
               onClick={() => { setRemixOpen(true); setRemixPrompt(''); }}
               disabled={isProcessing || !hasResult}
-              className="flex-1 px-2 py-1 text-[11px] font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded hover:bg-blue-100 dark:hover:bg-blue-900/40 disabled:opacity-50"
+              className="h-auto flex-1 px-2 py-1 text-[11px] font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded hover:bg-blue-100 dark:hover:bg-blue-900/40 disabled:opacity-50"
               title="Remix this panel with a correction prompt"
             >
               🎨 Remix
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -1734,19 +1776,21 @@ function PanelEditor({
           <p className="text-xs text-gray-500 dark:text-gray-400">Review, refine, and remix your results</p>
         </div>
         <div className="flex items-center gap-2">
-          <button
+          <Button
+            variant="ghost"
             onClick={onBack}
-            className="px-3 py-1.5 text-xs font-medium text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
+            className="h-auto px-3 py-1.5 text-xs font-medium text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
           >
             ← Back to Upload
-          </button>
+          </Button>
           {completedPanels.length > 0 && (
-            <button
+            <Button
+              variant="outline"
               onClick={onDownloadAll}
-              className="px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600"
+              className="h-auto px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600"
             >
               Download All (ZIP)
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -1848,35 +1892,39 @@ function EditorPanelCard({
         {/* Regenerate / Remix / Inpaint buttons */}
         {hasResult && !remixOpen && (
           <div className="flex gap-2 flex-wrap">
-            <button
+            <Button
+              variant="ghost"
               onClick={() => onRegenerate(panel.id)}
               disabled={isProcessing}
-              className="flex-1 px-2 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-50"
+              className="h-auto flex-1 px-2 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-50"
             >
               🔄 Regenerate
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="ghost"
               onClick={() => { setRemixOpen(true); setRemixPrompt(''); }}
               disabled={isProcessing}
-              className="flex-1 px-2 py-1.5 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded hover:bg-blue-100 dark:hover:bg-blue-900/40 disabled:opacity-50"
+              className="h-auto flex-1 px-2 py-1.5 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded hover:bg-blue-100 dark:hover:bg-blue-900/40 disabled:opacity-50"
             >
               🎨 Remix
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="ghost"
               onClick={() => setIsInpaintOpen(true)}
               disabled={isProcessing}
-              className="flex-1 px-2 py-1.5 text-xs font-medium text-orange-600 dark:text-orange-400 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded hover:bg-orange-100 dark:hover:bg-orange-900/40 disabled:opacity-50"
+              className="h-auto flex-1 px-2 py-1.5 text-xs font-medium text-orange-600 dark:text-orange-400 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded hover:bg-orange-100 dark:hover:bg-orange-900/40 disabled:opacity-50"
             >
               🖌️ Inpaint
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="ghost"
               onClick={() => onCleanup(panel.id)}
               disabled={isProcessing}
-              className="flex-1 px-2 py-1.5 text-xs font-medium text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-800 rounded hover:bg-teal-100 dark:hover:bg-teal-900/40 disabled:opacity-50"
+              className="h-auto flex-1 px-2 py-1.5 text-xs font-medium text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-800 rounded hover:bg-teal-100 dark:hover:bg-teal-900/40 disabled:opacity-50"
               title="Remove text, speech bubbles, SFX, and panel borders"
             >
               ✂ Clean Up
-            </button>
+            </Button>
           </div>
         )}
 
@@ -1895,27 +1943,28 @@ function EditorPanelCard({
         {/* Remix prompt input */}
         {remixOpen && (
           <div className="space-y-2">
-            <textarea
-              className="w-full px-2 py-1.5 text-xs bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-gray-800 dark:text-gray-200 placeholder-gray-400 resize-none focus:outline-none focus:ring-1 focus:ring-[#619CD1]"
+            <Textarea
+              className="w-full px-2 py-1.5 !text-xs bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-200 placeholder-gray-400 resize-none focus-visible:ring-1 focus-visible:ring-[#619CD1]"
               placeholder="e.g. make it rainy, add dramatic lighting..."
               rows={2}
               value={remixPrompt}
               onChange={(e) => setRemixPrompt(e.target.value)}
             />
             <div className="flex gap-2">
-              <button
+              <Button
                 onClick={handleRemixSubmit}
                 disabled={!remixPrompt.trim()}
-                className="flex-1 px-2 py-1.5 text-xs font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded disabled:opacity-50"
+                className="h-auto flex-1 px-2 py-1.5 text-xs font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded disabled:opacity-50"
               >
                 Generate Remix
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
                 onClick={() => setRemixOpen(false)}
-                className="px-2 py-1.5 text-xs font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+                className="h-auto px-2 py-1.5 text-xs font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
               >
                 Cancel
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -1928,18 +1977,19 @@ function EditorPanelCard({
             </p>
             <div className="grid grid-cols-4 gap-1">
               {TIME_OF_DAY_OPTIONS.map((time) => (
-                <button
+                <Button
                   key={time}
+                  variant="ghost"
                   onClick={() => onConvertTimeOfDay(panel.id, time)}
                   disabled={isProcessing}
-                  className={`py-1 text-[10px] rounded border transition-colors disabled:opacity-50 ${
+                  className={`h-auto py-1 text-[10px] rounded border transition-colors disabled:opacity-50 ${
                     panel.timeOfDay === time
-                      ? 'bg-indigo-900/50 border-indigo-500 text-indigo-200 dark:bg-indigo-900/60'
+                      ? 'bg-indigo-900/50 border-indigo-500 text-indigo-200 dark:bg-indigo-900/60 hover:bg-indigo-900/50'
                       : 'bg-gray-100 dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-600'
                   }`}
                 >
                   {time}
-                </button>
+                </Button>
               ))}
             </div>
           </div>

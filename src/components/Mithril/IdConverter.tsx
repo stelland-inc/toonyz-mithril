@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Upload, Loader2, Save, FileUp, BookOpen, FileText, ChevronDown, ChevronRight, CheckCircle2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
+import type { TranslationKey } from "@/lib/i18n";
 import { useProject } from "@/contexts/ProjectContext";
 import { useMithril } from "./MithrilContext";
 import {
@@ -31,6 +32,10 @@ import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./IdConverter/
 import { joinConvertedText, loadConvertedText } from "./IdConverter/idConverterChunks";
 import { guidelinesForGenre } from "./StorySplitter/genrePresets";
 import { ConfirmDeleteDialog } from "./shared/ConfirmDeleteDialog";
+import { Button } from "@/components/shadcnUI/Button";
+import { Card } from "@/components/shadcnUI/Card";
+import { Input } from "@/components/shadcnUI/Input";
+import { Textarea } from "@/components/shadcnUI/Textarea";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
@@ -184,12 +189,28 @@ export default function IdConverter() {
 
   // 영상 구성 (Video Configuration) panel — shared pipeline settings, #593
   const durationOptions = ["30s", "90s", "180s"];
+  // Values stay English (sent to the backend as genre_hint); only the
+  // displayed <option> label is localized via GENRE_LABEL_KEYS below.
   const genreOptions = [
     "Fantasy", "Romance", "Action", "Thriller", "Horror",
     "Comedy", "Drama", "Sci-Fi", "Mystery", "Slice of Life",
   ];
+  const GENRE_LABEL_KEYS: Record<string, TranslationKey> = {
+    "Fantasy": "genre_fantasy",
+    "Romance": "genre_romance",
+    "Action": "genre_action",
+    "Thriller": "genre_thriller",
+    "Horror": "genre_horror",
+    "Comedy": "genre_comedy",
+    "Drama": "genre_drama",
+    "Sci-Fi": "genre_scifi",
+    "Mystery": "genre_mystery",
+    "Slice of Life": "genre_slice_of_life",
+  };
   const [isVideoConfigOpen, setIsVideoConfigOpen] = useState(false);
-  const [targetDuration, setTargetDuration] = useState(durationOptions[0]);
+  // Starts unselected (not durationOptions[0]) so the field has a genuine
+  // "not chosen yet" state to gate on — see videoConfigComplete below.
+  const [targetDuration, setTargetDuration] = useState("");
   // Empty = auto-detect, and it has to stay the default. An empty genre_hint is
   // the backend's "you decide" signal all the way down: the prompt omits the
   // 장르 힌트 line, the RAG query falls back to "general", and the adaptation
@@ -202,6 +223,15 @@ export default function IdConverter() {
   const [episodeCount, setEpisodeCount] = useState(EPISODE_COUNT_DEFAULT);
   const [customInstruction, setCustomInstruction] = useState("");
   const [settingsSaved, setSettingsSaved] = useState(false);
+  // Required-field gate (target duration / genre / episode count): "touched" is
+  // tracked separately from value because genre's empty string is a legitimate
+  // value (auto-detect) once the user has actually visited the field, and
+  // episode count always has a numeric default so value-emptiness can't signal
+  // "unselected" the way it does for duration/genre. Box-color feedback and the
+  // Next-button gate both read off these flags — see videoConfigComplete below.
+  const [durationTouched, setDurationTouched] = useState(false);
+  const [genreTouched, setGenreTouched] = useState(false);
+  const [episodeCountTouched, setEpisodeCountTouched] = useState(false);
   // Gate 2 (#679) is a deploy-wide mode selector, so all this component decides
   // is which controls are worth showing. Mirrors StorySplitter's own fetch —
   // with the flag off (every deploy today) this stays false and the classic
@@ -209,15 +239,22 @@ export default function IdConverter() {
   const [episodeModeEnabled, setEpisodeModeEnabled] = useState(false);
   const [seriesId, setSeriesId] = useState("");
 
+  // Episode count / series ID are alternate controls for the same slot (#679's
+  // episode mode swaps one for the other) — required only while actually
+  // rendered. Custom instruction stays optional per its own copy.
+  const episodeCountRequired = uploadType !== 'chapter' && !episodeModeEnabled;
+  const videoConfigComplete =
+    durationTouched && genreTouched && (!episodeCountRequired || episodeCountTouched);
+
   // Prefill from previously saved pipeline settings, once loaded
   const pipelineSettingsAppliedRef = useRef(false);
   useEffect(() => {
     if (pipelineSettingsAppliedRef.current) return;
     if (!pipelineSettings || Object.keys(pipelineSettings).length === 0) return;
     pipelineSettingsAppliedRef.current = true;
-    if (pipelineSettings.targetDuration) setTargetDuration(pipelineSettings.targetDuration);
-    if (pipelineSettings.genreHint) setGenreHint(pipelineSettings.genreHint);
-    if (pipelineSettings.episodeCount) setEpisodeCount(pipelineSettings.episodeCount);
+    if (pipelineSettings.targetDuration) { setTargetDuration(pipelineSettings.targetDuration); setDurationTouched(true); }
+    if (pipelineSettings.genreHint) { setGenreHint(pipelineSettings.genreHint); setGenreTouched(true); }
+    if (pipelineSettings.episodeCount) { setEpisodeCount(pipelineSettings.episodeCount); setEpisodeCountTouched(true); }
     if (pipelineSettings.customInstruction) setCustomInstruction(pipelineSettings.customInstruction);
   }, [pipelineSettings]);
 
@@ -1161,9 +1198,16 @@ export default function IdConverter() {
     const blocked =
       isLoading ||
       splitPending ||
-      (state.currentStep !== "upload" && state.currentStep !== "completed");
+      (state.currentStep !== "upload" && state.currentStep !== "completed") ||
+      (state.currentStep === "completed" && !videoConfigComplete);
 
-    setNextStageBlockedReason(blocked ? t("id_converter_next_blocked") : null);
+    setNextStageBlockedReason(
+      blocked
+        ? (state.currentStep === "completed" && !videoConfigComplete
+            ? t("id_converter_video_config_required")
+            : t("id_converter_next_blocked"))
+        : null
+    );
   }, [
     isInitialLoading,
     isLoading,
@@ -1171,9 +1215,20 @@ export default function IdConverter() {
     uploadType,
     storySplitter.isLoading,
     storySplitter.result,
+    videoConfigComplete,
     setNextStageBlockedReason,
     t,
   ]);
+
+  // Guide the user to the required fields instead of leaving them to guess why
+  // Next is disabled — auto-expand the panel once there's something to configure.
+  const autoOpenedConfigRef = useRef(false);
+  useEffect(() => {
+    if (autoOpenedConfigRef.current) return;
+    if (state.currentStep !== "completed") return;
+    autoOpenedConfigRef.current = true;
+    if (!videoConfigComplete) setIsVideoConfigOpen(true);
+  }, [state.currentStep, videoConfigComplete]);
 
   // Release the gate on unmount so it can't outlive this stage
   useEffect(() => {
@@ -1281,11 +1336,12 @@ export default function IdConverter() {
               {t("upload_type_label")}
             </label>
             <div className="flex gap-2">
-              <button
+              <Button
+                variant="outline"
                 onClick={() => handleUploadTypeChange('novel')}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border-2 transition-all duration-200 ${
+                className={`h-auto gap-2 px-4 py-2.5 rounded-lg border-2 ${
                   uploadType === 'novel'
-                    ? 'border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1]'
+                    ? 'border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1] hover:bg-[#619CD1]/10'
                     : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-[#619CD1]/50'
                 }`}
               >
@@ -1294,12 +1350,13 @@ export default function IdConverter() {
                   <div className="font-medium">{t("upload_type_novel")}</div>
                   <div className="text-xs opacity-70">{t("upload_type_novel_desc")}</div>
                 </div>
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="outline"
                 onClick={() => handleUploadTypeChange('chapter')}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border-2 transition-all duration-200 ${
+                className={`h-auto gap-2 px-4 py-2.5 rounded-lg border-2 ${
                   uploadType === 'chapter'
-                    ? 'border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1]'
+                    ? 'border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1] hover:bg-[#619CD1]/10'
                     : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-[#619CD1]/50'
                 }`}
               >
@@ -1308,7 +1365,7 @@ export default function IdConverter() {
                   <div className="font-medium">{t("upload_type_chapter")}</div>
                   <div className="text-xs opacity-70">{t("upload_type_chapter_desc")}</div>
                 </div>
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -1378,21 +1435,34 @@ export default function IdConverter() {
           )}
 
           {/* Video Configuration (영상 구성) — collapsible, #593 */}
-          <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
-            <button
+          <Card className="p-0 gap-0 rounded-lg border-gray-200 dark:border-gray-700 overflow-hidden">
+            <Button
               type="button"
+              variant="ghost"
               onClick={() => setIsVideoConfigOpen((prev) => !prev)}
-              className="w-full flex items-center justify-between px-4 py-3 bg-gray-50 dark:bg-gray-800/50 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+              className="h-auto w-full justify-between rounded-none px-4 py-3 bg-gray-50 dark:bg-gray-800/50 hover:bg-gray-100 dark:hover:bg-gray-800"
             >
-              <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+              <span className="flex items-center gap-2 text-sm font-semibold text-gray-700 dark:text-gray-300">
                 {t("id_converter_video_config")}
+                {state.currentStep === "completed" && (
+                  videoConfigComplete ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                      <CheckCircle2 className="w-3 h-3" />
+                      {t("id_converter_video_config_selected")}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/40 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400">
+                      {t("id_converter_video_config_required_short")}
+                    </span>
+                  )
+                )}
               </span>
               {isVideoConfigOpen ? (
                 <ChevronDown className="w-4 h-4 text-gray-500" />
               ) : (
                 <ChevronRight className="w-4 h-4 text-gray-500" />
               )}
-            </button>
+            </Button>
 
             {isVideoConfigOpen && (
               <div className="p-4 space-y-4 border-t border-gray-200 dark:border-gray-700">
@@ -1400,12 +1470,20 @@ export default function IdConverter() {
                   <div>
                     <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
                       {t("id_converter_target_duration")}
+                      {!durationTouched && <span className="ml-0.5 text-amber-500">*</span>}
                     </label>
                     <select
                       value={targetDuration}
-                      onChange={(e) => setTargetDuration(e.target.value)}
-                      className="p-2 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
+                      onChange={(e) => { setTargetDuration(e.target.value); setDurationTouched(true); }}
+                      className={`p-2 text-sm rounded-lg border-2 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none ${
+                        durationTouched
+                          ? "bg-gray-100 dark:bg-gray-900 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-200"
+                          : "bg-white dark:bg-gray-700 border-amber-400/70 dark:border-amber-500/60 text-gray-900 dark:text-gray-200"
+                      }`}
                     >
+                      {!targetDuration && (
+                        <option value="" disabled>{t("id_converter_select_placeholder")}</option>
+                      )}
                       {durationOptions.map((opt) => (
                         <option key={opt} value={opt}>{opt}</option>
                       ))}
@@ -1415,17 +1493,22 @@ export default function IdConverter() {
                   <div>
                     <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
                       {t("id_converter_genre")}
+                      {!genreTouched && <span className="ml-0.5 text-amber-500">*</span>}
                     </label>
                     <select
                       value={genreHint}
-                      onChange={(e) => setGenreHint(e.target.value)}
-                      className="p-2 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
+                      onChange={(e) => { setGenreHint(e.target.value); setGenreTouched(true); }}
+                      className={`p-2 text-sm rounded-lg border-2 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none ${
+                        genreTouched
+                          ? "bg-gray-100 dark:bg-gray-900 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-200"
+                          : "bg-white dark:bg-gray-700 border-amber-400/70 dark:border-amber-500/60 text-gray-900 dark:text-gray-200"
+                      }`}
                     >
                       <option value="">
                         {t("id_converter_genre_auto")}
                       </option>
                       {genreOptions.map((opt) => (
-                        <option key={opt} value={opt}>{opt}</option>
+                        <option key={opt} value={opt}>{t(GENRE_LABEL_KEYS[opt])}</option>
                       ))}
                     </select>
                   </div>
@@ -1434,25 +1517,31 @@ export default function IdConverter() {
                       uploads: Stage 2 is skipped there, so the field is inert.
                       Also hidden in episode mode (#679), where the backend
                       decides the count and numParts is ignored. */}
-                  {uploadType !== 'chapter' && !episodeModeEnabled && (
+                  {episodeCountRequired && (
                     <div>
                       <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
                         {t("id_converter_episode_count")}
+                        {!episodeCountTouched && <span className="ml-0.5 text-amber-500">*</span>}
                       </label>
-                      <input
+                      <Input
                         type="number"
                         min={EPISODE_COUNT_MIN}
                         max={EPISODE_COUNT_MAX}
                         value={episodeCount}
-                        onChange={(e) =>
+                        onChange={(e) => {
                           setEpisodeCount(
                             Math.max(
                               EPISODE_COUNT_MIN,
                               Math.min(EPISODE_COUNT_MAX, parseInt(e.target.value) || EPISODE_COUNT_DEFAULT)
                             )
-                          )
-                        }
-                        className="w-20 p-2 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
+                          );
+                          setEpisodeCountTouched(true);
+                        }}
+                        className={`w-20 h-auto p-2 !text-sm rounded-lg border-2 focus-visible:ring-[#619CD1] ${
+                          episodeCountTouched
+                            ? "bg-gray-100 dark:bg-gray-900 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-200"
+                            : "bg-white dark:bg-gray-700 border-amber-400/70 dark:border-amber-500/60 text-gray-900 dark:text-gray-200"
+                        }`}
                       />
                     </div>
                   )}
@@ -1465,11 +1554,11 @@ export default function IdConverter() {
                       <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
                         {t("id_converter_series_id")}
                       </label>
-                      <input
+                      <Input
                         type="text"
                         value={seriesId}
                         onChange={(e) => setSeriesId(e.target.value)}
-                        className="w-48 p-2 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
+                        className="w-48 h-auto p-2 !text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border-gray-300 dark:border-gray-600 focus-visible:ring-[#619CD1]"
                       />
                     </div>
                   )}
@@ -1479,11 +1568,11 @@ export default function IdConverter() {
                   <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
                     {t("id_converter_custom_instruction")}
                   </label>
-                  <textarea
+                  <Textarea
                     rows={2}
                     value={customInstruction}
                     onChange={(e) => setCustomInstruction(e.target.value)}
-                    className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none scrollbar-hide"
+                    className="block w-full p-2.5 !text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border-gray-300 dark:border-gray-600 focus-visible:ring-[#619CD1] resize-none scrollbar-hide"
                   />
                 </div>
 
@@ -1492,7 +1581,12 @@ export default function IdConverter() {
                 )}
 
                 <div className="flex items-center justify-end gap-3">
-                  {!canGenerateStoryAdaptation && !storySplitter.isLoading && (
+                  {!videoConfigComplete && !storySplitter.isLoading && (
+                    <span className="text-xs text-amber-600 dark:text-amber-400">
+                      {t("id_converter_video_config_required")}
+                    </span>
+                  )}
+                  {videoConfigComplete && !canGenerateStoryAdaptation && !storySplitter.isLoading && (
                     <span className="text-xs text-gray-500 dark:text-gray-400">
                       {t("id_converter_next_blocked")}
                     </span>
@@ -1502,11 +1596,11 @@ export default function IdConverter() {
                       {t("id_converter_settings_saved")}
                     </span>
                   )}
-                  <button
+                  <Button
                     type="button"
                     onClick={handleGenerateStoryAdaptation}
-                    disabled={!canGenerateStoryAdaptation}
-                    className="flex items-center gap-2 px-5 py-2 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg transition-all duration-200"
+                    disabled={!canGenerateStoryAdaptation || !videoConfigComplete}
+                    className="h-auto gap-2 px-5 py-2 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed rounded-lg"
                   >
                     {storySplitter.isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
                     {storySplitter.isLoading
@@ -1514,18 +1608,18 @@ export default function IdConverter() {
                       : splitParts.length > 0
                         ? t("id_converter_regenerate_split")
                         : t("id_converter_generate_story_adaptation")}
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
-          </div>
+          </Card>
 
           {/* Split result review (#699). Deliberately does not auto-advance:
               the episode count and its cliffhangers are the thing the user is
               most likely to want to reroll, and once StoryAdaptation runs on
               them a reroll is far more expensive to undo. */}
           {splitParts.length > 0 && (
-            <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
+            <Card className="p-0 gap-0 rounded-lg border-gray-200 dark:border-gray-700 overflow-hidden">
               <div className="flex items-center justify-between px-4 py-3 bg-gray-50 dark:bg-gray-800/50">
                 <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">
                   {t("id_converter_split_result")}
@@ -1534,13 +1628,28 @@ export default function IdConverter() {
                     {t("id_converter_parts_suffix")}
                   </span>
                 </span>
-                <button
+                <Button
                   type="button"
                   onClick={goToNextStage}
-                  className="px-4 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-sm font-medium rounded-lg transition-all duration-200"
+                  disabled={!videoConfigComplete}
+                  title={videoConfigComplete ? undefined : t("id_converter_video_config_required")}
+                  className="h-auto px-4 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed rounded-lg"
                 >
                   {t("id_converter_continue")}
-                </button>
+                </Button>
+              </div>
+
+              {/* #4-issue-list item: a quick-glance visual summary of the split so a
+                  long part list (e.g. 40+ episodes) reads as "here's your structure"
+                  at a glance instead of only a scrollable text list below. */}
+              <div className="flex gap-0.5 px-4 py-3 bg-gray-50 dark:bg-gray-800/50 border-t border-gray-200 dark:border-gray-700">
+                {splitParts.map((part, idx) => (
+                  <div
+                    key={idx}
+                    title={part.episodeNumber ? `EP ${part.episodeNumber}` : `${t("id_converter_part")} ${idx + 1}`}
+                    className="h-1.5 flex-1 min-w-[3px] rounded-full bg-[#619CD1]"
+                  />
+                ))}
               </div>
 
               <div className="divide-y divide-gray-200 dark:divide-gray-700">
@@ -1586,7 +1695,7 @@ export default function IdConverter() {
                   </div>
                 ))}
               </div>
-            </div>
+            </Card>
           )}
 
           {/* Divider */}
@@ -1690,20 +1799,22 @@ export default function IdConverter() {
 
           {/* Floating Action Menu */}
           <div className="fixed bottom-6 right-6 flex gap-2 z-50">
-            <button
+            <Button
+              size="icon"
               onClick={saveProject}
-              className="bg-gray-800 hover:bg-gray-700 text-[#619CD1] p-3 rounded-full shadow-lg border border-gray-700"
+              className="h-auto w-auto bg-gray-800 hover:bg-gray-700 text-[#619CD1] p-3 rounded-full shadow-lg border border-gray-700"
               title={t("id_converter_save_project")}
             >
               <Save size={24} />
-            </button>
-            <button
+            </Button>
+            <Button
+              size="icon"
               onClick={handleReset}
-              className="bg-gray-800 hover:bg-red-900/30 text-gray-400 hover:text-red-400 p-3 rounded-full shadow-lg border border-gray-700"
+              className="h-auto w-auto bg-gray-800 hover:bg-red-900/30 text-gray-400 hover:text-red-400 p-3 rounded-full shadow-lg border border-gray-700"
               title={t("id_converter_reset")}
             >
               <FileUp size={24} />
-            </button>
+            </Button>
           </div>
         </>
       )}

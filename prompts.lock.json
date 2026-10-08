@@ -25,7 +25,7 @@
   },
   "character-analyze-v1": {
     "version": "1.0.0",
-    "hash": "65f4c22d45b5"
+    "hash": "d4d6b12450c9"
   },
   "character-detect-modes-v1": {
     "version": "1.0.0",
@@ -40,12 +40,16 @@
     "hash": "1fb29e6057f5"
   },
   "character-master-sheet-v1": {
-    "version": "2.1.0",
-    "hash": "0ac02c1d5d30"
+    "version": "3.0.0",
+    "hash": "6392b3d7f5e4"
   },
   "character-mode-v1": {
     "version": "1.1.0",
     "hash": "4ee7cd710afa"
+  },
+  "character-style-lock-v1": {
+    "version": "1.0.0",
+    "hash": "6cfe47db00fe"
   },
   "manga-analyze-storyboard-v1": {
     "version": "1.0.0",

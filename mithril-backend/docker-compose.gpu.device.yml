@@ -10,13 +10,31 @@
 # falling back to CPU. Everything a GPU-less run needs — same image, same entry points,
 # same queues — is in the other file.
 #
-# `device_ids` pins one physical GPU per service — NOT `count: 1`, which lets Docker pick
-# any GPU and can hand two services the same one. This is the ONLY pin; there is no
-# `CUDA_VISIBLE_DEVICES` in docker-compose.gpu.yml to match, on purpose. Mounting a single
-# device renumbers it to index 0 inside the container, so a per-service
+# `device_ids` pins an explicit physical GPU per service — NOT `count: 1`, which lets
+# Docker pick any GPU and can hand two services the same one by accident. This is the ONLY
+# pin; there is no `CUDA_VISIBLE_DEVICES` in docker-compose.gpu.yml to match, on purpose.
+# Mounting a single device renumbers it to index 0 inside the container, so a per-service
 # `CUDA_VISIBLE_DEVICES=2` would select a device that does not exist there and torch would
 # report zero GPUs. `gpu-poller` gets no device block: it's a Firestore-to-Redis bridge,
 # never touches a model.
+#
+# Defaults: VLM on device 0, light on device 1. The g7e.12xlarge has TWO RTX PRO 6000
+# Blackwell cards (97887 MiB each, sm_120), confirmed by host `nvidia-smi` and by two
+# distinct GPU UUIDs through the container toolkit on 2026-09-28.
+#
+# Do not "fix" this to both-on-0 after seeing a container report one GPU. That is the pin
+# WORKING: `device_ids` mounts a single card and renumbers it to in-container index 0, so
+# every correctly-pinned worker sees exactly one device. Count GPUs on the host, never
+# from inside a pinned container. (This overlay was briefly changed to both-on-0 on
+# exactly that misreading, which idled the second card.)
+#
+# Override to share one card on a single-GPU host:
+#   GPU_DEVICE_VLM=0 GPU_DEVICE_LIGHT=0 docker compose -f ... up
+# Sharing is safe on VRAM — Qwen2.5-VL-32B at BF16 is ~64 GiB and CCIP is ~150 MiB, both
+# fit in one 96 GiB card — because the reason for two workers was never VRAM. It is
+# head-of-line blocking: `EVALUATOR_QUEUE` splits "vlm" from "light" so a 30-second VLM
+# inference cannot stall the cheap identity checks behind it. Collapsing to one worker
+# would lose that; sharing a device would not.
 
 services:
   gpu-worker-vlm-0:
@@ -25,7 +43,7 @@ services:
         reservations:
           devices:
             - driver: nvidia
-              device_ids: ["0"]
+              device_ids: ["${GPU_DEVICE_VLM:-0}"]
               capabilities: ["gpu"]
 
   gpu-worker-light-1:
@@ -34,5 +52,5 @@ services:
         reservations:
           devices:
             - driver: nvidia
-              device_ids: ["1"]
+              device_ids: ["${GPU_DEVICE_LIGHT:-1}"]
               capabilities: ["gpu"]

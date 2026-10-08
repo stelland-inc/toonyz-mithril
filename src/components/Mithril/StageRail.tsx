@@ -1,5 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { Check } from "lucide-react";
+
 /**
  * StageRail — the horizontal pipeline stepper that sits directly under MithrilHeader.
  *
@@ -35,6 +39,98 @@ interface StageRailProps {
 
 const ACCENT = "#619CD1";
 
+/** Id of the slot MithrilHeader renders in its centre; StageRail portals the small rail into it. */
+export const HEADER_STAGE_RAIL_SLOT_ID = "mithril-header-stage-rail";
+
+/**
+ * Smaller stepper shown in the centre of the (always dark) app header on wide screens. Same
+ * state encoding as the full rail — accent for passed steps, flat track ahead, dashed across a
+ * skipped stage — but with direct dark-theme colours, since the header ignores the light/dark toggle.
+ */
+function HeaderRail({
+  steps,
+  currentStage,
+  onSelect,
+  isStageSkipped,
+  skippedHint,
+  title,
+}: Pick<StageRailProps, "steps" | "currentStage" | "onSelect" | "isStageSkipped" | "skippedHint" | "title">) {
+  const currentIndex = steps.findIndex((step) => step.id === currentStage);
+  return (
+    <ol className="flex items-center gap-1 pointer-events-auto" aria-label={title}>
+      {steps.flatMap((step, index) => {
+        const skipped = isStageSkipped(step.id);
+        const isActive = step.id === currentStage;
+        const isCompleted = currentIndex >= 0 && index < currentIndex;
+        const elements: JSX.Element[] = [];
+        if (index > 0) {
+          // A short bar between chips: solid accent once passed, dashed across a skipped stage.
+          const prevSkipped = isStageSkipped(steps[index - 1].id);
+          const dashed = skipped || prevSkipped;
+          const filled = currentIndex >= 0 && index <= currentIndex;
+          elements.push(
+            <li key={`connector-${step.id}`} aria-hidden className="w-4 shrink-0 flex items-center">
+              {dashed ? (
+                <span className="w-full border-t border-dashed border-white/25" />
+              ) : (
+                <span
+                  className={`w-full h-[2px] rounded-full transition-colors duration-300 motion-reduce:transition-none ${
+                    filled ? "" : "bg-white/15"
+                  }`}
+                  style={filled ? { backgroundColor: ACCENT } : undefined}
+                />
+              )}
+            </li>
+          );
+        }
+        elements.push(
+          <li key={step.id} className="shrink-0">
+            <button
+              type="button"
+              onClick={() => !skipped && onSelect(step.id)}
+              disabled={skipped}
+              title={skipped ? skippedHint : step.label}
+              aria-current={isActive ? "step" : undefined}
+              className={`group flex items-center gap-2 h-9 pl-1.5 pr-3 rounded-xl border transition-all duration-200 motion-reduce:transition-none
+                          focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#619CD1]
+                          ${
+                            skipped
+                              ? "cursor-not-allowed border-dashed border-white/15 text-white/30"
+                              : isActive
+                              ? "border-[#619CD1]/50 bg-[#619CD1]/15 text-white shadow-[0_0_20px_-6px_#619CD1]"
+                              : "cursor-pointer border-transparent text-white/55 hover:bg-white/[0.06] hover:text-white/90"
+                          }`}
+            >
+              <span
+                className={`w-6 h-6 rounded-lg flex items-center justify-center text-[12px] font-semibold tabular-nums shrink-0 transition-colors duration-200 ${
+                  skipped
+                    ? "border border-dashed border-white/20"
+                    : isActive
+                    ? "text-white"
+                    : isCompleted
+                    ? "bg-[#619CD1]/20 text-[#8DB9E3]"
+                    : "bg-white/[0.07] text-white/50 group-hover:bg-white/[0.12]"
+                }`}
+                style={!skipped && isActive ? { background: `linear-gradient(135deg, ${ACCENT}, #4A84BA)` } : undefined}
+              >
+                {!skipped && isCompleted ? <Check size={13} strokeWidth={3} aria-hidden /> : step.stepNumber}
+              </span>
+              <span
+                className={`text-[13px] leading-none whitespace-nowrap ${
+                  skipped ? "line-through" : isActive ? "font-semibold" : "font-medium"
+                }`}
+              >
+                {step.label}
+              </span>
+            </button>
+          </li>
+        );
+        return elements;
+      })}
+    </ol>
+  );
+}
+
 export default function StageRail({
   steps,
   currentStage,
@@ -47,6 +143,21 @@ export default function StageRail({
   compact = false,
 }: StageRailProps) {
   const currentIndex = steps.findIndex((step) => step.id === currentStage);
+
+  // Wide screens show a smaller copy of the rail in the app header's centre slot.
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (compact) return;
+    let frame = 0;
+    let tries = 0;
+    const find = () => {
+      const el = document.getElementById(HEADER_STAGE_RAIL_SLOT_ID);
+      if (el) setHeaderSlot(el);
+      else if (tries++ < 20) frame = requestAnimationFrame(find);
+    };
+    find();
+    return () => cancelAnimationFrame(frame);
+  }, [compact]);
 
   const rail = (
     <ol
@@ -81,7 +192,7 @@ export default function StageRail({
                         ${skipped ? "cursor-not-allowed" : "cursor-pointer group"}`}
           >
             <span
-              className={`w-7 h-7 rounded-full flex items-center justify-center
+              className={`w-7 h-7 rounded-lg flex items-center justify-center
                           text-[11px] font-semibold tabular-nums shrink-0
                           transition-all duration-200 motion-reduce:transition-none
                           ${
@@ -90,19 +201,19 @@ export default function StageRail({
                               : isActive
                               ? "text-white scale-110"
                               : isCompleted
-                              ? "text-white group-hover:scale-105"
-                              : "bg-white dark:bg-gray-900 border-2 border-gray-200 dark:border-gray-700 text-gray-400 dark:text-gray-500 group-hover:border-gray-300 dark:group-hover:border-gray-600"
+                              ? "border border-[#619CD1]/40 bg-[#619CD1]/10 text-[#619CD1] group-hover:bg-[#619CD1]/20"
+                              : "bg-gray-50 dark:bg-white/[0.04] border border-gray-200 dark:border-gray-700 text-gray-400 dark:text-gray-500 group-hover:border-gray-300 dark:group-hover:border-gray-500"
                           }`}
               style={
-                !skipped && (isActive || isCompleted)
+                !skipped && isActive
                   ? {
-                      backgroundColor: ACCENT,
-                      boxShadow: isActive ? `0 0 0 4px ${ACCENT}33` : undefined,
+                      background: `linear-gradient(135deg, ${ACCENT}, #4A84BA)`,
+                      boxShadow: `0 0 0 4px ${ACCENT}33, 0 6px 16px -4px ${ACCENT}aa`,
                     }
                   : undefined
               }
             >
-              {step.stepNumber}
+              {!skipped && isCompleted ? <Check size={14} strokeWidth={3} aria-hidden /> : step.stepNumber}
             </span>
             <span
               // Bound by the step, never by a fixed max — a label wider than its own
@@ -211,7 +322,22 @@ export default function StageRail({
                  px-5 py-3 bg-white dark:bg-gray-900 rounded-xl
                  border border-gray-200 dark:border-gray-800 shadow-sm"
     >
-      <div className="flex items-center justify-between gap-4">
+      {headerSlot &&
+        createPortal(
+          <div className="hidden xl:block">
+            <HeaderRail
+              steps={steps}
+              currentStage={currentStage}
+              onSelect={onSelect}
+              isStageSkipped={isStageSkipped}
+              skippedHint={skippedHint}
+              title={title}
+            />
+          </div>,
+          headerSlot
+        )}
+
+      <div className={`flex items-center justify-between gap-4 ${headerSlot ? "xl:hidden" : ""}`}>
         {rail}
         {nav && <div className="shrink-0 flex justify-end">{nav}</div>}
       </div>
@@ -225,6 +351,7 @@ export default function StageRail({
             <p className="text-xs text-gray-500 dark:text-gray-400 truncate mt-0.5">{description}</p>
           )}
         </div>
+        {headerSlot && nav && <div className="hidden xl:flex shrink-0 justify-end">{nav}</div>}
       </div>
     </div>
   );

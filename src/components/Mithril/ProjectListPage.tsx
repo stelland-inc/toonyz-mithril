@@ -3,6 +3,17 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/shadcnUI/Button';
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogFooter,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogAction,
+  AlertDialogCancel,
+} from '@/components/shadcnUI/AlertDialog';
+import { NoiseBackground } from '@/components/aceternity/noise-background';
 import { Plus, Folder, Trash2, Pencil, Palette, Copy, BookText, LayoutGrid, LayoutList, Hash, Scissors, User, Users, Film, Box, Image, Video, SplitSquareHorizontal, PanelLeft, ScrollText, Layers, Wand2, Clapperboard, TvMinimalPlay, ImagePlay, Shell } from 'lucide-react';
 import MithrilHeader from './MithrilHeader';
 import { listProjects, deleteProject, copyProject, ProjectMetadata } from './services/firestore';
@@ -15,7 +26,7 @@ import { ProjectType, getStageConfig } from './config/projectTypes';
 import { useUiMode } from './hooks/useUiMode';
 import { useToast } from '@/hooks/use-toast';
 
-export type TypeCategory = 'novel-to-video' | 'manga-to-video' | 'webtoon-to-video' | 'webnovel-trailer' | 'manga-to-webtoon' | 'video-to-video';
+export type TypeCategory = 'novel-to-video' | 'manga-to-video' | 'webtoon-to-video' | 'webnovel-trailer' | 'manga-to-webtoon' | 'video-to-video' | 'ip-to-video';
 type ViewMode = 'list' | 'grid';
 const VIEW_MODE_KEY = 'mithril_projects_view_mode';
 
@@ -35,6 +46,7 @@ export const TYPE_CATEGORY_MAP: Partial<Record<ProjectType, TypeCategory>> = {
   'manga-to-webtoon-nsfw': 'manga-to-webtoon',
   'video-to-video': 'video-to-video',
   'video-to-video-nsfw': 'video-to-video',
+  'ip-to-video': 'ip-to-video',
 };
 
 interface CategoryConfig {
@@ -49,21 +61,21 @@ interface CategoryConfig {
 export const CATEGORY_CONFIG: Record<TypeCategory, CategoryConfig> = {
   'novel-to-video': {
     label: 'Novel to Video (T2A)',
-    shortLabel: '노벨 투 비디오',
+    shortLabel: '웹소설 → 비디오',
     icon: <BookText className="w-8 h-8" />,
     accent: 'text-blue-400',
     iconBg: 'bg-blue-500/10',
   },
   'manga-to-video': {
     label: 'Manga to Video (M2A)',
-    shortLabel: '망가 투 비디오',
+    shortLabel: '망가 → 비디오',
     icon: <ImagePlay className="w-8 h-8" />,
     accent: 'text-purple-400',
     iconBg: 'bg-purple-500/10',
   },
   'webtoon-to-video': {
     label: 'Webtoon to Video (W2A)',
-    shortLabel: '웹툰 투 비디오',
+    shortLabel: '웹툰 → 비디오',
     icon: <Shell className="w-8 h-8" />,
     accent: 'text-indigo-400',
     iconBg: 'bg-indigo-500/10',
@@ -77,23 +89,30 @@ export const CATEGORY_CONFIG: Record<TypeCategory, CategoryConfig> = {
   },
   'manga-to-webtoon': {
     label: 'Manga to Webtoon (M2W)',
-    shortLabel: '망가 투 웹툰',
+    shortLabel: '망가 → 웹툰',
     icon: <ScrollText className="w-8 h-8" />,
     accent: 'text-rose-400',
     iconBg: 'bg-rose-500/10',
   },
   'video-to-video': {
     label: 'Video to Video (V2V)',
-    shortLabel: '비디오 투 비디오',
+    shortLabel: '비디오 → 비디오',
     icon: <Clapperboard className="w-8 h-8" />,
     accent: 'text-amber-400',
     iconBg: 'bg-amber-500/10',
   },
+  'ip-to-video': {
+    label: 'IP to Video',
+    shortLabel: 'IP → 비디오',
+    icon: <Wand2 className="w-8 h-8" />,
+    accent: 'text-fuchsia-400',
+    iconBg: 'bg-fuchsia-500/10',
+  },
 };
 
-const CATEGORY_ORDER: TypeCategory[] = ['novel-to-video', 'manga-to-video', 'webtoon-to-video', 'webnovel-trailer', 'manga-to-webtoon', 'video-to-video'];
+const CATEGORY_ORDER: TypeCategory[] = ['novel-to-video', 'manga-to-video', 'webtoon-to-video', 'webnovel-trailer', 'manga-to-webtoon', 'video-to-video', 'ip-to-video'];
 // Tab bar order/visibility — manga-to-webtoon and video-to-video are hidden for now.
-const TAB_CATEGORY_ORDER: TypeCategory[] = ['webnovel-trailer', 'novel-to-video', 'webtoon-to-video', 'manga-to-video'];
+const TAB_CATEGORY_ORDER: TypeCategory[] = ['webnovel-trailer', 'novel-to-video', 'webtoon-to-video', 'manga-to-video', 'ip-to-video'];
 
 const STAGE_ICON_MAP: Record<string, React.ReactNode> = {
   'mithril_stage_id_converter': <Hash className="w-6 h-6" />,
@@ -119,6 +138,32 @@ const STAGE_ICON_MAP: Record<string, React.ReactNode> = {
   'mithril_v2v_stage2':                   <Video className="w-6 h-6" />,
 };
 
+/**
+ * Primary "New Project" CTA — the homepage's animated-gradient pill treatment
+ * (see page.tsx's "시작하기" button) reused here instead of a flat shadcn
+ * Button, so the app's single most-clicked action doesn't look like a
+ * leftover default control. Label is hardcoded to English ("New Project")
+ * regardless of UI language, by request.
+ */
+function NewProjectCTA({ onClick, className }: { onClick: () => void; className?: string }) {
+  return (
+    <NoiseBackground
+      containerClassName={`group w-fit rounded-full p-1 transition-transform duration-200 hover:-translate-y-0.5 ${className ?? ''}`}
+      gradientColors={['rgb(97, 156, 209)', 'rgb(157, 203, 245)', 'rgb(74, 133, 186)']}
+      noiseIntensity={0.12}
+      speed={0.12}
+    >
+      <button
+        onClick={onClick}
+        className="flex items-center gap-2 rounded-full bg-[#619CD1] group-hover:bg-[#4A85BA] px-5 py-2.5 text-white text-sm font-semibold whitespace-nowrap shadow-[0px_2px_0px_0px_rgba(255,255,255,0.18)_inset,0px_1px_2px_0px_rgba(0,0,0,0.35)] transition-colors duration-150"
+      >
+        <Plus className="w-4 h-4 transition-transform duration-200 group-hover:rotate-90" />
+        New Project
+      </button>
+    </NoiseBackground>
+  );
+}
+
 export default function ProjectListPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -140,6 +185,7 @@ export default function ProjectListPage() {
 
   function handleCategorySelect(cat: TypeCategory | null) {
     setSelectedCategory(cat);
+    setSelectedIds(new Set());
     router.replace(cat ? `/projects?category=${cat}` : '/projects');
   }
   const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
@@ -149,6 +195,18 @@ export default function ProjectListPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [copyingId, setCopyingId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('list');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+  const [isSelectMode, setIsSelectMode] = useState(false);
+  // Delete confirmation dialog target — a single project, a bulk-selection
+  // count, or null (closed). Replaces the native confirm()/alert() popups
+  // with the shadcnUI AlertDialog below.
+  const [deleteTarget, setDeleteTarget] = useState<{ kind: 'single'; project: ProjectMetadata } | { kind: 'bulk'; count: number } | null>(null);
+
+  function toggleSelectMode() {
+    setIsSelectMode((v) => !v);
+    setSelectedIds(new Set());
+  }
 
   useEffect(() => {
     if (user) {
@@ -187,6 +245,7 @@ export default function ProjectListPage() {
       'webnovel-trailer': 0,
       'manga-to-webtoon': 0,
       'video-to-video': 0,
+      'ip-to-video': 0,
     };
     projects.forEach((p) => {
       const cat = TYPE_CATEGORY_MAP[p.projectType];
@@ -200,17 +259,18 @@ export default function ProjectListPage() {
     return projects.filter((p) => TYPE_CATEGORY_MAP[p.projectType] === selectedCategory);
   }, [projects, selectedCategory]);
 
-  // In simple (guided) mode the create entry point is the guided Home at
-  // /mithril/studio; in expert mode it's the full category/variant picker.
-  // When a category is already selected (e.g. arriving via /projects?category=...),
-  // skip straight to that category's variant picker instead of the guided Home
-  // or the full category grid.
+  // New Project opens the 4-way source picker (novel / webtoon / manga / IP) that
+  // /mithril/video shows before anything else; the choice there decides where the
+  // user lands (novel and IP stay in the quickstart, webtoon and manga continue to
+  // /mithril/new-project?category=...). When a category is already selected (e.g.
+  // arriving via /projects?category=...), skip the picker and go straight to that
+  // category's variant picker.
   function handleNewProject() {
     if (selectedCategory) {
       router.push(`/mithril/new-project?category=${selectedCategory}`);
       return;
     }
-    router.push(uiMode === 'simple' ? '/mithril/studio' : '/mithril/new-project');
+    router.push('/mithril/video');
   }
 
   function handleProjectClick(project: ProjectMetadata) {
@@ -226,12 +286,13 @@ export default function ProjectListPage() {
     }
   }
 
-  async function handleDeleteProject(e: React.MouseEvent, projectId: string) {
+  function handleDeleteClick(e: React.MouseEvent, project: ProjectMetadata) {
     e.stopPropagation();
+    setDeleteTarget({ kind: 'single', project });
+  }
+
+  async function confirmDeleteSingle(projectId: string) {
     if (!user) return;
-    if (!confirm('이 프로젝트를 삭제하시겠습니까? 이미지와 영상을 포함한 모든 데이터가 영구적으로 삭제됩니다.')) {
-      return;
-    }
     try {
       setDeletingId(projectId);
       try {
@@ -241,11 +302,78 @@ export default function ProjectListPage() {
       }
       await deleteProject(projectId, { id: user.id, role: user.role });
       setProjects((prev) => prev.filter((p) => p.id !== projectId));
+      toast({ variant: 'success', title: '삭제 완료', description: '프로젝트가 삭제되었습니다.' });
     } catch (error) {
       console.error('Failed to delete project:', error);
-      alert('프로젝트 삭제에 실패했습니다. 다시 시도해주세요.');
+      toast({ variant: 'destructive', title: '삭제 실패', description: '프로젝트 삭제에 실패했습니다. 다시 시도해주세요.' });
     } finally {
       setDeletingId(null);
+    }
+  }
+
+  function toggleSelect(e: React.MouseEvent, projectId: string) {
+    e.stopPropagation();
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(projectId)) next.delete(projectId);
+      else next.add(projectId);
+      return next;
+    });
+  }
+
+  function toggleSelectAll() {
+    setSelectedIds((prev) => {
+      const allSelected = filteredProjects.length > 0 && filteredProjects.every((p) => prev.has(p.id));
+      return allSelected ? new Set() : new Set(filteredProjects.map((p) => p.id));
+    });
+  }
+
+  function handleBulkDeleteClick() {
+    if (selectedIds.size === 0) return;
+    setDeleteTarget({ kind: 'bulk', count: selectedIds.size });
+  }
+
+  async function confirmBulkDelete() {
+    if (!user || selectedIds.size === 0) return;
+    setIsBulkDeleting(true);
+    const idsToDelete = Array.from(selectedIds);
+    const failedIds: string[] = [];
+    for (const projectId of idsToDelete) {
+      try {
+        try {
+          await clearAllProjectFiles(projectId);
+        } catch (s3Error) {
+          console.error('Failed to delete S3 files:', s3Error);
+        }
+        await deleteProject(projectId, { id: user.id, role: user.role });
+      } catch (error) {
+        console.error(`Failed to delete project ${projectId}:`, error);
+        failedIds.push(projectId);
+      }
+    }
+    const deletedIds = new Set(idsToDelete.filter((id) => !failedIds.includes(id)));
+    setProjects((prev) => prev.filter((p) => !deletedIds.has(p.id)));
+    setSelectedIds(new Set(failedIds));
+    setIsBulkDeleting(false);
+    if (failedIds.length > 0) {
+      toast({
+        variant: 'destructive',
+        title: '일부 삭제 실패',
+        description: `${failedIds.length}개 프로젝트를 삭제하지 못했습니다. 다시 시도해주세요.`,
+      });
+    } else {
+      toast({ variant: 'success', title: '삭제 완료', description: `${idsToDelete.length}개 프로젝트가 삭제되었습니다.` });
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    if (target.kind === 'single') {
+      await confirmDeleteSingle(target.project.id);
+    } else {
+      await confirmBulkDelete();
     }
   }
 
@@ -367,10 +495,7 @@ export default function ProjectListPage() {
         <div className="flex flex-col items-center gap-4 py-20 bg-[#211F21] border border-[#272727] rounded-xl">
           <Folder className="w-12 h-12 text-gray-600" />
           <p className="text-gray-500 text-sm">{selectedCategory ? '이 카테고리에 프로젝트가 없습니다' : '아직 프로젝트가 없습니다'}</p>
-          <Button onClick={handleNewProject} className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white mt-2">
-            <Plus className="w-6 h-6" />
-            새 프로젝트
-          </Button>
+          <NewProjectCTA onClick={handleNewProject} className="mt-2" />
         </div>
       );
     }
@@ -379,7 +504,32 @@ export default function ProjectListPage() {
       <div className="bg-[#211F21] border border-[#272727] rounded-xl overflow-hidden">
         {/* Table header */}
         <div className="flex items-center gap-3 px-6 py-3 border-b border-[#272727] bg-[#1A1A1C]">
-          <div className="w-4 flex-shrink-0" />
+          {isSelectMode ? (
+            <div className="flex items-center gap-3 flex-shrink-0">
+              <Button
+                variant="ghost"
+                onClick={toggleSelectAll}
+                className="h-auto p-0 text-xs font-medium text-gray-500 hover:text-[#619CD1] hover:bg-transparent uppercase tracking-widest transition-colors"
+              >
+                모두선택
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={toggleSelectMode}
+                className="h-auto p-0 text-xs font-medium text-gray-500 hover:text-[#E8E8E8] hover:bg-transparent transition-colors"
+              >
+                취소
+              </Button>
+            </div>
+          ) : (
+            <Button
+              variant="ghost"
+              onClick={toggleSelectMode}
+              className="h-auto w-10 flex-shrink-0 justify-start p-0 text-left text-xs font-medium text-gray-500 hover:text-[#619CD1] hover:bg-transparent uppercase tracking-widest transition-colors"
+            >
+              선택
+            </Button>
+          )}
           <span className="w-32 flex-shrink-0 text-xs font-medium text-gray-500 uppercase tracking-widest hidden sm:block">유형</span>
           <span className="flex-1 text-xs font-medium text-gray-500 uppercase tracking-widest">이름</span>
           <span className="text-xs font-medium text-gray-500 uppercase tracking-widest flex-shrink-0 mr-4 hidden sm:block">단계</span>
@@ -394,8 +544,20 @@ export default function ProjectListPage() {
           <div
             key={project.id}
             onClick={() => handleProjectClick(project)}
-            className={`flex items-center gap-3 px-6 py-4 cursor-pointer hover:bg-[#1A1A1C] transition-colors group ${idx < filteredProjects.length - 1 ? 'border-b border-[#272727]' : ''}`}
+            className={`flex items-center gap-3 px-6 py-4 cursor-pointer hover:bg-[#1A1A1C] transition-colors group ${idx < filteredProjects.length - 1 ? 'border-b border-[#272727]' : ''} ${selectedIds.has(project.id) ? 'bg-[#619CD1]/[0.06]' : ''}`}
           >
+            <div className="w-10 flex-shrink-0 flex items-center">
+              {isSelectMode && (
+                <input
+                  type="checkbox"
+                  checked={selectedIds.has(project.id)}
+                  onClick={(e) => toggleSelect(e, project.id)}
+                  onChange={() => {}}
+                  className="w-4 h-4 accent-[#619CD1] cursor-pointer"
+                  aria-label={`${project.name} 선택`}
+                />
+              )}
+            </div>
             <Folder className="w-4 h-4 text-gray-500 flex-shrink-0" />
             <span className="w-32 flex-shrink-0 hidden sm:block">
               {config && (
@@ -414,29 +576,34 @@ export default function ProjectListPage() {
             <span className="text-xs text-gray-500 flex-shrink-0 w-28 text-right hidden md:block">
               {formatDate(project.updatedAt)}
             </span>
-            {/* Hover actions */}
+            {/* Hover actions — hidden while selecting, since bulk actions take over */}
+            {!isSelectMode && (
             <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity ml-2">
-              <button
+              <Button
+                variant="ghost"
                 onClick={(e) => handleRenameClick(e, project)}
-                className="p-1.5 rounded text-gray-500 hover:text-[#E8E8E8] hover:bg-[#272727] transition-colors"
+                className="h-auto w-auto p-1.5 rounded text-gray-500 hover:text-[#E8E8E8] hover:bg-[#272727] transition-colors"
               >
                 <Pencil className="w-3.5 h-3.5" />
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
                 onClick={(e) => handleCopyClick(e, project)}
                 disabled={copyingId === project.id}
-                className="p-1.5 rounded text-gray-500 hover:text-[#E8E8E8] hover:bg-[#272727] transition-colors disabled:opacity-40"
+                className="h-auto w-auto p-1.5 rounded text-gray-500 hover:text-[#E8E8E8] hover:bg-[#272727] transition-colors disabled:opacity-40"
               >
                 <Copy className="w-3.5 h-3.5" />
-              </button>
-              <button
-                onClick={(e) => handleDeleteProject(e, project.id)}
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={(e) => handleDeleteClick(e, project)}
                 disabled={deletingId === project.id}
-                className="p-1.5 rounded text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40"
+                className="h-auto w-auto p-1.5 rounded text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              </Button>
             </div>
+            )}
           </div>
           );
         })}
@@ -462,10 +629,7 @@ export default function ProjectListPage() {
         <div className="flex flex-col items-center gap-4 py-20 bg-[#211F21] border border-[#272727] rounded-xl">
           <Folder className="w-12 h-12 text-gray-600" />
           <p className="text-gray-500 text-sm">{selectedCategory ? '이 카테고리에 프로젝트가 없습니다' : '아직 프로젝트가 없습니다'}</p>
-          <Button onClick={handleNewProject} className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white mt-2">
-            <Plus className="w-6 h-6" />
-            새 프로젝트
-          </Button>
+          <NewProjectCTA onClick={handleNewProject} className="mt-2" />
         </div>
       );
     }
@@ -479,8 +643,20 @@ export default function ProjectListPage() {
             <div
               key={project.id}
               onClick={() => handleProjectClick(project)}
-              className="relative flex flex-col gap-3 p-5 bg-[#211F21] border border-[#272727] rounded-xl cursor-pointer hover:border-[#619CD1] transition-colors group"
+              className={`relative flex flex-col gap-3 p-5 bg-[#211F21] border rounded-xl cursor-pointer transition-colors group ${
+                selectedIds.has(project.id) ? 'border-[#619CD1]' : 'border-[#272727] hover:border-[#619CD1]'
+              }`}
             >
+              {isSelectMode && (
+                <input
+                  type="checkbox"
+                  checked={selectedIds.has(project.id)}
+                  onClick={(e) => toggleSelect(e, project.id)}
+                  onChange={() => {}}
+                  className="absolute top-3 left-3 w-4 h-4 accent-[#619CD1] cursor-pointer"
+                  aria-label={`${project.name} 선택`}
+                />
+              )}
               <div className={`p-2 rounded-lg w-fit ${config?.iconBg ?? 'bg-gray-500/10'} ${config?.accent ?? 'text-gray-400'}`}>
                 {getStageIcon(project.projectType, project.currentStage)}
               </div>
@@ -490,28 +666,33 @@ export default function ProjectListPage() {
               <div className="mt-auto pt-3 border-t border-[#272727] flex flex-col gap-0.5">
                 <span className="text-[11px] text-gray-600">단계: {getStageLabel(project.projectType, project.currentStage)}</span>
               </div>
+              {!isSelectMode && (
               <div className="absolute top-3 right-3 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                <button
+                <Button
+                  variant="ghost"
                   onClick={(e) => handleRenameClick(e, project)}
-                  className="p-1.5 rounded text-gray-500 hover:text-[#E8E8E8] hover:bg-[#272727] transition-colors"
+                  className="h-auto w-auto p-1.5 rounded text-gray-500 hover:text-[#E8E8E8] hover:bg-[#272727] transition-colors"
                 >
                   <Pencil className="w-3.5 h-3.5" />
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="ghost"
                   onClick={(e) => handleCopyClick(e, project)}
                   disabled={copyingId === project.id}
-                  className="p-1.5 rounded text-gray-500 hover:text-[#E8E8E8] hover:bg-[#272727] transition-colors disabled:opacity-40"
+                  className="h-auto w-auto p-1.5 rounded text-gray-500 hover:text-[#E8E8E8] hover:bg-[#272727] transition-colors disabled:opacity-40"
                 >
                   <Copy className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={(e) => handleDeleteProject(e, project.id)}
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={(e) => handleDeleteClick(e, project)}
                   disabled={deletingId === project.id}
-                  className="p-1.5 rounded text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40"
+                  className="h-auto w-auto p-1.5 rounded text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                </Button>
               </div>
+              )}
             </div>
           );
         })}
@@ -536,58 +717,86 @@ export default function ProjectListPage() {
           </div>
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1 bg-[#211F21] border border-[#272727] rounded-lg p-1">
-              <button
+              <Button
+                variant="ghost"
                 onClick={() => toggleViewMode('list')}
-                className={`p-1.5 rounded transition-colors ${viewMode === 'list' ? 'bg-[#272727] text-[#E8E8E8]' : 'text-gray-500 hover:text-[#E8E8E8]'}`}
+                className={`h-auto w-auto p-1.5 rounded transition-colors ${viewMode === 'list' ? 'bg-[#272727] text-[#E8E8E8] hover:bg-[#272727]' : 'text-gray-500 hover:text-[#E8E8E8]'}`}
               >
                 <LayoutList className="w-4 h-4" />
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
                 onClick={() => toggleViewMode('grid')}
-                className={`p-1.5 rounded transition-colors ${viewMode === 'grid' ? 'bg-[#272727] text-[#E8E8E8]' : 'text-gray-500 hover:text-[#E8E8E8]'}`}
+                className={`h-auto w-auto p-1.5 rounded transition-colors ${viewMode === 'grid' ? 'bg-[#272727] text-[#E8E8E8] hover:bg-[#272727]' : 'text-gray-500 hover:text-[#E8E8E8]'}`}
               >
                 <LayoutGrid className="w-4 h-4" />
-              </button>
+              </Button>
             </div>
-            <Button
-              onClick={handleNewProject}
-              className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white"
-            >
-              <Plus className="w-4 h-4" />
-              새 프로젝트
-            </Button>
+            <NewProjectCTA onClick={handleNewProject} />
           </div>
         </div>
 
         {/* Category filter tabs */}
         <div className="flex items-center gap-6 border-b border-[#272727] mb-6 overflow-x-auto no-scrollbar">
-          <button
+          <Button
+            variant="ghost"
             onClick={() => handleCategorySelect(null)}
-            className={`shrink-0 pb-3 text-[14px] font-medium border-b-2 transition-colors ${
+            className={`h-auto shrink-0 rounded-none pb-3 text-[14px] font-medium border-b-2 hover:bg-transparent transition-colors ${
               !selectedCategory
                 ? 'text-white border-white'
                 : 'text-gray-500 border-transparent hover:text-gray-300'
             }`}
           >
             전체 ({projects.length})
-          </button>
+          </Button>
           {TAB_CATEGORY_ORDER.map((cat) => {
             const config = CATEGORY_CONFIG[cat];
             return (
-              <button
+              <Button
                 key={cat}
+                variant="ghost"
                 onClick={() => handleCategorySelect(cat)}
-                className={`shrink-0 pb-3 text-[14px] font-medium border-b-2 transition-colors ${
+                className={`h-auto shrink-0 rounded-none pb-3 text-[14px] font-medium border-b-2 hover:bg-transparent transition-colors ${
                   selectedCategory === cat
                     ? 'text-white border-white'
                     : 'text-gray-500 border-transparent hover:text-gray-300'
                 }`}
               >
                 {config.shortLabel} ({projectCountByCategory[cat]})
-              </button>
+              </Button>
             );
           })}
         </div>
+
+        {/* Bulk selection bar — appears once at least one project is checked */}
+        {selectedIds.size > 0 && (
+          <div className="flex items-center justify-between gap-3 mb-4 px-4 py-3 rounded-xl bg-white/[0.03] border border-white/[0.08]">
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm text-[#619CD1] font-semibold tabular-nums">{selectedIds.size}</span>
+              <span className="text-sm text-[#E8E8E8]/85 font-medium">개 선택됨</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedIds(new Set())}
+                className="h-auto px-3 py-1.5 text-xs font-medium text-gray-400 hover:text-[#E8E8E8] hover:bg-white/[0.06]"
+              >
+                선택 해제
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleBulkDeleteClick}
+                disabled={isBulkDeleting}
+                className="h-auto px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 disabled:opacity-40 text-red-400 border border-red-500/20 hover:border-red-500/30 gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {isBulkDeleting ? '삭제하는 중...' : '선택 삭제'}
+              </Button>
+            </div>
+          </div>
+        )}
 
         {/* Content */}
         {viewMode === 'grid' ? renderProjectGrid() : renderProjectList()}
@@ -607,6 +816,37 @@ export default function ProjectListPage() {
         loading={!!copyingId}
         onConfirm={handleProjectCopied}
       />
+
+      {/* Delete confirmation — replaces the native confirm() popup for both the
+          per-row delete and the bulk-select delete action. */}
+      <AlertDialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
+        <AlertDialogContent className="bg-[#151517] border-[#272727] text-[#E8E8E8] sm:max-w-md">
+          <AlertDialogHeader>
+            <div className="mx-auto sm:mx-0 flex h-11 w-11 items-center justify-center rounded-full bg-red-500/10 mb-1">
+              <Trash2 className="w-5 h-5 text-red-400" />
+            </div>
+            <AlertDialogTitle className="text-[#E8E8E8]">
+              {deleteTarget?.kind === 'bulk'
+                ? `선택한 ${deleteTarget.count}개 프로젝트를 삭제하시겠습니까?`
+                : '이 프로젝트를 삭제하시겠습니까?'}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-gray-500">
+              이미지와 영상을 포함한 모든 데이터가 영구적으로 삭제됩니다. 이 작업은 되돌릴 수 없습니다.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="bg-transparent border-[#272727] text-gray-400 hover:bg-[#211F21] hover:text-[#E8E8E8]">
+              취소
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              className="bg-red-600 hover:bg-red-700 text-white"
+            >
+              삭제
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

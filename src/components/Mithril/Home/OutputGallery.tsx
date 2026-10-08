@@ -17,6 +17,7 @@ import {
   CATEGORY_CONFIG,
   TypeCategory,
 } from '../ProjectListPage';
+import { Button } from '@/components/shadcnUI/Button';
 
 type GuidedCategory = Extract<
   TypeCategory,
@@ -208,40 +209,43 @@ export default function OutputGallery({ onBack }: OutputGalleryProps) {
           <p className="text-xs text-gray-500 mt-1">Everything you have generated</p>
         </div>
 
-        <button
+        <Button
+          variant="ghost"
           onClick={onBack}
-          className="flex items-center gap-2 text-sm text-gray-300 hover:text-white bg-[#14151a] border border-white/[0.06] rounded-lg px-3 py-2 transition-colors hover:border-[#619CD1]/40"
+          className="h-auto justify-start gap-2 text-sm text-gray-300 hover:text-white bg-[#14151a] hover:bg-[#14151a] border border-white/[0.06] rounded-lg px-3 py-2 transition-colors hover:border-[#619CD1]/40"
         >
           <ArrowLeft className="w-4 h-4" />
           Home / Create
-        </button>
+        </Button>
 
         {/* Group list with counts */}
         <nav className="flex flex-col gap-1">
-          <button
+          <Button
+            variant="ghost"
             onClick={() => setFilter('all')}
-            className={`flex items-center justify-between text-sm rounded-lg px-3 py-2 transition-colors ${
+            className={`h-auto justify-between text-sm rounded-lg px-3 py-2 transition-colors ${
               filter === 'all'
-                ? 'bg-[#619CD1]/15 text-[#619CD1]'
+                ? 'bg-[#619CD1]/15 text-[#619CD1] hover:bg-[#619CD1]/15'
                 : 'text-gray-400 hover:text-white hover:bg-white/[0.04]'
             }`}
           >
             <span>All outputs</span>
             <span className="text-xs opacity-70">{projects.length}</span>
-          </button>
+          </Button>
           {GUIDED_CATEGORIES.map((cat) => (
-            <button
+            <Button
               key={cat}
+              variant="ghost"
               onClick={() => setFilter(cat)}
-              className={`flex items-center justify-between text-sm rounded-lg px-3 py-2 transition-colors ${
+              className={`h-auto justify-between text-sm rounded-lg px-3 py-2 transition-colors ${
                 filter === cat
-                  ? 'bg-[#619CD1]/15 text-[#619CD1]'
+                  ? 'bg-[#619CD1]/15 text-[#619CD1] hover:bg-[#619CD1]/15'
                   : 'text-gray-400 hover:text-white hover:bg-white/[0.04]'
               }`}
             >
               <span>{CATEGORY_SHORT_LABEL[cat]}</span>
               <span className="text-xs opacity-70">{counts[cat] ?? 0}</span>
-            </button>
+            </Button>
           ))}
         </nav>
       </aside>
@@ -258,13 +262,14 @@ export default function OutputGallery({ onBack }: OutputGalleryProps) {
           {GUIDED_CATEGORIES.map((cat) => {
             const config = CATEGORY_CONFIG[cat];
             return (
-              <button
+              <Button
                 key={cat}
+                variant="ghost"
                 onClick={() => setFilter(cat)}
                 title={CATEGORY_SHORT_LABEL[cat]}
-                className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 transition-all duration-150 ${
+                className={`h-auto gap-2 rounded-xl border px-4 py-2.5 transition-all duration-150 ${
                   filter === cat
-                    ? 'border-[#619CD1] bg-[#619CD1]/10'
+                    ? 'border-[#619CD1] bg-[#619CD1]/10 hover:bg-[#619CD1]/10'
                     : 'border-white/[0.06] bg-[#14151a] hover:border-[#619CD1]/40 hover:bg-[#1a1c23]'
                 }`}
               >
@@ -274,7 +279,7 @@ export default function OutputGallery({ onBack }: OutputGalleryProps) {
                 <span className="text-sm font-medium hidden sm:inline">
                   {CATEGORY_SHORT_LABEL[cat]}
                 </span>
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -320,16 +325,17 @@ function FilterChip({
   label: string;
 }) {
   return (
-    <button
+    <Button
+      variant="ghost"
       onClick={onClick}
-      className={`rounded-xl border px-4 py-2.5 text-sm font-medium transition-all duration-150 ${
+      className={`h-auto rounded-xl border px-4 py-2.5 text-sm font-medium transition-all duration-150 ${
         active
-          ? 'border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1]'
+          ? 'border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1] hover:bg-[#619CD1]/10'
           : 'border-white/[0.06] bg-[#14151a] text-gray-300 hover:border-[#619CD1]/40 hover:bg-[#1a1c23]'
       }`}
     >
       {label}
-    </button>
+    </Button>
   );
 }
 
@@ -351,9 +357,10 @@ function OutputTile({
   const resolving = preview === undefined;
 
   return (
-    <button
+    <Button
+      variant="ghost"
       onClick={onOpen}
-      className="group flex flex-col text-left bg-[#14151a] border border-white/[0.06] rounded-xl overflow-hidden transition-all duration-150 hover:border-[#619CD1]/40 hover:bg-[#1a1c23]"
+      className="h-auto flex-col items-start justify-start whitespace-normal p-0 text-left bg-[#14151a] hover:bg-[#1a1c23] border border-white/[0.06] rounded-xl overflow-hidden transition-all duration-150 hover:border-[#619CD1]/40 group"
     >
       <div className="relative aspect-video w-full bg-[#0d0e10] overflow-hidden">
         {preview?.kind === 'video' ? (
@@ -393,7 +400,7 @@ function OutputTile({
         <p className="text-sm font-medium text-white truncate">{project.name}</p>
         <p className="text-xs text-gray-500 mt-0.5">{typeLabel}</p>
       </div>
-    </button>
+    </Button>
   );
 }
 

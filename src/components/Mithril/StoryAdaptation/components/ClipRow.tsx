@@ -3,6 +3,9 @@
 import { useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { AdaptedClip } from "../../services/firestore/types";
+import { Button } from "@/components/shadcnUI/Button";
+import { Input } from "@/components/shadcnUI/Input";
+import { Textarea } from "@/components/shadcnUI/Textarea";
 
 interface ClipRowProps {
   clip: AdaptedClip;
@@ -52,9 +55,9 @@ function CharacterEmotionEditor({ emotions, onChange }: CharacterEmotionEditorPr
         >
           <span className="font-semibold text-gray-700 dark:text-gray-300">{char}:</span>
           {editingKey === char ? (
-            <input
+            <Input
               autoFocus
-              className="w-20 bg-transparent text-gray-200 outline-none"
+              className="h-auto w-20 p-0 border-0 shadow-none bg-transparent !text-xs text-gray-200 focus-visible:ring-0"
               value={editValue}
               onChange={(e) => setEditValue(e.target.value)}
               onBlur={() => handleCommitEdit(char)}
@@ -75,7 +78,7 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
   const [showMore, setShowMore] = useState(false);
 
   const inputCls =
-    "w-full rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-800 outline-none transition focus:border-[#619CD1] focus:ring-1 focus:ring-[#619CD1]/30 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200";
+    "h-auto w-full rounded border-gray-300 bg-white px-2 py-1 !text-xs text-gray-800 focus-visible:border-[#619CD1] focus-visible:ring-1 focus-visible:ring-[#619CD1]/30 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200";
 
   const labelCls = "block text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-500 mb-0.5";
 
@@ -92,7 +95,7 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <label className={labelCls}>{t("story_adaptation_clip_action")}</label>
-          <textarea
+          <Textarea
             className={`${inputCls} min-h-[48px] resize-y`}
             rows={2}
             value={clip.action}
@@ -103,7 +106,7 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
 
         <div>
           <label className={labelCls}>{t("story_adaptation_clip_dialogue")}</label>
-          <input
+          <Input
             type="text"
             className={inputCls}
             value={clip.dialogue ?? ""}
@@ -115,7 +118,7 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
 
         <div>
           <label className={labelCls}>{t("story_adaptation_clip_emotional_beat")}</label>
-          <input
+          <Input
             type="text"
             className={inputCls}
             value={clip.emotionalBeat}
@@ -127,9 +130,10 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
       </div>
 
       {/* More toggle */}
-      <button
+      <Button
         type="button"
-        className="flex items-center gap-1 text-[10px] font-medium text-[#619CD1] hover:underline"
+        variant="ghost"
+        className="h-auto p-0 gap-1 text-[10px] font-medium text-[#619CD1] hover:underline hover:bg-transparent"
         onClick={() => setShowMore((prev) => !prev)}
       >
         {showMore ? t("story_adaptation_clip_less") : t("story_adaptation_clip_more")}
@@ -142,14 +146,14 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
         >
           <path d="M2 4l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-      </button>
+      </Button>
 
       {/* Optional fields */}
       {showMore && (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 border-t border-dashed border-gray-200 dark:border-gray-700 pt-2">
           <div>
             <label className={labelCls}>{t("story_adaptation_clip_focus_character")}</label>
-            <input
+            <Input
               type="text"
               className={inputCls}
               value={clip.focusCharacter ?? ""}
@@ -161,7 +165,7 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
 
           <div>
             <label className={labelCls}>{t("story_adaptation_clip_atmosphere")}</label>
-            <input
+            <Input
               type="text"
               className={inputCls}
               value={clip.atmosphere}
@@ -172,7 +176,7 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
 
           <div>
             <label className={labelCls}>{t("story_adaptation_clip_background_context")}</label>
-            <input
+            <Input
               type="text"
               className={inputCls}
               value={clip.backgroundContext ?? ""}
@@ -210,7 +214,7 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
 
           <div className="sm:col-span-2">
             <label className={labelCls}>{t("story_adaptation_clip_internal_thought")}</label>
-            <input
+            <Input
               type="text"
               className={inputCls}
               value={clip.internalThought ?? ""}
@@ -222,7 +226,7 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
 
           <div className="sm:col-span-2">
             <label className={labelCls}>{t("story_adaptation_clip_prop_notes")}</label>
-            <input
+            <Input
               type="text"
               className={inputCls}
               value={clip.propNotes ?? ""}

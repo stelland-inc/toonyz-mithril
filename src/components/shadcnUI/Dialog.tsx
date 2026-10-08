@@ -35,10 +35,12 @@ const DialogContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
     showCloseButton?: boolean;
     closeOnOutsideClick?: boolean;
+    /** Extra classes for the dimming layer behind the dialog (use `!` utilities to beat its built-in gradient). */
+    overlayClassName?: string;
   }
->(({ className, children, showCloseButton = false, closeOnOutsideClick = false, ...props }, ref) => (
+>(({ className, children, showCloseButton = false, closeOnOutsideClick = false, overlayClassName, ...props }, ref) => (
   <DialogPortal>
-    <DialogOverlay />
+    <DialogOverlay className={overlayClassName} />
     <DialogPrimitive.Content
       ref={ref}
       className={cn(

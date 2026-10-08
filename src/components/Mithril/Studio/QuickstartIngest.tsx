@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowLeft } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Square, Upload } from "lucide-react";
 import { ThinkingOrb } from "thinking-orbs";
 import { CostProvider } from "../CostContext";
 import { StageSidebarProvider } from "../StageSidebarContext";
@@ -18,8 +18,12 @@ import { useGuidedDesign } from "./hooks/useGuidedDesign";
 import { useGuidedStoryboard } from "./hooks/useGuidedStoryboard";
 import { useGuidedPropBgDesign } from "./hooks/useGuidedPropBgDesign";
 import { useGuidedFrames } from "./hooks/useGuidedFrames";
+import { useGuidedEpisodes } from "./hooks/useGuidedEpisodes";
 import { GUIDED_STYLE_ORDER } from "./styleConfig";
 import PipelineProgress from "./PipelineProgress";
+import AgentThinking from "./AgentThinking";
+import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
+import { ReadingContext, ReadingText } from "../StoryAdaptation/components/ReadingText";
 import { AdaptationCoverageNotice } from "../StoryAdaptation/components/AdaptationCoverageNotice";
 
 /**
@@ -29,9 +33,11 @@ import { AdaptationCoverageNotice } from "../StoryAdaptation/components/Adaptati
  *
  * Before running anything, it asks the user to choose a landing spot (mirrors
  * the homepage's Trailer/Series intro card pattern):
- *   - "Set Up Characters"    → ingest → adaptation → design, then lands on
- *                              Stage 3 (Character Sheet); Prop/BG are reachable
- *                              from there via the stage's own hub sidebar.
+ *   - "Set Up Characters"    → runs ingest → adaptation → design → storyboard →
+ *                              prop/bg automatically (so items/backgrounds are
+ *                              never left for the worker to notice are missing),
+ *                              then lands on Stage 3 (Character Sheet); frame
+ *                              images and video generation stay manual from there.
  *   - "Generate Video Directly" → runs the full pipeline (ingest → adaptation →
  *                              design → storyboard → prop/bg → frame images)
  *                              and lands on Stage 8 (Video Gen), unattended.
@@ -47,6 +53,7 @@ type PipelineStep =
   | "storyboard"
   | "propbg"
   | "frames"
+  | "episodes"
   | "done";
 
 const DIRECT_VIDEO_STEP_ORDER: PipelineStep[] = [
@@ -58,7 +65,7 @@ const DIRECT_VIDEO_STEP_ORDER: PipelineStep[] = [
   "frames",
 ];
 
-const CHARACTER_SETUP_STEP_ORDER: PipelineStep[] = ["ingest", "adaptation", "design"];
+const CHARACTER_SETUP_STEP_ORDER: PipelineStep[] = ["ingest", "adaptation", "design", "storyboard", "propbg"];
 
 const STEP_LABEL_KEYS: Record<PipelineStep, TranslationKey> = {
   ingest: "mithril_quickstart_step_ingest",
@@ -67,6 +74,7 @@ const STEP_LABEL_KEYS: Record<PipelineStep, TranslationKey> = {
   storyboard: "mithril_quickstart_step_storyboard",
   propbg: "mithril_quickstart_step_propbg",
   frames: "mithril_quickstart_step_frames",
+  episodes: "mithril_quickstart_step_episodes" as TranslationKey,
   done: "mithril_quickstart_step_done",
 };
 
@@ -78,6 +86,7 @@ const STEP_ERROR_LABEL_KEYS: Record<Exclude<PipelineStep, "done">, TranslationKe
   storyboard: "mithril_quickstart_step_error_storyboard",
   propbg: "mithril_quickstart_step_error_propbg",
   frames: "mithril_quickstart_step_error_frames",
+  episodes: "mithril_quickstart_step_error_episodes" as TranslationKey,
 };
 
 // Fixed top-left bar: Mithril logo (→ home) + a back arrow (→ previous page)
@@ -104,8 +113,11 @@ function QuickstartTopBar() {
 
 function QuickstartIngestContent() {
   const { currentProjectId, setCurrentStage } = useMithril();
+  // The adaptation summary comes back in the source's language (often English); show it in Korean on a Korean UI.
+  const summaryReading = usePromptReadingTranslation(currentProjectId);
   const { currentProject } = useProject();
   const { t } = useLanguage();
+  const router = useRouter();
 
   const ingest = useGuidedIngest();
   const adaptation = useGuidedAdaptation();
@@ -113,6 +125,8 @@ function QuickstartIngestContent() {
   const storyboard = useGuidedStoryboard();
   const propBg = useGuidedPropBgDesign();
   const frames = useGuidedFrames();
+  // Episodes 2..N (adaptation + storyboard each, sequentially) once episode 1 is done.
+  const episodes = useGuidedEpisodes({ adaptation, storyboard });
 
   // Ingest → adaptation now run immediately on load (chat-style auto progress);
   // the landing-spot choice appears as soon as adaptation finishes and the
@@ -132,13 +146,21 @@ function QuickstartIngestContent() {
   // a different tab, a cleared session, or a quota guard refusing to write it.
   // Surface that as a recoverable error instead of leaving the spinner running.
   const [missingStagedText, setMissingStagedText] = useState(false);
+  // Bumped when the director hands over the story text on the input screen, so the ingest effect runs again.
+  const [stagedTextVersion, setStagedTextVersion] = useState(0);
+  const [storyDraft, setStoryDraft] = useState("");
+  const [storyFileName, setStoryFileName] = useState("");
+  const storyFileInputRef = useRef<HTMLInputElement>(null);
+  // Stop support is adaptation-only (the only step with a backend cancel).
+  const [cancelledAdaptation, setCancelledAdaptation] = useState(false);
+  const [stopping, setStopping] = useState(false);
 
   const ingestStartedRef = useRef(false);
-  const textRef = useRef<{ text: string; fileName: string } | null>(null);
   const adaptationStartedRef = useRef(false);
   const designStartedRef = useRef(false);
   const storyboardStartedRef = useRef(false);
   const framesStartedRef = useRef(false);
+  const episodesStartedRef = useRef(false);
 
   // The visual/character style chosen in the quick-start settings (or a sane
   // default when left unset) — same registry as the guided Style & Design step.
@@ -161,11 +183,11 @@ function QuickstartIngestContent() {
       setMissingStagedText(true);
       return;
     }
-    textRef.current = staged;
+    setMissingStagedText(false);
     ingestStartedRef.current = true;
     void ingest.run(staged.text, { fileName: staged.fileName });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentProjectId]);
+  }, [currentProjectId, stagedTextVersion]);
 
   useEffect(() => {
     if (ingest.phase !== "done" || !currentProjectId) return;
@@ -196,22 +218,27 @@ function QuickstartIngestContent() {
   useEffect(() => {
     if (step !== "design" || designStartedRef.current || design.hydrating) return;
     designStartedRef.current = true;
-    void design.selectStyleAndRun(resolvedStyleId);
+    // character-setup (#2 backlog): land on the sheet with empty image boxes
+    // instead of auto-generating every portrait — the director drives each
+    // character's generation manually from there.
+    void design.selectStyleAndRun(resolvedStyleId, {
+      skipAutoGenerate: mode === "character-setup",
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, design.hydrating]);
 
-  // "Set Up Characters" stops here — Stage 3 has its own hub sidebar to reach
-  // Prop (Items) / BG (Background). "Generate Video Directly" keeps going.
+  // Both modes continue into storyboard + prop/bg automatically now — a
+  // "character-setup" project used to stop dead after design, leaving
+  // storyboard/props/backgrounds never generated until the worker happened to
+  // find and run each tool stage by hand (and hit "no storyboard data" at
+  // Image Gen in the meantime). Only "direct-video" continues past propbg
+  // into frame generation (see the propbg-done effect below).
   useEffect(() => {
     if (step !== "design" || design.phase !== "done") return;
-    if (mode === "character-setup") {
-      void setCurrentStage(3);
-    } else if (mode === "direct-video") {
-      setStep("storyboard");
-    }
-  }, [step, design.phase, mode, setCurrentStage]);
+    setStep("storyboard");
+  }, [step, design.phase]);
 
-  // ── Step 4: storyboard (direct-video only) ─────────────────────────────────
+  // ── Step 4: storyboard ──────────────────────────────────────────────────────
   useEffect(() => {
     if (step !== "storyboard" || storyboardStartedRef.current) return;
     storyboardStartedRef.current = true;
@@ -223,22 +250,30 @@ function QuickstartIngestContent() {
     if (step === "storyboard" && storyboard.phase === "done") setStep("propbg");
   }, [step, storyboard.phase]);
 
-  // ── Step 5: prop & background design (direct-video only) ───────────────────
+  // ── Step 5: prop & background design ────────────────────────────────────────
   useEffect(() => {
     if (step !== "propbg" || propBg.phase !== "idle" || propBg.hydrating) return;
     void propBg.run();
   }, [step, propBg.phase, propBg.hydrating]);
 
+  // "Set Up Characters" stops here — items/backgrounds are done, and frame
+  // images / video generation stay manual from the Stage 3 hub. "Generate
+  // Video Directly" keeps going into frame generation.
   useEffect(() => {
-    if (step === "propbg" && propBg.phase === "done") setStep("frames");
-  }, [step, propBg.phase]);
+    if (step !== "propbg" || propBg.phase !== "done") return;
+    if (mode === "character-setup") {
+      setStep(episodes.totalEpisodes > 1 ? "episodes" : "done");
+    } else if (mode === "direct-video") {
+      setStep("frames");
+    }
+  }, [step, propBg.phase, mode, episodes.totalEpisodes]);
 
   // ── Step 6: frame images (direct-video only) ────────────────────────────────
   useEffect(() => {
     if (step !== "frames" || framesStartedRef.current || frames.hydrating) return;
     if (!frames.items.some((it) => it.status === "pending")) {
       // Nothing to generate (e.g. an empty storyboard) — nothing to wait for.
-      setStep("done");
+      setStep(episodes.totalEpisodes > 1 ? "episodes" : "done");
       return;
     }
     framesStartedRef.current = true;
@@ -247,18 +282,41 @@ function QuickstartIngestContent() {
   }, [step, frames.hydrating, frames.items]);
 
   useEffect(() => {
-    if (step === "frames" && frames.phase === "done") setStep("done");
-  }, [step, frames.phase]);
+    if (step === "frames" && frames.phase === "done") {
+      setStep(episodes.totalEpisodes > 1 ? "episodes" : "done");
+    }
+  }, [step, frames.phase, episodes.totalEpisodes]);
 
-  // ── Step 7: land on Stage 8 (Video Gen) — generation itself stays manual ────
+  // ── Step 6b: episodes 2..N (multi-episode only) ─────────────────────────────
+  // Episode 1 (part 0) has been through the whole chain above; the remaining
+  // episodes only need adaptation + storyboard, one after another.
+  useEffect(() => {
+    if (step !== "episodes" || episodesStartedRef.current) return;
+    episodesStartedRef.current = true;
+    episodes.run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
+
+  useEffect(() => {
+    if (step === "episodes" && episodes.phase === "done") setStep("done");
+  }, [step, episodes.phase]);
+
+  // ── Step 7: land on the mode's final stage — generation itself stays manual ─
+  // "character-setup" finishes after propbg (see above) and lands back on the
+  // Character Hub (Stage 3); "direct-video" finishes after frames and lands on
+  // Stage 8 (Video Gen).
   useEffect(() => {
     if (step !== "done") return;
-    void setCurrentStage(8);
-  }, [step, setCurrentStage]);
+    void setCurrentStage(mode === "character-setup" ? 3 : 8);
+  }, [step, mode, setCurrentStage]);
 
   // ── Error attribution: which step is currently failing ─────────────────────
   const errorStep: Exclude<PipelineStep, "done"> | null =
-    ingest.phase === "error"
+    step === "episodes"
+      ? episodes.phase === "error"
+        ? "episodes"
+        : null
+      : ingest.phase === "error"
       ? "ingest"
       : adaptation.phase === "error"
         ? "adaptation"
@@ -273,7 +331,9 @@ function QuickstartIngestContent() {
                 : null;
 
   const errorMessage =
-    errorStep === "ingest"
+    errorStep === "episodes"
+      ? `${episodes.error ?? ""} (${episodes.currentEpisode}/${episodes.totalEpisodes})`
+      : errorStep === "ingest"
       ? ingest.error
       : errorStep === "adaptation"
         ? adaptation.error
@@ -287,14 +347,36 @@ function QuickstartIngestContent() {
                 ? frames.error
                 : null;
 
+  const handleStopClick = () => {
+    if (stopping) return;
+    setStopping(true);
+    setCancelledAdaptation(true);
+    if (step === "episodes") {
+      void episodes.cancel().finally(() => setStopping(false));
+      return;
+    }
+    void adaptation.cancel().finally(() => setStopping(false));
+  };
+
   const handleRetry = () => {
+    setCancelledAdaptation(false);
+    if (errorStep === "episodes") {
+      episodes.retry();
+      return;
+    }
     if (errorStep === "ingest") {
-      ingest.reset();
-      ingestStartedRef.current = false;
-      if (textRef.current) {
-        ingestStartedRef.current = true;
-        void ingest.run(textRef.current.text, { fileName: textRef.current.fileName });
+      // A failure this early (upload → glossary → ID conversion → split) is
+      // usually the staged text itself, not a transient error — re-running
+      // the exact same text just fails the exact same way. Send the worker
+      // back to re-enter the manuscript instead of blind-resubmitting it.
+      if (currentProjectId) {
+        try {
+          sessionStorage.removeItem(`mithril_quickstart_text_${currentProjectId}`);
+        } catch {
+          // Non-fatal — the stale entry just lingers until overwritten.
+        }
       }
+      router.push("/");
       return;
     }
     if (errorStep === "adaptation") {
@@ -307,7 +389,9 @@ function QuickstartIngestContent() {
     if (errorStep === "design") {
       design.reset();
       designStartedRef.current = false;
-      void design.selectStyleAndRun(resolvedStyleId);
+      void design.selectStyleAndRun(resolvedStyleId, {
+        skipAutoGenerate: mode === "character-setup",
+      });
       designStartedRef.current = true;
       return;
     }
@@ -346,13 +430,24 @@ function QuickstartIngestContent() {
     setApprovalStep("question");
   };
 
-  const stepOrder = mode === "direct-video" ? DIRECT_VIDEO_STEP_ORDER : CHARACTER_SETUP_STEP_ORDER;
+  const multiEpisode = episodes.totalEpisodes > 1;
+  const baseStepOrder = mode === "direct-video" ? DIRECT_VIDEO_STEP_ORDER : CHARACTER_SETUP_STEP_ORDER;
+  const stepOrder: PipelineStep[] = multiEpisode ? [...baseStepOrder, "episodes"] : baseStepOrder;
   const stepIndex = stepOrder.indexOf(step);
   // Adaptation finished but the worker hasn't pressed Next yet — the landing
   // spot choice (character-setup vs direct-video) comes after this pause now.
   const adaptationAwaitingNext = step === "adaptation" && adaptation.phase === "done" && !showChoice;
+  const episodeProgressLabel =
+    step === "episodes" && episodes.currentEpisode > 0
+      ? `${interpolate(
+          t("mithril_quickstart_episode_progress" as TranslationKey) || "Episode {current}/{total} in progress",
+          { current: String(episodes.currentEpisode), total: String(episodes.totalEpisodes) },
+        )}${episodes.stage ? ` · ${t(STEP_ERROR_LABEL_KEYS[episodes.stage])}` : ""}`
+      : null;
   const statusLabel =
-    step === "ingest" && ingest.phase === "uploading"
+    episodeProgressLabel
+      ? episodeProgressLabel
+      : step === "ingest" && ingest.phase === "uploading"
       ? t("mithril_quickstart_status_uploading")
       : step === "ingest" && ingest.phase === "converting"
         ? t("mithril_quickstart_status_converting")
@@ -360,24 +455,88 @@ function QuickstartIngestContent() {
           ? t("mithril_quickstart_status_splitting")
           : t(STEP_LABEL_KEYS[step]);
 
+  // No story text yet (a project made from the "New project" wizard, or the staged copy is gone): ask for it
+  // here, chat-style, then carry on with the automatic ingest → adaptation → design → storyboard run.
   if (missingStagedText) {
+    const submitStory = () => {
+      const text = storyDraft.trim();
+      if (!text || !currentProjectId) return;
+      try {
+        sessionStorage.setItem(
+          `mithril_quickstart_text_${currentProjectId}`,
+          JSON.stringify({ text, fileName: storyFileName || "Story text" })
+        );
+      } catch (error) {
+        console.error("Failed to stage the story text:", error);
+        return;
+      }
+      setMissingStagedText(false);
+      setStagedTextVersion((v) => v + 1);
+    };
+    const readFile = (file: File | undefined) => {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = typeof reader.result === "string" ? reader.result : "";
+        if (text) {
+          setStoryDraft(text);
+          setStoryFileName(file.name);
+        }
+      };
+      reader.readAsText(file);
+    };
     return (
       <div className="min-h-screen bg-[#0A0A0A] text-white flex items-center justify-center px-6">
         <QuickstartTopBar />
-        <div className="w-full max-w-md flex flex-col items-center gap-5 text-center">
-          <div className="w-12 h-12 rounded-full bg-red-500/10 flex items-center justify-center">
-            <AlertTriangle className="text-red-400" size={22} />
+        <div className="w-full max-w-2xl flex flex-col gap-4">
+          <div className="text-center">
+            <h1 className="text-[22px] font-semibold mb-2">{t("mithril_quickstart_story_title")}</h1>
+            <p className="text-[13px] text-white/50">{t("mithril_quickstart_story_body")}</p>
           </div>
-          <div>
-            <p className="text-[15px] font-semibold text-white mb-1">{t("mithril_quickstart_missing_text_title")}</p>
-            <p className="text-[13px] text-white/50">{t("mithril_quickstart_missing_text_body")}</p>
+          <div className="rounded-2xl border border-white/[0.14] bg-white/[0.03] p-3">
+            <textarea
+              value={storyDraft}
+              onChange={(e) => {
+                setStoryDraft(e.target.value);
+                setStoryFileName("");
+              }}
+              rows={10}
+              placeholder={t("mithril_quickstart_story_placeholder")}
+              className="w-full resize-none bg-transparent px-2 py-1 text-[14px] text-white placeholder:text-white/30 outline-none"
+            />
+            <div className="mt-2 flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <input
+                  ref={storyFileInputRef}
+                  type="file"
+                  accept=".txt,text/plain"
+                  className="hidden"
+                  onChange={(e) => {
+                    readFile(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => storyFileInputRef.current?.click()}
+                  className="flex items-center gap-1.5 rounded-lg border border-white/[0.14] px-3 py-1.5 text-[12px] text-white/70 hover:text-white"
+                >
+                  <Upload size={14} />
+                  {t("mithril_quickstart_story_upload")}
+                </button>
+                {storyFileName && <span className="truncate text-[12px] text-white/50">{storyFileName}</span>}
+              </div>
+              <button
+                type="button"
+                onClick={submitStory}
+                disabled={!storyDraft.trim()}
+                className="rounded-full bg-[#4A70A9] px-5 py-2 text-[13px] font-semibold text-white hover:bg-[#3A5A87] disabled:opacity-40"
+              >
+                {t("mithril_quickstart_story_start")}
+              </button>
+            </div>
           </div>
-          <a
-            href="/"
-            className="flex items-center gap-1.5 px-5 py-2 rounded-lg border border-white/10 text-white/60 hover:text-white hover:border-white/20 text-[13px] transition-colors"
-          >
-            <ArrowLeft size={14} /> {t("mithril_quickstart_go_home")}
-          </a>
+          <p className="text-center text-[12px] text-white/30">{t("mithril_quickstart_story_hint")}</p>
         </div>
       </div>
     );
@@ -441,15 +600,28 @@ function QuickstartIngestContent() {
       <div className={`w-full flex flex-col items-center gap-5 text-center ${adaptationAwaitingNext ? "max-w-xl" : "max-w-md"}`}>
         {errorStep ? (
           <>
-            <div className="w-12 h-12 rounded-full bg-red-500/10 flex items-center justify-center">
-              <AlertTriangle className="text-red-400" size={22} />
-            </div>
-            <div>
-              <p className="text-[15px] font-semibold text-white mb-1">
-                {interpolate(t("mithril_quickstart_error_step_failed"), { step: t(STEP_ERROR_LABEL_KEYS[errorStep]) })}
-              </p>
-              <p className="text-[13px] text-white/50">{errorMessage || t("mithril_quickstart_error_unknown")}</p>
-            </div>
+            {(errorStep === "adaptation" || errorStep === "episodes") && cancelledAdaptation ? (
+              <>
+                <div className="w-12 h-12 rounded-full bg-white/[0.06] flex items-center justify-center">
+                  <Square className="text-white/60" size={18} fill="currentColor" stroke="none" />
+                </div>
+                <p className="text-[15px] font-semibold text-white mb-1">
+                  {interpolate(t("mithril_quickstart_stopped_step"), { step: t(STEP_ERROR_LABEL_KEYS[errorStep]) })}
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="w-12 h-12 rounded-full bg-red-500/10 flex items-center justify-center">
+                  <AlertTriangle className="text-red-400" size={22} />
+                </div>
+                <div>
+                  <p className="text-[15px] font-semibold text-white mb-1">
+                    {interpolate(t("mithril_quickstart_error_step_failed"), { step: t(STEP_ERROR_LABEL_KEYS[errorStep]) })}
+                  </p>
+                  <p className="text-[13px] text-white/50">{errorMessage || t("mithril_quickstart_error_unknown")}</p>
+                </div>
+              </>
+            )}
             <div className="flex items-center gap-3 mt-2">
               <button
                 onClick={handleRetry}
@@ -503,6 +675,7 @@ function QuickstartIngestContent() {
                       {t("mithril_quickstart_chat_adaptation_intro")}
                     </p>
                     {adaptation.result && (
+                      <ReadingContext.Provider value={summaryReading}>
                       <div className="flex flex-col gap-2.5 text-[13px]">
                         {[
                           { label: t("mithril_quickstart_chat_genre"), value: adaptation.result.genre },
@@ -519,10 +692,13 @@ function QuickstartIngestContent() {
                             style={{ animation: `qc-fade-up 320ms cubic-bezier(0.23,1,0.32,1) ${80 + i * 90}ms both` }}
                           >
                             <span className="text-white/40 w-20 flex-shrink-0">{row.label}</span>
-                            <span className={row.muted ? "text-white/60" : "text-white/80"}>{row.value}</span>
+                            <span className={row.muted ? "text-white/60" : "text-white/80"}>
+                              <ReadingText text={String(row.value ?? "")} />
+                            </span>
                           </div>
                         ))}
                       </div>
+                      </ReadingContext.Provider>
                     )}
                     {adaptation.result && (
                       <AdaptationCoverageNotice
@@ -583,32 +759,23 @@ function QuickstartIngestContent() {
             )}
           </div>
         ) : step === "adaptation" ? (
-          <div className="w-full text-left">
-            <style>{`
-              @keyframes qc-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
-            `}</style>
-            <div className="rounded-2xl border border-white/[0.14] bg-[#0E0E0E]/90 backdrop-blur-xl overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.55)]">
-              <div className="flex items-center gap-2.5 px-5 py-3.5">
-                <div className="w-6 h-6 rounded-full bg-[#619CD1]/15 flex items-center justify-center flex-shrink-0 overflow-hidden">
-                  <ThinkingOrb state="working" size={20} theme="dark" />
-                </div>
-                <span className="text-[14px] font-semibold text-white">Mithril</span>
-              </div>
-              <div className="px-5 pb-4">
-                <span
-                  className="text-[13px] font-medium bg-clip-text text-transparent"
-                  style={{
-                    backgroundImage: "linear-gradient(90deg, rgba(255,255,255,0.35) 35%, rgba(255,255,255,1) 50%, rgba(255,255,255,0.35) 65%)",
-                    backgroundSize: "200% 100%",
-                    animation: "qc-shimmer 1.6s linear infinite",
-                  }}
-                >
-                  {t(STEP_LABEL_KEYS.adaptation)}
-                </span>
-              </div>
-            </div>
-            <p className="text-[13px] text-white/40 mt-3 text-center">{t("mithril_quickstart_footer_wait")}</p>
-          </div>
+          <>
+          <AgentThinking
+            label={t(STEP_LABEL_KEYS.adaptation)}
+            description={t("mithril_quickstart_footer_wait")}
+          />
+          {adaptation.phase === "running" && (
+            <button
+              type="button"
+              onClick={handleStopClick}
+              disabled={stopping}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.18] bg-white/[0.06] px-4 py-2 text-[13px] font-semibold text-white/85 transition-colors hover:bg-white/[0.12] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Square size={11} fill="currentColor" stroke="none" className="flex-shrink-0" />
+              {stopping ? t("mithril_quickstart_stopping" as TranslationKey) : t("bgsheet_stop")}
+            </button>
+          )}
+          </>
         ) : (
           <>
             <PipelineProgress
@@ -622,6 +789,17 @@ function QuickstartIngestContent() {
               }
             />
             <p className="text-[13px] text-white/40 mt-1">{t("mithril_quickstart_footer_wait")}</p>
+            {step === "episodes" && episodes.phase === "running" && (
+              <button
+                type="button"
+                onClick={handleStopClick}
+                disabled={stopping}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.18] bg-white/[0.06] px-4 py-2 text-[13px] font-semibold text-white/85 transition-colors hover:bg-white/[0.12] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Square size={11} fill="currentColor" stroke="none" className="flex-shrink-0" />
+                {stopping ? t("mithril_quickstart_stopping" as TranslationKey) : t("bgsheet_stop")}
+              </button>
+            )}
           </>
         )}
       </div>

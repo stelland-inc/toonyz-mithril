@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
-import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, Wand2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { FrameCardProps } from "./types";
 
@@ -41,6 +41,7 @@ export default function FrameCard({
   onUseInpaint,
   onDownload,
   onOpenModal,
+  onOpenEditor,
   isBatchRunning,
   isInpainting,
   globalIdx,
@@ -149,7 +150,10 @@ export default function FrameCard({
       <div
         data-main-preview
         className="relative group aspect-video bg-slate-900 flex items-center justify-center rounded overflow-hidden cursor-pointer"
-        onClick={() => frame.imageUrl && onOpenModal(frame.imageUrl)}
+        onClick={() => {
+          if (frame.imageUrl) onOpenModal(frame.imageUrl);
+          else if (onOpenEditor && !frame.isLoading) onOpenEditor(frame.id);
+        }}
       >
         {frame.isLoading ? (
           <div className="flex flex-col items-center gap-2">
@@ -166,6 +170,23 @@ export default function FrameCard({
           />
         ) : (
           <ImageIcon />
+        )}
+
+        {/* Empty tile: hover/focus reveals a one-click generate for this frame's current prompt.
+            Clicking elsewhere on the tile opens the detail editor. */}
+        {!frame.imageUrl && !frame.isLoading && (
+          <button
+            type="button"
+            disabled={isBatchRunning || isBusy}
+            onClick={(e) => {
+              e.stopPropagation();
+              onGenerate(frame.id);
+            }}
+            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 text-white text-xs font-bold shadow-lg opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity hover:bg-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <Wand2 className="w-3.5 h-3.5" />
+            {t("imagegen_hover_generate")}
+          </button>
         )}
 
         {/* Frame label chip — bottom-left over the image. Uses frameLabel (1A, 2C)
@@ -199,6 +220,21 @@ export default function FrameCard({
             title={t("imagegen_bg_id_tooltip")}
           />
         </div>
+
+        {/* Open the focused editor (remix chat) — only once there is an image to edit */}
+        {onOpenEditor && frame.imageUrl && !frame.isLoading && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenEditor(frame.id);
+            }}
+            title={t("imagegen_open_remix")}
+            className="absolute top-2 right-2 p-1.5 rounded bg-slate-900/80 text-slate-200 hover:bg-slate-700 opacity-0 group-hover:opacity-100 transition-opacity"
+          >
+            <Wand2 className="w-3.5 h-3.5" />
+          </button>
+        )}
 
         {frame.status === 'retrying' && (
           <span className="absolute top-2 left-2 text-[10px] font-black text-orange-400 bg-orange-900/70 px-2 py-0.5 rounded animate-pulse">

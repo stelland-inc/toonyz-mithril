@@ -42,6 +42,7 @@ export interface Background {
   isReusable?: boolean;                // Loaded from an existing sheet for this L_ id — skip regeneration
   locationNumber?: string;             // Storyboard "N" of an "N-M" backgroundId slot (#768)
   descriptionSourceKo?: string;        // Korean source for translate-on-save description (#803)
+  isFavorite?: boolean;                // Starred: pinned to the top of the list
 }
 
 // Legacy type - kept for backward compatibility

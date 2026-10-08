@@ -2,23 +2,183 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Check,
+  ChevronDown,
   Download,
   Loader2,
   Pencil,
+  Play,
   Plus,
   Search,
   Trash2,
   User as UserIcon,
 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import type { TranslationKey } from "@/lib/i18n";
 import type { Character, Mode } from "./types";
 import { buildMasterSheetDetails } from "./prompts";
 import type { MasterCharacterDocument } from "../services/firestore/types";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
-import TemplateImageModal from "../PropDesigner/TemplateImageModal";
-import { getSuggestedTemplates } from "../PropDesigner/characterTemplates";
 import { ProfileEditModal } from "./ProfileEditModal";
+import { TTS_VOICES, assignVoiceToCharacter } from "@/utils/voiceAssignment";
+import { shortDisplayName } from "../shared/displayName";
+import { applyProjectStyle } from "../Studio/styleConfig";
+
+/** Fixed sample line for character-card voice preview — no dialogue exists yet at this stage.
+ * Spoken TTS input, not displayed UI copy, so it stays one fixed sentence regardless of locale. */
+// eslint-disable-next-line mithril/no-raw-hangul
+const VOICE_PREVIEW_TEXT = "안녕하세요, 만나서 반갑습니다.";
+
+function VoiceSection({
+  characterId,
+  voiceId,
+  projectId,
+  onSelect,
+}: {
+  characterId: string;
+  voiceId?: string;
+  projectId?: string;
+  onSelect: (voiceId: string) => void;
+}) {
+  const { t } = useLanguage();
+  const [isOpen, setIsOpen] = useState(false);
+  const [previewingId, setPreviewingId] = useState<string | null>(null);
+  const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const isAuto = !voiceId;
+  const activeId = voiceId || assignVoiceToCharacter(characterId);
+  const activeVoice = TTS_VOICES.find((v) => v.id === activeId);
+
+  const handlePreview = useCallback(
+    async (id: string) => {
+      setPreviewError(null);
+      const cached = previewUrls[id];
+      if (cached) {
+        audioRef.current?.pause();
+        audioRef.current = new Audio(cached);
+        void audioRef.current.play();
+        return;
+      }
+      if (!projectId) return;
+      setPreviewingId(id);
+      try {
+        const res = await fetch("/api/audio/tts/synthesize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text: VOICE_PREVIEW_TEXT,
+            voiceId: id,
+            projectId,
+            sceneIndex: -1,
+            clipIndex: -1,
+          }),
+        });
+        const data = (await res.json()) as { audioUrl?: string; error?: string };
+        if (!res.ok || !data.audioUrl) throw new Error(data.error || "Preview failed");
+        setPreviewUrls((prev) => ({ ...prev, [id]: data.audioUrl! }));
+        audioRef.current?.pause();
+        audioRef.current = new Audio(data.audioUrl);
+        void audioRef.current.play();
+      } catch (err) {
+        setPreviewError(err instanceof Error ? err.message : "Preview failed");
+      } finally {
+        setPreviewingId(null);
+      }
+    },
+    [previewUrls, projectId]
+  );
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-0.5">
+        <label className="text-[8px] font-black text-gray-500 uppercase tracking-widest">
+          {t("charsheet_voice_label")}
+        </label>
+        {isAuto && (
+          <span className="text-[9px] font-bold text-[#619CD1]">
+            {t("charsheet_voice_auto_badge")}
+          </span>
+        )}
+      </div>
+
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        className="w-full flex items-center justify-between gap-2 px-2 py-1.5 bg-black/40 border border-gray-700 rounded text-[10px] text-gray-300 hover:border-gray-500 transition-colors"
+      >
+        <span className="flex items-center gap-1.5 min-w-0">
+          <Play className="w-3 h-3 text-[#619CD1] shrink-0" />
+          <span className="truncate">
+            {activeVoice?.name ?? activeId}
+            {activeVoice?.gender && (
+              <span className="text-gray-500"> · {t(activeVoice.gender === "male" ? "charsheet_voice_gender_male" : "charsheet_voice_gender_female")}</span>
+            )}
+          </span>
+        </span>
+        <ChevronDown className={`w-3 h-3 text-gray-500 shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`} />
+      </button>
+
+      {isOpen && (
+        <div className="mt-1 bg-black/60 border border-gray-700 rounded overflow-hidden">
+          {TTS_VOICES.map((voice) => {
+            const selected = voice.id === activeId;
+            return (
+              <div
+                key={voice.id}
+                className="flex items-center justify-between gap-2 px-2 py-1.5 hover:bg-gray-800/60 cursor-pointer"
+                onClick={() => {
+                  onSelect(voice.id);
+                  setIsOpen(false);
+                }}
+              >
+                <span className="flex items-center gap-1.5 min-w-0 text-[10px] text-gray-300">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handlePreview(voice.id);
+                    }}
+                    disabled={previewingId === voice.id}
+                    className="flex items-center justify-center w-4 h-4 rounded-full bg-gray-700 hover:bg-[#619CD1] text-white shrink-0"
+                    title={t("charsheet_voice_preview")}
+                  >
+                    {previewingId === voice.id ? (
+                      <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                    ) : (
+                      <Play className="w-2 h-2" />
+                    )}
+                  </button>
+                  <span className="truncate">
+                    {voice.name}
+                    {voice.gender && (
+                      <span className="text-gray-500"> · {t(voice.gender === "male" ? "charsheet_voice_gender_male" : "charsheet_voice_gender_female")}</span>
+                    )}
+                  </span>
+                </span>
+                {selected && <Check className="w-3 h-3 text-[#619CD1] shrink-0" />}
+              </div>
+            );
+          })}
+          {!isAuto && (
+            <div
+              className="px-2 py-1.5 text-[10px] text-gray-500 hover:bg-gray-800/60 cursor-pointer border-t border-gray-700"
+              onClick={() => {
+                onSelect("");
+                setIsOpen(false);
+              }}
+            >
+              {t("charsheet_voice_reset_auto")}
+            </div>
+          )}
+        </div>
+      )}
+      {previewError && (
+        <p className="text-[9px] text-red-400 mt-0.5">{previewError}</p>
+      )}
+    </div>
+  );
+}
 
 /**
  * A row in the flat card list: either a character, or one of its modes rendered as
@@ -41,6 +201,8 @@ interface CharacterCardListProps {
   styleKeyword: string;
   characterBasePrompt: string;
   seriesId?: string;
+  /** For the voice-preview TTS call — absent means preview is disabled. */
+  projectId?: string;
   masterCharacters?: MasterCharacterDocument[];
   customTemplates?: CustomMannequinTemplate[];
   styleReferenceBase64?: string;
@@ -50,8 +212,14 @@ interface CharacterCardListProps {
   disabled?: boolean;
 
   onUpdateField: (characterId: string, field: keyof Character, value: string | boolean) => void;
+  /** Picks (or resets to "auto") a character's voice — also syncs to the series
+   * master when linked, so the voice persists across stories. Falls back to
+   * onUpdateField when absent. */
+  onSetVoice?: (characterId: string, voiceId: string) => void;
   onGenerateMasterSheet: (characterId: string, options?: GenerateMasterSheetOptions) => void;
   onGenerateProfile: (characterId: string) => void;
+  /** Use an uploaded image as the character's design sheet (empty-box upload). */
+  onUploadMasterSheet?: (characterId: string, file: File) => void;
   onEditProfile: (characterId: string, editedImageBase64: string) => void;
   onDeleteCharacter: (characterId: string) => void;
   onSetReferenceImages: (characterId: string, images: string[]) => void;
@@ -65,28 +233,6 @@ interface CharacterCardListProps {
   onAddMode: (characterId: string, mode: Omit<Mode, "id" | "imageBase64" | "imageUrl" | "isGenerating">) => void;
   onDetectModes: (characterId: string) => void;
 }
-
-/** Explicit key maps — a template-literal key would defeat the `TranslationKey` type check. */
-const LONG_FIELD_KEYS: Array<[keyof Character, TranslationKey]> = [
-  ["traits", "charsheet_field_traits"],
-  ["appearance", "charsheet_appearance"],
-  ["clothing", "charsheet_clothing"],
-  ["personality", "charsheet_personality"],
-  ["backgroundStory", "charsheet_background_story"],
-];
-
-const SHORT_FIELD_KEYS: Array<[keyof Character, TranslationKey]> = [
-  ["age", "charsheet_field_age"],
-  ["gender", "charsheet_field_gender"],
-];
-
-const ROLE_OPTION_KEYS: Array<[string, TranslationKey]> = [
-  ["unknown", "charsheet_role_unknown"],
-  ["protagonist", "charsheet_role_protagonist"],
-  ["antagonist", "charsheet_role_antagonist"],
-  ["supporting", "charsheet_role_supporting"],
-  ["minor", "charsheet_role_minor"],
-];
 
 const imageSrc = (base64?: string, url?: string): string | null => {
   if (url) return url;
@@ -139,6 +285,7 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
   styleKeyword,
   characterBasePrompt,
   seriesId,
+  projectId,
   masterCharacters,
   customTemplates,
   styleReferenceBase64,
@@ -147,8 +294,10 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
   isPromoting,
   disabled = false,
   onUpdateField,
+  onSetVoice,
   onGenerateMasterSheet,
   onGenerateProfile,
+  onUploadMasterSheet,
   onEditProfile,
   onDeleteCharacter,
   onSetReferenceImages,
@@ -190,12 +339,14 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
       const live = new Set(rows.map((r) => r.key));
       for (const row of rows) {
         if (next[row.key] !== undefined) continue;
-        next[row.key] =
+        next[row.key] = applyProjectStyle(
           row.kind === "character"
             ? row.character.masterSheetPrompt ||
-              row.character.imagePrompt ||
-              buildMasterSheetDetails(row.character, { characterBasePrompt, genre, styleKeyword })
-            : row.mode.prompt;
+                row.character.imagePrompt ||
+                buildMasterSheetDetails(row.character, { characterBasePrompt, genre, styleKeyword })
+            : row.mode.prompt,
+          styleKeyword,
+        );
         changed = true;
       }
       for (const key of Object.keys(next)) {
@@ -207,37 +358,7 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
     });
   }, [rows, characterBasePrompt, genre, styleKeyword]);
 
-  // Template picks per character. Seeded from persisted picks, else from the
-  // role/age/gender suggestion heuristic — same rule as PropListView.
-  const [templates, setTemplates] = useState<Record<string, string[]>>({});
-  useEffect(() => {
-    setTemplates((prev) => {
-      const next = { ...prev };
-      let changed = false;
-      for (const character of characters) {
-        if (next[character.id] !== undefined) continue;
-        next[character.id] = character.templateImages?.length
-          ? character.templateImages
-          : getSuggestedTemplates({
-              gender: character.gender,
-              role: character.role,
-              age: character.age,
-              name: character.name,
-              description: character.appearance,
-            }).slice(0, 2);
-        changed = true;
-      }
-      return changed ? next : prev;
-    });
-  }, [characters]);
-
-  const setTemplatesFor = useCallback(
-    (characterId: string, paths: string[]) => {
-      setTemplates((prev) => ({ ...prev, [characterId]: paths }));
-      onSetTemplateImages(characterId, paths);
-    },
-    [onSetTemplateImages]
-  );
+  const sheetUploadInputs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const [advancedOpen, setAdvancedOpen] = useState<Set<string>>(new Set());
   const toggleAdvanced = (key: string) =>
@@ -248,11 +369,10 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
       return next;
     });
 
+  // Which card's prompt box has focus: the regenerate button only shows while it does.
+  const [promptFocusKey, setPromptFocusKey] = useState<string | null>(null);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
-
-  const [templateModalCharacterId, setTemplateModalCharacterId] = useState<string | null>(null);
-  const templateModalCharacter = characters.find((c) => c.id === templateModalCharacterId);
 
   const [profileEditCharacterId, setProfileEditCharacterId] = useState<string | null>(null);
   const profileEditCharacter = characters.find((c) => c.id === profileEditCharacterId);
@@ -261,29 +381,6 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
   const [addModeFor, setAddModeFor] = useState<string | null>(null);
   const [newModeName, setNewModeName] = useState("");
   const [newModeDescription, setNewModeDescription] = useState("");
-
-  const fileInputs = useRef<Record<string, HTMLInputElement | null>>({});
-
-  const handleUploadReferences = useCallback(
-    (character: Character, event: React.ChangeEvent<HTMLInputElement>) => {
-      const files = event.target.files;
-      if (!files || files.length === 0) return;
-      Promise.all(
-        Array.from(files).map(
-          (file) =>
-            new Promise<string>((resolve) => {
-              const reader = new FileReader();
-              reader.onload = (e) => resolve(e.target?.result as string);
-              reader.readAsDataURL(file);
-            })
-        )
-      ).then((dataUrls) => {
-        onSetReferenceImages(character.id, [...(character.referenceImages || []), ...dataUrls]);
-      });
-      event.target.value = "";
-    },
-    [onSetReferenceImages]
-  );
 
   const submitAddMode = (character: Character) => {
     if (!newModeName.trim() || !newModeDescription.trim()) return;
@@ -320,13 +417,27 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
         const isGenerating = isMode
           ? mode!.isGenerating
           : character.masterSheetIsGenerating || character.isGenerating;
-        const displayName = isMode ? mode!.name : character.name;
-        const templatePicks = templates[character.id] || [];
-        const blocked = isMode ? !baseSheet : !charProfile;
+        const displayName = isMode ? mode!.name : shortDisplayName(character.name);
+        // Modes need a base sheet. Characters never block: generating without a
+        // profile creates the profile first.
+        const blocked = isMode ? !baseSheet : false;
+        const handleGenerateClick = () =>
+          isMode
+            ? onGenerateMode(character.id, mode!.id)
+            : onGenerateMasterSheet(character.id, {
+                force: character.identitySheetSource === "series",
+                promptOverride: prompts[row.key],
+              });
+        const generateTitle = blocked
+          ? isMode
+            ? t("charsheet_generate_sheet_first")
+            : t("charsheet_generate_profile_first")
+          : undefined;
 
         return (
           <div
             key={row.key}
+            id={isMode ? undefined : `charsheet-card-${character.id}`}
             className={`bg-gray-800 border rounded-lg p-3 flex flex-col md:flex-row gap-4 shadow-sm ${
               isMode ? "border-gray-700/60 md:ml-6" : "border-gray-700"
             }`}
@@ -340,31 +451,41 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
                   <img src={src} alt={displayName} className="w-full h-full object-contain" />
                 ) : null}
 
-                {!isGenerating && (
+                {/* With an image on screen, regenerate sits next to the prompt (right column). */}
+                {!isGenerating && !src && (
                   <button
-                    onClick={() =>
-                      isMode
-                        ? onGenerateMode(character.id, mode!.id)
-                        : onGenerateMasterSheet(character.id, {
-                            force: character.identitySheetSource === "series",
-                            promptOverride: prompts[row.key],
-                            templateImages: templatePicks,
-                          })
-                    }
+                    onClick={handleGenerateClick}
                     disabled={disabled || blocked}
-                    title={
-                      blocked
-                        ? isMode
-                          ? t("charsheet_generate_sheet_first")
-                          : t("charsheet_generate_profile_first")
-                        : undefined
-                    }
-                    className={`absolute px-8 py-2.5 rounded-full text-white text-sm font-bold transition-colors disabled:bg-gray-700 disabled:cursor-not-allowed ${
-                      src ? "bottom-3 bg-[#619CD1]/90 hover:bg-[#4A84BA]" : "bg-[#619CD1] hover:bg-[#4A84BA]"
-                    }`}
+                    title={generateTitle}
+                    className="absolute px-8 py-2.5 rounded-full text-white text-sm font-bold transition-colors disabled:bg-gray-700 disabled:cursor-not-allowed bg-[#619CD1] hover:bg-[#4A84BA]"
                   >
-                    {src ? t("charsheet_regenerate") : t("charsheet_generate_character")}
+                    {t("charsheet_generate_character")}
                   </button>
+                )}
+
+                {!isGenerating && !src && !isMode && onUploadMasterSheet && (
+                  <>
+                    <button
+                      onClick={() => sheetUploadInputs.current[row.key]?.click()}
+                      disabled={disabled}
+                      className="absolute bottom-3 px-4 py-1.5 rounded-full bg-gray-700/90 hover:bg-gray-600 text-white text-xs font-bold transition-colors disabled:opacity-50"
+                    >
+                      {t("charsheet_upload_image")}
+                    </button>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      ref={(el) => {
+                        sheetUploadInputs.current[row.key] = el;
+                      }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) onUploadMasterSheet(character.id, file);
+                        e.target.value = "";
+                      }}
+                    />
+                  </>
                 )}
 
                 {!isMode && character.masterCharacterId && baseSheet && (
@@ -472,22 +593,6 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
                 </div>
               </div>
 
-              {/* Attribute chips — modes inherit their base character's */}
-              <div className="flex flex-wrap gap-x-4 gap-y-1 bg-black/40 rounded px-3 py-2 text-[10px] text-gray-400">
-                <span>
-                  {t("charsheet_field_role")}: <b className="text-gray-200">{character.role || "—"}</b>
-                </span>
-                <span>
-                  {t("charsheet_field_age")}: <b className="text-gray-200">{character.age || "—"}</b>
-                </span>
-                <span>
-                  {t("charsheet_field_gender")}: <b className="text-gray-200">{character.gender || "—"}</b>
-                </span>
-                <span>
-                  {t("charsheet_personality")}: <b className="text-gray-200">{character.personality || "—"}</b>
-                </span>
-              </div>
-
               {isMode ? (
                 <div className="bg-[#619CD1]/5 border border-[#619CD1]/30 rounded px-2 py-1.5 text-[9px] text-[#619CD1]/80 flex items-center gap-2">
                   <b>{t("charsheet_based_on")}</b> {character.name}
@@ -497,84 +602,17 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
                     <span className="text-yellow-600 italic">{t("charsheet_no_sheet_yet")}</span>
                   )}
                 </div>
-              ) : (
-                <>
-                  {/* Template Reference + reference images */}
-                  <div className="flex items-center gap-3 flex-wrap">
-                    <button
-                      onClick={() =>
-                        templatePicks.length > 0
-                          ? setTemplatesFor(character.id, [])
-                          : setTemplateModalCharacterId(character.id)
-                      }
-                      className="flex items-center gap-2 px-2 py-1 rounded hover:bg-gray-700/40 transition-colors"
-                      title={t("charsheet_template_reference_title")}
-                    >
-                      <span
-                        className={`w-3.5 h-3.5 rounded-sm border transition-colors ${
-                          templatePicks.length > 0 ? "bg-gray-200 border-gray-200" : "bg-transparent border-gray-500"
-                        }`}
-                      />
-                      <span className="text-[11px] font-bold text-gray-200">{t("charsheet_template_reference")}</span>
-                    </button>
-                    {templatePicks.length > 0 && (
-                      <button
-                        onClick={() => setTemplateModalCharacterId(character.id)}
-                        className="text-[10px] text-gray-400 hover:text-gray-200"
-                      >
-                        ({templatePicks.length}/2 — {t("charsheet_template_change")})
-                      </button>
-                    )}
-                    <button
-                      onClick={() => fileInputs.current[character.id]?.click()}
-                      className="flex items-center gap-1 px-2 py-1 bg-gray-700 hover:bg-gray-600 text-white text-[10px] font-bold rounded"
-                      title={t("charsheet_upload_reference_title")}
-                    >
-                      <Plus className="w-3 h-3" />
-                      {t("charsheet_reference_image_btn")}
-                    </button>
-                    <input
-                      type="file"
-                      multiple
-                      accept="image/*"
-                      className="hidden"
-                      ref={(el) => {
-                        fileInputs.current[character.id] = el;
-                      }}
-                      onChange={(e) => handleUploadReferences(character, e)}
-                    />
-                  </div>
-
-                  {(character.referenceImages?.length || 0) > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {character.referenceImages!.map((ref, idx) => (
-                        <div key={idx} className="relative group w-16 h-16 rounded border border-gray-700 overflow-hidden">
-                          <img
-                            src={ref}
-                            alt={`${t("charsheet_reference_alt")} ${idx + 1}`}
-                            className="w-full h-full object-cover"
-                          />
-                          <button
-                            onClick={() =>
-                              onSetReferenceImages(
-                                character.id,
-                                (character.referenceImages || []).filter((_, i) => i !== idx)
-                              )
-                            }
-                            className="absolute top-0 right-0 p-0.5 bg-red-900/80 text-white text-[9px] leading-none rounded-bl opacity-0 group-hover:opacity-100 transition-opacity"
-                            aria-label={`${t("charsheet_remove_reference")} ${idx + 1}`}
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
+              ) : null}
 
               {/* Prompt */}
-              <div className="space-y-1">
+              <div
+                className="space-y-1"
+                onFocus={() => setPromptFocusKey(row.key)}
+                  onBlur={(e) => {
+                    // Stay visible while focus moves to the regenerate button inside the same block.
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPromptFocusKey(null);
+                  }}
+              >
                 <label className="text-[8px] font-black text-gray-500 uppercase tracking-widest block">
                   {isMode ? t("charsheet_mode_prompt") : t("charsheet_character_design_prompt")}
                 </label>
@@ -584,15 +622,26 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
                   onBlur={() => {
                     if (isMode) onUpdateMode(character.id, mode!.id, { prompt: prompts[row.key] ?? "" });
                   }}
-                  rows={3}
-                  className="w-full p-2 bg-black/40 border border-gray-700 rounded text-[10px] font-mono text-gray-300 focus:ring-1 focus:ring-[#619CD1] outline-none resize-none"
+                  rows={6}
+                  className="w-full p-2.5 bg-black/40 border border-gray-700 rounded text-xs font-mono text-gray-300 focus:ring-1 focus:ring-[#619CD1] outline-none resize-y"
                 />
+                {src && !isGenerating && promptFocusKey === row.key && (
+                  <div className="flex justify-end pt-1">
+                    <button
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={handleGenerateClick}
+                      disabled={disabled || blocked}
+                      title={generateTitle}
+                      className="px-5 py-2 rounded-full text-white text-xs font-bold transition-colors disabled:bg-gray-700 disabled:cursor-not-allowed bg-[#619CD1] hover:bg-[#4A84BA]"
+                    >
+                      {t("charsheet_regenerate")}
+                    </button>
+                  </div>
+                )}
               </div>
 
               {blocked && (
-                <p className="text-[10px] text-yellow-500">
-                  {isMode ? t("charsheet_blocked_mode_hint") : t("charsheet_blocked_char_hint")}
-                </p>
+                <p className="text-[10px] text-yellow-500">{t("charsheet_blocked_mode_hint")}</p>
               )}
 
               {/* Advanced settings — character rows only */}
@@ -690,61 +739,15 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
                         </div>
                       )}
 
-                      {/* Long-form fields */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                        {LONG_FIELD_KEYS.map(([field, labelKey]) => (
-                          <div key={String(field)}>
-                            <label className="text-[8px] font-black text-gray-500 uppercase tracking-widest block mb-0.5">
-                              {t(labelKey)}
-                            </label>
-                            <textarea
-                              value={(character[field] as string) || ""}
-                              onChange={(e) => onUpdateField(character.id, field, e.target.value)}
-                              rows={2}
-                              className="w-full p-1.5 bg-black/40 border border-gray-700 rounded text-[10px] text-gray-300 focus:ring-1 focus:ring-[#619CD1] outline-none resize-none"
-                            />
-                          </div>
-                        ))}
-                        <div className="grid grid-cols-3 gap-2 md:col-span-2">
-                          {SHORT_FIELD_KEYS.map(([field, labelKey]) => (
-                            <div key={String(field)}>
-                              <label className="text-[8px] font-black text-gray-500 uppercase tracking-widest block mb-0.5">
-                                {t(labelKey)}
-                              </label>
-                              <input
-                                value={(character[field] as string) || ""}
-                                onChange={(e) => onUpdateField(character.id, field, e.target.value)}
-                                className="w-full px-2 py-1 bg-black/40 border border-gray-700 rounded text-[10px] text-gray-300 focus:ring-1 focus:ring-[#619CD1] outline-none"
-                              />
-                            </div>
-                          ))}
-                          <div>
-                            <label className="text-[8px] font-black text-gray-500 uppercase tracking-widest block mb-0.5">
-                              {t("charsheet_field_role")}
-                            </label>
-                            <select
-                              value={character.role}
-                              onChange={(e) => onUpdateField(character.id, "role", e.target.value)}
-                              className="w-full h-[26px] bg-black/40 border border-gray-700 rounded text-[10px] text-gray-300 px-1 [color-scheme:dark]"
-                            >
-                              {ROLE_OPTION_KEYS.map(([value, labelKey]) => (
-                                <option key={value} value={value}>
-                                  {t(labelKey)}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <label className="flex items-center gap-2 md:col-span-3 text-[10px] text-gray-300">
-                            <input
-                              type="checkbox"
-                              checked={character.isProtagonist}
-                              onChange={(e) => onUpdateField(character.id, "isProtagonist", e.target.checked)}
-                              className="w-3.5 h-3.5"
-                            />
-                            {t("charsheet_role_protagonist")}
-                          </label>
-                        </div>
-                      </div>
+                      {/* Voice (ElevenLabs) */}
+                      <VoiceSection
+                        characterId={character.id}
+                        voiceId={character.voiceId}
+                        projectId={projectId}
+                        onSelect={(v) =>
+                          onSetVoice ? onSetVoice(character.id, v) : onUpdateField(character.id, "voiceId", v)
+                        }
+                      />
 
                       {/* Mode controls */}
                       <div className="flex items-center gap-2 flex-wrap pt-1 border-t border-gray-700/50">
@@ -812,36 +815,6 @@ export const CharacterCardList: React.FC<CharacterCardListProps> = ({
           </div>
         );
       })}
-
-      {/* Template Images dialog (#595), reused from PropDesigner */}
-      <TemplateImageModal
-        isOpen={templateModalCharacterId !== null}
-        onClose={() => setTemplateModalCharacterId(null)}
-        prop={templateModalCharacter}
-        imageUrl={templateModalCharacter ? masterSheetSrc(templateModalCharacter) : null}
-        selectedPaths={templates[templateModalCharacterId || ""] || []}
-        onSelectionChange={(paths) => {
-          if (templateModalCharacterId) setTemplatesFor(templateModalCharacterId, paths);
-        }}
-        customTemplates={customTemplates}
-        promptValue={templateModalCharacterId ? prompts[templateModalCharacterId] ?? "" : ""}
-        onPromptChange={(value) => {
-          if (templateModalCharacterId)
-            setPrompts((prev) => ({ ...prev, [templateModalCharacterId]: value }));
-        }}
-        onGenerate={() => {
-          if (!templateModalCharacterId || !templateModalCharacter) return;
-          onGenerateMasterSheet(templateModalCharacterId, {
-            force: templateModalCharacter.identitySheetSource === "series",
-            promptOverride: prompts[templateModalCharacterId],
-            templateImages: templates[templateModalCharacterId] || [],
-          });
-        }}
-        isGenerating={Boolean(
-          templateModalCharacter &&
-            (templateModalCharacter.masterSheetIsGenerating || templateModalCharacter.isGenerating)
-        )}
-      />
 
       {/* Profile edit (mask inpainting) */}
       {profileEditCharacter && profileEditSrc && (

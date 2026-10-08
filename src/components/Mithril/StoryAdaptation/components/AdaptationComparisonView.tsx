@@ -5,6 +5,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { X, Loader2, AlertTriangle, ArrowDown, ArrowUp, Minus } from "lucide-react";
 import { AdaptedStoryTable } from "./AdaptedStoryTable";
 import { RagProvenancePanel } from "./RagProvenancePanel";
+import { Button } from "@/components/shadcnUI/Button";
 import { computeSummaryDiff } from "../utils/adaptationSummaryDiff";
 import type { SummaryMetrics } from "../utils/adaptationSummaryDiff";
 import type { AdaptedScene } from "../../services/firestore/types";
@@ -246,13 +247,14 @@ export function AdaptationComparisonView({
             {t("story_adaptation_cmp_desc")}
           </p>
         </div>
-        <button
-          className="inline-flex items-center gap-1 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
+        <Button
+          variant="outline"
+          className="h-auto gap-1 rounded-md border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
           onClick={onClose}
         >
           <X className="h-4 w-4" />
           {t("story_adaptation_cmp_close")}
-        </button>
+        </Button>
       </div>
 
       {/* Summary diff header */}

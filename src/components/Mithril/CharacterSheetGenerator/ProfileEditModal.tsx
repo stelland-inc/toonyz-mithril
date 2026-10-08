@@ -6,6 +6,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 
 import { useProject } from "@/contexts/ProjectContext";
 import { recordPromptProvenance } from "../services/firestore";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/shadcnUI/Dialog";
 
 interface ProfileEditModalProps {
   isOpen: boolean;
@@ -122,15 +123,16 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-      <div className="bg-gray-900 rounded-xl shadow-2xl border border-gray-700 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open && !isProcessing) onClose(); }}>
+      <DialogContent
+        onEscapeKeyDown={(e) => { if (isProcessing) e.preventDefault(); }}
+        className="max-w-2xl w-full max-h-[90vh] p-0 gap-0 flex flex-col overflow-hidden bg-gray-900 border-gray-700"
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-700">
+        <DialogHeader className="flex-row items-center justify-between space-y-0 px-4 py-3 border-b border-gray-700 text-left">
           <div>
-            <h2 className="text-lg font-bold text-white">{t("charsheet_edit_profile_title")}</h2>
+            <DialogTitle className="text-lg font-bold text-white">{t("charsheet_edit_profile_title")}</DialogTitle>
             <p className="text-xs text-gray-400">{characterName}</p>
           </div>
           <button
@@ -140,7 +142,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
+        </DialogHeader>
 
         {/* Content */}
         <div className="flex-1 flex flex-col overflow-hidden p-4 gap-4">
@@ -197,8 +199,8 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
             )}
           </button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };
 

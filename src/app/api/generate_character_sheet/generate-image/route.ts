@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
         config: {
           imageConfig: {
             aspectRatio: aspectRatio,
-            imageSize: "2K",
+            imageSize: "1K", // 1K for faster generation — this is the guided flow's quick per-character pass, not the expert master-sheet tool's final asset
           },
         },
       },

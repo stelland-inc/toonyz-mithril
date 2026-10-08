@@ -1,6 +1,8 @@
 export interface TtsVoiceOption {
   id: string;
   name: string;
+  // Optional display metadata — absent for env-overridden custom pools.
+  gender?: 'male' | 'female';
 }
 
 export type TtsVoice = string;
@@ -10,16 +12,16 @@ export type TtsVoice = string;
 // env JSON (or later, a Firestore config doc) so the pool can grow or swap
 // in cloned voice IDs without a code deploy.
 const DEFAULT_VOICE_POOL: TtsVoiceOption[] = [
-  { id: '21m00Tcm4TlvDq8ikWAM', name: 'Rachel' },
-  { id: '29vD33N1CtxCmqQRPOHJ', name: 'Drew' },
-  { id: '2EiwWnXFnvU5JabPnv8n', name: 'Clyde' },
-  { id: 'AZnzlk1XvdvUeBnXmlld', name: 'Domi' },
-  { id: 'CYw3kZ02Hs0563khs1Fj', name: 'Dave' },
-  { id: 'D38z5RcWu1voky8WS1ja', name: 'Fin' },
-  { id: 'EXAVITQu4vr4xnSDxMaL', name: 'Bella' },
-  { id: 'ErXwobaYiN019PkySvjV', name: 'Antoni' },
-  { id: 'MF3mGyEYCl7XYWbV9V6O', name: 'Elli' },
-  { id: 'TxGEqnHWrfWFTfGW9XjX', name: 'Josh' },
+  { id: '21m00Tcm4TlvDq8ikWAM', name: 'Rachel', gender: 'female' },
+  { id: '29vD33N1CtxCmqQRPOHJ', name: 'Drew', gender: 'male' },
+  { id: '2EiwWnXFnvU5JabPnv8n', name: 'Clyde', gender: 'male' },
+  { id: 'AZnzlk1XvdvUeBnXmlld', name: 'Domi', gender: 'female' },
+  { id: 'CYw3kZ02Hs0563khs1Fj', name: 'Dave', gender: 'male' },
+  { id: 'D38z5RcWu1voky8WS1ja', name: 'Fin', gender: 'male' },
+  { id: 'EXAVITQu4vr4xnSDxMaL', name: 'Bella', gender: 'female' },
+  { id: 'ErXwobaYiN019PkySvjV', name: 'Antoni', gender: 'male' },
+  { id: 'MF3mGyEYCl7XYWbV9V6O', name: 'Elli', gender: 'female' },
+  { id: 'TxGEqnHWrfWFTfGW9XjX', name: 'Josh', gender: 'male' },
 ];
 
 function loadVoicePool(): TtsVoiceOption[] {
@@ -65,14 +67,16 @@ export function assignVoiceToCharacter(characterId: string): TtsVoice {
 }
 
 /**
- * Build a voice assignment map from a list of characters.
+ * Build a voice assignment map from a list of characters. A character's own
+ * `voiceId` (manually picked in the character card) wins; characters without
+ * one fall back to the deterministic hash assignment.
  */
 export function buildVoiceMap(
-  characters: Array<{ id: string; name?: string; nameEn?: string }>
+  characters: Array<{ id: string; name?: string; nameEn?: string; voiceId?: string }>
 ): Array<{ characterId: string; characterName: string; voiceId: TtsVoice }> {
   return characters.map((c) => ({
     characterId: c.id,
     characterName: c.nameEn ?? c.name ?? c.id,
-    voiceId: assignVoiceToCharacter(c.id),
+    voiceId: c.voiceId || assignVoiceToCharacter(c.id),
   }));
 }

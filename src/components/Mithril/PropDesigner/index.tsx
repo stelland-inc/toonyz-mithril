@@ -3,15 +3,20 @@
 import React, { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { useMithril } from "../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { applyProjectStyle, getProjectStylePrompt, pickStageStyle } from "../Studio/styleConfig";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useToast } from "@/hooks/use-toast";
 import { Prop, DetectedId, DetectionSession, getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt, getEasyModeCharacterPrompt, isIdentitySheetPrompt } from "./types";
 import type { IdConverterEntity } from "../services/firestore/types";
-import { getSuggestedTemplates } from "./characterTemplates";
 import { getStageIdByKey } from "../config/projectTypes";
-import { Tag, ChevronDown, Settings2 } from "lucide-react";
-import DetectionPanel from "./DetectionPanel";
+import { StageSidebarPortal } from "../StageSidebarContext";
+import { Tag, ChevronDown, Settings2, LayoutGrid, Save as SaveIcon, FileDown, Trash2 } from "lucide-react";
+import { Button } from "@/components/shadcnUI/Button";
+import { Card } from "@/components/shadcnUI/Card";
+import { Input } from "@/components/shadcnUI/Input";
 import PropListView from "./PropListView";
+import { shortDisplayName } from "../shared/displayName";
+import { SheetGrid, SheetSectionHeader, SheetViewToggle, focusOwnCard, useSheetView } from "../shared/SheetViews";
 import StoryboardTable from "./StoryboardTable";
 import StyleProfilePanel from "./StyleProfilePanel";
 import { usePropImageOrchestrator } from "./usePropImageOrchestrator";
@@ -33,6 +38,8 @@ import {
   getIdentitySheet,
 } from "../services/firestore";
 import { getStyleProfile, saveStyleProfile } from "../services/firestore/propDesigner";
+import { getBackgrounds, saveBackground, updateBackgroundAngleImage } from "../services/firestore/bgSheet";
+import { uploadBackgroundImage, uploadPropDesignSheetImage } from "../services/s3";
 import type { StyleProfile, MasterCharacterDocument } from "../services/firestore/types";
 import {
   getCustomMannequinTemplates,
@@ -41,6 +48,7 @@ import {
   type CustomMannequinTemplate,
 } from "../services/firestore/mannequinTemplates";
 import { isMockPipelineEnabled, mockDelay, MOCK_CHARACTER_NAMES, MOCK_IMAGE_URL, MOCK_PROP_ITEMS } from "../Studio/mockPipeline";
+import { useElapsed, useRotatingLabel } from "../Studio/useShimmerStatus";
 
 // CSV clip structure for imported data
 // CSV headers: Scene,Clip,Length,Accumulated Time,Background ID,Background Prompt,Story,
@@ -168,6 +176,83 @@ const areDetectedIdsEqual = (left: DetectedId[], right: DetectedId[]): boolean =
   return true;
 };
 
+/** Shimmering, rotating status text for the Detect All button — mirrors the
+ *  agent-screen pipeline UI (PipelineProgress/AgentThinking) so a long detect
+ *  pass reads the same way everywhere. Mounted only while analysis is running,
+ *  so useElapsed/useRotatingLabel naturally reset on each fresh run. */
+function DetectAllStatusText({ labels }: { labels: string[] }) {
+  const elapsed = useElapsed();
+  const shownLabel = useRotatingLabel(labels);
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span
+        key={shownLabel}
+        className="bg-clip-text text-transparent"
+        style={{
+          backgroundImage:
+            "linear-gradient(90deg, rgba(255,255,255,0.35) 35%, rgba(255,255,255,1) 50%, rgba(255,255,255,0.35) 65%)",
+          backgroundSize: "200% 100%",
+          animation: "propdesigner-shimmer-text 1.6s linear infinite, propdesigner-label-fade-in 300ms ease-out",
+        }}
+      >
+        {shownLabel}
+      </span>
+      <span className="font-mono text-[10px] text-white/60 tabular-nums">{elapsed}</span>
+    </span>
+  );
+}
+
+const PROP_NAME_MAX_LENGTH = 10;
+// How long to wait for the Gemini name call before giving up and falling back
+// to a hard truncation — character creation shouldn't stall on a slow/flaky
+// text call when a perfectly usable name already exists as an image-gen prompt.
+const PROP_NAME_TIMEOUT_MS = 15000;
+
+// Pure hard-truncate fallback — used when the Gemini name call fails, times
+// out, or isn't configured. No comma/break heuristic here: at a 10-char
+// budget a "first natural break" almost never lands under the limit anyway.
+function derivePropNameFallback(trimmed: string): string {
+  return trimmed.length > PROP_NAME_MAX_LENGTH
+    ? `${trimmed.slice(0, PROP_NAME_MAX_LENGTH).trim()}…`
+    : trimmed;
+}
+
+// IP→Video only (see docs/updates/2026-09-29-*.md): this resolves the prop's
+// `name` ONCE, before the prop is ever created, and that name is never
+// programmatically changed afterward by anything in this file. That matters —
+// `@`-mention resolution in IpVideoGenerator.tsx re-matches `@Name` against
+// the CURRENT name every time, so a rename after creation would silently
+// break any already-typed `@OldName` mention. Resolving up front sidesteps
+// that entirely. (The storyboard-based flow's character_canon.py join is a
+// separate, out-of-scope risk — this function is not used there.)
+async function resolvePropName(
+  trimmed: string,
+  category: 'character' | 'object',
+  customApiKey: string | null | undefined
+): Promise<string> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), PROP_NAME_TIMEOUT_MS);
+  try {
+    const res = await fetch('/api/generate_prop_sheet/generate-name', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ description: trimmed, category, customApiKey: customApiKey || undefined }),
+      signal: controller.signal,
+    });
+    const data = (await res.json()) as { error?: string; name?: string };
+    if (!res.ok || !data.name) throw new Error(data?.error || 'Name generation failed.');
+    return data.name;
+  } catch {
+    // Non-fatal by design — a slow/failed name call must never block
+    // character/item creation, which is why this has no setError() call.
+    return derivePropNameFallback(trimmed);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+const DEFAULT_PROP_STYLE_KEYWORD = "anime 2d style";
+
 export default function PropDesigner() {
   const { t } = useLanguage();
   const { toast } = useToast();
@@ -186,6 +271,15 @@ export default function PropDesigner() {
 
   const characterLabelingStageId = useMemo(
     () => getStageIdByKey(projectType, 'character-labeling'),
+    [projectType]
+  );
+
+  // #10-issue-list item 8 (Notion): the storyboard stage is visibility:'tool' for
+  // storyboard-based project types (not shown in the main stepper), but had no
+  // remaining entry point anywhere in the UI — genuinely unreachable. Give it the
+  // same "jump button in Advanced Settings" treatment as characterLabelingStageId.
+  const storyboardStageId = useMemo(
+    () => getStageIdByKey(projectType, 'storyboard'),
     [projectType]
   );
 
@@ -210,12 +304,13 @@ export default function PropDesigner() {
   }, [sessions]);
   const [detectedIds, setDetectedIds] = useState<DetectedId[]>([]);
   const [genre, setGenre] = useState<string>("Modern");
-  const [styleKeyword, setStyleKeyword] = useState<string>("anime 2d style");
+  const [styleKeyword, setStyleKeyword] = useState<string>(
+    () => pickStageStyle("", getProjectStylePrompt(currentProject), DEFAULT_PROP_STYLE_KEYWORD)
+  );
   const [isEasyMode, setIsEasyMode] = useState(true);
   const [isAnalyzingCharacters, setIsAnalyzingCharacters] = useState(false);
   const [isAnalyzingObjects, setIsAnalyzingObjects] = useState(false);
   const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
-  const [isIdSidebarCollapsed, setIsIdSidebarCollapsed] = useState(false);
   // Manual ID input (Advanced Settings) — mirrors DetectionPanel's add-ID control
   const [newIdInput, setNewIdInput] = useState("");
   const [newIdCategory, setNewIdCategory] = useState<"character" | "object">("character");
@@ -250,6 +345,58 @@ export default function PropDesigner() {
   // Style profile for this project
   const [styleProfile, setStyleProfile] = useState<StyleProfile | null>(null);
 
+  // IP→영상 전용: 캐릭터 생성 시 자동으로 곁들이는 배경 1장. 다른 프로젝트 타입은
+  // 자체 bg-sheet 스테이지가 있으므로 이 state/로직은 projectType === 'ip-to-video'일 때만 쓰인다.
+  const isIpToVideo = projectType === "ip-to-video";
+  const [ipBackground, setIpBackground] = useState<{
+    id: string;
+    name: string;
+    imageUrl: string;
+    prompt: string;
+  } | null>(null);
+  const [isGeneratingIpBackground, setIsGeneratingIpBackground] = useState(false);
+  const ipBackgroundHydratedRef = useRef(false);
+  // Mirrors `ipBackground` for the completion-handler cascade below (handlePropOrchestratorUpdate
+  // is defined before generateIpBackground in this file — same forward-reference problem
+  // sessionsRef solves for `sessions`).
+  const ipBackgroundRef = useRef(ipBackground);
+  useEffect(() => {
+    ipBackgroundRef.current = ipBackground;
+  }, [ipBackground]);
+  // Populated once handleGenerateImage/generateIpBackground are declared further down,
+  // so the completion handler above them can still call the latest version.
+  const handleGenerateImageRef = useRef<
+    (sessionId: string, propId: string, prompt: string, referenceImages?: string[]) => Promise<void>
+  >(async () => {});
+  const generateIpBackgroundRef = useRef<() => Promise<void>>(async () => {});
+
+  // IP→영상 전용: 프롬프트로 캐릭터/아이템 만들기 (draft 카드는 PropListView 내부 로컬 상태)
+  const [isCreatingIpCharacter, setIsCreatingIpCharacter] = useState(false);
+  const [isCreatingIpItem, setIsCreatingIpItem] = useState(false);
+  const [ipBackgroundPrompt, setIpBackgroundPrompt] = useState("");
+  const [showMasterCharacterPicker, setShowMasterCharacterPicker] = useState(false);
+
+  useEffect(() => {
+    if (!isIpToVideo || !currentProjectId || ipBackgroundHydratedRef.current) return;
+    ipBackgroundHydratedRef.current = true;
+    void getBackgrounds(currentProjectId)
+      .then((backgrounds) => {
+        const existing = backgrounds[0];
+        const mediumAngle = existing?.angles.find((a) => a.angle === "medium" && a.imageRef);
+        if (existing && mediumAngle) {
+          setIpBackground({
+            id: existing.id,
+            name: existing.name,
+            imageUrl: mediumAngle.imageRef,
+            prompt: mediumAngle.prompt || existing.description || "",
+          });
+        }
+      })
+      .catch(() => {
+        // Non-fatal: background generation stays available, just starts from scratch
+      });
+  }, [isIpToVideo, currentProjectId]);
+
   // Global custom mannequin templates (shared across all projects)
   const [customTemplates, setCustomTemplates] = useState<CustomMannequinTemplate[]>([]);
 
@@ -261,26 +408,9 @@ export default function PropDesigner() {
   // character is ever seen — filtering the list to objects made the character
   // detect pass silently produce nothing on screen.
   const visibleProps = allProps;
-
-  // Compute suggested mannequin template paths per session and prop
-  const suggestedStartingImages = useMemo(() => {
-    const map: Record<string, Record<string, string[]>> = {};
-    sessions.forEach((session) => {
-      map[session.id] = {};
-      session.props.forEach((prop) => {
-        if (prop.category === "character") {
-          map[session.id][prop.id] = getSuggestedTemplates({
-              gender: prop.gender,
-              role: prop.role,
-              age: prop.age,
-              name: prop.name,
-              description: prop.description,
-            });
-        }
-      });
-    });
-    return map;
-  }, [sessions]);
+  const [itemsView, changeItemsView] = useSheetView("prop-card-");
+  // 전체 생성 lives in the page header; the list renders it into this slot.
+  const [batchSlot, setBatchSlot] = useState<HTMLDivElement | null>(null);
 
   // The sheet renders as one flat list in the page body (#732), but every mutation
   // handler is still keyed by session. Resolve a prop back to its owning session so
@@ -292,17 +422,6 @@ export default function PropDesigner() {
     });
     return map;
   }, [sessions]);
-
-  // Same suggestions, flattened to propId → paths for the single flat list.
-  const flatSuggestedStartingImages = useMemo(() => {
-    const map: Record<string, string[]> = {};
-    Object.values(suggestedStartingImages).forEach((perProp) => {
-      Object.entries(perProp).forEach(([propId, paths]) => {
-        map[propId] = paths;
-      });
-    });
-    return map;
-  }, [suggestedStartingImages]);
 
   // IDs manually added by the user (supplement IDConverter glossary)
   const [manualIds, setManualIds] = useState<Array<{id: string; category: "character" | "object"}>>([]);
@@ -565,7 +684,9 @@ export default function PropDesigner() {
         (result.sessions?.length ?? 0) > 0 || (result.props?.length ?? 0) > 0;
 
       setGenre(result.settings?.genre || "Modern");
-      setStyleKeyword(result.settings?.styleKeyword || "anime 2d style");
+      setStyleKeyword(
+        pickStageStyle(result.settings?.styleKeyword, getProjectStylePrompt(currentProject), DEFAULT_PROP_STYLE_KEYWORD)
+      );
       setDetectedIds(result.detectedIds || []);
       setManualIds(result.manualIds || []);
 
@@ -973,6 +1094,28 @@ export default function PropDesigner() {
       if (currentProjectId) {
         void updateProp(currentProjectId, update.propId, { identitySheetSource: "local" });
       }
+
+      // IP→영상 전용: 캐릭터 생성이 끝나면 세션에 이미 추가돼 있지만 아직 생성 안 된
+      // 아이템들과 배경 1장을 자동으로 이어서 생성한다. 새 아이템을 지어내는 게 아니라
+      // 이미 있는 것들을 마저 돌리는 것 — 스토리보드가 없어 자동 탐지 근거가 없다.
+      if (isIpToVideo) {
+        const completedProp = sessionsRef.current.flatMap((s) => s.props).find((p) => p.id === update.propId);
+        if (completedProp?.category === "character") {
+          sessionsRef.current.forEach((session) => {
+            session.props.forEach((p) => {
+              if (p.category === "object" && !p.designSheetImageUrl && !p.isGenerating) {
+                const prompt =
+                  p.designSheetPrompt ||
+                  getObjectDesignSheetPrompt({ name: p.name, description: p.description || "" }, genre, styleKeyword);
+                void handleGenerateImageRef.current(session.id, p.id, prompt, p.referenceImages);
+              }
+            });
+          });
+          if (!ipBackgroundRef.current) {
+            void generateIpBackgroundRef.current();
+          }
+        }
+      }
     } else if (update.status === "failed") {
       setSessions(prev =>
         prev.map(s => ({
@@ -984,7 +1127,7 @@ export default function PropDesigner() {
       );
       if (update.error) setError(update.error);
     }
-  }, [syncToContext, currentProjectId]);
+  }, [syncToContext, currentProjectId, isIpToVideo, genre, styleKeyword]);
 
   const { submitJob: submitPropJob } = usePropImageOrchestrator({
     projectId: currentProjectId || "",
@@ -1548,15 +1691,11 @@ export default function PropDesigner() {
     t,
   ]);
 
-  // Detect all characters and objects in one pass. Runs sequentially so the two
-  // detection sessions build on each other (createSessionFromDetection reads
-  // sessionsRef, which is updated synchronously between the calls).
-  const handleDetectAll = useCallback(async () => {
-    const hasCharacters = detectedIds.some((d) => d.category === "character");
-    const hasObjects = detectedIds.some((d) => d.category === "object");
-    if (hasCharacters) await handleDetectCharacters();
-    if (hasObjects) await handleDetectObjects();
-  }, [detectedIds, handleDetectCharacters, handleDetectObjects]);
+  // Item-sheet count for the sidebar button (object-category IDs only).
+  const itemIdCount = useMemo(
+    () => detectedIds.filter((d) => d.category === "object").length,
+    [detectedIds]
+  );
 
   // Lets the worker back out mid-analysis instead of being stuck waiting.
   const handleCancelDetectAll = useCallback(() => {
@@ -1583,7 +1722,7 @@ export default function PropDesigner() {
         propId,
         propName: prop.name,
         category: prop.category,
-        prompt,
+        prompt: applyProjectStyle(prompt, styleKeyword),
         genre,
         styleKeyword,
         referenceImages,
@@ -1599,6 +1738,235 @@ export default function PropDesigner() {
       // On success: isGenerating stays true; handlePropOrchestratorUpdate clears it when job completes
     },
     [sessions, genre, styleKeyword, submitPropJob, updateSessionProps]
+  );
+
+  // IP→영상 전용: 장르/스타일만으로 배경 1장을 생성한다. 스토리보드가 없는 이 플로우에서는
+  // useGuidedPropBgDesign.ts의 배경 생성 패턴(단일 "medium" 앵글, /api/generate_bg_sheet/
+  // generate-image 동기 호출)을 그대로 재사용한다. ipPrompt나 캐릭터 설명은 절대 섞지 않는다 —
+  // 둘 다 사람/캐릭터를 언급할 수밖에 없고, 배경 생성 라우트는 사람 연관 단어가 프롬프트에
+  // 있으면 assertNoPersonAssoc()(src/lib/ai/personExclusion.ts)로 무조건 거부한다.
+  const generateIpBackground = useCallback(async () => {
+    if (!currentProjectId || isGeneratingIpBackground) return;
+    setIsGeneratingIpBackground(true);
+    setError(null);
+
+    const trimmedUserPrompt = ipBackgroundPrompt.trim();
+    const description = trimmedUserPrompt || `An empty establishing-shot environment fitting a ${genre} story setting`;
+    const name = "IP Background";
+    // "no X or Y" defeats personExclusion.ts's negation stripping (it only
+    // recognizes "no <word>" immediately before each banned term) — repeat
+    // "no" per term instead of "no characters or people".
+    const prompt = `${styleKeyword}. Background art, environment only, no characters, no people. ${description}. Wide establishing shot. Art style: ${styleKeyword}.`;
+
+    try {
+      const bgId = ipBackground?.id ?? (await saveBackground(currentProjectId, { name, description, angles: [] }));
+
+      const res = await fetch("/api/generate_bg_sheet/generate-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, aspectRatio: "16:9" }),
+      });
+      const data = (await res.json()) as { error?: string; imageBase64?: string };
+      if (!res.ok) throw new Error(data?.error || "Background image generation failed.");
+      if (!data.imageBase64) throw new Error("No image was generated.");
+
+      const url = await uploadBackgroundImage(currentProjectId, bgId, "medium", data.imageBase64);
+      await updateBackgroundAngleImage(currentProjectId, bgId, "medium", url, prompt, name, description);
+
+      setIpBackground({ id: bgId, name, imageUrl: url, prompt });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Background generation failed.");
+    } finally {
+      setIsGeneratingIpBackground(false);
+    }
+  }, [currentProjectId, genre, styleKeyword, ipBackground, isGeneratingIpBackground, ipBackgroundPrompt]);
+
+  useEffect(() => {
+    handleGenerateImageRef.current = handleGenerateImage;
+  }, [handleGenerateImage]);
+  useEffect(() => {
+    generateIpBackgroundRef.current = generateIpBackground;
+  }, [generateIpBackground]);
+
+  // IP→영상 전용: 자유 텍스트 프롬프트로 캐릭터 하나를 바로 만든다. 스토리보드 감지를
+  // 거치지 않고 프롬프트를 description/designSheetPrompt에 그대로 담아 세션에 추가한 뒤
+  // /api/generate_prop_sheet/generate-image를 원문 그대로 호출한다(이 라우트는 구조화된
+  // 시트 템플릿을 요구하지 않고 순수 텍스트를 그대로 씀 — useGuidedPropBgDesign.ts와 동일 패턴).
+  // 완료 처리는 handlePropOrchestratorUpdate를 그대로 재사용해서, job-queue 경로와 똑같이
+  // 아이템/배경 자동 연쇄가 이어서 일어나게 한다.
+  const handleCreateCharacterFromPrompt = useCallback(
+    async (prompt: string, customName?: string, onCreated?: () => void) => {
+      const trimmed = prompt.trim();
+      if (!currentProjectId || !trimmed || isCreatingIpCharacter) return;
+      setIsCreatingIpCharacter(true);
+      setError(null);
+
+      const propId = crypto.randomUUID();
+      // A name typed in the form wins; otherwise one is generated from the prompt.
+      const name = customName?.trim() || (await resolvePropName(trimmed, "character", customApiKey));
+      // The same identity-sheet prompt the novel flow builds for its characters (turnaround, expressions, ...), so
+      // a character made from a text prompt comes out in the same sheet layout; the project style rides along.
+      const identityPrompt = getCharacterDesignSheetPrompt({ name, description: trimmed }, genre || "Modern", styleKeyword);
+      const sheetPrompt = styleKeyword.trim() ? `${identityPrompt} Style: ${styleKeyword.trim()}` : identityPrompt;
+      const newProp: Prop = {
+        id: propId,
+        name,
+        category: "character",
+        description: trimmed,
+        descriptionKo: "",
+        appearingClips: [],
+        contextPrompts: [],
+        designSheetPrompt: sheetPrompt,
+        isGenerating: true,
+      };
+
+      try {
+        // createSessionFromDetection replaces a category's session wholesale
+        // (that's what a re-run of storyboard detection wants) — merge with
+        // whatever characters already exist so this doesn't wipe them out.
+        const existingCharacterProps =
+          sessionsRef.current.find((s) => s.type === "character")?.props ?? [];
+        await createSessionFromDetection([...existingCharacterProps, newProp], "character");
+        // The new card is on screen: the input card can close instead of sitting above a duplicate of itself.
+        onCreated?.();
+
+        const res = await fetch("/api/generate_prop_sheet/generate-image", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt: sheetPrompt, aspectRatio: "16:9", customApiKey: customApiKey || undefined }),
+        });
+        const data = (await res.json()) as { error?: string; imageBase64?: string };
+        if (!res.ok) throw new Error(data?.error || "Character image generation failed.");
+        if (!data.imageBase64) throw new Error("No image was generated.");
+
+        const url = await uploadPropDesignSheetImage(currentProjectId, propId, data.imageBase64);
+        handlePropOrchestratorUpdate({
+          propId,
+          propName: name,
+          category: "character",
+          jobId: "local-ip-prompt",
+          status: "completed",
+          imageUrl: url,
+          s3FileName: null,
+          progress: 1,
+        });
+      } catch (err) {
+        handlePropOrchestratorUpdate({
+          propId,
+          propName: name,
+          category: "character",
+          jobId: "local-ip-prompt",
+          status: "failed",
+          imageUrl: null,
+          s3FileName: null,
+          progress: 0,
+          error: err instanceof Error ? err.message : "Character generation failed.",
+        });
+      } finally {
+        setIsCreatingIpCharacter(false);
+      }
+    },
+    [currentProjectId, isCreatingIpCharacter, customApiKey, genre, styleKeyword, createSessionFromDetection, handlePropOrchestratorUpdate]
+  );
+
+  // IP→영상 전용: handleCreateCharacterFromPrompt와 동일한 패턴으로 아이템(category:
+  // "object")을 프롬프트로 즉시 만든다. 캐릭터 쪽과 다른 건 category와 세션 타입뿐.
+  const handleCreateItemFromPrompt = useCallback(
+    async (prompt: string, customName?: string, onCreated?: () => void) => {
+      const trimmed = prompt.trim();
+      if (!currentProjectId || !trimmed || isCreatingIpItem) return;
+      setIsCreatingIpItem(true);
+      setError(null);
+
+      const propId = crypto.randomUUID();
+      const name = customName?.trim() || (await resolvePropName(trimmed, "object", customApiKey));
+      // Same item sheet prompt as the novel flow (white-background product sheet in the project style).
+      const sheetPrompt = getObjectDesignSheetPrompt({ name, description: trimmed }, genre || "Modern", styleKeyword);
+      const newProp: Prop = {
+        id: propId,
+        name,
+        category: "object",
+        description: trimmed,
+        descriptionKo: "",
+        appearingClips: [],
+        contextPrompts: [],
+        designSheetPrompt: sheetPrompt,
+        isGenerating: true,
+      };
+
+      try {
+        const existingItemProps =
+          sessionsRef.current.find((s) => s.type === "object")?.props ?? [];
+        await createSessionFromDetection([...existingItemProps, newProp], "object");
+        onCreated?.();
+
+        const res = await fetch("/api/generate_prop_sheet/generate-image", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt: sheetPrompt, aspectRatio: "16:9", customApiKey: customApiKey || undefined }),
+        });
+        const data = (await res.json()) as { error?: string; imageBase64?: string };
+        if (!res.ok) throw new Error(data?.error || "Item image generation failed.");
+        if (!data.imageBase64) throw new Error("No image was generated.");
+
+        const url = await uploadPropDesignSheetImage(currentProjectId, propId, data.imageBase64);
+        handlePropOrchestratorUpdate({
+          propId,
+          propName: name,
+          category: "object",
+          jobId: "local-ip-prompt",
+          status: "completed",
+          imageUrl: url,
+          s3FileName: null,
+          progress: 1,
+        });
+      } catch (err) {
+        handlePropOrchestratorUpdate({
+          propId,
+          propName: name,
+          category: "object",
+          jobId: "local-ip-prompt",
+          status: "failed",
+          imageUrl: null,
+          s3FileName: null,
+          progress: 0,
+          error: err instanceof Error ? err.message : "Item generation failed.",
+        });
+      } finally {
+        setIsCreatingIpItem(false);
+      }
+    },
+    [currentProjectId, isCreatingIpItem, customApiKey, genre, styleKeyword, createSessionFromDetection, handlePropOrchestratorUpdate]
+  );
+
+  // IP→영상 전용: 시리즈 캐릭터 마스터를 새 로컬 prop으로 즉시 불러온다. identitySheetRef가
+  // 있으면 그 이미지를 바로 쓰고(재생성 없음), 없으면 빈 상태로 추가해서 카드의 기존
+  // "생성" 버튼으로 이어서 만들 수 있게 한다.
+  const handleLoadMasterCharacterAsNewProp = useCallback(
+    async (master: MasterCharacterDocument) => {
+      if (!currentProjectId) return;
+      const propId = crypto.randomUUID();
+      const description = buildMasterAppearanceSeed(master) || master.summary || master.name;
+      const newProp: Prop = {
+        id: propId,
+        name: master.name,
+        category: "character",
+        description,
+        descriptionKo: "",
+        appearingClips: [],
+        contextPrompts: [],
+        designSheetPrompt: description,
+        designSheetImageUrl: master.identitySheetRef || undefined,
+        masterCharacterId: master.id,
+        identitySheetSource: master.identitySheetRef ? "series" : undefined,
+        isGenerating: false,
+      };
+      const existingCharacterProps =
+        sessionsRef.current.find((s) => s.type === "character")?.props ?? [];
+      await createSessionFromDetection([...existingCharacterProps, newProp], "character");
+      setShowMasterCharacterPicker(false);
+    },
+    [currentProjectId, createSessionFromDetection]
   );
 
   // Set reference images for a prop (supports multiple images)
@@ -2000,6 +2368,23 @@ export default function PropDesigner() {
   const jsonInputRef = useRef<HTMLInputElement>(null);
 
   // Export session as JSON
+  // 저장 / 내보내기 / 삭제 in the page header, like the character page. Every edit is already saved as it happens;
+  // 저장 writes the whole snapshot again and says so.
+  const [itemsSaveState, setItemsSaveState] = useState<"idle" | "saving" | "saved">("idle");
+  const handleSaveItems = useCallback(async () => {
+    if (itemsSaveState === "saving") return;
+    setItemsSaveState("saving");
+    try {
+      await persistPropDesignerSnapshot(sessionsRef.current);
+      setItemsSaveState("saved");
+      toast({ variant: "success", title: t("propdesigner_saved_toast") });
+    } catch (err) {
+      console.error("[PropDesigner] save failed", err);
+      setItemsSaveState("idle");
+      toast({ variant: "destructive", title: t("propdesigner_save_failed") });
+    }
+  }, [itemsSaveState, persistPropDesignerSnapshot, toast, t]);
+
   const handleExportSession = useCallback(() => {
     const exportData = {
       version: "2.0",
@@ -2124,19 +2509,71 @@ export default function PropDesigner() {
 
   // Check if storyboard is available (from context or imported CSV)
   const hasStoryboard = activeScenes && activeScenes.length > 0;
+  // Manually-added IDs (Advanced Settings > "수동 ID 추가") also populate detectedIds
+  // with zero occurrences even with no storyboard (see the ID-detection effect above) —
+  // the detect/generate panel below needs to show for those too, or there is no way to
+  // ever act on a manually-added character/item in a storyboard-less flow like IP → 영상.
+  // IP→영상은 detectedIds를 전혀 쓰지 않는다(프롬프트/불러오기로 바로 세션에 prop을
+  // 추가) — 캐릭터 목록 자체가 생성 UI("새 캐릭터 생성" 버튼)를 겸하므로 prop이 하나도
+  // 없는 새 프로젝트에서도 항상 이 패널을 보여줘야 한다(그래야 첫 캐릭터를 만들 수 있음).
+  const hasWorkableProps = hasStoryboard || detectedIds.length > 0 || isIpToVideo;
   const hasContextStoryboard = storyboardGenerator.scenes && storyboardGenerator.scenes.length > 0;
+
+  // IP→영상 (#11): split the flat "Characters and Items" list into two sequential
+  // sections so the confirm flow reads character → item instead of everything mixed.
+  const ipCharacterProps = useMemo(
+    () => (isIpToVideo ? visibleProps.filter((p) => p.category === "character") : []),
+    [isIpToVideo, visibleProps]
+  );
+  const ipItemProps = useMemo(
+    () => (isIpToVideo ? visibleProps.filter((p) => p.category === "object") : []),
+    [isIpToVideo, visibleProps]
+  );
 
   // Calculate total clips from active scenes
   const totalClips = activeScenes.reduce((acc, scene) => acc + scene.clips.length, 0);
 
   return (
     <div className="w-full max-w-6xl mx-auto space-y-6">
-      {/* Header — matches BgSheetGenerator's centered, plain-text header */}
-      <div className="text-center">
-        <h2 className="text-2xl font-bold mb-2">{t("propdesigner_page_title")}</h2>
-        <p className="text-gray-500 dark:text-gray-400 text-sm">
-          {t("propdesigner_page_subtitle")}
-        </p>
+      {/* Header — same blue-bar "이름 (N)" header as the character page, with the list / grid switch */}
+      <div>
+        {isIpToVideo ? (
+          <>
+            <h2 className="text-2xl font-bold mb-2 text-center">{t("propdesigner_ip_page_title")}</h2>
+            <p className="text-gray-500 dark:text-gray-400 text-sm text-center">{t("propdesigner_ip_page_subtitle")}</p>
+          </>
+        ) : (
+          <SheetSectionHeader
+            id="sheet-own-items"
+            title={t("sheetgrid_items")}
+            count={visibleProps.filter((p) => p.category === "object").length}
+          >
+            <SheetViewToggle view={itemsView} onChange={changeItemsView} />
+            <div ref={setBatchSlot} className="contents" />
+            <button
+              type="button"
+              onClick={handleExportSession}
+              disabled={allProps.length === 0}
+              title={t("propdesigner_export_session_title")}
+              className="flex items-center gap-2 rounded-lg bg-gray-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-gray-700 disabled:opacity-50"
+            >
+              <FileDown className="h-4 w-4" />
+              <span>{t("propdesigner_export")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(t("propdesigner_clear_all_confirm"))) void handleClearAll();
+              }}
+              disabled={allProps.length === 0}
+              title={t("propdesigner_clear_all_title")}
+              aria-label={t("propdesigner_clear_all")}
+              className="flex items-center gap-2 rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </SheetSectionHeader>
+        )}
 
         {/* CSV import and session tools (hidden) */}
         <div className="hidden items-center gap-4">
@@ -2151,7 +2588,7 @@ export default function PropDesigner() {
             />
             <button
               onClick={() => (isMockPipelineEnabled() ? void handleLoadMockCharacters() : csvInputRef.current?.click())}
-              className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600 rounded text-sm font-bold transition-colors flex items-center gap-2"
+              className="px-3 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-white/70 hover:text-white border border-white/[0.14] hover:border-white/[0.24] rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -2172,11 +2609,11 @@ export default function PropDesigner() {
           </div>
 
           {/* Session Export/Import Buttons */}
-          <div className="flex items-center gap-1 border-l border-gray-700 pl-4">
+          <div className="flex items-center gap-1 border-l border-white/[0.14] pl-4">
             <button
               onClick={handleExportSession}
               disabled={sessions.length === 0}
-              className="px-2 py-1.5 bg-gray-700 hover:bg-gray-600 disabled:bg-gray-800 disabled:text-gray-600 text-gray-300 border border-gray-600 rounded text-xs font-bold transition-colors flex items-center gap-1"
+              className="px-2 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-40 text-white/70 hover:text-white border border-white/[0.14] hover:border-white/[0.24] rounded-lg text-xs font-medium transition-colors flex items-center gap-1"
               title={t("propdesigner_export_session_title")}
             >
               <svg
@@ -2204,7 +2641,7 @@ export default function PropDesigner() {
             />
             <button
               onClick={() => jsonInputRef.current?.click()}
-              className="px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600 rounded text-xs font-bold transition-colors flex items-center gap-1"
+              className="px-2 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-white/70 hover:text-white border border-white/[0.14] hover:border-white/[0.24] rounded-lg text-xs font-medium transition-colors flex items-center gap-1"
               title={t("propdesigner_import_session_title")}
             >
               <svg
@@ -2227,33 +2664,59 @@ export default function PropDesigner() {
         </div>
       </div>
 
-      {/* Advanced Settings — Character Labeling, Genre, Style Profile */}
-      <div className="bg-gray-800/50 border border-gray-700 rounded-lg">
-        <button
+      {/* Advanced Settings — Character Labeling, Genre, Style Profile. Storyboard-based
+          types only: for IP→영상 this used to end up double-nested (an outer "Advanced
+          Settings" collapsible wrapping an inner one, StyleProfilePanel's own, with
+          nothing else inside once labeling/genre/manual-ID were hidden per-type below) —
+          render StyleProfilePanel directly instead, see the isIpToVideo branch below. */}
+      {!isIpToVideo && (
+      <Card className="bg-gray-800/50 border-gray-700 rounded-lg">
+        <Button
+          variant="ghost"
           onClick={() => setShowAdvancedSettings((v) => !v)}
-          className="w-full flex items-center justify-between px-4 py-3 text-left"
+          className="w-full h-auto flex items-center justify-between px-4 py-3 text-left"
           aria-expanded={showAdvancedSettings}
         >
           <span className="text-sm font-bold text-gray-200 flex items-center gap-2">
             <Settings2 className="w-4 h-4" />
-            {t("propdesigner_advanced_settings")}
+            {t("propdesigner_style_settings")}
           </span>
           <ChevronDown
             className={`w-4 h-4 text-gray-400 transition-transform ${showAdvancedSettings ? "rotate-180" : ""}`}
           />
-        </button>
+        </Button>
         {showAdvancedSettings && (
           <div className="px-4 pb-4 pt-4 border-t border-gray-700 space-y-4">
+            {/* Style Profile Panel — moved above the other items (#1) so the style
+                reference set at project start is the first thing seen here. */}
+            {currentProjectId && (
+              <StyleProfilePanel
+                projectId={currentProjectId}
+                profile={styleProfile}
+                onSave={handleSaveStyleProfile}
+              />
+            )}
+
             {/* Character Labeling + Genre selector */}
             <div className="flex items-center gap-4 flex-wrap">
               {characterLabelingStageId !== undefined && (
                 <button
                   onClick={() => setCurrentStage(characterLabelingStageId)}
-                  className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600 rounded text-sm font-bold transition-colors flex items-center gap-2"
+                  className="min-h-[44px] px-3 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-white/70 hover:text-white border border-white/[0.14] hover:border-white/[0.24] rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
                   title={t("propdesigner_character_labeling_hint")}
                 >
                   <Tag className="w-4 h-4" />
                   {t("propdesigner_character_labeling")}
+                </button>
+              )}
+              {storyboardStageId !== undefined && (
+                <button
+                  onClick={() => setCurrentStage(storyboardStageId)}
+                  className="min-h-[44px] px-3 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-white/70 hover:text-white border border-white/[0.14] hover:border-white/[0.24] rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
+                  title={t("propdesigner_view_storyboard_hint")}
+                >
+                  <LayoutGrid className="w-4 h-4" />
+                  {t("propdesigner_view_storyboard")}
                 </button>
               )}
 
@@ -2280,7 +2743,7 @@ export default function PropDesigner() {
             <div>
               <label className="text-xs font-bold text-gray-500 uppercase block mb-1.5">{t("propdesigner_add_manual_id")}</label>
               <div className="flex items-center gap-2">
-                <input
+                <Input
                   type="text"
                   value={newIdInput}
                   onChange={(e) => setNewIdInput(e.target.value.toUpperCase())}
@@ -2292,20 +2755,21 @@ export default function PropDesigner() {
                     setNewIdInput("");
                   }}
                   placeholder="ADD_NEW_ID"
-                  className="flex-1 max-w-xs bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-xs font-mono text-gray-300 placeholder-gray-600 focus:ring-1 focus:ring-teal-500 outline-none"
+                  className="flex-1 max-w-xs h-auto bg-gray-900 border-gray-700 rounded px-2 py-1.5 !text-xs font-mono text-gray-300 placeholder-gray-600 focus-visible:ring-teal-500"
                 />
-                <button
+                <Button
+                  variant="outline"
                   onClick={() => setNewIdCategory((c) => (c === "character" ? "object" : "character"))}
-                  className={`px-2 py-1.5 rounded text-[10px] font-bold border transition-colors ${
+                  className={`h-auto px-2 py-1.5 rounded-lg text-[10px] font-semibold ${
                     newIdCategory === "character"
-                      ? "bg-blue-900/40 border-blue-600 text-blue-300"
-                      : "bg-teal-900/40 border-teal-700 text-teal-300"
+                      ? "bg-[#619CD1]/15 border-[#619CD1]/50 text-[#619CD1] hover:bg-[#619CD1]/15"
+                      : "bg-amber-500/15 border-amber-500/50 text-amber-400 hover:bg-amber-500/15"
                   }`}
                   title={t("propdesigner_toggle_category")}
                 >
                   {newIdCategory === "character" ? t("propdesigner_characters") : t("propdesigner_items")}
-                </button>
-                <button
+                </Button>
+                <Button
                   onClick={() => {
                     const trimmed = newIdInput.trim().toUpperCase().replace(/\s+/g, "_");
                     if (!trimmed) return;
@@ -2313,43 +2777,87 @@ export default function PropDesigner() {
                     setNewIdInput("");
                   }}
                   disabled={!newIdInput.trim()}
-                  className="px-2 py-1.5 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 text-gray-300 rounded text-xs font-bold transition-colors"
+                  className="h-auto px-2 py-1.5 rounded-lg text-xs font-semibold bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-40"
                 >
                   {t("propdesigner_add")}
-                </button>
+                </Button>
               </div>
               <p className="text-[9px] text-gray-600 mt-1">{t("propdesigner_add_manual_id_hint")}</p>
             </div>
-
-            {/* Style Profile Panel */}
-            {currentProjectId && (
-              <StyleProfilePanel
-                projectId={currentProjectId}
-                profile={styleProfile}
-                onSave={handleSaveStyleProfile}
-              />
-            )}
           </div>
         )}
-      </div>
+      </Card>
+      )}
+
+      {/* IP→영상: Style Profile is the only thing Advanced Settings ever held for this
+          type, so skip the outer collapsible entirely and render its own header/toggle
+          directly — no more expand-a-box-to-find-another-box. */}
+      {isIpToVideo && currentProjectId && (
+        <StyleProfilePanel
+          projectId={currentProjectId}
+          profile={styleProfile}
+          onSave={handleSaveStyleProfile}
+        />
+      )}
 
       {/* Error display */}
       {error && (
-        <div className="bg-red-900/30 border border-red-700 rounded-lg p-4 text-red-300 text-sm">
+        <Card className="bg-red-900/30 border-red-700 rounded-lg p-4 text-red-300 text-sm">
           {error}
-          <button
+          <Button
+            variant="ghost"
             onClick={() => setError(null)}
-            className="ml-4 text-red-400 hover:text-red-300"
+            className="min-h-[44px] ml-4 px-2 inline-flex items-center text-red-400 hover:text-red-300 hover:bg-transparent"
           >
             {t("propdesigner_dismiss")}
-          </button>
-        </div>
+          </Button>
+        </Card>
       )}
 
 
+      {/* IP→영상: 시리즈 캐릭터 불러오기 (스토리보드 CSV 불필요).
+          캐릭터/아이템 프롬프트 카드는 더 이상 여기 없음 — 각 섹션 헤더의 "새 캐릭터/아이템 생성"
+          버튼(간편 모드 토글이 있던 자리)을 누르면 리스트 맨 위에 빈 카드가 생기고 거기서
+          바로 프롬프트를 입력하는 방식으로 옮겼다(사용자 요청, 목록 자체가 생성 UI가 됨). */}
+      {isIpToVideo && (
+        <div className="flex flex-col gap-4">
+          {currentProject?.seriesId && (
+            <Card className="bg-gray-800/50 border-white/10 rounded-xl p-5 space-y-3 shadow-sm">
+              <p className="text-sm font-bold text-gray-200">{t("propdesigner_ip_load_master_title")}</p>
+              {masterCharacters.length === 0 ? (
+                <p className="text-xs text-gray-500">{t("propdesigner_ip_load_master_empty")}</p>
+              ) : (
+                <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 max-h-64 overflow-y-auto">
+                  {masterCharacters.map((master) => (
+                    <button
+                      key={master.id}
+                      onClick={() => void handleLoadMasterCharacterAsNewProp(master)}
+                      className="group flex flex-col items-center gap-1 rounded-lg border border-gray-700 hover:border-teal-500 bg-gray-900 p-2 transition-colors min-h-[44px]"
+                      title={master.name}
+                    >
+                      <div className="w-full aspect-square rounded-md overflow-hidden bg-gray-800 flex items-center justify-center">
+                        {master.identitySheetRef ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={master.identitySheetRef} alt={master.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <span className="text-gray-600 text-xs">—</span>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-gray-300 group-hover:text-white truncate w-full text-center">
+                        {master.name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
+        </div>
+      )}
+
       {/* No storyboard warning with CSV import option */}
-      {!hasStoryboard && (
-        <div className="bg-gray-800/50 border border-gray-700 rounded-lg p-8 text-center space-y-4">
+      {!isIpToVideo && !hasStoryboard && (
+        <Card className="bg-gray-800/50 border-gray-700 rounded-lg p-8 text-center space-y-4">
           <div className="text-gray-400">
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -2370,9 +2878,9 @@ export default function PropDesigner() {
               {t("propdesigner_no_storyboard_hint")}
             </p>
           </div>
-          <button
+          <Button
             onClick={() => (isMockPipelineEnabled() ? void handleLoadMockCharacters() : csvInputRef.current?.click())}
-            className="px-6 py-3 bg-teal-700 hover:bg-teal-600 text-white rounded-lg text-sm font-bold transition-colors inline-flex items-center gap-2"
+            className="h-auto rounded-full px-6 py-3 bg-[#619CD1] hover:bg-[#4A85BA] text-sm font-semibold inline-flex items-center gap-2"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -2389,13 +2897,13 @@ export default function PropDesigner() {
               />
             </svg>
             {t("propdesigner_import_storyboard_csv")}
-          </button>
-        </div>
+          </Button>
+        </Card>
       )}
 
       {/* Data source indicator - show when using imported CSV */}
       {hasImportedScenes && (
-        <div className="bg-teal-900/30 border border-teal-700 rounded-lg px-4 py-2 text-teal-300 text-sm flex items-center justify-between">
+        <Card className="bg-teal-900/30 border-teal-700 rounded-lg px-4 py-2 text-teal-300 text-sm flex items-center justify-between">
           <div className="flex items-center gap-4">
             <span>
               {t("propdesigner_using_imported_csv_prefix")}{totalClips}{t("propdesigner_using_imported_csv_suffix")}
@@ -2406,76 +2914,90 @@ export default function PropDesigner() {
               </span>
             )}
           </div>
-          <button
+          <Button
+            variant="ghost"
             onClick={() => {
               setImportedScenes([]);
               setCsvGenre(null);
               setImportVersion(0);
               if (csvInputRef.current) csvInputRef.current.value = "";
             }}
-            className="text-teal-400 hover:text-teal-300 text-xs font-bold"
+            className="h-auto p-0 text-[#619CD1] hover:text-[#7FB3E0] hover:bg-transparent text-xs font-semibold"
           >
             {t("propdesigner_clear_import")}
-          </button>
-        </div>
+          </Button>
+        </Card>
       )}
 
-      {hasStoryboard && (
+      {hasWorkableProps && (
         <>
-          {/* Detect All */}
-          <div className="flex justify-end gap-2">
-            <button
-              onClick={isAnalyzingCharacters || isAnalyzingObjects ? handleCancelDetectAll : handleDetectAll}
-              onMouseEnter={() => setIsHoveringDetectAll(true)}
-              onMouseLeave={() => setIsHoveringDetectAll(false)}
-              disabled={!(isAnalyzingCharacters || isAnalyzingObjects) && detectedIds.length === 0}
-              className={`px-3 py-1.5 disabled:bg-gray-700 disabled:opacity-50 text-white rounded text-xs font-bold transition-colors flex items-center gap-1.5 ${
-                isAnalyzingCharacters || isAnalyzingObjects
-                  ? isHoveringDetectAll
-                    ? "bg-red-700 hover:bg-red-600"
-                    : "bg-purple-700"
-                  : "bg-purple-700 hover:bg-purple-600"
-              }`}
-              title={isAnalyzingCharacters || isAnalyzingObjects ? t("propdesigner_stop_analyzing") : t("propdesigner_detect_all_hint")}
-            >
-              {isAnalyzingCharacters || isAnalyzingObjects ? (
-                isHoveringDetectAll ? (
-                  <>
-                    <svg xmlns="http://www.w3.org/2000/svg" className="w-3 h-3" viewBox="0 0 24 24" fill="currentColor">
-                      <rect x="6" y="6" width="12" height="12" rx="1.5" />
-                    </svg>
-                    {t("propdesigner_stop_analyzing")}
-                  </>
+          <style>{`
+            @keyframes propdesigner-shimmer-text {
+              0% { background-position: 200% 0; }
+              100% { background-position: -200% 0; }
+            }
+            @keyframes propdesigner-label-fade-in {
+              from { opacity: 0; transform: translateY(2px); }
+              to { opacity: 1; transform: translateY(0); }
+            }
+          `}</style>
+          {/* 아이템 시트 전체 생성 — lives in the app's left sidebar (portal), not in this
+              panel. Runs object-category detection/sheet generation ONLY; characters are
+              never touched (they have their own detect button in DetectionPanel).
+              Storyboard-driven detection has no meaning for IP→영상. */}
+          {!isIpToVideo && (
+          <StageSidebarPortal>
+            <div className="flex flex-col gap-1.5">
+              <Button
+                onClick={() => (isAnalyzingCharacters || isAnalyzingObjects ? handleCancelDetectAll() : void handleDetectObjects())}
+                onMouseEnter={() => setIsHoveringDetectAll(true)}
+                onMouseLeave={() => setIsHoveringDetectAll(false)}
+                disabled={!(isAnalyzingCharacters || isAnalyzingObjects) && itemIdCount === 0}
+                className={`h-auto w-full rounded-full px-3 py-2 disabled:opacity-40 text-xs font-semibold flex items-center justify-center gap-1.5 ${
+                  isAnalyzingCharacters || isAnalyzingObjects
+                    ? isHoveringDetectAll
+                      ? "bg-red-500 hover:bg-red-400"
+                      : "bg-[#619CD1] hover:bg-[#619CD1]"
+                    : "bg-[#619CD1] hover:bg-[#4A85BA]"
+                }`}
+                title={isAnalyzingCharacters || isAnalyzingObjects ? t("propdesigner_stop_analyzing") : t("propdesigner_generate_item_sheets_hint")}
+              >
+                {isAnalyzingCharacters || isAnalyzingObjects ? (
+                  isHoveringDetectAll ? (
+                    <>
+                      <svg xmlns="http://www.w3.org/2000/svg" className="w-3 h-3" viewBox="0 0 24 24" fill="currentColor">
+                        <rect x="6" y="6" width="12" height="12" rx="1.5" />
+                      </svg>
+                      {t("propdesigner_stop_analyzing")}
+                    </>
+                  ) : (
+                    <>
+                      <svg className="animate-spin h-3 w-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                      </svg>
+                      <DetectAllStatusText
+                        labels={[
+                          t("propdesigner_analyzing"),
+                          t("propdesigner_analyzing_alt1"),
+                          t("propdesigner_analyzing_alt2"),
+                        ]}
+                      />
+                    </>
+                  )
                 ) : (
                   <>
-                    <svg className="animate-spin h-3 w-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456Z" />
                     </svg>
-                    {t("propdesigner_analyzing")}
+                    {t("propdesigner_generate_item_sheets")} ({itemIdCount})
                   </>
-                )
-              ) : (
-                <>
-                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456Z" />
-                  </svg>
-                  {t("propdesigner_generate_sheets")} ({detectedIds.length})
-                </>
-              )}
-            </button>
-            <button
-              onClick={async () => {
-                if (!confirm(t("propdesigner_clear_all_confirm"))) return;
-                await handleClearAll();
-              }}
-              disabled={sessions.length === 0}
-              className="hidden px-3 py-1.5 bg-red-900/30 hover:bg-red-900/50 disabled:bg-gray-800 disabled:text-gray-600 text-red-300 border border-red-900/50 disabled:border-gray-700 rounded text-sm font-bold transition-colors"
-              title={t("propdesigner_clear_all_title")}
-            >
-              {t("propdesigner_clear_all")}
-            </button>
-          </div>
+                )}
+              </Button>
+              <p className="text-[10px] leading-snug text-white/45">{t("propdesigner_generate_item_sheets_hint")}</p>
+            </div>
+          </StageSidebarPortal>
+          )}
 
           {/* Storyboard Table (hidden) */}
           {false && (
@@ -2491,54 +3013,190 @@ export default function PropDesigner() {
               so the two share a positioning context. Collapsed, the rail must not cover
               the sheet, so the sheet reserves its width instead. */}
           <div className="relative">
-          <DetectionPanel
-            detectedIds={detectedIds}
-            onToggleCategory={handleToggleCategory}
-            onRemoveId={handleRemoveId}
-            onDetectCharacters={handleDetectCharacters}
-            onDetectObjects={handleDetectObjects}
-            onAddId={handleAddManualId}
-            isAnalyzingCharacters={isAnalyzingCharacters}
-            isAnalyzingObjects={isAnalyzingObjects}
-            totalClips={totalClips}
-            isCollapsed={isIdSidebarCollapsed}
-            onToggleCollapse={setIsIdSidebarCollapsed}
-          />
+          {/* Detected-ID overlay panel removed — character/item sheets are driven from the
+              left sidebar and the character sheet stage. */}
 
-          {/* Character & item sheet — inline in the page body (#732) */}
-          <div className={isIdSidebarCollapsed ? "pl-12" : ""}>
-          <PropListView
-            props={visibleProps}
-            genre={genre}
-            styleKeyword={styleKeyword}
-            projectId={currentProjectId || undefined}
-            customApiKey={customApiKey || undefined}
-            onGenerateImage={(propId, prompt, refs) => handleGenerateImage(sessionIdByPropId.get(propId)!, propId, prompt, refs)}
-            onSetReferenceImages={(propId, images) => handleSetReferenceImages(sessionIdByPropId.get(propId)!, propId, images)}
-            onUpdateProp={(propId, updates) => handleUpdateProp(sessionIdByPropId.get(propId)!, propId, updates)}
-            onSaveName={(propId, newName) => handleRenameProp(sessionIdByPropId.get(propId)!, propId, newName)}
-            title={t("propdesigner_characters_and_items")}
-            accentColor="purple"
-            isEasyMode={isEasyMode}
-            onToggleEasyMode={setIsEasyMode}
-            suggestedStartingImages={flatSuggestedStartingImages}
-            customTemplates={customTemplates}
-            onAddToTemplates={handleAddToTemplates}
-            onDeleteCustomTemplate={handleDeleteCustomTemplate}
-            onDeleteProp={(propId) => handleDeleteProp(sessionIdByPropId.get(propId)!, propId)}
-            masterCharacters={masterCharacters}
-            onLinkMasterCharacter={(propId, masterCharacterId) =>
-              handleLinkMasterCharacter(sessionIdByPropId.get(propId)!, propId, masterCharacterId)
-            }
-            onPromoteToSeriesMaster={(propId) =>
-              handlePromoteToSeriesMaster(sessionIdByPropId.get(propId)!, propId)
-            }
-            isPromoting={isPromoting}
-            onTryResolveSeriesIdentitySheet={handleTryResolveSeriesIdentitySheet}
-          />
+          {/* Character & item sheet — inline in the page body (#732).
+              IP→영상 (#11): split into "1. 캐릭터" / "2. 아이템" sections instead of one
+              combined "Characters and Items" list, so the confirm flow reads as a
+              sequence rather than a flat pile. Storyboard-based types keep the single
+              combined view unchanged. */}
+          <div>
+          {isIpToVideo ? (
+            <div className="flex flex-col gap-6">
+              <PropListView
+                props={ipCharacterProps}
+                genre={genre}
+                styleKeyword={styleKeyword}
+                projectId={currentProjectId || undefined}
+                customApiKey={customApiKey || undefined}
+                onGenerateImage={(propId, prompt, refs) => handleGenerateImage(sessionIdByPropId.get(propId)!, propId, prompt, refs)}
+                onSetReferenceImages={(propId, images) => handleSetReferenceImages(sessionIdByPropId.get(propId)!, propId, images)}
+                onUpdateProp={(propId, updates) => handleUpdateProp(sessionIdByPropId.get(propId)!, propId, updates)}
+                onSaveName={(propId, newName) => handleRenameProp(sessionIdByPropId.get(propId)!, propId, newName)}
+                title={`${t("propdesigner_ip_section_characters")}${ipCharacterProps.some((p) => p.designSheetImageUrl) ? " ✓" : ""}`}
+                accentColor="purple"
+                isIpToVideo
+                isEasyMode={isEasyMode}
+                onToggleEasyMode={setIsEasyMode}
+                customTemplates={customTemplates}
+                onAddToTemplates={handleAddToTemplates}
+                onDeleteCustomTemplate={handleDeleteCustomTemplate}
+                onDeleteProp={(propId) => handleDeleteProp(sessionIdByPropId.get(propId)!, propId)}
+                masterCharacters={masterCharacters}
+                onLinkMasterCharacter={(propId, masterCharacterId) =>
+                  handleLinkMasterCharacter(sessionIdByPropId.get(propId)!, propId, masterCharacterId)
+                }
+                onPromoteToSeriesMaster={(propId) =>
+                  handlePromoteToSeriesMaster(sessionIdByPropId.get(propId)!, propId)
+                }
+                isPromoting={isPromoting}
+                onTryResolveSeriesIdentitySheet={handleTryResolveSeriesIdentitySheet}
+                onCreateFromPrompt={handleCreateCharacterFromPrompt}
+                isCreatingFromPrompt={isCreatingIpCharacter}
+                createDraftLabel={t("propdesigner_ip_new_character")}
+                createDraftPlaceholder={t("propdesigner_ip_create_prompt_placeholder")}
+              />
+              {/* #4-issue-list item 7: nudge toward the next step once a character has
+                  an image, instead of leaving the user to guess what to do next. */}
+              {ipCharacterProps.some((p) => p.designSheetImageUrl) && (
+                <p className="text-sm text-gray-400 -mt-3">
+                  {t("propdesigner_ip_character_next_hint")}
+                </p>
+              )}
+              <PropListView
+                props={ipItemProps}
+                genre={genre}
+                styleKeyword={styleKeyword}
+                projectId={currentProjectId || undefined}
+                customApiKey={customApiKey || undefined}
+                onGenerateImage={(propId, prompt, refs) => handleGenerateImage(sessionIdByPropId.get(propId)!, propId, prompt, refs)}
+                onSetReferenceImages={(propId, images) => handleSetReferenceImages(sessionIdByPropId.get(propId)!, propId, images)}
+                onUpdateProp={(propId, updates) => handleUpdateProp(sessionIdByPropId.get(propId)!, propId, updates)}
+                onSaveName={(propId, newName) => handleRenameProp(sessionIdByPropId.get(propId)!, propId, newName)}
+                title={`${t("propdesigner_ip_section_items")}${ipItemProps.some((p) => p.designSheetImageUrl) ? " ✓" : ""}`}
+                accentColor="cyan"
+                isIpToVideo
+                isEasyMode={isEasyMode}
+                onToggleEasyMode={setIsEasyMode}
+                customTemplates={customTemplates}
+                onAddToTemplates={handleAddToTemplates}
+                onDeleteCustomTemplate={handleDeleteCustomTemplate}
+                onDeleteProp={(propId) => handleDeleteProp(sessionIdByPropId.get(propId)!, propId)}
+                masterCharacters={masterCharacters}
+                onLinkMasterCharacter={(propId, masterCharacterId) =>
+                  handleLinkMasterCharacter(sessionIdByPropId.get(propId)!, propId, masterCharacterId)
+                }
+                onPromoteToSeriesMaster={(propId) =>
+                  handlePromoteToSeriesMaster(sessionIdByPropId.get(propId)!, propId)
+                }
+                isPromoting={isPromoting}
+                onTryResolveSeriesIdentitySheet={handleTryResolveSeriesIdentitySheet}
+                onCreateFromPrompt={handleCreateItemFromPrompt}
+                isCreatingFromPrompt={isCreatingIpItem}
+                createDraftLabel={t("propdesigner_ip_new_item")}
+                createDraftPlaceholder={t("propdesigner_ip_create_item_placeholder")}
+              />
+            </div>
+          ) : (
+            <>
+            {itemsView === "grid" && (
+            <SheetGrid
+              onSelect={(id) => {
+                changeItemsView("list");
+                focusOwnCard(`prop-card-${id}`);
+              }}
+              items={visibleProps
+                .filter((p) => p.category === "object")
+                .map((p) => ({
+                  key: p.id,
+                  name: shortDisplayName(p.name),
+                  imageSrc: p.designSheetImageUrl || (p.designSheetImageBase64 ? `data:image/png;base64,${p.designSheetImageBase64}` : null),
+                  prompt: p.designSheetPrompt || "",
+                  details: p.description ? [["", p.description] as [string, string]] : [],
+                }))}
+            />
+            )}
+            <div className={itemsView === "grid" ? "hidden" : undefined}>
+            <PropListView
+              batchButtonSlot={batchSlot}
+              props={visibleProps}
+              genre={genre}
+              styleKeyword={styleKeyword}
+              projectId={currentProjectId || undefined}
+              customApiKey={customApiKey || undefined}
+              onGenerateImage={(propId, prompt, refs) => handleGenerateImage(sessionIdByPropId.get(propId)!, propId, prompt, refs)}
+              onSetReferenceImages={(propId, images) => handleSetReferenceImages(sessionIdByPropId.get(propId)!, propId, images)}
+              onUpdateProp={(propId, updates) => handleUpdateProp(sessionIdByPropId.get(propId)!, propId, updates)}
+              onSaveName={(propId, newName) => handleRenameProp(sessionIdByPropId.get(propId)!, propId, newName)}
+              title={t("propdesigner_characters_and_items")}
+              accentColor="purple"
+              isEasyMode={isEasyMode}
+              onToggleEasyMode={setIsEasyMode}
+              customTemplates={customTemplates}
+              onAddToTemplates={handleAddToTemplates}
+              onDeleteCustomTemplate={handleDeleteCustomTemplate}
+              onDeleteProp={(propId) => handleDeleteProp(sessionIdByPropId.get(propId)!, propId)}
+              masterCharacters={masterCharacters}
+              onLinkMasterCharacter={(propId, masterCharacterId) =>
+                handleLinkMasterCharacter(sessionIdByPropId.get(propId)!, propId, masterCharacterId)
+              }
+              onPromoteToSeriesMaster={(propId) =>
+                handlePromoteToSeriesMaster(sessionIdByPropId.get(propId)!, propId)
+              }
+              isPromoting={isPromoting}
+              onTryResolveSeriesIdentitySheet={handleTryResolveSeriesIdentitySheet}
+            />
+            </div>
+            </>
+          )}
           </div>
           </div>
         </>
+      )}
+
+      {/* IP→영상 (#11): "3. 배경" — moved below the character/item sections so the
+          screen reads as a sequence (character → item → background) rather than
+          having the background card float above everything else. */}
+      {isIpToVideo && (
+        <Card className="bg-gray-800/50 border-white/10 rounded-xl p-5 shadow-sm">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-sm font-bold text-gray-200">{t("propdesigner_ip_background_title")}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={isGeneratingIpBackground}
+              onClick={() => void generateIpBackground()}
+              className="text-xs text-gray-300 hover:text-white"
+            >
+              {isGeneratingIpBackground ? (
+                <span className="animate-pulse">…</span>
+              ) : (
+                t("propdesigner_ip_background_regenerate")
+              )}
+            </Button>
+          </div>
+          {ipBackground ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={ipBackground.imageUrl}
+              alt={ipBackground.name}
+              className="w-full max-h-64 object-cover rounded-md border border-gray-700 mb-3"
+            />
+          ) : (
+            <div className="w-full h-32 flex items-center justify-center rounded-md border border-dashed border-gray-700 text-gray-500 text-sm mb-3">
+              {isGeneratingIpBackground ? "…" : "—"}
+            </div>
+          )}
+          <textarea
+            value={ipBackgroundPrompt}
+            onChange={(e) => setIpBackgroundPrompt(e.target.value)}
+            placeholder={t("propdesigner_ip_background_prompt_placeholder")}
+            rows={2}
+            disabled={isGeneratingIpBackground}
+            className="w-full bg-black/30 border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-gray-200 placeholder-gray-600 focus:ring-2 focus:ring-[#619CD1]/50 focus:border-[#619CD1]/50 outline-none resize-none transition-colors disabled:opacity-50"
+          />
+        </Card>
       )}
     </div>
   );

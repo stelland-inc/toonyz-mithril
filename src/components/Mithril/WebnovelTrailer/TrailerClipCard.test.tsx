@@ -93,6 +93,7 @@ function renderCard(props: Partial<ComponentProps<typeof TrailerClipCard>> = {})
         onSelectVariant={vi.fn()}
         onRemoveVariant={vi.fn()}
         onEdit={vi.fn()}
+        onRestoreVariant={vi.fn()}
         requestDelete={vi.fn()}
         readTranslation={makeReadTranslation(true)}
         {...props}
@@ -108,34 +109,42 @@ function renderCard(props: Partial<ComponentProps<typeof TrailerClipCard>> = {})
  * displayed prompt whether or not an edit session is running, so the reading
  * layer is asserted on its value rather than on rendered text.
  */
-const editor = () => document.querySelector('textarea') as HTMLTextAreaElement;
+const summary = () => screen.getByTitle(translate('vpe_click_to_edit', 'ko')) as HTMLButtonElement;
 
-/** Editing begins on focus (see beginPromptEdit). */
-const startEditing = () => editor().focus();
+/** The prompt shows as a short summary; clicking it opens the edit window (that opening is the edit session). */
+const startEditing = () => {
+  if (!document.querySelector('textarea')) fireEvent.click(summary());
+};
 
-/** Ends the edit session, which is what triggers the commit (#803). */
-const stopEditing = () => fireEvent.blur(editor());
+/** The edit window's first field (the action, which holds the whole text of an unlabelled prompt). */
+const editor = () => {
+  startEditing();
+  return document.querySelector('textarea') as HTMLTextAreaElement;
+};
+
+/** Closing the window ends the edit session, which is what triggers the commit (#803). */
+const stopEditing = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 
 const generateButton = () =>
-  screen.getByText(`${translate('sora_clip_generate', 'ko')} A`) as HTMLButtonElement;
+  screen.getByText(translate('sora_clip_generate', 'ko')) as HTMLButtonElement;
 
 afterEach(cleanup);
 
 describe('TrailerClipCard prompt reading layer (#804)', () => {
   it('renders the prompt in Korean while the language is Korean', () => {
     renderCard();
-    expect(editor().value).toBe(KOREAN);
+    expect(screen.getByText(KOREAN)).toBeTruthy();
     expect(screen.queryByText(ENGLISH)).toBeNull();
   });
 
   it('renders the canonical English when there is no reading layer', () => {
     renderCard({ readTranslation: undefined });
-    expect(editor().value).toBe(ENGLISH);
+    expect(screen.getByText(ENGLISH)).toBeTruthy();
   });
 
   it('renders the canonical English when the language is not Korean', () => {
     renderCard({ readTranslation: makeReadTranslation(false) });
-    expect(editor().value).toBe(ENGLISH);
+    expect(screen.getByText(ENGLISH)).toBeTruthy();
   });
 
   // Registration is the panel node handing itself to the shared reading layer.
@@ -167,7 +176,7 @@ describe('TrailerClipCard prompt reading layer (#804)', () => {
       frame: { ...frame, promptSourceKo: { videoPromptA: KOREAN_EDIT } },
       readTranslation,
     });
-    expect(editor().value).toBe(KOREAN_EDIT);
+    expect(screen.getByText(KOREAN_EDIT)).toBeTruthy();
   });
 
   it('opens the editor in Korean', () => {
@@ -248,8 +257,7 @@ describe('TrailerClipCard prompt commit (#803)', () => {
       getDisplay: (text: string) => ({ text, isTranslated: false, isLoading: true }),
     };
     renderCard({ readTranslation: pending });
-    startEditing();
-    expect(editor().disabled).toBe(true);
+    expect(summary().disabled).toBe(true);
   });
 });
 

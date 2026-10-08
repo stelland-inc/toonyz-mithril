@@ -103,6 +103,13 @@ export function resolveGuidedDurationSeconds(
  *  - `clock`: "MM:SS" (e.g. "00:30", "03:00") — maps to storyboard `targetTime`.
  *  - `label`: what the duration selector shows in the UI.
  */
+/**
+ * Part index of the FIRST episode. The guided hooks (adaptation, storyboard,
+ * ContinueAutomationBanner) default to this part; additional episodes are driven
+ * explicitly via `run(partIndex)` (see hooks/useGuidedEpisodes.ts).
+ */
+export const GUIDED_PART_INDEX = 0;
+
 export function formatDurationSeconds(seconds: number): {
   human: string;
   clock: string;

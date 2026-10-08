@@ -1,0 +1,376 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, ImageOff, Loader2, MapPin, User } from "lucide-react";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/shadcnUI/Dialog";
+import { loadStoryboardPart } from "../services/firestore/storyboard";
+import { getImageGenFrames } from "../services/firestore";
+import type { AdaptedScene, ClipDocument, SceneDocument } from "../services/firestore/types";
+import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
+import { ReadingContext, ReadingText } from "./components/ReadingText";
+import { shortDisplayName, formatDialogue, humanizeIdTokens } from "../shared/displayName";
+
+/**
+ * Read-only viewer for a part's storyboard — the production design built from the script:
+ * per clip, its story text, image prompts, video prompts and background. `StoryboardViewer`
+ * is the content (shown inline on the story-adaptation screen); `StoryboardViewerPopup` wraps
+ * it in a dialog (image-generation stage, where the prompts are consumed and edited per frame).
+ *
+ * Script = what happens (storyAdaptation/data/parts/part_N); storyboard = how it is made
+ * (storyboard/data/parts/part_N/scenes/scene_i/clips/clip_j). This viewer only reads the latter.
+ */
+
+type TabId = "story" | "image" | "video" | "background";
+
+const TABS: { id: TabId; labelKey: string }[] = [
+  { id: "story", labelKey: "sbv_tab_story" },
+  { id: "image", labelKey: "sbv_tab_image" },
+  { id: "video", labelKey: "sbv_tab_video" },
+  { id: "background", labelKey: "sbv_tab_background" },
+];
+
+const HANGUL = /[가-힣]/;
+// ID tokens like C_설용호_ADULT hold Hangul even in an English sentence, so they must not count as "already Korean".
+const ID_TOKEN = /[CIB]_[A-Za-z0-9가-힣_]+/g;
+const isKorean = (text: string) => HANGUL.test(text.replace(ID_TOKEN, ""));
+
+const fmtTime = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.max(0, Math.round(sec % 60))).padStart(2, "0")}`;
+
+/** "0:00-0:10" from the cut's length ("10초") and the running total at its end ("00:10"). */
+function timeRange(clip: ClipDocument): string | null {
+  const len = Number((clip.length ?? "").replace(/[^0-9.]/g, ""));
+  const end = /^(\d+):(\d{2})$/.exec(clip.accumulatedTime ?? "");
+  if (!end || !Number.isFinite(len) || len <= 0) return clip.length || null;
+  const endSec = Number(end[1]) * 60 + Number(end[2]);
+  return `${fmtTime(endSec - len)}–${fmtTime(endSec)}`;
+}
+
+/** Characters appearing in a cut, read from the character tokens in its image prompt. */
+function cutCharacters(clip: ClipDocument): string[] {
+  const names = new Set<string>();
+  for (const token of (clip.imagePrompt ?? "").match(/C_[A-Za-z0-9가-힣_]+/g) ?? []) {
+    const name = humanizeIdTokens(token);
+    if (name) names.add(name);
+  }
+  return [...names];
+}
+
+export function Field({ label, value }: { label: string; value?: string | null }) {
+  const text = (value ?? "").trim();
+  if (!text) return null;
+  return (
+    <div>
+      <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500">{label}</p>
+      <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-100">
+        {isKorean(text) ? humanizeIdTokens(text) : <ReadingText text={text} />}
+      </p>
+    </div>
+  );
+}
+
+export function ClipBody({ tab, clip, lang, tr }: { tab: TabId; clip: ClipDocument; lang: "ko" | "en"; tr: (key: string) => string }) {
+  if (tab === "story") {
+    const dialogue = lang === "en" ? clip.dialogueEn || clip.dialogue : clip.dialogue || clip.dialogueEn;
+    const narration = lang === "en" ? clip.narrationEn || clip.narration : clip.narration || clip.narrationEn;
+    const sfx = lang === "en" ? clip.sfxEn || clip.sfx : clip.sfx || clip.sfxEn;
+    const bgm = lang === "en" ? clip.bgmEn || clip.bgm : clip.bgm || clip.bgmEn;
+    return (
+      <div className="space-y-3">
+        <Field label={tr("sbv_story")} value={clip.story} />
+        <Field label={tr("sbv_dialogue")} value={dialogue ? formatDialogue(dialogue) : dialogue} />
+        <Field label={tr("sbv_narration")} value={narration} />
+        <Field label={tr("sbv_sfx")} value={sfx} />
+        <Field label={tr("sbv_bgm")} value={bgm} />
+        <Field label={tr("sbv_length")} value={clip.length} />
+      </div>
+    );
+  }
+  if (tab === "image") {
+    return (
+      <div className="space-y-3">
+        <Field label={tr("sbv_image_main")} value={clip.imagePrompt} />
+        <Field label={tr("sbv_image_end")} value={clip.imagePromptEnd} />
+        <Field label={`A · ${tr("sbv_var_a")}`} value={clip.imagePromptA} />
+        <Field label={`B · ${tr("sbv_var_b")}`} value={clip.imagePromptB} />
+        <Field label={`C · ${tr("sbv_var_c")}`} value={clip.imagePromptC} />
+        <Field label={`D · ${tr("sbv_var_d")}`} value={clip.imagePromptD} />
+      </div>
+    );
+  }
+  if (tab === "video") {
+    return (
+      <div className="space-y-3">
+        <Field label={tr("sbv_video_main")} value={clip.videoPrompt} />
+        <Field label="Sora" value={clip.soraVideoPrompt} />
+        <Field label="Veo" value={clip.veoVideoPrompt} />
+        <Field label={`A · ${tr("sbv_var_a")}`} value={clip.videoPromptA} />
+        <Field label={`B · ${tr("sbv_var_b")}`} value={clip.videoPromptB} />
+        <Field label={`C · ${tr("sbv_var_c")}`} value={clip.videoPromptC} />
+        <Field label={`D · ${tr("sbv_var_d")}`} value={clip.videoPromptD} />
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      <Field label={tr("sbv_bg_id")} value={clip.backgroundId} />
+      <Field label={tr("sbv_bg_prompt")} value={clip.backgroundPrompt} />
+      <Field label={tr("sbv_characters")} value={clip.characterInfo} />
+    </div>
+  );
+}
+
+interface ViewerProps {
+  projectId: string | null;
+  partIndex: number;
+  /** Loads only while active (a popup passes its `open`). */
+  active?: boolean;
+  className?: string;
+  /** The script (story adaptation). When given, each card shows the script line it was built from. */
+  adaptedScenes?: AdaptedScene[];
+}
+
+/** Generated frame image per `${sceneIndex}_${clipIndex}` (edited image wins), for the thumbnails. */
+function pickFrameImages(frames: { sceneIndex: number; clipIndex: number; partIndex?: number; frameLabel?: string; imageRef?: string; editedImageRef?: string | null }[], partIndex: number) {
+  const map = new Map<string, string>();
+  const sorted = [...frames]
+    .filter((f) => (f.partIndex ?? 0) === partIndex && (f.editedImageRef || f.imageRef))
+    .sort((x, y) => (x.frameLabel ?? "").localeCompare(y.frameLabel ?? ""));
+  for (const f of sorted) {
+    const key = `${f.sceneIndex}_${f.clipIndex}`;
+    if (!map.has(key)) map.set(key, (f.editedImageRef || f.imageRef) as string);
+  }
+  return map;
+}
+
+function ClipCard({
+  clip,
+  number,
+  imageUrl,
+  scriptLine,
+  lang,
+  tr,
+}: {
+  clip: ClipDocument;
+  number: number;
+  imageUrl?: string;
+  scriptLine?: string;
+  lang: "ko" | "en";
+  tr: (key: string) => string;
+}) {
+  const [promptsOpen, setPromptsOpen] = useState(false);
+  const characters = cutCharacters(clip);
+  const [tab, setTab] = useState<Exclude<TabId, "story">>("image");
+  const dialogue = lang === "en" ? clip.dialogueEn || clip.dialogue : clip.dialogue || clip.dialogueEn;
+  const narration = lang === "en" ? clip.narrationEn || clip.narration : clip.narration || clip.narrationEn;
+  // One readable line per cut: the script's action if we have it, else the storyboard's own story text.
+  const summary = (scriptLine || clip.story || "").trim();
+  const tabs: { id: Exclude<TabId, "story">; label: string }[] = [
+    { id: "image", label: tr("sbv_tab_image") },
+    { id: "video", label: tr("sbv_tab_video") },
+    { id: "background", label: tr("sbv_tab_background") },
+  ];
+
+  return (
+    <section className="flex flex-col overflow-hidden rounded-xl border border-gray-800 bg-gray-950/60">
+      <div className="relative aspect-video w-full bg-gray-900">
+        {imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={imageUrl} alt="" className="h-full w-full object-cover" />
+        ) : (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-gray-600">
+            <ImageOff className="h-6 w-6" />
+            <span className="text-[11px]">{tr("sbv_no_image")}</span>
+          </div>
+        )}
+        <span className="absolute left-2 top-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-semibold text-white">
+          {number}
+        </span>
+        {timeRange(clip) && (
+          <span className="absolute right-2 top-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] tabular-nums text-white/90">{timeRange(clip)}</span>
+        )}
+      </div>
+
+      <div className="flex flex-1 flex-col gap-2 p-3">
+        {summary && (
+          <p className="line-clamp-4 text-sm leading-relaxed text-gray-100">
+            {isKorean(summary) ? humanizeIdTokens(summary) : <ReadingText text={summary} />}
+          </p>
+        )}
+        {dialogue?.trim() && (
+          <p className="border-l-2 border-[#619CD1]/60 pl-2 text-sm text-gray-300">
+            {isKorean(dialogue) ? formatDialogue(dialogue) : <ReadingText text={dialogue} />}
+          </p>
+        )}
+        {!dialogue?.trim() && narration?.trim() && (
+          <p className="text-xs text-gray-400">
+            {isKorean(narration) ? humanizeIdTokens(narration) : <ReadingText text={narration} />}
+          </p>
+        )}
+
+        {(characters.length > 0 || clip.backgroundId) && (
+          <div className="flex flex-wrap gap-1.5">
+            {characters.map((name) => (
+              <span key={name} className="inline-flex items-center gap-1 rounded-full border border-[#619CD1]/30 bg-[#619CD1]/10 px-2 py-0.5 text-[11px] text-[#8DB9E3]">
+                <User className="h-3 w-3" />
+                {name}
+              </span>
+            ))}
+            {clip.backgroundId && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] text-gray-300">
+                <MapPin className="h-3 w-3" />
+                {tr("sbv_background")} {clip.backgroundId}
+              </span>
+            )}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setPromptsOpen((open) => !open)}
+          aria-expanded={promptsOpen}
+          className="mt-auto flex w-fit items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#8DB9E3] hover:bg-[#619CD1]/10"
+        >
+          <ChevronDown className={`h-3 w-3 transition-transform ${promptsOpen ? "rotate-180" : ""}`} />
+          {promptsOpen ? tr("sbv_prompts_hide") : tr("sbv_prompts_show")}
+        </button>
+
+        {promptsOpen && (
+          <div className="rounded-lg border border-gray-800 bg-gray-900/70 p-3">
+            <div role="tablist" className="mb-3 inline-flex flex-wrap gap-1 rounded-md border border-gray-700 p-0.5">
+              {tabs.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === item.id}
+                  onClick={() => setTab(item.id)}
+                  className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    tab === item.id ? "bg-[#619CD1] text-white" : "text-gray-400 hover:bg-gray-800 hover:text-gray-100"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <ClipBody tab={tab} clip={clip} lang={lang} tr={tr} />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function StoryboardViewer({ projectId, partIndex, active = true, className = "", adaptedScenes }: ViewerProps) {
+  const { t, language } = useLanguage();
+  const tr = (key: string) => (t as unknown as (k: string) => string)(key);
+  const lang = language === "ko" ? "ko" : "en";
+  const reading = usePromptReadingTranslation(projectId);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [scenes, setScenes] = useState<SceneDocument[]>([]);
+  const [clips, setClips] = useState<ClipDocument[][]>([]);
+  const [images, setImages] = useState<Map<string, string>>(new Map());
+
+  useEffect(() => {
+    if (!active || !projectId) return;
+    let cancelled = false;
+    setLoading(true);
+    setFailed(false);
+    Promise.all([loadStoryboardPart(projectId, partIndex), getImageGenFrames(projectId).catch(() => [])])
+      .then(([data, frames]) => {
+        if (cancelled) return;
+        setScenes(data.scenes);
+        setClips(data.clips);
+        setImages(pickFrameImages(frames, partIndex));
+      })
+      .catch(() => { if (!cancelled) setFailed(true); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [active, projectId, partIndex]);
+
+  // clipUid -> script action, so a card can show the script line it was built from.
+  const scriptLineByClipUid = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const scene of adaptedScenes ?? []) {
+      for (const clip of scene.clips ?? []) {
+        if (clip.clipUid && clip.action) map.set(clip.clipUid, clip.action);
+      }
+    }
+    return map;
+  }, [adaptedScenes]);
+
+  const totalClips = clips.reduce((n, c) => n + c.length, 0);
+
+  return (
+    <ReadingContext.Provider value={reading}>
+      <div className={`flex min-h-0 flex-col ${className}`}>
+        {loading ? (
+          <div className="flex flex-1 items-center justify-center gap-2 py-10 text-sm text-gray-400">
+            <Loader2 className="h-4 w-4 animate-spin" /> {tr("sbv_loading")}
+          </div>
+        ) : failed || scenes.length === 0 ? (
+          <div className="flex flex-1 items-center justify-center py-10 text-sm text-gray-500">{tr("sbv_empty")}</div>
+        ) : (
+          <div className="min-h-0 flex-1 space-y-6 overflow-y-auto pr-1">
+            <p className="text-xs text-gray-400">
+              {scenes.length} {tr("story_adaptation_scenes_suffix")} · {totalClips} {tr("story_adaptation_clips_suffix")} — {tr("sbv_easy_hint")}
+            </p>
+            {scenes.map((scene, sceneIdx) => (
+              <div key={scene.sceneIndex}>
+                <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-100">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#619CD1]/20 text-xs text-[#8DB9E3]">
+                    {sceneIdx + 1}
+                  </span>
+                  <span className="truncate">
+                    {scene.sceneTitle ? (
+                      isKorean(scene.sceneTitle) ? shortDisplayName(scene.sceneTitle) : <ReadingText text={shortDisplayName(scene.sceneTitle)} />
+                    ) : `${tr("story_adaptation_scene")} ${sceneIdx + 1}`}
+                  </span>
+                </h3>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {(clips[sceneIdx] ?? []).map((clip, clipIdx) => (
+                    <ClipCard
+                      key={clip.clipUid ?? `${sceneIdx}-${clipIdx}`}
+                      clip={clip}
+                      number={clipIdx + 1}
+                      imageUrl={images.get(`${scene.sceneIndex}_${clip.clipIndex}`)}
+                      scriptLine={clip.clipUid ? scriptLineByClipUid.get(clip.clipUid) : undefined}
+                      lang={lang}
+                      tr={tr}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </ReadingContext.Provider>
+  );
+}
+
+interface PopupProps {
+  open: boolean;
+  onClose: () => void;
+  projectId: string | null;
+  partIndex: number;
+}
+
+export function StoryboardViewerPopup({ open, onClose, projectId, partIndex }: PopupProps) {
+  const { t } = useLanguage();
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent
+        className="flex h-[88vh] max-w-6xl flex-col gap-0 overflow-hidden border-gray-700 bg-gray-900 p-0 text-gray-100"
+        showCloseButton
+      >
+        <div className="space-y-2 border-b border-gray-800 px-5 pb-3 pt-4 pr-12">
+          <DialogTitle className="text-lg text-gray-100">{t("sbv_title")}</DialogTitle>
+          <DialogDescription className="text-xs text-gray-400">{t("sbv_desc")}</DialogDescription>
+        </div>
+        <StoryboardViewer projectId={projectId} partIndex={partIndex} active={open} className="min-h-0 flex-1 p-4" />
+      </DialogContent>
+    </Dialog>
+  );
+}

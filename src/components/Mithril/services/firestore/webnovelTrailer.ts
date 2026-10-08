@@ -15,6 +15,15 @@ import {
 import { db } from '@/lib/firestore';
 import type { AspectRatio } from './types';
 
+/** One previously-current video a regeneration replaced — see types.ts in
+ *  WebnovelTrailer for the full rationale. Mirrored here as the Firestore
+ *  document shape. */
+export interface VideoHistoryEntry {
+  url: string;
+  s3FileName: string | null;
+  createdAt: number;
+}
+
 // ============================================
 // Webnovel Trailer Types
 // ============================================
@@ -90,6 +99,12 @@ export interface WebnovelTrailerClipDocument {
   s3FileNameB?: string | null;
   s3FileNameC?: string | null;
   s3FileNameD?: string | null;
+  extraReferenceUrls?: string[];
+  // Previous videos a regeneration replaced, most recent last.
+  videoHistoryA?: VideoHistoryEntry[];
+  videoHistoryB?: VideoHistoryEntry[];
+  videoHistoryC?: VideoHistoryEntry[];
+  videoHistoryD?: VideoHistoryEntry[];
   // Dialogue-audio embed fields (#801) — per-variant hash/audio-key cache +
   // silent-video backup so a mux rerun never destroys the original silent clip.
   dialogueAudioHashA?: string | null;
@@ -219,6 +234,11 @@ export interface UpdateWebnovelTrailerClipInput {
   s3FileNameB?: string | null;
   s3FileNameC?: string | null;
   s3FileNameD?: string | null;
+  extraReferenceUrls?: string[];
+  videoHistoryA?: VideoHistoryEntry[];
+  videoHistoryB?: VideoHistoryEntry[];
+  videoHistoryC?: VideoHistoryEntry[];
+  videoHistoryD?: VideoHistoryEntry[];
   dialogueAudioHashA?: string | null;
   dialogueAudioHashB?: string | null;
   dialogueAudioHashC?: string | null;

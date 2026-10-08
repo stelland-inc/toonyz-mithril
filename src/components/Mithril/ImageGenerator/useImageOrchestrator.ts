@@ -16,6 +16,8 @@ interface SubmitImageJobParams {
   prompt: string;
   stylePrompt?: string;
   referenceUrls?: string[];
+  /** What each reference url shows, same order (named to the model). */
+  referenceLabels?: string[];
   aspectRatio: '16:9' | '9:16' | '1:1';
   apiKey?: string;
 }

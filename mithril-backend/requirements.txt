@@ -3,10 +3,22 @@ fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
 anyio>=4.0.0
 
-# Task queue
-taskiq>=0.11.0,<0.13.0   # 0.13 removed taskiq.compat.model_dump. taskiq-redis >=1.2.4 handles that but needs redis>=8 (blocked below), so a fresh build paired 0.13 with an old taskiq-redis -> ImportError at startup
-taskiq-redis>=1.0.0
-redis>=5.0.0,<8.0.0   # redis-py 8.x breaks taskiq-redis ListQueueBroker idle BRPOP (worker crash-loops on idle read timeout)
+# Task queue. All three are pinned, not floated — this trio has now broken twice on a
+# rebuild, and the breakage is silent until a worker starts.
+#
+# taskiq/taskiq-redis: `taskiq>=0.11.0` with `taskiq-redis>=1.0.0` resolved to a taskiq
+# that no longer exports `taskiq.compat.model_dump`, which the installed taskiq-redis
+# still imports — every worker dies at import with
+#   ImportError: cannot import name 'model_dump' from 'taskiq.compat'
+# It only surfaced after a `docker builder prune` dropped the cached pip layer and the
+# rebuild re-resolved. The pair below is the combination actually running and tested.
+# Bump them together, and start a worker before shipping it.
+#
+# redis: redis-py 8.x breaks taskiq-redis ListQueueBroker idle BRPOP and the worker
+# crash-loops on idle read timeout.
+taskiq==0.12.1
+taskiq-redis==1.2.1
+redis>=5.0.0,<8.0.0
 
 # Firebase
 firebase-admin>=6.5.0

@@ -171,12 +171,6 @@ const STEPS = [
   { n: '05', titleKey: 'mithril_home_step5_title', descKey: 'mithril_home_step5_desc' },
 ] as const
 
-const AUDIENCES = [
-  { labelKey: 'mithril_home_audience1_label', descKey: 'mithril_home_audience1_desc', icon: '✦' },
-  { labelKey: 'mithril_home_audience2_label', descKey: 'mithril_home_audience2_desc', icon: '✦' },
-  { labelKey: 'mithril_home_audience3_label', descKey: 'mithril_home_audience3_desc', icon: '✦' },
-] as const
-
 // Priced per finished delivery — the two B2B production formats
 const B2B_ITEMS = [
   { nameKey: 'mithril_home_b2b1_name', descKey: 'mithril_home_b2b1_desc', price: '$250' },
@@ -580,6 +574,21 @@ export default function HomePage() {
   async function handleFileSelected(file: File | null) {
     setUploadedFile(file)
     if (!file) return
+    const isDocx =
+      file.name.toLowerCase().endsWith('.docx') ||
+      file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    if (isDocx) {
+      try {
+        const mammoth = await import('mammoth')
+        const arrayBuffer = await file.arrayBuffer()
+        const { value } = await mammoth.extractRawText({ arrayBuffer })
+        setStoryText(value)
+      } catch (err) {
+        console.error('Failed to parse .docx file:', err)
+        setSubmitError(t('mithril_home_error_docx_parse'))
+      }
+      return
+    }
     try {
       const text = await file.text()
       setStoryText(text)
@@ -643,7 +652,6 @@ export default function HomePage() {
           <nav className="hidden md:flex items-center gap-8 text-[15px] text-[#7A7672] absolute left-1/2 -translate-x-1/2 md:left-[calc(230px+(100%-230px)/2)]">
             <a href="#features" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_features')}</a>
             <a href="#how-it-works" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_how')}</a>
-            <a href="#for-who" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_for_who')}</a>
             <a href="#pricing" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_pricing')}</a>
           </nav>
 
@@ -664,9 +672,19 @@ export default function HomePage() {
               ))}
             </div>
 
-            <RainbowButton asChild size="sm" className="text-[14px] font-semibold">
-              <Link href="/mithril">{t('mithril_home_nav_sign_in')}</Link>
-            </RainbowButton>
+            {isAuthenticated && user ? (
+              <Link
+                href="/mithril"
+                title={user.displayName || user.email}
+                className="w-9 h-9 rounded-full bg-[#619CD1]/20 text-[#619CD1] flex items-center justify-center text-sm font-bold uppercase hover:bg-[#619CD1]/30 transition-colors flex-shrink-0"
+              >
+                {(user.displayName || user.email || '?').charAt(0)}
+              </Link>
+            ) : (
+              <RainbowButton asChild size="sm" className="text-[14px] font-semibold">
+                <Link href="/mithril">{t('mithril_home_nav_sign_in')}</Link>
+              </RainbowButton>
+            )}
           </div>
         </div>
       </motion.header>
@@ -757,31 +775,37 @@ export default function HomePage() {
           >
             <button
               onClick={chooseTrailerIntro}
-              className="group flex items-center gap-4 text-left w-full sm:w-[380px] px-6 py-5 rounded-2xl border border-white/[0.14] bg-white/[0.03] hover:border-[#619CD1]/70 hover:bg-[#619CD1]/[0.08] hover:shadow-[0_0_28px_rgba(97,156,209,0.3)] transition-all duration-300"
+              className="group relative overflow-hidden text-left w-full sm:w-[380px] h-[132px] rounded-2xl border border-white/[0.14] hover:border-[#619CD1]/70 hover:shadow-[0_0_28px_rgba(97,156,209,0.3)] transition-all duration-300"
             >
-              <span className="flex-shrink-0 w-11 h-11 rounded-full bg-[#619CD1]/15 text-[#619CD1] flex items-center justify-center group-hover:bg-[#619CD1]/25 transition-colors">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-5 h-5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z" />
-                </svg>
-              </span>
-              <span>
-                <span className={`${dmSans.className} block text-[15px] font-semibold text-white mb-0.5`}>{t('mithril_home_intro_trailer_title')}</span>
-                <span className={`${dmSans.className} block text-[12.5px] text-[#8A8480] leading-[1.4]`}>{t('mithril_home_intro_trailer_desc')}</span>
+              <Image
+                src="/marketing/intro-trailer-poster.jpg"
+                alt=""
+                fill
+                sizes="380px"
+                className="object-cover transition-transform duration-300 group-hover:scale-105"
+              />
+              <span className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-black/10 group-hover:from-black/80 group-hover:via-[#619CD1]/25 transition-colors duration-300" />
+              <span className="absolute inset-0 flex flex-col justify-end px-6 py-5">
+                <span className={`${dmSans.className} block text-[15px] font-semibold text-white mb-0.5 drop-shadow`}>{t('mithril_home_intro_trailer_title')}</span>
+                <span className={`${dmSans.className} block text-[12.5px] text-white/70 leading-[1.4] drop-shadow`}>{t('mithril_home_intro_trailer_desc')}</span>
               </span>
             </button>
 
             <button
               onClick={chooseSeriesIntro}
-              className="group flex items-center gap-4 text-left w-full sm:w-[380px] px-6 py-5 rounded-2xl border border-white/[0.14] bg-white/[0.03] hover:border-[#619CD1]/70 hover:bg-[#619CD1]/[0.08] hover:shadow-[0_0_28px_rgba(97,156,209,0.3)] transition-all duration-300"
+              className="group relative overflow-hidden text-left w-full sm:w-[380px] h-[132px] rounded-2xl border border-white/[0.14] hover:border-[#619CD1]/70 hover:shadow-[0_0_28px_rgba(97,156,209,0.3)] transition-all duration-300"
             >
-              <span className="flex-shrink-0 w-11 h-11 rounded-full bg-[#619CD1]/15 text-[#619CD1] flex items-center justify-center group-hover:bg-[#619CD1]/25 transition-colors">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-5 h-5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M3.375 19.5h17.25m-17.25 0a1.125 1.125 0 01-1.125-1.125M3.375 19.5h7.5c.621 0 1.125-.504 1.125-1.125m-9.75 0V5.625m0 12.75v-1.5c0-.621.504-1.125 1.125-1.125m18.375 2.625V5.625m0 12.75c0 .621-.504 1.125-1.125 1.125m1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125m0 3.75h-7.5A1.125 1.125 0 0112 18.375m9.75-12.75c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125m19.5 0v1.5c0 .621-.504 1.125-1.125 1.125M2.25 5.625v1.5c0 .621.504 1.125 1.125 1.125m0 0h17.25m-17.25 0h7.5c.621 0 1.125.504 1.125 1.125M3.375 8.25c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375z" />
-                </svg>
-              </span>
-              <span>
-                <span className={`${dmSans.className} block text-[15px] font-semibold text-white mb-0.5`}>{t('mithril_home_intro_series_title')}</span>
-                <span className={`${dmSans.className} block text-[12.5px] text-[#8A8480] leading-[1.4]`}>{t('mithril_home_intro_series_desc')}</span>
+              <Image
+                src="/marketing/intro-series-poster.jpg"
+                alt=""
+                fill
+                sizes="380px"
+                className="object-cover transition-transform duration-300 group-hover:scale-105"
+              />
+              <span className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-black/10 group-hover:from-black/80 group-hover:via-[#619CD1]/25 transition-colors duration-300" />
+              <span className="absolute inset-0 flex flex-col justify-end px-6 py-5">
+                <span className={`${dmSans.className} block text-[15px] font-semibold text-white mb-0.5 drop-shadow`}>{t('mithril_home_intro_series_title')}</span>
+                <span className={`${dmSans.className} block text-[12.5px] text-white/70 leading-[1.4] drop-shadow`}>{t('mithril_home_intro_series_desc')}</span>
               </span>
             </button>
           </motion.div>
@@ -912,7 +936,9 @@ export default function HomePage() {
                     className="group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_28px_rgba(97,156,209,0.35)] hover:scale-[1.02] transition-all duration-300 ease-out overflow-hidden"
                   >
                     <video
-                      src="/images/동물센터.mp4"
+                      src="/images/intro/intro-trailer.mp4"
+                      poster="/images/intro/intro-trailer-poster.jpg"
+                      preload="auto"
                       className="w-full aspect-video object-cover bg-black"
                       autoPlay
                       muted
@@ -930,7 +956,9 @@ export default function HomePage() {
                     className="group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_28px_rgba(97,156,209,0.35)] hover:scale-[1.02] transition-all duration-300 ease-out overflow-hidden"
                   >
                     <video
-                      src="/images/팔찌의%20주인.mp4"
+                      src="/images/intro/intro-series.mp4"
+                      poster="/images/intro/intro-series-poster.jpg"
+                      preload="auto"
                       className="w-full aspect-video object-cover bg-black"
                       autoPlay
                       muted
@@ -1038,6 +1066,13 @@ export default function HomePage() {
                       </div>
                     </BorderBeam>
                   )}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".txt,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    onChange={(e) => { void handleFileSelected(e.target.files?.[0] ?? null); e.target.value = '' }}
+                    className="hidden"
+                  />
                 </div>
 
                 <div>
@@ -1389,7 +1424,7 @@ export default function HomePage() {
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 max-w-2xl">
             <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_features_eyebrow')}</p>
-            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(20px, 2.4vw, 36px)', letterSpacing: '-0.03em' }}>
+            <h2 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white leading-tight`}>
               {t('mithril_home_features_heading_1')} <span>{t('mithril_home_features_heading_2')}</span>
             </h2>
           </FadeIn>
@@ -1406,7 +1441,7 @@ export default function HomePage() {
                   onMouseLeave={() => setActiveFeature((prev) => (prev === i ? null : prev))}
                   onClick={() => setActiveFeature((prev) => (prev === i ? null : i))}
                   onFocus={() => setActiveFeature(i)}
-                  className={`group relative w-full text-left rounded-2xl border p-7 h-full overflow-hidden transition-all duration-300 cursor-pointer ${
+                  className={`group relative w-full text-left rounded-2xl border h-full overflow-hidden transition-all duration-300 cursor-pointer flex flex-col ${
                     isActive ? '' : 'border-white/[0.07] hover:border-white/[0.13]'
                   }`}
                   style={{
@@ -1415,6 +1450,20 @@ export default function HomePage() {
                     boxShadow: isActive ? `0 0 0 1px ${f.accent}40, 0 20px 60px -30px ${f.accent}` : undefined,
                   }}
                 >
+                  {/* Cover image — same full-bleed-photo-with-gradient treatment as the
+                      hero's trailer/series quick-pick cards, so this section reads as an
+                      extension of the hero instead of a flatter, icon-driven section. */}
+                  <div className="relative h-[172px] flex-shrink-0 overflow-hidden">
+                    <Image
+                      src={f.previewImages[0]}
+                      alt=""
+                      fill
+                      sizes="(max-width: 768px) 100vw, 33vw"
+                      className="object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                    <span className="absolute inset-0 bg-gradient-to-t from-[#0F0E0E] via-[#0F0E0E]/15 to-transparent" />
+                  </div>
+
                   {/* Hover glow */}
                   <div
                     className={`absolute -top-16 -right-16 w-48 h-48 rounded-full transition-opacity duration-500 pointer-events-none ${
@@ -1423,10 +1472,10 @@ export default function HomePage() {
                     style={{ background: `radial-gradient(circle, ${f.glow} 0%, transparent 70%)` }}
                   />
 
-                  <div className="relative z-10">
+                  <div className="relative z-10 p-7 pt-5 flex-1 flex flex-col">
                     {/* Icon */}
                     <div
-                      className="w-9 h-9 rounded-xl flex items-center justify-center mb-6"
+                      className="w-9 h-9 rounded-xl flex items-center justify-center mb-5"
                       style={{ background: `${f.accent}18`, color: f.accent }}
                     >
                       {f.icon}
@@ -1436,7 +1485,7 @@ export default function HomePage() {
                     <p className={`${dmSans.className} text-[16px] text-[#7E7B78] leading-[1.3] mb-6`}>{t(f.descKey)}</p>
 
                     {/* Format pills */}
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap gap-1.5 mt-auto">
                       {f.formatKeys.map((tagKey) => (
                         <span
                           key={tagKey}
@@ -1567,7 +1616,7 @@ export default function HomePage() {
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 max-w-2xl">
             <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_process_eyebrow')}</p>
-            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
+            <h2 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white leading-tight`}>
               {t('mithril_home_process_heading_1')}<br />
               <span>{t('mithril_home_process_heading_2')}</span>
             </h2>
@@ -1642,34 +1691,6 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ── Who it's for ── */}
-      <section id="for-who" className="py-32 px-6 md:px-10">
-        <div className="max-w-6xl mx-auto">
-          <FadeIn className="mb-16 text-center">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_forwho_eyebrow')}</p>
-            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
-              {t('mithril_home_forwho_heading_1')}<br />
-              <span>{t('mithril_home_forwho_heading_2')}</span>
-            </h2>
-          </FadeIn>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {AUDIENCES.map((a, i) => (
-              <FadeIn key={a.labelKey} delay={i * 0.1}>
-                <div
-                  className="rounded-2xl border border-white/[0.07] p-8 h-full transition-all duration-300 hover:border-white/[0.12]"
-                  style={{ background: '#0F0E0E' }}
-                >
-                  <span className="text-[#619CD1] text-lg mb-5 block">✦</span>
-                  <h3 className={`${exo2.className} text-[28px] font-semibold text-white mb-3`}>{t(a.labelKey)}</h3>
-                  <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{t(a.descKey)}</p>
-                </div>
-              </FadeIn>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* ── Pricing ── */}
       <section id="pricing" className="py-32 px-6 md:px-10 border-t border-white/[0.06]">
         <div className="max-w-6xl mx-auto">
@@ -1682,7 +1703,7 @@ export default function HomePage() {
           </FadeIn>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Creator subscription — Free / Pro / Plus with a monthly/yearly toggle */}
+            {/* Creator subscription — Starter / Creator / Studio with a monthly/yearly toggle */}
             <FadeIn className="md:col-span-3">
               <CreatorPricingCards />
             </FadeIn>
@@ -1690,12 +1711,14 @@ export default function HomePage() {
             {/* B2B production — two line items, priced per finished piece */}
             <FadeIn delay={0.1} className="md:col-span-3">
               <div
-                className="relative rounded-2xl border p-6 h-full overflow-hidden"
-                style={{ background: '#0F0E0E', borderColor: '#619CD13d' }}
+                className="group relative rounded-2xl border border-white/[0.07] p-6 h-full overflow-hidden transition-colors duration-300 hover:border-white/[0.12]"
+                style={{ background: '#0F0E0E' }}
               >
+                {/* Hover glow — same treatment as Features/For-who, so the three
+                    pricing blocks (Creator / B2B / OEM) read as one family. */}
                 <div
-                  className="absolute -top-20 -right-20 w-56 h-56 rounded-full pointer-events-none"
-                  style={{ background: 'radial-gradient(circle, rgba(97,156,209,0.14) 0%, transparent 70%)' }}
+                  className="absolute -top-20 -right-20 w-56 h-56 rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
+                  style={{ background: 'radial-gradient(circle, rgba(97,156,209,0.2) 0%, transparent 70%)' }}
                 />
 
                 <div className="relative z-10">
@@ -1730,10 +1753,14 @@ export default function HomePage() {
             {/* OEM licensing — different in kind, so a different shape */}
             <FadeIn delay={0.2} className="md:col-span-3">
               <div
-                className="rounded-2xl border border-white/[0.07] p-8 md:px-10 md:py-9 flex flex-col md:flex-row md:items-center justify-between gap-8 transition-colors duration-300 hover:border-white/[0.12]"
+                className="group relative rounded-2xl border border-white/[0.07] p-8 md:px-10 md:py-9 overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-8 transition-colors duration-300 hover:border-white/[0.12]"
                 style={{ background: '#0F0E0E' }}
               >
-                <div>
+                <div
+                  className="absolute -top-20 -right-20 w-56 h-56 rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
+                  style={{ background: 'radial-gradient(circle, rgba(97,156,209,0.2) 0%, transparent 70%)' }}
+                />
+                <div className="relative z-10">
                   <Cadence>{t('mithril_home_cadence_year')}</Cadence>
                   <h3 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white mt-5 mb-2`}>
                     {t('mithril_home_oem_title')}
@@ -1743,7 +1770,7 @@ export default function HomePage() {
                   </p>
                 </div>
 
-                <div className="flex items-baseline gap-1.5 flex-shrink-0">
+                <div className="relative z-10 flex items-baseline gap-1.5 flex-shrink-0">
                   <span className={`${exo2.className} text-[40px] md:text-[48px] font-extrabold text-white`} style={{ letterSpacing: '-0.03em' }}>
                     $50,000
                   </span>
@@ -1763,8 +1790,7 @@ export default function HomePage() {
               <div>
                 <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_contact_eyebrow')}</p>
                 <h2
-                  className={`${exo2.className} font-light text-white leading-tight`}
-                  style={{ fontSize: 'clamp(28px, 3vw, 38px)', letterSpacing: '-0.03em' }}
+                  className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white leading-tight`}
                 >
                   {t('mithril_home_contact_heading')}
                 </h2>

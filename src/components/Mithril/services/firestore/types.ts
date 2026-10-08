@@ -55,6 +55,14 @@ export interface ProjectMetadata {
    *  action and by the Timeline Review's "Export" action; read by the
    *  /mithril/export completion page. */
   finalVideoUrl?: string;
+  /** Stage ids the user has ever navigated into, at least once (#next-nav).
+   *  Used to decide whether Next from the Character hub should detour through
+   *  Item/Background (first time) or skip straight to Image Gen (revisit). */
+  visitedStages?: number[];
+  /** The prompt typed into the "IP → Video" quick-start tab, for `ip-to-video`
+   *  projects only. Persisted on the project doc (not sessionStorage) so the
+   *  single-stage generator can prefill/regenerate after reload. */
+  ipPrompt?: string;
 }
 
 export interface CreateProjectInput {
@@ -69,6 +77,8 @@ export interface CreateProjectInput {
    *  (via predecessorId or seriesId+episodeNumber), the predecessor's
    *  styleId is inherited as the default (#560). */
   styleId?: string;
+  /** See `ProjectMetadata.ipPrompt`. */
+  ipPrompt?: string;
 }
 
 export interface UpdateProjectInput {
@@ -772,6 +782,10 @@ export interface CharacterSheetDocument {
   styleSlots: StyleSlotDocument[];
   activeStyleIndex: number | null;
   generatedAt: Timestamp;
+  /** Hidden style-lock rules derived from the story text (never shown in the UI). */
+  styleLock?: string;
+  /** hashSourceText() of the text the lock was derived from; a mismatch invalidates the cache. */
+  styleLockSourceHash?: string;
 }
 
 export interface ModeDocument {
@@ -828,6 +842,11 @@ export interface CharacterDocument {
   // Where the current masterSheetImageRef came from: the series master's
   // identitySheetRef, or generated locally in this project.
   identitySheetSource?: 'series' | 'local';
+
+  // ElevenLabs voice ID, manually picked in the character card. Absent/empty
+  // means "auto" — dialogue audio falls back to the hash-based assignment in
+  // src/utils/voiceAssignment.ts.
+  voiceId?: string;
 }
 
 // ============================================
@@ -916,6 +935,10 @@ export interface MasterCharacterDocument {
   // ID token (e.g. "C_ELISA_YOUNG"). Base characters never write here; a
   // variant never writes identitySheetRef.
   variantIdentitySheets?: Record<string, { ref: string; prompt?: string }>;
+  // ElevenLabs voice ID shared across every project linked to this series
+  // master, so switching stories/episodes keeps the same character voice —
+  // see CharacterDocument.voiceId for the per-project override.
+  voiceId?: string | null;
   importedAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -1464,6 +1487,13 @@ export interface ImageGenFrameDocument {
   promptVariant?: 'A' | 'B' | 'C';
   clipNumber?: number;
   isFinalized?: boolean;
+  /** Stable identity of the storyboard clip this frame was generated from (survives part/index moves). */
+  clipUid?: string;
+  sceneUid?: string;
+  /** What the frame is for in Stage 8: single / start / end (webnovel generator) or a directing variant. */
+  frameRole?: 'single' | 'start' | 'end' | 'variant';
+  /** Directing variant letter when frameRole is 'variant'. */
+  variant?: 'A' | 'B' | 'C' | 'D';
 }
 
 export interface SaveImageGenFrameInput {
@@ -1491,6 +1521,13 @@ export interface SaveImageGenFrameInput {
   promptVariant?: 'A' | 'B' | 'C';
   clipNumber?: number;
   isFinalized?: boolean;
+  /** Stable identity of the storyboard clip this frame was generated from (survives part/index moves). */
+  clipUid?: string;
+  sceneUid?: string;
+  /** What the frame is for in Stage 8: single / start / end (webnovel generator) or a directing variant. */
+  frameRole?: 'single' | 'start' | 'end' | 'variant';
+  /** Directing variant letter when frameRole is 'variant'. */
+  variant?: 'A' | 'B' | 'C' | 'D';
 }
 
 export interface UpdateImageGenFrameInput {
@@ -1599,6 +1636,9 @@ export interface SaveCharacterInput {
   // Series linking (#551)
   masterCharacterId?: string;
   identitySheetSource?: 'series' | 'local';
+
+  // ElevenLabs voice ID — see CharacterDocument.voiceId.
+  voiceId?: string;
 }
 
 export interface UpdateCharacterInput {
@@ -1639,6 +1679,9 @@ export interface UpdateCharacterInput {
   // Series linking (#551)
   masterCharacterId?: string;
   identitySheetSource?: 'series' | 'local';
+
+  // ElevenLabs voice ID — see CharacterDocument.voiceId.
+  voiceId?: string;
 }
 
 export interface SaveModeInput {
@@ -2413,7 +2456,33 @@ export type QaGateId =
   | 'gate3_character_labeling_role'
   | 'gate4_story_adaptation_break'
   | 'gate7_prop_style_identity'
-  | 'gate10_webnovel_trailer_camera';
+  | 'gate10_webnovel_trailer_camera'
+  // GPU eval lane (#877). The gate id is the evaluator name — `gpu_eval_generation.py`
+  // writes `gate: evaluator_name` to eval_scores/judge_{evaluator}.
+  | 'intent'
+  | 'identity';
+
+/** The GPU `intent` evaluator's `details` shape — see `intent_verdict.py::to_dict()`. */
+export interface IntentJudgeDetails extends Record<string, unknown> {
+  scored_fields: number;
+  // `expected_closing` is set for a two-stage clip (#893): the answer was scored against
+  // the span `expected` → `expected_closing`, not the opening framing alone.
+  disagreements: Array<{
+    field: string;
+    expected: string | number | null;
+    expected_closing?: string | null;
+    predicted: string | number | null;
+    raw: string;
+  }>;
+  near_misses: Array<{
+    field: string;
+    expected: string | number | null;
+    expected_closing?: string | null;
+    predicted: string | number | null;
+  }>;
+  unparseable: Array<{ field: string; raw: string }>;
+  unlabelled_fields: string[];
+}
 
 /** Gate 4's `details` shape — see `story_adaptation_judge.py::combine()`. */
 export interface Gate4JudgeDetails extends Record<string, unknown> {

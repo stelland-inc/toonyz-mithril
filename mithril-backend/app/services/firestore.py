@@ -242,6 +242,7 @@ class JobQueueService:
             prompt=request.prompt,
             image_url=request.image_url,
             image_end_url=request.image_end_url,
+            video_reference_image_urls=request.reference_image_urls,
             duration=request.duration,
             aspect_ratio=request.aspect_ratio,
             api_key_hash=hash_api_key(request.api_key),
@@ -305,6 +306,7 @@ class JobQueueService:
             prompt=request.prompt,
             style_prompt=request.style_prompt,
             reference_urls=request.reference_urls,
+            reference_labels=request.reference_labels,
             aspect_ratio=request.aspect_ratio,
             api_key_hash=hash_api_key(request.api_key),
             status=JobStatus.PENDING,
@@ -1576,6 +1578,26 @@ class JobQueueService:
         await self.update_job(job_id, **updates)
         logger.info(f"Job {job_id} status changed to {status.value}")
 
+    async def fail_job(
+        self,
+        job_id: str,
+        error_code: str,
+        error_message: str,
+        retryable: bool = False,
+    ) -> None:
+        """Mark a job FAILED with an error code/message — the simple, no-retry-state
+        path a handler reaches for on a fail-fast condition (bad input, exhausted its
+        own retry loop) rather than going through the full RetryState/DLQ machinery
+        `_handle_error`-style handlers use for transient provider errors.
+        """
+        await self.update_job_status(
+            job_id,
+            JobStatus.FAILED,
+            error_code=error_code,
+            error_message=error_message,
+            error_retryable=retryable,
+        )
+
     def _emit_terminal_health_metrics(self, status: JobStatus, error_code: str | None) -> None:
         """Fire-and-forget health metrics for a terminal status write (#784).
 
@@ -2164,6 +2186,32 @@ class JobQueueService:
         )
         docs = await query.get()
         return [JobDocument(**(doc.to_dict() or {})) for doc in docs]
+
+    async def get_adapted_scenes(
+        self, project_id: str, part_index: int | None = None
+    ) -> list[dict]:
+        """`adaptedScenes` for one stage-05 part, or [] when the doc is absent.
+
+        The counterpart to the writer above. It did not exist while the only reader was
+        `scripts/build_shotspec_eval_set.py`, which read the path inline; WP5's chaining
+        site needs the same read from production code, so it belongs on the service rather
+        than being duplicated into a handler.
+
+        `part_index=None` reads `part_0`, matching the writer's default.
+        """
+        ref = (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("storyAdaptation")
+            .document("data")
+            .collection("parts")
+            .document(f"part_{part_index if part_index is not None else 0}")
+        )
+        snapshot = await ref.get()
+        if not snapshot.exists:
+            return []
+        scenes = (snapshot.to_dict() or {}).get("adaptedScenes")
+        return scenes if isinstance(scenes, list) else []
 
     async def create_gpu_eval_job(
         self,

@@ -14,16 +14,20 @@ import {
   getBackgrounds,
   saveBackground,
   updateBackgroundAngleImage,
+  updateBackgroundReferenceData,
   saveBgSheetSettings,
 } from "../../services/firestore/bgSheet";
 import {
   uploadPropDesignSheetImage,
   uploadBackgroundImage,
 } from "../../services/s3";
-import { resolveStylePrompt, type GuidedStyleId } from "../styleConfig";
+import { getProjectStylePrompt, resolveStylePrompt, type GuidedStyleId } from "../styleConfig";
 import { recordPromptProvenance } from "../../services/firestore";
 import type { PromptProvenance } from "@/lib/ai/prompts/provenance";
+import { findPersonAssoc, stripPersonAssoc } from "@/lib/ai/personExclusion";
 import { isMockPipelineEnabled, mockDelay, MOCK_IMAGE_URL, MOCK_PROP_ITEMS } from "../mockPipeline";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { dedupeBgNames, resolveBgName } from "../bgNames";
 
 export type GuidedPropBgPhase =
   | "idle"
@@ -49,14 +53,42 @@ export interface UseGuidedPropBgDesign {
   bgItems: GuidedPropBgItem[];
   hydrating: boolean;
   run: () => Promise<void>;
+  /**
+   * Resumes generation for whatever is already seeded in `propItems`/`bgItems`
+   * (from Firestore hydration) without re-detecting — for a run that was
+   * interrupted after props/backgrounds were saved but before every image
+   * finished. Unlike `run()`, this never re-seeds, so it can't duplicate
+   * prop/background documents.
+   */
+  resumeGeneration: () => Promise<void>;
   regenerateProp: (item: GuidedPropBgItem) => Promise<void>;
   regenerateBg: (item: GuidedPropBgItem) => Promise<void>;
   reset: () => void;
 }
 
-const PROP_CONCURRENCY = 2;
-const BG_CONCURRENCY = 2;
+const PROP_CONCURRENCY = 3;
+// z-image-turbo runs as an async server-side job, so several can be in flight at once.
+const BG_CONCURRENCY = 5;
 const BG_ANGLE = "medium";
+
+/** Runs `worker` over `items` with up to `concurrency` in flight at once. */
+async function runQueue<T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  const queue = [...items];
+  const runWorker = async () => {
+    for (;;) {
+      const item = queue.shift();
+      if (!item) break;
+      await worker(item);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, Math.max(1, items.length)) }, () => runWorker()),
+  );
+}
 
 /** Short, readable tile label derived from a background description. */
 function deriveBgName(description: string, index: number): string {
@@ -94,6 +126,7 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
     customApiKey,
     isLoading: projectLoading,
   } = useMithril();
+  const { language } = useLanguage();
   const { currentProject, currentProjectId } = useProject();
 
   // Style-aware negatives are stable per project run; recompute only on change.
@@ -305,6 +338,7 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
             item.name,
             "",
           );
+          await updateBackgroundReferenceData(projectId, item.id, { referenceImageRef: MOCK_IMAGE_URL }, item.name);
           patchBgItem(item.id, {
             status: "completed",
             imageUrl: `${MOCK_IMAGE_URL}?t=${Date.now()}`,
@@ -312,20 +346,35 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
           return;
         }
 
-        const res = await fetch("/api/generate_bg_sheet/generate-image", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            prompt: item.prompt,
-            aspectRatio: "16:9",
-            negativePrompt: bgNegativePrompt || undefined,
-          }),
-        });
-        const data = await res.json() as {
-          error?: string;
-          imageBase64?: string;
-          promptProvenance?: PromptProvenance;
+        const requestImage = async (prompt: string) => {
+          const response = await fetch("/api/generate_bg_sheet/generate-image", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              prompt,
+              aspectRatio: "16:9",
+              negativePrompt: bgNegativePrompt || undefined,
+            }),
+          });
+          const body = await response.json() as {
+            error?: string;
+            imageBase64?: string;
+            promptProvenance?: PromptProvenance;
+          };
+          return { response, body };
         };
+
+        let usedPrompt = item.prompt;
+        let { response: res, body: data } = await requestImage(usedPrompt);
+        // The person-exclusion guard rejects any description that mentions a person. Rather than
+        // failing the whole background, drop the offending sentences and try once more.
+        if (!res.ok && res.status === 400) {
+          const stripped = stripPersonAssoc(item.prompt);
+          if (stripped !== item.prompt && findPersonAssoc(item.prompt) !== null) {
+            usedPrompt = stripped;
+            ({ response: res, body: data } = await requestImage(usedPrompt));
+          }
+        }
         if (!res.ok) throw new Error(data?.error || "Background image generation failed.");
 
         // #712 — direct routes are the pipeline's only unversioned edge
@@ -343,10 +392,13 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
           item.id,
           BG_ANGLE,
           url,
-          item.prompt,
+          usedPrompt,
           item.name,
           "",
         );
+        // The background sheet shows a single master image per background, so the generated
+        // image is also stored as the master reference (otherwise the sheet card looks empty).
+        await updateBackgroundReferenceData(projectId, item.id, { referenceImageRef: url }, item.name);
         patchBgItem(item.id, {
           status: "completed",
           imageUrl: `${url}?t=${Date.now()}`,
@@ -376,10 +428,11 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
     }
 
     const stylePrompt =
-      currentProject.guidedSettings?.stylePrompt ??
-      resolveStylePrompt(
-        (currentProject.guidedSettings?.styleId as GuidedStyleId) ?? "anime-2d",
-      );
+      getProjectStylePrompt(currentProject) ||
+      (currentProject.guidedSettings?.stylePrompt ??
+        resolveStylePrompt(
+          (currentProject.guidedSettings?.styleId as GuidedStyleId) ?? "anime-2d",
+        ));
     stylePromptRef.current = stylePrompt;
     const genre = currentProject.guidedSettings?.genre?.trim() ?? "";
     const scenes = storyboardGenerator.scenes;
@@ -507,10 +560,24 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
       }
     }
 
+    // Short, distinct display names: descriptions all open with the same style/shot wording, so
+    // the old first-clause name made every background look identical. Resolved in parallel with a
+    // timeout and a local fallback, so naming can never block or fail the run.
+    const bgDescriptions = Array.from(bgRegistry.values());
+    const resolvedBgNames = dedupeBgNames(
+      await Promise.all(
+        bgDescriptions.map((description, i) =>
+          isMockPipelineEnabled()
+            ? Promise.resolve(deriveBgName(description, i))
+            : resolveBgName(description, language === "en" ? "en" : "ko", customApiKey, deriveBgName(description, i)),
+        ),
+      ),
+    );
+
     let seededBgs: GuidedPropBgItem[] = [];
     let bgIndex = 0;
-    for (const description of bgRegistry.values()) {
-      const name = deriveBgName(description, bgIndex);
+    for (const description of bgDescriptions) {
+      const name = resolvedBgNames[bgIndex];
       const prompt = buildBgImagePrompt(stylePrompt, description);
       try {
         const bgId = await saveBackground(projectId, {
@@ -542,33 +609,9 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
     setPhase("generating");
 
     // ── Batch generation (props + bgs in parallel) ────────────────────────────
-    const propQueue = [...seededProps];
-    const bgQueue = [...seededBgs];
-
-    const propWorker = async () => {
-      for (;;) {
-        const item = propQueue.shift();
-        if (!item) break;
-        await generatePropItem(projectId, item);
-      }
-    };
-    const bgWorker = async () => {
-      for (;;) {
-        const item = bgQueue.shift();
-        if (!item) break;
-        await generateBgItem(projectId, item);
-      }
-    };
-
     await Promise.all([
-      ...Array.from(
-        { length: Math.min(PROP_CONCURRENCY, Math.max(1, seededProps.length)) },
-        () => propWorker(),
-      ),
-      ...Array.from(
-        { length: Math.min(BG_CONCURRENCY, Math.max(1, seededBgs.length)) },
-        () => bgWorker(),
-      ),
+      runQueue(seededProps, PROP_CONCURRENCY, (item) => generatePropItem(projectId, item)),
+      runQueue(seededBgs, BG_CONCURRENCY, (item) => generateBgItem(projectId, item)),
     ]);
 
     runningRef.current = false;
@@ -578,6 +621,48 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
     currentProject,
     storyboardGenerator.scenes,
     customApiKey,
+    language,
+    generatePropItem,
+    generateBgItem,
+  ]);
+
+  const resumeGeneration = useCallback(async () => {
+    if (runningRef.current) return;
+    const projectId = currentProjectId;
+    if (!projectId) {
+      setError("No project selected.");
+      setPhase("error");
+      return;
+    }
+    if (storyboardGenerator.scenes.length === 0) {
+      setError("Generate the storyboard first.");
+      setPhase("error");
+      return;
+    }
+
+    const pendingProps = propItems.filter((it) => it.status !== "completed");
+    const pendingBgs = bgItems.filter((it) => it.status !== "completed");
+    if (pendingProps.length === 0 && pendingBgs.length === 0) {
+      setPhase("done");
+      return;
+    }
+
+    runningRef.current = true;
+    setError(null);
+    setPhase("generating");
+
+    await Promise.all([
+      runQueue(pendingProps, PROP_CONCURRENCY, (item) => generatePropItem(projectId, item)),
+      runQueue(pendingBgs, BG_CONCURRENCY, (item) => generateBgItem(projectId, item)),
+    ]);
+
+    runningRef.current = false;
+    setPhase("done");
+  }, [
+    currentProjectId,
+    storyboardGenerator.scenes.length,
+    propItems,
+    bgItems,
     generatePropItem,
     generateBgItem,
   ]);
@@ -610,6 +695,7 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
     bgItems,
     hydrating,
     run,
+    resumeGeneration,
     regenerateProp,
     regenerateBg,
     reset,

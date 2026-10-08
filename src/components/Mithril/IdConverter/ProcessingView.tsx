@@ -10,6 +10,7 @@ import type {
 import { getIdConverter } from "../services/firestore";
 import { JobErrorDetails, type JobErrorDetail } from "./JobErrorDetails";
 import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./hooks/useIdConverterOrchestrator";
+import { Button } from "@/components/shadcnUI/Button";
 import {
   createChunks,
   glossaryForSubmission,
@@ -309,12 +310,12 @@ export function ProcessingView({
           <p className="text-sm text-gray-600 dark:text-gray-400">
             {t("id_converter_processing_error")}
           </p>
-          <button
+          <Button
             onClick={retryFailed}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg font-medium bg-[#619CD1] text-white hover:bg-[#4A84BA] transition-colors"
+            className="h-auto gap-2 px-4 py-2 rounded-lg font-medium bg-[#619CD1] hover:bg-[#4A84BA]"
           >
             <RefreshCw size={16} /> {t("id_converter_retry")}
-          </button>
+          </Button>
           <JobErrorDetails error={jobError} />
         </div>
       ) : (

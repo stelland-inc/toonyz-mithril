@@ -124,6 +124,19 @@ class SeedanceProvider(VideoProvider):
                 "role": "reference_image",
             })
 
+        # Extra references (character sheets / uploaded images). Seedance takes up to 9
+        # reference images in total, counting the start/end images above; duplicates of an
+        # image already added are skipped.
+        already = {request.image_url, request.image_end_url}
+        extra_urls = [u for u in (request.reference_image_urls or []) if u and u not in already]
+        room = max(0, 9 - sum(1 for u in already if u))
+        for url in extra_urls[:room]:
+            content.append({
+                "type": "image_url",
+                "image_url": {"url": url},
+                "role": "reference_image",
+            })
+
         # Reference audio (#799). Gated on the explicit send_reference_audio
         # opt-in, NOT on reference_audio_url being set — restyle jobs populate
         # that field with the source clip's audio and must keep their existing
@@ -136,7 +149,10 @@ class SeedanceProvider(VideoProvider):
         # with no effect on the video, so we refuse that combination too.
         if request.send_reference_audio and request.reference_audio_url:
             has_companion = bool(
-                request.image_url or request.image_end_url or request.reference_video_url
+                request.image_url
+                or request.image_end_url
+                or request.reference_image_urls
+                or request.reference_video_url
             )
             if not has_companion:
                 raise ValueError(

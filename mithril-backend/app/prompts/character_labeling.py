@@ -28,7 +28,8 @@ Rules:
 1. Identify every character who has at least one line of dialogue or is visually/story-relevant to the episode.
 2. Do not invent unsupported details. Use empty strings for unknown fields.
 3. If a character's appearance changes significantly, create separate entries using "Name_Situation" format.
-4. Output JSON only in the requested schema.
+4. A character's name or nickname is often a metaphor or epithet (e.g. a person called "the Crocodile" or "Fox" for being ruthless or cunning), not a literal species. Only describe non-human physical features (scales, fur, animal ears, a literal animal body, etc.) in `appearance`/`traits` when the text explicitly states the character IS that creature or has that literal trait — never infer it from the name/nickname alone. When in doubt, describe the character as human.
+5. Output JSON only in the requested schema.
 
 Episode Text:
 ---
@@ -40,7 +41,7 @@ Episode Text:
 
 ACTIVE_CHARACTER_LABELING_PROMPT = PromptTemplate(
     id="character_labeling",
-    version="v1",
+    version="v2",
     model=MODEL_NAME,
     _render=_render,
 )

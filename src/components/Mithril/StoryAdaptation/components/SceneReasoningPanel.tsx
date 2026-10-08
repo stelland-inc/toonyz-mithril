@@ -2,6 +2,7 @@
 
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { AdaptedScene, ImportanceRanking } from "../../services/firestore/types";
+import { Input } from "@/components/shadcnUI/Input";
 
 interface SceneReasoningPanelProps {
   scene: AdaptedScene;
@@ -22,7 +23,7 @@ export function SceneReasoningPanel({ scene, onUpdateImportance }: SceneReasonin
   if (!reasoning) return null;
 
   const inputCls =
-    "w-full rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-800 outline-none transition focus:border-[#619CD1] focus:ring-1 focus:ring-[#619CD1]/30 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200";
+    "h-auto w-full rounded border-gray-300 bg-white px-2 py-1 !text-xs text-gray-800 focus-visible:border-[#619CD1] focus-visible:ring-1 focus-visible:ring-[#619CD1]/30 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200";
   const labelCls = "block text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-500 mb-0.5";
 
   return (
@@ -58,7 +59,7 @@ export function SceneReasoningPanel({ scene, onUpdateImportance }: SceneReasonin
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 border-t border-dashed border-violet-200 dark:border-violet-900 pt-2">
         <div>
           <label className={labelCls}>{t("story_adaptation_reasoning_primary_focus")}</label>
-          <input
+          <Input
             type="text"
             className={inputCls}
             value={importance?.primaryFocus ?? ""}
@@ -70,7 +71,7 @@ export function SceneReasoningPanel({ scene, onUpdateImportance }: SceneReasonin
         </div>
         <div>
           <label className={labelCls}>{t("story_adaptation_reasoning_ignore")}</label>
-          <input
+          <Input
             type="text"
             className={inputCls}
             value={(importance?.ignore ?? []).join(", ")}

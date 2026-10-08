@@ -1,0 +1,220 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, Clock, Film } from "lucide-react";
+import { useLanguage } from "@/contexts/LanguageContext";
+import type { AdaptedClip, AdaptedScene, ClipDocument } from "../../services/firestore/types";
+import { loadStoryboardPart } from "../../services/firestore/storyboard";
+import { ClipBody, Field } from "../StoryboardViewerPopup";
+import { ReadingText } from "./ReadingText";
+import { HookTypeBadge } from "./HookTypeBadge";
+import { formatSeconds, sceneSeconds } from "../utils/storyboardPopup";
+import { humanizeIdTokens } from "../../shared/displayName";
+
+/**
+ * The default way to read an adaptation: plain scene cards you can skim, one clip per line
+ * (what happens + what is said). Production detail — emotions, background notes and, once the
+ * storyboard exists, each clip's image / video prompts — sits behind a per-clip "Details" toggle,
+ * for the people who want it.
+ *
+ * Script (what happens) and storyboard (how it is made) are the same scenes and clips at two
+ * levels of detail, so they live in one list instead of two screens.
+ */
+
+type DetailTab = "script" | "image" | "video" | "background";
+
+interface Props {
+  scenes: AdaptedScene[];
+  projectId: string | null;
+  partIndex: number;
+  /** Whether a storyboard has been generated for this part (enables the production tabs). */
+  hasStoryboard: boolean;
+}
+
+function ClipDetail({ clip, storyboardClip, hasStoryboard }: { clip: AdaptedClip; storyboardClip?: ClipDocument; hasStoryboard: boolean }) {
+  const { t, language } = useLanguage();
+  const tr = (key: string) => (t as unknown as (k: string) => string)(key);
+  const lang = language === "ko" ? "ko" : "en";
+  const [tab, setTab] = useState<DetailTab>("script");
+  const tabs: { id: DetailTab; label: string }[] = [
+    { id: "script", label: tr("ov_tab_script") },
+    ...(hasStoryboard && storyboardClip
+      ? ([
+          { id: "image", label: tr("sbv_tab_image") },
+          { id: "video", label: tr("sbv_tab_video") },
+          { id: "background", label: tr("sbv_tab_background") },
+        ] as { id: DetailTab; label: string }[])
+      : []),
+  ];
+
+  return (
+    <div className="mt-2 rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-gray-800 dark:bg-gray-900/60">
+      {tabs.length > 1 && (
+        <div role="tablist" className="mb-3 inline-flex flex-wrap gap-1 rounded-md border border-gray-200 p-0.5 dark:border-gray-700">
+          {tabs.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              onClick={() => setTab(item.id)}
+              className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                tab === item.id
+                  ? "bg-[#619CD1] text-white"
+                  : "text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {tab === "script" || !storyboardClip ? (
+        <div className="space-y-3 text-gray-900 dark:text-gray-100">
+          <Field label={tr("story_adaptation_clip_emotional_beat")} value={clip.emotionalBeat} />
+          <Field label={tr("story_adaptation_popup_narration")} value={clip.internalThought} />
+          <Field label={tr("story_adaptation_clip_background_context")} value={clip.backgroundContext} />
+          <Field label={tr("story_adaptation_clip_atmosphere")} value={clip.atmosphere} />
+          <Field label={tr("story_adaptation_clip_prop_notes")} value={clip.propNotes} />
+        </div>
+      ) : (
+        <ClipBody tab={tab as Exclude<DetailTab, "script">} clip={storyboardClip} lang={lang} tr={tr} />
+      )}
+    </div>
+  );
+}
+
+export function AdaptationOverview({ scenes, projectId, partIndex, hasStoryboard }: Props) {
+  const { t } = useLanguage();
+  const tr = (key: string) => (t as unknown as (k: string) => string)(key);
+  const [openScene, setOpenScene] = useState<number | null>(0);
+  const [openClips, setOpenClips] = useState<Set<string>>(new Set());
+  const [storyboardByClipUid, setStoryboardByClipUid] = useState<Map<string, ClipDocument>>(new Map());
+
+  useEffect(() => {
+    if (!hasStoryboard || !projectId) {
+      setStoryboardByClipUid(new Map());
+      return;
+    }
+    let cancelled = false;
+    loadStoryboardPart(projectId, partIndex)
+      .then((data) => {
+        if (cancelled) return;
+        const map = new Map<string, ClipDocument>();
+        for (const sceneClips of data.clips) for (const clip of sceneClips) if (clip.clipUid) map.set(clip.clipUid, clip);
+        setStoryboardByClipUid(map);
+      })
+      .catch(() => { if (!cancelled) setStoryboardByClipUid(new Map()); });
+    return () => { cancelled = true; };
+  }, [hasStoryboard, projectId, partIndex]);
+
+  const totals = useMemo(
+    () => ({
+      scenes: scenes.length,
+      clips: scenes.reduce((n, s) => n + (s.clips?.length ?? 0), 0),
+      seconds: scenes.reduce((n, s) => n + sceneSeconds(s), 0),
+    }),
+    [scenes]
+  );
+
+  const toggleClip = (key: string) =>
+    setOpenClips((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+        <span className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 dark:bg-gray-800">
+          <Film className="h-3 w-3" /> {totals.scenes} {tr("story_adaptation_scenes_suffix")} · {totals.clips} {tr("story_adaptation_clips_suffix")}
+        </span>
+        <span className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 dark:bg-gray-800">
+          <Clock className="h-3 w-3" /> {formatSeconds(totals.seconds)}
+        </span>
+        <span className="ml-1">{tr("ov_hint")}</span>
+      </div>
+
+      {scenes.map((scene, sceneIndex) => {
+        const isOpen = openScene === sceneIndex;
+        const clips = scene.clips ?? [];
+        return (
+          <div key={scene.sceneUid ?? sceneIndex} className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800">
+            <button
+              type="button"
+              onClick={() => setOpenScene(isOpen ? null : sceneIndex)}
+              aria-expanded={isOpen}
+              className="flex w-full items-start gap-3 bg-white px-4 py-3 text-left transition-colors hover:bg-gray-50 dark:bg-gray-900 dark:hover:bg-gray-800/70"
+            >
+              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#619CD1]/15 text-xs font-semibold text-[#619CD1]">
+                {sceneIndex + 1}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                    {scene.sceneTitle ? <ReadingText text={scene.sceneTitle} /> : `${tr("story_adaptation_scene")} ${sceneIndex + 1}`}
+                  </span>
+                  <HookTypeBadge hookType={scene.hookType} />
+                  <span className="text-[11px] text-gray-500">
+                    {clips.length} {tr("story_adaptation_clips_suffix")} · {formatSeconds(sceneSeconds(scene))}
+                  </span>
+                </span>
+                {scene.narrativeBeat && (
+                  <span className="mt-1 line-clamp-2 block text-sm leading-relaxed text-gray-600 dark:text-gray-400">
+                    <ReadingText text={scene.narrativeBeat} />
+                  </span>
+                )}
+              </span>
+              <ChevronDown className={`mt-1 h-4 w-4 shrink-0 text-gray-400 transition-transform ${isOpen ? "rotate-180" : ""}`} />
+            </button>
+
+            {isOpen && (
+              <ol className="divide-y divide-gray-100 border-t border-gray-100 bg-white dark:divide-gray-800 dark:border-gray-800 dark:bg-gray-950/40">
+                {clips.map((clip, clipIndex) => {
+                  const key = `${sceneIndex}-${clipIndex}`;
+                  const detailOpen = openClips.has(key);
+                  const storyboardClip = clip.clipUid ? storyboardByClipUid.get(clip.clipUid) : undefined;
+                  const characters = (clip.charactersFeatured ?? []).map((c) => humanizeIdTokens(c)).filter(Boolean);
+                  return (
+                    <li key={clip.clipUid ?? key} className="px-4 py-3">
+                      <div className="flex items-start gap-3">
+                        <span className="mt-0.5 w-10 shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-center text-[11px] font-medium text-gray-500 dark:bg-gray-800">
+                          {formatSeconds(Number(clip.estimatedDurationSeconds) || 0)}
+                        </span>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <p className="text-sm leading-relaxed text-gray-800 dark:text-gray-200">
+                            <ReadingText text={clip.action ?? ""} />
+                          </p>
+                          {clip.dialogue && (
+                            <p className="border-l-2 border-[#619CD1]/50 pl-2 text-sm italic text-gray-600 dark:text-gray-400">
+                              “<ReadingText text={clip.dialogue} />”
+                            </p>
+                          )}
+                          {characters.length > 0 && (
+                            <p className="text-[11px] text-gray-500">{characters.join(", ")}</p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => toggleClip(key)}
+                          aria-expanded={detailOpen}
+                          className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-[#619CD1] hover:bg-[#619CD1]/10"
+                        >
+                          {detailOpen ? tr("ov_detail_hide") : tr("ov_detail_show")}
+                        </button>
+                      </div>
+                      {detailOpen && <ClipDetail clip={clip} storyboardClip={storyboardClip} hasStoryboard={hasStoryboard} />}
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

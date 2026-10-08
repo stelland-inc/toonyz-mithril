@@ -11,11 +11,12 @@ import {
   updateCharacterMasterSheetImage,
 } from "../../services/firestore/characterSheet";
 import { getIdConverter } from "../../services/firestore/idConverter";
+import { getChapter } from "../../services/firestore/chapter";
 import type { IdConverterEntity } from "../../services/firestore/types";
 import { saveImageGenMeta } from "../../services/firestore/imageGen";
 import { uploadCharacterMasterSheetImage } from "../../services/s3";
-import type { GuidedSettings, ImageGenAspectRatio } from "../../services/firestore/types";
-import { resolveStylePrompt } from "../styleConfig";
+import type { GuidedSettings } from "../../services/firestore/types";
+import { normalizeStylePrompt, resolveStylePrompt } from "../styleConfig";
 import { DEFAULT_GUIDED_ASPECT } from "../guidedConfig";
 import { isMockPipelineEnabled, mockDelay, MOCK_IMAGE_URL } from "../mockPipeline";
 
@@ -33,12 +34,14 @@ import { isMockPipelineEnabled, mockDelay, MOCK_IMAGE_URL } from "../mockPipelin
  * satisfies the "output character sheets" requirement. Props/backgrounds are
  * left for a later PR once a guided enumeration source exists.
  *
- * Character generation uses the SYNCHRONOUS Gemini route
- * (/api/generate_character_sheet/generate-image) — no job queue, no orchestrator
- * subscription — so the standard initialSnapshot/pendingUpdates pattern has no
- * job stream to gate here. We still keep run-scoped refs (runningRef,
- * processedItemIdsRef) and reset-on-projectId, and drive generation through a
- * small concurrency pool to avoid Gemini rate limits.
+ * Character generation uses the same two SYNCHRONOUS Gemini routes as the
+ * expert CharacterSheetGenerator — generate-profile (1K face reference) then
+ * generate-master-sheet (2K turnaround + expressions, anchored to that
+ * profile) — no job queue, no orchestrator subscription, so the standard
+ * initialSnapshot/pendingUpdates pattern has no job stream to gate here. We
+ * still keep run-scoped refs (runningRef, processedItemIdsRef) and
+ * reset-on-projectId, and drive generation through a small concurrency pool
+ * to avoid Gemini rate limits.
  *
  * Style is injected frontend-only: the resolved stylePrompt is merged into each
  * character prompt AND persisted via saveImageGenMeta so Stage 7 inherits it.
@@ -68,7 +71,7 @@ export interface UseGuidedDesign {
   /** True while the mount-time resume read is in flight (avoids flashing the
    *  "generate" prompt before already-saved sheets load). */
   hydrating: boolean;
-  selectStyleAndRun: (styleId: string) => Promise<void>;
+  selectStyleAndRun: (styleId: string, options?: { skipAutoGenerate?: boolean }) => Promise<void>;
   regenerateItem: (item: GuidedDesignItem) => Promise<void>;
   reset: () => void;
 }
@@ -102,27 +105,33 @@ function findGlossaryEntity(
   );
 }
 
-/** Build a self-contained character-sheet prompt with the resolved style merged.
- *  Mirrors the expert master-sheet prompt shape (CharacterSheetGenerator
- *  index.tsx:674-692) but works from a name only, since guided state has no
- *  analyzed appearance/clothing details. */
-function buildCharacterPrompt(
+/** Fields the expert CharacterSheetGenerator's analyze step extracts from the
+ *  source text (same shape as /api/generate_character_sheet/analyze's output
+ *  and CharacterDocument) — optional here since guided mode falls back to a
+ *  bare name whenever analysis hasn't run or didn't find this character. */
+interface AnalyzedCharacterDetails {
+  age?: string;
+  gender?: string;
+  traits?: string;
+  appearance?: string;
+  clothing?: string;
+  personality?: string;
+}
+
+/** Plain-language character description, fed as both the profile-generation
+ *  prompt and the `characterDetails` the master-sheet template renders. When
+ *  `analyzed` data is available (from running the same analyze step the
+ *  expert CharacterSheetGenerator uses — see selectStyleAndRun), this closes
+ *  the quality gap that previously left guided-mode sheets looking different
+ *  from expert mode; otherwise it falls back to name/genre/style only. */
+function buildCharacterDetails(
   name: string,
   genre: string,
   stylePrompt: string,
+  analyzed?: AnalyzedCharacterDetails,
 ): string {
-  return `Character reference sheet for an animation production.
-
-COMPOSITION: Character reference sheet with four distinct full-body views side-by-side:
-1. Front View (standing straight)
-2. Back View (standing straight)
-3. Side View (profile)
-4. Close Up Face
-
-CHARACTER DETAILS:
-Name: ${name}
-
-Genre: ${genre || "general"}
+  return `Name: ${name}
+${analyzed?.age ? `Age: ${analyzed.age}\n` : ""}${analyzed?.gender ? `Gender: ${analyzed.gender}\n` : ""}${analyzed?.traits ? `Features: ${analyzed.traits}\n` : ""}${analyzed?.appearance ? `Appearance: ${analyzed.appearance}\n` : ""}${analyzed?.clothing ? `Clothing: ${analyzed.clothing}\n` : ""}${analyzed?.personality ? `Personality: ${analyzed.personality}\n` : ""}Genre: ${genre || "general"}
 Style: ${stylePrompt}`;
 }
 
@@ -267,6 +276,7 @@ export function useGuidedDesign(): UseGuidedDesign {
       name: string,
       genre: string,
       stylePrompt: string,
+      analyzed?: AnalyzedCharacterDetails,
     ) => {
       patchItem(characterId, { status: "generating", error: undefined });
       try {
@@ -285,30 +295,53 @@ export function useGuidedDesign(): UseGuidedDesign {
           return;
         }
 
-        // Chosen output aspect (#257). '16:9'|'9:16' is a valid subset of
-        // ImageGenAspectRatio; absent ⇒ default.
-        const aspectRatio: ImageGenAspectRatio =
-          currentProject?.guidedSettings?.aspectRatio ?? DEFAULT_GUIDED_ASPECT;
-        const prompt = buildCharacterPrompt(name, genre, stylePrompt);
-        const response = await fetch(
-          "/api/generate_character_sheet/generate-image",
+        // Every character goes through the same two-stage pipeline as the
+        // expert CharacterSheetGenerator: a fast 1K profile locks the face,
+        // then the master-sheet prompt (turnaround + expressions) anchors to
+        // that profile. `analyzed` carries the same appearance/clothing/
+        // personality fields expert mode's analyze step extracts, when available.
+        const characterDetails = buildCharacterDetails(name, genre, stylePrompt, analyzed);
+
+        const profileResponse = await fetch(
+          "/api/generate_character_sheet/generate-profile",
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              prompt,
-              aspectRatio,
+              prompt: `Character portrait headshot, front-facing, neutral expression.\n\n${characterDetails}`,
               customApiKey: customApiKey || undefined,
             }),
           },
         );
-        const data = await response.json();
-        if (!response.ok) {
-          throw new Error(data?.error || "Character image generation failed.");
+        const profileData = await profileResponse.json();
+        if (!profileResponse.ok) {
+          throw new Error(profileData?.error || "Character profile generation failed.");
         }
-        const imageBase64: string | undefined = data?.imageBase64;
+        const profileImageBase64: string | undefined = profileData?.imageBase64;
+        if (!profileImageBase64) {
+          throw new Error("No profile image was generated.");
+        }
+
+        const sheetResponse = await fetch(
+          "/api/generate_character_sheet/generate-master-sheet",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              characterName: name,
+              prompt: characterDetails,
+              profileImageBase64,
+              customApiKey: customApiKey || undefined,
+            }),
+          },
+        );
+        const sheetData = await sheetResponse.json();
+        if (!sheetResponse.ok) {
+          throw new Error(sheetData?.error || "Character sheet generation failed.");
+        }
+        const imageBase64: string | undefined = sheetData?.imageBase64;
         if (!imageBase64) {
-          throw new Error("No image was generated.");
+          throw new Error("No character sheet was generated.");
         }
 
         const imageUrl = await uploadCharacterMasterSheetImage(
@@ -320,7 +353,7 @@ export function useGuidedDesign(): UseGuidedDesign {
           projectId,
           characterId,
           imageUrl,
-          prompt,
+          characterDetails,
         );
 
         patchItem(characterId, {
@@ -339,7 +372,7 @@ export function useGuidedDesign(): UseGuidedDesign {
 
   // ── Entry point ───────────────────────────────────────────────────────────
   const selectStyleAndRun = useCallback(
-    async (nextStyleId: string) => {
+    async (nextStyleId: string, options?: { skipAutoGenerate?: boolean }) => {
       const projectId = currentProjectId;
       if (!projectId || !currentProject) {
         setError("No project selected.");
@@ -359,7 +392,7 @@ export function useGuidedDesign(): UseGuidedDesign {
         return;
       }
 
-      const stylePrompt = resolveStylePrompt(nextStyleId);
+      const stylePrompt = normalizeStylePrompt(resolveStylePrompt(nextStyleId));
       stylePromptRef.current = stylePrompt;
       const genre = currentProject.guidedSettings?.genre?.trim() || "";
 
@@ -370,8 +403,40 @@ export function useGuidedDesign(): UseGuidedDesign {
       // Declared out here so the generation pool below can resolve ids without
       // relying on a synchronous setItems updater read.
       let seeded: GuidedDesignItem[] = [];
+      // Same analyze-by-name map built below, kept in scope for the generation
+      // pool worker further down (outside this try block).
+      let analyzedByName = new Map<string, AnalyzedCharacterDetails>();
 
       try {
+        // Close the "guided sheets look different from expert mode" gap: run
+        // the same /analyze step the expert CharacterSheetGenerator runs on
+        // the Stage 1 chapter text, so characters get real appearance/
+        // clothing/personality instead of a bare name. Non-fatal — if there's
+        // no chapter text yet or the call fails, fall back to name-only like
+        // before (same pattern as the canonicalIds glossary lookup below).
+        try {
+          const chapter = await getChapter(projectId);
+          if (chapter?.content) {
+            const analyzeRes = await fetch("/api/generate_character_sheet/analyze", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ text: chapter.content }),
+            });
+            if (analyzeRes.ok) {
+              const analyzeData = await analyzeRes.json();
+              const analyzedCharacters: Array<AnalyzedCharacterDetails & { name?: string }> =
+                analyzeData?.characters ?? [];
+              analyzedByName = new Map(
+                analyzedCharacters
+                  .filter((c) => c.name)
+                  .map((c) => [normalizeForMatch(c.name as string), c]),
+              );
+            }
+          }
+        } catch {
+          // Non-fatal — characters fall back to name-only details.
+        }
+
         // Persist style selection on the project doc (mirror TypeGenreStep) so
         // it survives reload and the in-memory project reflects it immediately.
         const existing = currentProject.guidedSettings;
@@ -401,15 +466,19 @@ export function useGuidedDesign(): UseGuidedDesign {
         seeded = [];
         for (const name of names) {
           const match = byName.get(name.toLowerCase());
+          const analyzed = analyzedByName.get(normalizeForMatch(name));
           let id: string;
           if (match) {
             id = match.id;
           } else {
             id = await saveCharacter(projectId, {
               name,
-              appearance: "",
-              clothing: "",
-              personality: "",
+              age: analyzed?.age || "",
+              gender: analyzed?.gender || "",
+              traits: analyzed?.traits || "",
+              appearance: analyzed?.appearance || "",
+              clothing: analyzed?.clothing || "",
+              personality: analyzed?.personality || "",
               backgroundStory: "",
             });
           }
@@ -453,6 +522,17 @@ export function useGuidedDesign(): UseGuidedDesign {
         return;
       }
 
+      // "캐릭터 설정하기" (character-setup mode, #2 backlog): land on the character
+      // sheet with empty image boxes instead of auto-generating every portrait —
+      // the director regenerates/uploads per character from there. Skip the
+      // generation pool and go straight to "done" so the guided flow doesn't get
+      // stuck waiting on a run that never starts (the completion watcher below
+      // only fires once runningRef is true).
+      if (options?.skipAutoGenerate) {
+        setPhase("done");
+        return;
+      }
+
       // Run generation via a small concurrency pool.
       runningRef.current = true;
       setPhase("running");
@@ -468,7 +548,8 @@ export function useGuidedDesign(): UseGuidedDesign {
           if (name === undefined) break;
           const id = idByName.get(name);
           if (!id) continue;
-          await generateCharacter(projectId, id, name, genre, stylePrompt);
+          const analyzed = analyzedByName.get(normalizeForMatch(name));
+          await generateCharacter(projectId, id, name, genre, stylePrompt, analyzed);
         }
       };
 
@@ -499,9 +580,30 @@ export function useGuidedDesign(): UseGuidedDesign {
         stylePromptRef.current ||
         resolveStylePrompt(currentProject?.guidedSettings?.styleId ?? "anime-2d");
 
+      // Read back whatever appearance/clothing/personality the initial seeding
+      // analyze step saved on this character doc (see selectStyleAndRun) —
+      // avoids re-running analyze on every single regenerate.
+      let analyzed: AnalyzedCharacterDetails | undefined;
+      try {
+        const chars = await getCharacters(projectId);
+        const char = chars.find((c) => c.id === item.id);
+        if (char && (char.appearance || char.clothing || char.personality)) {
+          analyzed = {
+            age: char.age,
+            gender: char.gender,
+            traits: char.traits,
+            appearance: char.appearance,
+            clothing: char.clothing,
+            personality: char.personality,
+          };
+        }
+      } catch {
+        // Non-fatal — falls back to name-only details.
+      }
+
       runningRef.current = true;
       setPhase("running");
-      await generateCharacter(projectId, item.id, item.name, genre, stylePrompt);
+      await generateCharacter(projectId, item.id, item.name, genre, stylePrompt, analyzed);
     },
     [currentProjectId, currentProject, generateCharacter],
   );

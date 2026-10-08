@@ -2,8 +2,9 @@
 
 // Ported from annnimate-starter-pack/pricing (pricing.jsx) — a monthly/yearly
 // toggle that rolls every price digit-by-digit and pops a savings chip,
-// adapted here for Mithril's Creator subscription tier (Free / Pro / Plus)
-// instead of the reference's Club / Pro / Elite gym-membership copy.
+// adapted here for Mithril's Creator subscription tier (Starter / Creator / Studio,
+// priced in KRW with a monthly credit grant) instead of the reference's
+// Club / Pro / Elite gym-membership copy.
 // Dropped from the source: the built-in logo + "Membership" heading — this
 // section already has its own #pricing heading, so rendering another one
 // here would be redundant.
@@ -23,42 +24,67 @@ if (typeof window !== 'undefined') {
 interface Plan {
   name: string;
   nameClass: string;
+  /** KRW per month when billed monthly. */
   monthly: number;
+  /** KRW per month (rounded) when billed yearly — shown while the yearly toggle is on. */
   yearly: number;
+  /** KRW charged once a year. */
+  yearlyTotal: number;
+  /** Yearly discount vs. paying monthly, in percent. */
+  discountPct: number;
+  /** Credits granted every month (also on yearly billing); they do not roll over. */
+  credits: number;
+  /** Roughly how many 720p 60-second episodes the monthly credits cover. */
+  episodes: string;
   popular: boolean;
   features: string[];
   ctaLabel: string;
 }
 
+// Source of truth for the subscription plans (prices in KRW, credits per month).
 const CREATOR_PLANS: Plan[] = [
   {
-    name: 'Free',
+    name: 'Starter',
     nameClass: 'prc_name_silver',
-    monthly: 0,
-    yearly: 0,
+    monthly: 29000,
+    yearly: 28100,
+    yearlyTotal: 337600,
+    discountPct: 3,
+    credits: 670,
+    episodes: '1.0',
     popular: false,
-    features: ['워터마크 포함 생성', '월 3개 프로젝트', '커뮤니티 지원'],
-    ctaLabel: '무료로 시작',
+    features: ['작품당 첫 시트 생성 무료 (월 프로젝트 1개)', '480p 초안 모드로 부담 없이 시작'],
+    ctaLabel: 'Starter 시작하기',
   },
   {
-    name: 'Pro',
+    name: 'Creator',
     nameClass: 'prc_name_champagne',
-    monthly: 39,
-    yearly: 390,
+    monthly: 99000,
+    yearly: 94100,
+    yearlyTotal: 1128600,
+    discountPct: 5,
+    credits: 2300,
+    episodes: '3.5',
     popular: true,
-    features: ['워터마크 제거', '월 30개 프로젝트', '우선 처리 큐', '이메일 지원'],
-    ctaLabel: 'Pro 시작하기',
+    features: ['1080p 영상 생성', '프리미엄 모델(Veo Quality) 이용'],
+    ctaLabel: 'Creator 시작하기',
   },
   {
-    name: 'Plus',
+    name: 'Studio',
     nameClass: 'prc_name_ice',
-    monthly: 59,
-    yearly: 590,
+    monthly: 298000,
+    yearly: 277100,
+    yearlyTotal: 3325700,
+    discountPct: 7,
+    credits: 7000,
+    episodes: '10.5',
     popular: false,
-    features: ['무제한 프로젝트', '최우선 처리 큐', '전담 지원', '상업적 라이선스'],
-    ctaLabel: 'Plus 시작하기',
+    features: ['1080p 영상 생성', '프리미엄 모델(Veo Quality) 이용', '가장 큰 월 크레딧'],
+    ctaLabel: 'Studio 시작하기',
   },
 ];
+
+const formatKrw = (value: number) => value.toLocaleString('ko-KR');
 
 type Period = 'monthly' | 'yearly';
 
@@ -75,9 +101,9 @@ export default function CreatorPricingCards({
   digitStagger = 0.04,
   toggleDuration = 0.4,
   shimmerDuration = 2.4,
-  savingsLabel = '2개월 무료',
+  savingsLabel = '연간 결제 시 최대 7% 할인',
   defaultPeriod = 'monthly',
-  currency = '$',
+  currency = '₩',
 }: {
   plans?: Plan[];
   rollDuration?: number;
@@ -133,14 +159,26 @@ export default function CreatorPricingCards({
         return col;
       }
 
+      // Thousands separators are static nodes between the digit columns. The digit count of a
+      // plan is the same for monthly and yearly pricing, so the roll below never has to move them.
       function setPriceValue(priceEl: HTMLElement, value: number) {
         priceEl.innerHTML = '';
-        digitsOf(value).forEach((ch) => priceEl.appendChild(buildDigitColumn(ch)));
+        const digits = digitsOf(value);
+        digits.forEach((ch, i) => {
+          priceEl.appendChild(buildDigitColumn(ch));
+          const remaining = digits.length - i - 1;
+          if (remaining > 0 && remaining % 3 === 0) {
+            const sep = document.createElement('span');
+            sep.className = 'prc_digit_sep';
+            sep.textContent = ',';
+            priceEl.appendChild(sep);
+          }
+        });
       }
 
       function addPriceRoll(tl: gsap.core.Timeline, priceEl: HTMLElement, value: number, pos: number, label: string) {
         const newDigits = digitsOf(value);
-        const cols = Array.prototype.slice.call(priceEl.children) as HTMLElement[];
+        const cols = Array.prototype.slice.call(priceEl.querySelectorAll(':scope > .prc_digit_col')) as HTMLElement[];
         const diff = newDigits.length - cols.length;
 
         if (diff > 0) {
@@ -161,7 +199,9 @@ export default function CreatorPricingCards({
           }
         }
 
-        const remaining = diff < 0 ? cols.slice(-diff) : (Array.prototype.slice.call(priceEl.children) as HTMLElement[]);
+        const remaining = diff < 0
+          ? cols.slice(-diff)
+          : (Array.prototype.slice.call(priceEl.querySelectorAll(':scope > .prc_digit_col')) as HTMLElement[]);
         const rollers = remaining.map((col) => col.querySelector('.prc_digit_roller') as HTMLElement);
 
         tl.to(rollers, {
@@ -224,7 +264,7 @@ export default function CreatorPricingCards({
 
         if (currencyEl) currencyEl.textContent = currency;
         const startOnYearly = period === 'yearly';
-        const periodSwap = buildSwap(periodEl, '/mo', '/yr', startOnYearly);
+        const periodSwap = buildSwap(periodEl, '/월', '/월', startOnYearly);
         setPriceValue(priceEl, startOnYearly ? plan.yearly : plan.monthly);
 
         return { monthly: plan.monthly, yearly: plan.yearly, priceEl, periodSwap };
@@ -235,6 +275,7 @@ export default function CreatorPricingCards({
         if (activeTl) { activeTl.kill(); activeTl = null; }
         const toYearly = newPeriod === 'yearly';
         period = newPeriod;
+        containerRef.current?.setAttribute('data-period', newPeriod);
         toggleRef.current?.setAttribute('aria-checked', String(toYearly));
 
         const originSide = toYearly ? 'left' : 'right';
@@ -314,7 +355,7 @@ export default function CreatorPricingCards({
   const setNameRef = useCallback((i: number) => (el: HTMLDivElement | null) => { nameRefs.current[i] = el; }, []);
 
   return (
-    <div ref={containerRef} className="prc_wrap" data-anm-pricing>
+    <div ref={containerRef} className="prc_wrap" data-anm-pricing data-period={defaultPeriod}>
       <div className="prc_toggle_row">
         <button type="button" className="prc_toggle" ref={toggleRef} data-anm-prc-toggle>
           <span className="prc_toggle_knob" ref={knobRef} data-anm-prc-knob aria-hidden="true" />
@@ -342,6 +383,16 @@ export default function CreatorPricingCards({
               <span className="prc_price_value" data-anm-prc-price ref={setPriceRef(i)} />
               <span className="prc_price_period" data-anm-prc-period ref={setPeriodRef(i)} />
             </div>
+            <div className="prc_credits">
+              월 {formatKrw(plan.credits)} 크레딧
+              <span className="prc_credits_sub">720p 60초 에피소드 약 {plan.episodes}편</span>
+            </div>
+            <div className="prc_billing_note">
+              <span className="prc_note_monthly">월 단위 결제</span>
+              <span className="prc_note_yearly">
+                연 {formatKrw(plan.yearlyTotal)}원 결제 · {plan.discountPct}% 할인
+              </span>
+            </div>
             <ul className="prc_features">
               {plan.features.map((feature) => (
                 <li key={feature} className="prc_feature" data-anm-prc-feature>
@@ -355,6 +406,9 @@ export default function CreatorPricingCards({
           </div>
         ))}
       </div>
+      <p className="prc_footnote">
+        월 크레딧은 이월되지 않아요. 연간 결제도 크레딧은 매달 나눠서 지급돼요.
+      </p>
     </div>
   );
 }

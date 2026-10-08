@@ -5,6 +5,7 @@ import { Upload, Check, Download, Trash2, X, ZoomIn, ZoomOut, AlertTriangle, Ref
 import { useImageSplitter } from "./useImageSplitter";
 import { analyzeBatchQuality } from "./triage";
 import type { MangaPanel } from "./types";
+import { Button } from "@/components/shadcnUI/Button";
 
 // Re-export types for external consumers
 export type { ProcessingStatus, ReadingDirection, MangaPanel, MangaPage } from "./types";
@@ -468,10 +469,10 @@ export default function ImageSplitter() {
             )}
           </label>
           
-          <button 
+          <Button
             onClick={process}
             disabled={isProcessing || processableCount === 0}
-            className="flex items-center justify-center w-full p-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-700 disabled:text-gray-500 text-white rounded transition-colors shadow-md font-medium text-xs relative overflow-hidden"
+            className="h-auto justify-center w-full p-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-700 disabled:text-gray-500 text-white rounded transition-colors shadow-md font-medium text-xs relative overflow-hidden"
           >
             {isProcessing ? (
               <>
@@ -487,30 +488,32 @@ export default function ImageSplitter() {
             {isProcessing && (
               <div className="absolute bottom-0 left-0 h-1 bg-white/30 animate-pulse w-full"></div>
             )}
-          </button>
+          </Button>
 
           {/* Reading Direction Toggle */}
           <div className="flex bg-gray-700 rounded p-1">
-            <button
+            <Button
+              variant="ghost"
               onClick={() => setReadingDirection('rtl')}
-              className={`flex-1 px-2 py-1.5 text-xs font-medium rounded transition-colors ${
+              className={`h-auto flex-1 px-2 py-1.5 text-xs font-medium rounded transition-colors ${
                 readingDirection === 'rtl'
-                  ? 'bg-[#619CD1] text-white'
-                  : 'text-gray-400 hover:text-gray-200'
+                  ? 'bg-[#619CD1] text-white hover:bg-[#619CD1]'
+                  : 'text-gray-400 hover:text-gray-200 hover:bg-transparent'
               }`}
             >
               RTL
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="ghost"
               onClick={() => setReadingDirection('ltr')}
-              className={`flex-1 px-2 py-1.5 text-xs font-medium rounded transition-colors ${
+              className={`h-auto flex-1 px-2 py-1.5 text-xs font-medium rounded transition-colors ${
                 readingDirection === 'ltr'
-                  ? 'bg-[#619CD1] text-white'
-                  : 'text-gray-400 hover:text-gray-200'
+                  ? 'bg-[#619CD1] text-white hover:bg-[#619CD1]'
+                  : 'text-gray-400 hover:text-gray-200 hover:bg-transparent'
               }`}
             >
               LTR
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -570,24 +573,25 @@ export default function ImageSplitter() {
                   )}
                 </div>
               </div>
-              <button 
+              <Button
+                variant="ghost"
                 onClick={(e) => {
                   e.stopPropagation();
                   remove(page.id);
                 }}
-                className="absolute top-1 right-1 p-1 text-gray-400 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
+                className="h-auto w-auto absolute top-1 right-1 p-1 text-gray-400 hover:text-red-400 hover:bg-transparent opacity-0 group-hover:opacity-100 transition-opacity"
               >
                 <Trash2 className="w-4 h-4" />
-              </button>
+              </Button>
             </div>
           ))}
         </div>
 
         <div className="p-4 border-t border-gray-700 bg-gray-800 space-y-2 flex-shrink-0">
-          <button
+          <Button
             onClick={() => analyzeScriptAll()}
             disabled={!hasResults || isAnalyzingScript}
-            className="w-full flex items-center justify-center bg-purple-600 hover:bg-purple-700 disabled:bg-gray-700 disabled:text-gray-500 text-white py-2 rounded font-bold shadow transition-colors text-sm"
+            className="h-auto w-full justify-center bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-700 disabled:text-gray-500 text-white py-2 rounded font-bold shadow transition-colors text-sm"
           >
             {isAnalyzingScript ? (
               <>
@@ -600,42 +604,42 @@ export default function ImageSplitter() {
                 Analyze & Transcribe
               </>
             )}
-          </button>
+          </Button>
 
-          <button
+          <Button
             onClick={() => {
               if (confirm('Delete all analyzed panel/transcription data and start again? Uploaded pages will be kept.')) {
                 resetAnalyzedData();
               }
             }}
             disabled={pages.length === 0 || isProcessing || isAnalyzingScript}
-            className="w-full flex items-center justify-center bg-amber-600 hover:bg-amber-700 disabled:bg-gray-700 disabled:text-gray-500 text-white py-2 rounded font-bold shadow transition-colors text-sm"
+            className="h-auto w-full justify-center bg-red-700 hover:bg-red-600 disabled:bg-gray-700 disabled:text-gray-500 text-white py-2 rounded font-bold shadow transition-colors text-sm"
           >
             <Trash2 className="w-4 h-4 mr-2" />
             Reset Analysis
-          </button>
+          </Button>
 
-          <button
+          <Button
             onClick={downloadZip}
             disabled={!hasResults}
-            className="w-full flex items-center justify-center bg-green-600 hover:bg-green-700 disabled:bg-gray-700 disabled:text-gray-500 text-white py-2 rounded font-bold shadow transition-colors text-sm"
+            className="h-auto w-full justify-center bg-green-600 hover:bg-green-700 disabled:bg-gray-700 disabled:text-gray-500 text-white py-2 rounded font-bold shadow transition-colors text-sm"
           >
             <Download className="w-4 h-4 mr-2" />
             Download (.zip)
-          </button>
+          </Button>
 
-          <button
+          <Button
             onClick={() => {
               if (confirm('Clear all pages and panels? This will delete all data from storage.')) {
                 clear();
               }
             }}
             disabled={pages.length === 0}
-            className="w-full flex items-center justify-center bg-red-600 hover:bg-red-700 disabled:bg-gray-700 disabled:text-gray-500 text-white py-2 rounded font-bold shadow transition-colors text-sm"
+            className="h-auto w-full justify-center bg-red-600 hover:bg-red-700 disabled:bg-gray-700 disabled:text-gray-500 text-white py-2 rounded font-bold shadow transition-colors text-sm"
           >
             <Trash2 className="w-4 h-4 mr-2" />
             Clear All
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -704,8 +708,9 @@ export default function ImageSplitter() {
                 }}
               >
                 <div className="absolute top-0 right-0 z-[60] flex items-center gap-2">
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
                     onClick={() => {
                       if (confirm(`Clear all crop panels for ${activePage.fileName} and start this page again?`)) {
                         clearActivePagePanels();
@@ -714,45 +719,48 @@ export default function ImageSplitter() {
                     disabled={activePage.panels.length === 0 || isProcessing || isAnalyzingScript}
                     title="Clear all panels on this page"
                     aria-label="Clear all panels on this page"
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-amber-500/40 bg-amber-600/20 text-amber-100 shadow-lg backdrop-blur-sm transition-colors hover:bg-amber-600/30 disabled:cursor-not-allowed disabled:border-gray-700 disabled:bg-gray-800 disabled:text-gray-500"
+                    className="h-9 w-9 rounded-full border border-amber-500/40 bg-amber-600/20 text-amber-100 shadow-lg backdrop-blur-sm transition-colors hover:bg-amber-600/30 disabled:cursor-not-allowed disabled:border-gray-700 disabled:bg-gray-800 disabled:text-gray-500"
                   >
                     <Trash2 className="h-4 w-4" />
-                  </button>
+                  </Button>
 
                   <div className="flex items-center gap-2 rounded-full border border-gray-700 bg-gray-950/85 px-2 py-2 text-xs text-gray-200 shadow-lg backdrop-blur-sm">
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
                       onClick={() => changeZoom('out')}
                       disabled={zoom <= MIN_ZOOM}
                       title="Zoom out"
                       aria-label="Zoom out"
-                      className="flex h-8 w-8 items-center justify-center rounded-full bg-gray-800 transition-colors hover:bg-gray-700 disabled:cursor-not-allowed disabled:bg-gray-900 disabled:text-gray-500"
+                      className="h-8 w-8 rounded-full bg-gray-800 hover:bg-gray-700 transition-colors disabled:cursor-not-allowed disabled:bg-gray-900 disabled:text-gray-500"
                     >
                       <ZoomOut className="h-4 w-4" />
-                    </button>
+                    </Button>
                     <div className="min-w-[3.5rem] text-center text-[11px] font-semibold text-gray-100">
                       {zoomPercentageLabel}
                     </div>
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
                       onClick={resetZoom}
                       disabled={zoom === DEFAULT_ZOOM}
                       title="Reset zoom"
                       aria-label="Reset zoom"
-                      className="rounded-full border border-gray-700 px-3 py-1 text-[11px] font-semibold text-gray-200 transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:border-gray-800 disabled:text-gray-500"
+                      className="h-auto rounded-full border border-gray-700 px-3 py-1 text-[11px] font-semibold text-gray-200 hover:bg-gray-800 transition-colors disabled:cursor-not-allowed disabled:border-gray-800 disabled:text-gray-500"
                     >
                       100%
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
+                      variant="ghost"
                       onClick={() => changeZoom('in')}
                       disabled={zoom >= MAX_ZOOM}
                       title="Zoom in"
                       aria-label="Zoom in"
-                      className="flex h-8 w-8 items-center justify-center rounded-full bg-gray-800 transition-colors hover:bg-gray-700 disabled:cursor-not-allowed disabled:bg-gray-900 disabled:text-gray-500"
+                      className="h-8 w-8 rounded-full bg-gray-800 hover:bg-gray-700 transition-colors disabled:cursor-not-allowed disabled:bg-gray-900 disabled:text-gray-500"
                     >
                       <ZoomIn className="h-4 w-4" />
-                    </button>
+                    </Button>
                   </div>
                 </div>
 
@@ -932,20 +940,21 @@ export default function ImageSplitter() {
           </div>
         ) : (
           <div className="flex-1 flex items-center justify-center p-8">
-            <button
+            <Button
               type="button"
+              variant="ghost"
               onClick={() => !pdfParseProgress && fileInputRef.current?.click()}
               disabled={!!pdfParseProgress}
-              className={`flex flex-col items-center justify-center w-full max-w-md rounded-xl border-2 border-dashed px-8 py-12 text-center transition-colors ${
+              className={`h-auto flex-col w-full max-w-md rounded-xl border-2 border-dashed px-8 py-12 text-center transition-colors ${
                 isDragging
-                  ? 'border-[#619CD1] bg-[#619CD1]/15 text-blue-100'
-                  : 'border-gray-600 text-gray-500 hover:border-[#619CD1] hover:text-gray-300'
+                  ? 'border-[#619CD1] bg-[#619CD1]/15 text-blue-100 hover:bg-[#619CD1]/15'
+                  : 'border-gray-600 text-gray-500 hover:border-[#619CD1] hover:text-gray-300 hover:bg-transparent'
               } ${pdfParseProgress ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
             >
               <Upload className={`w-16 h-16 mb-4 ${isDragging ? 'text-[#619CD1]' : 'text-gray-600'}`} />
               <p className="text-lg font-semibold text-gray-200">Drop files here or click to upload</p>
               <p className="text-sm mt-2 opacity-60">Images, .zip, or .pdf</p>
-            </button>
+            </Button>
           </div>
         )}
 

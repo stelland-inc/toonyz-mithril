@@ -24,12 +24,12 @@ def test_all_fields_agreeing_is_a_pass():
     assert verdict.scored == 2
 
 
-def test_one_disagreement_warns_and_names_both_sides():
+def test_one_disagreement_flags_and_names_both_sides():
     verdict = build_verdict([
         _cmp("shot_type", "close_up", "close_up", agreed=True),
         _cmp("camera_movement", "dolly", "pan"),
     ])
-    assert verdict.verdict == "warn"
+    assert verdict.verdict == "needs_human_review"
     assert "camera_movement" in verdict.reason
     assert "dolly" in verdict.reason and "pan" in verdict.reason
     assert len(verdict.disagreements) == 1
@@ -44,8 +44,17 @@ def test_the_evaluator_can_never_fail_a_clip():
         _cmp("camera_movement", "dolly", "static"),
         _cmp("character_count", 2, 5),
     ])
-    assert verdict.verdict == "warn"
+    assert verdict.verdict == "needs_human_review"
     assert verdict.verdict != "fail"
+
+
+def test_a_disagreement_is_a_verdict_the_review_queue_and_rollup_select():
+    """#892: the verdict must be one `judge_rollup` counts as flagged, or PD never sees it
+    and #870's false-positive rate is uncomputable. A private "warn" was exactly that."""
+    from app.core.judge_rollup import _FLAGGED
+
+    verdict = build_verdict([_cmp("camera_movement", "dolly", "pan")])
+    assert verdict.verdict in _FLAGGED
 
 
 def test_a_near_miss_is_not_a_disagreement():
@@ -107,7 +116,7 @@ def test_to_dict_matches_the_verdict_doc_shape():
     ]).to_dict(model="Qwen/Qwen2.5-VL-32B-Instruct")
 
     assert set(doc) == {"verdict", "reason", "model", "details"}
-    assert doc["verdict"] == "warn"
+    assert doc["verdict"] == "needs_human_review"
     assert doc["model"] == "Qwen/Qwen2.5-VL-32B-Instruct"
     assert doc["details"]["disagreements"][0]["field"] == "shot_type"
     assert doc["details"]["unlabelled_fields"] == ["camera_movement"]
@@ -120,3 +129,14 @@ def test_raw_answers_are_truncated_in_the_verdict_doc():
         _cmp("shot_type", "close_up", "wide", raw="x" * 5000),
     ]).to_dict(model=None)
     assert len(doc["details"]["disagreements"][0]["raw"]) == 200
+
+
+def test_a_two_stage_disagreement_names_the_whole_span():
+    """#893: the reason and details show opening -> closing, so a reviewer sees the span the
+    answer was scored against rather than just the opening framing."""
+    c = _cmp("shot_type", "extreme_close_up", "extreme_wide")
+    c.expected_closing = "medium"
+    verdict = build_verdict([c])
+    assert "extreme_close_up → medium" in verdict.reason
+    doc = verdict.to_dict(model="m")
+    assert doc["details"]["disagreements"][0]["expected_closing"] == "medium"

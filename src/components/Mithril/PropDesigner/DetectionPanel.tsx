@@ -95,7 +95,7 @@ export default function DetectionPanel({
       <div className="sticky top-4 h-fit pointer-events-auto w-10 bg-gray-800 border border-gray-700 rounded-r-lg shadow-2xl flex flex-col items-center py-3">
         <button
           onClick={() => onToggleCollapse(false)}
-          className="w-7 h-7 flex items-center justify-center rounded border border-gray-700 hover:bg-gray-800 text-gray-300"
+          className="w-7 h-7 flex items-center justify-center rounded-lg border border-white/[0.14] hover:border-white/[0.24] hover:bg-white/10 text-white/70 hover:text-white transition-colors"
           title={t("propdesigner_detected_ids_expand")}
         >
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
@@ -127,7 +127,7 @@ export default function DetectionPanel({
         </div>
         <button
           onClick={() => onToggleCollapse(true)}
-          className="shrink-0 w-7 h-7 flex items-center justify-center rounded border border-gray-700 hover:bg-gray-800 text-gray-300"
+          className="shrink-0 w-7 h-7 flex items-center justify-center rounded-lg border border-white/[0.14] hover:border-white/[0.24] hover:bg-white/10 text-white/70 hover:text-white transition-colors"
           title={t("propdesigner_detected_ids_collapse")}
         >
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
@@ -140,7 +140,7 @@ export default function DetectionPanel({
       <div className="px-4 pt-3 flex justify-end">
         <button
           onClick={() => setIsAddingId((v) => !v)}
-          className="px-3 py-1 rounded-full bg-[#8FA9D8] hover:bg-[#7E9BD0] text-[11px] font-black text-gray-900 transition-colors"
+          className="px-3 py-1 rounded-full bg-[#619CD1] hover:bg-[#4A85BA] text-[11px] font-semibold text-white transition-colors"
         >
           {t("propdesigner_new_id")}
         </button>
@@ -159,7 +159,7 @@ export default function DetectionPanel({
           <button
             onClick={() => toggleSelectAll(characters.map((d) => d.id))}
             disabled={characters.length === 0}
-            className="text-[10px] text-gray-400 hover:text-gray-200 disabled:opacity-40 transition-colors"
+            className="text-[10px] text-[#619CD1] hover:text-[#7FB3E0] disabled:opacity-40 disabled:text-gray-500 font-medium transition-colors"
           >
             {t("propdesigner_select_all")}
           </button>
@@ -193,7 +193,7 @@ export default function DetectionPanel({
           <button
             onClick={() => toggleSelectAll(objects.map((d) => d.id))}
             disabled={objects.length === 0}
-            className="text-[10px] text-gray-400 hover:text-gray-200 disabled:opacity-40 transition-colors"
+            className="text-[10px] text-[#619CD1] hover:text-[#7FB3E0] disabled:opacity-40 disabled:text-gray-500 font-medium transition-colors"
           >
             {t("propdesigner_select_all")}
           </button>
@@ -233,10 +233,10 @@ export default function DetectionPanel({
         <div className="flex items-center gap-2">
         <button
           onClick={() => setNewIdCategory((c) => (c === "character" ? "object" : "character"))}
-          className={`px-2 py-1 rounded text-[10px] font-bold border transition-colors ${
+          className={`px-2 py-1 rounded-lg text-[10px] font-semibold border transition-colors ${
             newIdCategory === "character"
-              ? "bg-blue-900/40 border-blue-600 text-blue-300"
-              : "bg-teal-900/40 border-teal-700 text-teal-300"
+              ? "bg-[#619CD1]/15 border-[#619CD1]/50 text-[#619CD1]"
+              : "bg-amber-500/15 border-amber-500/50 text-amber-400"
           }`}
           title={t("propdesigner_toggle_category")}
         >
@@ -245,7 +245,7 @@ export default function DetectionPanel({
         <button
           onClick={handleAddId}
           disabled={!newIdInput.trim()}
-          className="ml-auto px-3 py-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 text-gray-300 rounded text-xs font-bold transition-colors"
+          className="ml-auto px-3 py-1 bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-40 text-white rounded-lg text-xs font-semibold transition-colors"
         >
           {t("propdesigner_add")}
         </button>
@@ -258,7 +258,7 @@ export default function DetectionPanel({
         <button
           onClick={handleDetectCharacters}
           disabled={isAnalyzingCharacters || isAnalyzingObjects || characters.length === 0}
-          className="w-full px-3 py-2 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-700 disabled:opacity-50 text-white rounded text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+          className="w-full px-3 py-2 bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-40 text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5"
         >
           {isAnalyzingCharacters ? (
             <>
@@ -277,7 +277,7 @@ export default function DetectionPanel({
         <button
           onClick={handleDetectObjects}
           disabled={isAnalyzingCharacters || isAnalyzingObjects || objects.length === 0}
-          className="w-full px-3 py-2 bg-teal-700 hover:bg-teal-600 disabled:bg-gray-700 disabled:opacity-50 text-white rounded text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+          className="w-full px-3 py-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5"
         >
           {isAnalyzingObjects ? (
             <>
@@ -324,7 +324,7 @@ function IdRow({
       <button onClick={onToggleSelect} className="shrink-0 flex items-center" title={isSelected ? t("propdesigner_deselect") : t("propdesigner_select_for_detection")}>
         <span
           className={`w-4 h-4 rounded-sm border-2 flex items-center justify-center transition-colors ${
-            isSelected ? "bg-[#3B6FB5] border-[#3B6FB5]" : "bg-white border-gray-400"
+            isSelected ? "bg-[#619CD1] border-[#619CD1]" : "bg-white border-gray-400"
           }`}
         >
           {isSelected && (

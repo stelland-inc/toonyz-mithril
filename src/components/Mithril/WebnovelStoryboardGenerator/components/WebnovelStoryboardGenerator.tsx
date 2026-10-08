@@ -43,6 +43,8 @@ import { useDirectingStyle } from "../../hooks/useDirectingStyle";
 import type { Scene, Continuity } from "../../StoryboardGenerator/types";
 import type { AdaptedScene } from "../../services/firestore/types";
 import { joinActionScript } from "../../services/firestore/types";
+import { Button } from "@/components/shadcnUI/Button";
+import { Textarea } from "@/components/shadcnUI/Textarea";
 
 /** Convert natural-language duration (e.g. "5 min", "약 3분", "90 sec") to "MM:SS". Returns undefined if unparseable. */
 export function parseDurationToMMSS(duration: string): string | undefined {
@@ -836,20 +838,21 @@ export default function WebnovelStoryboardGenerator() {
           </label>
           <div className="flex flex-wrap gap-2">
             {splitParts.map((_, index) => (
-              <button
+              <Button
                 key={index}
+                variant="ghost"
                 onClick={() => {
                   setSelectedSourcePartIndex(index);
                   setActiveStoryboardPartIndex(index);
                 }}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                className={`h-auto px-4 py-2 rounded-lg text-sm font-medium ${
                   selectedSourcePartIndex === index
-                    ? "bg-[#619CD1] text-white"
+                    ? "bg-[#619CD1] text-white hover:bg-[#619CD1]"
                     : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
                 }`}
               >
                 {t("storysplitter_part")} {index + 1}
-              </button>
+              </Button>
             ))}
           </div>
 
@@ -879,20 +882,21 @@ export default function WebnovelStoryboardGenerator() {
           </label>
           <div className="flex flex-wrap gap-2">
             {getGeneratedPartIndices().map((partIdx) => (
-              <button
+              <Button
                 key={partIdx}
+                variant="ghost"
                 onClick={() => {
                   setSelectedSourcePartIndex(partIdx);
                   setActiveStoryboardPartIndex(partIdx);
                 }}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                className={`h-auto px-4 py-2 rounded-lg text-sm font-medium ${
                   selectedSourcePartIndex === partIdx
-                    ? "bg-[#619CD1] text-white"
+                    ? "bg-[#619CD1] text-white hover:bg-[#619CD1]"
                     : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
                 }`}
               >
                 {t("storysplitter_part")} {partIdx + 1}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -919,14 +923,15 @@ export default function WebnovelStoryboardGenerator() {
 
         {/* Advanced Settings */}
         <div className="border-t border-dashed border-gray-200 dark:border-gray-700 pt-3">
-          <button
+          <Button
             type="button"
+            variant="ghost"
             onClick={() => setAdvancedSettingsOpen((v) => !v)}
-            className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300"
+            className="h-auto p-0 gap-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-transparent"
           >
             {advancedSettingsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
             {t("storyboard_advanced_settings")}
-          </button>
+          </Button>
 
           {advancedSettingsOpen && (
             <div className="mt-3 space-y-4">
@@ -936,12 +941,12 @@ export default function WebnovelStoryboardGenerator() {
                   <BookOpen className="w-4 h-4 text-[#619CD1]" />
                   {t("storyboard_story_guide")}
                 </label>
-                <textarea
+                <Textarea
                   rows={3}
                   value={customInstruction}
                   onChange={(e) => setCustomInstruction(e.target.value)}
                   placeholder={t("storyboard_story_guide_placeholder")}
-                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
+                  className="block w-full p-2.5 !text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border-gray-300 dark:border-gray-600 focus-visible:ring-[#619CD1] resize-none"
                 />
               </div>
 
@@ -1039,20 +1044,21 @@ export default function WebnovelStoryboardGenerator() {
             {t("storyboard_adaptation_required")}
           </p>
           <div className="flex flex-wrap gap-2">
-            <button
+            <Button
               onClick={() => setCurrentStage(35)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#619CD1] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#4A84BA]"
+              className="h-auto gap-1.5 rounded-md bg-[#619CD1] px-3 py-1.5 text-xs font-medium hover:bg-[#4A84BA]"
             >
               <Sparkles className="h-3.5 w-3.5" />
               {t("storyboard_go_to_adaptation")}
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="outline"
               onClick={() => adaptationFileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-50 dark:border-red-700 dark:bg-red-950 dark:text-red-300 dark:hover:bg-red-900/60"
+              className="h-auto gap-1.5 rounded-md border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-700 dark:bg-red-950 dark:text-red-300 dark:hover:bg-red-900/60"
             >
               <Upload className="h-3.5 w-3.5" />
               {t("storyboard_json_import")}
-            </button>
+            </Button>
           </div>
           <input
             ref={adaptationFileInputRef}
@@ -1067,15 +1073,15 @@ export default function WebnovelStoryboardGenerator() {
 
       {/* Action Buttons */}
       <div className="flex flex-wrap items-center gap-3">
-        <button
+        <Button
           onClick={handleGenerate}
           disabled={isGenerating || splitParts.length === 0 || !selectedStoryAdaptation?.adaptedScenes?.length}
-          className="flex items-center gap-2 px-6 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="h-auto gap-2 px-6 py-3 bg-[#619CD1] hover:bg-[#4A84BA] rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Sparkles className="w-5 h-5" />
           {isGenerating ? t("storyboard_generating") : t("storyboard_generate")}
-        </button>
-        <button
+        </Button>
+        <Button
           onClick={async () => {
             try {
               await cancelStoryboardGeneration();
@@ -1092,11 +1098,11 @@ export default function WebnovelStoryboardGenerator() {
             }
           }}
           disabled={!isGenerating}
-          className="flex items-center gap-2 px-4 py-3 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="h-auto gap-2 px-4 py-3 bg-red-600 hover:bg-red-700 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Ban className="w-5 h-5" />
           {t("storyboard_cancel_generation")}
-        </button>
+        </Button>
 
         <input
           type="file"
@@ -1105,14 +1111,14 @@ export default function WebnovelStoryboardGenerator() {
           onChange={handleCSVImport}
           className="hidden"
         />
-        <button
+        <Button
           onClick={() => csvFileInputRef.current?.click()}
           disabled={isGenerating}
-          className="hidden items-center gap-2 px-4 py-3 bg-orange-600 hover:bg-orange-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="hidden h-auto gap-2 px-4 py-3 bg-orange-600 hover:bg-orange-700 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <FileSpreadsheet className="w-5 h-5" />
           {t("storyboard_csv_import")}
-        </button>
+        </Button>
       </div>
 
       {/* Error Display */}
@@ -1145,10 +1151,10 @@ export default function WebnovelStoryboardGenerator() {
             <div className="flex gap-2">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <button className="flex items-center gap-2 px-3 py-2 text-sm bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-lg transition-colors">
+                  <Button variant="secondary" className="h-auto gap-2 px-3 py-2 text-sm bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-lg">
                     <Download className="w-4 h-4" />
                     {t("storyboard_export")}
-                  </button>
+                  </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start">
                   <DropdownMenuItem onClick={handleDownloadCSV}>
@@ -1161,22 +1167,22 @@ export default function WebnovelStoryboardGenerator() {
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-              <button
+              <Button
                 onClick={() => clearStoryboardGeneration(activePartIndex)}
-                className="hidden items-center gap-2 px-3 py-2 text-sm bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors"
+                className="hidden h-auto gap-2 px-3 py-2 text-sm bg-purple-600 hover:bg-purple-700 rounded-lg"
               >
                 <Trash2 className="w-4 h-4" />
                 {t("storyboard_clear_part")}
-              </button>
+              </Button>
               {scenes.length > 0 && (
-                <button
+                <Button
                   onClick={() => clearStoryboardGeneration()}
                   disabled={isGenerating}
-                  className="flex items-center gap-2 px-3 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors disabled:opacity-50 text-sm"
+                  className="h-auto gap-2 px-3 py-2 bg-red-600 hover:bg-red-700 rounded-lg disabled:opacity-50 text-sm"
                 >
                   <Trash2 className="w-5 h-5" />
                   {t("storysplitter_clear")}
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -1202,7 +1208,7 @@ export default function WebnovelStoryboardGenerator() {
               </p>
             </div>
             <div className="flex gap-2">
-              <button
+              <Button
                 onClick={async () => {
                   const reviewPartIndex = activePendingDataset.partIndex;
                   setDatasetApproving(true);
@@ -1223,52 +1229,56 @@ export default function WebnovelStoryboardGenerator() {
                   }
                 }}
                 disabled={datasetApproving}
-                className="px-4 py-2 text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors disabled:opacity-50"
+                className="h-auto px-4 py-2 text-sm font-medium bg-[#619CD1] hover:bg-[#4A84BA] rounded-lg disabled:opacity-50"
               >
                 {datasetApproving ? t("storyboard_saving") : t("storyboard_dataset_save")}
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="secondary"
                 onClick={() => rejectDataset(activePendingDataset.partIndex)}
                 disabled={datasetApproving}
-                className="px-4 py-2 text-sm font-medium bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-lg transition-colors disabled:opacity-50"
+                className="h-auto px-4 py-2 text-sm font-medium bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-lg disabled:opacity-50"
               >
                 {t("storyboard_dataset_discard")}
-              </button>
+              </Button>
             </div>
           </div>
 
           {pendingDatasets.length > 1 && (
             <div className="flex flex-wrap gap-2">
               {pendingDatasets.map(dataset => (
-                <button
+                <Button
                   key={dataset.partIndex}
+                  variant="ghost"
                   onClick={() => setSelectedPendingDatasetPartIndex(dataset.partIndex)}
-                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${dataset.partIndex === activePendingDataset.partIndex ? "bg-indigo-600 text-white" : "bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 border border-indigo-300 dark:border-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"}`}
+                  className={`h-auto px-3 py-1 text-xs font-medium rounded-md ${dataset.partIndex === activePendingDataset.partIndex ? "bg-indigo-600 text-white hover:bg-indigo-600" : "bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 border border-indigo-300 dark:border-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"}`}
                 >
                   {t("storysplitter_part")} {dataset.partIndex + 1}
-                </button>
+                </Button>
               ))}
             </div>
           )}
 
-          <button
+          <Button
+            variant="ghost"
             onClick={() => setDatasetPreviewOpen(v => !v)}
-            className="flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+            className="h-auto p-0 gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline hover:bg-transparent"
           >
             {datasetPreviewOpen ? "▲" : "▼"} {datasetPreviewOpen ? t("storyboard_hide") : t("storyboard_preview")} JSON
-          </button>
+          </Button>
 
           {datasetPreviewOpen && (
             <div className="space-y-2">
               <div className="flex gap-1">
                 {(["d1", "d2"] as const).map(tab => (
-                  <button
+                  <Button
                     key={tab}
+                    variant="ghost"
                     onClick={() => setDatasetPreviewTab(tab)}
-                    className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${datasetPreviewTab === tab ? "bg-indigo-600 text-white" : "bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 border border-indigo-300 dark:border-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"}`}
+                    className={`h-auto px-3 py-1 text-xs font-medium rounded-md ${datasetPreviewTab === tab ? "bg-indigo-600 text-white hover:bg-indigo-600" : "bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 border border-indigo-300 dark:border-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"}`}
                   >
                     {tab.toUpperCase()}
-                  </button>
+                  </Button>
                 ))}
               </div>
               <pre className="text-xs bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg p-4 overflow-auto max-h-72 text-gray-700 dark:text-gray-300">

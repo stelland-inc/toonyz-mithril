@@ -2,6 +2,8 @@
 
 import React, { useState, useMemo } from 'react';
 import { Upload, Trash2 } from 'lucide-react';
+import { Button } from '@/components/shadcnUI/Button';
+import { Input } from '@/components/shadcnUI/Input';
 import type {
   CameraComposition,
   CameraAngle,
@@ -231,13 +233,14 @@ export const StoryboardTable: React.FC<StoryboardTableProps> = ({ data, voicePro
                           Scene {row.sceneIndex + 1}: {row.sceneTitle}
                         </span>
                         {hasActionScript && (
-                          <button
+                          <Button
                             type="button"
+                            variant="ghost"
                             onClick={() => toggleActionScript(row.sceneIndex)}
-                            className="text-[11px] font-semibold uppercase tracking-wide text-cyan-300 hover:text-cyan-200"
+                            className="h-auto p-0 text-[11px] font-semibold uppercase tracking-wide text-cyan-300 hover:text-cyan-200 hover:bg-transparent"
                           >
                             {isExpanded ? 'Hide' : 'Show'} Action Script
-                          </button>
+                          </Button>
                         )}
                       </div>
                       {hasActionScript && isExpanded && (
@@ -329,13 +332,14 @@ export const StoryboardTable: React.FC<StoryboardTableProps> = ({ data, voicePro
                                 <input type="file" className="hidden" accept="image/*" onChange={(e) => handleFileChange(e, sceneIndex, clipIndex)} />
                               </label>
                               {clip.referenceImage && (
-                                <button
+                                <Button
+                                  variant="ghost"
                                   onClick={() => handleDeleteImage(sceneIndex, clipIndex)}
-                                  className="p-2 bg-red-600/90 rounded-full hover:bg-red-500 hover:scale-110 transition-transform text-white shadow-lg"
+                                  className="h-auto w-auto p-2 bg-red-600/90 hover:bg-red-500 rounded-full hover:scale-110 transition-transform text-white shadow-lg"
                                   title="Delete Image"
                                 >
                                   <Trash2 className="w-4 h-4" />
-                                </button>
+                                </Button>
                               )}
                             </>
                           )}
@@ -401,30 +405,31 @@ export const StoryboardTable: React.FC<StoryboardTableProps> = ({ data, voicePro
                             ))}
                           </select>
                         </div>
-                        <input
+                        <Input
                           value={composition.framing}
                           onChange={(e) => updateCameraComposition({ framing: e.target.value })}
                           disabled={!onUpdateClip}
                           placeholder="framing"
-                          className="w-full bg-gray-800 text-gray-200 placeholder:text-gray-600 border border-gray-700 rounded px-2 py-1 text-[11px] disabled:opacity-60"
+                          className="w-full h-auto bg-gray-800 text-gray-200 placeholder:text-gray-600 border-gray-700 px-2 py-1 !text-[11px] disabled:opacity-60"
                         />
                         <div className="flex flex-wrap gap-1">
                           {SUBJECT_PLACEMENT_OPTIONS.map((placement) => {
                             const selected = composition.subjectPlacement.includes(placement);
                             return (
-                              <button
+                              <Button
                                 key={placement}
                                 type="button"
+                                variant="ghost"
                                 onClick={() => toggleSubjectPlacement(placement)}
                                 disabled={!onUpdateClip}
-                                className={`px-2 py-0.5 rounded border text-[10px] transition-colors disabled:cursor-not-allowed ${
+                                className={`h-auto px-2 py-0.5 rounded border text-[10px] transition-colors disabled:cursor-not-allowed ${
                                   selected
-                                    ? 'border-cyan-500 bg-cyan-500/15 text-cyan-200'
-                                    : 'border-gray-700 bg-gray-800 text-gray-500 hover:text-gray-300'
+                                    ? 'border-cyan-500 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/15'
+                                    : 'border-gray-700 bg-gray-800 text-gray-500 hover:text-gray-300 hover:bg-gray-800'
                                 }`}
                               >
                                 {placement}
-                              </button>
+                              </Button>
                             );
                           })}
                         </div>
@@ -474,13 +479,14 @@ export const StoryboardTable: React.FC<StoryboardTableProps> = ({ data, voicePro
             Showing <span className="text-white font-bold">{(currentPage - 1) * ITEMS_PER_PAGE + 1}</span> to <span className="text-white font-bold">{Math.min(currentPage * ITEMS_PER_PAGE, flatRows.length)}</span> of <span className="text-white font-bold">{flatRows.length}</span> rows
           </div>
           <div className="flex gap-2">
-            <button
+            <Button
+              variant="ghost"
               onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
               disabled={currentPage === 1}
-              className="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-gray-200"
+              className="h-auto px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-gray-200"
             >
               Prev
-            </button>
+            </Button>
             <div className="flex items-center gap-1">
               {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
                 let p = i + 1;
@@ -490,23 +496,25 @@ export const StoryboardTable: React.FC<StoryboardTableProps> = ({ data, voicePro
                 }
 
                 return (
-                  <button
+                  <Button
                     key={p}
+                    variant="ghost"
                     onClick={() => setCurrentPage(p)}
-                    className={`w-8 h-8 rounded text-sm font-medium transition-all ${currentPage === p ? 'bg-cyan-600 text-white' : 'bg-gray-700 text-gray-400 hover:bg-gray-600'}`}
+                    className={`h-auto w-8 h-8 rounded text-sm font-medium transition-all ${currentPage === p ? 'bg-cyan-600 text-white hover:bg-cyan-600' : 'bg-gray-700 text-gray-400 hover:bg-gray-600'}`}
                   >
                     {p}
-                  </button>
+                  </Button>
                 );
               })}
             </div>
-            <button
+            <Button
+              variant="ghost"
               onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
               disabled={currentPage === totalPages}
-              className="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-gray-200"
+              className="h-auto px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-gray-200"
             >
               Next
-            </button>
+            </Button>
           </div>
         </div>
       )}

@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { assertNoPersonAssoc } from "@/lib/ai/personExclusion";
 import { bgGenerateImageNegativeV1 } from '@/lib/ai/prompts/bg-sheet';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+import { recordImageCredit } from "@/lib/ai/recordCredit";
 
 const MODELSLAB_T2I_URL = "https://modelslab.com/api/v6/images/text2img";
 const MODEL_ID = "z-image-turbo";
-const POLL_INTERVAL_MS = 5000;
-const MAX_POLL_ATTEMPTS = 24;
+// Poll often: a 5s step rounded every image up to the next 5s boundary. Total wait stays 120s.
+const POLL_INTERVAL_MS = 2000;
+const MAX_POLL_ATTEMPTS = 60;
 
 interface GenerateImageRequest {
   prompt: string;
@@ -55,8 +57,8 @@ async function pollForResult(fetchUrl: string, apiKey: string): Promise<string> 
 }
 
 async function downloadAsBase64(url: string): Promise<string> {
-  const MAX_ATTEMPTS = 8;
-  const RETRY_DELAY_MS = 5000;
+  const MAX_ATTEMPTS = 20;
+  const RETRY_DELAY_MS = 2000;
   const FETCH_TIMEOUT_MS = 20000;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
@@ -169,6 +171,7 @@ export async function POST(request: NextRequest) {
     }
 
     const imageBase64 = await downloadAsBase64(imageUrl);
+    await recordImageCredit({ jobType: "background", providerId: "z_image_turbo" });
     return NextResponse.json({
       imageBase64,
       // Not a Gemini wrapper call, so there is no `meta` to carry a version --

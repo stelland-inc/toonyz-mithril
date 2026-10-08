@@ -4,6 +4,7 @@ import React from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { ALL_TEMPLATES } from "./characterTemplates";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/shadcnUI/Dialog";
 
 /**
  * Everything this dialog reads off its subject. Structural so both PropDesigner's
@@ -66,8 +67,6 @@ export default function TemplateImageModal({
   isGenerating = false,
 }: TemplateImageModalProps) {
   const { t } = useLanguage();
-
-  if (!isOpen) return null;
 
   const handleCardClick = (path: string) => {
     if (selectedPaths.includes(path)) {
@@ -135,19 +134,16 @@ export default function TemplateImageModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-      <div className="bg-[#1c1c1c] border border-gray-800 rounded-xl shadow-2xl w-full max-w-[96rem] h-[85vh] flex flex-col overflow-hidden">
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        showCloseButton
+        closeOnOutsideClick
+        className="max-w-[96rem] w-[96vw] h-[85vh] p-0 gap-0 flex flex-col bg-[#1c1c1c] border-gray-800 overflow-hidden"
+      >
         {/* Header */}
-        <div className="px-6 py-4 flex items-center justify-between border-b border-gray-800">
-          <h2 className="text-xl font-bold text-gray-100">{t("propdesigner_template_images")}</h2>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center rounded hover:bg-gray-800 text-gray-300 text-lg font-bold"
-            title={t("propdesigner_close")}
-          >
-            &times;
-          </button>
-        </div>
+        <DialogHeader className="px-6 py-4 flex-row items-center justify-between space-y-0 border-b border-gray-800 text-left">
+          <DialogTitle className="text-xl font-bold text-gray-100">{t("propdesigner_template_images")}</DialogTitle>
+        </DialogHeader>
 
         <div className="flex-1 flex gap-5 p-5 min-h-0">
           {/* Template grid */}
@@ -226,7 +222,7 @@ export default function TemplateImageModal({
             </div>
           </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

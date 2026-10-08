@@ -151,6 +151,14 @@ def _health_exit_code() -> int:
 async def run_forever() -> None:
     settings = get_settings()
     install_correlation_log_factory()
+    # A plain `python -m` process has no handler until one is configured, so every
+    # logger.info below — including the only per-sweep "enqueued N job(s)" signal — was
+    # silently dropped and just Python warnings reached `docker logs`. The API gets this
+    # from main.py and the Taskiq workers from the taskiq CLI; the poller has neither.
+    logging.basicConfig(
+        level=getattr(logging, settings.log_level.upper(), logging.INFO),
+        format="%(asctime)s - %(name)s - %(levelname)s - [cid=%(correlation_id)s] %(message)s",
+    )
     init_sentry("gpu-poller")
     interval = settings.gpu_eval_poll_interval_seconds
     sweep_timeout = settings.gpu_eval_poll_sweep_timeout_seconds

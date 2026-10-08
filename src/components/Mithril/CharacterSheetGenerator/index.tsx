@@ -1,16 +1,19 @@
 "use client";
 
+import { PageLoading } from "../shared/PageLoading";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useProject } from "@/contexts/ProjectContext";
-import type { TranslationKey, Translate } from "@/lib/i18n";
+import type { Translate } from "@/lib/i18n";
+import { getProjectStylePrompt, pickStageStyle } from "../Studio/styleConfig";
 import {
   getChapter,
   updateCharacterImage,
   saveCharacterSheetSettings,
-  saveCharacter,
+  getCharacterSheetSettings,
+  saveCharacterSheetStyleLock,
   updateCharacter,
   updateCharacterProfileImage,
   updateCharacterMasterSheetImage,
@@ -24,6 +27,7 @@ import {
   getMasterCharacters,
   getIdentitySheet,
   promoteSheetToMaster,
+  setMasterCharacterVoice,
 } from "../services/firestore";
 import type { MasterCharacterDocument } from "../services/firestore/types";
 import {
@@ -33,32 +37,76 @@ import {
   uploadCharacterModeImage,
   uploadStyleSlotImage,
 } from "../services/s3";
+import { hashSourceText } from "@/lib/ai/styleLock";
 import type { Character, CharacterSheetResultMetadata, Mode, StyleSlot } from "./types";
 import { migrateCharacter } from "./types";
 import {
   Sparkles,
   FileDown,
-  FileUp,
   Trash2,
   Save,
-  UserPlus,
-  ChevronDown,
 } from "lucide-react";
-import { StyleSlots, createEmptyStyleSlots } from "./StyleSlots";
+import { Button } from "@/components/shadcnUI/Button";
+import { Card } from "@/components/shadcnUI/Card";
+import { createEmptyStyleSlots } from "./StyleSlots";
 import { CharacterCardList, type GenerateMasterSheetOptions } from "./CharacterCardList";
+import { CharacterGridView } from "./CharacterGridView";
+import { SheetViewToggle, focusOwnCard, useSheetView } from "../shared/SheetViews";
 import { buildMasterSheetDetails, buildProfilePrompt } from "./prompts";
 import {
   getCustomMannequinTemplates,
   type CustomMannequinTemplate,
 } from "../services/firestore/mannequinTemplates";
 import { isMockPipelineEnabled, mockDelay, MOCK_IMAGE_URL } from "../Studio/mockPipeline";
+import { useElapsed, useRotatingLabel } from "../Studio/useShimmerStatus";
 
-const Loader: React.FC<{ label: string }> = ({ label }) => (
+const Loader: React.FC<{ label: React.ReactNode }> = ({ label }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
     <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
     <p className="text-sm text-gray-500 dark:text-gray-400">{label}</p>
   </div>
 );
+
+/** Shimmering, rotating status text for the "Analyze Text" loading state — mirrors
+ *  the PropDesigner Detect All treatment (see PropDesigner/index.tsx's
+ *  DetectAllStatusText) so a long analyze pass reads the same way across the
+ *  character/prop design screens. Brand blue rather than white so it stays
+ *  legible on both the light and dark Loader background. Mounted only while
+ *  analysis is running, so useElapsed/useRotatingLabel naturally reset on each
+ *  fresh run. */
+function AnalyzingStatusText({ labels }: { labels: string[] }) {
+  const elapsed = useElapsed();
+  const shownLabel = useRotatingLabel(labels);
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <style>{`
+        @keyframes charsheet-shimmer-text {
+          0% { background-position: 200% 0; }
+          100% { background-position: -200% 0; }
+        }
+        @keyframes charsheet-label-fade-in {
+          from { opacity: 0; transform: translateY(2px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+      `}</style>
+      <span
+        key={shownLabel}
+        className="bg-clip-text text-transparent"
+        style={{
+          backgroundImage:
+            "linear-gradient(90deg, rgba(97,156,209,0.4) 35%, rgba(97,156,209,1) 50%, rgba(97,156,209,0.4) 65%)",
+          backgroundSize: "200% 100%",
+          animation: "charsheet-shimmer-text 1.6s linear infinite, charsheet-label-fade-in 300ms ease-out",
+        }}
+      >
+        {shownLabel}
+      </span>
+      <span className="font-mono text-[10px] text-gray-400 dark:text-gray-500 tabular-nums">{elapsed}</span>
+    </span>
+  );
+}
+
+const DEFAULT_STYLE_KEYWORD = "2020 Japanese Anime Style, Pastel Color";
 
 // JSON Export/Import types
 interface CharacterSheetExport {
@@ -101,56 +149,6 @@ const exportToJSON = (
   URL.revokeObjectURL(url);
 };
 
-// JSON Import function
-const importFromJSON = (
-  file: File,
-  onSuccess: (data: CharacterSheetExport) => void,
-  onError: (error: string) => void,
-  t: Translate
-): void => {
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    try {
-      const parsed = JSON.parse(e.target?.result as string) as CharacterSheetExport;
-
-      // Validate basic structure
-      if (!parsed.characters || !Array.isArray(parsed.characters)) {
-        throw new Error(t("charsheet_error_invalid_json"));
-      }
-
-      // Ensure backwards compatibility with defaults
-      const safeData: CharacterSheetExport = {
-        version: parsed.version || "1.0",
-        exportedAt: parsed.exportedAt || new Date().toISOString(),
-        genre: parsed.genre || "fantasy",
-        styleKeyword: parsed.styleKeyword || "2020 Japanese Anime Style, Pastel Color",
-        characterBasePrompt: parsed.characterBasePrompt || "An anime-style full-body illustration",
-        styleSlots: parsed.styleSlots || createEmptyStyleSlots(),
-        activeStyleIndex: parsed.activeStyleIndex ?? null,
-        characters: parsed.characters.map(migrateCharacter),
-      };
-
-      onSuccess(safeData);
-    } catch (err) {
-      onError(err instanceof Error ? err.message : t("charsheet_error_invalid_json_file"));
-    }
-  };
-  reader.onerror = () => onError(t("charsheet_error_read_file_failed"));
-  reader.readAsText(file);
-};
-
-// Genre options for the selector. Labels are explicit keys, never a template literal —
-// a dynamic key would defeat the `TranslationKey` type check.
-const GENRE_OPTIONS: Array<{ value: string; labelKey: TranslationKey }> = [
-  { value: "fantasy", labelKey: "charsheet_genre_fantasy" },
-  { value: "sci-fi", labelKey: "charsheet_genre_scifi" },
-  { value: "romance", labelKey: "charsheet_genre_romance" },
-  { value: "action", labelKey: "charsheet_genre_action" },
-  { value: "slice-of-life", labelKey: "charsheet_genre_slice_of_life" },
-  { value: "horror", labelKey: "charsheet_genre_horror" },
-  { value: "mystery", labelKey: "charsheet_genre_mystery" },
-  { value: "isekai", labelKey: "charsheet_genre_isekai" },
-];
 
 /**
  * Helper to get base64 from an image source (URL or base64)
@@ -203,11 +201,17 @@ export default function CharacterSheetGenerator() {
   const [characters, setCharacters] = useState<Character[]>([]);
   const [error, setError] = useState<string>("");
   const [isSaved, setIsSaved] = useState<boolean>(false);
+  // List = the editable cards with prompts; grid = image and name only, a card opens image + prompt.
+  const [characterView, changeCharacterView] = useSheetView("charsheet-card-");
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(true);
-  // Global Configuration box starts collapsed — just the header — so the
-  // genre/style/prompt/style-slot fields don't eat the whole panel by default.
-  const [isGlobalConfigOpen, setIsGlobalConfigOpen] = useState<boolean>(false);
+
+  // Hidden style lock (genre / era / visual-world rules derived from the story text).
+  // Resolved once per text, cached in Firestore on the character-sheet settings doc,
+  // and sent to the image routes — never rendered. `lock: ""` records a failed attempt
+  // so a bulk run doesn't retry the Gemini call for every character.
+  const styleLockRef = useRef<{ hash: string; lock: string } | null>(null);
+  const styleLockInflightRef = useRef<Promise<string | undefined> | null>(null);
 
   // Custom mannequin templates offered alongside the built-in ones in the picker
   const [customTemplates, setCustomTemplates] = useState<CustomMannequinTemplate[]>([]);
@@ -230,8 +234,9 @@ export default function CharacterSheetGenerator() {
 
   // Global settings
   const [genre, setGenre] = useState<string>("fantasy");
+  // Project-level visual style pack is only the initial value; a saved user value wins (see hydrate).
   const [styleKeyword, setStyleKeyword] = useState<string>(
-    "2020 Japanese Anime Style, Pastel Color"
+    () => pickStageStyle("", getProjectStylePrompt(currentProject), DEFAULT_STYLE_KEYWORD)
   );
   const [characterBasePrompt, setCharacterBasePrompt] = useState<string>(
     "An anime-style full-body illustration, Masterpiece, Best quality, Ultra-detailed, High resolution, 8k, Sharp focus, Clean lines"
@@ -268,9 +273,6 @@ export default function CharacterSheetGenerator() {
 
   // AbortController for canceling in-flight requests on unmount
   const abortControllerRef = useRef<AbortController | null>(null);
-
-  // File input ref for JSON import
-  const jsonImportInputRef = useRef<HTMLInputElement | null>(null);
 
   // Get protagonist character (for cross-reference)
   const protagonistCharacter = characters.find((c) => c.isProtagonist);
@@ -367,7 +369,9 @@ export default function CharacterSheetGenerator() {
     hasHydratedRef.current = true;
 
     setCharacters(charactersWithImages);
-    setStyleKeyword(contextResult.styleKeyword);
+    setStyleKeyword(
+      pickStageStyle(contextResult.styleKeyword, getProjectStylePrompt(currentProject), DEFAULT_STYLE_KEYWORD)
+    );
     setCharacterBasePrompt(contextResult.characterBasePrompt);
 
     // Load genre if available
@@ -486,6 +490,7 @@ export default function CharacterSheetGenerator() {
         templateImages: char.templateImages || [],
         masterCharacterId: char.masterCharacterId,
         identitySheetSource: char.identitySheetSource,
+        voiceId: char.voiceId,
       })),
       styleKeyword,
       characterBasePrompt,
@@ -544,6 +549,62 @@ export default function CharacterSheetGenerator() {
       } catch (error) {
         console.error("Failed to persist template picks:", error);
       }
+    }
+  };
+
+  // Use an uploaded image as this character's master sheet instead of generating one.
+  const handleUploadMasterSheet = async (characterId: string, file: File) => {
+    const character = characters.find((c) => c.id === characterId);
+    if (!character) return;
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+      const base64 = dataUrl.split(",")[1];
+      const mimeType = file.type || "image/png";
+      const prompt = character.masterSheetPrompt || "";
+
+      if (currentProjectId) {
+        const imageUrl = await uploadCharacterMasterSheetImage(currentProjectId, characterId, base64, mimeType);
+        await updateCharacterMasterSheetImage(currentProjectId, characterId, imageUrl, prompt);
+        await updateCharacter(currentProjectId, characterId, { identitySheetSource: "local" });
+        const urlWithCacheBust = `${imageUrl}?t=${Date.now()}`;
+        setCharacters((prev) => {
+          const updated = prev.map((c) =>
+            c.id === characterId
+              ? {
+                  ...c,
+                  masterSheetImageUrl: urlWithCacheBust,
+                  masterSheetImageBase64: "",
+                  imageUrl: urlWithCacheBust,
+                  imageBase64: "",
+                  identitySheetSource: "local" as const,
+                }
+              : c
+          );
+          syncContextResult(updated);
+          return updated;
+        });
+      } else {
+        setCharacters((prev) =>
+          prev.map((c) =>
+            c.id === characterId
+              ? { ...c, masterSheetImageBase64: base64, imageBase64: base64, identitySheetSource: "local" as const }
+              : c
+          )
+        );
+      }
+      setIsSaved(false);
+    } catch (error) {
+      console.error(`Failed to upload master sheet for ${character.name}:`, error);
+      toast({
+        variant: "destructive",
+        title: t("charsheet_toast_image_failed"),
+        description: `${character.name}: ${error instanceof Error ? error.message : t("charsheet_toast_unknown_error")}`,
+      });
     }
   };
 
@@ -623,10 +684,57 @@ export default function CharacterSheetGenerator() {
     }
   };
 
-  // Generate profile image (1:1 headshot)
-  const handleGenerateProfile = async (characterId: string) => {
+  // Fail-soft: any error resolves to undefined and generation proceeds without a lock.
+  const ensureStyleLock = async (): Promise<string | undefined> => {
+    if (!originalText) return undefined;
+    const hash = hashSourceText(originalText);
+    if (styleLockRef.current?.hash === hash) return styleLockRef.current.lock || undefined;
+    if (styleLockInflightRef.current) return styleLockInflightRef.current;
+
+    const run = async (): Promise<string | undefined> => {
+      try {
+        if (currentProjectId) {
+          const settings = await getCharacterSheetSettings(currentProjectId);
+          if (settings?.styleLock && settings.styleLockSourceHash === hash) {
+            styleLockRef.current = { hash, lock: settings.styleLock };
+            return settings.styleLock;
+          }
+        }
+        const response = await fetch("/api/generate_character_sheet/style-lock", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: originalText, customApiKey: customApiKey || undefined }),
+        });
+        const data = await response.json();
+        if (!response.ok || typeof data.styleLock !== "string" || !data.styleLock) {
+          throw new Error(data?.error || "empty style lock");
+        }
+        styleLockRef.current = { hash, lock: data.styleLock };
+        if (currentProjectId) {
+          await saveCharacterSheetStyleLock(currentProjectId, data.styleLock, hash).catch((err) =>
+            console.warn("Failed to cache style lock:", err)
+          );
+        }
+        return data.styleLock as string;
+      } catch (err) {
+        console.warn("Style lock unavailable, generating without it:", err);
+        styleLockRef.current = { hash, lock: "" };
+        return undefined;
+      }
+    };
+
+    const promise = run().finally(() => {
+      styleLockInflightRef.current = null;
+    });
+    styleLockInflightRef.current = promise;
+    return promise;
+  };
+
+  // Generate profile image (1:1 headshot). Resolves to the new image source
+  // (raw base64, or a URL in mock mode) so callers can chain a master sheet off it.
+  const handleGenerateProfile = async (characterId: string): Promise<string | undefined> => {
     const character = characters.find((c) => c.id === characterId);
-    if (!character) return;
+    if (!character) return undefined;
 
     abortControllerRef.current?.abort();
     const controller = new AbortController();
@@ -658,7 +766,7 @@ export default function CharacterSheetGenerator() {
         return updatedCharacters;
       });
       setIsSaved(false);
-      return;
+      return MOCK_IMAGE_URL;
     }
 
     try {
@@ -678,6 +786,7 @@ export default function CharacterSheetGenerator() {
 
       // Convert style reference to base64 if it's a URL
       const styleRefBase64 = await getBase64FromImageSrc(activeStyleImage || undefined);
+      const styleLock = await ensureStyleLock();
 
       const response = await fetch("/api/generate_character_sheet/generate-profile", {
         method: "POST",
@@ -687,6 +796,7 @@ export default function CharacterSheetGenerator() {
           styleReferenceBase64: styleRefBase64,
           protagonistReferenceBase64: protagonistRefBase64,
           protagonistName,
+          styleLock,
           customApiKey: customApiKey || undefined,
         }),
         signal: controller.signal,
@@ -725,8 +835,9 @@ export default function CharacterSheetGenerator() {
       }
 
       setIsSaved(false);
+      return newImageBase64;
     } catch (e: unknown) {
-      if (e instanceof Error && e.name === "AbortError") return;
+      if (e instanceof Error && e.name === "AbortError") return undefined;
       console.error(`Failed to generate profile for ${character.name}:`, e);
       toast({
         variant: "destructive",
@@ -736,6 +847,7 @@ export default function CharacterSheetGenerator() {
       setCharacters((prev) =>
         prev.map((c) => (c.id === characterId ? { ...c, profileIsGenerating: false } : c))
       );
+      return undefined;
     }
   };
 
@@ -858,23 +970,26 @@ export default function CharacterSheetGenerator() {
     options: GenerateMasterSheetOptions = {}
   ) => {
     const { force = false, promptOverride, templateImages } = options;
-    if (!force) {
+    const character = characters.find((c) => c.id === characterId);
+    if (!character) return;
+
+    // Bug fix: a manually-added reference image is a deliberate per-generation
+    // input. Resolving to the cached series master sheet here would silently
+    // ignore it and hand back the old sheet — "regenerate does nothing" from
+    // the user's side. Only take the series-cache shortcut when there's no
+    // reference image asking for a fresh generation.
+    const hasManualReferenceImages = (character.referenceImages || []).length > 0;
+    if (!force && !hasManualReferenceImages) {
       const resolved = await tryResolveSeriesIdentitySheet(characterId);
       if (resolved) return;
     }
 
-    const character = characters.find((c) => c.id === characterId);
-    if (!character) return;
-
-    // Require profile image first
-    const profileSrc = character.profileImageBase64 || character.profileImageUrl;
+    // The master sheet is anchored on the profile image. When none exists yet,
+    // generate it first so the card's generate button works from an empty box.
+    let profileSrc = character.profileImageBase64 || character.profileImageUrl;
     if (!profileSrc) {
-      toast({
-        variant: "destructive",
-        title: t("charsheet_toast_profile_required"),
-        description: t("charsheet_toast_profile_required_desc"),
-      });
-      return;
+      profileSrc = await handleGenerateProfile(characterId);
+      if (!profileSrc) return; // handleGenerateProfile already toasted the failure
     }
 
     abortControllerRef.current?.abort();
@@ -927,6 +1042,7 @@ export default function CharacterSheetGenerator() {
       // Convert images to base64 if they're URLs
       const profileRefBase64 = await getBase64FromImageSrc(profileSrc);
       const styleRefBase64 = await getBase64FromImageSrc(activeStyleImage || undefined);
+      const styleLock = await ensureStyleLock();
 
       // User uploads lead, mannequin templates last — a template is a generic pose
       // scaffold and must not dominate appearance (same ordering as PropListView).
@@ -952,6 +1068,7 @@ export default function CharacterSheetGenerator() {
           profileImageBase64: profileRefBase64,
           styleReferenceBase64: styleRefBase64,
           referenceImagesBase64: referenceImagesBase64.length > 0 ? referenceImagesBase64 : undefined,
+          styleLock,
           customApiKey: customApiKey || undefined,
         }),
         signal: controller.signal,
@@ -1030,9 +1147,21 @@ export default function CharacterSheetGenerator() {
 
   // Link/unlink a character to a series Character Master (reuses PropDesigner's picker pattern)
   const handleLinkMasterCharacter = async (characterId: string, masterCharacterId: string) => {
+    const character = characters.find((c) => c.id === characterId);
+    const master = masterCharacterId ? masterCharacters.find((m) => m.id === masterCharacterId) : undefined;
+    // Adopt the master's shared voice on first link, unless this character
+    // already has its own manually-picked voice — that always wins.
+    const inheritedVoiceId = !character?.voiceId && master?.voiceId ? master.voiceId : undefined;
+
     setCharacters((prev) =>
       prev.map((c) =>
-        c.id === characterId ? { ...c, masterCharacterId: masterCharacterId || undefined } : c
+        c.id === characterId
+          ? {
+              ...c,
+              masterCharacterId: masterCharacterId || undefined,
+              ...(inheritedVoiceId ? { voiceId: inheritedVoiceId } : {}),
+            }
+          : c
       )
     );
     setIsSaved(false);
@@ -1041,6 +1170,7 @@ export default function CharacterSheetGenerator() {
       try {
         await updateCharacter(currentProjectId, characterId, {
           masterCharacterId: masterCharacterId || undefined,
+          ...(inheritedVoiceId ? { voiceId: inheritedVoiceId } : {}),
         });
       } catch (error) {
         console.error("Failed to link character to series master:", error);
@@ -1049,6 +1179,45 @@ export default function CharacterSheetGenerator() {
           title: t("charsheet_toast_link_failed"),
           description: error instanceof Error ? error.message : t("charsheet_toast_link_failed_desc"),
         });
+      }
+    }
+  };
+
+  // Manually pick (or reset to "auto") a character's TTS voice. Persists to the
+  // project immediately, and — when the character is linked to a series master —
+  // also syncs onto the master so every other project/episode for that character
+  // inherits the same voice instead of re-picking one per story (see
+  // MasterCharacterDocument.voiceId).
+  const handleSetCharacterVoice = async (characterId: string, voiceId: string) => {
+    const character = characters.find((c) => c.id === characterId);
+
+    setCharacters((prev) => {
+      const updated = prev.map((c) => (c.id === characterId ? { ...c, voiceId: voiceId || undefined } : c));
+      syncContextResult(updated);
+      return updated;
+    });
+    setIsSaved(false);
+
+    if (currentProjectId) {
+      try {
+        // Firestore rejects `undefined` field values — write "" (same as an
+        // absent voiceId, per the isAuto checks in voiceAssignment.ts) to
+        // clear it instead of trying to delete the key.
+        await updateCharacter(currentProjectId, characterId, { voiceId: voiceId || "" });
+      } catch (error) {
+        console.error("Failed to persist character voice:", error);
+      }
+    }
+
+    const seriesId = currentProject?.seriesId;
+    if (voiceId && character?.masterCharacterId && seriesId) {
+      try {
+        await setMasterCharacterVoice(seriesId, character.masterCharacterId, voiceId);
+        setMasterCharacters((prev) =>
+          prev.map((m) => (m.id === character.masterCharacterId ? { ...m, voiceId } : m))
+        );
+      } catch (error) {
+        console.error("Failed to sync voice to series master:", error);
       }
     }
   };
@@ -1315,88 +1484,6 @@ export default function CharacterSheetGenerator() {
     setIsSaved(false);
   };
 
-  // Add a new empty character slot
-  const handleAddCharacter = async () => {
-    const newCharacterData = {
-      name: `New Character ${characters.length + 1}`,
-      role: "unknown" as const,
-      isProtagonist: false,
-      age: "",
-      gender: "",
-      traits: "",
-      appearance: "",
-      clothing: "",
-      personality: "",
-      backgroundStory: "",
-    };
-
-    // Save to Firestore first to get the proper ID
-    if (currentProjectId) {
-      try {
-        const firestoreId = await saveCharacter(currentProjectId, {
-          ...newCharacterData,
-          imageRef: "",
-          imagePrompt: "",
-        });
-
-        const newCharacter: Character = migrateCharacter({
-          id: firestoreId,
-          ...newCharacterData,
-          imagePrompt: "",
-          imageBase64: "",
-          imageUrl: undefined,
-          isGenerating: false,
-          profilePrompt: "",
-          profileImageBase64: "",
-          profileImageUrl: undefined,
-          profileIsGenerating: false,
-          masterSheetPrompt: "",
-          masterSheetImageBase64: "",
-          masterSheetImageUrl: undefined,
-          masterSheetIsGenerating: false,
-        });
-
-        setCharacters((prev) => [...prev, newCharacter]);
-        setIsSaved(false);
-
-        toast({
-          variant: "success",
-          title: t("charsheet_toast_character_added"),
-          description: t("charsheet_toast_character_added_desc"),
-        });
-      } catch (error) {
-        console.error("Failed to add character:", error);
-        toast({
-          variant: "destructive",
-          title: t("charsheet_toast_add_character_failed"),
-          description: error instanceof Error ? error.message : t("charsheet_toast_unknown_error_occurred"),
-        });
-      }
-    } else {
-      // Fallback for no project (shouldn't happen in normal use)
-      const tempId = `char-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-      const newCharacter: Character = migrateCharacter({
-        id: tempId,
-        ...newCharacterData,
-        imagePrompt: "",
-        imageBase64: "",
-        imageUrl: undefined,
-        isGenerating: false,
-        profilePrompt: "",
-        profileImageBase64: "",
-        profileImageUrl: undefined,
-        profileIsGenerating: false,
-        masterSheetPrompt: "",
-        masterSheetImageBase64: "",
-        masterSheetImageUrl: undefined,
-        masterSheetIsGenerating: false,
-      });
-
-      setCharacters((prev) => [...prev, newCharacter]);
-      setIsSaved(false);
-    }
-  };
-
   // Detect modes from text
   const handleDetectModes = async (characterId: string) => {
     const character = characters.find((c) => c.id === characterId);
@@ -1629,6 +1716,7 @@ export default function CharacterSheetGenerator() {
           templateImages: char.templateImages || [],
           masterCharacterId: char.masterCharacterId,
           identitySheetSource: char.identitySheetSource,
+          voiceId: char.voiceId,
         });
       }
 
@@ -1656,6 +1744,7 @@ export default function CharacterSheetGenerator() {
           templateImages: char.templateImages || [],
           masterCharacterId: char.masterCharacterId,
           identitySheetSource: char.identitySheetSource,
+          voiceId: char.voiceId,
         })),
         styleKeyword,
         characterBasePrompt,
@@ -1684,212 +1773,42 @@ export default function CharacterSheetGenerator() {
     }
   }, [currentProjectId, characters, styleKeyword, characterBasePrompt, genre, styleSlots, activeStyleIndex, setStageResult, setCharacterSheetResult, toast, t]);
 
-  // Generate all profiles that don't have images
-  const handleGenerateAll = async () => {
-    for (const char of characters) {
-      if (!char.profileImageBase64 && !char.profileImageUrl) {
-        await handleGenerateProfile(char.id);
-      }
-    }
-  };
-
-  // Handle JSON import
-  const handleJSONImport = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    importFromJSON(
-      file,
-      (data) => {
-        // Apply imported data
-        setGenre(data.genre);
-        setStyleKeyword(data.styleKeyword);
-        setCharacterBasePrompt(data.characterBasePrompt);
-        setStyleSlots(data.styleSlots);
-        setActiveStyleIndex(data.activeStyleIndex);
-        setCharacters(data.characters);
-        setIsSaved(false);
-
-        toast({
-          variant: "success",
-          title: t("charsheet_toast_import_success"),
-          description: `${t("charsheet_toast_import_desc_prefix")}${data.characters.length}${t("charsheet_toast_import_desc_suffix")}`,
-        });
-      },
-      (errorMessage) => {
-        toast({
-          variant: "destructive",
-          title: t("charsheet_toast_import_failed"),
-          description: errorMessage,
-        });
-      },
-      t
-    );
-
-    // Reset file input
-    event.target.value = "";
-  };
-
   return (
     <div className="space-y-6">
       {/* Loading State */}
-      {isLoadingData && (
-        <div className="flex flex-col items-center justify-center space-y-4 py-12">
-          <div className="animate-spin rounded-full h-10 w-10 border-t-4 border-b-4 border-[#619CD1]"></div>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            {t("charsheet_loading")}
-          </p>
-        </div>
-      )}
+      {isLoadingData && <PageLoading message={t("charsheet_loading")} />}
 
-      {/* Global Configuration — collapsed by default; click the header to expand. */}
-      {!isLoadingData && (
-        <div className={`p-3 bg-gray-100 dark:bg-gray-700 rounded-lg ${isGlobalConfigOpen ? "space-y-2.5" : ""}`}>
-          <button
-            type="button"
-            onClick={() => setIsGlobalConfigOpen((open) => !open)}
-            className="w-full flex items-center justify-between gap-2"
-          >
-            <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 flex items-center gap-2">
-              <span className="w-1 h-4 bg-[#619CD1] rounded-full"></span>
-              {t("charsheet_global_config")}
-            </h3>
-            <ChevronDown
-              className={`w-4 h-4 text-gray-500 dark:text-gray-400 transition-transform shrink-0 ${isGlobalConfigOpen ? "rotate-180" : ""}`}
-            />
-          </button>
-
-          {isGlobalConfigOpen && (
-            <>
-          <div className="grid grid-cols-2 gap-2.5">
-            {/* Genre Selector */}
-            <div>
-              <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-                {t("charsheet_genre_label")}
-              </label>
-              <select
-                value={genre}
-                onChange={(e) => {
-                  setGenre(e.target.value);
-                  setIsSaved(false);
-                }}
-                className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm"
-              >
-                {GENRE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {t(opt.labelKey)}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-                {t("charsheet_style_keywords")}
-              </label>
-              <input
-                type="text"
-                value={styleKeyword}
-                onChange={(e) => {
-                  setStyleKeyword(e.target.value);
-                  setIsSaved(false);
-                }}
-                placeholder={t("charsheet_style_placeholder")}
-                className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-              {t("charsheet_base_prompt")}
-            </label>
-            <textarea
-              value={characterBasePrompt}
-              onChange={(e) => {
-                setCharacterBasePrompt(e.target.value);
-                setIsSaved(false);
-              }}
-              rows={1}
-              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm resize-none"
-              placeholder={t("charsheet_base_prompt_placeholder")}
-            />
-          </div>
-
-          {/* Style Reference Slots */}
-          <StyleSlots
-            slots={styleSlots}
-            activeIndex={activeStyleIndex}
-            onUpload={handleStyleSlotUpload}
-            onSelect={handleStyleSlotSelect}
-            onDelete={handleStyleSlotDelete}
-            disabled={false}
-          />
-            </>
-          )}
-        </div>
-      )}
-
-      {/* Text Preview from Stage 1 */}
-      {!isLoadingData && (originalText ? (
-        <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg">
-          <div className="flex justify-between items-center mb-2">
-            <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-              {fileName}
-            </span>
-            <span className="text-xs text-gray-500 dark:text-gray-400">
-              {originalText.length.toLocaleString()} {t("chars")}
-            </span>
-          </div>
-          <div className="max-h-24 overflow-y-auto scrollbar-hide">
-            <pre className="text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
-              {originalText.slice(0, 300)}
-              {originalText.length > 300 && "..."}
-            </pre>
-          </div>
-        </div>
-      ) : (
+      {/* Global Configuration card and the Story-text preview were both removed
+          (#2 backlog) — genre/style-keyword/base-prompt/StyleSlots and the raw
+          text preview weren't useful to a director working from the character
+          cards below. Re-add only if a replacement flow needs them. */}
+      {!isLoadingData && !originalText && (
         <div className="p-4 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
           <p className="text-sm text-yellow-700 dark:text-yellow-400">
             {t("storysplitter_upload_file_first")}
           </p>
         </div>
-      ))}
+      )}
 
       {/* Analyze Button - only show when no results */}
       {!isLoadingData && originalText && !isAnalyzing && characters.length === 0 && (
         <div className="flex justify-center gap-3 flex-wrap">
-          <button
+          <Button
             onClick={handleAnalyze}
-            className="px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
+            className="h-auto px-8 py-3 rounded-full bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium"
           >
             <Sparkles className="w-5 h-5" />
             {t("charsheet_analyze_text")}
-          </button>
-          <button
-            onClick={handleAddCharacter}
-            className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-4 py-3 rounded-lg transition-colors"
-            title={t("charsheet_add_character_title")}
-          >
-            <UserPlus className="w-5 h-5" />
-            <span>{t("charsheet_add_character")}</span>
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="outline"
             onClick={() => exportToJSON(characters, genre, styleKeyword, characterBasePrompt, styleSlots, activeStyleIndex)}
-            className="flex items-center gap-2 bg-gray-600 hover:bg-gray-700 text-white font-medium px-4 py-3 rounded-lg transition-colors"
+            className="h-auto px-4 py-3 rounded-full bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 font-medium"
             title={t("charsheet_export_json_title")}
           >
             <FileDown className="w-5 h-5" />
             <span>{t("charsheet_export")}</span>
-          </button>
-          <button
-            onClick={() => jsonImportInputRef.current?.click()}
-            className="flex items-center gap-2 bg-gray-600 hover:bg-gray-700 text-white font-medium px-4 py-3 rounded-lg transition-colors"
-            title={t("charsheet_import_json_title")}
-          >
-            <FileUp className="w-5 h-5" />
-            <span>{t("charsheet_import")}</span>
-          </button>
+          </Button>
         </div>
       )}
 
@@ -1905,7 +1824,19 @@ export default function CharacterSheetGenerator() {
       )}
 
       {/* Loader */}
-      {!isLoadingData && isAnalyzing && <Loader label={t("charsheet_ai_analyzing")} />}
+      {!isLoadingData && isAnalyzing && (
+        <Loader
+          label={
+            <AnalyzingStatusText
+              labels={[
+                t("charsheet_ai_analyzing"),
+                t("charsheet_ai_analyzing_alt1"),
+                t("charsheet_ai_analyzing_alt2"),
+              ]}
+            />
+          }
+        />
+      )}
 
       {/* Results */}
       {!isLoadingData && characters.length > 0 && !isAnalyzing && (
@@ -1920,14 +1851,7 @@ export default function CharacterSheetGenerator() {
             </div>
 
             <div className="flex gap-2 flex-wrap">
-              <button
-                onClick={handleAddCharacter}
-                className="flex items-center gap-2 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg transition-colors text-sm"
-                title={t("charsheet_add_new_character_title")}
-              >
-                <UserPlus className="w-4 h-4" />
-                <span>{t("charsheet_add")}</span>
-              </button>
+              <SheetViewToggle view={characterView} onChange={changeCharacterView} />
               <button
                 onClick={handleSave}
                 disabled={isSaved || isSaving}
@@ -1947,28 +1871,12 @@ export default function CharacterSheetGenerator() {
                 <span>{isSaving ? t("charsheet_saving") : isSaved ? t("charsheet_saved") : t("charsheet_save")}</span>
               </button>
               <button
-                onClick={handleGenerateAll}
-                disabled={isAnalyzing}
-                className="flex items-center gap-2 px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-colors text-sm disabled:opacity-50"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>{t("charsheet_generate_all")}</span>
-              </button>
-              <button
                 onClick={() => exportToJSON(characters, genre, styleKeyword, characterBasePrompt, styleSlots, activeStyleIndex)}
                 className="flex items-center gap-2 bg-gray-600 hover:bg-gray-700 text-white font-medium px-3 py-1.5 rounded-lg transition-colors text-sm"
                 title={t("charsheet_export_json_title")}
               >
                 <FileDown className="w-4 h-4" />
                 <span>{t("charsheet_export")}</span>
-              </button>
-              <button
-                onClick={() => jsonImportInputRef.current?.click()}
-                className="flex items-center gap-2 bg-gray-600 hover:bg-gray-700 text-white font-medium px-3 py-1.5 rounded-lg transition-colors text-sm"
-                title={t("charsheet_import_json_title")}
-              >
-                <FileUp className="w-4 h-4" />
-                <span>{t("charsheet_import")}</span>
               </button>
               <button
                 onClick={() => {
@@ -1983,12 +1891,23 @@ export default function CharacterSheetGenerator() {
           </div>
 
           {/* Card list — characters and their modes as sibling cards */}
+          {characterView === "grid" ? (
+            <CharacterGridView
+              characters={characters}
+              onSelect={(key) => {
+                changeCharacterView("list");
+                // a mode card's key is "characterId:modeId": its character's card is the one to show
+                focusOwnCard(`charsheet-card-${key.split(":")[0]}`);
+              }}
+            />
+          ) : (
           <CharacterCardList
             characters={characters}
             genre={genre}
             styleKeyword={styleKeyword}
             characterBasePrompt={characterBasePrompt}
             seriesId={currentProject?.seriesId}
+            projectId={currentProjectId ?? undefined}
             masterCharacters={masterCharacters}
             customTemplates={customTemplates}
             styleReferenceBase64={activeStyleImage || undefined}
@@ -1996,7 +1915,9 @@ export default function CharacterSheetGenerator() {
             isDetectingModes={isDetectingModes}
             isPromoting={isPromoting}
             onUpdateField={updateCharacterField}
+            onSetVoice={handleSetCharacterVoice}
             onGenerateMasterSheet={handleGenerateMasterSheet}
+            onUploadMasterSheet={handleUploadMasterSheet}
             onGenerateProfile={handleGenerateProfile}
             onEditProfile={handleEditProfile}
             onDeleteCharacter={handleDeleteCharacter}
@@ -2010,17 +1931,10 @@ export default function CharacterSheetGenerator() {
             onAddMode={handleAddMode}
             onDetectModes={handleDetectModes}
           />
+          )}
         </div>
       )}
 
-      {/* Hidden file input for JSON import - always rendered */}
-      <input
-        ref={jsonImportInputRef}
-        type="file"
-        accept=".json"
-        onChange={handleJSONImport}
-        className="hidden"
-      />
     </div>
   );
 }

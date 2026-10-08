@@ -545,6 +545,25 @@ export async function commitMasterPromotion(
   });
 }
 
+/**
+ * Set (or clear, with an empty string) the series master's shared voice ID, so
+ * every project linked to this character can inherit the same TTS voice
+ * instead of each episode picking its own. Unlike promoteSheetToMaster this
+ * is not a reviewed "promotion" — a voice pick has no evidence to weigh, so
+ * it syncs immediately whenever the director sets it on a linked character.
+ */
+export async function setMasterCharacterVoice(
+  seriesId: string,
+  characterId: string,
+  voiceId: string
+): Promise<void> {
+  await setDoc(
+    getCharacterRef(seriesId, characterId),
+    stripUndefinedDeep({ voiceId: voiceId || null, updatedAt: Timestamp.now() }),
+    { merge: true }
+  );
+}
+
 // ============================================================================
 // Reference-Image Feedback Loop (CR-6, extends #443 PR6 / #449)
 //

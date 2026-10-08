@@ -101,7 +101,7 @@ class _FakeProbe:
         self.duration_seconds = duration
 
 
-def test_a_full_run_warns_on_disagreement_without_touching_a_gpu(monkeypatch):
+def test_a_full_run_flags_disagreement_without_touching_a_gpu(monkeypatch):
     """End-to-end through the evaluator with the model call stubbed: frames extracted,
     questions asked, comparisons collapsed into a verdict doc."""
     from app.services import local_vlm
@@ -136,7 +136,7 @@ def test_a_full_run_warns_on_disagreement_without_touching_a_gpu(monkeypatch):
         "frame_count": 4,
     }))
 
-    assert result["verdict"] == "warn"
+    assert result["verdict"] == "needs_human_review"
     assert result["model"] == local_vlm.DEFAULT_VLM_REPO
     fields = [d["field"] for d in result["details"]["disagreements"]]
     assert fields == ["camera_movement"]

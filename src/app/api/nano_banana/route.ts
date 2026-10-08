@@ -7,6 +7,8 @@ import { AIOutputError } from '@/lib/ai/errors';
 export interface ImageReference {
   base64: string;
   mimeType: string;
+  /** What the image shows ("Character: ...", "Item: ...", "Background"); named to the model when present. */
+  label?: string;
 }
 
 export interface ImageReferencesPayload {
@@ -45,29 +47,23 @@ async function generateImage(
   // 1. Add the main text prompt.
   parts.push({ text: prompt });
 
-  // 2. Add all user-provided images.
-  if (backgrounds) {
-    for (const bgRef of backgrounds) {
-      parts.push({
-        inlineData: {
-          data: bgRef.base64,
-          mimeType: bgRef.mimeType,
-        },
-      });
-      hasReferenceImages = true;
-    }
+  // 2. Add all user-provided images. When they carry labels, each is introduced by a line naming it,
+  // so the model knows which image is which character / item / background.
+  const allRefs = [...backgrounds, ...characters];
+  const named = allRefs.some((ref) => ref.label && ref.label.trim());
+  if (named) {
+    parts.push({
+      text:
+        "NAMED REFERENCE IMAGES - each image below is introduced by a line saying what it shows. " +
+        "Draw every named character and item exactly as its reference image shows it (same face, hair, outfit, " +
+        "colors and proportions); use background references for the setting.",
+    });
   }
-  if (characters) {
-    for (const charRef of characters) {
-      parts.push({
-        inlineData: {
-          data: charRef.base64,
-          mimeType: charRef.mimeType,
-        },
-      });
-      hasReferenceImages = true;
-    }
-  }
+  allRefs.forEach((ref, index) => {
+    if (named) parts.push({ text: `Reference image ${index + 1} - ${ref.label?.trim() || "reference"}:` });
+    parts.push({ inlineData: { data: ref.base64, mimeType: ref.mimeType } });
+    hasReferenceImages = true;
+  });
 
   if (parts.length <= 1 && !prompt.trim()) {
     throw new Error(

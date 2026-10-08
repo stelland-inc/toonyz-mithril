@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect } from 'react';
+import { Input } from '@/components/shadcnUI/Input';
 
 /**
  * A controlled numeric setting input that lets the user type freely.
@@ -47,7 +48,7 @@ export function NumberInput({
   }, [draft, value, min, max, onCommit]);
 
   return (
-    <input
+    <Input
       type="number"
       min={min}
       max={max}

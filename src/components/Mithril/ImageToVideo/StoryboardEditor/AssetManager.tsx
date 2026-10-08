@@ -3,6 +3,8 @@
 import React, { useRef, useState } from 'react';
 import { Upload, Trash2, User, ImageIcon, ChevronDown, ChevronUp } from 'lucide-react';
 import type { Asset } from './types';
+import { Button } from '@/components/shadcnUI/Button';
+import { Input } from '@/components/shadcnUI/Input';
 
 interface AssetManagerProps {
   assets: Asset[];
@@ -54,9 +56,10 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
       <div className="space-y-4">
         {/* Characters Section */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50">
-          <button
+          <Button
+            variant="ghost"
             onClick={() => setShowCharacters(!showCharacters)}
-            className="w-full flex items-center justify-between text-left mb-3"
+            className="h-auto w-full justify-between p-0 text-left mb-3 hover:bg-transparent"
           >
             <div className="flex items-center gap-2">
               <User className="w-4 h-4 text-indigo-400" />
@@ -69,17 +72,18 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
             ) : (
               <ChevronDown className="w-4 h-4 text-gray-600" />
             )}
-          </button>
+          </Button>
 
           {showCharacters && (
             <div className="space-y-2">
-              <button
+              <Button
+                variant="ghost"
                 onClick={() => charInputRef.current?.click()}
-                className="w-full p-3 border-2 border-dashed border-slate-600 rounded-xl hover:border-indigo-500 transition-colors flex items-center justify-center gap-2 text-gray-500 hover:text-indigo-400"
+                className="h-auto w-full p-3 border-2 border-dashed border-slate-600 rounded-xl hover:border-indigo-500 transition-colors gap-2 text-gray-500 hover:text-indigo-400 hover:bg-transparent"
               >
                 <Upload className="w-4 h-4" />
                 <span className="text-xs font-bold">Add Characters</span>
-              </button>
+              </Button>
               <input
                 ref={charInputRef}
                 type="file"
@@ -105,9 +109,10 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
 
         {/* Backgrounds Section */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50">
-          <button
+          <Button
+            variant="ghost"
             onClick={() => setShowBackgrounds(!showBackgrounds)}
-            className="w-full flex items-center justify-between text-left mb-3"
+            className="h-auto w-full justify-between p-0 text-left mb-3 hover:bg-transparent"
           >
             <div className="flex items-center gap-2">
               <ImageIcon className="w-4 h-4 text-emerald-400" />
@@ -120,17 +125,18 @@ export const AssetManager: React.FC<AssetManagerProps> = ({
             ) : (
               <ChevronDown className="w-4 h-4 text-gray-600" />
             )}
-          </button>
+          </Button>
 
           {showBackgrounds && (
             <div className="space-y-2">
-              <button
+              <Button
+                variant="ghost"
                 onClick={() => bgInputRef.current?.click()}
-                className="w-full p-3 border-2 border-dashed border-slate-600 rounded-xl hover:border-emerald-500 transition-colors flex items-center justify-center gap-2 text-gray-500 hover:text-emerald-400"
+                className="h-auto w-full p-3 border-2 border-dashed border-slate-600 rounded-xl hover:border-emerald-500 transition-colors gap-2 text-gray-500 hover:text-emerald-400 hover:bg-transparent"
               >
                 <Upload className="w-4 h-4" />
                 <span className="text-xs font-bold">Add Backgrounds</span>
-              </button>
+              </Button>
               <input
                 ref={bgInputRef}
                 type="file"
@@ -180,47 +186,50 @@ const AssetCard: React.FC<{
           alt={asset.tags}
           className="w-full h-full object-cover"
         />
-        <button
+        <Button
+          variant="ghost"
           onClick={() => onDelete(asset.id)}
-          className="absolute top-0.5 right-0.5 p-0.5 bg-red-600/80 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+          className="h-auto w-auto absolute top-0.5 right-0.5 p-0.5 bg-red-600/80 hover:bg-red-600 rounded opacity-0 group-hover:opacity-100 transition-opacity"
         >
           <Trash2 className="w-2.5 h-2.5 text-white" />
-        </button>
+        </Button>
       </div>
 
       {isEditing ? (
         <div className="space-y-1">
-          <input
+          <Input
             type="text"
             value={editTags}
             onChange={(e) => setEditTags(e.target.value)}
-            className="w-full px-1.5 py-0.5 text-[9px] bg-slate-900 border border-slate-600 rounded text-gray-200 outline-none focus:border-cyan-500"
+            className="w-full h-auto px-1.5 py-0.5 !text-[9px] bg-slate-900 border-slate-600 text-gray-200 focus-visible:border-cyan-500"
             placeholder="Tags"
           />
           <div className="flex gap-1">
-            <button
+            <Button
               onClick={handleSave}
-              className="flex-1 px-1 py-0.5 text-[8px] bg-cyan-600 hover:bg-cyan-500 rounded font-bold"
+              className="h-auto flex-1 px-1 py-0.5 text-[8px] bg-[#619CD1] hover:bg-[#4A84BA] rounded font-bold"
             >
               Save
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="ghost"
               onClick={() => setIsEditing(false)}
-              className="flex-1 px-1 py-0.5 text-[8px] bg-slate-700 hover:bg-slate-600 rounded font-bold"
+              className="h-auto flex-1 px-1 py-0.5 text-[8px] bg-slate-700 hover:bg-slate-600 rounded font-bold"
             >
               Cancel
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
-        <button
+        <Button
+          variant="ghost"
           onClick={() => setIsEditing(true)}
-          className="w-full text-left"
+          className="h-auto w-full justify-start p-0 text-left hover:bg-transparent"
         >
           <p className="text-[8px] text-gray-400 font-mono truncate hover:text-cyan-400 transition-colors">
             {asset.tags || 'No tags'}
           </p>
-        </button>
+        </Button>
       )}
     </div>
   );

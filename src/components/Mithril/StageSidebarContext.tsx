@@ -41,3 +41,14 @@ export function StageSidebarPortal({ children }: { children: ReactNode }) {
   if (!sidebarNode) return null;
   return createPortal(children, sidebarNode);
 }
+
+/**
+ * Passes the sidebar slot down only while `active`. A group of stage screens shown together (the character hub)
+ * gives each its own gate, so just the screen on top puts its controls into the sidebar. The screens are not
+ * remounted when the active one changes: only the context value does.
+ */
+export function StageSidebarGate({ active, children }: { active: boolean; children: ReactNode }) {
+  const outer = useStageSidebar();
+  const value = { setSidebarNode: outer.setSidebarNode, sidebarNode: active ? outer.sidebarNode : null };
+  return <StageSidebarContext.Provider value={value}>{children}</StageSidebarContext.Provider>;
+}

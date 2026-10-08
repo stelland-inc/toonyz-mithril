@@ -1554,6 +1554,25 @@ async def retry_failed_story_adaptation_job(
     return await process_story_adaptation_job(job_id, api_key)
 
 
+@broker.task
+@isolate_job_scope
+async def process_story_adaptation_enrichment_job(job_id: str, api_key: str | None = None) -> dict:
+    """Post-hoc enrichment follow-up, chained by process_story_adaptation_job right
+    after the main adaptation completes — reasoning/emotion/action-script/direction
+    + QA/live-eval/Gate 4, merged onto the same already-completed job/Firestore doc."""
+    from app.workers.handlers.story_adaptation_generation import process_story_adaptation_enrichment
+
+    logger.info(f"[STORY-ADAPTATION-ENRICH-TASK] Starting enrichment for job {job_id}")
+
+    try:
+        result = await process_story_adaptation_enrichment(job_id, api_key)
+        logger.info(f"[STORY-ADAPTATION-ENRICH-TASK] Job {job_id} enrichment finished: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[STORY-ADAPTATION-ENRICH-TASK] Job {job_id} enrichment raised unexpectedly: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
 # ============================================================================
 # Direction Analysis Tasks
 # ============================================================================

@@ -40,6 +40,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from app.core.shot_camera import VALID_CAMERA_MOVEMENTS, VALID_SHOT_TYPES
+from app.core.shot_prose import parse_shot_prose
 
 # Framing ladder, tightest to widest. `over_shoulder` and `pov` are camera positions
 # rather than sizes, so they are deliberately off it — `shot_distance` returns None for
@@ -194,16 +195,70 @@ class FieldComparison:
     unparseable: bool = False
     near_miss: bool = False      # one rung off the framing ladder; shot_type only
     unlabelled: bool = False     # no intent recorded, so nothing was scored
+    # Two-stage clips only (#893): the framing the prose closes on. `expected` stays the
+    # opening framing; together they are the span a whole-clip answer may land in.
+    expected_closing: str | None = None
+
+
+def _is_two_stage(prose_label: dict) -> bool:
+    """Whether the prose names two distinct framings. Derived from the framings rather than
+    trusting a stored `is_multi_stage`, so a label missing that key still reads right."""
+    label = prose_label or {}
+    closing = label.get("closing_shot")
+    return closing is not None and closing != label.get("opening_shot")
+
+
+def _ladder_span(prose_label: dict) -> tuple[int, int] | None:
+    """(tightest, widest) ladder index a two-stage clip travels through, or None when it is
+    single-stage or either framing is off the ladder (`over_shoulder`, `pov`)."""
+    if not _is_two_stage(prose_label):
+        return None
+    opening, closing = prose_label.get("opening_shot"), prose_label.get("closing_shot")
+    if opening not in SHOT_LADDER or closing not in SHOT_LADDER:
+        return None
+    a, b = SHOT_LADDER.index(opening), SHOT_LADDER.index(closing)
+    return (min(a, b), max(a, b))
+
+
+def score_answer(
+    field: str, predicted: str | int, expected: str | int, prose_label: dict
+) -> tuple[bool, bool]:
+    """(agreed, near_miss) for one parsed answer against the clip's intent.
+
+    Shared by `compare_to_intent` and `scripts/probe_vlm_accuracy.py` so the probe ranks
+    models by the same rule the evaluator enforces.
+
+    Two-stage shot size (#893). 95% of labelled variant-A clips name two framings
+    ("ECU ... then pulls out to a MS"), and the question asks for the shot size of the clip
+    as a whole. A clip that travels ECU -> MS passes through every size between, so any of
+    them is an honest answer: inside the span agrees, one rung outside it is a near miss.
+    Scoring against the opening framing alone flagged renders that followed the prose.
+    """
+    if field == "shot_type":
+        span = _ladder_span(prose_label)
+        if span is not None and predicted in SHOT_LADDER:
+            index = SHOT_LADDER.index(predicted)
+            lo, hi = span
+            if lo <= index <= hi:
+                return True, False
+            return False, min(abs(index - lo), abs(index - hi)) == 1
+        agreed = predicted == expected
+        near = not agreed and shot_distance(str(predicted), str(expected)) == 1
+        return agreed, near
+    return predicted == expected, False
 
 
 def expected_from_label(prose_label: dict, characters: list[str], field: str):
     """The intent for one field, or None when the clip carries no label for it.
 
     `shot_type` and `camera_movement` come from the prose label — see the module
-    docstring for why not from `ShotSpec`'s enums. A two-stage clip ("ECU ... then pulls
-    out to a CU") is scored on its OPENING framing: there is no single correct answer for
-    it, so the close is carried separately for attribution and never silently credited as
-    a second right answer.
+    docstring for why not from `ShotSpec`'s enums. For a two-stage clip ("ECU ... then
+    pulls out to a CU") `shot_type` returns the OPENING framing; `score_answer` widens
+    that to the opening..closing span when it scores.
+
+    A two-stage clip whose only camera intent is "static" is unscored for movement
+    (#893): two held framings means a cut, and a cut between them is not a camera move —
+    over sampled frames it reads as a zoom, so scoring it only produces false positives.
 
     None means unlabelled, never a default. Scoring an unlabelled clip as "static" would
     hand free agreement to a model that always guesses static.
@@ -211,7 +266,10 @@ def expected_from_label(prose_label: dict, characters: list[str], field: str):
     if field == "shot_type":
         return (prose_label or {}).get("opening_shot")
     if field == "camera_movement":
-        return (prose_label or {}).get("primary_move")
+        move = (prose_label or {}).get("primary_move")
+        if move == "static" and _is_two_stage(prose_label):
+            return None
+        return move
     if field == "character_count":
         return len(characters) if characters else None
     return None
@@ -252,13 +310,80 @@ def compare_to_intent(
             )
             continue
 
-        agreed = predicted == expected
-        near = (
-            name == "shot_type"
-            and not agreed
-            and shot_distance(str(predicted), str(expected)) == 1
+        agreed, near = score_answer(name, predicted, expected, prose_label)
+        closing = (
+            (prose_label or {}).get("closing_shot")
+            if name == "shot_type" and _ladder_span(prose_label) is not None
+            else None
         )
         results.append(
-            FieldComparison(name, expected, predicted, raw, agreed=agreed, near_miss=near)
+            FieldComparison(
+                name, expected, predicted, raw,
+                agreed=agreed, near_miss=near, expected_closing=closing,
+            )
         )
     return results
+
+
+def build_intent_payload(
+    video_url: str,
+    clip: dict,
+    adapted_clip: dict | None,
+    *,
+    variant: str = "a",
+    frame_count: int | None = None,
+) -> dict | None:
+    """The `intent` evaluator's payload for one completed render, or None if unlabelled.
+
+    Pure: takes the already-resolved clip and adapted clip, does no I/O. The handler owns
+    the Firestore join; this owns what the evaluator is given, so the chaining site and
+    `build_shotspec_eval_set.py` cannot drift into shipping different payload shapes for
+    the same evaluator.
+
+    Returns None when the prose names neither a framing nor a move. Such a clip carries no
+    intent to compare against, and sending it would spend GPU seconds to produce a verdict
+    of `unlabelled` on every field — noise in #870's denominator, which is the number the
+    whole lane is gated on.
+    """
+    if not video_url:
+        return None
+
+    direction = clip.get("directionAnalysis")
+    direction = direction if isinstance(direction, dict) else {}
+    prose_text = direction.get(f"dynamicDescription{(variant or 'a').upper()}")
+    prose = parse_shot_prose(prose_text)
+    if not prose.has_label:
+        return None
+
+    payload: dict = {
+        "video_url": video_url,
+        # Same keys `build_shotspec_eval_set.py` emits, so the production payload and the
+        # #875 eval set are the same shape and `probe_vlm_accuracy`'s ranking transfers.
+        "prose_label": {
+            "opening_shot": prose.opening_shot,
+            "closing_shot": prose.closing_shot,
+            "camera_moves": prose.camera_moves,
+            "primary_move": prose.primary_move,
+            "is_multi_stage": prose.is_multi_stage,
+            "angles_deg": prose.angles_deg,
+            "angle_token_mismatch": prose.angle_token_mismatch,
+            "source_text": prose_text,
+        },
+        "characters": _payload_characters(adapted_clip),
+        "clip_uid": clip.get("clipUid"),
+        "scene_uid": clip.get("sceneUid"),
+    }
+    if frame_count:
+        payload["frame_count"] = frame_count
+    return payload
+
+
+def _payload_characters(adapted_clip: dict | None) -> list[str]:
+    """`charactersFeatured`, via the same projection `ShotSpec` uses.
+
+    Imported lazily: `shot_spec` imports nothing from here, and keeping the dependency
+    one-directional and local avoids a cycle if that ever changes.
+    """
+    from app.core.shot_spec import _characters
+
+    return _characters(adapted_clip or {})

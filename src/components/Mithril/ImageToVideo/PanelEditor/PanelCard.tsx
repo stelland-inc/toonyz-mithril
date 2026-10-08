@@ -17,6 +17,8 @@ import {
 
 import { InteractiveCanvas, InteractiveCanvasHandle } from './InteractiveCanvas';
 import { InpaintModal } from './InpaintModal';
+import { Button } from '@/components/shadcnUI/Button';
+import { Textarea } from '@/components/shadcnUI/Textarea';
 
 interface PanelCardProps {
   panel: PanelData;
@@ -107,40 +109,44 @@ export const PanelCard: React.FC<PanelCardProps> = ({
         </span>
         <div className="flex items-center gap-2">
           {isProcessing && (
-            <button
+            <Button
+              variant="ghost"
               onClick={() => onCancel(panel.id)}
-              className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-red-600 dark:text-red-400 bg-red-100 dark:bg-red-900/30 hover:bg-red-200 dark:hover:bg-red-900/50 border border-red-300 dark:border-red-500/50 rounded-lg transition-colors"
+              className="h-auto gap-1 px-2 py-1 text-xs font-medium text-red-600 dark:text-red-400 bg-red-100 dark:bg-red-900/30 hover:bg-red-200 dark:hover:bg-red-900/50 border border-red-300 dark:border-red-500/50 rounded-lg transition-colors"
               title="Cancel"
             >
               <XMarkIcon className="w-3.5 h-3.5" />
               Cancel
-            </button>
+            </Button>
           )}
           {isError && (
-            <button
+            <Button
+              variant="ghost"
               onClick={() => onRetry(panel.id)}
-              className="p-1.5 text-red-500 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/30 rounded-lg transition-colors"
+              className="h-auto w-auto p-1.5 text-red-500 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/30 rounded-lg transition-colors"
               title="Retry"
             >
               <RefreshIcon />
-            </button>
+            </Button>
           )}
           {isSuccess && (
-            <button
+            <Button
+              variant="ghost"
               onClick={() => onRetry(panel.id)}
-              className="p-1.5 text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors"
+              className="h-auto w-auto p-1.5 text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors"
               title="Regenerate Original"
             >
               <RefreshIcon />
-            </button>
+            </Button>
           )}
-          <button
+          <Button
+            variant="ghost"
             onClick={() => onRemove(panel.id)}
-            className="p-1.5 text-gray-500 dark:text-gray-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors"
+            className="h-auto w-auto p-1.5 text-gray-500 dark:text-gray-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors"
             title="Remove"
           >
             <TrashIcon />
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -190,37 +196,39 @@ export const PanelCard: React.FC<PanelCardProps> = ({
                   maxHeight={400}
                 />
 
-                <button
+                <Button
+                  variant="ghost"
                   onClick={handleDownload}
-                  className="absolute top-2 right-10 p-2 bg-white dark:bg-gray-800/90 hover:bg-[#619CD1] text-gray-700 dark:text-white hover:text-white rounded-lg shadow-lg transition-colors backdrop-blur-sm z-20 border border-gray-300 dark:border-gray-600"
+                  className="h-auto w-auto absolute top-2 right-10 p-2 bg-white dark:bg-gray-800/90 hover:bg-[#619CD1] text-gray-700 dark:text-white hover:text-white rounded-lg shadow-lg transition-colors backdrop-blur-sm z-20 border border-gray-300 dark:border-gray-600"
                   title="Download Current View"
                 >
                   <DownloadIcon />
-                </button>
+                </Button>
                 {onRemix && (
                   <div className="w-full mt-3 flex flex-col gap-2">
-                    <button
+                    <Button
+                      variant="ghost"
                       onClick={() => setRemixOpen((prev) => !prev)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-500 dark:text-blue-300 border border-blue-400/50 dark:border-blue-500/50 hover:border-blue-500 hover:bg-blue-50 dark:hover:bg-blue-500/10 rounded-full transition-colors self-start"
+                      className="h-auto gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-500 dark:text-blue-300 border border-blue-400/50 dark:border-blue-500/50 hover:border-blue-500 hover:bg-blue-50 dark:hover:bg-blue-500/10 rounded-full transition-colors self-start"
                     >
                       <svg className={`w-3.5 h-3.5 transition-transform ${remixOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                       </svg>
                       Remix
-                    </button>
+                    </Button>
                     {remixOpen && (
                       <div className="flex flex-col gap-2">
-                        <textarea
+                        <Textarea
                           value={remixPrompt}
                           onChange={(e) => setRemixPrompt(e.target.value)}
                           placeholder="Describe changes to apply…"
                           rows={3}
-                          className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-lg p-2 text-sm text-gray-800 dark:text-gray-200 placeholder-gray-400 dark:placeholder-gray-600 focus:border-[#619CD1] focus:ring-1 focus:ring-[#619CD1] transition-all resize-none"
+                          className="w-full bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-700 p-2 !text-sm text-gray-800 dark:text-gray-200 placeholder-gray-400 dark:placeholder-gray-600 focus-visible:border-[#619CD1] focus-visible:ring-1 focus-visible:ring-[#619CD1] transition-all resize-none"
                         />
-                        <button
+                        <Button
                           onClick={handleRunRemix}
                           disabled={remixLoading || !remixPrompt.trim()}
-                          className="flex items-center justify-center gap-2 w-full py-2 text-sm font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
+                          className="h-auto justify-center gap-2 w-full py-2 text-sm font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
                         >
                           {remixLoading ? (
                             <>
@@ -230,7 +238,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
                           ) : (
                             'Run Remix'
                           )}
-                        </button>
+                        </Button>
                       </div>
                     )}
                   </div>
@@ -254,9 +262,10 @@ export const PanelCard: React.FC<PanelCardProps> = ({
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center h-full text-gray-500 dark:text-gray-600 p-8">
-                <button
+                <Button
+                  variant="ghost"
                   onClick={() => onRetry(panel.id)}
-                  className="group flex flex-col items-center gap-2 hover:text-[#619CD1] transition-colors"
+                  className="h-auto flex-col gap-2 group hover:text-[#619CD1] hover:bg-transparent transition-colors"
                 >
                   <div className="p-3 bg-gray-100 dark:bg-gray-800 rounded-full border border-gray-300 dark:border-gray-700 group-hover:border-[#619CD1] group-hover:bg-[#619CD1]/10 transition-all">
                     <PlayIcon className="w-6 h-6" />
@@ -264,7 +273,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
                   <span className="text-xs uppercase tracking-wider font-medium">
                     Convert This Panel
                   </span>
-                </button>
+                </Button>
               </div>
             )}
           </div>
@@ -272,38 +281,42 @@ export const PanelCard: React.FC<PanelCardProps> = ({
           {/* Quick Actions Footer */}
           {isSuccess && (
             <div className="flex gap-2 justify-center flex-wrap">
-              <button
+              <Button
+                variant="ghost"
                 onClick={() => onRefine(panel.id, 'zoom')}
-                className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-white dark:bg-gray-800 hover:bg-[#619CD1]/10 dark:hover:bg-[#619CD1]/20 text-gray-700 dark:text-gray-300 hover:text-[#619CD1] rounded-lg border border-gray-300 dark:border-gray-700 hover:border-[#619CD1]/50 transition-all text-xs font-medium"
+                className="h-auto flex-1 gap-2 px-3 py-2 bg-white dark:bg-gray-800 hover:bg-[#619CD1]/10 dark:hover:bg-[#619CD1]/20 text-gray-700 dark:text-gray-300 hover:text-[#619CD1] rounded-lg border border-gray-300 dark:border-gray-700 hover:border-[#619CD1]/50 transition-all text-xs font-medium"
                 title="AI: Re-generate with tight crop"
               >
                 <ZoomInIcon className="w-4 h-4" />
                 Refine: Zoom
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
                 onClick={() => onRefine(panel.id, 'expand')}
-                className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-white dark:bg-gray-800 hover:bg-purple-100 dark:hover:bg-purple-900/40 text-gray-700 dark:text-gray-300 hover:text-purple-600 dark:hover:text-purple-300 rounded-lg border border-gray-300 dark:border-gray-700 hover:border-purple-500/50 transition-all text-xs font-medium"
+                className="h-auto flex-1 gap-2 px-3 py-2 bg-white dark:bg-gray-800 hover:bg-purple-100 dark:hover:bg-purple-900/40 text-gray-700 dark:text-gray-300 hover:text-purple-600 dark:hover:text-purple-300 rounded-lg border border-gray-300 dark:border-gray-700 hover:border-purple-500/50 transition-all text-xs font-medium"
                 title="AI: Re-generate with outpainting"
               >
                 <ArrowsExpandIcon className="w-4 h-4" />
                 Refine: Expand
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
                 onClick={() => setIsInpaintOpen(true)}
-                className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-white dark:bg-gray-800 hover:bg-orange-100 dark:hover:bg-orange-900/40 text-gray-700 dark:text-gray-300 hover:text-orange-600 dark:hover:text-orange-300 rounded-lg border border-gray-300 dark:border-gray-700 hover:border-orange-500/50 transition-all text-xs font-medium"
+                className="h-auto flex-1 gap-2 px-3 py-2 bg-white dark:bg-gray-800 hover:bg-orange-100 dark:hover:bg-orange-900/40 text-gray-700 dark:text-gray-300 hover:text-orange-600 dark:hover:text-orange-300 rounded-lg border border-gray-300 dark:border-gray-700 hover:border-orange-500/50 transition-all text-xs font-medium"
                 title="AI: Paint over a region to regenerate it"
               >
                 <PaintBrushIcon className="w-4 h-4" />
                 Inpaint
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
                 onClick={() => onExtractBackground(panel.id)}
-                className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-white dark:bg-gray-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-gray-700 dark:text-gray-300 hover:text-emerald-600 dark:hover:text-emerald-300 rounded-lg border border-gray-300 dark:border-gray-700 hover:border-emerald-500/50 transition-all text-xs font-medium"
+                className="h-auto flex-1 gap-2 px-3 py-2 bg-white dark:bg-gray-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-gray-700 dark:text-gray-300 hover:text-emerald-600 dark:hover:text-emerald-300 rounded-lg border border-gray-300 dark:border-gray-700 hover:border-emerald-500/50 transition-all text-xs font-medium"
                 title="AI: Extract the background plate (remove characters)"
               >
                 <PhotoIcon className="w-4 h-4" />
                 Extract Background
-              </button>
+              </Button>
             </div>
           )}
 
@@ -324,13 +337,14 @@ export const PanelCard: React.FC<PanelCardProps> = ({
                     alt="Background plate"
                     className="w-full h-full object-contain max-h-[400px] rounded"
                   />
-                  <button
+                  <Button
+                    variant="ghost"
                     onClick={handleDownloadBackground}
-                    className="absolute top-2 right-2 p-2 bg-white dark:bg-gray-800/90 hover:bg-[#619CD1] text-gray-700 dark:text-white hover:text-white rounded-lg shadow-lg transition-colors backdrop-blur-sm z-20 border border-gray-300 dark:border-gray-600"
+                    className="h-auto w-auto absolute top-2 right-2 p-2 bg-white dark:bg-gray-800/90 hover:bg-[#619CD1] text-gray-700 dark:text-white hover:text-white rounded-lg shadow-lg transition-colors backdrop-blur-sm z-20 border border-gray-300 dark:border-gray-600"
                     title="Download Background Plate"
                   >
                     <DownloadIcon />
-                  </button>
+                  </Button>
                 </>
               ) : panel.backgroundStatus === ProcessingStatus.Pending ? (
                 <div className="flex flex-col items-center gap-2 p-6 text-center">

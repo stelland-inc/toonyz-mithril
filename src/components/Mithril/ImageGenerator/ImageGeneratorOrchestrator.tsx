@@ -13,10 +13,10 @@
  * Enable by setting NEXT_PUBLIC_USE_IMAGE_ORCHESTRATOR=true
  */
 
+import { PageLoading } from "../shared/PageLoading";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { createPortal } from "react-dom";
 import { v4 as uuidv4 } from "uuid";
-import { Loader2, Image as ImageIcon, ChevronDown, ChevronLeft, ChevronRight, Trash2, Sparkles, X } from "lucide-react";
+import { Loader2, Image as ImageIcon, ChevronDown, ChevronLeft, ChevronRight, Trash2, Sparkles } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
@@ -83,7 +83,17 @@ import {
 } from "../services/firestore/jobQueue";
 import { InpaintModal } from "../ImageToVideo/PanelEditor/InpaintModal";
 import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
-import { getBackgroundLocationNumber, getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame } from "../shared/backgroundResolution";
+import { anglesWithMasterFallback, getBackgroundLocationNumber, getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame } from "../shared/backgroundResolution";
+import { Button } from "@/components/shadcnUI/Button";
+import { Card } from "@/components/shadcnUI/Card";
+import { Input } from "@/components/shadcnUI/Input";
+import { Textarea } from "@/components/shadcnUI/Textarea";
+import { Dialog, DialogContent, DialogTitle } from "@/components/shadcnUI/Dialog";
+import { shortDisplayName } from "../shared/displayName";
+import { matchSheetsForPrompt } from "../shared/sheetMatching";
+import { withCharacterStageSheets } from "../shared/characterSheetAssets";
+import MissingSheetsNotice from "../shared/MissingSheetsNotice";
+import { referenceLabel, labelReferenceUrls } from "../shared/referenceLabels";
 
 const ID_CANDIDATE_REGEX = /(?:^|[^A-Z0-9_-])([A-Z][A-Z0-9_-]{2,})(?=$|[^A-Z0-9_-])/g;
 function extractIdCandidates(prompt: string): string[] {
@@ -135,6 +145,7 @@ export default function ImageGeneratorOrchestrator() {
     customApiKey,
     isLoading: isContextLoading,
     propDesignerGenerator,
+    characterSheetGenerator,
     getScenesForPart,
     getGeneratedPartIndices,
     getStoryPartIndices,
@@ -167,6 +178,9 @@ const { t } = useLanguage();
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedPartIndex, setSelectedPartIndex] = useState<number>(0);
+  // Latest selected part for save callbacks (fallback when a frame carries no partIndex)
+  const selectedPartIndexRef = useRef(selectedPartIndex);
+  selectedPartIndexRef.current = selectedPartIndex;
 
   // Advanced Settings collapse (style prompt, aspect ratio, CSV import)
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
@@ -408,7 +422,7 @@ const { t } = useLanguage();
         await saveImageGenFrame(projectId, frame.id, {
           sceneIndex: frame.sceneIndex,
           clipIndex: frame.clipIndex,
-          partIndex: frame.partIndex ?? 0,
+          partIndex: frame.partIndex ?? selectedPartIndexRef.current,
           frameLabel: frame.frameLabel,
           frameNumber: frame.frameNumber,
           shotGroup: frame.shotGroup,
@@ -621,17 +635,21 @@ const { t } = useLanguage();
         p => (p.category === 'character' || p.category === 'object') && !!p.designSheetImageRef
       );
       setCharacterAssets(
-        characterAndObjectProps.map((prop) => ({
-          id: prop.id,
-          name: prop.name,
-          imageUrl: prop.designSheetImageRef,
-        }))
+        withCharacterStageSheets(
+          characterAndObjectProps.map((prop) => ({
+            id: prop.id,
+            name: prop.name,
+            imageUrl: prop.designSheetImageRef as string,
+          })),
+          characterSheetGenerator.result?.characters,
+        )
       );
       setAssetLoadFailed((prev) => ({ ...prev, characters: false }));
     } else {
-      setCharacterAssets([]);
+      const stageSheets = withCharacterStageSheets([], characterSheetGenerator.result?.characters);
+      setCharacterAssets(stageSheets);
       // No upstream result at all — the character design task never completed (#597).
-      setAssetLoadFailed((prev) => ({ ...prev, characters: true }));
+      setAssetLoadFailed((prev) => ({ ...prev, characters: stageSheets.length === 0 }));
     }
 
     // Load backgrounds from Stage 6
@@ -645,10 +663,15 @@ const { t } = useLanguage();
           referenceAnalysis: bg.referenceAnalysis,
           partIndex: bg.partIndex,
           locationNumber: bg.locationNumber,
-          angles: bg.images.map((img) => ({
-            angle: img.angle,
-            imageRef: img.imageId || "",
-          })),
+          masterImageRef: bg.referenceImageUrl || undefined,
+          angles: anglesWithMasterFallback(
+            (bg.images ?? []).map((img) => ({
+              angle: img.angle,
+              imageRef: img.imageId || "",
+            })),
+            bg.referenceImageUrl || undefined,
+            `${bg.name} (Master)`
+          ),
         }))
       );
       setAssetLoadFailed((prev) => ({ ...prev, backgrounds: false }));
@@ -657,7 +680,7 @@ const { t } = useLanguage();
       // No upstream result at all — the background sheet task never completed (#597).
       setAssetLoadFailed((prev) => ({ ...prev, backgrounds: true }));
     }
-  }, [propDesignerGenerator.result, getStageResult]);
+  }, [propDesignerGenerator.result, characterSheetGenerator.result, getStageResult]);
 
   // Reload assets whenever PropDesigner or Stage 6 data changes
   useEffect(() => {
@@ -1262,7 +1285,8 @@ const { t } = useLanguage();
             );
             const matchedBg = candidates.find((bg) => !!bg.angles[slot.angleIndex]?.imageRef)
               ?? candidates[0];
-            matchedImageRef = matchedBg?.angles[slot.angleIndex]?.imageRef || "";
+            // Master-only sheets have no angle images: fall back to the master.
+            matchedImageRef = matchedBg?.angles?.[slot.angleIndex]?.imageRef || matchedBg?.masterImageRef || "";
           } else {
             // Fallback: backgroundId is a raw angle name (e.g. manually typed "Front View")
             for (const bg of backgroundAssets) {
@@ -1277,15 +1301,15 @@ const { t } = useLanguage();
       // 2. Auto-detect characters in prompt and add their images
       const promptText = frame.prompt;
       const matchedCharacterIds = new Set<string>();
+      // Sheets this prompt refers to: exact id/name, or the same character under another state tag.
+      const sheetMatchIds = new Set(
+        matchSheetsForPrompt(promptText, [...localAssets.filter((a) => a.category === "character"), ...characterAssets]).map((a) => a.id)
+      );
 
       // Check local replacement assets first
       for (const asset of localAssets.filter((a) => a.category === "character")) {
-        const escapedId = asset.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const escapedName = asset.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const regexId = new RegExp(`(^|[^a-zA-Z0-9가-힣])${escapedId}(?![a-zA-Z0-9가-힣])`, "i");
-        const regexName = new RegExp(`(^|[^a-zA-Z0-9가-힣])${escapedName}(?![a-zA-Z0-9가-힣])`, "i");
 
-        if (regexId.test(promptText) || regexName.test(promptText)) {
+        if (sheetMatchIds.has(asset.id)) {
           // Explicitly removed original asset: match it to block PropDesigner fallback.
           if (asset.isRemoved) {
             matchedCharacterIds.add(asset.id);
@@ -1302,12 +1326,8 @@ const { t } = useLanguage();
       for (const char of characterAssets) {
         if (matchedCharacterIds.has(char.id)) continue;
 
-        const escapedId = char.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const escapedName = char.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const regexId = new RegExp(`(^|[^a-zA-Z0-9가-힣])${escapedId}(?![a-zA-Z0-9가-힣])`, "i");
-        const regexName = new RegExp(`(^|[^a-zA-Z0-9가-힣])${escapedName}(?![a-zA-Z0-9가-힣])`, "i");
 
-        if ((regexId.test(promptText) || regexName.test(promptText)) && char.imageUrl) {
+        if (sheetMatchIds.has(char.id) && char.imageUrl) {
           referenceUrls.push(char.imageUrl);
         }
       }
@@ -1401,6 +1421,10 @@ const { t } = useLanguage();
           prompt: finalPrompt,
           stylePrompt: settings.stylePrompt,
           referenceUrls,
+          referenceLabels: labelReferenceUrls(referenceUrls, {
+            assets: [...characterAssets, ...localAssets],
+            backgrounds: backgroundAssets.map((bg) => ({ name: bg.name, masterImageRef: bg.masterImageRef, angles: bg.angles })),
+          }),
           aspectRatio: settings.aspectRatio,
           apiKey: customApiKey || undefined,
         });
@@ -1609,7 +1633,7 @@ const { t } = useLanguage();
         input: {
           sceneIndex: f.sceneIndex,
           clipIndex: f.clipIndex,
-          partIndex: f.partIndex ?? 0,
+          partIndex: f.partIndex,
           frameLabel: f.frameLabel,
           frameNumber: f.frameNumber,
           shotGroup: f.shotGroup,
@@ -1823,7 +1847,7 @@ const { t } = useLanguage();
       await saveImageGenFrame(currentProjectId, frameId, {
         sceneIndex: frame.sceneIndex,
         clipIndex: frame.clipIndex,
-        partIndex: frame.partIndex ?? 0,
+        partIndex: frame.partIndex ?? selectedPartIndexRef.current,
         frameLabel: frame.frameLabel,
         frameNumber: frame.frameNumber,
         shotGroup: frame.shotGroup,
@@ -2519,12 +2543,7 @@ const { t } = useLanguage();
 
   // Loading state
   if (isLoadingData) {
-    return (
-      <div className="flex flex-col items-center justify-center py-16 space-y-4">
-        <Loader2 className="w-12 h-12 animate-spin text-cyan-500" />
-        <p className="text-sm text-slate-400">{t("mithril_loading")}</p>
-      </div>
-    );
+    return <PageLoading message={t("mithril_loading")} />;
   }
 
   // Error state
@@ -2532,15 +2551,15 @@ const { t } = useLanguage();
     return (
       <div className="text-center py-16">
         <p className="text-red-400 mb-4">{error}</p>
-        <button
+        <Button
           onClick={() => {
             setHasLoaded(false);
             setError(null);
           }}
-          className="px-4 py-2 bg-cyan-600 text-white rounded-lg hover:bg-cyan-500"
+          className="h-auto px-4 py-2 bg-cyan-600 hover:bg-cyan-500 rounded-lg"
         >
           {t("imagegen_retry")}
-        </button>
+        </Button>
       </div>
     );
   }
@@ -2548,17 +2567,18 @@ const { t } = useLanguage();
   return (
     <div className="relative flex flex-col lg:flex-row gap-6 w-full">
       {/* #597: sidebar toggle — the panel floats over the grid instead of taking a column */}
-      <button
+      <Button
         type="button"
+        size="icon"
         onClick={() => setIsSidebarOpen((open) => !open)}
         aria-expanded={isSidebarOpen}
         aria-label={isSidebarOpen ? t("imagegen_close_settings") : t("imagegen_open_settings")}
-        className={`absolute top-2 left-0 z-40 flex items-center justify-center w-6 h-10 rounded-r-lg bg-slate-800 border border-l-0 border-slate-600 text-slate-300 hover:bg-slate-700 transition-all ${
+        className={`absolute top-2 left-0 z-40 h-10 w-6 rounded-r-lg rounded-l-none bg-slate-800 border border-l-0 border-slate-600 text-slate-300 hover:bg-slate-700 ${
           isSidebarOpen ? "lg:left-80" : "lg:left-0"
         }`}
       >
         {isSidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-      </button>
+      </Button>
 
       {/* Left Sidebar - Settings Panel (overlay on lg+, stacked on mobile) */}
       <div
@@ -2567,23 +2587,24 @@ const { t } = useLanguage();
         }`}
       >
         {/* Orchestrator Mode Indicator */}
-        <div hidden className="bg-green-900/30 rounded-xl p-3 border border-green-500/30">
+        <Card hidden className="bg-green-900/30 p-3 border-green-500/30">
           <p className="text-xs text-green-400 font-bold uppercase tracking-wide text-center">
             {t("imagegen_orchestrator_mode")}
           </p>
-        </div>
+        </Card>
 
         {/* Advanced Settings */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50">
-          <button
+        <Card className="bg-slate-800/60 p-4 border-slate-700/50">
+          <Button
+            variant="ghost"
             onClick={() => setIsAdvancedOpen(!isAdvancedOpen)}
-            className="w-full flex justify-between items-center text-[10px] font-bold text-yellow-500 uppercase"
+            className="h-auto w-full justify-between p-0 text-[10px] font-bold text-yellow-500 uppercase hover:bg-transparent"
           >
             <span>{t("imagegen_advanced_settings")}</span>
             <ChevronDown
               className={`w-4 h-4 transition-transform ${isAdvancedOpen ? "rotate-180" : ""}`}
             />
-          </button>
+          </Button>
 
           {isAdvancedOpen && (
             <div className="mt-4 space-y-4">
@@ -2607,7 +2628,7 @@ const { t } = useLanguage();
                     />
                   </div>
                 )}
-                <textarea
+                <Textarea
                   value={settings.stylePrompt}
                   onChange={(e) => setSettings((prev) => ({ ...prev, stylePrompt: e.target.value }))}
                   onBlur={async () => {
@@ -2619,7 +2640,7 @@ const { t } = useLanguage();
                       .catch((err) => console.error("Error persisting translated style prompt:", err));
                   }}
                   placeholder={t("imagegen_style_prompt_placeholder")}
-                  className="w-full h-20 bg-slate-900/80 border border-slate-700 rounded-lg p-3 text-sm text-slate-200 focus:border-cyan-500 outline-none resize-none"
+                  className="w-full h-20 bg-slate-900/80 border-slate-700 rounded-lg p-3 !text-sm text-slate-200 focus-visible:border-cyan-500 resize-none"
                 />
               </div>
 
@@ -2630,32 +2651,34 @@ const { t } = useLanguage();
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   {aspectRatios.map((r) => (
-                    <button
+                    <Button
                       key={r.value}
+                      variant="outline"
                       onClick={() => setSettings((prev) => ({ ...prev, aspectRatio: r.value as ImageGenAspectRatio }))}
-                      className={`py-2 text-[10px] font-bold rounded-lg border transition-all ${
+                      className={`h-auto py-2 text-[10px] font-bold rounded-lg ${
                         settings.aspectRatio === r.value
-                          ? "bg-yellow-500 text-slate-900 border-yellow-500"
-                          : "bg-slate-900 text-slate-400 border-slate-700 hover:border-slate-600"
+                          ? "bg-yellow-500 text-slate-900 border-yellow-500 hover:bg-yellow-500"
+                          : "bg-slate-900 text-slate-400 border-slate-700 hover:border-slate-600 hover:bg-slate-900"
                       }`}
                     >
                       {t(r.labelKey)}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               </div>
 
               {/* CSV Import Panel */}
-              <div className="bg-slate-900/40 rounded-xl p-3 border border-emerald-500/30">
-                <button
+              <Card className="bg-slate-900/40 p-3 border-emerald-500/30">
+                <Button
+                  variant="ghost"
                   onClick={() => setIsCsvPanelOpen(!isCsvPanelOpen)}
-                  className="w-full flex justify-between items-center text-[10px] font-bold text-emerald-400 uppercase"
+                  className="h-auto w-full justify-between p-0 text-[10px] font-bold text-emerald-400 uppercase hover:bg-transparent"
                 >
                   <span>{t("imagegen_csv_import")}</span>
                   <ChevronDown
                     className={`w-4 h-4 transition-transform ${isCsvPanelOpen ? "rotate-180" : ""}`}
                   />
-                </button>
+                </Button>
 
                 {isCsvPanelOpen && (
                   <div className="mt-4 space-y-3">
@@ -2681,77 +2704,78 @@ const { t } = useLanguage();
                         <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
                           {t("imagegen_csv_start_cell")}
                         </label>
-                        <input
+                        <Input
                           type="text"
                           value={csvPromptStart}
                           onChange={(e) => setCsvPromptStart(e.target.value)}
                           placeholder="H2"
-                          className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
+                          className="w-full h-auto p-2 bg-slate-900/80 border-slate-700 rounded !text-[10px] text-slate-300 focus-visible:border-emerald-500"
                         />
                       </div>
                       <div>
                         <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
                           {t("imagegen_csv_end_cell")}
                         </label>
-                        <input
+                        <Input
                           type="text"
                           value={csvPromptEnd}
                           onChange={(e) => setCsvPromptEnd(e.target.value)}
                           placeholder="H50"
-                          className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
+                          className="w-full h-auto p-2 bg-slate-900/80 border-slate-700 rounded !text-[10px] text-slate-300 focus-visible:border-emerald-500"
                         />
                       </div>
                       <div>
                         <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
                           {t("imagegen_csv_end_frame_col")}
                         </label>
-                        <input
+                        <Input
                           type="text"
                           value={csvEndFrameCol}
                           onChange={(e) => setCsvEndFrameCol(e.target.value)}
                           placeholder="I"
-                          className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
+                          className="w-full h-auto p-2 bg-slate-900/80 border-slate-700 rounded !text-[10px] text-slate-300 focus-visible:border-emerald-500"
                         />
                       </div>
                       <div>
                         <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
                           {t("imagegen_csv_bg_id_col")}
                         </label>
-                        <input
+                        <Input
                           type="text"
                           value={csvBgIdCol}
                           onChange={(e) => setCsvBgIdCol(e.target.value)}
                           placeholder="E"
-                          className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
+                          className="w-full h-auto p-2 bg-slate-900/80 border-slate-700 rounded !text-[10px] text-slate-300 focus-visible:border-emerald-500"
                         />
                       </div>
                     </div>
 
-                    <button
+                    <Button
                       onClick={handleLoadCsvStoryboard}
                       disabled={!parsedCsvData}
-                      className="w-full py-2 bg-emerald-600 text-white text-[10px] font-bold rounded-lg hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      className="h-auto w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-[10px] font-bold rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {t("imagegen_csv_load_storyboard")}
-                    </button>
+                    </Button>
 
                     <p className="text-[9px] text-slate-500 italic">
                       {t("imagegen_csv_help")}
                     </p>
                   </div>
                 )}
-              </div>
+              </Card>
             </div>
           )}
-        </div>
+        </Card>
 
         {/* Character & Prop Assets */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-yellow-500/30">
+        <Card className="bg-slate-800/60 p-4 border-yellow-500/30">
           <div className="flex justify-between items-center mb-3">
-            <button
+            <Button
               type="button"
+              variant="ghost"
               onClick={() => setIsCharacterAssetsOpen((prev) => !prev)}
-              className="flex items-center gap-1.5"
+              className="h-auto p-0 flex items-center gap-1.5 hover:bg-transparent"
             >
               <ChevronDown
                 className={`w-3.5 h-3.5 text-yellow-500 transition-transform ${isCharacterAssetsOpen ? "rotate-180" : ""}`}
@@ -2767,7 +2791,7 @@ const { t } = useLanguage();
                   {t("imagegen_incomplete")}
                 </span>
               )}
-            </button>
+            </Button>
             <label className="cursor-pointer bg-yellow-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-yellow-400 transition-colors">
               {t("imagegen_upload")}
               <input
@@ -2803,13 +2827,13 @@ const { t } = useLanguage();
                     className={`bg-slate-900 rounded-lg overflow-hidden border group relative ${
                       replaced ? "border-green-500" : "border-slate-700"
                     }`}
-                    title={char.name}
+                    title={shortDisplayName(char.name)}
                   >
                     <div className="aspect-square bg-black/40 relative">
                       {hasImage ? (
                         <img
                           src={replaced && replacementAsset ? replacementSrc : char.imageUrl || ""}
-                          alt={char.name}
+                          alt={shortDisplayName(char.name)}
                           className="w-full h-full object-cover"
                         />
                       ) : (
@@ -2873,7 +2897,7 @@ const { t } = useLanguage();
                           title={t("imagegen_double_click_rename")}
                           onDoubleClick={() => { setEditingAssetId(char.id); setEditingAssetName(char.name); }}
                         >
-                          {char.name}
+                          {shortDisplayName(char.name)}
                         </span>
                       )}
                     </div>
@@ -2888,12 +2912,12 @@ const { t } = useLanguage();
                   <div
                     key={asset.id}
                     className="bg-slate-900 rounded-lg overflow-hidden border border-yellow-500/50 group relative"
-                    title={asset.name}
+                    title={shortDisplayName(asset.name)}
                   >
                     <div className="aspect-square bg-black/40 relative">
                       <img
                         src={imgSrc}
-                        alt={asset.name}
+                        alt={shortDisplayName(asset.name)}
                         className="w-full h-full object-cover"
                       />
                       <button
@@ -2923,7 +2947,7 @@ const { t } = useLanguage();
                           title={t("imagegen_double_click_rename")}
                           onDoubleClick={() => { setEditingAssetId(asset.id); setEditingAssetName(asset.name); }}
                         >
-                          {asset.name}
+                          {shortDisplayName(asset.name)}
                         </span>
                       )}
                     </div>
@@ -2932,15 +2956,16 @@ const { t } = useLanguage();
               })}
             </div>
           ))}
-        </div>
+        </Card>
 
         {/* Background Assets */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30">
+        <Card className="bg-slate-800/60 p-4 border-cyan-500/30">
           <div className="flex justify-between items-center mb-3">
-            <button
+            <Button
               type="button"
+              variant="ghost"
               onClick={() => setIsBackgroundAssetsOpen((prev) => !prev)}
-              className="flex items-center gap-1.5"
+              className="h-auto p-0 flex items-center gap-1.5 hover:bg-transparent"
             >
               <ChevronDown
                 className={`w-3.5 h-3.5 text-cyan-400 transition-transform ${isBackgroundAssetsOpen ? "rotate-180" : ""}`}
@@ -2956,7 +2981,7 @@ const { t } = useLanguage();
                   {t("imagegen_incomplete")}
                 </span>
               )}
-            </button>
+            </Button>
             <label className="cursor-pointer bg-cyan-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-cyan-400 transition-colors">
               {t("imagegen_upload")}
               <input
@@ -3071,12 +3096,12 @@ const { t } = useLanguage();
                   <div
                     key={asset.id}
                     className="bg-slate-900 rounded-lg overflow-hidden border border-cyan-500/50 group relative"
-                    title={asset.name}
+                    title={shortDisplayName(asset.name)}
                   >
                     <div className="aspect-video bg-black/40 relative">
                       <img
                         src={imgSrc}
-                        alt={asset.name}
+                        alt={shortDisplayName(asset.name)}
                         className="w-full h-full object-cover"
                       />
                       <button
@@ -3097,11 +3122,11 @@ const { t } = useLanguage();
               })}
             </div>
           ))}
-        </div>
+        </Card>
 
         {/* Detected Characters / IDs */}
         {detectedIds.length > 0 && (
-          <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-600/30">
+          <Card className="bg-slate-800/60 p-4 border-slate-600/30">
             <div className="flex justify-between items-center mb-3">
               <h3 className="text-[10px] font-black text-slate-300 uppercase">
                 {t("imagegen_detected_ids")}
@@ -3132,27 +3157,27 @@ const { t } = useLanguage();
             <p className="text-[8px] text-slate-600 italic mt-2">
               {t("imagegen_detected_ids_note")}
             </p>
-          </div>
+          </Card>
         )}
 
         {/* Batch Controls */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30 space-y-3">
+        <Card className="bg-slate-800/60 p-4 border-cyan-500/30 space-y-3">
           <label className="text-[10px] font-bold text-cyan-400 uppercase block">
             {t("imagegen_batch_range")}
           </label>
-          <input
+          <Input
             type="text"
             value={batchRange}
             onChange={(e) => setBatchRange(e.target.value)}
             placeholder={t("imagegen_batch_range_placeholder")}
-            className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded-lg text-[11px] text-cyan-100 outline-none placeholder-slate-500 focus:border-cyan-500"
+            className="w-full h-auto p-2 bg-slate-900/80 border-slate-700 rounded-lg !text-[11px] text-cyan-100 placeholder-slate-500 focus-visible:border-cyan-500"
           />
-          <button
+          <Button
             onClick={isBatchRunning ? handleStopBatch : handleBatchGenerate}
-            className={`w-full py-3 font-black rounded-xl shadow-lg transition-all ${
+            className={`h-auto w-full py-3 font-black rounded-xl shadow-lg ${
               isBatchRunning
                 ? "bg-red-600 hover:bg-red-500 text-white"
-                : "bg-cyan-600 hover:bg-cyan-500 text-white"
+                : "bg-[#619CD1] hover:bg-[#4A84BA] text-white"
             }`}
           >
             {isBatchRunning ? (
@@ -3163,8 +3188,8 @@ const { t } = useLanguage();
             ) : (
               t("imagegen_batch_start")
             )}
-          </button>
-        </div>
+          </Button>
+        </Card>
 
         {/* Progress Bar */}
         {batchProgress && (
@@ -3177,12 +3202,12 @@ const { t } = useLanguage();
         )}
 
         {/* Save Action */}
-        <button
+        <Button
           onClick={handleSaveSettings}
-          className="w-full py-2 bg-green-700 text-white text-[10px] font-bold rounded-lg hover:bg-green-600 transition-colors"
+          className="h-auto w-full py-2 bg-green-700 hover:bg-green-600 text-[10px] font-bold rounded-lg"
         >
           {t("imagegen_save_all")}
-        </button>
+        </Button>
 
         {/* Error Display */}
         {error && (
@@ -3196,7 +3221,7 @@ const { t } = useLanguage();
 
 
         {/* Right Side - Storyboard */}
-        <div className="bg-slate-900/40 rounded-2xl border border-slate-700/50 shadow-inner h-[calc(100vh-6rem)] flex flex-col">
+        <div className="bg-slate-900/40 rounded-2xl border border-slate-700/50 shadow-inner h-[calc(100vh-18rem)] min-h-[480px] flex flex-col">
         {/* Sticky Header */}
         <div className="flex-shrink-0 bg-slate-900/95 backdrop-blur-md border-b border-slate-700/50 p-4">
           {/* Part selector - visible when at least one storyboard part exists */}
@@ -3204,55 +3229,62 @@ const { t } = useLanguage();
             <div className="flex items-center gap-2 mb-3">
               <span className="text-xs text-gray-400 dark:text-gray-500">{t("imagegen_part")}:</span>
               {allPartIndices.map((partIdx) => (
-                <button
+                <Button
                   key={partIdx}
+                  variant="ghost"
                   onClick={() => setSelectedPartIndex(partIdx)}
-                  className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                  className={`h-auto px-3 py-1.5 rounded-md text-sm font-medium ${
                     selectedPartIndex === partIdx
                       ? "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
-                      : "text-gray-400 hover:text-[#E8E8E8]"
+                      : "text-gray-400 hover:text-[#E8E8E8] hover:bg-transparent"
                   }`}
                 >
                   {partIdx + 1}
-                </button>
+                </Button>
               ))}
             </div>
           )}
           {/* Header follows the STEP5 mockup: title, 썸네일 생성, 다운로드, delete */}
+          <MissingSheetsNotice
+            ready={hasLoaded && !isLoadingData}
+            prompts={frames.map((f) => f.prompt)}
+            assets={[...characterAssets, ...localAssets.filter((a) => a.category === "character" && !a.isRemoved)]}
+          />
           <div className="flex justify-between items-center">
             <h2 className="text-xl font-black text-white-400 tracking-widest">
               {t("imagegen_storyboard")}
             </h2>
             <div className="flex items-center gap-2">
               {currentProjectId && thumbnailClips.length > 0 && (
-                <button
+                <Button
                   onClick={() => setIsThumbnailDialogOpen(true)}
-                  className="px-4 py-1.5 rounded-lg bg-[#619CD1] hover:bg-[#4A84BA] text-white text-[11px] font-bold transition-colors flex items-center gap-1.5"
+                  className="h-auto px-4 py-1.5 rounded-lg bg-[#619CD1] hover:bg-[#4A84BA] text-[11px] font-bold"
                 >
                   <ImageIcon className="w-3.5 h-3.5" />
                   {t("imagegen_create_thumbnail")}
-                </button>
+                </Button>
               )}
-              <button
+              <Button
                 onClick={handleDownloadAll}
                 disabled={isDownloadingAll}
-                className="px-3 py-1.5 text-[11px] bg-slate-700 text-white rounded-lg font-bold hover:bg-slate-600 transition-all disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-1.5"
+                className="h-auto px-3 py-1.5 text-[11px] bg-slate-700 hover:bg-slate-600 rounded-lg font-bold disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {isDownloadingAll && <Loader2 className="w-3 h-3 animate-spin" />}
                 {isDownloadingAll
                   ? t("imagegen_downloading")
                   : t("imagegen_download_all")}
-              </button>
-              <button
+              </Button>
+              <Button
+                size="icon"
                 onClick={() => {
                   setFrames([]);
                   setStageResult(7, null);
                 }}
-                className="p-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors"
+                className="h-9 w-9 bg-red-600 hover:bg-red-700"
                 title={t("imagegen_clear_all_frames")}
               >
                 <Trash2 className="w-4 h-4" />
-              </button>
+              </Button>
             </div>
           </div>
         </div>
@@ -3270,14 +3302,14 @@ const { t } = useLanguage();
                   {t("imagegen_no_frames_hint_orch")}
                 </p>
               </div>
-              <button
+              <Button
                 onClick={handleApplyFromStoryboard}
                 disabled={getScenesForPart(selectedPartIndex).length === 0}
-                className="mt-6 px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
+                className="h-auto mt-6 px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed rounded-lg"
               >
                 <Sparkles className="w-5 h-5" />
                 {t("imagegen_apply_from_storyboard")}
-              </button>
+              </Button>
               {getScenesForPart(selectedPartIndex).length === 0 && (
                 <p className="text-xs text-gray-400 mt-2">
                   {t("imagegen_apply_disabled_hint_orch")}
@@ -3370,30 +3402,25 @@ const { t } = useLanguage();
       </div>
 
       {/* Thumbnail Creator Dialog */}
-      {isThumbnailDialogOpen && currentProjectId && typeof document !== "undefined" && createPortal(
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setIsThumbnailDialogOpen(false)}
+      {currentProjectId && (
+        <Dialog
+          open={isThumbnailDialogOpen}
+          onOpenChange={(open) => { if (!open) setIsThumbnailDialogOpen(false); }}
         >
-          <div
-            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto relative"
-            onClick={(e) => e.stopPropagation()}
+          <DialogContent
+            showCloseButton
+            closeOnOutsideClick
+            className="max-w-2xl w-full max-h-[90vh] overflow-y-auto p-0 gap-0 border-none bg-transparent shadow-none"
           >
-            <button
-              onClick={() => setIsThumbnailDialogOpen(false)}
-              className="absolute -top-2 -right-2 z-10 p-2 bg-white/10 hover:bg-white/20 rounded-full text-white transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <DialogTitle className="sr-only">{t("imagegen_thumbnail_creator")}</DialogTitle>
             <ThumbnailCreator
               projectId={currentProjectId}
               apiKey={customApiKey || undefined}
               aspectRatio={settings.aspectRatio === "1:1" ? undefined : settings.aspectRatio}
               clips={thumbnailClips}
             />
-          </div>
-        </div>,
-        document.body
+          </DialogContent>
+        </Dialog>
       )}
 
       {/* Image Modal */}

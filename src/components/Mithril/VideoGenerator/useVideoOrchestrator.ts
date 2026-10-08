@@ -15,6 +15,8 @@ interface SubmitJobParams {
   prompt: string;
   imageUrl?: string;
   imageEndUrl?: string;
+  /** Extra reference images (character sheets, uploads). Only Seedance uses several; others ignore them. */
+  referenceImageUrls?: string[];
   duration: number;
   aspectRatio: '16:9' | '9:16';
   apiKey?: string;

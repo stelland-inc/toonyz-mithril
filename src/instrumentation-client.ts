@@ -9,9 +9,13 @@ import * as Sentry from '@sentry/nextjs';
 
 const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
 
-if (dsn) {
+// Skipped in local dev (set NEXT_PUBLIC_SENTRY_IN_DEV=1 to test the integration locally).
+const sentryEnabled =
+  !!dsn && (process.env.NODE_ENV !== 'development' || process.env.NEXT_PUBLIC_SENTRY_IN_DEV === '1');
+
+if (sentryEnabled) {
   Sentry.init({
-    dsn,
+    dsn: dsn as string,
     environment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT ?? process.env.NODE_ENV,
     tracesSampleRate: 0,
     sendDefaultPii: false,

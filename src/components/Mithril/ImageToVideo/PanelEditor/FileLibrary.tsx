@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { UploadIcon, DocumentTextIcon, PlayIcon } from './Icons';
+import { Button } from '@/components/shadcnUI/Button';
 
 interface FileLibraryProps {
   files: Record<string, File>;
@@ -28,6 +29,8 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({
   const [isDraggingManifest, setIsDraggingManifest] = useState(false);
   const [manifestError, setManifestError] = useState<string>();
   const [processedCount, setProcessedCount] = useState<number>();
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const manifestInputRef = useRef<HTMLInputElement>(null);
 
   const fileList = Object.keys(files).sort();
 
@@ -157,32 +160,39 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({
           </h2>
           <div className="flex gap-2">
             {fileList.length > 0 && (
-              <button
+              <Button
+                variant="ghost"
                 onClick={onClearStorage}
-                className="text-xs bg-red-50 dark:bg-red-900/30 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-600 dark:text-red-300 px-3 py-1.5 rounded-lg transition-colors border border-red-300/60 dark:border-red-700/60"
+                className="h-auto text-xs bg-red-50 dark:bg-red-900/30 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-600 dark:text-red-300 px-3 py-1.5 rounded-lg transition-colors border border-red-300/60 dark:border-red-700/60"
               >
                 Clear Storage
-              </button>
+              </Button>
             )}
             {fileList.length > 0 && (
-              <button
+              <Button
+                variant="ghost"
                 onClick={onImportAll}
-                className="text-xs bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-[#619CD1] px-3 py-1.5 rounded-lg transition-colors border border-[#619CD1]/30 flex items-center gap-1.5"
+                className="h-auto text-xs bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-[#619CD1] px-3 py-1.5 rounded-lg transition-colors border border-[#619CD1]/30 gap-1.5"
               >
                 <PlayIcon className="w-3 h-3" />
                 Push All to Workspace
-              </button>
+              </Button>
             )}
-            <label className="cursor-pointer text-xs bg-[#619CD1] hover:bg-[#4A84BA] text-white px-3 py-1.5 rounded-lg transition-colors">
+            <Button
+              variant="ghost"
+              onClick={() => imageInputRef.current?.click()}
+              className="h-auto text-xs bg-[#619CD1] hover:bg-[#4A84BA] text-white px-3 py-1.5 rounded-lg transition-colors"
+            >
               + Add Images
-              <input
-                type="file"
-                multiple
-                accept="image/*"
-                className="hidden"
-                onChange={handleImageInputChange}
-              />
-            </label>
+            </Button>
+            <input
+              ref={imageInputRef}
+              type="file"
+              multiple
+              accept="image/*"
+              className="hidden"
+              onChange={handleImageInputChange}
+            />
           </div>
         </div>
 
@@ -222,24 +232,26 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({
                       <span className="text-xs text-gray-500 dark:text-gray-600 group-hover:text-gray-600 dark:group-hover:text-gray-400">
                         {(files[filename].size / 1024).toFixed(0)}KB
                       </span>
-                      <button
+                      <Button
+                        variant="ghost"
                         onClick={() => onImportFile(filename)}
-                        className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-[#619CD1] dark:hover:text-[#619CD1] transition-all p-0.5 rounded"
+                        className="h-auto w-auto opacity-0 group-hover:opacity-100 text-gray-400 hover:text-[#619CD1] dark:hover:text-[#619CD1] hover:bg-transparent transition-all p-0.5 rounded"
                         title="Push to workspace"
                       >
                         <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
                         </svg>
-                      </button>
-                      <button
+                      </Button>
+                      <Button
+                        variant="ghost"
                         onClick={() => onRemoveFile(filename)}
-                        className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-500 dark:hover:text-red-400 transition-all p-0.5 rounded"
+                        className="h-auto w-auto opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-transparent transition-all p-0.5 rounded"
                         title="Remove from library"
                       >
                         <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                         </svg>
-                      </button>
+                      </Button>
                     </div>
                   </li>
                 ))}
@@ -285,15 +297,20 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({
             of filenames to process
           </p>
 
-          <label className="cursor-pointer bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 text-gray-700 dark:text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-lg border border-gray-300 dark:border-gray-600">
+          <Button
+            variant="outline"
+            onClick={() => manifestInputRef.current?.click()}
+            className="h-auto bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 text-gray-700 dark:text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-lg"
+          >
             Select Text File
-            <input
-              type="file"
-              accept=".txt"
-              className="hidden"
-              onChange={handleManifestInputChange}
-            />
-          </label>
+          </Button>
+          <input
+            ref={manifestInputRef}
+            type="file"
+            accept=".txt"
+            className="hidden"
+            onChange={handleManifestInputChange}
+          />
 
           {manifestError && (
             <div className="mt-4 p-3 bg-red-100 dark:bg-red-900/30 border border-red-300 dark:border-red-900/50 rounded text-xs text-red-600 dark:text-red-200 text-center w-full">
