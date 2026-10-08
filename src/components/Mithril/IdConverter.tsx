@@ -29,7 +29,7 @@ import type {
 import { ProcessingView, type BatchRecovery } from "./IdConverter/ProcessingView";
 import { JobErrorDetails, type JobErrorDetail } from "./IdConverter/JobErrorDetails";
 import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./IdConverter/hooks/useIdConverterOrchestrator";
-import { joinConvertedText } from "./IdConverter/idConverterChunks";
+import { joinConvertedText, loadConvertedText } from "./IdConverter/idConverterChunks";
 import { guidelinesForGenre } from "./StorySplitter/genrePresets";
 import { ConfirmDeleteDialog } from "./shared/ConfirmDeleteDialog";
 import { Button } from "@/components/shadcnUI/Button";
@@ -104,11 +104,26 @@ interface ProjectState {
   fileUri?: string;
   glossary: IdConverterEntity[];
   chunks: IdConverterChunk[];
+  /** Joined converted text fetched from S3 (#895); empty for legacy inline-chunk docs. */
+  convertedText?: string;
   currentStep: IdConverterStep;
   uploadType?: 'novel' | 'chapter';
   batchJobId?: string;
   batchRetryCount?: number;
 }
+
+// Converted text lives in S3 for new conversions (#895); legacy docs keep it in
+// inline chunks. A failed fetch must not break loading the stage.
+const loadConvertedTextSafe = async (
+  doc: Parameters<typeof loadConvertedText>[0],
+): Promise<string> => {
+  try {
+    return await loadConvertedText(doc);
+  } catch (err) {
+    console.error("[IdConverter] Failed to load converted text:", err);
+    return "";
+  }
+};
 
 // How many times a dead batch job is silently resubmitted before the user is
 // shown the retry surface instead. Each attempt costs LLM credits per chunk.
@@ -267,7 +282,7 @@ export default function IdConverter() {
   // #699: the split runs from this page, so its input has to exist first.
   // Converted chunks only land once the batch conversion reports "completed";
   // submitting earlier posts an empty `text` and the job fails on the backend.
-  const convertedText = joinConvertedText(state.chunks);
+  const convertedText = state.convertedText || joinConvertedText(state.chunks);
   const canGenerateStoryAdaptation =
     !isInitialLoading &&
     !isLoading &&
@@ -369,12 +384,14 @@ export default function IdConverter() {
           }
         }
 
+        const loadedConvertedText = doc.currentStep === "completed" ? await loadConvertedTextSafe(doc) : "";
         setState({
           fileName: doc.fileName,
           originalFullText,
           fileUri: doc.fileUri,
           glossary: doc.glossary || [],
           chunks: doc.chunks || [],
+          convertedText: loadedConvertedText,
           currentStep: doc.currentStep || "upload",
           uploadType: doc.uploadType,
           batchJobId: doc.batchJobId,
@@ -569,12 +586,14 @@ export default function IdConverter() {
             }
           }
 
+          const loadedConvertedText = doc.currentStep === "completed" ? await loadConvertedTextSafe(doc) : "";
           setState({
             fileName: doc.fileName,
             originalFullText,
             fileUri: doc.fileUri,
             glossary: doc.glossary || [],
             chunks: doc.chunks || [],
+            convertedText: loadedConvertedText,
             currentStep: doc.currentStep || "upload",
             uploadType: doc.uploadType,
             batchJobId: doc.batchJobId,
@@ -660,9 +679,27 @@ export default function IdConverter() {
    * auto-chains a batch job off a completed glossary job.
    */
   const cancelInFlightJobs = useCallback(async () => {
-    const inFlight = [glossaryJobIdRef.current, state.batchJobId].filter(
-      (id): id is string => !!id
-    );
+    // Local state lags the doc: the worker writes the chained batchJobId before
+    // the glossary completes, and state only picks it up on the next reload. A
+    // batch missed here reads the NEW source.txt from S3 with the old glossary
+    // (#895), so read the ids off the doc too.
+    let docJobIds: Array<string | undefined> = [];
+    if (currentProjectId) {
+      try {
+        const doc = await getIdConverter(currentProjectId);
+        docJobIds = [doc?.glossaryJobId, doc?.batchJobId];
+      } catch (err) {
+        console.warn("[IdConverter] Failed to read job ids before cancelling:", err);
+      }
+    }
+
+    const inFlight = [
+      ...new Set(
+        [glossaryJobIdRef.current, state.batchJobId, ...docJobIds].filter(
+          (id): id is string => !!id
+        )
+      ),
+    ];
 
     await Promise.all(
       inFlight.map(async (jobId) => {
@@ -672,7 +709,7 @@ export default function IdConverter() {
         }
       })
     );
-  }, [cancelJob, state.batchJobId]);
+  }, [cancelJob, currentProjectId, state.batchJobId]);
 
   // Process uploaded file using async job orchestrator
   const processFile = useCallback(
@@ -797,7 +834,7 @@ export default function IdConverter() {
 
         // Submit glossary analysis job via orchestrator
         setLoadingStatus(t("id_converter_status_analyzing"));
-        const result = await submitGlossaryJob({ originalText: text });
+        const result = await submitGlossaryJob({});
 
         if (!result.success) {
           throw new Error(result.error || "Failed to submit glossary job");
@@ -896,7 +933,7 @@ export default function IdConverter() {
 
         // Submit glossary analysis job via orchestrator
         setLoadingStatus(t("id_converter_status_analyzing"));
-        const result = await submitGlossaryJob({ originalText: text });
+        const result = await submitGlossaryJob({});
 
         if (!result.success) {
           throw new Error(result.error || "Failed to submit glossary job");
@@ -957,17 +994,6 @@ export default function IdConverter() {
     [processFile]
   );
 
-  // Update chunks during processing
-  const handleUpdateChunks = useCallback(
-    async (chunks: IdConverterChunk[]) => {
-      if (!currentProjectId) return;
-
-      setState((prev) => ({ ...prev, chunks }));
-      await updateIdConverter(currentProjectId, { chunks });
-    },
-    [currentProjectId]
-  );
-
   /**
    * Write the downstream artifacts the converted text feeds: the chapter doc
    * (IdConverter is Stage 1, so it stands in for the old UploadManager) and, for
@@ -986,10 +1012,11 @@ export default function IdConverter() {
    * conversion.
    */
   const syncConversionOutputs = useCallback(
-    async (opts: { destructive: boolean }) => {
+    async (opts: { destructive: boolean; convertedText?: string }) => {
       if (!currentProjectId) return;
 
-      const convertedText = joinConvertedText(state.chunks);
+      const convertedText =
+        opts.convertedText || state.convertedText || joinConvertedText(state.chunks);
       if (!convertedText) return;
 
       const effectiveUploadType = uploadType || 'novel';
@@ -1034,17 +1061,33 @@ export default function IdConverter() {
         // Non-fatal error - continue anyway
       }
     },
-    [currentProjectId, state.chunks, state.fileName, uploadType]
+    [currentProjectId, state.chunks, state.convertedText, state.fileName, uploadType]
   );
 
   // Mark processing as complete
   const handleComplete = useCallback(async () => {
     if (!currentProjectId) return;
 
-    setState((prev) => ({ ...prev, currentStep: "completed" }));
+    // Fetch the converted text the worker stored in S3 (#895). The worker writes
+    // convertedTextUrl before marking the job done; retry briefly for safety.
+    let convertedText = "";
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const doc = await getIdConverter(currentProjectId);
+        if (doc && (doc.convertedTextUrl || (doc.chunks?.length ?? 0) > 0)) {
+          convertedText = await loadConvertedText(doc);
+          break;
+        }
+      } catch (err) {
+        console.error("[IdConverter] handleComplete - failed to load converted text:", err);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 750));
+    }
+
+    setState((prev) => ({ ...prev, currentStep: "completed", convertedText }));
     await updateIdConverter(currentProjectId, { currentStep: "completed" });
 
-    await syncConversionOutputs({ destructive: true });
+    await syncConversionOutputs({ destructive: true, convertedText });
   }, [currentProjectId, syncConversionOutputs]);
 
   /**
@@ -1058,12 +1101,12 @@ export default function IdConverter() {
   useEffect(() => {
     if (isInitialLoading || !currentProjectId) return;
     if (state.currentStep !== "completed") return;
-    if (state.chunks.length === 0) return;
+    if (state.chunks.length === 0 && !state.convertedText) return;
     if (reconciledProjectRef.current === currentProjectId) return;
 
     reconciledProjectRef.current = currentProjectId;
     syncConversionOutputs({ destructive: false });
-  }, [isInitialLoading, currentProjectId, state.currentStep, state.chunks.length, syncConversionOutputs]);
+  }, [isInitialLoading, currentProjectId, state.currentStep, state.chunks.length, state.convertedText, syncConversionOutputs]);
 
   /**
    * Recover a batch job that died while the user was elsewhere. The subscription
@@ -1197,8 +1240,14 @@ export default function IdConverter() {
     async (jobId: string) => {
       if (!currentProjectId) return;
 
-      setState((prev) => ({ ...prev, batchJobId: jobId }));
-      await updateIdConverter(currentProjectId, { batchJobId: jobId });
+      // A new conversion is starting: drop the previous result so the old
+      // converted text is never served for the new run (#895).
+      setState((prev) => ({ ...prev, batchJobId: jobId, convertedText: "" }));
+      await updateIdConverter(currentProjectId, {
+        batchJobId: jobId,
+        convertedTextUrl: null,
+        convertedTextKey: null,
+      });
     },
     [currentProjectId]
   );
@@ -1742,7 +1791,6 @@ export default function IdConverter() {
               initialChunks={state.chunks}
               existingBatchJobId={state.batchJobId}
               recovery={batchRecovery}
-              onSaveProgress={handleUpdateChunks}
               onBatchJobStarted={handleBatchJobStarted}
               onComplete={handleComplete}
               apiKey={customApiKey}

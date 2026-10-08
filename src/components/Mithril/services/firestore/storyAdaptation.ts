@@ -182,6 +182,22 @@ function resolveReview(
   };
 }
 
+/** #911: carry the backend's source-coverage report across a save, or drop it on a new job.
+ *
+ *  Same trap and same rule as `resolveReview`: `saveStoryAdaptation` is a `setDoc` without
+ *  merge, so a director edit or the comparison with-context save would erase the `coverage`
+ *  the backend wrote. The report describes one draft, so it follows the `jobId`: an edit
+ *  (same job) keeps the AI draft's report, a regeneration (different job) brings its own
+ *  or none — never the previous draft's. A JSON import has no `jobId` and drops it.
+ *  A caller-supplied value always wins (handled by the spread order in the caller). */
+function resolveCoverage(
+  jobId: string | undefined,
+  prev: StoryAdaptationDocument | null
+): Pick<StoryAdaptationDocument, 'coverage'> {
+  if (jobId === undefined || !prev || prev.jobId !== jobId) return {};
+  return prev.coverage === undefined ? {} : { coverage: prev.coverage };
+}
+
 type SplitProvenance = Pick<
   StoryAdaptationDocument,
   'sourceSplitJobId' | 'sourceSplitGeneratedAt'
@@ -384,6 +400,7 @@ export async function saveStoryAdaptation(
   // Seeded from the backfilled array so original and edited scenes share scene/clip uids.
   const frozenOriginal = resolveFrozenOriginal(data.jobId, adaptedScenes, prev);
   const review = resolveReview(data.jobId, prev);
+  const coverage = resolveCoverage(data.jobId, prev);
   const splitProvenance = await resolveSplitProvenance(projectId, data.jobId, prev, data);
   const llmProvenance = resolveLlmProvenance(data.jobId, prev, data);
 
@@ -395,6 +412,8 @@ export async function saveStoryAdaptation(
     ...(adaptedScenes !== undefined ? { adaptedScenes } : {}),
     ...stripUndefined(frozenOriginal),
     ...stripUndefined(review),
+    // Placed after the caller's spread, so skip it when the caller passed `coverage` (even null).
+    ...(data.coverage === undefined ? stripUndefined(coverage) : {}),
     // After the caller's own fields: `resolveSplitProvenance` has already given a
     // caller-supplied value precedence, so this is the resolved answer, not a default.
     ...stripUndefined(splitProvenance),

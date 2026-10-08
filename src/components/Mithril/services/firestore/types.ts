@@ -383,6 +383,39 @@ export interface ImportanceRanking {
   ignore?: string[];
 }
 
+export type DirectionSelectionStep =
+  | { stage: 'parse'; action: 'kept' }
+  | { stage: 'parse'; action: 'invalid_goal_dropped' | 'invalid_id_dropped'; value: unknown }
+  | { stage: 'parse'; action: 'goal_corrected'; from: DirectionGoal; to: DirectionGoal }
+  | { stage: 'parse'; action: 'goal_from_purpose'; scenePurpose: string; to: DirectionGoal }
+  | { stage: 'parse'; action: 'default_filled'; to: string }
+  | {
+      stage: 'reasoning_override';
+      rule: 'arc_to_shock' | 'conflict_start_rising_arc' | 'emotional_transition';
+      revealTiming: string | null;
+      fromGoal: DirectionGoal | null;
+      toGoal: DirectionGoal;
+      from: string | null;
+      to: string;
+    };
+
+/** Provenance of a scene's direction pattern (backend `select_direction_pattern`). */
+export interface DirectionSelectionTrace {
+  /** The stage-35 LLM's raw answer, before any validation or fallback. */
+  llm: {
+    goal: unknown;
+    patternId: unknown;
+    confidence: unknown;
+    triggers: unknown;
+  };
+  steps: DirectionSelectionStep[];
+  final: {
+    goal: DirectionGoal | null;
+    patternId: string | null;
+    source: 'llm' | 'default' | 'reasoning' | null;
+  };
+}
+
 export interface AdaptedScene {
   /**
    * Stable per-scene identity (#734), backfilled by `saveStoryAdaptation` on every write.
@@ -417,6 +450,12 @@ export interface AdaptedScene {
   directionPatternId?: string;
   directionPatternConfidence?: number;
   directionMatchedTriggers?: string[];
+  /**
+   * How `directionGoal`/`directionPatternId` were chosen. Backend-written, read-only here.
+   * A `final` that no longer matches the scene's fields means the user edited the pattern
+   * after generation. Absent on documents generated before the trace landed.
+   */
+  directionSelectionTrace?: DirectionSelectionTrace;
   /**
    * Curiosity/spoiler telemetry for the Gate 4 story-break judge (#677 B5a).
    * `openQuestionCount` is how many reader questions are still unanswered after this
@@ -530,6 +569,25 @@ export function joinActionScript(actionScript: AdaptedScene['actionScript']): st
   return actionScript ?? '';
 }
 
+/** Source-coverage report written by the backend (#909, epic #906). Advisory only.
+ *  `gaps` are stretches of the source with no scene; ratios are 0-1 over the NFKC-normalized
+ *  source. `unverified` means too few scene excerpts could be located to judge. */
+export interface AdaptationCoverageGap {
+  startRatio: number;
+  endRatio: number;
+  startChar: number;
+  endChar: number;
+  preview: string;
+}
+
+export interface AdaptationCoverage {
+  status: 'full' | 'partial' | 'unverified';
+  coveredRatio: number;
+  gaps: AdaptationCoverageGap[];
+  unlocatedSceneCount: number;
+  locatedSceneCount: number;
+}
+
 export interface StoryAdaptationDocument {
   projectId: string;
   partIndex?: number;
@@ -555,6 +613,10 @@ export interface StoryAdaptationDocument {
   targetDurationSeconds?: number | null;
   totalDurationSeconds?: number | null;
   budgetOvershoot?: number | null;
+  /** Source-coverage report (#909). Absent on documents generated before it landed; `null`
+   *  when the backend check itself failed. Tied to the draft that produced it — see
+   *  `resolveCoverage`. */
+  coverage?: AdaptationCoverage | null;
   /** Episode Video Script §5.1 (#704) — top-level, since Pass A produces scenes. */
   episodeGoal?: string | null;
   emotionCurve?: string | null;
@@ -2102,7 +2164,9 @@ export interface IdConverterDocument {
   textFileUrl?: string;       // S3 URL for source text
   fileUri?: string;           // Gemini File API URI
   glossary: IdConverterEntity[];
-  chunks: IdConverterChunk[];
+  chunks: IdConverterChunk[]; // Legacy inline chunks; absent/empty once convertedTextUrl is set (#895)
+  convertedTextUrl?: string | null; // S3 URL of the joined converted text (#895)
+  convertedTextKey?: string | null; // S3 key of the joined converted text (#895)
   currentStep: IdConverterStep;
   uploadType?: UploadType;    // Upload type (novel or chapter) - optional for backward compat
   generatedAt: Timestamp;
@@ -2138,6 +2202,8 @@ export interface UpdateIdConverterInput {
   fileUri?: string;
   glossary?: IdConverterEntity[];
   chunks?: IdConverterChunk[];
+  convertedTextUrl?: string | null;
+  convertedTextKey?: string | null;
   currentStep?: IdConverterStep;
   uploadType?: UploadType;      // Upload type (novel or chapter)
   glossaryJobId?: string;

@@ -266,6 +266,7 @@ def bind_job_context(job: "JobDocument") -> None:
 
     job_context_var.set(
         {
+            "job_id": getattr(job, "id", None),
             "job_type": job_type.value if hasattr(job_type, "value") else job_type,
             "provider_id": provider_id,
             "project_id": getattr(job, "project_id", None),

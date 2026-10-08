@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "toonyz-mithril"
+    "default": "toonyz-mithril",
+    "sandbox": "toonyz-mithril-sandbox"
   }
 }

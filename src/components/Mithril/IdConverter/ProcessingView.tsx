@@ -14,7 +14,6 @@ import { Button } from "@/components/shadcnUI/Button";
 import {
   createChunks,
   glossaryForSubmission,
-  chunksForSubmission,
 } from "./idConverterChunks";
 
 /** Diagnostics for a failed conversion. See JobErrorDetails for why it's hidden. */
@@ -39,7 +38,6 @@ interface ProcessingViewProps {
   initialChunks: IdConverterChunk[];
   existingBatchJobId?: string | null;
   recovery?: BatchRecovery | null;
-  onSaveProgress: (chunks: IdConverterChunk[]) => void;
   onBatchJobStarted?: (jobId: string) => void;
   onComplete: () => void;
   apiKey?: string;
@@ -59,7 +57,6 @@ export function ProcessingView({
   initialChunks,
   existingBatchJobId,
   recovery,
-  onSaveProgress,
   onBatchJobStarted,
   onComplete,
   apiKey,
@@ -92,13 +89,22 @@ export function ProcessingView({
       if (update.completedChunks !== undefined && update.totalChunks !== undefined) {
         setChunks((prevChunks) => {
           const newChunks = [...prevChunks];
-          for (let i = 0; i < update.completedChunks!; i++) {
+          // Parallel tagging (#898) completes out of order: prefer the index set,
+          // fall back to the first `completedChunks` for sequential jobs.
+          const doneIndexes =
+            update.completedChunkIndexes ??
+            Array.from({ length: update.completedChunks! }, (_, i) => i);
+          for (const i of doneIndexes) {
             if (newChunks[i] && newChunks[i].status !== "completed") {
               newChunks[i] = { ...newChunks[i], status: "completed" };
             }
           }
           const currentIdx = update.currentChunkIndex;
-          if (currentIdx !== undefined && currentIdx < newChunks.length) {
+          if (
+            currentIdx !== undefined &&
+            currentIdx < newChunks.length &&
+            newChunks[currentIdx].status !== "completed"
+          ) {
             newChunks[currentIdx] = { ...newChunks[currentIdx], status: "processing" };
           }
           return newChunks;
@@ -182,13 +188,6 @@ export function ProcessingView({
     }
   }, [originalText, initialChunks, existingBatchJobId]);
 
-  // Report progress
-  useEffect(() => {
-    if (chunks.length > 0 && initialized.current) {
-      onSaveProgress(chunks);
-    }
-  }, [chunks, onSaveProgress]);
-
   useEffect(() => {
     if (existingBatchJobId) {
       batchJobIdRef.current = existingBatchJobId;
@@ -206,7 +205,6 @@ export function ProcessingView({
     try {
       const result = await submitBatchJob({
         glossary: glossaryForSubmission(glossary),
-        chunks: chunksForSubmission(chunks),
       });
 
       if (!result.success) {

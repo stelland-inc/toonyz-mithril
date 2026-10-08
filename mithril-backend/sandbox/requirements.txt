@@ -1,0 +1,10 @@
+# Sandbox-only dependencies (character consistency, CC-001..CC-012).
+# Installed ON TOP of mithril-backend/requirements.txt in sandbox/Dockerfile only.
+# Anything here must never be added to the prod requirements.txt without its own issue.
+#
+# No ML deps at scaffold time: the local diffusion baseline was swapped for the
+# current image provider + a hosted IP-Adapter API, so no torch/diffusers. Add the
+# hosted API client and any image-similarity libraries when the first CC issue needs them.
+
+# sandbox/create_admin.py: bcryptjs-compatible hash for the bootstrap mithrilUsers doc.
+bcrypt>=4.0

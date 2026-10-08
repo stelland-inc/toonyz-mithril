@@ -9,7 +9,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { AdaptedClip, AdaptedScene, ClipGenerationParams, DirectionAnalysis, RagReference, EvalScoreDoc } from './types';
+import type { AdaptationCoverage, AdaptedClip, AdaptedScene, ClipGenerationParams, DirectionAnalysis, RagReference, EvalScoreDoc } from './types';
 
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
@@ -256,6 +256,9 @@ export interface JobQueueDocument {
   // When false, this is a throwaway comparison run (without-RAG-context A/B side);
   // the canonical orchestrator must ignore it so it never persists as the result.
   persist_result?: boolean;
+  // "Generate all parts": parts still queued after this job, and the job it follows.
+  story_adaptation_chain?: Array<{ part_index: number; text_s3_key: string }>;
+  chained_from_job_id?: string | null;
   // Direction Analysis-specific fields
   direction_analysis_clips_count?: number;
   direction_analysis_completed_count?: number;
@@ -1222,6 +1225,9 @@ export interface IdConverterJobUpdate {
   // Batch results
   totalChunks?: number;
   completedChunks?: number;
+  // #898: parallel tagging finishes out of order — when present, these are the done
+  // chunks; completedChunks is only the count.
+  completedChunkIndexes?: number[];
   currentChunkIndex?: number;
   chunksData?: Array<{ originalIndex: number; originalText: string; translatedText?: string }>;
   // Error info
@@ -1312,6 +1318,7 @@ export function mapIdConverterJobToUpdate(job: JobQueueDocument): IdConverterJob
     // Batch results
     totalChunks: (job as unknown as { total_chunks?: number }).total_chunks,
     completedChunks: (job as unknown as { completed_chunks?: number }).completed_chunks,
+    completedChunkIndexes: (job as unknown as { completed_chunk_indexes?: number[] }).completed_chunk_indexes,
     currentChunkIndex: (job as unknown as { current_chunk_index?: number }).current_chunk_index,
     chunksData: chunksData?.map(chunk => ({
       originalIndex: chunk.originalIndex,
@@ -2390,6 +2397,10 @@ export interface StoryAdaptationJobUpdate {
   status: StoryAdaptationJobStatus;
   progress: number;
   partIndex?: number;
+  /** "Generate all parts": how many parts are still queued after this one. */
+  chainRemaining?: number;
+  /** "Generate all parts": the job this one was chained from, if any. */
+  chainedFromJobId?: string;
   result?: {
     adaptedScenes: Array<{
       sceneTitle: string;
@@ -2411,6 +2422,8 @@ export interface StoryAdaptationJobUpdate {
     targetDurationSeconds?: number | null;
     totalDurationSeconds?: number | null;
     budgetOvershoot?: number | null;
+    /** Source-coverage report (#909). */
+    coverage?: AdaptationCoverage | null;
     /** Which LLM produced this adaptation (#865). */
     llmProvider?: 'gemini' | 'openai' | 'anthropic';
     llmModel?: string;
@@ -2444,6 +2457,8 @@ export function mapStoryAdaptationJobToUpdate(job: JobQueueDocument): StoryAdapt
     status: mapJobStatusToStoryAdaptationStatus(job.status, job.retry_count),
     progress: job.progress,
     partIndex: job.part_index,
+    chainRemaining: job.story_adaptation_chain?.length ?? 0,
+    chainedFromJobId: job.chained_from_job_id ?? undefined,
     result: job.story_adaptation_result,
     error: job.error_message,
   };

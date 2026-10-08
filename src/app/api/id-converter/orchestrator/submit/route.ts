@@ -11,7 +11,8 @@ export const maxDuration = 30;
 interface GlossarySubmitRequest {
   jobType: "glossary";
   projectId: string;
-  originalText: string;
+  sourceKey?: string;
+  originalText?: string;
   fileUri?: string;
   apiKey?: string;
 }
@@ -24,7 +25,8 @@ interface BatchSubmitRequest {
     type: string;
     variants: Array<{ id: string; description: string; tags?: string[] }>;
   }>;
-  chunks: Array<{ originalIndex: number; originalText: string }>;
+  sourceKey?: string;
+  chunks?: Array<{ originalIndex: number; originalText: string }>;
   apiKey?: string;
 }
 
@@ -51,7 +53,8 @@ export async function POST(request: NextRequest) {
       endpoint = `${ORCHESTRATOR_URL}/api/v1/id-converter-jobs/submit-glossary`;
       payload = {
         project_id: body.projectId,
-        original_text: body.originalText,
+        source_key: body.sourceKey,
+        original_text: body.sourceKey ? undefined : body.originalText,
         file_uri: body.fileUri,
         api_key: body.apiKey,
       };
@@ -61,7 +64,8 @@ export async function POST(request: NextRequest) {
       payload = {
         project_id: body.projectId,
         glossary: body.glossary,
-        chunks: body.chunks,
+        source_key: body.sourceKey,
+        chunks: body.sourceKey ? undefined : body.chunks,
         api_key: body.apiKey,
       };
     } else {

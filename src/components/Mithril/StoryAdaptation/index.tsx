@@ -39,6 +39,8 @@ import { remapValidationAfterDelete, remapOpenSceneAfterDelete } from "./utils/s
 import { resolveCompletedJob } from "./utils/jobReplay";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
+import { interpolate } from "@/lib/i18n";
+import { AdaptationCoverageNotice } from "./components/AdaptationCoverageNotice";
 import { ALL_STYLE_IDS, resolveStyle } from "@/lib/ai/directing-style";
 import { useDirectingStyle } from "../hooks/useDirectingStyle";
 import { getClipCountLimits, getClipCountOptions, resolveClipCount } from "../config/clipCount";
@@ -57,7 +59,7 @@ import type {
   StoryAdaptationDocument,
   PipelineSettings,
 } from "../services/firestore/types";
-import { getStageIdByKey } from "../config/projectTypes";
+import { getStageIdByKey, isTrailerProjectType } from "../config/projectTypes";
 import type { DirectionGoal } from "../config/directionGrammar";
 import type { StoryAdaptationJobUpdate, StoryAdaptationJobStatus } from "./hooks/useStoryAdaptationOrchestrator";
 import { Button } from "@/components/shadcnUI/Button";
@@ -65,6 +67,9 @@ import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import { AdaptationOverview } from "./components/AdaptationOverview";
 import { StoryboardViewer } from "./StoryboardViewerPopup";
+
+/** Seedance grid floor — mirrors SEEDANCE_DURATIONS[0] in mithril-backend/app/core/clip_duration.py. */
+const MIN_CLIP_SECONDS = 5;
 
 export default function StoryAdaptation() {
   const {
@@ -94,10 +99,9 @@ export default function StoryAdaptation() {
   // document it renders. Undefined on project types without a story-adaptation stage.
   const videoScriptStageId = getStageIdByKey(projectType, 'video-script');
 
-  const adaptationMode: "animation" | "trailer" =
-    projectType === "webnovel-trailer" || projectType === "webnovel-trailer-nsfw"
-      ? "trailer"
-      : "animation";
+  const adaptationMode: "animation" | "trailer" = isTrailerProjectType(projectType)
+    ? "trailer"
+    : "animation";
 
   const { currentProjectId, currentProject } = useProject();
   const reading = usePromptReadingTranslation(currentProjectId);
@@ -185,6 +189,13 @@ export default function StoryAdaptation() {
   // Set when this screen submits an adaptation: the storyboard follows by itself once a *new* script
   // (a jobId other than `baseJobId`) lands, so nobody has to press a second generate button.
   const autoStoryboardRef = useRef<{ baseJobId: string | null } | null>(null);
+  /** Part the running job adapts, or null when it is the selected one (single-part runs). */
+  const [runningPartIndex, setRunningPartIndex] = useState<number | null>(null);
+  /** "Generate all parts": parts still queued behind the running one. */
+  const [chainRemaining, setChainRemaining] = useState(0);
+  /** Last job the part chips jumped to, so a run moves the view once per part
+   *  instead of on every status update — the user can still go read a finished part. */
+  const followedJobIdRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { isGenerating, error, result } = storyAdaptation;
@@ -226,6 +237,28 @@ export default function StoryAdaptation() {
   }, [storySplitter.result, isStageSkipped, currentProjectId]);
 
   const handleJobUpdate = useCallback(async (update: StoryAdaptationJobUpdate) => {
+    const isRunning =
+      update.status === "generating" || update.status === "pending" || update.status === "retrying";
+    if (isRunning) {
+      // Chained parts are submitted by the worker, so this is the first place their
+      // job id is known — keep it current for 생성 취소.
+      activeJobIdRef.current = update.jobId;
+      setChainRemaining(update.chainRemaining ?? 0);
+      if (update.partIndex !== undefined) {
+        setRunningPartIndex(update.partIndex);
+        if (followedJobIdRef.current !== update.jobId) {
+          followedJobIdRef.current = update.jobId;
+          setSelectedPartIndex(update.partIndex);
+          setStoryAdaptationActivePartIndex(update.partIndex);
+          setOpenSceneIndex(null);
+        }
+      }
+    } else if (update.status === "failed" || update.status === "cancelled") {
+      // A failed or cancelled part ends a "generate all parts" run (the worker only
+      // chains from a completed part).
+      setChainRemaining(0);
+    }
+
     if (update.status === "completed" && update.result) {
       // Every mount replays the latest completed job (the hook's processed-id set is
       // in-memory), and this save is a setDoc without merge. Without the guard a refresh
@@ -259,6 +292,7 @@ export default function StoryAdaptation() {
         targetDurationSeconds: update.result.targetDurationSeconds,
         totalDurationSeconds: update.result.totalDurationSeconds,
         budgetOvershoot: update.result.budgetOvershoot,
+        coverage: update.result.coverage,
         llmProvider: update.result.llmProvider,
         llmModel: update.result.llmModel,
         jobId: update.jobId,
@@ -268,7 +302,7 @@ export default function StoryAdaptation() {
     } else if (update.status === "generating" || update.status === "pending" || update.status === "retrying") {
       setStoryAdaptationGenerating(true);
     }
-  }, [currentProjectId, saveStoryAdaptationResult, adoptStoryAdaptationPart, selectedPartIndex, setStoryAdaptationGenerating, t]);
+  }, [currentProjectId, saveStoryAdaptationResult, adoptStoryAdaptationPart, selectedPartIndex, setStoryAdaptationGenerating, setStoryAdaptationActivePartIndex, t]);
 
   const { submitJob, cancelJob, pendingCompletedUpdates, clearPendingUpdates } =
     useStoryAdaptationOrchestrator({
@@ -334,6 +368,7 @@ export default function StoryAdaptation() {
       targetDurationSeconds: withUpdate.result.targetDurationSeconds,
       totalDurationSeconds: withUpdate.result.totalDurationSeconds,
       budgetOvershoot: withUpdate.result.budgetOvershoot,
+      coverage: withUpdate.result.coverage,
       llmProvider: withUpdate.result.llmProvider,
       llmModel: withUpdate.result.llmModel,
       jobId: comparisonRun.withId,
@@ -457,6 +492,9 @@ export default function StoryAdaptation() {
 
     activeJobIdRef.current = response.jobId ?? null;
     autoStoryboardRef.current = { baseJobId: latestJobId };
+    followedJobIdRef.current = response.jobId ?? null;
+    setRunningPartIndex(selectedPartIndex);
+    setChainRemaining(0);
   }, [
     latestJobId,
     splitParts,
@@ -475,11 +513,93 @@ export default function StoryAdaptation() {
     t,
   ]);
 
+  /**
+   * Parts with source text and no saved script yet, in order. "Generate all" only
+   * fills these in — a part that already has a script (possibly edited or signed
+   * off) is regenerated one at a time, never in bulk.
+   */
+  const missingPartIndices = splitParts
+    .map((text, index) => index)
+    .filter((index) => splitParts[index]?.trim() && !storyAdaptation.parts[index]);
+
+  /**
+   * Adapts every missing part, one after another, from a single click. Only the first
+   * part is submitted from here; the rest ride along on its job and the worker submits
+   * each next part when the previous one completes — so the run keeps going after the
+   * user leaves this stage. Same 생성 조건 for every part.
+   */
+  const handleGenerateAll = useCallback(async () => {
+    const [firstIndex, ...restIndices] = missingPartIndices;
+    if (firstIndex === undefined || !currentProjectId) return;
+    if (!window.confirm(interpolate(t("story_adaptation_generate_all_confirm"), { count: missingPartIndices.length }))) {
+      return;
+    }
+
+    await setPipelineSettings({ targetDuration, genreHint, customInstruction });
+
+    setSelectedPartIndex(firstIndex);
+    setStoryAdaptationActivePartIndex(firstIndex);
+    setRunningPartIndex(firstIndex);
+    setChainRemaining(restIndices.length);
+    setStoryAdaptationGenerating(true);
+    setConfigRevealed(false);
+    setOpenSceneIndex(null);
+
+    const response = await submitJob({
+      text: splitParts[firstIndex],
+      partIndex: firstIndex,
+      targetDuration,
+      genreHint: genreHint.trim() || undefined,
+      customInstruction: customInstruction.trim() || undefined,
+      adaptationMode,
+      skipRag,
+      projectType,
+      llmProvider: llmProvider || undefined,
+      chainParts: restIndices.map((index) => ({ partIndex: index, text: splitParts[index] })),
+    });
+
+    if (!response.success) {
+      setChainRemaining(0);
+      setStoryAdaptationGenerating(false, response.error || t("story_adaptation_submit_failed"));
+      toast({
+        title: t("story_adaptation_submit_failed_title"),
+        description: response.error,
+        variant: "destructive",
+      });
+      setConfigRevealed(true);
+      return;
+    }
+
+    activeJobIdRef.current = response.jobId ?? null;
+    followedJobIdRef.current = response.jobId ?? null;
+  }, [
+    missingPartIndices,
+    splitParts,
+    currentProjectId,
+    targetDuration,
+    genreHint,
+    customInstruction,
+    adaptationMode,
+    skipRag,
+    projectType,
+    llmProvider,
+    setPipelineSettings,
+    setStoryAdaptationActivePartIndex,
+    setStoryAdaptationGenerating,
+    submitJob,
+    toast,
+    t,
+  ]);
+
   const handleCancel = useCallback(async () => {
     if (!activeJobIdRef.current) return;
+    // Cancelling the running part also ends a "generate all parts" run: the worker
+    // only chains the next part from a completed one.
     await cancelJob(activeJobIdRef.current);
     activeJobIdRef.current = null;
     autoStoryboardRef.current = null;
+    setChainRemaining(0);
+    setRunningPartIndex(null);
     setStoryAdaptationGenerating(false);
     setConfigRevealed(true);
   }, [cancelJob, setStoryAdaptationGenerating]);
@@ -820,7 +940,11 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
   // the loading screen replaces the primary button (#594).
   // `isGenerating` keeps the (collapsed) bars mounted during a regeneration so
   // 생성 취소 stays reachable even when a previous result is on screen.
-  const showConfig = isGenerating || !resultForPart || configRevealed;
+  // During a "generate all parts" run the job adapts one part while the user may be
+  // reading another, already finished one — that part shows its script, not the spinner.
+  const isGeneratingHere =
+    isGenerating && (runningPartIndex === null || runningPartIndex === selectedPartIndex);
+  const showConfig = isGeneratingHere || !resultForPart || configRevealed;
 
   // A part with no script yet starts with 생성 조건 open: that is where the .txt import lives, and a
   // collapsed bar left new projects with nothing to click. Opened once per part, so a later collapse sticks.
@@ -1299,6 +1423,16 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
               </Button>
             )}
 
+            {!isGenerating && missingPartIndices.length > 1 && (
+              <button
+                className="inline-flex items-center gap-2 rounded-full border border-[#619CD1] bg-white px-6 py-2.5 text-sm font-semibold text-[#619CD1] transition-colors hover:bg-sky-50 dark:bg-gray-900 dark:hover:bg-gray-800"
+                onClick={handleGenerateAll}
+              >
+                <Sparkles className="h-4 w-4" />
+                {interpolate(t("story_adaptation_generate_all"), { count: missingPartIndices.length })}
+              </button>
+            )}
+
             {false && (
               <button
                 className="inline-flex items-center gap-2 rounded-md border border-[#619CD1] bg-white px-4 py-2 text-sm font-medium text-[#619CD1] transition-colors hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-900 dark:hover:bg-gray-800"
@@ -1325,11 +1459,16 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
       )}
 
       {/* Script-generating loading screen (#594) */}
-      {isGenerating && (
+      {isGeneratingHere && (
         <div className="flex flex-col items-center justify-center gap-5 py-16">
           <Loader2 className="h-20 w-20 animate-spin text-[#619CD1]" strokeWidth={1.5} />
           <p className="text-sm text-gray-600 dark:text-gray-300">
-            {t("story_adaptation_generating")}
+            {chainRemaining > 0
+              ? interpolate(t("story_adaptation_chain_progress"), {
+                  part: selectedPartIndex + 1,
+                  remaining: chainRemaining,
+                })
+              : t("story_adaptation_generating")}
           </p>
         </div>
       )}
@@ -1348,7 +1487,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
       )}
 
       {/* Result */}
-      {resultForPart && !isGenerating && (
+      {resultForPart && !isGeneratingHere && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -1414,9 +1553,25 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
               {t("story_adaptation_budget_over")} {formatDuration(resultForPart.budgetOvershoot ?? 0)} —{" "}
               {t("story_adaptation_budget_actual")} {formatDuration(resultForPart.totalDurationSeconds ?? 0)} /{" "}
               {t("story_adaptation_budget_target")} {formatDuration(resultForPart.targetDurationSeconds ?? 0)}.{" "}
-              {t("story_adaptation_budget_note")}
+              {/* Rebalancing only shortens clips, never drops them: once every clip is
+                  at the 5s floor, the clip count alone decides whether the target fits. */}
+              {totalClips * MIN_CLIP_SECONDS > (resultForPart.targetDurationSeconds ?? 0)
+                ? interpolate(t("story_adaptation_budget_too_many_clips"), {
+                    clips: totalClips,
+                    min: formatDuration(totalClips * MIN_CLIP_SECONDS),
+                    target: formatDuration(resultForPart.targetDurationSeconds ?? 0),
+                    max: Math.floor((resultForPart.targetDurationSeconds ?? 0) / MIN_CLIP_SECONDS),
+                  })
+                : t("story_adaptation_budget_note")}
             </p>
           )}
+
+          <AdaptationCoverageNotice
+            coverage={resultForPart.coverage}
+            projectType={projectType}
+            adaptedScenes={resultForPart.adaptedScenes}
+            originalScenes={resultForPart.originalScenes}
+          />
 
           {resultForPart.adaptationNotes && (
             <p className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700 dark:bg-gray-800 dark:text-gray-300">

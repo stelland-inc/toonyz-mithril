@@ -11,7 +11,8 @@ import type {
   StoryAdaptationDocument,
 } from "../../services/firestore/types";
 import { resolveCompletedJob } from "../../StoryAdaptation/utils/jobReplay";
-import { formatDurationSeconds, GUIDED_PART_INDEX } from "../guidedConfig";
+import { formatDurationSeconds, GUIDED_PART_INDEX, resolveGuidedDurationSeconds } from "../guidedConfig";
+import { isTrailerProjectType } from "../../config/projectTypes";
 import { isMockPipelineEnabled, mockDelay, buildMockAdaptedScenes, MOCK_CHARACTER_NAMES } from "../mockPipeline";
 
 /**
@@ -56,6 +57,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
     setStoryAdaptationGenerating,
     customApiKey,
     projectType,
+    pipelineSettings,
   } = useMithril();
   const { currentProject, currentProjectId } = useProject();
 
@@ -75,10 +77,9 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
   // The split part the current run() is adapting (0 unless run(partIndex) says otherwise).
   const runPartIndexRef = useRef<number>(GUIDED_PART_INDEX);
 
-  const adaptationMode: "animation" | "trailer" =
-    projectType === "webnovel-trailer" || projectType === "webnovel-trailer-nsfw"
-      ? "trailer"
-      : "animation";
+  const adaptationMode: "animation" | "trailer" = isTrailerProjectType(projectType)
+    ? "trailer"
+    : "animation";
 
   const reset = useCallback(() => {
     runningRef.current = false;
@@ -129,6 +130,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
           characterSummary: update.result.characterSummary,
           ragReferences: update.result.ragReferences,
           ragSkipped: update.result.ragSkipped,
+          coverage: update.result.coverage,
           jobId: update.jobId,
           llmProvider: update.result.llmProvider,
           llmModel: update.result.llmModel,
@@ -209,10 +211,18 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
     }
 
     const settings = currentProject?.guidedSettings;
-    const targetDuration = settings
-      ? formatDurationSeconds(settings.durationSeconds).human
-      : undefined;
-    const genreHint = settings?.genre?.trim() || undefined;
+    const durationSeconds = resolveGuidedDurationSeconds(
+      pipelineSettings?.targetDuration,
+      settings,
+    );
+    // "30s" — the submit proxy normalizes it to the bare seconds the backend parses.
+    const targetDuration =
+      durationSeconds !== undefined ? `${durationSeconds}s` : undefined;
+    // Guided settings win; otherwise fall back to the pipeline settings the
+    // /mithril/video quickstart and Stage 1 write before this step runs.
+    const genreHint =
+      settings?.genre?.trim() || pipelineSettings?.genreHint?.trim() || undefined;
+    const customInstruction = pipelineSettings?.customInstruction?.trim() || undefined;
 
     setError(null);
     cancelRequestedRef.current = false;
@@ -241,7 +251,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
       partIndex,
       targetDuration,
       genreHint,
-      customInstruction: undefined,
+      customInstruction,
       adaptationMode,
       skipRag: false,
     });
@@ -269,6 +279,9 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
   }, [
     currentProjectId,
     currentProject,
+    pipelineSettings?.targetDuration,
+    pipelineSettings?.genreHint,
+    pipelineSettings?.customInstruction,
     storySplitter.result,
     adaptationMode,
     submitJob,

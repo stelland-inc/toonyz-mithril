@@ -359,6 +359,20 @@ def get_story_splitter_result_key(project_id: str, job_id: str) -> str:
     return f"mithril/story-splitter/results/{safe_project}/{safe_job}.json"
 
 
+def get_id_converter_chunk_key(project_id: str, batch_job_id: str, index: int) -> str:
+    """S3 key for one tagged IdConverter chunk. Mirrors the frontend `id-converter/` prefix."""
+    safe_project = _normalize_key_segment(project_id)
+    safe_job = _normalize_key_segment(batch_job_id)
+    return f"mithril/{safe_project}/id-converter/{safe_job}/chunk-{index:04d}.txt"
+
+
+def get_id_converter_converted_key(project_id: str, batch_job_id: str) -> str:
+    """S3 key for the joined IdConverter output of a finished batch job."""
+    safe_project = _normalize_key_segment(project_id)
+    safe_job = _normalize_key_segment(batch_job_id)
+    return f"mithril/{safe_project}/id-converter/{safe_job}/converted.txt"
+
+
 async def upload_text_object(
     key: str,
     text: str,

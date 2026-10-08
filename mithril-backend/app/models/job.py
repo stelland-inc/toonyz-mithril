@@ -277,8 +277,10 @@ class JobDocument(BaseModel):
     glossary_result: list[dict] | None = None  # Extracted entities
     total_chunks: int | None = None  # For batch conversion
     completed_chunks: int | None = None  # Completed chunk count
+    completed_chunk_indexes: list[int] | None = None  # Chunks done, any order (#898 parallel tagging); completed_chunks stays the count
     current_chunk_index: int | None = None  # Currently processing chunk
-    chunks_data: list[dict] | None = None  # Array of chunk conversion data
+    chunks_data: list[dict] | None = None  # Legacy inline chunk data (pre-#895 jobs only)
+    source_key: str | None = None  # S3 key (PICTURES_BUCKET) of the uploaded source text (#895)
 
     # Story Splitter-specific fields (for type=STORY_SPLITTER)
     story_text: str | None = None  # Full story text to split
@@ -409,6 +411,11 @@ class JobDocument(BaseModel):
     story_adaptation_result: dict | None = None  # {adaptedScenes, genre, adaptationNotes, ...}
     cliffhanger_sentence: str | None = None  # #704: this part's cliffhanger, if the episode-split path produced one — steers emotionCurve's endpoint
     project_type: str | None = None  # #759: frontend ProjectType, picks sourceSegmentId's format
+    # "Generate all parts": parts still to adapt after this one, in order, as
+    # [{part_index, text_s3_key}]. The worker submits the head as a new job when this
+    # one completes, carrying the tail — so the run survives the user leaving the page.
+    story_adaptation_chain: list[dict] = []
+    chained_from_job_id: str | None = None  # Previous job in a "generate all parts" run
 
     # Direction Analysis-specific fields (for type=DIRECTION_ANALYSIS)
     direction_analysis_clips_count: int | None = None
@@ -886,9 +893,18 @@ class IdConverterGlossaryJobSubmitRequest(BaseModel):
     """Request model for submitting a glossary analysis job."""
 
     project_id: str
-    original_text: str  # Full text for entity analysis
+    # Exactly one of these. `source_key` is preferred (#895): the job doc stores the
+    # key, not the novel, so it stays under the 1 MiB Firestore limit.
+    original_text: str | None = None  # Legacy: full text inline
+    source_key: str | None = None  # S3 key of the uploaded source text
     file_uri: str | None = None  # Optional Gemini File API URI
     api_key: str | None = None  # Custom API key (optional)
+
+    @model_validator(mode="after")
+    def _require_text_or_key(self) -> "IdConverterGlossaryJobSubmitRequest":
+        if not self.original_text and not self.source_key:
+            raise ValueError("Either original_text or source_key is required")
+        return self
 
 
 class IdConverterBatchJobSubmitRequest(BaseModel):
@@ -896,8 +912,17 @@ class IdConverterBatchJobSubmitRequest(BaseModel):
 
     project_id: str
     glossary: list[dict]  # List of entity objects with variants
-    chunks: list[dict]  # List of {originalIndex, originalText}
+    # Exactly one of these. `source_key` is preferred (#895): the worker downloads
+    # and chunks the text itself, and writes tagged chunks to S3.
+    chunks: list[dict] | None = None  # Legacy: list of {originalIndex, originalText}
+    source_key: str | None = None  # S3 key of the uploaded source text
     api_key: str | None = None  # Custom API key (optional)
+
+    @model_validator(mode="after")
+    def _require_chunks_or_key(self) -> "IdConverterBatchJobSubmitRequest":
+        if not self.chunks and not self.source_key:
+            raise ValueError("Either chunks or source_key is required")
+        return self
 
 
 class IdConverterChunkData(BaseModel):
@@ -1423,6 +1448,13 @@ class VideoInpaintJobStatusResponse(BaseModel):
 # ============================================================================
 
 
+class StoryAdaptationChainPart(BaseModel):
+    """One queued part of a "generate all parts" run."""
+
+    part_index: int
+    text: str
+
+
 class StoryAdaptationJobSubmitRequest(BaseModel):
     """Request model for submitting a story adaptation job."""
 
@@ -1449,6 +1481,9 @@ class StoryAdaptationJobSubmitRequest(BaseModel):
     # Per-job override of the deploy-wide STORY_ADAPTATION_LLM_PROVIDER default.
     # Omitted/None uses the backend-configured provider, unchanged.
     llm_provider: Literal["gemini", "openai", "anthropic"] | None = None
+    # "Generate all parts": parts to adapt one after another once this job completes,
+    # with the same settings. Empty adapts this part only, as before.
+    chain_parts: list[StoryAdaptationChainPart] = []
 
 
 class AdaptedClip(CamelCompatModel):
@@ -1497,6 +1532,10 @@ class AdaptedScene(CamelCompatModel):
     direction_pattern_id: str | None = None    # e.g. 'S-04'
     direction_pattern_confidence: float | None = None
     direction_matched_triggers: list[str] | None = None
+    # How directionGoal/directionPatternId were chosen: the LLM's raw answer, each
+    # correction step (parse fallbacks, reasoning override), and the final source.
+    # Built by app.core.story_reasoning.select_direction_pattern. None on older docs.
+    direction_selection_trace: dict | None = None
     # B5a (#677) — curiosity/spoiler telemetry for the Gate 4 story-break judge.
     # Only populated when story_adaptation_open_question_fields_enabled is on; None on
     # every legacy document and whenever the model omitted the field.
@@ -1559,6 +1598,8 @@ class StoryAdaptationResult(CamelCompatModel):
     episode_goal: str | None = None
     emotion_curve: str | None = None
     episode_video_script: dict | None = None
+    # Source-coverage report (#909): {status, coveredRatio, gaps, ...}. Absent on legacy docs.
+    coverage: dict | None = None
     # Which LLM produced this result (#865). Optional: absent on legacy docs.
     llm_provider: str | None = None
     llm_model: str | None = None

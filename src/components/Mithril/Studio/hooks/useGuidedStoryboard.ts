@@ -7,9 +7,10 @@ import { loadDetectedLocations } from "../../services/firestore";
 import { savePartScene, savePartClip } from "../../services/firestore/storyboard";
 import type { Scene, Continuity } from "../../StoryboardGenerator/types";
 import type { SaveClipInput } from "../../services/firestore/types";
-import { formatDurationSeconds, GUIDED_PART_INDEX } from "../guidedConfig";
+import { formatDurationSeconds, GUIDED_PART_INDEX, resolveGuidedDurationSeconds } from "../guidedConfig";
 import { getProjectStylePrompt, resolveStylePrompt, type GuidedStyleId } from "../styleConfig";
 import { isMockPipelineEnabled, mockDelay } from "../mockPipeline";
+import { resolveStyle } from "@/lib/ai/directing-style";
 
 function buildMockContinuity(focusCharacter: string, action: string): Continuity {
   return {
@@ -54,7 +55,8 @@ function buildMockClipInput(focusCharacter: string, action: string): SaveClipInp
  *
  * run() storyboards PART 0 by default; run(partIndex) storyboards a later episode
  * (driven sequentially by useGuidedEpisodes). Style flows in (frontend-only) as the
- * existing free-text imageGuide param from the PR6 guidedSettings.stylePrompt.
+ * existing free-text imageGuide param from the PR6 guidedSettings.stylePrompt;
+ * a directing style on the project root goes in as styleHint.
  */
 
 export type GuidedStoryboardPhase = "idle" | "running" | "done" | "error";
@@ -77,6 +79,7 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
     startStoryboardGeneration,
     setStoryboardGenerator,
     projectType,
+    pipelineSettings,
   } = useMithril();
   const { currentProject, currentProjectId } = useProject();
 
@@ -169,10 +172,23 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
           (currentProject?.guidedSettings?.styleId as GuidedStyleId) ?? "anime-2d",
         ));
 
+    // Directing style (project-root styleId) → storyboard styleHint, as the
+    // expert Storyboard stage does. resolveStyle returns an empty hint for an
+    // unknown id, which covers a visual style pack stored in the same field.
+    const directingStyleId = currentProject?.styleId;
+    const styleHint = directingStyleId
+      ? resolveStyle(directingStyleId, {
+          projectFormat: pipelineSettings?.aspectRatio === "9:16" ? "portrait" : "landscape",
+        }).storyboardHint || undefined
+      : undefined;
+
     // Map the guided duration onto the storyboard targetTime ("MM:SS").
-    const durationSeconds = currentProject?.guidedSettings?.durationSeconds;
+    const durationSeconds = resolveGuidedDurationSeconds(
+      pipelineSettings?.targetDuration,
+      currentProject?.guidedSettings,
+    );
     const targetTime =
-      typeof durationSeconds === "number"
+      durationSeconds !== undefined
         ? formatDurationSeconds(durationSeconds).clock
         : undefined;
 
@@ -272,6 +288,7 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
           adaptedScenes,
           genre,
           adaptationVersion: isV2 ? "v2" : undefined,
+          styleHint,
         },
         partIndex,
       );
@@ -285,6 +302,8 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
   }, [
     currentProjectId,
     currentProject,
+    pipelineSettings?.targetDuration,
+    pipelineSettings?.aspectRatio,
     storySplitter.result,
     storyAdaptation.parts,
     projectType,

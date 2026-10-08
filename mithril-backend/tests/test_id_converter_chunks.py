@@ -2,7 +2,7 @@
 
 `create_chunks` must stay byte-for-byte identical to the frontend
 `createChunks` in src/components/Mithril/IdConverter/idConverterChunks.ts
-(CHUNK_SIZE=20000, break on nearest preceding newline).
+(CHUNK_SIZE=5000, break on nearest preceding newline).
 """
 
 from app.workers.handlers.id_converter_generation import CHUNK_SIZE, create_chunks
@@ -13,7 +13,7 @@ def _joined(chunks: list[dict]) -> str:
 
 
 def test_chunk_size_constant() -> None:
-    assert CHUNK_SIZE == 20000
+    assert CHUNK_SIZE == 5000
 
 
 def test_empty_string() -> None:

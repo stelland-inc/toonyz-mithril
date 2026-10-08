@@ -227,6 +227,13 @@ export function ScriptTable({
                 >
                   <div className="w-16 shrink-0 border-r border-gray-200 px-2 py-2.5 text-center font-mono text-xs text-gray-500 dark:border-gray-800 dark:text-gray-500">
                     {sceneIndex + 1}-{clipIndex + 1}
+                    {/* Read-only: set by Stage 05 grid snap + budget rebalance, and fed
+                        verbatim to the storyboard `length`. */}
+                    {typeof clip.estimatedDurationSeconds === "number" && (
+                      <div className="mt-0.5 text-[10px] text-gray-400 dark:text-gray-500">
+                        {clip.estimatedDurationSeconds}s
+                      </div>
+                    )}
                   </div>
                   <div className="flex-1 whitespace-pre-wrap break-words border-r border-gray-200 px-3 py-2.5 dark:border-gray-800">
                     <ReadingText text={clip.action} />

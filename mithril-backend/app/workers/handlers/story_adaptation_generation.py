@@ -16,7 +16,6 @@ from app.core.clip_splitting import (
     renumber_clip_indices,
     subjects_differ,
 )
-from app.core.direction_grammar import DIRECTION_PATTERNS
 from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.episode_video_script import build_episode_video_script
 from app.core.errors import VideoJobError, classify_exception
@@ -24,10 +23,9 @@ from app.core.judge_sampling import should_sample
 from app.core.llm_stage_selection import resolve_max_output_tokens, resolve_stage_llm
 from app.core.state_machine import JobStateMachine
 from app.core.qa_reroll import select_reroll_targets
+from app.core.story_adaptation_coverage import CoverageReport, evaluate_source_coverage
 from app.core.story_adaptation_qa import build_story_adaptation_qa_report, repair_clip_durations
 from app.core.story_reasoning import (
-    _GOAL_DEFAULT_PATTERN,
-    _SCENE_PURPOSE_TO_GOAL,
     _apply_action_script,
     _apply_direction,
     _apply_emotion_progression,
@@ -35,6 +33,7 @@ from app.core.story_reasoning import (
     _apply_scene_reasoning,
     _seed_focus_character,
     _suppress_ignored_hints,
+    select_direction_pattern,
 )
 from app.models.job import JobDocument, JobStatus
 from app.prompts.story_adaptation import (
@@ -53,6 +52,7 @@ from app.prompts.story_adaptation import (
     _build_direction_prompt,
     _build_emotion_progression_prompt,
     _build_gate_feedback,
+    build_gap_feedback,
     _build_global_constraints_line,
     _build_global_context_prompt,
     _build_prompt,
@@ -244,9 +244,10 @@ async def _generate_action_script(
 async def _generate_direction(job_id: str, job: JobDocument, api_key: str, scenes: list[dict]) -> None:
     """Pass B (direction, issue #653/SAS-2) — fail-open post-hoc pass that decides
     directorial intent (directionArchetype/directionStyleMood/cinematicApproach) and
-    clip-level visual/atmosphere/sound fields, taking Pass A's finished scenes as read-only
-    context. Any failure leaves the SAS-1 present-but-default values (None/'medium'/'static'/
-    'cut'/[]/'') untouched — B is additive, never blocking."""
+    clip-level visual/atmosphere/sound fields from the adapted scenes. It reads nothing
+    Pass A writes, so the two run concurrently. Any failure leaves the SAS-1
+    present-but-default values (None/'medium'/'static'/'cut'/[]/'') untouched — B is
+    additive, never blocking."""
     if not any(s.get("clips") for s in scenes):
         return
     try:
@@ -282,6 +283,20 @@ async def _generate_direction(job_id: str, job: JobDocument, api_key: str, scene
             _apply_direction(scenes, items)
     except Exception as exc:
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} direction pass failed, keeping default direction fields: {exc}")
+
+
+async def _generate_action_script_and_direction(
+    job_id: str, job: JobDocument, api_key: str, scenes: list[dict], result: dict,
+) -> None:
+    """Run Pass A and Pass B concurrently. They are independent: B reads none of A's
+    outputs (actionScript/clipNarrative/episodeGoal/emotionCurve) and the two write disjoint
+    fields. A reads clip `transitionOut`, which B writes — but both prompts are built before
+    either result is applied, so A sees the main call's value, exactly as it did when it ran
+    first. Both passes are fail-open, so neither can cancel the other."""
+    await asyncio.gather(
+        _generate_action_script(job_id, job, api_key, scenes, result),
+        _generate_direction(job_id, job, api_key, scenes),
+    )
 
 
 # Fail-closed defaults for the global-context pass-0 call (issue #635). Unlike the other
@@ -543,6 +558,31 @@ def _parse_spoiler_score(raw: object) -> float | None:
         return None
 
 
+def _derive_character_summary(scenes: list[dict]) -> list[str]:
+    """The part's cast: every scene- and clip-level `charactersFeatured` value, deduped,
+    in first-appearance order.
+
+    Derived rather than taken from the model's `character_summary`, which is unchecked
+    free text — it listed characters that never appear in this part's adaptation, and
+    the guided flow designs characters from this list.
+    """
+    seen: set[str] = set()
+    cast: list[str] = []
+
+    def _add(names: object) -> None:
+        for name in names if isinstance(names, list) else []:
+            clean = str(name or "").strip()
+            if clean and clean not in seen:
+                seen.add(clean)
+                cast.append(clean)
+
+    for scene in scenes:
+        _add(scene.get("charactersFeatured"))
+        for clip in scene.get("clips") or []:
+            _add(clip.get("charactersFeatured"))
+    return cast
+
+
 def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
     scenes = []
     for s in raw.get("adapted_scenes", []):
@@ -595,28 +635,15 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
         scene_env = _to_camel_environment(s.get("environment"))
         _normalize_clip_env_overrides(clips, scene_env)
 
-        direction_goal = s.get("direction_goal") or None
-        direction_pattern_id = s.get("direction_pattern_id") or None
-
-        # Validate goal value; ignore unknown strings
-        if direction_goal not in ("shock", "tension", "emotion"):
-            direction_goal = None
-
-        # Validate pattern id against known library (must match goal prefix)
-        if direction_pattern_id:
-            matched = DIRECTION_PATTERNS.get(direction_pattern_id)
-            if not matched:
-                direction_pattern_id = None
-            elif direction_goal and matched["goal"] != direction_goal:
-                # Mismatch: trust the pattern id, correct the goal
-                direction_goal = matched["goal"]
-
-        # Fallback: infer goal from scenePurpose when model abstained
-        if direction_goal is None:
-            scene_purpose = s.get("scene_purpose")
-            direction_goal = _SCENE_PURPOSE_TO_GOAL.get(scene_purpose or "", None)
-        if direction_goal is not None and direction_pattern_id is None:
-            direction_pattern_id = _GOAL_DEFAULT_PATTERN[direction_goal]
+        # Validate goal/pattern against the library, fall back to scenePurpose and the
+        # family default, and keep a trace of the model's raw answer + each correction.
+        direction_goal, direction_pattern_id, direction_trace = select_direction_pattern(
+            s.get("direction_goal"),
+            s.get("direction_pattern_id"),
+            s.get("scene_purpose"),
+            confidence=s.get("direction_pattern_confidence"),
+            triggers=s.get("direction_matched_triggers"),
+        )
 
         scenes.append({
             "sceneTitle": s.get("scene_title", ""),
@@ -637,6 +664,7 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             "directionPatternId": direction_pattern_id,
             "directionPatternConfidence": s.get("direction_pattern_confidence"),
             "directionMatchedTriggers": s.get("direction_matched_triggers"),
+            "directionSelectionTrace": direction_trace,
             # B5a (#677) telemetry — None whenever the flag is off (field never requested)
             # or the model omitted it. Never derived, never defaulted to 0: an absent value
             # and a genuine 0 must stay distinguishable for the Gate 4 judge and the A/B.
@@ -658,7 +686,7 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
         "genre": raw.get("genre", ""),
         "adaptationNotes": raw.get("adaptation_notes", ""),
         "estimatedTotalDuration": raw.get("estimated_total_duration", ""),
-        "characterSummary": raw.get("character_summary", []),
+        "characterSummary": _derive_character_summary(scenes),
         "totalClipCount": total_clip_count,
     }
 
@@ -767,6 +795,8 @@ async def _persist_adaptation_result(job_id: str, job: JobDocument, result: dict
         "adaptedScenes": result["adaptedScenes"],
         "episodeGoal": result.get("episodeGoal"),
         "emotionCurve": result.get("emotionCurve"),
+        # #909: advisory source-coverage report; None when the check itself failed.
+        "coverage": result.get("coverage"),
         # #704 (spec Part B) — projection over the fields above, not a stored
         # generation output. Rebuilt on every write so it never drifts from scenes.
         "episodeVideoScript": build_episode_video_script(
@@ -856,6 +886,180 @@ async def _run_cancellable(coro, job_queue_service, job_id: str, poll_interval: 
     finally:
         if not task.done():
             task.cancel()
+
+
+class _AdaptationCancelled(Exception):
+    """Raised out of a generation attempt when the stop button lands mid-call."""
+
+
+def _coverage_retry_enabled(retry_flag: bool, adaptation_mode: str | None) -> bool:
+    """The coverage retry runs for animation-mode jobs only. Trailer mode picks highlights
+    and hides the ending by design, so it gets the report but never the retry (#906).
+    A missing mode is animation, matching the prompt builder's default."""
+    return retry_flag and (adaptation_mode or "animation") == "animation"
+
+
+def _evaluate_coverage(job_id: str, source_text: str, scenes: list[dict]) -> CoverageReport | None:
+    """Coverage report for `scenes`, or None if the check itself failed. Fail-open: the
+    report is advisory (#906) and must never fail the adaptation."""
+    try:
+        return evaluate_source_coverage(source_text, scenes)
+    except Exception:
+        logger.warning(f"[STORY-ADAPTATION] Job {job_id} coverage check failed", exc_info=True)
+        return None
+
+
+def _log_coverage(job_id: str, report: CoverageReport | None) -> None:
+    if report is None:
+        return
+    gaps = ", ".join(
+        f"{g.start_ratio * 100:.0f}%-{g.end_ratio * 100:.0f}%" for g in report.gaps
+    ) or "none"
+    logger.info(
+        f"[STORY-ADAPTATION] Job {job_id} coverage: status={report.status} "
+        f"covered={report.covered_ratio * 100:.1f}% located={report.located_scene_count} "
+        f"unlocated={report.unlocated_scene_count} gaps=[{gaps}]"
+    )
+
+
+async def _run_generation_attempts(
+    *,
+    generate,
+    base_prompt: str,
+    source_text: str,
+    job_id: str,
+    share_threshold: float,
+    gate_max_attempts: int,
+    coverage_retry: bool,
+    is_cancelled,
+) -> tuple[dict, CoverageReport | None] | None:
+    """Generate, regenerating a valid-but-weak result within ONE combined attempt budget.
+
+    Two reasons to regenerate: the reorder/visualize share is under `share_threshold`
+    (soft gate; off when <= 0), or, when `coverage_retry`, the scenes leave a stretch of
+    the source with no scene at all (#909). The budget is `max(gate_max_attempts, 2)` when
+    coverage retry is on and `gate_max_attempts` otherwise, never the sum of both.
+    Coverage wins when they conflict: a partial result is regenerated with the gap
+    feedback instead of the share feedback, and attempts rank by `coveredRatio` first,
+    reorder/visualize share second (a tie on coverage keeps the earlier attempt unless the
+    later one has the higher share). With coverage retry off, ranking is by share alone.
+
+    Returns (best result, its coverage report), or None if cancelled between attempts.
+    """
+    budget = max(1, gate_max_attempts)
+    if coverage_retry:
+        budget = max(budget, 2)
+
+    best_result: dict | None = None
+    best_share = -1.0
+    best_report: CoverageReport | None = None
+    result: dict | None = None
+
+    for attempt in range(1, budget + 1):
+        if await is_cancelled():
+            return None
+
+        prompt = base_prompt
+        if attempt > 1 and best_result is not None:
+            if best_report is not None and best_report.status == "partial":
+                prompt = base_prompt + build_gap_feedback(best_report)
+            else:
+                prompt = base_prompt + _build_gate_feedback(best_share, share_threshold)
+
+        result = await generate(prompt)
+        share = _reorder_visualize_share(result["adaptedScenes"])
+        report = None
+        if coverage_retry:
+            report = _evaluate_coverage(job_id, source_text, result["adaptedScenes"])
+            _log_coverage(job_id, report)
+
+        if best_result is None:
+            better = True
+        elif report is not None and best_report is not None:
+            better = report.covered_ratio > best_report.covered_ratio or (
+                report.covered_ratio == best_report.covered_ratio and share > best_share
+            )
+        else:
+            better = share > best_share
+        if better:
+            best_share, best_result, best_report = share, result, report
+
+        coverage_partial = report is not None and report.status == "partial"
+        if not coverage_partial:
+            if share_threshold <= 0:
+                break
+            if share >= share_threshold:
+                logger.info(
+                    f"[STORY-ADAPTATION] Job {job_id} gate: share {share * 100:.1f}% "
+                    f">= threshold {share_threshold * 100:.1f}%"
+                )
+                break
+            if _gate_attempt_is_maxed_out(result["adaptedScenes"]):
+                # Every remaining keep scene has a stated conversionReason — the model has
+                # already reviewed narrative validity and won't force further conversions.
+                # Accept this attempt as final even though it's below threshold, rather than
+                # regenerating again and letting a later, less-justified (higher-share) attempt
+                # win purely on the argmax-by-share fallback.
+                best_share, best_result, best_report = share, result, report
+                logger.info(
+                    f"[STORY-ADAPTATION] Job {job_id} gate: share {share * 100:.1f}% "
+                    f"< threshold {share_threshold * 100:.1f}%, but all remaining keep scenes are "
+                    f"self-certified non-convertible, accepting without further regen"
+                )
+                break
+        if attempt >= budget:
+            best = f"best share {best_share * 100:.1f}%"
+            if best_report is not None:
+                best = (
+                    f"best coverage {best_report.covered_ratio * 100:.1f}% "
+                    f"({best_report.status}), {best}"
+                )
+            logger.info(
+                f"[STORY-ADAPTATION] Job {job_id} gate: exhausted {budget} attempts, accepting {best}"
+            )
+            break
+        why = "coverage partial" if coverage_partial else (
+            f"share {share * 100:.1f}% < threshold {share_threshold * 100:.1f}%"
+        )
+        logger.info(
+            f"[STORY-ADAPTATION] Job {job_id} gate: {why}, regenerating (attempt {attempt + 1}/{budget})"
+        )
+
+    final = best_result if best_result is not None else result
+    if best_report is None:
+        # Retry off (or the in-loop check failed): the report is still persisted.
+        best_report = _evaluate_coverage(job_id, source_text, final["adaptedScenes"])
+        if not coverage_retry:
+            _log_coverage(job_id, best_report)
+    return final, best_report
+
+
+async def _continue_part_chain(job_id: str, custom_api_key: str | None) -> None:
+    """"Generate all parts": queue the next part once this one has completed.
+
+    Only a completed job continues the run — a failed or cancelled part stops it,
+    leaving the remaining parts for the user to start again. A cancel that lands
+    while the job is finishing also stops it. Never raises: this part's result is
+    already saved, and a chaining failure must not turn it into a failed job.
+    """
+    try:
+        job_queue_service = get_job_queue_service()
+        job = await job_queue_service.get_job(job_id)
+        if not job or not job.story_adaptation_chain:
+            return
+        if job.cancellation_requested:
+            logger.info(f"[STORY-ADAPTATION] Job {job_id} cancelled at completion — stopping part chain")
+            return
+
+        next_job = await job_queue_service.create_chained_story_adaptation_job(job)
+        if not next_job:
+            return
+
+        from app.workers.tasks import process_story_adaptation_job
+        await process_story_adaptation_job.kiq(next_job.id, custom_api_key)
+        logger.info(f"[STORY-ADAPTATION] Chained part {next_job.part_index} as job {next_job.id} after {job_id}")
+    except Exception as exc:
+        logger.warning(f"[STORY-ADAPTATION] Failed to chain next part after job {job_id}: {exc}")
 
 
 async def process_story_adaptation(
@@ -1059,77 +1263,40 @@ async def process_story_adaptation(
         # Defensive: loop always returns or raises above.
         raise last_exc if last_exc else RuntimeError("Max retries exceeded")
 
+    async def _cancelled() -> bool:
+        refreshed = await job_queue_service.get_job(job_id)
+        return bool(refreshed and refreshed.cancellation_requested)
+
     try:
-        # Soft regen gate: regenerate a valid-but-weak result until the reorder/visualize
-        # share meets the threshold or attempts are exhausted. Disabled (no-op) when the
-        # threshold is <= 0, in which case this runs exactly one generation.
-        threshold = settings.story_adaptation_min_reorder_visualize_ratio
-        gate_max_attempts = max(1, settings.story_adaptation_gate_max_attempts)
-
-        best_result: dict | None = None
-        best_share = -1.0
-        result: dict | None = None
-
-        for gate_attempt in range(1, gate_max_attempts + 1):
-            # Check for cancellation before each generation pass.
-            refreshed = await job_queue_service.get_job(job_id)
-            if refreshed and refreshed.cancellation_requested:
-                await job_queue_service.cancel_job(job_id)
-                return {"job_id": job_id, "status": "cancelled"}
-
-            prompt = base_prompt
-            if gate_attempt > 1 and best_result is not None:
-                prompt = base_prompt + _build_gate_feedback(best_share, threshold)
-
-            cancelled, result = await _run_cancellable(
+        async def _generate_or_cancel(prompt: str) -> dict:
+            # Stop button: poll the cancel flag while the main call is in flight.
+            cancelled, generated = await _run_cancellable(
                 _generate_adaptation(prompt), job_queue_service, job_id
             )
             if cancelled:
-                await job_queue_service.cancel_job(job_id)
-                return {"job_id": job_id, "status": "cancelled"}
-            share = _reorder_visualize_share(result["adaptedScenes"])
+                raise _AdaptationCancelled()
+            return generated
 
-            if share > best_share:
-                best_share = share
-                best_result = result
-
-            if threshold <= 0:
-                # Gate disabled — accept first result immediately.
-                break
-            if share >= threshold:
-                logger.info(
-                    f"[STORY-ADAPTATION] Job {job_id} gate: share {share * 100:.1f}% "
-                    f">= threshold {threshold * 100:.1f}%"
-                )
-                break
-            if _gate_attempt_is_maxed_out(result["adaptedScenes"]):
-                # Every remaining keep scene has a stated conversionReason — the model has
-                # already reviewed narrative validity and won't force further conversions.
-                # Accept this attempt as final even though it's below threshold, rather than
-                # regenerating again and letting a later, less-justified (higher-share) attempt
-                # win purely on the argmax-by-share fallback below.
-                best_share = share
-                best_result = result
-                logger.info(
-                    f"[STORY-ADAPTATION] Job {job_id} gate: share {share * 100:.1f}% "
-                    f"< threshold {threshold * 100:.1f}%, but all remaining keep scenes are "
-                    f"self-certified non-convertible — accepting without further regen"
-                )
-                break
-            if gate_attempt >= gate_max_attempts:
-                logger.info(
-                    f"[STORY-ADAPTATION] Job {job_id} gate: exhausted {gate_max_attempts} attempts, "
-                    f"accepting best share {best_share * 100:.1f}%"
-                )
-                break
-            logger.info(
-                f"[STORY-ADAPTATION] Job {job_id} gate: share {share * 100:.1f}% "
-                f"< threshold {threshold * 100:.1f}%, regenerating "
-                f"(attempt {gate_attempt + 1}/{gate_max_attempts})"
+        try:
+            outcome = await _run_generation_attempts(
+                generate=_generate_or_cancel,
+                base_prompt=base_prompt,
+                source_text=source_text,
+                job_id=job_id,
+                share_threshold=settings.story_adaptation_min_reorder_visualize_ratio,
+                gate_max_attempts=settings.story_adaptation_gate_max_attempts,
+                coverage_retry=_coverage_retry_enabled(
+                    settings.story_adaptation_coverage_retry_enabled, job.story_adaptation_mode
+                ),
+                is_cancelled=_cancelled,
             )
-
-        # Use the best result seen across gate passes (highest reorder/visualize share).
-        result = best_result if best_result is not None else result
+        except _AdaptationCancelled:
+            outcome = None
+        if outcome is None:
+            await job_queue_service.cancel_job(job_id)
+            return {"job_id": job_id, "status": "cancelled"}
+        result, coverage_report = outcome
+        result["coverage"] = coverage_report.to_dict() if coverage_report else None
 
         # #865: stamp the provider/model that actually produced this result — frozen
         # provenance, not user-editable, not backfilled.
@@ -1201,6 +1368,10 @@ async def process_story_adaptation(
         # so the worker isn't blocked on four more sequential Gemini calls to see scenes.
         await _chain_story_adaptation_enrichment(job_id)
 
+        # "Generate all parts": the next part starts once this one's script is ready.
+        # Chained from here, not the enrichment job, which runs without custom_api_key.
+        await _continue_part_chain(job_id, custom_api_key)
+
         return {"job_id": job_id, "status": "completed", "result": result}
 
     except Exception as exc:
@@ -1262,13 +1433,13 @@ async def process_story_adaptation_enrichment(job_id: str, custom_api_key: str |
         await _generate_clip_emotion_progression(job_id, job, api_key, scenes)
 
         # Pass A (issue #584) — weave each scene's ordered clips into a continuous action-line
-        # prose script written onto the scene as `actionScript`. Fail-open; derived post-hoc.
-        await _generate_action_script(job_id, job, api_key, scenes, result)
-
-        # Pass B (direction, issue #653/SAS-2) — directorial intent + clip visual/atmosphere/
-        # sound, decided over Pass A's finished scenes. Fail-open; leaves SAS-1's
+        # prose script written onto the scene as `actionScript` — and Pass B (direction,
+        # issue #653/SAS-2) — directorial intent + clip visual/atmosphere/sound — run
+        # concurrently; they are independent. Both fail-open; B leaves SAS-1's
         # present-but-default values untouched on failure.
-        await _generate_direction(job_id, job, api_key, scenes)
+        await _generate_action_script_and_direction(
+            job_id, job, api_key, result["adaptedScenes"], result
+        )
 
         # Run direction-grammar validation on the final coerced scenes.
         # DG_UNKNOWN_PATTERN and DG_GOAL_PATTERN_MISMATCH won't fire here because

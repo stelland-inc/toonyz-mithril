@@ -14,7 +14,7 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-const VIDEOS_BUCKET_NAME = "toonyzvideosbucket";
+const VIDEOS_BUCKET_NAME = process.env.VIDEOS_BUCKET_NAME || "toonyzvideosbucket";
 const PICTURES_BUCKET_NAME = process.env.NEXT_PUBLIC_AWS_BUCKET_NAME;
 
 async function listObjectsByPrefix(bucket: string, prefix: string): Promise<_Object[]> {

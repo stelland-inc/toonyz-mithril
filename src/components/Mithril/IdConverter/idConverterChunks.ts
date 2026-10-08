@@ -11,13 +11,7 @@ import type {
  * identical to the original inline implementations.
  */
 
-// Raised from 5000 -> 20000 (4x): each chunk was firing its own Gemini call
-// regardless of episode boundaries, so a ~10-episode/130k-char manuscript was
-// making ~26 conversion calls. Gemini's actual output budget (thinking is
-// already disabled for this stage) has plenty of headroom for the larger
-// per-chunk response — the earlier truncation issue this stage hit was from
-// unbounded thinking eating the token budget, not from output length itself.
-export const CHUNK_SIZE = 20000;
+export const CHUNK_SIZE = 5000;
 
 /**
  * Split raw text into ~CHUNK_SIZE chunks, breaking on the nearest preceding
@@ -83,3 +77,33 @@ export const joinConvertedText = (chunks: IdConverterChunk[]): string =>
     .filter((chunk) => chunk.status === "completed" && chunk.translatedText)
     .map((chunk) => chunk.translatedText)
     .join("\n\n");
+
+/**
+ * Load the full converted text for an idConverter doc (#895).
+ *
+ * New conversions store the joined text in S3 (`convertedTextUrl`, read through
+ * the same-origin proxy). Projects converted before that have inline `chunks`
+ * and no URL, so fall back to joining those.
+ */
+export const loadConvertedText = async (
+  doc:
+    | {
+        convertedTextUrl?: string | null;
+        chunks?: IdConverterChunk[] | null;
+      }
+    | null
+    | undefined,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> => {
+  if (!doc) return "";
+  if (doc.convertedTextUrl) {
+    const res = await fetchImpl(
+      `/api/mithril/s3/proxy?url=${encodeURIComponent(doc.convertedTextUrl)}`,
+    );
+    if (!res.ok) {
+      throw new Error(`Failed to load converted text (${res.status})`);
+    }
+    return res.text();
+  }
+  return joinConvertedText(doc.chunks ?? []);
+};

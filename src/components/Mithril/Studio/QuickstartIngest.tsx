@@ -24,6 +24,7 @@ import PipelineProgress from "./PipelineProgress";
 import AgentThinking from "./AgentThinking";
 import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { ReadingContext, ReadingText } from "../StoryAdaptation/components/ReadingText";
+import { AdaptationCoverageNotice } from "../StoryAdaptation/components/AdaptationCoverageNotice";
 
 /**
  * Headless bridge for the homepage / "New Project → Trailer" quick-start flow:
@@ -698,6 +699,13 @@ function QuickstartIngestContent() {
                         ))}
                       </div>
                       </ReadingContext.Provider>
+                    )}
+                    {adaptation.result && (
+                      <AdaptationCoverageNotice
+                        coverage={adaptation.result.coverage}
+                        projectType={currentProject?.projectType}
+                        surface="onDark"
+                      />
                     )}
                   </div>
                 </div>

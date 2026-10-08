@@ -1,0 +1,81 @@
+# Character-consistency sandbox stack. Runs on the sandbox VM only.
+#
+#   cd mithril-backend/sandbox
+#   cp .env.example .env    # fill in sandbox-only values
+#   docker compose up -d --build
+#
+# `name:` pins the compose project to mithril-sandbox, so containers, networks and
+# volumes never collide with a prod `-p mithril` stack even on the same host. Redis is
+# this stack's own container, so the "mithril_jobs" queue here is a separate queue from
+# prod's.
+#
+# The API binds to 127.0.0.1 only. The VM's security group opens SSH and nothing else;
+# reach the API through a tunnel:
+#   ssh -i mithril-sandbox-key.pem -L 8000:localhost:8000 ubuntu@<vm-ip>
+name: mithril-sandbox
+
+x-sandbox-logging: &sandbox-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-sandbox-build: &sandbox-build
+  context: ..
+  dockerfile: sandbox/Dockerfile
+
+services:
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    logging: *sandbox-logging
+
+  api:
+    build: *sandbox-build
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379
+    ports:
+      - "127.0.0.1:8000:8000"
+    # sandbox.main runs sandbox/guard.py before importing app.main.
+    command: uvicorn sandbox.main:app --host 0.0.0.0 --port 8000
+    volumes:
+      - chroma_data:/app/chroma_data
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *sandbox-logging
+
+  worker:
+    build: *sandbox-build
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - PYTHONPATH=/app/eval
+    volumes:
+      - chroma_data:/app/chroma_data
+      - ../../eval:/app/eval:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    # t3.large has 8GB; leave headroom for the API and Redis.
+    mem_limit: 4g
+    memswap_limit: 4g
+    # sandbox.broker runs sandbox/guard.py before importing the prod broker.
+    command: taskiq worker sandbox.broker:broker app.workers.tasks
+    restart: unless-stopped
+    logging: *sandbox-logging
+
+volumes:
+  redis_data:
+  chroma_data:

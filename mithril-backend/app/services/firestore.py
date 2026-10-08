@@ -706,6 +706,7 @@ class JobQueueService:
             user_id=user_id,
             # ID Converter glossary-specific fields
             original_text=request.original_text,
+            source_key=request.source_key,
             file_uri=request.file_uri,
             max_retries=3,
             correlation_id=current_correlation_id(),
@@ -721,6 +722,7 @@ class JobQueueService:
         self,
         request: IdConverterBatchJobSubmitRequest,
         user_id: str,
+        total_chunks: int | None = None,
     ) -> JobDocument:
         """
         Create a new ID converter batch conversion job in the queue.
@@ -728,6 +730,8 @@ class JobQueueService:
         Args:
             request: Batch conversion job submission request
             user_id: ID of the user creating the job
+            total_chunks: Chunk count for source_key jobs, when the caller already
+                chunked the text (else the handler fills it in on start)
 
         Returns:
             Created JobDocument
@@ -735,16 +739,20 @@ class JobQueueService:
         job_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
 
-        # Prepare chunks data with proper structure
-        chunks_data = [
-            {
-                "originalIndex": chunk.get("originalIndex", i),
-                "originalText": chunk.get("originalText", ""),
-                "translatedText": "",
-                "status": "pending",
-            }
-            for i, chunk in enumerate(request.chunks)
-        ]
+        # #895: with `source_key` the job doc carries no chunk text at all — the
+        # worker downloads + chunks the source and writes tagged chunks to S3.
+        # Inline chunks_data is the legacy path (manual fallback / old clients).
+        chunks_data = None
+        if not request.source_key:
+            chunks_data = [
+                {
+                    "originalIndex": chunk.get("originalIndex", i),
+                    "originalText": chunk.get("originalText", ""),
+                    "translatedText": "",
+                    "status": "pending",
+                }
+                for i, chunk in enumerate(request.chunks or [])
+            ]
 
         job = JobDocument(
             id=job_id,
@@ -763,7 +771,8 @@ class JobQueueService:
             # ID Converter batch-specific fields
             glossary_result=request.glossary,
             chunks_data=chunks_data,
-            total_chunks=len(chunks_data),
+            source_key=request.source_key,
+            total_chunks=len(chunks_data) if chunks_data is not None else total_chunks,
             completed_chunks=0,
             current_chunk_index=0,
             max_retries=3,
@@ -773,7 +782,10 @@ class JobQueueService:
         # Store in Firestore
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
 
-        logger.info(f"Created ID converter batch job {job_id} for project {request.project_id} with {len(chunks_data)} chunks")
+        logger.info(
+            f"Created ID converter batch job {job_id} for project {request.project_id} "
+            f"with {job.total_chunks} chunks (source_key={bool(request.source_key)})"
+        )
         return job
 
     async def create_story_splitter_job(
@@ -1922,6 +1934,14 @@ class JobQueueService:
         text_s3_key = f"story-adaptation/{request.project_id}/{job_id}/source.txt"
         await _upload_text(text_s3_key, request.text)
 
+        # "Generate all parts": upload every queued part now, so each chained job
+        # starts from an S3 key exactly like a hand-submitted one.
+        chain: list[dict] = []
+        for part in request.chain_parts:
+            part_key = f"story-adaptation/{request.project_id}/{job_id}/chain_part_{part.part_index}.txt"
+            await _upload_text(part_key, part.text)
+            chain.append({"part_index": part.part_index, "text_s3_key": part_key})
+
         job = JobDocument(
             id=job_id,
             type=JobType.STORY_ADAPTATION,
@@ -1949,12 +1969,65 @@ class JobQueueService:
             series_id=request.series_id,
             project_type=request.project_type,
             llm_provider=request.llm_provider,
+            story_adaptation_chain=chain,
             max_retries=3,
             correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
         logger.info(f"Created story adaptation job {job_id} for project {request.project_id}")
+        return job
+
+    async def create_chained_story_adaptation_job(self, previous: JobDocument) -> JobDocument | None:
+        """Create the next job of a "generate all parts" run, or None when the run is done.
+
+        Copies every setting from the job that just completed and points at the next
+        queued part's already-uploaded text; the rest of the queue rides along.
+        """
+        if not previous.story_adaptation_chain:
+            return None
+
+        head, *tail = previous.story_adaptation_chain
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.STORY_ADAPTATION,
+            project_id=previous.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id=previous.provider_id,
+            prompt="",
+            aspect_ratio="",
+            api_key_hash=previous.api_key_hash,
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=previous.user_id,
+            part_index=head["part_index"],
+            story_adaptation_text=None,
+            story_adaptation_text_s3_key=head["text_s3_key"],
+            genre_hint=previous.genre_hint,
+            target_duration=previous.target_duration,
+            custom_instruction=previous.custom_instruction,
+            story_adaptation_mode=previous.story_adaptation_mode,
+            skip_rag=previous.skip_rag,
+            persist_result=previous.persist_result,
+            series_id=previous.series_id,
+            project_type=previous.project_type,
+            llm_provider=previous.llm_provider,
+            story_adaptation_chain=tail,
+            chained_from_job_id=previous.id,
+            max_retries=3,
+            correlation_id=current_correlation_id(),
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+        logger.info(
+            f"Created chained story adaptation job {job_id} (part {head['part_index']}, "
+            f"{len(tail)} left) after {previous.id} for project {previous.project_id}"
+        )
         return job
 
     async def update_story_adaptation_result(
@@ -3257,12 +3330,41 @@ class IdConverterService:
             chunks: List of chunk data with translated text
             batch_job_id: Optional job ID for tracking
         """
-        updates: dict[str, Any] = {"chunks": chunks}
+        # Legacy inline path: drop any S3 pointer so readers (which prefer it) can't
+        # serve older converted text over these chunks.
+        updates: dict[str, Any] = {
+            "chunks": chunks,
+            "convertedTextUrl": firestore.DELETE_FIELD,
+            "convertedTextKey": firestore.DELETE_FIELD,
+        }
         if batch_job_id is not None:
             updates["batchJobId"] = batch_job_id
 
         await self._doc_ref(project_id).set(updates, merge=True)
         logger.debug(f"Updated chunks in project {project_id} ({len(chunks)} chunks)")
+
+    async def set_converted_text(
+        self,
+        project_id: str,
+        converted_text_key: str,
+        converted_text_url: str,
+        batch_job_id: str,
+    ) -> None:
+        """Point the idConverter doc at the joined output in S3 (#895).
+
+        Replaces the inline `chunks` array for new conversions. The stale `chunks`
+        field from a previous run is deleted so readers that prefer `chunks` when
+        present never serve the old text.
+        """
+        await self._doc_ref(project_id).set(
+            {
+                "convertedTextKey": converted_text_key,
+                "convertedTextUrl": converted_text_url,
+                "batchJobId": batch_job_id,
+                "chunks": firestore.DELETE_FIELD,
+            },
+            merge=True,
+        )
 
     async def update_step(
         self,

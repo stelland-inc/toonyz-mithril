@@ -2,7 +2,9 @@
 
 import asyncio
 import copy
+import json
 import logging
+import time
 from datetime import datetime, timezone
 
 from app.config import get_settings
@@ -11,8 +13,10 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
+from app.core.id_converter_boundary import find_variant_flips
 from app.core.id_converter_qa import build_id_converter_qa_report, repair_tag_prefixes
 from app.core.qa_reroll import select_reroll_targets
+from app.core.rate_limiter import distributed_rate_limit
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_id_converter_glossary_output, validate_id_converter_batch_chunk_output
@@ -25,7 +29,13 @@ from app.prompts.id_converter import (
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service, get_id_converter_service
 from app.services.prompt_provenance import record_prompt_call
-from app.observability import bind_job_context
+from app.services.s3 import (
+    download_text_object,
+    get_id_converter_chunk_key,
+    get_id_converter_converted_key,
+    upload_text_object,
+)
+from app.observability import bind_job_context, current_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -38,9 +48,7 @@ REROLL_RULES: frozenset[str] = frozenset()
 
 # Must stay byte-for-byte identical to the frontend
 # (src/components/Mithril/IdConverter/idConverterChunks.ts).
-# Raised from 5000 -> 20000 (4x) to cut Gemini call count roughly 4x for a
-# given manuscript — see idConverterChunks.ts for the full rationale.
-CHUNK_SIZE = 20000
+CHUNK_SIZE = 5000
 
 
 def create_chunks(text: str) -> list[dict]:
@@ -108,6 +116,26 @@ async def check_cancellation(job_id: str) -> None:
         raise CancellationRequested(f"Job {job_id} was cancelled by user")
 
 
+async def _load_source_text(job: JobDocument) -> str:
+    """Novel text for a job: inline (legacy) or downloaded from S3 via `source_key` (#895).
+
+    The frontend uploads to PICTURES_BUCKET (`NEXT_PUBLIC_AWS_BUCKET_NAME`).
+    """
+    if job.original_text:
+        return job.original_text
+    if job.source_key:
+        _require_pictures_bucket()
+        return await download_text_object(job.source_key, bucket=settings.pictures_bucket)
+    return ""
+
+
+def _require_pictures_bucket() -> None:
+    # download/upload_text_object fall back to the videos bucket on an empty value,
+    # which would silently miss the frontend's upload.
+    if not settings.pictures_bucket:
+        raise VideoJobError.invalid_request("PICTURES_BUCKET is not configured")
+
+
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
     """Get API key for Gemini.
 
@@ -162,7 +190,10 @@ async def process_glossary_analysis(
 
     bind_job_context(job)
     logger.info(f"[ID-CONV-GLOSSARY] Job {job_id} loaded: project={job.project_id}, status={job.status}")
-    logger.info(f"[ID-CONV-GLOSSARY] Text length: {len(job.original_text or '')} chars")
+    logger.info(
+        f"[ID-CONV-GLOSSARY] Source: {'s3 key' if job.source_key else 'inline'}, "
+        f"inline length: {len(job.original_text or '')} chars"
+    )
     logger.info(f"[ID-CONV-GLOSSARY] Has file URI: {bool(job.file_uri)}")
 
     # Initialize state machine
@@ -180,10 +211,16 @@ async def process_glossary_analysis(
         await job_queue_service.update_job_status(job_id, JobStatus.GENERATING, progress=0.2)
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - Status updated to GENERATING")
 
+        # A re-upload cancels the old job, then overwrites source.txt; a cancelled job
+        # must not read the new text (#895).
+        await check_cancellation(job_id)
+        source_text = await _load_source_text(job)
+        logger.info(f"[ID-CONV-GLOSSARY] {job_id} - Source text: {len(source_text)} chars")
+
         # Call Gemini for glossary analysis
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - Calling Gemini API for entity extraction...")
         entities, _usage = await _analyze_glossary_with_gemini(
-            job.original_text or "",
+            source_text,
             job.file_uri,
             api_key
         )
@@ -243,7 +280,8 @@ async def process_glossary_analysis(
         # job, and enqueue it so the frontend no longer needs to trigger batch
         # conversion. Failures here must NOT fail the glossary job itself — the
         # frontend manual path can still recover.
-        await _chain_batch_conversion(job, entities, custom_api_key)
+        await check_cancellation(job_id)
+        await _chain_batch_conversion(job, entities, custom_api_key, source_text)
 
         # Deterministic rule-check QA harness (#658): non-blocking,
         # observability-only. Any exception here is caught, logged, and
@@ -251,7 +289,7 @@ async def process_glossary_analysis(
         qa_report = None
         try:
             qa_report = build_id_converter_qa_report(
-                job_id, entities, source_text=job.original_text or "",
+                job_id, entities, source_text=source_text,
                 repaired=repaired_records,
             )
             qa_items = qa_report.get("items", [])
@@ -313,6 +351,7 @@ async def _chain_batch_conversion(
     job: JobDocument,
     entities: list[dict],
     custom_api_key: str | None,
+    source_text: str,
 ) -> None:
     """Automatically create + enqueue the batch conversion job after glossary
     analysis succeeds.
@@ -325,7 +364,7 @@ async def _chain_batch_conversion(
 
     # Guard: without source text we cannot chunk (e.g. file_uri-only edge case).
     # Leave the step at "analysis" to preserve the old manual fallback.
-    if not job.original_text:
+    if not source_text:
         logger.warning(
             f"[ID-CONV-GLOSSARY] {job.id} - No original_text available; "
             f"skipping automatic batch chaining (manual fallback preserved)"
@@ -347,19 +386,31 @@ async def _chain_batch_conversion(
             )
             return
 
-        chunks = create_chunks(job.original_text)
+        chunks = create_chunks(source_text)
         logger.info(
             f"[ID-CONV-GLOSSARY] {job.id} - Chaining batch conversion: "
-            f"{len(chunks)} chunk(s) from {len(job.original_text)} chars"
+            f"{len(chunks)} chunk(s) from {len(source_text)} chars"
         )
 
-        req = IdConverterBatchJobSubmitRequest(
-            project_id=job.project_id,
-            glossary=entities,
-            chunks=chunks,
-            api_key=None,  # real key is forwarded via the task queue, never stored
-        )
-        batch_job = await job_queue_service.create_id_converter_batch_job(req, job.user_id)
+        if job.source_key:
+            # #895: the batch doc stores the key only; the worker re-chunks from S3.
+            req = IdConverterBatchJobSubmitRequest(
+                project_id=job.project_id,
+                glossary=entities,
+                source_key=job.source_key,
+                api_key=None,  # real key is forwarded via the task queue, never stored
+            )
+            batch_job = await job_queue_service.create_id_converter_batch_job(
+                req, job.user_id, total_chunks=len(chunks)
+            )
+        else:
+            req = IdConverterBatchJobSubmitRequest(
+                project_id=job.project_id,
+                glossary=entities,
+                chunks=chunks,
+                api_key=None,
+            )
+            batch_job = await job_queue_service.create_id_converter_batch_job(req, job.user_id)
 
         # Write step + batchJobId to the idConverter doc so the frontend resume
         # path picks it up immediately (avoids the race where the frontend
@@ -442,12 +493,6 @@ async def _analyze_glossary_with_gemini(
         file_uri=file_uri,
         file_mime_type="text/plain",
         max_retries=1,
-        # thinking_budget=0: this call enumerates every character/item/location
-        # across the whole manuscript in one shot — thinking tokens compete with
-        # the entity list for the same output budget and were silently truncating
-        # it (fewer characters found than actually appear), same failure mode
-        # already fixed for the per-chunk translation call.
-        thinking_budget=0,
         meta={"stage": "id_converter_glossary", "prompt_version": ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT.version},
     )
     entities = result.get("entities", [])
@@ -572,9 +617,11 @@ async def process_batch_conversion(
     Process all chunks in a batch conversion job.
 
     Key features:
-    - Processes chunks sequentially (each needs context from previous)
+    - Processes chunks sequentially (each needs context from previous), unless
+      ID_CONVERTER_PARALLEL_CHUNKS_ENABLED: then tag-only chunks run concurrently (#898)
+      and a boundary check re-runs chunks whose entity variant flips across a boundary
     - Updates progress after each chunk
-    - Can resume from last completed chunk if job is restarted
+    - Can resume from completed chunks if job is restarted
     - Updates Firestore idConverter document with converted chunks
 
     Args:
@@ -597,6 +644,24 @@ async def process_batch_conversion(
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
     bind_job_context(job)
+    # queue_wait_seconds is measured from created_at, which a retried job keeps —
+    # on a retry it would include the previous attempt and the backoff, so it is
+    # only reported for first attempts. None means unknown, never "instant".
+    queue_wait = (current_job_context() or {}).get("queue_wait_seconds")
+    retry_count = getattr(job, "retry_count", 0) or 0
+    print(
+        json.dumps(
+            {
+                "type": "id_converter_job_start",
+                "job_id": job_id,
+                "retry_count": retry_count,
+                "queue_wait_seconds": (
+                    round(queue_wait, 2) if queue_wait is not None and retry_count == 0 else None
+                ),
+            }
+        ),
+        flush=True,
+    )
     logger.info(f"[ID-CONV-BATCH] Job {job_id} loaded: project={job.project_id}, status={job.status}")
     logger.info(f"[ID-CONV-BATCH] Total chunks: {job.total_chunks}, Completed: {job.completed_chunks}")
     logger.info(f"[ID-CONV-BATCH] Glossary entities: {len(job.glossary_result or [])}")
@@ -611,22 +676,66 @@ async def process_batch_conversion(
         # Get API key
         api_key = _get_api_key(job, custom_api_key)
 
-        chunks_data = job.chunks_data or []
+        # #895: with `source_key` the job doc holds no chunk text. Chunk the S3 source
+        # here (same `create_chunks` the glossary chain used) and keep tagged output in
+        # S3, one object per chunk. Without it, fall back to the legacy inline
+        # `chunks_data` (jobs created before #895, manual fallback submits).
+        use_s3 = bool(job.source_key)
+        if use_s3:
+            _require_pictures_bucket()
+            source_text = await download_text_object(job.source_key, bucket=settings.pictures_bucket)
+            chunks_data = create_chunks(source_text)
+        else:
+            chunks_data = job.chunks_data or []
         total_chunks = len(chunks_data)
-        start_index = job.completed_chunks or 0
 
         if total_chunks == 0:
             raise VideoJobError.invalid_request("No chunks to process")
 
+        parallel = (
+            use_s3
+            and settings.id_converter_parallel_chunks_enabled
+            and settings.id_converter_tag_only_enabled
+        )
+        # #898: parallel tagging completes out of order, so resume tracks a set of
+        # indexes. Jobs without one (sequential / pre-#898) are a prefix of length
+        # completed_chunks. The sequential loop resumes from the contiguous prefix,
+        # which covers a job that switched flag off between attempts.
+        recorded = getattr(job, "completed_chunk_indexes", None)
+        if recorded is not None:
+            done_indexes = {j for j in recorded if 0 <= j < total_chunks}
+        else:
+            done_indexes = set(range(min(job.completed_chunks or 0, total_chunks)))
+        start_index = 0
+        while start_index in done_indexes:
+            start_index += 1
+
+        # Tagged output per chunk for the S3 path. On resume, chunks already done are
+        # read back — all of `done_indexes` when parallel, the contiguous prefix when
+        # sequential (chunk start_index-1 supplies `prev_text`) — for the final join.
+        tagged: list[str] = [""] * total_chunks
+        resume_indexes = sorted(done_indexes) if parallel else list(range(start_index))
+        if use_s3 and resume_indexes:
+            resumed = await asyncio.gather(*(
+                download_text_object(
+                    get_id_converter_chunk_key(job.project_id, job_id, j),
+                    bucket=settings.pictures_bucket,
+                )
+                for j in resume_indexes
+            ))
+            for j, text in zip(resume_indexes, resumed):
+                tagged[j] = text
+
         # Transition to GENERATING
         state_machine.transition_to(JobStatus.GENERATING)
-        initial_progress = start_index / total_chunks if total_chunks > 0 else 0
+        initial_done = len(done_indexes) if parallel else start_index
+        initial_progress = initial_done / total_chunks
         await job_queue_service.update_job_status(
             job_id,
             JobStatus.GENERATING,
             progress=initial_progress,
             total_chunks=total_chunks,
-            completed_chunks=start_index,
+            completed_chunks=initial_done,
         )
         logger.info(f"[ID-CONV-BATCH] {job_id} - Status updated to GENERATING, starting from chunk {start_index}")
 
@@ -636,57 +745,85 @@ async def process_batch_conversion(
             current_step="processing",
         )
 
-        # Chunks are grouped and converted CHUNK_CONCURRENCY-at-a-time. The
-        # Gemini calls themselves don't have a hard cross-chunk dependency —
-        # the glossary (not the previous chunk's text) is what keeps IDs
-        # consistent — so only the first chunk of each group gets the prior
-        # group's tail as style/tone context; the rest of the group runs
-        # blind to each other. That's the traded-off continuity for speed.
-        CHUNK_CONCURRENCY = 8
-
+        # Bookkeeping (credit recording, prompt provenance, progress persist)
+        # for chunk i has no bearing on chunk i+1's Gemini call — only
+        # `chunks_data[i]["translatedText"]` (kept in memory) feeds i+1's
+        # `prev_text`. So each chunk's bookkeeping runs as a background task
+        # that overlaps with the *next* chunk's Gemini call instead of
+        # blocking it, while the chunk loop itself stays strictly sequential
+        # (the actual context dependency). At most one bookkeeping task is
+        # ever in flight — awaited at the top of the following iteration —
+        # so writes still land in order and a failure surfaces promptly
+        # rather than silently at job end.
         chunk_prompt_template = (
             ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PROMPT
             if settings.id_converter_tag_only_enabled
             else ACTIVE_ID_CONVERTER_CHUNK_PROMPT
         )
 
-        # Bookkeeping (credit recording, prompt provenance, progress persist)
-        # for a group has no bearing on the next group's Gemini calls, so it
-        # runs as a background task overlapping the next group's requests
-        # instead of blocking them. At most one bookkeeping task is ever in
-        # flight — awaited at the top of the following group — so writes
-        # stay ordered and a bookkeeping failure surfaces promptly rather
-        # than silently at job end.
-        async def _persist_group_result(indices: list[int], usages: list, chunks_snapshot: list) -> None:
-            for idx, usage in zip(indices, usages):
-                try:
-                    from app.services.credits import get_credits_service, get_text_cost_from_usage
-                    _cost = get_text_cost_from_usage(settings.id_converter_llm_model, usage)
-                    await get_credits_service().record_credit(
-                        user_id=job.user_id, project_id=job.project_id,
-                        job_id=job.id, job_type=job.type.value,
-                        provider_id="gemini_text", cost_usd=_cost,
-                    )
-                except Exception:
-                    logger.warning(f"Failed to record credit for job {job_id} chunk {idx}", exc_info=True)
+        async def _persist_chunk_result(
+            index: int, usage, chunks_snapshot: list | None, tagged_text: str = ""
+        ) -> None:
+            try:
+                from app.services.credits import get_credits_service, get_text_cost_from_usage
+                _cost = get_text_cost_from_usage(settings.id_converter_llm_model, usage)
+                await get_credits_service().record_credit(
+                    user_id=job.user_id, project_id=job.project_id,
+                    job_id=job.id, job_type=job.type.value,
+                    provider_id="gemini_text", cost_usd=_cost,
+                )
+            except Exception:
+                logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
 
-                try:
-                    await record_prompt_call(
-                        job_queue_service,
+            try:
+                await record_prompt_call(
+                    job_queue_service,
+                    job_id,
+                    chunk_prompt_template,
+                    settings.id_converter_llm_model,
+                )
+            except Exception:
+                logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
+
+            progress = (index + 1) / total_chunks
+            if use_s3 and parallel:
+                # Upload BEFORE recording the index, same as below. The lock keeps the
+                # written set monotonic: each write is the full current set, so the
+                # last write always wins with a superset.
+                await upload_text_object(
+                    get_id_converter_chunk_key(job.project_id, job_id, index),
+                    tagged_text,
+                    bucket=settings.pictures_bucket,
+                )
+                async with persist_lock:
+                    done_indexes.add(index)
+                    await job_queue_service.update_job(
                         job_id,
-                        chunk_prompt_template,
-                        settings.id_converter_llm_model,
+                        progress=len(done_indexes) / total_chunks,
+                        completed_chunks=len(done_indexes),
+                        completed_chunk_indexes=sorted(done_indexes),
                     )
-                except Exception:
-                    logger.warning(f"Failed to record prompt provenance for job {job_id} chunk {idx}", exc_info=True)
-
-            last_index = indices[-1]
-            progress = (last_index + 1) / total_chunks
+                return
+            if use_s3:
+                # Upload BEFORE bumping completed_chunks: resume trusts the counter,
+                # so the object it points at must already exist.
+                await upload_text_object(
+                    get_id_converter_chunk_key(job.project_id, job_id, index),
+                    tagged_text,
+                    bucket=settings.pictures_bucket,
+                )
+                await job_queue_service.update_job(
+                    job_id,
+                    progress=progress,
+                    completed_chunks=index + 1,
+                    current_chunk_index=index,
+                )
+                return
             await job_queue_service.update_job(
                 job_id,
                 progress=progress,
-                completed_chunks=last_index + 1,
-                current_chunk_index=last_index,
+                completed_chunks=index + 1,
+                current_chunk_index=index,
                 chunks_data=chunks_snapshot,
             )
             await id_converter_service.update_chunks(
@@ -695,78 +832,217 @@ async def process_batch_conversion(
                 batch_job_id=job_id,
             )
 
-        async def _convert_one(index: int, prev_text: str):
-            chunk = chunks_data[index]
-            logger.info(f"[ID-CONV-BATCH] {job_id} - Processing chunk {index + 1}/{total_chunks}")
+        pending_persist: asyncio.Task | None = None
+
+        async def _run_parallel_chunk(i: int, prev_text: str) -> tuple[str, object]:
+            """One rate-limited tagging call + validation, with the per-chunk timing log."""
+            chunk_text = chunks_data[i].get("originalText", "")
+            t_wait = time.monotonic()
+            async with distributed_rate_limit("gemini_text"):
+                wait_ms = (time.monotonic() - t_wait) * 1000
+                t_llm = time.monotonic()
+                text, usage = await _convert_chunk_with_gemini(
+                    chunk_text, job.glossary_result or [], prev_text, api_key, chunk_prompt_template
+                )
+                llm_ms = (time.monotonic() - t_llm) * 1000
+            print(
+                json.dumps(
+                    {
+                        "type": "id_converter_chunk",
+                        "job_id": job_id,
+                        "index": i,
+                        "chars_in": len(chunk_text),
+                        "chars_out": len(text),
+                        "llm_ms": round(llm_ms, 1),
+                        "wait_ms": round(wait_ms, 1),
+                        "parallel": True,
+                    }
+                ),
+                flush=True,
+            )
+            validate_id_converter_batch_chunk_output({"translatedText": text}, i)
+            return text, usage
+
+        async def _tag_chunks_parallel() -> None:
+            # `PREVIOUS CONTEXT` is the ORIGINAL tail of chunk i-1 (tag-only output is the
+            # same text with IDs, so it carries the same continuity clues), which exists
+            # from the start and removes the chunk-to-chunk dependency.
+            sem = asyncio.Semaphore(max(1, settings.id_converter_chunk_concurrency))
+
+            async def _one(i: int) -> None:
+                async with sem:
+                    await check_cancellation(job_id)
+                    prev_text = chunks_data[i - 1].get("originalText", "")[-1000:] if i > 0 else ""
+                    text, usage = await _run_parallel_chunk(i, prev_text)
+                    tagged[i] = text
+                    await _persist_chunk_result(i, usage, None, text)
+
+            tasks = [
+                asyncio.create_task(_one(i))
+                for i in range(total_chunks)
+                if i not in done_indexes
+            ]
             try:
-                translated_text, usage = await _convert_chunk_with_gemini(
+                await asyncio.gather(*tasks)
+            except BaseException:
+                # Finished chunks are already in S3 + the index set; drop in-flight ones.
+                for t in tasks:
+                    t.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                raise
+
+        async def _boundary_check() -> None:
+            # In order, so a re-run chunk's new output is what the next boundary is
+            # checked against. At most one re-run per boundary, so never more than
+            # total_chunks - 1 of them.
+            for k in range(total_chunks - 1):
+                flips = find_variant_flips(tagged[k], tagged[k + 1], job.glossary_result or [])
+                if not flips:
+                    continue
+                await check_cancellation(job_id)
+                before = tagged[k + 1]
+                text, usage = await _run_parallel_chunk(k + 1, tagged[k][-1000:])
+                tagged[k + 1] = text
+                await _persist_chunk_result(k + 1, usage, None, text)
+                for flip in flips:
+                    print(
+                        json.dumps(
+                            {
+                                "type": "id_converter_boundary_rerun",
+                                "job_id": job_id,
+                                "index": k + 1,
+                                "entity": flip.entity,
+                                "from": flip.from_id,
+                                "to": flip.to_id,
+                                "changed": text != before,
+                            }
+                        ),
+                        flush=True,
+                    )
+
+        persist_lock = asyncio.Lock()
+        if parallel:
+            await _tag_chunks_parallel()
+            await _boundary_check()
+
+        # Process each chunk sequentially (the LLM calls themselves can't be
+        # parallelized — each needs the previous chunk's converted tail as
+        # context — but see _persist_chunk_result above for what can overlap).
+        for i in range(total_chunks if parallel else start_index, total_chunks):
+            # Check for cancellation before each chunk
+            t_cancel = time.monotonic()
+            await check_cancellation(job_id)
+            cancel_check_ms = (time.monotonic() - t_cancel) * 1000
+
+            # Let the previous chunk's bookkeeping finish before this
+            # iteration mutates chunks_data again, so writes stay ordered
+            # and a bookkeeping failure is raised promptly.
+            persist_wait_ms = 0.0
+            if pending_persist is not None:
+                t_persist = time.monotonic()
+                await pending_persist
+                persist_wait_ms = (time.monotonic() - t_persist) * 1000
+                pending_persist = None
+
+            chunk = chunks_data[i]
+            logger.info(f"[ID-CONV-BATCH] {job_id} - Processing chunk {i + 1}/{total_chunks}")
+
+            # Get context from previous chunk
+            prev_text = ""
+            if use_s3:
+                if i > 0:
+                    prev_text = tagged[i - 1][-1000:]
+                await job_queue_service.update_job(job_id, current_chunk_index=i)
+            else:
+                if i > 0 and chunks_data[i - 1].get("translatedText"):
+                    prev_text = chunks_data[i - 1]["translatedText"][-1000:]
+
+                # Mark chunk as processing
+                chunks_data[i]["status"] = "processing"
+                await job_queue_service.update_job(
+                    job_id,
+                    current_chunk_index=i,
+                    chunks_data=chunks_data,
+                )
+
+            # Convert chunk
+            try:
+                t_llm = time.monotonic()
+                translated_text, _usage = await _convert_chunk_with_gemini(
                     chunk.get("originalText", ""),
                     job.glossary_result or [],
                     prev_text,
                     api_key,
                     chunk_prompt_template,
                 )
-                logger.info(f"[ID-CONV-BATCH] {job_id} - ✓ Chunk {index + 1} converted ({len(translated_text)} chars)")
-                return index, translated_text, usage
+                llm_ms = (time.monotonic() - t_llm) * 1000
+                print(
+                    json.dumps(
+                        {
+                            "type": "id_converter_chunk",
+                            "job_id": job_id,
+                            "index": i,
+                            "chars_in": len(chunk.get("originalText", "")),
+                            "chars_out": len(translated_text),
+                            "llm_ms": round(llm_ms, 1),
+                            "persist_wait_ms": round(persist_wait_ms, 1),
+                            "cancel_check_ms": round(cancel_check_ms, 1),
+                        }
+                    ),
+                    flush=True,
+                )
+                logger.info(f"[ID-CONV-BATCH] {job_id} - ✓ Chunk {i + 1} converted ({len(translated_text)} chars)")
             except Exception as e:
-                logger.error(f"[ID-CONV-BATCH] {job_id} - ✗ Chunk {index + 1} failed: {e}")
-                chunks_data[index]["status"] = "error"
+                logger.error(f"[ID-CONV-BATCH] {job_id} - ✗ Chunk {i + 1} failed: {e}")
+                if not use_s3:
+                    chunks_data[i]["status"] = "error"
                 raise
 
-        pending_persist: asyncio.Task | None = None
-        remaining_indices = list(range(start_index, total_chunks))
-
-        for group_start in range(0, len(remaining_indices), CHUNK_CONCURRENCY):
-            group = remaining_indices[group_start : group_start + CHUNK_CONCURRENCY]
-
-            # Check for cancellation before each group
-            await check_cancellation(job_id)
-
-            # Let the previous group's bookkeeping finish before this
-            # iteration mutates chunks_data again, so writes stay ordered
-            # and a bookkeeping failure is raised promptly.
-            if pending_persist is not None:
-                await pending_persist
-                pending_persist = None
-
-            # Only the group's first chunk gets real prior-chunk context.
-            first_index = group[0]
-            leading_context = ""
-            if first_index > 0 and chunks_data[first_index - 1].get("translatedText"):
-                leading_context = chunks_data[first_index - 1]["translatedText"][-1000:]
-
-            for idx in group:
-                chunks_data[idx]["status"] = "processing"
-            await job_queue_service.update_job(
-                job_id,
-                current_chunk_index=group[-1],
-                chunks_data=chunks_data,
+            # Validate translated output before writing to project Firestore
+            validate_id_converter_batch_chunk_output(
+                {"translatedText": translated_text}, i
             )
 
-            results = await asyncio.gather(
-                *(
-                    _convert_one(idx, leading_context if idx == first_index else "")
-                    for idx in group
+            if use_s3:
+                tagged[i] = translated_text
+                pending_persist = asyncio.create_task(
+                    _persist_chunk_result(i, _usage, None, translated_text)
                 )
-            )
+                continue
 
-            for index, translated_text, _usage in results:
-                # Validate translated output before writing to project Firestore
-                validate_id_converter_batch_chunk_output(
-                    {"translatedText": translated_text}, index
-                )
-                chunks_data[index]["translatedText"] = translated_text
-                chunks_data[index]["status"] = "completed"
+            # Update chunk data
+            chunks_data[i]["translatedText"] = translated_text
+            chunks_data[i]["status"] = "completed"
 
-            # Snapshot before handing off — the next group mutates these same
-            # dict objects, so the background task needs its own copy rather
-            # than a reference into the live list.
+            # Snapshot before handing off — chunks_data[i + 1] gets mutated
+            # (status → processing → completed) on the very next iteration,
+            # and it's the same dict objects, so the background task needs
+            # its own copy rather than a reference into the live list.
             snapshot = copy.deepcopy(chunks_data)
-            usages = [r[2] for r in results]
-            pending_persist = asyncio.create_task(_persist_group_result(group, usages, snapshot))
+            pending_persist = asyncio.create_task(_persist_chunk_result(i, _usage, snapshot))
 
         if pending_persist is not None:
             await pending_persist
+
+        if use_s3:
+            # The loop only checks cancellation before each chunk; without this a job
+            # cancelled during its last chunk would stamp its output on the new run.
+            await check_cancellation(job_id)
+            # Same join as the frontend `joinConvertedText` (completed, non-empty, "\n\n").
+            converted_key = get_id_converter_converted_key(job.project_id, job_id)
+            await upload_text_object(
+                converted_key,
+                "\n\n".join(t for t in tagged if t),
+                bucket=settings.pictures_bucket,
+            )
+            await id_converter_service.set_converted_text(
+                project_id=job.project_id,
+                converted_text_key=converted_key,
+                converted_text_url=(
+                    f"https://{settings.pictures_bucket}.s3.{settings.aws_region}.amazonaws.com/{converted_key}"
+                ),
+                batch_job_id=job_id,
+            )
 
         # Mark complete
         state_machine.transition_to(JobStatus.COMPLETED)
@@ -805,6 +1081,33 @@ async def process_batch_conversion(
         return await _handle_batch_error(job, video_error, state_machine, custom_api_key)
 
 
+_thinking_skip_logged = False
+
+
+def _chunk_thinking_kwargs() -> dict:
+    """``thinking_budget`` kwarg for the chunk call, only where it is valid (#897).
+
+    Gemini-only: other providers' ``generate_text`` doesn't take it. Budget 0 is
+    accepted by 2.5 Flash (incl. Flash-Lite) but not 2.5 Pro (min 128), so any
+    other model skips the budget rather than fail every chunk. Logged once.
+    """
+    global _thinking_skip_logged
+    budget = settings.id_converter_chunk_thinking_budget
+    if budget is None:
+        return {}
+    provider_id = settings.id_converter_llm_provider
+    model = settings.id_converter_llm_model
+    if provider_id == "gemini" and model.startswith("gemini-2.5-flash"):
+        return {"thinking_budget": budget}
+    if not _thinking_skip_logged:
+        _thinking_skip_logged = True
+        logger.warning(
+            "[ID-CONV] chunk thinking budget %s not applied: provider=%s model=%s does not accept it",
+            budget, provider_id, model,
+        )
+    return {}
+
+
 async def _convert_chunk_with_gemini(
     chunk_text: str,
     glossary: list[dict],
@@ -822,13 +1125,8 @@ async def _convert_chunk_with_gemini(
         settings.id_converter_llm_model,
         prompt,
         api_key=api_key,
-        # This is a well-specified translation+ID-substitution task with explicit
-        # style rules and examples baked into the prompt, not open-ended reasoning.
-        # Measured: default thinking silently ate the output budget (2027 thinking
-        # tokens -> a 1061-char truncated response); disabling it produced a
-        # complete 8289-char translation in less wall time.
-        thinking_budget=0,
         max_retries=1,
+        **_chunk_thinking_kwargs(),
         meta={"stage": "id_converter_chunk", "prompt_version": prompt_template.version},
     )
 

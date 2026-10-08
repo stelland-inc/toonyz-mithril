@@ -16,6 +16,13 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    @field_validator("id_converter_chunk_thinking_budget", mode="before")
+    @classmethod
+    def _empty_thinking_budget_is_none(cls, v):
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
     # Redis
     redis_url: str = "redis://localhost:6379"
 
@@ -74,12 +81,27 @@ class Settings(BaseSettings):
     direction_analysis_llm_model: str = "gemini-2.5-pro"
     id_converter_llm_provider: str = "gemini"
     id_converter_llm_model: str = "gemini-2.5-flash"
+    # #897: Gemini thinking budget for the chunk-tagging call only (glossary keeps
+    # default thinking). 0 disables thinking on 2.5 Flash; empty/unset env restores
+    # the provider default. Only sent when provider is Gemini and the model accepts it.
+    id_converter_chunk_thinking_budget: int | None = 0
     # #884: tag-only chunk prompt (ID replacement, no translation). Default ON as of
     # #887 (WP3's #885 A/B read clean) — new conversions keep the Korean original
     # instead of round-tripping it through English. Flip to False to restore the old
     # fused translate+tag behavior; existing converted chunks are unaffected either way
     # (#882 "What does not migrate" — the gate changes new conversions only).
     id_converter_tag_only_enabled: bool = True
+    # #898: tag chunks in parallel (tag-only output makes chunk i-1's ORIGINAL tail
+    # equivalent context), then re-run any chunk whose entity variant flips across a
+    # boundary. OFF = the sequential loop, unchanged. Only applies to the S3 path with
+    # id_converter_tag_only_enabled on. Default OFF until the sandbox sanity run passes.
+    id_converter_parallel_chunks_enabled: bool = False
+    # Per-job in-flight chunk calls. The cross-job/cross-worker cap is the
+    # "gemini_text" entry in app/core/rate_limiter.py.
+    id_converter_chunk_concurrency: int = 5
+    # Whole-project cap on concurrent Gemini TEXT calls (separate from the "gemini"
+    # image slot so tagging cannot starve image jobs). Size it to the text quota.
+    gemini_text_max_concurrent: int = 10
     storyboard_derive_llm_provider: str = "gemini"
     storyboard_derive_llm_model: str = "gemini-2.5-flash"
 
@@ -149,6 +171,9 @@ class Settings(BaseSettings):
     # Enforces a minimum reorder/visualize share by regenerating weak-but-valid results.
     story_adaptation_min_reorder_visualize_ratio: float = 0.0  # Threshold 0.0-1.0; 0.0 = gate disabled
     story_adaptation_gate_max_attempts: int = 2                # Total generation attempts the gate may make (>= 1)
+    # #909: regenerate once (animation mode) when scenes leave a stretch of the source uncovered.
+    # Shares the gate's attempt budget (max(gate, 2)); the coverage report is persisted either way.
+    story_adaptation_coverage_retry_enabled: bool = False
 
     # B5a (#677) — per-scene openQuestionCount / spoilerScore telemetry for the Gate 4
     # story-break judge. Default OFF: flipping it on adds two schema properties and one
@@ -456,6 +481,11 @@ class Settings(BaseSettings):
     # only the loader with no caller, so this gate has no observable effect yet
     # until the injection issue (3/5) reads it.
     character_canon_enabled: bool = False
+
+    # Character consistency (CC-001..CC-012, AnimeAdapter spec 2026-09-23). Research
+    # work that runs only in the isolated sandbox deploy (`sandbox/`, own Firebase
+    # project + VM). Default OFF so nothing it gates can reach prod by accident.
+    character_consistency_enabled: bool = False
 
     @property
     def heldout_project_ids(self) -> frozenset[str]:
