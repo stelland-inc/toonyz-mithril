@@ -198,6 +198,27 @@ export async function updateBackground(
 }
 
 /**
+ * Name/description fields for an angle write. These writes merge into a document
+ * that usually already exists, so an omitted (or empty) name or description must
+ * leave the stored one alone — writing the placeholder over it erased the visual
+ * description of every background the guided flow generated. The placeholders only
+ * apply when the write is what creates the document.
+ */
+function identityPatch(
+  exists: boolean,
+  bgId: string,
+  bgName?: string,
+  bgDescription?: string
+): Record<string, string> {
+  const patch: Record<string, string> = {};
+  if (bgName) patch.name = bgName;
+  else if (!exists) patch.name = `Background ${bgId}`;
+  if (bgDescription) patch.description = bgDescription;
+  else if (!exists) patch.description = '';
+  return patch;
+}
+
+/**
  * Update a specific angle's image
  * Creates the background document if it doesn't exist (upsert behavior)
  *
@@ -245,8 +266,7 @@ export async function updateBackgroundAngleImage(
     }
 
     const docData: Record<string, unknown> = {
-      name: bgName || `Background ${bgId}`,
-      description: bgDescription || '',
+      ...identityPatch(docSnap.exists(), bgId, bgName, bgDescription),
       angles,
     };
     // Undefined = "couldn't resolve yet" — leave whatever's already stored alone.
@@ -312,8 +332,7 @@ export async function updateBackgroundAnglePrompts(
     }
 
     const docData: Record<string, unknown> = {
-      name: bgName || `Background ${bgId}`,
-      description: bgDescription || '',
+      ...identityPatch(docSnap.exists(), bgId, bgName, bgDescription),
       angles,
     };
     if (matchedLocationId !== undefined) {

@@ -336,7 +336,6 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
             MOCK_IMAGE_URL,
             item.prompt,
             item.name,
-            "",
           );
           await updateBackgroundReferenceData(projectId, item.id, { referenceImageRef: MOCK_IMAGE_URL }, item.name);
           patchBgItem(item.id, {
@@ -394,7 +393,6 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
           url,
           usedPrompt,
           item.name,
-          "",
         );
         // The background sheet shows a single master image per background, so the generated
         // image is also stored as the master reference (otherwise the sheet card looks empty).
