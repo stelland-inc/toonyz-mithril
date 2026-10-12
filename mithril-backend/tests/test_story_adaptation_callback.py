@@ -51,6 +51,16 @@ def test_valid_backwards_callback_resolves_to_target_uid():
     assert resolved["change"] == "now triumphant"
 
 
+def test_persisted_callback_carries_uids_not_positions():
+    # A clip's own clipIndex is renumbered globally 1..N, so a stored per-scene position
+    # would disagree with it (scene 0 position 1 is clipIndex 2) and go stale on edits.
+    scenes = build(raw_result([raw_clip(0), raw_clip(1)], [raw_clip(0, cb(0, 1, change=""))]))
+
+    resolved = scenes[1]["clips"][0]["callback"]
+    assert scenes[0]["clips"][1]["clipIndex"] == 2
+    assert set(resolved) == {"kind", "targetClipUid", "targetSceneUid"}
+
+
 def test_forward_self_and_out_of_range_callbacks_are_dropped():
     scenes = build(
         raw_result(
