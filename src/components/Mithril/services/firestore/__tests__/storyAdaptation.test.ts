@@ -26,7 +26,7 @@ vi.mock('../storySplitter', () => ({
 let uidCounter = 0;
 vi.mock('nanoid', () => ({ nanoid: () => `uid-${++uidCounter}` }));
 
-import { saveStoryAdaptation } from '../storyAdaptation';
+import { newImportJobId, saveStoryAdaptation } from '../storyAdaptation';
 import type { AdaptedClip, AdaptedScene, StoryAdaptationDocument } from '../types';
 
 function clip(overrides: Partial<AdaptedClip> = {}): AdaptedClip {
@@ -738,6 +738,71 @@ describe('saveStoryAdaptation — source coverage report (#911)', () => {
     await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1', coverage: null }));
 
     expect(writtenPartDoc().coverage).toBeNull();
+  });
+});
+
+describe('saveStoryAdaptation — JSON import job id (#902)', () => {
+  const importId = 'import-abc';
+  const reviewedImport = {
+    reviewedAt: { seconds: 99, nanoseconds: 0 } as unknown as StoryAdaptationDocument['reviewedAt'],
+    reviewedBy: { id: 'd-kim', name: 'Kim' },
+    reviewedJobId: importId,
+  };
+
+  it('mints a prefixed id that differs on every import', () => {
+    const a = newImportJobId();
+    const b = newImportJobId();
+
+    expect(a.startsWith('import-')).toBe(true);
+    expect(a).not.toBe(b);
+  });
+
+  it('writes the import id so the plan can be approved', async () => {
+    existingDoc(null);
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: importId }));
+
+    expect(writtenPartDoc().jobId).toBe(importId);
+  });
+
+  it('claims no AI draft, split or LLM for an import id', async () => {
+    // An import id is approvable, not generated — seeding an original here would feed
+    // hand-written scenes into the #733 first-pass stats as an AI draft.
+    // Replaces an AI-generated part: none of its draft provenance may carry onto the import.
+    existingDoc({
+      originalJobId: 'job-a',
+      jobId: 'job-a',
+      originalScenes: [scene()],
+      sourceSplitJobId: 'split-1',
+      llmProvider: 'openai',
+      llmModel: 'm',
+    });
+    mockGetStorySplitsDocument.mockResolvedValue({ jobId: 'split-1', generatedAt: 1 });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: importId }));
+
+    const written = writtenPartDoc();
+    expect(written.originalScenes).toBeUndefined();
+    expect(written.originalJobId).toBeUndefined();
+    expect(written.sourceSplitJobId).toBeUndefined();
+    expect(written.llmProvider).toBeUndefined();
+    expect(written.llmModel).toBeUndefined();
+  });
+
+  it('keeps approval across an edit of the same import', async () => {
+    existingDoc({ jobId: importId, ...reviewedImport });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: importId }));
+
+    expect(writtenPartDoc()).toMatchObject(reviewedImport);
+  });
+
+  it('clears approval when a different file is imported', async () => {
+    existingDoc({ jobId: importId, ...reviewedImport });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'import-def' }));
+
+    expect(writtenPartDoc().reviewedJobId).toBeUndefined();
   });
 });
 

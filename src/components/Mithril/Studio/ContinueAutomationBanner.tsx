@@ -88,7 +88,7 @@ export function __resetStartedProjectsForTests(): void {
  * spends generation cost without asking first.
  */
 export default function ContinueAutomationBanner() {
-  const { storyboardGenerator, storyAdaptation } = useMithril();
+  const { storyboardGenerator, storyAdaptation, uiMode, uiModeHydrated } = useMithril();
   const { currentProjectId } = useProject();
   const { t } = useLanguage();
 
@@ -143,8 +143,21 @@ export default function ContinueAutomationBanner() {
   // missing, or it exists but prop/bg generation is unfinished or untouched.
   // Once everything is done (from this banner or by hand), every branch here
   // goes false and the banner disappears on its own.
-  const hasAdaptation = (storyAdaptation.parts[GUIDED_PART_INDEX]?.adaptedScenes?.length ?? 0) > 0;
-  const shouldOffer = hasAdaptation && (storyboardEmpty || propBgIncomplete || propBgNeverStarted);
+  const firstPart = storyAdaptation.parts[GUIDED_PART_INDEX];
+  const hasAdaptation = (firstPart?.adaptedScenes?.length ?? 0) > 0;
+
+  // #902: a storyboard is built only from an approved plan. In expert mode stage 35 is on the
+  // stepper and its Approve plan click starts the storyboard itself, so this banner must not
+  // start one from a plan nobody approved — nor a second one while that click's job runs.
+  // Simple mode hides stage 35; its approval is the quickstart Proceed (#904), so it is not
+  // held here. Waits for uiMode to hydrate so an expert project never starts on the default.
+  const firstPartApproved = Boolean(firstPart?.jobId) && firstPart?.reviewedJobId === firstPart?.jobId;
+  const storyboardAllowed =
+    uiModeHydrated &&
+    (uiMode === "simple" || (firstPartApproved && !storyboardGenerator.isGenerating));
+  const waitingForApproval = storyboardEmpty && !running && !storyboardAllowed;
+  const shouldOffer =
+    hasAdaptation && !waitingForApproval && (storyboardEmpty || propBgIncomplete || propBgNeverStarted);
 
   // Auto-start: the moment a gap is detected for this project, run the chain
   // without waiting for a click. currentProjectId is in the deps not just to

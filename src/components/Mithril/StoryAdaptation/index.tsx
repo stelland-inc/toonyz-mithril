@@ -1,6 +1,5 @@
 "use client";
 
-import { GUIDED_PART_INDEX } from "../Studio/guidedConfig";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Sparkles, X, ChevronRight, Trash2, Loader2, Upload, Download, GitCompare, FileText, CheckCircle } from "lucide-react";
 import { useMithril } from "../MithrilContext";
@@ -186,9 +185,9 @@ export default function StoryAdaptation() {
   }, [pipelineSettings]);
 
   const activeJobIdRef = useRef<string | null>(null);
-  // Set when this screen submits an adaptation: the storyboard follows by itself once a *new* script
-  // (a jobId other than `baseJobId`) lands, so nobody has to press a second generate button.
-  const autoStoryboardRef = useRef<{ baseJobId: string | null } | null>(null);
+  // Parts this screen regenerated: their existing storyboard was built from the previous plan,
+  // so the next approval rebuilds it. Any other part with a storyboard keeps it on approval.
+  const regeneratedPartsRef = useRef<Set<number>>(new Set());
   /** Part the running job adapts, or null when it is the selected one (single-part runs). */
   const [runningPartIndex, setRunningPartIndex] = useState<number | null>(null);
   /** "Generate all parts": parts still queued behind the running one. */
@@ -493,7 +492,7 @@ export default function StoryAdaptation() {
     }
 
     activeJobIdRef.current = response.jobId ?? null;
-    autoStoryboardRef.current = { baseJobId: latestJobId };
+    regeneratedPartsRef.current.add(selectedPartIndex);
     followedJobIdRef.current = response.jobId ?? null;
     setRunningPartIndex(selectedPartIndex);
     setChainRemaining(0);
@@ -573,6 +572,7 @@ export default function StoryAdaptation() {
     }
 
     activeJobIdRef.current = response.jobId ?? null;
+    [firstIndex, ...restIndices].forEach((index) => regeneratedPartsRef.current.add(index));
     followedJobIdRef.current = response.jobId ?? null;
   }, [
     missingPartIndices,
@@ -599,7 +599,6 @@ export default function StoryAdaptation() {
     // only chains the next part from a completed one.
     await cancelJob(activeJobIdRef.current);
     activeJobIdRef.current = null;
-    autoStoryboardRef.current = null;
     setChainRemaining(0);
     setRunningPartIndex(null);
     setStoryAdaptationGenerating(false);
@@ -926,8 +925,8 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
         justReviewed === resultForPart.jobId)
   );
 
-  const handleMarkReviewed = useCallback(async () => {
-    if (!resultForPart?.jobId || !currentProjectId || !user) return;
+  const handleMarkReviewed = useCallback(async (): Promise<boolean> => {
+    if (!resultForPart?.jobId || !currentProjectId || !user) return false;
 
     await markAdaptationReviewed(
       currentProjectId,
@@ -936,6 +935,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
       { id: user.id, name: user.displayName || user.email }
     );
     setJustReviewed(resultForPart.jobId);
+    return true;
   }, [resultForPart, currentProjectId, selectedPartIndex, user]);
   // The config bars own the screen until there is a script to show; after that
   // they only come back via 스크립트 재생성. While a job runs they collapse and
@@ -1112,27 +1112,20 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
    */
   const storyboardScenesForPart = getScenesForPart(selectedPartIndex);
 
-  // The storyboard is part of the script step: once a freshly generated script is saved, build the
-  // storyboard from it right away (there is no separate button anymore).
-  useEffect(() => {
-    const pending = autoStoryboardRef.current;
-    if (!pending || isGenerating) return;
-    if (error) {
-      autoStoryboardRef.current = null;
-      return;
-    }
-    if (!resultForPart?.jobId || resultForPart.jobId === pending.baseJobId) return;
-    autoStoryboardRef.current = null;
-    // First episode with no storyboard yet and the split text at hand: ContinueAutomationBanner
-    // (mounted page-wide) already starts storyboard + props + backgrounds for exactly this case,
-    // so starting it here too would create the same job twice.
-    const bannerHandlesIt =
-      selectedPartIndex === GUIDED_PART_INDEX &&
-      storyboardScenesForPart.length === 0 &&
-      Boolean(storySplitter.result?.parts?.[selectedPartIndex]?.text?.trim());
-    if (bannerHandlesIt) return;
+  // #902: the storyboard is built only from an approved plan, so approving is what starts it —
+  // saving a freshly generated script no longer does. Regenerating writes a new jobId, which
+  // clears the approval and waits for the next one. ContinueAutomationBanner holds its own
+  // storyboard step to the same approval in expert mode, so the two never both start one.
+  // A part that already has a storyboard (e.g. built before approval existed) is only rebuilt
+  // when this screen regenerated its plan; otherwise approving would silently overwrite it.
+  const handleApprovePlan = useCallback(async () => {
+    const partIndex = selectedPartIndex;
+    if (!(await handleMarkReviewed())) return;
+    const stale = regeneratedPartsRef.current.has(partIndex);
+    if (storyboardScenesForPart.length > 0 && !stale) return;
+    regeneratedPartsRef.current.delete(partIndex);
     void handleGenerateStoryboard();
-  }, [isGenerating, error, resultForPart, handleGenerateStoryboard, selectedPartIndex, storyboardScenesForPart.length, storySplitter.result]);
+  }, [handleMarkReviewed, handleGenerateStoryboard, selectedPartIndex, storyboardScenesForPart.length]);
 
   return (
     <ReadingContext.Provider value={reading}>
@@ -1676,16 +1669,16 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
         </div>
       )}
 
-      {/* The storyboard is generated automatically once the script is saved (see the effect above) and says
+      {/* The storyboard is generated automatically once the plan is approved (handleApprovePlan) and says
           nothing about it unless it fails, in which case 다시 시도 is offered below. */}
       <div className="flex items-center justify-center gap-3">
-        {/* #733 — sits before the storyboard trigger because that is the order of the work:
-            read the script, sign off, then fire the job. Never gates anything; a director
-            can generate the storyboard without pressing it. */}
+        {/* #733 / #902 — approving the plan is the storyboard trigger: read the script, approve,
+            and the storyboard job starts. Editing a scene keeps the approval; regenerating the
+            plan clears it. */}
         <Button
           variant="outline"
           className="h-auto gap-2 rounded-full border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
-          onClick={handleMarkReviewed}
+          onClick={handleApprovePlan}
           disabled={!resultForPart?.jobId || isReviewed || isGenerating}
           title={t("story_adaptation_review_hint")}
         >
@@ -1706,7 +1699,8 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
             variant="outline"
             className="ml-3 h-auto gap-1.5 rounded-md px-3 py-1 text-xs"
             onClick={handleGenerateStoryboard}
-            disabled={!resultForPart || isGenerating}
+            disabled={!resultForPart || isGenerating || !isReviewed}
+            title={!isReviewed ? t("story_adaptation_storyboard_needs_approval") : undefined}
           >
             <Sparkles className="h-3.5 w-3.5" />
             {t("story_adaptation_regenerate_storyboard")}

@@ -2029,6 +2029,7 @@ story_adaptation_storyboard_generating,스토리보드 생성 중,,Generating st
 story_adaptation_storyboard_failed,스토리보드 생성 실패,,Storyboard generation failed
 story_adaptation_storyboard_generated,스토리보드 생성 완료,,Storyboard generated
 story_adaptation_storyboard_needs_script,먼저 위에서 스토리 각색을 생성하세요,,Generate the adaptation above first
+story_adaptation_storyboard_needs_approval,먼저 각색 계획을 승인하세요,,Approve the adaptation plan first
 story_adaptation_storyboard_script_regenerating,각색을 다시 만드는 중입니다,,Adaptation is regenerating
 story_adaptation_no_source_title,원문 없음,,No source text
 story_adaptation_no_source_desc,먼저 원고를 가져오거나 2단계 분할을 완료해 주세요.,,Upload story text first or complete Stage 2 splitting.
@@ -2144,9 +2145,9 @@ story_adaptation_reason_save,저장,,Save
 story_adaptation_reason_op_delete,삭제,,deleted
 story_adaptation_reason_op_reorder,순서 변경,,reordered
 story_adaptation_reason_op_patch,수정,,edited
-story_adaptation_review_mark,검수 완료,,Mark reviewed
-story_adaptation_review_done,검수 완료됨,,Reviewed
-story_adaptation_review_hint,이 각색본을 검토했다고 기록합니다. 재생성하면 초기화됩니다.,,Records that you reviewed this draft. Regenerating resets it.
+story_adaptation_review_mark,계획 승인,,Approve plan
+story_adaptation_review_done,계획 승인됨,,Plan approved
+story_adaptation_review_hint,이 각색 계획을 승인하면 스토리보드 생성이 시작됩니다. 재생성하면 승인이 초기화됩니다.,,Approving this plan starts storyboard generation. Regenerating the plan resets the approval.
 story_adaptation_cmp_desc,컨텍스트를 사용한 버전이 각색으로 저장되었습니다. 컨텍스트 미사용 버전은 비교용으로만 표시되며 저장되지 않습니다.,,The with-context version has been saved as your adaptation. The without-context version is shown for comparison only and is not saved.
 story_adaptation_cmp_close,닫기,,Close
 story_adaptation_cmp_without,컨텍스트 미사용,,Without context

@@ -119,6 +119,25 @@ function withSceneAndClipUids(scenes: AdaptedScene[] | undefined): AdaptedScene[
   });
 }
 
+const IMPORT_JOB_ID_PREFIX = 'import-';
+
+/** #902: a JSON import has no generation job, but plan approval is pinned to `jobId`
+ *  (`reviewedJobId === jobId`) and gates script generation — an import saved with no
+ *  `jobId` could never be approved, so its script button would stay locked for good.
+ *  Import paths mint one of these instead; a second import mints a new one, which clears
+ *  the previous approval the same way a regeneration does. */
+export function newImportJobId(): string {
+  return `${IMPORT_JOB_ID_PREFIX}${nanoid()}`;
+}
+
+/** True only for an id a real generation job wrote. The provenance resolvers below claim
+ *  an AI draft (frozen original, source split, LLM) only for these — an import id is
+ *  approvable, not generated, and treating it as a draft would feed hand-written scenes
+ *  into the #733 first-pass stats as if the AI had produced them. */
+function isGeneratedJobId(jobId: string | undefined): jobId is string {
+  return jobId !== undefined && !jobId.startsWith(IMPORT_JOB_ID_PREFIX);
+}
+
 /** #734: decide whether this write seeds a new frozen AI original, carries the existing
  *  one forward, or clears it.
  *
@@ -132,7 +151,7 @@ function resolveFrozenOriginal(
   prev: StoryAdaptationDocument | null
 ): FrozenOriginal {
   // JSON import — there is no AI draft to compare against, so drop any stale one.
-  if (jobId === undefined) return {};
+  if (!isGeneratedJobId(jobId)) return {};
 
   // Same job that produced the frozen original: this is a director edit. Keep it.
   if (prev?.originalJobId === jobId) {
@@ -234,7 +253,7 @@ async function resolveSplitProvenance(
   data: SaveInput
 ): Promise<SplitProvenance> {
   // JSON import — the scenes did not come from this project's split, so claim nothing.
-  if (jobId === undefined) return {};
+  if (!isGeneratedJobId(jobId)) return {};
 
   if (prev?.originalJobId === jobId) {
     return {
@@ -272,7 +291,7 @@ function resolveLlmProvenance(
   data: SaveInput
 ): LlmProvenance {
   // JSON import — there is no AI generation behind these scenes, so claim nothing.
-  if (jobId === undefined) return {};
+  if (!isGeneratedJobId(jobId)) return {};
 
   // Same job that produced the frozen original: this is a director edit. Keep it.
   if (prev?.originalJobId === jobId) {

@@ -35,6 +35,7 @@ import {
   resolveForModel,
 } from "../../services/firestore";
 import { getCharacters } from "../../services/firestore/characterSheet";
+import { newImportJobId } from "../../services/firestore/storyAdaptation";
 import { resolveStyle } from "@/lib/ai/directing-style";
 import { useProject } from "@/contexts/ProjectContext";
 import { resolveClipCount } from "../../config/clipCount";
@@ -274,6 +275,8 @@ export default function WebnovelStoryboardGenerator() {
           adaptationNotes: raw.adaptationNotes ?? "",
           estimatedTotalDuration: raw.estimatedTotalDuration ?? "",
           characterSummary: Array.isArray(raw.characterSummary) ? raw.characterSummary : [],
+          // #902: approval is pinned to jobId, so an import needs one to be approvable.
+          jobId: newImportJobId(),
         });
         toast({
           variant: "success",

@@ -11,10 +11,18 @@ import { LanguageProvider } from "@/contexts/LanguageContext";
 // the quickstart flow).
 let mockScenes: unknown[] = [];
 let mockAdaptedScenes: unknown[] = [];
+let mockUiMode: "simple" | "expert" = "simple";
+let mockUiModeHydrated = true;
+let mockReviewedJobId: string | undefined;
+let mockStoryboardGenerating = false;
 vi.mock("../MithrilContext", () => ({
   useMithril: () => ({
-    storyboardGenerator: { scenes: mockScenes },
-    storyAdaptation: { parts: { 0: { adaptedScenes: mockAdaptedScenes } } },
+    storyboardGenerator: { scenes: mockScenes, isGenerating: mockStoryboardGenerating },
+    storyAdaptation: {
+      parts: { 0: { adaptedScenes: mockAdaptedScenes, jobId: "job-1", reviewedJobId: mockReviewedJobId } },
+    },
+    uiMode: mockUiMode,
+    uiModeHydrated: mockUiModeHydrated,
   }),
 }));
 
@@ -104,6 +112,10 @@ describe("ContinueAutomationBanner", () => {
     __resetStartedProjectsForTests();
     mockScenes = [];
     mockAdaptedScenes = [];
+    mockUiMode = "simple";
+    mockUiModeHydrated = true;
+    mockReviewedJobId = undefined;
+    mockStoryboardGenerating = false;
     mockProjectId = "project-1";
     storyboardPhase = "idle";
     storyboardError = null;
@@ -154,6 +166,52 @@ describe("ContinueAutomationBanner", () => {
     expect(propBgReset).toHaveBeenCalled();
     expect(storyboardRun).toHaveBeenCalledTimes(1);
     expect(screen.getByText("멈추기")).toBeTruthy();
+  });
+
+  describe("plan approval in expert mode (#902)", () => {
+    beforeEach(() => {
+      mockUiMode = "expert";
+      mockScenes = [];
+      mockAdaptedScenes = [{ sceneTitle: "Scene 1" }];
+    });
+
+    it("waits, hidden, while the first part's plan is unapproved", () => {
+      const { container } = renderBanner();
+      expect(container.firstChild).toBeNull();
+      expect(storyboardRun).not.toHaveBeenCalled();
+    });
+
+    it("treats a sign-off on an older draft as unapproved", () => {
+      mockReviewedJobId = "job-0";
+      renderBanner();
+      expect(storyboardRun).not.toHaveBeenCalled();
+    });
+
+    it("starts the storyboard once the current draft is approved", () => {
+      mockReviewedJobId = "job-1";
+      renderBanner();
+      expect(storyboardRun).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not start a second storyboard while stage 35's approval job runs", () => {
+      mockReviewedJobId = "job-1";
+      mockStoryboardGenerating = true;
+      renderBanner();
+      expect(storyboardRun).not.toHaveBeenCalled();
+    });
+
+    it("still runs prop/bg once a storyboard exists, approval or not", () => {
+      mockScenes = [{ sceneTitle: "Scene 1", clips: [] }];
+      renderBanner();
+      expect(propBgRun).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not start before uiMode has hydrated", () => {
+      mockUiMode = "simple";
+      mockUiModeHydrated = false;
+      renderBanner();
+      expect(storyboardRun).not.toHaveBeenCalled();
+    });
   });
 
   it("does not re-start on every re-render — only once per project", () => {
