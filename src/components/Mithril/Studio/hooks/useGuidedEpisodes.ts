@@ -20,6 +20,10 @@ import type { UseGuidedStoryboard } from "./useGuidedStoryboard";
  *
  *   for each part 1..N-1:  story adaptation(part) -> storyboard(part)
  *
+ * With `adaptationOnly` (#930, expert mode) the storyboard step is skipped: a
+ * storyboard is built only from an approved plan, and in expert mode that approval
+ * is the Approve plan click on stage 35, which then starts that part's storyboard.
+ *
  * It does NOT own any job subscription: it drives the SAME useGuidedAdaptation /
  * useGuidedStoryboard instances the page already created (passed in), so there
  * is exactly one orchestrator per stage and never two concurrent generations.
@@ -56,9 +60,11 @@ export interface UseGuidedEpisodes {
 interface Args {
   adaptation: UseGuidedAdaptation;
   storyboard: UseGuidedStoryboard;
+  /** Produce each episode's adaptation but no storyboard (#930). */
+  adaptationOnly?: boolean;
 }
 
-export function useGuidedEpisodes({ adaptation, storyboard }: Args): UseGuidedEpisodes {
+export function useGuidedEpisodes({ adaptation, storyboard, adaptationOnly = false }: Args): UseGuidedEpisodes {
   const { storySplitter, setActiveStoryboardPartIndex, cancelStoryboardGeneration } = useMithril();
 
   const totalEpisodes = storySplitter.result?.parts?.length ?? 1;
@@ -148,7 +154,7 @@ export function useGuidedEpisodes({ adaptation, storyboard }: Args): UseGuidedEp
     if (sub.phase !== "done") return;
 
     handledRef.current = stepKey;
-    const next = nextEpisodeCursor(orderRef.current, cursor);
+    const next = nextEpisodeCursor(orderRef.current, cursor, adaptationOnly);
     if (next) {
       startStep(next);
       return;
@@ -158,7 +164,7 @@ export function useGuidedEpisodes({ adaptation, storyboard }: Args): UseGuidedEp
     setActiveStoryboardPartIndex(GUIDED_PART_INDEX);
     setCursor(null);
     setPhase("done");
-  }, [phase, cursor, adaptation, storyboard, startStep, setActiveStoryboardPartIndex]);
+  }, [phase, cursor, adaptation, storyboard, startStep, setActiveStoryboardPartIndex, adaptationOnly]);
 
   return {
     phase,

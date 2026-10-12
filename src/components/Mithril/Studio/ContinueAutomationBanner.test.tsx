@@ -82,8 +82,9 @@ const episodesRun = vi.fn();
 const episodesCancel = vi.fn().mockResolvedValue(undefined);
 let mockTotalEpisodes = 1;
 let episodesPhase: "idle" | "running" | "done" | "error" = "idle";
+const episodesArgs = vi.fn();
 vi.mock("./hooks/useGuidedEpisodes", () => ({
-  useGuidedEpisodes: () => ({
+  useGuidedEpisodes: (args: { adaptationOnly?: boolean }) => (episodesArgs(args), {
     phase: episodesPhase,
     error: null,
     totalEpisodes: mockTotalEpisodes,
@@ -206,12 +207,23 @@ describe("ContinueAutomationBanner", () => {
       expect(propBgRun).toHaveBeenCalledTimes(1);
     });
 
+    it("asks the episode chain for adaptations only — no unapproved storyboards (#930)", () => {
+      renderBanner();
+      expect(episodesArgs).toHaveBeenLastCalledWith(expect.objectContaining({ adaptationOnly: true }));
+    });
+
     it("does not start before uiMode has hydrated", () => {
       mockUiMode = "simple";
       mockUiModeHydrated = false;
       renderBanner();
       expect(storyboardRun).not.toHaveBeenCalled();
     });
+  });
+
+  it("keeps the full adaptation -> storyboard episode chain in simple mode", () => {
+    mockAdaptedScenes = [{ sceneTitle: "Scene 1" }];
+    renderBanner();
+    expect(episodesArgs).toHaveBeenLastCalledWith(expect.objectContaining({ adaptationOnly: false }));
   });
 
   it("does not re-start on every re-render — only once per project", () => {

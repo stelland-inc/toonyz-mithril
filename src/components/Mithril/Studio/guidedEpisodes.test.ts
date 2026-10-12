@@ -58,6 +58,19 @@ describe("nextEpisodeCursor", () => {
   it("ends after the last storyboard", () => {
     expect(nextEpisodeCursor(order, { partIndex: 2, stage: "storyboard" })).toBeNull();
   });
+
+  describe("adaptationOnly (#930)", () => {
+    it("skips the storyboard and goes straight to the next episode's adaptation", () => {
+      expect(nextEpisodeCursor(order, { partIndex: 1, stage: "adaptation" }, true)).toEqual({
+        partIndex: 2,
+        stage: "adaptation",
+      });
+    });
+
+    it("ends after the last episode's adaptation", () => {
+      expect(nextEpisodeCursor(order, { partIndex: 2, stage: "adaptation" }, true)).toBeNull();
+    });
+  });
 });
 
 describe("episodeNumber", () => {

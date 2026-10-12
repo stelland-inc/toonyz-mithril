@@ -95,7 +95,9 @@ export default function ContinueAutomationBanner() {
   const storyboard = useGuidedStoryboard();
   const propBg = useGuidedPropBgDesign();
   const adaptation = useGuidedAdaptation();
-  const episodes = useGuidedEpisodes({ adaptation, storyboard });
+  // #930: in expert mode episodes 2..N get their adaptation only; each storyboard starts from
+  // that episode's Approve plan click on stage 35, the same as the first episode.
+  const episodes = useGuidedEpisodes({ adaptation, storyboard, adaptationOnly: uiMode !== "simple" });
   const episodesStartedRef = useRef(false);
 
   const [running, setRunning] = useState(false);

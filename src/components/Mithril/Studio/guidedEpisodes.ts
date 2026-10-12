@@ -38,9 +38,19 @@ export function buildEpisodeRunOrder(totalParts: number): number[] {
   return order;
 }
 
-/** The step after `cursor` in the sequence adaptation -> storyboard -> next episode. */
-export function nextEpisodeCursor(order: number[], cursor: EpisodeCursor): EpisodeCursor | null {
-  if (cursor.stage === "adaptation") return { partIndex: cursor.partIndex, stage: "storyboard" };
+/**
+ * The step after `cursor` in the sequence adaptation -> storyboard -> next episode.
+ * `adaptationOnly` drops the storyboard step (#930): each episode's storyboard then waits
+ * for its plan to be approved on stage 35, so the run goes adaptation -> next adaptation.
+ */
+export function nextEpisodeCursor(
+  order: number[],
+  cursor: EpisodeCursor,
+  adaptationOnly = false
+): EpisodeCursor | null {
+  if (cursor.stage === "adaptation" && !adaptationOnly) {
+    return { partIndex: cursor.partIndex, stage: "storyboard" };
+  }
   const at = order.indexOf(cursor.partIndex);
   const nextPart = at >= 0 ? order[at + 1] : undefined;
   return nextPart === undefined ? null : { partIndex: nextPart, stage: "adaptation" };
