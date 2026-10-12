@@ -1600,6 +1600,9 @@ class StoryAdaptationResult(CamelCompatModel):
     episode_video_script: dict | None = None
     # Source-coverage report (#909): {status, coveredRatio, gaps, ...}. Absent on legacy docs.
     coverage: dict | None = None
+    # Structural-reference lint on clip `action` (#927): {flaggedCount, clipCount, samples}.
+    # Warn-only. Absent on legacy docs.
+    action_lint: dict | None = None
     # Which LLM produced this result (#865). Optional: absent on legacy docs.
     llm_provider: str | None = None
     llm_model: str | None = None

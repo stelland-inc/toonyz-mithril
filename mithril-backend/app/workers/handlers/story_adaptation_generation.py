@@ -5,6 +5,7 @@ import logging
 
 from app.config import get_settings
 from app.core.clip_duration import apply_clip_durations
+from app.core.action_lint import lint_structural_references
 from app.core.clip_callbacks import parse_callback, remap_callbacks, resolve_clip_callbacks
 from app.core.clip_uids import backfill_scene_and_clip_uids
 from app.core.clip_splitting import (
@@ -806,6 +807,8 @@ async def _persist_adaptation_result(job_id: str, job: JobDocument, result: dict
         "emotionCurve": result.get("emotionCurve"),
         # #909: advisory source-coverage report; None when the check itself failed.
         "coverage": result.get("coverage"),
+        # #927: warn-only structural-reference lint on clip `action`; None when it failed.
+        "actionLint": result.get("actionLint"),
         # #704 (spec Part B) — projection over the fields above, not a stored
         # generation output. Rebuilt on every write so it never drifts from scenes.
         "episodeVideoScript": build_episode_video_script(
@@ -929,6 +932,23 @@ def _log_coverage(job_id: str, report: CoverageReport | None) -> None:
         f"covered={report.covered_ratio * 100:.1f}% located={report.located_scene_count} "
         f"unlocated={report.unlocated_scene_count} gaps=[{gaps}]"
     )
+
+
+def _lint_actions(job_id: str, scenes: list[dict]) -> dict | None:
+    """#927: structural-reference lint over clip `action`, as a persisted dict, or None if
+    the lint itself failed. Warn-only (#684): logged and stored, never retried or blocked."""
+    try:
+        report = lint_structural_references(scenes)
+    except Exception:
+        logger.warning(f"[STORY-ADAPTATION] Job {job_id} action lint failed", exc_info=True)
+        return None
+    if report.flagged_count:
+        logger.warning(
+            f"[STORY-ADAPTATION] Job {job_id} action lint: {report.flagged_count}/{report.clip_count} "
+            f"clip action(s) reference video structure: "
+            + "; ".join(f"s{s.scene_index}c{s.clip_index} '{s.match}'" for s in report.samples)
+        )
+    return report.to_dict()
 
 
 async def _run_generation_attempts(
@@ -1306,6 +1326,7 @@ async def process_story_adaptation(
             return {"job_id": job_id, "status": "cancelled"}
         result, coverage_report = outcome
         result["coverage"] = coverage_report.to_dict() if coverage_report else None
+        result["actionLint"] = _lint_actions(job_id, result["adaptedScenes"])
 
         # #865: stamp the provider/model that actually produced this result — frozen
         # provenance, not user-editable, not backfilled.

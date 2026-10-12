@@ -600,6 +600,16 @@ export interface AdaptationCoverage {
   locatedSceneCount: number;
 }
 
+/** Structural-reference lint over clip `action` (#927, epic #925). Warn-only, never shown as
+ *  an error. A flagged clip's `action` points at another part of the video ("from the opening
+ *  hook", "클립 3", "첫 장면의 …") instead of describing what is on screen. Sample
+ *  `sceneIndex`/`clipIndex` are positions in `adaptedScenes`, not the clip's own `clipIndex`. */
+export interface AdaptationActionLint {
+  flaggedCount: number;
+  clipCount: number;
+  samples: { sceneIndex: number; clipIndex: number; match: string; action: string }[];
+}
+
 export interface StoryAdaptationDocument {
   projectId: string;
   partIndex?: number;
@@ -629,6 +639,10 @@ export interface StoryAdaptationDocument {
    *  when the backend check itself failed. Tied to the draft that produced it — see
    *  `resolveCoverage`. */
   coverage?: AdaptationCoverage | null;
+  /** Action lint (#927). Same lifecycle as `coverage`: absent on older documents, `null` when
+   *  the backend lint itself failed, tied to the draft that produced it — see
+   *  `resolveActionLint`. */
+  actionLint?: AdaptationActionLint | null;
   /** Episode Video Script §5.1 (#704) — top-level, since Pass A produces scenes. */
   episodeGoal?: string | null;
   emotionCurve?: string | null;

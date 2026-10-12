@@ -812,3 +812,43 @@ describe('saveStoryAdaptation — LLM provenance (#865)', () => {
     expect('llmModel' in written).toBe(false);
   });
 });
+
+describe('saveStoryAdaptation — action lint report (#927)', () => {
+  const actionLint = {
+    flaggedCount: 1,
+    clipCount: 12,
+    samples: [{ sceneIndex: 3, clipIndex: 0, match: 'opening hook', action: 'draws the dagger from the opening hook' }],
+  };
+
+  it('keeps the report across a director edit of the same draft', async () => {
+    existingDoc({ jobId: 'job-1', actionLint });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1' }));
+
+    expect(writtenPartDoc().actionLint).toEqual(actionLint);
+  });
+
+  it('drops the previous draft report when a new job brings none', async () => {
+    existingDoc({ jobId: 'job-1', actionLint });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-2' }));
+
+    expect(writtenPartDoc().actionLint).toBeUndefined();
+  });
+
+  it('drops the report on a JSON import', async () => {
+    existingDoc({ jobId: 'job-1', actionLint });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: undefined }));
+
+    expect(writtenPartDoc().actionLint).toBeUndefined();
+  });
+
+  it('keeps an explicit null (lint failed) rather than resurrecting the old report', async () => {
+    existingDoc({ jobId: 'job-1', actionLint });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1', actionLint: null }));
+
+    expect(writtenPartDoc().actionLint).toBeNull();
+  });
+});

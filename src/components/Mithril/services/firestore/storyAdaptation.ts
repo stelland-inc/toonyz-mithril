@@ -198,6 +198,18 @@ function resolveCoverage(
   return prev.coverage === undefined ? {} : { coverage: prev.coverage };
 }
 
+/** #927: the action lint follows the same rule as `resolveCoverage`, for the same reason —
+ *  it describes the AI draft of one job, so an edit keeps it and a new job or an import
+ *  drops it. It is deliberately not recomputed after a director edit: it measures what the
+ *  model wrote, not what the director fixed. */
+function resolveActionLint(
+  jobId: string | undefined,
+  prev: StoryAdaptationDocument | null
+): Pick<StoryAdaptationDocument, 'actionLint'> {
+  if (jobId === undefined || !prev || prev.jobId !== jobId) return {};
+  return prev.actionLint === undefined ? {} : { actionLint: prev.actionLint };
+}
+
 type SplitProvenance = Pick<
   StoryAdaptationDocument,
   'sourceSplitJobId' | 'sourceSplitGeneratedAt'
@@ -401,6 +413,7 @@ export async function saveStoryAdaptation(
   const frozenOriginal = resolveFrozenOriginal(data.jobId, adaptedScenes, prev);
   const review = resolveReview(data.jobId, prev);
   const coverage = resolveCoverage(data.jobId, prev);
+  const actionLint = resolveActionLint(data.jobId, prev);
   const splitProvenance = await resolveSplitProvenance(projectId, data.jobId, prev, data);
   const llmProvenance = resolveLlmProvenance(data.jobId, prev, data);
 
@@ -414,6 +427,7 @@ export async function saveStoryAdaptation(
     ...stripUndefined(review),
     // Placed after the caller's spread, so skip it when the caller passed `coverage` (even null).
     ...(data.coverage === undefined ? stripUndefined(coverage) : {}),
+    ...(data.actionLint === undefined ? stripUndefined(actionLint) : {}),
     // After the caller's own fields: `resolveSplitProvenance` has already given a
     // caller-supplied value precedence, so this is the resolved answer, not a default.
     ...stripUndefined(splitProvenance),

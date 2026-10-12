@@ -113,6 +113,8 @@ async def get_story_adaptation_job_status(
             ),
             # #909: advisory source-coverage report; absent on jobs from before #909.
             coverage=raw.get("coverage"),
+            # #927: warn-only action lint; absent on jobs from before #927.
+            action_lint=raw.get("actionLint"),
         )
 
     return StoryAdaptationJobStatusResponse(

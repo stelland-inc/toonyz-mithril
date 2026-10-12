@@ -9,7 +9,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { AdaptationCoverage, AdaptedClip, AdaptedScene, ClipGenerationParams, DirectionAnalysis, RagReference, EvalScoreDoc } from './types';
+import type { AdaptationActionLint, AdaptationCoverage, AdaptedClip, AdaptedScene, ClipGenerationParams, DirectionAnalysis, RagReference, EvalScoreDoc } from './types';
 
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
@@ -2424,6 +2424,8 @@ export interface StoryAdaptationJobUpdate {
     budgetOvershoot?: number | null;
     /** Source-coverage report (#909). */
     coverage?: AdaptationCoverage | null;
+    /** Action lint (#927). Warn-only. */
+    actionLint?: AdaptationActionLint | null;
     /** Which LLM produced this adaptation (#865). */
     llmProvider?: 'gemini' | 'openai' | 'anthropic';
     llmModel?: string;
