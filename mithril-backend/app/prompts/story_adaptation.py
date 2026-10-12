@@ -74,6 +74,17 @@ STORY_ADAPTATION_SCHEMA = {
                             "properties": {
                                 "clip_index": {"type": "INTEGER"},
                                 "action": {"type": "STRING"},
+                                # #926: bookend intent lives here, not in `action`. Optional.
+                                "callback": {
+                                    "type": "OBJECT",
+                                    "properties": {
+                                        "scene_index": {"type": "INTEGER"},
+                                        "clip_index": {"type": "INTEGER"},
+                                        "kind": {"type": "STRING", "enum": ["repeat", "echo", "mirror"]},
+                                        "change": {"type": "STRING"},
+                                    },
+                                    "required": ["scene_index", "clip_index", "kind"],
+                                },
                                 "dialogue": {"type": "STRING"},
                                 "internal_thought": {"type": "STRING"},
                                 "emotional_beat": {"type": "STRING"},
@@ -635,6 +646,9 @@ def _build_animation_prompt(
 클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
 - 각 씬은 반드시 2~8개의 클립을 가져야 합니다
 - action: 해당 클립에서 일어나는 물리적 동작을 구체적으로 묘사하세요 (예: "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다")
+  · action에는 이 클립에서 화면에 보이는 것만 쓰세요. 오프닝·훅·다른 클립·다른 씬·클립 번호를 언급하지 마세요 (예: "오프닝 훅처럼", "클립 3이 반복된다" 금지).
+  · 이 클립이 앞선 샷을 반복하거나 되울리는 경우에도 그 샷을 누가·무엇을·어디서 하는지 처음부터 다시 완전하게 묘사하세요. action을 읽는 쪽은 다른 클립을 볼 수 없습니다.
+- callback (선택): 이 클립이 앞선 클립으로 의도적으로 돌아가는 경우(opening_repeated_with_new_meaning, same_object_new_meaning, opening_emotion_completed 같은 수미상관 비트)에만 채우세요. {{"scene_index": 대상 씬의 출력 순서 인덱스, "clip_index": 그 씬 clips 배열 안의 인덱스, "kind": "repeat"|"echo"|"mirror", "change": 이번에 달라지는 점 (원작과 같은 언어)}}. 반드시 출력 순서상 앞쪽 클립을 가리켜야 합니다. 해당 없으면 생략하세요. 수미상관 의도는 action이 아니라 callback에 적습니다.
 - movementSpeed: 이 클립의 동작 속도감 — walk_slow(느긋하고 절제된 페이싱) / run_fast(긴급하고 추격전 같은 에너지) / static(정지·움직임 없는 고정 숏) / erratic(불규칙하고 예측 불가능한 혼돈스러운 움직임) 중 하나
 - emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
 - charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
@@ -753,6 +767,9 @@ def _build_trailer_prompt(
 클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
 - 각 씬은 반드시 2~8개의 클립을 가져야 합니다
 - action: 해당 클립에서 일어나는 물리적 동작을 구체적으로 묘사하세요 (예: "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다")
+  · action에는 이 클립에서 화면에 보이는 것만 쓰세요. 오프닝·훅·다른 클립·다른 씬·클립 번호를 언급하지 마세요 (예: "오프닝 훅처럼", "클립 3이 반복된다" 금지).
+  · 이 클립이 앞선 샷을 반복하거나 되울리는 경우에도 그 샷을 누가·무엇을·어디서 하는지 처음부터 다시 완전하게 묘사하세요. action을 읽는 쪽은 다른 클립을 볼 수 없습니다.
+- callback (선택): 이 클립이 앞선 클립으로 의도적으로 돌아가는 경우(opening_repeated_with_new_meaning, same_object_new_meaning, opening_emotion_completed 같은 수미상관 비트)에만 채우세요. {{"scene_index": 대상 씬의 출력 순서 인덱스, "clip_index": 그 씬 clips 배열 안의 인덱스, "kind": "repeat"|"echo"|"mirror", "change": 이번에 달라지는 점 (원작과 같은 언어)}}. 반드시 출력 순서상 앞쪽 클립을 가리켜야 합니다. 해당 없으면 생략하세요. 수미상관 의도는 action이 아니라 callback에 적습니다.
 - movementSpeed: 이 클립의 동작 속도감 — walk_slow(느긋하고 절제된 페이싱) / run_fast(긴급하고 추격전 같은 에너지) / static(정지·움직임 없는 고정 숏) / erratic(불규칙하고 예측 불가능한 혼돈스러운 움직임) 중 하나
 - emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
 - charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
@@ -1072,7 +1089,7 @@ sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # edit to `_SOURCE_PROVENANCE_INSTRUCTION_NOVEL` could ship unversioned with CI green. Any new
 # constant a builder interpolates must be added here too.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v9", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v10", model=MODEL_NAME, _render=_build_prompt,
     _hash_extra=(
         inspect.getsource(_build_animation_prompt),
         inspect.getsource(_build_trailer_prompt),

@@ -5,6 +5,7 @@ import logging
 
 from app.config import get_settings
 from app.core.clip_duration import apply_clip_durations
+from app.core.clip_callbacks import parse_callback, remap_callbacks, resolve_clip_callbacks
 from app.core.clip_uids import backfill_scene_and_clip_uids
 from app.core.clip_splitting import (
     _MAX_MULTI_SHOTS,
@@ -585,9 +586,12 @@ def _derive_character_summary(scenes: list[dict]) -> list[str]:
 
 def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
     scenes = []
+    # #926: model clip coordinates -> expanded positions, for `callback` remapping.
+    first_expanded: dict[tuple[int, int], int] = {}
+    pending_callbacks: list[tuple[int, int, dict]] = []
     for s in raw.get("adapted_scenes", []):
         clips = []
-        for c in s.get("clips", []):
+        for model_clip_pos, c in enumerate(s.get("clips", [])):
             base_clip = {
                 "clipIndex": c.get("clip_index", 0),
                 "action": c.get("action", ""),
@@ -619,6 +623,10 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 # defaults to None here so the key is always present on the persisted clip.
                 "clipNarrative": None,
             }
+            first_expanded[(len(scenes), model_clip_pos)] = len(clips)
+            callback = parse_callback(c.get("callback"))
+            if callback:
+                pending_callbacks.append((len(scenes), len(clips), callback))
             clips.extend(_build_clips_for_shot_count(base_clip, c.get("shots")))
         follows_ref_index = None
         raw_ref_idx = s.get("follows_reference_index")
@@ -677,6 +685,7 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             "environment": scene_env,
             "clips": clips,
         })
+    remap_callbacks(scenes, first_expanded, pending_callbacks)
     # #687: renumber clipIndex globally, exactly once, now that splits (if any)
     # have changed each scene's clip count — must happen before apply_clip_durations.
     renumber_clip_indices(scenes)
@@ -1351,6 +1360,8 @@ async def process_story_adaptation(
         # reasoning/emotion/action/direction fields onto the SAME scene/clip
         # identities rather than re-minting a second, divergent set.
         result["adaptedScenes"] = backfill_scene_and_clip_uids(result["adaptedScenes"])
+        # #926: callbacks resolve to uids only once uids exist.
+        resolve_clip_callbacks(result["adaptedScenes"])
 
         # Persist the main-adaptation result now — this is what the frontend is
         # waiting on. qaReport/directionValidation/episodeGoal/emotionCurve are

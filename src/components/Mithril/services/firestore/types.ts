@@ -287,6 +287,20 @@ export interface AdaptedClip {
   clipIndex: number;
   // Narrative
   action: string;
+  /**
+   * Bookend intent (#926): this clip deliberately returns to an earlier one. Lives here, not in
+   * `action`, which must describe only what is visible in this clip. `sceneIndex`/`clipIndex` are
+   * positions in the persisted `adaptedScenes`; the `target*Uid` pair is the stable join and is
+   * absent when the target could not be resolved (such callbacks are dropped by the backend).
+   */
+  callback?: {
+    sceneIndex: number;
+    clipIndex: number;
+    kind: 'repeat' | 'echo' | 'mirror';
+    change?: string;
+    targetClipUid?: string;
+    targetSceneUid?: string;
+  };
   dialogue?: string;
   internalThought?: string;
   emotionalBeat: string;
