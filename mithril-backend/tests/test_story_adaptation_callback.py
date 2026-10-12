@@ -120,3 +120,7 @@ def test_prompts_carry_the_action_boundary_in_both_builders():
         text = builder("원문", "", 60, None)
         assert "action에는 이 클립에서 화면에 보이는 것만" in text
         assert "callback (선택)" in text
+        for kind in ("repeat", "echo", "mirror"):
+            assert f"kind={kind}:" in text
+        assert "callback이 아닙니다" in text
+        assert '"첫 장면"' in text
