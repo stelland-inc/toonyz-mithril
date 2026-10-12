@@ -8,6 +8,8 @@ import { loadStoryboardPart } from "../../services/firestore/storyboard";
 import { ClipBody, Field } from "../StoryboardViewerPopup";
 import { ReadingText } from "./ReadingText";
 import { HookTypeBadge } from "./HookTypeBadge";
+import { ClipCallbackLine } from "./ClipCallbackLine";
+import { buildClipPositionMap } from "../utils/clipCallback";
 import { formatSeconds, sceneSeconds } from "../utils/storyboardPopup";
 import { humanizeIdTokens } from "../../shared/displayName";
 
@@ -118,6 +120,9 @@ export function AdaptationOverview({ scenes, projectId, partIndex, hasStoryboard
     [scenes]
   );
 
+  // #929: the default view a director reviews in, so the bookend line must be here too.
+  const clipPositions = useMemo(() => buildClipPositionMap(scenes), [scenes]);
+
   const toggleClip = (key: string) =>
     setOpenClips((prev) => {
       const next = new Set(prev);
@@ -193,6 +198,7 @@ export function AdaptationOverview({ scenes, projectId, partIndex, hasStoryboard
                               “<ReadingText text={clip.dialogue} />”
                             </p>
                           )}
+                          <ClipCallbackLine clip={clip} positions={clipPositions} />
                           {characters.length > 0 && (
                             <p className="text-[11px] text-gray-500">{characters.join(", ")}</p>
                           )}
