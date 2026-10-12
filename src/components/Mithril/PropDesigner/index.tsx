@@ -2534,7 +2534,7 @@ export default function PropDesigner() {
   const totalClips = activeScenes.reduce((acc, scene) => acc + scene.clips.length, 0);
 
   return (
-    <div className="w-full max-w-6xl mx-auto space-y-6">
+    <div className="w-full space-y-6">
       {/* Header — same blue-bar "이름 (N)" header as the character page, with the list / grid switch */}
       <div>
         {isIpToVideo ? (
