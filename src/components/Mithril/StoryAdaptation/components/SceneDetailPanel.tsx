@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { joinActionScript } from "../../services/firestore/types";
@@ -8,10 +8,14 @@ import type { AdaptedScene, AdaptedClip } from "../../services/firestore/types";
 import { Button } from "@/components/shadcnUI/Button";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
+import { ClipCallbackLine } from "./ClipCallbackLine";
+import { buildClipPositionMap } from "../utils/clipCallback";
 
 interface SceneDetailPanelProps {
   scene: AdaptedScene;
   sceneIndex: number;
+  /** All saved scenes, to resolve callback targets to their current position (#929). */
+  scenes?: AdaptedScene[];
   onSave: (clips: AdaptedClip[]) => void | Promise<void>;
   onClose: () => void;
 }
@@ -49,7 +53,7 @@ function subjectToText(clip: AdaptedClip): string {
  * stage consumes. Edits are held in a local draft and only committed on 저장;
  * closing with X discards them.
  */
-export function SceneDetailPanel({ scene, sceneIndex, onSave, onClose }: SceneDetailPanelProps) {
+export function SceneDetailPanel({ scene, sceneIndex, scenes, onSave, onClose }: SceneDetailPanelProps) {
   const { t } = useLanguage();
 
   const [draft, setDraft] = useState<AdaptedClip[]>(scene.clips ?? []);
@@ -60,6 +64,15 @@ export function SceneDetailPanel({ scene, sceneIndex, onSave, onClose }: SceneDe
     setDraft(scene.clips ?? []);
     setSaved(false);
   }, [sceneIndex, scene.clips]);
+
+  // Saved scenes with this scene's clips swapped for the live draft.
+  const clipPositions = useMemo(
+    () =>
+      buildClipPositionMap(
+        (scenes ?? []).map((s, i) => (i === sceneIndex ? { ...s, clips: draft } : s))
+      ),
+    [scenes, sceneIndex, draft]
+  );
 
   const patchClip = (clipIndex: number, patch: Partial<AdaptedClip>) => {
     setDraft((prev) => prev.map((clip, i) => (i === clipIndex ? { ...clip, ...patch } : clip)));
@@ -204,6 +217,11 @@ export function SceneDetailPanel({ scene, sceneIndex, onSave, onClose }: SceneDe
                 />
               </div>
             </div>
+            {scenes && (
+              <div className="mt-2">
+                <ClipCallbackLine clip={clip} positions={clipPositions} />
+              </div>
+            )}
           </div>
 
           {/* 나레이션 → clip.internalThought */}

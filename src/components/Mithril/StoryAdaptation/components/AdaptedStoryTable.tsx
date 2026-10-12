@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { ChevronDown, ChevronRight, ArrowUp, ArrowDown } from "lucide-react";
 import { HookTypeBadge } from "./HookTypeBadge";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
@@ -12,6 +13,7 @@ import { joinActionScript } from "../../services/firestore/types";
 import type { DirectionGoal } from "../../config/directionGrammar";
 import { Button } from "@/components/shadcnUI/Button";
 import { ReadingText } from "./ReadingText";
+import { buildClipPositionMap } from "../utils/clipCallback";
 
 interface AdaptedStoryTableProps {
   scenes: AdaptedScene[];
@@ -43,6 +45,7 @@ export function AdaptedStoryTable({
   directionValidation,
 }: AdaptedStoryTableProps) {
   const { t } = useLanguage();
+  const clipPositions = useMemo(() => buildClipPositionMap(scenes), [scenes]);
   const allExpanded = scenes.length > 0 && scenes.every((_, i) => expandedScenes.has(i));
 
   const handleToggleAll = () => {
@@ -250,6 +253,7 @@ export function AdaptedStoryTable({
                         key={clipIndex}
                         clip={clip}
                         number={clipIndex + 1}
+                        clipPositions={clipPositions}
                         onChange={(patch) => onUpdateClip(sceneIndex, clipIndex, patch)}
                       />
                     ))

@@ -2644,6 +2644,12 @@ export const TRANSLATIONS = {
   story_adaptation_coverage_internal_note: { ko: "원문 중간의 빈 구간은 검사하지 않습니다.", en: "Gaps in the middle of the source are not checked." },
   story_adaptation_coverage_unverified: { ko: "원문 전체가 각색되었는지 확인하지 못했습니다.", en: "Couldn't verify that the whole source was adapted." },
   story_adaptation_coverage_draft_note: { ko: "AI 초안 기준입니다. 이후 씬을 수정했다면 결과가 달라졌을 수 있습니다.", en: "Based on the AI draft. Scene edits since then may have changed this." },
+  story_adaptation_callback_target: { ko: "장면 {scene} · 클립 {clip} {kind}", en: "{kind} of Scene {scene} · Clip {clip}" },
+  story_adaptation_callback_missing: { ko: "되울림 대상 클립이 삭제됨", en: "Callback target clip was deleted" },
+  story_adaptation_callback_kind_repeat: { ko: "반복", en: "repeat" },
+  story_adaptation_callback_kind_echo: { ko: "되울림", en: "echo" },
+  story_adaptation_callback_kind_mirror: { ko: "뒤집기", en: "mirror" },
+  story_adaptation_callback_kind_other: { ko: "연결", en: "link" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

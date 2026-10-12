@@ -6,6 +6,8 @@ import type { AdaptedClip } from "../../services/firestore/types";
 import { Button } from "@/components/shadcnUI/Button";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
+import { ClipCallbackLine } from "./ClipCallbackLine";
+import type { ClipPosition } from "../utils/clipCallback";
 
 interface ClipRowProps {
   clip: AdaptedClip;
@@ -14,6 +16,8 @@ interface ClipRowProps {
    *  (and sometimes as a running counter across scenes). */
   number: number;
   onChange: (patch: Partial<AdaptedClip>) => void;
+  /** uid → current position, for the read-only callback line (#929). */
+  clipPositions?: Map<string, ClipPosition>;
 }
 
 interface CharacterEmotionEditorProps {
@@ -73,7 +77,7 @@ function CharacterEmotionEditor({ emotions, onChange }: CharacterEmotionEditorPr
   );
 }
 
-export function ClipRow({ clip, number, onChange }: ClipRowProps) {
+export function ClipRow({ clip, number, onChange, clipPositions }: ClipRowProps) {
   const { t } = useLanguage();
   const [showMore, setShowMore] = useState(false);
 
@@ -102,6 +106,7 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
             onChange={(e) => onChange({ action: e.target.value })}
             onBlur={(e) => onChange({ action: e.target.value })}
           />
+          {clipPositions && <ClipCallbackLine clip={clip} positions={clipPositions} />}
         </div>
 
         <div>

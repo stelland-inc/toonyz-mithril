@@ -212,6 +212,7 @@ export function ScriptTable({
               <SceneDetailPanel
                 scene={scene}
                 sceneIndex={sceneIndex}
+                scenes={scenes}
                 onSave={(clips) => onSaveSceneClips(sceneIndex, clips)}
                 onClose={() => onToggleScene(sceneIndex)}
               />
