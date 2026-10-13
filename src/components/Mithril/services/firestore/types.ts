@@ -300,7 +300,11 @@ export interface AdaptedClip {
     targetSceneUid: string;
   };
   dialogue?: string;
+  /** Glossary ID of who speaks `dialogue` (#937). The thinker of `internalThought` is `focusCharacter`. */
+  speaker?: string;
   internalThought?: string;
+  /** Glossary IDs left in dialogue / internalThought, per field; absent when clean (#937, warn-only). */
+  glossaryIdLeaks?: { dialogue?: string[]; internalThought?: string[] };
   emotionalBeat: string;
   /** Per-clip causal narrative emitted by the stage-05 action-script pass (Epic #610). */
   clipNarrative?: string;

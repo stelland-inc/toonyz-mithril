@@ -127,3 +127,27 @@ def test_full_chapter_is_fast():
     elapsed = time.perf_counter() - start
     assert len(result) == 40
     assert elapsed < 0.1, f"{elapsed:.3f}s"
+
+
+# --- #937: leak annotation on adapted clips -----------------------------------
+
+from app.core.original_dialogue import annotate_glossary_id_leaks  # noqa: E402
+
+
+def test_annotate_flags_only_leaking_fields():
+    scenes = [{"clips": [
+        {"dialogue": "C_SUWAN_PRESENT 씨가 아니었어도", "internalThought": "미쳤어."},
+        {"dialogue": "신경 쓰지 마."},
+        {"internalThought": "L_HOSPITAL에 온 이유"},
+    ]}]
+    assert annotate_glossary_id_leaks(scenes) == 2
+    clips = scenes[0]["clips"]
+    assert clips[0]["glossaryIdLeaks"] == {"dialogue": ["C_SUWAN_PRESENT"]}
+    assert "glossaryIdLeaks" not in clips[1]
+    assert clips[2]["glossaryIdLeaks"] == {"internalThought": ["L_HOSPITAL"]}
+
+
+def test_annotate_clears_stale_flag_and_tolerates_missing_fields():
+    scenes = [{"clips": [{"dialogue": None, "glossaryIdLeaks": {"dialogue": ["C_X"]}}]}, {}]
+    assert annotate_glossary_id_leaks(scenes) == 0
+    assert "glossaryIdLeaks" not in scenes[0]["clips"][0]

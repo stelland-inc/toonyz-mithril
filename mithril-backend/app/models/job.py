@@ -1491,7 +1491,11 @@ class AdaptedClip(CamelCompatModel):
     # Narrative
     action: str
     dialogue: str | None = None
+    # #937: glossary ID of who speaks `dialogue`; the thinker of `internal_thought` is `focus_character`.
+    speaker: str | None = None
     internal_thought: str | None = None
+    # #937: glossary IDs left in dialogue / internalThought, per field; absent when clean (warn-only).
+    glossary_id_leaks: dict[str, list[str]] | None = None
     emotional_beat: str
     # Characters
     characters_featured: list[str] = []

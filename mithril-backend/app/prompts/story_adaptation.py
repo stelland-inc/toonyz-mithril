@@ -86,6 +86,9 @@ STORY_ADAPTATION_SCHEMA = {
                                     "required": ["scene_index", "clip_index", "kind"],
                                 },
                                 "dialogue": {"type": "STRING"},
+                                # #937: glossary ID of who speaks `dialogue`; the thinker of
+                                # `internal_thought` is `focus_character`.
+                                "speaker": {"type": "STRING"},
                                 "internal_thought": {"type": "STRING"},
                                 "emotional_beat": {"type": "STRING"},
                                 "characters_featured": {"type": "ARRAY", "items": {"type": "STRING"}},
@@ -551,6 +554,31 @@ _SOURCE_PROVENANCE_INSTRUCTION_IMAGE = """- sourceExcerpt: 이 씬이 각색된 
 - compressionNote: 원작 컷 수가 이 씬에서 몇 개의 클립으로 압축되었는지 "N컷 → M컷" 형식으로 기입하세요 (예: "12컷 → 3컷"). 압축이 없었다면(keep) "없음"으로 기입하세요.
 - sourceSegmentId: 이 씬이 원작 어디에서 왔는지 나타내는 식별자를 "ep{episode}_c{cut}" 형식으로 기입하세요 (예: ep13_c042 = 13화 42번째 컷)."""
 
+# #937 (epic #899): dialogue / internalThought hold only what the character says or
+# thinks, as in the original. The speaker goes in `speaker`, never in front of the line.
+_DIALOGUE_INSTRUCTION = """- dialogue (선택): 대사가 있을 경우, 인물이 실제로 말하는 대사만 원작 그대로 기입하세요.
+  · 화자 이름·ID를 대사 앞에 붙이지 마세요 ("C_SUWAN_PRESENT: 너 최악이야." 금지 → "너 최악이야."). 화자는 speaker 필드에 적습니다.
+  · 한 클립의 dialogue는 한 명의 화자만의 말입니다. 두 인물이 대사를 주고받으면 화자마다 별도 클립으로 나누고, 한 dialogue에 두 화자의 말을 섞지 마세요.
+  · 대사 안에 글로서리 ID(C_·L_·I_로 시작하는 식별자)를 쓰지 마세요. 인물 ID는 화자가 원작에서 그 인물을 부르는 이름(호칭·조사 포함)으로, 장소 ID는 일상적인 낱말(예: 병원, 집)로 적으세요.
+- speaker (선택): dialogue의 화자 인물 ID. dialogue가 있으면 반드시 채우고, 없으면 생략하세요.
+- internalThought (선택): 캐릭터의 내면 독백이 있을 경우, 인물이 실제로 생각하는 말만 원작 그대로 기입하세요. 화자 접두어와 글로서리 ID는 dialogue와 같은 규칙으로 금지입니다. 생각하는 인물은 focusCharacter입니다."""
+
+_ORIGINAL_DIALOGUE_RULE = """- 위 "원문 대사" 블록은 이 파트 대사의 원문입니다. 블록에 있는 대사는 dialogue와 internalThought에 따옴표를 빼고 글자 그대로 복사하세요. 단어를 빼거나 바꾸거나 지어내지 마세요.
+- 블록에 없는 대사는 소설 텍스트에서 가져오되, 위 dialogue 규칙(화자 접두어 금지, 글로서리 ID 대신 원작의 이름·낱말)을 지키세요."""
+
+
+def _build_original_dialogue_section(original_lines: list[str] | None) -> str:
+    """The `원문 대사` block: this part's quoted lines in their original wording (#937).
+
+    Stage 35 only sees IdConverter-tagged text, where a name is a glossary ID, so the
+    speaker's own form of address and particle are gone. Empty when no original lines
+    were recovered, leaving the prompt without the block and without the copy rule.
+    """
+    if not original_lines:
+        return ""
+    body = "\n".join(original_lines)
+    return f"\n\n원문 대사 (원작 표현 그대로):\n{body}\n{_ORIGINAL_DIALOGUE_RULE}"
+
 
 def _build_animation_prompt(
     source_text: str,
@@ -563,6 +591,7 @@ def _build_animation_prompt(
     open_question_fields_enabled: bool = False,
     clip_split_enabled: bool = False,
     image_to_video: bool = False,
+    original_dialogue_lines: list[str] | None = None,
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -578,6 +607,7 @@ def _build_animation_prompt(
     source_provenance_line = (
         f"\n{_SOURCE_PROVENANCE_INSTRUCTION_IMAGE}" if image_to_video else f"\n{_SOURCE_PROVENANCE_INSTRUCTION_NOVEL}"
     )
+    original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines)
     classifier_section = build_classifier_context()
     clip_budget_line = _build_clip_budget_line(target_duration)
     return f"""당신은 숏폼 애니메이션 각색 전문가입니다.
@@ -666,8 +696,7 @@ def _build_animation_prompt(
   · 10초 = 최대 2개 액션 비트 + 전환 1개. 코어 씬의 멀티컷 시퀀스에 적합.
   5초 분량에 10초짜리 전개를 욱여넣거나, 10초 클립을 5초 분량 내용으로 늘어뜨리는 것은 모두 하드 실패입니다.
 - estimatedDurationSeconds: 위 '클립 길이별 전개 구조'에 따라, 이 클립이 담은 액션 비트 수를 기준으로 5·8·10초 중 하나를 추정하세요 (비트 없음/단일 동작=5, 1비트+전환=8, 2비트+전환=10). 실제 생성 길이는 이후 단계에서 5/8/10초 격자로 확정됩니다.{shot_count_line}
-- dialogue (선택): 대사가 있을 경우 실제 대사 텍스트
-- internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
+{_DIALOGUE_INSTRUCTION}
 - backgroundContext (선택): 배경 장소 및 설정 설명
 - propNotes (선택): 중요한 소품이나 오브젝트 메모
 - 원작 텍스트에 등장하지 않는 캐릭터를 임의로 생성하지 마세요
@@ -677,7 +706,7 @@ def _build_animation_prompt(
   작성하세요 — 번역하지 마세요.
 
 소설 텍스트:
-{source_text}
+{source_text}{original_dialogue_section}
 
 위 원칙에 따라 JSON으로 출력하세요."""
 
@@ -693,6 +722,7 @@ def _build_trailer_prompt(
     open_question_fields_enabled: bool = False,
     clip_split_enabled: bool = False,
     image_to_video: bool = False,
+    original_dialogue_lines: list[str] | None = None,
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -708,6 +738,7 @@ def _build_trailer_prompt(
     source_provenance_line = (
         f"\n{_SOURCE_PROVENANCE_INSTRUCTION_IMAGE}" if image_to_video else f"\n{_SOURCE_PROVENANCE_INSTRUCTION_NOVEL}"
     )
+    original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines)
     classifier_section = build_classifier_context()
     clip_budget_line = _build_clip_budget_line(target_duration, adaptation_mode="trailer")
     return f"""당신은 숏폼 트레일러 각색 전문가입니다.
@@ -791,8 +822,7 @@ def _build_trailer_prompt(
   · 10초 = 최대 2개 액션 비트 + 전환 1개. 코어 씬의 멀티컷 시퀀스에 적합.
   5초 분량에 10초짜리 전개를 욱여넣거나, 10초 클립을 5초 분량 내용으로 늘어뜨리는 것은 모두 하드 실패입니다.
 - estimatedDurationSeconds: 위 '클립 길이별 전개 구조'에 따라, 이 클립이 담은 액션 비트 수를 기준으로 5·8·10초 중 하나를 추정하세요 (비트 없음/단일 동작=5, 1비트+전환=8, 2비트+전환=10). 실제 생성 길이는 이후 단계에서 5/8/10초 격자로 확정됩니다.{shot_count_line}
-- dialogue (선택): 대사가 있을 경우 실제 대사 텍스트
-- internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
+{_DIALOGUE_INSTRUCTION}
 - backgroundContext (선택): 배경 장소 및 설정 설명
 - propNotes (선택): 중요한 소품이나 오브젝트 메모
 - 원작 텍스트에 등장하지 않는 캐릭터를 임의로 생성하지 마세요
@@ -802,7 +832,7 @@ def _build_trailer_prompt(
   작성하세요 — 번역하지 마세요.
 
 소설 텍스트:
-{source_text}
+{source_text}{original_dialogue_section}
 
 위 원칙에 따라 JSON으로 출력하세요."""
 
@@ -819,10 +849,11 @@ def _build_prompt(
     clip_split_enabled: bool = False,
     open_question_fields_enabled: bool = False,
     image_to_video: bool = False,
+    original_dialogue_lines: list[str] | None = None,
 ) -> str:
     if adaptation_mode == "trailer":
-        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled, clip_split_enabled=clip_split_enabled, image_to_video=image_to_video)
-    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled, clip_split_enabled=clip_split_enabled, image_to_video=image_to_video)
+        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled, clip_split_enabled=clip_split_enabled, image_to_video=image_to_video, original_dialogue_lines=original_dialogue_lines)
+    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled, clip_split_enabled=clip_split_enabled, image_to_video=image_to_video, original_dialogue_lines=original_dialogue_lines)
     
 
 def _build_gate_feedback(current_share: float, target_share: float) -> str:
@@ -1097,11 +1128,14 @@ sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # edit to `_SOURCE_PROVENANCE_INSTRUCTION_NOVEL` could ship unversioned with CI green. Any new
 # constant a builder interpolates must be added here too.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v11", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v12", model=MODEL_NAME, _render=_build_prompt,
     _hash_extra=(
         inspect.getsource(_build_animation_prompt),
         inspect.getsource(_build_trailer_prompt),
         inspect.getsource(_build_clip_budget_line),
+        inspect.getsource(_build_original_dialogue_section),
+        _DIALOGUE_INSTRUCTION,
+        _ORIGINAL_DIALOGUE_RULE,
         inspect.getsource(_character_canon),
         _SHOTS_INSTRUCTION,
         _OPEN_QUESTION_INSTRUCTION,

@@ -210,3 +210,27 @@ def original_quoted_lines(original_text: str, tagged_part: str) -> list[str]:
         opening = original_text[originals[index][0]]
         result.append(f"{opening}{found}{closing[opening]}")
     return result
+
+
+def annotate_glossary_id_leaks(scenes: list[dict]) -> int:
+    """Record glossary IDs left in `dialogue` / `internalThought` on each clip (#937).
+
+    Sets `glossaryIdLeaks: {"dialogue": [...], "internalThought": [...]}` on a clip
+    that has any, listing only the field(s) that leak; a clean clip is left without
+    the key (and loses a stale one). Warn-only: no text is retried or rewritten.
+    Returns the number of clips with a leak, for the per-job log line.
+    """
+    leaking = 0
+    for scene in scenes:
+        for clip in scene.get("clips") or []:
+            leaks = {
+                field: ids
+                for field in ("dialogue", "internalThought")
+                if (ids := find_glossary_ids(clip.get(field) or ""))
+            }
+            if leaks:
+                clip["glossaryIdLeaks"] = leaks
+                leaking += 1
+            else:
+                clip.pop("glossaryIdLeaks", None)
+    return leaking

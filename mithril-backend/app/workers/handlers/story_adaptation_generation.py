@@ -22,6 +22,7 @@ from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.episode_video_script import build_episode_video_script
 from app.core.errors import VideoJobError, classify_exception
 from app.core.judge_sampling import should_sample
+from app.core.original_dialogue import annotate_glossary_id_leaks
 from app.core.llm_stage_selection import resolve_max_output_tokens, resolve_stage_llm
 from app.core.state_machine import JobStateMachine
 from app.core.qa_reroll import select_reroll_targets
@@ -66,6 +67,7 @@ from app.prompts.story_adaptation import (
 from app.prompts.character_canon import _build_canon_constraints_line
 from app.prompts.series_video_guide import _build_series_guide_constraints_line
 from app.workers.handlers.character_canon import select_canon_for_text
+from app.workers.handlers.original_dialogue import load_original_dialogue_lines
 from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.examples import query_examples
@@ -597,6 +599,7 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 "clipIndex": c.get("clip_index", 0),
                 "action": c.get("action", ""),
                 "dialogue": c.get("dialogue"),
+                "speaker": c.get("speaker") or None,
                 "internalThought": c.get("internal_thought"),
                 "emotionalBeat": c.get("emotional_beat", ""),
                 "charactersFeatured": c.get("characters_featured", []),
@@ -1219,6 +1222,12 @@ async def process_story_adaptation(
     )
     global_constraints_line += _build_canon_constraints_line(canon_entries)
 
+    # Original quoted lines (#937): the tagged text has lost each speaker's own
+    # names and particles, so the model copies dialogue from these. Fail-open.
+    original_dialogue_lines = await load_original_dialogue_lines(
+        job.project_id, source_text, f"[STORY-ADAPTATION] Job {job_id}"
+    )
+
     base_prompt = _build_prompt(
         source_text=source_text,
         genre_hint=job.genre_hint or "",
@@ -1231,6 +1240,7 @@ async def process_story_adaptation(
         open_question_fields_enabled=settings.story_adaptation_open_question_fields_enabled,
         clip_split_enabled=settings.clip_splitting_enabled,
         image_to_video=job.project_type in _IMAGE_TO_VIDEO_PROJECT_TYPES,
+        original_dialogue_lines=original_dialogue_lines,
     )
     adaptation_schema = build_story_adaptation_schema(
         settings.story_adaptation_open_question_fields_enabled
@@ -1327,6 +1337,14 @@ async def process_story_adaptation(
         result, coverage_report = outcome
         result["coverage"] = coverage_report.to_dict() if coverage_report else None
         result["actionLint"] = _lint_actions(job_id, result["adaptedScenes"])
+
+        # #937: warn-only check for glossary IDs left in dialogue / internalThought.
+        leaking = annotate_glossary_id_leaks(result["adaptedScenes"])
+        logger.info(
+            "[STORY-ADAPTATION] %s - glossary-ID leaks in dialogue/internalThought: "
+            "%d of %d clips",
+            job_id, leaking, result.get("totalClipCount", 0),
+        )
 
         # #865: stamp the provider/model that actually produced this result — frozen
         # provenance, not user-editable, not backfilled.
