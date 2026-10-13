@@ -1,5 +1,5 @@
 """Tests for build_direction_pattern_block (#811 issue 1/3 — advisory beat contract)
-and its per-scene feed into _build_clip_spec_block (#811 issue 2/3).
+and its per-scene feed into build_clip_spec_block (#811 issue 2/3).
 
 The contract narrowed after #812 review: at the storyboard stage the beat sequence is a
 *labelling* vocabulary, not an ordering lever. Stage 05 has already fixed each scene's
@@ -7,9 +7,9 @@ clips and their order, and translation mode forbids reordering/merging/splitting
 the block may only ask for `patternBeat` / `patternBeatIndex` tags.
 """
 
-from app.workers.handlers.storyboard_generation import (
+from app.prompts.storyboard_clip_spec import (
     DIRECTION_PATTERN_TAGGING_INSTRUCTION,
-    _build_clip_spec_block,
+    build_clip_spec_block,
     build_direction_pattern_block,
 )
 
@@ -86,14 +86,14 @@ def test_beat_indices_are_zero_based() -> None:
 def test_tagging_instruction_rendered_once_for_many_patterned_scenes() -> None:
     scenes = [_scene(direction_pattern_id="S-04", clip_count=2) for _ in range(3)]
 
-    block = _build_clip_spec_block(scenes)
+    block = build_clip_spec_block(scenes)
 
     assert block.count("BEAT TAGGING") == 1
     assert block.count("Direction pattern: S-04") == 3
 
 
 def test_tagging_instruction_absent_when_no_scene_has_a_pattern() -> None:
-    block = _build_clip_spec_block([_scene(direction_pattern_id=None)])
+    block = build_clip_spec_block([_scene(direction_pattern_id=None)])
 
     assert "BEAT TAGGING" not in block
 
@@ -103,7 +103,7 @@ def test_clip_spec_block_renders_scene_beats_for_patterned_scene() -> None:
     # opening_repeated_with_new_meaning — the acceptance example from the issue.
     scene = _scene(direction_pattern_id="S-04", clip_count=4)
 
-    block = _build_clip_spec_block([scene])
+    block = build_clip_spec_block([scene])
 
     assert "consequence_shown_first" in block
     assert "cause_context_revealed" in block
@@ -116,8 +116,8 @@ def test_clip_spec_block_is_unchanged_for_scene_without_pattern() -> None:
     scene_without = dict(scene_with)
     del scene_without["directionPatternId"]
 
-    block_with = _build_clip_spec_block([scene_with])
-    block_without = _build_clip_spec_block([scene_without])
+    block_with = build_clip_spec_block([scene_with])
+    block_without = build_clip_spec_block([scene_without])
 
     assert block_with == block_without
     assert "DIRECTION GRAMMAR" not in block_with
@@ -126,7 +126,7 @@ def test_clip_spec_block_is_unchanged_for_scene_without_pattern() -> None:
 def test_clip_spec_block_omits_pattern_block_for_unknown_pattern() -> None:
     scene = _scene(direction_pattern_id="bogus-pattern")
 
-    block = _build_clip_spec_block([scene])
+    block = build_clip_spec_block([scene])
 
     assert "DIRECTION GRAMMAR" not in block
 
@@ -137,7 +137,7 @@ def test_each_scene_gets_its_own_pattern_block() -> None:
     scene_a = _scene(direction_pattern_id="S-04", clip_count=2)
     scene_b = dict(_scene(direction_pattern_id="S-06", clip_count=2), sceneTitle="Second")
 
-    block = _build_clip_spec_block([scene_a, scene_b])
+    block = build_clip_spec_block([scene_a, scene_b])
 
     assert block.count('Direction pattern: S-04 "result_first_bookend"') == 1
     assert block.count('Direction pattern: S-06 "emotion_first_cause_assembled"') == 1
@@ -150,7 +150,7 @@ def test_pattern_block_is_indented_into_the_scene_body() -> None:
     # applies it prompt-wide instead of to this scene.
     scene = _scene(direction_pattern_id="S-04", clip_count=2)
 
-    block = _build_clip_spec_block([scene])
+    block = build_clip_spec_block([scene])
 
     header = next(ln for ln in block.splitlines() if "Direction pattern:" in ln)
     assert header.startswith("  Direction pattern:")
@@ -161,6 +161,6 @@ def test_pattern_block_is_indented_into_the_scene_body() -> None:
 def test_clipless_scene_renders_no_pattern_block() -> None:
     scene = _scene(direction_pattern_id="S-04", clip_count=0)
 
-    block = _build_clip_spec_block([scene])
+    block = build_clip_spec_block([scene])
 
     assert "DIRECTION GRAMMAR" not in block

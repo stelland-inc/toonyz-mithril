@@ -92,3 +92,11 @@ async def test_recovers_original_wording(monkeypatch):
     assert await h.load_original_dialogue_lines("p1", _TAGGED, "[T]") == [
         "“윤태섭이는 이수완 씨가 아니었어도, 누구라도 그렇게 했을 거야.”"
     ]
+
+
+def test_recover_reuses_a_loaded_original_without_io():
+    # #938: multi-prompt jobs load the original once and recover per slot / batch.
+    assert h.recover_original_lines(_ORIGINAL, _TAGGED, "[T]") == [
+        "“윤태섭이는 이수완 씨가 아니었어도, 누구라도 그렇게 했을 거야.”"
+    ]
+    assert h.recover_original_lines("", _TAGGED, "[T]") == []

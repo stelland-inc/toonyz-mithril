@@ -1746,6 +1746,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
               characterInfo: clip.characterInfo || "",
               dialogue: clip.dialogue || "",
               dialogueEn: clip.dialogueEn || "",
+              // #938: setDoc without merge — an omitted field erases it.
+              speaker: clip.speaker,
+              glossaryIdLeaks: clip.glossaryIdLeaks,
               narration: clip.narration || "",
               narrationEn: clip.narrationEn || "",
               sfx: clip.sfx || "",

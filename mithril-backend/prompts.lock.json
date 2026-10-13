@@ -140,16 +140,16 @@
     "version": "v1"
   },
   "storyboard_free_form": {
-    "hash": "6a10d79206eb",
-    "version": "v3"
+    "hash": "53146061a401",
+    "version": "v4"
   },
   "storyboard_slot": {
-    "hash": "d84726b699bc",
-    "version": "v2"
+    "hash": "3c0a1a066829",
+    "version": "v3"
   },
   "storyboard_trailer": {
-    "hash": "e38a71db2bef",
-    "version": "v2"
+    "hash": "485271928d3b",
+    "version": "v3"
   },
   "webtoon_bubble_detect": {
     "hash": "df26eb2b8402",

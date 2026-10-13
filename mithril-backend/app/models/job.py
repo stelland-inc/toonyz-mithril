@@ -1283,6 +1283,10 @@ class StoryboardClip(BaseModel):
     backgroundId: str
     dialogue: str
     dialogueEn: str
+    # #938: glossary ID of who speaks `dialogue`; glossary IDs left in the TTS-read text
+    # fields, per field, absent when clean (warn-only).
+    speaker: str | None = None
+    glossaryIdLeaks: dict[str, list[str]] | None = None
     narration: str = ""
     narrationEn: str = ""
     sfx: str

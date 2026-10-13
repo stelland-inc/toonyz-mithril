@@ -62,6 +62,17 @@ describe.each([
     expect(written().clipIndex).toBe(2);
   });
 
+  it('carries speaker and glossaryIdLeaks through, and omits them when absent (#938)', async () => {
+    await save(input({ speaker: 'C_SUWAN_PRESENT', glossaryIdLeaks: { narration: ['L_HOSPITAL'] } }));
+    expect(written().speaker).toBe('C_SUWAN_PRESENT');
+    expect(written().glossaryIdLeaks).toEqual({ narration: ['L_HOSPITAL'] });
+
+    mockSetDoc.mockClear();
+    await save(input({ speaker: undefined, glossaryIdLeaks: undefined }));
+    expect('speaker' in written()).toBe(false);
+    expect('glossaryIdLeaks' in written()).toBe(false);
+  });
+
   it('carries the stage-05 uids through (#807)', async () => {
     await save(input({ clipUid: 'c-1', sceneUid: 's-1' }));
 

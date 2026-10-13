@@ -1376,6 +1376,14 @@ export interface ClipGenerationParams {
   derivePromptVersion?: string;
 }
 
+/** Glossary IDs left in a storyboard clip's TTS-read text, per field (#938, warn-only). */
+export interface StoryboardGlossaryIdLeaks {
+  dialogue?: string[];
+  dialogueEn?: string[];
+  narration?: string[];
+  narrationEn?: string[];
+}
+
 export interface ClipDocument {
   clipIndex: number;
   partIndex?: number;
@@ -1420,6 +1428,10 @@ export interface ClipDocument {
   // Dialogue
   dialogue: string;
   dialogueEn: string;
+  /** Glossary ID of who speaks `dialogue` (#938). */
+  speaker?: string;
+  /** Glossary IDs left in the fields TTS reads; absent when clean (#938, warn-only). */
+  glossaryIdLeaks?: StoryboardGlossaryIdLeaks;
   // Narration (for clips without dialogue)
   narration?: string;
   narrationEn?: string;
@@ -1812,6 +1824,9 @@ export interface SaveClipInput {
   characterInfo?: string;
   dialogue: string;
   dialogueEn: string;
+  /** #938: written only when present — both clip writers are setDoc without merge. */
+  speaker?: string;
+  glossaryIdLeaks?: StoryboardGlossaryIdLeaks;
   narration?: string;
   narrationEn?: string;
   sfx: string;

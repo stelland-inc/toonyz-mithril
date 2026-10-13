@@ -39,6 +39,8 @@ export interface RawClip {
   characterInfo?: string;
   dialogue?: string;
   dialogueEn?: string;
+  speaker?: string;
+  glossaryIdLeaks?: import("../services/firestore/types").StoryboardGlossaryIdLeaks;
   narration?: string;
   narrationEn?: string;
   sfx?: string;
@@ -103,6 +105,10 @@ export function normalizeClip(clip: RawClip): Scene["clips"][number] {
     characterInfo: clip.characterInfo,
     dialogue: clip.dialogue || "",
     dialogueEn: clip.dialogueEn || "",
+    // #938: pass-through like the provenance above — `undefined` on older clips, which
+    // the save path omits instead of writing an empty speaker.
+    speaker: clip.speaker || undefined,
+    glossaryIdLeaks: clip.glossaryIdLeaks || undefined,
     narration: clip.narration || "",
     narrationEn: clip.narrationEn || "",
     sfx: clip.sfx || "",

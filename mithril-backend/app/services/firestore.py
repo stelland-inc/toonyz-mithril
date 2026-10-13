@@ -3963,6 +3963,9 @@ class StoryboardService:
                     "backgroundIdD": clip.get("backgroundIdD", ""),
                     "dialogue": clip.get("dialogue", ""),
                     "dialogueEn": clip.get("dialogueEn", ""),
+                    # #938: written only when present, like the uids above.
+                    **({"speaker": clip["speaker"]} if clip.get("speaker") else {}),
+                    **({"glossaryIdLeaks": clip["glossaryIdLeaks"]} if clip.get("glossaryIdLeaks") else {}),
                     "narration": clip.get("narration", ""),
                     "narrationEn": clip.get("narrationEn", ""),
                     "sfx": clip.get("sfx", ""),

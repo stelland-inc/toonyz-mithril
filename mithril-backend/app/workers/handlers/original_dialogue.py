@@ -51,6 +51,16 @@ async def load_original_dialogue_lines(
 ) -> list[str]:
     """Original wording of the quoted lines in `tagged_part`; [] when unrecoverable."""
     original = await load_original_text(project_id, log_prefix)
+    return recover_original_lines(original, tagged_part, log_prefix)
+
+
+def recover_original_lines(original: str, tagged_part: str, log_prefix: str) -> list[str]:
+    """`load_original_dialogue_lines` for a caller that already holds the original.
+
+    A job that renders several prompts (storyboard slots, trailer batches) loads the
+    original once with `load_original_text` and calls this per prompt, instead of
+    downloading the whole novel again each time. Fail-open like the loader.
+    """
     if not original:
         return []
     try:

@@ -780,6 +780,8 @@ export async function migrateOldStoryboardToPartZero(projectId: string): Promise
         characterInfo: clip.characterInfo,
         dialogue: clip.dialogue,
         dialogueEn: clip.dialogueEn,
+        speaker: clip.speaker,
+        glossaryIdLeaks: clip.glossaryIdLeaks,
         narration: clip.narration,
         narrationEn: clip.narrationEn,
         sfx: clip.sfx,
