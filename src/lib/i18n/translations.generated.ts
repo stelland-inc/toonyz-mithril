@@ -2512,6 +2512,8 @@ export const TRANSLATIONS = {
   sbv_edit_locked_generating: { ko: "스토리보드를 생성하는 동안에는 수정할 수 없습니다.", en: "Editing is locked while the storyboard is generating." },
   sbv_edit_locked_da: { ko: "연출 분석이 이 영상 프롬프트를 덮어쓰므로 완료될 때까지 수정할 수 없습니다.", en: "Direction analysis will overwrite video prompts; editing is locked until it finishes." },
   sbv_edit_save_failed: { ko: "프롬프트를 저장하지 못했습니다. 다시 시도해 주세요.", en: "Could not save the prompt. Please try again." },
+  sbv_edit_frame_has_image: { ko: "이 프레임은 이미 이미지가 있어 이미지 생성 단계의 프롬프트는 바뀌지 않았습니다. 다시 생성하려면 이미지 생성 단계에서 프롬프트도 수정하세요.", en: "This frame already has an image, so its Image Generation prompt was not changed. To regenerate it with this text, edit the prompt in Image Generation too." },
+  sbv_edit_frame_sync_failed: { ko: "이미지 생성 프레임에 프롬프트를 반영하지 못했습니다.", en: "Could not update the Image Generation frame prompt." },
   propdesigner_draft_name_placeholder: { ko: "이름 (선택) - 비워 두면 자동으로 정해집니다", en: "Name (optional) - leave empty to generate one" },
   ipv_new_video: { ko: "새 영상 생성", en: "New video" },
   ipv_video_title: { ko: "영상", en: "Video" },

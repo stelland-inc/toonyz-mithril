@@ -1,0 +1,42 @@
+/**
+ * #934 — find the Image Gen frame a Storyboard-tab `imagePromptX` edit maps to.
+ * Frames are created from the context's positional scene/clip indices
+ * (`loadFramesFromStoryboard`), not Firestore doc indices.
+ */
+export interface SyncableFrame {
+  id: string;
+  sceneIndex: number;
+  clipIndex: number;
+  partIndex?: number;
+  frameLabel?: string;
+  imageRef?: string | null;
+  editedImageRef?: string | null;
+  inpaintImageRef?: string | null;
+}
+
+export type ImagePromptVariant = 'A' | 'B' | 'C' | 'D';
+
+export function imagePromptVariant(field: string): ImagePromptVariant | null {
+  const m = /^imagePrompt([ABCD])$/.exec(field);
+  return m ? (m[1] as ImagePromptVariant) : null;
+}
+
+export function frameHasImage(frame: SyncableFrame): boolean {
+  return !!(frame.imageRef || frame.editedImageRef || frame.inpaintImageRef);
+}
+
+export function findFrameForPrompt<F extends SyncableFrame>(
+  frames: readonly F[],
+  partIndex: number,
+  pos: { scene: number; clip: number },
+  variant: ImagePromptVariant
+): { frame: F; hasImage: boolean } | null {
+  const frame = frames.find(
+    (f) =>
+      (f.partIndex ?? 0) === partIndex &&
+      f.sceneIndex === pos.scene &&
+      f.clipIndex === pos.clip &&
+      (f.frameLabel ?? '').endsWith(variant)
+  );
+  return frame ? { frame, hasImage: frameHasImage(frame) } : null;
+}

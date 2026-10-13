@@ -7,8 +7,8 @@ import { useToast } from "@/hooks/use-toast";
 import { useMithril, type EditableClipField } from "../MithrilContext";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/shadcnUI/Dialog";
 import { loadStoryboardPart } from "../services/firestore/storyboard";
-import { getImageGenFrames } from "../services/firestore";
-import type { AdaptedScene, ClipDocument, SceneDocument } from "../services/firestore/types";
+import { getImageGenFrames, updateImageGenFrame } from "../services/firestore";
+import type { AdaptedScene, ClipDocument, ImageGenFrameDocument, SceneDocument } from "../services/firestore/types";
 import { usePromptReadingTranslation, type PromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { ReadingContext, ReadingText } from "./components/ReadingText";
 import EditablePromptCell from "../StoryboardGenerator/components/EditablePromptCell";
@@ -16,6 +16,7 @@ import { TRANSLATE_KIND_BY_FIELD, READ_TRANSLATE_KIND_BY_FIELD } from "../Storyb
 import { shortDisplayName, formatDialogue, humanizeIdTokens } from "../shared/displayName";
 import { buildSoraVideoPrompt } from "../utils/clipPromptPatch";
 import { editLockKey } from "./utils/storyboardEditLock";
+import { findFrameForPrompt, imagePromptVariant } from "./utils/frameSync";
 
 /**
  * Read-only viewer for a part's storyboard — the production design built from the script:
@@ -83,6 +84,8 @@ export interface ClipEdit {
   lockReason: (field: EditableClipField) => string | null;
   onSave: (field: EditableClipField, value: string) => void;
   onSaveSourceKo: (field: EditableClipField, value: string | null) => void;
+  /** #934: note under a field whose Image Gen frame already has an image, so the edit didn't reach it. */
+  frameNote?: (field: EditableClipField) => string | null;
 }
 
 export function ClipBody({ tab, clip, lang, tr, edit }: { tab: TabId; clip: ClipDocument; lang: "ko" | "en"; tr: (key: string) => string; edit?: ClipEdit }) {
@@ -108,6 +111,7 @@ export function ClipBody({ tab, clip, lang, tr, edit }: { tab: TabId; clip: Clip
             disabledHint={locked ?? undefined}
           />
         </div>
+        {edit.frameNote?.(name) && <p className="mt-1 text-[11px] text-amber-400">{edit.frameNote(name)}</p>}
       </div>
     );
   };
@@ -319,6 +323,9 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
   const [scenes, setScenes] = useState<SceneDocument[]>([]);
   const [clips, setClips] = useState<ClipDocument[][]>([]);
   const [images, setImages] = useState<Map<string, string>>(new Map());
+  const [frames, setFrames] = useState<ImageGenFrameDocument[]>([]);
+  // `${scene}_${clip}_${variant}` of edits whose frame already had an image (#934).
+  const [imageFrameNotes, setImageFrameNotes] = useState<Set<string>>(new Set());
   const { toast } = useToast();
   const { storyboardGenerator, isDirectionAnalysisRunning, updatePartClipPrompt, updatePartClipPromptSourceKo } = useMithril();
   const savingRef = useRef(0);
@@ -351,6 +358,8 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
         setScenes(data.scenes);
         setClips(data.clips);
         setImages(pickFrameImages(frames, partIndex));
+        setFrames(frames);
+        setImageFrameNotes(new Set());
       })
       .catch(() => { if (!cancelled) setFailed(true); })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -387,9 +396,36 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
         })
         .finally(() => { savingRef.current -= 1; });
     };
+    // #934: push an imagePromptX edit to its Image Gen frame, only while that frame has no image.
+    const syncFrame = (field: EditableClipField, update: { prompt?: string; promptSourceKo?: string | null }) => {
+      const variant = imagePromptVariant(field);
+      if (!variant || !projectId) return;
+      const match = findFrameForPrompt(frames, partIndex, pos, variant);
+      if (!match) return;
+      const noteKey = `${sceneIdx}_${clipIdx}_${variant}`;
+      if (match.hasImage) {
+        setImageFrameNotes((prev) => new Set(prev).add(noteKey));
+        return;
+      }
+      setImageFrameNotes((prev) => {
+        if (!prev.has(noteKey)) return prev;
+        const next = new Set(prev);
+        next.delete(noteKey);
+        return next;
+      });
+      setFrames((prev) => prev.map((f) => (f.id === match.frame.id ? { ...f, ...update } : f)));
+      savingRef.current += 1;
+      updateImageGenFrame(projectId, match.frame.id, update)
+        .catch(() => toast({ title: tr("sbv_edit_frame_sync_failed"), variant: "destructive" }))
+        .finally(() => { savingRef.current -= 1; });
+    };
     return {
       projectId,
       reading,
+      frameNote: (field) => {
+        const variant = imagePromptVariant(field);
+        return variant && imageFrameNotes.has(`${sceneIdx}_${clipIdx}_${variant}`) ? tr("sbv_edit_frame_has_image") : null;
+      },
       lockReason: (field) => {
         const key = editLockKey(field, storyboardGenerator.isGenerating, isDirectionAnalysisRunning);
         return key ? tr(key) : null;
@@ -406,6 +442,8 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
           (c) => ({ ...c, [field]: before.value, soraVideoPrompt: before.sora }),
           () => updatePartClipPrompt(partIndex, pos, doc, field, value)
         );
+        // A plain edit drops any Korean source; a Korean edit re-sets it via onSaveSourceKo right after.
+        syncFrame(field, { prompt: value, promptSourceKo: null });
       },
       onSaveSourceKo: (field, value) => {
         const before = clip.promptSourceKo;
@@ -415,6 +453,7 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
           return { ...c, promptSourceKo: next };
         });
         run((c) => ({ ...c, promptSourceKo: before }), () => updatePartClipPromptSourceKo(partIndex, pos, doc, field, value));
+        syncFrame(field, { promptSourceKo: value });
       },
     };
   };
