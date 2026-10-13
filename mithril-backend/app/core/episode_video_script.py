@@ -53,7 +53,7 @@ def _project_scene(scene: dict, scene_index: int) -> dict:
     return {
         "sceneId": _scene_id(scene_index),
         "sceneTitle": scene.get("sceneTitle"),
-        # §5.2 purpose — Pass A's scenePurpose enum tag (betrayal/danger/reveal/...),
+        # §5.2 purpose — Pass A's scenePurpose enum tag (betrayal/danger/discovery/...),
         # promoted under the document's name. Optional in the Pass A prompt, so it is
         # routinely absent; no fallback, an unset purpose stays unset.
         "purpose": scene.get("scenePurpose"),

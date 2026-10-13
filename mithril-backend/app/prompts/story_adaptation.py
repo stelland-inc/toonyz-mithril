@@ -12,6 +12,12 @@ from app.core.story_adaptation_coverage import CoverageReport
 from app.core.story_reasoning import _NARRATIVE_FUNCTIONS, _REVEAL_TIMINGS
 from app.prompts.base import PromptTemplate
 from app.prompts import character_canon as _character_canon
+from app.services.datasets.scene_tags import (
+    HOOK_TYPE_VALUES,
+    SCENE_PURPOSE_VALUES,
+    render_hook_type_glosses,
+    render_scene_purpose_glosses,
+)
 
 MODEL_NAME = "gemini-2.5-pro"
 REASONING_MODEL_NAME = "gemini-2.5-flash"
@@ -28,7 +34,7 @@ STORY_ADAPTATION_SCHEMA = {
                     "narrative_beat": {"type": "STRING"},
                     "hook_type": {
                         "type": "STRING",
-                        "enum": ["opening_hook", "escalation", "cliffhanger", "reveal", "climax", "resolution"],
+                        "enum": HOOK_TYPE_VALUES,
                     },
                     "adaptation_action": {
                         "type": "STRING",
@@ -43,7 +49,7 @@ STORY_ADAPTATION_SCHEMA = {
                     "characters_featured": {"type": "ARRAY", "items": {"type": "STRING"}},
                     "scene_purpose": {
                         "type": "STRING",
-                        "enum": ["betrayal", "danger", "reveal", "regression", "confession", "awakening", "battle", "romance_tension", "grief", "revenge", "cliffhanger"],
+                        "enum": SCENE_PURPOSE_VALUES,
                     },
                     "scene_tier": {
                         "type": "STRING",
@@ -649,7 +655,7 @@ def _build_animation_prompt(
 - 감정 페이싱: 씬 내부에서 감정의 고조와 해소를 조율하여 각 씬이 독립적으로 몰입감을 가지도록 하세요
 - 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
 - 각 씬에는 2~8개의 클립을 포함하세요 (총 목표 길이 기준)
-- hookType: opening_hook(도입부 훅), escalation(고조), cliffhanger(클리프행어), reveal(반전/공개), climax(클라이맥스), resolution(결말)
+- hookType: 이 씬의 에피소드 내 위치를 다음 중 하나로 기입하세요: {render_hook_type_glosses()}
 - adaptationAction: 이 씬이 원작 텍스트로부터 어떻게 도출되었는지를 나타내는 값으로, 다음 중 하나를 반드시 기입하세요
   - keep: 원작의 순서와 내용을 거의 그대로 유지한 씬
   - reorder: 원작과 다른 시간 순서로 배치된 씬 (내용 자체는 변경 없음)
@@ -666,7 +672,10 @@ def _build_animation_prompt(
 - Physics-Based Action: "싸운다"가 아니라 "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다"처럼 물리적 충돌 결과를 묘사하세요
 
 씬 태깅 — 각 씬에 대해:
-- scenePurpose: 이 씬의 감정·서사적 목적을 다음 중 하나로 태깅하세요: betrayal(배신·반전 핵심), danger(위기·위험 핵심), reveal(정보 공개·충격 폭로), regression(회귀·시간역행), confession(고백·감정 집중), awakening(각성·결심), battle(물리적 전투·액션), romance_tension(미묘한 로맨스 긴장), grief(상실·슬픔), revenge(복수·반격 예고), cliffhanger(다음 장면 궁금증). 확신이 없으면 생략해도 됩니다.{reference_attribution_line}
+- scenePurpose: 이 씬에서 일어나는 일(감정·서사적 목적)을 다음 중 하나로 태깅하세요: {render_scene_purpose_glosses()}
+  - reveal(공개)과 cliffhanger(클리프행어)는 hookType 전용이며 scenePurpose에는 쓰지 않습니다. 인물이 스스로 숨겨진 사실을 찾아내면 discovery, 숨겨진 사실이 관객·상대에게 드러나면 hookType reveal입니다.
+  - 연애 감정의 고백은 romance_tension으로 태깅하고, confession은 숨기고 있던 사실을 털어놓을 때만 사용하세요.
+  - 확신이 없으면 생략해도 됩니다.{reference_attribution_line}
 - sceneTier: 이 씬의 정보 밀도를 standard 또는 filler 중 하나로 태깅하세요 (핵심 반전·위기·클리프행어급 씬은 별도로 자동 분류되므로 여기서는 태깅하지 마세요)
   - standard: 고조·갈등·대화 등 일반적인 스토리 진행 씬
   - filler: 세계관 설명, 이동, 분위기 조성 등 정보 밀도가 낮은 씬{open_question_line}
@@ -780,7 +789,7 @@ def _build_trailer_prompt(
 - 핵심 콘텐츠 강조: 훅, 클리프행어, 배신·위험이 걸린 비트는 시청 이탈을 막는 핵심 콘텐츠입니다. 절대 압축하거나 생략하지 말고 시각적으로 최대한 부각시키세요
 - 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
 - 각 씬에는 2~8개의 클립을 포함하세요 (총 목표 길이 기준)
-- hookType: opening_hook(도입부 훅), escalation(고조), cliffhanger(클리프행어), reveal(반전/공개), climax(클라이맥스), resolution(결말)
+- hookType: 이 씬의 에피소드 내 위치를 다음 중 하나로 기입하세요: {render_hook_type_glosses()}
 - adaptationAction: 이 씬이 원작 텍스트로부터 어떻게 도출되었는지를 나타내는 값으로, 다음 중 하나를 반드시 기입하세요
   - keep: 원작의 순서와 내용을 거의 그대로 유지한 씬
   - reorder: 원작과 다른 시간/감정 순서로 재배치된 씬 (트레일러 특성상 흔히 발생, 내용 자체는 변경 없음)
@@ -792,7 +801,10 @@ def _build_trailer_prompt(
   각 씬을 원작에서 실제로 어떻게 가져왔는지 가장 정확히 설명하는 값을 선택하세요
 
 씬 태깅 — 각 씬에 대해:
-- scenePurpose: 이 씬의 감정·서사적 목적을 다음 중 하나로 태깅하세요: betrayal(배신·반전 핵심), danger(위기·위험 핵심), reveal(정보 공개·충격 폭로), regression(회귀·시간역행), confession(고백·감정 집중), awakening(각성·결심), battle(물리적 전투·액션), romance_tension(미묘한 로맨스 긴장), grief(상실·슬픔), revenge(복수·반격 예고), cliffhanger(다음 장면 궁금증). 확신이 없으면 생략해도 됩니다.{reference_attribution_line}
+- scenePurpose: 이 씬에서 일어나는 일(감정·서사적 목적)을 다음 중 하나로 태깅하세요: {render_scene_purpose_glosses()}
+  - reveal(공개)과 cliffhanger(클리프행어)는 hookType 전용이며 scenePurpose에는 쓰지 않습니다. 인물이 스스로 숨겨진 사실을 찾아내면 discovery, 숨겨진 사실이 관객·상대에게 드러나면 hookType reveal입니다.
+  - 연애 감정의 고백은 romance_tension으로 태깅하고, confession은 숨기고 있던 사실을 털어놓을 때만 사용하세요.
+  - 확신이 없으면 생략해도 됩니다.{reference_attribution_line}
 - sceneTier: 이 씬의 정보 밀도를 standard 또는 filler 중 하나로 태깅하세요 (핵심 반전·위기·클리프행어급 씬은 별도로 자동 분류되므로 여기서는 태깅하지 마세요)
   - standard: 고조·갈등·대화 등 일반적인 스토리 진행 씬
   - filler: 세계관 설명, 이동, 분위기 조성 등 정보 밀도가 낮은 씬{open_question_line}
@@ -1128,7 +1140,7 @@ sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # edit to `_SOURCE_PROVENANCE_INSTRUCTION_NOVEL` could ship unversioned with CI green. Any new
 # constant a builder interpolates must be added here too.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v12", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v13", model=MODEL_NAME, _render=_build_prompt,
     _hash_extra=(
         inspect.getsource(_build_animation_prompt),
         inspect.getsource(_build_trailer_prompt),

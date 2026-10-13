@@ -426,7 +426,8 @@ def _emotions_to_dict(raw) -> dict:
 
 
 _CORE_HOOK_TYPES = {"opening_hook", "cliffhanger", "reveal", "climax"}
-_CORE_SCENE_PURPOSES = {"betrayal", "danger", "reveal"}
+# `reveal` stays so scenes saved before scene tags v1.0 keep their tier.
+_CORE_SCENE_PURPOSES = {"betrayal", "danger", "discovery", "reveal"}
 
 
 def _derive_scene_tier(hook_type: str | None, scene_purpose: str | None, model_tier: str | None) -> str:

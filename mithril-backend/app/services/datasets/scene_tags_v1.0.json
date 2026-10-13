@@ -1,0 +1,148 @@
+{
+  "name": "scene_tags",
+  "version": "v1.0",
+  "date": "2026-10-07",
+  "note": "scene_tag = position in episode, scene_purpose = what happens. Added tags (decision: 추가) are new to MITHRIL.",
+  "scene_tag": [
+    {
+      "tag": "opening_hook",
+      "name_ko": "도입부",
+      "definition": "이야기가 시작되는 지점",
+      "direction_type": "공통",
+      "decision": "유지"
+    },
+    {
+      "tag": "escalation",
+      "name_ko": "고조",
+      "definition": "사건이 고조되며 인물들이 맞물리는 지점",
+      "direction_type": "공통",
+      "decision": "유지"
+    },
+    {
+      "tag": "cliffhanger",
+      "name_ko": "클리프행어",
+      "definition": "화 끝에서 결정적 순간을 끊어 다음 화를 궁금하게 하는 장면",
+      "direction_type": "공통",
+      "decision": "유지"
+    },
+    {
+      "tag": "reveal",
+      "name_ko": "공개",
+      "definition": "숨겨진 사실·정체가 관객(또는 상대 인물)에게 공개되는 장면",
+      "direction_type": "공통",
+      "decision": "유지"
+    },
+    {
+      "tag": "climax",
+      "name_ko": "절정",
+      "definition": "사건과 인물의 갈등이 정점에 달하는 장면",
+      "direction_type": "공통",
+      "decision": "유지"
+    },
+    {
+      "tag": "resolution",
+      "name_ko": "해결",
+      "definition": "어떤 사건을 마무리",
+      "direction_type": "공통",
+      "decision": "유지"
+    }
+  ],
+  "scene_purpose": [
+    {
+      "tag": "betrayal",
+      "name_ko": "배신",
+      "definition": "믿었던 인물의 배신이 드러나거나 일어나는 장면",
+      "direction_type": "공통",
+      "decision": "유지"
+    },
+    {
+      "tag": "danger",
+      "name_ko": "위험",
+      "definition": "인물에게 위험이 되는 사건이나 존재",
+      "direction_type": "공통",
+      "decision": "유지"
+    },
+    {
+      "tag": "regression",
+      "name_ko": "회귀",
+      "definition": "과거의 어떤 지점으로 돌아감",
+      "direction_type": "공통",
+      "decision": "유지"
+    },
+    {
+      "tag": "confession",
+      "name_ko": "고백",
+      "definition": "숨기고 있던 사실을 털어놓음",
+      "direction_type": "공통",
+      "decision": "유지"
+    },
+    {
+      "tag": "awakening",
+      "name_ko": "각성",
+      "definition": "어떤 사건을 계기로 과거의 상태에서 벗어나 새로운 상태로 발전함",
+      "direction_type": "액션형",
+      "decision": "유지"
+    },
+    {
+      "tag": "battle",
+      "name_ko": "전투",
+      "definition": "인물간의 결투, 싸움",
+      "direction_type": "액션형",
+      "decision": "유지"
+    },
+    {
+      "tag": "romance_tension",
+      "name_ko": "연애적 긴장감",
+      "definition": "인물간의 사랑에서 오는 긴장감",
+      "direction_type": "감정형",
+      "decision": "유지"
+    },
+    {
+      "tag": "grief",
+      "name_ko": "슬픔·상실",
+      "definition": "상실이나 아픔으로 인물이 슬퍼하는 장면",
+      "direction_type": "공통",
+      "decision": "유지"
+    },
+    {
+      "tag": "revenge",
+      "name_ko": "복수",
+      "definition": "상대에게 어떤 사건에 대해 응징함",
+      "direction_type": "공통",
+      "decision": "유지"
+    },
+    {
+      "tag": "discovery",
+      "name_ko": "발견",
+      "definition": "인물이 스스로 숨겨진 사실을 찾아내 알게 되는 장면 (reveal은 관객·상대에게 공개되는 쪽)",
+      "direction_type": "공통",
+      "decision": "추가"
+    },
+    {
+      "tag": "comedic_payoff",
+      "name_ko": "웃음 포인트",
+      "definition": "앞서 깔아둔 복선이나 빌드업 (우스꽝스러운 상황, 농담의 설정 등)이 마침내 큰 웃음(터지는 타이밍)으로 보상받는 것",
+      "direction_type": "공통",
+      "decision": "추가"
+    },
+    {
+      "tag": "emotional_turn",
+      "name_ko": "감정 전환 포인트",
+      "definition": "감정이 바뀌는 순간",
+      "direction_type": "공통",
+      "decision": "추가"
+    }
+  ],
+  "merged": [
+    {
+      "tag": "reveal",
+      "from": "Scene purpose",
+      "into": "Scene tag의 reveal로 통합"
+    },
+    {
+      "tag": "cliffhanger",
+      "from": "Scene purpose",
+      "into": "Scene tag의 cliffhanger로 통합"
+    }
+  ]
+}

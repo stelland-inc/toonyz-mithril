@@ -237,7 +237,6 @@ export interface SceneEnvironment {
 export type ScenePurpose =
   | 'betrayal'
   | 'danger'
-  | 'reveal'
   | 'regression'
   | 'confession'
   | 'awakening'
@@ -245,6 +244,12 @@ export type ScenePurpose =
   | 'romance_tension'
   | 'grief'
   | 'revenge'
+  | 'discovery'
+  | 'comedic_payoff'
+  | 'emotional_turn'
+  /** @deprecated scene tags v1.0 — read-only, old docs. Use hookType. */
+  | 'reveal'
+  /** @deprecated scene tags v1.0 — read-only, old docs. Use hookType. */
   | 'cliffhanger';
 
 /**
@@ -458,7 +463,7 @@ export interface AdaptedScene {
   /**
    * Content-density tier used by camera-distribution / Scene Redirection intensity (stage 06).
    * 'core' is derived server-side from hookType/scenePurpose (opening_hook/cliffhanger/reveal/
-   * climax or betrayal/danger/reveal) — never model-authored. 'standard'/'filler' come from the
+   * climax or betrayal/danger/discovery, plus legacy reveal) — never model-authored. 'standard'/'filler' come from the
    * model's own judgment when a scene doesn't qualify as core.
    */
   sceneTier?: 'core' | 'standard' | 'filler';
@@ -537,7 +542,7 @@ export interface EpisodeVideoScriptScene {
    *  uses, so the two join by it. Absent on docs written before this field landed. */
   sceneId?: string;
   sceneTitle?: string;
-  /** §5.2 — Pass A's optional scenePurpose enum tag (betrayal/danger/reveal/...). */
+  /** §5.2 — Pass A's optional scenePurpose enum tag (betrayal/danger/discovery/...). */
   purpose?: string | null;
   directingIntent?: string;
   emotion?: string;
