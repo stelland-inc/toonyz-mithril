@@ -18,6 +18,7 @@ import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import type { AdaptedClip, AdaptedScene } from "../services/firestore/types";
 import { shotTypeLabel, cameraMovementLabel, transitionLabel } from "./utils/cinematicLabels";
+import { GlossaryIdWarning } from "../shared/GlossaryIdWarning";
 import {
   changedSceneIndices,
   computeStoryboardTotals,
@@ -530,6 +531,7 @@ export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClos
                               onChange={(v) => patchClip(selected, clipIndex, { dialogue: v || undefined })}
                               className={`${fieldCls} resize-y`}
                             />
+                            <GlossaryIdWarning text={clip.dialogue} />
                           </div>
                           <div>
                             <label className={labelCls}>{t("story_adaptation_popup_narration")}</label>
@@ -542,6 +544,7 @@ export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClos
                               onChange={(v) => patchClip(selected, clipIndex, { internalThought: v || undefined })}
                               className={`${fieldCls} resize-y`}
                             />
+                            <GlossaryIdWarning text={clip.internalThought} />
                           </div>
                         </div>
 

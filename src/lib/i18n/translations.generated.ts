@@ -2656,6 +2656,9 @@ export const TRANSLATIONS = {
   story_adaptation_callback_kind_echo: { ko: "되울림", en: "echo" },
   story_adaptation_callback_kind_mirror: { ko: "뒤집기", en: "mirror" },
   story_adaptation_callback_kind_other: { ko: "연결", en: "link" },
+  glossary_id_warning: { ko: "글로서리 ID가 남아 있어 음성에 그대로 읽힙니다:", en: "Glossary ID left in the text; it will be read aloud as-is:" },
+  glossary_id_speaker: { ko: "화자", en: "Speaker" },
+  story_adaptation_glossary_id_count: { ko: "{count}개 클립의 대사에 글로서리 ID가 있습니다", en: "Glossary IDs in the dialogue of {count} clip(s)" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

@@ -9,6 +9,8 @@ import { Button } from "@/components/shadcnUI/Button";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import { ClipCallbackLine } from "./ClipCallbackLine";
+import { GlossaryIdWarning } from "../../shared/GlossaryIdWarning";
+import { humanizeIdTokens } from "../../shared/displayName";
 import { buildClipPositionMap } from "../utils/clipCallback";
 
 interface SceneDetailPanelProps {
@@ -233,12 +235,14 @@ export function SceneDetailPanel({ scene, sceneIndex, scenes, onSave, onClose }:
               value={clip.internalThought ?? ""}
               onChange={(e) => patchClip(clipIndex, { internalThought: e.target.value || undefined })}
             />
+            <GlossaryIdWarning text={clip.internalThought} />
           </div>
 
           {/* 트레일러 스크립트 → clip.dialogue */}
           <div>
             <label className={labelClass}>
               {t("story_adaptation_detail_trailer_script")}
+              {clip.speaker ? ` (${t("glossary_id_speaker")}: ${humanizeIdTokens(clip.speaker)})` : ""}
             </label>
             <Textarea
               rows={3}
@@ -246,6 +250,7 @@ export function SceneDetailPanel({ scene, sceneIndex, scenes, onSave, onClose }:
               value={clip.dialogue ?? ""}
               onChange={(e) => patchClip(clipIndex, { dialogue: e.target.value || undefined })}
             />
+            <GlossaryIdWarning text={clip.dialogue} />
           </div>
         </div>
       ))}

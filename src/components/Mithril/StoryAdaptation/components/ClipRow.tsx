@@ -7,6 +7,8 @@ import { Button } from "@/components/shadcnUI/Button";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import { ClipCallbackLine } from "./ClipCallbackLine";
+import { GlossaryIdWarning } from "../../shared/GlossaryIdWarning";
+import { humanizeIdTokens } from "../../shared/displayName";
 import type { ClipPosition } from "../utils/clipCallback";
 
 interface ClipRowProps {
@@ -110,7 +112,10 @@ export function ClipRow({ clip, number, onChange, clipPositions }: ClipRowProps)
         </div>
 
         <div>
-          <label className={labelCls}>{t("story_adaptation_clip_dialogue")}</label>
+          <label className={labelCls}>
+            {t("story_adaptation_clip_dialogue")}
+            {clip.speaker ? ` (${t("glossary_id_speaker")}: ${humanizeIdTokens(clip.speaker)})` : ""}
+          </label>
           <Input
             type="text"
             className={inputCls}
@@ -119,6 +124,7 @@ export function ClipRow({ clip, number, onChange, clipPositions }: ClipRowProps)
             onChange={(e) => onChange({ dialogue: e.target.value || undefined })}
             onBlur={(e) => onChange({ dialogue: e.target.value || undefined })}
           />
+          <GlossaryIdWarning text={clip.dialogue} />
         </div>
 
         <div>
@@ -227,6 +233,7 @@ export function ClipRow({ clip, number, onChange, clipPositions }: ClipRowProps)
               onChange={(e) => onChange({ internalThought: e.target.value || undefined })}
               onBlur={(e) => onChange({ internalThought: e.target.value || undefined })}
             />
+            <GlossaryIdWarning text={clip.internalThought} />
           </div>
 
           <div className="sm:col-span-2">

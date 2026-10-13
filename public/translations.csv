@@ -2663,3 +2663,6 @@ story_adaptation_callback_kind_repeat,반복,,repeat,,,,,,
 story_adaptation_callback_kind_echo,되울림,,echo,,,,,,
 story_adaptation_callback_kind_mirror,뒤집기,,mirror,,,,,,
 story_adaptation_callback_kind_other,연결,,link,,,,,,
+glossary_id_warning,글로서리 ID가 남아 있어 음성에 그대로 읽힙니다:,,Glossary ID left in the text; it will be read aloud as-is:
+glossary_id_speaker,화자,,Speaker
+story_adaptation_glossary_id_count,{count}개 클립의 대사에 글로서리 ID가 있습니다,,Glossary IDs in the dialogue of {count} clip(s)

@@ -15,6 +15,7 @@ import type {
 import type { DirectionGoal } from "../../config/directionGrammar";
 import { Button } from "@/components/shadcnUI/Button";
 import { ReadingText } from "./ReadingText";
+import { findGlossaryIds, splitGlossaryIds } from "../../shared/glossaryIds";
 
 /** Normalize a hook label for taxonomy matching: lowercase, trim,
  *  and treat spaces/hyphens as underscores. */
@@ -59,8 +60,22 @@ export function ScriptTable({
 }: ScriptTableProps) {
   const { t } = useLanguage();
 
+  // #939: clips whose dialogue still holds a glossary ID (live, not the persisted record).
+  // Dialogue only — the table has no thought column, so a thought-only leak could be
+  // counted here but never found; ClipRow / SceneDetailPanel warn on thoughts.
+  const leakingClips = scenes.reduce(
+    (n, scene) =>
+      n + (scene.clips ?? []).filter((c) => findGlossaryIds(c.dialogue).length > 0).length,
+    0,
+  );
+
   return (
     <div className="overflow-hidden rounded-lg border border-gray-200 dark:border-gray-800">
+      {leakingClips > 0 && (
+        <p role="status" className="bg-amber-50 px-3 py-1.5 text-xs text-amber-700 dark:bg-amber-950/30 dark:text-amber-400">
+          {t("story_adaptation_glossary_id_count").replace("{count}", String(leakingClips))}
+        </p>
+      )}
       {/* Column header */}
       <div className="flex bg-gray-100 text-sm font-medium text-gray-700 dark:bg-gray-900/60 dark:text-gray-300">
         <div className="w-16 shrink-0 border-r border-gray-200 px-2 py-2 text-center dark:border-gray-800">
@@ -240,7 +255,17 @@ export function ScriptTable({
                     <ReadingText text={clip.action} />
                   </div>
                   <div className="flex-1 whitespace-pre-wrap break-words px-3 py-2.5">
-                    {clip.dialogue?.trim() || (
+                    {clip.dialogue?.trim() ? (
+                      splitGlossaryIds(clip.dialogue).map((part, i) =>
+                        part.isId ? (
+                          <mark key={i} className="rounded bg-amber-200 px-0.5 font-mono text-amber-900 dark:bg-amber-500/30 dark:text-amber-200">
+                            {part.text}
+                          </mark>
+                        ) : (
+                          <span key={i}>{part.text}</span>
+                        ),
+                      )
+                    ) : (
                       <span className="text-gray-400 dark:text-gray-600">
                         {t("story_adaptation_empty")}
                       </span>

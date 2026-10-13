@@ -8,6 +8,7 @@ import { useTranslateOnSave } from "../../hooks/useTranslateOnSave";
 import TranslationBadge from "../../shared/TranslationBadge";
 import PromptReadingBadge from "../../shared/PromptReadingBadge";
 import type { PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
+import { GlossaryIdWarning } from "../../shared/GlossaryIdWarning";
 
 export default function EditablePromptCell({
   value,
@@ -23,6 +24,7 @@ export default function EditablePromptCell({
   showOriginals,
   disabled = false,
   disabledHint,
+  warnGlossaryIds = false,
 }: {
   value: string;
   originalValue: string | null;
@@ -50,6 +52,8 @@ export default function EditablePromptCell({
   /** Locks editing (no pencil, no reset); `disabledHint` shows as a tooltip. */
   disabled?: boolean;
   disabledHint?: string;
+  /** Warn about glossary IDs left in the text, live on the draft while editing (#939). */
+  warnGlossaryIds?: boolean;
 }) {
   const { t } = useLanguage();
   const { save: translateOnSave, isTranslating } = useTranslateOnSave();
@@ -171,6 +175,7 @@ export default function EditablePromptCell({
             </button>
           )}
         </div>
+        {warnGlossaryIds && <GlossaryIdWarning text={editValue} className="!mt-0" />}
         {disabled && disabledHint && <p className="text-xs text-amber-500">{disabledHint}</p>}
       </div>
     );
@@ -181,6 +186,7 @@ export default function EditablePromptCell({
       <div className="whitespace-pre-wrap pr-6">
         {display.text || <span className="text-gray-400 italic">{t("storyboard_edit_empty")}</span>}
       </div>
+      {warnGlossaryIds && <GlossaryIdWarning text={value} />}
       {sourceKo && (
         <div className="mt-1">
           <TranslationBadge sourceKo={sourceKo} onKeepKorean={handleKeepKorean} />
