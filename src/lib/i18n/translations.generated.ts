@@ -2482,7 +2482,7 @@ export const TRANSLATIONS = {
   sbv_bgm: { ko: "배경음악", en: "Music" },
   sbv_length: { ko: "길이", en: "Length" },
   sbv_image_main: { ko: "이미지 프롬프트", en: "Image prompt" },
-  sbv_image_end: { ko: "끝 이미지 프롬프트", en: "End image prompt" },
+  sbv_image_no_variants: { ko: "이 컷에는 변형 프롬프트(A–D)가 없어 이미지 생성 단계에서 프레임이 만들어지지 않습니다. 참고용으로 기본 이미지 프롬프트를 표시합니다.", en: "This cut has no variant prompts (A–D), so Image Generation creates no frames for it. The base image prompt is shown for reference." },
   sbv_var_a: { ko: "장치", en: "Device" },
   sbv_var_b: { ko: "동작", en: "Action" },
   sbv_var_c: { ko: "표정", en: "Expression" },

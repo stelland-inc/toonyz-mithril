@@ -21,6 +21,16 @@ export function imagePromptVariant(field: string): ImagePromptVariant | null {
   return m ? (m[1] as ImagePromptVariant) : null;
 }
 
+/** Whether any of imagePromptA–D has text, i.e. Image Gen will create at least one frame for the clip. */
+export function hasImageVariants(clip: {
+  imagePromptA?: string | null;
+  imagePromptB?: string | null;
+  imagePromptC?: string | null;
+  imagePromptD?: string | null;
+}): boolean {
+  return [clip.imagePromptA, clip.imagePromptB, clip.imagePromptC, clip.imagePromptD].some((p) => !!p?.trim());
+}
+
 export function frameHasImage(frame: SyncableFrame): boolean {
   return !!(frame.imageRef || frame.editedImageRef || frame.inpaintImageRef);
 }

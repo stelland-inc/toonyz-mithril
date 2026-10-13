@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { enqueueAfterSave, findFrameForPrompt, frameHasImage, imagePromptVariant } from '../frameSync';
+import { enqueueAfterSave, findFrameForPrompt, frameHasImage, hasImageVariants, imagePromptVariant } from '../frameSync';
 
 const f = (over: Record<string, unknown>) => ({ id: 'x', sceneIndex: 0, clipIndex: 0, partIndex: 0, frameLabel: '1A', ...over });
 
@@ -69,6 +69,16 @@ describe('enqueueAfterSave', () => {
     queue = enqueueAfterSave(queue, Promise.resolve(true), async () => { order.push('after'); });
     await expect(queue).resolves.toBeUndefined();
     expect(order).toEqual(['after']);
+  });
+});
+
+describe('hasImageVariants', () => {
+  it('is true when any of A–D has text', () => {
+    expect(hasImageVariants({ imagePromptC: 'a cut' })).toBe(true);
+  });
+  it('is false when A–D are missing, empty or whitespace', () => {
+    expect(hasImageVariants({})).toBe(false);
+    expect(hasImageVariants({ imagePromptA: '', imagePromptB: '  ', imagePromptC: null })).toBe(false);
   });
 });
 

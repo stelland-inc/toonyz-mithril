@@ -16,7 +16,7 @@ import { TRANSLATE_KIND_BY_FIELD, READ_TRANSLATE_KIND_BY_FIELD } from "../Storyb
 import { shortDisplayName, formatDialogue, humanizeIdTokens } from "../shared/displayName";
 import { buildSoraVideoPrompt } from "../utils/clipPromptPatch";
 import { editLockKey } from "./utils/storyboardEditLock";
-import { enqueueAfterSave, findFrameForPrompt, imagePromptVariant } from "./utils/frameSync";
+import { enqueueAfterSave, findFrameForPrompt, hasImageVariants, imagePromptVariant } from "./utils/frameSync";
 
 /**
  * Read-only viewer for a part's storyboard — the production design built from the script:
@@ -135,8 +135,15 @@ export function ClipBody({ tab, clip, lang, tr, edit }: { tab: TabId; clip: Clip
   if (tab === "image") {
     return (
       <div className="space-y-3">
-        <Field label={tr("sbv_image_main")} value={clip.imagePrompt} />
-        <Field label={tr("sbv_image_end")} value={clip.imagePromptEnd} />
+        {/* Image Gen builds frames from A–D only, so the main and end prompts are hidden: shown
+            read-only they look like a lever that does nothing. Exception: a cut with no A–D
+            (failed two-stage derive, pre-A–D storyboard) shows its main prompt so the gap is visible. */}
+        {!hasImageVariants(clip) && (clip.imagePrompt ?? "").trim() && (
+          <div className="space-y-1">
+            <Field label={tr("sbv_image_main")} value={clip.imagePrompt} />
+            <p className="text-[11px] text-amber-400">{tr("sbv_image_no_variants")}</p>
+          </div>
+        )}
         {field(`A · ${tr("sbv_var_a")}`, "imagePromptA", clip.imagePromptA)}
         {field(`B · ${tr("sbv_var_b")}`, "imagePromptB", clip.imagePromptB)}
         {field(`C · ${tr("sbv_var_c")}`, "imagePromptC", clip.imagePromptC)}
