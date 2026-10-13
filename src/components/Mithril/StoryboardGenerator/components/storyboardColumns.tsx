@@ -45,7 +45,7 @@ interface BuildColumnsCtx {
 // Fields whose manual edits get translated Korean->English on save (#803).
 // Everything else (story, dialogue*, sfx*, bgm*, backgroundId*, attention*)
 // is out of scope — those never reach an image/video provider directly.
-const TRANSLATE_KIND_BY_FIELD: Partial<Record<EditableClipField, "image" | "video">> = {
+export const TRANSLATE_KIND_BY_FIELD: Partial<Record<EditableClipField, "image" | "video">> = {
   imagePromptA: "image",
   imagePromptB: "image",
   imagePromptC: "image",
@@ -64,7 +64,7 @@ const TRANSLATE_KIND_BY_FIELD: Partial<Record<EditableClipField, "image" | "vide
 // backgroundPrompt and attention*, which #803's write-side never touches).
 // Explicitly excluded: story, dialogue*, narration*, sfx*, bgm*,
 // backgroundId*, trailerScript*, clipNumber, length, accumulatedTime.
-const READ_TRANSLATE_KIND_BY_FIELD: Partial<Record<EditableClipField, "image" | "video">> = {
+export const READ_TRANSLATE_KIND_BY_FIELD: Partial<Record<EditableClipField, "image" | "video">> = {
   imagePromptA: "image",
   imagePromptB: "image",
   imagePromptC: "image",

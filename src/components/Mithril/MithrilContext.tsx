@@ -334,6 +334,8 @@ interface MithrilContextProps {
 
   // Storyboard Generator (Stage 5)
   storyboardGenerator: StoryboardGeneratorState;
+  /** A direction analysis job is in flight; it overwrites clip video prompts. */
+  isDirectionAnalysisRunning: boolean;
   setStoryboardGenerator: Dispatch<SetStateAction<StoryboardGeneratorState>>;
   startStoryboardGeneration: (params: GenerateStoryboardParams, partIndex?: number) => Promise<void>;
   splitStartEndFrames: () => Promise<void>;
@@ -1078,7 +1080,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   });
 
   // Direction analysis job subscription — reloads clip data when the chained job completes
-  useDirectionAnalysisSubscription(currentProjectId, loadFromFirestore);
+  const isDirectionAnalysisRunning = useDirectionAnalysisSubscription(currentProjectId, loadFromFirestore);
 
   // Story Splitter methods
   const startStorySplit = useCallback(async (text: string, guidelines: string, numParts: number, options?: StorySplitOptions) => {
@@ -2814,6 +2816,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         cancelStoryboardGeneration,
         updateClipPrompt,
         updateClipPromptSourceKo,
+        isDirectionAnalysisRunning,
         updatePartClipPrompt,
         updatePartClipPromptSourceKo,
         updateClipImageRef,

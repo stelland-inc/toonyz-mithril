@@ -1,15 +1,21 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ImageOff, Loader2, MapPin, User } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { useToast } from "@/hooks/use-toast";
+import { useMithril, type EditableClipField } from "../MithrilContext";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/shadcnUI/Dialog";
 import { loadStoryboardPart } from "../services/firestore/storyboard";
 import { getImageGenFrames } from "../services/firestore";
 import type { AdaptedScene, ClipDocument, SceneDocument } from "../services/firestore/types";
-import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
+import { usePromptReadingTranslation, type PromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { ReadingContext, ReadingText } from "./components/ReadingText";
+import EditablePromptCell from "../StoryboardGenerator/components/EditablePromptCell";
+import { TRANSLATE_KIND_BY_FIELD, READ_TRANSLATE_KIND_BY_FIELD } from "../StoryboardGenerator/components/storyboardColumns";
 import { shortDisplayName, formatDialogue, humanizeIdTokens } from "../shared/displayName";
+import { buildSoraVideoPrompt } from "../utils/clipPromptPatch";
+import { editLockKey } from "./utils/storyboardEditLock";
 
 /**
  * Read-only viewer for a part's storyboard — the production design built from the script:
@@ -69,7 +75,43 @@ export function Field({ label, value }: { label: string; value?: string | null }
   );
 }
 
-export function ClipBody({ tab, clip, lang, tr }: { tab: TabId; clip: ClipDocument; lang: "ko" | "en"; tr: (key: string) => string }) {
+/** Per-clip edit hooks handed to `ClipBody`; absent = read-only. */
+export interface ClipEdit {
+  projectId: string | null;
+  reading: PromptReadingTranslation;
+  /** Why `field` can't be edited right now, or null when it can. */
+  lockReason: (field: EditableClipField) => string | null;
+  onSave: (field: EditableClipField, value: string) => void;
+  onSaveSourceKo: (field: EditableClipField, value: string | null) => void;
+}
+
+export function ClipBody({ tab, clip, lang, tr, edit }: { tab: TabId; clip: ClipDocument; lang: "ko" | "en"; tr: (key: string) => string; edit?: ClipEdit }) {
+  // Editable fields render even when empty (Field hides empties) so they can be filled in.
+  const field = (label: string, name: EditableClipField, value?: string | null) => {
+    if (!edit) return <Field label={label} value={value} />;
+    const locked = edit.lockReason(name);
+    return (
+      <div>
+        <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500">{label}</p>
+        <div className="text-sm leading-relaxed text-gray-100">
+          <EditablePromptCell
+            value={value ?? ""}
+            originalValue={null}
+            onSave={(next) => edit.onSave(name, next)}
+            translateKind={TRANSLATE_KIND_BY_FIELD[name]}
+            projectId={edit.projectId ?? undefined}
+            sourceKo={clip.promptSourceKo?.[name] ?? null}
+            onSaveSourceKo={(next) => edit.onSaveSourceKo(name, next)}
+            readTranslateKind={READ_TRANSLATE_KIND_BY_FIELD[name]}
+            readTranslation={edit.reading}
+            disabled={!!locked}
+            disabledHint={locked ?? undefined}
+          />
+        </div>
+      </div>
+    );
+  };
+
   if (tab === "story") {
     const dialogue = lang === "en" ? clip.dialogueEn || clip.dialogue : clip.dialogue || clip.dialogueEn;
     const narration = lang === "en" ? clip.narrationEn || clip.narration : clip.narration || clip.narrationEn;
@@ -91,30 +133,30 @@ export function ClipBody({ tab, clip, lang, tr }: { tab: TabId; clip: ClipDocume
       <div className="space-y-3">
         <Field label={tr("sbv_image_main")} value={clip.imagePrompt} />
         <Field label={tr("sbv_image_end")} value={clip.imagePromptEnd} />
-        <Field label={`A · ${tr("sbv_var_a")}`} value={clip.imagePromptA} />
-        <Field label={`B · ${tr("sbv_var_b")}`} value={clip.imagePromptB} />
-        <Field label={`C · ${tr("sbv_var_c")}`} value={clip.imagePromptC} />
-        <Field label={`D · ${tr("sbv_var_d")}`} value={clip.imagePromptD} />
+        {field(`A · ${tr("sbv_var_a")}`, "imagePromptA", clip.imagePromptA)}
+        {field(`B · ${tr("sbv_var_b")}`, "imagePromptB", clip.imagePromptB)}
+        {field(`C · ${tr("sbv_var_c")}`, "imagePromptC", clip.imagePromptC)}
+        {field(`D · ${tr("sbv_var_d")}`, "imagePromptD", clip.imagePromptD)}
       </div>
     );
   }
   if (tab === "video") {
     return (
       <div className="space-y-3">
-        <Field label={tr("sbv_video_main")} value={clip.videoPrompt} />
-        <Field label="Sora" value={clip.soraVideoPrompt} />
-        <Field label="Veo" value={clip.veoVideoPrompt} />
-        <Field label={`A · ${tr("sbv_var_a")}`} value={clip.videoPromptA} />
-        <Field label={`B · ${tr("sbv_var_b")}`} value={clip.videoPromptB} />
-        <Field label={`C · ${tr("sbv_var_c")}`} value={clip.videoPromptC} />
-        <Field label={`D · ${tr("sbv_var_d")}`} value={clip.videoPromptD} />
+        {field(tr("sbv_video_main"), "videoPrompt", clip.videoPrompt)}
+        {field("Sora", "soraVideoPrompt", clip.soraVideoPrompt)}
+        {field("Veo", "veoVideoPrompt", clip.veoVideoPrompt)}
+        {field(`A · ${tr("sbv_var_a")}`, "videoPromptA", clip.videoPromptA)}
+        {field(`B · ${tr("sbv_var_b")}`, "videoPromptB", clip.videoPromptB)}
+        {field(`C · ${tr("sbv_var_c")}`, "videoPromptC", clip.videoPromptC)}
+        {field(`D · ${tr("sbv_var_d")}`, "videoPromptD", clip.videoPromptD)}
       </div>
     );
   }
   return (
     <div className="space-y-3">
-      <Field label={tr("sbv_bg_id")} value={clip.backgroundId} />
-      <Field label={tr("sbv_bg_prompt")} value={clip.backgroundPrompt} />
+      {field(tr("sbv_bg_id"), "backgroundId", clip.backgroundId)}
+      {field(tr("sbv_bg_prompt"), "backgroundPrompt", clip.backgroundPrompt)}
       <Field label={tr("sbv_characters")} value={clip.characterInfo} />
     </div>
   );
@@ -128,6 +170,10 @@ interface ViewerProps {
   className?: string;
   /** The script (story adaptation). When given, each card shows the script line it was built from. */
   adaptedScenes?: AdaptedScene[];
+  /** Prompts become editable (expert Storyboard tab). Default read-only. */
+  editable?: boolean;
+  /** Reload when this changes from outside (DA complete, storyboard regenerate). Our own saves don't. */
+  refreshKey?: unknown;
 }
 
 /** Generated frame image per `${sceneIndex}_${clipIndex}` (edited image wins), for the thumbnails. */
@@ -150,7 +196,9 @@ function ClipCard({
   scriptLine,
   lang,
   tr,
+  edit,
 }: {
+  edit?: ClipEdit;
   clip: ClipDocument;
   number: number;
   imageUrl?: string;
@@ -253,7 +301,7 @@ function ClipCard({
                 </button>
               ))}
             </div>
-            <ClipBody tab={tab} clip={clip} lang={lang} tr={tr} />
+            <ClipBody tab={tab} clip={clip} lang={lang} tr={tr} edit={edit} />
           </div>
         )}
       </div>
@@ -261,7 +309,7 @@ function ClipCard({
   );
 }
 
-export function StoryboardViewer({ projectId, partIndex, active = true, className = "", adaptedScenes }: ViewerProps) {
+export function StoryboardViewer({ projectId, partIndex, active = true, className = "", adaptedScenes, editable = false, refreshKey }: ViewerProps) {
   const { t, language } = useLanguage();
   const tr = (key: string) => (t as unknown as (k: string) => string)(key);
   const lang = language === "ko" ? "ko" : "en";
@@ -271,6 +319,26 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
   const [scenes, setScenes] = useState<SceneDocument[]>([]);
   const [clips, setClips] = useState<ClipDocument[][]>([]);
   const [images, setImages] = useState<Map<string, string>>(new Map());
+  const { toast } = useToast();
+  const { storyboardGenerator, isDirectionAnalysisRunning, updatePartClipPrompt, updatePartClipPromptSourceKo } = useMithril();
+  const savingRef = useRef(0);
+  const [reloadToken, setReloadToken] = useState(0);
+  const refreshForRef = useRef<string | null>(null);
+
+  // Turn outside `refreshKey` changes (DA complete, storyboard regenerate) into a reload.
+  // Our own save changes the context array too; that must not refetch and flash the list.
+  // Kept out of the load effect so a skipped refresh never cancels a load in flight.
+  useEffect(() => {
+    const loadKey = `${projectId}:${partIndex}`;
+    if (refreshForRef.current !== loadKey) {
+      // First run, or project/part switch: the load effect already reloads for that.
+      refreshForRef.current = loadKey;
+      return;
+    }
+    if (savingRef.current > 0) return;
+    setReloadToken((n) => n + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey]);
 
   useEffect(() => {
     if (!active || !projectId) return;
@@ -287,7 +355,7 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
       .catch(() => { if (!cancelled) setFailed(true); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [active, projectId, partIndex]);
+  }, [active, projectId, partIndex, reloadToken]);
 
   // clipUid -> script action, so a card can show the script line it was built from.
   const scriptLineByClipUid = useMemo(() => {
@@ -299,6 +367,57 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
     }
     return map;
   }, [adaptedScenes]);
+
+  const patchClip = (sceneIdx: number, clipIdx: number, patch: (clip: ClipDocument) => ClipDocument) =>
+    setClips((prev) => prev.map((row, i) => (i === sceneIdx ? row.map((c, j) => (j === clipIdx ? patch(c) : c)) : row)));
+
+  const buildEdit = (sceneIdx: number, clipIdx: number): ClipEdit | undefined => {
+    if (!editable) return undefined;
+    const scene = scenes[sceneIdx];
+    const clip = clips[sceneIdx]?.[clipIdx];
+    if (!scene || !clip) return undefined;
+    const pos = { scene: sceneIdx, clip: clipIdx };
+    const doc = { sceneIndex: scene.sceneIndex, clipIndex: clip.clipIndex };
+    const run = (revert: (c: ClipDocument) => ClipDocument, write: () => Promise<void>) => {
+      savingRef.current += 1;
+      write()
+        .catch(() => {
+          patchClip(sceneIdx, clipIdx, revert);
+          toast({ title: tr("sbv_edit_save_failed"), variant: "destructive" });
+        })
+        .finally(() => { savingRef.current -= 1; });
+    };
+    return {
+      projectId,
+      reading,
+      lockReason: (field) => {
+        const key = editLockKey(field, storyboardGenerator.isGenerating, isDirectionAnalysisRunning);
+        return key ? tr(key) : null;
+      },
+      onSave: (field, value) => {
+        const before = { value: clip[field as keyof ClipDocument], sora: clip.soraVideoPrompt };
+        // Mirror the context's soraVideoPrompt recompute, or the Sora field shows stale text.
+        patchClip(sceneIdx, clipIdx, (c) => {
+          const next = { ...c, [field]: value };
+          if (field !== "soraVideoPrompt") next.soraVideoPrompt = buildSoraVideoPrompt(next);
+          return next;
+        });
+        run(
+          (c) => ({ ...c, [field]: before.value, soraVideoPrompt: before.sora }),
+          () => updatePartClipPrompt(partIndex, pos, doc, field, value)
+        );
+      },
+      onSaveSourceKo: (field, value) => {
+        const before = clip.promptSourceKo;
+        patchClip(sceneIdx, clipIdx, (c) => {
+          const next = { ...(c.promptSourceKo ?? {}) } as Record<string, string>;
+          if (value === null) delete next[field]; else next[field] = value;
+          return { ...c, promptSourceKo: next };
+        });
+        run((c) => ({ ...c, promptSourceKo: before }), () => updatePartClipPromptSourceKo(partIndex, pos, doc, field, value));
+      },
+    };
+  };
 
   const totalClips = clips.reduce((n, c) => n + c.length, 0);
 
@@ -338,6 +457,7 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
                       scriptLine={clip.clipUid ? scriptLineByClipUid.get(clip.clipUid) : undefined}
                       lang={lang}
                       tr={tr}
+                      edit={buildEdit(sceneIdx, clipIdx)}
                     />
                   ))}
                 </div>

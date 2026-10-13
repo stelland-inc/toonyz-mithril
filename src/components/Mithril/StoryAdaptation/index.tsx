@@ -1615,6 +1615,8 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
               projectId={currentProjectId}
               partIndex={selectedPartIndex}
               adaptedScenes={resultForPart.adaptedScenes}
+              editable
+              refreshKey={storyboardScenesForPart}
               className="h-[70vh]"
             />
           ) : (
