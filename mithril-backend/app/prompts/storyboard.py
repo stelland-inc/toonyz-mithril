@@ -704,7 +704,7 @@ def _render_slot(
 
 ACTIVE_STORYBOARD_FREE_FORM_PROMPT = PromptTemplate(
     id="storyboard_free_form",
-    version="v4",
+    version="v5",
     model=MODEL_NAME,
     # Clip-level (V2) mode splices these handler-built blocks into the prompt as finished
     # strings, so the render source alone never reflected their text (#938).
@@ -720,13 +720,16 @@ ACTIVE_STORYBOARD_FREE_FORM_PROMPT = PromptTemplate(
         _DIALOGUE_ID_RULES,
         _SPEAKER_RULE,
         _ORIGINAL_DIALOGUE_RULE,
+        # Rendered from data at call time, so the render source never carried its text (#919).
+        EXPRESSION_ENFORCEMENT_RULE,
+        format_expression_dictionary_block(),
     ),
     _render=_render_free_form,
 )
 
 ACTIVE_STORYBOARD_TRAILER_PROMPT = PromptTemplate(
     id="storyboard_trailer",
-    version="v3",
+    version="v4",
     model=MODEL_NAME,
     _hash_extra=(
         inspect.getsource(_build_original_dialogue_section),
@@ -736,13 +739,16 @@ ACTIVE_STORYBOARD_TRAILER_PROMPT = PromptTemplate(
         _DIALOGUE_ID_RULES,
         _SPEAKER_RULE,
         _ORIGINAL_DIALOGUE_RULE,
+        # Rendered from data at call time, so the render source never carried its text (#919).
+        EXPRESSION_ENFORCEMENT_RULE,
+        format_expression_dictionary_block(),
     ),
     _render=_render_trailer,
 )
 
 ACTIVE_STORYBOARD_SLOT_PROMPT = PromptTemplate(
     id="storyboard_slot",
-    version="v3",
+    version="v4",
     model=MODEL_NAME,
     _hash_extra=(
         inspect.getsource(_build_original_dialogue_section),
@@ -752,6 +758,9 @@ ACTIVE_STORYBOARD_SLOT_PROMPT = PromptTemplate(
         _DIALOGUE_ID_RULES,
         _SPEAKER_RULE,
         _ORIGINAL_DIALOGUE_RULE,
+        # Rendered from data at call time, so the render source never carried its text (#919).
+        EXPRESSION_ENFORCEMENT_RULE,
+        format_expression_dictionary_block(),
     ),
     _render=_render_slot,
 )
@@ -759,4 +768,4 @@ ACTIVE_STORYBOARD_SLOT_PROMPT = PromptTemplate(
 # Overall storyboard prompt-engine identifier, stamped onto every storyboard job at
 # creation time (#281). Bump this whenever the prompt set changes meaningfully, so the
 # QA harness (#280) can group/compare metrics across engine versions (e.g. Set A vs Set B).
-STORYBOARD_PROMPT_ENGINE_VERSION = "v7"
+STORYBOARD_PROMPT_ENGINE_VERSION = "v8"
