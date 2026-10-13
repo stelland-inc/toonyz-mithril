@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findFrameForPrompt, frameHasImage, imagePromptVariant } from '../frameSync';
+import { enqueueAfterSave, findFrameForPrompt, frameHasImage, imagePromptVariant } from '../frameSync';
 
 const f = (over: Record<string, unknown>) => ({ id: 'x', sceneIndex: 0, clipIndex: 0, partIndex: 0, frameLabel: '1A', ...over });
 
@@ -30,6 +30,45 @@ describe('findFrameForPrompt', () => {
     }
     expect(frameHasImage(f({ imageRef: '', editedImageRef: null }))).toBe(false);
     expect(findFrameForPrompt([f({ imageRef: 'u' })], 0, { scene: 0, clip: 0 }, 'A')?.hasImage).toBe(true);
+  });
+});
+
+describe('enqueueAfterSave', () => {
+  const deferred = () => {
+    let resolve!: (v: boolean) => void;
+    const promise = new Promise<boolean>((r) => { resolve = r; });
+    return { promise, resolve };
+  };
+
+  it('runs tasks in call order even when a later save settles first', async () => {
+    const order: string[] = [];
+    const first = deferred();
+    const second = deferred();
+    let queue: Promise<void> = Promise.resolve();
+    queue = enqueueAfterSave(queue, first.promise, async () => { order.push('clear'); });
+    queue = enqueueAfterSave(queue, second.promise, async () => { order.push('set-ko'); });
+    second.resolve(true);
+    first.resolve(true);
+    await queue;
+    expect(order).toEqual(['clear', 'set-ko']);
+  });
+
+  it('skips the task when the save failed, and keeps going', async () => {
+    const order: string[] = [];
+    let queue: Promise<void> = Promise.resolve();
+    queue = enqueueAfterSave(queue, Promise.resolve(false), async () => { order.push('skipped'); });
+    queue = enqueueAfterSave(queue, Promise.resolve(true), async () => { order.push('ran'); });
+    await queue;
+    expect(order).toEqual(['ran']);
+  });
+
+  it('does not stall after a task throws', async () => {
+    const order: string[] = [];
+    let queue: Promise<void> = Promise.resolve();
+    queue = enqueueAfterSave(queue, Promise.resolve(true), async () => { throw new Error('boom'); });
+    queue = enqueueAfterSave(queue, Promise.resolve(true), async () => { order.push('after'); });
+    await expect(queue).resolves.toBeUndefined();
+    expect(order).toEqual(['after']);
   });
 });
 

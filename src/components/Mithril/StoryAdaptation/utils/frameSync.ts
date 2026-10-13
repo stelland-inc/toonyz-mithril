@@ -25,6 +25,22 @@ export function frameHasImage(frame: SyncableFrame): boolean {
   return !!(frame.imageRef || frame.editedImageRef || frame.inpaintImageRef);
 }
 
+/**
+ * Append `task` to `queue`: it runs after every earlier task, and only if `saved`
+ * resolves true. Order follows call order even when later `saved` promises settle
+ * first. Never rejects, so one failed task cannot stall the queue.
+ */
+export function enqueueAfterSave(
+  queue: Promise<void>,
+  saved: Promise<boolean>,
+  task: () => Promise<void>
+): Promise<void> {
+  return queue.then(async () => {
+    if (!(await saved)) return;
+    await task().catch(() => {});
+  });
+}
+
 export function findFrameForPrompt<F extends SyncableFrame>(
   frames: readonly F[],
   partIndex: number,

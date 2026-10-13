@@ -16,7 +16,7 @@ import { TRANSLATE_KIND_BY_FIELD, READ_TRANSLATE_KIND_BY_FIELD } from "../Storyb
 import { shortDisplayName, formatDialogue, humanizeIdTokens } from "../shared/displayName";
 import { buildSoraVideoPrompt } from "../utils/clipPromptPatch";
 import { editLockKey } from "./utils/storyboardEditLock";
-import { findFrameForPrompt, imagePromptVariant } from "./utils/frameSync";
+import { enqueueAfterSave, findFrameForPrompt, imagePromptVariant } from "./utils/frameSync";
 
 /**
  * Read-only viewer for a part's storyboard — the production design built from the script:
@@ -329,6 +329,7 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
   const { toast } = useToast();
   const { storyboardGenerator, isDirectionAnalysisRunning, updatePartClipPrompt, updatePartClipPromptSourceKo } = useMithril();
   const savingRef = useRef(0);
+  const frameSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [reloadToken, setReloadToken] = useState(0);
   const refreshForRef = useRef<string | null>(null);
 
@@ -387,37 +388,50 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
     if (!scene || !clip) return undefined;
     const pos = { scene: sceneIdx, clip: clipIdx };
     const doc = { sceneIndex: scene.sceneIndex, clipIndex: clip.clipIndex };
-    const run = (revert: (c: ClipDocument) => ClipDocument, write: () => Promise<void>) => {
+    /** Writes the storyboard edit; resolves true once it is saved, false after reverting a failure. */
+    const run = (revert: (c: ClipDocument) => ClipDocument, write: () => Promise<void>): Promise<boolean> => {
       savingRef.current += 1;
-      write()
+      return write()
+        .then(() => true)
         .catch(() => {
           patchClip(sceneIdx, clipIdx, revert);
           toast({ title: tr("sbv_edit_save_failed"), variant: "destructive" });
+          return false;
         })
         .finally(() => { savingRef.current -= 1; });
     };
-    // #934: push an imagePromptX edit to its Image Gen frame, only while that frame has no image.
-    const syncFrame = (field: EditableClipField, update: { prompt?: string; promptSourceKo?: string | null }) => {
+    // #934: push an imagePromptX edit to its Image Gen frame, only while that frame has no image,
+    // and only once the storyboard write succeeded, so a failed save never leaves the frame ahead
+    // of the storyboard. Syncs are queued in call order: a Korean save sends
+    // {prompt, promptSourceKo: null} then {promptSourceKo: ko}, and the clear must not land last.
+    const syncFrame = (
+      field: EditableClipField,
+      update: { prompt?: string; promptSourceKo?: string | null },
+      saved: Promise<boolean>
+    ) => {
       const variant = imagePromptVariant(field);
       if (!variant || !projectId) return;
       const match = findFrameForPrompt(frames, partIndex, pos, variant);
       if (!match) return;
       const noteKey = `${sceneIdx}_${clipIdx}_${variant}`;
-      if (match.hasImage) {
-        setImageFrameNotes((prev) => new Set(prev).add(noteKey));
-        return;
-      }
-      setImageFrameNotes((prev) => {
-        if (!prev.has(noteKey)) return prev;
-        const next = new Set(prev);
-        next.delete(noteKey);
-        return next;
+      frameSyncQueueRef.current = enqueueAfterSave(frameSyncQueueRef.current, saved, async () => {
+        if (match.hasImage) {
+          setImageFrameNotes((prev) => new Set(prev).add(noteKey));
+          return;
+        }
+        setImageFrameNotes((prev) => {
+          if (!prev.has(noteKey)) return prev;
+          const next = new Set(prev);
+          next.delete(noteKey);
+          return next;
+        });
+        try {
+          await updateImageGenFrame(projectId, match.frame.id, update);
+          setFrames((prev) => prev.map((f) => (f.id === match.frame.id ? { ...f, ...update } : f)));
+        } catch {
+          toast({ title: tr("sbv_edit_frame_sync_failed"), variant: "destructive" });
+        }
       });
-      setFrames((prev) => prev.map((f) => (f.id === match.frame.id ? { ...f, ...update } : f)));
-      savingRef.current += 1;
-      updateImageGenFrame(projectId, match.frame.id, update)
-        .catch(() => toast({ title: tr("sbv_edit_frame_sync_failed"), variant: "destructive" }))
-        .finally(() => { savingRef.current -= 1; });
     };
     return {
       projectId,
@@ -438,12 +452,12 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
           if (field !== "soraVideoPrompt") next.soraVideoPrompt = buildSoraVideoPrompt(next);
           return next;
         });
-        run(
+        const saved = run(
           (c) => ({ ...c, [field]: before.value, soraVideoPrompt: before.sora }),
           () => updatePartClipPrompt(partIndex, pos, doc, field, value)
         );
         // A plain edit drops any Korean source; a Korean edit re-sets it via onSaveSourceKo right after.
-        syncFrame(field, { prompt: value, promptSourceKo: null });
+        syncFrame(field, { prompt: value, promptSourceKo: null }, saved);
       },
       onSaveSourceKo: (field, value) => {
         const before = clip.promptSourceKo;
@@ -452,8 +466,8 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
           if (value === null) delete next[field]; else next[field] = value;
           return { ...c, promptSourceKo: next };
         });
-        run((c) => ({ ...c, promptSourceKo: before }), () => updatePartClipPromptSourceKo(partIndex, pos, doc, field, value));
-        syncFrame(field, { promptSourceKo: value });
+        const saved = run((c) => ({ ...c, promptSourceKo: before }), () => updatePartClipPromptSourceKo(partIndex, pos, doc, field, value));
+        syncFrame(field, { promptSourceKo: value }, saved);
       },
     };
   };
