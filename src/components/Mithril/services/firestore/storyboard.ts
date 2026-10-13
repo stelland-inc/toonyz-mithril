@@ -274,6 +274,19 @@ export async function updateClipField(
 }
 
 /**
+ * Update several string fields on a clip in one write, so they land together or not at all.
+ */
+export async function updateClipFields(
+  projectId: string,
+  sceneIndex: number,
+  clipIndex: number,
+  fields: Record<string, string>
+): Promise<void> {
+  const docRef = getClipRef(projectId, sceneIndex, clipIndex);
+  await updateDoc(docRef, fields as UpdateData<DocumentData>);
+}
+
+/**
  * Set or clear the Korean source text for one prompt field on a clip (#803).
  * `value === null` clears the field via `deleteField()` — writing `undefined`
  * or `""` would not remove the key from the `promptSourceKo` map.
@@ -607,6 +620,21 @@ export async function updatePartClipField(
 ): Promise<void> {
   const ref = getPartClipRef(projectId, partIndex, sceneIndex, clipIndex);
   await updateDoc(ref, { [field]: value } as UpdateData<DocumentData>);
+}
+
+/**
+ * Update several string fields on a clip within a specific part in one write,
+ * so they land together or not at all.
+ */
+export async function updatePartClipFields(
+  projectId: string,
+  partIndex: number,
+  sceneIndex: number,
+  clipIndex: number,
+  fields: Record<string, string>
+): Promise<void> {
+  const ref = getPartClipRef(projectId, partIndex, sceneIndex, clipIndex);
+  await updateDoc(ref, fields as UpdateData<DocumentData>);
 }
 
 /**

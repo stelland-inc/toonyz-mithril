@@ -52,12 +52,14 @@ import {
   saveVoicePrompts,
   updateStoryboardJobId,
   updateClipField as updateClipFieldFirestore,
+  updateClipFields as updateClipFieldsFirestore,
   updateClipPromptSourceKo as updateClipPromptSourceKoFirestore,
   clearStoryboard,
   // Part-namespaced storyboard functions
   getAvailablePartIndices,
   loadStoryboardPart,
   updatePartClipField as updatePartClipFieldFirestore,
+  updatePartClipFields as updatePartClipFieldsFirestore,
   updatePartClipPromptSourceKo as updatePartClipPromptSourceKoFirestore,
   clearStoryboardPart,
   // PropDesigner (Stage 5)
@@ -88,6 +90,7 @@ import type { StoryboardPartData } from "./loaders/types";
 import { normalizeClip } from "./utils/normalizeClip";
 import type { RawClip } from "./utils/normalizeClip";
 import { sortPendingDatasets } from "./utils/sortPendingDatasets";
+import { applyClipFieldEdit, applySourceKoEdit, buildSoraVideoPrompt, patchPartClip, planClipWrites } from "./utils/clipPromptPatch";
 import { useDirectionAnalysisSubscription } from "./hooks/useDirectionAnalysisSubscription";
 import { useStorySplitterSubscription } from "./hooks/useStorySplitterSubscription";
 import { useStoryboardSubscription } from "./hooks/useStoryboardSubscription";
@@ -96,6 +99,11 @@ const TOTAL_STAGES = 8;
 
 // Editable clip field type (shared across components)
 export type EditableClipField = 'imagePrompt' | 'imagePromptEnd' | 'imagePromptA' | 'imagePromptB' | 'imagePromptC' | 'imagePromptD' | 'attentionDevice' | 'attentionAction' | 'attentionExpression' | 'attentionMood' | 'videoPrompt' | 'videoPromptA' | 'videoPromptB' | 'videoPromptC' | 'videoPromptD' | 'dialogue' | 'dialogueEn' | 'sfx' | 'sfxEn' | 'bgm' | 'bgmEn' | 'story' | 'soraVideoPrompt' | 'veoVideoPrompt' | 'pixAiPrompt' | 'narration' | 'narrationEn' | 'trailerScriptKo' | 'trailerScriptEn' | 'backgroundId' | 'backgroundPrompt' | 'backgroundIdA' | 'backgroundIdB' | 'backgroundIdC' | 'backgroundIdD';
+
+/** Array positions inside `parts[partIndex]`. */
+export interface ClipPosition { scene: number; clip: number }
+/** Firestore `scene_{sceneIndex}/clip_{clipIndex}` ids. */
+export interface ClipDocIndex { sceneIndex: number; clipIndex: number }
 
 // Types for Story Splitter
 export interface Cliffhanger {
@@ -335,6 +343,9 @@ interface MithrilContextProps {
   cancelStoryboardGeneration: () => Promise<void>;
   updateClipPrompt: (sceneIndex: number, clipIndex: number, field: EditableClipField, value: string) => void;
   updateClipPromptSourceKo: (sceneIndex: number, clipIndex: number, field: EditableClipField, value: string | null) => void;
+  /** Part-explicit edit (#932): `pos` indexes the context arrays, `doc` the Firestore ids. Rejects on write failure. */
+  updatePartClipPrompt: (partIndex: number, pos: ClipPosition, doc: ClipDocIndex, field: EditableClipField, value: string) => Promise<void>;
+  updatePartClipPromptSourceKo: (partIndex: number, pos: ClipPosition, doc: ClipDocIndex, field: EditableClipField, value: string | null) => Promise<void>;
   updateClipImageRef: (sceneIndex: number, clipIndex: number, imageRef: string) => void;
   getOriginalClipPrompt: (sceneIndex: number, clipIndex: number, field: EditableClipField) => string | null;
   updateSceneStyle: (sceneIndex: number, styleId: string | null) => void;
@@ -597,6 +608,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     activePartIndex: 0,
     parts: {},
   });
+  // Latest state for async updaters that must read a clip before awaiting a write (#932).
+  const storyboardGeneratorRef = useRef(storyboardGenerator);
+  storyboardGeneratorRef.current = storyboardGenerator;
   const [storyboardJobId, setStoryboardJobId] = useState<string | null>(null);
   const [lastStoryboardJobId, setLastStoryboardJobId] = useState<string | null>(null);
   const [pendingDatasets, setPendingDatasets] = useState<PendingDataset[]>([]);
@@ -1875,14 +1889,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       const clip = { ...clips[clipIndex], [field]: value };
 
       // Recalculate soraVideoPrompt (combination of imagePrompt, videoPrompt, dialogueEn, sfxEn, bgmEn)
-      const soraParts = [
-        clip.imagePrompt,
-        clip.videoPrompt,
-        clip.dialogueEn,
-        clip.sfxEn,
-        clip.bgmEn,
-      ].filter((part) => part && part.trim() !== "");
-      clip.soraVideoPrompt = soraParts.join("\n");
+      clip.soraVideoPrompt = buildSoraVideoPrompt(clip);
 
       clips[clipIndex] = clip;
       scene.clips = clips;
@@ -1942,6 +1949,71 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       const nextParts = { ...prev.parts, [activePartIndex]: { ...prevPart, scenes: newScenes } };
       return { ...prev, scenes: newScenes, parts: nextParts };
     });
+  }, [currentProjectId]);
+
+  // Part-explicit clip prompt edit (#932). Unlike `updateClipPrompt` it targets the
+  // given part, not the active one, awaits the write, and rethrows so the caller can revert.
+  const updatePartClipPrompt = useCallback(async (
+    partIndex: number,
+    pos: ClipPosition,
+    doc: ClipDocIndex,
+    field: EditableClipField,
+    value: string
+  ): Promise<void> => {
+    if (!currentProjectId) throw new Error("No project loaded");
+    const before = storyboardGeneratorRef.current.parts[partIndex]?.scenes[pos.scene]?.clips[pos.clip];
+    if (!before) throw new Error(`Storyboard part ${partIndex} clip ${pos.scene}/${pos.clip} is not loaded`);
+    const edited = applyClipFieldEdit(before, field, value);
+
+    const apply = (clip: Scene["clips"][number]) => applyClipFieldEdit(clip, field, value);
+    storyboardGeneratorRef.current = patchPartClip(storyboardGeneratorRef.current, partIndex, pos, apply);
+    setStoryboardGenerator(prev => patchPartClip(prev, partIndex, pos, apply));
+
+    const { fields, writeFlat } = planClipWrites(partIndex, field, edited);
+    try {
+      await updatePartClipFieldsFirestore(currentProjectId, partIndex, doc.sceneIndex, doc.clipIndex, fields);
+    } catch (error) {
+      // Put back only the fields this edit touched, so a concurrent edit to another field survives.
+      const revert = (clip: Scene["clips"][number]) =>
+        ({ ...clip, [field]: before[field], soraVideoPrompt: before.soraVideoPrompt });
+      storyboardGeneratorRef.current = patchPartClip(storyboardGeneratorRef.current, partIndex, pos, revert);
+      setStoryboardGenerator(prev => patchPartClip(prev, partIndex, pos, revert));
+      throw error;
+    }
+    if (writeFlat) {
+      updateClipFieldsFirestore(currentProjectId, doc.sceneIndex, doc.clipIndex, fields)
+        .catch(() => {/* flat path may not exist for newer projects */});
+    }
+  }, [currentProjectId]);
+
+  const updatePartClipPromptSourceKo = useCallback(async (
+    partIndex: number,
+    pos: ClipPosition,
+    doc: ClipDocIndex,
+    field: EditableClipField,
+    value: string | null
+  ): Promise<void> => {
+    if (!currentProjectId) throw new Error("No project loaded");
+    const before = storyboardGeneratorRef.current.parts[partIndex]?.scenes[pos.scene]?.clips[pos.clip];
+    if (!before) throw new Error(`Storyboard part ${partIndex} clip ${pos.scene}/${pos.clip} is not loaded`);
+
+    const apply = (clip: Scene["clips"][number]) => applySourceKoEdit(clip, field, value);
+    storyboardGeneratorRef.current = patchPartClip(storyboardGeneratorRef.current, partIndex, pos, apply);
+    setStoryboardGenerator(prev => patchPartClip(prev, partIndex, pos, apply));
+
+    try {
+      await updatePartClipPromptSourceKoFirestore(currentProjectId, partIndex, doc.sceneIndex, doc.clipIndex, field, value);
+    } catch (error) {
+      const revert = (clip: Scene["clips"][number]) => applySourceKoEdit(clip, field, before.promptSourceKo?.[field] ?? null);
+      storyboardGeneratorRef.current = patchPartClip(storyboardGeneratorRef.current, partIndex, pos, revert);
+      setStoryboardGenerator(prev => patchPartClip(prev, partIndex, pos, revert));
+      throw error;
+    }
+    // Flat legacy path is part 0 only; writing it for later parts clobbers part 0 (#935).
+    if (partIndex === 0) {
+      updateClipPromptSourceKoFirestore(currentProjectId, doc.sceneIndex, doc.clipIndex, field, value)
+        .catch(() => {/* flat path may not exist for newer projects */});
+    }
   }, [currentProjectId]);
 
   // Update a scene's per-scene directing style override
@@ -2742,6 +2814,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         cancelStoryboardGeneration,
         updateClipPrompt,
         updateClipPromptSourceKo,
+        updatePartClipPrompt,
+        updatePartClipPromptSourceKo,
         updateClipImageRef,
         getOriginalClipPrompt,
         updateSceneStyle,
