@@ -14,6 +14,7 @@ import { ReadingContext, ReadingText } from "./components/ReadingText";
 import EditablePromptCell from "../StoryboardGenerator/components/EditablePromptCell";
 import { TRANSLATE_KIND_BY_FIELD, READ_TRANSLATE_KIND_BY_FIELD } from "../StoryboardGenerator/components/storyboardColumns";
 import { shortDisplayName, formatDialogue, humanizeIdTokens } from "../shared/displayName";
+import { GlossaryIdWarning } from "../shared/GlossaryIdWarning";
 import { buildSoraVideoPrompt } from "../utils/clipPromptPatch";
 import { editLockKey } from "./utils/storyboardEditLock";
 import { enqueueAfterSave, findFrameForPrompt, hasImageVariants, imagePromptVariant } from "./utils/frameSync";
@@ -124,8 +125,15 @@ export function ClipBody({ tab, clip, lang, tr, edit }: { tab: TabId; clip: Clip
     return (
       <div className="space-y-3">
         <Field label={tr("sbv_story")} value={clip.story} />
-        <Field label={tr("sbv_dialogue")} value={dialogue ? formatDialogue(dialogue) : dialogue} />
-        <Field label={tr("sbv_narration")} value={narration} />
+        <div className="empty:hidden">
+          <Field label={tr("sbv_dialogue")} value={dialogue ? formatDialogue(dialogue) : dialogue} />
+          {/* #939: the display humanizes IDs, but TTS reads the stored text (either column), so check that. */}
+          <GlossaryIdWarning text={[clip.dialogue, clip.dialogueEn].filter(Boolean).join(" ")} />
+        </div>
+        <div className="empty:hidden">
+          <Field label={tr("sbv_narration")} value={narration} />
+          <GlossaryIdWarning text={[clip.narration, clip.narrationEn].filter(Boolean).join(" ")} />
+        </div>
         <Field label={tr("sbv_sfx")} value={sfx} />
         <Field label={tr("sbv_bgm")} value={bgm} />
         <Field label={tr("sbv_length")} value={clip.length} />
