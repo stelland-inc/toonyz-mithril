@@ -22,6 +22,10 @@ from app.services.datasets.scene_tags import (
 MODEL_NAME = "gemini-2.5-pro"
 REASONING_MODEL_NAME = "gemini-2.5-flash"
 
+# #942: `earlier` = a rewind to a time before the story's present (including the jump back after a
+# moved opening hook); `flashback` = a remembered scene; `future` = a flash-forward.
+TIME_FRAME_VALUES = ["present", "earlier", "flashback", "dream", "future", "imagined"]
+
 STORY_ADAPTATION_SCHEMA = {
     "type": "OBJECT",
     "properties": {
@@ -41,6 +45,13 @@ STORY_ADAPTATION_SCHEMA = {
                         "enum": ["keep", "reorder", "visualize", "compress", "omit", "merge"],
                     },
                     "conversion_reason": {"type": "STRING"},
+                    # #942: when the scene happens relative to the story's present, and the
+                    # viewer-facing wording for it. Both optional; absent means present/unmarked.
+                    "time_frame": {
+                        "type": "STRING",
+                        "enum": TIME_FRAME_VALUES,
+                    },
+                    "time_label": {"type": "STRING"},
                     # Source-provenance fields (#759, A4 sheet). Optional — the model reports
                     # what it consumed/dropped from source_text, not new adaptation work.
                     "source_excerpt": {"type": "STRING"},
@@ -516,6 +527,14 @@ _OPEN_QUESTION_INSTRUCTION = """- openQuestionCount: 이 씬을 본 직후 시�
 - 위 두 값은 각색 품질을 측정하기 위한 관찰용 지표입니다. 이 숫자를 좋게 만들려고 각색 방식(씬 순서, adaptationAction, 클립 구성)을 바꾸지 마세요 — 각색은 위 원칙 그대로 수행하고, 그 결과를 있는 그대로 측정해 기입하세요."""
 
 
+# #942: scene time markers. The instruction goes in both modes; the rewind rule only in
+# animation, since a trailer orders scenes by impact rather than time.
+_TIME_FRAME_INSTRUCTION = """- timeFrame (선택): 이 씬이 이야기의 현재 시점에서 일어나는 일이면 present(또는 생략), 아니면 다음 중 하나를 기입하세요: earlier(현재보다 앞선 시점으로 되돌아간 씬), flashback(인물의 회상 씬), dream(꿈 씬), future(미래를 앞서 보여주는 씬), imagined(인물의 상상·망상 씬). 현재가 아닌 씬(과거·꿈·미래·상상)에는 반드시 present가 아닌 timeFrame을 기입하세요.
+- timeLabel (선택): 시청자에게 보여줄 짧은 시간 표지입니다(예: "5개월 전", "3년 전", "꿈"). 원작에 "N개월 전", "* * * 과거" 같은 시간 표지가 있으면 그 표현을 timeLabel에 그대로 옮기고 절대 생략하지 마세요. 원작에 표현이 없으면 지어낸 수치 대신 "과거", "꿈" 처럼 짧게 쓰고, 원작과 같은 언어로 쓰세요."""
+
+_TIME_FRAME_REWIND_RULE = """- 오프닝 훅 전치 직후 되감기: 오프닝 훅을 원작보다 앞으로 전치했다면, 바로 다음 씬은 반드시 timeFrame을 earlier로 하고 timeLabel에 얼마나 앞선 시점으로 돌아가는지를 쓰세요. 원작이 시점 차이를 밝히고 있거나 원작에서 알 수 있으면(예: 원작의 "다음 날"에서 하루 전임을 알 수 있음) 그 표현을 쓰고, 알 수 없으면 지어낸 시점 대신 "그 전", "이전" 처럼만 쓰세요."""
+
+
 # Clip budget. Rebalancing (`core/clip_duration.py`) can only shorten clips, never drop
 # them, so the clip COUNT is the model's call alone — and 8 clips can never fit 30s on a
 # 5s-floor grid. State the ceiling as a number derived from the target instead of
@@ -632,8 +651,9 @@ def _build_animation_prompt(
 
 각색 결과 (JSON 요약):
 - 씬1 [opening_hook, reorder]: 4번째 문단(사진을 발견하는 순간)을 맨 앞으로 전치
-- 씬2 [escalation, compress]: 도장 생활 묘사를 한 줄로 축소 (도장에서 홀로 지내는 일상이라는
-  사건 자체는 재구성 가능), 절약한 시간은 절제된 표정 클로즈업에 재배분
+- 씬2 [escalation, compress, timeFrame=earlier, timeLabel="그 전날"]: 훅 직후이므로 되감기를 표시
+  (원작의 "다음 날"에서 하루 전임을 알 수 있음). 도장 생활 묘사를 한 줄로 축소 (도장에서 홀로 지내는
+  일상이라는 사건 자체는 재구성 가능), 절약한 시간은 절제된 표정 클로즈업에 재배분
 - 씬3 [reveal, visualize]: "편지가 도착했다"를 3개 클립으로 확장 - 편지를 여는 손, 읽어 내려가는
   눈동자, 떨리는 손
 - 씬4 [cliffhanger, merge]: "사부에게 진실을 묻는 대화"와 "그날 밤 유품 상자에서 사진을 발견하는
@@ -643,7 +663,8 @@ def _build_animation_prompt(
 핵심 요점: (1) 가장 충격적인 사건 단 하나만 전치할 것 (2) 설명적인 문장은 표정·신체 연기
 시간으로 재배분할 것 (3) 짧은 암시는 visualize로 확장할 것 (4) 인과적으로 밀접한 사건은 merge로
 하나의 씬에 묶을 것 (5) 정보가 보존되는 축소는 compress, 정보가 사실상 소실되는 축소만 omit으로
-구분할 것. 원작에 없는 사건은 절대 창작하지 말 것.
+구분할 것 (6) 전치한 훅 바로 다음 씬에는 timeFrame=earlier와 timeLabel로 되감기를 표시할 것.
+원작에 없는 사건은 절대 창작하지 말 것.
 
 각색 원칙:
 - 전체 범위 각색: 원작의 처음부터 끝까지 모두 각색하세요. 뒷부분을 후속편·시퀄·다음 영상용으로 남겨두지 마세요. 원작의 마지막 구간을 다루는 씬이 반드시 있어야 합니다 (씬의 배치 순서는 아래 오프닝 훅 전치 원칙을 따릅니다). 예산이 부족하면 뒷부분을 자르지 말고 전체에 걸쳐 고르게 compress/merge하세요
@@ -651,6 +672,7 @@ def _build_animation_prompt(
 - 타임라인 배분: 목표 영상 길이({target_duration})에 비례하여 씬·클립 배치를 조율하세요. openingHook은 전체 타임라인의 약 첫 10% 구간(예: 30초 영상이라면 0~3초)에 배치하고, cliffhanger는 마지막 약 15~20% 구간(예: 30초 영상이라면 25~30초)에 배치하세요. 위 30초 예시는 비율 감각을 보여주기 위한 예시일 뿐이며, 실제 목표 길이에 맞게 비례적으로 조정하세요
 - 필러 압축: 세계관 설명, 긴 독백, 부연 묘사는 자막 한 줄로 압축하거나 과감히 생략하세요. 이렇게 절약한 시간과 분량은 표정 묘사와 신체 동작 묘사에 재배분하세요
 - 핵심 콘텐츠 강조: 훅, 클리프행어, 배신·위험이 걸린 비트는 시청 이탈을 막는 핵심 콘텐츠입니다. 절대 압축하거나 생략하지 말고 시각적으로 최대한 부각시키세요
+{_TIME_FRAME_REWIND_RULE}
 - 스토리 흐름 유지: 전치된 오프닝 훅을 제외한 나머지 사건들은 서로의 상대적 순서를 존중하되, 숏폼에 맞게 불필요한 장면을 압축하세요
 - 감정 페이싱: 씬 내부에서 감정의 고조와 해소를 조율하여 각 씬이 독립적으로 몰입감을 가지도록 하세요
 - 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
@@ -679,6 +701,7 @@ def _build_animation_prompt(
 - sceneTier: 이 씬의 정보 밀도를 standard 또는 filler 중 하나로 태깅하세요 (핵심 반전·위기·클리프행어급 씬은 별도로 자동 분류되므로 여기서는 태깅하지 마세요)
   - standard: 고조·갈등·대화 등 일반적인 스토리 진행 씬
   - filler: 세계관 설명, 이동, 분위기 조성 등 정보 밀도가 낮은 씬{open_question_line}
+{_TIME_FRAME_INSTRUCTION}
 - 원작 출처 기록 (반드시 기입):{source_provenance_line}
 {classifier_section}
 
@@ -808,6 +831,7 @@ def _build_trailer_prompt(
 - sceneTier: 이 씬의 정보 밀도를 standard 또는 filler 중 하나로 태깅하세요 (핵심 반전·위기·클리프행어급 씬은 별도로 자동 분류되므로 여기서는 태깅하지 마세요)
   - standard: 고조·갈등·대화 등 일반적인 스토리 진행 씬
   - filler: 세계관 설명, 이동, 분위기 조성 등 정보 밀도가 낮은 씬{open_question_line}
+{_TIME_FRAME_INSTRUCTION}
 - 원작 출처 기록 (반드시 기입):{source_provenance_line}
 {classifier_section}
 
@@ -1140,7 +1164,7 @@ sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # edit to `_SOURCE_PROVENANCE_INSTRUCTION_NOVEL` could ship unversioned with CI green. Any new
 # constant a builder interpolates must be added here too.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v13", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v14", model=MODEL_NAME, _render=_build_prompt,
     _hash_extra=(
         inspect.getsource(_build_animation_prompt),
         inspect.getsource(_build_trailer_prompt),
@@ -1153,6 +1177,8 @@ ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
         _OPEN_QUESTION_INSTRUCTION,
         _SOURCE_PROVENANCE_INSTRUCTION_NOVEL,
         _SOURCE_PROVENANCE_INSTRUCTION_IMAGE,
+        _TIME_FRAME_INSTRUCTION,
+        _TIME_FRAME_REWIND_RULE,
     ),
 )
 ACTIVE_STORY_ADAPTATION_REASONING_PROMPT = PromptTemplate(

@@ -11,6 +11,7 @@ import { getImageGenFrames, updateImageGenFrame } from "../services/firestore";
 import type { AdaptedScene, ClipDocument, ImageGenFrameDocument, SceneDocument } from "../services/firestore/types";
 import { usePromptReadingTranslation, type PromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { ReadingContext, ReadingText } from "./components/ReadingText";
+import { TimeFrameBadge } from "./components/TimeFrameBadge";
 import EditablePromptCell from "../StoryboardGenerator/components/EditablePromptCell";
 import { TRANSLATE_KIND_BY_FIELD, READ_TRANSLATE_KIND_BY_FIELD } from "../StoryboardGenerator/components/storyboardColumns";
 import { shortDisplayName, formatDialogue, humanizeIdTokens } from "../shared/displayName";
@@ -393,6 +394,16 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
     return map;
   }, [adaptedScenes]);
 
+  // sceneUid -> the adapted scene, so a scene header can show its time marker (#942). Joined by
+  // uid, not position: stage 35 scenes can be reordered after the storyboard was generated.
+  const adaptedSceneByUid = useMemo(() => {
+    const map = new Map<string, AdaptedScene>();
+    for (const scene of adaptedScenes ?? []) {
+      if (scene.sceneUid) map.set(scene.sceneUid, scene);
+    }
+    return map;
+  }, [adaptedScenes]);
+
   const patchClip = (sceneIdx: number, clipIdx: number, patch: (clip: ClipDocument) => ClipDocument) =>
     setClips((prev) => prev.map((row, i) => (i === sceneIdx ? row.map((c, j) => (j === clipIdx ? patch(c) : c)) : row)));
 
@@ -514,6 +525,9 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
                       isKorean(scene.sceneTitle) ? shortDisplayName(scene.sceneTitle) : <ReadingText text={shortDisplayName(scene.sceneTitle)} />
                     ) : `${tr("story_adaptation_scene")} ${sceneIdx + 1}`}
                   </span>
+                  {scene.sceneUid && adaptedSceneByUid.get(scene.sceneUid) && (
+                    <TimeFrameBadge scene={adaptedSceneByUid.get(scene.sceneUid)!} />
+                  )}
                 </h3>
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                   {(clips[sceneIdx] ?? []).map((clip, clipIdx) => (

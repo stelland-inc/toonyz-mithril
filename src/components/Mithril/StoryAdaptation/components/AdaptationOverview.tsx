@@ -8,6 +8,7 @@ import { loadStoryboardPart } from "../../services/firestore/storyboard";
 import { ClipBody, Field } from "../StoryboardViewerPopup";
 import { ReadingText } from "./ReadingText";
 import { HookTypeBadge } from "./HookTypeBadge";
+import { TimeFrameBadge } from "./TimeFrameBadge";
 import { ClipCallbackLine } from "./ClipCallbackLine";
 import { buildClipPositionMap } from "../utils/clipCallback";
 import { formatSeconds, sceneSeconds } from "../utils/storyboardPopup";
@@ -163,6 +164,7 @@ export function AdaptationOverview({ scenes, projectId, partIndex, hasStoryboard
                     {scene.sceneTitle ? <ReadingText text={scene.sceneTitle} /> : `${tr("story_adaptation_scene")} ${sceneIndex + 1}`}
                   </span>
                   <HookTypeBadge hookType={scene.hookType} />
+                  <TimeFrameBadge scene={scene} />
                   <span className="text-[11px] text-gray-500">
                     {clips.length} {tr("story_adaptation_clips_suffix")} · {formatSeconds(sceneSeconds(scene))}
                   </span>

@@ -41,6 +41,7 @@ from app.core.story_reasoning import (
 )
 from app.models.job import JobDocument, JobStatus
 from app.prompts.story_adaptation import (
+    TIME_FRAME_VALUES,
     ACTION_SCRIPT_SCHEMA,
     ACTIVE_STORY_ADAPTATION_PROMPT,
     ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT,
@@ -645,6 +646,22 @@ def _parse_spoiler_score(raw: object) -> float | None:
         return None
 
 
+def _parse_time_frame(raw: object) -> str | None:
+    """The model's `time_frame` when it is a known value, else None (#942).
+
+    Never defaulted to "present": an unmarked scene and one the model explicitly called
+    present must stay distinguishable for the order audit.
+    """
+    return raw if isinstance(raw, str) and raw in TIME_FRAME_VALUES else None
+
+
+def _parse_time_label(raw: object) -> str | None:
+    """The model's viewer-facing `time_label`, trimmed, or None when absent/blank (#942)."""
+    if not isinstance(raw, str):
+        return None
+    return raw.strip() or None
+
+
 def _derive_character_summary(scenes: list[dict]) -> list[str]:
     """The part's cast: every scene- and clip-level `charactersFeatured` value, deduped,
     in first-appearance order.
@@ -746,6 +763,8 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             "hookType": s.get("hook_type", ""),
             "adaptationAction": s.get("adaptation_action") or "keep",
             "conversionReason": s.get("conversion_reason") or None,
+            "timeFrame": _parse_time_frame(s.get("time_frame")),
+            "timeLabel": _parse_time_label(s.get("time_label")),
             "charactersFeatured": s.get("characters_featured", []),
             # B fields (SAS-1): not produced by Pass A. Present-but-default until SAS-2's
             # Pass B merge fills them in — do not read from raw here.

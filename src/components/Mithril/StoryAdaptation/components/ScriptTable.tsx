@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, ArrowUp, ArrowDown, Trash2 } from "lucide-re
 import { useLanguage } from "@/contexts/LanguageContext";
 import { SceneDetailPanel } from "./SceneDetailPanel";
 import { HookTypeBadge } from "./HookTypeBadge";
+import { TimeFrameBadge } from "./TimeFrameBadge";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
 import { DirectionGoalPatternControl } from "./DirectionGoalPatternControl";
 import type {
@@ -180,6 +181,7 @@ export function ScriptTable({
                   conformant={Boolean(hookDefinition)}
                   title={hookDefinition}
                 />
+                <TimeFrameBadge scene={scene} />
                 {scene.directionArchetype && (
                   <DirectionArchetypeBadge archetype={scene.directionArchetype} />
                 )}

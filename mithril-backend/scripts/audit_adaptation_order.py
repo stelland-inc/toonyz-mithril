@@ -204,6 +204,14 @@ def count_inversions(positions: list[int], tol: int) -> int:
     )
 
 
+def has_time_marker(scene: dict) -> bool:
+    """True when the scene carries the #942 structured marker (`timeFrame` other than
+    present, or a `timeLabel`). Unlike the planner fields, the stage 35 and Storyboard tab
+    badges show these to the PD. They do not reach the rendered video."""
+    frame = scene.get("timeFrame")
+    return bool((frame and frame != "present") or str(scene.get("timeLabel") or "").strip())
+
+
 def _fields_text(obj: dict, names: tuple[str, ...]) -> str:
     return " ".join(str(obj.get(n) or "") for n in names)
 
@@ -226,7 +234,7 @@ def find_temporal_cases(source: str, scenes: list[dict], placements: list[SceneP
         cases.append(TemporalCase(
             scene_index=p.index,
             cue=match.group(0),
-            viewer_marked=bool(MARKER_RE.search(viewer_text)),
+            viewer_marked=bool(MARKER_RE.search(viewer_text)) or has_time_marker(scene),
             planner_marked=bool(MARKER_RE.search(planner_text)),
             source_preview=_preview(source, cue_lo, match.end() + 35),
         ))
@@ -257,7 +265,11 @@ def evaluate_order(source: str, scenes: list[dict], tolerance: float = DEFAULT_T
             text = " ".join(
                 _fields_text(c, VIEWER_CLIP_FIELDS) for c in after_hook.get("clips") or [] if isinstance(c, dict)
             )
-            result.rewind_marked = bool(REWIND_MARKER_RE.search(_GLOSSARY_ID_RE.sub(" ", text)))
+            result.rewind_marked = (
+                bool(REWIND_MARKER_RE.search(_GLOSSARY_ID_RE.sub(" ", text)))
+                or after_hook.get("timeFrame") == "earlier"
+                or bool(str(after_hook.get("timeLabel") or "").strip())
+            )
             result.hook_reached = max(p.end for p in rest) >= hook.start - tol
 
     positions = [p.start for p in rest]

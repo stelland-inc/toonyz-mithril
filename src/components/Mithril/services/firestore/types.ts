@@ -453,6 +453,14 @@ export interface AdaptedScene {
    *  converting to reorder/visualize would break causal chain, character relationships, or
    *  reader comprehension. Absent on scenes never reconsidered or successfully converted. */
   conversionReason?: string;
+  /**
+   * When the scene happens relative to the story's present (#942). Absent on scenes the model
+   * left unmarked and on documents from before this field; never defaulted to 'present'.
+   * 'earlier' is the rewind after a moved opening hook, 'future' a flash-forward.
+   */
+  timeFrame?: 'present' | 'earlier' | 'flashback' | 'dream' | 'future' | 'imagined';
+  /** Viewer-facing time wording kept from the source (e.g. "5개월 전"). Absent when unmarked. */
+  timeLabel?: string;
   clips: AdaptedClip[];
   charactersFeatured: string[];
   directionArchetype?: 'pursuit' | 'duel' | 'impact' | 'journey' | 'atmosphere' | 'reveal' | 'confrontation' | 'interrogation' | 'negotiation';

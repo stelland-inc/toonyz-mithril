@@ -174,3 +174,13 @@ def test_rewind_marker_ignores_spatial_before_and_glossary_ids():
         _scene(2),
     ]
     assert evaluate_order(_source(), scenes).rewind_marked is False
+
+
+def test_time_frame_fields_count_as_viewer_facing_markers() -> None:
+    from scripts.audit_adaptation_order import has_time_marker
+
+    assert has_time_marker({"timeFrame": "earlier"})
+    assert has_time_marker({"timeFrame": "present", "timeLabel": "5개월 전"})
+    assert not has_time_marker({"timeFrame": "present"})
+    assert not has_time_marker({"timeFrame": None, "timeLabel": "  "})
+    assert not has_time_marker({})

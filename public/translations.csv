@@ -2117,6 +2117,12 @@ story_adaptation_hook_cliffhanger,클리프행어,,Cliffhanger
 story_adaptation_hook_reveal,반전,,Reveal
 story_adaptation_hook_climax,절정,,Climax
 story_adaptation_hook_resolution,마무리,,Resolution
+story_adaptation_time_frame_earlier,이전 시점,,Earlier
+story_adaptation_time_frame_flashback,회상,,Flashback
+story_adaptation_time_frame_dream,꿈,,Dream
+story_adaptation_time_frame_future,미래,,Flash-forward
+story_adaptation_time_frame_imagined,상상,,Imagined
+story_adaptation_time_frame_title,이 씬이 일어나는 시점,,When this scene happens
 story_adaptation_goal_shock,충격,,Shock
 story_adaptation_goal_tension,긴장,,Tension
 story_adaptation_goal_emotion,감정,,Emotion
