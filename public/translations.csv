@@ -1119,6 +1119,9 @@ imagegen_toast_save_failed_desc,설정 저장에 실패했습니다. 다시 시�
 imagegen_toast_save_failed_persist,변경사항을 저장할 수 없습니다.,,Could not persist the change.
 imagegen_toast_save_warning,저장 경고,,Save Warning
 imagegen_toast_save_warning_desc,이미지는 생성되었지만 저장에 실패했습니다. 전체 저장을 눌러 다시 시도하세요.,,Image generated but failed to save. Click Save All to retry.
+imagegen_upload_frame,이미지 업로드,,Upload image
+imagegen_toast_frame_uploaded,업로드 완료,,Image Uploaded
+imagegen_toast_frame_upload_failed,업로드 실패,,Upload Failed
 imagegen_toast_cleared,초기화됨,,Cleared
 imagegen_toast_cleared_desc,생성된 이미지가 모두 삭제되었습니다.,,All generated images have been cleared.
 imagegen_toast_storyboard_applied,스토리보드 적용됨,,Storyboard Applied

@@ -4,7 +4,7 @@ import { PageLoading } from "../shared/PageLoading";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { v4 as uuidv4 } from "uuid";
-import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles, LayoutGrid, List as ListIcon, Kanban, ArrowLeft, X, Send, Download, Wand2, RefreshCw, FileText } from "lucide-react";
+import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles, LayoutGrid, List as ListIcon, Kanban, ArrowLeft, X, Send, Download, Wand2, RefreshCw, FileText, Upload } from "lucide-react";
 import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
 import { useMithril } from "../MithrilContext";
 import { StageSidebarPortal } from "../StageSidebarContext";
@@ -1130,6 +1130,105 @@ export default function ImageGenerator() {
     [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, currentProject, toast, setStageResult, trackImageGeneration, t]
   );
 
+  // Upload a user-supplied image as a frame's image, skipping generation.
+  // Persists the same way generateFrame does (S3 frame key + saveImageGenFrame).
+  const uploadFrameImage = useCallback(
+    async (frameId: string, file: File) => {
+      const frame = frames.find((f) => f.id === frameId);
+      if (!frame) return;
+
+      setFrames((prev) =>
+        prev.map((f) => (f.id === frameId ? { ...f, isLoading: true, error: undefined } : f))
+      );
+
+      try {
+        const rawBase64 = await fileToBase64(file);
+        // Re-encode so large PNGs stay under the API route's body limit
+        const { base64: imageBase64, mimeType } = await compressImage(
+          rawBase64,
+          file.type || "image/png",
+          2048,
+          2048,
+          0.92
+        );
+        let imageUrl = `data:${mimeType};base64,${imageBase64}`;
+        const imageUpdatedAt = Date.now();
+
+        if (currentProjectId) {
+          // Same S3 key as a generated frame, so this overwrites any prior image
+          imageUrl = await uploadImageGenFrameImage(currentProjectId, frameId, imageBase64, mimeType);
+          // An upload replaces the frame outright, so a remix of the old image is stale
+          if (frame.remixImageUrl) {
+            try {
+              await deleteImageGenRemixImage(currentProjectId, frameId);
+            } catch (error) {
+              console.warn(`[ImageGen] Failed to delete stale remix image:`, error);
+            }
+          }
+          await saveImageGenFrame(currentProjectId, frameId, {
+            sceneIndex: frame.sceneIndex,
+            clipIndex: frame.clipIndex,
+            frameLabel: frame.frameLabel,
+            frameNumber: frame.frameNumber,
+            shotGroup: frame.shotGroup,
+            prompt: frame.prompt,
+            backgroundId: frame.backgroundId,
+            refFrame: frame.refFrame,
+            imageRef: imageUrl,
+            imageUpdatedAt,
+            status: "completed",
+            remixPrompt: frame.remixPrompt || "",
+            remixImageRef: null,
+            editedImageRef: frame.editedImageUrl || null,
+          });
+        }
+
+        setFrames((prev) => {
+          const updatedFrames = prev.map((f) =>
+            f.id === frameId
+              ? {
+                  ...f,
+                  imageUrl,
+                  imageBase64,
+                  imageUpdatedAt,
+                  remixImageUrl: null,
+                  remixImageBase64: null,
+                  isLoading: false,
+                  status: "completed" as const,
+                }
+              : f
+          );
+
+          setStageResult(7, {
+            settings,
+            frames: updatedFrames.map((f) => ({
+              id: f.id,
+              sceneIndex: f.sceneIndex,
+              clipIndex: f.clipIndex,
+              frameLabel: f.frameLabel,
+              imageRef: f.imageUrl,
+              status: f.status,
+            })),
+            createdAt: Date.now(),
+          });
+
+          return updatedFrames;
+        });
+
+        toast({ title: t("imagegen_toast_frame_uploaded"), variant: "default" });
+      } catch (err: any) {
+        console.error("[ImageGen] Error uploading frame image:", err);
+        setFrames((prev) => prev.map((f) => (f.id === frameId ? { ...f, isLoading: false } : f)));
+        toast({
+          title: t("imagegen_toast_frame_upload_failed"),
+          description: err.message,
+          variant: "destructive",
+        });
+      }
+    },
+    [frames, settings, currentProjectId, toast, setStageResult, t]
+  );
+
   // Save settings to Firestore
   const handleSaveSettings = useCallback(async () => {
     if (!currentProjectId) return;
@@ -1726,6 +1825,7 @@ export default function ImageGenerator() {
         onBgChange={handleBgChange}
         onRefChange={handleRefChange}
         onGenerate={generateFrame}
+        onUpload={uploadFrameImage}
         onRemix={handleRemix}
         onEdit={() => {}}
         onDownload={handleDownload}
@@ -2322,6 +2422,25 @@ export default function ImageGenerator() {
                       )}
                       {detailFrame.imageUrl ? t("imagegen_regenerate") : t("imagegen_generate")}
                     </button>
+                    <label
+                      className={`shrink-0 p-2.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors ${
+                        isBatchRunning || detailFrame.isLoading ? "opacity-40 cursor-not-allowed pointer-events-none" : "cursor-pointer"
+                      }`}
+                      title={t("imagegen_upload_frame")}
+                    >
+                      <Upload className="w-4 h-4" />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={isBatchRunning || detailFrame.isLoading}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) void uploadFrameImage(detailFrame.id, file);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
                     {(detailFrame.remixImageUrl || detailFrame.imageUrl) && (
                       <button
                         onClick={() => handleDownload(detailFrame.id, !!detailFrame.remixImageUrl)}

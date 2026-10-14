@@ -155,6 +155,9 @@ export interface FrameCardProps {
   onBgChange: (id: string, value: string) => void;
   onRefChange: (id: string, value: string) => void;
   onGenerate: (id: string) => void;
+  /** Use a user-picked image file as the frame's image instead of generating one.
+   *  The upload button is hidden when omitted. */
+  onUpload?: (id: string, file: File) => void;
   onRemix: (id: string) => void;
   onEdit: (id: string) => void;
   onDownload: (id: string, isRemix?: boolean) => void;

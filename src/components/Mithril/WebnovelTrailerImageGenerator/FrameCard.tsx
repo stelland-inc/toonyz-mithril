@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, Download, ImageOff, Loader2, Pencil, RefreshCw, Wand2 } from "lucide-react";
+import { ChevronDown, Download, ImageOff, Loader2, Pencil, RefreshCw, Upload, Wand2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { FrameCardProps } from "./types";
 
@@ -10,6 +10,7 @@ export default function FrameCard({
   onPromptChange,
   onRemixPromptChange,
   onGenerate,
+  onUpload,
   onRemix,
   onEdit,
   onDownload,
@@ -78,6 +79,28 @@ export default function FrameCard({
               >
                 <Download className="w-3.5 h-3.5" />
               </button>
+            )}
+            {onUpload && (
+              <label
+                className={`p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-md transition-colors ${
+                  isBatchRunning || frame.isLoading ? "opacity-40 cursor-not-allowed pointer-events-none" : "cursor-pointer"
+                }`}
+                title={t("imagegen_upload_frame")}
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  disabled={isBatchRunning || frame.isLoading}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) onUpload(frame.id, file);
+                    // Reset so the same file can be picked again
+                    e.target.value = "";
+                  }}
+                />
+              </label>
             )}
             <button
               onClick={() => onEdit(frame.id)}
