@@ -198,11 +198,6 @@ const { t } = useLanguage();
     backgrounds: false,
   });
 
-  // #597: per sequence, which frame occupies the first slot. Clicking a secondary
-  // thumbnail promotes it here — reorder only, all cards stay the same size.
-  // Keyed by shotGroup.
-  const [primaryFrameByGroup, setPrimaryFrameByGroup] = useState<Record<number, string>>({});
-
   // Thumbnail Creator dialog
   const [isThumbnailDialogOpen, setIsThumbnailDialogOpen] = useState(false);
 
@@ -3416,39 +3411,10 @@ const { t } = useLanguage();
                 </div>
 
                 {/* Frames Grid */}
-                {(() => {
-                  const groupKey = Number(groupId);
-                  const primaryId = primaryFrameByGroup[groupKey];
-                  const primaryIdx = primaryId
-                    ? groupFrames.findIndex((f) => f.id === primaryId)
-                    : -1;
-                  const orderedFrames =
-                    primaryIdx > 0
-                      ? [groupFrames[primaryIdx], ...groupFrames.filter((_, i) => i !== primaryIdx)]
-                      : groupFrames;
-
-                  return (
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mt-3">
-                  {orderedFrames.map((frame, slotIdx) => (
-                    <div
-                      key={frame.id}
-                      onClickCapture={
-                        slotIdx === 0
-                          ? undefined
-                          : (e) => {
-                              // Promote this thumbnail into the main slot instead of
-                              // opening the lightbox on the first click. Scoped to the
-                              // card's main preview so remix/inpaint previews still open.
-                              const target = e.target as HTMLElement;
-                              if (!target.closest("[data-main-preview]")) return;
-                              if (!target.closest("img")) return;
-                              e.preventDefault();
-                              e.stopPropagation();
-                              setPrimaryFrameByGroup((prev) => ({ ...prev, [groupKey]: frame.id }));
-                            }
-                      }
-                    >
+                  {groupFrames.map((frame) => (
                     <FrameCard
+                      key={frame.id}
                       frame={frame}
                       onPromptChange={handlePromptChange}
                       onBgChange={handleBgChange}
@@ -3468,11 +3434,8 @@ const { t } = useLanguage();
                       onPromptSourceKoChange={handlePromptSourceKoChange}
                       projectId={currentProjectId ?? undefined}
                     />
-                    </div>
                   ))}
                 </div>
-                  );
-                })()}
               </div>
             ))
           )}

@@ -149,7 +149,6 @@ export default function FrameCard({
     >
       {/* Image Preview — every card in a sequence is the same size (Figma 171:3339) */}
       <div
-        data-main-preview
         className="relative group aspect-video bg-slate-900 flex items-center justify-center rounded overflow-hidden cursor-pointer"
         onClick={() => {
           if (frame.imageUrl) onOpenModal(frame.imageUrl);
