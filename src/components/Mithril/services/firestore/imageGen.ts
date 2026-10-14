@@ -167,6 +167,8 @@ export async function saveImageGenFrame(
     remixPrompt: input.remixPrompt || '',
     remixImageRef: input.remixImageRef || null,
     editedImageRef: input.editedImageRef || null,
+    // Omitted = leave the stored value alone (merge); null = clear a stale inpaint result
+    ...(input.inpaintImageRef !== undefined && { inpaintImageRef: input.inpaintImageRef }),
     ...(input.attentionLabel !== undefined && { attentionLabel: input.attentionLabel }),
     ...(input.promptSourceKo !== undefined && { promptSourceKo: input.promptSourceKo }),
     ...(input.promptVariant !== undefined && { promptVariant: input.promptVariant }),
