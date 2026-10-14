@@ -6,10 +6,13 @@ as valid and no exception-driven retry fires. This module is the post-parse chec
 pure, no genai, no credits, no I/O. The handler decides what to do with a finding
 (regenerate through its retry budget, else trim with `sanitize`).
 
-A string is degenerate when it is longer than a ceiling, or when one fixed-size chunk
-of it recurs many times. An array is degenerate when it holds more items than a cap.
+A string is degenerate when it is longer than a ceiling, when one fixed-size chunk
+of it recurs many times, or when it carries the model's own output-format chatter (a code
+fence, "No further text or explanation") instead of content. An array is degenerate when
+it holds more items than a cap.
 """
 
+import re
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
@@ -40,8 +43,20 @@ REPEAT_MIN_DISTINCT_CHARS = 8
 # harmless, and the length ceiling still bounds everything.
 REPEAT_MIN_STRING_CHARS = 200
 
+# Instruction echo: the model narrating its own output format into a field, e.g. a scene
+# emotion stored as 'resolve → " and → is the only thing outputted. No further text or
+# explanation. ```'. Kept to phrases no story text would plausibly contain — a code fence,
+# and the "output only this" boilerplate — so source dialogue and narration never match.
+META_LEAK_RE = re.compile(
+    r"```"
+    r"|\bno further (?:text|explanation|commentary)\b"
+    r"|\bthe only thing (?:output|outputted|returned|printed)\b",
+    re.IGNORECASE,
+)
+
 REASON_TOO_LONG = "too_long"
 REASON_REPEATED = "repeated"
+REASON_META_LEAK = "meta_leak"
 REASON_TOO_MANY_ITEMS = "too_many_items"
 
 
@@ -114,6 +129,11 @@ def _walk(
         if _repeat_start(node) is not None:
             findings.append(Degeneration(path, REASON_REPEATED, len(node)))
             return _clean_prefix(node, ceiling) if fix else node
+        if META_LEAK_RE.search(node):
+            # The chatter can start mid-value (after a plausible first token), so no
+            # prefix is trustworthy; clear the field like an unrepeated junk dump.
+            findings.append(Degeneration(path, REASON_META_LEAK, len(node)))
+            return "" if fix else node
         return node
     if isinstance(node, dict):
         out = {
@@ -150,8 +170,8 @@ def sanitize(
     max_items: int = MAX_ARRAY_ITEMS,
 ) -> tuple[Any, list[Degeneration]]:
     """Copy of `data` with each runaway string cut to its clean prefix (or cleared when it
-    has none) and each oversized array cut to `max_items`, plus the findings. `data` is
-    not mutated."""
+    has none), each instruction-echo string cleared, and each oversized array cut to
+    `max_items`, plus the findings. `data` is not mutated."""
     findings: list[Degeneration] = []
     cleaned = _walk(data, "", findings, True, max_chars, max_items)
     return cleaned, findings

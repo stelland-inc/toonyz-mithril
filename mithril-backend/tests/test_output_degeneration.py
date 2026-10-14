@@ -8,6 +8,7 @@ import pytest
 from app.core.output_degeneration import (
     MAX_ARRAY_ITEMS,
     MAX_STRING_CHARS,
+    REASON_META_LEAK,
     REASON_REPEATED,
     REASON_TOO_LONG,
     REASON_TOO_MANY_ITEMS,
@@ -151,3 +152,44 @@ def test_handles_top_level_list_and_scalars():
     cleaned, findings = sanitize([GOOD_NOTE + DONE_LOOP])
     assert [f.path for f in findings] == ["[0]"]
     assert cleaned[0].startswith(GOOD_NOTE[:-1])
+
+
+# Verbatim from a real part doc (story_adaptation_part2): short, unrepeated, so neither the
+# length ceiling nor the loop check sees it — only the instruction-echo check does.
+LEAKED_EMOTION = 'resolve → " and → is the only thing outputted. No further text or explanation. ```'
+
+
+def test_flags_leaked_instruction_text_as_meta_leak():
+    findings = find_degeneration({"scenes": [{"emotion": LEAKED_EMOTION, "action": "She turns."}]})
+    assert [(f.path, f.reason) for f in findings] == [("scenes[0].emotion", REASON_META_LEAK)]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Here is the JSON: ```json {} ```",
+        "Output the scene list. No further commentary.",
+        "That is the only thing returned by the call.",
+    ],
+)
+def test_flags_other_instruction_echo_shapes(text):
+    assert [f.reason for f in find_degeneration({"note": text})] == [REASON_META_LEAK]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "그녀는 더 이상 설명하지 않았다. 그게 전부였다.",
+        "He had no further questions for her.",
+        "The letter was the only thing she kept from him.",
+        "Foreboding → Gravity → Calm Acceptance",
+    ],
+)
+def test_meta_leak_does_not_flag_story_text(text):
+    assert find_degeneration({"note": text}) == []
+
+
+def test_sanitize_clears_leaked_instruction_text():
+    cleaned, findings = sanitize({"emotion": LEAKED_EMOTION, "action": "She turns."})
+    assert cleaned == {"emotion": "", "action": "She turns."}
+    assert [f.reason for f in findings] == [REASON_META_LEAK]

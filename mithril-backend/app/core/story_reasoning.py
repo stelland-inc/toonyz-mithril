@@ -344,6 +344,21 @@ def normalize_arrow_flow(text: str) -> str:
     return " → ".join(p for p in parts if p)
 
 
+# A flow step is a short emotion label ("묘한 긴장감", "Calm Acceptance"). An observed run
+# stored 'resolve → " and → is the only thing outputted. No further text or explanation. ```':
+# the model narrating its output format after the first step. A step that is sentence-long,
+# carries a backtick, or holds an unbalanced quote is that chatter, not an emotion.
+_FLOW_STEP_MAX_CHARS = 60
+
+
+def is_well_formed_arrow_flow(normalized: str) -> bool:
+    """True when every step of an already-normalized ' → ' flow looks like an emotion label."""
+    for step in normalized.split(" → "):
+        if len(step) > _FLOW_STEP_MAX_CHARS or "`" in step or step.count('"') % 2:
+            return False
+    return True
+
+
 def _apply_direction(scenes: list[dict], items: list[dict]) -> None:
     """Merge validated Pass B (direction) output onto `scenes` in place, keyed by
     scene_index/clip_index. B has no authority over narrative content, scene order,
@@ -376,9 +391,10 @@ def _apply_direction(scenes: list[dict], items: list[dict]) -> None:
         emotion = item.get("emotion")
         if isinstance(emotion, str) and emotion.strip():
             # Canonicalize the arrow separators before storing — the raw value goes
-            # straight into the stage-07 prompt, so it must be readable there.
+            # straight into the stage-07 prompt, so it must be readable there. A malformed
+            # flow is dropped: the field is optional and stage 07 is better off without it.
             normalized_emotion = normalize_arrow_flow(emotion)
-            if normalized_emotion:
+            if normalized_emotion and is_well_formed_arrow_flow(normalized_emotion):
                 scene["emotion"] = normalized_emotion
 
         # Episode Video Script scene-tier promotion (#686/#690) — all optional.
