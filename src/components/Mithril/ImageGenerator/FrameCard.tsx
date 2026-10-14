@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
-import { ChevronDown, ChevronUp, Loader2, Wand2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, Upload, Wand2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { FrameCardProps } from "./types";
 
@@ -36,6 +36,7 @@ export default function FrameCard({
   onBgChange,
   onRefChange,
   onGenerate,
+  onUpload,
   onEdit,
   onInpaint,
   onUseInpaint,
@@ -263,6 +264,29 @@ export default function FrameCard({
             <span className="text-[10px] text-slate-500 truncate min-w-0">{frame.prompt}</span>
           )}
         </button>
+
+        {onUpload && (
+          <label
+            className={`flex-shrink-0 flex items-center px-2 rounded bg-slate-900/60 border border-slate-700 text-slate-300 transition-colors ${
+              isBusy ? "opacity-50 cursor-not-allowed pointer-events-none" : "cursor-pointer hover:border-slate-500 hover:text-white"
+            }`}
+            title={t("imagegen_upload_frame")}
+          >
+            <Upload className="w-3 h-3" />
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              disabled={isBusy}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) onUpload(frame.id, file);
+                // Reset so the same file can be picked again
+                e.target.value = "";
+              }}
+            />
+          </label>
+        )}
 
         {canPartialRegenerate ? (
           <div className="relative flex-shrink-0" ref={regenMenuRef}>

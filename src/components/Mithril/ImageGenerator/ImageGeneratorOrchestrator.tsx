@@ -64,6 +64,8 @@ import { HookTypeBadge } from "../StoryAdaptation/components/HookTypeBadge";
 import {
   uploadImageGenReplacementAsset,
   deleteImageGenReplacementAsset,
+  uploadImageGenFrameImage,
+  deleteImageGenRemixImage,
 } from "../services/s3/images";
 import FrameCard from "./FrameCard";
 import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
@@ -1869,6 +1871,84 @@ const { t } = useLanguage();
     }
   }, [currentProjectId, toast, t]);
 
+  // Upload a user-supplied image as a frame's image, skipping generation.
+  // Saved like a completed generation (same S3 frame key + saveImageGenFrame).
+  // Remix and inpaint results were made from the replaced image, so both are cleared.
+  const uploadFrameImage = useCallback(async (frameId: string, file: File) => {
+    const frame = framesRef.current.find((f) => f.id === frameId);
+    if (!frame) return;
+
+    setFrames((prev) => prev.map((f) => (f.id === frameId ? { ...f, isLoading: true, error: undefined } : f)));
+
+    try {
+      const rawBase64 = await fileToBase64(file);
+      // Re-encode so large PNGs stay under the API route's body limit
+      const { base64: imageBase64, mimeType } = await compressImage(
+        rawBase64,
+        file.type || "image/png",
+        2048,
+        2048,
+        0.92
+      );
+      let imageUrl = `data:${mimeType};base64,${imageBase64}`;
+      const imageUpdatedAt = Date.now();
+
+      if (currentProjectId) {
+        imageUrl = await uploadImageGenFrameImage(currentProjectId, frameId, imageBase64, mimeType);
+        if (frame.remixImageUrl) {
+          try {
+            await deleteImageGenRemixImage(currentProjectId, frameId);
+          } catch (error) {
+            console.warn("[ImageGenOrchestrator] Failed to delete stale remix image:", error);
+          }
+        }
+        await saveImageGenFrame(currentProjectId, frameId, {
+          sceneIndex: frame.sceneIndex,
+          clipIndex: frame.clipIndex,
+          partIndex: frame.partIndex ?? selectedPartIndexRef.current,
+          frameLabel: frame.frameLabel,
+          frameNumber: frame.frameNumber,
+          shotGroup: frame.shotGroup,
+          prompt: frame.prompt,
+          story: frame.story,
+          backgroundId: frame.backgroundId,
+          refFrame: frame.refFrame,
+          attentionLabel: frame.attentionLabel,
+          imageRef: imageUrl,
+          imageUpdatedAt,
+          status: "completed",
+          remixPrompt: frame.remixPrompt || "",
+          remixImageRef: null,
+          editedImageRef: frame.editedImageUrl || null,
+          inpaintImageRef: null,
+        });
+      }
+
+      const uploaded: Partial<ImageGenFrame> = {
+        imageUrl,
+        imageBase64,
+        imageUpdatedAt,
+        remixImageUrl: null,
+        remixImageBase64: null,
+        inpaintedImageUrl: null,
+        isLoading: false,
+        status: "completed",
+      };
+      setFrames((prev) => prev.map((f) => (f.id === frameId ? { ...f, ...uploaded } : f)));
+      setStageResult(7, buildStageResult(framesRef.current, { [frameId]: uploaded }));
+
+      toast({ title: t("imagegen_toast_frame_uploaded") });
+    } catch (err: any) {
+      console.error("[ImageGenOrchestrator] Error uploading frame image:", err);
+      setFrames((prev) => prev.map((f) => (f.id === frameId ? { ...f, isLoading: false } : f)));
+      toast({
+        variant: "destructive",
+        title: t("imagegen_toast_frame_upload_failed"),
+        description: err.message,
+      });
+    }
+  }, [currentProjectId, buildStageResult, setStageResult, toast, t]);
+
   const handleBgChange = useCallback((id: string, value: string) => {
     setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, backgroundId: value } : f)));
   }, []);
@@ -3374,6 +3454,7 @@ const { t } = useLanguage();
                       onBgChange={handleBgChange}
                       onRefChange={handleRefChange}
                       onGenerate={generateFrame}
+                      onUpload={uploadFrameImage}
                       onEdit={() => {}}
                       onInpaint={handleOpenInpaint}
                       onUseInpaint={handleUseInpaint}

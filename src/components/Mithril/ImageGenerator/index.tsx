@@ -1528,6 +1528,106 @@ const { t } = useLanguage();
     setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, remixPrompt: value } : f)));
   }, []);
 
+  // Upload a user-supplied image as a frame's image, skipping generation.
+  // Saved like a completed generation (same S3 frame key + saveImageGenFrame).
+  // A remix was made from the replaced image, so it is cleared.
+  const uploadFrameImage = useCallback(
+    async (frameId: string, file: File) => {
+      const frame = frames.find((f) => f.id === frameId);
+      if (!frame) return;
+
+      setFrames((prev) =>
+        prev.map((f) => (f.id === frameId ? { ...f, isLoading: true, error: undefined } : f))
+      );
+
+      try {
+        const rawBase64 = await fileToBase64(file);
+        // Re-encode so large PNGs stay under the API route's body limit
+        const { base64: imageBase64, mimeType } = await compressImage(
+          rawBase64,
+          file.type || "image/png",
+          2048,
+          2048,
+          0.92
+        );
+        let imageUrl = `data:${mimeType};base64,${imageBase64}`;
+        const imageUpdatedAt = Date.now();
+
+        if (currentProjectId) {
+          imageUrl = await uploadImageGenFrameImage(currentProjectId, frameId, imageBase64, mimeType);
+          if (frame.remixImageUrl) {
+            try {
+              await deleteImageGenRemixImage(currentProjectId, frameId);
+            } catch (error) {
+              console.warn("[ImageGen] Failed to delete stale remix image:", error);
+            }
+          }
+          await saveImageGenFrame(currentProjectId, frameId, {
+            sceneIndex: frame.sceneIndex,
+            clipIndex: frame.clipIndex,
+            partIndex: frame.partIndex ?? selectedPartIndexRef.current,
+            frameLabel: frame.frameLabel,
+            frameNumber: frame.frameNumber,
+            shotGroup: frame.shotGroup,
+            prompt: frame.prompt,
+            backgroundId: frame.backgroundId,
+            refFrame: frame.refFrame,
+            attentionLabel: frame.attentionLabel,
+            imageRef: imageUrl,
+            imageUpdatedAt,
+            status: "completed",
+            remixPrompt: frame.remixPrompt || "",
+            remixImageRef: null,
+            editedImageRef: frame.editedImageUrl || null,
+          });
+        }
+
+        setFrames((prev) => {
+          const updatedFrames = prev.map((f) =>
+            f.id === frameId
+              ? {
+                  ...f,
+                  imageUrl,
+                  imageBase64,
+                  imageUpdatedAt,
+                  remixImageUrl: null,
+                  remixImageBase64: null,
+                  isLoading: false,
+                  status: "completed" as const,
+                }
+              : f
+          );
+
+          setStageResult(7, {
+            settings,
+            frames: updatedFrames.map((f) => ({
+              id: f.id,
+              sceneIndex: f.sceneIndex,
+              clipIndex: f.clipIndex,
+              frameLabel: f.frameLabel,
+              imageRef: f.imageUrl,
+              status: f.status,
+            })),
+            createdAt: Date.now(),
+          });
+
+          return updatedFrames;
+        });
+
+        toast({ title: t("imagegen_toast_frame_uploaded"), variant: "default" });
+      } catch (err: any) {
+        console.error("[ImageGen] Error uploading frame image:", err);
+        setFrames((prev) => prev.map((f) => (f.id === frameId ? { ...f, isLoading: false } : f)));
+        toast({
+          title: t("imagegen_toast_frame_upload_failed"),
+          description: err.message,
+          variant: "destructive",
+        });
+      }
+    },
+    [frames, settings, currentProjectId, toast, setStageResult, t]
+  );
+
   const handleBgChange = useCallback((id: string, value: string) => {
     setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, backgroundId: value } : f)));
   }, []);
@@ -2604,6 +2704,7 @@ const { t } = useLanguage();
                       onBgChange={handleBgChange}
                       onRefChange={handleRefChange}
                       onGenerate={generateFrame}
+                      onUpload={uploadFrameImage}
                       onEdit={() => {}}
                       onDownload={handleDownload}
                       onOpenModal={setSelectedImageUrl}

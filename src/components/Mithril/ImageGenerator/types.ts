@@ -184,6 +184,9 @@ export interface FrameCardProps {
   onBgChange: (id: string, value: string) => void;
   onRefChange: (id: string, value: string) => void;
   onGenerate: (id: string) => void;
+  /** Use a user-picked image file as the frame's image instead of generating one.
+   *  The upload button is hidden when omitted. */
+  onUpload?: (id: string, file: File) => void;
   onEdit: (id: string) => void;
   /** #597: omit to hide 부분 재생성 — the legacy direct-API path has no inpaint job queue */
   onInpaint?: (id: string) => void;
