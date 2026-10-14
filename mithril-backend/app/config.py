@@ -174,6 +174,10 @@ class Settings(BaseSettings):
     # #909: regenerate once (animation mode) when scenes leave a stretch of the source uncovered.
     # Shares the gate's attempt budget (max(gate, 2)); the coverage report is persisted either way.
     story_adaptation_coverage_retry_enabled: bool = False
+    # #940: total attempts per Story Adaptation LLM call when the parsed output has a runaway
+    # free-text field (repetition loop / junk dump). After the last attempt the field is cut
+    # back to its clean prefix. 1 = never regenerate, only trim.
+    story_adaptation_degeneration_max_attempts: int = 2
 
     # B5a (#677) — per-scene openQuestionCount / spoilerScore telemetry for the Gate 4
     # story-break judge. Default OFF: flipping it on adds two schema properties and one

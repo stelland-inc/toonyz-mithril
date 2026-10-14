@@ -23,6 +23,7 @@ from app.core.episode_video_script import build_episode_video_script
 from app.core.errors import VideoJobError, classify_exception
 from app.core.judge_sampling import should_sample
 from app.core.original_dialogue import annotate_glossary_id_leaks
+from app.core.output_degeneration import find_degeneration, sanitize
 from app.core.llm_stage_selection import resolve_max_output_tokens, resolve_stage_llm
 from app.core.state_machine import JobStateMachine
 from app.core.qa_reroll import select_reroll_targets
@@ -112,7 +113,60 @@ def _thinking_budget_for(model: str) -> int | None:
     return None if "pro" in model.lower() else 0
 
 
-async def _generate_scene_reasoning(job_id: str, job: JobDocument, api_key: str, scenes: list[dict]) -> None:
+async def _guarded_structured(
+    call,
+    *,
+    job_id: str,
+    job: JobDocument,
+    provider_id: str,
+    model: str,
+    stage: str,
+    degeneration: list | None,
+):
+    """Run `call()` (a `provider.generate_structured(...)` thunk) with the #940 runaway-field guard.
+
+    A repetition loop inside one free-text field still closes the JSON and parses, so the
+    callers' exception-driven retries never see it. Here a parsed result with a runaway
+    string / oversized array is regenerated (the discarded attempt is still billed), and
+    once the attempt budget is spent the offending fields are cut back to their clean
+    prefix and recorded on `degeneration` for the part doc. Returns `(data, usage)` of the
+    final attempt, like `generate_structured`; the caller records that attempt's credit.
+
+    Takes a thunk rather than the call's arguments so every `.generate_structured(` call
+    stays literal at its call site, where the #717 prompt-version guard can read its `meta`.
+    """
+    attempts = max(1, settings.story_adaptation_degeneration_max_attempts)
+    for attempt in range(1, attempts + 1):
+        raw_data, usage = await call()
+        findings = find_degeneration(raw_data)
+        if not findings:
+            return raw_data, usage
+        summary = ", ".join(f"{f.path} ({f.reason}, {f.length})" for f in findings[:5])
+        if attempt < attempts:
+            logger.warning(
+                f"[STORY-ADAPTATION] Job {job_id} {stage} attempt {attempt}/{attempts} has runaway "
+                f"output, regenerating: {summary}"
+            )
+            await get_credits_service().record_credit(
+                user_id=job.user_id, project_id=job.project_id, job_id=job_id,
+                job_type=job.type.value, provider_id=f"{provider_id}_text",
+                cost_usd=get_text_cost_from_usage(model, usage),
+            )
+            continue
+        cleaned, findings = sanitize(raw_data)
+        logger.warning(
+            f"[STORY-ADAPTATION] Job {job_id} {stage} still has runaway output after {attempts} "
+            f"attempt(s), trimmed {len(findings)} field(s): {summary}"
+        )
+        if degeneration is not None:
+            degeneration.extend({"stage": stage, **f.to_dict(), "action": "trimmed"} for f in findings)
+        return cleaned, usage
+    raise RuntimeError("unreachable")  # the loop always returns on its last attempt
+
+
+async def _generate_scene_reasoning(
+    job_id: str, job: JobDocument, api_key: str, scenes: list[dict], degeneration: list | None = None,
+) -> None:
     """Run Pass 1 (Reasoning) and merge onto `scenes` in place. Never raises — any failure
     (bad JSON, API error, validation failure) leaves reasoning/importance absent so the
     adaptation result is unaffected (fail open, per spec §5 acceptance)."""
@@ -124,16 +178,20 @@ async def _generate_scene_reasoning(job_id: str, job: JobDocument, api_key: str,
             settings.story_adaptation_reasoning_llm_model, getattr(job, "llm_provider", None),
         )
         provider = get_llm_provider(resolved_provider_id)
-        raw_data, _u = await provider.generate_structured(
-            model,
-            _build_reasoning_prompt(scenes),
-            SCENE_REASONING_SCHEMA,
-            api_key=api_key,
-            max_output_tokens=resolve_max_output_tokens(model, None),
-            temperature=0.4,
-            thinking_budget=_thinking_budget_for(model),
-            max_retries=1,
-            meta={"stage": "story_adaptation_reasoning", "prompt_version": ACTIVE_STORY_ADAPTATION_REASONING_PROMPT.version},
+        raw_data, _u = await _guarded_structured(
+            lambda: provider.generate_structured(
+                model,
+                _build_reasoning_prompt(scenes),
+                SCENE_REASONING_SCHEMA,
+                api_key=api_key,
+                max_output_tokens=resolve_max_output_tokens(model, None),
+                temperature=0.4,
+                thinking_budget=_thinking_budget_for(model),
+                max_retries=1,
+                meta={"stage": "story_adaptation_reasoning", "prompt_version": ACTIVE_STORY_ADAPTATION_REASONING_PROMPT.version},
+            ),
+            job_id=job_id, job=job, provider_id=resolved_provider_id, model=model,
+            stage="story_adaptation_reasoning", degeneration=degeneration,
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
@@ -153,7 +211,9 @@ async def _generate_scene_reasoning(job_id: str, job: JobDocument, api_key: str,
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} reasoning pass failed, proceeding without reasoning: {exc}")
 
 
-async def _generate_clip_emotion_progression(job_id: str, job: JobDocument, api_key: str, scenes: list[dict]) -> None:
+async def _generate_clip_emotion_progression(
+    job_id: str, job: JobDocument, api_key: str, scenes: list[dict], degeneration: list | None = None,
+) -> None:
     """Fail-open: any failure leaves each clip's original emotionalBeat untouched."""
     qualifying = [(i, s) for i, s in enumerate(scenes) if s.get("reasoning") and s.get("clips")]
     if not qualifying:
@@ -164,16 +224,20 @@ async def _generate_clip_emotion_progression(job_id: str, job: JobDocument, api_
             settings.story_adaptation_reasoning_llm_model, getattr(job, "llm_provider", None),
         )
         provider = get_llm_provider(resolved_provider_id)
-        raw_data, _u = await provider.generate_structured(
-            model,
-            _build_emotion_progression_prompt(qualifying),
-            CLIP_EMOTION_PROGRESSION_SCHEMA,
-            api_key=api_key,
-            max_output_tokens=resolve_max_output_tokens(model, None),
-            temperature=0.4,
-            thinking_budget=_thinking_budget_for(model),
-            max_retries=1,
-            meta={"stage": "story_adaptation_emotion_progression", "prompt_version": ACTIVE_STORY_ADAPTATION_EMOTION_PROGRESSION_PROMPT.version},
+        raw_data, _u = await _guarded_structured(
+            lambda: provider.generate_structured(
+                model,
+                _build_emotion_progression_prompt(qualifying),
+                CLIP_EMOTION_PROGRESSION_SCHEMA,
+                api_key=api_key,
+                max_output_tokens=resolve_max_output_tokens(model, None),
+                temperature=0.4,
+                thinking_budget=_thinking_budget_for(model),
+                max_retries=1,
+                meta={"stage": "story_adaptation_emotion_progression", "prompt_version": ACTIVE_STORY_ADAPTATION_EMOTION_PROGRESSION_PROMPT.version},
+            ),
+            job_id=job_id, job=job, provider_id=resolved_provider_id, model=model,
+            stage="story_adaptation_emotion_progression", degeneration=degeneration,
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
@@ -196,6 +260,7 @@ async def _generate_clip_emotion_progression(job_id: str, job: JobDocument, api_
 
 async def _generate_action_script(
     job_id: str, job: JobDocument, api_key: str, scenes: list[dict], result: dict,
+    degeneration: list | None = None,
 ) -> None:
     """Pass A — fail-open post-hoc pass that weaves each scene's ordered clips into a
     beat-array action script written onto the scene as `actionScript` (#704: array, not a
@@ -210,16 +275,20 @@ async def _generate_action_script(
         )
         provider = get_llm_provider(resolved_provider_id)
         cliffhanger_sentence = getattr(job, "cliffhanger_sentence", None)
-        raw_data, _u = await provider.generate_structured(
-            model,
-            _build_action_script_prompt(scenes, cliffhanger_sentence),
-            ACTION_SCRIPT_SCHEMA,
-            api_key=api_key,
-            max_output_tokens=resolve_max_output_tokens(model, None),
-            temperature=0.4,
-            thinking_budget=_thinking_budget_for(model),
-            max_retries=1,
-            meta={"stage": "story_adaptation_action_script", "prompt_version": ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT.version},
+        raw_data, _u = await _guarded_structured(
+            lambda: provider.generate_structured(
+                model,
+                _build_action_script_prompt(scenes, cliffhanger_sentence),
+                ACTION_SCRIPT_SCHEMA,
+                api_key=api_key,
+                max_output_tokens=resolve_max_output_tokens(model, None),
+                temperature=0.4,
+                thinking_budget=_thinking_budget_for(model),
+                max_retries=1,
+                meta={"stage": "story_adaptation_action_script", "prompt_version": ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT.version},
+            ),
+            job_id=job_id, job=job, provider_id=resolved_provider_id, model=model,
+            stage="story_adaptation_action_script", degeneration=degeneration,
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
@@ -245,7 +314,9 @@ async def _generate_action_script(
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} action-script pass failed, proceeding without actionScript: {exc}")
 
 
-async def _generate_direction(job_id: str, job: JobDocument, api_key: str, scenes: list[dict]) -> None:
+async def _generate_direction(
+    job_id: str, job: JobDocument, api_key: str, scenes: list[dict], degeneration: list | None = None,
+) -> None:
     """Pass B (direction, issue #653/SAS-2) — fail-open post-hoc pass that decides
     directorial intent (directionArchetype/directionStyleMood/cinematicApproach) and
     clip-level visual/atmosphere/sound fields from the adapted scenes. It reads nothing
@@ -260,16 +331,20 @@ async def _generate_direction(job_id: str, job: JobDocument, api_key: str, scene
             settings.story_adaptation_reasoning_llm_model, getattr(job, "llm_provider", None),
         )
         provider = get_llm_provider(resolved_provider_id)
-        raw_data, _u = await provider.generate_structured(
-            model,
-            _build_direction_prompt(scenes),
-            DIRECTION_PASS_SCHEMA,
-            api_key=api_key,
-            max_output_tokens=resolve_max_output_tokens(model, None),
-            temperature=0.7,
-            thinking_budget=_thinking_budget_for(model),
-            max_retries=1,
-            meta={"stage": "story_adaptation_direction", "prompt_version": ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT.version},
+        raw_data, _u = await _guarded_structured(
+            lambda: provider.generate_structured(
+                model,
+                _build_direction_prompt(scenes),
+                DIRECTION_PASS_SCHEMA,
+                api_key=api_key,
+                max_output_tokens=resolve_max_output_tokens(model, None),
+                temperature=0.7,
+                thinking_budget=_thinking_budget_for(model),
+                max_retries=1,
+                meta={"stage": "story_adaptation_direction", "prompt_version": ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT.version},
+            ),
+            job_id=job_id, job=job, provider_id=resolved_provider_id, model=model,
+            stage="story_adaptation_direction", degeneration=degeneration,
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
@@ -291,6 +366,7 @@ async def _generate_direction(job_id: str, job: JobDocument, api_key: str, scene
 
 async def _generate_action_script_and_direction(
     job_id: str, job: JobDocument, api_key: str, scenes: list[dict], result: dict,
+    degeneration: list | None = None,
 ) -> None:
     """Run Pass A and Pass B concurrently. They are independent: B reads none of A's
     outputs (actionScript/clipNarrative/episodeGoal/emotionCurve) and the two write disjoint
@@ -298,8 +374,8 @@ async def _generate_action_script_and_direction(
     either result is applied, so A sees the main call's value, exactly as it did when it ran
     first. Both passes are fail-open, so neither can cancel the other."""
     await asyncio.gather(
-        _generate_action_script(job_id, job, api_key, scenes, result),
-        _generate_direction(job_id, job, api_key, scenes),
+        _generate_action_script(job_id, job, api_key, scenes, result, degeneration),
+        _generate_direction(job_id, job, api_key, scenes, degeneration),
     )
 
 
@@ -315,7 +391,9 @@ _GLOBAL_CONTEXT_DEFAULT_TECH_LEVEL = "modern"
 _GLOBAL_CONTEXT_DEFAULT_VISUAL_THEME = "monochrome"
 
 
-async def _generate_global_context(job_id: str, job: JobDocument, api_key: str, source_text: str) -> dict:
+async def _generate_global_context(
+    job_id: str, job: JobDocument, api_key: str, source_text: str, degeneration: list | None = None,
+) -> dict:
     """Pass 0 (Global tier foundation, issue #635) — cheap whole-story inference of
     {genre, techLevel, visualTheme}, run once BEFORE the main per-scene adaptation prompt is
     built and then frozen for the rest of the job. Fail-closed with sensible defaults (not
@@ -334,16 +412,20 @@ async def _generate_global_context(job_id: str, job: JobDocument, api_key: str, 
             settings.story_adaptation_reasoning_llm_model, getattr(job, "llm_provider", None),
         )
         provider = get_llm_provider(resolved_provider_id)
-        raw_data, _u = await provider.generate_structured(
-            model,
-            _build_global_context_prompt(source_text),
-            GLOBAL_CONTEXT_SCHEMA,
-            api_key=api_key,
-            max_output_tokens=resolve_max_output_tokens(model, None),
-            temperature=0.2,
-            thinking_budget=_thinking_budget_for(model),
-            max_retries=1,
-            meta={"stage": "story_adaptation_global_context", "prompt_version": ACTIVE_STORY_ADAPTATION_GLOBAL_CONTEXT_PROMPT.version},
+        raw_data, _u = await _guarded_structured(
+            lambda: provider.generate_structured(
+                model,
+                _build_global_context_prompt(source_text),
+                GLOBAL_CONTEXT_SCHEMA,
+                api_key=api_key,
+                max_output_tokens=resolve_max_output_tokens(model, None),
+                temperature=0.2,
+                thinking_budget=_thinking_budget_for(model),
+                max_retries=1,
+                meta={"stage": "story_adaptation_global_context", "prompt_version": ACTIVE_STORY_ADAPTATION_GLOBAL_CONTEXT_PROMPT.version},
+            ),
+            job_id=job_id, job=job, provider_id=resolved_provider_id, model=model,
+            stage="story_adaptation_global_context", degeneration=degeneration,
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
@@ -837,6 +919,8 @@ async def _persist_adaptation_result(job_id: str, job: JobDocument, result: dict
         "ragReferences": result["ragReferences"],
         "ragSkipped": result["ragSkipped"],
         "directionValidation": result.get("directionValidation", []),
+        # #940: runaway free-text fields cut back after regeneration failed to clear them.
+        "outputDegeneration": result.get("outputDegeneration", []),
         "jobId": job_id,
         "llmProvider": result.get("llmProvider"),
         "llmModel": result.get("llmModel"),
@@ -1199,9 +1283,11 @@ async def process_story_adaptation(
     # once over the whole story, BEFORE the main per-scene prompt is built, so it can be
     # injected as a hard constraint. Runs alongside the RAG lookup (both read-only over
     # source_text, neither depends on the other's result).
+    # #940: runaway-field trims from every LLM call of this job, persisted on the part doc.
+    degeneration_records: list[dict] = []
     (examples, rag_context, rag_skipped), global_context = await asyncio.gather(
         _run_rag(),
-        _generate_global_context(job_id, job, api_key, source_text),
+        _generate_global_context(job_id, job, api_key, source_text, degeneration_records),
     )
     global_constraints_line = _build_global_constraints_line(global_context)
 
@@ -1258,19 +1344,24 @@ async def process_story_adaptation(
         max_retries = 3
         last_exc: Exception | None = None
         for attempt in range(max_retries):
+            attempt_degeneration: list[dict] = []
             try:
                 provider = get_llm_provider(resolved_provider_id)
                 # max_retries=1: this handler owns the surrounding retry loop.
-                raw_data, _u = await provider.generate_structured(
-                    model,
-                    prompt,
-                    adaptation_schema,
-                    api_key=api_key,
-                    max_output_tokens=resolve_max_output_tokens(model, None),
-                    temperature=1.0,
-                    thinking_budget=_thinking_budget_for(model),
-                    max_retries=1,
-                    meta={"stage": "story_adaptation", "prompt_version": ACTIVE_STORY_ADAPTATION_PROMPT.version},
+                raw_data, _u = await _guarded_structured(
+                    lambda: provider.generate_structured(
+                        model,
+                        prompt,
+                        adaptation_schema,
+                        api_key=api_key,
+                        max_output_tokens=resolve_max_output_tokens(model, None),
+                        temperature=1.0,
+                        thinking_budget=_thinking_budget_for(model),
+                        max_retries=1,
+                        meta={"stage": "story_adaptation", "prompt_version": ACTIVE_STORY_ADAPTATION_PROMPT.version},
+                    ),
+                    job_id=job_id, job=job, provider_id=resolved_provider_id, model=model,
+                    stage="story_adaptation", degeneration=attempt_degeneration,
                 )
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id, job_id=job_id,
@@ -1284,6 +1375,7 @@ async def process_story_adaptation(
                 except Exception:
                     logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
                 result = _to_camel_case_result(raw_data, num_references=len(examples))
+                result["outputDegeneration"] = degeneration_records + attempt_degeneration
                 result["ragReferences"] = [_example_to_ref(ex) for ex in examples]
                 result["ragSkipped"] = rag_skipped
                 # Global tier foundation (#635) — frozen pass-0 values, not the main call's
@@ -1463,13 +1555,17 @@ async def process_story_adaptation_enrichment(job_id: str, custom_api_key: str |
         )
         return {"job_id": job_id, "status": "skipped"}
 
+    # #940: continues the list the main phase persisted so one field holds the whole job.
+    degeneration_records: list[dict] = list(result.get("outputDegeneration") or [])
+    result["outputDegeneration"] = degeneration_records
+
     try:
         api_key = _get_api_key(job, custom_api_key)
 
         # Pass 1 (Reasoning) — spec docs/story-reasoning-schema-spec.md §5. Runs against the
         # final scenes so reasoning stays index-aligned with what's persisted. Fail-open:
         # never blocks or fails the adaptation.
-        await _generate_scene_reasoning(job_id, job, api_key, scenes)
+        await _generate_scene_reasoning(job_id, job, api_key, scenes, degeneration_records)
 
         # RS-3 (spec §4) — feed the reasoning into directionGoal selection as a stronger prior
         # than the cold classification. No-op on scenes without reasoning (fail open, no
@@ -1481,7 +1577,7 @@ async def process_story_adaptation_enrichment(job_id: str, custom_api_key: str |
         for scene in scenes:
             _seed_focus_character(scene)
             _suppress_ignored_hints(scene)
-        await _generate_clip_emotion_progression(job_id, job, api_key, scenes)
+        await _generate_clip_emotion_progression(job_id, job, api_key, scenes, degeneration_records)
 
         # Pass A (issue #584) — weave each scene's ordered clips into a continuous action-line
         # prose script written onto the scene as `actionScript` — and Pass B (direction,
@@ -1489,7 +1585,7 @@ async def process_story_adaptation_enrichment(job_id: str, custom_api_key: str |
         # concurrently; they are independent. Both fail-open; B leaves SAS-1's
         # present-but-default values untouched on failure.
         await _generate_action_script_and_direction(
-            job_id, job, api_key, result["adaptedScenes"], result
+            job_id, job, api_key, result["adaptedScenes"], result, degeneration_records
         )
 
         # Run direction-grammar validation on the final coerced scenes.
