@@ -1,4 +1,4 @@
-import type { AdaptationOrderLint, AdaptedScene } from "../../services/firestore/types";
+import type { AdaptationHookCheck, AdaptationOrderLint, AdaptedScene } from "../../services/firestore/types";
 
 /** A step back smaller than this share of the source is matcher noise, not a reorder.
  *  Same value as the backend's `adaptation_order.DEFAULT_TOLERANCE`. */
@@ -104,12 +104,18 @@ export function findDisplacedSceneUids(
  *  information or meaning. Measured only when the hook moved (scene 1 sits later in the source
  *  than the first located scene after it, from `orderLint`), as the backend `hookCheck.hookCallback`
  *  does. Flagged when no clip after scene 1 holds a callback to scene 1 with a non-empty `change`.
- *  Read from the live scenes, so a PD who fills a `change` or moves the hook sees it update. */
+ *  Read from the live scenes, so a PD who fills a `change` or moves the hook sees it update.
+ *
+ *  Shown only on drafts whose backend `hookCheck` carries `hookCallback`, i.e. prompt v16 and
+ *  later: older prompts never asked for this callback, so every moved hook there would be flagged
+ *  with nothing the PD could do about it (the callback line is read-only, #929). */
 export function findHookWithoutNewMeaning(
   orderLint: AdaptationOrderLint | null | undefined,
   scenes: AdaptedScene[],
+  hookCheck: AdaptationHookCheck | null | undefined,
 ): string | null {
   const hookUid = scenes[0]?.sceneUid;
+  if (!hookCheck || hookCheck.hookCallback === undefined) return null;
   if (!hookUid || !orderLint || !Array.isArray(orderLint.scenes)) return null;
   const ratioByUid = new Map<string, number>();
   for (const entry of orderLint.scenes) {

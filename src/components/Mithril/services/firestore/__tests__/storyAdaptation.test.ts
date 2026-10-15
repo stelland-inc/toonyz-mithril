@@ -878,6 +878,42 @@ describe('saveStoryAdaptation — LLM provenance (#865)', () => {
   });
 });
 
+describe('saveStoryAdaptation — hook check (#943/#950)', () => {
+  const hookCheck = { hookMoved: true, hookClipCount: 1, hookRatio: 0.9, hookPayoff: true, hookCallback: false };
+
+  it('keeps the check across a director edit of the same draft', async () => {
+    existingDoc({ jobId: 'job-1', hookCheck });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1' }));
+
+    expect(writtenPartDoc().hookCheck).toEqual(hookCheck);
+  });
+
+  it('writes the check a finished job brings', async () => {
+    existingDoc({ jobId: 'job-1' });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-2', hookCheck }));
+
+    expect(writtenPartDoc().hookCheck).toEqual(hookCheck);
+  });
+
+  it('drops the previous draft check when a new job brings none', async () => {
+    existingDoc({ jobId: 'job-1', hookCheck });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-2' }));
+
+    expect(writtenPartDoc().hookCheck).toBeUndefined();
+  });
+
+  it('drops the check on a JSON import', async () => {
+    existingDoc({ jobId: 'job-1', hookCheck });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: undefined }));
+
+    expect(writtenPartDoc().hookCheck).toBeUndefined();
+  });
+});
+
 describe('saveStoryAdaptation — action lint report (#927)', () => {
   const actionLint = {
     flaggedCount: 1,

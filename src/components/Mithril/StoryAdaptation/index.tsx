@@ -298,6 +298,7 @@ export default function StoryAdaptation() {
         coverage: update.result.coverage,
         actionLint: update.result.actionLint,
         orderLint: update.result.orderLint,
+        hookCheck: update.result.hookCheck,
         llmProvider: update.result.llmProvider,
         llmModel: update.result.llmModel,
         jobId: update.jobId,
@@ -376,6 +377,7 @@ export default function StoryAdaptation() {
       coverage: withUpdate.result.coverage,
       actionLint: withUpdate.result.actionLint,
       orderLint: withUpdate.result.orderLint,
+      hookCheck: withUpdate.result.hookCheck,
       llmProvider: withUpdate.result.llmProvider,
       llmModel: withUpdate.result.llmModel,
       jobId: comparisonRun.withId,
@@ -1688,6 +1690,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
               partIndex={selectedPartIndex}
               hasStoryboard={storyboardScenesForPart.length > 0}
               orderLint={resultForPart.orderLint}
+              hookCheck={resultForPart.hookCheck}
               onChangeHookType={handleChangeHookType}
               onUpdateScene={handleUpdateScene}
               hintSceneUids={hintSceneUids}
@@ -1719,6 +1722,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
             references={resultForPart.ragReferences}
             directionValidation={resultForPart.directionValidation}
             orderLint={resultForPart.orderLint}
+            hookCheck={resultForPart.hookCheck}
             onChangeHookType={handleChangeHookType}
             hintSceneUids={hintSceneUids}
             onDismissHint={handleDismissHint}

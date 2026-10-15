@@ -89,6 +89,12 @@ def test_no_callback_to_the_hook_is_flagged() -> None:
     assert _hook_callback({"scenePosition": 1, "clipPosition": 0, "kind": "echo", "change": "x"}) is False
 
 
+def test_hook_callback_to_a_missing_clip_is_flagged() -> None:
+    # resolve_clip_callbacks drops it, so the saved scenes would have no callback (#950).
+    assert _hook_callback({"scenePosition": 0, "clipPosition": 3, "kind": "echo", "change": "x"}) is False
+    assert _hook_callback({"scenePosition": False, "clipPosition": 0, "kind": "echo", "change": "x"}) is False
+
+
 def test_hook_callback_reads_the_resolved_target_uid() -> None:
     scenes = [_scene(9, clips=1), _scene(0), _payoff({"kind": "mirror", "change": "x", "targetSceneUid": "h"})]
     scenes[0]["sceneUid"] = "h"

@@ -641,6 +641,21 @@ export interface AdaptationOrderLint {
   backwardJumps: { fromSceneUid?: string | null; toSceneUid?: string | null; dropRatio: number }[];
 }
 
+/** Opening-hook check (#943, #948, #950), as the backend `HookReport.to_dict()` writes it. Warn-only.
+ *  Keys added by later issues are absent on documents written before them; `hookCallback` in
+ *  particular is present only from prompt v16 on, which is what the hook-callback badge gates on. */
+export interface AdaptationHookCheck {
+  hookMoved: boolean;
+  hookClipCount: number | null;
+  hookRatio: number | null;
+  hookPayoff: boolean | null;
+  /** #950: a later clip calls back to the hook with a non-empty `change`; null = hook not moved. */
+  hookCallback?: boolean | null;
+  openingHookCount?: number;
+  openingHookFirst?: boolean | null;
+  openingHookMisplaced?: number;
+}
+
 export interface StoryAdaptationDocument {
   projectId: string;
   partIndex?: number;
@@ -676,6 +691,9 @@ export interface StoryAdaptationDocument {
   actionLint?: AdaptationActionLint | null;
   /** Source-order lint (#944). Same lifecycle as `actionLint`; `null` for trailer mode. */
   orderLint?: AdaptationOrderLint | null;
+  /** Opening-hook check (#943). Same lifecycle as `orderLint`; `null` for trailer mode or when
+   *  the backend check itself failed. */
+  hookCheck?: AdaptationHookCheck | null;
   /** Episode Video Script §5.1 (#704) — top-level, since Pass A produces scenes. */
   episodeGoal?: string | null;
   emotionCurve?: string | null;

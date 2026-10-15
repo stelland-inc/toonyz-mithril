@@ -14,6 +14,7 @@ import { HookHintLine, HookLabelWarning } from "./HookLabelNotices";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
 import { DirectionGoalPatternControl } from "./DirectionGoalPatternControl";
 import type {
+  AdaptationHookCheck,
   AdaptationOrderLint,
   AdaptedScene,
   AdaptedClip,
@@ -47,6 +48,8 @@ interface ScriptTableProps {
   references?: RagReference[];
   /** #944: source-order lint of the AI draft. Warn-only; the flag is recomputed from the current order. */
   orderLint?: AdaptationOrderLint | null;
+  /** #950: the backend hook check; the hook-callback badge shows only when it carries `hookCallback` (v16+). */
+  hookCheck?: AdaptationHookCheck | null;
   /** #945: edit `hookType` (re-derives tier + clip lengths). Without it the badge is read-only. */
   onChangeHookType?: (index: number, hookType: AdaptedScene["hookType"]) => void;
   /** #945: scene uids a move put at, or took from, position 1; they get a one-line hint. */
@@ -73,6 +76,7 @@ export function ScriptTable({
   directionValidation,
   references,
   orderLint,
+  hookCheck,
   onChangeHookType,
   hintSceneUids,
   onDismissHint,
@@ -81,7 +85,10 @@ export function ScriptTable({
   const callbackScenes = useMemo(() => callbackTargets(scenes), [scenes]);
   const displacedUids = useMemo(() => findDisplacedSceneUids(orderLint, scenes), [orderLint, scenes]);
   const hookWarnings = useMemo(() => findHookWarnings(scenes), [scenes]);
-  const hookNoMeaningUid = useMemo(() => findHookWithoutNewMeaning(orderLint, scenes), [orderLint, scenes]);
+  const hookNoMeaningUid = useMemo(
+    () => findHookWithoutNewMeaning(orderLint, scenes, hookCheck),
+    [orderLint, scenes, hookCheck],
+  );
   const hookHints = useMemo(
     () => (hintSceneUids ? buildHookHints(scenes, hintSceneUids) : new Map()),
     [scenes, hintSceneUids],

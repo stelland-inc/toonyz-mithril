@@ -99,7 +99,9 @@ def hook_callback_adds_meaning(scenes: list[dict]) -> bool:
     """#950: a clip in a later scene has a callback to scene 1 (the hook) whose `change` is
     non-empty. A bare `repeat` is an exact repeat and does not count; `echo` / `mirror` count
     only with a `change` too. Reads the stored `targetSceneUid`, or before
-    `resolve_clip_callbacks` runs (`_check_hook` evaluates then) the raw `scenePosition`."""
+    `resolve_clip_callbacks` runs (`_check_hook` evaluates then) the raw `scenePosition` /
+    `clipPosition`, counted only when that clip exists, as `resolve_clip_callbacks` would keep
+    it; otherwise the stored check would pass a callback the saved scenes no longer have."""
     hook_uid = scenes[0].get("sceneUid") if scenes else None
     for scene in scenes[1:]:
         clips = scene.get("clips")
@@ -107,7 +109,7 @@ def hook_callback_adds_meaning(scenes: list[dict]) -> bool:
             cb = clip.get("callback") if isinstance(clip, dict) else None
             if not isinstance(cb, dict) or not str(cb.get("change") or "").strip():
                 continue
-            if cb.get("scenePosition") == 0 or (hook_uid and cb.get("targetSceneUid") == hook_uid):
+            if (hook_uid and cb.get("targetSceneUid") == hook_uid) or _raw_callback_scene(scenes, cb) == 0:
                 return True
     return False
 

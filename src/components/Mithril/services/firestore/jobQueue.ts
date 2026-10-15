@@ -9,7 +9,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { AdaptationActionLint, AdaptationCoverage, AdaptationOrderLint, AdaptedClip, AdaptedScene, ClipGenerationParams, DirectionAnalysis, RagReference, EvalScoreDoc } from './types';
+import type { AdaptationActionLint, AdaptationCoverage, AdaptationHookCheck, AdaptationOrderLint, AdaptedClip, AdaptedScene, ClipGenerationParams, DirectionAnalysis, RagReference, EvalScoreDoc } from './types';
 
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
@@ -2428,6 +2428,8 @@ export interface StoryAdaptationJobUpdate {
     actionLint?: AdaptationActionLint | null;
     /** Source-order lint (#944). Warn-only. */
     orderLint?: AdaptationOrderLint | null;
+    /** Opening-hook check (#943/#948/#950). Warn-only. */
+    hookCheck?: AdaptationHookCheck | null;
     /** Which LLM produced this adaptation (#865). */
     llmProvider?: 'gemini' | 'openai' | 'anthropic';
     llmModel?: string;

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Clock, Film } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import type { AdaptationOrderLint, AdaptedClip, AdaptedScene, ClipDocument } from "../../services/firestore/types";
+import type { AdaptationHookCheck, AdaptationOrderLint, AdaptedClip, AdaptedScene, ClipDocument } from "../../services/firestore/types";
 import { loadStoryboardPart } from "../../services/firestore/storyboard";
 import { ClipBody, Field } from "../StoryboardViewerPopup";
 import { ReadingText } from "./ReadingText";
@@ -40,6 +40,8 @@ interface Props {
   hasStoryboard: boolean;
   /** #944: source-order lint of the AI draft; the flag is recomputed from the current order. */
   orderLint?: AdaptationOrderLint | null;
+  /** #950: the backend hook check; the hook-callback badge shows only when it carries `hookCallback` (v16+). */
+  hookCheck?: AdaptationHookCheck | null;
   /** #945: edit `hookType` (re-derives tier + clip lengths). Without it the badge is read-only. */
   onChangeHookType?: (index: number, hookType: AdaptedScene["hookType"]) => void;
   /** #945: edit the directing archetype. */
@@ -109,6 +111,7 @@ export function AdaptationOverview({
   partIndex,
   hasStoryboard,
   orderLint,
+  hookCheck,
   onChangeHookType,
   onUpdateScene,
   hintSceneUids,
@@ -152,7 +155,10 @@ export function AdaptationOverview({
   const callbackScenes = useMemo(() => callbackTargets(scenes), [scenes]);
   const displacedUids = useMemo(() => findDisplacedSceneUids(orderLint, scenes), [orderLint, scenes]);
   const hookWarnings = useMemo(() => findHookWarnings(scenes), [scenes]);
-  const hookNoMeaningUid = useMemo(() => findHookWithoutNewMeaning(orderLint, scenes), [orderLint, scenes]);
+  const hookNoMeaningUid = useMemo(
+    () => findHookWithoutNewMeaning(orderLint, scenes, hookCheck),
+    [orderLint, scenes, hookCheck],
+  );
   const hookHints = useMemo(
     () => (hintSceneUids ? buildHookHints(scenes, hintSceneUids) : new Map()),
     [scenes, hintSceneUids],

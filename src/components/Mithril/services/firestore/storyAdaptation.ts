@@ -239,6 +239,16 @@ function resolveOrderLint(
   return prev.orderLint === undefined ? {} : { orderLint: prev.orderLint };
 }
 
+/** #950: the hook check follows the same rule as `resolveOrderLint`. The hook-callback badge
+ *  gates on it, so a director edit must not drop it. */
+function resolveHookCheck(
+  jobId: string | undefined,
+  prev: StoryAdaptationDocument | null
+): Pick<StoryAdaptationDocument, 'hookCheck'> {
+  if (jobId === undefined || !prev || prev.jobId !== jobId) return {};
+  return prev.hookCheck === undefined ? {} : { hookCheck: prev.hookCheck };
+}
+
 type SplitProvenance = Pick<
   StoryAdaptationDocument,
   'sourceSplitJobId' | 'sourceSplitGeneratedAt'
@@ -444,6 +454,7 @@ export async function saveStoryAdaptation(
   const coverage = resolveCoverage(data.jobId, prev);
   const actionLint = resolveActionLint(data.jobId, prev);
   const orderLint = resolveOrderLint(data.jobId, prev);
+  const hookCheck = resolveHookCheck(data.jobId, prev);
   const splitProvenance = await resolveSplitProvenance(projectId, data.jobId, prev, data);
   const llmProvenance = resolveLlmProvenance(data.jobId, prev, data);
 
@@ -459,6 +470,7 @@ export async function saveStoryAdaptation(
     ...(data.coverage === undefined ? stripUndefined(coverage) : {}),
     ...(data.actionLint === undefined ? stripUndefined(actionLint) : {}),
     ...(data.orderLint === undefined ? stripUndefined(orderLint) : {}),
+    ...(data.hookCheck === undefined ? stripUndefined(hookCheck) : {}),
     // After the caller's own fields: `resolveSplitProvenance` has already given a
     // caller-supplied value precedence, so this is the resolved answer, not a default.
     ...stripUndefined(splitProvenance),

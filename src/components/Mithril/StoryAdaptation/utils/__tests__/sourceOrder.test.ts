@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AdaptationOrderLint, AdaptedScene } from "../../../services/firestore/types";
+import type { AdaptationHookCheck, AdaptationOrderLint, AdaptedScene } from "../../../services/firestore/types";
 import { findDisplacedSceneUids, findHookWithoutNewMeaning, hasTimeMarker } from "../sourceOrder";
 
 const scene = (sceneUid: string) => ({ sceneUid }) as AdaptedScene;
@@ -75,24 +75,32 @@ describe("findHookWithoutNewMeaning (#950)", () => {
       clips: [{ callback: { kind: "echo", change, targetClipUid: "x", targetSceneUid: target } }],
     }) as unknown as AdaptedScene;
   const build = (payoff: AdaptedScene) => [scene("hook"), scene("a"), scene("b"), payoff];
+  const v16: AdaptationHookCheck = { hookMoved: true, hookClipCount: 1, hookRatio: 0.95, hookPayoff: true, hookCallback: false };
 
   it("is clean when a later clip calls back to the hook with a change", () => {
-    expect(findHookWithoutNewMeaning(lint(ratios), build(withCallback("c", "The box is empty")))).toBeNull();
+    expect(findHookWithoutNewMeaning(lint(ratios), build(withCallback("c", "The box is empty")), v16)).toBeNull();
   });
 
   it("flags the hook when the callback has no change", () => {
-    expect(findHookWithoutNewMeaning(lint(ratios), build(withCallback("c", "  ")))).toBe("hook");
-    expect(findHookWithoutNewMeaning(lint(ratios), build(withCallback("c")))).toBe("hook");
+    expect(findHookWithoutNewMeaning(lint(ratios), build(withCallback("c", "  ")), v16)).toBe("hook");
+    expect(findHookWithoutNewMeaning(lint(ratios), build(withCallback("c")), v16)).toBe("hook");
   });
 
   it("flags the hook when nothing calls back to it, or the callback points elsewhere", () => {
-    expect(findHookWithoutNewMeaning(lint(ratios), build(scene("c")))).toBe("hook");
-    expect(findHookWithoutNewMeaning(lint(ratios), build(withCallback("c", "x", "a")))).toBe("hook");
+    expect(findHookWithoutNewMeaning(lint(ratios), build(scene("c")), v16)).toBe("hook");
+    expect(findHookWithoutNewMeaning(lint(ratios), build(withCallback("c", "x", "a")), v16)).toBe("hook");
   });
 
   it("is not measured without a moved hook or a lint", () => {
     const unmoved = { hook: 0.05, a: 0.1, b: 0.5, c: 0.9 };
-    expect(findHookWithoutNewMeaning(lint(unmoved), build(scene("c")))).toBeNull();
-    expect(findHookWithoutNewMeaning(null, build(scene("c")))).toBeNull();
+    expect(findHookWithoutNewMeaning(lint(unmoved), build(scene("c")), v16)).toBeNull();
+    expect(findHookWithoutNewMeaning(null, build(scene("c")), v16)).toBeNull();
+  });
+
+  it("is not shown on drafts from before v16 (no hookCallback in the stored check)", () => {
+    const { hookCallback: _omit, ...v15 } = v16;
+    expect(findHookWithoutNewMeaning(lint(ratios), build(scene("c")), v15)).toBeNull();
+    expect(findHookWithoutNewMeaning(lint(ratios), build(scene("c")), null)).toBeNull();
+    expect(findHookWithoutNewMeaning(lint(ratios), build(scene("c")), undefined)).toBeNull();
   });
 });
