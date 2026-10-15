@@ -358,3 +358,42 @@ def evaluate_order(
                 "toSceneUid": scenes[ib].get("sceneUid"), "dropRatio": (a[0] - b[0]) / total,
             })
     return report
+
+
+# A coverage gap this close to either end of a part is its opening or ending not adapted.
+# Same value as the frontend `partSeams.ts` EDGE_RATIO.
+SEAM_EDGE_RATIO = 0.02
+
+
+def seam_problems(parts: dict[int, dict]) -> list[dict[str, Any]]:
+    """#952, client rule [2].3: problems at the seam between each pair of consecutive parts.
+
+    `parts` is {part index: {"coverage": CoverageReport.to_dict() | None, "out_of_part": [part
+    index each foreign-quoting scene points at]}}. A skip is part N's tail gap plus part N+1's
+    head gap; an overlap is a scene in either part quoting the other (#951). Only seams with a
+    skip or overlap are returned, as {"from", "to", "skipped_tail", "skipped_head", "overlap",
+    "unverified"}. Reads stored reports only, no matching. Mirrors the frontend `buildPartSeams`."""
+    def share(report: dict | None, tail: bool) -> float:
+        for gap in (report or {}).get("gaps") or []:
+            if tail and gap["endRatio"] >= 1 - SEAM_EDGE_RATIO:
+                return max(0.0, 1 - gap["startRatio"])
+            if not tail and gap["startRatio"] <= SEAM_EDGE_RATIO:
+                return max(0.0, gap["endRatio"])
+        return 0.0
+
+    def verified(part: dict) -> bool:
+        report = part.get("coverage")
+        return bool(report) and report.get("status") != "unverified"
+
+    found: list[dict[str, Any]] = []
+    for a in sorted(parts):
+        b = a + 1
+        if b not in parts:
+            continue
+        tail, head = share(parts[a].get("coverage"), True), share(parts[b].get("coverage"), False)
+        overlap = (sum(1 for x in parts[a].get("out_of_part") or [] if x == b)
+                   + sum(1 for x in parts[b].get("out_of_part") or [] if x == a))
+        if tail > 0 or head > 0 or overlap > 0:
+            found.append({"from": a, "to": b, "skipped_tail": tail, "skipped_head": head,
+                          "overlap": overlap, "unverified": not (verified(parts[a]) and verified(parts[b]))})
+    return found

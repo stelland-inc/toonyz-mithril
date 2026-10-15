@@ -42,6 +42,7 @@ import { useLanguage } from "../../../contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
 import { interpolate } from "@/lib/i18n";
 import { AdaptationCoverageNotice } from "./components/AdaptationCoverageNotice";
+import { PartSeamSummary } from "./components/PartSeamSummary";
 import { ALL_STYLE_IDS, resolveStyle } from "@/lib/ai/directing-style";
 import { useDirectingStyle } from "../hooks/useDirectingStyle";
 import { getClipCountLimits, getClipCountOptions, resolveClipCount } from "../config/clipCount";
@@ -1631,6 +1632,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
             adaptedScenes={resultForPart.adaptedScenes}
             originalScenes={resultForPart.originalScenes}
           />
+          <PartSeamSummary parts={storyAdaptation.parts} />
 
           {resultForPart.adaptationNotes && (
             <p className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700 dark:bg-gray-800 dark:text-gray-300">

@@ -2686,7 +2686,12 @@ export const TRANSLATIONS = {
   story_adaptation_hook_warn_not_first: { ko: "도입 훅이 첫 장면이 아닙니다.", en: "The opening hook is not scene 1." },
   story_adaptation_hook_save_failed: { ko: "클립 길이를 다시 계산하지 못했습니다. 훅 유형만 저장되었습니다.", en: "Clip lengths could not be recalculated. Only the hook type was saved." },
   story_adaptation_out_of_part: { ko: "{part}화 사건", en: "Event from part {part}" },
-  story_adaptation_out_of_part_title: { ko: "이 씬의 원문 발췌는 이 화가 아니라 {part}화에서 나옵니다. 다른 화의 사건을 가져오지 않았는지 확인하세요", en: "This scene's source excerpt comes from part {part}", "zh-TW": " not this part. Check that it does not pull an event from another part" },
+  story_adaptation_out_of_part_title: { ko: "이 씬의 원문 발췌는 이 화가 아니라 {part}화에서 나옵니다. 다른 화의 사건을 가져오지 않았는지 확인하세요", en: "This scene's source excerpt comes from part {part}, not this part. Check that it does not pull an event from another part" },
+  story_adaptation_seam_title: { ko: "화와 화 사이에 빠지거나 겹치는 구간이 있습니다", en: "Gaps or overlaps between parts" },
+  story_adaptation_seam_label: { ko: "{from}화 → {to}화", en: "Part {from} → {to}" },
+  story_adaptation_seam_tail: { ko: "{part}화의 끝부분 약 {percent}%가 각색되지 않았습니다", en: "the ending of part {part} is not adapted (about {percent}%)" },
+  story_adaptation_seam_head: { ko: "{part}화의 시작 부분 약 {percent}%가 각색되지 않았습니다", en: "the opening of part {part} is not adapted (about {percent}%)" },
+  story_adaptation_seam_overlap: { ko: "이웃한 화의 원문을 가져온 씬 {count}개", en: "{count} scene(s) quote the neighbouring part" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

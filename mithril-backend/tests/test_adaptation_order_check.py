@@ -5,7 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from app.core.adaptation_order import callback_scene_indexes, evaluate_order, has_time_marker
+from app.core.adaptation_order import (
+    callback_scene_indexes,
+    evaluate_order,
+    has_time_marker,
+    seam_problems,
+)
 from app.prompts.story_adaptation import build_order_feedback
 from app.workers.handlers.story_adaptation_generation import (
     _order_retry_enabled,
@@ -393,3 +398,38 @@ async def test_split_is_not_loaded_when_every_scene_is_in_its_own_part(monkeypat
     report = evaluate_order(SOURCE, mixed)
     await handler._add_out_of_part("j", _Job(0), mixed, report)
     assert calls == ["j"] and report.out_of_part_scene_uids == ["u1"]
+
+
+def _cov(*gaps: tuple[float, float], status: str = "partial") -> dict:
+    return {"status": status if gaps else "full", "gaps": [{"startRatio": a, "endRatio": b} for a, b in gaps]}
+
+
+def test_seam_clean() -> None:
+    assert seam_problems({0: {"coverage": _cov()}, 1: {"coverage": _cov()}}) == []
+
+
+def test_seam_tail_gap_of_n() -> None:
+    [s] = seam_problems({0: {"coverage": _cov((0.8, 1.0))}, 1: {"coverage": _cov()}})
+    assert (s["from"], s["to"]) == (0, 1)
+    assert s["skipped_tail"] == pytest.approx(0.2) and s["skipped_head"] == 0 and s["overlap"] == 0
+
+
+def test_seam_head_gap_of_next() -> None:
+    [s] = seam_problems({0: {"coverage": _cov()}, 1: {"coverage": _cov((0.0, 0.3))}})
+    assert s["skipped_head"] == pytest.approx(0.3)
+
+
+def test_seam_ignores_middle_gap() -> None:
+    assert seam_problems({0: {"coverage": _cov((0.4, 0.6))}, 1: {"coverage": _cov()}}) == []
+
+
+def test_seam_overlap_counts_adjacent_quotes_only() -> None:
+    parts = {0: {"coverage": _cov(), "out_of_part": [1]}, 1: {"coverage": _cov(), "out_of_part": [0, 3]}}
+    [s] = seam_problems(parts)
+    assert s["overlap"] == 2
+
+
+def test_seam_needs_consecutive_parts_and_marks_unverified() -> None:
+    assert seam_problems({0: {"coverage": _cov((0.8, 1.0))}, 2: {"coverage": _cov()}}) == []
+    [s] = seam_problems({0: {"coverage": None, "out_of_part": [1]}, 1: {"coverage": _cov()}})
+    assert s["unverified"] is True and s["overlap"] == 1

@@ -73,6 +73,7 @@ from app.core.adaptation_order import (  # noqa: F401 (#944/#947/#949: shared wi
     locate_out_of_part,
     longest_ordered_run,
     opening_hook_indexes,
+    seam_problems,
 )
 
 # A backward step smaller than this share of the source is matcher noise (merge scenes
@@ -166,6 +167,7 @@ class JobOrder:
     displaced_live: list[int] = field(default_factory=list)  # displaced with marked scenes left out
     unlocated: int = 0  # scenes whose excerpt is not in their own part
     out_of_part: list[int] = field(default_factory=list)  # of those, found in another part (#951)
+    out_of_part_parts: list[int] = field(default_factory=list)  # the part each of those points at (#952)
     backward_jumps: list[tuple[int, int, float]] = field(default_factory=list)  # (from, to, drop ratio)
     temporal: list[TemporalCase] = field(default_factory=list)
 
@@ -342,12 +344,39 @@ def _report_out_of_part(rows: list[dict]) -> None:
           f"<- exact whole-excerpt quote, unique across parts")
 
 
+def _report_seams(rows: list[dict]) -> None:
+    """#952, client rule [2].3: per project, the seams between consecutive parts with a skipped
+    ending/opening or a scene quoting the neighbouring part. Latest job per part; a project needs
+    two consecutive parts to have a seam."""
+    parts_by_project: dict[str, dict[int, dict]] = defaultdict(dict)
+    for r in rows:
+        if r.get("project_id") and r.get("part_index") is not None:
+            # Rows are newest first (`_fetch`), so the first row seen per part is its latest job.
+            parts_by_project[r["project_id"]].setdefault(r["part_index"], {
+                "coverage": r["coverage"], "out_of_part": r["order"].out_of_part_parts})
+    problems = total = 0
+    flagged: list[tuple[str, dict]] = []
+    for project_id, parts in parts_by_project.items():
+        total += sum(1 for i in parts if i + 1 in parts)
+        for seam in seam_problems(parts):
+            problems += 1
+            flagged.append((project_id, seam))
+    print("\nSeams between parts (#952)")
+    print(f"  seams checked                  {total} in {len(parts_by_project)} project(s)")
+    print(f"  seams with a skip or overlap   {problems} ({_pct(problems, total)})")
+    for project_id, s in flagged[:10]:
+        print(f"    {project_id}: part {s['from'] + 1}->{s['to'] + 1} "
+              f"tail {s['skipped_tail']:.0%} head {s['skipped_head']:.0%} overlap {s['overlap']}"
+              + ("  (unverified)" if s["unverified"] else ""))
+
+
 def _report_mode(mode: str, rows: list[dict], worst_n: int) -> None:
     measurable = [r for r in rows if r["order"].measurable]
     print(f"\n=== mode={mode}: {len(rows)} job(s), {len(measurable)} measurable "
           f"(>= {MIN_LOCATED_REST} located scenes after the hook)")
     _report_hook_labels(rows)
     _report_out_of_part(rows)
+    _report_seams(rows)
     if not measurable:
         return
 
@@ -528,13 +557,17 @@ async def audit(days: int, limit: int, project_id: str | None, job_id: str | Non
         other_parts = await _other_parts(job, splits_cache) if unlocated else {}
         if other_parts:
             dict_scenes = [x for x in scenes if isinstance(x, dict)]
-            order.out_of_part = sorted(locate_out_of_part(dict_scenes, unlocated, other_parts))
+            hits = locate_out_of_part(dict_scenes, unlocated, other_parts)
+            order.out_of_part = sorted(hits)
+            order.out_of_part_parts = [hits[i]["partIndex"] for i in order.out_of_part]
         rows.append({
             "id": job["id"],
             "project_id": job.get("project_id"),
             "mode": job.get("story_adaptation_mode") or "animation",
             "target": job.get("target_duration") or "-",
             "order": order,
+            "part_index": job.get("part_index") if job.get("part_index") is not None else 0,
+            "coverage": coverage.evaluate_source_coverage(source, scenes).to_dict(),
         })
 
     _report(rows, skipped_i2v, skipped_other, worst_n, verbose, tolerance)
