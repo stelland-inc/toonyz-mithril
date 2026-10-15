@@ -2130,6 +2130,8 @@ export const TRANSLATIONS = {
   story_adaptation_callback_title: { ko: "앞선 씬으로 되돌아가는 씬: {scene}", en: "Returns to an earlier scene: {scene}" },
   story_adaptation_order_displaced: { ko: "원작 순서와 다름", en: "Out of source order" },
   story_adaptation_order_displaced_title: { ko: "이 씬은 원작에서 앞뒤 사건과 다른 순서로 배치되어 있습니다. 인과가 뒤바뀌었는지 확인하세요", en: "This scene sits in a different order than in the source. Check that cause still comes before effect" },
+  story_adaptation_hook_callback_missing: { ko: "훅의 되돌아옴에 새 의미가 없음", en: "Hook returns without new meaning" },
+  story_adaptation_hook_callback_missing_title: { ko: "훅의 순간이 다시 나오지만 훅을 가리키는 콜백이 없거나 달라진 점이 비어 있습니다. 훅의 정확한 반복이 아닌지 확인하세요", en: "The hooked moment comes back", "zh-TW": " but no callback points to the hook or its change is empty. Check it is not an exact repeat of the hook" },
   story_adaptation_order_count: { ko: "{count}개 씬이 원작 순서와 다릅니다", en: "{count} scene(s) are out of source order" },
   story_adaptation_goal_shock: { ko: "충격", en: "Shock" },
   story_adaptation_goal_tension: { ko: "긴장", en: "Tension" },

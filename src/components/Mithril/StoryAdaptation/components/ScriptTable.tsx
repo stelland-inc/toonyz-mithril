@@ -7,8 +7,8 @@ import { SceneDetailPanel } from "./SceneDetailPanel";
 import { HookTypeBadge } from "./HookTypeBadge";
 import { CallbackBadge } from "./CallbackBadge";
 import { TimeFrameBadge } from "./TimeFrameBadge";
-import { SourceOrderBadge, SourceOrderSummary } from "./SourceOrderBadge";
-import { callbackTargets, findDisplacedSceneUids } from "../utils/sourceOrder";
+import { HookCallbackBadge, SourceOrderBadge, SourceOrderSummary } from "./SourceOrderBadge";
+import { callbackTargets, findDisplacedSceneUids, findHookWithoutNewMeaning } from "../utils/sourceOrder";
 import { buildHookHints, findHookWarnings } from "../utils/hookLabels";
 import { HookHintLine, HookLabelWarning } from "./HookLabelNotices";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
@@ -81,6 +81,7 @@ export function ScriptTable({
   const callbackScenes = useMemo(() => callbackTargets(scenes), [scenes]);
   const displacedUids = useMemo(() => findDisplacedSceneUids(orderLint, scenes), [orderLint, scenes]);
   const hookWarnings = useMemo(() => findHookWarnings(scenes), [scenes]);
+  const hookNoMeaningUid = useMemo(() => findHookWithoutNewMeaning(orderLint, scenes), [orderLint, scenes]);
   const hookHints = useMemo(
     () => (hintSceneUids ? buildHookHints(scenes, hintSceneUids) : new Map()),
     [scenes, hintSceneUids],
@@ -212,6 +213,7 @@ export function ScriptTable({
                 <TimeFrameBadge scene={scene} />
                 <CallbackBadge scene={scene} targets={callbackScenes} scenes={scenes} />
                 {scene.sceneUid && displacedUids.has(scene.sceneUid) && <SourceOrderBadge />}
+                {scene.sceneUid && scene.sceneUid === hookNoMeaningUid && <HookCallbackBadge />}
                 {(scene.directionArchetype || onUpdateScene) && (
                   <DirectionArchetypeBadge
                     archetype={scene.directionArchetype}

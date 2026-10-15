@@ -15,6 +15,19 @@ export function SourceOrderBadge() {
   );
 }
 
+/** #950: on the hook scene when its return in the story has no callback adding new meaning. Warn-only. */
+export function HookCallbackBadge() {
+  const { t } = useLanguage();
+  return (
+    <span
+      title={t("story_adaptation_hook_callback_missing_title")}
+      className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-400"
+    >
+      {t("story_adaptation_hook_callback_missing")}
+    </span>
+  );
+}
+
 /** #944: count banner above the scene list; renders nothing when no scene is displaced. */
 export function SourceOrderSummary({ count }: { count: number }) {
   const { t } = useLanguage();

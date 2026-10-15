@@ -97,3 +97,29 @@ export function findDisplacedSceneUids(
   const run = longestOrderedRun(located.map((s) => s.ratio), TOLERANCE);
   return new Set(located.filter((_, k) => !run.has(k)).map((s) => s.uid));
 }
+
+/** Uid of the opening-hook scene when it came back without new meaning (#950), else null.
+ *
+ *  Client rule: a hook scene can appear again later, but only as a callback that adds new
+ *  information or meaning. Measured only when the hook moved (scene 1 sits later in the source
+ *  than the first located scene after it, from `orderLint`), as the backend `hookCheck.hookCallback`
+ *  does. Flagged when no clip after scene 1 holds a callback to scene 1 with a non-empty `change`.
+ *  Read from the live scenes, so a PD who fills a `change` or moves the hook sees it update. */
+export function findHookWithoutNewMeaning(
+  orderLint: AdaptationOrderLint | null | undefined,
+  scenes: AdaptedScene[],
+): string | null {
+  const hookUid = scenes[0]?.sceneUid;
+  if (!hookUid || !orderLint || !Array.isArray(orderLint.scenes)) return null;
+  const ratioByUid = new Map<string, number>();
+  for (const entry of orderLint.scenes) {
+    if (entry.sceneUid && typeof entry.sourceStartRatio === "number") ratioByUid.set(entry.sceneUid, entry.sourceStartRatio);
+  }
+  const hookRatio = ratioByUid.get(hookUid);
+  const firstRest = scenes.slice(1).map((s) => (s.sceneUid ? ratioByUid.get(s.sceneUid) : undefined)).find((r) => r !== undefined);
+  if (hookRatio === undefined || firstRest === undefined || hookRatio <= firstRest + TOLERANCE) return null;
+  const returns = scenes
+    .slice(1)
+    .some((scene) => (scene.clips ?? []).some((clip) => clip.callback?.targetSceneUid === hookUid && Boolean(clip.callback.change?.trim())));
+  return returns ? null : hookUid;
+}

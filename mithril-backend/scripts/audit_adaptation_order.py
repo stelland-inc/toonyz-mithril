@@ -25,6 +25,8 @@ Per job this script:
      "displaced" is raw (every located scene after the hook, comparable with earlier runs);
      "live" is what the handler's check flags, with marked scenes left out (time marker
      #947, callback to an earlier scene other than the hook #949).
+  5b. Hook callback (#950): when the hook moved, does a later clip call back to it with a
+     non-empty `change`? Meaningful on v16+ jobs only (filter by prompt version).
   6. Opening-hook labels (#948, client rule max 1 per part): scenes labelled
      `opening_hook`, and how many are not scene 1. Label-only, so every job counts.
   7. Past/dream: strict cue words in the source around each scene (회상, 꿈속, N년 전, ...)
@@ -67,6 +69,7 @@ from app.core.adaptation_order import (  # noqa: F401 (#944/#947/#949: shared wi
     callback_scene_indexes,
     count_inversions,
     has_time_marker,
+    hook_callback_adds_meaning,
     longest_ordered_run,
     opening_hook_indexes,
 )
@@ -150,6 +153,9 @@ class JobOrder:
     # When the hook moved: does a later scene reach the hook's source position again? If not,
     # the hook is never paid off in sequence.
     hook_reached: bool | None = None
+    # When the hook moved: does a later clip call back to the hook with a non-empty `change`
+    # (#950)? Without it an exact repeat of the hook passes every other check.
+    hook_callback: bool | None = None
     rest_located: int = 0
     opening_hooks: int = 0  # scenes labelled `opening_hook` (#948)
     opening_hooks_misplaced: int = 0  # of those, not scene 1
@@ -255,6 +261,7 @@ def evaluate_order(source: str, scenes: list[dict], tolerance: float = DEFAULT_T
                 or bool(str(after_hook.get("timeLabel") or "").strip())
             )
             result.hook_reached = max(p.end for p in rest) >= hook.start - tol
+            result.hook_callback = hook_callback_adds_meaning(scenes)
 
     positions = [p.start for p in rest]
     run = set(longest_ordered_run(positions, tol))
@@ -359,6 +366,9 @@ def _report_mode(mode: str, rows: list[dict], worst_n: int) -> None:
     print(f"  scene 2 marks the jump back    {marked}/{len(moved)} ({_pct(marked, len(moved))})  "
           f"<- unmarked: the hook reads as the first event")
     print(f"  story catches up to the hook   {reached}/{len(moved)} ({_pct(reached, len(moved))})")
+    called_back = sum(1 for r in moved if r["order"].hook_callback)
+    print(f"  callback to hook with a change {called_back}/{len(moved)} ({_pct(called_back, len(moved))})  "
+          f"<- v16+ only (#950); older prompts never ask for it")
     hook_and_broken = [r for r in broken if r["order"].hook_moved]
     print(f"  displaced AND hook moved       {len(hook_and_broken)} "
           f"(the 'pulled to the front and never returns' pattern)")
@@ -483,7 +493,7 @@ async def audit(days: int, limit: int, project_id: str | None, job_id: str | Non
 
     if csv_path and rows:
         cols = ["id", "project_id", "mode", "target", "scenes", "rest_located", "measurable",
-                "hook_located", "hook_ratio", "hook_moved", "rewind_marked", "hook_reached", "opening_hooks", "opening_hooks_misplaced", "displaced", "displaced_live", "marked", "inversions", "backward_jumps",
+                "hook_located", "hook_ratio", "hook_moved", "rewind_marked", "hook_reached", "hook_callback", "opening_hooks", "opening_hooks_misplaced", "displaced", "displaced_live", "marked", "inversions", "backward_jumps",
                 "max_drop", "displaced_not_reorder", "temporal_cases", "temporal_unmarked_viewer", "sequence"]
         with open(csv_path, "w", newline="", encoding="utf-8") as fh:
             writer = csv.DictWriter(fh, fieldnames=cols)
@@ -504,6 +514,7 @@ async def audit(days: int, limit: int, project_id: str | None, job_id: str | Non
                     "hook_moved": o.hook_moved,
                     "rewind_marked": o.rewind_marked,
                     "hook_reached": o.hook_reached,
+                    "hook_callback": o.hook_callback,
                     "opening_hooks": o.opening_hooks,
                     "opening_hooks_misplaced": o.opening_hooks_misplaced,
                     "displaced": len(o.displaced),

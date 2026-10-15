@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AdaptationOrderLint, AdaptedScene } from "../../../services/firestore/types";
-import { findDisplacedSceneUids, hasTimeMarker } from "../sourceOrder";
+import { findDisplacedSceneUids, findHookWithoutNewMeaning, hasTimeMarker } from "../sourceOrder";
 
 const scene = (sceneUid: string) => ({ sceneUid }) as AdaptedScene;
 const lint = (ratios: Record<string, number | null>): AdaptationOrderLint => ({
@@ -64,5 +64,35 @@ describe("time-marked scenes (#947)", () => {
     const scenes = [scene("hook"), scene("a"), mark("flash"), scene("b")];
     expect(findDisplacedSceneUids(lint({ ...ratios, b: 0.05 }), scenes).size).toBe(1);
     expect(findDisplacedSceneUids(lint(ratios), [scene("hook"), scene("a"), mark("flash")]).size).toBe(0);
+  });
+});
+
+describe("findHookWithoutNewMeaning (#950)", () => {
+  const ratios = { hook: 0.95, a: 0.1, b: 0.5, c: 0.95 };
+  const withCallback = (uid: string, change?: string, target = "hook") =>
+    ({
+      sceneUid: uid,
+      clips: [{ callback: { kind: "echo", change, targetClipUid: "x", targetSceneUid: target } }],
+    }) as unknown as AdaptedScene;
+  const build = (payoff: AdaptedScene) => [scene("hook"), scene("a"), scene("b"), payoff];
+
+  it("is clean when a later clip calls back to the hook with a change", () => {
+    expect(findHookWithoutNewMeaning(lint(ratios), build(withCallback("c", "The box is empty")))).toBeNull();
+  });
+
+  it("flags the hook when the callback has no change", () => {
+    expect(findHookWithoutNewMeaning(lint(ratios), build(withCallback("c", "  ")))).toBe("hook");
+    expect(findHookWithoutNewMeaning(lint(ratios), build(withCallback("c")))).toBe("hook");
+  });
+
+  it("flags the hook when nothing calls back to it, or the callback points elsewhere", () => {
+    expect(findHookWithoutNewMeaning(lint(ratios), build(scene("c")))).toBe("hook");
+    expect(findHookWithoutNewMeaning(lint(ratios), build(withCallback("c", "x", "a")))).toBe("hook");
+  });
+
+  it("is not measured without a moved hook or a lint", () => {
+    const unmoved = { hook: 0.05, a: 0.1, b: 0.5, c: 0.9 };
+    expect(findHookWithoutNewMeaning(lint(unmoved), build(scene("c")))).toBeNull();
+    expect(findHookWithoutNewMeaning(null, build(scene("c")))).toBeNull();
   });
 });

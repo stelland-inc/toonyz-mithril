@@ -1095,10 +1095,13 @@ def _check_hook(job_id: str, source_text: str, scenes: list[dict], mode: str | N
     except Exception:
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} hook check failed", exc_info=True)
         return None
-    if report.hook_moved and (report.one_clip is False or report.hook_payoff is False):
+    if report.hook_moved and (
+        report.one_clip is False or report.hook_payoff is False or report.hook_callback is False
+    ):
         logger.warning(
             f"[STORY-ADAPTATION] Job {job_id} hook check: hook clips={report.hook_clip_count} "
-            f"(expected 1), story reaches the hooked moment again={report.hook_payoff}"
+            f"(expected 1), story reaches the hooked moment again={report.hook_payoff}, "
+            f"callback to the hook with a change={report.hook_callback}"
         )
     if not report.single_opening_hook or report.opening_hook_misplaced:
         logger.warning(

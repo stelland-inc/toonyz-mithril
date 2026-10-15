@@ -670,7 +670,7 @@ def _build_animation_prompt(
 
 각색 원칙:
 - 전체 범위 각색: 원작의 처음부터 끝까지 모두 각색하세요. 뒷부분을 후속편·시퀄·다음 영상용으로 남겨두지 마세요. 원작의 마지막 구간을 다루는 씬이 반드시 있어야 합니다 (씬의 배치 순서는 아래 오프닝 훅 전치 원칙을 따릅니다). 예산이 부족하면 뒷부분을 자르지 말고 전체에 걸쳐 고르게 compress/merge하세요
-- 오프닝 훅 전치: 원작에서 가장 강렬한 훅 비트(반전·배신·위기 등 reveal/climax급 사건)를 영상의 맨 처음에 클립 단 1개로 먼저 보여주세요. 이 훅 씬(hookType opening_hook, adaptationAction reorder, timeFrame future)은 클립이 정확히 1개여야 하며, 해당 비트가 원작 시간 순서상 뒤에 있더라도 그 한 컷만 앞에 둡니다. 훅 씬 다음 씬부터는 원작의 처음에서 시작해 끝까지 원작 순서대로 진행하며, 훅으로 보여준 순간도 원작의 제자리에서 다시 다루어 훅이 해소되게 하세요. 훅 클립 외에 전치되는 씬은 없습니다
+- 오프닝 훅 전치: 원작에서 가장 강렬한 훅 비트(반전·배신·위기 등 reveal/climax급 사건)를 영상의 맨 처음에 클립 단 1개로 먼저 보여주세요. 이 훅 씬(hookType opening_hook, adaptationAction reorder, timeFrame future)은 클립이 정확히 1개여야 하며, 해당 비트가 원작 시간 순서상 뒤에 있더라도 그 한 컷만 앞에 둡니다. 훅 씬 다음 씬부터는 원작의 처음에서 시작해 끝까지 원작 순서대로 진행하며, 훅으로 보여준 순간도 원작의 제자리에서 다시 다루어 훅이 해소되게 하되, 훅의 정확한 반복이 아니라 새로운 정보나 의미를 더하는 되돌아옴이어야 합니다 (아래 callback 규칙 참고). 훅 클립 외에 전치되는 씬은 없습니다
 - 타임라인 배분: 목표 영상 길이({target_duration})에 비례하여 씬·클립 배치를 조율하세요. openingHook은 전체 타임라인의 약 첫 10% 구간(예: 30초 영상이라면 0~3초)에 배치하고, cliffhanger는 마지막 약 15~20% 구간(예: 30초 영상이라면 25~30초)에 배치하세요. 위 30초 예시는 비율 감각을 보여주기 위한 예시일 뿐이며, 실제 목표 길이에 맞게 비례적으로 조정하세요
 - 필러 압축: 세계관 설명, 긴 독백, 부연 묘사는 자막 한 줄로 압축하거나 과감히 생략하세요. 이렇게 절약한 시간과 분량은 표정 묘사와 신체 동작 묘사에 재배분하세요
 - 핵심 콘텐츠 강조: 훅, 클리프행어, 배신·위험이 걸린 비트는 시청 이탈을 막는 핵심 콘텐츠입니다. 절대 압축하거나 생략하지 말고 시각적으로 최대한 부각시키세요
@@ -713,6 +713,7 @@ def _build_animation_prompt(
   · action에는 이 클립에서 화면에 보이는 것만 쓰세요. 오프닝·훅·다른 클립·다른 씬·클립 번호, 그리고 "첫 장면"·"처음 장면"·"마지막 장면" 같은 순서 표현을 언급하지 마세요 (예: "오프닝 훅처럼", "클립 3이 반복된다", "첫 장면의 수술 자국" 금지 — 대신 "왼쪽 옆구리의 수술 자국"처럼 그 대상을 직접 묘사하세요).
   · 이 클립이 앞선 샷을 반복하거나 되울리는 경우에도 그 샷을 누가·무엇을·어디서 하는지 처음부터 다시 완전하게 묘사하세요. action을 읽는 쪽은 다른 클립을 볼 수 없습니다.
 - callback (선택): 이 클립이 앞선 클립으로 의도적으로 돌아가는 경우(opening_repeated_with_new_meaning, same_object_new_meaning, opening_emotion_completed 같은 수미상관 비트)에만 채우세요. {{"scene_index": 대상 씬의 출력 순서 인덱스, "clip_index": 그 씬 clips 배열 안의 인덱스, "kind": "repeat"|"echo"|"mirror", "change": 이번에 달라지는 점 (원작과 같은 언어)}}. 반드시 출력 순서상 앞쪽 클립을 가리켜야 합니다. 해당 없으면 생략하세요. 수미상관 의도는 action이 아니라 callback에 적습니다.
+  · 훅의 순간을 원작의 제자리에서 다시 다루는 클립(훅 해소)은 반드시 훅 클립(scene_index 0, clip_index 0)을 가리키는 callback을 채우고, change에는 훅에서는 알 수 없던 새로운 정보나 달라진 의미를 비워 두지 말고 적으세요. 훅과 똑같이 반복하는 것은 허용되지 않습니다.
   · kind=repeat: 같은 샷을 다시 보여줍니다 — 같은 장소·인물·구도이며, change에 적은 점만 달라집니다.
   · kind=echo: 다른 샷이지만 대상 클립의 구체적인 시각 요소(소품·동작·이미지)를 화면에 다시 사용합니다. 그 요소가 무엇인지 change에 적으세요.
   · kind=mirror: 대상 클립의 구도를 뒤집습니다 — 위치가 바뀌거나, 힘의 관계가 역전되거나, 같은 연출을 반대편에서 보여줍니다.
@@ -1193,7 +1194,7 @@ sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # edit to `_SOURCE_PROVENANCE_INSTRUCTION_NOVEL` could ship unversioned with CI green. Any new
 # constant a builder interpolates must be added here too.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v15", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v16", model=MODEL_NAME, _render=_build_prompt,
     _hash_extra=(
         inspect.getsource(_build_animation_prompt),
         inspect.getsource(_build_trailer_prompt),

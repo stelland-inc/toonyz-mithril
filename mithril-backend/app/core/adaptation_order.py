@@ -7,6 +7,9 @@ through to the end, reaching the hooked moment again. Two things are measured:
 - `hook_clip_count`: clips in scene 1 when the hook was moved. Expected 1.
 - `opening_hook_count` / `opening_hook_first` / `opening_hook_misplaced` (#948): label-only,
   client rule max 1 `opening_hook` per part, and it is scene 1.
+- `hook_callback` (#950): client rule "a hook scene can come back, but only as a callback that
+  adds new information or meaning". Does a later clip hold a callback to the hook clip with a
+  non-empty `change`? Measured only when the hook moved.
 - `hook_payoff`: does a later scene's located `sourceExcerpt` reach the hook's source
   position again? On sandbox the ending-hook was never reached in 63% of jobs.
 
@@ -92,12 +95,30 @@ def opening_hook_indexes(scenes: list[dict]) -> list[int]:
     return [i for i, s in enumerate(scenes) if isinstance(s, dict) and s.get("hookType") == "opening_hook"]
 
 
+def hook_callback_adds_meaning(scenes: list[dict]) -> bool:
+    """#950: a clip in a later scene has a callback to scene 1 (the hook) whose `change` is
+    non-empty. A bare `repeat` is an exact repeat and does not count; `echo` / `mirror` count
+    only with a `change` too. Reads the stored `targetSceneUid`, or before
+    `resolve_clip_callbacks` runs (`_check_hook` evaluates then) the raw `scenePosition`."""
+    hook_uid = scenes[0].get("sceneUid") if scenes else None
+    for scene in scenes[1:]:
+        clips = scene.get("clips")
+        for clip in clips if isinstance(clips, list) else []:
+            cb = clip.get("callback") if isinstance(clip, dict) else None
+            if not isinstance(cb, dict) or not str(cb.get("change") or "").strip():
+                continue
+            if cb.get("scenePosition") == 0 or (hook_uid and cb.get("targetSceneUid") == hook_uid):
+                return True
+    return False
+
+
 @dataclass
 class HookReport:
     hook_moved: bool = False
     hook_clip_count: int | None = None  # clips in scene 1; only set when the hook moved
     hook_ratio: float | None = None  # where scene 1 sits in the source, 0..1
     hook_payoff: bool | None = None  # None = not measurable (no moved hook / unlocated)
+    hook_callback: bool | None = None  # None = no moved hook; else a later clip calls back to the hook with a `change` (#950)
     opening_hook_count: int = 0  # scenes labelled `opening_hook` (#948); client rule: max 1 per part
     opening_hook_first: bool | None = None  # None = no opening_hook scene; else it is scene 1
     opening_hook_misplaced: int = 0  # opening_hook scenes other than scene 1 (frontend `misplaced`)
@@ -116,6 +137,7 @@ class HookReport:
             "hookClipCount": self.hook_clip_count,
             "hookRatio": self.hook_ratio,
             "hookPayoff": self.hook_payoff,
+            "hookCallback": self.hook_callback,
             "openingHookCount": self.opening_hook_count,
             "openingHookFirst": self.opening_hook_first,
             "openingHookMisplaced": self.opening_hook_misplaced,
@@ -162,6 +184,7 @@ def evaluate_hook(source_text: str, scenes: list[dict], tolerance: float = DEFAU
     clips = scenes[0].get("clips")
     report.hook_clip_count = len(clips) if isinstance(clips, list) else 0
     report.hook_payoff = max(end for _, end in rest) >= hook[0] - tol
+    report.hook_callback = hook_callback_adds_meaning(scenes)
     return report
 
 

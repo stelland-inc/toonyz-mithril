@@ -1,4 +1,4 @@
-"""Tests for #943 — one-clip hook + payoff check, and the prompt rules behind it."""
+"""Tests for #943/#950 — one-clip hook + payoff check, hook callback, and the prompt rules behind them."""
 
 from app.core.adaptation_order import evaluate_hook
 from app.core.clip_duration import apply_clip_durations
@@ -54,12 +54,50 @@ def test_check_hook_persists_camel_case_and_never_raises() -> None:
     d = _check_hook("j", SOURCE, [_scene(9, 1), _scene(0), _scene(9)])
     assert d == {
         "hookMoved": True, "hookClipCount": 1, "hookRatio": d["hookRatio"], "hookPayoff": True,
-        "openingHookCount": 0, "openingHookFirst": None, "openingHookMisplaced": 0,
+        "hookCallback": False, "openingHookCount": 0, "openingHookFirst": None, "openingHookMisplaced": 0,
     }
     assert _check_hook("j", SOURCE, []) == {
         "hookMoved": False, "hookClipCount": None, "hookRatio": None, "hookPayoff": None,
-        "openingHookCount": 0, "openingHookFirst": None, "openingHookMisplaced": 0,
+        "hookCallback": None, "openingHookCount": 0, "openingHookFirst": None, "openingHookMisplaced": 0,
     }
+
+
+def _payoff(callback: dict | None) -> dict:
+    clip: dict = {"action": "He opens the box."}
+    if callback is not None:
+        clip["callback"] = callback
+    return {"sourceExcerpt": SENTENCES[9], "clips": [clip]}
+
+
+def _hook_callback(callback: dict | None) -> bool | None:
+    return evaluate_hook(SOURCE, [_scene(9, clips=1), _scene(0), _payoff(callback)]).hook_callback
+
+
+def test_hook_callback_with_change_is_clean() -> None:
+    cb = {"scenePosition": 0, "clipPosition": 0, "kind": "echo", "change": "The box is now empty."}
+    assert _hook_callback(cb) is True
+
+
+def test_hook_callback_without_change_is_flagged() -> None:
+    assert _hook_callback({"scenePosition": 0, "clipPosition": 0, "kind": "repeat", "change": None}) is False
+    assert _hook_callback({"scenePosition": 0, "clipPosition": 0, "kind": "repeat", "change": "  "}) is False
+
+
+def test_no_callback_to_the_hook_is_flagged() -> None:
+    assert _hook_callback(None) is False
+    # a callback to a scene other than the hook does not count
+    assert _hook_callback({"scenePosition": 1, "clipPosition": 0, "kind": "echo", "change": "x"}) is False
+
+
+def test_hook_callback_reads_the_resolved_target_uid() -> None:
+    scenes = [_scene(9, clips=1), _scene(0), _payoff({"kind": "mirror", "change": "x", "targetSceneUid": "h"})]
+    scenes[0]["sceneUid"] = "h"
+    assert evaluate_hook(SOURCE, scenes).hook_callback is True
+
+
+def test_hook_callback_is_not_measured_without_a_moved_hook() -> None:
+    scenes = [_scene(0), _scene(2), _payoff({"scenePosition": 0, "clipPosition": 0, "kind": "echo", "change": "x"})]
+    assert evaluate_hook(SOURCE, scenes).hook_callback is None
 
 
 def _typed(hook_types: list[str | None]) -> list[dict]:
@@ -100,6 +138,19 @@ def test_animation_prompt_asks_for_one_clip_hook_then_source_order() -> None:
     # #943: the clip-writing section must not contradict the one-clip hook.
     assert "각 씬은 반드시 2~8개의 클립을" not in text
     assert "오프닝 훅 씬은 예외로 정확히 1개" in text
+
+
+def test_animation_prompt_asks_for_a_hook_callback_that_adds_meaning() -> None:
+    text = ACTIVE_STORY_ADAPTATION_PROMPT.render(
+        source_text="원문", genre_hint="", target_duration="30s",
+        custom_instruction="", adaptation_mode="animation",
+    )
+    assert "scene_index 0, clip_index 0" in text and "새로운 정보나 의미를 더하는" in text
+    trailer = ACTIVE_STORY_ADAPTATION_PROMPT.render(
+        source_text="원문", genre_hint="", target_duration="30s",
+        custom_instruction="", adaptation_mode="trailer",
+    )
+    assert "scene_index 0, clip_index 0" not in trailer
 
 
 def test_trailer_prompt_keeps_impact_ordering() -> None:

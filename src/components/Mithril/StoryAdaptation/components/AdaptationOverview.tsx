@@ -10,10 +10,10 @@ import { ReadingText } from "./ReadingText";
 import { HookTypeBadge } from "./HookTypeBadge";
 import { CallbackBadge } from "./CallbackBadge";
 import { TimeFrameBadge } from "./TimeFrameBadge";
-import { SourceOrderBadge, SourceOrderSummary } from "./SourceOrderBadge";
+import { HookCallbackBadge, SourceOrderBadge, SourceOrderSummary } from "./SourceOrderBadge";
 import { ClipCallbackLine } from "./ClipCallbackLine";
 import { buildClipPositionMap } from "../utils/clipCallback";
-import { callbackTargets, findDisplacedSceneUids } from "../utils/sourceOrder";
+import { callbackTargets, findDisplacedSceneUids, findHookWithoutNewMeaning } from "../utils/sourceOrder";
 import { buildHookHints, findHookWarnings } from "../utils/hookLabels";
 import { HookHintLine, HookLabelWarning } from "./HookLabelNotices";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
@@ -152,6 +152,7 @@ export function AdaptationOverview({
   const callbackScenes = useMemo(() => callbackTargets(scenes), [scenes]);
   const displacedUids = useMemo(() => findDisplacedSceneUids(orderLint, scenes), [orderLint, scenes]);
   const hookWarnings = useMemo(() => findHookWarnings(scenes), [scenes]);
+  const hookNoMeaningUid = useMemo(() => findHookWithoutNewMeaning(orderLint, scenes), [orderLint, scenes]);
   const hookHints = useMemo(
     () => (hintSceneUids ? buildHookHints(scenes, hintSceneUids) : new Map()),
     [scenes, hintSceneUids],
@@ -202,6 +203,7 @@ export function AdaptationOverview({
                   <TimeFrameBadge scene={scene} />
                   <CallbackBadge scene={scene} targets={callbackScenes} scenes={scenes} />
                   {scene.sceneUid && displacedUids.has(scene.sceneUid) && <SourceOrderBadge />}
+                  {scene.sceneUid && scene.sceneUid === hookNoMeaningUid && <HookCallbackBadge />}
                   <span className="text-[11px] text-gray-500">
                     {clips.length} {tr("story_adaptation_clips_suffix")} · {formatSeconds(sceneSeconds(scene))}
                   </span>
