@@ -238,3 +238,158 @@ def test_callback_scene_is_not_displaced_in_the_live_check() -> None:
     scenes = [_scene(9, uid="u0"), _scene(1, uid="u1"), _cb(_scene(7, uid="u2"), targetSceneUid="u1"), _scene(2), _scene(3)]
     r = evaluate_order(SOURCE, scenes)
     assert r.displaced_scene_uids == [] and r.marked_scene_uids == ["u2"]
+
+
+# --- #951: events pulled from another part -------------------------------------------
+
+NEXT_PART = "\n".join(
+    f"다음 화 문장 {i}번에는 이 화에서는 볼 수 없는 전혀 다른 사건이 적혀 있다." for i in range(6)
+)
+
+
+def _foreign(i: int, uid: str) -> dict:
+    scene = _scene(None, uid=uid)
+    scene["sourceExcerpt"] = f"다음 화 문장 {i}번에는 이 화에서는 볼 수 없는 전혀 다른 사건이 적혀 있다."
+    return scene
+
+
+def test_scene_in_own_part_is_not_out_of_part() -> None:
+    scenes = [_scene(1, uid="u0"), _scene(2, uid="u1")]
+    r = evaluate_order(SOURCE, scenes, other_parts={1: NEXT_PART})
+    assert r.out_of_part_scene_uids == []
+    assert "outOfPart" not in r.to_dict()["scenes"][0]
+
+
+def test_scene_found_in_the_next_part_is_flagged_with_its_index() -> None:
+    scenes = [_scene(1, uid="u0"), _foreign(4, "u1"), _scene(2, uid="u2")]
+    r = evaluate_order(SOURCE, scenes, other_parts={1: NEXT_PART})
+    d = r.to_dict()
+    assert d["outOfPartSceneUids"] == ["u1"]
+    hit = d["scenes"][1]["outOfPart"]
+    assert hit["partIndex"] == 1 and 0 < hit["sourceStartRatio"] < 1
+    assert d["scenes"][1]["sourceStartRatio"] is None  # still unlocated in its own part
+    assert r.worth_persisting
+
+
+def test_excerpt_found_nowhere_stays_unlocated() -> None:
+    scene = _scene(None, uid="u1")
+    scene["sourceExcerpt"] = "어느 화에도 없는 완전히 지어낸 사건에 대한 아주 긴 문장이다."
+    r = evaluate_order(SOURCE, [_scene(1, uid="u0"), scene], other_parts={1: NEXT_PART})
+    assert r.out_of_part_scene_uids == []
+    assert r.to_dict()["scenes"][1]["sourceStartRatio"] is None
+
+
+def test_split_missing_skips_the_check() -> None:
+    scenes = [_scene(1, uid="u0"), _foreign(4, "u1")]
+    assert evaluate_order(SOURCE, scenes, other_parts=None).out_of_part_scene_uids == []
+    assert evaluate_order(SOURCE, scenes, other_parts={}).out_of_part_scene_uids == []
+
+
+def test_all_foreign_part_is_still_persisted() -> None:
+    r = evaluate_order(SOURCE, [_foreign(1, "u0"), _foreign(2, "u1")], other_parts={3: NEXT_PART})
+    assert not r.has_located_scene and r.worth_persisting
+    assert r.out_of_part_scene_uids == ["u0", "u1"]
+    assert r.to_dict()["scenes"][0]["outOfPart"]["partIndex"] == 3
+
+
+def _quoting(excerpt: str, uid: str) -> dict:
+    scene = _scene(None, uid=uid)
+    scene["sourceExcerpt"] = excerpt
+    return scene
+
+
+def test_one_shared_line_in_a_paraphrase_is_not_out_of_part() -> None:
+    # Exact whole-excerpt only: the sentence step would match the repeated dialogue line.
+    line = '"나는 절대 너를 용서하지 않을 것이다."'
+    para = _quoting(f"그는 분노에 차서 문을 박차고 나갔다. {line}", "u1")
+    other = {3: f"한참 뒤 그녀가 말했다. {line} 그리고 떠났다."}
+    assert evaluate_order(SOURCE, [_scene(1, uid="u0"), para], other_parts=other).out_of_part_scene_uids == []
+
+
+def test_quote_found_in_two_parts_or_twice_in_one_is_not_reported() -> None:
+    line = "그날 밤 그는 아무에게도 말하지 않고 성문을 빠져나갔다."
+    scenes = [_scene(1, uid="u0"), _quoting(line, "u1")]
+    assert evaluate_order(SOURCE, scenes, other_parts={1: f"앞 {line}", 2: f"{line} 끝"}).out_of_part_scene_uids == []
+    assert evaluate_order(SOURCE, scenes, other_parts={1: f"{line} 그리고 {line}"}).out_of_part_scene_uids == []
+    assert evaluate_order(SOURCE, scenes, other_parts={2: f"{line} 끝"}).to_dict()["scenes"][1]["outOfPart"]["partIndex"] == 2
+
+
+def test_short_excerpt_is_never_traced_to_another_part() -> None:
+    scenes = [_scene(1, uid="u0"), _quoting("그래.", "u1")]
+    assert evaluate_order(SOURCE, scenes, other_parts={1: "그래. 다른 이야기."}).out_of_part_scene_uids == []
+
+
+# --- #951: loading the other parts in the handler ------------------------------------
+
+
+class _Job:
+    def __init__(self, part_index: int | None) -> None:
+        self.project_id, self.part_index = "p1", part_index
+
+
+def _splits(monkeypatch: pytest.MonkeyPatch, doc: dict | None, s3: object = None) -> list[str]:
+    downloaded: list[str] = []
+
+    class _Service:
+        async def get_story_splits(self, project_id: str) -> dict | None:
+            return doc
+
+    async def _download(key: str, **_: object) -> object:
+        downloaded.append(key)
+        if isinstance(s3, Exception):
+            raise s3
+        return s3
+
+    monkeypatch.setattr("app.services.firestore.get_story_splits_service", lambda: _Service())
+    monkeypatch.setattr("app.services.s3.download_json_object", _download)
+    return downloaded
+
+
+@pytest.mark.asyncio
+async def test_load_other_parts_leaves_out_the_own_part(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.workers.handlers.story_adaptation_generation import _load_other_parts
+
+    _splits(monkeypatch, {"parts": [{"text": "a"}, {"text": "b"}, {"text": "c"}]})
+    assert await _load_other_parts("j", _Job(1)) == {0: "a", 2: "c"}
+    assert await _load_other_parts("j", _Job(None)) == {1: "b", 2: "c"}  # unset = part 0
+
+
+@pytest.mark.asyncio
+async def test_load_other_parts_falls_back_to_the_s3_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.workers.handlers.story_adaptation_generation import _load_other_parts
+
+    downloaded = _splits(monkeypatch, {"resultKey": "splits/p1.json"}, [{"text": "a"}, {"text": "b"}])
+    assert await _load_other_parts("j", _Job(0)) == {1: "b"}
+    assert downloaded == ["splits/p1.json"]
+
+
+@pytest.mark.asyncio
+async def test_load_other_parts_fails_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.workers.handlers.story_adaptation_generation import _load_other_parts
+
+    _splits(monkeypatch, None)
+    assert await _load_other_parts("j", _Job(0)) is None
+    _splits(monkeypatch, {"resultKey": "k"}, RuntimeError("s3 down"))
+    assert await _load_other_parts("j", _Job(0)) is None
+
+
+@pytest.mark.asyncio
+async def test_split_is_not_loaded_when_every_scene_is_in_its_own_part(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.workers.handlers import story_adaptation_generation as handler
+
+    calls: list[str] = []
+
+    async def _load(job_id: str, job: object) -> dict[int, str]:
+        calls.append(job_id)
+        return {1: NEXT_PART}
+
+    monkeypatch.setattr(handler, "_load_other_parts", _load)
+    located = [_scene(1, uid="u0"), _scene(2, uid="u1")]
+    report = evaluate_order(SOURCE, located)
+    await handler._add_out_of_part("j", _Job(0), located, report)
+    assert calls == []
+
+    mixed = [_scene(1, uid="u0"), _foreign(4, "u1"), _scene(2, uid="u2")]
+    report = evaluate_order(SOURCE, mixed)
+    await handler._add_out_of_part("j", _Job(0), mixed, report)
+    assert calls == ["j"] and report.out_of_part_scene_uids == ["u1"]

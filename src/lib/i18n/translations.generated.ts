@@ -2685,6 +2685,8 @@ export const TRANSLATIONS = {
   story_adaptation_hook_warn_multiple: { ko: "도입 훅이 둘 이상입니다. 도입 훅은 첫 장면 하나만 있어야 합니다.", en: "More than one scene is an opening hook. Only scene 1 should be." },
   story_adaptation_hook_warn_not_first: { ko: "도입 훅이 첫 장면이 아닙니다.", en: "The opening hook is not scene 1." },
   story_adaptation_hook_save_failed: { ko: "클립 길이를 다시 계산하지 못했습니다. 훅 유형만 저장되었습니다.", en: "Clip lengths could not be recalculated. Only the hook type was saved." },
+  story_adaptation_out_of_part: { ko: "{part}화 사건", en: "Event from part {part}" },
+  story_adaptation_out_of_part_title: { ko: "이 씬의 원문 발췌는 이 화가 아니라 {part}화에서 나옵니다. 다른 화의 사건을 가져오지 않았는지 확인하세요", en: "This scene's source excerpt comes from part {part}", "zh-TW": " not this part. Check that it does not pull an event from another part" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

@@ -70,6 +70,7 @@ from app.core.adaptation_order import (  # noqa: F401 (#944/#947/#949: shared wi
     count_inversions,
     has_time_marker,
     hook_callback_adds_meaning,
+    locate_out_of_part,
     longest_ordered_run,
     opening_hook_indexes,
 )
@@ -163,6 +164,8 @@ class JobOrder:
     displaced: list[int] = field(default_factory=list)  # scene indexes outside the in-order run
     marked: list[int] = field(default_factory=list)  # scenes 2..N the live check skips (#947/#949)
     displaced_live: list[int] = field(default_factory=list)  # displaced with marked scenes left out
+    unlocated: int = 0  # scenes whose excerpt is not in their own part
+    out_of_part: list[int] = field(default_factory=list)  # of those, found in another part (#951)
     backward_jumps: list[tuple[int, int, float]] = field(default_factory=list)  # (from, to, drop ratio)
     temporal: list[TemporalCase] = field(default_factory=list)
 
@@ -327,11 +330,24 @@ def _report_hook_labels(rows: list[dict]) -> None:
     print(f"  an opening_hook not scene 1    {misplaced} ({_pct(misplaced, len(rows))})")
 
 
+def _report_out_of_part(rows: list[dict]) -> None:
+    """#951, client rule [2].2: scenes not found in their own part, and how many of those are
+    an exact, unique quote from another part. Every job counts, measurable or not."""
+    unlocated = sum(r["order"].unlocated for r in rows)
+    foreign = sum(len(r["order"].out_of_part) for r in rows)
+    jobs = sum(1 for r in rows if r["order"].out_of_part)
+    print("\nScenes not found in their own part (#951)")
+    print(f"  unlocated scenes               {unlocated}")
+    print(f"  of those, from another part    {foreign} ({_pct(foreign, unlocated)}) in {jobs} job(s)  "
+          f"<- exact whole-excerpt quote, unique across parts")
+
+
 def _report_mode(mode: str, rows: list[dict], worst_n: int) -> None:
     measurable = [r for r in rows if r["order"].measurable]
     print(f"\n=== mode={mode}: {len(rows)} job(s), {len(measurable)} measurable "
           f"(>= {MIN_LOCATED_REST} located scenes after the hook)")
     _report_hook_labels(rows)
+    _report_out_of_part(rows)
     if not measurable:
         return
 
@@ -445,6 +461,30 @@ def matches_prompt_version(job: dict, stamp: str) -> bool:
     return isinstance(stamps, list) and stamp in stamps
 
 
+async def _other_parts(job: dict, cache: dict[str, list | None]) -> dict[int, str]:
+    """{part index: text} of the job's split, minus its own part; empty when the split cannot
+    be loaded (#951). Cached per project: one Firestore read serves all of a project's parts."""
+    project_id = job.get("project_id")
+    if not project_id:
+        return {}
+    if project_id not in cache:
+        cache[project_id] = None
+        try:
+            from app.services.firestore import get_story_splits_service
+            splits = await get_story_splits_service().get_story_splits(project_id) or {}
+            parts = splits.get("parts")
+            if not parts and splits.get("resultKey"):
+                from app.services.s3 import download_json_object
+                parts = await download_json_object(splits["resultKey"])
+            cache[project_id] = parts if isinstance(parts, list) else None
+        except Exception as exc:
+            print(f"  [warn] {project_id}: split not loadable ({exc})", file=sys.stderr)
+    parts = cache[project_id] or []
+    own = job.get("part_index") if job.get("part_index") is not None else 0
+    return {i: p["text"] for i, p in enumerate(parts)
+            if i != own and isinstance(p, dict) and isinstance(p.get("text"), str)}
+
+
 async def audit(days: int, limit: int, project_id: str | None, job_id: str | None,
                 csv_path: str | None, worst_n: int, verbose: bool, tolerance: float,
                 cue_window: int, prompt_version: str | None = None) -> None:
@@ -465,6 +505,7 @@ async def audit(days: int, limit: int, project_id: str | None, job_id: str | Non
           + (f" on {stamp}" if stamp else ""))
 
     rows: list[dict] = []
+    splits_cache: dict[str, list | None] = {}
     skipped_i2v = skipped_other = 0
     for job in jobs:
         if _is_i2v(job.get("project_type")):
@@ -481,6 +522,13 @@ async def audit(days: int, limit: int, project_id: str | None, job_id: str | Non
             print(f"  [warn] {job['id']}: order evaluation failed ({exc})", file=sys.stderr)
             skipped_other += 1
             continue
+        unlocated = [p.index for p in order.scenes if p.start is None]
+        order.unlocated = len(unlocated)
+        # #951: the split is loaded only for jobs with an unlocated scene.
+        other_parts = await _other_parts(job, splits_cache) if unlocated else {}
+        if other_parts:
+            dict_scenes = [x for x in scenes if isinstance(x, dict)]
+            order.out_of_part = sorted(locate_out_of_part(dict_scenes, unlocated, other_parts))
         rows.append({
             "id": job["id"],
             "project_id": job.get("project_id"),
@@ -493,7 +541,7 @@ async def audit(days: int, limit: int, project_id: str | None, job_id: str | Non
 
     if csv_path and rows:
         cols = ["id", "project_id", "mode", "target", "scenes", "rest_located", "measurable",
-                "hook_located", "hook_ratio", "hook_moved", "rewind_marked", "hook_reached", "hook_callback", "opening_hooks", "opening_hooks_misplaced", "displaced", "displaced_live", "marked", "inversions", "backward_jumps",
+                "hook_located", "hook_ratio", "hook_moved", "rewind_marked", "hook_reached", "hook_callback", "opening_hooks", "opening_hooks_misplaced", "displaced", "displaced_live", "marked", "inversions", "backward_jumps", "unlocated", "out_of_part",
                 "max_drop", "displaced_not_reorder", "temporal_cases", "temporal_unmarked_viewer", "sequence"]
         with open(csv_path, "w", newline="", encoding="utf-8") as fh:
             writer = csv.DictWriter(fh, fieldnames=cols)
@@ -517,6 +565,8 @@ async def audit(days: int, limit: int, project_id: str | None, job_id: str | Non
                     "hook_callback": o.hook_callback,
                     "opening_hooks": o.opening_hooks,
                     "opening_hooks_misplaced": o.opening_hooks_misplaced,
+                    "unlocated": o.unlocated,
+                    "out_of_part": len(o.out_of_part),
                     "displaced": len(o.displaced),
                     "displaced_live": len(o.displaced_live),
                     "marked": len(o.marked),

@@ -29,6 +29,7 @@ retry (`STORY_ADAPTATION_ORDER_RETRY_ENABLED`, #944), which regenerates once.
 """
 
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -190,10 +191,51 @@ def evaluate_hook(source_text: str, scenes: list[dict], tolerance: float = DEFAU
     return report
 
 
+# A whole-excerpt match shorter than this (normalized chars) can land in another part by chance.
+MIN_OUT_OF_PART_CHARS = coverage.MIN_SENTENCE_CHARS
+
+
+def locate_out_of_part(
+    scenes: list[dict], unlocated: Iterable[int], other_parts: dict[int, str]
+) -> dict[int, dict[str, Any]]:
+    """#951, client rule [2].2: of the scenes at `unlocated` (excerpt not found in their own
+    part), those whose excerpt is found in another part. Returns {scene index: {"partIndex",
+    "sourceStartRatio"}} for those scenes only.
+
+    Exact whole-excerpt match only, and only when the excerpt occurs exactly once across all
+    the other parts: a quote in two parts, or twice in one, is not reported. The coverage
+    matcher's sentence and fuzzy steps are tuned for the own part, where the quote is expected;
+    here most unlocated excerpts are paraphrases, and one shared line (a repeated catchphrase,
+    an episode-opening recap) would flag the wrong scene. Paraphrased or invented excerpts
+    match nowhere and stay plain "unlocated"."""
+    pending = []
+    for i in unlocated:
+        excerpt = unicodedata.normalize("NFKC", coverage.scene_excerpt(scenes[i]))
+        if len(coverage.normalize_with_index(excerpt)[0]) >= MIN_OUT_OF_PART_CHARS:
+            pending.append((i, excerpt))
+    if not pending or not other_parts:
+        return {}
+    hits: dict[int, list[tuple[int, float]]] = {i: [] for i, _ in pending}
+    for part_index in sorted(other_parts):
+        text = unicodedata.normalize("NFKC", other_parts[part_index] or "")
+        norm_src, src_index = coverage.normalize_with_index(text)
+        if not norm_src:
+            continue
+        for i, excerpt in pending:
+            for start, _ in coverage.find_exact_occurrences(norm_src, src_index, excerpt):
+                hits[i].append((part_index, start / len(text)))
+    return {
+        i: {"partIndex": found[0][0], "sourceStartRatio": found[0][1]}
+        for i, found in hits.items() if len(found) == 1
+    }
+
+
 @dataclass
 class OrderReport:
-    # Per scene, in input order: {"sceneUid", "sourceStartRatio"}; ratio None = unlocated.
+    # Per scene, in input order: {"sceneUid", "sourceStartRatio"} plus "outOfPart" (#951) when
+    # the excerpt is found in another part; ratio None = unlocated.
     scenes: list[dict[str, Any]] = field(default_factory=list)
+    out_of_part_scene_uids: list[str] = field(default_factory=list)  # #951
     displaced_indexes: list[int] = field(default_factory=list)  # indexes into the input scenes
     displaced_scene_uids: list[str] = field(default_factory=list)
     marked_scene_uids: list[str] = field(default_factory=list)  # scenes 2..N skipped as time-marked (#947)
@@ -208,9 +250,29 @@ class OrderReport:
         can re-flag a scene whose marker the PD removes (#947)."""
         return any(s.get("sourceStartRatio") is not None for s in self.scenes)
 
+    @property
+    def worth_persisting(self) -> bool:
+        """Located positions, or scenes pulled from another part (#951): an all-foreign part
+        has no located scene but still needs its flags kept."""
+        return self.has_located_scene or bool(self.out_of_part_scene_uids)
+
+    @property
+    def unlocated_indexes(self) -> list[int]:
+        return [i for i, s in enumerate(self.scenes) if s.get("sourceStartRatio") is None]
+
+    def add_out_of_part(self, scenes: list[dict], other_parts: dict[int, str]) -> None:
+        """#951: trace this report's unlocated scenes to other parts. Separate from
+        `evaluate_order` so the caller loads the split only when some scene is unlocated."""
+        scenes = [s for s in (scenes or []) if isinstance(s, dict)]
+        for i, hit in sorted(locate_out_of_part(scenes, self.unlocated_indexes, other_parts).items()):
+            self.scenes[i]["outOfPart"] = hit
+            if uid := scenes[i].get("sceneUid"):
+                self.out_of_part_scene_uids.append(uid)
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "scenes": self.scenes,
+            "outOfPartSceneUids": self.out_of_part_scene_uids,
             "displacedSceneUids": self.displaced_scene_uids,
             "markedSceneUids": self.marked_scene_uids,
             "inversions": self.inversions,
@@ -247,11 +309,18 @@ def count_inversions(positions: list[int], tol: int) -> int:
     )
 
 
-def evaluate_order(source_text: str, scenes: list[dict], tolerance: float = DEFAULT_TOLERANCE) -> OrderReport:
+def evaluate_order(
+    source_text: str,
+    scenes: list[dict],
+    tolerance: float = DEFAULT_TOLERANCE,
+    other_parts: dict[int, str] | None = None,
+) -> OrderReport:
     """Scenes 2..N against the source order; scene 1 is the allowed hook. Unlocated scenes
     are listed with a null ratio and never counted. Time-marked (#947) and callback (#949)
     scenes keep their ratio but sit outside the run and are never displaced. Needs MIN_LOCATED_ORDER located
-    unmarked scenes after the hook, else `measurable` is False and nothing is flagged."""
+    unmarked scenes after the hook, else `measurable` is False and nothing is flagged.
+    `other_parts` ({part index: text}, #951) lets an unlocated scene be traced to another part;
+    None skips that check."""
     source = unicodedata.normalize("NFKC", source_text or "")
     scenes = [s for s in (scenes or []) if isinstance(s, dict)]
     report = OrderReport()
@@ -264,6 +333,8 @@ def evaluate_order(source_text: str, scenes: list[dict], tolerance: float = DEFA
         {"sceneUid": scene.get("sceneUid"), "sourceStartRatio": None if sp is None else sp[0] / total}
         for scene, sp in zip(scenes, spans)
     ]
+    if other_parts:
+        report.add_out_of_part(scenes, other_parts)
     callbacks = callback_scene_indexes(scenes)
     marked = {i for i, scene in enumerate(scenes) if i > 0 and (has_time_marker(scene) or i in callbacks)}
     report.marked_scene_uids = [uid for i in sorted(marked) if (uid := scenes[i].get("sceneUid"))]

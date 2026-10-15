@@ -1040,6 +1040,30 @@ def _order_retry_enabled(retry_flag: bool, adaptation_mode: str | None) -> bool:
     return retry_flag and (adaptation_mode or "animation") == "animation"
 
 
+async def _load_other_parts(job_id: str, job) -> dict[int, str] | None:
+    """#951: {part index: text} of the split's OTHER parts, or None when the split cannot be
+    loaded. Fail-open: the cross-part check is advisory (#684) and is skipped, never fails the
+    adaptation. Reads Firestore `parts[].text`, else the S3 `resultKey` for a large split, as
+    `_load_story_split_parts` does."""
+    try:
+        from app.services.firestore import get_story_splits_service
+        splits = await get_story_splits_service().get_story_splits(job.project_id)
+        parts = (splits or {}).get("parts")
+        if not parts and (splits or {}).get("resultKey"):
+            from app.services.s3 import download_json_object
+            parts = await download_json_object(splits["resultKey"])
+        if not isinstance(parts, list):
+            return None
+        own = job.part_index if job.part_index is not None else 0
+        return {
+            i: p["text"] for i, p in enumerate(parts)
+            if i != own and isinstance(p, dict) and isinstance(p.get("text"), str)
+        }
+    except Exception:
+        logger.warning(f"[STORY-ADAPTATION] Job {job_id} could not load other parts; skipping out-of-part check", exc_info=True)
+        return None
+
+
 def _evaluate_order(job_id: str, source_text: str, scenes: list[dict]) -> OrderReport | None:
     """Source-order report for `scenes`, or None if the check itself failed. Fail-open:
     the report is advisory (#684) and must never fail the adaptation."""
@@ -1055,6 +1079,26 @@ def _evaluate_order(job_id: str, source_text: str, scenes: list[dict]) -> OrderR
             f"backward jumps={len(report.backward_jumps)})"
         )
     return report
+
+
+async def _add_out_of_part(job_id: str, job, scenes: list[dict], report: OrderReport | None) -> None:
+    """#951: trace scenes unlocated in their own part to the split's other parts. The split is
+    loaded only when some scene is unlocated. Fail-open, like the rest of the order check."""
+    if report is None or not report.unlocated_indexes:
+        return
+    other_parts = await _load_other_parts(job_id, job)
+    if not other_parts:
+        return
+    try:
+        report.add_out_of_part(scenes, other_parts)
+    except Exception:
+        logger.warning(f"[STORY-ADAPTATION] Job {job_id} out-of-part check failed", exc_info=True)
+        return
+    if report.out_of_part_scene_uids:
+        logger.warning(
+            f"[STORY-ADAPTATION] Job {job_id} order check: {len(report.out_of_part_scene_uids)} scene(s) "
+            f"quote an event from another part"
+        )
 
 
 def _displaced_feedback_items(scenes: list[dict], report: OrderReport) -> list[dict]:
@@ -1590,12 +1634,12 @@ async def process_story_adaptation(
         resolve_clip_callbacks(result["adaptedScenes"])
         # #944: computed after uids exist so the report keys scenes by sceneUid (the UI
         # recomputes the flag after a manual move from these positions). Animation only.
-        order_report = (
-            _evaluate_order(job_id, source_text, result["adaptedScenes"])
-            if (job.story_adaptation_mode or "animation") == "animation" else None
-        )
+        animation = (job.story_adaptation_mode or "animation") == "animation"
+        order_report = _evaluate_order(job_id, source_text, result["adaptedScenes"]) if animation else None
+        # #951: scenes unlocated in their own part, traced to the split's other parts.
+        await _add_out_of_part(job_id, job, result["adaptedScenes"], order_report)
         result["orderLint"] = (
-            order_report.to_dict() if order_report is not None and order_report.has_located_scene else None
+            order_report.to_dict() if order_report is not None and order_report.worth_persisting else None
         )
 
         # Persist the main-adaptation result now — this is what the frontend is

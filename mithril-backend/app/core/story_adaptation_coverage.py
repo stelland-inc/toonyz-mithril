@@ -211,6 +211,21 @@ def locate_excerpt(norm_src: str, src_index: list[int], excerpt: str) -> list[tu
     return [_span(src_index, *hit) for hit in hits]
 
 
+def find_exact_occurrences(norm_src: str, src_index: list[int], excerpt: str) -> list[tuple[int, int]]:
+    """Original-text spans of EVERY occurrence of the whole excerpt (normalized), no sentence
+    or fuzzy fallback. For searching text the excerpt is not expected to be in (#951), where
+    the looser steps would turn a paraphrase sharing one line into a false hit."""
+    norm_ex = _norm_only(excerpt)
+    if not norm_ex:
+        return []
+    spans = []
+    pos = norm_src.find(norm_ex)
+    while pos >= 0:
+        spans.append(_span(src_index, pos, pos + len(norm_ex)))
+        pos = norm_src.find(norm_ex, pos + 1)
+    return spans
+
+
 def scene_excerpt(scene: dict) -> str:
     value = scene.get("sourceExcerpt")
     if value is None:

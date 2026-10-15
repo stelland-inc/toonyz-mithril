@@ -633,8 +633,15 @@ export interface AdaptationActionLint {
  *  call — see `findDisplacedSceneUids`. `displacedSceneUids` is the backend's answer for the
  *  order the model produced. */
 export interface AdaptationOrderLint {
-  scenes: { sceneUid?: string | null; sourceStartRatio: number | null }[];
+  scenes: {
+    sceneUid?: string | null;
+    sourceStartRatio: number | null;
+    /** Set when the scene's excerpt is not in this part but in another (#951). 0-based part index. */
+    outOfPart?: { partIndex: number; sourceStartRatio: number };
+  }[];
   displacedSceneUids: string[];
+  /** Scenes whose excerpt is found in another part of the split (#951). Absent on older docs. */
+  outOfPartSceneUids?: string[];
   /** Scenes 2..N skipped by the order check because they carry a time marker (#947). Absent on older docs. */
   markedSceneUids?: string[];
   inversions: number;

@@ -129,3 +129,20 @@ export function findHookWithoutNewMeaning(
     .some((scene) => (scene.clips ?? []).some((clip) => clip.callback?.targetSceneUid === hookUid && Boolean(clip.callback.change?.trim())));
   return returns ? null : hookUid;
 }
+
+/** Scenes whose quoted excerpt is not in this part but in another one (#951, client rule [2].2:
+ *  no events from the next episode / a later part). Maps the scene uid to the 0-based index of the
+ *  part it was found in. Read from the backend's `orderLint.scenes`, keyed by `sceneUid`, so a
+ *  manual move keeps the flag; a scene added after the draft has no entry and is never flagged. */
+export function findOutOfPartScenes(
+  orderLint: AdaptationOrderLint | null | undefined,
+  scenes: AdaptedScene[],
+): Map<string, number> {
+  const flagged = new Map<string, number>();
+  if (!orderLint || !Array.isArray(orderLint.scenes)) return flagged;
+  const live = new Set(scenes.map((s) => s.sceneUid).filter(Boolean));
+  for (const entry of orderLint.scenes) {
+    if (entry.sceneUid && entry.outOfPart && live.has(entry.sceneUid)) flagged.set(entry.sceneUid, entry.outOfPart.partIndex);
+  }
+  return flagged;
+}

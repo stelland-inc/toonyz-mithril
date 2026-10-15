@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AdaptationHookCheck, AdaptationOrderLint, AdaptedScene } from "../../../services/firestore/types";
-import { findDisplacedSceneUids, findHookWithoutNewMeaning, hasTimeMarker } from "../sourceOrder";
+import { findDisplacedSceneUids, findHookWithoutNewMeaning, findOutOfPartScenes, hasTimeMarker } from "../sourceOrder";
 
 const scene = (sceneUid: string) => ({ sceneUid }) as AdaptedScene;
 const lint = (ratios: Record<string, number | null>): AdaptationOrderLint => ({
@@ -102,5 +102,22 @@ describe("findHookWithoutNewMeaning (#950)", () => {
     expect(findHookWithoutNewMeaning(lint(ratios), build(scene("c")), v15)).toBeNull();
     expect(findHookWithoutNewMeaning(lint(ratios), build(scene("c")), null)).toBeNull();
     expect(findHookWithoutNewMeaning(lint(ratios), build(scene("c")), undefined)).toBeNull();
+  });
+});
+
+describe("findOutOfPartScenes (#951)", () => {
+  const scenes = [{ sceneUid: "a" }, { sceneUid: "b" }] as AdaptedScene[];
+  const partLint = (extra: object): AdaptationOrderLint =>
+    ({ scenes: [{ sceneUid: "a", sourceStartRatio: 0.1 }, { sceneUid: "b", sourceStartRatio: null, ...extra }], displacedSceneUids: [], inversions: 0, backwardJumps: [] });
+
+  it("maps a scene found in another part to that part's index", () => {
+    expect(findOutOfPartScenes(partLint({ outOfPart: { partIndex: 2, sourceStartRatio: 0.4 } }), scenes).get("b")).toBe(2);
+  });
+  it("flags nothing for an in-part, unlocated or missing lint", () => {
+    expect(findOutOfPartScenes(partLint({}), scenes).size).toBe(0);
+    expect(findOutOfPartScenes(null, scenes).size).toBe(0);
+  });
+  it("ignores a scene that is no longer in the list", () => {
+    expect(findOutOfPartScenes(partLint({ outOfPart: { partIndex: 1, sourceStartRatio: 0.4 } }), [scenes[0]]).size).toBe(0);
   });
 });
