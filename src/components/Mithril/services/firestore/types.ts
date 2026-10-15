@@ -635,6 +635,8 @@ export interface AdaptationActionLint {
 export interface AdaptationOrderLint {
   scenes: { sceneUid?: string | null; sourceStartRatio: number | null }[];
   displacedSceneUids: string[];
+  /** Scenes 2..N skipped by the order check because they carry a time marker (#947). Absent on older docs. */
+  markedSceneUids?: string[];
   inversions: number;
   backwardJumps: { fromSceneUid?: string | null; toSceneUid?: string | null; dropRatio: number }[];
 }

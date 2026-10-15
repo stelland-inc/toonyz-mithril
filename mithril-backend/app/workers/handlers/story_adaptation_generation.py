@@ -1586,7 +1586,9 @@ async def process_story_adaptation(
             _evaluate_order(job_id, source_text, result["adaptedScenes"])
             if (job.story_adaptation_mode or "animation") == "animation" else None
         )
-        result["orderLint"] = order_report.to_dict() if order_report is not None and order_report.measurable else None
+        result["orderLint"] = (
+            order_report.to_dict() if order_report is not None and order_report.has_located_scene else None
+        )
 
         # Persist the main-adaptation result now — this is what the frontend is
         # waiting on. qaReport/directionValidation/episodeGoal/emotionCurve are

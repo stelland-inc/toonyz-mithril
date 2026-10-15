@@ -15,7 +15,9 @@ than scene 2 by more than `tolerance` of the source.
 
 `evaluate_order` (#944) reads the scenes AFTER the hook: the longest run already in source
 order is the story; every located scene outside it is "displaced". Hook (#943) and order
-(#944) are separate checks so a hook is never reported as a displaced scene.
+(#944) are separate checks so a hook is never reported as a displaced scene. Scenes the
+viewer is told are not "now" (`has_time_marker`: past, dream, future, imagined; #947) may
+jump back, so they are left out of the run and never displaced.
 
 Warn-only (#684): the caller stores the reports. The one exception is the optional order
 retry (`STORY_ADAPTATION_ORDER_RETRY_ENABLED`, #944), which regenerates once.
@@ -35,6 +37,15 @@ MIN_LOCATED_REST = 1
 # The audit reads order from >= 2 located scenes after the hook (one pair can always invert).
 MIN_LOCATED_ORDER = 2
 EXPECTED_HOOK_CLIPS = 1
+
+
+def has_time_marker(scene: dict) -> bool:
+    """True when the scene carries the #942 structured marker (`timeFrame` other than
+    present, or a `timeLabel`). The stage 35 and Storyboard tab badges show these to the PD,
+    so a marked jump back is told to the viewer, not hidden. Mirrored by `hasTimeMarker` in
+    the frontend `sourceOrder.ts`."""
+    frame = scene.get("timeFrame")
+    return bool((frame and frame != "present") or str(scene.get("timeLabel") or "").strip())
 
 
 @dataclass
@@ -100,14 +111,23 @@ class OrderReport:
     scenes: list[dict[str, Any]] = field(default_factory=list)
     displaced_indexes: list[int] = field(default_factory=list)  # indexes into the input scenes
     displaced_scene_uids: list[str] = field(default_factory=list)
+    marked_scene_uids: list[str] = field(default_factory=list)  # scenes 2..N skipped as time-marked (#947)
     inversions: int = 0
     backward_jumps: list[dict[str, Any]] = field(default_factory=list)
     measurable: bool = False
+
+    @property
+    def has_located_scene(self) -> bool:
+        """Some scene has a position. The handler persists the report on this, not on
+        `measurable`: an unmeasurable part still keeps its positions and marked scenes, so the UI
+        can re-flag a scene whose marker the PD removes (#947)."""
+        return any(s.get("sourceStartRatio") is not None for s in self.scenes)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "scenes": self.scenes,
             "displacedSceneUids": self.displaced_scene_uids,
+            "markedSceneUids": self.marked_scene_uids,
             "inversions": self.inversions,
             "backwardJumps": self.backward_jumps,
         }
@@ -144,8 +164,9 @@ def count_inversions(positions: list[int], tol: int) -> int:
 
 def evaluate_order(source_text: str, scenes: list[dict], tolerance: float = DEFAULT_TOLERANCE) -> OrderReport:
     """Scenes 2..N against the source order; scene 1 is the allowed hook. Unlocated scenes
-    are listed with a null ratio and never counted. Needs MIN_LOCATED_ORDER located scenes
-    after the hook, else `measurable` is False and nothing is flagged."""
+    are listed with a null ratio and never counted. Time-marked scenes (#947) keep their
+    ratio but sit outside the run and are never displaced. Needs MIN_LOCATED_ORDER located
+    unmarked scenes after the hook, else `measurable` is False and nothing is flagged."""
     source = unicodedata.normalize("NFKC", source_text or "")
     scenes = [s for s in (scenes or []) if isinstance(s, dict)]
     report = OrderReport()
@@ -158,7 +179,13 @@ def evaluate_order(source_text: str, scenes: list[dict], tolerance: float = DEFA
         {"sceneUid": scene.get("sceneUid"), "sourceStartRatio": None if sp is None else sp[0] / total}
         for scene, sp in zip(scenes, spans)
     ]
-    rest = [(i, sp) for i, sp in enumerate(spans) if i > 0 and sp is not None]
+    report.marked_scene_uids = [
+        uid for i, scene in enumerate(scenes) if i > 0 and has_time_marker(scene) and (uid := scene.get("sceneUid"))
+    ]
+    rest = [
+        (i, sp) for i, sp in enumerate(spans)
+        if i > 0 and sp is not None and not has_time_marker(scenes[i])
+    ]
     if len(rest) < MIN_LOCATED_ORDER:
         return report
     report.measurable = True

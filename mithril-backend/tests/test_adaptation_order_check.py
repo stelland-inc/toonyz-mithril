@@ -1,8 +1,11 @@
 """Tests for #944 — source-order check, order retry and Gate 4 judge selection."""
 
+import json
+from pathlib import Path
+
 import pytest
 
-from app.core.adaptation_order import evaluate_order
+from app.core.adaptation_order import evaluate_order, has_time_marker
 from app.prompts.story_adaptation import build_order_feedback
 from app.workers.handlers.story_adaptation_generation import (
     _order_retry_enabled,
@@ -131,3 +134,64 @@ def test_judge_selects_displaced_scenes_even_when_labelled_keep() -> None:
     scenes = [_scene(0, "keep"), _scene(1, "compress"), _scene(2, "reorder")]
     assert [i for i, _ in select_risky_scenes(scenes, 100)] == [2]
     assert [i for i, _ in select_risky_scenes(scenes, 100, {1})] == [1, 2]
+
+
+def _marked(scene: dict, frame: str = "flashback", label: str = "") -> dict:
+    return {**scene, "timeFrame": frame, "timeLabel": label}
+
+
+def test_marked_flashback_placed_early_is_not_displaced() -> None:
+    scenes = [_scene(9, uid="u0"), _scene(1, uid="u1"), _marked(_scene(7, uid="u2")), _scene(2, uid="u3"), _scene(3, uid="u4")]
+    r = evaluate_order(SOURCE, scenes)
+    assert r.displaced_indexes == [] and r.displaced_scene_uids == []
+    assert r.marked_scene_uids == ["u2"]
+    assert r.to_dict()["markedSceneUids"] == ["u2"]
+    assert r.to_dict()["scenes"][2]["sourceStartRatio"] is not None  # position still persisted
+
+
+def test_same_scene_unmarked_is_displaced() -> None:
+    scenes = [_scene(9, uid="u0"), _scene(1, uid="u1"), _scene(7, uid="u2"), _scene(2, uid="u3"), _scene(3, uid="u4")]
+    r = evaluate_order(SOURCE, scenes)
+    assert r.displaced_scene_uids == ["u2"] and r.marked_scene_uids == []
+
+
+def test_marked_scene_does_not_break_the_run_for_its_neighbours() -> None:
+    scenes = [_scene(9), _scene(1), _marked(_scene(8), "dream"), _scene(2, uid="u3"), _scene(3)]
+    r = evaluate_order(SOURCE, scenes)
+    assert r.displaced_indexes == [] and r.inversions == 0 and r.backward_jumps == []
+
+
+def test_marked_scenes_do_not_count_toward_measurable() -> None:
+    r = evaluate_order(SOURCE, [_scene(9), _scene(1), _marked(_scene(2)), _marked(_scene(3))])
+    assert not r.measurable
+
+
+def test_time_marker_definition() -> None:
+    assert has_time_marker({"timeFrame": "earlier"})
+    assert has_time_marker({"timeFrame": "present", "timeLabel": "5 months ago"})
+    assert not has_time_marker({"timeFrame": "present"})
+    assert not has_time_marker({"timeFrame": None, "timeLabel": "  "})
+    assert not has_time_marker({})
+
+
+def test_unmeasurable_report_still_has_located_scene() -> None:
+    # Persisted on positions, not on `measurable`, so a marker removed later can re-flag.
+    r = evaluate_order(SOURCE, [_scene(9, uid="u0"), _scene(5, uid="u1"), _marked(_scene(1, uid="u2"))])
+    assert not r.measurable and r.has_located_scene
+    assert r.to_dict()["markedSceneUids"] == ["u2"]
+    assert not evaluate_order(SOURCE, [_scene(None), _scene(None)]).has_located_scene
+
+
+PARITY = json.loads((Path(__file__).parent / "fixtures" / "adaptation_order_parity.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("case", PARITY["cases"], ids=lambda c: c["name"])
+def test_order_parity_fixture(case: dict) -> None:
+    """Same fixture as the frontend `sourceOrder.parity.test.ts` (#947)."""
+    scenes = [
+        {**_scene(s["at"], uid=s["uid"]), "timeFrame": s.get("timeFrame"), "timeLabel": s.get("timeLabel")}
+        for s in case["scenes"]
+    ]
+    r = evaluate_order(SOURCE, scenes)
+    assert r.displaced_scene_uids == case["displaced"]
+    assert r.marked_scene_uids == case["marked"]

@@ -57,7 +57,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from app.core import story_adaptation_coverage as coverage
-from app.core.adaptation_order import count_inversions, longest_ordered_run  # noqa: F401 (#944: shared with the handler)
+from app.core.adaptation_order import (  # noqa: F401 (#944/#947: shared with the handler)
+    count_inversions,
+    has_time_marker,
+    longest_ordered_run,
+)
 
 # A backward step smaller than this share of the source is matcher noise (merge scenes
 # quoting overlapping sentences), not a reorder.
@@ -175,14 +179,6 @@ def place_scenes(source: str, scenes: list[dict]) -> list[ScenePlacement]:
             preview=_preview(source, start, end) if spans else "",
         ))
     return placements
-
-
-def has_time_marker(scene: dict) -> bool:
-    """True when the scene carries the #942 structured marker (`timeFrame` other than
-    present, or a `timeLabel`). Unlike the planner fields, the stage 35 and Storyboard tab
-    badges show these to the PD. They do not reach the rendered video."""
-    frame = scene.get("timeFrame")
-    return bool((frame and frame != "present") or str(scene.get("timeLabel") or "").strip())
 
 
 def _fields_text(obj: dict, names: tuple[str, ...]) -> str:

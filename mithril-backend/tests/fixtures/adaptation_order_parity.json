@@ -1,0 +1,59 @@
+{
+  "_comment": "#947 shared fixture: the backend evaluate_order and the frontend findDisplacedSceneUids must agree on every case. `at` is the source sentence a scene quotes (0-9, null = unlocated); Python places it in the test source, TS reads it as ratio at/10.",
+  "cases": [
+    {
+      "name": "hook then source order",
+      "scenes": [{"uid": "u0", "at": 9}, {"uid": "u1", "at": 1}, {"uid": "u2", "at": 2}, {"uid": "u3", "at": 3}],
+      "displaced": [],
+      "marked": []
+    },
+    {
+      "name": "unmarked jump back is displaced",
+      "scenes": [{"uid": "u0", "at": 9}, {"uid": "u1", "at": 1}, {"uid": "u2", "at": 7}, {"uid": "u3", "at": 2}, {"uid": "u4", "at": 3}],
+      "displaced": ["u2"],
+      "marked": []
+    },
+    {
+      "name": "flashback marker exempts the jump",
+      "scenes": [{"uid": "u0", "at": 9}, {"uid": "u1", "at": 1}, {"uid": "u2", "at": 7, "timeFrame": "flashback"}, {"uid": "u3", "at": 2}, {"uid": "u4", "at": 3}],
+      "displaced": [],
+      "marked": ["u2"]
+    },
+    {
+      "name": "timeLabel alone is a marker",
+      "scenes": [{"uid": "u0", "at": 9}, {"uid": "u1", "at": 1}, {"uid": "u2", "at": 7, "timeFrame": "present", "timeLabel": "그 전날"}, {"uid": "u3", "at": 2}, {"uid": "u4", "at": 3}],
+      "displaced": [],
+      "marked": ["u2"]
+    },
+    {
+      "name": "present with a blank label is not a marker",
+      "scenes": [{"uid": "u0", "at": 9}, {"uid": "u1", "at": 1}, {"uid": "u2", "at": 7, "timeFrame": "present", "timeLabel": "  "}, {"uid": "u3", "at": 2}, {"uid": "u4", "at": 3}],
+      "displaced": ["u2"],
+      "marked": []
+    },
+    {
+      "name": "marked scene beside a real displacement",
+      "scenes": [{"uid": "u0", "at": 9}, {"uid": "u1", "at": 1}, {"uid": "u2", "at": 8, "timeFrame": "dream"}, {"uid": "u3", "at": 5}, {"uid": "u4", "at": 2}, {"uid": "u5", "at": 3}],
+      "displaced": ["u3"],
+      "marked": ["u2"]
+    },
+    {
+      "name": "unlocated scene is skipped",
+      "scenes": [{"uid": "u0", "at": 9}, {"uid": "u1", "at": 1}, {"uid": "u2", "at": null}, {"uid": "u3", "at": 2}, {"uid": "u4", "at": 3}],
+      "displaced": [],
+      "marked": []
+    },
+    {
+      "name": "marked hook is not listed as marked",
+      "scenes": [{"uid": "u0", "at": 9, "timeFrame": "future"}, {"uid": "u1", "at": 1}, {"uid": "u2", "at": 2}],
+      "displaced": [],
+      "marked": []
+    },
+    {
+      "name": "marked scenes do not count toward the two-scene minimum",
+      "scenes": [{"uid": "u0", "at": 9}, {"uid": "u1", "at": 5}, {"uid": "u2", "at": 1, "timeFrame": "earlier"}],
+      "displaced": [],
+      "marked": ["u2"]
+    }
+  ]
+}
