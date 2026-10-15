@@ -2119,7 +2119,7 @@ async def _generate_storyboard_with_gemini(
     if is_v2:
         _adaptation_result = getattr(job, "story_adaptation_result", None) or {}
         _global_ctx = {
-            "genre": _adaptation_result.get("genre") or getattr(job, "genre_hint", None),
+            "genre": getattr(job, "genre_hint", None) or _adaptation_result.get("genre"),
             "techLevel": _adaptation_result.get("techLevel"),
             "visualTheme": _adaptation_result.get("visualTheme"),
         }

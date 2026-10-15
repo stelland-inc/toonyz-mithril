@@ -401,13 +401,11 @@ DIRECTION_PASS_SCHEMA = {
 
 # Global tier foundation (issue #635, epic #634) — pass-0 whole-story inference, frozen
 # before the per-scene call and injected as a hard constraint into both prompt builders below.
-# genre is re-inferred here (cheap, whole-story) alongside the two genuinely new fields so all
-# three freeze together; the main call's own `genre` output (STORY_ADAPTATION_SCHEMA) is left
-# untouched — this is an additive pre-check, not a replacement.
+# genre is NOT inferred here (#920): the work's genre is picked once by the user and frozen from
+# job.genre_hint, so it cannot drift between parts. Only tech_level and visual_theme are inferred.
 GLOBAL_CONTEXT_SCHEMA = {
     "type": "OBJECT",
     "properties": {
-        "genre": {"type": "STRING"},
         "tech_level": {
             "type": "STRING",
             "enum": ["low_tech", "modern", "sci_fi_advanced"],
@@ -417,7 +415,7 @@ GLOBAL_CONTEXT_SCHEMA = {
             "enum": ["neon_dark", "pastel_bright", "monochrome", "vintage"],
         },
     },
-    "required": ["genre", "tech_level", "visual_theme"],
+    "required": ["tech_level", "visual_theme"],
 }
 
 
@@ -432,7 +430,6 @@ def _build_global_context_prompt(source_text: str) -> str:
 전체에 일관되게 적용될 프로덕션 컨텍스트를 한 번만 판단하세요. 이 값은 이후 모든 씬에
 고정된 제약으로 적용되므로, 개별 장면이 아닌 작품 전체를 기준으로 판단하세요.
 
-- genre: 이 작품의 장르를 한두 단어로
 - tech_level: 이 작품 세계관의 기술 수준 — low_tech(전근대/저기술), modern(현대/동시대),
   sci_fi_advanced(미래/고도로 발달한 기술) 중 하나
 - visual_theme: 이 작품의 전반적인 비주얼 톤 — neon_dark(네온·어둡고 강렬한 대비),
@@ -1224,5 +1221,5 @@ ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT = PromptTemplate(
     id="story_adaptation_direction", version="v1", model=REASONING_MODEL_NAME, _render=_build_direction_prompt,
 )
 ACTIVE_STORY_ADAPTATION_GLOBAL_CONTEXT_PROMPT = PromptTemplate(
-    id="story_adaptation_global_context", version="v1", model=REASONING_MODEL_NAME, _render=_build_global_context_prompt,
+    id="story_adaptation_global_context", version="v2", model=REASONING_MODEL_NAME, _render=_build_global_context_prompt,
 )

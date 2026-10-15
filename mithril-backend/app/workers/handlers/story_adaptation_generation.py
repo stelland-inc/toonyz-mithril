@@ -400,7 +400,7 @@ async def _generate_global_context(
     job_id: str, job: JobDocument, api_key: str, source_text: str, degeneration: list | None = None,
 ) -> dict:
     """Pass 0 (Global tier foundation, issue #635) — cheap whole-story inference of
-    {genre, techLevel, visualTheme}, run once BEFORE the main per-scene adaptation prompt is
+    {techLevel, visualTheme} (genre is the work's, from job.genre_hint, never inferred — #920), run once BEFORE the main per-scene adaptation prompt is
     built and then frozen for the rest of the job. Fail-closed with sensible defaults (not
     fail-open/absent like the other post-hoc passes) because the main prompt always needs a
     concrete value to inject as a hard constraint."""
@@ -443,14 +443,13 @@ async def _generate_global_context(
             )
         except Exception:
             logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
-        genre = raw_data.get("genre") or fallback["genre"]
         tech_level = raw_data.get("tech_level")
         if tech_level not in ("low_tech", "modern", "sci_fi_advanced"):
             tech_level = fallback["techLevel"]
         visual_theme = raw_data.get("visual_theme")
         if visual_theme not in ("neon_dark", "pastel_bright", "monochrome", "vintage"):
             visual_theme = fallback["visualTheme"]
-        return {"genre": genre, "techLevel": tech_level, "visualTheme": visual_theme}
+        return {"genre": fallback["genre"], "techLevel": tech_level, "visualTheme": visual_theme}
     except Exception as exc:
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} global-context pass failed, using frozen defaults: {exc}")
         return fallback
@@ -1514,6 +1513,9 @@ async def process_story_adaptation(
                 # Global tier foundation (#635) — frozen pass-0 values, not the main call's
                 # own `genre` output. Attached here (not in _to_camel_case_result, which only
                 # sees the main call's raw JSON) since global_context is computed upstream.
+                # #920: the work's genre, never the main call's per-part guess — an empty
+                # genre stays empty (resolves to the `default` direction type) instead of drifting.
+                result["genre"] = job.genre_hint or ""
                 result["techLevel"] = global_context["techLevel"]
                 result["visualTheme"] = global_context["visualTheme"]
                 return result
