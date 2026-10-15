@@ -72,7 +72,9 @@ VALID_ADAPTATION_ACTIONS: tuple[str, ...] = tuple(_SCENE_PROPS["adaptation_actio
 # a legitimate value on the persisted scene.
 VALID_SCENE_TIERS: tuple[str, ...] = (*_SCENE_PROPS["scene_tier"]["enum"], CORE_TIER)
 
-_MIN_CLIPS_PER_SCENE = 2
+# 1, not the prompt's 2: on short targets the clip budget overrides 2-8 (a 30s video fits
+# at most 6 clips), and the #943 opening hook is exactly one clip by design. Zero is the bug.
+_MIN_CLIPS_PER_SCENE = 1
 _MAX_CLIPS_PER_SCENE = 8
 
 
@@ -134,12 +136,12 @@ def evaluate_scene_tier_qa(scenes: list[dict]) -> QARubricItem:
 
 
 # ============================================================================
-# 3. Clips per scene (2-8)
+# 3. Clips per scene (1-8)
 # ============================================================================
 
 
 def evaluate_clips_per_scene_qa(scenes: list[dict]) -> QARubricItem:
-    """Each scene must have between 2 and 8 clips."""
+    """Each scene must have between 1 and 8 clips."""
     violations: list[dict] = []
     for scene_index, scene in enumerate(scenes):
         count = len(_clips_of(scene))

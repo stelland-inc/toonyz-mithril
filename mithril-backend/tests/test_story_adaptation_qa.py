@@ -77,12 +77,19 @@ def test_clips_per_scene_clean_pass() -> None:
     assert item.status == "pass"
 
 
-def test_clips_per_scene_too_few() -> None:
+def test_clips_per_scene_one_clip_passes() -> None:
+    # #943: the opening hook is one clip, and a short target's clip budget forces others.
     scene = _clean_scene()
     scene["clips"] = [_clip(0)]
+    assert evaluate_clips_per_scene_qa([scene]).status == "pass"
+
+
+def test_clips_per_scene_too_few() -> None:
+    scene = _clean_scene()
+    scene["clips"] = []
     item = evaluate_clips_per_scene_qa([scene])
     assert item.status == "fail"
-    assert item.metrics["violations"][0]["clip_count"] == 1
+    assert item.metrics["violations"][0]["clip_count"] == 0
 
 
 def test_clips_per_scene_too_many() -> None:

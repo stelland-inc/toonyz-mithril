@@ -6,6 +6,7 @@ import logging
 from app.config import get_settings
 from app.core.clip_duration import apply_clip_durations
 from app.core.action_lint import lint_structural_references
+from app.core.adaptation_order import evaluate_hook
 from app.core.clip_callbacks import parse_callback, remap_callbacks, resolve_clip_callbacks
 from app.core.clip_uids import backfill_scene_and_clip_uids
 from app.core.clip_splitting import (
@@ -914,6 +915,8 @@ async def _persist_adaptation_result(job_id: str, job: JobDocument, result: dict
         "coverage": result.get("coverage"),
         # #927: warn-only structural-reference lint on clip `action`; None when it failed.
         "actionLint": result.get("actionLint"),
+        # #943: warn-only one-clip-hook / payoff check; None for trailer mode or on failure.
+        "hookCheck": result.get("hookCheck"),
         # #704 (spec Part B) — projection over the fields above, not a stored
         # generation output. Rebuilt on every write so it never drifts from scenes.
         "episodeVideoScript": build_episode_video_script(
@@ -1054,6 +1057,22 @@ def _lint_actions(job_id: str, scenes: list[dict]) -> dict | None:
             f"[STORY-ADAPTATION] Job {job_id} action lint: {report.flagged_count}/{report.clip_count} "
             f"clip action(s) reference video structure: "
             + "; ".join(f"s{s.scene_index}c{s.clip_index} '{s.match}'" for s in report.samples)
+        )
+    return report.to_dict()
+
+
+def _check_hook(job_id: str, source_text: str, scenes: list[dict]) -> dict | None:
+    """#943: one-clip hook + payoff check, as a persisted dict, or None if the check itself
+    failed. Warn-only (#684): logged and stored, never retried or blocked."""
+    try:
+        report = evaluate_hook(source_text, scenes)
+    except Exception:
+        logger.warning(f"[STORY-ADAPTATION] Job {job_id} hook check failed", exc_info=True)
+        return None
+    if report.hook_moved and (report.one_clip is False or report.hook_payoff is False):
+        logger.warning(
+            f"[STORY-ADAPTATION] Job {job_id} hook check: hook clips={report.hook_clip_count} "
+            f"(expected 1), story reaches the hooked moment again={report.hook_payoff}"
         )
     return report.to_dict()
 
@@ -1449,6 +1468,11 @@ async def process_story_adaptation(
         result, coverage_report = outcome
         result["coverage"] = coverage_report.to_dict() if coverage_report else None
         result["actionLint"] = _lint_actions(job_id, result["adaptedScenes"])
+        # #943: animation only; a trailer orders scenes by impact on purpose.
+        result["hookCheck"] = (
+            _check_hook(job_id, source_text, result["adaptedScenes"])
+            if (job.story_adaptation_mode or "animation") == "animation" else None
+        )
 
         # #937: warn-only check for glossary IDs left in dialogue / internalThought.
         leaking = annotate_glossary_id_leaks(result["adaptedScenes"])
@@ -1481,7 +1505,7 @@ async def process_story_adaptation(
         if not budget_info["converged"]:
             logger.warning(
                 "[STORY-ADAPTATION] %s - target_duration budget not converged: "
-                "target=%ss total=%ss overshoot=%ss pinned(split)=%ss",
+                "target=%ss total=%ss overshoot=%ss pinned(split/hook)=%ss",
                 job_id, budget_info["targetDurationSeconds"], budget_info["totalDurationSeconds"],
                 budget_info["budgetOvershoot"], budget_info["pinnedDurationSeconds"],
             )

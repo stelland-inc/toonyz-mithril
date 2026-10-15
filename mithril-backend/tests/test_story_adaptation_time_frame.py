@@ -72,4 +72,4 @@ def test_rewind_rule_never_suggests_an_invented_time() -> None:
 def test_animation_example_marks_the_rewind_after_the_hook() -> None:
     text = _render("animation")
     assert "씬2 [escalation, compress, timeFrame=earlier" in text
-    assert "(6) 전치한 훅 바로 다음 씬에는 timeFrame=earlier" in text
+    assert "훅 바로 다음 씬에는 timeFrame=earlier" in text
