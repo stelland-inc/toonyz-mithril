@@ -1915,6 +1915,9 @@ genre_gl,GL,,GL
 genre_school,학원,,School
 genre_select_required,장르를 선택하세요,,Select a genre
 genre_locked_hint,작품 장르는 한 번 정해지면 모든 파트에 같이 적용됩니다,,The work's genre is set once and applies to every part
+genre_fantasy_split_title,이 작품은 어떤 판타지인가요?,,Which kind of fantasy is this work?
+genre_fantasy_split_body,판타지 장르가 로맨스 판타지와 배틀 판타지로 나뉘었습니다. 고르기 전까지는 기본 연출 규칙이 적용됩니다.,,Fantasy is now split into Romance Fantasy and Battle Fantasy. Until you choose one the default directing rules apply.
+genre_fantasy_split_later,나중에,,Later
 story_adaptation_composition,생성 구성,,Generation Setup
 story_adaptation_cut_count,총 컷 갯수,,Total Cut Count
 story_adaptation_cut_count_hint,누적 시간에 관계없이 정확히 이 수만큼 클립을 생성합니다 (스토리 보드 단계에 적용),,Generates exactly this many clips regardless of total duration (applied at the storyboard stage)

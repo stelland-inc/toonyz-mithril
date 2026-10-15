@@ -30,6 +30,7 @@ import StorySettingsFields, {
   type StoryUploadType,
 } from "./StorySettingsFields";
 import { isTrailerProjectType } from "../config/projectTypes";
+import LegacyFantasyGenrePrompt from "../shared/LegacyFantasyGenrePrompt";
 import AgentThinking from "./AgentThinking";
 import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { ReadingContext, ReadingText } from "../StoryAdaptation/components/ReadingText";
@@ -885,6 +886,7 @@ export default function QuickstartIngest() {
       <StageSidebarProvider>
         <MithrilProvider>
           <QuickstartIngestContent />
+          <LegacyFantasyGenrePrompt />
         </MithrilProvider>
       </StageSidebarProvider>
     </CostProvider>

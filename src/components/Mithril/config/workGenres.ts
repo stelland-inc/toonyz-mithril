@@ -48,3 +48,22 @@ export function toWorkGenreId(raw: string | null | undefined): WorkGenreId | nul
   const id = (raw ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
   return WORK_GENRE_IDS.has(id) ? (id as WorkGenreId) : null;
 }
+
+/**
+ * What to do with a saved `genreHint` when a project opens (#920 step 5):
+ * - `rewrite`: an old spelling of a current genre ("Romance", "Sci-Fi", "slice-of-life")
+ *   — save the current id in its place, silently.
+ * - `ask`: "Fantasy", which v1.1 splits in two — ask the user once which one it is.
+ *   Until answered the backend treats it as unmapped and uses the `default` rules.
+ * - `keep`: already a current id, empty, or unknown (unknown and empty both run `default`).
+ */
+export type GenreMigration = { kind: "keep" } | { kind: "rewrite"; id: WorkGenreId } | { kind: "ask" };
+
+export function planGenreMigration(raw: string | null | undefined): GenreMigration {
+  const id = toWorkGenreId(raw);
+  if (id) return id === raw ? { kind: "keep" } : { kind: "rewrite", id };
+  return (raw ?? "").trim().toLowerCase() === "fantasy" ? { kind: "ask" } : { kind: "keep" };
+}
+
+/** The two v1.1 genres a legacy "Fantasy" can become. */
+export const FANTASY_SPLIT: readonly WorkGenreId[] = ["romance_fantasy", "battle_fantasy"];

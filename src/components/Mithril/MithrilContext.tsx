@@ -74,6 +74,7 @@ import {
   type BackgroundDocument,
 } from "./services/firestore";
 import type { UploadType, StoryAdaptationDocument, PipelineSettings } from "./services/firestore/types";
+import { planGenreMigration } from "./config/workGenres";
 import { deleteAllBackgroundImages, uploadDataset } from "./services/s3";
 import type { PendingDataset } from "./services/datasets/types";
 import { extractExamplesFromD1, approveExample } from "./services/examples";
@@ -753,7 +754,17 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       // Pipeline-wide settings live in their own doc — written at Stage 1 before
       // any chapter exists, so this must not be nested in the chapter block.
-      setPipelineSettingsState(await getPipelineSettingsFirestore(currentProjectId));
+      const loadedPipelineSettings = await getPipelineSettingsFirestore(currentProjectId);
+      // #920: an old genre spelling ("Sci-Fi", "Romance") becomes the current id on open.
+      // "Fantasy" is left alone — LegacyFantasyGenrePrompt asks which one it is.
+      const genreMigration = planGenreMigration(loadedPipelineSettings.genreHint);
+      if (genreMigration.kind === "rewrite") {
+        loadedPipelineSettings.genreHint = genreMigration.id;
+        savePipelineSettingsFirestore(currentProjectId, { genreHint: genreMigration.id }).catch((err) =>
+          console.error("[MithrilContext] Failed to migrate genreHint:", err),
+        );
+      }
+      setPipelineSettingsState(loadedPipelineSettings);
 
       // Story splitter data + active-job restoration (stays inline — touches refs)
       const storySplitsData = await getStorySplits(currentProjectId);

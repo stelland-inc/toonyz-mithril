@@ -53,6 +53,7 @@ import { phrase } from "@/utils/phrases";
 import { getPipelineStages, getStageConfig, getStageDescriptionKey, isTextToVideoType, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
 import SidebarAssetSection from "./SidebarAssetSection";
 import StageRail from "./StageRail";
+import LegacyFantasyGenrePrompt from "./shared/LegacyFantasyGenrePrompt";
 
 // Component mapping for dynamic rendering
 const STAGE_COMPONENTS: Record<string, ComponentType> = {
@@ -625,7 +626,12 @@ function MithrilModeSwitch() {
     return <div className="min-h-screen bg-[#f0f4f9] dark:bg-[#111]" />;
   }
 
-  return <MithrilContent />;
+  return (
+    <>
+      <MithrilContent />
+      <LegacyFantasyGenrePrompt />
+    </>
+  );
 }
 
 export default function Mithril() {

@@ -1,7 +1,7 @@
 import { readFileSync } from "fs";
 import path from "path";
 import { describe, expect, it } from "vitest";
-import { WORK_GENRES, toWorkGenreId } from "./workGenres";
+import { WORK_GENRES, planGenreMigration, toWorkGenreId } from "./workGenres";
 
 describe("WORK_GENRES parity with direction_type_rules_v1.1.json", () => {
   it("lists the backend's genres in the same order", () => {
@@ -35,4 +35,22 @@ describe("toWorkGenreId", () => {
       expect(toWorkGenreId(raw)).toBeNull();
     },
   );
+});
+
+describe("planGenreMigration", () => {
+  it.each([
+    ["Romance", { kind: "rewrite", id: "romance" }],
+    ["Sci-Fi", { kind: "rewrite", id: "sci_fi" }],
+    ["Slice of Life", { kind: "rewrite", id: "slice_of_life" }],
+    ["slice-of-life", { kind: "rewrite", id: "slice_of_life" }],
+    ["romance", { kind: "keep" }],
+    ["battle_fantasy", { kind: "keep" }],
+    ["Fantasy", { kind: "ask" }],
+    ["fantasy", { kind: "ask" }],
+    ["", { kind: "keep" }],
+    [undefined, { kind: "keep" }],
+    ["western", { kind: "keep" }],
+  ])("%s -> %o", (raw, expected) => {
+    expect(planGenreMigration(raw)).toEqual(expected);
+  });
 });
