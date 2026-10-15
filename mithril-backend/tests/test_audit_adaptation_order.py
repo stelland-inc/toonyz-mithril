@@ -184,3 +184,15 @@ def test_time_frame_fields_count_as_viewer_facing_markers() -> None:
     assert not has_time_marker({"timeFrame": "present"})
     assert not has_time_marker({"timeFrame": None, "timeLabel": "  "})
     assert not has_time_marker({})
+
+
+def test_prompt_version_filter_matches_the_job_stamp() -> None:
+    from scripts.audit_adaptation_order import matches_prompt_version, prompt_stamp
+
+    assert prompt_stamp("v15") == prompt_stamp("15") == "story_adaptation@v15"
+    stamp = prompt_stamp("v15")
+    assert matches_prompt_version({"promptStamps": ["story_adaptation_reasoning@v1", stamp]}, stamp)
+    # The reasoning stamp alone, an older version, or a pre-#716 job never match.
+    assert not matches_prompt_version({"promptStamps": ["story_adaptation_reasoning@v15"]}, stamp)
+    assert not matches_prompt_version({"promptStamps": ["story_adaptation@v14"]}, stamp)
+    assert not matches_prompt_version({}, stamp)

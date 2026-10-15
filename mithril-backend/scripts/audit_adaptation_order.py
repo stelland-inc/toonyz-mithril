@@ -39,6 +39,7 @@ Usage:
     python scripts/audit_adaptation_order.py --project-id <PID> --verbose
     python scripts/audit_adaptation_order.py --job-id <JOB_ID>
     python scripts/audit_adaptation_order.py --env-file sandbox/.env   # sandbox Firestore + S3
+    python scripts/audit_adaptation_order.py --env-file sandbox/.env --prompt-version v15  # after a change
 """
 
 import argparse
@@ -383,9 +384,25 @@ def _report(rows: list[dict], skipped_i2v: int, skipped_other: int, worst_n: int
 # --------------------------------------------------------------------------- driver
 
 
+PROMPT_ID = "story_adaptation"
+
+
+def prompt_stamp(version: str) -> str:
+    """`v15` or `15` -> `story_adaptation@v15`, the #716 stamp on the job doc."""
+    version = version.strip()
+    return f"{PROMPT_ID}@{version if version.startswith('v') else 'v' + version}"
+
+
+def matches_prompt_version(job: dict, stamp: str) -> bool:
+    """True when the job's main adaptation call ran on `stamp`. A job with no
+    `promptStamps` predates #716 and never matches."""
+    stamps = job.get("promptStamps")
+    return isinstance(stamps, list) and stamp in stamps
+
+
 async def audit(days: int, limit: int, project_id: str | None, job_id: str | None,
                 csv_path: str | None, worst_n: int, verbose: bool, tolerance: float,
-                cue_window: int) -> None:
+                cue_window: int, prompt_version: str | None = None) -> None:
     # Lazy: these pull in the Firestore client, which the unit tests never need.
     from scripts.audit_adaptation_coverage import _fetch, _is_i2v, _load_source
 
@@ -393,8 +410,14 @@ async def audit(days: int, limit: int, project_id: str | None, job_id: str | Non
     jobs = await _fetch(project_id, since)
     if job_id:
         jobs = [j for j in jobs if j["id"] == job_id]
+    # Client-side, like the date filter: array_contains + the type/status equalities would
+    # need a composite index.
+    stamp = prompt_stamp(prompt_version) if prompt_version else None
+    if stamp:
+        jobs = [j for j in jobs if matches_prompt_version(j, stamp)]
     jobs = jobs[:limit]
-    print(f"Fetched {len(jobs)} completed story_adaptation job(s) in the last {days} day(s)")
+    print(f"Fetched {len(jobs)} completed story_adaptation job(s) in the last {days} day(s)"
+          + (f" on {stamp}" if stamp else ""))
 
     rows: list[dict] = []
     skipped_i2v = skipped_other = 0
@@ -471,6 +494,9 @@ def main() -> None:
                         help=f"Source chars around each excerpt searched for past/dream cues (default: {DEFAULT_CUE_WINDOW})")
     parser.add_argument("--csv", dest="csv_path", default=None, help="Also write one row per job to this CSV")
     parser.add_argument("--verbose", action="store_true", help="Detail every job")
+    parser.add_argument("--prompt-version", default=None,
+                        help="Only jobs whose main call ran on this story_adaptation prompt version "
+                             "(e.g. v15), from the job's promptStamps (#716). Default: all versions")
     parser.add_argument("--env-file", default=None,
                         help="Read Firestore/S3 settings from this dotenv instead of .env (e.g. sandbox/.env)")
     args = parser.parse_args()
@@ -489,7 +515,7 @@ def main() -> None:
     # Excerpts are Korean; the default Windows console codec cannot print them.
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     asyncio.run(audit(args.days, args.limit, args.project_id, args.job_id, args.csv_path, args.worst,
-                      args.verbose, args.tolerance, args.cue_window))
+                      args.verbose, args.tolerance, args.cue_window, args.prompt_version))
 
 
 if __name__ == "__main__":
