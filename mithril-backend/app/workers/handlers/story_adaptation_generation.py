@@ -1084,9 +1084,12 @@ def _lint_actions(job_id: str, scenes: list[dict]) -> dict | None:
     return report.to_dict()
 
 
-def _check_hook(job_id: str, source_text: str, scenes: list[dict]) -> dict | None:
+def _check_hook(job_id: str, source_text: str, scenes: list[dict], mode: str | None = None) -> dict | None:
     """#943: one-clip hook + payoff check, as a persisted dict, or None if the check itself
-    failed. Warn-only (#684): logged and stored, never retried or blocked."""
+    failed or the job is not animation mode (a trailer orders scenes by impact on purpose).
+    Warn-only (#684): logged and stored, never retried or blocked."""
+    if (mode or "animation") != "animation":
+        return None
     try:
         report = evaluate_hook(source_text, scenes)
     except Exception:
@@ -1096,6 +1099,11 @@ def _check_hook(job_id: str, source_text: str, scenes: list[dict]) -> dict | Non
         logger.warning(
             f"[STORY-ADAPTATION] Job {job_id} hook check: hook clips={report.hook_clip_count} "
             f"(expected 1), story reaches the hooked moment again={report.hook_payoff}"
+        )
+    if not report.single_opening_hook or report.opening_hook_misplaced:
+        logger.warning(
+            f"[STORY-ADAPTATION] Job {job_id} hook check: opening_hook scenes="
+            f"{report.opening_hook_count} (max 1), not scene 1={report.opening_hook_misplaced}"
         )
     return report.to_dict()
 
@@ -1512,10 +1520,7 @@ async def process_story_adaptation(
         result["coverage"] = coverage_report.to_dict() if coverage_report else None
         result["actionLint"] = _lint_actions(job_id, result["adaptedScenes"])
         # #943: animation only; a trailer orders scenes by impact on purpose.
-        result["hookCheck"] = (
-            _check_hook(job_id, source_text, result["adaptedScenes"])
-            if (job.story_adaptation_mode or "animation") == "animation" else None
-        )
+        result["hookCheck"] = _check_hook(job_id, source_text, result["adaptedScenes"], job.story_adaptation_mode)
 
         # #937: warn-only check for glossary IDs left in dialogue / internalThought.
         leaking = annotate_glossary_id_leaks(result["adaptedScenes"])

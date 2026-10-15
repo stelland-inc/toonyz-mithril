@@ -5,6 +5,8 @@ for the hook to be ONE clip at the start, after which the story runs in source o
 through to the end, reaching the hooked moment again. Two things are measured:
 
 - `hook_clip_count`: clips in scene 1 when the hook was moved. Expected 1.
+- `opening_hook_count` / `opening_hook_first` / `opening_hook_misplaced` (#948): label-only,
+  client rule max 1 `opening_hook` per part, and it is scene 1.
 - `hook_payoff`: does a later scene's located `sourceExcerpt` reach the hook's source
   position again? On sandbox the ending-hook was never reached in 63% of jobs.
 
@@ -37,6 +39,7 @@ MIN_LOCATED_REST = 1
 # The audit reads order from >= 2 located scenes after the hook (one pair can always invert).
 MIN_LOCATED_ORDER = 2
 EXPECTED_HOOK_CLIPS = 1
+MAX_OPENING_HOOKS = 1  # client rule [2].4 (#948)
 
 
 def has_time_marker(scene: dict) -> bool:
@@ -48,16 +51,29 @@ def has_time_marker(scene: dict) -> bool:
     return bool((frame and frame != "present") or str(scene.get("timeLabel") or "").strip())
 
 
+def opening_hook_indexes(scenes: list[dict]) -> list[int]:
+    """Indexes of scenes labelled `opening_hook` (#948). Shared with the order audit; same
+    reading as the frontend `hookLabels.findHookWarnings`."""
+    return [i for i, s in enumerate(scenes) if isinstance(s, dict) and s.get("hookType") == "opening_hook"]
+
+
 @dataclass
 class HookReport:
     hook_moved: bool = False
     hook_clip_count: int | None = None  # clips in scene 1; only set when the hook moved
     hook_ratio: float | None = None  # where scene 1 sits in the source, 0..1
     hook_payoff: bool | None = None  # None = not measurable (no moved hook / unlocated)
+    opening_hook_count: int = 0  # scenes labelled `opening_hook` (#948); client rule: max 1 per part
+    opening_hook_first: bool | None = None  # None = no opening_hook scene; else it is scene 1
+    opening_hook_misplaced: int = 0  # opening_hook scenes other than scene 1 (frontend `misplaced`)
 
     @property
     def one_clip(self) -> bool | None:
         return None if self.hook_clip_count is None else self.hook_clip_count == EXPECTED_HOOK_CLIPS
+
+    @property
+    def single_opening_hook(self) -> bool:
+        return self.opening_hook_count <= MAX_OPENING_HOOKS
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -65,6 +81,9 @@ class HookReport:
             "hookClipCount": self.hook_clip_count,
             "hookRatio": self.hook_ratio,
             "hookPayoff": self.hook_payoff,
+            "openingHookCount": self.opening_hook_count,
+            "openingHookFirst": self.opening_hook_first,
+            "openingHookMisplaced": self.opening_hook_misplaced,
         }
 
 
@@ -84,6 +103,12 @@ def evaluate_hook(source_text: str, scenes: list[dict], tolerance: float = DEFAU
     source = unicodedata.normalize("NFKC", source_text or "")
     scenes = [s for s in (scenes or []) if isinstance(s, dict)]
     report = HookReport()
+    # Label-only check (#948): needs no source positions, so it runs before the span guards.
+    hook_indexes = opening_hook_indexes(scenes)
+    report.opening_hook_count = len(hook_indexes)
+    report.opening_hook_misplaced = sum(1 for i in hook_indexes if i != 0)
+    if hook_indexes:
+        report.opening_hook_first = hook_indexes[0] == 0
     if len(scenes) < 2 or not source:
         return report
 

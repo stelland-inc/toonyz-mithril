@@ -52,10 +52,42 @@ def test_unlocated_scenes_are_skipped_not_counted_as_a_miss() -> None:
 
 def test_check_hook_persists_camel_case_and_never_raises() -> None:
     d = _check_hook("j", SOURCE, [_scene(9, 1), _scene(0), _scene(9)])
-    assert d == {"hookMoved": True, "hookClipCount": 1, "hookRatio": d["hookRatio"], "hookPayoff": True}
+    assert d == {
+        "hookMoved": True, "hookClipCount": 1, "hookRatio": d["hookRatio"], "hookPayoff": True,
+        "openingHookCount": 0, "openingHookFirst": None, "openingHookMisplaced": 0,
+    }
     assert _check_hook("j", SOURCE, []) == {
         "hookMoved": False, "hookClipCount": None, "hookRatio": None, "hookPayoff": None,
+        "openingHookCount": 0, "openingHookFirst": None, "openingHookMisplaced": 0,
     }
+
+
+def _typed(hook_types: list[str | None]) -> list[dict]:
+    return [{"hookType": h, "clips": []} for h in hook_types]
+
+
+def test_opening_hook_count_flags_a_second_hook() -> None:
+    r = evaluate_hook("", _typed(["opening_hook", "escalation", "opening_hook"]))
+    assert r.opening_hook_count == 2 and r.single_opening_hook is False
+    assert r.opening_hook_first is True and r.opening_hook_misplaced == 1
+    assert r.to_dict()["openingHookCount"] == 2 and r.to_dict()["openingHookMisplaced"] == 1
+
+
+def test_single_opening_hook_first_is_clean() -> None:
+    r = evaluate_hook(SOURCE, _typed(["opening_hook", "escalation", None]))
+    assert r.opening_hook_count == 1 and r.opening_hook_first is True
+    assert r.single_opening_hook and r.opening_hook_misplaced == 0
+
+
+def test_opening_hook_not_first_is_recorded() -> None:
+    r = evaluate_hook(SOURCE, _typed(["escalation", "opening_hook"]))
+    assert r.opening_hook_count == 1 and r.single_opening_hook is True
+    assert r.opening_hook_first is False and r.opening_hook_misplaced == 1
+
+
+def test_no_opening_hook_is_not_a_violation() -> None:
+    r = evaluate_hook(SOURCE, _typed(["escalation", None]))
+    assert r.opening_hook_count == 0 and r.opening_hook_first is None and r.single_opening_hook
 
 
 def test_animation_prompt_asks_for_one_clip_hook_then_source_order() -> None:
@@ -100,3 +132,10 @@ def test_multi_clip_or_multi_shot_hook_keeps_its_duration() -> None:
     shots = [_hook_scene([{"estimatedDurationSeconds": 5, "shotCount": 2}])]
     apply_clip_durations(shots, target_duration=None)
     assert shots[0]["clips"][0]["estimatedDurationSeconds"] == 12
+
+
+def test_check_hook_skips_trailer_mode() -> None:
+    scenes = _typed(["opening_hook", "opening_hook"])
+    assert _check_hook("j", SOURCE, scenes, "trailer") is None
+    assert _check_hook("j", SOURCE, scenes, "animation")["openingHookCount"] == 2
+    assert _check_hook("j", SOURCE, scenes, None)["openingHookCount"] == 2  # unset = animation

@@ -196,3 +196,12 @@ def test_prompt_version_filter_matches_the_job_stamp() -> None:
     assert not matches_prompt_version({"promptStamps": ["story_adaptation_reasoning@v15"]}, stamp)
     assert not matches_prompt_version({"promptStamps": ["story_adaptation@v14"]}, stamp)
     assert not matches_prompt_version({}, stamp)
+
+
+def test_audit_counts_opening_hook_labels() -> None:
+    """#948: label-only, counted even when no scene can be placed."""
+    scenes = [_scene(9, hookType="opening_hook"), _scene(1), _scene(2, hookType="opening_hook")]
+    o = evaluate_order(_source(), scenes)
+    assert o.opening_hooks == 2 and o.opening_hooks_misplaced == 1
+    o = evaluate_order("", [_scene(None, hookType="opening_hook"), _scene(None)])
+    assert o.opening_hooks == 1 and o.opening_hooks_misplaced == 0

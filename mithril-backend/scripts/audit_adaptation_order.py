@@ -22,7 +22,9 @@ Per job this script:
   4. Lists every backward jump between consecutive scenes, with both excerpts, so a
      reader can judge whether an effect now plays before its cause.
   5. Counts displaced scenes NOT labelled `reorder` (invisible to the Gate 4 judge).
-  6. Past/dream: strict cue words in the source around each scene (회상, 꿈속, N년 전, ...)
+  6. Opening-hook labels (#948, client rule max 1 per part): scenes labelled
+     `opening_hook`, and how many are not scene 1. Label-only, so every job counts.
+  7. Past/dream: strict cue words in the source around each scene (회상, 꿈속, N년 전, ...)
      vs. lenient marker words in the scene's output. Viewer-facing fields (clip action,
      narrative, background, dialogue, thought) are separated from planner-only fields
      (title, beat, reason): a marker only in `conversionReason` never reaches the screen.
@@ -61,6 +63,7 @@ from app.core.adaptation_order import (  # noqa: F401 (#944/#947: shared with th
     count_inversions,
     has_time_marker,
     longest_ordered_run,
+    opening_hook_indexes,
 )
 
 # A backward step smaller than this share of the source is matcher noise (merge scenes
@@ -143,6 +146,8 @@ class JobOrder:
     # the hook is never paid off in sequence.
     hook_reached: bool | None = None
     rest_located: int = 0
+    opening_hooks: int = 0  # scenes labelled `opening_hook` (#948)
+    opening_hooks_misplaced: int = 0  # of those, not scene 1
     inversions: int = 0
     displaced: list[int] = field(default_factory=list)  # scene indexes outside the in-order run
     backward_jumps: list[tuple[int, int, float]] = field(default_factory=list)  # (from, to, drop ratio)
@@ -218,6 +223,9 @@ def evaluate_order(source: str, scenes: list[dict], tolerance: float = DEFAULT_T
     total = len(source)
     tol = int(total * tolerance)
     result = JobOrder(scenes=placements, total_chars=total)
+    hook_indexes = opening_hook_indexes(scenes)
+    result.opening_hooks = len(hook_indexes)
+    result.opening_hooks_misplaced = sum(1 for i in hook_indexes if i != 0)
     if not placements or not total:
         return result
 
@@ -287,10 +295,21 @@ def _print_job_detail(row: dict) -> None:
             print(f"    unmarked S{case.scene_index + 1} cue=\"{case.cue}\" marker={where}: \"{case.source_preview}\"")
 
 
+def _report_hook_labels(rows: list[dict]) -> None:
+    """#948: label-only, so every job counts, measurable or not."""
+    counts = Counter(min(r["order"].opening_hooks, 2) for r in rows)
+    misplaced = sum(1 for r in rows if r["order"].opening_hooks_misplaced)
+    print("\nOpening-hook labels (client rule: max 1 per part, scene 1)")
+    for k, label in ((0, "0"), (1, "1"), (2, "2+")):
+        print(f"  opening_hook scenes = {label:<3}    {counts[k]:>4} ({_pct(counts[k], len(rows))})")
+    print(f"  an opening_hook not scene 1    {misplaced} ({_pct(misplaced, len(rows))})")
+
+
 def _report_mode(mode: str, rows: list[dict], worst_n: int) -> None:
     measurable = [r for r in rows if r["order"].measurable]
     print(f"\n=== mode={mode}: {len(rows)} job(s), {len(measurable)} measurable "
           f"(>= {MIN_LOCATED_REST} located scenes after the hook)")
+    _report_hook_labels(rows)
     if not measurable:
         return
 
@@ -444,7 +463,7 @@ async def audit(days: int, limit: int, project_id: str | None, job_id: str | Non
 
     if csv_path and rows:
         cols = ["id", "project_id", "mode", "target", "scenes", "rest_located", "measurable",
-                "hook_located", "hook_ratio", "hook_moved", "rewind_marked", "hook_reached", "displaced", "inversions", "backward_jumps",
+                "hook_located", "hook_ratio", "hook_moved", "rewind_marked", "hook_reached", "opening_hooks", "opening_hooks_misplaced", "displaced", "inversions", "backward_jumps",
                 "max_drop", "displaced_not_reorder", "temporal_cases", "temporal_unmarked_viewer", "sequence"]
         with open(csv_path, "w", newline="", encoding="utf-8") as fh:
             writer = csv.DictWriter(fh, fieldnames=cols)
@@ -465,6 +484,8 @@ async def audit(days: int, limit: int, project_id: str | None, job_id: str | Non
                     "hook_moved": o.hook_moved,
                     "rewind_marked": o.rewind_marked,
                     "hook_reached": o.hook_reached,
+                    "opening_hooks": o.opening_hooks,
+                    "opening_hooks_misplaced": o.opening_hooks_misplaced,
                     "displaced": len(o.displaced),
                     "inversions": o.inversions,
                     "backward_jumps": len(o.backward_jumps),
