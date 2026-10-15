@@ -293,6 +293,7 @@ export default function StoryAdaptation() {
         budgetOvershoot: update.result.budgetOvershoot,
         coverage: update.result.coverage,
         actionLint: update.result.actionLint,
+        orderLint: update.result.orderLint,
         llmProvider: update.result.llmProvider,
         llmModel: update.result.llmModel,
         jobId: update.jobId,
@@ -370,6 +371,7 @@ export default function StoryAdaptation() {
       budgetOvershoot: withUpdate.result.budgetOvershoot,
       coverage: withUpdate.result.coverage,
       actionLint: withUpdate.result.actionLint,
+      orderLint: withUpdate.result.orderLint,
       llmProvider: withUpdate.result.llmProvider,
       llmModel: withUpdate.result.llmModel,
       jobId: comparisonRun.withId,
@@ -1625,6 +1627,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
               projectId={currentProjectId}
               partIndex={selectedPartIndex}
               hasStoryboard={storyboardScenesForPart.length > 0}
+              orderLint={resultForPart.orderLint}
             />
           )}
 
@@ -1651,6 +1654,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
             onDeleteScene={handleDeleteScene}
             references={resultForPart.ragReferences}
             directionValidation={resultForPart.directionValidation}
+            orderLint={resultForPart.orderLint}
           />
           )}
 

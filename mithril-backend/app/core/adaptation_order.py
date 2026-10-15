@@ -1,4 +1,4 @@
-"""Opening-hook check over Story Adaptation scenes (issue #943, epic #941).
+"""Opening-hook and source-order checks over Story Adaptation scenes (#943/#944, epic #941).
 
 Pure functions/dataclasses, no I/O, no LLM calls, no credits. The animation prompt asks
 for the hook to be ONE clip at the start, after which the story runs in source order
@@ -13,11 +13,16 @@ placed by their quoted excerpt, an unlocated scene is skipped (never evidence of
 and an ambiguous quote is not placed. A moved hook means scene 1 sits later in the source
 than scene 2 by more than `tolerance` of the source.
 
-Warn-only (#684): the caller stores the report and never retries or blocks on it.
+`evaluate_order` (#944) reads the scenes AFTER the hook: the longest run already in source
+order is the story; every located scene outside it is "displaced". Hook (#943) and order
+(#944) are separate checks so a hook is never reported as a displaced scene.
+
+Warn-only (#684): the caller stores the reports. The one exception is the optional order
+retry (`STORY_ADAPTATION_ORDER_RETRY_ENABLED`, #944), which regenerates once.
 """
 
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from app.core import story_adaptation_coverage as coverage
@@ -27,6 +32,8 @@ from app.core import story_adaptation_coverage as coverage
 DEFAULT_TOLERANCE = 0.02
 # Below this many located scenes after scene 1 there is no order to read a payoff from.
 MIN_LOCATED_REST = 1
+# The audit reads order from >= 2 located scenes after the hook (one pair can always invert).
+MIN_LOCATED_ORDER = 2
 EXPECTED_HOOK_CLIPS = 1
 
 
@@ -50,6 +57,18 @@ class HookReport:
         }
 
 
+def _scene_spans(source: str, scenes: list[dict]) -> list[tuple[int, int] | None]:
+    """Source span per scene via its quoted excerpt; None = unlocated or ambiguous.
+    `source` must already be NFKC-normalized."""
+    norm_src, src_index = coverage.normalize_with_index(source)
+    spans: list[tuple[int, int] | None] = []
+    for scene in scenes:
+        excerpt = unicodedata.normalize("NFKC", coverage.scene_excerpt(scene))
+        located = coverage.locate_excerpt(norm_src, src_index, excerpt) if excerpt and norm_src else []
+        spans.append((min(s for s, _ in located), max(e for _, e in located)) if located else None)
+    return spans
+
+
 def evaluate_hook(source_text: str, scenes: list[dict], tolerance: float = DEFAULT_TOLERANCE) -> HookReport:
     source = unicodedata.normalize("NFKC", source_text or "")
     scenes = [s for s in (scenes or []) if isinstance(s, dict)]
@@ -57,12 +76,7 @@ def evaluate_hook(source_text: str, scenes: list[dict], tolerance: float = DEFAU
     if len(scenes) < 2 or not source:
         return report
 
-    norm_src, src_index = coverage._normalize(source)
-    spans: list[tuple[int, int] | None] = []
-    for scene in scenes:
-        excerpt = unicodedata.normalize("NFKC", coverage._scene_excerpt(scene))
-        located = coverage._locate_excerpt(norm_src, src_index, excerpt) if excerpt and norm_src else []
-        spans.append((min(s for s, _ in located), max(e for _, e in located)) if located else None)
+    spans = _scene_spans(source, scenes)
 
     hook = spans[0]
     rest = [sp for sp in spans[1:] if sp is not None]
@@ -77,4 +91,90 @@ def evaluate_hook(source_text: str, scenes: list[dict], tolerance: float = DEFAU
     clips = scenes[0].get("clips")
     report.hook_clip_count = len(clips) if isinstance(clips, list) else 0
     report.hook_payoff = max(end for _, end in rest) >= hook[0] - tol
+    return report
+
+
+@dataclass
+class OrderReport:
+    # Per scene, in input order: {"sceneUid", "sourceStartRatio"}; ratio None = unlocated.
+    scenes: list[dict[str, Any]] = field(default_factory=list)
+    displaced_indexes: list[int] = field(default_factory=list)  # indexes into the input scenes
+    displaced_scene_uids: list[str] = field(default_factory=list)
+    inversions: int = 0
+    backward_jumps: list[dict[str, Any]] = field(default_factory=list)
+    measurable: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "scenes": self.scenes,
+            "displacedSceneUids": self.displaced_scene_uids,
+            "inversions": self.inversions,
+            "backwardJumps": self.backward_jumps,
+        }
+
+
+def longest_ordered_run(positions: list[int], tol: int) -> list[int]:
+    """Indexes (into `positions`) of the longest subsequence that is non-decreasing up to
+    `tol` chars. O(n^2); n is a scene count."""
+    n = len(positions)
+    if not n:
+        return []
+    best = [1] * n
+    parent = [-1] * n
+    for j in range(n):
+        for i in range(j):
+            if positions[i] <= positions[j] + tol and best[i] + 1 > best[j]:
+                best[j], parent[j] = best[i] + 1, i
+    j = max(range(n), key=lambda k: (best[k], -k))
+    run = []
+    while j >= 0:
+        run.append(j)
+        j = parent[j]
+    return run[::-1]
+
+
+def count_inversions(positions: list[int], tol: int) -> int:
+    return sum(
+        1
+        for a in range(len(positions))
+        for b in range(a + 1, len(positions))
+        if positions[a] > positions[b] + tol
+    )
+
+
+def evaluate_order(source_text: str, scenes: list[dict], tolerance: float = DEFAULT_TOLERANCE) -> OrderReport:
+    """Scenes 2..N against the source order; scene 1 is the allowed hook. Unlocated scenes
+    are listed with a null ratio and never counted. Needs MIN_LOCATED_ORDER located scenes
+    after the hook, else `measurable` is False and nothing is flagged."""
+    source = unicodedata.normalize("NFKC", source_text or "")
+    scenes = [s for s in (scenes or []) if isinstance(s, dict)]
+    report = OrderReport()
+    if not scenes or not source:
+        return report
+
+    spans = _scene_spans(source, scenes)
+    total = len(source)
+    report.scenes = [
+        {"sceneUid": scene.get("sceneUid"), "sourceStartRatio": None if sp is None else sp[0] / total}
+        for scene, sp in zip(scenes, spans)
+    ]
+    rest = [(i, sp) for i, sp in enumerate(spans) if i > 0 and sp is not None]
+    if len(rest) < MIN_LOCATED_ORDER:
+        return report
+    report.measurable = True
+
+    tol = int(total * tolerance)
+    positions = [sp[0] for _, sp in rest]
+    in_run = set(longest_ordered_run(positions, tol))
+    report.displaced_indexes = [rest[k][0] for k in range(len(rest)) if k not in in_run]
+    report.displaced_scene_uids = [
+        uid for i in report.displaced_indexes if (uid := scenes[i].get("sceneUid"))
+    ]
+    report.inversions = count_inversions(positions, tol)
+    for (ia, a), (ib, b) in zip(rest, rest[1:]):
+        if a[0] > b[0] + tol:
+            report.backward_jumps.append({
+                "fromIndex": ia, "toIndex": ib, "fromSceneUid": scenes[ia].get("sceneUid"),
+                "toSceneUid": scenes[ib].get("sceneUid"), "dropRatio": (a[0] - b[0]) / total,
+            })
     return report

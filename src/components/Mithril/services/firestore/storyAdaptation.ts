@@ -229,6 +229,16 @@ function resolveActionLint(
   return prev.actionLint === undefined ? {} : { actionLint: prev.actionLint };
 }
 
+/** #944: the order lint follows the same rule as `resolveActionLint`: it describes the AI
+ *  draft of one job, so an edit keeps it and a new job or an import drops it. */
+function resolveOrderLint(
+  jobId: string | undefined,
+  prev: StoryAdaptationDocument | null
+): Pick<StoryAdaptationDocument, 'orderLint'> {
+  if (jobId === undefined || !prev || prev.jobId !== jobId) return {};
+  return prev.orderLint === undefined ? {} : { orderLint: prev.orderLint };
+}
+
 type SplitProvenance = Pick<
   StoryAdaptationDocument,
   'sourceSplitJobId' | 'sourceSplitGeneratedAt'
@@ -433,6 +443,7 @@ export async function saveStoryAdaptation(
   const review = resolveReview(data.jobId, prev);
   const coverage = resolveCoverage(data.jobId, prev);
   const actionLint = resolveActionLint(data.jobId, prev);
+  const orderLint = resolveOrderLint(data.jobId, prev);
   const splitProvenance = await resolveSplitProvenance(projectId, data.jobId, prev, data);
   const llmProvenance = resolveLlmProvenance(data.jobId, prev, data);
 
@@ -447,6 +458,7 @@ export async function saveStoryAdaptation(
     // Placed after the caller's spread, so skip it when the caller passed `coverage` (even null).
     ...(data.coverage === undefined ? stripUndefined(coverage) : {}),
     ...(data.actionLint === undefined ? stripUndefined(actionLint) : {}),
+    ...(data.orderLint === undefined ? stripUndefined(orderLint) : {}),
     // After the caller's own fields: `resolveSplitProvenance` has already given a
     // caller-supplied value precedence, so this is the resolved answer, not a default.
     ...stripUndefined(splitProvenance),

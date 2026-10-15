@@ -1,13 +1,17 @@
 "use client";
 
+import { useMemo } from "react";
 import { ChevronDown, ChevronRight, ArrowUp, ArrowDown, Trash2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { SceneDetailPanel } from "./SceneDetailPanel";
 import { HookTypeBadge } from "./HookTypeBadge";
 import { TimeFrameBadge } from "./TimeFrameBadge";
+import { SourceOrderBadge, SourceOrderSummary } from "./SourceOrderBadge";
+import { findDisplacedSceneUids } from "../utils/sourceOrder";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
 import { DirectionGoalPatternControl } from "./DirectionGoalPatternControl";
 import type {
+  AdaptationOrderLint,
   AdaptedScene,
   AdaptedClip,
   DirectionValidationMessage,
@@ -38,6 +42,8 @@ interface ScriptTableProps {
   directionValidation?: DirectionValidationMessage[];
   /** Approved-hook taxonomy; a match marks the badge as conformant. */
   references?: RagReference[];
+  /** #944: source-order lint of the AI draft. Warn-only; the flag is recomputed from the current order. */
+  orderLint?: AdaptationOrderLint | null;
 }
 
 /**
@@ -58,8 +64,10 @@ export function ScriptTable({
   onDeleteScene,
   directionValidation,
   references,
+  orderLint,
 }: ScriptTableProps) {
   const { t } = useLanguage();
+  const displacedUids = useMemo(() => findDisplacedSceneUids(orderLint, scenes), [orderLint, scenes]);
 
   // #939: clips whose dialogue still holds a glossary ID (live, not the persisted record).
   // Dialogue only — the table has no thought column, so a thought-only leak could be
@@ -77,6 +85,7 @@ export function ScriptTable({
           {t("story_adaptation_glossary_id_count").replace("{count}", String(leakingClips))}
         </p>
       )}
+      <SourceOrderSummary count={displacedUids.size} />
       {/* Column header */}
       <div className="flex bg-gray-100 text-sm font-medium text-gray-700 dark:bg-gray-900/60 dark:text-gray-300">
         <div className="w-16 shrink-0 border-r border-gray-200 px-2 py-2 text-center dark:border-gray-800">
@@ -182,6 +191,7 @@ export function ScriptTable({
                   title={hookDefinition}
                 />
                 <TimeFrameBadge scene={scene} />
+                {scene.sceneUid && displacedUids.has(scene.sceneUid) && <SourceOrderBadge />}
                 {scene.directionArchetype && (
                   <DirectionArchetypeBadge archetype={scene.directionArchetype} />
                 )}

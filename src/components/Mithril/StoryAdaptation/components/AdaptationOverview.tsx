@@ -3,14 +3,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Clock, Film } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import type { AdaptedClip, AdaptedScene, ClipDocument } from "../../services/firestore/types";
+import type { AdaptationOrderLint, AdaptedClip, AdaptedScene, ClipDocument } from "../../services/firestore/types";
 import { loadStoryboardPart } from "../../services/firestore/storyboard";
 import { ClipBody, Field } from "../StoryboardViewerPopup";
 import { ReadingText } from "./ReadingText";
 import { HookTypeBadge } from "./HookTypeBadge";
 import { TimeFrameBadge } from "./TimeFrameBadge";
+import { SourceOrderBadge, SourceOrderSummary } from "./SourceOrderBadge";
 import { ClipCallbackLine } from "./ClipCallbackLine";
 import { buildClipPositionMap } from "../utils/clipCallback";
+import { findDisplacedSceneUids } from "../utils/sourceOrder";
 import { formatSeconds, sceneSeconds } from "../utils/storyboardPopup";
 import { humanizeIdTokens } from "../../shared/displayName";
 
@@ -32,6 +34,8 @@ interface Props {
   partIndex: number;
   /** Whether a storyboard has been generated for this part (enables the production tabs). */
   hasStoryboard: boolean;
+  /** #944: source-order lint of the AI draft; the flag is recomputed from the current order. */
+  orderLint?: AdaptationOrderLint | null;
 }
 
 function ClipDetail({ clip, storyboardClip, hasStoryboard }: { clip: AdaptedClip; storyboardClip?: ClipDocument; hasStoryboard: boolean }) {
@@ -88,7 +92,7 @@ function ClipDetail({ clip, storyboardClip, hasStoryboard }: { clip: AdaptedClip
   );
 }
 
-export function AdaptationOverview({ scenes, projectId, partIndex, hasStoryboard }: Props) {
+export function AdaptationOverview({ scenes, projectId, partIndex, hasStoryboard, orderLint }: Props) {
   const { t } = useLanguage();
   const tr = (key: string) => (t as unknown as (k: string) => string)(key);
   const [openScene, setOpenScene] = useState<number | null>(0);
@@ -123,6 +127,8 @@ export function AdaptationOverview({ scenes, projectId, partIndex, hasStoryboard
 
   // #929: the default view a director reviews in, so the bookend line must be here too.
   const clipPositions = useMemo(() => buildClipPositionMap(scenes), [scenes]);
+  // #944: the default view, so the order flag must be here, not only in the edit table.
+  const displacedUids = useMemo(() => findDisplacedSceneUids(orderLint, scenes), [orderLint, scenes]);
 
   const toggleClip = (key: string) =>
     setOpenClips((prev) => {
@@ -143,6 +149,7 @@ export function AdaptationOverview({ scenes, projectId, partIndex, hasStoryboard
         </span>
         <span className="ml-1">{tr("ov_hint")}</span>
       </div>
+      <SourceOrderSummary count={displacedUids.size} />
 
       {scenes.map((scene, sceneIndex) => {
         const isOpen = openScene === sceneIndex;
@@ -165,6 +172,7 @@ export function AdaptationOverview({ scenes, projectId, partIndex, hasStoryboard
                   </span>
                   <HookTypeBadge hookType={scene.hookType} />
                   <TimeFrameBadge scene={scene} />
+                  {scene.sceneUid && displacedUids.has(scene.sceneUid) && <SourceOrderBadge />}
                   <span className="text-[11px] text-gray-500">
                     {clips.length} {tr("story_adaptation_clips_suffix")} · {formatSeconds(sceneSeconds(scene))}
                   </span>

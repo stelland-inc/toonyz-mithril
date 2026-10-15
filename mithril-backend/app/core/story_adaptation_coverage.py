@@ -97,7 +97,7 @@ class CoverageReport:
         }
 
 
-def _normalize(text: str) -> tuple[str, list[int]]:
+def normalize_with_index(text: str) -> tuple[str, list[int]]:
     """Keep only letters/digits (case-folded) so whitespace, quote marks and punctuation
     differences vanish. Returns the normalized string and, per normalized char, its
     index in the original text — used to map matches back to original offsets."""
@@ -113,7 +113,7 @@ def _normalize(text: str) -> tuple[str, list[int]]:
 
 
 def _norm_only(text: str) -> str:
-    return _normalize(text)[0]
+    return normalize_with_index(text)[0]
 
 
 def _span(index: list[int], n_start: int, n_end: int) -> tuple[int, int]:
@@ -190,7 +190,7 @@ def _locate_fuzzy(norm_src: str, norm_ex: str) -> tuple[int, int] | None:
     return best_pos, best_pos + n
 
 
-def _locate_excerpt(norm_src: str, src_index: list[int], excerpt: str) -> list[tuple[int, int]]:
+def locate_excerpt(norm_src: str, src_index: list[int], excerpt: str) -> list[tuple[int, int]]:
     """Original-text spans the excerpt falls in; empty when it cannot be located or
     is ambiguous. An ambiguous match never falls through to a looser step — the
     looser step would just pick one of the repeats."""
@@ -211,7 +211,7 @@ def _locate_excerpt(norm_src: str, src_index: list[int], excerpt: str) -> list[t
     return [_span(src_index, *hit) for hit in hits]
 
 
-def _scene_excerpt(scene: dict) -> str:
+def scene_excerpt(scene: dict) -> str:
     value = scene.get("sourceExcerpt")
     if value is None:
         value = scene.get("source_excerpt")
@@ -253,12 +253,12 @@ def evaluate_source_coverage(source_text: str, scenes: list[dict]) -> CoverageRe
             unlocated_scene_count=total_scenes,
         )
 
-    norm_src, src_index = _normalize(source_text)
+    norm_src, src_index = normalize_with_index(source_text)
     spans: list[tuple[int, int]] = []
     located = 0
     for scene in scenes:
-        excerpt = unicodedata.normalize("NFKC", _scene_excerpt(scene))
-        scene_spans = _locate_excerpt(norm_src, src_index, excerpt) if excerpt and norm_src else []
+        excerpt = unicodedata.normalize("NFKC", scene_excerpt(scene))
+        scene_spans = locate_excerpt(norm_src, src_index, excerpt) if excerpt and norm_src else []
         if scene_spans:
             spans.extend(scene_spans)
             located += 1

@@ -62,12 +62,12 @@ async def _diagnose(job_id: str) -> None:
         print("  no source text")
         return
 
-    norm_src, src_index = coverage._normalize(source)
+    norm_src, src_index = coverage.normalize_with_index(source)
     first_start = len(source)
     last_end = 0
     for i, scene in enumerate(scenes):
-        excerpt = unicodedata.normalize("NFKC", coverage._scene_excerpt(scene))
-        spans = coverage._locate_excerpt(norm_src, src_index, excerpt) if excerpt else []
+        excerpt = unicodedata.normalize("NFKC", coverage.scene_excerpt(scene))
+        spans = coverage.locate_excerpt(norm_src, src_index, excerpt) if excerpt else []
         if spans:
             first_start = min(first_start, min(s for s, _ in spans))
             last_end = max(last_end, max(e for _, e in spans))

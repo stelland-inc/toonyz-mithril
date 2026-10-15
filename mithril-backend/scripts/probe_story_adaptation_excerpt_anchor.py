@@ -69,11 +69,11 @@ class RunResult:
 def _raw_head_tail(source: str, scenes: list[dict]) -> tuple[float, float] | None:
     """Unthresholded head/tail: source start -> first located quote, last quote -> end."""
     src = unicodedata.normalize("NFKC", source)
-    norm_src, index = coverage._normalize(src)
+    norm_src, index = coverage.normalize_with_index(src)
     starts, ends = [], []
     for scene in scenes:
-        excerpt = unicodedata.normalize("NFKC", coverage._scene_excerpt(scene))
-        spans = coverage._locate_excerpt(norm_src, index, excerpt) if excerpt else []
+        excerpt = unicodedata.normalize("NFKC", coverage.scene_excerpt(scene))
+        spans = coverage.locate_excerpt(norm_src, index, excerpt) if excerpt else []
         if spans:
             starts.append(min(s for s, _ in spans))
             ends.append(max(e for _, e in spans))

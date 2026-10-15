@@ -174,6 +174,10 @@ class Settings(BaseSettings):
     # #909: regenerate once (animation mode) when scenes leave a stretch of the source uncovered.
     # Shares the gate's attempt budget (max(gate, 2)); the coverage report is persisted either way.
     story_adaptation_coverage_retry_enabled: bool = False
+    # #944: regenerate once (animation mode) when scenes after the hook are out of source order.
+    # Same shared attempt budget as the coverage retry; coverage wins when both fire. The order
+    # report is persisted either way. ON in sandbox for the client's re-test, OFF in prod.
+    story_adaptation_order_retry_enabled: bool = False
     # #940: total attempts per Story Adaptation LLM call when the parsed output has a runaway
     # free-text field (repetition loop / junk dump). After the last attempt the field is cut
     # back to its clean prefix. 1 = never regenerate, only trim.

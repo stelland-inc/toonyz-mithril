@@ -942,6 +942,33 @@ def build_gap_feedback(report: CoverageReport) -> str:
     return "\n".join(lines)
 
 
+def build_order_feedback(displaced: list[dict]) -> str:
+    """Korean feedback block appended to the prompt on the order retry (#944), naming each
+    scene that played out of source order by its position and title. Empty when nothing is
+    displaced. Sibling of `build_gap_feedback`; `displaced` items are
+    `{"index": int (0-based scene position), "title": str, "preview": str}`."""
+    if not displaced:
+        return ""
+    lines = [
+        "\n\n[재각색 피드백]",
+        "직전 결과에서 아래 씬들이 원작의 순서와 어긋나 있었습니다. 오프닝 훅 한 컷을 제외한 "
+        "모든 사건은 원작의 순서를 그대로 따라야 합니다.\n",
+    ]
+    for i, item in enumerate(displaced, start=1):
+        title = (item.get("title") or "").strip()
+        preview = (item.get("preview") or "").strip()
+        label = f"{item.get('index', 0) + 1}번째 씬"
+        if title:
+            label += f" ({title})"
+        lines.append(f"{i}. {label}" + (f' - 원작 시작: "{preview}"' if preview else ""))
+    lines.append(
+        "\n위 씬들을 원작에서 등장하는 순서대로 다시 배치하세요. 오프닝 훅은 첫 씬의 한 클립으로만 "
+        "허용되며, 그 이후에는 원작의 처음부터 끝까지 순서대로 진행해야 합니다. 원작에 없는 사건을 "
+        "새로 만들어내지 말고, 각 씬의 sourceExcerpt는 원문 그대로 인용하세요."
+    )
+    return "\n".join(lines)
+
+
 def _build_reasoning_prompt(scenes: list[dict]) -> str:
     """Build the Pass 1 reasoning prompt from already-adapted scenes (spec §5)."""
     scene_lines = []

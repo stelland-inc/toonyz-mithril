@@ -172,7 +172,7 @@ def _evaluate_raw(source: str, scenes: list[dict]) -> dict:
             internal.append((ratio, gap))
     max_internal, max_internal_gap = max(internal, key=lambda g: g[0], default=(0.0, None))
 
-    with_excerpt = sum(1 for s in scenes if isinstance(s, dict) and coverage._scene_excerpt(s).strip())
+    with_excerpt = sum(1 for s in scenes if isinstance(s, dict) and coverage.scene_excerpt(s).strip())
     return {
         "unverified": report.status == "unverified",
         "located": report.located_scene_count,

@@ -6,7 +6,8 @@ import logging
 from app.config import get_settings
 from app.core.clip_duration import apply_clip_durations
 from app.core.action_lint import lint_structural_references
-from app.core.adaptation_order import evaluate_hook
+from app.core.story_adaptation_coverage import scene_excerpt as coverage_scene_excerpt
+from app.core.adaptation_order import OrderReport, evaluate_hook, evaluate_order
 from app.core.clip_callbacks import parse_callback, remap_callbacks, resolve_clip_callbacks
 from app.core.clip_uids import backfill_scene_and_clip_uids
 from app.core.clip_splitting import (
@@ -59,6 +60,7 @@ from app.prompts.story_adaptation import (
     _build_emotion_progression_prompt,
     _build_gate_feedback,
     build_gap_feedback,
+    build_order_feedback,
     _build_global_constraints_line,
     _build_global_context_prompt,
     _build_prompt,
@@ -917,6 +919,7 @@ async def _persist_adaptation_result(job_id: str, job: JobDocument, result: dict
         "actionLint": result.get("actionLint"),
         # #943: warn-only one-clip-hook / payoff check; None for trailer mode or on failure.
         "hookCheck": result.get("hookCheck"),
+        "orderLint": result.get("orderLint"),
         # #704 (spec Part B) — projection over the fields above, not a stored
         # generation output. Rebuilt on every write so it never drifts from scenes.
         "episodeVideoScript": build_episode_video_script(
@@ -1044,6 +1047,38 @@ def _log_coverage(job_id: str, report: CoverageReport | None) -> None:
     )
 
 
+def _order_retry_enabled(retry_flag: bool, adaptation_mode: str | None) -> bool:
+    """Animation only: a trailer orders scenes by emotional impact on purpose (#944)."""
+    return retry_flag and (adaptation_mode or "animation") == "animation"
+
+
+def _evaluate_order(job_id: str, source_text: str, scenes: list[dict]) -> OrderReport | None:
+    """Source-order report for `scenes`, or None if the check itself failed. Fail-open:
+    the report is advisory (#684) and must never fail the adaptation."""
+    try:
+        report = evaluate_order(source_text, scenes)
+    except Exception:
+        logger.warning(f"[STORY-ADAPTATION] Job {job_id} order check failed", exc_info=True)
+        return None
+    if report.displaced_indexes:
+        logger.warning(
+            f"[STORY-ADAPTATION] Job {job_id} order check: {len(report.displaced_indexes)} scene(s) "
+            f"out of source order (inversions={report.inversions}, "
+            f"backward jumps={len(report.backward_jumps)})"
+        )
+    return report
+
+
+def _displaced_feedback_items(scenes: list[dict], report: OrderReport) -> list[dict]:
+    scenes = [s for s in scenes if isinstance(s, dict)]
+    items = []
+    for i in report.displaced_indexes:
+        scene = scenes[i]
+        excerpt = coverage_scene_excerpt(scene)
+        items.append({"index": i, "title": scene.get("sceneTitle") or "", "preview": excerpt.strip()[:40]})
+    return items
+
+
 def _lint_actions(job_id: str, scenes: list[dict]) -> dict | None:
     """#927: structural-reference lint over clip `action`, as a persisted dict, or None if
     the lint itself failed. Warn-only (#684): logged and stored, never retried or blocked."""
@@ -1087,6 +1122,7 @@ async def _run_generation_attempts(
     gate_max_attempts: int,
     coverage_retry: bool,
     is_cancelled,
+    order_retry: bool = False,
 ) -> tuple[dict, CoverageReport | None] | None:
     """Generate, regenerating a valid-but-weak result within ONE combined attempt budget.
 
@@ -1099,15 +1135,23 @@ async def _run_generation_attempts(
     reorder/visualize share second (a tie on coverage keeps the earlier attempt unless the
     later one has the higher share). With coverage retry off, ranking is by share alone.
 
+    When `order_retry` (#944), scenes after the hook that play out of source order also
+    trigger a regeneration, with those scenes named in the feedback. Same budget rule as
+    coverage; coverage feedback wins when both fire; ranking becomes coverage, then a
+    measurable order (enough scenes placed in the source), then fewer displaced scenes,
+    then share.
+
     Returns (best result, its coverage report), or None if cancelled between attempts.
     """
     budget = max(1, gate_max_attempts)
-    if coverage_retry:
+    if coverage_retry or order_retry:
         budget = max(budget, 2)
 
     best_result: dict | None = None
     best_share = -1.0
     best_report: CoverageReport | None = None
+    best_order: OrderReport | None = None
+    best_key: tuple | None = None
     result: dict | None = None
 
     for attempt in range(1, budget + 1):
@@ -1118,6 +1162,10 @@ async def _run_generation_attempts(
         if attempt > 1 and best_result is not None:
             if best_report is not None and best_report.status == "partial":
                 prompt = base_prompt + build_gap_feedback(best_report)
+            elif best_order is not None and best_order.displaced_indexes:
+                prompt = base_prompt + build_order_feedback(
+                    _displaced_feedback_items(best_result["adaptedScenes"], best_order)
+                )
             else:
                 prompt = base_prompt + _build_gate_feedback(best_share, share_threshold)
 
@@ -1128,19 +1176,22 @@ async def _run_generation_attempts(
             report = _evaluate_coverage(job_id, source_text, result["adaptedScenes"])
             _log_coverage(job_id, report)
 
-        if best_result is None:
-            better = True
-        elif report is not None and best_report is not None:
-            better = report.covered_ratio > best_report.covered_ratio or (
-                report.covered_ratio == best_report.covered_ratio and share > best_share
-            )
-        else:
-            better = share > best_share
-        if better:
-            best_share, best_result, best_report = share, result, report
+        order = _evaluate_order(job_id, source_text, result["adaptedScenes"]) if order_retry else None
+
+        # An attempt whose scenes can't be placed shows no displaced scenes because nothing
+        # was measured, not because the order is right; it must not beat a measured one.
+        key = (
+            report.covered_ratio if report is not None else 0.0,
+            order.measurable if order is not None else False,
+            -len(order.displaced_indexes) if order is not None else 0,
+            share,
+        )
+        if best_key is None or key > best_key:
+            best_share, best_result, best_report, best_order, best_key = share, result, report, order, key
 
         coverage_partial = report is not None and report.status == "partial"
-        if not coverage_partial:
+        order_displaced = order is not None and bool(order.displaced_indexes)
+        if not coverage_partial and not order_displaced:
             if share_threshold <= 0:
                 break
             if share >= share_threshold:
@@ -1155,7 +1206,7 @@ async def _run_generation_attempts(
                 # Accept this attempt as final even though it's below threshold, rather than
                 # regenerating again and letting a later, less-justified (higher-share) attempt
                 # win purely on the argmax-by-share fallback.
-                best_share, best_result, best_report = share, result, report
+                best_share, best_result, best_report, best_order = share, result, report, order
                 logger.info(
                     f"[STORY-ADAPTATION] Job {job_id} gate: share {share * 100:.1f}% "
                     f"< threshold {share_threshold * 100:.1f}%, but all remaining keep scenes are "
@@ -1174,6 +1225,7 @@ async def _run_generation_attempts(
             )
             break
         why = "coverage partial" if coverage_partial else (
+            f"{len(order.displaced_indexes)} scene(s) out of source order" if order_displaced else
             f"share {share * 100:.1f}% < threshold {share_threshold * 100:.1f}%"
         )
         logger.info(
@@ -1458,6 +1510,9 @@ async def process_story_adaptation(
                 coverage_retry=_coverage_retry_enabled(
                     settings.story_adaptation_coverage_retry_enabled, job.story_adaptation_mode
                 ),
+                order_retry=_order_retry_enabled(
+                    settings.story_adaptation_order_retry_enabled, job.story_adaptation_mode
+                ),
                 is_cancelled=_cancelled,
             )
         except _AdaptationCancelled:
@@ -1537,6 +1592,13 @@ async def process_story_adaptation(
         result["adaptedScenes"] = backfill_scene_and_clip_uids(result["adaptedScenes"])
         # #926: callbacks resolve to uids only once uids exist.
         resolve_clip_callbacks(result["adaptedScenes"])
+        # #944: computed after uids exist so the report keys scenes by sceneUid (the UI
+        # recomputes the flag after a manual move from these positions). Animation only.
+        order_report = (
+            _evaluate_order(job_id, source_text, result["adaptedScenes"])
+            if (job.story_adaptation_mode or "animation") == "animation" else None
+        )
+        result["orderLint"] = order_report.to_dict() if order_report is not None and order_report.measurable else None
 
         # Persist the main-adaptation result now — this is what the frontend is
         # waiting on. qaReport/directionValidation/episodeGoal/emotionCurve are

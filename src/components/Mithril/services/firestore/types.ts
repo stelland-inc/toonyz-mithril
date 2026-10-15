@@ -627,6 +627,18 @@ export interface AdaptationActionLint {
   samples: { sceneIndex: number; clipIndex: number; match: string; action: string }[];
 }
 
+/** Source-order lint over the scenes after the opening hook (#944, epic #941). Warn-only.
+ *  `scenes` carries each scene's position in the source (0-1, null = could not be located),
+ *  keyed by `sceneUid`, so the flag can be recomputed after a manual move without a backend
+ *  call — see `findDisplacedSceneUids`. `displacedSceneUids` is the backend's answer for the
+ *  order the model produced. */
+export interface AdaptationOrderLint {
+  scenes: { sceneUid?: string | null; sourceStartRatio: number | null }[];
+  displacedSceneUids: string[];
+  inversions: number;
+  backwardJumps: { fromSceneUid?: string | null; toSceneUid?: string | null; dropRatio: number }[];
+}
+
 export interface StoryAdaptationDocument {
   projectId: string;
   partIndex?: number;
@@ -660,6 +672,8 @@ export interface StoryAdaptationDocument {
    *  the backend lint itself failed, tied to the draft that produced it — see
    *  `resolveActionLint`. */
   actionLint?: AdaptationActionLint | null;
+  /** Source-order lint (#944). Same lifecycle as `actionLint`; `null` for trailer mode. */
+  orderLint?: AdaptationOrderLint | null;
   /** Episode Video Script §5.1 (#704) — top-level, since Pass A produces scenes. */
   episodeGoal?: string | null;
   emotionCurve?: string | null;

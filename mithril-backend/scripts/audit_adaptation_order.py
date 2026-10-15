@@ -14,7 +14,7 @@ scene's `sourceExcerpt` in the source but sorts by offset and drops scene order,
 Gate 4 judge only sees scenes the model itself labelled `reorder`/`visualize`.
 
 Per job this script:
-  1. Places each scene at its source offset with the coverage matcher (`_locate_excerpt`,
+  1. Places each scene at its source offset with the coverage matcher (`locate_excerpt`,
      calibrated in #908/#912; repeated quotes are left unplaced, never guessed).
   2. Treats scene 1 as the allowed hook and reports where in the source it came from.
   3. Over scenes 2..N: inverted pairs, the longest run already in source order, and the
@@ -56,6 +56,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from app.core import story_adaptation_coverage as coverage
+from app.core.adaptation_order import count_inversions, longest_ordered_run  # noqa: F401 (#944: shared with the handler)
 
 # A backward step smaller than this share of the source is matcher noise (merge scenes
 # quoting overlapping sentences), not a reorder.
@@ -157,11 +158,11 @@ def _preview(text: str, start: int, end: int) -> str:
 
 def place_scenes(source: str, scenes: list[dict]) -> list[ScenePlacement]:
     """Locate each scene's excerpt. `source` must already be NFKC-normalized."""
-    norm_src, src_index = coverage._normalize(source)
+    norm_src, src_index = coverage.normalize_with_index(source)
     placements = []
     for i, scene in enumerate(scenes):
-        excerpt = unicodedata.normalize("NFKC", coverage._scene_excerpt(scene))
-        spans = coverage._locate_excerpt(norm_src, src_index, excerpt) if excerpt and norm_src else []
+        excerpt = unicodedata.normalize("NFKC", coverage.scene_excerpt(scene))
+        spans = coverage.locate_excerpt(norm_src, src_index, excerpt) if excerpt and norm_src else []
         start = min(s for s, _ in spans) if spans else None
         end = max(e for _, e in spans) if spans else None
         placements.append(ScenePlacement(
@@ -173,35 +174,6 @@ def place_scenes(source: str, scenes: list[dict]) -> list[ScenePlacement]:
             preview=_preview(source, start, end) if spans else "",
         ))
     return placements
-
-
-def longest_ordered_run(positions: list[int], tol: int) -> list[int]:
-    """Indexes (into `positions`) of the longest subsequence that is non-decreasing up to
-    `tol` chars. O(n^2); n is a scene count."""
-    n = len(positions)
-    if not n:
-        return []
-    best = [1] * n
-    parent = [-1] * n
-    for j in range(n):
-        for i in range(j):
-            if positions[i] <= positions[j] + tol and best[i] + 1 > best[j]:
-                best[j], parent[j] = best[i] + 1, i
-    j = max(range(n), key=lambda k: (best[k], -k))
-    run = []
-    while j >= 0:
-        run.append(j)
-        j = parent[j]
-    return run[::-1]
-
-
-def count_inversions(positions: list[int], tol: int) -> int:
-    return sum(
-        1
-        for a in range(len(positions))
-        for b in range(a + 1, len(positions))
-        if positions[a] > positions[b] + tol
-    )
 
 
 def has_time_marker(scene: dict) -> bool:

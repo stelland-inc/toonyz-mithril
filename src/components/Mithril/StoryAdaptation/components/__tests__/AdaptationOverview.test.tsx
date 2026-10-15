@@ -42,3 +42,37 @@ describe('AdaptationOverview callback line (#929)', () => {
     expect(line.textContent).toContain('— the reaction flips');
   });
 });
+
+describe('AdaptationOverview source-order flag (#944)', () => {
+  const ordered = [
+    { sceneUid: 'h', sceneTitle: 'Hook', clips: [] },
+    { sceneUid: 'a', sceneTitle: 'Late', clips: [] },
+    { sceneUid: 'b', sceneTitle: 'Early', clips: [] },
+    { sceneUid: 'c', sceneTitle: 'Middle', clips: [] },
+  ] as unknown as AdaptedScene[];
+  const orderLint = {
+    scenes: [
+      { sceneUid: 'h', sourceStartRatio: 0.9 },
+      { sceneUid: 'a', sourceStartRatio: 0.7 },
+      { sceneUid: 'b', sourceStartRatio: 0.1 },
+      { sceneUid: 'c', sourceStartRatio: 0.4 },
+    ],
+    displacedSceneUids: ['a'],
+    inversions: 2,
+    backwardJumps: [],
+  };
+
+  it('flags the displaced scene in the default view, never the hook', () => {
+    render(<AdaptationOverview scenes={ordered} projectId="p" partIndex={0} hasStoryboard={false} orderLint={orderLint} />);
+    expect(screen.getAllByText('story_adaptation_order_displaced')).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toBe('story_adaptation_order_count');
+    const badge = screen.getByText('story_adaptation_order_displaced');
+    expect(badge.closest('button')?.textContent).toContain('Late');
+  });
+
+  it('shows nothing without a lint', () => {
+    render(<AdaptationOverview scenes={ordered} projectId="p" partIndex={0} hasStoryboard={false} />);
+    expect(screen.queryByText('story_adaptation_order_displaced')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+});
