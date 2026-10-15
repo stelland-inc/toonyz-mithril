@@ -10,6 +10,8 @@ import { Instrument_Sans } from 'next/font/google'
 import { useMithrilAuth } from '@/components/Mithril/auth'
 import { createProject } from '@/components/Mithril/services/firestore'
 import { savePipelineSettings } from '@/components/Mithril/services/firestore/pipelineSettings'
+import WorkGenreChips from '@/components/Mithril/Studio/WorkGenreChips'
+import type { WorkGenreId } from '@/components/Mithril/config/workGenres'
 import { translate, interpolate, type TranslationKey } from '@/lib/i18n'
 import type { Language } from '@/components/Types'
 import type { AspectRatio } from '@/components/Mithril/VideoGenerator/providers/types'
@@ -330,6 +332,8 @@ export default function HomePage() {
     setModelMenuOpen(v => !v)
   }
   const [quickstartOpen, setQuickstartOpen] = useState(false)
+  // The work's genre (#920) — required before the trailer project is created.
+  const [genre, setGenre] = useState<WorkGenreId | null>(null)
   const [targetDuration, setTargetDuration] = useState<typeof QUICKSTART_DURATIONS[number]['value']>(QUICKSTART_DURATIONS[0].value)
   const [episodeCount, setEpisodeCount] = useState(QUICKSTART_EPISODE_DEFAULT)
   // Mirrors the field's raw text so clearing it to retype doesn't snap back to the
@@ -411,7 +415,7 @@ export default function HomePage() {
   useEffect(() => setMounted(true), [])
 
   async function createQuickstartProject() {
-    if (!user) return
+    if (!user || !genre) return
     setSubmitting(true)
     setSubmitError(null)
     try {
@@ -436,6 +440,7 @@ export default function HomePage() {
         // clamp to a supported one so we never persist a value the video
         // providers don't know how to size for.
         aspectRatio: aspectRatio === '16:9' || aspectRatio === '9:16' ? aspectRatio : '16:9',
+        genreHint: genre,
         ...(uploadType === 'novel' ? { episodeCount } : {}),
         ...(customInstruction.trim() ? { customInstruction: customInstruction.trim() } : {}),
       })
@@ -474,6 +479,10 @@ export default function HomePage() {
   function handleQuickstartSubmit() {
     if (!storyText.trim()) {
       setSubmitError(t('mithril_home_error_no_text'))
+      return
+    }
+    if (!genre) {
+      setSubmitError(t('genre_select_required'))
       return
     }
     if (!isAuthenticated) {
@@ -1114,6 +1123,8 @@ export default function HomePage() {
                   </div>
                 </div>
 
+                <WorkGenreChips value={genre} onChange={setGenre} translate={t} />
+
                 <div className="flex gap-3">
                   <div className="flex-1 relative">
                     <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_duration_label')}</p>
@@ -1270,7 +1281,7 @@ export default function HomePage() {
               <div className="px-6 pb-6 pt-1 flex items-center gap-3">
                 <button
                   onClick={handleQuickstartSubmit}
-                  disabled={submitting}
+                  disabled={submitting || !genre}
                   className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[14px] font-semibold transition-colors duration-150"
                 >
                   {submitting ? t('mithril_home_quickstart_submitting') : t('mithril_home_quickstart_start')}

@@ -506,6 +506,7 @@ function QuickstartIngestContent() {
     // Story-settings popup confirmed: save the settings first (the adaptation reads
     // them from the context), then hand the story to ingest with the episode count.
     const confirmStorySettings = async () => {
+      if (!storySettings.genre) return;
       const numParts = storyUploadType === "novel" ? storySettings.episodeCount : 1;
       setSavingStorySettings(true);
       setStorySettingsError(null);
@@ -597,6 +598,7 @@ function QuickstartIngestContent() {
               error={storySettingsError}
               onSubmit={() => void confirmStorySettings()}
               onCancel={() => setStorySettingsOpen(false)}
+              canSubmit={storySettings.genre !== null}
             >
               <StorySettingsFields
                 value={storySettings}

@@ -5,7 +5,6 @@ import Image from "next/image";
 import { Upload, Loader2, Save, FileUp, BookOpen, FileText, ChevronDown, ChevronRight, CheckCircle2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
-import type { TranslationKey } from "@/lib/i18n";
 import { useProject } from "@/contexts/ProjectContext";
 import { useMithril } from "./MithrilContext";
 import {
@@ -31,6 +30,7 @@ import { JobErrorDetails, type JobErrorDetail } from "./IdConverter/JobErrorDeta
 import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./IdConverter/hooks/useIdConverterOrchestrator";
 import { joinConvertedText, loadConvertedText } from "./IdConverter/idConverterChunks";
 import { guidelinesForGenre } from "./StorySplitter/genrePresets";
+import { WORK_GENRES, toWorkGenreId } from "./config/workGenres";
 import { ConfirmDeleteDialog } from "./shared/ConfirmDeleteDialog";
 import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
@@ -189,34 +189,12 @@ export default function IdConverter() {
 
   // 영상 구성 (Video Configuration) panel — shared pipeline settings, #593
   const durationOptions = ["30s", "90s", "180s"];
-  // Values stay English (sent to the backend as genre_hint); only the
-  // displayed <option> label is localized via GENRE_LABEL_KEYS below.
-  const genreOptions = [
-    "Fantasy", "Romance", "Action", "Thriller", "Horror",
-    "Comedy", "Drama", "Sci-Fi", "Mystery", "Slice of Life",
-  ];
-  const GENRE_LABEL_KEYS: Record<string, TranslationKey> = {
-    "Fantasy": "genre_fantasy",
-    "Romance": "genre_romance",
-    "Action": "genre_action",
-    "Thriller": "genre_thriller",
-    "Horror": "genre_horror",
-    "Comedy": "genre_comedy",
-    "Drama": "genre_drama",
-    "Sci-Fi": "genre_scifi",
-    "Mystery": "genre_mystery",
-    "Slice of Life": "genre_slice_of_life",
-  };
   const [isVideoConfigOpen, setIsVideoConfigOpen] = useState(false);
   // Starts unselected (not durationOptions[0]) so the field has a genuine
   // "not chosen yet" state to gate on — see videoConfigComplete below.
   const [targetDuration, setTargetDuration] = useState("");
-  // Empty = auto-detect, and it has to stay the default. An empty genre_hint is
-  // the backend's "you decide" signal all the way down: the prompt omits the
-  // 장르 힌트 line, the RAG query falls back to "general", and the adaptation
-  // schema makes the model report the genre it inferred. Defaulting to a real
-  // genre here stamps it on every project whose owner never touched the select,
-  // and it wins over StoryAdaptation's own "" default via the prefill below.
+  // The work's genre (#920): required, one of WORK_GENRES, frozen for every part.
+  // Starts unselected so the field has a genuine "not chosen yet" state to gate on.
   const [genreHint, setGenreHint] = useState("");
   // 몇 화 -> StorySplitter's numParts. Same default (8) and same range the
   // backend accepts (num_parts: ge=2, le=50).
@@ -224,10 +202,9 @@ export default function IdConverter() {
   const [customInstruction, setCustomInstruction] = useState("");
   const [settingsSaved, setSettingsSaved] = useState(false);
   // Required-field gate (target duration / genre / episode count): "touched" is
-  // tracked separately from value because genre's empty string is a legitimate
-  // value (auto-detect) once the user has actually visited the field, and
-  // episode count always has a numeric default so value-emptiness can't signal
-  // "unselected" the way it does for duration/genre. Box-color feedback and the
+  // tracked separately from value because episode count always has a numeric
+  // default, so value-emptiness can't signal "unselected" the way it does for
+  // duration/genre. Box-color feedback and the
   // Next-button gate both read off these flags — see videoConfigComplete below.
   const [durationTouched, setDurationTouched] = useState(false);
   const [genreTouched, setGenreTouched] = useState(false);
@@ -253,7 +230,10 @@ export default function IdConverter() {
     if (!pipelineSettings || Object.keys(pipelineSettings).length === 0) return;
     pipelineSettingsAppliedRef.current = true;
     if (pipelineSettings.targetDuration) { setTargetDuration(pipelineSettings.targetDuration); setDurationTouched(true); }
-    if (pipelineSettings.genreHint) { setGenreHint(pipelineSettings.genreHint); setGenreTouched(true); }
+    // Old spellings ("Sci-Fi") map onto the current ids; "Fantasy" — now split in
+    // two — and unknown values leave the field unpicked so the user chooses again.
+    const savedGenre = toWorkGenreId(pipelineSettings.genreHint);
+    if (savedGenre) { setGenreHint(savedGenre); setGenreTouched(true); }
     if (pipelineSettings.episodeCount) { setEpisodeCount(pipelineSettings.episodeCount); setEpisodeCountTouched(true); }
     if (pipelineSettings.customInstruction) setCustomInstruction(pipelineSettings.customInstruction);
   }, [pipelineSettings]);
@@ -1504,11 +1484,11 @@ export default function IdConverter() {
                           : "bg-white dark:bg-gray-700 border-amber-400/70 dark:border-amber-500/60 text-gray-900 dark:text-gray-200"
                       }`}
                     >
-                      <option value="">
-                        {t("id_converter_genre_auto")}
-                      </option>
-                      {genreOptions.map((opt) => (
-                        <option key={opt} value={opt}>{t(GENRE_LABEL_KEYS[opt])}</option>
+                      {!genreTouched && (
+                        <option value="" disabled>{t("id_converter_select_placeholder")}</option>
+                      )}
+                      {WORK_GENRES.map((opt) => (
+                        <option key={opt.id} value={opt.id}>{t(opt.labelKey)}</option>
                       ))}
                     </select>
                   </div>

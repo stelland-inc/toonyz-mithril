@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { PipelineSettings } from "../services/firestore/types";
+import type { WorkGenreId } from "../config/workGenres";
+import WorkGenreChips from "./WorkGenreChips";
 
 /**
  * Quickstart story settings — the fields that shape the adaptation (duration,
@@ -14,17 +16,6 @@ export const QUICKSTART_DURATIONS = [
   { value: "30s", labelKey: "mithril_home_duration_30s" },
   { value: "60s", labelKey: "mithril_home_duration_60s" },
   { value: "90s", labelKey: "mithril_home_duration_90s" },
-] as const;
-
-export const GENRE_OPTIONS = [
-  { value: "fantasy", labelKey: "charsheet_genre_fantasy" },
-  { value: "sci-fi", labelKey: "charsheet_genre_scifi" },
-  { value: "romance", labelKey: "charsheet_genre_romance" },
-  { value: "action", labelKey: "charsheet_genre_action" },
-  { value: "slice-of-life", labelKey: "charsheet_genre_slice_of_life" },
-  { value: "horror", labelKey: "charsheet_genre_horror" },
-  { value: "mystery", labelKey: "charsheet_genre_mystery" },
-  { value: "isekai", labelKey: "charsheet_genre_isekai" },
 ] as const;
 
 const UPLOAD_TYPE_OPTIONS = [
@@ -40,7 +31,8 @@ export type StoryUploadType = (typeof UPLOAD_TYPE_OPTIONS)[number]["value"];
 
 export interface StorySettingsValue {
   targetDuration: (typeof QUICKSTART_DURATIONS)[number]["value"];
-  genre: (typeof GENRE_OPTIONS)[number]["value"] | null;
+  /** The work's genre (#920). Required — null only until the user picks one. */
+  genre: WorkGenreId | null;
   episodeCount: number;
   customInstruction: string;
 }
@@ -108,25 +100,7 @@ export default function StorySettingsFields({
         </div>
       </div>
 
-      <div>
-        <p className="text-[12px] text-[#8A8480] mb-2">{t("charsheet_genre_label")}</p>
-        <div className="flex flex-wrap gap-2">
-          {GENRE_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => set({ genre: value.genre === opt.value ? null : opt.value })}
-              className={`px-3.5 py-1.5 rounded-full text-[13px] font-medium border transition-colors duration-150 ${
-                value.genre === opt.value
-                  ? "border-[#619CD1] bg-[#619CD1]/15 text-[#619CD1]"
-                  : "border-white/[0.14] text-white/60 hover:text-white hover:border-white/30"
-              }`}
-            >
-              {t(opt.labelKey)}
-            </button>
-          ))}
-        </div>
-      </div>
+      <WorkGenreChips value={value.genre} onChange={(genre) => set({ genre })} />
 
       {uploadType && onUploadTypeChange && (
         <div className="flex">

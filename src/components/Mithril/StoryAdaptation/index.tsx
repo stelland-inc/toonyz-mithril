@@ -39,13 +39,13 @@ import { resolveCompletedJob } from "./utils/jobReplay";
 import { scenesTouchingFirstSlot } from "./utils/hookLabels";
 import { applyRederived, fetchRederivedHook } from "./utils/rederiveHook";
 import { useLanguage } from "../../../contexts/LanguageContext";
-import type { TranslationKey } from "@/lib/i18n";
 import { interpolate } from "@/lib/i18n";
 import { AdaptationCoverageNotice } from "./components/AdaptationCoverageNotice";
 import { PartSeamSummary } from "./components/PartSeamSummary";
 import { ALL_STYLE_IDS, resolveStyle } from "@/lib/ai/directing-style";
 import { useDirectingStyle } from "../hooks/useDirectingStyle";
 import { getClipCountLimits, getClipCountOptions, resolveClipCount } from "../config/clipCount";
+import { WORK_GENRES, toWorkGenreId } from "../config/workGenres";
 import {
   STORYBOARD_CONDITIONS,
   STORYBOARD_INSTRUCTIONS,
@@ -129,34 +129,17 @@ export default function StoryAdaptation() {
   const [pendingPairs, setPendingPairs] = useState<AdaptationPairDocument[]>([]);
 
   const durationOptions = ["30s", "90s", "180s"];
-  // Values stay English (sent to the backend as genre_hint); only the
-  // displayed <option> label is localized via GENRE_LABEL_KEYS below.
-  const genreOptions = [
-    "Fantasy",
-    "Romance",
-    "Action",
-    "Thriller",
-    "Horror",
-    "Comedy",
-    "Drama",
-    "Sci-Fi",
-    "Mystery",
-    "Slice of Life",
-  ];
-  const GENRE_LABEL_KEYS: Record<string, TranslationKey> = {
-    "Fantasy": "genre_fantasy",
-    "Romance": "genre_romance",
-    "Action": "genre_action",
-    "Thriller": "genre_thriller",
-    "Horror": "genre_horror",
-    "Comedy": "genre_comedy",
-    "Drama": "genre_drama",
-    "Sci-Fi": "genre_scifi",
-    "Mystery": "genre_mystery",
-    "Slice of Life": "genre_slice_of_life",
-  };
   const [targetDuration, setTargetDuration] = useState(durationOptions[1]);
+  // The work's genre (#920), shared with stage 1 through pipeline settings. "" only
+  // while unpicked (or a legacy "Fantasy"); the backend then uses the default rules.
   const [genreHint, setGenreHint] = useState("");
+  // Once the work has a genre it is frozen for every part: the picker here is
+  // read-only, so one part can't be adapted under a different genre than the rest.
+  // It stays editable only for a work saved without one, and locks on first save.
+  const workGenre = toWorkGenreId(pipelineSettings?.genreHint);
+  useEffect(() => {
+    if (workGenre) setGenreHint(workGenre);
+  }, [workGenre]);
   const [customInstruction, setCustomInstruction] = useState("");
   const [skipRag, setSkipRag] = useState(false);
   // 생성 구성 (#594). Both controls are shared with the Storyboard stage that
@@ -185,7 +168,7 @@ export default function StoryAdaptation() {
     if (!pipelineSettings || Object.keys(pipelineSettings).length === 0) return;
     pipelineSettingsAppliedRef.current = true;
     if (pipelineSettings.targetDuration) setTargetDuration(pipelineSettings.targetDuration);
-    if (pipelineSettings.genreHint) setGenreHint(pipelineSettings.genreHint);
+    setGenreHint(toWorkGenreId(pipelineSettings.genreHint) ?? "");
     if (pipelineSettings.customInstruction) setCustomInstruction(pipelineSettings.customInstruction);
   }, [pipelineSettings]);
 
@@ -469,7 +452,8 @@ export default function StoryAdaptation() {
     // Keep the 생성 조건 values across navigation/reload. Merge-write, so the
     // Stage 1 fields this stage doesn't own are left alone. 총 컷 갯수 and the
     // directing style are already persisted on change, not here.
-    await setPipelineSettings({ targetDuration, genreHint, customInstruction });
+    // An unpicked genre is not written, so a legacy value isn't wiped before it is re-picked.
+    await setPipelineSettings({ targetDuration, customInstruction, ...(genreHint ? { genreHint } : {}) });
 
     setStoryAdaptationGenerating(true);
     // The config bar closes for the run; the loading screen takes its place.
@@ -545,7 +529,8 @@ export default function StoryAdaptation() {
       return;
     }
 
-    await setPipelineSettings({ targetDuration, genreHint, customInstruction });
+    // An unpicked genre is not written, so a legacy value isn't wiped before it is re-picked.
+    await setPipelineSettings({ targetDuration, customInstruction, ...(genreHint ? { genreHint } : {}) });
 
     setSelectedPartIndex(firstIndex);
     setStoryAdaptationActivePartIndex(firstIndex);
@@ -1333,13 +1318,16 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                     className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
                     value={genreHint}
                     onChange={(e) => setGenreHint(e.target.value)}
-                    disabled={isGenerating}
+                    disabled={isGenerating || workGenre !== null}
                   >
-                    <option value="">{t("story_adaptation_genre_auto")}</option>
-                    {genreOptions.map((option) => (
-                      <option key={option} value={option}>{t(GENRE_LABEL_KEYS[option])}</option>
+                    {!genreHint && <option value="" disabled>{t("genre_select_required")}</option>}
+                    {WORK_GENRES.map((opt) => (
+                      <option key={opt.id} value={opt.id}>{t(opt.labelKey)}</option>
                     ))}
                   </select>
+                  {workGenre !== null && (
+                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("genre_locked_hint")}</p>
+                  )}
                 </div>
               </div>
             </div>

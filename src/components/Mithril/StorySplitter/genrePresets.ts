@@ -100,19 +100,25 @@ export const GENRE_PRESETS: Record<string, string> = {
 
 
 /**
- * Map the 영상 구성 panel's 장르 value (#593) onto a cliffhanger preset.
+ * Map the work's genre (WORK_GENRES, #920) onto a cliffhanger preset.
  *
- * The two genre fields are not the same field. The panel's list is 10 entries
- * long and feeds the adaptation prompt plus the RAG production-template lookup;
+ * The two genre fields are not the same field. The work genre feeds the
+ * adaptation prompt, the direction type and the RAG production-template lookup;
  * the presets here only exist for fantasy and romance. Indexing GENRE_PRESETS
- * with a panel value directly yields `undefined` for the other eight, so this
- * maps the two that line up and returns "" for everything else — including the
- * 자동 감지 default. "" is the splitter's own no-guidelines path (the proxy
- * defaults `guidelines` to it), not a broken value.
+ * with a work genre directly yields `undefined` for most ids, so this maps the
+ * ones that line up and returns "" for everything else. "" is the splitter's own
+ * no-guidelines path (the proxy defaults `guidelines` to it), not a broken value.
+ * "fantasy" stays mapped for projects saved before the split.
  */
+const GENRE_TO_PRESET: Record<string, keyof typeof GENRE_PRESETS> = {
+  fantasy: "fantasy",
+  battle_fantasy: "fantasy",
+  romance: "romance",
+  romance_fantasy: "romance",
+  modern_romance: "romance",
+};
+
 export function guidelinesForGenre(genre: string): string {
-  const key = genre.trim().toLowerCase();
-  if (key === "fantasy") return GENRE_PRESETS.fantasy;
-  if (key === "romance") return GENRE_PRESETS.romance;
-  return "";
+  const preset = GENRE_TO_PRESET[genre.trim().toLowerCase()];
+  return preset ? GENRE_PRESETS[preset] : "";
 }

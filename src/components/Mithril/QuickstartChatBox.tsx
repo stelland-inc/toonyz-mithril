@@ -445,6 +445,8 @@ function QuickstartChatBoxContent() {
       return;
     }
 
+    // The work's genre is required (#920) — the dialog's button is disabled without it.
+    if (!storySettings.genre) return;
     if (sendLockRef.current) return;
     sendLockRef.current = true;
     setSubmitError(null);
@@ -1271,6 +1273,7 @@ function QuickstartChatBoxContent() {
             error={submitError}
             onSubmit={() => void handleStartProject()}
             onCancel={() => setStorySettingsOpen(false)}
+            canSubmit={sourceType === "ip" || storySettings.genre !== null}
           >
             <StorySettingsFields
               value={storySettings}

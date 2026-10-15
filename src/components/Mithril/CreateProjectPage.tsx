@@ -19,6 +19,8 @@ import type { AspectRatio } from './VideoGenerator/providers/types';
 import { getStyleEntry, ALL_STYLE_IDS } from '@/lib/ai/directing-style';
 import { GUIDED_STYLES, GUIDED_STYLE_ORDER, type GuidedStyleId } from './Studio/styleConfig';
 import VisualStylePackGrid from './Studio/VisualStylePackGrid';
+import WorkGenreChips from './Studio/WorkGenreChips';
+import type { WorkGenreId } from './config/workGenres';
 
 // Mirrors the homepage quick-start form (src/app/page.tsx) — same fields, same
 // pipelineSettings/sessionStorage contract, reused here so "New Project → Trailer"
@@ -187,6 +189,8 @@ function CreateProjectPageContent() {
   const [directingStyleId, setDirectingStyleId] = useState<string | undefined>(undefined);
   const [visualStyleId, setVisualStyleId] = useState<GuidedStyleId | undefined>(undefined);
   const [customInstruction, setCustomInstruction] = useState('');
+  // The work's genre (#920) — required wherever the story settings are collected here.
+  const [genre, setGenre] = useState<WorkGenreId | null>(null);
   const packOptions = GUIDED_STYLE_ORDER.filter((id) => GUIDED_STYLES[id].pack);
   // Novel to Video asks only for the variant and the project name here; the story text and the
   // video settings are collected in the pipeline's first stage. Trailer still collects them inline.
@@ -255,6 +259,10 @@ function CreateProjectPageContent() {
       setError(t('newproj_err_story'));
       return;
     }
+    if (showFullSettings && !genre) {
+      setError(t('genre_select_required'));
+      return;
+    }
     if (!user) {
       setError(t('newproj_err_login'));
       return;
@@ -283,6 +291,7 @@ function CreateProjectPageContent() {
         targetDuration,
         videoProvider: selectedModel,
         aspectRatio,
+        ...(genre ? { genreHint: genre } : {}),
         ...(uploadType === 'novel' ? { episodeCount } : {}),
         ...(customInstruction.trim() ? { customInstruction: customInstruction.trim() } : {}),
       });
@@ -488,6 +497,8 @@ function CreateProjectPageContent() {
                 </div>
               </div>
 
+              <WorkGenreChips value={genre} onChange={setGenre} />
+
               {uploadType === 'novel' && (
                 <div>
                   <p className="text-sm text-gray-400 mb-2">{t("newproj_episode_count")}</p>
@@ -602,7 +613,7 @@ function CreateProjectPageContent() {
               <div className="flex items-center gap-3">
                 <Button
                   onClick={() => void handleCreate()}
-                  disabled={loading || !name.trim() || (showFullSettings && !storyText.trim())}
+                  disabled={loading || !name.trim() || (showFullSettings && (!storyText.trim() || !genre))}
                   className="bg-[#619CD1] hover:bg-[#4A84BA] text-white"
                 >
                   {loading ? (

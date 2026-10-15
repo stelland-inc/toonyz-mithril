@@ -12,6 +12,7 @@ export default function SettingsDialog({
   error,
   onSubmit,
   onCancel,
+  canSubmit = true,
   children,
 }: {
   title: string;
@@ -20,6 +21,8 @@ export default function SettingsDialog({
   error: string | null;
   onSubmit: () => void;
   onCancel: () => void;
+  /** False while a required field is still empty. */
+  canSubmit?: boolean;
   children: ReactNode;
 }) {
   const { t } = useLanguage();
@@ -52,7 +55,7 @@ export default function SettingsDialog({
         <div className="px-6 pb-6 pt-1 flex items-center gap-3">
           <button
             onClick={onSubmit}
-            disabled={saving}
+            disabled={saving || !canSubmit}
             className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[14px] font-semibold transition-colors duration-150"
           >
             {saving ? t("mithril_home_quickstart_submitting") : t("mithril_home_quickstart_start")}

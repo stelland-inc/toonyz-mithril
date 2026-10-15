@@ -237,7 +237,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
       await saveStoryAdaptationResult({
         partIndex,
         adaptedScenes: buildMockAdaptedScenes(),
-        genre: genreHint || "fantasy",
+        genre: genreHint || "",
         adaptationNotes: "Mock preview data — no real adaptation ran.",
         estimatedTotalDuration: targetDuration || "0:30",
         characterSummary: MOCK_CHARACTER_NAMES,
