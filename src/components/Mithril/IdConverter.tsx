@@ -172,6 +172,7 @@ export default function IdConverter() {
     startStorySplit,
     clearStorySplit,
     storySplitter,
+    storyAdaptation,
     goToNextStage,
   } = useMithril();
 
@@ -196,6 +197,11 @@ export default function IdConverter() {
   // The work's genre (#920): required, one of WORK_GENRES, frozen for every part.
   // Starts unselected so the field has a genuine "not chosen yet" state to gate on.
   const [genreHint, setGenreHint] = useState("");
+  // Once any part has been adapted under the work's genre, changing it here would
+  // give later parts a different genre (and direction type) than earlier ones.
+  const genreLocked =
+    toWorkGenreId(pipelineSettings.genreHint) !== null &&
+    (storyAdaptation.isGenerating || Object.keys(storyAdaptation.parts).length > 0);
   // 몇 화 -> StorySplitter's numParts. Same default (8) and same range the
   // backend accepts (num_parts: ge=2, le=50).
   const [episodeCount, setEpisodeCount] = useState(EPISODE_COUNT_DEFAULT);
@@ -1478,6 +1484,7 @@ export default function IdConverter() {
                     <select
                       value={genreHint}
                       onChange={(e) => { setGenreHint(e.target.value); setGenreTouched(true); }}
+                      disabled={genreLocked}
                       className={`p-2 text-sm rounded-lg border-2 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none ${
                         genreTouched
                           ? "bg-gray-100 dark:bg-gray-900 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-200"
@@ -1491,6 +1498,9 @@ export default function IdConverter() {
                         <option key={opt.id} value={opt.id}>{t(opt.labelKey)}</option>
                       ))}
                     </select>
+                    {genreLocked && (
+                      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("genre_locked_hint")}</p>
+                    )}
                   </div>
 
                   {/* 몇 화 -> StorySplitter numParts. Hidden for single-chapter
