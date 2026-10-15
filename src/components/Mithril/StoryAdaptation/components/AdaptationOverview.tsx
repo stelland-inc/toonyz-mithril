@@ -8,11 +8,12 @@ import { loadStoryboardPart } from "../../services/firestore/storyboard";
 import { ClipBody, Field } from "../StoryboardViewerPopup";
 import { ReadingText } from "./ReadingText";
 import { HookTypeBadge } from "./HookTypeBadge";
+import { CallbackBadge } from "./CallbackBadge";
 import { TimeFrameBadge } from "./TimeFrameBadge";
 import { SourceOrderBadge, SourceOrderSummary } from "./SourceOrderBadge";
 import { ClipCallbackLine } from "./ClipCallbackLine";
 import { buildClipPositionMap } from "../utils/clipCallback";
-import { findDisplacedSceneUids } from "../utils/sourceOrder";
+import { callbackTargets, findDisplacedSceneUids } from "../utils/sourceOrder";
 import { buildHookHints, findHookWarnings } from "../utils/hookLabels";
 import { HookHintLine, HookLabelWarning } from "./HookLabelNotices";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
@@ -148,6 +149,7 @@ export function AdaptationOverview({
   // #929: the default view a director reviews in, so the bookend line must be here too.
   const clipPositions = useMemo(() => buildClipPositionMap(scenes), [scenes]);
   // #944: the default view, so the order flag must be here, not only in the edit table.
+  const callbackScenes = useMemo(() => callbackTargets(scenes), [scenes]);
   const displacedUids = useMemo(() => findDisplacedSceneUids(orderLint, scenes), [orderLint, scenes]);
   const hookWarnings = useMemo(() => findHookWarnings(scenes), [scenes]);
   const hookHints = useMemo(
@@ -198,6 +200,7 @@ export function AdaptationOverview({
                   </span>
                   {!onChangeHookType && <HookTypeBadge hookType={scene.hookType} />}
                   <TimeFrameBadge scene={scene} />
+                  <CallbackBadge scene={scene} targets={callbackScenes} scenes={scenes} />
                   {scene.sceneUid && displacedUids.has(scene.sceneUid) && <SourceOrderBadge />}
                   <span className="text-[11px] text-gray-500">
                     {clips.length} {tr("story_adaptation_clips_suffix")} · {formatSeconds(sceneSeconds(scene))}

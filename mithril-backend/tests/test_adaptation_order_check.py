@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from app.core.adaptation_order import evaluate_order, has_time_marker
+from app.core.adaptation_order import callback_scene_indexes, evaluate_order, has_time_marker
 from app.prompts.story_adaptation import build_order_feedback
 from app.workers.handlers.story_adaptation_generation import (
     _order_retry_enabled,
@@ -189,9 +189,52 @@ PARITY = json.loads((Path(__file__).parent / "fixtures" / "adaptation_order_pari
 def test_order_parity_fixture(case: dict) -> None:
     """Same fixture as the frontend `sourceOrder.parity.test.ts` (#947)."""
     scenes = [
-        {**_scene(s["at"], uid=s["uid"]), "timeFrame": s.get("timeFrame"), "timeLabel": s.get("timeLabel")}
+        {
+            **_scene(s["at"], uid=s["uid"]),
+            "timeFrame": s.get("timeFrame"),
+            "timeLabel": s.get("timeLabel"),
+            **({"clips": [{"action": "x", "callback": {"targetSceneUid": s["callbackTo"]}}]} if s.get("callbackTo") else {}),
+        }
         for s in case["scenes"]
     ]
     r = evaluate_order(SOURCE, scenes)
     assert r.displaced_scene_uids == case["displaced"]
     assert r.marked_scene_uids == case["marked"]
+
+
+def _cb(scene: dict, **callback: object) -> dict:
+    return {**scene, "clips": [{"action": "x", "callback": callback}]}
+
+
+def test_callback_scene_definition() -> None:
+    scenes = [
+        {"sceneUid": "a", "clips": []},
+        {"sceneUid": "b", "clips": [{"action": "x"}]},
+        _cb({"sceneUid": "c"}, targetSceneUid="b"),  # back to scene 2: counts
+        _cb({"sceneUid": "d"}, targetSceneUid="e"),  # forward
+        _cb({"sceneUid": "e"}, targetSceneUid="e"),  # itself
+        {"sceneUid": "f", "clips": [{"action": "x"}, {"action": "y", "callback": {"targetSceneUid": "b"}}]},
+    ]
+    assert callback_scene_indexes(scenes) == {2, 5}
+
+
+def test_bookend_back_to_the_hook_is_not_a_callback_marker() -> None:
+    # Option B (#949): a bookend lands where the story reaches the hook again, so it stays checked.
+    scenes = [{"sceneUid": "a", "clips": []}, {"sceneUid": "b", "clips": []}, _cb({"sceneUid": "c"}, targetSceneUid="a")]
+    assert callback_scene_indexes(scenes) == set()
+
+
+def test_raw_callback_position_counts_before_uids_resolve() -> None:
+    # The order retry evaluates before resolve_clip_callbacks: callbacks still carry positions.
+    hook, target = {"clips": [{"action": "h"}]}, {"clips": [{"action": "t"}]}
+    assert callback_scene_indexes([hook, target, _cb({}, scenePosition=1, clipPosition=0)]) == {2}
+    assert callback_scene_indexes([hook, target, _cb({}, scenePosition=0, clipPosition=0)]) == set()  # hook
+    assert callback_scene_indexes([hook, target, _cb({}, scenePosition=1, clipPosition=5)]) == set()  # no such clip
+    assert callback_scene_indexes([hook, target, _cb({}, scenePosition=9, clipPosition=0)]) == set()  # out of range
+    assert callback_scene_indexes([hook, target, _cb({}, scenePosition=True, clipPosition=0)]) == set()  # not an int
+
+
+def test_callback_scene_is_not_displaced_in_the_live_check() -> None:
+    scenes = [_scene(9, uid="u0"), _scene(1, uid="u1"), _cb(_scene(7, uid="u2"), targetSceneUid="u1"), _scene(2), _scene(3)]
+    r = evaluate_order(SOURCE, scenes)
+    assert r.displaced_scene_uids == [] and r.marked_scene_uids == ["u2"]

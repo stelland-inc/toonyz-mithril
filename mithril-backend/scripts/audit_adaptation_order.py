@@ -22,6 +22,9 @@ Per job this script:
   4. Lists every backward jump between consecutive scenes, with both excerpts, so a
      reader can judge whether an effect now plays before its cause.
   5. Counts displaced scenes NOT labelled `reorder` (invisible to the Gate 4 judge).
+     "displaced" is raw (every located scene after the hook, comparable with earlier runs);
+     "live" is what the handler's check flags, with marked scenes left out (time marker
+     #947, callback to an earlier scene other than the hook #949).
   6. Opening-hook labels (#948, client rule max 1 per part): scenes labelled
      `opening_hook`, and how many are not scene 1. Label-only, so every job counts.
   7. Past/dream: strict cue words in the source around each scene (회상, 꿈속, N년 전, ...)
@@ -59,7 +62,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from app.core import story_adaptation_coverage as coverage
-from app.core.adaptation_order import (  # noqa: F401 (#944/#947: shared with the handler)
+from app.core.adaptation_order import (  # noqa: F401 (#944/#947/#949: shared with the handler)
+    MIN_LOCATED_ORDER,
+    callback_scene_indexes,
     count_inversions,
     has_time_marker,
     longest_ordered_run,
@@ -150,6 +155,8 @@ class JobOrder:
     opening_hooks_misplaced: int = 0  # of those, not scene 1
     inversions: int = 0
     displaced: list[int] = field(default_factory=list)  # scene indexes outside the in-order run
+    marked: list[int] = field(default_factory=list)  # scenes 2..N the live check skips (#947/#949)
+    displaced_live: list[int] = field(default_factory=list)  # displaced with marked scenes left out
     backward_jumps: list[tuple[int, int, float]] = field(default_factory=list)  # (from, to, drop ratio)
     temporal: list[TemporalCase] = field(default_factory=list)
 
@@ -252,6 +259,12 @@ def evaluate_order(source: str, scenes: list[dict], tolerance: float = DEFAULT_T
     positions = [p.start for p in rest]
     run = set(longest_ordered_run(positions, tol))
     result.displaced = [rest[k].index for k in range(len(rest)) if k not in run]
+    callbacks = callback_scene_indexes(scenes)
+    result.marked = [i for i in range(1, len(scenes)) if has_time_marker(scenes[i]) or i in callbacks]
+    unmarked = [p for p in rest if p.index not in set(result.marked)]
+    if len(unmarked) >= MIN_LOCATED_ORDER:
+        live_run = set(longest_ordered_run([p.start for p in unmarked], tol))
+        result.displaced_live = [unmarked[k].index for k in range(len(unmarked)) if k not in live_run]
     result.inversions = count_inversions(positions, tol)
     for a, b in zip(rest, rest[1:]):
         if a.start > b.start + tol:
@@ -275,6 +288,7 @@ def _sequence_line(order: JobOrder) -> str:
         where = f"@{p.start / order.total_chars:.0%}" if p.start is not None else "@?"
         flag = " <<" if p.index in jumped_to else ""
         flag += " *" if p.index in displaced else ""
+        flag += " m" if p.index in order.marked else ""
         parts.append(f"S{p.index + 1}[{p.action}]{where}{flag}")
     return " | ".join(parts)
 
@@ -282,7 +296,8 @@ def _sequence_line(order: JobOrder) -> str:
 def _print_job_detail(row: dict) -> None:
     order: JobOrder = row["order"]
     print(f"  project={row['project_id']} job={row['id']} mode={row['mode']} target={row['target']} "
-          f"scenes={len(order.scenes)} displaced={len(order.displaced)} inversions={order.inversions}")
+          f"scenes={len(order.scenes)} displaced={len(order.displaced)} live={len(order.displaced_live)} "
+          f"marked={len(order.marked)} inversions={order.inversions}")
     print(f"    order: {_sequence_line(order)}")
     by_index = {p.index: p for p in order.scenes}
     for frm, to, drop in order.backward_jumps:
@@ -334,6 +349,11 @@ def _report_mode(mode: str, rows: list[dict], worst_n: int) -> None:
     for k in range(5):
         label = f"{k}+" if k == 4 else str(k)
         print(f"    displaced={label:<3} {dist[k]:>4}")
+    live = [r for r in measurable if r["order"].displaced_live]
+    exempted = sum(len(set(r["order"].displaced) & set(r["order"].marked)) for r in measurable)
+    print(f"  >= 1 displaced, live check     {len(live)} ({_pct(len(live), len(measurable))})  "
+          f"<- marked scenes left out (#947/#949)")
+    print(f"  displaced scenes exempted      {exempted} (raw displaced that carry a marker)")
     marked = sum(1 for r in moved if r["order"].rewind_marked)
     reached = sum(1 for r in moved if r["order"].hook_reached)
     print(f"  scene 2 marks the jump back    {marked}/{len(moved)} ({_pct(marked, len(moved))})  "
@@ -371,7 +391,7 @@ def _report_mode(mode: str, rows: list[dict], worst_n: int) -> None:
 
     worst = sorted(broken, key=lambda r: (len(r["order"].displaced), r["order"].max_drop), reverse=True)
     print(f"\n{min(worst_n, len(worst))} worst job(s) of {len(broken)} — hand-check these")
-    print("  legend: S<n>[action]@<source position>, << = jumped back in the source, * = displaced")
+    print("  legend: S<n>[action]@<source position>, << = jumped back in the source, * = displaced, m = marked")
     for r in worst[:worst_n]:
         _print_job_detail(r)
 
@@ -463,7 +483,7 @@ async def audit(days: int, limit: int, project_id: str | None, job_id: str | Non
 
     if csv_path and rows:
         cols = ["id", "project_id", "mode", "target", "scenes", "rest_located", "measurable",
-                "hook_located", "hook_ratio", "hook_moved", "rewind_marked", "hook_reached", "opening_hooks", "opening_hooks_misplaced", "displaced", "inversions", "backward_jumps",
+                "hook_located", "hook_ratio", "hook_moved", "rewind_marked", "hook_reached", "opening_hooks", "opening_hooks_misplaced", "displaced", "displaced_live", "marked", "inversions", "backward_jumps",
                 "max_drop", "displaced_not_reorder", "temporal_cases", "temporal_unmarked_viewer", "sequence"]
         with open(csv_path, "w", newline="", encoding="utf-8") as fh:
             writer = csv.DictWriter(fh, fieldnames=cols)
@@ -487,6 +507,8 @@ async def audit(days: int, limit: int, project_id: str | None, job_id: str | Non
                     "opening_hooks": o.opening_hooks,
                     "opening_hooks_misplaced": o.opening_hooks_misplaced,
                     "displaced": len(o.displaced),
+                    "displaced_live": len(o.displaced_live),
+                    "marked": len(o.marked),
                     "inversions": o.inversions,
                     "backward_jumps": len(o.backward_jumps),
                     "max_drop": f"{o.max_drop:.3f}",

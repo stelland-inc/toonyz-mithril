@@ -5,9 +5,10 @@ import { ChevronDown, ChevronRight, ArrowUp, ArrowDown, Trash2 } from "lucide-re
 import { useLanguage } from "@/contexts/LanguageContext";
 import { SceneDetailPanel } from "./SceneDetailPanel";
 import { HookTypeBadge } from "./HookTypeBadge";
+import { CallbackBadge } from "./CallbackBadge";
 import { TimeFrameBadge } from "./TimeFrameBadge";
 import { SourceOrderBadge, SourceOrderSummary } from "./SourceOrderBadge";
-import { findDisplacedSceneUids } from "../utils/sourceOrder";
+import { callbackTargets, findDisplacedSceneUids } from "../utils/sourceOrder";
 import { buildHookHints, findHookWarnings } from "../utils/hookLabels";
 import { HookHintLine, HookLabelWarning } from "./HookLabelNotices";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
@@ -77,6 +78,7 @@ export function ScriptTable({
   onDismissHint,
 }: ScriptTableProps) {
   const { t } = useLanguage();
+  const callbackScenes = useMemo(() => callbackTargets(scenes), [scenes]);
   const displacedUids = useMemo(() => findDisplacedSceneUids(orderLint, scenes), [orderLint, scenes]);
   const hookWarnings = useMemo(() => findHookWarnings(scenes), [scenes]);
   const hookHints = useMemo(
@@ -208,6 +210,7 @@ export function ScriptTable({
                   onChange={onChangeHookType ? (next) => onChangeHookType(sceneIndex, next) : undefined}
                 />
                 <TimeFrameBadge scene={scene} />
+                <CallbackBadge scene={scene} targets={callbackScenes} scenes={scenes} />
                 {scene.sceneUid && displacedUids.has(scene.sceneUid) && <SourceOrderBadge />}
                 {(scene.directionArchetype || onUpdateScene) && (
                   <DirectionArchetypeBadge

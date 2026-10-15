@@ -10,6 +10,42 @@ export function hasTimeMarker(scene: Pick<AdaptedScene, "timeFrame" | "timeLabel
   return Boolean((scene.timeFrame && scene.timeFrame !== "present") || scene.timeLabel?.trim());
 }
 
+/** Callback scenes for the badge (#949): some clip's `callback` points at a strictly earlier scene.
+ *  Maps the callback scene's uid to the first earlier scene it returns to, the opening hook
+ *  included. Forward and self-pointing callbacks do not count. Read from the live scene order, so
+ *  a move re-reads it. The order check uses the narrower `callbackSceneUids`. */
+export function callbackTargets(scenes: AdaptedScene[]): Map<string, string> {
+  return collectCallbacks(scenes, 0);
+}
+
+/** Callback scenes the order check treats as marked (#949): a callback to an earlier scene other
+ *  than scene 1. A bookend back to the opening hook lands where the story reaches the hook again,
+ *  so it needs no exemption and stays checked. Same definition as the backend's
+ *  `adaptation_order.callback_scene_indexes`. */
+export function callbackSceneUids(scenes: AdaptedScene[]): Set<string> {
+  return new Set(collectCallbacks(scenes, 1).keys());
+}
+
+function collectCallbacks(scenes: AdaptedScene[], minTargetIndex: number): Map<string, string> {
+  const indexByUid = new Map<string, number>();
+  scenes.forEach((scene, index) => {
+    if (scene.sceneUid) indexByUid.set(scene.sceneUid, index);
+  });
+  const targets = new Map<string, string>();
+  scenes.forEach((scene, index) => {
+    if (!scene.sceneUid) return;
+    for (const clip of scene.clips ?? []) {
+      const target = clip.callback?.targetSceneUid;
+      const targetIndex = target ? indexByUid.get(target) : undefined;
+      if (target && targetIndex !== undefined && targetIndex >= minTargetIndex && targetIndex < index) {
+        targets.set(scene.sceneUid, target);
+        break;
+      }
+    }
+  });
+  return targets;
+}
+
 /** Longest subsequence (as indexes) that is non-decreasing up to `tol`. O(n^2), n = scenes. */
 function longestOrderedRun(positions: number[], tol: number): Set<number> {
   const n = positions.length;
@@ -35,9 +71,9 @@ function longestOrderedRun(positions: number[], tol: number): Set<number> {
  *
  *  Positions come from the backend's `orderLint.scenes`, keyed by `sceneUid`, so this re-reads
  *  the flag after a manual move (#945) without a backend call. Scene 1 is the allowed opening
- *  hook and never flagged. Time-marked scenes (#947) may jump back: they are read from the live
- *  scene, so removing a marker re-flags the scene without a backend call, and they stay out of the
- *  run. Scenes with no recorded position (unlocated, or added after the
+ *  hook and never flagged. Time-marked (#947) and callback (#949, not back to the hook) scenes may jump back: they are
+ *  read from the live scene, so removing a marker re-flags the scene without a backend call, and
+ *  they stay out of the run. Scenes with no recorded position (unlocated, or added after the
  *  draft) are skipped, never counted. Fewer than two located scenes after the hook is not
  *  enough to read an order from, so nothing is flagged. */
 export function findDisplacedSceneUids(
@@ -51,10 +87,11 @@ export function findDisplacedSceneUids(
       ratioByUid.set(entry.sceneUid, entry.sourceStartRatio);
     }
   }
+  const callbacks = callbackSceneUids(scenes);
   const located: { uid: string; ratio: number }[] = [];
   scenes.forEach((scene, index) => {
     const ratio = scene.sceneUid ? ratioByUid.get(scene.sceneUid) : undefined;
-    if (index > 0 && scene.sceneUid && ratio !== undefined && !hasTimeMarker(scene)) located.push({ uid: scene.sceneUid, ratio });
+    if (index > 0 && scene.sceneUid && ratio !== undefined && !hasTimeMarker(scene) && !callbacks.has(scene.sceneUid)) located.push({ uid: scene.sceneUid, ratio });
   });
   if (located.length < 2) return new Set();
   const run = longestOrderedRun(located.map((s) => s.ratio), TOLERANCE);

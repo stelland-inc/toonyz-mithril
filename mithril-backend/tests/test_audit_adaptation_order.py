@@ -205,3 +205,15 @@ def test_audit_counts_opening_hook_labels() -> None:
     assert o.opening_hooks == 2 and o.opening_hooks_misplaced == 1
     o = evaluate_order("", [_scene(None, hookType="opening_hook"), _scene(None)])
     assert o.opening_hooks == 1 and o.opening_hooks_misplaced == 0
+
+
+def test_audit_reports_raw_and_live_displacement() -> None:
+    """#947/#949: raw keeps every located scene; live leaves marked scenes out like the handler."""
+    flash = _scene(7, timeFrame="flashback", sceneUid="s2")
+    callback = {**_scene(8, sceneUid="s3"), "clips": [{"action": "x", "callback": {"targetSceneUid": "s1"}}]}
+    bookend = {**_scene(6, sceneUid="s4"), "clips": [{"action": "x", "callback": {"targetSceneUid": "s0"}}]}
+    scenes = [_scene(9, sceneUid="s0"), _scene(1, sceneUid="s1"), flash, callback, bookend, _scene(2), _scene(3), _scene(4)]
+    o = evaluate_order(_source(), scenes)
+    assert o.displaced == [2, 3, 4]
+    assert o.marked == [2, 3]  # the bookend back to the hook is not a marker (#949 option B)
+    assert o.displaced_live == [4]

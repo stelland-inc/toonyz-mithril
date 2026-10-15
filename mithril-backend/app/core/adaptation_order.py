@@ -51,6 +51,41 @@ def has_time_marker(scene: dict) -> bool:
     return bool((frame and frame != "present") or str(scene.get("timeLabel") or "").strip())
 
 
+def callback_scene_indexes(scenes: list[dict]) -> set[int]:
+    """Indexes of scenes the order check treats as marked callbacks (#949): at least one clip
+    has a `callback` to a strictly earlier scene other than scene 1. A bookend back to the
+    opening hook does not count: it lands where the story reaches the hook again (the #943
+    payoff check), so it needs no exemption and stays checked. Forward and self callbacks do
+    not count either. Reads the stored `targetSceneUid`, or before `resolve_clip_callbacks`
+    runs (the order retry evaluates then) the raw `scenePosition` / `clipPosition`, counted
+    only when that clip exists, as `resolve_clip_callbacks` would keep it. Mirrored by
+    `callbackSceneUids` in the frontend `sourceOrder.ts`."""
+    index_by_uid = {s["sceneUid"]: i for i, s in enumerate(scenes) if isinstance(s, dict) and s.get("sceneUid")}
+    marked: set[int] = set()
+    for i, scene in enumerate(scenes):
+        clips = scene.get("clips") if isinstance(scene, dict) else None
+        for clip in clips if isinstance(clips, list) else []:
+            cb = clip.get("callback") if isinstance(clip, dict) else None
+            if not isinstance(cb, dict):
+                continue
+            target = index_by_uid.get(cb.get("targetSceneUid"))
+            if target is None:
+                target = _raw_callback_scene(scenes, cb)
+            if target is not None and 1 <= target < i:
+                marked.add(i)
+                break
+    return marked
+
+
+def _raw_callback_scene(scenes: list[dict], cb: dict) -> int | None:
+    """Target scene of an unresolved callback, or None when its clip does not exist."""
+    s, c = cb.get("scenePosition"), cb.get("clipPosition")
+    if type(s) is not int or type(c) is not int or not 0 <= s < len(scenes) or c < 0:
+        return None
+    clips = scenes[s].get("clips") if isinstance(scenes[s], dict) else None
+    return s if isinstance(clips, list) and c < len(clips) else None
+
+
 def opening_hook_indexes(scenes: list[dict]) -> list[int]:
     """Indexes of scenes labelled `opening_hook` (#948). Shared with the order audit; same
     reading as the frontend `hookLabels.findHookWarnings`."""
@@ -189,8 +224,8 @@ def count_inversions(positions: list[int], tol: int) -> int:
 
 def evaluate_order(source_text: str, scenes: list[dict], tolerance: float = DEFAULT_TOLERANCE) -> OrderReport:
     """Scenes 2..N against the source order; scene 1 is the allowed hook. Unlocated scenes
-    are listed with a null ratio and never counted. Time-marked scenes (#947) keep their
-    ratio but sit outside the run and are never displaced. Needs MIN_LOCATED_ORDER located
+    are listed with a null ratio and never counted. Time-marked (#947) and callback (#949)
+    scenes keep their ratio but sit outside the run and are never displaced. Needs MIN_LOCATED_ORDER located
     unmarked scenes after the hook, else `measurable` is False and nothing is flagged."""
     source = unicodedata.normalize("NFKC", source_text or "")
     scenes = [s for s in (scenes or []) if isinstance(s, dict)]
@@ -204,13 +239,10 @@ def evaluate_order(source_text: str, scenes: list[dict], tolerance: float = DEFA
         {"sceneUid": scene.get("sceneUid"), "sourceStartRatio": None if sp is None else sp[0] / total}
         for scene, sp in zip(scenes, spans)
     ]
-    report.marked_scene_uids = [
-        uid for i, scene in enumerate(scenes) if i > 0 and has_time_marker(scene) and (uid := scene.get("sceneUid"))
-    ]
-    rest = [
-        (i, sp) for i, sp in enumerate(spans)
-        if i > 0 and sp is not None and not has_time_marker(scenes[i])
-    ]
+    callbacks = callback_scene_indexes(scenes)
+    marked = {i for i, scene in enumerate(scenes) if i > 0 and (has_time_marker(scene) or i in callbacks)}
+    report.marked_scene_uids = [uid for i in sorted(marked) if (uid := scenes[i].get("sceneUid"))]
+    rest = [(i, sp) for i, sp in enumerate(spans) if i > 0 and sp is not None and i not in marked]
     if len(rest) < MIN_LOCATED_ORDER:
         return report
     report.measurable = True
