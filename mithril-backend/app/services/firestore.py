@@ -1066,7 +1066,7 @@ class JobQueueService:
             locations_source=request.locations_source,
             adapted_scenes=request.adapted_scenes,
             prev_part_context=request.prev_part_context,
-            genre_hint=request.genre_hint,
+            genre_hint=await self.get_work_genre(request.project_id, request.genre_hint),
             # #703: only used to look up the frozen Series Video Guide.
             series_id=request.series_id,
             skip_rag=request.skip_rag,
@@ -1960,7 +1960,7 @@ class JobQueueService:
             part_index=request.part_index,
             story_adaptation_text=None,
             story_adaptation_text_s3_key=text_s3_key,
-            genre_hint=request.genre_hint,
+            genre_hint=await self.get_work_genre(request.project_id, request.genre_hint) or "",
             target_duration=request.target_duration,
             custom_instruction=request.custom_instruction,
             story_adaptation_mode=request.adaptation_mode,
@@ -2440,6 +2440,26 @@ class JobQueueService:
 
         await self.update_job_status(job_id, status, **kwargs)
         logger.info(f"[GPU-EVAL] Updated gpu_eval job {job_id} -> status={status.value}")
+
+    async def get_work_genre(self, project_id: str, fallback: str | None = None) -> str | None:
+        """The work's genre (#920): `genreHint` in `projects/{id}/settings/pipeline`, the one
+        value picked at stage 1 / quickstart and shared by every part and stage.
+
+        Wins over whatever genre a request carries — the storyboard callers send the stored
+        adaptation's genre, which predates the freeze and may be a per-part guess. `fallback`
+        (the request's own value) is used only when the project has no genre saved, or the
+        read fails.
+        """
+        try:
+            snap = await (
+                self.db.collection("projects").document(project_id)
+                .collection("settings").document("pipeline").get()
+            )
+        except Exception:
+            logger.warning(f"Failed to read pipeline settings for project {project_id}", exc_info=True)
+            return fallback
+        genre = ((snap.to_dict() or {}).get("genreHint") if snap.exists else None) or ""
+        return genre.strip() or fallback
 
     async def get_production_template(self, genre: str) -> "ProductionTemplate | None":
         """

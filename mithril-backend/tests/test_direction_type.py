@@ -161,3 +161,37 @@ def test_production_template_falls_back_to_legacy_doc_id():
     result = asyncio.run(service.get_production_template("sci_fi"))
     assert result is not None
     assert requested == ["sci_fi", "sci-fi"]
+
+
+# --- #920 step 4: jobs carry the work's genre from pipeline settings ---------------------
+
+
+def _service_with_pipeline(settings: dict | None, *, fail: bool = False):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app.services.firestore import JobQueueService
+
+    snap = SimpleNamespace(exists=settings is not None, to_dict=lambda: settings)
+    pipeline_ref = MagicMock()
+    pipeline_ref.get = AsyncMock(side_effect=RuntimeError("down") if fail else None, return_value=snap)
+    service = JobQueueService.__new__(JobQueueService)
+    service.db = MagicMock()
+    service.db.collection.return_value.document.return_value.collection.return_value.document.return_value = pipeline_ref
+    return service
+
+
+@pytest.mark.parametrize(
+    "settings,fail,fallback,expected",
+    [
+        ({"genreHint": "battle_fantasy"}, False, "romance", "battle_fantasy"),
+        ({"genreHint": "Fantasy"}, False, "romance", "Fantasy"),
+        ({"genreHint": ""}, False, "romance", "romance"),
+        ({}, False, None, None),
+        (None, False, "drama", "drama"),
+        ({"genreHint": "action"}, True, "drama", "drama"),
+    ],
+)
+def test_get_work_genre(settings, fail, fallback, expected):
+    service = _service_with_pipeline(settings, fail=fail)
+    assert asyncio.run(service.get_work_genre("p1", fallback)) == expected

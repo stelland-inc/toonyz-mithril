@@ -396,7 +396,8 @@ export default function WebnovelStoryboardGenerator() {
       detectedLocations,
       locationsSource,
       adaptedScenes: selectedStoryAdaptation?.adaptedScenes ?? undefined,
-      // Genre from Stage 4a adaptation — selects the production template on the backend
+      // Fallback only: the backend uses the work's genre from pipeline settings (#920)
+      // and falls back to this when the project has none saved.
       genre: selectedStoryAdaptation?.genre ?? undefined,
       targetTime: selectedStoryAdaptation?.estimatedTotalDuration
         ? parseDurationToMMSS(selectedStoryAdaptation.estimatedTotalDuration)
