@@ -13,6 +13,9 @@ import { SourceOrderBadge, SourceOrderSummary } from "./SourceOrderBadge";
 import { ClipCallbackLine } from "./ClipCallbackLine";
 import { buildClipPositionMap } from "../utils/clipCallback";
 import { findDisplacedSceneUids } from "../utils/sourceOrder";
+import { buildHookHints, findHookWarnings } from "../utils/hookLabels";
+import { HookHintLine, HookLabelWarning } from "./HookLabelNotices";
+import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
 import { formatSeconds, sceneSeconds } from "../utils/storyboardPopup";
 import { humanizeIdTokens } from "../../shared/displayName";
 
@@ -36,6 +39,13 @@ interface Props {
   hasStoryboard: boolean;
   /** #944: source-order lint of the AI draft; the flag is recomputed from the current order. */
   orderLint?: AdaptationOrderLint | null;
+  /** #945: edit `hookType` (re-derives tier + clip lengths). Without it the badge is read-only. */
+  onChangeHookType?: (index: number, hookType: AdaptedScene["hookType"]) => void;
+  /** #945: edit the directing archetype. */
+  onUpdateScene?: (index: number, patch: Partial<AdaptedScene>) => void;
+  /** #945: scene uids a move put at, or took from, position 1; they get a one-line hint. */
+  hintSceneUids?: ReadonlySet<string>;
+  onDismissHint?: (sceneUid: string) => void;
 }
 
 function ClipDetail({ clip, storyboardClip, hasStoryboard }: { clip: AdaptedClip; storyboardClip?: ClipDocument; hasStoryboard: boolean }) {
@@ -92,7 +102,17 @@ function ClipDetail({ clip, storyboardClip, hasStoryboard }: { clip: AdaptedClip
   );
 }
 
-export function AdaptationOverview({ scenes, projectId, partIndex, hasStoryboard, orderLint }: Props) {
+export function AdaptationOverview({
+  scenes,
+  projectId,
+  partIndex,
+  hasStoryboard,
+  orderLint,
+  onChangeHookType,
+  onUpdateScene,
+  hintSceneUids,
+  onDismissHint,
+}: Props) {
   const { t } = useLanguage();
   const tr = (key: string) => (t as unknown as (k: string) => string)(key);
   const [openScene, setOpenScene] = useState<number | null>(0);
@@ -129,6 +149,11 @@ export function AdaptationOverview({ scenes, projectId, partIndex, hasStoryboard
   const clipPositions = useMemo(() => buildClipPositionMap(scenes), [scenes]);
   // #944: the default view, so the order flag must be here, not only in the edit table.
   const displacedUids = useMemo(() => findDisplacedSceneUids(orderLint, scenes), [orderLint, scenes]);
+  const hookWarnings = useMemo(() => findHookWarnings(scenes), [scenes]);
+  const hookHints = useMemo(
+    () => (hintSceneUids ? buildHookHints(scenes, hintSceneUids) : new Map()),
+    [scenes, hintSceneUids],
+  );
 
   const toggleClip = (key: string) =>
     setOpenClips((prev) => {
@@ -150,6 +175,7 @@ export function AdaptationOverview({ scenes, projectId, partIndex, hasStoryboard
         <span className="ml-1">{tr("ov_hint")}</span>
       </div>
       <SourceOrderSummary count={displacedUids.size} />
+      <HookLabelWarning warnings={hookWarnings} />
 
       {scenes.map((scene, sceneIndex) => {
         const isOpen = openScene === sceneIndex;
@@ -170,7 +196,7 @@ export function AdaptationOverview({ scenes, projectId, partIndex, hasStoryboard
                   <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
                     {scene.sceneTitle ? <ReadingText text={scene.sceneTitle} /> : `${tr("story_adaptation_scene")} ${sceneIndex + 1}`}
                   </span>
-                  <HookTypeBadge hookType={scene.hookType} />
+                  {!onChangeHookType && <HookTypeBadge hookType={scene.hookType} />}
                   <TimeFrameBadge scene={scene} />
                   {scene.sceneUid && displacedUids.has(scene.sceneUid) && <SourceOrderBadge />}
                   <span className="text-[11px] text-gray-500">
@@ -185,6 +211,31 @@ export function AdaptationOverview({ scenes, projectId, partIndex, hasStoryboard
               </span>
               <ChevronDown className={`mt-1 h-4 w-4 shrink-0 text-gray-400 transition-transform ${isOpen ? "rotate-180" : ""}`} />
             </button>
+
+            {/* Selects cannot live inside the header <button>, so the editable labels sit beside it. */}
+            {(onChangeHookType || onUpdateScene) && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 bg-white px-4 py-1.5 dark:border-gray-800 dark:bg-gray-900">
+                {onChangeHookType && (
+                  <HookTypeBadge
+                    hookType={scene.hookType}
+                    onChange={(next) => onChangeHookType(sceneIndex, next)}
+                  />
+                )}
+                {onUpdateScene && (
+                  <DirectionArchetypeBadge
+                    archetype={scene.directionArchetype}
+                    onChange={(next) => onUpdateScene(sceneIndex, { directionArchetype: next })}
+                  />
+                )}
+              </div>
+            )}
+            {scene.sceneUid && hookHints.get(scene.sceneUid) && onChangeHookType && (
+              <HookHintLine
+                hint={hookHints.get(scene.sceneUid)!}
+                onApply={(next) => onChangeHookType(sceneIndex, next)}
+                onDismiss={() => onDismissHint?.(scene.sceneUid!)}
+              />
+            )}
 
             {isOpen && (
               <ol className="divide-y divide-gray-100 border-t border-gray-100 bg-white dark:divide-gray-800 dark:border-gray-800 dark:bg-gray-950/40">

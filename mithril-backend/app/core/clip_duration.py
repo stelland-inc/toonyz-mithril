@@ -256,7 +256,7 @@ def rebalance_to_budget(
     return d, _budget_info(total, target_seconds, d, split_flags)
 
 
-def _is_one_clip_opening_hook(scene: dict) -> bool:
+def is_one_clip_opening_hook(scene: dict) -> bool:
     """#943: the animation hook is a single flash-forward clip in the first ~10% of the
     video. Its `opening_hook` scene derives as core (8s floor), which would spend a third
     of a 30s budget on it, so it is pinned at the 5s floor like a split clip instead. A
@@ -296,7 +296,7 @@ def apply_clip_durations(
 
     for scene in adapted_scenes:
         tier = scene.get("sceneTier") or "standard"
-        hook_clip = _is_one_clip_opening_hook(scene)
+        hook_clip = is_one_clip_opening_hook(scene)
         for clip in scene.get("clips") or []:
             is_split = bool(clip.get("clipSplit")) or hook_clip
             if is_split:

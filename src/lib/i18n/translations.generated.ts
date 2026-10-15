@@ -2671,6 +2671,16 @@ export const TRANSLATIONS = {
   glossary_id_warning: { ko: "글로서리 ID가 남아 있어 음성에 그대로 읽힙니다:", en: "Glossary ID left in the text; it will be read aloud as-is:" },
   glossary_id_speaker: { ko: "화자", en: "Speaker" },
   story_adaptation_glossary_id_count: { ko: "{count}개 클립의 대사에 글로서리 ID가 있습니다", en: "Glossary IDs in the dialogue of {count} clip(s)" },
+  story_adaptation_hook_select_label: { ko: "훅 유형 변경", en: "Change hook type" },
+  story_adaptation_archetype_select_label: { ko: "연출 아키타입 변경", en: "Change directing archetype" },
+  story_adaptation_hint_set_first: { ko: "이 장면이 이제 첫 장면입니다. 도입 훅으로 지정할까요?", en: "This scene is now first. Set it as the opening hook?" },
+  story_adaptation_hint_set_first_action: { ko: "도입 훅으로 지정", en: "Set as opening hook" },
+  story_adaptation_hint_unset_first: { ko: "이 도입 훅 장면은 더 이상 첫 장면이 아닙니다. 고조로 바꿀까요?", en: "This opening hook is no longer first. Change it to Escalation?" },
+  story_adaptation_hint_unset_first_action: { ko: "고조로 변경", en: "Change to Escalation" },
+  story_adaptation_hint_dismiss: { ko: "닫기", en: "Dismiss" },
+  story_adaptation_hook_warn_multiple: { ko: "도입 훅이 둘 이상입니다. 도입 훅은 첫 장면 하나만 있어야 합니다.", en: "More than one scene is an opening hook. Only scene 1 should be." },
+  story_adaptation_hook_warn_not_first: { ko: "도입 훅이 첫 장면이 아닙니다.", en: "The opening hook is not scene 1." },
+  story_adaptation_hook_save_failed: { ko: "클립 길이를 다시 계산하지 못했습니다. 훅 유형만 저장되었습니다.", en: "Clip lengths could not be recalculated. Only the hook type was saved." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

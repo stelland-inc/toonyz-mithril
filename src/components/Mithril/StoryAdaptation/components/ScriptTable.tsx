@@ -8,6 +8,8 @@ import { HookTypeBadge } from "./HookTypeBadge";
 import { TimeFrameBadge } from "./TimeFrameBadge";
 import { SourceOrderBadge, SourceOrderSummary } from "./SourceOrderBadge";
 import { findDisplacedSceneUids } from "../utils/sourceOrder";
+import { buildHookHints, findHookWarnings } from "../utils/hookLabels";
+import { HookHintLine, HookLabelWarning } from "./HookLabelNotices";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
 import { DirectionGoalPatternControl } from "./DirectionGoalPatternControl";
 import type {
@@ -44,6 +46,11 @@ interface ScriptTableProps {
   references?: RagReference[];
   /** #944: source-order lint of the AI draft. Warn-only; the flag is recomputed from the current order. */
   orderLint?: AdaptationOrderLint | null;
+  /** #945: edit `hookType` (re-derives tier + clip lengths). Without it the badge is read-only. */
+  onChangeHookType?: (index: number, hookType: AdaptedScene["hookType"]) => void;
+  /** #945: scene uids a move put at, or took from, position 1; they get a one-line hint. */
+  hintSceneUids?: ReadonlySet<string>;
+  onDismissHint?: (sceneUid: string) => void;
 }
 
 /**
@@ -65,9 +72,17 @@ export function ScriptTable({
   directionValidation,
   references,
   orderLint,
+  onChangeHookType,
+  hintSceneUids,
+  onDismissHint,
 }: ScriptTableProps) {
   const { t } = useLanguage();
   const displacedUids = useMemo(() => findDisplacedSceneUids(orderLint, scenes), [orderLint, scenes]);
+  const hookWarnings = useMemo(() => findHookWarnings(scenes), [scenes]);
+  const hookHints = useMemo(
+    () => (hintSceneUids ? buildHookHints(scenes, hintSceneUids) : new Map()),
+    [scenes, hintSceneUids],
+  );
 
   // #939: clips whose dialogue still holds a glossary ID (live, not the persisted record).
   // Dialogue only — the table has no thought column, so a thought-only leak could be
@@ -86,6 +101,7 @@ export function ScriptTable({
         </p>
       )}
       <SourceOrderSummary count={displacedUids.size} />
+      <HookLabelWarning warnings={hookWarnings} />
       {/* Column header */}
       <div className="flex bg-gray-100 text-sm font-medium text-gray-700 dark:bg-gray-900/60 dark:text-gray-300">
         <div className="w-16 shrink-0 border-r border-gray-200 px-2 py-2 text-center dark:border-gray-800">
@@ -189,11 +205,19 @@ export function ScriptTable({
                   hookType={scene.hookType}
                   conformant={Boolean(hookDefinition)}
                   title={hookDefinition}
+                  onChange={onChangeHookType ? (next) => onChangeHookType(sceneIndex, next) : undefined}
                 />
                 <TimeFrameBadge scene={scene} />
                 {scene.sceneUid && displacedUids.has(scene.sceneUid) && <SourceOrderBadge />}
-                {scene.directionArchetype && (
-                  <DirectionArchetypeBadge archetype={scene.directionArchetype} />
+                {(scene.directionArchetype || onUpdateScene) && (
+                  <DirectionArchetypeBadge
+                    archetype={scene.directionArchetype}
+                    onChange={
+                      onUpdateScene
+                        ? (next) => onUpdateScene(sceneIndex, { directionArchetype: next })
+                        : undefined
+                    }
+                  />
                 )}
                 {(scene.directionGoal || onUpdateScene) && (
                   <DirectionGoalPatternControl
@@ -234,6 +258,14 @@ export function ScriptTable({
                 ))}
               </div>
             </div>
+
+            {scene.sceneUid && hookHints.get(scene.sceneUid) && onChangeHookType && (
+              <HookHintLine
+                hint={hookHints.get(scene.sceneUid)!}
+                onApply={(next) => onChangeHookType(sceneIndex, next)}
+                onDismiss={() => onDismissHint?.(scene.sceneUid!)}
+              />
+            )}
 
             {isOpen ? (
               <SceneDetailPanel

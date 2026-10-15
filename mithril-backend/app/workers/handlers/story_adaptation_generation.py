@@ -5,6 +5,7 @@ import logging
 
 from app.config import get_settings
 from app.core.clip_duration import apply_clip_durations
+from app.core.scene_tier import derive_scene_tier
 from app.core.action_lint import lint_structural_references
 from app.core.story_adaptation_coverage import scene_excerpt as coverage_scene_excerpt
 from app.core.adaptation_order import OrderReport, evaluate_hook, evaluate_order
@@ -511,20 +512,7 @@ def _emotions_to_dict(raw) -> dict:
     return {}
 
 
-_CORE_HOOK_TYPES = {"opening_hook", "cliffhanger", "reveal", "climax"}
-# `reveal` stays so scenes saved before scene tags v1.0 keep their tier.
-_CORE_SCENE_PURPOSES = {"betrayal", "danger", "discovery", "reveal"}
-
-
-def _derive_scene_tier(hook_type: str | None, scene_purpose: str | None, model_tier: str | None) -> str:
-    """core is a deterministic function of hookType/scenePurpose — never trust the model
-    for it, so a scene can't end up tagged hookType=reveal but sceneTier=standard. The model
-    only judges standard vs filler, which isn't derivable from existing enums."""
-    if hook_type in _CORE_HOOK_TYPES or scene_purpose in _CORE_SCENE_PURPOSES:
-        return "core"
-    if model_tier in ("standard", "filler"):
-        return model_tier
-    return "standard"
+_derive_scene_tier = derive_scene_tier  # call sites and tests import this name
 
 
 def _to_camel_environment(env: dict | None) -> dict | None:

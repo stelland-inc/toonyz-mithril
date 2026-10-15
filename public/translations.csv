@@ -2678,3 +2678,14 @@ story_adaptation_callback_kind_other,연결,,link,,,,,,
 glossary_id_warning,글로서리 ID가 남아 있어 음성에 그대로 읽힙니다:,,Glossary ID left in the text; it will be read aloud as-is:
 glossary_id_speaker,화자,,Speaker
 story_adaptation_glossary_id_count,{count}개 클립의 대사에 글로서리 ID가 있습니다,,Glossary IDs in the dialogue of {count} clip(s)
+
+story_adaptation_hook_select_label,훅 유형 변경,,Change hook type
+story_adaptation_archetype_select_label,연출 아키타입 변경,,Change directing archetype
+story_adaptation_hint_set_first,이 장면이 이제 첫 장면입니다. 도입 훅으로 지정할까요?,,This scene is now first. Set it as the opening hook?
+story_adaptation_hint_set_first_action,도입 훅으로 지정,,Set as opening hook
+story_adaptation_hint_unset_first,이 도입 훅 장면은 더 이상 첫 장면이 아닙니다. 고조로 바꿀까요?,,This opening hook is no longer first. Change it to Escalation?
+story_adaptation_hint_unset_first_action,고조로 변경,,Change to Escalation
+story_adaptation_hint_dismiss,닫기,,Dismiss
+story_adaptation_hook_warn_multiple,도입 훅이 둘 이상입니다. 도입 훅은 첫 장면 하나만 있어야 합니다.,,More than one scene is an opening hook. Only scene 1 should be.
+story_adaptation_hook_warn_not_first,도입 훅이 첫 장면이 아닙니다.,,The opening hook is not scene 1.
+story_adaptation_hook_save_failed,클립 길이를 다시 계산하지 못했습니다. 훅 유형만 저장되었습니다.,,Clip lengths could not be recalculated. Only the hook type was saved.

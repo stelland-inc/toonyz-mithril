@@ -76,3 +76,73 @@ describe('AdaptationOverview source-order flag (#944)', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 });
+
+describe('AdaptationOverview hook editing (#945)', () => {
+  const list = [
+    { sceneUid: 'a', sceneTitle: 'First', hookType: 'escalation', directionArchetype: 'duel', clips: [] },
+    { sceneUid: 'b', sceneTitle: 'Second', hookType: 'opening_hook', clips: [] },
+  ] as unknown as AdaptedScene[];
+
+  it('is read-only without the edit callbacks', () => {
+    render(<AdaptationOverview scenes={list} projectId="p" partIndex={0} hasStoryboard={false} />);
+    expect(screen.queryByRole('combobox')).toBeNull();
+  });
+
+  it('saves a hook type and an archetype through the callbacks', () => {
+    const onChangeHookType = vi.fn();
+    const onUpdateScene = vi.fn();
+    render(
+      <AdaptationOverview
+        scenes={list}
+        projectId="p"
+        partIndex={0}
+        hasStoryboard={false}
+        onChangeHookType={onChangeHookType}
+        onUpdateScene={onUpdateScene}
+      />,
+    );
+
+    fireEvent.change(screen.getAllByLabelText('story_adaptation_hook_select_label')[0], {
+      target: { value: 'opening_hook' },
+    });
+    expect(onChangeHookType).toHaveBeenCalledWith(0, 'opening_hook');
+
+    fireEvent.change(screen.getAllByLabelText('story_adaptation_archetype_select_label')[0], {
+      target: { value: 'pursuit' },
+    });
+    expect(onUpdateScene).toHaveBeenCalledWith(0, { directionArchetype: 'pursuit' });
+  });
+
+  it('hints after a move to position 1 and applies the label on click', () => {
+    const onChangeHookType = vi.fn();
+    render(
+      <AdaptationOverview
+        scenes={list}
+        projectId="p"
+        partIndex={0}
+        hasStoryboard={false}
+        onChangeHookType={onChangeHookType}
+        hintSceneUids={new Set(['a', 'b'])}
+      />,
+    );
+
+    fireEvent.click(screen.getByText('story_adaptation_hint_set_first_action'));
+    expect(onChangeHookType).toHaveBeenCalledWith(0, 'opening_hook');
+
+    fireEvent.click(screen.getByText('story_adaptation_hint_unset_first_action'));
+    expect(onChangeHookType).toHaveBeenCalledWith(1, 'escalation');
+  });
+
+  it('warns when two scenes are opening hooks or the hook is not first', () => {
+    const two = [
+      { sceneUid: 'a', sceneTitle: 'A', hookType: 'opening_hook', clips: [] },
+      { sceneUid: 'b', sceneTitle: 'B', hookType: 'opening_hook', clips: [] },
+    ] as unknown as AdaptedScene[];
+    const { unmount } = render(<AdaptationOverview scenes={two} projectId="p" partIndex={0} hasStoryboard={false} />);
+    expect(screen.getByText('story_adaptation_hook_warn_multiple')).toBeTruthy();
+    unmount();
+
+    render(<AdaptationOverview scenes={[list[0], list[1]]} projectId="p" partIndex={0} hasStoryboard={false} />);
+    expect(screen.getByText('story_adaptation_hook_warn_not_first')).toBeTruthy();
+  });
+});

@@ -36,6 +36,8 @@ import {
 import { markAdaptationReviewed } from "../services/firestore/storyAdaptation";
 import { remapValidationAfterDelete, remapOpenSceneAfterDelete } from "./utils/sceneDelete";
 import { resolveCompletedJob } from "./utils/jobReplay";
+import { scenesTouchingFirstSlot } from "./utils/hookLabels";
+import { applyRederived, fetchRederivedHook } from "./utils/rederiveHook";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
 import { interpolate } from "@/lib/i18n";
@@ -112,6 +114,8 @@ export default function StoryAdaptation() {
   const [selectedPartIndex, setSelectedPartIndex] = useState(storyAdaptation.activePartIndex);
   /** Scene whose detail panel is open in the 스크립트 table, or null. */
   const [openSceneIndex, setOpenSceneIndex] = useState<number | null>(null);
+  // #945: scenes a move put at, or took from, position 1; each gets a one-line hook hint.
+  const [hintSceneUids, setHintSceneUids] = useState<ReadonlySet<string>>(new Set());
   /** Storyboard view/edit popup opened from the header 비디오 스크립트 button. */
   const [storyboardPopupOpen, setStoryboardPopupOpen] = useState(false);
   // Default: a readable scene/clip overview; the editable script table is one click away.
@@ -735,9 +739,14 @@ export default function StoryAdaptation() {
    * scene list is committed once and an adaptation pair is captured per changed scene.
    */
   const handleSaveStoryboardScenes = useCallback(
-    async (scenes: AdaptedScene[], changedIndices: number[]) => {
+    async (
+      scenes: AdaptedScene[],
+      changedIndices: number[],
+      totals?: Pick<StoryAdaptationDocument, 'totalDurationSeconds' | 'budgetOvershoot'>,
+    ) => {
       if (!result) return;
       const saved = await saveStoryAdaptationResult({
+        ...totals,
         partIndex: result.partIndex ?? selectedPartIndex,
         adaptedScenes: scenes,
         genre: result.genre,
@@ -801,6 +810,11 @@ export default function StoryAdaptation() {
     // The open detail panel follows its scene rather than its row position.
     setOpenSceneIndex((prev) => (prev === null ? null : oldToNew[prev] ?? prev));
 
+    const touched = scenesTouchingFirstSlot(scenes, fromIndex, toIndex);
+    if (touched.length > 0) {
+      setHintSceneUids((prev) => new Set([...prev, ...touched]));
+    }
+
     const saved = await saveStoryAdaptationResult({
       partIndex: result.partIndex ?? selectedPartIndex,
       adaptedScenes: reordered,
@@ -820,6 +834,52 @@ export default function StoryAdaptation() {
       toIndex,
     });
   }, [result, selectedPartIndex, saveStoryAdaptationResult, capturePair]);
+
+  /**
+   * #945: relabel a scene's hook. `sceneTier` and the clip lengths depend on it (core floor,
+   * the one-clip opening-hook pin), so they are re-derived by the backend and saved in the
+   * same write. If that call fails the label is still saved, and the PD is told the lengths
+   * are stale rather than losing the edit.
+   */
+  const handleChangeHookType = useCallback(async (sceneIndex: number, hookType: AdaptedScene["hookType"]) => {
+    if (!result) return;
+    const scenes = result.adaptedScenes;
+    if (!scenes[sceneIndex] || scenes[sceneIndex].hookType === hookType) return;
+
+    let next = scenes.map((scene, si) => (si === sceneIndex ? { ...scene, hookType } : scene));
+    let totals: Pick<StoryAdaptationDocument, 'totalDurationSeconds' | 'budgetOvershoot'> | undefined;
+    try {
+      const derived = await fetchRederivedHook(next, result.targetDurationSeconds, [sceneIndex]);
+      next = applyRederived(next, derived);
+      if (derived.budget) {
+        totals = {
+          totalDurationSeconds: derived.budget.totalDurationSeconds,
+          budgetOvershoot: derived.budget.budgetOvershoot,
+        };
+      }
+    } catch (error) {
+      console.warn("[StoryAdaptation] hook re-derive failed", error);
+      toast({ title: t("story_adaptation_hook_save_failed"), variant: "destructive" });
+    }
+
+    const uid = scenes[sceneIndex].sceneUid;
+    if (uid) {
+      setHintSceneUids((prev) => {
+        const rest = new Set(prev);
+        rest.delete(uid);
+        return rest;
+      });
+    }
+    await handleSaveStoryboardScenes(next, [sceneIndex], totals);
+  }, [result, toast, t, handleSaveStoryboardScenes]);
+
+  const handleDismissHint = useCallback((sceneUid: string) => {
+    setHintSceneUids((prev) => {
+      const rest = new Set(prev);
+      rest.delete(sceneUid);
+      return rest;
+    });
+  }, []);
 
   const handleDeleteScene = useCallback(async (sceneIndex: number) => {
     if (!result) return;
@@ -1628,6 +1688,10 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
               partIndex={selectedPartIndex}
               hasStoryboard={storyboardScenesForPart.length > 0}
               orderLint={resultForPart.orderLint}
+              onChangeHookType={handleChangeHookType}
+              onUpdateScene={handleUpdateScene}
+              hintSceneUids={hintSceneUids}
+              onDismissHint={handleDismissHint}
             />
           )}
 
@@ -1655,6 +1719,9 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
             references={resultForPart.ragReferences}
             directionValidation={resultForPart.directionValidation}
             orderLint={resultForPart.orderLint}
+            onChangeHookType={handleChangeHookType}
+            hintSceneUids={hintSceneUids}
+            onDismissHint={handleDismissHint}
           />
           )}
 
