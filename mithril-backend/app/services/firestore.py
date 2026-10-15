@@ -54,6 +54,7 @@ from app.models.job import (
     VideoSplitterJobSubmitRequest,
 )
 from app.prompts.storyboard import STORYBOARD_PROMPT_ENGINE_VERSION
+from app.services.datasets.direction_type import genre_lookup_keys
 from app.services.s3 import get_story_splitter_input_key, upload_text_object
 from app.observability import current_correlation_id, current_job_context
 from app.services import health_metrics
@@ -2450,15 +2451,19 @@ class JobQueueService:
         from app.models.job import ProductionTemplate
         from app.services.datasets.taxonomy import HOOK_TAXONOMY, MG_TAXONOMY
 
-        genre = normalize_genre(genre)
+        # The v1.1 id first, then the pre-#920 doc ids it replaces ("sci_fi" -> "sci-fi").
+        doc = None
+        for key in genre_lookup_keys(genre) or [normalize_genre(genre)]:
+            try:
+                candidate = await self.db.collection("production_templates").document(key).get()
+            except Exception:
+                logger.exception(f"Failed to read production_templates/{key}")
+                return None
+            if candidate.exists:
+                doc, genre = candidate, key
+                break
 
-        try:
-            doc = await self.db.collection("production_templates").document(genre).get()
-        except Exception:
-            logger.exception(f"Failed to read production_templates/{genre}")
-            return None
-
-        if not doc.exists:
+        if doc is None:
             logger.debug(f"No production template found for genre '{genre}'")
             return None
 

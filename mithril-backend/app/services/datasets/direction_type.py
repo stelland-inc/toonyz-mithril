@@ -33,3 +33,34 @@ def resolve_direction_type(genre: str | None) -> str:
 
 def get_direction_rules(genre: str | None) -> dict:
     return DIRECTION_TYPES[resolve_direction_type(genre)]
+
+
+# Genre labels written before the v1.1 ids (#920): production_templates doc ids made by
+# `normalize_genre` ("sci-fi", "slice of life") and RAG example metadata from
+# scripts/ingest_train_jsonl.py GENRE_MAP ("romance fantasy", "fantasy", "martial arts").
+# Lookups try the new id first, then these, so old data keeps resolving without a rewrite.
+# Ids whose old label is just their lowercase ("romance", "bl") need no entry.
+LEGACY_GENRE_ALIASES: dict[str, tuple[str, ...]] = {
+    "romance_fantasy": ("romance fantasy",),
+    "battle_fantasy": ("fantasy",),
+    "wuxia": ("martial arts",),
+    "sci_fi": ("sci-fi",),
+    "slice_of_life": ("slice of life", "slice-of-life"),
+}
+
+
+def genre_lookup_keys(genre: str | None) -> list[str]:
+    """Stored genre labels to try for `genre`, in priority order (empty for no genre).
+
+    The genre as given (lowercased, whitespace collapsed) comes first, so a free-text or
+    legacy value still finds its own exact match; then its v1.1 id and that id's legacy
+    aliases.
+    """
+    given = " ".join((genre or "").split()).lower()
+    if not given:
+        return []
+    keys = [given]
+    genre_id = normalize_genre_id(genre)
+    if genre_id in GENRE_TO_DIRECTION_TYPE:
+        keys += [genre_id, *LEGACY_GENRE_ALIASES.get(genre_id, ())]
+    return list(dict.fromkeys(keys))

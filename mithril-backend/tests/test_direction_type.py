@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from app.services.datasets.direction_type import (
@@ -76,7 +78,6 @@ def test_global_context_no_longer_infers_genre():
 
 
 def test_global_context_genre_is_the_work_genre():
-    import asyncio
     from types import SimpleNamespace
 
     from app.workers.handlers.story_adaptation_generation import _generate_global_context
@@ -84,3 +85,79 @@ def test_global_context_genre_is_the_work_genre():
     job = SimpleNamespace(genre_hint="battle_fantasy")
     ctx = asyncio.run(_generate_global_context("j", job, "k", ""))
     assert ctx["genre"] == "battle_fantasy"
+
+
+# --- #920 step 6: pre-v1.1 template ids and RAG genre labels keep resolving -------------
+
+
+@pytest.mark.parametrize(
+    "genre,expected",
+    [
+        ("romance_fantasy", ["romance_fantasy", "romance fantasy"]),
+        ("battle_fantasy", ["battle_fantasy", "fantasy"]),
+        ("wuxia", ["wuxia", "martial arts"]),
+        ("sci_fi", ["sci_fi", "sci-fi"]),
+        ("slice_of_life", ["slice_of_life", "slice of life", "slice-of-life"]),
+        ("romance", ["romance"]),
+        ("Sci-Fi", ["sci-fi", "sci_fi"]),
+        ("Slice of Life", ["slice of life", "slice_of_life", "slice-of-life"]),
+        ("Epic Fantasy", ["epic fantasy"]),
+        ("", []),
+        (None, []),
+    ],
+)
+def test_genre_lookup_keys(genre, expected):
+    from app.services.datasets.direction_type import genre_lookup_keys
+
+    assert genre_lookup_keys(genre) == expected
+
+
+def test_every_alias_key_is_a_known_genre():
+    from app.services.datasets.direction_type import LEGACY_GENRE_ALIASES
+
+    assert set(LEGACY_GENRE_ALIASES) <= set(GENRE_IDS)
+
+
+def test_rag_filter_matches_legacy_labels():
+    from unittest.mock import patch
+
+    from app.services.examples import _base_query
+
+    empty = {"documents": [[]], "metadatas": [[]]}
+    with (
+        patch("app.services.examples.get_collection"),
+        patch("app.services.examples.query", return_value=empty) as mock_query,
+    ):
+        _base_query("romance_fantasy", "text", "key", 3)
+        _base_query("Thriller", "text", "key", 3, hook_type_en="cliffhanger")
+    assert mock_query.call_args_list[0].kwargs["where"] == {
+        "genre": {"$in": ["romance_fantasy", "romance fantasy"]}
+    }
+    assert mock_query.call_args_list[1].kwargs["where"] == {
+        "$and": [{"genre": "thriller"}, {"hook_type_en": "cliffhanger"}]
+    }
+
+
+def test_production_template_falls_back_to_legacy_doc_id():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app.services.firestore import JobQueueService
+
+    template = {"genre": "sci-fi", "version": 1, "slots": []}
+    docs = {"sci-fi": SimpleNamespace(exists=True, to_dict=lambda: template)}
+    requested: list[str] = []
+
+    def document(key):
+        requested.append(key)
+        ref = MagicMock()
+        ref.get = AsyncMock(return_value=docs.get(key, SimpleNamespace(exists=False)))
+        return ref
+
+    service = JobQueueService.__new__(JobQueueService)
+    service.db = MagicMock()
+    service.db.collection.return_value.document.side_effect = document
+
+    result = asyncio.run(service.get_production_template("sci_fi"))
+    assert result is not None
+    assert requested == ["sci_fi", "sci-fi"]
