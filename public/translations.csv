@@ -2129,6 +2129,12 @@ story_adaptation_hook_cliffhanger,클리프행어,,Cliffhanger
 story_adaptation_hook_reveal,반전,,Reveal
 story_adaptation_hook_climax,절정,,Climax
 story_adaptation_hook_resolution,마무리,,Resolution
+story_adaptation_direction_type_emotional,감정형,,Emotional
+story_adaptation_direction_type_action,액션형,,Action
+story_adaptation_direction_type_psychological,심리형,,Psychological
+story_adaptation_direction_type_default,기본형,,Default
+story_adaptation_direction_type_title,이 씬의 연출 유형,,Direction type of this scene
+story_adaptation_direction_type_borrowed_title,작품의 유형과 달리 이 씬만 다른 유형의 연출 규칙을 빌려 씁니다,,This scene borrows another type's direction rules instead of the work's
 story_adaptation_time_frame_earlier,이전 시점,,Earlier
 story_adaptation_time_frame_flashback,회상,,Flashback
 story_adaptation_time_frame_dream,꿈,,Dream

@@ -8,6 +8,7 @@ import { loadStoryboardPart } from "../../services/firestore/storyboard";
 import { ClipBody, Field } from "../StoryboardViewerPopup";
 import { ReadingText } from "./ReadingText";
 import { HookTypeBadge } from "./HookTypeBadge";
+import { DirectionTypeBadge } from "./DirectionTypeBadge";
 import { CallbackBadge } from "./CallbackBadge";
 import { TimeFrameBadge } from "./TimeFrameBadge";
 import { HookCallbackBadge, OutOfPartBadge, SourceOrderBadge, SourceOrderSummary } from "./SourceOrderBadge";
@@ -207,6 +208,7 @@ export function AdaptationOverview({
                     {scene.sceneTitle ? <ReadingText text={scene.sceneTitle} /> : `${tr("story_adaptation_scene")} ${sceneIndex + 1}`}
                   </span>
                   {!onChangeHookType && <HookTypeBadge hookType={scene.hookType} />}
+                  <DirectionTypeBadge scene={scene} />
                   <TimeFrameBadge scene={scene} />
                   <CallbackBadge scene={scene} targets={callbackScenes} scenes={scenes} />
                   {scene.sceneUid && displacedUids.has(scene.sceneUid) && <SourceOrderBadge />}

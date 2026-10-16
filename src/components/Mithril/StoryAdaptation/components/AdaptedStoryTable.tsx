@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { ChevronDown, ChevronRight, ArrowUp, ArrowDown } from "lucide-react";
 import { HookTypeBadge } from "./HookTypeBadge";
+import { DirectionTypeBadge } from "./DirectionTypeBadge";
 import { TimeFrameBadge } from "./TimeFrameBadge";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
 import { DirectionGoalPatternControl } from "./DirectionGoalPatternControl";
@@ -163,6 +164,7 @@ export function AdaptedStoryTable({
                     conformant={hookConformant}
                     title={hookDefinition}
                   />
+                  <DirectionTypeBadge scene={scene} />
                   <TimeFrameBadge scene={scene} />
                   {scene.directionArchetype && (
                     <DirectionArchetypeBadge archetype={scene.directionArchetype} />

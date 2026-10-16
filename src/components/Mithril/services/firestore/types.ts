@@ -234,6 +234,8 @@ export interface SceneEnvironment {
   weather?: Weather;
 }
 
+export type DirectionType = 'emotional' | 'action' | 'psychological' | 'default';
+
 export type ScenePurpose =
   | 'betrayal'
   | 'danger'
@@ -468,6 +470,14 @@ export interface AdaptedScene {
   cinematicApproach?: string;
   followsReferenceIndex?: number;
   scenePurpose?: ScenePurpose;
+  /**
+   * Which direction-rule set directs this scene (#921), set in code by Story Adaptation, never
+   * the model. The work's type (from its genre) unless the scene's purpose leans to another.
+   * Absent on documents from before this field.
+   */
+  directionType?: DirectionType;
+  /** True when `directionType` differs from the work's type (a scene borrowing another type). */
+  directionTypeBorrowed?: boolean;
   /**
    * Content-density tier used by camera-distribution / Scene Redirection intensity (stage 06).
    * 'core' is derived server-side from hookType/scenePurpose (opening_hook/cliffhanger/reveal/

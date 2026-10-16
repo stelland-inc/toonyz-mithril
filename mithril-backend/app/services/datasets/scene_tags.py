@@ -17,6 +17,18 @@ HOOK_TYPE_VALUES: list[str] = [e["tag"] for e in SCENE_TAGS]
 SCENE_PURPOSE_VALUES: list[str] = [e["tag"] for e in SCENE_PURPOSES]
 
 
+# File A's `direction_type` column: 액션형 / 감정형 lean to a rule set, 공통 leans to none.
+_LEAN_BY_COLUMN: dict[str, str] = {"액션형": "action", "감정형": "emotional"}
+
+
+def _lean_map(entries: tuple[dict, ...]) -> dict[str, str]:
+    return {e["tag"]: _LEAN_BY_COLUMN[e["direction_type"]] for e in entries if e.get("direction_type") in _LEAN_BY_COLUMN}
+
+
+SCENE_PURPOSE_LEAN: dict[str, str] = _lean_map(SCENE_PURPOSES)
+HOOK_TYPE_LEAN: dict[str, str] = _lean_map(SCENE_TAGS)
+
+
 def _render(entries: tuple[dict, ...]) -> str:
     return ", ".join(f"{e['tag']}({e['name_ko']}: {e['definition']})" for e in entries)
 

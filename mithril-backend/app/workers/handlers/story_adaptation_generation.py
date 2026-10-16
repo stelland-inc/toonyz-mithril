@@ -76,6 +76,7 @@ from app.workers.handlers.character_canon import select_canon_for_text
 from app.workers.handlers.original_dialogue import load_original_dialogue_lines
 from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost_from_usage
+from app.services.datasets.direction_type import resolve_scene_direction_type
 from app.services.examples import query_examples
 from app.services.firestore import get_job_queue_service
 from app.services.prompt_provenance import record_prompt_call
@@ -794,6 +795,14 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
         "characterSummary": _derive_character_summary(scenes),
         "totalClipCount": total_clip_count,
     }
+
+
+def _stamp_direction_types(scenes: list[dict], work_genre: str | None) -> None:
+    """#921: set each scene's rule set in code (never the model) so later stages read it."""
+    for scene in scenes:
+        scene["directionType"], scene["directionTypeBorrowed"] = resolve_scene_direction_type(
+            work_genre, scene.get("scenePurpose"), scene.get("hookType")
+        )
 
 
 def _action_counts(scenes: list[dict]) -> dict[str, int]:
@@ -1516,6 +1525,7 @@ async def process_story_adaptation(
                 # #920: the work's genre, never the main call's per-part guess — an empty
                 # genre stays empty (resolves to the `default` direction type) instead of drifting.
                 result["genre"] = job.genre_hint or ""
+                _stamp_direction_types(result["adaptedScenes"], result["genre"])
                 result["techLevel"] = global_context["techLevel"]
                 result["visualTheme"] = global_context["visualTheme"]
                 return result

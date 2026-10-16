@@ -8,6 +8,8 @@ import json
 import re
 from pathlib import Path
 
+from app.services.datasets.scene_tags import HOOK_TYPE_LEAN, SCENE_PURPOSE_LEAN
+
 _SPEC_PATH = Path(__file__).with_name("direction_type_rules_v1.1.json")
 _SPEC: dict = json.loads(_SPEC_PATH.read_text(encoding="utf-8"))
 
@@ -29,6 +31,20 @@ def normalize_genre_id(genre: str | None) -> str:
 
 def resolve_direction_type(genre: str | None) -> str:
     return GENRE_TO_DIRECTION_TYPE.get(normalize_genre_id(genre), DEFAULT_DIRECTION_TYPE)
+
+
+def resolve_scene_direction_type(
+    work_genre: str | None, scene_purpose: str | None, hook_type: str | None = None
+) -> tuple[str, bool]:
+    """(directionType, directionTypeBorrowed) for one scene.
+
+    A tag that leans to a type (File A's 액션형 / 감정형 column) switches the scene to that
+    type; every 공통 tag, or no tag, keeps the work's type. Borrowed = differs from the work's.
+    """
+    work_type = resolve_direction_type(work_genre)
+    lean = SCENE_PURPOSE_LEAN.get(scene_purpose or "") or HOOK_TYPE_LEAN.get(hook_type or "")
+    scene_type = lean or work_type
+    return scene_type, scene_type != work_type
 
 
 def get_direction_rules(genre: str | None) -> dict:

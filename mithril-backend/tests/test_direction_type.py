@@ -195,3 +195,55 @@ def _service_with_pipeline(settings: dict | None, *, fail: bool = False):
 def test_get_work_genre(settings, fail, fallback, expected):
     service = _service_with_pipeline(settings, fail=fail)
     assert asyncio.run(service.get_work_genre("p1", fallback)) == expected
+
+
+# --- #921: per-scene resolution -------------------------------------------------------------
+from app.services.datasets.direction_type import resolve_scene_direction_type  # noqa: E402
+from app.services.datasets.scene_tags import HOOK_TYPE_LEAN, SCENE_PURPOSE_LEAN  # noqa: E402
+from app.workers.handlers.story_adaptation_generation import _stamp_direction_types  # noqa: E402
+
+
+def test_lean_comes_from_file_a_column():
+    assert SCENE_PURPOSE_LEAN == {"awakening": "action", "battle": "action", "romance_tension": "emotional"}
+    assert HOOK_TYPE_LEAN == {}
+
+
+@pytest.mark.parametrize(
+    "genre,purpose,expected",
+    [
+        # common tag keeps the work's type, in every type
+        ("romance", "discovery", ("emotional", False)),
+        ("action", "betrayal", ("action", False)),
+        ("thriller", "danger", ("psychological", False)),
+        ("comedy", "comedic_payoff", ("default", False)),
+        # leaning tag inside its own type
+        ("battle_fantasy", "battle", ("action", False)),
+        ("romance", "romance_tension", ("emotional", False)),
+        # leaning tag outside its own type -> borrowed
+        ("romance_fantasy", "battle", ("action", True)),
+        ("romance_fantasy", "awakening", ("action", True)),
+        ("thriller", "romance_tension", ("emotional", True)),
+        ("comedy", "battle", ("action", True)),
+        # no purpose / unmapped or missing genre
+        ("drama", None, ("emotional", False)),
+        ("western", "grief", ("default", False)),
+        (None, None, ("default", False)),
+        (None, "battle", ("action", True)),
+    ],
+)
+def test_resolve_scene_direction_type(genre, purpose, expected):
+    assert resolve_scene_direction_type(genre, purpose, "escalation") == expected
+
+
+def test_epic_sample_romance_fantasy_work():
+    scenes = [
+        {"scenePurpose": "discovery", "hookType": "reveal"},
+        {"scenePurpose": "battle", "hookType": "climax"},
+        {"scenePurpose": "romance_tension", "hookType": "escalation"},
+    ]
+    _stamp_direction_types(scenes, "romance_fantasy")
+    assert [(s["directionType"], s["directionTypeBorrowed"]) for s in scenes] == [
+        ("emotional", False),
+        ("action", True),
+        ("emotional", False),
+    ]
