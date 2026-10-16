@@ -11,6 +11,7 @@ from app.core.direction_grammar import build_classifier_context
 from app.core.story_adaptation_coverage import CoverageReport
 from app.core.story_reasoning import _NARRATIVE_FUNCTIONS, _REVEAL_TIMINGS
 from app.prompts.base import PromptTemplate
+from app.prompts.direction_staging import build_direction_staging_block, staging_hash_extra
 from app.prompts import character_canon as _character_canon
 from app.services.datasets.scene_tags import (
     HOOK_TYPE_VALUES,
@@ -631,6 +632,7 @@ def _build_animation_prompt(
     )
     original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines)
     classifier_section = build_classifier_context()
+    staging_section = build_direction_staging_block(genre_hint)
     clip_budget_line = _build_clip_budget_line(target_duration)
     return f"""당신은 숏폼 애니메이션 각색 전문가입니다.
 
@@ -704,6 +706,8 @@ def _build_animation_prompt(
 - 원작 출처 기록 (반드시 기입):{source_provenance_line}
 {classifier_section}
 
+{staging_section}
+
 클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
 - 각 씬은 2~8개의 클립을 가져야 합니다. 단, 오프닝 훅 씬은 예외로 정확히 1개이며, 클립 예산 때문에 불가피하면 다른 씬도 더 적게 둘 수 있습니다
 - action: 해당 클립에서 일어나는 물리적 동작을 구체적으로 묘사하세요 (예: "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다")
@@ -772,6 +776,7 @@ def _build_trailer_prompt(
     )
     original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines)
     classifier_section = build_classifier_context()
+    staging_section = build_direction_staging_block(genre_hint)
     clip_budget_line = _build_clip_budget_line(target_duration, adaptation_mode="trailer")
     return f"""당신은 숏폼 트레일러 각색 전문가입니다.
 
@@ -834,6 +839,8 @@ def _build_trailer_prompt(
 {_TIME_FRAME_INSTRUCTION}
 - 원작 출처 기록 (반드시 기입):{source_provenance_line}
 {classifier_section}
+
+{staging_section}
 
 클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
 - 각 씬은 반드시 2~8개의 클립을 가져야 합니다
@@ -1191,7 +1198,7 @@ sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # edit to `_SOURCE_PROVENANCE_INSTRUCTION_NOVEL` could ship unversioned with CI green. Any new
 # constant a builder interpolates must be added here too.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v16", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v17", model=MODEL_NAME, _render=_build_prompt,
     _hash_extra=(
         inspect.getsource(_build_animation_prompt),
         inspect.getsource(_build_trailer_prompt),
@@ -1206,6 +1213,7 @@ ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
         _SOURCE_PROVENANCE_INSTRUCTION_IMAGE,
         _TIME_FRAME_INSTRUCTION,
         _TIME_FRAME_REWIND_RULE,
+        *staging_hash_extra(),
     ),
 )
 ACTIVE_STORY_ADAPTATION_REASONING_PROMPT = PromptTemplate(
