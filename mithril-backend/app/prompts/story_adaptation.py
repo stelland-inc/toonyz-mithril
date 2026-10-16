@@ -776,7 +776,7 @@ def _build_trailer_prompt(
     )
     original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines)
     classifier_section = build_classifier_context()
-    staging_section = build_direction_staging_block(genre_hint)
+    staging_section = build_direction_staging_block(genre_hint, adaptation_mode="trailer")
     clip_budget_line = _build_clip_budget_line(target_duration, adaptation_mode="trailer")
     return f"""당신은 숏폼 트레일러 각색 전문가입니다.
 
@@ -1198,7 +1198,7 @@ sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # edit to `_SOURCE_PROVENANCE_INSTRUCTION_NOVEL` could ship unversioned with CI green. Any new
 # constant a builder interpolates must be added here too.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v17", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v18", model=MODEL_NAME, _render=_build_prompt,
     _hash_extra=(
         inspect.getsource(_build_animation_prompt),
         inspect.getsource(_build_trailer_prompt),
