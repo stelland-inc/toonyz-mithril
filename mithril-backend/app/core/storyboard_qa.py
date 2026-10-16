@@ -22,10 +22,15 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Literal
 
-from app.core.camera_choreography import evaluate_camera_distribution
+from app.core.camera_choreography import (
+    evaluate_camera_distribution,
+    evaluate_camera_distribution_by_type,
+    summarize_typed_distribution,
+)
 from app.core.clip_duration import SEEDANCE_DURATIONS, snap_to_grid
 from app.prompts.expression_dictionary import EXPRESSION_DICTIONARY
 from app.prompts.scene_redirection import detect_hard_categories
+from app.services.datasets.direction_type import DIRECTION_TYPES
 
 QAStatus = Literal["pass", "fail", "not_applicable"]
 
@@ -60,8 +65,14 @@ class StoryboardQAReport:
 def evaluate_camera_qa(
     clips: list[dict],
     clip_tiers: list[str] | None = None,
+    clip_types: list[str | None] | None = None,
 ) -> QARubricItem:
     """Reuse `evaluate_camera_distribution` from camera_choreography.py.
+
+    ``clip_types`` (#924) is each clip's scene `directionType`, aligned with ``clips`` (see
+    `_clip_direction_types_from_scenes`). Clips are judged per type: emotional and
+    psychological scenes may hold a mostly-`fixed` camera, action scenes need more variety,
+    unstamped scenes keep the original cap. The top-level metrics stay the whole sequence's.
 
     ``clip_tiers`` is a per-clip sceneTier list positionally aligned with
     ``clips`` (see `_clip_tiers_from_scenes`). When provided, clips in `core`
@@ -69,11 +80,14 @@ def evaluate_camera_qa(
     passages that deliberately repeat a technique don't false-fail the gate.
     """
     dist = evaluate_camera_distribution(clips, clip_tiers=clip_tiers)
-    status: QAStatus = "pass" if dist.is_ok else "fail"
+    groups = evaluate_camera_distribution_by_type(clips, clip_types or [None] * len(clips), clip_tiers)
+    groups_ok, group_metrics = summarize_typed_distribution(groups)
+    status: QAStatus = "pass" if groups_ok and dist.invalid_count == 0 else "fail"
     detail = (
         f"max_technique={dist.max_technique!r} max_share={dist.max_share * 100:.1f}% "
         f"distinct_count={dist.distinct_count} invalid_count={dist.invalid_count} "
-        f"excluded_core_count={dist.excluded_core_count}"
+        f"excluded_core_count={dist.excluded_core_count} "
+        f"failing_types={[t for t, m in group_metrics.items() if m['judged'] and not m['is_ok']]}"
     )
     return QARubricItem(
         item="camera_technique_balance",
@@ -89,6 +103,7 @@ def evaluate_camera_qa(
             "excluded_core_count": dist.excluded_core_count,
             "exceeds_target": dist.exceeds_target,
             "exceeds_hard_limit": dist.exceeds_hard_limit,
+            "by_direction_type": group_metrics,
         },
         detail=detail,
     )
@@ -1117,6 +1132,21 @@ def _clip_tiers_from_scenes(
     return tiers
 
 
+def _clip_direction_types_from_scenes(
+    result_scenes: list[dict],
+    adapted_scenes: list[dict] | None,
+) -> list[str | None]:
+    """Per-clip scene `directionType` (#921) aligned with `_flatten(result)`, like
+    `_clip_tiers_from_scenes`. Older parts have no stamp: None, so they keep the default cap."""
+    adapted = adapted_scenes or []
+    types: list[str | None] = []
+    for i, scene in enumerate(result_scenes):
+        raw = adapted[i].get("directionType") if i < len(adapted) else None
+        scene_type = raw if raw in DIRECTION_TYPES else None
+        types.extend(scene_type for _ in scene.get("clips", []) or [])
+    return types
+
+
 def build_storyboard_qa_report(
     job_id: str,
     result: dict,
@@ -1143,7 +1173,10 @@ def build_storyboard_qa_report(
     trailer_lines = parse_trailer_script_lines(selected_trailer_script) if is_trailer_mode else []
 
     items = [
-        evaluate_camera_qa(clips, clip_tiers=clip_tiers),
+        evaluate_camera_qa(
+            clips, clip_tiers=clip_tiers,
+            clip_types=_clip_direction_types_from_scenes(scenes, adapted_scenes),
+        ),
         evaluate_background_continuity_qa(clips),
         evaluate_clip_count_qa(clips, exact_clip_count, scenes, adapted_scenes=adapted_scenes),
         evaluate_bare_emotion_qa(clips),

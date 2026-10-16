@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Literal
 
+from app.core.camera_choreography import evaluate_camera_distribution_by_type, summarize_typed_distribution
 from app.core.direction_analysis import check_attention_action_motion
 from app.prompts.direction_analysis import (
     AGE_BLIND_EN,
@@ -411,6 +412,169 @@ def evaluate_archetype_override_qa(
 
 
 # ============================================================================
+# 9. Direction-type avoid rules (#924)
+# ============================================================================
+#
+# File B's avoid rules are mostly judgement calls; these are the ones a keyword can check.
+# Every type bans shake and flicker (v1.1 decision). Emotional scenes also ban fast camera
+# moves on the emotional peak (File B: 감정 정점 클립 — read as clips of a `core`-tier scene) and
+# psychological ones sudden zooms. The `avoid` list of a beat prompt names the banned terms on
+# purpose, so it is never scanned.
+
+_SHAKE_FLICKER_RE = re.compile(r"hand-?held|camera\s+shake|shaky|jitter|flicker", re.IGNORECASE)
+_FAST_MOVE_RE = re.compile(r"whip[\s-]?pan|(?:fast|rapid|quick|snap|crash)\s+zoom", re.IGNORECASE)
+_SUDDEN_ZOOM_RE = re.compile(r"sudden\s+zoom|(?:snap|crash|quick|rapid)\s+zoom|whip\s+zoom", re.IGNORECASE)
+# (rule name, pattern, peak-only)
+_TYPE_AVOID_PATTERNS: dict[str, tuple[str, re.Pattern, bool]] = {
+    "emotional": ("fast_camera_move", _FAST_MOVE_RE, True),
+    "psychological": ("sudden_zoom", _SUDDEN_ZOOM_RE, False),
+}
+_LEGACY_PROMPT_FIELDS = ("dynamicDescriptionA", "dynamicDescriptionB", "dynamicDescriptionC", "dynamicDescriptionD")
+
+
+def _beat_prompt_text(doc: dict) -> str:
+    """The text that reaches the clip's video prompt: beats + camera + light for a beat clip,
+    the dynamic descriptions + light for a legacy-format clip."""
+    parts = [str(doc.get("cameraMove") or ""), str(doc.get("lightingNotes") or "")]
+    beats = [b for b in doc.get("beats") or [] if isinstance(b, dict)]
+    if beats:
+        parts += [str(b.get("action") or "") for b in beats]
+    else:
+        parts += [str(doc.get(f) or "") for f in _LEGACY_PROMPT_FIELDS]
+    return " ".join(parts)
+
+
+def evaluate_type_avoid_rules_qa(docs: list[dict]) -> QARubricItem:
+    """Warn when a clip's camera or prompt text breaks its scene's direction-type avoid rules.
+
+    ``docs`` are the built Direction Analysis docs (camelCase, with `directionType`). A clip with
+    no direction type still gets the shake/flicker check, which holds for every type.
+    """
+    violations: list[dict] = []
+    checked = 0
+    for clip_index, doc in enumerate(docs):
+        text = _beat_prompt_text(doc)
+        technique = doc.get("cameraTechnique")
+        if not text.strip() and not technique:
+            continue
+        checked += 1
+        direction_type = doc.get("directionType") or ""
+        if technique == "handheld":
+            violations.append({"clip_index": clip_index, "direction_type": direction_type, "rule": "handheld_technique"})
+        match = _SHAKE_FLICKER_RE.search(text)
+        if match:
+            violations.append({
+                "clip_index": clip_index, "direction_type": direction_type,
+                "rule": "shake_or_flicker", "matched": match.group(0),
+            })
+        type_rule = _TYPE_AVOID_PATTERNS.get(direction_type)
+        if type_rule and (not type_rule[2] or doc.get("sceneTier") == "core"):
+            match = type_rule[1].search(text)
+            if match:
+                violations.append({
+                    "clip_index": clip_index, "direction_type": direction_type,
+                    "rule": type_rule[0], "matched": match.group(0),
+                })
+    status: QAStatus = "fail" if violations else ("pass" if checked else "not_applicable")
+    return QARubricItem(
+        item="direction_type_avoid_rules",
+        label="Direction-type avoid rules (no shake/flicker; no fast moves on an emotional peak, no sudden zoom in psychological)",
+        status=status,
+        metrics={"violations": violations, "violation_count": len(violations), "checked": checked},
+        detail=f"{len(violations)} avoid-rule violation(s) across {checked} clip(s)",
+    )
+
+
+# ============================================================================
+# 9b. Direction-type camera variety on the rendered camera (#924)
+# ============================================================================
+
+
+def evaluate_type_camera_variety_qa(docs: list[dict]) -> QARubricItem:
+    """Per-type camera variety over Direction Analysis's own `cameraTechnique` — the camera a
+    beat clip's prompt actually carries (#923), not the storyboard's. Legacy-format clips have
+    no technique (``""``) and are skipped; `core`-tier clips are excluded as in the storyboard
+    check."""
+    picked = [d for d in docs if d.get("cameraTechnique")]
+    if not picked:
+        return QARubricItem(
+            item="direction_type_camera_variety",
+            label="Camera variety per direction type (Direction Analysis camera)",
+            status="not_applicable",
+            metrics={"reason": "no beat-format clip carries a cameraTechnique"},
+            detail="No beat-format clips.",
+        )
+    groups = evaluate_camera_distribution_by_type(
+        [{"cameraTechnique": d["cameraTechnique"]} for d in picked],
+        [d.get("directionType") or None for d in picked],
+        [d.get("sceneTier") or "standard" for d in picked],
+    )
+    ok, group_metrics = summarize_typed_distribution(groups)
+    failing = [t for t, m in group_metrics.items() if m["judged"] and not m["is_ok"]]
+    return QARubricItem(
+        item="direction_type_camera_variety",
+        label="Camera variety per direction type (Direction Analysis camera)",
+        status="pass" if ok else "fail",
+        metrics={"by_direction_type": group_metrics, "checked": len(picked)},
+        detail=f"failing_types={failing} across {len(picked)} clip(s)",
+    )
+
+
+# ============================================================================
+# 10. Direction-type beat pacing (#924)
+# ============================================================================
+
+# Allowed gap between consecutive beats, in seconds, widened from each type's `pacing` text to
+# the shortest and longest gap it names: emotional 1.5-8 (hold to peak), action 0.5-4 (기본 컷 2~4초;
+# the 4-5s breather between fights is a scene rhythm, not a beat gap inside one clip), psychological
+# 1-8 shrinking to a sudden stop, default 1-5. The last beat runs to the clip end and is the
+# End-State Hold, so only its upper bound is checked.
+PACING_GAP_SECONDS: dict[str, tuple[float, float]] = {
+    "emotional": (1.5, 8.0),
+    "action": (0.5, 4.0),
+    "psychological": (1.0, 8.0),
+    "default": (1.0, 5.0),
+}
+
+
+def evaluate_type_pacing_qa(docs: list[dict]) -> QARubricItem:
+    """Warn when a clip's beat gaps fall outside its direction type's pacing range.
+
+    ``docs`` are the built Direction Analysis docs; each needs `beats` (already normalized),
+    `directionType` and `clipSeconds` (the last beat's gap). Clips without beats, or without a
+    known direction type, are skipped.
+    """
+    violations: list[dict] = []
+    checked = 0
+    for clip_index, doc in enumerate(docs):
+        beats = doc.get("beats") or []
+        gap_range = PACING_GAP_SECONDS.get(doc.get("directionType") or "")
+        if len(beats) < 2 or not gap_range:
+            continue
+        checked += 1
+        low, high = gap_range
+        times = [float(b["t"]) for b in beats]
+        seconds = doc.get("clipSeconds")
+        ends = times[1:] + ([float(seconds)] if seconds else [])
+        for beat_index, (start, end) in enumerate(zip(times, ends)):
+            gap = end - start
+            is_hold = beat_index == len(times) - 1
+            if gap > high or (gap < low and not is_hold):
+                violations.append({
+                    "clip_index": clip_index, "direction_type": doc["directionType"],
+                    "beat_index": beat_index, "gap_seconds": gap, "allowed": [low, high],
+                })
+    status: QAStatus = "fail" if violations else ("pass" if checked else "not_applicable")
+    return QARubricItem(
+        item="direction_type_pacing",
+        label="Beat gaps inside the direction type's pacing range",
+        status=status,
+        metrics={"violations": violations, "violation_count": len(violations), "checked": checked},
+        detail=f"{len(violations)} out-of-range beat gap(s) across {checked} clip(s)",
+    )
+
+
+# ============================================================================
 # Top-level entry point
 # ============================================================================
 
@@ -421,6 +585,7 @@ def build_direction_analysis_qa_report(
     story_analyses: list[dict] | None = None,
     character_names: list[str] | None = None,
     seed_archetypes: list[str | None] | None = None,
+    built_docs: list[dict] | None = None,
 ) -> dict:
     """Run all QA evaluators over a completed direction-analysis batch and
     assemble the report.
@@ -431,6 +596,9 @@ def build_direction_analysis_qa_report(
     ``character_names`` (optional) enables the name-leak check.
     ``seed_archetypes`` (optional) is the positionally-aligned Stage-05
     ``directionArchetype`` seed per clip, used for the override-reason check.
+
+    ``built_docs`` (optional, #924) are the written Direction Analysis docs with `clipSeconds`
+    and `sceneTier` added, for the three direction-type checks; without them those checks are not applicable.
 
     Returns a plain dict (JSON/Firestore-serializable) via `dataclasses.asdict`.
     """
@@ -443,6 +611,9 @@ def build_direction_analysis_qa_report(
         evaluate_action_motion_hard_rule_qa(clips, story_analyses=story_analyses),
         evaluate_audio_dialogue_leak_qa(clips),
         evaluate_archetype_override_qa(clips, seed_archetypes=seed_archetypes),
+        evaluate_type_avoid_rules_qa(built_docs or []),
+        evaluate_type_camera_variety_qa(built_docs or []),
+        evaluate_type_pacing_qa(built_docs or []),
     ]
 
     overall_pass = all(item.status in ("pass", "not_applicable") for item in items)

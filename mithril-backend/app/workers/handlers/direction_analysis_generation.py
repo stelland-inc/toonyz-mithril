@@ -357,6 +357,7 @@ async def process_direction_analysis(
             qa_clips: list[dict] = []
             qa_story_analyses: list[dict] = []
             qa_seed_archetypes: list[str | None] = []
+            qa_built_docs: list[dict] = []
             for item in results:
                 scene_index = item.get("scene_index", 0)
                 clip_index = item.get("clip_index", 0)
@@ -400,6 +401,12 @@ async def process_direction_analysis(
                     direction_type_borrowed=bool(type_entry.get("borrowed")),
                     beat_timestamps=settings.direction_beat_timestamps_enabled,
                 )
+                qa_built_docs.append({
+                    **built["doc"],
+                    "clipSeconds": clip_seconds(clip_by_key.get((scene_index, clip_index)) or {}),
+                    # #924: core-tier clips are the peak (fast-move rule) and sit out the variety cap.
+                    "sceneTier": (adapted_scenes_by_index.get(scene_index) or {}).get("sceneTier"),
+                })
                 if built["doc"]["beats"] and type_entry:
                     avoid_warning = check_avoid_translated(
                         clip_avoid_rules(type_entry["direction_type"], type_entry["work_direction_type"]),
@@ -438,6 +445,7 @@ async def process_direction_analysis(
                     job_id, qa_clips,
                     story_analyses=qa_story_analyses,
                     seed_archetypes=qa_seed_archetypes,
+                    built_docs=qa_built_docs,
                 )
                 qa_items = qa_report.get("items", [])
                 failed_items = [i["item"] for i in qa_items if i.get("status") == "fail"]

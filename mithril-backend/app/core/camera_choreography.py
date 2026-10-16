@@ -37,6 +37,32 @@ TARGET_MAX_SHARE = 0.30   # Soft target: `is_ok` (the only thing the regen gate 
 HARD_MAX_SHARE = 0.50
 MIN_DISTINCT_TECHNIQUES = 3  # Minimum number of distinct techniques used.
 
+
+@dataclass(frozen=True)
+class VarietyLimits:
+    """How much camera variety a direction type asks for (#924, epic #916)."""
+
+    target_max_share: float
+    hard_max_share: float
+    min_distinct: int
+
+
+# Per-direction-type variety (File B v1.1). Emotional and psychological clips default to a
+# locked-off `fixed` and move only for a reason (slow push-in / pull-out / pan), so a run of
+# `fixed` is the intended look, not a defect. Action is the opposite: every beat has its own
+# move (tracking / slow orbit / push-in / crane up), so it is held tighter than today.
+# Untyped scenes and the `default` type keep the pre-#924 numbers.
+CAMERA_VARIETY_LIMITS: dict[str, VarietyLimits] = {
+    "action": VarietyLimits(target_max_share=0.25, hard_max_share=0.40, min_distinct=4),
+    "emotional": VarietyLimits(target_max_share=0.80, hard_max_share=0.90, min_distinct=2),
+    "psychological": VarietyLimits(target_max_share=0.80, hard_max_share=0.90, min_distinct=2),
+}
+DEFAULT_VARIETY_LIMITS = VarietyLimits(TARGET_MAX_SHARE, HARD_MAX_SHARE, MIN_DISTINCT_TECHNIQUES)
+
+
+def variety_limits_for(direction_type: str | None) -> VarietyLimits:
+    return CAMERA_VARIETY_LIMITS.get(direction_type or "", DEFAULT_VARIETY_LIMITS)
+
 # Scene tier (from the upstream story-adaptation stage; see
 # story_adaptation_generation._derive_scene_tier). Clips belonging to `core`
 # scenes — key reveals / crises / cliffhangers — are deliberately allowed to
@@ -85,11 +111,15 @@ class CameraDistributionResult:
     exceeds_hard_limit: bool = False
     has_min_distinct: bool = False
     is_ok: bool = True
+    direction_type: str = ""
+    target_max_share: float = TARGET_MAX_SHARE
+    min_distinct: int = MIN_DISTINCT_TECHNIQUES
 
 
 def evaluate_camera_distribution(
     clips: list[dict],
     clip_tiers: list[str] | None = None,
+    direction_type: str | None = None,
 ) -> CameraDistributionResult:
     """Pure function computing the camera technique distribution health of a clip sequence.
 
@@ -101,8 +131,12 @@ def evaluate_camera_distribution(
     ``excluded_core_count``. When ``clip_tiers`` is None, every clip is counted
     (backward-compatible behavior).
 
+    ``direction_type`` (the work's type, #924) picks the share cap and distinct-technique
+    minimum from `CAMERA_VARIETY_LIMITS`; None or an unlisted type keeps the original numbers.
+
     If there are no eligible clips, returns a trivially-ok result.
     """
+    limits = variety_limits_for(direction_type)
     if clip_tiers is None:
         eligible = clips
         excluded_core_count = 0
@@ -128,6 +162,9 @@ def evaluate_camera_distribution(
             exceeds_hard_limit=False,
             has_min_distinct=True,
             is_ok=True,
+            direction_type=direction_type or "",
+            target_max_share=limits.target_max_share,
+            min_distinct=limits.min_distinct,
         )
 
     histogram = compute_camera_histogram(eligible)
@@ -143,9 +180,9 @@ def evaluate_camera_distribution(
             max_technique = technique
 
     max_share = (max_count / total) if total else 0.0
-    exceeds_target = max_share > TARGET_MAX_SHARE
-    exceeds_hard_limit = max_share > HARD_MAX_SHARE
-    has_min_distinct = distinct_count >= MIN_DISTINCT_TECHNIQUES
+    exceeds_target = max_share > limits.target_max_share
+    exceeds_hard_limit = max_share > limits.hard_max_share
+    has_min_distinct = distinct_count >= limits.min_distinct
 
     is_ok = (not exceeds_target) and has_min_distinct and invalid_count == 0
 
@@ -161,7 +198,77 @@ def evaluate_camera_distribution(
         exceeds_hard_limit=exceeds_hard_limit,
         has_min_distinct=has_min_distinct,
         is_ok=is_ok,
+        direction_type=direction_type or "",
+        target_max_share=limits.target_max_share,
+        min_distinct=limits.min_distinct,
     )
+
+
+# A borrowed scene is often only a few clips; a share cap or distinct-move minimum over 2-3 clips
+# fails by arithmetic, not by direction. Below this many eligible clips a type group is reported
+# but not judged — unless it is the only group, which keeps the pre-#924 behaviour.
+MIN_GROUP_CLIPS = 5
+UNTYPED = "untyped"
+
+
+@dataclass
+class TypedCameraDistribution:
+    """One direction type's share of a clip sequence (#924)."""
+
+    direction_type: str
+    result: CameraDistributionResult
+    judged: bool
+
+
+def evaluate_camera_distribution_by_type(
+    clips: list[dict],
+    clip_types: list[str | None],
+    clip_tiers: list[str] | None = None,
+) -> list[TypedCameraDistribution]:
+    """`evaluate_camera_distribution` per scene direction type, each with its own limits.
+
+    ``clip_types`` is positionally aligned with ``clips``; None (an unstamped scene) groups
+    under `UNTYPED` with the original numbers. Groups come back in first-seen order.
+    """
+    order: list[str] = []
+    members: dict[str, list[int]] = {}
+    for i, clip_type in enumerate(clip_types):
+        key = clip_type or UNTYPED
+        if key not in members:
+            order.append(key)
+            members[key] = []
+        members[key].append(i)
+
+    groups: list[TypedCameraDistribution] = []
+    for key in order:
+        idx = members[key]
+        result = evaluate_camera_distribution(
+            [clips[i] for i in idx],
+            clip_tiers=[clip_tiers[i] for i in idx] if clip_tiers is not None else None,
+            direction_type=None if key == UNTYPED else key,
+        )
+        judged = len(order) == 1 or result.total >= MIN_GROUP_CLIPS
+        groups.append(TypedCameraDistribution(direction_type=key, result=result, judged=judged))
+    return groups
+
+
+def summarize_typed_distribution(groups: list[TypedCameraDistribution]) -> tuple[bool, dict[str, dict]]:
+    """(all judged groups ok, per-type metrics) for a QA rubric item."""
+    ok = all(g.result.is_ok for g in groups if g.judged)
+    metrics = {
+        g.direction_type: {
+            "judged": g.judged,
+            "is_ok": g.result.is_ok,
+            "total": g.result.total,
+            "max_technique": g.result.max_technique,
+            "max_share": g.result.max_share,
+            "distinct_count": g.result.distinct_count,
+            "target_max_share": g.result.target_max_share,
+            "min_distinct": g.result.min_distinct,
+        }
+        for g in groups
+    }
+    return ok, metrics
 
 
 def build_camera_rebalance_feedback(result: CameraDistributionResult) -> str:
