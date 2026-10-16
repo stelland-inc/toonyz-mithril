@@ -7,8 +7,8 @@ import { Textarea } from "@/components/shadcnUI/Textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/shadcnUI/Dialog";
 import type { TranslationKey } from "@/lib/i18n";
 import {
-  VIDEO_PROMPT_FIELD_ORDER,
   composeVideoPrompt,
+  fieldOrderFor,
   parseVideoPrompt,
   type VideoPromptFieldKey,
 } from "./utils/videoPromptFields";
@@ -21,6 +21,8 @@ const FIELD_LABEL_KEYS: Record<VideoPromptFieldKey, TranslationKey> = {
   dialogue: "vpe_dialogue",
   style: "vpe_style",
   direction: "vpe_direction",
+  light: "vpe_light",
+  avoid: "vpe_avoid",
 };
 
 const FIELD_HINT_KEYS: Record<VideoPromptFieldKey, TranslationKey> = {
@@ -31,6 +33,8 @@ const FIELD_HINT_KEYS: Record<VideoPromptFieldKey, TranslationKey> = {
   dialogue: "vpe_dialogue_hint",
   style: "vpe_style_hint",
   direction: "vpe_direction_hint",
+  light: "vpe_light_hint",
+  avoid: "vpe_avoid_hint",
 };
 
 interface Props {
@@ -62,7 +66,7 @@ export function VideoPromptEditor({ value, disabled, onChange, onFocus, onBlur, 
 
   const shown = (key: VideoPromptFieldKey): string => {
     if (key === "characters" && !parsed.fields.characters) return detectedCharacters.join(", ");
-    return parsed.fields[key];
+    return parsed.fields[key] ?? "";
   };
 
   const update = (key: VideoPromptFieldKey, next: string) => {
@@ -72,7 +76,7 @@ export function VideoPromptEditor({ value, disabled, onChange, onFocus, onBlur, 
       onChange(next);
       return;
     }
-    onChange(composeVideoPrompt({ ...parsed.fields, [key]: next }, { lead: parsed.lead, lang: parsed.lang }));
+    onChange(composeVideoPrompt({ ...parsed.fields, [key]: next }, { lead: parsed.lead, lang: parsed.lang, format: parsed.format }));
   };
 
   const openEditor = () => {
@@ -85,7 +89,9 @@ export function VideoPromptEditor({ value, disabled, onChange, onFocus, onBlur, 
     onBlur?.();
   };
 
-  const filled = VIDEO_PROMPT_FIELD_ORDER.filter((key) => shown(key).trim());
+  // Beat prompts (#923) show the setting, the beats, Light and Avoid as fields of their own.
+  const fieldOrder = fieldOrderFor(parsed.format);
+  const filled = fieldOrder.filter((key) => shown(key).trim());
 
   return (
     <>
@@ -137,11 +143,11 @@ export function VideoPromptEditor({ value, disabled, onChange, onFocus, onBlur, 
             />
           ) : (
             <div className="flex flex-col gap-3">
-              {VIDEO_PROMPT_FIELD_ORDER.map((key) => (
+              {fieldOrder.map((key) => (
                 <label key={key} className="flex flex-col gap-1">
                   <span className="text-xs font-semibold text-gray-400">{t(FIELD_LABEL_KEYS[key])}</span>
                   <Textarea
-                    rows={key === "action" || key === "direction" ? 2 : 1}
+                    rows={key === "action" && parsed.format === "beats" ? 5 : key === "action" || key === "direction" ? 2 : 1}
                     className="w-full resize-y rounded border-gray-700 bg-gray-950 p-2 !text-sm text-gray-200 focus-visible:ring-1 focus-visible:ring-[#619CD1]"
                     value={shown(key)}
                     onChange={(e) => update(key, e.target.value)}

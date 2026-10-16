@@ -8,8 +8,8 @@
     "version": "v2"
   },
   "direction_analysis_video": {
-    "hash": "fec8b1e828a4",
-    "version": "v2"
+    "hash": "0abefcbcbaf9",
+    "version": "v3"
   },
   "episode_batch_summary": {
     "hash": "c980a4abc1b4",
@@ -140,16 +140,16 @@
     "version": "v1"
   },
   "storyboard_free_form": {
-    "hash": "a45aef504f44",
-    "version": "v5"
+    "hash": "9990b3583cd1",
+    "version": "v6"
   },
   "storyboard_slot": {
     "hash": "a6bc85a9a23f",
     "version": "v4"
   },
   "storyboard_trailer": {
-    "hash": "86b63263b71f",
-    "version": "v4"
+    "hash": "a8fca01078da",
+    "version": "v5"
   },
   "webtoon_bubble_detect": {
     "hash": "df26eb2b8402",

@@ -14,6 +14,7 @@ import anyio
 from app.config import get_settings
 from app.core.direction_analysis import build_direction_analysis_result, check_attention_action_motion, check_narrative_action_emitted
 from app.core.direction_analysis_qa import build_direction_analysis_qa_report
+from app.core.direction_beats import check_avoid_translated, clip_avoid_rules, clip_seconds
 from app.core.qa_reroll import select_reroll_targets
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
@@ -26,6 +27,7 @@ from app.prompts.direction_analysis import (
     _build_story_prompt,
     _build_video_prompt_input,
     build_clip_narrative_lookup,
+    build_direction_type_lookup,
     build_movement_speed_lookup,
     build_shot_count_lookup,
     index_story_results,
@@ -220,6 +222,14 @@ async def process_direction_analysis(
             f"[DIRECTION-ANALYSIS] Resolved shot_count>=2 for {len(shot_count_lookup)}/{len(clips)} clips"
         )
 
+    # Direction type per scene (#921/#923): the scene's stamped type, else the work's type from
+    # the stage-1 genre. Picks the beat pacing / camera / avoid rules in the Layer 2 prompt.
+    work_genre = await job_queue_service.get_work_genre(job.project_id)
+    direction_type_lookup = build_direction_type_lookup(
+        adapted_scenes_by_index or None, set(storyboard_clip_counts), work_genre
+    )
+    clip_by_key = {(c["__scene_index"], c["__clip_index"]): c for c in clips}
+
     state_machine = JobStateMachine(job_id, job.status)
     state_machine.transition_to(JobStatus.GENERATING)
     await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
@@ -311,6 +321,7 @@ async def process_direction_analysis(
                     clip_narrative_lookup=clip_narrative_lookup,
                     movement_speed_lookup=movement_speed_lookup,
                     shot_count_lookup=shot_count_lookup,
+                    direction_type_lookup=direction_type_lookup,
                 )
                 batch_results, _u_video = await provider.generate_structured(
                     da_model,
@@ -381,7 +392,21 @@ async def process_direction_analysis(
                     f"audio_notes={da.get('audio_notes')!r}"
                 )
 
-                built = build_direction_analysis_result(da)
+                type_entry = direction_type_lookup.get(scene_index) or {}
+                built = build_direction_analysis_result(
+                    da,
+                    clip_seconds=clip_seconds(clip_by_key.get((scene_index, clip_index)) or {}),
+                    direction_type=type_entry.get("direction_type"),
+                    direction_type_borrowed=bool(type_entry.get("borrowed")),
+                    beat_timestamps=settings.direction_beat_timestamps_enabled,
+                )
+                if built["doc"]["beats"] and type_entry:
+                    avoid_warning = check_avoid_translated(
+                        clip_avoid_rules(type_entry["direction_type"], type_entry["work_direction_type"]),
+                        da.get("avoid"),
+                    )
+                    if avoid_warning:
+                        logger.warning(f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} {avoid_warning}")
                 logger.info(
                     f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} "
                     f"video_prompt_a={built['video_prompt_a']!r}"

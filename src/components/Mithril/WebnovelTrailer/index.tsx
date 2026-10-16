@@ -417,7 +417,7 @@ export function TrailerClipCard({
     // would transliterate the name inside the token and break the match with the character's sheet.
     const parsed = parseVideoPrompt(promptValue);
     const characters = [parsed.fields.characters, token].filter((part) => part && part.trim()).join(", ");
-    const next = composeVideoPrompt({ ...parsed.fields, characters }, { lead: parsed.lead, lang: parsed.lang });
+    const next = composeVideoPrompt({ ...parsed.fields, characters }, { lead: parsed.lead, lang: parsed.lang, format: parsed.format });
     onUpdatePrompt(frame.id, promptField, next);
     setPromptDraft(null);
     setIsPromptDirty(false);

@@ -99,7 +99,6 @@ def _render_free_form(
     clip_spec_block: str = "",
     translation_mode_instructions: str = "",
     camera_feedback_block: str = "",
-    camera_purpose_block: str = "",
     cinematic_palette_block: str = "",
     character_appearances_block: str = "",
     two_stage_derive: bool = False,
@@ -370,7 +369,6 @@ def _render_trailer(
     adapted_scenes_block: str,
     rag_storyboard_block_trailer: str,
     camera_feedback_block: str = "",
-    camera_purpose_block: str = "",
     character_appearances_block: str = "",
     original_dialogue_lines: list[str] | None = None,
 ) -> str:
@@ -704,7 +702,7 @@ def _render_slot(
 
 ACTIVE_STORYBOARD_FREE_FORM_PROMPT = PromptTemplate(
     id="storyboard_free_form",
-    version="v5",
+    version="v6",
     model=MODEL_NAME,
     # Clip-level (V2) mode splices these handler-built blocks into the prompt as finished
     # strings, so the render source alone never reflected their text (#938).
@@ -729,7 +727,7 @@ ACTIVE_STORYBOARD_FREE_FORM_PROMPT = PromptTemplate(
 
 ACTIVE_STORYBOARD_TRAILER_PROMPT = PromptTemplate(
     id="storyboard_trailer",
-    version="v4",
+    version="v5",
     model=MODEL_NAME,
     _hash_extra=(
         inspect.getsource(_build_original_dialogue_section),

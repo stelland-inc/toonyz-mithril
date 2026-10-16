@@ -58,3 +58,61 @@ describe('composeVideoPrompt', () => {
     expect(composeVideoPrompt({ action: '친다', camera: '', angle: '', characters: '', dialogue: '', style: '', direction: '' }, { lang: 'ko' })).toBe('액션: 친다');
   });
 });
+
+describe('beat-format prompts (#923)', () => {
+  const beatPrompt = [
+    'Moonlit castle courtyard, one continuous shot.',
+    '[0s] The swordsman raises the blade.',
+    '[2s] He lunges and the blade strikes the guard.',
+    'Camera: fixed low angle, 35mm',
+    'Light: Warm lantern key from frame-left.',
+    'Style: hard teal light',
+    'Avoid: cuts, camera shake, flickering light',
+  ].join('\n');
+
+  it('splits setting, beats, camera, light, style and avoid into their own fields', () => {
+    const p = parseVideoPrompt(beatPrompt);
+    expect(p.format).toBe('beats');
+    expect(p.fields.direction).toBe('Moonlit castle courtyard');
+    expect(p.fields.action).toBe('[0s] The swordsman raises the blade.\n[2s] He lunges and the blade strikes the guard.');
+    expect(p.fields.camera).toBe('fixed low angle, 35mm');
+    expect(p.fields.light).toBe('Warm lantern key from frame-left.');
+    expect(p.fields.style).toBe('hard teal light');
+    expect(p.fields.avoid).toBe('cuts, camera shake, flickering light');
+  });
+
+  it('round-trips unchanged', () => {
+    const p = parseVideoPrompt(beatPrompt);
+    expect(composeVideoPrompt(p.fields, { lead: p.lead, lang: p.lang, format: p.format })).toBe(beatPrompt);
+  });
+
+  it('keeps the line structure when a character is added from the tag row', () => {
+    const p = parseVideoPrompt(beatPrompt);
+    const next = composeVideoPrompt({ ...p.fields, characters: 'C_SEOL' }, { lead: p.lead, lang: p.lang, format: p.format });
+    const lines = next.split('\n');
+    expect(lines[0]).toBe('Moonlit castle courtyard, one continuous shot.');
+    expect(lines).toContain('Characters: C_SEOL');
+    expect(lines[lines.length - 1]).toBe('Avoid: cuts, camera shake, flickering light');
+  });
+
+  it('reads plain ordered beats and a header-only setting', () => {
+    const p = parseVideoPrompt('One continuous shot.\nShe looks up.\nShe smiles.\nAvoid: cuts');
+    expect(p.format).toBe('beats');
+    expect(p.fields.direction).toBe('');
+    expect(p.fields.action).toBe('She looks up.\nShe smiles.');
+    expect(composeVideoPrompt(p.fields, { lead: p.lead, lang: p.lang, format: p.format })).toBe('One continuous shot.\nShe looks up.\nShe smiles.\nAvoid: cuts');
+  });
+
+  it('reads a Korean reading of a beat prompt', () => {
+    const p = parseVideoPrompt('달빛 비치는 성 안뜰, 하나의 연속 샷.\n검사가 칼을 든다.\n조명: 따뜻한 등불\n피할 것: 컷 전환');
+    expect(p.format).toBe('beats');
+    expect(p.lang).toBe('ko');
+    expect(p.fields.direction).toBe('달빛 비치는 성 안뜰');
+    expect(p.fields.light).toBe('따뜻한 등불');
+    expect(p.fields.avoid).toBe('컷 전환');
+  });
+
+  it('leaves single-line labelled prompts on the legacy format', () => {
+    expect(parseVideoPrompt('Action: He runs. Camera: Push in. Avoid: blur').format).toBe('labelled');
+  });
+});

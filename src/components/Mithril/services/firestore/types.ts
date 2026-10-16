@@ -1344,6 +1344,11 @@ export type SceneArchetype =
   | 'journey' | 'atmosphere' | 'reveal'
   | 'confrontation' | 'interrogation' | 'negotiation';
 
+export interface DirectionBeat {
+  t: number;
+  action: string;
+}
+
 export interface DirectionAnalysis {
   archetypeCategory: 'action' | 'general' | 'dialogue';
   sceneArchetype: SceneArchetype;
@@ -1360,6 +1365,22 @@ export interface DirectionAnalysis {
   audioNotes?: string;
   /** Reason set by direction-analysis when it deviates from the stage-05 adaptation_style_seed (archetype/style/shot-sequence). Empty when the seed was inherited as-is. */
   seedOverrideReason?: string;
+  /**
+   * Timed beats inside one continuous clip (#923). `t` is seconds from clip start. Non-empty means the
+   * clip uses the beat prompt format; absent or empty keeps the legacy format (old clips, multi-shot clips).
+   */
+  beats?: DirectionBeat[];
+  /** True when the doc was generated with beat timestamps on, so the prompt renders `[Ns]` before each beat (#918 gate). */
+  beatTimestamps?: boolean;
+  /** The clip's one camera move, with optional lens / aperture text (e.g. "slow push-in, 35mm anamorphic, f/2.0"). */
+  cameraMove?: string;
+  /** Standard camera vocabulary value for `cameraMove` (push_in, slow_orbit, crane_up, ...). */
+  cameraTechnique?: string;
+  /** Final Avoid list, always starting with "cuts". */
+  avoid?: string[];
+  /** The scene's direction type and whether it borrowed another type from the work's. */
+  directionType?: DirectionType;
+  directionTypeBorrowed?: boolean;
   /** @deprecated use dynamicDescriptionA */
   dynamicDescription?: string;
 }

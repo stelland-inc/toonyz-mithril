@@ -1,7 +1,7 @@
 """Camera choreography distribution gate for storyboard clips.
 
 Ensures each clip's primary camera technique (`cameraTechnique`) is drawn from
-a canonical 6-item vocabulary, and that the distribution of techniques across
+a canonical 9-item vocabulary, and that the distribution of techniques across
 a sequence of clips stays balanced (not defaulting every cut to "fixed").
 
 Follows the pure-function + Korean-feedback-builder pattern used by the
@@ -11,8 +11,10 @@ adaptation_action gate in `app/workers/handlers/story_adaptation_generation.py`
 
 from dataclasses import dataclass, field
 
-# Canonical 6-item camera technique vocabulary. Do not add/change without
+# Canonical 9-item camera technique vocabulary. Do not add/change without
 # updating the Gemini response schemas and prompt instructions in lockstep.
+# `slow_orbit`, `crane_up`, `slow_pan` joined in #923: the direction-type rules
+# (direction_type_rules_v1.1.json) name them per moment. The first six predate it.
 CAMERA_TECHNIQUES: list[str] = [
     "push_in",
     "pull_out",
@@ -20,14 +22,17 @@ CAMERA_TECHNIQUES: list[str] = [
     "fixed",
     "dutch_angle",
     "handheld",
+    "slow_orbit",
+    "crane_up",
+    "slow_pan",
 ]
 
 # Distribution thresholds (fractions of total clips).
 TARGET_MAX_SHARE = 0.30   # Soft target: `is_ok` (the only thing the regen gate reads) fails here.
 # #670: advisory-only, by design — NOT part of `is_ok` and not read by any regen/failure
-# path in the codebase. A scene_purpose codebook pick (app/core/camera_purpose.py) is a
-# stronger, better-grounded signal than a flat distribution quota, so a single technique
-# clearing 50% (e.g. a purpose-heavy sequence) must never hard-fail a job on its own.
+# path in the codebase. A direction-type camera pick is a stronger, better-grounded signal
+# than a flat distribution quota, so a single technique clearing 50% (e.g. a run of one
+# type) must never hard-fail a job on its own.
 # Keep surfacing it as a metric (storyboard_qa.py) for visibility; do not wire it to a gate.
 HARD_MAX_SHARE = 0.50
 MIN_DISTINCT_TECHNIQUES = 3  # Minimum number of distinct techniques used.
@@ -44,7 +49,7 @@ def compute_camera_histogram(clips: list[dict]) -> dict[str, int]:
     """Count `cameraTechnique` values across all clips.
 
     Only counts values present in CAMERA_TECHNIQUES. Returns a dict
-    zero-initialized for all 6 canonical techniques. Invalid/missing values
+    zero-initialized for all canonical techniques. Invalid/missing values
     are tracked separately via `count_invalid_camera_techniques`.
     """
     histogram = {technique: 0 for technique in CAMERA_TECHNIQUES}
@@ -175,7 +180,7 @@ def build_camera_rebalance_feedback(result: CameraDistributionResult) -> str:
     if result.invalid_count > 0:
         invalid_line = (
             f"또한 {result.invalid_count}개 클립의 cameraTechnique 값이 비어있거나 "
-            f"6가지 표준 값 중 하나가 아니었습니다. 모든 클립은 반드시 다음 6가지 표준 값 중 "
+            f"표준 값 중 하나가 아니었습니다. 모든 클립은 반드시 다음 {len(CAMERA_TECHNIQUES)}가지 표준 값 중 "
             f"정확히 하나를 사용해야 합니다.\n"
         )
 
@@ -183,14 +188,13 @@ def build_camera_rebalance_feedback(result: CameraDistributionResult) -> str:
         f"\n\n[카메라 재배분 피드백]\n"
         f"{overused_line}"
         f"{invalid_line}"
-        f"카메라 기법(cameraTechnique)은 다음 6가지 표준 값 중 정확히 하나여야 합니다: {vocab_str}.\n"
+        f"카메라 기법(cameraTechnique)은 다음 {len(CAMERA_TECHNIQUES)}가지 표준 값 중 정확히 하나여야 합니다: {vocab_str}.\n"
         f"분배 규칙은 sceneTier가 standard 또는 filler인 클립만을 대상으로 계산합니다. "
         f"이 대상 집합에서 단일 기법이 30%를 초과하면 목표 위반입니다 (#670: 정성적 권고일 뿐, 작업을 "
-        f"실패시키지 않습니다 — scene_purpose 코드북이 특정 씬에 동일 기법을 지시했다면 그 지시가 이 "
-        f"분배 목표보다 우선합니다).\n"
+        f"실패시키지 않습니다).\n"
         f"sceneTier가 core인 씬(핵심 반전·위기·클리프행어)은 분배 계산에서 제외되며, "
         f"긴장을 지속시키기 위해 동일한 기법을 의도적으로 반복해도 됩니다.\n"
-        f"또한 대상 집합에서 최소 3종 이상(가능하면 6종 모두)의 기법을 사용해야 합니다.\n"
+        f"또한 대상 집합에서 최소 3종 이상의 기법을 사용해야 합니다.\n"
         f"이번에는 각 클립의 cameraTechnique을 신중히 재배정하여 위 분배 규칙을 만족시키십시오. "
         f"모든 컷을 기본값으로 `fixed`로 처리하지 마십시오. "
         f"또한 각 클립의 videoPrompt에 사용된 카메라 지시문(camera language)도 새로 배정한 "

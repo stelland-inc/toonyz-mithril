@@ -1963,7 +1963,6 @@ async def _generate_storyboard_with_gemini(
     continuation_context: dict | None = None,
     prompt_variant: str = "default",
     camera_feedback_block: str = "",
-    camera_purpose_block: str = "",
 ) -> dict:
     """
     Call Gemini API to generate storyboard.
@@ -2181,7 +2180,6 @@ async def _generate_storyboard_with_gemini(
         clip_spec_block=clip_spec_block,
         translation_mode_instructions=translation_mode_instructions,
         camera_feedback_block=camera_feedback_block,
-        camera_purpose_block=camera_purpose_block,
         cinematic_palette_block=cinematic_palette_block,
         character_appearances_block=character_appearances_block,
         two_stage_derive=two_stage_derive,
@@ -2318,7 +2316,6 @@ async def _generate_trailer_storyboard_with_gemini(
     job: JobDocument,
     api_key: str,
     camera_feedback_block: str = "",
-    camera_purpose_block: str = "",
 ) -> tuple[dict, object]:
     """
     Generate a non-sequential trailer storyboard where each trailer script line
@@ -2329,8 +2326,6 @@ async def _generate_trailer_storyboard_with_gemini(
         camera_feedback_block: If provided, appended after the cameraTechnique
             instructions to ask the model to rebalance the camera technique
             distribution on a retry (only applies to the single-call path).
-        camera_purpose_block: If provided, injects scene_purpose codebook rules
-            into the prompt (applies to both single-call and batch paths).
     """
     _resolved_provider_id, _resolved_model = resolve_stage_llm(
         "storyboard", settings.storyboard_llm_provider,
@@ -2400,7 +2395,6 @@ async def _generate_trailer_storyboard_with_gemini(
             adapted_scenes_block=adapted_scenes_block,
             rag_storyboard_block_trailer=rag_storyboard_block_trailer,
             camera_feedback_block=camera_feedback_block,
-            camera_purpose_block=camera_purpose_block,
             character_appearances_block=character_appearances_block,
             original_dialogue_lines=recover_original_lines(
                 original_text, source_text, trailer_log_prefix
@@ -2477,7 +2471,6 @@ async def _generate_trailer_storyboard_with_gemini(
             cinematic_palette_block=cinematic_palette_block,
             adapted_scenes_block=adapted_scenes_block,
             rag_storyboard_block_trailer=rag_storyboard_block_trailer,
-            camera_purpose_block=camera_purpose_block,
             character_appearances_block=character_appearances_block,
             original_dialogue_lines=recover_original_lines(
                 original_text, source_batches[g], trailer_log_prefix

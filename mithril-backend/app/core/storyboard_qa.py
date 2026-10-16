@@ -717,84 +717,6 @@ def evaluate_prompt_integrity_qa(
 
 
 # ============================================================================
-# 7. Camera purpose adherence (codebook-mandated techniques for scene_purpose)
-# ============================================================================
-
-
-def evaluate_camera_purpose_qa(
-    clips: list[dict],
-    result_scenes: list[dict] | None = None,
-) -> QARubricItem:
-    """Check that clips in scenes with a recognised scene_purpose use a codebook-mandated cameraTechnique.
-
-    Iterates over result_scenes (each scene must carry a 'clips' list).
-    For every scene whose scenePurpose/scene_purpose maps to a CAMERA_CODEBOOK entry,
-    each clip's cameraTechnique is validated against the entry's candidate_techniques.
-    """
-    from app.services.datasets.camera_codebook import get_codebook_entry
-
-    if not result_scenes:
-        return QARubricItem(
-            item="camera_purpose_adherence",
-            label="Camera purpose adherence (codebook-mandated techniques for scene_purpose)",
-            status="not_applicable",
-            metrics={"reason": "no adapted scenes with scene_purpose"},
-            detail="No adapted scenes with recognised scene_purpose found.",
-        )
-
-    violations: list[dict] = []
-    checked = 0
-    # #670: observability only — this does NOT gate pass/fail. Reports, per
-    # technique, the mean emotionIntensity of clips assigned to it among
-    # multi-candidate scene_purpose entries, so the emotionIntensity-tiebreaker
-    # instruction in camera_purpose.py can be A/B'd (intensity should trend
-    # higher for the more energetic candidate) without a hard rule to violate.
-    intensity_by_technique: dict[str, list[int]] = {}
-
-    for scene_idx, scene in enumerate(result_scenes):
-        purpose = scene.get("scenePurpose") or scene.get("scene_purpose")
-        entry = get_codebook_entry(purpose)
-        if entry is None:
-            continue
-        # Clips for this scene: scenes and clips are co-indexed — read scene's clips list
-        scene_clips = scene.get("clips", [])
-        for clip_idx, clip in enumerate(scene_clips):
-            checked += 1
-            technique = clip.get("cameraTechnique") or clip.get("camera_technique") or ""
-            if technique not in entry["candidate_techniques"]:
-                violations.append({
-                    "scene_index": scene_idx,
-                    "clip_index": clip_idx,
-                    "scene_purpose": purpose,
-                    "expected_techniques": entry["candidate_techniques"],
-                    "actual_technique": technique,
-                })
-            elif len(entry["candidate_techniques"]) > 1:
-                intensity = clip.get("emotionIntensity")
-                if isinstance(intensity, (int, float)):
-                    intensity_by_technique.setdefault(technique, []).append(intensity)
-
-    intensity_by_technique_mean = {
-        technique: round(sum(values) / len(values), 1)
-        for technique, values in intensity_by_technique.items()
-    }
-
-    status: QAStatus = "fail" if violations else ("pass" if checked > 0 else "not_applicable")
-    return QARubricItem(
-        item="camera_purpose_adherence",
-        label="Camera purpose adherence (codebook-mandated techniques for scene_purpose)",
-        status=status,
-        metrics={
-            "violations": violations,
-            "violation_count": len(violations),
-            "clips_checked": checked,
-            "mean_emotion_intensity_by_technique": intensity_by_technique_mean,
-        },
-        detail=f"{len(violations)} violation(s) across {checked} purpose-tagged clip(s).",
-    )
-
-
-# ============================================================================
 # 9. Clip duration grid + Stage 05 drift (#661 gap)
 # ============================================================================
 
@@ -1228,7 +1150,6 @@ def build_storyboard_qa_report(
         evaluate_prohibited_and_vfx_qa(clips),
         evaluate_series_prohibitions_qa(clips, series_guide),
         evaluate_prompt_integrity_qa(clips, character_appearances=character_appearances),
-        evaluate_camera_purpose_qa(clips, result_scenes=result.get("scenes")),
         evaluate_clip_duration_qa(scenes, adapted_scenes=adapted_scenes),
         evaluate_trailer_dialogue_verbatim_qa(trailer_lines, source_text or "", is_trailer_mode),
         evaluate_trailer_monologue_scene_free_qa(trailer_lines, is_trailer_mode),

@@ -213,6 +213,13 @@ class Settings(BaseSettings):
     # Default OFF, no behavior change until flipped.
     clip_splitting_enabled: bool = False
 
+    # Direction Analysis beat timestamps (#923, gated by the #918 probe). Beats are always
+    # emitted; this only decides whether the video prompt renders `[Ns]` before each beat
+    # (on) or plain ordered sentences (off). Stamped onto the DA doc as `beatTimestamps`,
+    # so the frontend assembler follows the flag the doc was generated under. Default OFF
+    # until #918 reports go; flipping it applies to newly analysed clips only.
+    direction_beat_timestamps_enabled: bool = False
+
     # Seedance dialogue re-voicing (#799): instead of muxing the ElevenLabs track
     # onto a finished silent clip, hand that track to Seedance as a
     # `reference_audio` input with generate_audio=True, so the clip is generated
