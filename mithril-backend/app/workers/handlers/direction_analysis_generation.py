@@ -14,6 +14,7 @@ import anyio
 from app.config import get_settings
 from app.core.direction_analysis import build_direction_analysis_result, check_attention_action_motion, check_narrative_action_emitted
 from app.core.direction_analysis_qa import build_direction_analysis_qa_report
+from app.core.direction_beats import check_avoid_translated, clip_avoid_rules, clip_seconds
 from app.core.qa_reroll import select_reroll_targets
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
@@ -26,6 +27,7 @@ from app.prompts.direction_analysis import (
     _build_story_prompt,
     _build_video_prompt_input,
     build_clip_narrative_lookup,
+    build_direction_type_lookup,
     build_movement_speed_lookup,
     build_shot_count_lookup,
     index_story_results,
@@ -220,6 +222,14 @@ async def process_direction_analysis(
             f"[DIRECTION-ANALYSIS] Resolved shot_count>=2 for {len(shot_count_lookup)}/{len(clips)} clips"
         )
 
+    # Direction type per scene (#921/#923): the scene's stamped type, else the work's type from
+    # the stage-1 genre. Picks the beat pacing / camera / avoid rules in the Layer 2 prompt.
+    work_genre = await job_queue_service.get_work_genre(job.project_id)
+    direction_type_lookup = build_direction_type_lookup(
+        adapted_scenes_by_index or None, set(storyboard_clip_counts), work_genre
+    )
+    clip_by_key = {(c["__scene_index"], c["__clip_index"]): c for c in clips}
+
     state_machine = JobStateMachine(job_id, job.status)
     state_machine.transition_to(JobStatus.GENERATING)
     await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
@@ -311,6 +321,7 @@ async def process_direction_analysis(
                     clip_narrative_lookup=clip_narrative_lookup,
                     movement_speed_lookup=movement_speed_lookup,
                     shot_count_lookup=shot_count_lookup,
+                    direction_type_lookup=direction_type_lookup,
                 )
                 batch_results, _u_video = await provider.generate_structured(
                     da_model,
@@ -346,6 +357,7 @@ async def process_direction_analysis(
             qa_clips: list[dict] = []
             qa_story_analyses: list[dict] = []
             qa_seed_archetypes: list[str | None] = []
+            qa_built_docs: list[dict] = []
             for item in results:
                 scene_index = item.get("scene_index", 0)
                 clip_index = item.get("clip_index", 0)
@@ -381,7 +393,27 @@ async def process_direction_analysis(
                     f"audio_notes={da.get('audio_notes')!r}"
                 )
 
-                built = build_direction_analysis_result(da)
+                type_entry = direction_type_lookup.get(scene_index) or {}
+                built = build_direction_analysis_result(
+                    da,
+                    clip_seconds=clip_seconds(clip_by_key.get((scene_index, clip_index)) or {}),
+                    direction_type=type_entry.get("direction_type"),
+                    direction_type_borrowed=bool(type_entry.get("borrowed")),
+                    beat_timestamps=settings.direction_beat_timestamps_enabled,
+                )
+                qa_built_docs.append({
+                    **built["doc"],
+                    "clipSeconds": clip_seconds(clip_by_key.get((scene_index, clip_index)) or {}),
+                    # #924: core-tier clips are the peak (fast-move rule) and sit out the variety cap.
+                    "sceneTier": (adapted_scenes_by_index.get(scene_index) or {}).get("sceneTier"),
+                })
+                if built["doc"]["beats"] and type_entry:
+                    avoid_warning = check_avoid_translated(
+                        clip_avoid_rules(type_entry["direction_type"], type_entry["work_direction_type"]),
+                        da.get("avoid"),
+                    )
+                    if avoid_warning:
+                        logger.warning(f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} {avoid_warning}")
                 logger.info(
                     f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} "
                     f"video_prompt_a={built['video_prompt_a']!r}"
@@ -413,6 +445,7 @@ async def process_direction_analysis(
                     job_id, qa_clips,
                     story_analyses=qa_story_analyses,
                     seed_archetypes=qa_seed_archetypes,
+                    built_docs=qa_built_docs,
                 )
                 qa_items = qa_report.get("items", [])
                 failed_items = [i["item"] for i in qa_items if i.get("status") == "fail"]
@@ -443,15 +476,15 @@ async def process_direction_analysis(
             return {"job_id": job_id, "status": "completed", "clips_updated": completed}
 
         except Exception as exc:
-            error_code, retryable = classify_exception(exc)
+            classified = classify_exception(exc)
             logger.warning(f"[DIRECTION-ANALYSIS] Attempt {attempt + 1}/{max_retries} failed: {exc}")
 
-            if attempt < max_retries - 1 and retryable:
+            if attempt < max_retries - 1 and classified.retryable:
                 import asyncio
                 await asyncio.sleep(2 ** attempt)
                 continue
 
-            await job_queue_service.fail_job(job_id, error_code, str(exc), retryable=retryable)
+            await job_queue_service.fail_job(job_id, classified.code.value, str(exc), retryable=classified.retryable)
             return {"job_id": job_id, "status": "failed", "error": str(exc)}
 
     return {"job_id": job_id, "status": "failed", "error": "Max retries exceeded"}

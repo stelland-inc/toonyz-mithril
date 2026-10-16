@@ -10,6 +10,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { getChapter, getIdConverter } from "./services/firestore";
 import { GENRE_PRESETS } from "./StorySplitter/genrePresets";
 import JSZip from "jszip";
+import { loadConvertedText } from "./IdConverter/idConverterChunks";
 import { saveAs } from "file-saver";
 import { Download, Trash2, Upload, FileText, AlertTriangle, AlertCircle } from "lucide-react";
 
@@ -91,13 +92,10 @@ export default function StorySplitter() {
       try {
         // First, try to load converted text from ID Converter
         const idConverterData = await getIdConverter(currentProjectId);
-        if (idConverterData && idConverterData.currentStep === 'completed' && idConverterData.chunks) {
-          // Join all converted chunks
-          const convertedText = idConverterData.chunks
-            .filter(chunk => chunk.status === 'completed')
-            .map(chunk => chunk.translatedText)
-            .join('\n\n');
-          
+        if (idConverterData && idConverterData.currentStep === 'completed') {
+          // S3 converted text (#895), or legacy inline chunks
+          const convertedText = await loadConvertedText(idConverterData);
+
           if (convertedText) {
             setOriginalText(convertedText);
             setFileName(idConverterData.fileName.replace('.txt', '_converted.txt'));

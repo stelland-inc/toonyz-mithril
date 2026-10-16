@@ -7,9 +7,10 @@ import { loadDetectedLocations } from "../../services/firestore";
 import { savePartScene, savePartClip } from "../../services/firestore/storyboard";
 import type { Scene, Continuity } from "../../StoryboardGenerator/types";
 import type { SaveClipInput } from "../../services/firestore/types";
-import { formatDurationSeconds } from "../guidedConfig";
-import { resolveStylePrompt, type GuidedStyleId } from "../styleConfig";
+import { formatDurationSeconds, GUIDED_PART_INDEX, resolveGuidedDurationSeconds } from "../guidedConfig";
+import { getProjectStylePrompt, resolveStylePrompt, type GuidedStyleId } from "../styleConfig";
 import { isMockPipelineEnabled, mockDelay } from "../mockPipeline";
+import { resolveStyle } from "@/lib/ai/directing-style";
 
 function buildMockContinuity(focusCharacter: string, action: string): Continuity {
   return {
@@ -52,8 +53,10 @@ function buildMockClipInput(focusCharacter: string, action: string): SaveClipInp
  * surface a local run phase. Resume is free: the context rehydrates
  * storyboardGenerator.scenes from Firestore on project load.
  *
- * Guided mode generates PART 0 ONLY. Style flows in (frontend-only) as the
- * existing free-text imageGuide param from the PR6 guidedSettings.stylePrompt.
+ * run() storyboards PART 0 by default; run(partIndex) storyboards a later episode
+ * (driven sequentially by useGuidedEpisodes). Style flows in (frontend-only) as the
+ * existing free-text imageGuide param from the PR6 guidedSettings.stylePrompt;
+ * a directing style on the project root goes in as styleHint.
  */
 
 export type GuidedStoryboardPhase = "idle" | "running" | "done" | "error";
@@ -63,12 +66,10 @@ export interface UseGuidedStoryboard {
   error: string | null;
   scenes: Scene[];
   genre?: string;
-  run: () => Promise<void>;
+  /** Storyboards the given split part (default: the first episode, part 0). */
+  run: (partIndex?: number) => Promise<void>;
   reset: () => void;
 }
-
-/** Guided mode only ever storyboards the first split part. */
-const GUIDED_PART_INDEX = 0;
 
 export function useGuidedStoryboard(): UseGuidedStoryboard {
   const {
@@ -78,6 +79,7 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
     startStoryboardGeneration,
     setStoryboardGenerator,
     projectType,
+    pipelineSettings,
   } = useMithril();
   const { currentProject, currentProjectId } = useProject();
 
@@ -88,6 +90,8 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
   // (No initialSnapshot/processedJobIds refs here — the storyboard subscription
   // is context-owned; see the header comment.)
   const runningRef = useRef(false);
+  // The split part the current run() is storyboarding (0 unless run(partIndex) says otherwise).
+  const runPartIndexRef = useRef<number>(GUIDED_PART_INDEX);
 
   const reset = useCallback(() => {
     runningRef.current = false;
@@ -112,18 +116,27 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
       setPhase("error");
       return;
     }
-    if (!storyboardGenerator.isGenerating && storyboardGenerator.scenes.length > 0) {
+    // scenes/isGenerating describe the ACTIVE part, so only count them for the part we run.
+    if (
+      !storyboardGenerator.isGenerating &&
+      storyboardGenerator.scenes.length > 0 &&
+      storyboardGenerator.activePartIndex === runPartIndexRef.current
+    ) {
       runningRef.current = false;
       setPhase("done");
     }
   }, [
     storyboardGenerator.isGenerating,
     storyboardGenerator.scenes.length,
+    storyboardGenerator.activePartIndex,
     storyboardGenerator.error,
   ]);
 
   // ── Entry point ───────────────────────────────────────────────────────────
-  const run = useCallback(async () => {
+  const run = useCallback(async (partIndexArg?: number) => {
+    // Defensive: `run` may be handed to an event handler, which would pass an event here.
+    const partIndex = typeof partIndexArg === "number" ? partIndexArg : GUIDED_PART_INDEX;
+    runPartIndexRef.current = partIndex;
     const projectId = currentProjectId;
     if (!projectId) {
       setError("No project selected.");
@@ -131,14 +144,14 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
       return;
     }
 
-    const sourceText = storySplitter.result?.parts?.[GUIDED_PART_INDEX]?.text;
+    const sourceText = storySplitter.result?.parts?.[partIndex]?.text;
     if (!sourceText?.trim()) {
       setError("Complete the Input step first — there is no story text to storyboard.");
       setPhase("error");
       return;
     }
 
-    const adaptation = storyAdaptation.parts[GUIDED_PART_INDEX];
+    const adaptation = storyAdaptation.parts[partIndex];
     const adaptedScenes = adaptation?.adaptedScenes;
     if (!adaptedScenes || adaptedScenes.length === 0) {
       setError("Complete the Adaptation step first — there is no adapted story to storyboard.");
@@ -153,15 +166,29 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
     // prompt via the existing free-text imageGuide param. Prefer the persisted
     // resolved prompt; fall back to resolving the preset id (default anime-2d).
     const stylePrompt =
-      currentProject?.guidedSettings?.stylePrompt ??
-      resolveStylePrompt(
-        (currentProject?.guidedSettings?.styleId as GuidedStyleId) ?? "anime-2d",
-      );
+      getProjectStylePrompt(currentProject) ||
+      (currentProject?.guidedSettings?.stylePrompt ??
+        resolveStylePrompt(
+          (currentProject?.guidedSettings?.styleId as GuidedStyleId) ?? "anime-2d",
+        ));
+
+    // Directing style (project-root styleId) → storyboard styleHint, as the
+    // expert Storyboard stage does. resolveStyle returns an empty hint for an
+    // unknown id, which covers a visual style pack stored in the same field.
+    const directingStyleId = currentProject?.styleId;
+    const styleHint = directingStyleId
+      ? resolveStyle(directingStyleId, {
+          projectFormat: pipelineSettings?.aspectRatio === "9:16" ? "portrait" : "landscape",
+        }).storyboardHint || undefined
+      : undefined;
 
     // Map the guided duration onto the storyboard targetTime ("MM:SS").
-    const durationSeconds = currentProject?.guidedSettings?.durationSeconds;
+    const durationSeconds = resolveGuidedDurationSeconds(
+      pipelineSettings?.targetDuration,
+      currentProject?.guidedSettings,
+    );
     const targetTime =
-      typeof durationSeconds === "number"
+      durationSeconds !== undefined
         ? formatDurationSeconds(durationSeconds).clock
         : undefined;
 
@@ -172,7 +199,7 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
       | Array<{ id: string; name: string; description: string }>
       | undefined;
     let locationsSource: "glossary" | "empty" | "unavailable" | undefined;
-    if (projectType === "text-to-video") {
+    if (projectType.startsWith("text-to-video")) {
       const load = await loadDetectedLocations(projectId);
       if (load.status === "ok") {
         detectedLocations = load.locations;
@@ -196,7 +223,7 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
       try {
         for (let sceneIndex = 0; sceneIndex < adaptedScenes.length; sceneIndex++) {
           const scene = adaptedScenes[sceneIndex];
-          await savePartScene(projectId, GUIDED_PART_INDEX, sceneIndex, { sceneTitle: scene.sceneTitle });
+          await savePartScene(projectId, partIndex, sceneIndex, { sceneTitle: scene.sceneTitle });
 
           const clips: Continuity[] = [];
           for (let clipIndex = 0; clipIndex < scene.clips.length; clipIndex++) {
@@ -204,7 +231,7 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
             const focusCharacter = clip.focusCharacter || scene.charactersFeatured[0] || "캐릭터";
             await savePartClip(
               projectId,
-              GUIDED_PART_INDEX,
+              partIndex,
               sceneIndex,
               clipIndex,
               buildMockClipInput(focusCharacter, clip.action),
@@ -219,6 +246,16 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
           error: null,
           scenes: mockScenes,
           genre,
+          activePartIndex: partIndex,
+          parts: {
+            ...prev.parts,
+            [partIndex]: {
+              scenes: mockScenes,
+              voicePrompts: prev.voicePrompts,
+              characterIdSummary: prev.characterIdSummary,
+              genre,
+            },
+          },
         }));
       } catch (err) {
         runningRef.current = false;
@@ -251,8 +288,9 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
           adaptedScenes,
           genre,
           adaptationVersion: isV2 ? "v2" : undefined,
+          styleHint,
         },
-        GUIDED_PART_INDEX,
+        partIndex,
       );
     } catch (err: unknown) {
       runningRef.current = false;
@@ -264,6 +302,8 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
   }, [
     currentProjectId,
     currentProject,
+    pipelineSettings?.targetDuration,
+    pipelineSettings?.aspectRatio,
     storySplitter.result,
     storyAdaptation.parts,
     projectType,

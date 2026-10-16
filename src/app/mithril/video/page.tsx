@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { MithrilAuthGate } from "@/components/Mithril/auth";
+import { MithrilAuthGate, useMithrilAuth } from "@/components/Mithril/auth";
 import QuickstartChatBox from "@/components/Mithril/QuickstartChatBox";
 import SideNav from "@/components/Mithril/SideNav";
 import { useLanguage } from "@/contexts/LanguageContext";
 
 export default function VideoQuickstartPage() {
   const { t, language, setLanguageOverride } = useLanguage();
+  const { isAuthenticated, user } = useMithrilAuth();
 
   return (
     <MithrilAuthGate>
@@ -37,12 +38,22 @@ export default function VideoQuickstartPage() {
               ))}
             </div>
 
-            <Link
-              href="/mithril"
-              className="text-[15px] font-semibold px-4 py-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white transition-all duration-200 hover:shadow-[0_0_20px_rgba(97,156,209,0.4)]"
-            >
-              {t("mithril_home_nav_sign_in")}
-            </Link>
+            {isAuthenticated && user ? (
+              <Link
+                href="/mithril"
+                title={user.displayName || user.email}
+                className="w-9 h-9 rounded-full bg-[#619CD1]/20 text-[#619CD1] flex items-center justify-center text-sm font-bold uppercase hover:bg-[#619CD1]/30 transition-colors flex-shrink-0"
+              >
+                {(user.displayName || user.email || "?").charAt(0)}
+              </Link>
+            ) : (
+              <Link
+                href="/mithril"
+                className="text-[15px] font-semibold px-4 py-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white transition-all duration-200 hover:shadow-[0_0_20px_rgba(97,156,209,0.4)]"
+              >
+                {t("mithril_home_nav_sign_in")}
+              </Link>
+            )}
           </div>
         </div>
       </header>

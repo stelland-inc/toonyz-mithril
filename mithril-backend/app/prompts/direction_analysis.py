@@ -8,10 +8,15 @@ intent per clip with no camera vocabulary; LAYER 2 (Video Master) converts
 that intent into Seedance camera/shot direction.
 """
 
+import inspect
 import json
 
+from app.core.camera_choreography import CAMERA_TECHNIQUES
+from app.core import direction_beats
+from app.core.direction_beats import clip_avoid_rules, clip_seconds
 from app.core.production_grammar import resolve
 from app.prompts.base import PromptTemplate
+from app.services.datasets.direction_type import DIRECTION_TYPES, resolve_direction_type
 
 MODEL_NAME = "gemini-2.5-pro"
 
@@ -231,6 +236,19 @@ SHOTS_ARRAY_SCHEMA = {
     },
 }
 
+# #923: one timed beat inside a single continuous clip — `t` is seconds from clip start.
+BEATS_ARRAY_SCHEMA = {
+    "type": "ARRAY",
+    "items": {
+        "type": "OBJECT",
+        "properties": {
+            "t": {"type": "NUMBER"},
+            "action": {"type": "STRING"},
+        },
+        "required": ["t", "action"],
+    },
+}
+
 VIDEO_DIRECTION_SCHEMA = {
     "type": "ARRAY",
     "items": {
@@ -268,6 +286,12 @@ VIDEO_DIRECTION_SCHEMA = {
                     "shots_b": SHOTS_ARRAY_SCHEMA,
                     "shots_c": SHOTS_ARRAY_SCHEMA,
                     "shots_d": SHOTS_ARRAY_SCHEMA,
+                    # #923 timed beats (see BEATS_RULE_TEXT). Optional: absent on multi-shot
+                    # clips, and a clip whose beats fail validation keeps the legacy prompt.
+                    "beats": BEATS_ARRAY_SCHEMA,
+                    "camera_move": {"type": "STRING"},
+                    "camera_technique": {"type": "STRING", "enum": list(CAMERA_TECHNIQUES)},
+                    "avoid": {"type": "ARRAY", "items": {"type": "STRING"}},
                 },
                 "required": ["archetype_category", "scene_archetype", "style_mood", "narrative_action", "dynamic_description_a", "dynamic_description_b", "dynamic_description_c", "dynamic_description_d", "static_description", "lighting_notes", "negative_constraints"],
             },
@@ -568,6 +592,101 @@ MULTI_SHOT_RULE_TEXT = """## 멀티샷 클립 규칙 (5-C) — shot_count가 2�
   `shots_X`를 작성하지 마세요."""
 
 
+# #923: always appended — beats are the default clip format. The per-type numbers (pacing,
+# camera table, avoid rules) come from build_direction_type_section(), not from this text.
+BEATS_RULE_TEXT = """## 타임드 비트 (beats) — 하나의 연속 샷 안의 시간 순서 동작 (#923)
+
+`shot_count`가 없는 모든 클립에 대해 아래 필드를 추가로 작성하세요. 이 필드들이 최종 영상 프롬프트의
+형식(`one continuous shot` → 비트 → Camera → Light → Style → Avoid)을 결정합니다. `shot_count: 2` 클립은
+beats / camera_move / camera_technique / avoid를 작성하지 마세요 (멀티샷 규칙이 우선).
+
+**`beats`**: `[{ "t": 초, "action": "..." }]` — 클립 안의 시간 순서 동작.
+- 「컷」은 클립이나 샷이 아니라 **하나의 연속 샷 안의 타이밍 비트**입니다. 실제 컷(샷 전환)은 쓰지 마세요.
+- `t`는 클립 시작 후 초(0.5 단위). 첫 비트는 `t: 0`, 모든 `t`는 클립의 `clip_seconds`보다 작아야 합니다.
+- 비트 수는 2~6개, 클립 길이에 맞추세요 (5초 ≈ 2–3개, 8–10초 ≈ 3–5개).
+- 비트 간격과 길이는 클립 데이터의 `direction_type`(이 장면의 타입)에 대한 아래 「연출 타입 규칙」의 페이싱을 따르세요.
+- End-State Hold가 필요한 타입·순간이면 **마지막 비트가 End-State Hold**(움직임을 멈추고 상태를 유지)여야 합니다. 연속 전투 동작 클립에는 두지 마세요.
+- 각 `action`은 영어, 현재형, 관찰 가능한 물리 행동 한 문장입니다. Age-Blind Labeling / Antislop Banlist / HARD RULES(대사·SFX·BGM 내용 금지, 캐릭터 이름 금지, 줄거리 요약 금지)를 그대로 적용하세요.
+- `narrative_action`은 beats 전체를 한 줄로 요약한 값으로 유지하세요.
+
+**`camera_move`**: 클립당 **정확히 하나**의 카메라 무브를 영어로. 렌즈/조리개 문구는 선택
+(예: "slow push-in, 35mm anamorphic, f/2.0, shallow depth of field"). 무브는 `direction_type`의 카메라 규칙에서
+이 순간에 해당하는 것을 고르세요. 규칙에 없는 순간은 해당 타입의 기본 카메라를 쓰세요.
+**`camera_technique`**: 위 무브에 대응하는 표준 값 하나 ({camera_techniques}).
+
+**`lighting_notes`**: 항상 **작업 타입**(`work_direction_type`)의 시각 연출 규칙을 따르세요.
+다른 타입을 빌린 장면(`direction_type` ≠ `work_direction_type`)도 조명·색은 작업 타입 기준입니다.
+
+**`avoid`**: 클립 데이터의 `avoid_rules`(이 장면 타입과 작업 타입의 avoid 규칙을 시스템이 이미 합쳐 둔 목록)를
+**하나도 빠짐없이, 같은 순서로, 규칙 하나당 항목 하나씩** 영어 짧은 구로 옮기세요 (예: "no whip pan on the emotional peak").
+규칙을 빼거나 합치거나 새로 추가하지 마세요. `cuts`, camera shake, flickering light는 시스템이 항상 추가하므로 쓰지 마세요.
+
+`dynamic_description_X`는 beats가 있어도 기존 규칙대로 작성하세요 (보관용 — 영상 프롬프트에는 beats 형식이 쓰입니다)."""
+BEATS_RULE_TEXT = BEATS_RULE_TEXT.replace("{camera_techniques}", ", ".join(CAMERA_TECHNIQUES))
+
+
+def _fmt_rules(rules: list[str]) -> str:
+    return "\n".join(f"  - {r}" for r in rules)
+
+
+def build_direction_type_section(
+    scene_types: set[str],
+    work_types: set[str],
+) -> str:
+    """The 「연출 타입 규칙」 block: per-type pacing and shots/camera for every scene type in
+    the batch, and the visual-storytelling (light/colour) rules of every work type. Avoid rules
+    are not here: each clip carries its own combined list (`avoid_rules`, `clip_avoid_rules`).
+
+    Rendered once per call rather than per clip — a work has one type and few scenes borrow.
+    Empty input renders an empty string.
+    """
+    if not scene_types and not work_types:
+        return ""
+    parts = ["## 연출 타입 규칙 (File B) — 클립의 `direction_type` / `work_direction_type`으로 조회"]
+    for name in sorted(scene_types):
+        spec = DIRECTION_TYPES.get(name)
+        if not spec:
+            continue
+        parts.append(
+            f"### direction_type = {name}\n"
+            f"- 페이싱:\n{_fmt_rules(spec['pacing'])}\n"
+            f"- 샷·카메라:\n{_fmt_rules(spec['shot_preference'])}"
+        )
+    for name in sorted(work_types):
+        spec = DIRECTION_TYPES.get(name)
+        if not spec:
+            continue
+        parts.append(
+            f"### work_direction_type = {name} — 조명·색 (lighting_notes의 근거)\n"
+            f"{_fmt_rules(spec['visual_storytelling_rules'])}"
+        )
+    return "\n\n".join(parts)
+
+
+def build_direction_type_lookup(
+    adapted_scenes_by_index: dict[int, dict] | None,
+    scene_indices: set[int],
+    work_genre: str | None,
+) -> dict[int, dict]:
+    """scene_index -> {"direction_type", "work_direction_type", "borrowed"} (#921/#923).
+
+    The scene's stamped `directionType` wins; a scene without one (older parts, or no
+    adaptation) takes the work's type, which is always resolved from the work genre.
+    """
+    work_type = resolve_direction_type(work_genre)
+    lookup: dict[int, dict] = {}
+    for idx in scene_indices:
+        scene = (adapted_scenes_by_index or {}).get(idx) or {}
+        stamped = scene.get("directionType")
+        scene_type = stamped if stamped in DIRECTION_TYPES else work_type
+        lookup[idx] = {
+            "direction_type": scene_type,
+            "work_direction_type": work_type,
+            "borrowed": scene_type != work_type,
+        }
+    return lookup
+
+
 def build_movement_speed_lookup(
     adapted_scenes_by_index: dict[int, dict] | None,
     storyboard_clip_counts: dict[int, int] | None = None,
@@ -687,6 +806,7 @@ def _build_video_prompt_input(
     clip_narrative_lookup: dict[tuple[int, int], dict] | None = None,
     movement_speed_lookup: dict[tuple[int, int], dict] | None = None,
     shot_count_lookup: dict[tuple[int, int], int] | None = None,
+    direction_type_lookup: dict[int, dict] | None = None,
 ) -> str:
     story_by_key = index_story_results(story_results)
 
@@ -721,6 +841,19 @@ def _build_video_prompt_input(
             speed_entry = movement_speed_lookup.get((scene_idx, clip_idx))
             if speed_entry:
                 entry["movementSpeedConstraint"] = speed_entry["movement_speed_fragment"]
+        # #923: the scene's direction type picks the beat pacing / camera / avoid rules; the work's
+        # type owns the light. `clip_seconds` bounds the beat timestamps.
+        if direction_type_lookup:
+            type_entry = direction_type_lookup.get(scene_idx)
+            if type_entry:
+                entry["direction_type"] = type_entry["direction_type"]
+                entry["work_direction_type"] = type_entry["work_direction_type"]
+                entry["avoid_rules"] = clip_avoid_rules(
+                    type_entry["direction_type"], type_entry["work_direction_type"]
+                )
+        seconds = clip_seconds(c)
+        if seconds:
+            entry["clip_seconds"] = seconds
         # #667/#668: only present for clips stage 05 flagged shot_count=2 — omitted
         # entirely otherwise so the model has no reason to emit shots_X.
         if shot_count_lookup:
@@ -738,6 +871,12 @@ def _build_video_prompt_input(
     entries_json = json.dumps(entries, ensure_ascii=False, indent=2)
     rag_section = f"\n{rag_context}\n" if rag_context else ""
     multi_shot_section = f"\n{MULTI_SHOT_RULE_TEXT}\n" if shot_count_lookup else ""
+    type_entries = (direction_type_lookup or {}).values()
+    type_section = build_direction_type_section(
+        {e["direction_type"] for e in type_entries},
+        {e["work_direction_type"] for e in type_entries},
+    )
+    beats_section = f"\n{BEATS_RULE_TEXT}\n" + (f"\n{type_section}\n" if type_section else "")
 
     scenes_section = ""
     if adapted_scenes_by_index:
@@ -760,7 +899,7 @@ def _build_video_prompt_input(
             )
 
     return f"""{VIDEO_MASTER_SYSTEM_PROMPT}{rag_section}
-{multi_shot_section}{scenes_section}
+{multi_shot_section}{beats_section}{scenes_section}
 분석할 클립 목록 (JSON, story_analysis는 Layer 1 결과):
 {entries_json}
 
@@ -775,7 +914,20 @@ ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT = PromptTemplate(
     id="direction_analysis_story", version="v2", model=MODEL_NAME, _render=_build_story_prompt,
     _hash_extra=(STORY_MASTER_SYSTEM_PROMPT,),
 )
+def _direction_type_hash_extra() -> tuple[str, ...]:
+    """What shapes the injected rule text outside `_build_video_prompt_input`: the section
+    builder, the per-clip avoid selection, and the File B fields they read. Without this an
+    edit to the rules JSON would ship under an unchanged version."""
+    fields = ("pacing", "shot_preference", "visual_storytelling_rules", "avoid_rules")
+    rules = {t: {f: spec[f] for f in fields} for t, spec in sorted(DIRECTION_TYPES.items())}
+    return (
+        inspect.getsource(build_direction_type_section),
+        inspect.getsource(direction_beats),
+        json.dumps(rules, ensure_ascii=False, sort_keys=True),
+    )
+
+
 ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT = PromptTemplate(
-    id="direction_analysis_video", version="v2", model=MODEL_NAME, _render=_build_video_prompt_input,
-    _hash_extra=(VIDEO_MASTER_SYSTEM_PROMPT, MULTI_SHOT_RULE_TEXT),
+    id="direction_analysis_video", version="v3", model=MODEL_NAME, _render=_build_video_prompt_input,
+    _hash_extra=(VIDEO_MASTER_SYSTEM_PROMPT, MULTI_SHOT_RULE_TEXT, BEATS_RULE_TEXT, *_direction_type_hash_extra()),
 )

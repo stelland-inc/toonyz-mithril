@@ -73,6 +73,7 @@ class LLMProvider(ABC):
         system_instruction: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
+        thinking_budget: int | None = None,
         file_uri: str | None = None,
         file_mime_type: str = "text/plain",
         max_retries: int = 3,
@@ -90,6 +91,10 @@ class LLMProvider(ABC):
             system_instruction: Optional system instruction string.
             temperature: Optional sampling temperature.
             max_output_tokens: Optional max output token limit.
+            thinking_budget: Gemini-only. Caps/disables "thinking" tokens so a
+                well-specified extraction task spends its whole output budget on
+                the actual JSON instead of truncating it (0 disables thinking).
+                Ignored by other providers.
             file_uri: Optional uploaded-file URI to attach alongside the prompt
                 (e.g. a large source document). ``prompt`` must be a string when
                 this is set.
@@ -114,11 +119,19 @@ class LLMProvider(ABC):
         system_instruction: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
+        thinking_budget: int | None = None,
         max_retries: int = 1,
         initial_delay_ms: int = 2000,
         meta: dict | None = None,
     ) -> tuple[str, Usage]:
         """Generate a plain-text (non-JSON) response.
+
+        Args:
+            thinking_budget: Gemini-only. ``0`` disables extended thinking —
+                for well-specified, non-reasoning tasks (e.g. translation
+                against an explicit style guide) it otherwise silently eats
+                into the output token budget, truncating the real answer.
+                Ignored by providers without a thinking mode.
 
         Returns:
             ``(text, Usage)`` tuple.

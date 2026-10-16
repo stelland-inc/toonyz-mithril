@@ -1,11 +1,13 @@
 "use client";
 
+import { PageLoading } from "../../shared/PageLoading";
 import { Check, AlertTriangle, ArrowLeft, RefreshCw } from 'lucide-react';
 import { useMithril } from '../../MithrilContext';
 import { useToast } from '@/hooks/use-toast';
 import { getStageIdByKey } from '../../config/projectTypes';
 import { useCharacterDesigner } from './useCharacterDesigner';
 import CharacterRosterPanel from './CharacterRosterPanel';
+import { Button } from '@/components/shadcnUI/Button';
 
 const SpinnerIcon = ({ className }: { className?: string }) => (
   <svg className={`animate-spin ${className}`} xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
@@ -53,25 +55,20 @@ export default function CharacterDesigner() {
   };
 
   if (isLoadingPages) {
-    return (
-      <div className="flex items-center justify-center h-64 text-gray-400">
-        <SpinnerIcon className="w-6 h-6 mr-2" />
-        Loading panels…
-      </div>
-    );
+    return <PageLoading message="Loading panels…" />;
   }
 
   if (!hasCompletedPanels) {
     return (
       <div className="flex flex-col items-center justify-center h-64 text-center text-gray-500 gap-3">
         <p>No split panels found yet.</p>
-        <button
+        <Button
           onClick={goToImageSplitter}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded bg-[#619CD1] hover:bg-[#4A84BA] text-white text-sm font-medium"
+          className="h-auto gap-2 px-4 py-2 rounded bg-[#619CD1] hover:bg-[#4A84BA] text-white text-sm font-medium"
         >
           <ArrowLeft className="w-4 h-4" />
           Split panels first
-        </button>
+        </Button>
       </div>
     );
   }
@@ -87,13 +84,13 @@ export default function CharacterDesigner() {
           Some panels have not been transcribed yet. Run Analyze &amp; Transcribe in the
           previous step before extracting characters.
         </p>
-        <button
+        <Button
           onClick={goToImageSplitter}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded bg-[#619CD1] hover:bg-[#4A84BA] text-white text-sm font-medium"
+          className="h-auto gap-2 px-4 py-2 rounded bg-[#619CD1] hover:bg-[#4A84BA] text-white text-sm font-medium"
         >
           <ArrowLeft className="w-4 h-4" />
           Go to Panel Splitter
-        </button>
+        </Button>
       </div>
     );
   }
@@ -101,10 +98,10 @@ export default function CharacterDesigner() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
-        <button
+        <Button
           onClick={() => void extractCharactersAll({ artDirection })}
           disabled={isExtractingCharacters}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded bg-blue-600 hover:bg-blue-700 disabled:bg-gray-700 disabled:text-gray-500 text-white text-sm font-bold shadow transition-colors"
+          className="h-auto gap-2 px-4 py-2 rounded bg-blue-600 hover:bg-blue-700 disabled:bg-gray-700 disabled:text-gray-500 text-white text-sm font-bold shadow transition-colors"
         >
           {isExtractingCharacters ? (
             <>
@@ -117,7 +114,7 @@ export default function CharacterDesigner() {
               {displayRoster.length > 0 ? 'Re-extract Characters' : 'Extract Characters'}
             </>
           )}
-        </button>
+        </Button>
       </div>
 
       <CharacterRosterPanel

@@ -207,8 +207,8 @@ export const GUIDED_STYLES: Record<GuidedStyleId, GuidedStyleConfig> = {
   'pack-crimson-gothic': {
     id: 'pack-crimson-gothic',
     label: 'Crimson Gothic Romance Fantasy',
-    description: 'Dark, dreamy gothic romance-fantasy anime with a fixed crimson-haired heroine for consistent face/costume.',
-    stylePrompt: 'Maintain the same high-end romance fantasy anime illustration style and character design consistently across all frames. The character is an elegant adult woman with a short red bob haircut, soft layered strands, cool violet-gray eyes, pale luminous skin, and a calm, subtly alluring expression. She has delicate East Asian anime facial proportions, a slim neck, refined shoulders, and a graceful feminine presence. She wears a luxurious dark crimson fantasy dress with black lace trim, jewel accents, ornate gothic-romance details, and elegant accessories such as a lace choker and refined drop earrings. Keep the costume rich, decorative, and aristocratic, but balanced so the face remains the main focus. Use a premium polished 2D anime illustration style with extremely fine clean linework, detailed eyes, softly glossy hair, luminous skin, refined facial rendering, and high-detail decorative costume textures. Combine soft painterly shading with clean anime rendering. Keep the result elegant, romantic, dramatic, and visually rich. Use warm glowing indoor light mixed with a soft dreamy fantasy atmosphere. Add subtle sparkles, soft bokeh-like light, gentle rim light around the hair, and a luxurious high-end romance-fantasy mood. The palette should emphasize deep crimson, black lace, muted violet-gray, soft gold highlights, and warm blush skin tones. Preserve the same face, hairstyle, eye color, hair color, costume design, shading style, line quality, lighting mood, and color grading consistently throughout the shot. Do not shift into 3D CGI, flat cel shading, photorealistic live-action, simplified cartoon rendering, or generic anime style.',
+    description: 'Dark, dreamy gothic romance-fantasy anime — ornate crimson/gold palette, premium linework and lighting.',
+    stylePrompt: 'Maintain a high-end romance fantasy anime illustration style consistently across all frames, applied to the character exactly as already described elsewhere — do not alter their identity, gender, hairstyle, or design. Render with delicate East Asian anime facial proportions, extremely fine clean linework, detailed eyes, softly glossy hair, luminous skin, and refined facial rendering. Where the character\'s described outfit allows, lean into rich, decorative, aristocratic costume detailing (lace trim, jewel accents, ornate gothic-romance embellishments) while keeping the face the main focus. Combine soft painterly shading with clean anime rendering. Keep the result elegant, romantic, dramatic, and visually rich. Use warm glowing indoor light mixed with a soft dreamy fantasy atmosphere. Add subtle sparkles, soft bokeh-like light, gentle rim light around the hair, and a luxurious high-end romance-fantasy mood. Emphasize a palette of deep crimson, black lace accents, muted violet-gray, soft gold highlights, and warm blush tones in lighting, environment, and costume accents — not as a fixed hair or eye color. Preserve consistent line quality, shading style, lighting mood, and color grading throughout the shot. Do not shift into 3D CGI, flat cel shading, photorealistic live-action, simplified cartoon rendering, or generic anime style.',
   },
   'pack-moonlit-romance': {
     id: 'pack-moonlit-romance',
@@ -329,8 +329,8 @@ export const GUIDED_STYLES: Record<GuidedStyleId, GuidedStyleConfig> = {
   'pack-vintage-ink-manga': {
     id: 'pack-vintage-ink-manga',
     label: 'Vintage Ink Manga',
-    description: 'Hand-inked vintage manga illustration — fine cross-hatching, muted print colors, and a fixed red-bob character design.',
-    stylePrompt: 'Create a red short-bob female character with an East Asian anime-inspired character design. Use delicate, slightly stylized facial proportions, larger expressive eyes, a small simplified nose, a small softly defined mouth, and a slim jawline. Keep the short red bob light and airy with many loose strands and a slightly messy silhouette. Render the character with dense fine ink linework, subtle hand-drawn irregularity, delicate cross-hatching, muted vintage print colors, warm paper-tone skin, dusty brick red hair, and a softly aged print texture. Maintain a hand-inked vintage manga illustration feel, but preserve a distinctly anime-style character design rather than a Western realistic portrait. Use a simple neutral background only.',
+    description: 'Hand-inked vintage manga illustration — fine cross-hatching and muted print colors.',
+    stylePrompt: 'Render in a hand-inked vintage manga illustration style, applied to the character exactly as already described elsewhere — do not alter their identity, gender, hairstyle, or design. Use delicate, slightly stylized East Asian anime-inspired facial proportions, larger expressive eyes, a small simplified nose, and a small softly defined mouth. Use dense fine ink linework, subtle hand-drawn irregularity, delicate cross-hatching, muted vintage print colors, warm paper-tone skin, and a softly aged print texture. Preserve a distinctly anime-style character design rather than a Western realistic portrait. Use a simple neutral background only.',
     thumbnail: '/images/style-packs/visualpack_9.png',
     labelKey: 'trailer_stylepack_vintage_ink_manga_label',
     descriptionKey: 'trailer_stylepack_vintage_ink_manga_desc',
@@ -416,4 +416,89 @@ export const GUIDED_STYLE_ORDER: GuidedStyleId[] = [
 export function resolveStylePrompt(id: string): string {
   const preset = GUIDED_STYLES[id as GuidedStyleId];
   return preset ? preset.stylePrompt : GUIDED_STYLES['anime-2d'].stylePrompt;
+}
+
+/** Strip a leading "STYLE:" label — callers prepend their own "STYLE:"/"Style:". */
+export function normalizeStylePrompt(prompt: string | null | undefined): string {
+  return (prompt ?? '').trim().replace(/^style\s*:\s*/i, '').trim();
+}
+
+/**
+ * The visual-style prompt text chosen for a project, or '' when none was chosen.
+ * Order: project.styleId (when it is a GUIDED_STYLES key) -> guidedSettings.stylePrompt -> ''.
+ * Unlike resolveStylePrompt there is NO anime-2d fallback, so '' means "unselected".
+ */
+export function getProjectStylePrompt(
+  project:
+    | { styleId?: string | null; guidedSettings?: { stylePrompt?: string | null } | null }
+    | null
+    | undefined,
+): string {
+  const id = project?.styleId;
+  if (id && Object.prototype.hasOwnProperty.call(GUIDED_STYLES, id)) {
+    return normalizeStylePrompt(GUIDED_STYLES[id as GuidedStyleId].stylePrompt);
+  }
+  return normalizeStylePrompt(project?.guidedSettings?.stylePrompt);
+}
+
+/**
+ * Style strings the app itself writes when nothing was chosen: each stage's hardcoded default and the
+ * guided flow's default `stylePrompt`. A saved value equal to one of these is not something the director
+ * typed, so it must never outrank the style pack chosen for the project.
+ */
+const AUTO_STYLE_TEXTS: string[] = [
+  '2020 Japanese Anime Style, Pastel Color',
+  'anime 2d style',
+  '2D Anime, High Quality, Cinematic Lighting',
+];
+
+/** True for an app-written default or any preset's style prompt (never for text the director wrote). */
+export function isAutoStyleText(text: string | null | undefined): boolean {
+  const t = normalizeStylePrompt(text);
+  if (!t) return false;
+  const lower = t.toLowerCase();
+  if (AUTO_STYLE_TEXTS.some((auto) => auto.toLowerCase() === lower)) return true;
+  return Object.values(GUIDED_STYLES).some((preset) => normalizeStylePrompt(preset.stylePrompt).toLowerCase() === lower);
+}
+
+/**
+ * Initial/fallback style text for an expert stage: text the director saved wins; when it is empty, the
+ * stage's old hardcoded default, or a preset/default the app wrote on its own, the project style pack
+ * (if any) is used. Without the last case a stale "2D Anime, High Quality…" saved by an earlier stage
+ * silently beat the style chosen when the project was created.
+ */
+export function pickStageStyle(
+  saved: string | null | undefined,
+  projectStyle: string,
+  stageDefault: string,
+): string {
+  const s = (saved ?? '').trim();
+  if (s && s !== stageDefault.trim() && !(projectStyle && isAutoStyleText(s))) return saved as string;
+  return projectStyle || (s ? (saved as string) : stageDefault);
+}
+
+/**
+ * A prompt stored before the style was chosen (or while an app default was in force) still carries that old
+ * style text. Swaps every app-written style string found in `prompt` for the project's style; a prompt the
+ * director wrote, or one with no known style text, is returned unchanged.
+ */
+export function applyProjectStyle(prompt: string, projectStyle: string): string {
+  const style = normalizeStylePrompt(projectStyle);
+  if (!prompt || !style) return prompt;
+  let out = prompt;
+  const candidates = [
+    ...AUTO_STYLE_TEXTS,
+    ...Object.values(GUIDED_STYLES).map((preset) => normalizeStylePrompt(preset.stylePrompt)),
+  ].filter((text) => text && text !== style);
+  for (const old of candidates) {
+    if (out.includes(old)) out = out.split(old).join(style);
+  }
+  return out;
+}
+
+/** Adds the project style to a prompt that does not mention it yet (video prompts, which carry no style of their own). */
+export function withProjectStyleLine(prompt: string, projectStyle: string): string {
+  const style = normalizeStylePrompt(projectStyle);
+  if (!style || !prompt || prompt.includes(style)) return prompt;
+  return `${prompt.trim()} ${style}`;
 }

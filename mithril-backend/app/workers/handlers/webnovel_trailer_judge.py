@@ -79,6 +79,9 @@ _CAMERA_TECHNIQUE_PATTERNS: dict[str, re.Pattern] = {
     "fixed": re.compile(r"fixed|locked.off", re.IGNORECASE),
     "dutch_angle": re.compile(r"dutch.angle", re.IGNORECASE),
     "handheld": re.compile(r"handheld", re.IGNORECASE),
+    "slow_orbit": re.compile(r"orbit", re.IGNORECASE),
+    "crane_up": re.compile(r"crane.up", re.IGNORECASE),
+    "slow_pan": re.compile(r"slow.pan", re.IGNORECASE),
 }
 
 # Soft reconciliation, not an assert: a bare `assert` is stripped under `python -O` and
@@ -257,6 +260,9 @@ def _technique_description(technique: str) -> str:
         "fixed": "camera does not move; only the subject moves",
         "dutch_angle": "camera is tilted off-horizontal, horizon line askew",
         "handheld": "camera shakes or drifts continuously as if hand-held",
+        "slow_orbit": "camera circles slowly around the subject over the clip",
+        "crane_up": "camera rises upward, revealing more of the scene below",
+        "slow_pan": "camera pivots slowly in place, sweeping across the scene",
     }.get(technique, technique)
 
 

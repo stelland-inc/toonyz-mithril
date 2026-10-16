@@ -40,12 +40,21 @@ const NEGATION_RE =
   /\bno (characters?|people|persons?|humans?|figures?|silhouettes?|bodies|body|faces?|hands?|feet|crowds?)\b/gi;
 
 /**
+ * Idioms where a person keyword is not a person ("a body of water"). Stripped
+ * before scanning so scenery wording does not trip the guard.
+ */
+const BENIGN_RE = /\bbod(?:y|ies) of (?:water|land|work)\b/gi;
+
+/**
  * Returns the first affirmative person-associated keyword in the text, or null.
  * Word-boundary matched so "surface" (face), "manga" (man), "handle" (hand),
  * and "footpath" (foot) do NOT false-positive.
  */
 export function findPersonAssoc(promptText: string): string | null {
-  const scrubbed = promptText.toLowerCase().replace(NEGATION_RE, " ");
+  const scrubbed = promptText
+    .toLowerCase()
+    .replace(NEGATION_RE, " ")
+    .replace(BENIGN_RE, " ");
   for (const k of PERSON_ASSOC_KEYWORDS) {
     if (new RegExp(`\\b${k}\\b`).test(scrubbed)) return k;
   }
@@ -71,4 +80,16 @@ export function assertNoPersonAssoc(promptText: string): void {
   if (hit) {
     throw new Error(personAssocMessage(hit));
   }
+}
+
+/**
+ * Drops the sentences/clauses that mention a person so the rest of a background
+ * description can still be generated. Returns the original text when nothing is
+ * left, or when it was already clean (callers compare to decide whether to retry).
+ */
+export function stripPersonAssoc(promptText: string): string {
+  const parts = promptText.split(/(?<=[.!?;])\s+|\n+/);
+  const kept = parts.filter((part) => findPersonAssoc(part) === null);
+  const result = kept.join(" ").trim();
+  return result.length > 0 ? result : promptText;
 }

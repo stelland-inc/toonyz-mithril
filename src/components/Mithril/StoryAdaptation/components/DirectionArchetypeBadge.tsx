@@ -24,14 +24,40 @@ const FALLBACK_CLASSNAME =
   "border-gray-200 bg-gray-50 text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300";
 
 interface DirectionArchetypeBadgeProps {
-  archetype: DirectionArchetype;
+  /** Optional only in edit mode (`onChange`), where a scene with no archetype can be given one. */
+  archetype?: DirectionArchetype;
   conformant?: boolean;
   title?: string;
+  /** #945: when given, the badge is a select over the nine archetypes. */
+  onChange?: (archetype: DirectionArchetype) => void;
 }
 
-export function DirectionArchetypeBadge({ archetype, conformant, title }: DirectionArchetypeBadgeProps) {
+export function DirectionArchetypeBadge({ archetype, conformant, title, onChange }: DirectionArchetypeBadgeProps) {
   const { t } = useLanguage();
-  const config = ARCHETYPE_CONFIG[archetype];
+  const config = archetype ? ARCHETYPE_CONFIG[archetype] : undefined;
+
+  if (onChange) {
+    return (
+      <select
+        aria-label={t("story_adaptation_archetype_select_label")}
+        title={title}
+        value={archetype ?? ""}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+        onChange={(e) => onChange(e.target.value as DirectionArchetype)}
+        className={`cursor-pointer rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${config?.className ?? FALLBACK_CLASSNAME} ${conformant ? "ring-1 ring-inset ring-current" : ""}`}
+      >
+        {!archetype && <option value="" disabled>{t("story_adaptation_archetype_select_label")}</option>}
+        {archetype && !config && <option value={archetype}>{archetype}</option>}
+        {(Object.keys(ARCHETYPE_CONFIG) as DirectionArchetype[]).map((value) => (
+          <option key={value} value={value} className="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100">
+            {t(ARCHETYPE_CONFIG[value].labelKey)}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  if (!archetype) return null;
   // Unknown archetype (backend added one the UI has no key for): show the raw
   // enum value rather than an empty badge.
   const label = config ? t(config.labelKey) : archetype;

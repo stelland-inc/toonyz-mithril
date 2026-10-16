@@ -54,6 +54,7 @@ from app.models.job import (
     VideoSplitterJobSubmitRequest,
 )
 from app.prompts.storyboard import STORYBOARD_PROMPT_ENGINE_VERSION
+from app.services.datasets.direction_type import genre_lookup_keys
 from app.services.s3 import get_story_splitter_input_key, upload_text_object
 from app.observability import current_correlation_id, current_job_context
 from app.services import health_metrics
@@ -242,6 +243,7 @@ class JobQueueService:
             prompt=request.prompt,
             image_url=request.image_url,
             image_end_url=request.image_end_url,
+            video_reference_image_urls=request.reference_image_urls,
             duration=request.duration,
             aspect_ratio=request.aspect_ratio,
             api_key_hash=hash_api_key(request.api_key),
@@ -305,6 +307,7 @@ class JobQueueService:
             prompt=request.prompt,
             style_prompt=request.style_prompt,
             reference_urls=request.reference_urls,
+            reference_labels=request.reference_labels,
             aspect_ratio=request.aspect_ratio,
             api_key_hash=hash_api_key(request.api_key),
             status=JobStatus.PENDING,
@@ -704,6 +707,7 @@ class JobQueueService:
             user_id=user_id,
             # ID Converter glossary-specific fields
             original_text=request.original_text,
+            source_key=request.source_key,
             file_uri=request.file_uri,
             max_retries=3,
             correlation_id=current_correlation_id(),
@@ -719,6 +723,7 @@ class JobQueueService:
         self,
         request: IdConverterBatchJobSubmitRequest,
         user_id: str,
+        total_chunks: int | None = None,
     ) -> JobDocument:
         """
         Create a new ID converter batch conversion job in the queue.
@@ -726,6 +731,8 @@ class JobQueueService:
         Args:
             request: Batch conversion job submission request
             user_id: ID of the user creating the job
+            total_chunks: Chunk count for source_key jobs, when the caller already
+                chunked the text (else the handler fills it in on start)
 
         Returns:
             Created JobDocument
@@ -733,16 +740,20 @@ class JobQueueService:
         job_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
 
-        # Prepare chunks data with proper structure
-        chunks_data = [
-            {
-                "originalIndex": chunk.get("originalIndex", i),
-                "originalText": chunk.get("originalText", ""),
-                "translatedText": "",
-                "status": "pending",
-            }
-            for i, chunk in enumerate(request.chunks)
-        ]
+        # #895: with `source_key` the job doc carries no chunk text at all — the
+        # worker downloads + chunks the source and writes tagged chunks to S3.
+        # Inline chunks_data is the legacy path (manual fallback / old clients).
+        chunks_data = None
+        if not request.source_key:
+            chunks_data = [
+                {
+                    "originalIndex": chunk.get("originalIndex", i),
+                    "originalText": chunk.get("originalText", ""),
+                    "translatedText": "",
+                    "status": "pending",
+                }
+                for i, chunk in enumerate(request.chunks or [])
+            ]
 
         job = JobDocument(
             id=job_id,
@@ -761,7 +772,8 @@ class JobQueueService:
             # ID Converter batch-specific fields
             glossary_result=request.glossary,
             chunks_data=chunks_data,
-            total_chunks=len(chunks_data),
+            source_key=request.source_key,
+            total_chunks=len(chunks_data) if chunks_data is not None else total_chunks,
             completed_chunks=0,
             current_chunk_index=0,
             max_retries=3,
@@ -771,7 +783,10 @@ class JobQueueService:
         # Store in Firestore
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
 
-        logger.info(f"Created ID converter batch job {job_id} for project {request.project_id} with {len(chunks_data)} chunks")
+        logger.info(
+            f"Created ID converter batch job {job_id} for project {request.project_id} "
+            f"with {job.total_chunks} chunks (source_key={bool(request.source_key)})"
+        )
         return job
 
     async def create_story_splitter_job(
@@ -1051,7 +1066,7 @@ class JobQueueService:
             locations_source=request.locations_source,
             adapted_scenes=request.adapted_scenes,
             prev_part_context=request.prev_part_context,
-            genre_hint=request.genre_hint,
+            genre_hint=await self.get_work_genre(request.project_id, request.genre_hint),
             # #703: only used to look up the frozen Series Video Guide.
             series_id=request.series_id,
             skip_rag=request.skip_rag,
@@ -1564,6 +1579,26 @@ class JobQueueService:
         await self.update_job(job_id, **updates)
         logger.info(f"Job {job_id} status changed to {status.value}")
 
+    async def fail_job(
+        self,
+        job_id: str,
+        error_code: str,
+        error_message: str,
+        retryable: bool = False,
+    ) -> None:
+        """Mark a job FAILED with an error code/message — the simple, no-retry-state
+        path a handler reaches for on a fail-fast condition (bad input, exhausted its
+        own retry loop) rather than going through the full RetryState/DLQ machinery
+        `_handle_error`-style handlers use for transient provider errors.
+        """
+        await self.update_job_status(
+            job_id,
+            JobStatus.FAILED,
+            error_code=error_code,
+            error_message=error_message,
+            error_retryable=retryable,
+        )
+
     def _emit_terminal_health_metrics(self, status: JobStatus, error_code: str | None) -> None:
         """Fire-and-forget health metrics for a terminal status write (#784).
 
@@ -1900,6 +1935,14 @@ class JobQueueService:
         text_s3_key = f"story-adaptation/{request.project_id}/{job_id}/source.txt"
         await _upload_text(text_s3_key, request.text)
 
+        # "Generate all parts": upload every queued part now, so each chained job
+        # starts from an S3 key exactly like a hand-submitted one.
+        chain: list[dict] = []
+        for part in request.chain_parts:
+            part_key = f"story-adaptation/{request.project_id}/{job_id}/chain_part_{part.part_index}.txt"
+            await _upload_text(part_key, part.text)
+            chain.append({"part_index": part.part_index, "text_s3_key": part_key})
+
         job = JobDocument(
             id=job_id,
             type=JobType.STORY_ADAPTATION,
@@ -1917,7 +1960,7 @@ class JobQueueService:
             part_index=request.part_index,
             story_adaptation_text=None,
             story_adaptation_text_s3_key=text_s3_key,
-            genre_hint=request.genre_hint,
+            genre_hint=await self.get_work_genre(request.project_id, request.genre_hint) or "",
             target_duration=request.target_duration,
             custom_instruction=request.custom_instruction,
             story_adaptation_mode=request.adaptation_mode,
@@ -1927,12 +1970,65 @@ class JobQueueService:
             series_id=request.series_id,
             project_type=request.project_type,
             llm_provider=request.llm_provider,
+            story_adaptation_chain=chain,
             max_retries=3,
             correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
         logger.info(f"Created story adaptation job {job_id} for project {request.project_id}")
+        return job
+
+    async def create_chained_story_adaptation_job(self, previous: JobDocument) -> JobDocument | None:
+        """Create the next job of a "generate all parts" run, or None when the run is done.
+
+        Copies every setting from the job that just completed and points at the next
+        queued part's already-uploaded text; the rest of the queue rides along.
+        """
+        if not previous.story_adaptation_chain:
+            return None
+
+        head, *tail = previous.story_adaptation_chain
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.STORY_ADAPTATION,
+            project_id=previous.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id=previous.provider_id,
+            prompt="",
+            aspect_ratio="",
+            api_key_hash=previous.api_key_hash,
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=previous.user_id,
+            part_index=head["part_index"],
+            story_adaptation_text=None,
+            story_adaptation_text_s3_key=head["text_s3_key"],
+            genre_hint=previous.genre_hint,
+            target_duration=previous.target_duration,
+            custom_instruction=previous.custom_instruction,
+            story_adaptation_mode=previous.story_adaptation_mode,
+            skip_rag=previous.skip_rag,
+            persist_result=previous.persist_result,
+            series_id=previous.series_id,
+            project_type=previous.project_type,
+            llm_provider=previous.llm_provider,
+            story_adaptation_chain=tail,
+            chained_from_job_id=previous.id,
+            max_retries=3,
+            correlation_id=current_correlation_id(),
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+        logger.info(
+            f"Created chained story adaptation job {job_id} (part {head['part_index']}, "
+            f"{len(tail)} left) after {previous.id} for project {previous.project_id}"
+        )
         return job
 
     async def update_story_adaptation_result(
@@ -2345,6 +2441,26 @@ class JobQueueService:
         await self.update_job_status(job_id, status, **kwargs)
         logger.info(f"[GPU-EVAL] Updated gpu_eval job {job_id} -> status={status.value}")
 
+    async def get_work_genre(self, project_id: str, fallback: str | None = None) -> str | None:
+        """The work's genre (#920): `genreHint` in `projects/{id}/settings/pipeline`, the one
+        value picked at stage 1 / quickstart and shared by every part and stage.
+
+        Wins over whatever genre a request carries — the storyboard callers send the stored
+        adaptation's genre, which predates the freeze and may be a per-part guess. `fallback`
+        (the request's own value) is used only when the project has no genre saved, or the
+        read fails.
+        """
+        try:
+            snap = await (
+                self.db.collection("projects").document(project_id)
+                .collection("settings").document("pipeline").get()
+            )
+        except Exception:
+            logger.warning(f"Failed to read pipeline settings for project {project_id}", exc_info=True)
+            return fallback
+        genre = ((snap.to_dict() or {}).get("genreHint") if snap.exists else None) or ""
+        return genre.strip() or fallback
+
     async def get_production_template(self, genre: str) -> "ProductionTemplate | None":
         """
         Load and validate the production template for a genre from Firestore.
@@ -2355,15 +2471,19 @@ class JobQueueService:
         from app.models.job import ProductionTemplate
         from app.services.datasets.taxonomy import HOOK_TAXONOMY, MG_TAXONOMY
 
-        genre = normalize_genre(genre)
+        # The v1.1 id first, then the pre-#920 doc ids it replaces ("sci_fi" -> "sci-fi").
+        doc = None
+        for key in genre_lookup_keys(genre) or [normalize_genre(genre)]:
+            try:
+                candidate = await self.db.collection("production_templates").document(key).get()
+            except Exception:
+                logger.exception(f"Failed to read production_templates/{key}")
+                return None
+            if candidate.exists:
+                doc, genre = candidate, key
+                break
 
-        try:
-            doc = await self.db.collection("production_templates").document(genre).get()
-        except Exception:
-            logger.exception(f"Failed to read production_templates/{genre}")
-            return None
-
-        if not doc.exists:
+        if doc is None:
             logger.debug(f"No production template found for genre '{genre}'")
             return None
 
@@ -3235,12 +3355,41 @@ class IdConverterService:
             chunks: List of chunk data with translated text
             batch_job_id: Optional job ID for tracking
         """
-        updates: dict[str, Any] = {"chunks": chunks}
+        # Legacy inline path: drop any S3 pointer so readers (which prefer it) can't
+        # serve older converted text over these chunks.
+        updates: dict[str, Any] = {
+            "chunks": chunks,
+            "convertedTextUrl": firestore.DELETE_FIELD,
+            "convertedTextKey": firestore.DELETE_FIELD,
+        }
         if batch_job_id is not None:
             updates["batchJobId"] = batch_job_id
 
         await self._doc_ref(project_id).set(updates, merge=True)
         logger.debug(f"Updated chunks in project {project_id} ({len(chunks)} chunks)")
+
+    async def set_converted_text(
+        self,
+        project_id: str,
+        converted_text_key: str,
+        converted_text_url: str,
+        batch_job_id: str,
+    ) -> None:
+        """Point the idConverter doc at the joined output in S3 (#895).
+
+        Replaces the inline `chunks` array for new conversions. The stale `chunks`
+        field from a previous run is deleted so readers that prefer `chunks` when
+        present never serve the old text.
+        """
+        await self._doc_ref(project_id).set(
+            {
+                "convertedTextKey": converted_text_key,
+                "convertedTextUrl": converted_text_url,
+                "batchJobId": batch_job_id,
+                "chunks": firestore.DELETE_FIELD,
+            },
+            merge=True,
+        )
 
     async def update_step(
         self,
@@ -3839,6 +3988,9 @@ class StoryboardService:
                     "backgroundIdD": clip.get("backgroundIdD", ""),
                     "dialogue": clip.get("dialogue", ""),
                     "dialogueEn": clip.get("dialogueEn", ""),
+                    # #938: written only when present, like the uids above.
+                    **({"speaker": clip["speaker"]} if clip.get("speaker") else {}),
+                    **({"glossaryIdLeaks": clip["glossaryIdLeaks"]} if clip.get("glossaryIdLeaks") else {}),
                     "narration": clip.get("narration", ""),
                     "narrationEn": clip.get("narrationEn", ""),
                     "sfx": clip.get("sfx", ""),

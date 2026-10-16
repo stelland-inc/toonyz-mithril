@@ -509,6 +509,7 @@ async def _stage_submit(
         prompt=job.prompt,
         image_url=job.image_url,
         image_end_url=job.image_end_url,
+        reference_image_urls=job.video_reference_image_urls or [],
         duration=job.duration,
         aspect_ratio=job.aspect_ratio,
     )

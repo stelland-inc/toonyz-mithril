@@ -21,14 +21,27 @@ interface MithrilAuthProviderProps {
   children: ReactNode;
 }
 
+// A session check already in flight is shared instead of repeated: dev double effects and remounts used to send
+// it twice at once, and on a cold server each copy waited out the same slow first request.
+let sessionRequest: Promise<{ authenticated?: boolean; user?: MithrilUserPublic | null }> | null = null;
+function fetchSession() {
+  if (!sessionRequest) {
+    sessionRequest = fetch('/api/mithril/auth/session')
+      .then((response) => response.json())
+      .finally(() => {
+        sessionRequest = null;
+      });
+  }
+  return sessionRequest;
+}
+
 export const MithrilAuthProvider: React.FC<MithrilAuthProviderProps> = ({ children }) => {
   const [user, setUser] = useState<MithrilUserPublic | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   const refreshSession = useCallback(async () => {
     try {
-      const response = await fetch('/api/mithril/auth/session');
-      const data = await response.json();
+      const data = await fetchSession();
 
       if (data.authenticated && data.user) {
         setUser(data.user);

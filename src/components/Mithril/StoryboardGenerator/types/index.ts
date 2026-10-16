@@ -30,6 +30,10 @@ export interface Continuity {
   pixAiPrompt?: string;
   dialogue: string;
   dialogueEn: string;
+  /** #938: glossary ID of who speaks `dialogue`; absent on clips generated before it. */
+  speaker?: string;
+  /** #938: glossary IDs left in the TTS-read text at generation time (warn-only). */
+  glossaryIdLeaks?: import('../../services/firestore/types').StoryboardGlossaryIdLeaks;
   narration: string; // Narration text (Korean) - for clips without dialogue
   narrationEn: string; // Narration text (English)
   sfx: string;

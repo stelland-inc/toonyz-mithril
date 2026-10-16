@@ -67,6 +67,11 @@ export interface Character {
   // Where masterSheetImageUrl currently resolves from: series master's
   // identitySheetRef, or generated locally in this project.
   identitySheetSource?: "series" | "local";
+
+  // ElevenLabs voice ID, manually picked in the character card. Absent/empty
+  // means "auto" — dialogue audio falls back to the hash-based assignment in
+  // src/utils/voiceAssignment.ts.
+  voiceId?: string;
 }
 
 // Metadata for Firestore persistence
@@ -104,6 +109,9 @@ export interface CharacterMetadata {
   // Series linking (#551)
   masterCharacterId?: string;
   identitySheetSource?: "series" | "local";
+
+  // ElevenLabs voice ID — see Character.voiceId.
+  voiceId?: string;
 }
 
 // Mode metadata for Firestore

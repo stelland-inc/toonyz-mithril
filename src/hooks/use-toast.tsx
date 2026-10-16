@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useState } from 'react';
 import { Toast } from '@/components/shadcnUI/Toast';
 import { Button } from '@/components/shadcnUI/Button';
-import { X } from 'lucide-react';
+import { X, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 import { ToastAction } from "@/components/shadcnUI/Toast";
 
 type ToastVariant = 'default' | 'destructive' | 'success';
@@ -64,40 +64,41 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     );
 }
 
+const TOAST_ICONS = {
+    destructive: { Icon: AlertCircle, className: 'text-red-400' },
+    success: { Icon: CheckCircle2, className: 'text-emerald-400' },
+    default: { Icon: Info, className: 'text-white/50' },
+} as const;
+
 function ToastContainer() {
     const { toasts, dismiss } = useToast();
 
     return (
-        <div className="fixed top-0 right-0 p-2 space-y-2 max-w-md z-[999]">
-            {toasts.map((toast) => (
-                <div
-                    key={toast.id}
-                    className={`
-                        rounded-md shadow-sm p-4 transition-all duration-300 
-                        ${toast.variant === 'destructive' ? 'bg-red-100 text-red-700' : ''}
-                        ${toast.variant === 'success' ? 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-200' : ''}
-                        ${toast.variant === 'default' ? 'bg-white text-gray-700 dark:bg-gray-800 dark:text-gray-200' : ''}
-                    `}
-                >
-
-                    <div className='flex flex-row justify-between'>
-                        {toast.title && <p className="font-medium">{toast.title} </p>}
+        <div className="fixed top-4 right-4 flex flex-col gap-2 max-w-sm w-full z-[999]">
+            {toasts.map((toast) => {
+                const { Icon, className: iconClassName } = TOAST_ICONS[toast.variant ?? 'default'];
+                return (
+                    <div
+                        key={toast.id}
+                        className="flex items-start gap-3 rounded-xl border border-white/10 bg-[#161616] p-4 shadow-[0_20px_50px_rgba(0,0,0,0.45)] transition-all duration-300"
+                    >
+                        <Icon className={`w-5 h-5 shrink-0 mt-0.5 ${iconClassName}`} />
+                        <div className="flex-1 min-w-0">
+                            {toast.title && <p className="text-sm font-semibold text-white">{toast.title}</p>}
+                            {toast.description && <p className="mt-0.5 text-sm text-white/60">{toast.description}</p>}
+                            {toast.action && <ToastAction className="mt-2 bg-white/5 border-white/10 text-white/80" altText={toast.altText || ""}>{toast.altText}</ToastAction>}
+                        </div>
                         <Button
                             variant="ghost"
-                            color="gray"
                             size="icon"
                             onClick={() => dismiss(toast.id)}
-                            className="relative top-0 right-1 p-2 w-4 h-4  text-black hover:text-gray-600"
+                            className="shrink-0 h-auto w-auto p-1 text-white/30 hover:text-white/70 hover:bg-white/10"
                         >
-                            <X size={8} />
+                            <X size={14} />
                         </Button>
                     </div>
-                    <div className="flex flex-row gap-4 items-center">
-                        {toast.description && <p className="text-sm">{toast.description}</p>}
-                        {toast.action && <ToastAction className="bg-gray-100" altText={toast.altText || ""}>{toast.altText}</ToastAction>}
-                    </div>
-                </div>
-            ))}
+                );
+            })}
         </div>
     );
 }

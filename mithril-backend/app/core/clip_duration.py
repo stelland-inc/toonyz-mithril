@@ -256,6 +256,19 @@ def rebalance_to_budget(
     return d, _budget_info(total, target_seconds, d, split_flags)
 
 
+def is_one_clip_opening_hook(scene: dict) -> bool:
+    """#943: the animation hook is a single flash-forward clip in the first ~10% of the
+    video. Its `opening_hook` scene derives as core (8s floor), which would spend a third
+    of a 30s budget on it, so it is pinned at the 5s floor like a split clip instead. A
+    multi-shot hook clip keeps its multi-shot slot."""
+    clips = scene.get("clips") or []
+    return (
+        scene.get("hookType") == "opening_hook"
+        and len(clips) == 1
+        and int(clips[0].get("shotCount") or 1) < 2
+    )
+
+
 def apply_clip_durations(
     adapted_scenes: list[dict],
     target_duration: str | None,
@@ -269,7 +282,8 @@ def apply_clip_durations(
     Clips carrying `clipSplit` (#687 — produced by a subject-change split, see
     `app/core/clip_splitting.py`) skip the tier/raw heuristic entirely and are
     pinned at the grid floor (5s) — the split exists because the beat is short,
-    so it must survive `rebalance_to_budget` untouched in either direction.
+    so it must survive `rebalance_to_budget` untouched in either direction. The
+    one-clip opening hook (#943) is pinned the same way.
 
     Returns the budget-convergence dict from `rebalance_to_budget` (#708) —
     ``{"targetDurationSeconds": None, "totalDurationSeconds": 0, "budgetOvershoot": 0,
@@ -282,8 +296,9 @@ def apply_clip_durations(
 
     for scene in adapted_scenes:
         tier = scene.get("sceneTier") or "standard"
+        hook_clip = is_one_clip_opening_hook(scene)
         for clip in scene.get("clips") or []:
-            is_split = bool(clip.get("clipSplit"))
+            is_split = bool(clip.get("clipSplit")) or hook_clip
             if is_split:
                 dur = SEEDANCE_DURATIONS[0]  # 5s floor — never derived, never rebalanced.
             else:

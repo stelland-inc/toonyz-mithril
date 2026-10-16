@@ -31,6 +31,7 @@ class VideoSubmitRequest(BaseModel):
     image_base64: str | None = None
     image_url: str | None = None  # Alternative to base64
     image_end_url: str | None = None  # Optional end frame
+    reference_image_urls: list[str] = []  # Extra reference images (Seedance accepts several)
     duration: int
     aspect_ratio: AspectRatio
     reference_video_url: str | None = None  # Reference video for style transfer

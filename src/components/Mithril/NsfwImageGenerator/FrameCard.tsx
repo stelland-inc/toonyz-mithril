@@ -221,7 +221,7 @@ export default function FrameCard({
                 <button
                   onClick={() => onRemix(frame.id)}
                   disabled={frame.isLoading || !frame.remixPrompt}
-                  className="w-full py-1.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-[10px] font-bold rounded shadow-lg transition-all uppercase flex items-center justify-center gap-2"
+                  className="w-full py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] disabled:opacity-50 text-white text-[10px] font-bold rounded shadow-lg transition-all uppercase flex items-center justify-center gap-2"
                 >
                   {frame.isLoading ? (
                     <div className="w-3 h-3 border-2 border-white border-t-transparent animate-spin rounded-full"></div>

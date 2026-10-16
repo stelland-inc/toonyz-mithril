@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import type { OriginalPageReference } from './types';
+import { Button } from '@/components/shadcnUI/Button';
 
 /** Solid kind colours for reference-overlay chips (matches KIND_OUTLINE hues). */
 const KIND_CHIP: Record<OriginalPageReference['bubbles'][number]['kind'], string> = {
@@ -84,18 +85,19 @@ function OriginalPageView({
                     {b.text}
                   </span>
                 )}
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   title="Re-crop this bubble"
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
                     onEditBubble(b.id);
                   }}
-                  className="absolute bottom-0.5 right-0.5 hidden group-hover:flex items-center justify-center px-1.5 py-0.5 rounded text-[9px] font-semibold text-white bg-blue-600/90 hover:bg-blue-700 shadow"
+                  className="h-auto w-auto absolute bottom-0.5 right-0.5 hidden group-hover:flex px-1.5 py-0.5 rounded text-[9px] font-semibold text-white bg-blue-600/90 hover:bg-blue-700"
                 >
                   Edit
-                </button>
+                </Button>
               </div>
             );
           })}

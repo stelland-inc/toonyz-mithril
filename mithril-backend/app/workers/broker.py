@@ -1,11 +1,21 @@
 """Taskiq broker configuration with Redis."""
 
+import os
+
 from taskiq_redis import RedisAsyncResultBackend, ListQueueBroker
 
 from app.config import get_settings
 from app.observability import init_sentry, install_correlation_log_factory
 
 settings = get_settings()
+
+# The worker process never imports app.main (its lifespan hook never runs for it),
+# so it needs its own copy of this fix. See config.py's firestore_emulator_host
+# docstring: google-cloud-firestore reads os.environ directly at client-construction
+# time, not through Settings. Safe here because every handler constructs its own
+# Firestore client lazily on first use, always after this module finishes importing.
+if settings.firestore_emulator_host:
+    os.environ["FIRESTORE_EMULATOR_HOST"] = settings.firestore_emulator_host
 
 # The worker process never imports app.main, so it needs its own Sentry init —
 # without this, every handler exception (i.e. most real failures) goes

@@ -19,6 +19,9 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import type { VideoClip, ClipStatus } from "./types";
 import { getProviderPrompt } from "./utils/promptSelection";
+import { Button } from "@/components/shadcnUI/Button";
+import { Card } from "@/components/shadcnUI/Card";
+import { Textarea } from "@/components/shadcnUI/Textarea";
 
 // Helper to check if string is a URL
 function isUrl(str: string): boolean {
@@ -221,7 +224,7 @@ export default function ClipCard({
   };
 
   return (
-    <div className="bg-gray-100 dark:bg-gray-700 rounded-lg overflow-hidden border border-gray-200 dark:border-gray-600">
+    <Card className="bg-gray-100 dark:bg-gray-700 rounded-lg overflow-hidden border-gray-200 dark:border-gray-600">
       {/* Image/Video Preview */}
       <div className="relative aspect-video bg-gray-200 dark:bg-gray-800">
         {status === "completed" && videoUrl ? (
@@ -298,10 +301,11 @@ export default function ClipCard({
 
           {/* Start frame cell */}
           <div className="relative group border-r border-gray-200 dark:border-gray-600">
-            <button
+            <Button
               type="button"
+              variant="ghost"
               onClick={() => startFileInputRef.current?.click()}
-              className="relative w-full aspect-video flex items-center justify-center bg-gray-200 dark:bg-gray-800 hover:bg-gray-300 dark:hover:bg-gray-700 transition-colors overflow-hidden"
+              className="h-auto relative w-full aspect-video rounded-none flex items-center justify-center bg-gray-200 dark:bg-gray-800 hover:bg-gray-300 dark:hover:bg-gray-700 overflow-hidden"
               title="Upload start frame"
             >
               {imageBase64 ? (
@@ -318,7 +322,7 @@ export default function ClipCard({
               <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center">
                 <Upload size={12} className="text-white opacity-0 group-hover:opacity-100 transition-opacity" />
               </div>
-            </button>
+            </Button>
             {imageBase64 && (
               <button
                 type="button"
@@ -336,10 +340,11 @@ export default function ClipCard({
 
           {/* End frame cell */}
           <div className="relative group">
-            <button
+            <Button
               type="button"
+              variant="ghost"
               onClick={() => endFileInputRef.current?.click()}
-              className="relative w-full aspect-video flex items-center justify-center bg-gray-200 dark:bg-gray-800 hover:bg-gray-300 dark:hover:bg-gray-700 transition-colors overflow-hidden"
+              className="h-auto relative w-full aspect-video rounded-none flex items-center justify-center bg-gray-200 dark:bg-gray-800 hover:bg-gray-300 dark:hover:bg-gray-700 overflow-hidden"
               title="Upload end frame"
             >
               {imageEndBase64 ? (
@@ -356,7 +361,7 @@ export default function ClipCard({
               <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center">
                 <Upload size={12} className="text-white opacity-0 group-hover:opacity-100 transition-opacity" />
               </div>
-            </button>
+            </Button>
             {imageEndBase64 && (
               <button
                 type="button"
@@ -390,18 +395,19 @@ export default function ClipCard({
             <span className="text-[9px] text-gray-500 dark:text-gray-400 shrink-0">Duration:</span>
             <div className="flex gap-0.5">
               {providerDurations.map((d) => (
-                <button
+                <Button
                   key={d}
                   type="button"
+                  variant="ghost"
                   onClick={() => onUpdateDuration(clipIndex, sceneIndex, d)}
-                  className={`px-1.5 py-0.5 text-[9px] font-medium rounded transition-colors ${
+                  className={`h-auto px-1.5 py-0.5 text-[9px] font-medium rounded ${
                     customDuration === d
-                      ? "bg-[#619CD1] text-white"
+                      ? "bg-[#619CD1] text-white hover:bg-[#619CD1]"
                       : "bg-gray-200 dark:bg-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-500"
                   }`}
                 >
                   {d}s
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -415,49 +421,50 @@ export default function ClipCard({
         )}
 
         {/* Prompt Editor Toggle */}
-        <button
+        <Button
+          variant="ghost"
           onClick={handleTogglePrompt}
-          className="w-full flex items-center justify-between gap-1 py-1 px-2 bg-gray-200 dark:bg-gray-600 hover:bg-gray-300 dark:hover:bg-gray-500 text-gray-700 dark:text-gray-300 text-[10px] font-medium rounded transition-colors"
+          className="h-auto w-full justify-between gap-1 py-1 px-2 bg-gray-200 dark:bg-gray-600 hover:bg-gray-300 dark:hover:bg-gray-500 text-gray-700 dark:text-gray-300 text-[10px] font-medium rounded"
         >
           <span className="flex items-center gap-1">
             <Edit3 size={12} />
             {customPrompt ? "Custom Prompt" : phrase(dictionary, "prompt", language)}
           </span>
           {isPromptExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-        </button>
+        </Button>
 
         {/* Expanded Prompt Editor */}
         {isPromptExpanded && (
           <div className="space-y-2">
-            <textarea
+            <Textarea
               value={editedPrompt}
               onChange={handlePromptChange}
               placeholder="Enter video generation prompt..."
-              className="w-full h-24 p-2 text-[10px] bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded resize-none focus:outline-none focus:ring-1 focus:ring-[#619CD1]"
+              className="w-full h-24 p-2 !text-[10px] bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600 rounded resize-none focus-visible:ring-[#619CD1]"
             />
             <div className="flex gap-1">
-              <button
+              <Button
                 onClick={handleSavePrompt}
-                className="flex-1 py-1 px-2 bg-gray-500 hover:bg-gray-600 text-white text-[10px] font-medium rounded transition-colors"
+                className="h-auto flex-1 py-1 px-2 bg-gray-500 hover:bg-gray-600 text-[10px] font-medium rounded"
               >
                 {phrase(dictionary, "sora_save", language)}
-              </button>
+              </Button>
               {status === "completed" ? (
-                <button
+                <Button
                   onClick={handleRegenerateWithPrompt}
                   disabled={isGeneratingAll || !editedPrompt.trim()}
-                  className="flex-1 py-1 px-2 bg-orange-500 hover:bg-orange-600 text-white text-[10px] font-medium rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="h-auto flex-1 py-1 px-2 bg-[#619CD1] hover:bg-[#4A84BA] text-[10px] font-medium rounded disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {phrase(dictionary, "sora_clip_regenerate", language)}
-                </button>
+                </Button>
               ) : (
-                <button
+                <Button
                   onClick={handleGenerateWithPrompt}
                   disabled={status === "generating" || status === "retrying" || isGeneratingAll || !editedPrompt.trim()}
-                  className="flex-1 py-1 px-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-[10px] font-medium rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="h-auto flex-1 py-1 px-2 bg-[#619CD1] hover:bg-[#4A84BA] text-[10px] font-medium rounded disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {phrase(dictionary, "generateButton", language)}
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -468,10 +475,10 @@ export default function ClipCard({
           <div className="flex gap-1">
             {status === "completed" && videoUrl ? (
               <>
-                <button
+                <Button
                   onClick={handleDownload}
                   disabled={isDownloading}
-                  className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 bg-gray-600 hover:bg-gray-700 text-white text-xs font-medium rounded transition-colors disabled:opacity-50 disabled:cursor-wait"
+                  className="h-auto flex-1 gap-1 py-1.5 px-2 bg-gray-600 hover:bg-gray-700 text-xs font-medium rounded disabled:opacity-50 disabled:cursor-wait"
                 >
                   {isDownloading ? (
                     <Loader2 size={14} className="animate-spin" />
@@ -479,29 +486,29 @@ export default function ClipCard({
                     <Download size={14} />
                   )}
                   <span>{phrase(dictionary, "sora_clip_download", language)}</span>
-                </button>
-                <button
+                </Button>
+                <Button
                   onClick={() => onRegenerate(clipIndex, sceneIndex)}
                   disabled={isGeneratingAll}
-                  className="flex items-center justify-center gap-1 py-1.5 px-2 bg-orange-500 hover:bg-orange-600 text-white text-xs font-medium rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="h-auto gap-1 py-1.5 px-2 bg-[#619CD1] hover:bg-[#4A84BA] text-xs font-medium rounded disabled:opacity-50 disabled:cursor-not-allowed"
                   title={phrase(dictionary, "sora_clip_regenerate", language)}
                 >
                   <RefreshCw size={14} />
-                </button>
+                </Button>
               </>
             ) : (
-              <button
+              <Button
                 onClick={() => onGenerate(clipIndex, sceneIndex)}
                 disabled={status === "generating" || status === "retrying" || isGeneratingAll}
-                className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-xs font-medium rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="h-auto flex-1 gap-1 py-1.5 px-2 bg-[#619CD1] hover:bg-[#4A84BA] text-xs font-medium rounded disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Play size={14} />
                 <span>{phrase(dictionary, "sora_clip_generate", language)}</span>
-              </button>
+              </Button>
             )}
           </div>
         )}
       </div>
-    </div>
+    </Card>
   );
 }

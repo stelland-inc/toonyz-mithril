@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { createPortal } from 'react-dom';
 import { createDefaultSfxItem } from './types';
 import type { OriginalPageBubble, SfxItem } from './types';
 import { useWebtoonComposer } from './useWebtoonComposer';
@@ -13,6 +12,14 @@ import { PanelRow } from './PanelRow';
 import { OriginalPageColumn } from './OriginalPageColumn';
 import { SfxSection } from './SfxSection';
 import { NumberInput } from './NumberInput';
+import { Button } from '@/components/shadcnUI/Button';
+import { Input } from '@/components/shadcnUI/Input';
+import { Dialog, DialogContent, DialogTitle } from '@/components/shadcnUI/Dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from '@/components/shadcnUI/DropdownMenu';
 
 // Manual per-seam page-break controls (#466). Hidden for now — users found the
 // mix of manual breaks + Auto-split confusing, so pagination is driven solely by
@@ -171,37 +178,15 @@ export default function WebtoonComposer() {
   const [showExportModal, setShowExportModal] = useState(false);
   // Zoom factor for the export popup: image width = webtoonWidth × exportZoom.
   const [exportZoom, setExportZoom] = useState(0.5);
-  // Layer-export page picker: which pages (0-based) go into the ZIP. The menu is
-  // portalled to <body> and positioned under the button (so no ancestor overflow
-  // or stacking context can clip it).
+  // Layer-export page picker: which pages (0-based) go into the ZIP.
   const [showPagePicker, setShowPagePicker] = useState(false);
   const [selectedExportPages, setSelectedExportPages] = useState<Set<number>>(new Set());
-  const exportBtnRef = useRef<HTMLButtonElement>(null);
-  const [pickerPos, setPickerPos] = useState<{ top: number; right: number }>({ top: 0, right: 0 });
-
-  const openPagePicker = useCallback(() => {
-    const rect = exportBtnRef.current?.getBoundingClientRect();
-    if (rect) {
-      setPickerPos({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
-    }
-    setShowPagePicker((v) => !v);
-  }, []);
 
   // Default the selection to "all pages" whenever the page count changes, and
   // drop any indices that no longer exist.
   useEffect(() => {
     setSelectedExportPages(new Set(Array.from({ length: pageCount }, (_, i) => i)));
   }, [pageCount]);
-
-  // Close the page picker on Escape.
-  useEffect(() => {
-    if (!showPagePicker) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowPagePicker(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [showPagePicker]);
 
   // Close the export popup on Escape (and stop its render loop).
   useEffect(() => {
@@ -412,7 +397,7 @@ export default function WebtoonComposer() {
                 }
                 className="min-w-0 flex-1 px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
-              <button
+              <Button
                 type="button"
                 onClick={() => {
                   if (
@@ -425,10 +410,10 @@ export default function WebtoonComposer() {
                   }
                 }}
                 title="Split the strip into pages of ~N panels (replaces current page breaks; undoable)"
-                className="flex-none px-2 py-1 text-xs rounded-md bg-blue-600 hover:bg-blue-700 text-white transition-colors"
+                className="h-auto flex-none px-2 py-1 text-xs rounded-md bg-blue-600 hover:bg-blue-700 text-white transition-colors"
               >
                 Apply
-              </button>
+              </Button>
             </div>
           </div>
           <div className="flex-none w-16">
@@ -491,156 +476,150 @@ export default function WebtoonComposer() {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
+          <Button
             type="button"
+            variant="ghost"
             onClick={() => setSfxOpen((v) => !v)}
             aria-expanded={sfxOpen}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md border flex items-center gap-1.5 ${
+            className={`h-auto px-3 py-1.5 text-xs font-medium rounded-md border gap-1.5 ${
               sfxOpen
-                ? 'text-pink-700 dark:text-pink-300 bg-pink-100 dark:bg-pink-900/40 border-pink-300 dark:border-pink-700'
+                ? 'text-pink-700 dark:text-pink-300 bg-pink-100 dark:bg-pink-900/40 border-pink-300 dark:border-pink-700 hover:bg-pink-100 dark:hover:bg-pink-900/40'
                 : 'text-pink-700 dark:text-pink-300 bg-pink-50 dark:bg-pink-900/20 border-pink-200 dark:border-pink-700 hover:bg-pink-100 dark:hover:bg-pink-900/40'
             }`}
           >
             SFX / Onomatopoeia ({sfxItems.length})
             <span className="text-[9px]">{sfxOpen ? '▲' : '▼'}</span>
-          </button>
+          </Button>
           {hasResults && (
-            <button
+            <Button
+              variant="outline"
               onClick={downloadZip}
               disabled={busy}
-              className="px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-50"
+              className="h-auto px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-50"
             >
               Download ZIP
-            </button>
+            </Button>
           )}
-          <button
+          <Button
+            variant="outline"
             onClick={reloadAndStitch}
             disabled={busy || isLoading}
             title="Re-pull the latest panels from WebtoonReframe (picks up reframe edits made since this was opened), then compose the strip"
-            className="px-3 py-1.5 text-xs font-medium text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-700 rounded-md hover:bg-purple-100 dark:hover:bg-purple-900/40 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+            className="h-auto px-3 py-1.5 text-xs font-medium text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/20 border-purple-200 dark:border-purple-700 hover:bg-purple-100 dark:hover:bg-purple-900/40 disabled:opacity-50 disabled:cursor-not-allowed gap-1.5"
           >
             {(isLoading || isStitching) && (
               <span className="w-3 h-3 border border-purple-500 border-t-transparent rounded-full animate-spin inline-block" />
             )}
             Reload &amp; Stitch
-          </button>
-          <button
+          </Button>
+          <Button
             onClick={sliceAndExport}
             disabled={busy || orderedPanels.length === 0 || !previewFresh}
             title={!previewFresh ? 'Reload & Stitch first to refresh the slice plan' : undefined}
-            className="px-4 py-1.5 text-xs font-medium text-white bg-blue-500 hover:bg-blue-600 rounded-md disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+            className="h-auto px-4 py-1.5 text-xs font-medium text-white bg-blue-500 hover:bg-blue-600 rounded-md disabled:opacity-50 disabled:cursor-not-allowed gap-1.5"
           >
             {isExporting && (
               <span className="w-3 h-3 border border-white border-t-transparent rounded-full animate-spin inline-block" />
             )}
             Slice &amp; Export
-          </button>
-          <button
-            ref={exportBtnRef}
-            onClick={openPagePicker}
-            disabled={busy || orderedPanels.length === 0}
-            title="Export separated PNG layers (clean panels + each speech bubble) + manifest.json per page, bundled in a ZIP, for an external editor"
-            className="px-3 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-700 rounded-md hover:bg-indigo-100 dark:hover:bg-indigo-900/40 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-          >
-            {isExporting && (
-              <span className="w-3 h-3 border border-indigo-500 border-t-transparent rounded-full animate-spin inline-block" />
-            )}
-            Export Layers
-            <span className="text-[9px]">{showPagePicker ? '▲' : '▼'}</span>
-          </button>
-
-          {showPagePicker &&
-            createPortal(
-              <>
-                {/* Click-away backdrop */}
-                <div
-                  className="fixed inset-0 z-[999]"
-                  onClick={() => setShowPagePicker(false)}
-                />
-                <div
-                  className="fixed z-[1000] w-56 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-xl p-2"
-                  style={{ top: pickerPos.top, right: pickerPos.right }}
-                >
-                  <div className="flex items-center justify-between px-1 pb-1.5 mb-1 border-b border-gray-100 dark:border-gray-700">
-                    <span className="text-[11px] font-semibold text-gray-600 dark:text-gray-300">
-                      Pages to export
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        onClick={() =>
-                          setSelectedExportPages(
-                            new Set(Array.from({ length: pageCount }, (_, i) => i))
-                          )
-                        }
-                        className="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline"
-                      >
-                        All
-                      </button>
-                      <button
-                        onClick={() => setSelectedExportPages(new Set())}
-                        className="text-[10px] text-gray-500 dark:text-gray-400 hover:underline"
-                      >
-                        None
-                      </button>
-                      <button
-                        onClick={() => setSelectedExportPages(new Set([currentPage]))}
-                        className="text-[10px] text-gray-500 dark:text-gray-400 hover:underline"
-                      >
-                        Current
-                      </button>
-                    </div>
-                  </div>
-                  <div className="max-h-52 overflow-y-auto pr-0.5">
-                    {pageCount === 0 ? (
-                      <p className="text-[11px] text-gray-400 px-1 py-2">
-                        Stitch first to list pages.
-                      </p>
-                    ) : (
-                      Array.from({ length: pageCount }, (_, i) => (
-                        <label
-                          key={i}
-                          className="flex items-center gap-2 px-1 py-1 rounded hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={selectedExportPages.has(i)}
-                            onChange={(e) =>
-                              setSelectedExportPages((prev) => {
-                                const next = new Set(prev);
-                                if (e.target.checked) next.add(i);
-                                else next.delete(i);
-                                return next;
-                              })
-                            }
-                            className="accent-indigo-500"
-                          />
-                          <span className="text-[11px] text-gray-700 dark:text-gray-300">
-                            Page {i + 1}
-                            {i === currentPage && (
-                              <span className="ml-1 text-[9px] text-indigo-500">(current)</span>
-                            )}
-                          </span>
-                        </label>
-                      ))
-                    )}
-                  </div>
-                  <button
-                    onClick={() => {
-                      setShowPagePicker(false);
-                      const sel = Array.from(selectedExportPages).sort((a, b) => a - b);
-                      // All selected → pass undefined so the hook exports everything.
-                      exportLayers(sel.length === pageCount ? undefined : sel);
-                    }}
-                    disabled={busy || selectedExportPages.size === 0}
-                    className="w-full mt-1.5 px-2 py-1.5 text-[11px] font-medium text-white bg-indigo-500 hover:bg-indigo-600 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+          </Button>
+          <DropdownMenu open={showPagePicker} onOpenChange={setShowPagePicker}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                disabled={busy || orderedPanels.length === 0}
+                title="Export separated PNG layers (clean panels + each speech bubble) + manifest.json per page, bundled in a ZIP, for an external editor"
+                className="h-auto px-3 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-700 rounded-md hover:bg-indigo-100 dark:hover:bg-indigo-900/40 disabled:opacity-50 disabled:cursor-not-allowed gap-1.5"
+              >
+                {isExporting && (
+                  <span className="w-3 h-3 border border-indigo-500 border-t-transparent rounded-full animate-spin inline-block" />
+                )}
+                Export Layers
+                <span className="text-[9px]">{showPagePicker ? '▲' : '▼'}</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56 p-2">
+              <div className="flex items-center justify-between px-1 pb-1.5 mb-1 border-b border-gray-100 dark:border-gray-700">
+                <span className="text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                  Pages to export
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    variant="ghost"
+                    onClick={() =>
+                      setSelectedExportPages(
+                        new Set(Array.from({ length: pageCount }, (_, i) => i))
+                      )
+                    }
+                    className="h-auto p-0 text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline hover:bg-transparent"
                   >
-                    Export {selectedExportPages.size} page
-                    {selectedExportPages.size === 1 ? '' : 's'}
-                  </button>
+                    All
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setSelectedExportPages(new Set())}
+                    className="h-auto p-0 text-[10px] text-gray-500 dark:text-gray-400 hover:underline hover:bg-transparent"
+                  >
+                    None
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setSelectedExportPages(new Set([currentPage]))}
+                    className="h-auto p-0 text-[10px] text-gray-500 dark:text-gray-400 hover:underline hover:bg-transparent"
+                  >
+                    Current
+                  </Button>
                 </div>
-              </>,
-              document.body
-            )}
+              </div>
+              <div className="max-h-52 overflow-y-auto pr-0.5">
+                {pageCount === 0 ? (
+                  <p className="text-[11px] text-gray-400 px-1 py-2">
+                    Stitch first to list pages.
+                  </p>
+                ) : (
+                  Array.from({ length: pageCount }, (_, i) => (
+                    <label
+                      key={i}
+                      className="flex items-center gap-2 px-1 py-1 rounded hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedExportPages.has(i)}
+                        onChange={(e) =>
+                          setSelectedExportPages((prev) => {
+                            const next = new Set(prev);
+                            if (e.target.checked) next.add(i);
+                            else next.delete(i);
+                            return next;
+                          })
+                        }
+                        className="accent-indigo-500"
+                      />
+                      <span className="text-[11px] text-gray-700 dark:text-gray-300">
+                        Page {i + 1}
+                        {i === currentPage && (
+                          <span className="ml-1 text-[9px] text-indigo-500">(current)</span>
+                        )}
+                      </span>
+                    </label>
+                  ))
+                )}
+              </div>
+              <Button
+                onClick={() => {
+                  setShowPagePicker(false);
+                  const sel = Array.from(selectedExportPages).sort((a, b) => a - b);
+                  // All selected → pass undefined so the hook exports everything.
+                  exportLayers(sel.length === pageCount ? undefined : sel);
+                }}
+                disabled={busy || selectedExportPages.size === 0}
+                className="h-auto w-full mt-1.5 px-2 py-1.5 text-[11px] font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Export {selectedExportPages.size} page
+                {selectedExportPages.size === 1 ? '' : 's'}
+              </Button>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -680,13 +659,14 @@ export default function WebtoonComposer() {
                 ▦ swatch = canvas section colour (stays fixed)
               </span>
               {hasCanvasSectionColors && (
-                <button
+                <Button
+                  variant="ghost"
                   onClick={resetCanvasSectionColors}
                   title="Clear all canvas section colours"
-                  className="text-[10px] px-1.5 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
+                  className="h-auto text-[10px] px-1.5 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
                 >
                   Reset section colours
-                </button>
+                </Button>
               )}
             </div>
             <div className="space-y-2">
@@ -744,13 +724,14 @@ export default function WebtoonComposer() {
                 <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
                   Original
                 </h3>
-                <button
+                <Button
+                  variant="ghost"
                   onClick={() => setShowOriginal(false)}
                   title="Hide the original-page reference"
-                  className="text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
+                  className="h-auto text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
                 >
                   Hide
-                </button>
+                </Button>
               </div>
               <OriginalPageColumn
                 pages={originalPages}
@@ -772,25 +753,25 @@ export default function WebtoonComposer() {
                   )}
                 </h3>
                 {pageCount > 0 && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
                     onClick={() => {
                       setShowExportModal(true);
                       setExportPreviewActive(true);
                     }}
                     title="Open a zoomable popup showing the current slice exactly as Slice & Export writes it"
-                    className="text-[11px] px-2 py-0.5 rounded border text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 flex items-center gap-1"
+                    className="h-auto text-[11px] px-2 py-0.5 rounded border text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 flex items-center gap-1"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" className="w-3 h-3">
                       <path d="M6.5 1a5.5 5.5 0 0 1 4.383 8.823l3.896 3.897a.75.75 0 0 1-1.06 1.06l-3.897-3.896A5.5 5.5 0 1 1 6.5 1Zm0 1.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM6.5 4a.75.75 0 0 1 .75.75v1h1a.75.75 0 0 1 0 1.5h-1v1a.75.75 0 0 1-1.5 0v-1h-1a.75.75 0 0 1 0-1.5h1v-1A.75.75 0 0 1 6.5 4Z" />
                     </svg>
                     Export view
-                  </button>
+                  </Button>
                 )}
                 {pageCount > 1 && (
                   <div className="flex items-center gap-1.5">
                     <label className="text-[10px] text-gray-400 whitespace-nowrap">Go to page</label>
-                    <input
+                    <Input
                       type="number"
                       min={1}
                       max={pageCount}
@@ -812,43 +793,47 @@ export default function WebtoonComposer() {
                         }
                         setJumpDraft('');
                       }}
-                      className="w-16 px-1.5 py-0.5 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-1 focus:ring-blue-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      className="w-16 h-auto px-1.5 py-0.5 !text-xs bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                     />
                   </div>
                 )}
               </div>
               {!showOriginal && !sfxOpen && (
-                <button
+                <Button
+                  variant="ghost"
                   onClick={() => setShowOriginal(true)}
                   title="Show the original-page reference"
-                  className="text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
+                  className="h-auto text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
                 >
                   Show original
-                </button>
+                </Button>
               )}
               {hasOverrides && (
-                <button
+                <Button
+                  variant="ghost"
                   onClick={resetBubbleOverrides}
-                  className="text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
+                  className="h-auto text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
                 >
                   Reset bubble positions &amp; sizes
-                </button>
+                </Button>
               )}
               {hasPanelOverrides && (
-                <button
+                <Button
+                  variant="ghost"
                   onClick={resetPanelOverrides}
-                  className="text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
+                  className="h-auto text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
                 >
                   Reset panel sizes &amp; positions
-                </button>
+                </Button>
               )}
               {hiddenBubbleIds.length > 0 && (
-                <button
+                <Button
+                  variant="ghost"
                   onClick={clearHiddenBubbles}
-                  className="text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
+                  className="h-auto text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
                 >
                   Restore hidden bubbles ({hiddenBubbleIds.length})
-                </button>
+                </Button>
               )}
             </div>
             {bubbleOverlays.length > 0 && (
@@ -1021,29 +1006,29 @@ export default function WebtoonComposer() {
             {previewDataUrl && pageCount > 1 && (
               <div className="sticky bottom-3 z-30 flex justify-center pointer-events-none">
                 <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur border border-gray-300 dark:border-gray-600 shadow-lg px-1.5 py-1">
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
                     onClick={() => goToPage(currentPage - 1)}
                     disabled={currentPage <= 0}
                     title="Previous page"
                     aria-label="Previous page"
-                    className="px-2 py-0.5 text-sm font-medium text-gray-700 dark:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                    className="h-auto px-2 py-0.5 text-sm font-medium text-gray-700 dark:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
                   >
                     ‹
-                  </button>
+                  </Button>
                   <span className="px-1 text-xs text-gray-600 dark:text-gray-300 tabular-nums select-none">
                     {currentPage + 1} / {pageCount}
                   </span>
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
                     onClick={() => goToPage(currentPage + 1)}
                     disabled={currentPage >= pageCount - 1}
                     title="Next page"
                     aria-label="Next page"
-                    className="px-2 py-0.5 text-sm font-medium text-gray-700 dark:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                    className="h-auto px-2 py-0.5 text-sm font-medium text-gray-700 dark:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
                   >
                     ›
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -1053,26 +1038,26 @@ export default function WebtoonComposer() {
             {previewDataUrl && (
               <div className="sticky bottom-3 z-30 flex justify-start pl-3 pointer-events-none">
                 <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur border border-gray-300 dark:border-gray-600 shadow-lg px-1.5 py-1">
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
                     onClick={undo}
                     disabled={!canUndo}
                     title="Undo (Ctrl+Z / Cmd+Z)"
                     aria-label="Undo"
-                    className="px-2 py-0.5 text-sm font-medium text-gray-700 dark:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                    className="h-auto px-2 py-0.5 text-sm font-medium text-gray-700 dark:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
                   >
                     ↶
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    variant="ghost"
                     onClick={redo}
                     disabled={!canRedo}
                     title="Redo (Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y)"
                     aria-label="Redo"
-                    className="px-2 py-0.5 text-sm font-medium text-gray-700 dark:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                    className="h-auto px-2 py-0.5 text-sm font-medium text-gray-700 dark:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
                   >
                     ↷
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -1080,12 +1065,12 @@ export default function WebtoonComposer() {
             {/* Floating save button — same sticky pattern as the page pager above */}
             {previewDataUrl && (
               <div className="sticky bottom-3 z-30 flex justify-end pr-3 pointer-events-none">
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
                   onClick={savePreviewCache}
                   disabled={busy || isSavingPreview || !previewFresh}
                   title={!previewFresh ? 'Stitch first to enable save' : 'Persist this preview to S3 so it survives a page refresh'}
-                  className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur border border-emerald-300 dark:border-emerald-700 shadow-lg px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  className="h-auto pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur border border-emerald-300 dark:border-emerald-700 shadow-lg px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
                   {isSavingPreview ? (
                     <span className="w-3 h-3 border border-emerald-500 border-t-transparent rounded-full animate-spin" />
@@ -1095,7 +1080,7 @@ export default function WebtoonComposer() {
                     </svg>
                   )}
                   {isSavingPreview ? 'Saving…' : 'Save'}
-                </button>
+                </Button>
               </div>
             )}
 
@@ -1128,111 +1113,107 @@ export default function WebtoonComposer() {
         };
         const clampZoom = (z: number) => Math.min(4, Math.max(0.1, Number(z.toFixed(2))));
         return (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Export preview"
-            onClick={close}
-          >
-           <div
-             className="flex flex-col w-[min(90vw,640px)] h-[min(85vh,900px)] bg-white dark:bg-gray-800 rounded-xl shadow-2xl overflow-hidden"
-             onClick={(e) => e.stopPropagation()}
-           >
-            {/* Toolbar */}
-            <div
-              className="flex items-center justify-between gap-3 px-4 py-2.5 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm"
+          <Dialog open={showExportModal} onOpenChange={(open) => !open && close()}>
+            <DialogContent
+              showCloseButton={false}
+              closeOnOutsideClick
+              className="flex flex-col w-[min(90vw,640px)] h-[min(85vh,900px)] p-0 gap-0 bg-white dark:bg-gray-800 rounded-xl shadow-2xl overflow-hidden"
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100 truncate">
-                  Export preview
-                </h3>
+              <DialogTitle className="sr-only">Export preview</DialogTitle>
+              {/* Toolbar */}
+              <div
+                className="flex items-center justify-between gap-3 px-4 py-2.5 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100 truncate">
+                    Export preview
+                  </h3>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {pageCount > 1 && (
+                    <div className="flex items-center gap-1 mr-2">
+                      <Button
+                        variant="ghost"
+                        onClick={() => goToPage(currentPage - 1)}
+                        disabled={currentPage <= 0}
+                        title="Previous slice"
+                        className="h-auto px-2 py-1 text-sm text-gray-700 dark:text-gray-200 rounded hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                      >
+                        ‹
+                      </Button>
+                      <span className="text-xs tabular-nums text-gray-600 dark:text-gray-300 select-none">
+                        {currentPage + 1} / {pageCount}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        onClick={() => goToPage(currentPage + 1)}
+                        disabled={currentPage >= pageCount - 1}
+                        title="Next slice"
+                        className="h-auto px-2 py-1 text-sm text-gray-700 dark:text-gray-200 rounded hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                      >
+                        ›
+                      </Button>
+                    </div>
+                  )}
+                  <Button
+                    variant="ghost"
+                    onClick={() => setExportZoom((z) => clampZoom(z - 0.25))}
+                    title="Zoom out"
+                    className="h-auto px-2.5 py-1 text-sm font-medium text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
+                  >
+                    −
+                  </Button>
+                  <span className="text-xs tabular-nums text-gray-600 dark:text-gray-300 w-12 text-center select-none">
+                    {Math.round(exportZoom * 100)}%
+                  </span>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setExportZoom((z) => clampZoom(z + 0.25))}
+                    title="Zoom in"
+                    className="h-auto px-2.5 py-1 text-sm font-medium text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
+                  >
+                    +
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setExportZoom(0.5)}
+                    title="Reset zoom"
+                    className="h-auto ml-1 px-2 py-1 text-[11px] font-medium text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
+                  >
+                    Reset
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={close}
+                    title="Close (Esc)"
+                    className="h-auto ml-2 px-2.5 py-1 text-sm font-medium text-white bg-red-600 hover:bg-gray-700 rounded"
+                  >
+                    ✕
+                  </Button>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                {pageCount > 1 && (
-                  <div className="flex items-center gap-1 mr-2">
-                    <button
-                      type="button"
-                      onClick={() => goToPage(currentPage - 1)}
-                      disabled={currentPage <= 0}
-                      title="Previous slice"
-                      className="px-2 py-1 text-sm text-gray-700 dark:text-gray-200 rounded hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
-                    >
-                      ‹
-                    </button>
-                    <span className="text-xs tabular-nums text-gray-600 dark:text-gray-300 select-none">
-                      {currentPage + 1} / {pageCount}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => goToPage(currentPage + 1)}
-                      disabled={currentPage >= pageCount - 1}
-                      title="Next slice"
-                      className="px-2 py-1 text-sm text-gray-700 dark:text-gray-200 rounded hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
-                    >
-                      ›
-                    </button>
+
+              {/* Scrollable canvas area */}
+              <div className="flex-1 overflow-auto p-6 flex justify-center items-start bg-gray-100 dark:bg-gray-900">
+                {exportPreviewDataUrl ? (
+                  <div className="shadow-2xl" style={{ width: Math.round(webtoonWidth * exportZoom) }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={exportPreviewDataUrl}
+                      alt={`Export preview of slice ${currentPage + 1}`}
+                      draggable={false}
+                      className="block w-full select-none"
+                    />
+                  </div>
+                ) : (
+                  <div className="mt-24 flex flex-col items-center gap-3 text-gray-500 dark:text-gray-400">
+                    <span className="w-8 h-8 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                    <span className="text-sm">Rendering export preview…</span>
                   </div>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setExportZoom((z) => clampZoom(z - 0.25))}
-                  title="Zoom out"
-                  className="px-2.5 py-1 text-sm font-medium text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
-                >
-                  −
-                </button>
-                <span className="text-xs tabular-nums text-gray-600 dark:text-gray-300 w-12 text-center select-none">
-                  {Math.round(exportZoom * 100)}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setExportZoom((z) => clampZoom(z + 0.25))}
-                  title="Zoom in"
-                  className="px-2.5 py-1 text-sm font-medium text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
-                >
-                  +
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setExportZoom(0.5)}
-                  title="Reset zoom"
-                  className="ml-1 px-2 py-1 text-[11px] font-medium text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
-                >
-                  Reset
-                </button>
-                <button
-                  type="button"
-                  onClick={close}
-                  title="Close (Esc)"
-                  className="ml-2 px-2.5 py-1 text-sm font-medium text-white bg-red-600 hover:bg-gray-700 rounded"
-                >
-                  ✕
-                </button>
               </div>
-            </div>
-
-            {/* Scrollable canvas area */}
-            <div className="flex-1 overflow-auto p-6 flex justify-center items-start bg-gray-100 dark:bg-gray-900">
-              {exportPreviewDataUrl ? (
-                <div className="shadow-2xl" style={{ width: Math.round(webtoonWidth * exportZoom) }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={exportPreviewDataUrl}
-                    alt={`Export preview of slice ${currentPage + 1}`}
-                    draggable={false}
-                    className="block w-full select-none"
-                  />
-                </div>
-              ) : (
-                <div className="mt-24 flex flex-col items-center gap-3 text-gray-500 dark:text-gray-400">
-                  <span className="w-8 h-8 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                  <span className="text-sm">Rendering export preview…</span>
-                </div>
-              )}
-            </div>
-           </div>
-          </div>
+            </DialogContent>
+          </Dialog>
         );
       })()}
 

@@ -8,6 +8,7 @@ import { Loader2, LayoutGrid } from 'lucide-react';
 import { createProject } from '../services/firestore';
 import { useMithrilAuth } from '../auth';
 import OutputGallery from './OutputGallery';
+import { Button } from '@/components/shadcnUI/Button';
 
 // ─── Scrolling thumbnail wall (promoted from src/app/poster/page.tsx) ───
 
@@ -108,13 +109,14 @@ export default function Home() {
     <div className="min-h-screen w-full bg-[#0d0e10] text-white flex flex-col lg:flex-row overflow-hidden">
       {/* Left — guide preview + CTA + entries */}
       <div className="flex-1 flex flex-col justify-center px-6 sm:px-10 lg:px-16 py-12 lg:py-0 max-w-3xl">
-        <button
+        <Button
+          variant="ghost"
           onClick={() => setView('gallery')}
-          className="self-start mb-6 flex items-center gap-2 text-sm text-gray-300 hover:text-white bg-[#14151a] border border-white/[0.06] rounded-lg px-3 py-2 transition-colors hover:border-[#619CD1]/40"
+          className="h-auto self-start mb-6 gap-2 text-sm text-gray-300 hover:text-white bg-[#14151a] hover:bg-[#14151a] border border-white/[0.06] rounded-lg px-3 py-2 transition-colors hover:border-[#619CD1]/40"
         >
           <LayoutGrid className="w-4 h-4" />
           Gallery
-        </button>
+        </Button>
         <h1 className="text-3xl sm:text-4xl font-bold tracking-tight mb-3">
           Turn your story into video
         </h1>
@@ -140,10 +142,10 @@ export default function Home() {
         </div>
 
         {/* Create CTA */}
-        <button
+        <Button
           onClick={() => void handleCreate()}
           disabled={creating}
-          className="flex items-center justify-between gap-2 bg-[#619CD1] hover:bg-[#4f87be] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-xl px-6 py-4 transition-colors duration-150"
+          className="h-auto justify-between gap-2 bg-[#619CD1] hover:bg-[#4f87be] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-xl px-6 py-4 transition-colors duration-150"
         >
           <span>Create a project</span>
           {creating ? (
@@ -151,7 +153,7 @@ export default function Home() {
           ) : (
             <span className="text-lg">→</span>
           )}
-        </button>
+        </Button>
       </div>
 
       {/* Right — scrolling thumbnail wall (hidden on small screens) */}

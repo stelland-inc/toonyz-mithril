@@ -45,7 +45,7 @@ interface BuildColumnsCtx {
 // Fields whose manual edits get translated Korean->English on save (#803).
 // Everything else (story, dialogue*, sfx*, bgm*, backgroundId*, attention*)
 // is out of scope — those never reach an image/video provider directly.
-const TRANSLATE_KIND_BY_FIELD: Partial<Record<EditableClipField, "image" | "video">> = {
+export const TRANSLATE_KIND_BY_FIELD: Partial<Record<EditableClipField, "image" | "video">> = {
   imagePromptA: "image",
   imagePromptB: "image",
   imagePromptC: "image",
@@ -64,7 +64,7 @@ const TRANSLATE_KIND_BY_FIELD: Partial<Record<EditableClipField, "image" | "vide
 // backgroundPrompt and attention*, which #803's write-side never touches).
 // Explicitly excluded: story, dialogue*, narration*, sfx*, bgm*,
 // backgroundId*, trailerScript*, clipNumber, length, accumulatedTime.
-const READ_TRANSLATE_KIND_BY_FIELD: Partial<Record<EditableClipField, "image" | "video">> = {
+export const READ_TRANSLATE_KIND_BY_FIELD: Partial<Record<EditableClipField, "image" | "video">> = {
   imagePromptA: "image",
   imagePromptB: "image",
   imagePromptC: "image",
@@ -89,7 +89,7 @@ function fieldColumn(
   category: "basic" | "detail",
   header: string,
   tdClassName: string,
-  options?: { placeholderKey?: string; getValue?: (row: Continuity) => string }
+  options?: { placeholderKey?: string; getValue?: (row: Continuity) => string; warnGlossaryIds?: boolean }
 ): StoryboardColumnDef {
   return {
     key,
@@ -102,6 +102,7 @@ function fieldColumn(
         originalValue={getOriginalPrompt(sceneIndex, clipIndex, key)}
         onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, key, newValue)}
         placeholderKey={options?.placeholderKey}
+        warnGlossaryIds={options?.warnGlossaryIds}
         translateKind={TRANSLATE_KIND_BY_FIELD[key]}
         projectId={projectId ?? undefined}
         sourceKo={row.promptSourceKo?.[key] ?? null}
@@ -211,12 +212,14 @@ export function buildStoryboardColumns({ dictionary, language, showTrailerColumn
     },
     fieldColumn("dialogue", "basic", phrase(dictionary, "table_dialogue_ko", language), "px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[150px]", {
       placeholderKey: "storyboard_edit_dialogue_placeholder",
+      warnGlossaryIds: true,
     }),
     fieldColumn("dialogueEn", "basic", phrase(dictionary, "table_dialogue_en", language), "px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[150px]", {
       placeholderKey: "storyboard_edit_dialogue_en_placeholder",
+      warnGlossaryIds: true,
     }),
-    fieldColumn("narration", "detail", phrase(dictionary, "table_narration_ko", language), "px-4 py-4 text-sm text-yellow-600 dark:text-yellow-300 min-w-[150px]"),
-    fieldColumn("narrationEn", "detail", phrase(dictionary, "table_narration_en", language), "px-4 py-4 text-sm text-yellow-500 dark:text-yellow-100 min-w-[150px]"),
+    fieldColumn("narration", "detail", phrase(dictionary, "table_narration_ko", language), "px-4 py-4 text-sm text-yellow-600 dark:text-yellow-300 min-w-[150px]", { warnGlossaryIds: true }),
+    fieldColumn("narrationEn", "detail", phrase(dictionary, "table_narration_en", language), "px-4 py-4 text-sm text-yellow-500 dark:text-yellow-100 min-w-[150px]", { warnGlossaryIds: true }),
     fieldColumn("sfx", "basic", phrase(dictionary, "table_sfx_ko", language), "px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[120px]", {
       placeholderKey: "storyboard_edit_sfx_placeholder",
     }),

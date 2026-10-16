@@ -27,7 +27,7 @@ const getImageGenRef = (projectId: string) =>
 const getImageGenFramesCollection = (projectId: string) =>
   collection(db, 'projects', projectId, 'imageGen', 'settings', 'frames');
 
-const getImageGenFrameRef = (projectId: string, frameId: string) =>
+export const getImageGenFrameRef = (projectId: string, frameId: string) =>
   doc(db, 'projects', projectId, 'imageGen', 'settings', 'frames', frameId);
 
 // ============================================================
@@ -141,7 +141,8 @@ export async function getImageGenFrames(
 }
 
 /**
- * Save a single ImageGen frame
+ * Save a single ImageGen frame (merge write; partIndex is only written when provided,
+ * so a caller that omits it never overwrites an existing part with 0)
  */
 export async function saveImageGenFrame(
   projectId: string,
@@ -153,7 +154,7 @@ export async function saveImageGenFrame(
   await setDoc(docRef, {
     sceneIndex: input.sceneIndex,
     clipIndex: input.clipIndex,
-    partIndex: input.partIndex ?? 0,
+    ...(input.partIndex !== undefined && { partIndex: input.partIndex }),
     frameLabel: input.frameLabel,
     frameNumber: input.frameNumber,
     shotGroup: input.shotGroup,
@@ -166,12 +167,18 @@ export async function saveImageGenFrame(
     remixPrompt: input.remixPrompt || '',
     remixImageRef: input.remixImageRef || null,
     editedImageRef: input.editedImageRef || null,
+    // Omitted = leave the stored value alone (merge); null = clear a stale inpaint result
+    ...(input.inpaintImageRef !== undefined && { inpaintImageRef: input.inpaintImageRef }),
     ...(input.attentionLabel !== undefined && { attentionLabel: input.attentionLabel }),
     ...(input.promptSourceKo !== undefined && { promptSourceKo: input.promptSourceKo }),
     ...(input.promptVariant !== undefined && { promptVariant: input.promptVariant }),
     ...(input.clipNumber !== undefined && { clipNumber: input.clipNumber }),
     ...(input.isFinalized !== undefined && { isFinalized: input.isFinalized }),
-  });
+    ...(input.clipUid !== undefined && { clipUid: input.clipUid }),
+    ...(input.sceneUid !== undefined && { sceneUid: input.sceneUid }),
+    ...(input.frameRole !== undefined && { frameRole: input.frameRole }),
+    ...(input.variant !== undefined && { variant: input.variant }),
+  }, { merge: true });
 }
 
 /**
@@ -188,7 +195,7 @@ export async function saveImageGenFrames(
     batch.set(docRef, {
       sceneIndex: input.sceneIndex,
       clipIndex: input.clipIndex,
-      partIndex: input.partIndex ?? 0,
+      ...(input.partIndex !== undefined && { partIndex: input.partIndex }),
       frameLabel: input.frameLabel,
       frameNumber: input.frameNumber,
       shotGroup: input.shotGroup,
@@ -206,7 +213,11 @@ export async function saveImageGenFrames(
       ...(input.promptVariant !== undefined && { promptVariant: input.promptVariant }),
       ...(input.clipNumber !== undefined && { clipNumber: input.clipNumber }),
       ...(input.isFinalized !== undefined && { isFinalized: input.isFinalized }),
-    });
+      ...(input.clipUid !== undefined && { clipUid: input.clipUid }),
+      ...(input.sceneUid !== undefined && { sceneUid: input.sceneUid }),
+      ...(input.frameRole !== undefined && { frameRole: input.frameRole }),
+      ...(input.variant !== undefined && { variant: input.variant }),
+    }, { merge: true });
   }
 
   await batch.commit();

@@ -4,6 +4,9 @@ No I/O, no genai/credits coupling. Used by
 app.workers.handlers.direction_analysis_generation.
 """
 
+from app.core.camera_choreography import CAMERA_TECHNIQUES
+from app.core.direction_beats import build_avoid, build_beat_prompt, normalize_beats
+
 
 # #666: start frame already encodes setting/style/mood — restating them in
 # videoPrompt wastes conditioning. Lighting is the one dimension that can
@@ -58,9 +61,21 @@ def _build_video_prompt(
     return " ".join(parts).strip()
 
 
-def build_direction_analysis_result(da: dict) -> dict:
+def build_direction_analysis_result(
+    da: dict,
+    *,
+    clip_seconds: float | None = None,
+    direction_type: str | None = None,
+    direction_type_borrowed: bool = False,
+    beat_timestamps: bool = False,
+) -> dict:
     """Convert a single `video_direction` item (LAYER 2 Gemini output) into the
-    camelCase Firestore doc + the four per-variant video prompts."""
+    camelCase Firestore doc + the four per-variant video prompts.
+
+    A clip with usable `beats` (#923) gets PD's beat-format prompt — one shared prompt for all
+    four variants, since the beats are the clip's single truth. Multi-shot clips and clips
+    whose beats don't survive `normalize_beats` keep the legacy per-variant prompts.
+    """
     style_mood = da.get("style_mood", "")
     narrative_action = da.get("narrative_action", "")
     dynamic_desc_a = da.get("dynamic_description_a", "")
@@ -74,6 +89,9 @@ def build_direction_analysis_result(da: dict) -> dict:
     shots_b = _clamp_shots(da.get("shots_b"))
     shots_c = _clamp_shots(da.get("shots_c"))
     shots_d = _clamp_shots(da.get("shots_d"))
+    is_multi_shot = any((shots_a, shots_b, shots_c, shots_d))
+    # Multi-shot clips are excluded from the beat format: "Avoid: cuts" contradicts them (#923).
+    beats = [] if is_multi_shot else normalize_beats(da.get("beats"), clip_seconds)
 
     direction_analysis_doc = {
         "archetypeCategory": da.get("archetype_category", ""),
@@ -93,7 +111,42 @@ def build_direction_analysis_result(da: dict) -> dict:
         direction_analysis_doc["audioNotes"] = da["audio_notes"]
     if da.get("seed_override_reason"):
         direction_analysis_doc["seedOverrideReason"] = da["seed_override_reason"]
+    if direction_type:
+        direction_analysis_doc["directionType"] = direction_type
+        direction_analysis_doc["directionTypeBorrowed"] = direction_type_borrowed
 
+    if beats:
+        camera_move = (da.get("camera_move") or "").strip()
+        avoid = build_avoid(da.get("avoid"))
+        direction_analysis_doc["beats"] = beats
+        direction_analysis_doc["beatTimestamps"] = beat_timestamps
+        direction_analysis_doc["cameraMove"] = camera_move
+        direction_analysis_doc["avoid"] = avoid
+        # "" rather than absent: the merge write would otherwise keep an earlier run's value.
+        technique = da.get("camera_technique")
+        direction_analysis_doc["cameraTechnique"] = technique if technique in CAMERA_TECHNIQUES else ""
+        is_dialogue = da.get("archetype_category") == "dialogue"
+        beat_prompt = build_beat_prompt(
+            setting=static_description,
+            beats=beats,
+            camera=camera_move,
+            light=lighting_notes,
+            style=style_mood,
+            avoid=avoid,
+            timestamps=beat_timestamps,
+            audio=(da.get("audio_notes") or "") if is_dialogue else "",
+        )
+        return {
+            "doc": direction_analysis_doc,
+            "video_prompt_a": beat_prompt,
+            "video_prompt_b": beat_prompt,
+            "video_prompt_c": beat_prompt,
+            "video_prompt_d": beat_prompt,
+        }
+
+    # Explicit empty values: the per-part write is a `set(..., merge=True)`, which deep-merges
+    # maps, so a legacy-format regeneration must overwrite the beat fields of an earlier run.
+    direction_analysis_doc.update(beats=[], beatTimestamps=False, cameraMove="", cameraTechnique="", avoid=[])
     return {
         "doc": direction_analysis_doc,
         "video_prompt_a": _build_video_prompt(dynamic_desc_a, lighting_notes, negative_constraints, narrative_action, shots_a),

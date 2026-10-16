@@ -26,7 +26,7 @@ vi.mock('../storySplitter', () => ({
 let uidCounter = 0;
 vi.mock('nanoid', () => ({ nanoid: () => `uid-${++uidCounter}` }));
 
-import { saveStoryAdaptation } from '../storyAdaptation';
+import { newImportJobId, saveStoryAdaptation } from '../storyAdaptation';
 import type { AdaptedClip, AdaptedScene, StoryAdaptationDocument } from '../types';
 
 function clip(overrides: Partial<AdaptedClip> = {}): AdaptedClip {
@@ -682,6 +682,130 @@ describe('saveStoryAdaptation — director sign-off (#733)', () => {
   });
 });
 
+describe('saveStoryAdaptation — source coverage report (#911)', () => {
+  const coverage = {
+    status: 'partial' as const,
+    coveredRatio: 0.8,
+    gaps: [{ startRatio: 0.8, endRatio: 1, startChar: 800, endChar: 1000, preview: 'Episode 9' }],
+    unlocatedSceneCount: 0,
+    locatedSceneCount: 5,
+  };
+
+  it('keeps the report across a director edit of the same draft', async () => {
+    existingDoc({ jobId: 'job-1', coverage });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1' }));
+
+    expect(writtenPartDoc().coverage).toEqual(coverage);
+  });
+
+  it('drops the previous draft report when a new job brings none', async () => {
+    existingDoc({ jobId: 'job-1', coverage });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-2' }));
+
+    expect(writtenPartDoc().coverage).toBeUndefined();
+  });
+
+  it('drops the report on a JSON import', async () => {
+    existingDoc({ jobId: 'job-1', coverage });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: undefined }));
+
+    expect(writtenPartDoc().coverage).toBeUndefined();
+  });
+
+  it('keeps the report on the comparison with-context save, which passes it with the same job', async () => {
+    existingDoc({ jobId: 'job-1', coverage });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1', coverage }));
+
+    expect(writtenPartDoc().coverage).toEqual(coverage);
+  });
+
+  it('lets a caller-supplied report win over the stored one', async () => {
+    existingDoc({ jobId: 'job-1', coverage });
+    const fresh = { ...coverage, status: 'full' as const, gaps: [] };
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1', coverage: fresh }));
+
+    expect(writtenPartDoc().coverage).toEqual(fresh);
+  });
+
+  it('keeps an explicit null (check failed) rather than resurrecting the old report', async () => {
+    existingDoc({ jobId: 'job-1', coverage });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1', coverage: null }));
+
+    expect(writtenPartDoc().coverage).toBeNull();
+  });
+});
+
+describe('saveStoryAdaptation — JSON import job id (#902)', () => {
+  const importId = 'import-abc';
+  const reviewedImport = {
+    reviewedAt: { seconds: 99, nanoseconds: 0 } as unknown as StoryAdaptationDocument['reviewedAt'],
+    reviewedBy: { id: 'd-kim', name: 'Kim' },
+    reviewedJobId: importId,
+  };
+
+  it('mints a prefixed id that differs on every import', () => {
+    const a = newImportJobId();
+    const b = newImportJobId();
+
+    expect(a.startsWith('import-')).toBe(true);
+    expect(a).not.toBe(b);
+  });
+
+  it('writes the import id so the plan can be approved', async () => {
+    existingDoc(null);
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: importId }));
+
+    expect(writtenPartDoc().jobId).toBe(importId);
+  });
+
+  it('claims no AI draft, split or LLM for an import id', async () => {
+    // An import id is approvable, not generated — seeding an original here would feed
+    // hand-written scenes into the #733 first-pass stats as an AI draft.
+    // Replaces an AI-generated part: none of its draft provenance may carry onto the import.
+    existingDoc({
+      originalJobId: 'job-a',
+      jobId: 'job-a',
+      originalScenes: [scene()],
+      sourceSplitJobId: 'split-1',
+      llmProvider: 'openai',
+      llmModel: 'm',
+    });
+    mockGetStorySplitsDocument.mockResolvedValue({ jobId: 'split-1', generatedAt: 1 });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: importId }));
+
+    const written = writtenPartDoc();
+    expect(written.originalScenes).toBeUndefined();
+    expect(written.originalJobId).toBeUndefined();
+    expect(written.sourceSplitJobId).toBeUndefined();
+    expect(written.llmProvider).toBeUndefined();
+    expect(written.llmModel).toBeUndefined();
+  });
+
+  it('keeps approval across an edit of the same import', async () => {
+    existingDoc({ jobId: importId, ...reviewedImport });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: importId }));
+
+    expect(writtenPartDoc()).toMatchObject(reviewedImport);
+  });
+
+  it('clears approval when a different file is imported', async () => {
+    existingDoc({ jobId: importId, ...reviewedImport });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'import-def' }));
+
+    expect(writtenPartDoc().reviewedJobId).toBeUndefined();
+  });
+});
+
 describe('saveStoryAdaptation — LLM provenance (#865)', () => {
   const llm = { llmProvider: 'openai' as const, llmModel: 'gpt-5.6-terra' };
 
@@ -751,5 +875,81 @@ describe('saveStoryAdaptation — LLM provenance (#865)', () => {
     const written = writtenPartDoc();
     expect('llmProvider' in written).toBe(false);
     expect('llmModel' in written).toBe(false);
+  });
+});
+
+describe('saveStoryAdaptation — hook check (#943/#950)', () => {
+  const hookCheck = { hookMoved: true, hookClipCount: 1, hookRatio: 0.9, hookPayoff: true, hookCallback: false };
+
+  it('keeps the check across a director edit of the same draft', async () => {
+    existingDoc({ jobId: 'job-1', hookCheck });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1' }));
+
+    expect(writtenPartDoc().hookCheck).toEqual(hookCheck);
+  });
+
+  it('writes the check a finished job brings', async () => {
+    existingDoc({ jobId: 'job-1' });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-2', hookCheck }));
+
+    expect(writtenPartDoc().hookCheck).toEqual(hookCheck);
+  });
+
+  it('drops the previous draft check when a new job brings none', async () => {
+    existingDoc({ jobId: 'job-1', hookCheck });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-2' }));
+
+    expect(writtenPartDoc().hookCheck).toBeUndefined();
+  });
+
+  it('drops the check on a JSON import', async () => {
+    existingDoc({ jobId: 'job-1', hookCheck });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: undefined }));
+
+    expect(writtenPartDoc().hookCheck).toBeUndefined();
+  });
+});
+
+describe('saveStoryAdaptation — action lint report (#927)', () => {
+  const actionLint = {
+    flaggedCount: 1,
+    clipCount: 12,
+    samples: [{ sceneIndex: 3, clipIndex: 0, match: 'opening hook', action: 'draws the dagger from the opening hook' }],
+  };
+
+  it('keeps the report across a director edit of the same draft', async () => {
+    existingDoc({ jobId: 'job-1', actionLint });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1' }));
+
+    expect(writtenPartDoc().actionLint).toEqual(actionLint);
+  });
+
+  it('drops the previous draft report when a new job brings none', async () => {
+    existingDoc({ jobId: 'job-1', actionLint });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-2' }));
+
+    expect(writtenPartDoc().actionLint).toBeUndefined();
+  });
+
+  it('drops the report on a JSON import', async () => {
+    existingDoc({ jobId: 'job-1', actionLint });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: undefined }));
+
+    expect(writtenPartDoc().actionLint).toBeUndefined();
+  });
+
+  it('keeps an explicit null (lint failed) rather than resurrecting the old report', async () => {
+    existingDoc({ jobId: 'job-1', actionLint });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1', actionLint: null }));
+
+    expect(writtenPartDoc().actionLint).toBeNull();
   });
 });

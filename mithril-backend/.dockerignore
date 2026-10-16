@@ -29,3 +29,5 @@ docker-compose.yml
 # Misc
 *.md
 *.log
+# Sandbox secrets must never be baked into an image
+sandbox/.env

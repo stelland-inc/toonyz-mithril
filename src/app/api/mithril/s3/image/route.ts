@@ -343,6 +343,12 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadIma
         Key: s3Key,
         Body: imageBuffer,
         ContentType: mimeType,
+        // imagegen frame/remix/edited/inpaint overwrite a fixed key per frame, so a
+        // cached copy goes stale on every regenerate/upload. no-cache makes the
+        // browser and CloudFront revalidate (a cheap 304 when unchanged); the
+        // card's `?t=` buster alone doesn't help behind a CloudFront policy that
+        // ignores query strings (sandbox), nor where the bare URL is used.
+        ...(imageType === "imagegen" && { CacheControl: "no-cache" }),
       })
     );
 

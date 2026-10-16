@@ -8,6 +8,7 @@ import { useTranslateOnSave } from "../../hooks/useTranslateOnSave";
 import TranslationBadge from "../../shared/TranslationBadge";
 import PromptReadingBadge from "../../shared/PromptReadingBadge";
 import type { PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
+import { GlossaryIdWarning } from "../../shared/GlossaryIdWarning";
 
 export default function EditablePromptCell({
   value,
@@ -21,6 +22,9 @@ export default function EditablePromptCell({
   readTranslateKind,
   readTranslation,
   showOriginals,
+  disabled = false,
+  disabledHint,
+  warnGlossaryIds = false,
 }: {
   value: string;
   originalValue: string | null;
@@ -45,6 +49,11 @@ export default function EditablePromptCell({
   readTranslation?: PromptReadingTranslation;
   /** Table-level "show originals" toggle — always renders raw English when true. */
   showOriginals?: boolean;
+  /** Locks editing (no pencil, no reset); `disabledHint` shows as a tooltip. */
+  disabled?: boolean;
+  disabledHint?: string;
+  /** Warn about glossary IDs left in the text, live on the draft while editing (#939). */
+  warnGlossaryIds?: boolean;
 }) {
   const { t } = useLanguage();
   const { save: translateOnSave, isTranslating } = useTranslateOnSave();
@@ -87,6 +96,8 @@ export default function EditablePromptCell({
   }, [isEditing]);
 
   const handleSave = async () => {
+    // A lock can arrive while the editor is open (e.g. direction analysis starts); keep the draft, block the write.
+    if (disabled) return;
     if (translateKind && projectId && onSaveSourceKo) {
       const result = await translateOnSave(editValue, translateKind, projectId);
       onSave(result.finalValue);
@@ -110,7 +121,7 @@ export default function EditablePromptCell({
   };
 
   const handleKeepKorean = () => {
-    if (sourceKo == null) return;
+    if (sourceKo == null || disabled) return;
     onSave(sourceKo);
     setEditValue(sourceKo);
     onSaveSourceKo?.(null);
@@ -145,7 +156,7 @@ export default function EditablePromptCell({
         <div className="flex items-center gap-2">
           <button
             onClick={handleSave}
-            disabled={isTranslating}
+            disabled={isTranslating || disabled}
             className="flex items-center gap-1 px-2 py-1 text-xs bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white rounded transition-colors"
             title={t("storyboard_edit_save_hint")}
           >
@@ -155,7 +166,8 @@ export default function EditablePromptCell({
           {originalValue !== null && (
             <button
               onClick={handleReset}
-              className="flex items-center gap-1 px-2 py-1 text-xs bg-gray-500 hover:bg-gray-600 text-white rounded transition-colors"
+              disabled={disabled}
+              className="flex items-center gap-1 px-2 py-1 text-xs bg-gray-500 hover:bg-gray-600 disabled:opacity-60 text-white rounded transition-colors"
               title={t("storyboard_edit_reset_hint")}
             >
               <RotateCcw className="w-3 h-3" />
@@ -163,15 +175,18 @@ export default function EditablePromptCell({
             </button>
           )}
         </div>
+        {warnGlossaryIds && <GlossaryIdWarning text={editValue} className="!mt-0" />}
+        {disabled && disabledHint && <p className="text-xs text-amber-500">{disabledHint}</p>}
       </div>
     );
   }
 
   return (
-    <div className="group relative" ref={setCellNode}>
+    <div className="group relative" ref={setCellNode} title={disabled ? disabledHint : undefined}>
       <div className="whitespace-pre-wrap pr-6">
         {display.text || <span className="text-gray-400 italic">{t("storyboard_edit_empty")}</span>}
       </div>
+      {warnGlossaryIds && <GlossaryIdWarning text={value} />}
       {sourceKo && (
         <div className="mt-1">
           <TranslationBadge sourceKo={sourceKo} onKeepKorean={handleKeepKorean} />
@@ -182,6 +197,7 @@ export default function EditablePromptCell({
           <PromptReadingBadge englishText={value} />
         </div>
       )}
+      {!disabled && (
       <div className="absolute top-0 right-0 flex items-center gap-1">
         <button
           onClick={() => setIsEditing(true)}
@@ -200,6 +216,7 @@ export default function EditablePromptCell({
           </button>
         )}
       </div>
+      )}
       {hasChanges && (
         <div className="absolute top-0 left-0 w-1 h-full bg-amber-400 rounded-l -ml-2" title={t("storyboard_edit_modified")} />
       )}

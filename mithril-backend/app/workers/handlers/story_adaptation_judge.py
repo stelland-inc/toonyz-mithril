@@ -38,6 +38,7 @@ from dataclasses import asdict, is_dataclass
 from typing import Any
 
 from app.config import get_settings
+from app.core.adaptation_order import evaluate_order
 from app.prompts.story_adaptation_judge import ACTIVE_STORY_ADAPTATION_JUDGE_PROMPT
 from app.workers.handlers.judge_qa import run_judge_gate
 from app.observability import bind_job_context
@@ -80,8 +81,11 @@ def _response_schema() -> dict:
     }
 
 
-def select_risky_scenes(scenes: list[dict], max_scenes: int) -> list[tuple[int, dict]]:
-    """The cost gate: (original_index, scene) for reorder/visualize scenes only.
+def select_risky_scenes(
+    scenes: list[dict], max_scenes: int, displaced_indexes: frozenset[int] | set[int] = frozenset()
+) -> list[tuple[int, dict]]:
+    """The cost gate: (original_index, scene) for reorder/visualize scenes, plus scenes the
+    order lint found out of source order (#944; the model never labels those `reorder`).
 
     The original index is preserved so the judge's `scene_indexes` point at positions
     in the full adaptation, not at positions in the filtered subset.
@@ -94,7 +98,8 @@ def select_risky_scenes(scenes: list[dict], max_scenes: int) -> list[tuple[int, 
     picked = [
         (i, s)
         for i, s in enumerate(scenes)
-        if isinstance(s, dict) and (s.get("adaptationAction") or "keep") in RISKY_ACTIONS
+        if isinstance(s, dict)
+        and ((s.get("adaptationAction") or "keep") in RISKY_ACTIONS or i in displaced_indexes)
     ]
     if max_scenes > 0 and len(picked) > max_scenes:
         stride = len(picked) / max_scenes
@@ -333,7 +338,14 @@ async def _judge_fn(job_id: str) -> dict[str, Any]:
     if not scenes:
         return {"verdict": "pass", "reason": "no adapted scenes to judge", "model": None}
 
-    picked = select_risky_scenes(scenes, settings.judge_gate4_max_scenes)
+    source_text = job.source_text or ""
+    displaced: set[int] = set()
+    if source_text.strip() and (job.story_adaptation_mode or "animation") == "animation":
+        try:
+            displaced = set(evaluate_order(source_text, scenes).displaced_indexes)
+        except Exception:
+            logger.warning("[GATE4] order check failed; judging labelled scenes only", exc_info=True)
+    picked = select_risky_scenes(scenes, settings.judge_gate4_max_scenes, displaced)
     if not picked:
         # The cost gate doing its job: no reorder/visualize scenes, no model calls.
         return {
@@ -342,7 +354,6 @@ async def _judge_fn(job_id: str) -> dict[str, Any]:
             "model": None,
         }
 
-    source_text = job.source_text or ""
     if not source_text.strip():
         return {"verdict": "pass", "reason": "no source text available to judge against", "model": None}
 

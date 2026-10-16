@@ -119,6 +119,25 @@ function withSceneAndClipUids(scenes: AdaptedScene[] | undefined): AdaptedScene[
   });
 }
 
+const IMPORT_JOB_ID_PREFIX = 'import-';
+
+/** #902: a JSON import has no generation job, but plan approval is pinned to `jobId`
+ *  (`reviewedJobId === jobId`) and gates script generation — an import saved with no
+ *  `jobId` could never be approved, so its script button would stay locked for good.
+ *  Import paths mint one of these instead; a second import mints a new one, which clears
+ *  the previous approval the same way a regeneration does. */
+export function newImportJobId(): string {
+  return `${IMPORT_JOB_ID_PREFIX}${nanoid()}`;
+}
+
+/** True only for an id a real generation job wrote. The provenance resolvers below claim
+ *  an AI draft (frozen original, source split, LLM) only for these — an import id is
+ *  approvable, not generated, and treating it as a draft would feed hand-written scenes
+ *  into the #733 first-pass stats as if the AI had produced them. */
+function isGeneratedJobId(jobId: string | undefined): jobId is string {
+  return jobId !== undefined && !jobId.startsWith(IMPORT_JOB_ID_PREFIX);
+}
+
 /** #734: decide whether this write seeds a new frozen AI original, carries the existing
  *  one forward, or clears it.
  *
@@ -132,7 +151,7 @@ function resolveFrozenOriginal(
   prev: StoryAdaptationDocument | null
 ): FrozenOriginal {
   // JSON import — there is no AI draft to compare against, so drop any stale one.
-  if (jobId === undefined) return {};
+  if (!isGeneratedJobId(jobId)) return {};
 
   // Same job that produced the frozen original: this is a director edit. Keep it.
   if (prev?.originalJobId === jobId) {
@@ -182,6 +201,54 @@ function resolveReview(
   };
 }
 
+/** #911: carry the backend's source-coverage report across a save, or drop it on a new job.
+ *
+ *  Same trap and same rule as `resolveReview`: `saveStoryAdaptation` is a `setDoc` without
+ *  merge, so a director edit or the comparison with-context save would erase the `coverage`
+ *  the backend wrote. The report describes one draft, so it follows the `jobId`: an edit
+ *  (same job) keeps the AI draft's report, a regeneration (different job) brings its own
+ *  or none — never the previous draft's. A JSON import has no `jobId` and drops it.
+ *  A caller-supplied value always wins (handled by the spread order in the caller). */
+function resolveCoverage(
+  jobId: string | undefined,
+  prev: StoryAdaptationDocument | null
+): Pick<StoryAdaptationDocument, 'coverage'> {
+  if (jobId === undefined || !prev || prev.jobId !== jobId) return {};
+  return prev.coverage === undefined ? {} : { coverage: prev.coverage };
+}
+
+/** #927: the action lint follows the same rule as `resolveCoverage`, for the same reason —
+ *  it describes the AI draft of one job, so an edit keeps it and a new job or an import
+ *  drops it. It is deliberately not recomputed after a director edit: it measures what the
+ *  model wrote, not what the director fixed. */
+function resolveActionLint(
+  jobId: string | undefined,
+  prev: StoryAdaptationDocument | null
+): Pick<StoryAdaptationDocument, 'actionLint'> {
+  if (jobId === undefined || !prev || prev.jobId !== jobId) return {};
+  return prev.actionLint === undefined ? {} : { actionLint: prev.actionLint };
+}
+
+/** #944: the order lint follows the same rule as `resolveActionLint`: it describes the AI
+ *  draft of one job, so an edit keeps it and a new job or an import drops it. */
+function resolveOrderLint(
+  jobId: string | undefined,
+  prev: StoryAdaptationDocument | null
+): Pick<StoryAdaptationDocument, 'orderLint'> {
+  if (jobId === undefined || !prev || prev.jobId !== jobId) return {};
+  return prev.orderLint === undefined ? {} : { orderLint: prev.orderLint };
+}
+
+/** #950: the hook check follows the same rule as `resolveOrderLint`. The hook-callback badge
+ *  gates on it, so a director edit must not drop it. */
+function resolveHookCheck(
+  jobId: string | undefined,
+  prev: StoryAdaptationDocument | null
+): Pick<StoryAdaptationDocument, 'hookCheck'> {
+  if (jobId === undefined || !prev || prev.jobId !== jobId) return {};
+  return prev.hookCheck === undefined ? {} : { hookCheck: prev.hookCheck };
+}
+
 type SplitProvenance = Pick<
   StoryAdaptationDocument,
   'sourceSplitJobId' | 'sourceSplitGeneratedAt'
@@ -206,7 +273,7 @@ async function resolveSplitProvenance(
   data: SaveInput
 ): Promise<SplitProvenance> {
   // JSON import — the scenes did not come from this project's split, so claim nothing.
-  if (jobId === undefined) return {};
+  if (!isGeneratedJobId(jobId)) return {};
 
   if (prev?.originalJobId === jobId) {
     return {
@@ -244,7 +311,7 @@ function resolveLlmProvenance(
   data: SaveInput
 ): LlmProvenance {
   // JSON import — there is no AI generation behind these scenes, so claim nothing.
-  if (jobId === undefined) return {};
+  if (!isGeneratedJobId(jobId)) return {};
 
   // Same job that produced the frozen original: this is a director edit. Keep it.
   if (prev?.originalJobId === jobId) {
@@ -384,6 +451,10 @@ export async function saveStoryAdaptation(
   // Seeded from the backfilled array so original and edited scenes share scene/clip uids.
   const frozenOriginal = resolveFrozenOriginal(data.jobId, adaptedScenes, prev);
   const review = resolveReview(data.jobId, prev);
+  const coverage = resolveCoverage(data.jobId, prev);
+  const actionLint = resolveActionLint(data.jobId, prev);
+  const orderLint = resolveOrderLint(data.jobId, prev);
+  const hookCheck = resolveHookCheck(data.jobId, prev);
   const splitProvenance = await resolveSplitProvenance(projectId, data.jobId, prev, data);
   const llmProvenance = resolveLlmProvenance(data.jobId, prev, data);
 
@@ -395,6 +466,11 @@ export async function saveStoryAdaptation(
     ...(adaptedScenes !== undefined ? { adaptedScenes } : {}),
     ...stripUndefined(frozenOriginal),
     ...stripUndefined(review),
+    // Placed after the caller's spread, so skip it when the caller passed `coverage` (even null).
+    ...(data.coverage === undefined ? stripUndefined(coverage) : {}),
+    ...(data.actionLint === undefined ? stripUndefined(actionLint) : {}),
+    ...(data.orderLint === undefined ? stripUndefined(orderLint) : {}),
+    ...(data.hookCheck === undefined ? stripUndefined(hookCheck) : {}),
     // After the caller's own fields: `resolveSplitProvenance` has already given a
     // caller-supplied value precedence, so this is the resolved answer, not a default.
     ...stripUndefined(splitProvenance),

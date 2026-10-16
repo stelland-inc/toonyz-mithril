@@ -1,5 +1,6 @@
 "use client";
 
+import { PageLoading } from "../shared/PageLoading";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Loader2, Trash2, ChevronDown, Video } from "lucide-react";
 import { useMithril } from "../MithrilContext";
@@ -394,12 +395,7 @@ export default function NsfwTextToVideoGenerator() {
   // ── Render ────────────────────────────────────────────────────────────────
 
   if (isLoadingData) {
-    return (
-      <div className="flex flex-col items-center justify-center py-16 gap-4">
-        <Loader2 className="w-10 h-10 animate-spin text-cyan-500" />
-        <p className="text-sm text-slate-400">Loading...</p>
-      </div>
-    );
+    return <PageLoading message="Loading..." />;
   }
 
   return (
@@ -532,7 +528,7 @@ export default function NsfwTextToVideoGenerator() {
       </div>
 
       {/* ── Main area ──────────────────────────────────────────────── */}
-      <div className="flex-1 min-w-0 bg-slate-900/40 rounded-2xl border border-slate-700/50 h-[calc(100vh-6rem)] flex flex-col">
+      <div className="flex-1 min-w-0 bg-slate-900/40 rounded-2xl border border-slate-700/50 h-[calc(100vh-18rem)] min-h-[480px] flex flex-col">
         <div className="flex-shrink-0 bg-slate-900/95 backdrop-blur-md border-b border-slate-700/50 p-4">
           <h2 className="text-xl font-black text-cyan-400 uppercase tracking-widest">
             Video Generator

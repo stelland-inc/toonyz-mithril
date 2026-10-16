@@ -22,6 +22,9 @@ class ErrorCode(str, Enum):
     NOT_FOUND = "not_found"             # Job not found (404)
     STYLE_DRIFT = "style_drift"         # Style drift after exhausting retries
     VALIDATION_ERROR = "validation_error"  # AI output failed structural validation
+    CONTENT_POLICY = "content_policy"   # Provider blocked the prompt or the generated
+                                         # image on safety grounds — deterministic, retrying
+                                         # the same prompt always fails the same way.
 
 
 # Error classification
@@ -39,6 +42,7 @@ NON_RETRYABLE_ERRORS = {
     ErrorCode.NOT_FOUND,
     ErrorCode.STYLE_DRIFT,
     ErrorCode.VALIDATION_ERROR,
+    ErrorCode.CONTENT_POLICY,
 }
 
 # Default retry configuration per error type
@@ -105,6 +109,16 @@ class JobError(BaseModel):
         return cls.from_code(code, message)
 
 
+class ContentPolicyBlockedError(Exception):
+    """Raised by an image/text provider when it blocks generation on safety grounds —
+    either the input prompt (Gemini's `prompt_feedback.block_reason`) or the generated
+    output itself (a candidate `finish_reason` of IMAGE_SAFETY / IMAGE_PROHIBITED_CONTENT
+    / PROHIBITED_CONTENT / SPII). Kept as its own exception type rather than detected via
+    string-matching in classify_exception(), because a block message varies by provider
+    and a keyword miss would silently fall back to a retryable PROVIDER_ERROR — retrying
+    a content-policy block is pointless, it fails the same way every time."""
+
+
 class VideoJobError(Exception):
     """Exception for video job processing errors."""
 
@@ -152,6 +166,10 @@ class VideoJobError(Exception):
         err._stage = stage
         return err
 
+    @classmethod
+    def content_policy(cls, message: str) -> "VideoJobError":
+        return cls(ErrorCode.CONTENT_POLICY, message)
+
 
 def classify_exception(exc: Exception) -> VideoJobError:
     """
@@ -163,6 +181,9 @@ def classify_exception(exc: Exception) -> VideoJobError:
     Returns:
         Appropriate VideoJobError
     """
+    if isinstance(exc, ContentPolicyBlockedError):
+        return VideoJobError.content_policy(str(exc))
+
     message = str(exc)
     lower_message = message.lower()
 

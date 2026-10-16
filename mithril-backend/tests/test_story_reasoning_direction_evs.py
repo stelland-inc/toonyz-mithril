@@ -121,3 +121,32 @@ def test_emotion_of_only_separators_is_skipped() -> None:
     scenes = [_scene()]
     _apply_direction(scenes, [_direction_item(emotion=" -> -> ")])
     assert "emotion" not in scenes[0]
+
+
+# --- malformed emotion flows (#940 follow-up) ------------------------------------------
+
+# Verbatim from a real part doc: the model narrated its output format after the first step.
+LEAKED_EMOTION = 'resolve → " and → is the only thing outputted. No further text or explanation. ```'
+
+
+def test_emotion_with_leaked_instruction_text_is_dropped() -> None:
+    scenes = [_scene(emotion="stale")]
+    _apply_direction(scenes, [_direction_item(emotion=LEAKED_EMOTION)])
+    assert scenes[0]["emotion"] == "stale"  # not overwritten with the chatter
+
+
+def test_emotion_with_sentence_long_step_is_dropped() -> None:
+    scenes = [_scene()]
+    long_step = "calm → " + "she keeps explaining what she will write next in great detail"
+    _apply_direction(scenes, [_direction_item(emotion=long_step)])
+    assert "emotion" not in scenes[0]
+
+
+def test_emotion_real_korean_flows_survive() -> None:
+    scenes = [_scene(), _scene()]
+    _apply_direction(scenes, [
+        _direction_item(scene_index=0, emotion="미안함 → 당황 → 묘한 긴장감 → 결심"),
+        _direction_item(scene_index=1, emotion="기대감 → 불안 → 경계"),
+    ])
+    assert scenes[0]["emotion"] == "미안함 → 당황 → 묘한 긴장감 → 결심"
+    assert scenes[1]["emotion"] == "기대감 → 불안 → 경계"

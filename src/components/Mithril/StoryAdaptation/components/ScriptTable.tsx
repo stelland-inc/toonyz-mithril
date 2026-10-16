@@ -1,18 +1,30 @@
 "use client";
 
+import { useMemo } from "react";
 import { ChevronDown, ChevronRight, ArrowUp, ArrowDown, Trash2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { SceneDetailPanel } from "./SceneDetailPanel";
 import { HookTypeBadge } from "./HookTypeBadge";
+import { CallbackBadge } from "./CallbackBadge";
+import { TimeFrameBadge } from "./TimeFrameBadge";
+import { HookCallbackBadge, OutOfPartBadge, SourceOrderBadge, SourceOrderSummary } from "./SourceOrderBadge";
+import { callbackTargets, findDisplacedSceneUids, findHookWithoutNewMeaning, findOutOfPartScenes } from "../utils/sourceOrder";
+import { buildHookHints, findHookWarnings } from "../utils/hookLabels";
+import { HookHintLine, HookLabelWarning } from "./HookLabelNotices";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
 import { DirectionGoalPatternControl } from "./DirectionGoalPatternControl";
 import type {
+  AdaptationHookCheck,
+  AdaptationOrderLint,
   AdaptedScene,
   AdaptedClip,
   DirectionValidationMessage,
   RagReference,
 } from "../../services/firestore/types";
 import type { DirectionGoal } from "../../config/directionGrammar";
+import { Button } from "@/components/shadcnUI/Button";
+import { ReadingText } from "./ReadingText";
+import { findGlossaryIds, splitGlossaryIds } from "../../shared/glossaryIds";
 
 /** Normalize a hook label for taxonomy matching: lowercase, trim,
  *  and treat spaces/hyphens as underscores. */
@@ -34,6 +46,15 @@ interface ScriptTableProps {
   directionValidation?: DirectionValidationMessage[];
   /** Approved-hook taxonomy; a match marks the badge as conformant. */
   references?: RagReference[];
+  /** #944: source-order lint of the AI draft. Warn-only; the flag is recomputed from the current order. */
+  orderLint?: AdaptationOrderLint | null;
+  /** #950: the backend hook check; the hook-callback badge shows only when it carries `hookCallback` (v16+). */
+  hookCheck?: AdaptationHookCheck | null;
+  /** #945: edit `hookType` (re-derives tier + clip lengths). Without it the badge is read-only. */
+  onChangeHookType?: (index: number, hookType: AdaptedScene["hookType"]) => void;
+  /** #945: scene uids a move put at, or took from, position 1; they get a one-line hint. */
+  hintSceneUids?: ReadonlySet<string>;
+  onDismissHint?: (sceneUid: string) => void;
 }
 
 /**
@@ -54,11 +75,44 @@ export function ScriptTable({
   onDeleteScene,
   directionValidation,
   references,
+  orderLint,
+  hookCheck,
+  onChangeHookType,
+  hintSceneUids,
+  onDismissHint,
 }: ScriptTableProps) {
   const { t } = useLanguage();
+  const callbackScenes = useMemo(() => callbackTargets(scenes), [scenes]);
+  const displacedUids = useMemo(() => findDisplacedSceneUids(orderLint, scenes), [orderLint, scenes]);
+  const outOfPart = useMemo(() => findOutOfPartScenes(orderLint, scenes), [orderLint, scenes]);
+  const hookWarnings = useMemo(() => findHookWarnings(scenes), [scenes]);
+  const hookNoMeaningUid = useMemo(
+    () => findHookWithoutNewMeaning(orderLint, scenes, hookCheck),
+    [orderLint, scenes, hookCheck],
+  );
+  const hookHints = useMemo(
+    () => (hintSceneUids ? buildHookHints(scenes, hintSceneUids) : new Map()),
+    [scenes, hintSceneUids],
+  );
+
+  // #939: clips whose dialogue still holds a glossary ID (live, not the persisted record).
+  // Dialogue only — the table has no thought column, so a thought-only leak could be
+  // counted here but never found; ClipRow / SceneDetailPanel warn on thoughts.
+  const leakingClips = scenes.reduce(
+    (n, scene) =>
+      n + (scene.clips ?? []).filter((c) => findGlossaryIds(c.dialogue).length > 0).length,
+    0,
+  );
 
   return (
     <div className="overflow-hidden rounded-lg border border-gray-200 dark:border-gray-800">
+      {leakingClips > 0 && (
+        <p role="status" className="bg-amber-50 px-3 py-1.5 text-xs text-amber-700 dark:bg-amber-950/30 dark:text-amber-400">
+          {t("story_adaptation_glossary_id_count").replace("{count}", String(leakingClips))}
+        </p>
+      )}
+      <SourceOrderSummary count={displacedUids.size} />
+      <HookLabelWarning warnings={hookWarnings} />
       {/* Column header */}
       <div className="flex bg-gray-100 text-sm font-medium text-gray-700 dark:bg-gray-900/60 dark:text-gray-300">
         <div className="w-16 shrink-0 border-r border-gray-200 px-2 py-2 text-center dark:border-gray-800">
@@ -102,10 +156,12 @@ export function ScriptTable({
             >
               {onReorderScene && (
                 <div className="-my-1 flex shrink-0 flex-col">
-                  <button
+                  <Button
                     type="button"
+                    size="icon"
+                    variant="ghost"
                     aria-label={t("story_adaptation_move_scene_up")}
-                    className="text-gray-400 hover:text-[#619CD1] disabled:cursor-not-allowed disabled:opacity-30 dark:text-gray-500"
+                    className="h-auto w-auto p-0.5 text-gray-400 hover:text-[#619CD1] hover:bg-transparent disabled:cursor-not-allowed disabled:opacity-30 dark:text-gray-500"
                     disabled={sceneIndex === 0}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -113,11 +169,13 @@ export function ScriptTable({
                     }}
                   >
                     <ArrowUp className="h-3.5 w-3.5" />
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    size="icon"
+                    variant="ghost"
                     aria-label={t("story_adaptation_move_scene_down")}
-                    className="text-gray-400 hover:text-[#619CD1] disabled:cursor-not-allowed disabled:opacity-30 dark:text-gray-500"
+                    className="h-auto w-auto p-0.5 text-gray-400 hover:text-[#619CD1] hover:bg-transparent disabled:cursor-not-allowed disabled:opacity-30 dark:text-gray-500"
                     disabled={sceneIndex === scenes.length - 1}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -125,22 +183,24 @@ export function ScriptTable({
                     }}
                   >
                     <ArrowDown className="h-3.5 w-3.5" />
-                  </button>
+                  </Button>
                 </div>
               )}
 
               {onDeleteScene && (
-                <button
+                <Button
                   type="button"
+                  size="icon"
+                  variant="ghost"
                   aria-label={t("story_adaptation_delete_scene")}
-                  className="shrink-0 text-gray-400 hover:text-red-500 dark:text-gray-500"
+                  className="h-auto w-auto p-0.5 shrink-0 text-gray-400 hover:text-red-500 hover:bg-transparent dark:text-gray-500"
                   onClick={(e) => {
                     e.stopPropagation();
                     onDeleteScene(sceneIndex);
                   }}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                </Button>
               )}
 
               <span className="shrink-0 text-gray-500 dark:text-gray-400">
@@ -148,7 +208,7 @@ export function ScriptTable({
               </span>
 
               <span className="flex-1 truncate text-sm font-bold text-gray-900 dark:text-gray-100">
-                {t("story_adaptation_scene")} {sceneIndex + 1}: {scene.sceneTitle}
+                {t("story_adaptation_scene")} {sceneIndex + 1}: <ReadingText text={scene.sceneTitle} />
               </span>
 
               <div className="flex shrink-0 items-center gap-2">
@@ -156,9 +216,22 @@ export function ScriptTable({
                   hookType={scene.hookType}
                   conformant={Boolean(hookDefinition)}
                   title={hookDefinition}
+                  onChange={onChangeHookType ? (next) => onChangeHookType(sceneIndex, next) : undefined}
                 />
-                {scene.directionArchetype && (
-                  <DirectionArchetypeBadge archetype={scene.directionArchetype} />
+                <TimeFrameBadge scene={scene} />
+                <CallbackBadge scene={scene} targets={callbackScenes} scenes={scenes} />
+                {scene.sceneUid && displacedUids.has(scene.sceneUid) && <SourceOrderBadge />}
+                {scene.sceneUid && outOfPart.has(scene.sceneUid) && <OutOfPartBadge partIndex={outOfPart.get(scene.sceneUid) as number} />}
+                {scene.sceneUid && scene.sceneUid === hookNoMeaningUid && <HookCallbackBadge />}
+                {(scene.directionArchetype || onUpdateScene) && (
+                  <DirectionArchetypeBadge
+                    archetype={scene.directionArchetype}
+                    onChange={
+                      onUpdateScene
+                        ? (next) => onUpdateScene(sceneIndex, { directionArchetype: next })
+                        : undefined
+                    }
+                  />
                 )}
                 {(scene.directionGoal || onUpdateScene) && (
                   <DirectionGoalPatternControl
@@ -200,10 +273,19 @@ export function ScriptTable({
               </div>
             </div>
 
+            {scene.sceneUid && hookHints.get(scene.sceneUid) && onChangeHookType && (
+              <HookHintLine
+                hint={hookHints.get(scene.sceneUid)!}
+                onApply={(next) => onChangeHookType(sceneIndex, next)}
+                onDismiss={() => onDismissHint?.(scene.sceneUid!)}
+              />
+            )}
+
             {isOpen ? (
               <SceneDetailPanel
                 scene={scene}
                 sceneIndex={sceneIndex}
+                scenes={scenes}
                 onSave={(clips) => onSaveSceneClips(sceneIndex, clips)}
                 onClose={() => onToggleScene(sceneIndex)}
               />
@@ -219,12 +301,29 @@ export function ScriptTable({
                 >
                   <div className="w-16 shrink-0 border-r border-gray-200 px-2 py-2.5 text-center font-mono text-xs text-gray-500 dark:border-gray-800 dark:text-gray-500">
                     {sceneIndex + 1}-{clipIndex + 1}
+                    {/* Read-only: set by Stage 05 grid snap + budget rebalance, and fed
+                        verbatim to the storyboard `length`. */}
+                    {typeof clip.estimatedDurationSeconds === "number" && (
+                      <div className="mt-0.5 text-[10px] text-gray-400 dark:text-gray-500">
+                        {clip.estimatedDurationSeconds}s
+                      </div>
+                    )}
                   </div>
                   <div className="flex-1 whitespace-pre-wrap break-words border-r border-gray-200 px-3 py-2.5 dark:border-gray-800">
-                    {clip.action}
+                    <ReadingText text={clip.action} />
                   </div>
                   <div className="flex-1 whitespace-pre-wrap break-words px-3 py-2.5">
-                    {clip.dialogue?.trim() || (
+                    {clip.dialogue?.trim() ? (
+                      splitGlossaryIds(clip.dialogue).map((part, i) =>
+                        part.isId ? (
+                          <mark key={i} className="rounded bg-amber-200 px-0.5 font-mono text-amber-900 dark:bg-amber-500/30 dark:text-amber-200">
+                            {part.text}
+                          </mark>
+                        ) : (
+                          <span key={i}>{part.text}</span>
+                        ),
+                      )
+                    ) : (
                       <span className="text-gray-400 dark:text-gray-600">
                         {t("story_adaptation_empty")}
                       </span>

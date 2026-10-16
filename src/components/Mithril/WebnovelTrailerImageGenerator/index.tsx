@@ -1,9 +1,10 @@
 "use client";
 
+import { PageLoading } from "../shared/PageLoading";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { v4 as uuidv4 } from "uuid";
-import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles, LayoutGrid, List as ListIcon, Kanban, ArrowLeft, Check, X } from "lucide-react";
+import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles, LayoutGrid, List as ListIcon, Kanban, ArrowLeft, X, Send, Download, Wand2, RefreshCw, FileText, Upload } from "lucide-react";
 import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
 import { useMithril } from "../MithrilContext";
 import { StageSidebarPortal } from "../StageSidebarContext";
@@ -32,10 +33,10 @@ import {
 import {
   resolvePredecessorTerminalFrame,
   resolvePredecessorFinalClip,
-  clearPredecessorTerminalFrameCache,
 } from "../services/firestore/episodeContinuity";
 import { getScenes, getClips } from "../services/firestore/storyboard";
 import { useProject } from "@/contexts/ProjectContext";
+import { getProjectStylePrompt, pickStageStyle } from "../Studio/styleConfig";
 import {
   uploadImageGenFrameImage,
   uploadImageGenRemixImage,
@@ -45,13 +46,24 @@ import {
   deleteImageGenReplacementAsset,
 } from "../services/s3/images";
 import FrameCard from "./FrameCard";
+import BackgroundSlotSelect from "../shared/BackgroundSlotSelect";
+import { StoryboardPopup } from "../StoryAdaptation/StoryboardPopup";
 import ImageModal from "./ImageModal";
-import { parseCsvData, parseCellReference, colLetterToIndex } from "@/utils/csvHelper";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
-import { getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame } from "../shared/backgroundResolution";
+import { anglesWithMasterFallback, getBackgroundSlotNumber, parseBackgroundSlot, pickBackgroundReference, resolveBackgroundForFrame } from "../shared/backgroundResolution";
 import { isMockPipelineEnabled, getMockImageUrl } from "../Studio/mockPipeline";
+import { shortDisplayName } from "../shared/displayName";
+import { StoryboardViewerPopup } from "../StoryAdaptation/StoryboardViewerPopup";
+import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
+import { humanizeIdTokens } from "../shared/displayName";
+import { matchSheetsForPrompt } from "../shared/sheetMatching";
+import { downloadFramesZip } from "../shared/frameZip";
+import { interpolate } from "@/lib/i18n";
+import { withCharacterStageSheets } from "../shared/characterSheetAssets";
+import MissingSheetsNotice from "../shared/MissingSheetsNotice";
+import { referenceLabel, labelReferenceUrls } from "../shared/referenceLabels";
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -83,6 +95,8 @@ const BACKGROUND_ANGLES = [
   "Floor Close-up",
 ];
 
+const DEFAULT_IMAGEGEN_STYLE_PROMPT = "2D Anime, High Quality, Cinematic Lighting";
+
 export default function ImageGenerator() {
   const {
     currentStage,
@@ -92,30 +106,35 @@ export default function ImageGenerator() {
     customApiKey,
     isLoading: isContextLoading,
     propDesignerGenerator,
+    characterSheetGenerator,
+    storyAdaptation,
   } = useMithril();
   const { currentProject } = useProject();
+  const [scriptPopupOpen, setScriptPopupOpen] = useState(false);
+  // Scene one-liners come from the (often English) script; show a Korean reading on a Korean UI.
+  const synopsisReading = usePromptReadingTranslation(currentProjectId);
+  const [storyboardViewerOpen, setStoryboardViewerOpen] = useState(false);
+  const scriptPartIndex = storyAdaptation.activePartIndex ?? 0;
+  const partScriptScenes = storyAdaptation.parts[scriptPartIndex]?.adaptedScenes ?? [];
+  const hasPartScript = partScriptScenes.length > 0;
   const { t } = useLanguage();
   const { toast } = useToast();
-  const { trackImageGeneration, isClockedIn } = useCostTracker();
+  const { trackImageGeneration } = useCostTracker();
 
   // Local state
   const [frames, setFrames] = useState<ImageGenFrame[]>([]);
   const [settings, setSettings] = useState<ImageGenSettings>({
-    stylePrompt: "2D Anime, High Quality, Cinematic Lighting",
+    stylePrompt: pickStageStyle("", getProjectStylePrompt(currentProject), DEFAULT_IMAGEGEN_STYLE_PROMPT),
     aspectRatio: "16:9",
   });
   const [characterAssets, setCharacterAssets] = useState<CharacterAssetRef[]>([]);
   const [backgroundAssets, setBackgroundAssets] = useState<BackgroundAssetRef[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
-  const [isBatchRunning, setIsBatchRunning] = useState(false);
-  const [batchProgress, setBatchProgress] = useState<{ current: number; total: number } | null>(null);
-  const [batchRange, setBatchRange] = useState("");
+  const [isBatchRunning] = useState(false);
   const [bulkBackgroundId, setBulkBackgroundId] = useState("");
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Track which frame IDs are finalized (selected by the user)
-  const [finalizedImages, setFinalizedImages] = useState<Set<string>>(new Set());
   const [isThumbnailDialogOpen, setIsThumbnailDialogOpen] = useState(false);
 
   // ESC to close thumbnail dialog + lock body scroll while open
@@ -132,34 +151,16 @@ export default function ImageGenerator() {
     };
   }, [isThumbnailDialogOpen]);
 
-  const toggleFinalizedImage = useCallback((frameId: string) => {
-    setFinalizedImages((prev) => {
-      const next = new Set(prev);
-      if (next.has(frameId)) next.delete(frameId);
-      else next.add(frameId);
-      return next;
-    });
-  }, []);
-
-  // CSV Import state
-  const [isCsvPanelOpen, setIsCsvPanelOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"grid" | "list" | "kanban">("grid");
   // Grid mode: clicking a thumbnail opens a focused single-cut editor with a
   // scrollable cut navigator on the left, instead of editing inline in the grid.
   const [detailFrameId, setDetailFrameId] = useState<string | null>(null);
-  const [parsedCsvData, setParsedCsvData] = useState<Record<string, string>[] | null>(null);
-  const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
-  const [csvPromptStart, setCsvPromptStart] = useState("H2");
-  const [csvPromptEnd, setCsvPromptEnd] = useState("H50");
-  const [csvEndFrameCol, setCsvEndFrameCol] = useState("I");
-  const [csvBgIdCol, setCsvBgIdCol] = useState("E");
 
   // Local uploaded assets state
   const [localAssets, setLocalAssets] = useState<LocalAssetRef[]>([]);
 
   // Refs for stable references in async operations
   const framesRef = useRef<ImageGenFrame[]>([]);
-  const isBatchRunningRef = useRef(false);
   const isMountedRef = useRef(true);
 
   // Keep refs in sync
@@ -167,16 +168,11 @@ export default function ImageGenerator() {
     framesRef.current = frames;
   }, [frames]);
 
-  useEffect(() => {
-    isBatchRunningRef.current = isBatchRunning;
-  }, [isBatchRunning]);
-
   // Cleanup on unmount
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      isBatchRunningRef.current = false;
     };
   }, []);
 
@@ -188,21 +184,24 @@ export default function ImageGenerator() {
       // Include both characters and objects as selectable assets
       const characterAndObjectProps = propResult.props.filter(p => p.category === 'character' || p.category === 'object');
       setCharacterAssets(
-        characterAndObjectProps.map((prop) => {
-          // Use designSheetImageRef, referenceImageRef, or first item from referenceImageRefs
-          let imageUrl = prop.designSheetImageRef || prop.referenceImageRef || "";
-          if (!imageUrl && prop.referenceImageRefs && prop.referenceImageRefs.length > 0) {
-            imageUrl = prop.referenceImageRefs[0];
-          }
-          return {
-            id: prop.id,
-            name: prop.name,
-            imageUrl,
-          };
-        })
+        withCharacterStageSheets(
+          characterAndObjectProps.map((prop) => {
+            // Use designSheetImageRef, referenceImageRef, or first item from referenceImageRefs
+            let imageUrl = prop.designSheetImageRef || prop.referenceImageRef || "";
+            if (!imageUrl && prop.referenceImageRefs && prop.referenceImageRefs.length > 0) {
+              imageUrl = prop.referenceImageRefs[0];
+            }
+            return {
+              id: prop.id,
+              name: prop.name,
+              imageUrl,
+            };
+          }),
+          characterSheetGenerator.result?.characters,
+        )
       );
     } else {
-      setCharacterAssets([]);
+      setCharacterAssets(withCharacterStageSheets([], characterSheetGenerator.result?.characters));
     }
 
     // Load backgrounds from Stage 6
@@ -213,16 +212,21 @@ export default function ImageGenerator() {
           id: bg.id,
           name: bg.name,
           locationNumber: bg.locationNumber,
-          angles: bg.images.map((img) => ({
-            angle: img.angle,
-            imageRef: img.imageId || "",
-          })),
+          masterImageRef: bg.referenceImageUrl || undefined,
+          angles: anglesWithMasterFallback(
+            (bg.images ?? []).map((img) => ({
+              angle: img.angle,
+              imageRef: img.imageId || "",
+            })),
+            bg.referenceImageUrl || undefined,
+            `${bg.name} (Master)`
+          ),
         }))
       );
     } else {
       setBackgroundAssets([]);
     }
-  }, [propDesignerGenerator.result, getStageResult]);
+  }, [propDesignerGenerator.result, characterSheetGenerator.result, getStageResult]);
 
   // Reload assets whenever PropDesigner or Stage 6 data changes
   useEffect(() => {
@@ -431,7 +435,10 @@ export default function ImageGenerator() {
         // Load settings if they exist
         if (savedMeta) {
           setSettings({
-            stylePrompt: savedMeta.stylePrompt || "",
+            // Saved user value wins; empty / old default falls back to the project style pack.
+            stylePrompt: getProjectStylePrompt(currentProject)
+              ? pickStageStyle(savedMeta.stylePrompt, getProjectStylePrompt(currentProject), DEFAULT_IMAGEGEN_STYLE_PROMPT)
+              : savedMeta.stylePrompt || "",
             aspectRatio: savedMeta.aspectRatio || "16:9",
           });
           // Load local assets metadata (lazy loading - base64 loaded on-demand during generation)
@@ -449,6 +456,14 @@ export default function ImageGenerator() {
               });
             });
             setLocalAssets(Array.from(seen.values()));
+          }
+        } else {
+          const projectStyle = getProjectStylePrompt(currentProject);
+          if (projectStyle) {
+            setSettings((prev) => ({
+              ...prev,
+              stylePrompt: pickStageStyle(prev.stylePrompt, projectStyle, DEFAULT_IMAGEGEN_STYLE_PROMPT),
+            }));
           }
         }
 
@@ -684,11 +699,17 @@ export default function ImageGenerator() {
         );
         return {
           sceneIndex,
-          synopsis: sorted.find((f) => f.prompt?.trim())?.prompt?.trim() || '',
+          // One-line scene description from the story adaptation; the first frame's
+          // image prompt is only a fallback for scenes without adaptation data.
+          synopsis:
+            partScriptScenes[sceneIndex]?.narrativeBeat?.trim() ||
+            partScriptScenes[sceneIndex]?.sceneTitle?.trim() ||
+            sorted.find((f) => f.prompt?.trim())?.prompt?.trim() ||
+            '',
           cuts: sorted.map((frame, i) => ({ cutNumber: i + 1, frame })),
         };
       });
-  }, [frames]);
+  }, [frames, partScriptScenes]);
 
   // Flat scene/cut order for the detail-view cut navigator (left column).
   const flatCuts = useMemo(
@@ -700,16 +721,6 @@ export default function ImageGenerator() {
   // Generate image for a single frame
   const generateFrame = useCallback(
     async (frameId: string) => {
-      // Require clock-in to generate images
-      if (!isClockedIn) {
-        toast({
-          title: t("imagegen_toast_clock_in_required"),
-          description: t("imagegen_toast_clock_in_desc"),
-          variant: "destructive",
-        });
-        return;
-      }
-
       const frame = frames.find((f) => f.id === frameId);
       if (!frame) return;
 
@@ -770,12 +781,14 @@ export default function ImageGenerator() {
                 references.backgrounds.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: "Background: location reference",
                 });
               } catch {
                 // Fall back to original if compression fails
                 references.backgrounds.push({
                   base64: bgBase64,
                   mimeType: localBg.mimeType,
+                  label: "Background: location reference",
                 });
               }
               bgIdForPrompt = localBg.id;
@@ -794,8 +807,9 @@ export default function ImageGenerator() {
                 backgroundAssets,
                 frame.partIndex ?? 0
               )[0];
-              if (matchedBg?.angles[slot.angleIndex]?.imageRef) {
-                matchedAngle = matchedBg.angles[slot.angleIndex];
+              const picked = pickBackgroundReference(matchedBg, slot.angleIndex);
+              if (picked) {
+                matchedAngle = { angle: matchedBg.angles[slot.angleIndex]?.angle ?? "master", imageRef: picked.imageRef };
                 matchedBgName = matchedBg.name;
               }
             } else {
@@ -817,6 +831,7 @@ export default function ImageGenerator() {
                 references.backgrounds.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: "Background: location reference",
                 });
                 bgIdForPrompt = matchedBgName || frame.backgroundId;
               } catch (err) {
@@ -831,20 +846,16 @@ export default function ImageGenerator() {
 
         // Track which character IDs have been matched to avoid duplicates
         const matchedCharacterIds = new Set<string>();
+        // Sheets this prompt refers to: exact id/name, or the same character under another state tag.
+        const sheetMatchIds = new Set(
+          matchSheetsForPrompt(promptText, [...localAssets.filter((a) => a.category === "character"), ...characterAssets]).map((a) => a.id)
+        );
 
         // Check local uploaded/replacement character assets FIRST (priority over Prop Designer)
         const localCharacters = localAssets.filter((a) => a.category === "character");
         
         for (const asset of localCharacters) {
-          const escapedId = asset.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          const escapedName = asset.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          const regexId = new RegExp(`(^|[^a-zA-Z0-9가-힣])${escapedId}(?![a-zA-Z0-9가-힣])`, "i");
-          const regexName = new RegExp(`(^|[^a-zA-Z0-9가-힣])${escapedName}(?![a-zA-Z0-9가-힣])`, "i");
-
-          const idMatch = regexId.test(promptText);
-          const nameMatch = regexName.test(promptText);
-          
-          if (idMatch || nameMatch) {
+          if (sheetMatchIds.has(asset.id)) {
             // Explicitly removed original asset: match it to block PropDesigner fallback.
             if (asset.isRemoved) {
               matchedCharacterIds.add(asset.id);
@@ -884,6 +895,7 @@ export default function ImageGenerator() {
               references.characters.push({
                 base64: compressed.base64,
                 mimeType: compressed.mimeType,
+                label: "Character reference",
               });
             } catch (err) {
               console.warn(`[ImageGen] Compression failed for ${asset.id}, using original:`, err);
@@ -891,6 +903,7 @@ export default function ImageGenerator() {
               references.characters.push({
                 base64: assetBase64,
                 mimeType: asset.mimeType,
+                label: "Character reference",
               });
             }
             // Mark this ID as matched so Prop Designer won't add it again
@@ -907,14 +920,7 @@ export default function ImageGenerator() {
             continue;
           }
 
-          // Escape special regex characters in character ID/name
-          const escapedId = char.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          const escapedName = char.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          // Regex to find character ID or name as a whole word in prompt
-          const regexId = new RegExp(`(^|[^a-zA-Z0-9가-힣])${escapedId}(?![a-zA-Z0-9가-힣])`, "i");
-          const regexName = new RegExp(`(^|[^a-zA-Z0-9가-힣])${escapedName}(?![a-zA-Z0-9가-힣])`, "i");
-
-          if (regexId.test(promptText) || regexName.test(promptText)) {
+          if (sheetMatchIds.has(char.id)) {
             // Character found in prompt, fetch and compress their image
             if (char.imageUrl) {
               try {
@@ -922,6 +928,7 @@ export default function ImageGenerator() {
                 references.characters.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: referenceLabel(char.id, char.name),
                 });
               } catch (err) {
                 console.warn(`Failed to fetch/compress character image for ${char.id}:`, err);
@@ -942,12 +949,14 @@ export default function ImageGenerator() {
                 references.characters.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: "Previous frame referenced for this shot",
                 });
               } else {
                 const compressed = await compressImage(refFrame.imageUrl, "image/webp", 768, 768, 0.7);
                 references.characters.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: "Previous frame referenced for this shot",
                 });
               }
             } catch (err) {
@@ -980,6 +989,7 @@ export default function ImageGenerator() {
                 references.characters.push({
                   base64: compressed.base64,
                   mimeType: compressed.mimeType,
+                  label: "Final shot of the previous episode",
                 });
                 continuityHint = "CONTINUITY: opening continues directly from the previous episode's final shot; match lighting, palette, and character appearance.\n";
               }
@@ -1117,83 +1127,107 @@ export default function ImageGenerator() {
         });
       }
     },
-    [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, currentProject, toast, setStageResult, trackImageGeneration, isClockedIn, t]
+    [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, currentProject, toast, setStageResult, trackImageGeneration, t]
   );
 
-  // Parse batch range string
-  const parseRangeString = (rangeStr: string): [number, number][] => {
-    if (!rangeStr.trim()) return [];
-    return rangeStr
-      .split(",")
-      .map((part) => {
-        const bits = part.trim().split("-");
-        if (bits.length === 2) {
-          return [parseInt(bits[0], 10), parseInt(bits[1], 10)] as [number, number];
+  // Upload a user-supplied image as a frame's image, skipping generation.
+  // Persists the same way generateFrame does (S3 frame key + saveImageGenFrame).
+  const uploadFrameImage = useCallback(
+    async (frameId: string, file: File) => {
+      const frame = frames.find((f) => f.id === frameId);
+      if (!frame) return;
+
+      setFrames((prev) =>
+        prev.map((f) => (f.id === frameId ? { ...f, isLoading: true, error: undefined } : f))
+      );
+
+      try {
+        const rawBase64 = await fileToBase64(file);
+        // Re-encode so large PNGs stay under the API route's body limit
+        const { base64: imageBase64, mimeType } = await compressImage(
+          rawBase64,
+          file.type || "image/png",
+          2048,
+          2048,
+          0.92
+        );
+        let imageUrl = `data:${mimeType};base64,${imageBase64}`;
+        const imageUpdatedAt = Date.now();
+
+        if (currentProjectId) {
+          // Same S3 key as a generated frame, so this overwrites any prior image
+          imageUrl = await uploadImageGenFrameImage(currentProjectId, frameId, imageBase64, mimeType);
+          // An upload replaces the frame outright, so a remix of the old image is stale
+          if (frame.remixImageUrl) {
+            try {
+              await deleteImageGenRemixImage(currentProjectId, frameId);
+            } catch (error) {
+              console.warn(`[ImageGen] Failed to delete stale remix image:`, error);
+            }
+          }
+          await saveImageGenFrame(currentProjectId, frameId, {
+            sceneIndex: frame.sceneIndex,
+            clipIndex: frame.clipIndex,
+            frameLabel: frame.frameLabel,
+            frameNumber: frame.frameNumber,
+            shotGroup: frame.shotGroup,
+            prompt: frame.prompt,
+            backgroundId: frame.backgroundId,
+            refFrame: frame.refFrame,
+            imageRef: imageUrl,
+            imageUpdatedAt,
+            status: "completed",
+            remixPrompt: frame.remixPrompt || "",
+            remixImageRef: null,
+            editedImageRef: frame.editedImageUrl || null,
+          });
         }
-        const val = parseInt(bits[0], 10);
-        return [val, val] as [number, number];
-      })
-      .filter((r) => !isNaN(r[0]));
-  };
 
-  // Check if frame number is in ranges
-  const isFrameInRanges = (frameNumber: string, ranges: [number, number][]): boolean => {
-    if (ranges.length === 0) return true;
-    const numPart = parseInt(frameNumber.replace(/\D/g, ""), 10);
-    return ranges.some(([start, end]) => numPart >= start && numPart <= end);
-  };
+        setFrames((prev) => {
+          const updatedFrames = prev.map((f) =>
+            f.id === frameId
+              ? {
+                  ...f,
+                  imageUrl,
+                  imageBase64,
+                  imageUpdatedAt,
+                  remixImageUrl: null,
+                  remixImageBase64: null,
+                  isLoading: false,
+                  status: "completed" as const,
+                }
+              : f
+          );
 
-  // Batch generate frames
-  const handleBatchGenerate = useCallback(async () => {
-    const ranges = parseRangeString(batchRange);
-    const framesToProcess = frames.filter(
-      (f) => !f.imageUrl && isFrameInRanges(f.frameNumber, ranges)
-    );
+          setStageResult(7, {
+            settings,
+            frames: updatedFrames.map((f) => ({
+              id: f.id,
+              sceneIndex: f.sceneIndex,
+              clipIndex: f.clipIndex,
+              frameLabel: f.frameLabel,
+              imageRef: f.imageUrl,
+              status: f.status,
+            })),
+            createdAt: Date.now(),
+          });
 
-    if (framesToProcess.length === 0) {
-      toast({
-        title: t("imagegen_toast_no_frames_to_process"),
-        description: t("imagegen_toast_no_frames_to_process_desc"),
-        variant: "default",
-      });
-      return;
-    }
+          return updatedFrames;
+        });
 
-    // Fresh continuity anchor lookup per batch run (memoized across frames within it).
-    clearPredecessorTerminalFrameCache();
-
-    isBatchRunningRef.current = true;
-    setIsBatchRunning(true);
-    setBatchProgress({ current: 0, total: framesToProcess.length });
-
-    for (let i = 0; i < framesToProcess.length; i++) {
-      if (!isBatchRunningRef.current || !isMountedRef.current) break;
-
-      setBatchProgress({ current: i + 1, total: framesToProcess.length });
-      await generateFrame(framesToProcess[i].id);
-
-      // Rate limiting delay
-      if (i < framesToProcess.length - 1) {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
+        toast({ title: t("imagegen_toast_frame_uploaded"), variant: "default" });
+      } catch (err: any) {
+        console.error("[ImageGen] Error uploading frame image:", err);
+        setFrames((prev) => prev.map((f) => (f.id === frameId ? { ...f, isLoading: false } : f)));
+        toast({
+          title: t("imagegen_toast_frame_upload_failed"),
+          description: err.message,
+          variant: "destructive",
+        });
       }
-    }
-
-    setIsBatchRunning(false);
-    setBatchProgress(null);
-
-    toast({
-      title: t("imagegen_toast_batch_complete"),
-      description: `${t("imagegen_toast_generated_prefix")}${framesToProcess.length}${t("imagegen_toast_generated_suffix")}`,
-      variant: "default",
-    });
-  }, [frames, batchRange, customApiKey, generateFrame, toast, t]);
-
-  // Stop batch generation
-  const handleStopBatch = useCallback(() => {
-    isBatchRunningRef.current = false;
-    setIsBatchRunning(false);
-    setBatchProgress(null);
-  }, []);
+    },
+    [frames, settings, currentProjectId, toast, setStageResult, t]
+  );
 
   // Save settings to Firestore
   const handleSaveSettings = useCallback(async () => {
@@ -1432,6 +1466,25 @@ export default function ImageGenerator() {
     setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, refFrame: value } : f)));
   }, []);
 
+  const [isZipping, setIsZipping] = useState(false);
+  const handleDownloadAll = useCallback(async () => {
+    if (isZipping) return;
+    setIsZipping(true);
+    try {
+      const { added } = await downloadFramesZip(frames, currentProject?.name || "project");
+      if (added === 0) {
+        toast({ variant: "destructive", title: t("imagegen_zip_none") });
+      } else {
+        toast({ variant: "success", title: interpolate(t("imagegen_zip_done"), { count: String(added) }) });
+      }
+    } catch (err) {
+      console.error("[ImageGen] zip download failed", err);
+      toast({ variant: "destructive", title: t("imagegen_zip_failed") });
+    } finally {
+      setIsZipping(false);
+    }
+  }, [isZipping, frames, currentProject?.name, toast, t]);
+
   const handleDownload = useCallback(async (id: string, isRemix?: boolean) => {
     const frame = frames.find((f) => f.id === id);
     if (!frame) return;
@@ -1453,6 +1506,84 @@ export default function ImageGenerator() {
     URL.revokeObjectURL(objectUrl);
   }, [frames]);
 
+  // Run a remix edit on a frame's current image. This was previously wired to
+  // a no-op (`onRemix={() => {}}` in renderFrame) — the UI/state/upload
+  // helpers (uploadImageGenRemixImage, remixPrompt/remixImageUrl fields) all
+  // existed already, but nothing actually called the edit API. Reuses the
+  // same reference-image pattern generateFrame uses for backgrounds: fetch
+  // the current image as base64 via the image-proxy, then send it alongside
+  // the remix prompt to /api/nano_banana as an image-to-image edit.
+  const handleRemix = useCallback(
+    async (frameId: string) => {
+      const frame = frames.find((f) => f.id === frameId);
+      if (!frame || !frame.remixPrompt?.trim()) return;
+
+      const baseUrl = frame.remixImageUrl || frame.imageUrl;
+      if (!baseUrl) return;
+
+      setFrames((prev) => prev.map((f) => (f.id === frameId ? { ...f, isLoading: true, error: undefined } : f)));
+
+      try {
+        const proxyRes = await fetch(`/api/image-proxy?url=${encodeURIComponent(baseUrl)}`);
+        if (!proxyRes.ok) throw new Error("Failed to load the current image for editing.");
+        const { base64: sourceBase64, contentType: sourceMimeType } = await proxyRes.json();
+
+        const response = await fetch("/api/nano_banana", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt: frame.remixPrompt.trim(),
+            references: { backgrounds: [], characters: [{ base64: sourceBase64, mimeType: sourceMimeType }] },
+            aspectRatio: settings.aspectRatio,
+            customApiKey,
+          }),
+        });
+
+        const responseText = await response.text();
+        let data: { imageBase64?: string; error?: string };
+        try {
+          data = JSON.parse(responseText);
+        } catch {
+          throw new Error(responseText || `HTTP ${response.status}`);
+        }
+        if (!response.ok) throw new Error(data.error || "Failed to remix image");
+        if (!data.imageBase64) throw new Error("No image data received from API");
+
+        let remixImageUrl = `data:image/png;base64,${data.imageBase64}`;
+        if (currentProjectId) {
+          remixImageUrl = await uploadImageGenRemixImage(currentProjectId, frameId, data.imageBase64);
+          await saveImageGenFrame(currentProjectId, frameId, {
+            sceneIndex: frame.sceneIndex,
+            clipIndex: frame.clipIndex,
+            frameLabel: frame.frameLabel,
+            frameNumber: frame.frameNumber,
+            shotGroup: frame.shotGroup,
+            prompt: frame.prompt,
+            backgroundId: frame.backgroundId,
+            refFrame: frame.refFrame,
+            imageRef: frame.imageUrl ?? undefined,
+            imageUpdatedAt: frame.imageUpdatedAt,
+            status: "completed",
+            remixPrompt: frame.remixPrompt,
+            remixImageRef: remixImageUrl,
+          });
+        }
+
+        setFrames((prev) =>
+          prev.map((f) => (f.id === frameId ? { ...f, isLoading: false, remixImageUrl } : f))
+        );
+      } catch (err) {
+        setFrames((prev) => prev.map((f) => (f.id === frameId ? { ...f, isLoading: false } : f)));
+        toast({
+          title: t("imagegen_toast_remix_failed"),
+          description: err instanceof Error ? err.message : String(err),
+          variant: "destructive",
+        });
+      }
+    },
+    [frames, settings.aspectRatio, customApiKey, currentProjectId, toast, t]
+  );
+
   // Apply bulk background to all frames
   const handleApplyBulkBg = useCallback(() => {
     if (!bulkBackgroundId.trim()) return;
@@ -1466,159 +1597,6 @@ export default function ImageGenerator() {
     });
   }, [bulkBackgroundId, toast, t]);
 
-  // Handle CSV file upload
-  const handleCsvFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      try {
-        const { headers, data } = parseCsvData(evt.target?.result as string);
-        setCsvHeaders(headers);
-        setParsedCsvData(data);
-        toast({
-          title: t("imagegen_toast_csv_loaded"),
-          description: `${t("imagegen_toast_csv_found_prefix")}${data.length}${t("imagegen_toast_csv_found_mid")}${headers.length}${t("imagegen_toast_csv_found_suffix")}`,
-          variant: "default",
-        });
-      } catch (err: any) {
-        toast({
-          title: t("imagegen_toast_csv_parse_error"),
-          description: err.message || t("imagegen_toast_csv_parse_error_desc"),
-          variant: "destructive",
-        });
-      }
-    };
-    reader.readAsText(file);
-    // Reset input so same file can be re-uploaded
-    if (e.target) e.target.value = "";
-  }, [toast, t]);
-
-  // Load storyboard frames from CSV
-  const handleLoadCsvStoryboard = useCallback(() => {
-    if (!parsedCsvData || !csvPromptStart.trim()) {
-      toast({
-        title: t("imagegen_toast_missing_data"),
-        description: t("imagegen_toast_missing_data_desc"),
-        variant: "destructive",
-      });
-      return;
-    }
-
-    const start = parseCellReference(csvPromptStart);
-    if (!start) {
-      toast({
-        title: t("imagegen_toast_invalid_cell"),
-        description: t("imagegen_toast_invalid_cell_desc"),
-        variant: "destructive",
-      });
-      return;
-    }
-
-    const end = csvPromptEnd.trim() ? parseCellReference(csvPromptEnd) : null;
-
-    const mainColIdx = start.colIndex;
-    const endColIdx = csvEndFrameCol.trim() ? colLetterToIndex(csvEndFrameCol.trim().toUpperCase()) : -1;
-    const bgColIdx = csvBgIdCol.trim() ? colLetterToIndex(csvBgIdCol.trim().toUpperCase()) : -1;
-
-    // Calculate row range (CSV data is 0-indexed, but cell refs are 1-indexed with header at row 1)
-    const startRowIndex = start.row - 2; // -2 because row 1 is header, and array is 0-indexed
-    const endRowIndex = end ? end.row - 2 : parsedCsvData.length - 1;
-    const rows = parsedCsvData.slice(Math.max(0, startRowIndex), endRowIndex + 1);
-
-    const mainHeader = csvHeaders[mainColIdx];
-    const endHeader = endColIdx !== -1 && csvHeaders[endColIdx] ? csvHeaders[endColIdx] : null;
-    const bgHeader = bgColIdx !== -1 && csvHeaders[bgColIdx] ? csvHeaders[bgColIdx] : null;
-
-    if (!mainHeader) {
-      toast({
-        title: t("imagegen_toast_invalid_column"),
-        description: t("imagegen_toast_invalid_column_desc"),
-        variant: "destructive",
-      });
-      return;
-    }
-
-    const newFrames: ImageGenFrame[] = [];
-    let seq = 1;
-
-    rows.forEach((row, index) => {
-      const spreadsheetRow = startRowIndex + index + 2; // Convert back to spreadsheet row number
-      const frameNumBase = String(spreadsheetRow - 1).padStart(3, "0");
-
-      const startPrompt = row[mainHeader]?.trim() || "";
-      const endPrompt = endHeader ? row[endHeader]?.trim() || "" : "";
-      const bgId = bgHeader ? row[bgHeader]?.trim() || "" : "";
-
-      const baseFrame = {
-        sceneIndex: 0,
-        clipIndex: index,
-        backgroundId: bgId,
-        refFrame: "",
-        imageUrl: null,
-        imageBase64: null,
-        status: "pending" as const,
-        isLoading: false,
-        remixPrompt: "",
-        remixImageUrl: null,
-        remixImageBase64: null,
-        hasDrawingEdits: false,
-        editedImageUrl: null,
-      };
-
-      // If both start and end prompts exist, create A/B frames
-      if (startPrompt && endPrompt) {
-        newFrames.push({
-          ...baseFrame,
-          id: uuidv4(),
-          prompt: startPrompt,
-          frameLabel: `${seq}A`,
-          frameNumber: `${frameNumBase}A`,
-          shotGroup: seq,
-        });
-        newFrames.push({
-          ...baseFrame,
-          id: uuidv4(),
-          prompt: endPrompt,
-          frameLabel: `${seq}B`,
-          frameNumber: `${frameNumBase}B`,
-          shotGroup: seq,
-        });
-        seq++;
-      } else if (startPrompt || endPrompt) {
-        // Single frame
-        newFrames.push({
-          ...baseFrame,
-          id: uuidv4(),
-          prompt: startPrompt || endPrompt,
-          frameLabel: `${seq}`,
-          frameNumber: frameNumBase,
-          shotGroup: seq,
-        });
-        seq++;
-      }
-    });
-
-    if (newFrames.length === 0) {
-      toast({
-        title: t("imagegen_toast_no_frames_created"),
-        description: t("imagegen_toast_no_frames_created_desc"),
-        variant: "destructive",
-      });
-      return;
-    }
-
-    setFrames(newFrames);
-    setIsCsvPanelOpen(false);
-    setError(null);
-
-    toast({
-      title: t("imagegen_toast_storyboard_loaded"),
-      description: `${t("imagegen_toast_created_prefix")}${newFrames.length}${t("imagegen_toast_created_suffix")}`,
-      variant: "default",
-    });
-  }, [parsedCsvData, csvHeaders, csvPromptStart, csvPromptEnd, csvEndFrameCol, csvBgIdCol, toast, t]);
 
   // Handle asset file upload (characters or backgrounds)
   const handleAssetUpload = useCallback(
@@ -1812,12 +1790,7 @@ export default function ImageGenerator() {
 
   // Loading state
   if (isLoadingData) {
-    return (
-      <div className="flex flex-col items-center justify-center py-16 space-y-4">
-        <Loader2 className="w-12 h-12 animate-spin text-cyan-500" />
-        <p className="text-sm text-slate-400">{t("mithril_loading")}</p>
-      </div>
-    );
+    return <PageLoading message={t("mithril_loading")} />;
   }
 
   // Error state
@@ -1839,18 +1812,7 @@ export default function ImageGenerator() {
   }
 
   const renderFrame = (frame: ImageGenFrame, cutNumber?: number) => (
-    <div
-      key={frame.id}
-      className={`relative rounded-xl overflow-hidden transition-shadow ${finalizedImages.has(frame.id) ? 'ring-2 ring-green-500' : ''}`}
-      onClick={(e: any) => {
-        const target = e.target as HTMLElement;
-        if (target.closest('button') || target.closest('input') || target.closest('textarea') || target.closest('a')) {
-          return;
-        }
-        toggleFinalizedImage(frame.id);
-      }}
-      title={finalizedImages.has(frame.id) ? t('imagegen_unfinalize') : t('imagegen_finalize')}
-    >
+    <div key={frame.id} className="relative rounded-xl overflow-hidden">
       {cutNumber !== undefined && (
         <span className="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-semibold text-slate-300 pointer-events-none">
           {t("imagegen_cut")} {cutNumber}
@@ -1863,7 +1825,8 @@ export default function ImageGenerator() {
         onBgChange={handleBgChange}
         onRefChange={handleRefChange}
         onGenerate={generateFrame}
-        onRemix={() => {}}
+        onUpload={uploadFrameImage}
+        onRemix={handleRemix}
         onEdit={() => {}}
         onDownload={handleDownload}
         onOpenModal={setSelectedImageUrl}
@@ -1872,9 +1835,6 @@ export default function ImageGenerator() {
         characterAssets={characterAssets}
         layout={viewMode === "list" ? "split" : "stacked"}
       />
-      {finalizedImages.has(frame.id) && (
-        <div className="absolute inset-0 bg-green-500/10 pointer-events-none" />
-      )}
     </div>
   );
 
@@ -1885,9 +1845,7 @@ export default function ImageGenerator() {
       key={frame.id}
       type="button"
       onClick={() => setDetailFrameId(frame.id)}
-      className={`relative rounded-xl overflow-hidden border text-left transition-colors ${
-        finalizedImages.has(frame.id) ? 'ring-2 ring-green-500 border-transparent' : 'border-white/10 hover:border-white/25'
-      }`}
+      className="group relative rounded-xl overflow-hidden border text-left transition-colors border-white/10 hover:border-white/25"
     >
       <div className="aspect-video bg-black/30 flex items-center justify-center">
         {frame.isLoading ? (
@@ -1902,19 +1860,35 @@ export default function ImageGenerator() {
           <ImageIcon className="w-6 h-6 text-slate-700" strokeWidth={1.25} />
         )}
       </div>
+      {/* Empty tile: hover/keyboard-focus reveals a one-click generate. The
+          tile itself (anywhere else) still opens the detail editor. */}
+      {!frame.imageUrl && !frame.isLoading && (
+        <span
+          role="button"
+          tabIndex={0}
+          aria-disabled={isBatchRunning}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!isBatchRunning) generateFrame(frame.id);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              e.stopPropagation();
+              if (!isBatchRunning) generateFrame(frame.id);
+            }
+          }}
+          className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#619CD1] text-white text-xs font-medium shadow-lg opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity hover:bg-[#4A84BA] ${isBatchRunning ? "pointer-events-none !opacity-40" : ""}`}
+        >
+          <Wand2 className="w-3.5 h-3.5" />
+          {t("imagegen_hover_generate")}
+        </span>
+      )}
       <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-semibold text-slate-300 pointer-events-none">
         {t("imagegen_cut")} {cutNumber}
       </span>
-      <span
-        role="button"
-        onClick={(e) => { e.stopPropagation(); toggleFinalizedImage(frame.id); }}
-        title={finalizedImages.has(frame.id) ? t('imagegen_unfinalize') : t('imagegen_finalize')}
-        className={`absolute top-2 right-2 w-5 h-5 rounded-full flex items-center justify-center transition-colors ${
-          finalizedImages.has(frame.id) ? 'bg-green-500 text-white' : 'bg-black/70 text-slate-400 hover:text-white'
-        }`}
-      >
-        <Check className="w-3 h-3" />
-      </span>
+      {/* "클락 인"(finalize) indicator hidden (#5 backlog) — toggleFinalizedImage
+          state is untouched, just not surfaced as a control here. */}
     </button>
   );
 
@@ -1925,21 +1899,21 @@ export default function ImageGenerator() {
       <StageSidebarPortal>
       <div className="space-y-4">
         {/* Style Section */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50">
-          <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-2">
+        <div className="bg-white/[0.04] rounded-xl p-4 border border-white/[0.08]">
+          <label className="text-[10px] font-bold text-white/45 uppercase tracking-wider block mb-2">
             {t("imagegen_style_prompt")}
           </label>
           <textarea
             value={settings.stylePrompt}
             onChange={(e) => setSettings((prev) => ({ ...prev, stylePrompt: e.target.value }))}
             placeholder={t("imagegen_style_prompt_placeholder")}
-            className="w-full h-20 bg-slate-900/80 border border-slate-700 rounded-lg p-3 text-sm text-slate-200 focus:border-cyan-500 outline-none resize-none"
+            className="w-full h-20 bg-black/40 border border-white/[0.12] rounded-lg p-3 text-sm text-white/90 placeholder-white/35 focus:border-[#619CD1] focus:ring-1 focus:ring-[#619CD1] outline-none resize-none"
           />
         </div>
 
         {/* Aspect Ratio */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50">
-          <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-2">
+        <div className="bg-white/[0.04] rounded-xl p-4 border border-white/[0.08]">
+          <label className="text-[10px] font-bold text-white/45 uppercase tracking-wider block mb-2">
             {t("imagegen_aspect_ratio")}
           </label>
           <div className="grid grid-cols-3 gap-2">
@@ -1949,8 +1923,8 @@ export default function ImageGenerator() {
                 onClick={() => setSettings((prev) => ({ ...prev, aspectRatio: r.value as ImageGenAspectRatio }))}
                 className={`py-2 text-[10px] font-bold rounded-lg border transition-all ${
                   settings.aspectRatio === r.value
-                    ? "bg-yellow-500 text-slate-900 border-yellow-500"
-                    : "bg-slate-900 text-slate-400 border-slate-700 hover:border-slate-600"
+                    ? "bg-[#619CD1]/[0.12] text-[#8DB9E3] border-[#619CD1]/40"
+                    : "bg-white/[0.04] text-white/55 border-white/[0.08] hover:bg-white/[0.07] hover:border-white/[0.14]"
                 }`}
               >
                 {t(r.labelKey)}
@@ -1959,115 +1933,17 @@ export default function ImageGenerator() {
           </div>
         </div>
 
-        {/* CSV Import Panel */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-emerald-500/30">
-          <button
-            onClick={() => setIsCsvPanelOpen(!isCsvPanelOpen)}
-            className="w-full flex justify-between items-center text-[10px] font-bold text-emerald-400 uppercase"
-          >
-            <span>{t("imagegen_csv_import")}</span>
-            <ChevronDown
-              className={`w-4 h-4 transition-transform ${isCsvPanelOpen ? "rotate-180" : ""}`}
-            />
-          </button>
-
-          {isCsvPanelOpen && (
-            <div className="mt-4 space-y-3">
-              {/* File Upload */}
-              <div>
-                <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                  {t("imagegen_csv_upload")}
-                </label>
-                <input
-                  type="file"
-                  accept=".csv"
-                  onChange={handleCsvFileUpload}
-                  className="w-full text-[10px] text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-[10px] file:font-bold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500"
-                />
-                {parsedCsvData && (
-                  <p className="text-[9px] text-emerald-400 mt-1">
-                    {t("imagegen_csv_loaded_prefix")}{parsedCsvData.length}{t("imagegen_csv_rows_suffix")}, {csvHeaders.length}{t("imagegen_csv_columns_suffix")}
-                  </p>
-                )}
-              </div>
-
-              {/* Column Mapping */}
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    {t("imagegen_csv_start_cell")}
-                  </label>
-                  <input
-                    type="text"
-                    value={csvPromptStart}
-                    onChange={(e) => setCsvPromptStart(e.target.value)}
-                    placeholder="H2"
-                    className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    {t("imagegen_csv_end_cell")}
-                  </label>
-                  <input
-                    type="text"
-                    value={csvPromptEnd}
-                    onChange={(e) => setCsvPromptEnd(e.target.value)}
-                    placeholder="H50"
-                    className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    {t("imagegen_csv_end_frame_col")}
-                  </label>
-                  <input
-                    type="text"
-                    value={csvEndFrameCol}
-                    onChange={(e) => setCsvEndFrameCol(e.target.value)}
-                    placeholder="I"
-                    className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    {t("imagegen_csv_bg_id_col")}
-                  </label>
-                  <input
-                    type="text"
-                    value={csvBgIdCol}
-                    onChange={(e) => setCsvBgIdCol(e.target.value)}
-                    placeholder="E"
-                    className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
-                  />
-                </div>
-              </div>
-
-              {/* Load Button */}
-              <button
-                onClick={handleLoadCsvStoryboard}
-                disabled={!parsedCsvData}
-                className="w-full py-2 bg-emerald-600 text-white text-[10px] font-bold rounded-lg hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {t("imagegen_csv_load_storyboard")}
-              </button>
-
-              {/* Help Text */}
-              <p className="text-[9px] text-slate-500 italic">
-                {t("imagegen_csv_help")}
-                {t("imagegen_csv_help_frames")}
-              </p>
-            </div>
-          )}
-        </div>
+        {/* CSV Import Panel removed (#5 backlog) — imagegen_batch_start and this
+            CSV storyboard importer both went unused once character-setup no
+            longer force-generates the whole set on entry. */}
 
         {/* Character & Prop Assets */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-yellow-500/30">
+        <div className="bg-white/[0.04] rounded-xl p-4 border border-white/[0.08]">
           <div className="flex justify-between items-center mb-3">
-            <h3 className="text-[10px] font-black text-yellow-500 uppercase">
+            <h3 className="text-[10px] font-black text-white/55 uppercase tracking-wider">
               {t("imagegen_characters_props")} ({visibleCharacterAssets.length + localCharacterAssets.length})
             </h3>
-            <label className="cursor-pointer bg-yellow-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-yellow-400 transition-colors">
+            <label className="cursor-pointer bg-[#619CD1] text-white text-[9px] font-black px-3 py-1 rounded-full hover:bg-[#4A85BA] transition-colors">
               {t("imagegen_upload")}
               <input
                 type="file"
@@ -2079,7 +1955,7 @@ export default function ImageGenerator() {
             </label>
           </div>
           {visibleCharacterAssets.length === 0 && localCharacterAssets.length === 0 ? (
-            <p className="text-[10px] text-slate-500 italic text-center py-2">
+            <p className="text-[10px] text-white/45 italic text-center py-2">
               {t("imagegen_no_assets")}
             </p>
           ) : (
@@ -2101,21 +1977,21 @@ export default function ImageGenerator() {
                 return (
                   <div
                     key={char.id}
-                    className={`bg-slate-900 rounded-lg overflow-hidden border group relative ${
-                      replaced ? "border-green-500" : "border-slate-700"
+                    className={`bg-white/[0.04] rounded-lg overflow-hidden border group relative ${
+                      replaced ? "border-green-500" : "border-white/[0.08]"
                     }`}
-                    title={char.name}
+                    title={shortDisplayName(char.name)}
                   >
                     <div className="aspect-square bg-black/40 relative">
                       {hasImage ? (
                         <img
                           src={replaced && replacementAsset ? replacementSrc : char.imageUrl || ""}
-                          alt={char.name}
+                          alt={shortDisplayName(char.name)}
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-slate-800">
-                          <span className="text-[10px] text-slate-500">{t("imagegen_no_img")}</span>
+                        <div className="w-full h-full flex items-center justify-center bg-white/[0.06]">
+                          <span className="text-[10px] text-white/45">{t("imagegen_no_img")}</span>
                         </div>
                       )}
                       {replaced ? (
@@ -2154,9 +2030,9 @@ export default function ImageGenerator() {
                         </div>
                       )}
                     </div>
-                    <div className={`px-1 py-0.5 bg-slate-900 border-t ${replaced ? "border-green-500" : "border-slate-700"}`}>
-                      <span className="text-[8px] text-yellow-200 font-bold truncate block">
-                        {char.name}
+                    <div className={`px-1 py-0.5 bg-white/[0.04] border-t ${replaced ? "border-green-500" : "border-white/[0.08]"}`}>
+                      <span className="text-[8px] text-white/70 font-bold truncate block">
+                        {shortDisplayName(char.name)}
                       </span>
                     </div>
                   </div>
@@ -2171,13 +2047,13 @@ export default function ImageGenerator() {
                 return (
                   <div
                     key={asset.id}
-                    className="bg-slate-900 rounded-lg overflow-hidden border border-yellow-500/50 group relative"
-                    title={asset.name}
+                    className="bg-white/[0.04] rounded-lg overflow-hidden border border-[#619CD1]/40 group relative"
+                    title={shortDisplayName(asset.name)}
                   >
                     <div className="aspect-square bg-black/40 relative">
                       <img
                         src={imgSrc}
-                        alt={asset.name}
+                        alt={shortDisplayName(asset.name)}
                         className="w-full h-full object-cover"
                       />
                       <button
@@ -2188,9 +2064,9 @@ export default function ImageGenerator() {
                         ×
                       </button>
                     </div>
-                    <div className="px-1 py-0.5 bg-slate-900 border-t border-yellow-500/50">
-                      <span className="text-[8px] text-yellow-200 font-bold truncate block">
-                        {asset.name}
+                    <div className="px-1 py-0.5 bg-white/[0.04] border-t border-[#619CD1]/40">
+                      <span className="text-[8px] text-white/70 font-bold truncate block">
+                        {shortDisplayName(asset.name)}
                       </span>
                     </div>
                   </div>
@@ -2201,12 +2077,12 @@ export default function ImageGenerator() {
         </div>
 
         {/* Background Assets */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30">
+        <div className="bg-white/[0.04] rounded-xl p-4 border border-white/[0.08]">
           <div className="flex justify-between items-center mb-3">
-            <h3 className="text-[10px] font-black text-cyan-400 uppercase">
+            <h3 className="text-[10px] font-black text-white/55 uppercase tracking-wider">
               {t("imagegen_backgrounds")} ({backgroundAssets.reduce((acc, bg) => acc + (bg.angles?.length || 0), 0) + localBackgroundAssets.length})
             </h3>
-            <label className="cursor-pointer bg-cyan-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-cyan-400 transition-colors">
+            <label className="cursor-pointer bg-[#619CD1] text-white text-[9px] font-black px-3 py-1 rounded-full hover:bg-[#4A85BA] transition-colors">
               {t("imagegen_upload")}
               <input
                 type="file"
@@ -2218,7 +2094,7 @@ export default function ImageGenerator() {
             </label>
           </div>
           {backgroundAssets.length === 0 && localBackgroundAssets.length === 0 ? (
-            <p className="text-[10px] text-slate-500 italic text-center py-2">
+            <p className="text-[10px] text-white/45 italic text-center py-2">
               {t("imagegen_no_backgrounds")}
             </p>
           ) : (
@@ -2251,8 +2127,8 @@ export default function ImageGenerator() {
                   return (
                     <div
                       key={`${bg.id}-${angleIndex}`}
-                      className={`bg-slate-900 rounded-lg overflow-hidden border group relative ${
-                        replaced ? "border-green-500" : "border-slate-700"
+                      className={`bg-white/[0.04] rounded-lg overflow-hidden border group relative ${
+                        replaced ? "border-green-500" : "border-white/[0.08]"
                       }`}
                       title={`${bg.name} - ${slotLabel}`}
                     >
@@ -2264,8 +2140,8 @@ export default function ImageGenerator() {
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <div className="w-full h-full flex items-center justify-center bg-slate-800">
-                            <span className="text-[8px] text-slate-500">{t("imagegen_no_img")}</span>
+                          <div className="w-full h-full flex items-center justify-center bg-white/[0.06]">
+                            <span className="text-[8px] text-white/45">{t("imagegen_no_img")}</span>
                           </div>
                         )}
                         {replaced ? (
@@ -2295,8 +2171,8 @@ export default function ImageGenerator() {
                           </div>
                         )}
                       </div>
-                      <div className={`px-1 py-0.5 bg-slate-900 border-t ${replaced ? "border-green-500" : "border-slate-700"}`}>
-                        <span className="text-[8px] text-cyan-200 font-bold truncate block">
+                      <div className={`px-1 py-0.5 bg-white/[0.04] border-t ${replaced ? "border-green-500" : "border-white/[0.08]"}`}>
+                        <span className="text-[8px] text-white/70 font-bold truncate block">
                           {slotLabel}
                         </span>
                       </div>
@@ -2313,13 +2189,13 @@ export default function ImageGenerator() {
                 return (
                   <div
                     key={asset.id}
-                    className="bg-slate-900 rounded-lg overflow-hidden border border-cyan-500/50 group relative"
-                    title={asset.name}
+                    className="bg-white/[0.04] rounded-lg overflow-hidden border border-[#619CD1]/40 group relative"
+                    title={shortDisplayName(asset.name)}
                   >
                     <div className="aspect-video bg-black/40 relative">
                       <img
                         src={imgSrc}
-                        alt={asset.name}
+                        alt={shortDisplayName(asset.name)}
                         className="w-full h-full object-cover"
                       />
                       <button
@@ -2330,8 +2206,8 @@ export default function ImageGenerator() {
                         ×
                       </button>
                     </div>
-                    <div className="px-1 py-0.5 bg-slate-900 border-t border-cyan-500/50">
-                      <span className="text-[8px] text-cyan-200 font-bold truncate block">
+                    <div className="px-1 py-0.5 bg-white/[0.04] border-t border-[#619CD1]/40">
+                      <span className="text-[8px] text-white/70 font-bold truncate block">
                         {asset.id}
                       </span>
                     </div>
@@ -2342,56 +2218,13 @@ export default function ImageGenerator() {
           )}
         </div>
 
-        {/* Batch Controls */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30 space-y-3">
-          <label className="text-[10px] font-bold text-cyan-400 uppercase block">
-            {t("imagegen_batch_range")}
-          </label>
-          <input
-            type="text"
-            value={batchRange}
-            onChange={(e) => setBatchRange(e.target.value)}
-            placeholder={t("imagegen_batch_range_placeholder")}
-            className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded-lg text-[11px] text-cyan-100 outline-none placeholder-slate-500 focus:border-cyan-500"
-          />
-          <button
-            onClick={handleBatchGenerate}
-            disabled={isBatchRunning}
-            className="w-full py-3 bg-cyan-600 text-white font-black rounded-xl hover:bg-cyan-500 shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isBatchRunning ? (
-              <span className="flex items-center justify-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                {t("imagegen_generating")} ({batchProgress?.current}/{batchProgress?.total})
-              </span>
-            ) : (
-              t("imagegen_batch_start")
-            )}
-          </button>
-          {isBatchRunning && (
-            <button
-              onClick={handleStopBatch}
-              className="w-full py-1.5 text-[10px] text-rose-400 hover:text-rose-300 transition-colors"
-            >
-              {t("imagegen_stop_batch")}
-            </button>
-          )}
-        </div>
-
-        {/* Progress Bar */}
-        {batchProgress && (
-          <div className="w-full bg-slate-700 rounded-full h-2 overflow-hidden">
-            <div
-              className="bg-cyan-500 h-2 transition-all duration-300"
-              style={{ width: `${(batchProgress.current / batchProgress.total) * 100}%` }}
-            />
-          </div>
-        )}
+        {/* Batch Controls + Progress Bar removed (#5 backlog) — 배치 스타트 deleted;
+            each frame generates individually from its own card now. */}
 
         {/* Save Action */}
         <button
           onClick={handleSaveSettings}
-          className="w-full py-2 bg-green-700 text-white text-[10px] font-bold rounded-lg hover:bg-green-600 transition-colors"
+          className="w-full py-2 bg-[#619CD1] text-white text-[10px] font-bold rounded-lg hover:bg-[#4A85BA] transition-colors"
         >
           {t("imagegen_save_all")}
         </button>
@@ -2406,9 +2239,14 @@ export default function ImageGenerator() {
       </StageSidebarPortal>
 
       {/* Storyboard — now the sole column since settings moved to the pipeline sidebar */}
-      <div className="flex-1 min-w-0 bg-[#0B0B0D] rounded-2xl border border-white/10 h-[calc(100vh-6rem)] flex flex-col">
+      <div className="flex-1 min-w-0 bg-[#0B0B0D] rounded-2xl border border-white/10 h-[calc(100vh-18rem)] min-h-[480px] flex flex-col">
         {/* Sticky Header */}
         <div className="flex-shrink-0 bg-[#0B0B0D]/95 backdrop-blur-md border-b border-white/10 px-5 py-3.5">
+          <MissingSheetsNotice
+            ready={hasLoaded && !isLoadingData}
+            prompts={frames.map((f) => f.prompt)}
+            assets={[...characterAssets, ...localAssets.filter((a) => a.category === "character" && !a.isRemoved)]}
+          />
           <div className="flex justify-between items-center gap-3">
             <h2 className="text-base font-semibold text-slate-100">
               {t("imagegen_storyboard")}
@@ -2435,21 +2273,24 @@ export default function ImageGenerator() {
                   </button>
                 ))}
               </div>
-              <div className="flex items-center gap-1.5 bg-white/5 p-1 rounded-lg border border-white/10">
-                <input
-                  type="text"
-                  placeholder={t("imagegen_bulk_bg_id_placeholder")}
-                  value={bulkBackgroundId}
-                  onChange={(e) => setBulkBackgroundId(e.target.value)}
-                  className="px-2.5 py-1.5 text-[13px] bg-slate-900/80 border border-slate-700 rounded-md w-28 outline-none text-slate-200 placeholder-slate-500 focus:border-[#619CD1] transition-colors"
-                />
-                <button
-                  onClick={handleApplyBulkBg}
-                  className="px-3 py-1.5 text-[13px] font-medium bg-[#619CD1] text-white rounded-md hover:bg-[#4A84BA] transition-colors"
-                >
-                  {t("imagegen_apply_all")}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setStoryboardViewerOpen(true)}
+                title={t("sbv_open_hint")}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] text-white/90 text-xs font-medium transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                {t("sbv_open_button")}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDownloadAll()}
+                disabled={isZipping || !frames.some((f) => f.imageUrl || f.imageBase64)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] disabled:opacity-40 disabled:cursor-not-allowed border border-white/[0.12] text-white/90 text-xs font-medium transition-colors"
+              >
+                {isZipping ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                {isZipping ? t("imagegen_zip_downloading") : t("imagegen_zip_download")}
+              </button>
               {currentProjectId && thumbnailClips.length > 0 && (
                 <button
                   onClick={() => setIsThumbnailDialogOpen(true)}
@@ -2525,15 +2366,160 @@ export default function ImageGenerator() {
                   {t("imagegen_back_to_grid")}
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto no-scrollbar p-6">
-                <div className="max-w-xl mx-auto">
-                  {renderFrame(detailFrame)}
+              {/* GPT-style edit layout (#5 backlog): large image on the left, a
+                  chat-style edit panel on the right — the remix prompt/result
+                  read as a single conversation turn instead of a collapsible
+                  box buried under the original prompt/story fields. */}
+              <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+                {/* Left: image */}
+                <div className="lg:w-3/5 flex flex-col min-h-0 gap-3 p-6 border-b lg:border-b-0 lg:border-r border-white/10">
+                  <div
+                    className="relative flex-1 min-h-0 rounded-xl overflow-hidden bg-black/30 border border-white/10 flex items-center justify-center cursor-pointer"
+                    onClick={() => {
+                      const url = detailFrame.remixImageUrl || detailFrame.imageUrl;
+                      if (url) setSelectedImageUrl(url);
+                    }}
+                  >
+                    {detailFrame.isLoading ? (
+                      <div className="flex flex-col items-center gap-2">
+                        <Loader2 className={`w-6 h-6 animate-spin ${detailFrame.status === 'retrying' ? 'text-orange-400' : 'text-[#619CD1]'}`} />
+                        {detailFrame.status === 'retrying' && (
+                          <span className="text-[11px] text-orange-400 font-medium">{t("imagegen_retrying")}</span>
+                        )}
+                      </div>
+                    ) : (detailFrame.remixImageUrl || detailFrame.imageUrl) ? (
+                      <img
+                        src={
+                          (() => {
+                            const url = detailFrame.remixImageUrl || detailFrame.imageUrl!;
+                            return url.startsWith("data:") ? url : `${url}${!detailFrame.remixImageUrl && detailFrame.imageUpdatedAt ? `?t=${detailFrame.imageUpdatedAt}` : ""}`;
+                          })()
+                        }
+                        alt={`Frame ${detailFrame.frameLabel}`}
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <ImageIcon className="w-10 h-10 text-slate-700" strokeWidth={1.25} />
+                    )}
+                    {detailFrame.remixImageUrl && !detailFrame.isLoading && (
+                      <span className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-purple-600/80 px-2 py-0.5 rounded text-[9px] font-bold text-white uppercase tracking-wide">
+                        {t("imagegen_remix_result")}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => generateFrame(detailFrame.id)}
+                      disabled={isBatchRunning || detailFrame.isLoading}
+                      className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#619CD1] text-white rounded-lg hover:bg-[#4A84BA] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {detailFrame.isLoading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : detailFrame.imageUrl ? (
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      ) : (
+                        <Wand2 className="w-3.5 h-3.5" />
+                      )}
+                      {detailFrame.imageUrl ? t("imagegen_regenerate") : t("imagegen_generate")}
+                    </button>
+                    <label
+                      className={`shrink-0 p-2.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors ${
+                        isBatchRunning || detailFrame.isLoading ? "opacity-40 cursor-not-allowed pointer-events-none" : "cursor-pointer"
+                      }`}
+                      title={t("imagegen_upload_frame")}
+                    >
+                      <Upload className="w-4 h-4" />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={isBatchRunning || detailFrame.isLoading}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) void uploadFrameImage(detailFrame.id, file);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                    {(detailFrame.remixImageUrl || detailFrame.imageUrl) && (
+                      <button
+                        onClick={() => handleDownload(detailFrame.id, !!detailFrame.remixImageUrl)}
+                        className="shrink-0 p-2.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors"
+                        title={t("imagegen_download")}
+                      >
+                        <Download className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Right: chat-style edit panel */}
+                <div className="lg:w-2/5 flex flex-col min-h-0">
+                  <div className="flex-1 overflow-y-auto no-scrollbar p-4 space-y-3">
+                    <div className="bg-slate-800/60 rounded-xl p-3 space-y-1">
+                      <label className="text-[10px] font-medium text-slate-500 uppercase tracking-wide">
+                        {t("imagegen_original_prompt")}
+                      </label>
+                      <textarea
+                        value={detailFrame.prompt}
+                        onChange={(e) => handlePromptChange(detailFrame.id, e.target.value)}
+                        rows={3}
+                        className="w-full text-xs text-slate-300 bg-transparent outline-none resize-none no-scrollbar"
+                      />
+                    </div>
+
+                    {detailFrame.story && (
+                      <div className="bg-slate-800/30 rounded-xl p-3 space-y-1">
+                        <label className="text-[10px] font-medium text-slate-500 uppercase tracking-wide">
+                          {t("imagegen_story")}
+                        </label>
+                        <p className="text-xs text-slate-400 whitespace-pre-wrap">{detailFrame.story}</p>
+                      </div>
+                    )}
+
+                    {/* Remix turn — shown as a chat exchange once a result exists */}
+                    {detailFrame.remixPrompt && (
+                      <div className="ml-8 bg-[#619CD1]/20 rounded-xl rounded-tr-sm p-3 text-xs text-white">
+                        {detailFrame.remixPrompt}
+                      </div>
+                    )}
+                    {detailFrame.remixImageUrl && (
+                      <div className="mr-8 bg-slate-800/60 rounded-xl rounded-tl-sm p-2">
+                        <img
+                          src={detailFrame.remixImageUrl}
+                          alt={`Remix ${detailFrame.frameLabel}`}
+                          className="w-full rounded-lg object-cover aspect-video cursor-pointer"
+                          onClick={() => setSelectedImageUrl(detailFrame.remixImageUrl!)}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Chat-style input bar — always visible once an image exists */}
+                  <div className="border-t border-white/10 p-3 flex items-end gap-2 shrink-0">
+                    <textarea
+                      value={detailFrame.remixPrompt || ""}
+                      onChange={(e) => handleRemixPromptChange(detailFrame.id, e.target.value)}
+                      placeholder={t("imagegen_remix_placeholder")}
+                      rows={2}
+                      disabled={!detailFrame.imageUrl}
+                      className="flex-1 min-w-0 resize-none text-xs text-slate-200 bg-slate-950/60 border border-slate-800 focus:border-[#619CD1] rounded-lg p-2 outline-none no-scrollbar disabled:opacity-40"
+                    />
+                    <button
+                      onClick={() => handleRemix(detailFrame.id)}
+                      disabled={detailFrame.isLoading || !detailFrame.remixPrompt?.trim() || !detailFrame.imageUrl}
+                      className="shrink-0 p-2.5 rounded-lg bg-[#619CD1] hover:bg-[#4A84BA] disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors"
+                      title={t("imagegen_run_remix")}
+                    >
+                      {detailFrame.isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
         ) : (
-        <div className="p-6 space-y-6 overflow-y-auto flex-1 no-scrollbar">
+        <div className="p-6 space-y-6 overflow-y-auto flex-1 thin-scrollbar">
           {groupedByScene.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20">
               <ImageIcon className="w-14 h-14 text-slate-700" strokeWidth={1.25} />
@@ -2558,7 +2544,7 @@ export default function ImageGenerator() {
               )}
             </div>
           ) : viewMode === "kanban" ? (
-            <div className="flex gap-4 overflow-x-auto h-full pb-2 no-scrollbar">
+            <div className="flex gap-4 overflow-x-auto h-full pb-2 thin-scrollbar">
               {groupedByScene.map((scene, sceneIdx) => (
                 <div
                   key={scene.sceneIndex}
@@ -2570,10 +2556,15 @@ export default function ImageGenerator() {
                       <span className="text-[11px] text-slate-600 ml-auto">{scene.cuts.length}</span>
                     </div>
                     {scene.synopsis && (
-                      <p className="text-[11px] text-slate-500 line-clamp-2">{scene.synopsis}</p>
+                      <p
+                        ref={(el) => synopsisReading.registerNode(el, scene.synopsis, "video")}
+                        className="text-[11px] text-slate-500 line-clamp-2"
+                      >
+                        {humanizeIdTokens(synopsisReading.getDisplay(scene.synopsis, undefined).text)}
+                      </p>
                     )}
                   </div>
-                  <div className="flex flex-col gap-3 p-3 overflow-y-auto no-scrollbar">
+                  <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 thin-scrollbar [&>*]:shrink-0">
                     {scene.cuts.map(({ cutNumber, frame }) => renderFrame(frame, cutNumber))}
                   </div>
                 </div>
@@ -2592,7 +2583,12 @@ export default function ImageGenerator() {
                     <span className="text-[11px] text-slate-600 ml-auto">{scene.cuts.length}</span>
                   </div>
                   {scene.synopsis && (
-                    <p className="text-[11px] text-slate-500 truncate">{scene.synopsis}</p>
+                    <p
+                      ref={(el) => synopsisReading.registerNode(el, scene.synopsis, "video")}
+                      className="text-[11px] text-slate-500 truncate"
+                    >
+                      {humanizeIdTokens(synopsisReading.getDisplay(scene.synopsis, undefined).text)}
+                    </p>
                   )}
                 </div>
 
@@ -2625,7 +2621,7 @@ export default function ImageGenerator() {
           onClick={() => setIsThumbnailDialogOpen(false)}
         >
           <div
-            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto relative"
+            className="w-full max-w-5xl max-h-[90vh] overflow-y-auto relative"
             onClick={(e) => e.stopPropagation()}
           >
             <button
@@ -2644,6 +2640,20 @@ export default function ImageGenerator() {
         </div>,
         document.body
       )}
+      <StoryboardViewerPopup
+        open={storyboardViewerOpen}
+        onClose={() => setStoryboardViewerOpen(false)}
+        projectId={currentProjectId}
+        partIndex={scriptPartIndex}
+      />
+      <StoryboardPopup
+        open={scriptPopupOpen}
+        readOnly
+        scenes={partScriptScenes}
+        onClose={() => setScriptPopupOpen(false)}
+        projectName={currentProject?.name}
+        partNumber={scriptPartIndex + 1}
+      />
     </div>
   );
 }

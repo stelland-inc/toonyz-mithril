@@ -200,7 +200,7 @@ def test_archetype_override_violation_unexplained_change() -> None:
 def test_build_report_clean_pass() -> None:
     report = build_direction_analysis_qa_report("job-1", [_clean_clip()])
     assert report["overall_pass"] is True
-    assert len(report["items"]) == 8
+    assert len(report["items"]) == 11
     assert all(item["status"] in ("pass", "not_applicable") for item in report["items"])
 
 

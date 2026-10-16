@@ -1,3 +1,4 @@
+import inspect
 from typing import TYPE_CHECKING
 
 from app.prompts.base import PromptTemplate
@@ -6,11 +7,55 @@ from app.prompts.expression_dictionary import (
     format_expression_dictionary_block,
 )
 from app.prompts.scene_redirection import build_redirection_block, format_redirection_block
+from app.prompts.storyboard_clip_spec import (
+    DIRECTION_PATTERN_TAGGING_INSTRUCTION,
+    build_clip_spec_block,
+    build_direction_pattern_block,
+    build_translation_mode_instructions,
+)
 
 if TYPE_CHECKING:
     from app.models.job import JobDocument, TemplateSlot
 
 MODEL_NAME = "gemini-2.5-pro"
+
+
+# #938 (epic #899): `dialogue` / `narration` are read aloud by TTS, so they hold only the
+# original spoken text — no speaker prefix, no glossary IDs. The speaker goes in `speaker`.
+_DIALOGUE_PREFIX_RULE = """- 화자 이름·ID를 대사 앞에 붙이지 마세요 ("C_SUWAN_PRESENT: 너 최악이야." 금지 → "너 최악이야."). 화자는 speaker 필드에 적습니다."""
+
+# Only where the storyboard itself draws clip boundaries. Clip-level (V2) mode translates
+# Stage 35's clips one-to-one and forbids splitting them; Stage 35 applies this rule (#937).
+_DIALOGUE_SPLIT_RULE = """
+      - 한 클립의 dialogue는 한 명의 화자만의 말입니다. 두 인물이 대사를 주고받으면 화자마다 별도 클립으로 나누고, 한 dialogue에 두 화자의 말을 섞지 마세요."""
+
+_DIALOGUE_ID_RULES = """
+      - dialogue·narration에 글로서리 ID(C_·L_·I_로 시작하는 식별자)를 쓰지 마세요. 인물 ID는 원작에서 그 인물을 부르는 이름(호칭·조사 포함)으로, 장소 ID는 일상적인 낱말(예: 병원, 집)로 적으세요.
+      - dialogueEn·narrationEn에도 글로서리 ID를 남기지 말고 인물의 이름으로 번역하세요."""
+
+
+def _dialogue_rules(split_exchanges: bool) -> str:
+    """#938 dialogue rules; `split_exchanges` is False only in clip-level (V2) mode."""
+    split = _DIALOGUE_SPLIT_RULE if split_exchanges else ""
+    return f"{_DIALOGUE_PREFIX_RULE}{split}{_DIALOGUE_ID_RULES}"
+
+_SPEAKER_RULE = "dialogue의 화자 인물 ID. dialogue가 있으면 반드시 채우고, 없으면 빈 문자열."
+
+_ORIGINAL_DIALOGUE_RULE = """- 위 "원문 대사" 블록은 이 원본 텍스트 대사의 원문입니다. 블록에 있는 대사는 dialogue에 따옴표를 빼고 글자 그대로 복사하세요. 단어를 빼거나 바꾸거나 지어내지 마세요.
+- 블록에 없는 대사는 원본 텍스트에서 가져오되, 위 규칙(화자 접두어 금지, 글로서리 ID 대신 원작의 이름·낱말)을 지키세요."""
+
+
+def _build_original_dialogue_section(original_lines: list[str] | None) -> str:
+    """The `원문 대사` block: the source text's quoted lines in their original wording (#938).
+
+    The storyboard only sees IdConverter-tagged text, where a name is a glossary ID, so the
+    speaker's own form of address and particle are gone. Empty when no original lines were
+    recovered, leaving the prompt without the block and without the copy rule.
+    """
+    if not original_lines:
+        return ""
+    body = "\n".join(original_lines)
+    return f"\n\n    원문 대사 (원작 표현 그대로):\n{body}\n    {_ORIGINAL_DIALOGUE_RULE}"
 
 
 def format_character_appearances_block(character_appearances: dict[str, str] | None) -> str:
@@ -54,11 +99,11 @@ def _render_free_form(
     clip_spec_block: str = "",
     translation_mode_instructions: str = "",
     camera_feedback_block: str = "",
-    camera_purpose_block: str = "",
     cinematic_palette_block: str = "",
     character_appearances_block: str = "",
     two_stage_derive: bool = False,
     series_guide_block: str = "",
+    original_dialogue_lines: list[str] | None = None,
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -79,6 +124,8 @@ def _render_free_form(
         adaptation_section = adapted_scenes_block
 
     expression_dictionary_block = format_expression_dictionary_block()
+    original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines)
+    dialogue_rules = _dialogue_rules(split_exchanges=not clip_spec_block)
 
     # Two-stage split (#613): Stage 1 (creative) skips the A-D cut-typing rules
     # (4-2..4-5) and backgroundIdA-D angle rules (3-a..3-d) — those move to the
@@ -214,6 +261,9 @@ def _render_free_form(
 
     6. **dialogue**: 한국어 대사. 규칙: {sound_condition}
     **[CRITICAL: 절대 창작 금지]**: 대사(dialogue)는 반드시 원본 텍스트(Source Text)에서 토씨 하나 틀리지 않고 그대로 발췌해야 합니다. AI가 임의로 대사를 지어내거나, 원문을 수정, 요약, 재해석해서는 절대 안 됩니다. 원본 텍스트에 캐릭터의 대사가 있는 경우에만 이 필드를 채우십시오.
+      {dialogue_rules}
+
+    6-1. **speaker**: {_SPEAKER_RULE}
 
     7. **dialogueEn**: dialogue의 영어 번역
 
@@ -304,7 +354,7 @@ def _render_free_form(
     {rag_storyboard_block}{cinematic_palette_block}{adaptation_section}원본 텍스트:
     ---
     {source_text}
-    ---
+    ---{original_dialogue_section}
     """
 
 
@@ -319,8 +369,8 @@ def _render_trailer(
     adapted_scenes_block: str,
     rag_storyboard_block_trailer: str,
     camera_feedback_block: str = "",
-    camera_purpose_block: str = "",
     character_appearances_block: str = "",
+    original_dialogue_lines: list[str] | None = None,
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -336,6 +386,7 @@ def _render_trailer(
     image_prompt_qa = job.image_prompt_qa or ""
 
     expression_dictionary_block = format_expression_dictionary_block()
+    original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines)
 
     return f"""
     다음 원본 텍스트를 기반으로 **트레일러 콘티**를 제작해 주세요.
@@ -454,6 +505,9 @@ def _render_trailer(
     **[CRITICAL: 감정 곡선 연속성 규칙]** 시퀀스 전체의 감정 흐름을 하나의 곡선으로 설계하십시오. 인접한 클립 간 emotionIntensity 값이 급격히 점프(예: 2 → 9)하는 것은 금지합니다. 감정이 상승하거나 하강할 때는 중간 클립들을 거쳐 단계적으로 변화시켜, 부드러운 감정 곡선을 형성하십시오. 단, 명확한 반전(plot twist)이나 충격적 사건이 발생하는 지점은 의도적인 급변화로 허용됩니다.
 
     6. **dialogue**: 한국어 대사. 반드시 원본 텍스트에서 토씨 하나 틀리지 않고 발췌. 규칙: {sound_condition}
+      {_dialogue_rules(split_exchanges=True)}
+
+    6-1. **speaker**: {_SPEAKER_RULE}
 
     7. **dialogueEn**: dialogue의 영어 번역
 
@@ -524,7 +578,7 @@ def _render_trailer(
     원본 텍스트:
     ---
     {source_text}
-    ---
+    ---{original_dialogue_section}
     """
 
 
@@ -540,6 +594,7 @@ def _render_slot(
     feedback_block: str = "",
     character_appearances_block: str = "",
     two_stage_derive: bool = False,
+    original_dialogue_lines: list[str] | None = None,
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -550,6 +605,7 @@ def _render_slot(
     image_prompt_qa = job.image_prompt_qa or ""
 
     expression_dictionary_block = format_expression_dictionary_block()
+    original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines)
 
     # Two-stage split (#613): Stage 1 (creative) skips backgroundIdA-D angle rule
     # (3-a/b/c/d) and A-D cut-typing rules (4-2..4-5) — Stage 2 derive prompt fills
@@ -621,6 +677,8 @@ def _render_slot(
     **[CRITICAL: 감정 곡선 연속성 규칙]** 시퀀스 전체의 감정 흐름을 하나의 곡선으로 설계하십시오. 인접한 클립 간 emotionIntensity 값이 급격히 점프(예: 2 → 9)하는 것은 금지합니다. 감정이 상승하거나 하강할 때는 중간 클립들을 거쳐 단계적으로 변화시켜, 부드러운 감정 곡선을 형성하십시오. 단, 명확한 반전(plot twist)이나 충격적 사건이 발생하는 지점은 의도적인 급변화로 허용됩니다.
 
     9. **dialogue**: 한국어 대사. 반드시 원본 텍스트에서 발췌. 규칙: {sound_condition}
+      {_dialogue_rules(split_exchanges=True)}
+    9-1. **speaker**: {_SPEAKER_RULE}
     10. **dialogueEn**: dialogue의 영어 번역
     11. **narration/narrationEn**: 대사 없는 클립의 나레이션 (원본 발췌)
     12. **sfx/sfxEn**: 효과음
@@ -638,32 +696,74 @@ def _render_slot(
     원본 텍스트:
     ---
     {source_text}
-    ---
+    ---{original_dialogue_section}
     """
 
 
 ACTIVE_STORYBOARD_FREE_FORM_PROMPT = PromptTemplate(
     id="storyboard_free_form",
-    version="v3",
+    version="v6",
     model=MODEL_NAME,
+    # Clip-level (V2) mode splices these handler-built blocks into the prompt as finished
+    # strings, so the render source alone never reflected their text (#938).
+    _hash_extra=(
+        inspect.getsource(build_clip_spec_block),
+        inspect.getsource(build_translation_mode_instructions),
+        inspect.getsource(build_direction_pattern_block),
+        DIRECTION_PATTERN_TAGGING_INSTRUCTION,
+        inspect.getsource(_build_original_dialogue_section),
+        inspect.getsource(_dialogue_rules),
+        _DIALOGUE_PREFIX_RULE,
+        _DIALOGUE_SPLIT_RULE,
+        _DIALOGUE_ID_RULES,
+        _SPEAKER_RULE,
+        _ORIGINAL_DIALOGUE_RULE,
+        # Rendered from data at call time, so the render source never carried its text (#919).
+        EXPRESSION_ENFORCEMENT_RULE,
+        format_expression_dictionary_block(),
+    ),
     _render=_render_free_form,
 )
 
 ACTIVE_STORYBOARD_TRAILER_PROMPT = PromptTemplate(
     id="storyboard_trailer",
-    version="v2",
+    version="v5",
     model=MODEL_NAME,
+    _hash_extra=(
+        inspect.getsource(_build_original_dialogue_section),
+        inspect.getsource(_dialogue_rules),
+        _DIALOGUE_PREFIX_RULE,
+        _DIALOGUE_SPLIT_RULE,
+        _DIALOGUE_ID_RULES,
+        _SPEAKER_RULE,
+        _ORIGINAL_DIALOGUE_RULE,
+        # Rendered from data at call time, so the render source never carried its text (#919).
+        EXPRESSION_ENFORCEMENT_RULE,
+        format_expression_dictionary_block(),
+    ),
     _render=_render_trailer,
 )
 
 ACTIVE_STORYBOARD_SLOT_PROMPT = PromptTemplate(
     id="storyboard_slot",
-    version="v2",
+    version="v4",
     model=MODEL_NAME,
+    _hash_extra=(
+        inspect.getsource(_build_original_dialogue_section),
+        inspect.getsource(_dialogue_rules),
+        _DIALOGUE_PREFIX_RULE,
+        _DIALOGUE_SPLIT_RULE,
+        _DIALOGUE_ID_RULES,
+        _SPEAKER_RULE,
+        _ORIGINAL_DIALOGUE_RULE,
+        # Rendered from data at call time, so the render source never carried its text (#919).
+        EXPRESSION_ENFORCEMENT_RULE,
+        format_expression_dictionary_block(),
+    ),
     _render=_render_slot,
 )
 
 # Overall storyboard prompt-engine identifier, stamped onto every storyboard job at
 # creation time (#281). Bump this whenever the prompt set changes meaningfully, so the
 # QA harness (#280) can group/compare metrics across engine versions (e.g. Set A vs Set B).
-STORYBOARD_PROMPT_ENGINE_VERSION = "v6"
+STORYBOARD_PROMPT_ENGINE_VERSION = "v8"

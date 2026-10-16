@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
+import { recordImageCredit } from "@/lib/ai/recordCredit";
 
 interface GenerateImageRequest {
   prompt: string;
@@ -135,6 +136,7 @@ Maintain consistent proportions, facial features, and outfit details across all 
       if (!candidate.content?.parts) continue;
       for (const part of candidate.content.parts) {
         if (part.inlineData && part.inlineData.data) {
+          await recordImageCredit({ jobType: "prop_design_sheet", providerId: "gemini" });
           return NextResponse.json({ imageBase64: part.inlineData.data });
         }
       }

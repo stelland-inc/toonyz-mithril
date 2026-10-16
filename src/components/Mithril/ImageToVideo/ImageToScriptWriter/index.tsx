@@ -24,6 +24,9 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import { updateProject } from "../../services/firestore/projects";
+import { Button } from "@/components/shadcnUI/Button";
+import { Input } from "@/components/shadcnUI/Input";
+import { Textarea } from "@/components/shadcnUI/Textarea";
 
 // Re-export types for external consumers
 export type { Continuity, VoicePrompt, Scene, GenerationResult } from "./types";
@@ -243,13 +246,14 @@ export default function ImageToScriptWriter() {
             </span>
           </div>
           {mangaImages.length > 0 && (
-            <button
+            <Button
+              variant="ghost"
               onClick={clearMangaImages}
-              className="text-xs text-red-500 hover:text-red-400 flex items-center gap-1"
+              className="h-auto p-0 text-xs text-red-500 hover:text-red-400 hover:bg-transparent gap-1"
             >
               <Trash2 className="w-3 h-3" />
               Clear All
-            </button>
+            </Button>
           )}
         </div>
 
@@ -324,13 +328,14 @@ export default function ImageToScriptWriter() {
               </option>
             ))}
           </select>
-          <button
+          <Button
             type="button"
+            variant="ghost"
             onClick={() => setShowPresetEditor((prev) => !prev)}
-            className="mt-2 text-xs text-cyan-500 hover:text-cyan-400"
+            className="h-auto p-0 mt-2 text-xs text-cyan-500 hover:text-cyan-400 hover:bg-transparent"
           >
             {showPresetEditor ? "Hide Preset Editor" : "Edit Custom Presets"}
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -346,28 +351,30 @@ export default function ImageToScriptWriter() {
             const label = `${entry.preset.displayName} / ${phrase(dictionary, entry.card.titleKey, language) || entry.card.filmTitle}`;
             const isActive = selectedStyleId === id;
             return (
-              <button
+              <Button
                 key={id}
                 type="button"
+                variant="ghost"
                 onClick={() => handlePresetSelect(id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                className={`h-auto px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
                   isActive
-                    ? "bg-purple-100 dark:bg-purple-900/30 border-purple-400 text-purple-700 dark:text-purple-300"
-                    : "bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-gray-400"
+                    ? "bg-purple-100 dark:bg-purple-900/30 border-purple-400 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/30"
+                    : "bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700"
                 }`}
               >
                 {label}{isActive && " ✓"}
-              </button>
+              </Button>
             );
           })}
           {selectedStyleId && (
-            <button
+            <Button
               type="button"
+              variant="ghost"
               onClick={handleClearPreset}
-              className="px-3 py-1.5 rounded-lg text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 border border-dashed border-gray-300 dark:border-gray-600"
+              className="h-auto px-3 py-1.5 rounded-lg text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 border border-dashed border-gray-300 dark:border-gray-600"
             >
               Clear
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -378,38 +385,38 @@ export default function ImageToScriptWriter() {
             .filter((preset) => preset.id === "custom-1" || preset.id === "custom-2")
             .map((preset) => (
               <div key={preset.id} className="border border-gray-300 dark:border-gray-600 rounded-md p-3 space-y-2">
-                <input
+                <Input
                   value={preset.name}
                   onChange={(e) => handlePresetFieldChange(preset.id, "name", e.target.value)}
-                  className="w-full p-2 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
+                  className="w-full h-auto p-2 !text-sm border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
                   placeholder="Preset name"
                 />
-                <textarea
+                <Textarea
                   value={preset.story}
                   onChange={(e) => handlePresetFieldChange(preset.id, "story", e.target.value)}
                   rows={2}
-                  className="w-full p-2 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
+                  className="w-full p-2 !text-sm border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
                   placeholder="Story condition"
                 />
-                <textarea
+                <Textarea
                   value={preset.image}
                   onChange={(e) => handlePresetFieldChange(preset.id, "image", e.target.value)}
                   rows={2}
-                  className="w-full p-2 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
+                  className="w-full p-2 !text-sm border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
                   placeholder="Image condition"
                 />
-                <textarea
+                <Textarea
                   value={preset.video}
                   onChange={(e) => handlePresetFieldChange(preset.id, "video", e.target.value)}
                   rows={2}
-                  className="w-full p-2 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
+                  className="w-full p-2 !text-sm border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
                   placeholder="Video condition"
                 />
-                <textarea
+                <Textarea
                   value={preset.sound}
                   onChange={(e) => handlePresetFieldChange(preset.id, "sound", e.target.value)}
                   rows={2}
-                  className="w-full p-2 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
+                  className="w-full p-2 !text-sm border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
                   placeholder="Sound condition"
                 />
               </div>
@@ -423,13 +430,14 @@ export default function ImageToScriptWriter() {
           Source Text (Optional)
         </label>
         <div className="flex items-center gap-3">
-          <button
+          <Button
             type="button"
+            variant="outline"
             onClick={() => document.getElementById('source-text-file-input')?.click()}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-600"
+            className="h-auto px-3 py-1.5 text-sm bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-600"
           >
             {t("i2v_source_text_upload")}
-          </button>
+          </Button>
           <input
             id="source-text-file-input"
             type="file"
@@ -452,12 +460,12 @@ export default function ImageToScriptWriter() {
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
             Custom Instructions (Story Flow)
           </label>
-          <textarea
+          <Textarea
             value={config.instructions.custom}
             onChange={(e) => setInstructions({ custom: e.target.value })}
             placeholder={t("i2v_custom_instructions_placeholder")}
             rows={3}
-            className="w-full p-2 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
+            className="w-full p-2 !text-sm border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
           />
         </div>
 
@@ -466,11 +474,11 @@ export default function ImageToScriptWriter() {
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
               Background ID Spec (.txt)
             </label>
-            <input
+            <Input
               type="file"
               accept=".txt"
               onChange={(e) => handleFileInstruction(e, (v) => setInstructions({ background: v }))}
-              className="block w-full text-sm text-gray-500 dark:text-gray-400 file:mr-2 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:bg-gray-100 dark:file:bg-gray-700 file:text-gray-700 dark:file:text-gray-300 hover:file:bg-gray-200 dark:hover:file:bg-gray-600"
+              className="h-auto block w-full !text-sm text-gray-500 dark:text-gray-400 file:mr-2 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:bg-gray-100 dark:file:bg-gray-700 file:text-gray-700 dark:file:text-gray-300 hover:file:bg-gray-200 dark:hover:file:bg-gray-600"
             />
             {config.instructions.background && (
               <p className="text-xs text-cyan-500 mt-1">✓ Spec loaded ({config.instructions.background.length} chars)</p>
@@ -481,11 +489,11 @@ export default function ImageToScriptWriter() {
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
               Negative Prompt (.txt)
             </label>
-            <input
+            <Input
               type="file"
               accept=".txt"
               onChange={(e) => handleFileInstruction(e, (v) => setInstructions({ negative: v }))}
-              className="block w-full text-sm text-gray-500 dark:text-gray-400 file:mr-2 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:bg-gray-100 dark:file:bg-gray-700 file:text-gray-700 dark:file:text-gray-300 hover:file:bg-gray-200 dark:hover:file:bg-gray-600"
+              className="h-auto block w-full !text-sm text-gray-500 dark:text-gray-400 file:mr-2 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:bg-gray-100 dark:file:bg-gray-700 file:text-gray-700 dark:file:text-gray-300 hover:file:bg-gray-200 dark:hover:file:bg-gray-600"
             />
             {config.instructions.negative && (
               <p className="text-xs text-red-500 mt-1">✓ Spec loaded ({config.instructions.negative.length} chars)</p>
@@ -496,11 +504,11 @@ export default function ImageToScriptWriter() {
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
               Video Prompt Spec (.txt)
             </label>
-            <input
+            <Input
               type="file"
               accept=".txt"
               onChange={(e) => handleFileInstruction(e, (v) => setInstructions({ video: v }))}
-              className="block w-full text-sm text-gray-500 dark:text-gray-400 file:mr-2 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:bg-gray-100 dark:file:bg-gray-700 file:text-gray-700 dark:file:text-gray-300 hover:file:bg-gray-200 dark:hover:file:bg-gray-600"
+              className="h-auto block w-full !text-sm text-gray-500 dark:text-gray-400 file:mr-2 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:bg-gray-100 dark:file:bg-gray-700 file:text-gray-700 dark:file:text-gray-300 hover:file:bg-gray-200 dark:hover:file:bg-gray-600"
             />
             {config.instructions.video && (
               <p className="text-xs text-blue-500 mt-1">✓ Spec loaded ({config.instructions.video.length} chars)</p>
@@ -511,9 +519,10 @@ export default function ImageToScriptWriter() {
 
       {/* Conditions (Collapsible) */}
       <div className="border border-gray-200 dark:border-gray-700 rounded-lg">
-        <button
+        <Button
+          variant="ghost"
           onClick={toggleConditions}
-          className="w-full p-4 flex items-center justify-between text-left"
+          className="h-auto w-full p-4 justify-between text-left hover:bg-transparent"
         >
           <span className="font-medium text-gray-700 dark:text-gray-300">
             Generation Conditions (Advanced)
@@ -523,7 +532,7 @@ export default function ImageToScriptWriter() {
           ) : (
             <ChevronDown className="w-5 h-5 text-gray-500" />
           )}
-        </button>
+        </Button>
 
         {ui.showConditions && (
           <div className="p-4 pt-0 space-y-4">
@@ -553,9 +562,10 @@ export default function ImageToScriptWriter() {
 
       {/* Guide Prompts (Collapsible) */}
       <div className="border border-gray-200 dark:border-gray-700 rounded-lg">
-        <button
+        <Button
+          variant="ghost"
           onClick={toggleGuides}
-          className="w-full p-4 flex items-center justify-between text-left"
+          className="h-auto w-full p-4 justify-between text-left hover:bg-transparent"
         >
           <span className="font-medium text-gray-700 dark:text-gray-300">
             Style Guide Prompts (Optional)
@@ -565,7 +575,7 @@ export default function ImageToScriptWriter() {
           ) : (
             <ChevronDown className="w-5 h-5 text-gray-500" />
           )}
-        </button>
+        </Button>
 
         {ui.showGuides && (
           <div className="p-4 pt-0 space-y-4">
@@ -576,12 +586,12 @@ export default function ImageToScriptWriter() {
               <p className="text-xs text-gray-500 dark:text-gray-500 mb-2">
                 Style guide to append to all image prompts (e.g., art style, color palette)
               </p>
-              <textarea
+              <Textarea
                 value={config.guides.image}
                 onChange={(e) => setGuides({ image: e.target.value })}
                 placeholder="e.g., anime style, soft lighting, pastel colors..."
                 rows={2}
-                className="w-full p-2 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
+                className="w-full p-2 !text-sm border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
               />
             </div>
             <div>
@@ -591,12 +601,12 @@ export default function ImageToScriptWriter() {
               <p className="text-xs text-gray-500 dark:text-gray-500 mb-2">
                 Style guide to append to all video prompts (e.g., camera movement style)
               </p>
-              <textarea
+              <Textarea
                 value={config.guides.video}
                 onChange={(e) => setGuides({ video: e.target.value })}
                 placeholder="e.g., smooth camera movements, cinematic style..."
                 rows={2}
-                className="w-full p-2 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
+                className="w-full p-2 !text-sm border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
               />
             </div>
           </div>
@@ -605,10 +615,10 @@ export default function ImageToScriptWriter() {
 
       {/* Generate Button */}
       <div className="flex justify-end gap-4 flex-wrap">
-        <button
+        <Button
           onClick={handleGenerate}
           disabled={processing.isGenerating || (totalPanels === 0 && !config.sourceText)}
-          className="px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+          className="h-auto px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed gap-2"
         >
           {processing.isGenerating ? (
             <>
@@ -621,24 +631,24 @@ export default function ImageToScriptWriter() {
               Generate Storyboard
             </>
           )}
-        </button>
+        </Button>
 
         {processing.isGenerating && (
-          <button
+          <Button
             onClick={cancel}
-            className="px-6 py-3 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg flex items-center gap-2"
+            className="h-auto px-6 py-3 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg gap-2"
           >
             <XCircle className="w-5 h-5" />
             Cancel
-          </button>
+          </Button>
         )}
 
         {hasResults && (
           <>
-            <button
+            <Button
               onClick={handleSplitStartEnd}
               disabled={processing.isSplitting || hasEndPrompts}
-              className="px-6 py-3 bg-orange-600 hover:bg-orange-700 text-white font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+              className="h-auto px-6 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed gap-2"
               title={hasEndPrompts ? "Already split" : "Split image prompts into start/end frames"}
             >
               {processing.isSplitting ? (
@@ -652,39 +662,39 @@ export default function ImageToScriptWriter() {
                   Split Start/End
                 </>
               )}
-            </button>
+            </Button>
 
-            <button
+            <Button
               onClick={() => exportCSV(false)}
-              className="px-6 py-3 bg-green-600 hover:bg-green-700 text-white font-medium rounded-lg flex items-center gap-2"
+              className="h-auto px-6 py-3 bg-green-600 hover:bg-green-700 text-white font-medium rounded-lg gap-2"
             >
               <Download className="w-5 h-5" />
               Export CSV
-            </button>
+            </Button>
 
-            <button
+            <Button
               onClick={() => exportXLSX(false)}
-              className="px-6 py-3 bg-teal-600 hover:bg-teal-700 text-white font-medium rounded-lg flex items-center gap-2"
+              className="h-auto px-6 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg gap-2"
             >
               <Download className="w-5 h-5" />
               Export XLSX
-            </button>
+            </Button>
 
-            <button
+            <Button
               onClick={exportJSON}
-              className="px-4 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg flex items-center gap-2 text-sm"
+              className="h-auto px-4 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg gap-2 text-sm"
             >
               <Download className="w-4 h-4" />
               Export JSON
-            </button>
+            </Button>
 
-            <button
+            <Button
               onClick={() => jsonImportRef.current?.click()}
-              className="px-4 py-3 bg-slate-600 hover:bg-slate-700 text-white font-medium rounded-lg flex items-center gap-2 text-sm"
+              className="h-auto px-4 py-3 bg-slate-600 hover:bg-slate-700 text-white font-medium rounded-lg gap-2 text-sm"
             >
               <Upload className="w-4 h-4" />
               Import JSON
-            </button>
+            </Button>
             <input
               ref={jsonImportRef}
               type="file"
@@ -693,23 +703,23 @@ export default function ImageToScriptWriter() {
               onChange={handleJsonImport}
             />
 
-            <button
+            <Button
               onClick={() => exportCSV(true)}
-              className="px-4 py-3 bg-gray-600 hover:bg-gray-700 text-white font-medium rounded-lg flex items-center gap-2 text-sm"
+              className="h-auto px-4 py-3 bg-gray-600 hover:bg-gray-700 text-white font-medium rounded-lg gap-2 text-sm"
             >
               <Download className="w-4 h-4" />
               CSV (Text Only)
-            </button>
+            </Button>
 
 
-            <button
+            <Button
               onClick={clear}
               disabled={processing.isGenerating || processing.isSplitting}
-              className="px-6 py-3 bg-red-600/80 hover:bg-red-700 text-white font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+              className="h-auto px-6 py-3 bg-red-600/80 hover:bg-red-700 text-white font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed gap-2"
             >
               <RotateCcw className="w-5 h-5" />
               Clear Script
-            </button>
+            </Button>
           </>
         )}
       </div>
@@ -741,11 +751,11 @@ function ConditionTextarea({
       <label className="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">
         {label}
       </label>
-      <textarea
+      <Textarea
         value={value}
         onChange={(e) => onChange(e.target.value)}
         rows={3}
-        className="w-full p-2 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
+        className="w-full p-2 !text-sm border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
       />
     </div>
   );

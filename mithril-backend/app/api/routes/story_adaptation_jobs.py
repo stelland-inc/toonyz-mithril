@@ -3,9 +3,11 @@
 import logging
 
 from fastapi import APIRouter, HTTPException, status
+from pydantic import Field
 
 from app.api.deps import AuthenticatedUser
 from app.models.job import (
+    CamelCompatModel,
     AdaptedClip,
     AdaptedScene,
     JobError,
@@ -17,6 +19,7 @@ from app.models.job import (
     StoryAdaptationResult,
 )
 from app.core.episode_video_script import build_episode_video_script
+from app.core.hook_rederive import rederive_hook_dependents
 from app.services.firestore import get_job_queue_service
 from app.workers.tasks import process_story_adaptation_job
 
@@ -111,6 +114,10 @@ async def get_story_adaptation_job_status(
                 episode_goal=episode_goal,
                 emotion_curve=emotion_curve,
             ),
+            # #909: advisory source-coverage report; absent on jobs from before #909.
+            coverage=raw.get("coverage"),
+            # #927: warn-only action lint; absent on jobs from before #927.
+            action_lint=raw.get("actionLint"),
         )
 
     return StoryAdaptationJobStatusResponse(
@@ -167,3 +174,30 @@ async def cancel_story_adaptation_job(
         "message": "Cancellation requested",
         "previous_status": job.status.value,
     }
+
+
+class RederiveScene(CamelCompatModel):
+    hook_type: str | None = None
+    scene_purpose: str | None = None
+    scene_tier: str | None = None
+    clips: list[dict] = Field(default_factory=list)
+
+
+class RederiveHookRequest(CamelCompatModel):
+    scenes: list[RederiveScene]
+    target_duration_seconds: int | None = None
+    # Scenes whose `hookType` the PD changed; only these are re-derived (#945).
+    changed_scene_indexes: list[int] = Field(default_factory=list)
+
+
+@router.post("/rederive-hook")
+async def rederive_hook(request: RederiveHookRequest, user: AuthenticatedUser) -> dict:
+    """#945: recompute `sceneTier` and clip durations after a `hookType` edit in stage 35.
+
+    Stateless over the pure Stage 05 functions; the editor saves the result through its
+    normal path, so this writes nothing.
+    """
+    scenes = [s.model_dump(by_alias=True) for s in request.scenes]
+    return rederive_hook_dependents(
+        scenes, request.target_duration_seconds, request.changed_scene_indexes
+    )

@@ -57,6 +57,9 @@ _SCENE_PURPOSE_TO_ARCHETYPE: dict[str, str] = {
     "grief": "atmosphere",
     "revenge": "confrontation",
     "cliffhanger": "reveal",
+    "discovery": "reveal",
+    "comedic_payoff": "confrontation",
+    "emotional_turn": "interrogation",
 }
 
 _HOOK_FRAMING_SHOTS = frozenset({"extreme_close_up", "close_up"})

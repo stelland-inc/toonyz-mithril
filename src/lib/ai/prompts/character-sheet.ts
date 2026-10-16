@@ -25,6 +25,10 @@ export interface CharacterEditProfileVars {
   hasStyleReference: boolean;
 }
 
+export interface CharacterStyleLockVars {
+  text: string;
+}
+
 export interface CharacterFromSketchVars {
   prompt: string;
 }
@@ -53,7 +57,8 @@ export const characterAnalyzeV1: PromptTemplate<CharacterAnalyzeVars> = {
       2. Only ONE character should have isProtagonist: true (the main hero/protagonist).
       3. If a character's appearance changes significantly (e.g., time skip, costume change), create separate entries using "Name_Situation" format.
       4. For traits, focus on visual features useful for character art: hair style, hair color, eye color, scars, tattoos, etc.
-      5. Output the result in the specified JSON format only.
+      5. A character's name or nickname is often a metaphor or epithet (e.g. a person called "the Crocodile" or "Fox" for being ruthless or cunning), not a literal species. Only describe non-human physical features (scales, fur, animal ears, a literal animal body, etc.) in appearance/traits when the text explicitly states the character IS that creature or has that literal trait — never infer it from the name/nickname alone. When in doubt, describe the character as human.
+      6. Output the result in the specified JSON format only.
 
       Examples for role assignment:
       - protagonist: The main character the story follows
@@ -101,15 +106,33 @@ export const characterDetectModesV1: PromptTemplate<CharacterDetectModesVars> = 
     `,
 };
 
+/** `characterName` sometimes carries more than a name — an ID-converter glossary
+ *  variant token (e.g. "C_SEOLYONGHO_YOUNG_AFTER_REGRESSION") plus a full English
+ *  description glued on with ": ". None of that belongs on the sheet's "Name" stamp,
+ *  so this strips it down to a short, readable label. `characterDetails` still
+ *  carries the full context for the model. */
+function toDisplayName(characterName: string): string {
+  const beforeColon = characterName.split(':')[0].trim();
+  if (/^[A-Z]_[A-Z0-9_]+$/.test(beforeColon)) {
+    return beforeColon
+      .replace(/^[A-Z]_/, '')
+      .split('_')
+      .filter(Boolean)
+      .map((part) => part.charAt(0) + part.slice(1).toLowerCase())
+      .join(' ');
+  }
+  return beforeColon;
+}
+
 export const characterMasterSheetV1: PromptTemplate<CharacterMasterSheetVars> = {
   id: 'character-master-sheet-v1',
-  version: '2.1.0',
+  version: '3.0.0',
   model: 'gemini-3-pro-image-preview',
-  render: ({ characterName, characterDetails }) => `Create a neutral mid-grey background character IDENTITY SHEET for "${characterName}", using the reference image as the exact visual anchor.
+  render: ({ characterName, characterDetails }) => `Create a neutral mid-grey background character IDENTITY SHEET for "${toDisplayName(characterName)}", using the reference image as the exact visual anchor.
 
-This is a series-wide identity anchor — it must lock the character's design once, not compose a scene. Do not invent a pose or outfit beyond what the reference shows.
+This is a series-wide identity anchor — it must lock the character's design once, not compose a scene. Do not invent a pose or outfit beyond what the reference shows, except where a section below explicitly asks for a new pose.
 
-Arrange a clean 16:9 grid with clearly separated panels, each panel labeled in both Korean and English (예: "정면 / Front", "측면 / Side"):
+Arrange a clean, well-organized grid with clearly separated panels, each panel labeled in both Korean and English (예: "정면 / Front", "측면 / Side"). Group panels by section, in this order:
 
 TURNAROUND (7 panels, full body, same outfit and proportions in every panel, HEAD CROPPED OUT — frame from the neck down only, hands empty holding nothing):
 1. 정면 / Front
@@ -120,6 +143,8 @@ TURNAROUND (7 panels, full body, same outfit and proportions in every panel, HEA
 6. 위에서 본 모습 / High Angle
 7. 아래에서 본 모습 / Low Angle
 
+SILHOUETTE (1 panel): solid black full-body silhouette in the same pose and proportions as the Front turnaround panel — outline only, no internal detail, no facial features.
+
 EXPRESSIONS (6 panels, face closeup only):
 1. 무표정 / Neutral
 2. 미소 / Smile
@@ -128,8 +153,26 @@ EXPRESSIONS (6 panels, face closeup only):
 5. 슬픔 / Sad
 6. 걱정 / Worried
 
+MOUTH SHAPES (5 panels, face closeup only, for lip-sync animation — same neutral expression and head angle in every panel; only the mouth shape changes):
+1. 입모양 A / Mouth A (mouth wide open)
+2. 입모양 E / Mouth E (mouth wide, slightly open)
+3. 입모양 I / Mouth I (mouth narrow, teeth showing)
+4. 입모양 O / Mouth O (lips rounded and pursed)
+5. 입모양 U / Mouth U (lips small and rounded)
+
+ACTION POSES (4 panels, full body, same outfit as the turnaround panels, HEAD CROPPED OUT — frame from the neck down only):
+1. 걷기 / Walking
+2. 뛰기 / Running
+3. 앉기 / Sitting
+4. 점프 / Jumping
+
+LIGHTING VARIANTS (3 panels, full body, same pose and outfit as the Front turnaround panel — vary only the lighting):
+1. 주간 / Daylight (bright, neutral daylight)
+2. 역광 / Backlit (light source behind the character; rim light along the silhouette edge)
+3. 야간 / Night (cool, dim ambient lighting)
+
 Stamp a legible "[DO NOT CHANGE / 변경 금지]" text block into a corner of the sheet, listing:
-- Name / 이름: ${characterName}
+- Name / 이름: ${toDisplayName(characterName)}
 - Hair (length + color) / 헤어 (길이/색상)
 - Eye color / 눈동자 색
 - Core outfit / 기본 의상
@@ -139,10 +182,11 @@ Stamp a legible "[DO NOT CHANGE / 변경 금지]" text block into a corner of th
 CRITICAL REQUIREMENTS:
 - Maintain EXACT consistency with the reference image for: hair length/style/color, eye color, facial features, core outfit, body proportions, across every panel
 - Do NOT invent props, bags, accessories, or objects that are not in the reference image or character details
-- Hands empty in every panel — no held props
-- Neutral mid-grey background, soft directional light, no hard shadows, no blown highlights, no scene/environment
-- No studio, no equipment, no visible walls. No rim light.
-- High detail on facial features in the expression panels
+- Hands empty in every panel unless a pose explicitly requires otherwise — no held props
+- Neutral mid-grey background for every section except Lighting Variants, which differentiate by lighting rather than background
+- No studio, no equipment, no visible walls. No rim light except in the Backlit lighting panel.
+- High detail on facial features in the Expressions and Mouth Shapes panels
+- Every panel legibly labeled in both Korean and English exactly as named above
 
 Character details: ${characterDetails}`,
 };
@@ -244,6 +288,34 @@ export const characterFromSketchV1: PromptTemplate<CharacterFromSketchVars> = {
 
         User Description: ${prompt}
       `,
+};
+
+/** Hidden style-lock: story text -> short world/genre/era rules appended to image prompts. */
+export const characterStyleLockV1: PromptTemplate<CharacterStyleLockVars> = {
+  id: 'character-style-lock-v1',
+  version: '1.0.0',
+  model: 'gemini-2.5-flash',
+  render: ({ text }) => `
+      You are a visual development lead. Read the following webnovel text and write STYLE LOCK rules that an image model must obey when drawing any character from this story.
+
+      Cover only visual-world constraints:
+      - genre and tone (e.g. modern romance, dark fantasy, martial arts, sci-fi)
+      - era / period feel (clothing, architecture, technology level that fits the story)
+      - setting and culture cues (region, season, materials, color mood)
+      - things that must NOT appear (anachronisms, mismatched genres, wrong cultural styling)
+
+      Output rules:
+      1. Plain English text, 3-6 short rules separated by semicolons or line breaks, at most 500 characters total.
+      2. Describe the world, not individual characters (no names, no plot summary).
+      3. Only state what the text supports; do not invent a setting the story does not imply.
+      4. No markdown, no headings, no preamble.
+
+      Novel Text:
+      ---
+      ${text.substring(0, 30000)}
+      ---
+      (Text truncated if too long)
+    `,
 };
 
 export const ACTIVE_CHARACTER_SHEET_PROMPT = characterAnalyzeV1;

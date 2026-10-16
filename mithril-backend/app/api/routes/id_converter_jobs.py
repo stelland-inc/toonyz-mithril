@@ -40,7 +40,10 @@ async def submit_glossary_analysis_job(
     """
     logger.info(f"[ID-CONVERTER-API] ========== Received glossary analysis job ==========")
     logger.info(f"[ID-CONVERTER-API] User: {user.uid}, Project: {request.project_id}")
-    logger.info(f"[ID-CONVERTER-API] Text length: {len(request.original_text)} chars")
+    logger.info(
+        f"[ID-CONVERTER-API] Source: key={request.source_key!r}, "
+        f"inline length={len(request.original_text or '')} chars"
+    )
     logger.info(f"[ID-CONVERTER-API] Has file URI: {bool(request.file_uri)}")
     logger.info(f"[ID-CONVERTER-API] Has custom API key: {bool(request.api_key)}")
 
@@ -78,7 +81,10 @@ async def submit_batch_conversion_job(
     logger.info(f"[ID-CONVERTER-API] ========== Received batch conversion job ==========")
     logger.info(f"[ID-CONVERTER-API] User: {user.uid}, Project: {request.project_id}")
     logger.info(f"[ID-CONVERTER-API] Glossary entities: {len(request.glossary)}")
-    logger.info(f"[ID-CONVERTER-API] Chunks to convert: {len(request.chunks)}")
+    logger.info(
+        f"[ID-CONVERTER-API] Source: key={request.source_key!r}, "
+        f"inline chunks={len(request.chunks or [])}"
+    )
     logger.info(f"[ID-CONVERTER-API] Has custom API key: {bool(request.api_key)}")
 
     job_queue_service = get_job_queue_service()

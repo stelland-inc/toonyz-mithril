@@ -11,12 +11,73 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import { s3Client } from '@/utils/s3';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
+import {
+  DEFAULT_EXPORT_OPTIONS,
+  canvasSize,
+  formatSpec,
+  videoFadeFilter,
+  audioLevelFilter,
+  type ExportOptions,
+} from './exportSpec';
 
 const VIDEOS_BUCKET_NAME = process.env.VIDEOS_BUCKET_NAME ?? '';
 
 export interface ConcatResult {
   s3FileName: string;
   url: string;
+}
+
+export interface ClipInput {
+  url: string;
+  /** Seconds into the source file to start/stop at. Both omitted = full clip. */
+  trimIn?: number;
+  trimOut?: number;
+  /** Playback speed multiplier, 0.5-2.0 (a single ffmpeg `atempo` filter only
+   *  covers that range cleanly). Omitted/1 = normal speed. */
+  playbackRate?: number;
+  /** Subtitle text burned into this clip's segment of the output, bottom-center. */
+  caption?: string;
+  /** Audio gain, 0 (mute) - 2. Omitted = 1. */
+  volume?: number;
+  /** Fade-in / fade-out length in seconds (video and audio). Omitted/0 = none. */
+  fadeIn?: number;
+  fadeOut?: number;
+}
+
+// Bundled separately from the app's UI fonts (which ship as .woff2) because
+// ffmpeg's drawtext needs a file libfreetype can open directly, and the
+// ffmpeg-static binary isn't built against fontconfig to fall back on a
+// system font.
+const CAPTION_FONT_PATH = path.join(process.cwd(), 'public', 'fonts', 'NotoSansKR-Variable.ttf');
+
+// drawtext has no auto-wrap, so long dialogue is pre-wrapped into lines here —
+// a plain character-count heuristic, not word-aware line-breaking, but good
+// enough to keep a caption from running off the 1280px-wide canvas.
+export function wrapCaptionText(text: string, maxCharsPerLine = 28): string {
+  const words = text.trim().split(/\s+/);
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (candidate.length > maxCharsPerLine && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.join('\n');
+}
+
+// A Windows absolute path's drive-letter colon breaks this ffmpeg build's
+// drawtext option parsing outright — `fontfile=C:\...` (escaped or not) makes
+// it report "Both text and text file provided" and abort, regardless of
+// backslash/colon escaping style. Passing the path relative to the server
+// process's cwd instead sidesteps the colon entirely (and is a no-op concern
+// on POSIX, which has no drive letters to begin with).
+function toFfmpegFilterPath(absolutePath: string): string {
+  return path.relative(process.cwd(), absolutePath).replace(/\\/g, '/');
 }
 
 async function downloadUrlToFile(url: string, localPath: string): Promise<void> {
@@ -71,14 +132,57 @@ function probeClip(clipPath: string): Promise<ClipProbe> {
  * cut to that clip's duration, standing in for the missing track. One shared
  * silent input can't serve several clips: a filter label is consumed once.
  */
-function runFfmpegConcat(
+export function runFfmpegConcat(
   clipPaths: string[],
   probes: ClipProbe[],
-  outputPath: string
+  outputPath: string,
+  trims: Array<{ trimIn?: number; trimOut?: number; playbackRate?: number; volume?: number; fadeIn?: number; fadeOut?: number }>,
+  captions: Array<string | undefined>,
+  // Caller-assigned, deterministic paths (one per clip, only written for clips
+  // that have a caption) — computed upfront in concatClipsToSingleVideo, same
+  // as clipPaths/outputPath, so they're covered by that function's cleanup
+  // even when this call rejects partway through.
+  captionFilePaths: Array<string | null>,
+  options: ExportOptions = DEFAULT_EXPORT_OPTIONS
 ): Promise<void> {
+  const { width, height } = canvasSize(options.aspect, options.resolution);
+  const format = formatSpec(options.format);
+  // drawtext's `textfile` reads its content at filter init, so Korean/quote/
+  // colon-heavy dialogue never has to be escaped into the filtergraph string.
+  const captionFileByClipIndex = new Map<number, string>();
+  captions.forEach((caption, i) => {
+    const filePath = captionFilePaths[i];
+    if (!caption || !filePath) return;
+    // Portrait canvases are narrower, so wrap earlier to keep the caption inside the frame.
+    const maxChars = options.aspect === '9:16' ? 16 : options.aspect === '1:1' ? 22 : 28;
+    fs.writeFileSync(filePath, wrapCaptionText(caption, maxChars), 'utf-8');
+    captionFileByClipIndex.set(i, filePath);
+  });
+
   return new Promise((resolve, reject) => {
     const command = ffmpeg();
-    clipPaths.forEach((p) => command.input(p));
+    clipPaths.forEach((p, i) => {
+      command.input(p);
+      const { trimIn, trimOut } = trims[i] ?? {};
+      // `.seekInput()`/`.inputOptions()` here attach to the input just added
+      // above, same as the anullsrc inputs' own inputOptions() calls below.
+      // Trim is always expressed in the SOURCE's own time, unaffected by
+      // playbackRate below (which only stretches/compresses after the cut).
+      if (trimIn !== undefined) command.seekInput(trimIn);
+      if (trimIn !== undefined && trimOut !== undefined) {
+        command.inputOptions(['-t', String(Math.max(0, trimOut - trimIn))]);
+      }
+    });
+
+    // Trim-aware duration per clip — the silent-audio stand-in below must match
+    // the TRIMMED, RATE-ADJUSTED length, or the video and its generated silent
+    // track would end up different durations.
+    const effectiveDurations = probes.map((probe, i) => {
+      const { trimIn, trimOut, playbackRate } = trims[i] ?? {};
+      const trimmed =
+        trimIn !== undefined && trimOut !== undefined ? Math.max(0, trimOut - trimIn) : probe.duration;
+      return trimmed / (playbackRate ?? 1);
+    });
 
     // Silent stand-ins are appended after every real clip input, so the clip
     // inputs keep indices 0..n-1 and these take the indices above them.
@@ -91,19 +195,30 @@ function runFfmpegConcat(
         .inputFormat('lavfi')
         // Without a duration cap anullsrc never ends and the concat filter
         // would wait on that segment forever.
-        .inputOptions(['-t', String(probe.duration > 0 ? probe.duration : 0.04)]);
+        .inputOptions(['-t', String(effectiveDurations[i] > 0 ? effectiveDurations[i] : 0.04)]);
       silentInputIndexByClip.set(i, nextInputIndex);
       nextInputIndex += 1;
     });
 
     const chains: string[] = [];
     clipPaths.forEach((_, i) => {
+      const rate = trims[i]?.playbackRate ?? 1;
+      // setpts scales presentation timestamps — dividing by rate is what
+      // actually speeds up (rate>1) or slows down (rate<1) playback.
+      const rateVideoFilter = rate !== 1 ? `,setpts=${(1 / rate).toFixed(6)}*PTS` : '';
+      const captionFile = captionFileByClipIndex.get(i);
+      const captionFilter = captionFile
+        ? `,drawtext=fontfile=${toFfmpegFilterPath(CAPTION_FONT_PATH)}:textfile=${toFfmpegFilterPath(captionFile)}:fontsize=${Math.round((42 * height) / 720)}:fontcolor=white:line_spacing=6:box=1:boxcolor=black@0.55:boxborderw=${Math.round((14 * height) / 720)}:x=(w-text_w)/2:y=h-th-${Math.round((60 * height) / 720)}`
+        : '';
       chains.push(
-        `[${i}:v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,settb=AVTB[v${i}]`
+        `[${i}:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,settb=AVTB${rateVideoFilter}${videoFadeFilter(trims[i]?.fadeIn, trims[i]?.fadeOut, effectiveDurations[i])}${captionFilter}[v${i}]`
       );
       const audioInput = probes[i].hasAudio ? `[${i}:a]` : `[${silentInputIndexByClip.get(i)}:a]`;
+      // atempo only accepts 0.5-2.0 in one filter instance — enforced upstream
+      // (MIN/MAX_PLAYBACK_RATE) so a single filter always suffices here.
+      const rateAudioFilter = rate !== 1 ? `,atempo=${rate.toFixed(6)}` : '';
       chains.push(
-        `${audioInput}aresample=async=1,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,asettb=AVTB[a${i}]`
+        `${audioInput}aresample=async=1,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,asettb=AVTB${rateAudioFilter}${audioLevelFilter(trims[i]?.volume, trims[i]?.fadeIn, trims[i]?.fadeOut, effectiveDurations[i])}[a${i}]`
       );
     });
 
@@ -114,12 +229,14 @@ function runFfmpegConcat(
       .complexFilter(filterComplex, ['outv', 'outa'])
       .outputOptions([
         '-c:v libx264',
+        '-preset veryfast',
         '-pix_fmt yuv420p',
         '-c:a aac',
         '-b:a 128k',
         '-ar 48000',
         '-movflags +faststart',
       ])
+      .format(format.muxer)
       .output(outputPath)
       .on('end', () => resolve())
       .on('error', (err: Error) => reject(err))
@@ -128,37 +245,49 @@ function runFfmpegConcat(
 }
 
 /**
- * Downloads every clip URL (in the given order), concatenates them into a
- * single mp4, and uploads the result to S3. Returns the merged file's S3 key
- * and CDN URL.
+ * Downloads every clip (in the given order), concatenates them into a single
+ * mp4 or mov (per `options.format`) — trimming each to its own `trimIn`/`trimOut` when given — and uploads
+ * the result to S3. Returns the merged file's S3 key and CDN URL.
  */
 export async function concatClipsToSingleVideo(
-  clipUrls: string[],
-  projectId: string
+  clips: ClipInput[],
+  projectId: string,
+  options: ExportOptions = DEFAULT_EXPORT_OPTIONS
 ): Promise<ConcatResult> {
-  if (clipUrls.length === 0) {
+  if (clips.length === 0) {
     throw new Error('No clips to concatenate.');
   }
 
   const id = randomUUID();
   const tmpDir = os.tmpdir();
-  const clipPaths = clipUrls.map((_, i) => path.join(tmpDir, `concat_${id}_${i}.mp4`));
-  const outputPath = path.join(tmpDir, `concat_${id}_out.mp4`);
+  const clipPaths = clips.map((_, i) => path.join(tmpDir, `concat_${id}_${i}.mp4`));
+  const format = formatSpec(options.format);
+  const outputPath = path.join(tmpDir, `concat_${id}_out.${format.extension}`);
+  const captionFilePaths = clips.map((c, i) => (c.caption ? path.join(tmpDir, `caption_${id}_${i}.txt`) : null));
 
   try {
-    await Promise.all(clipUrls.map((url, i) => downloadUrlToFile(url, clipPaths[i])));
+    await Promise.all(clips.map((c, i) => downloadUrlToFile(c.url, clipPaths[i])));
     const probes = await Promise.all(clipPaths.map((p) => probeClip(p)));
-    await runFfmpegConcat(clipPaths, probes, outputPath);
+    const trims = clips.map((c) => ({
+      trimIn: c.trimIn,
+      trimOut: c.trimOut,
+      playbackRate: c.playbackRate,
+      volume: c.volume,
+      fadeIn: c.fadeIn,
+      fadeOut: c.fadeOut,
+    }));
+    const captions = clips.map((c) => c.caption);
+    await runFfmpegConcat(clipPaths, probes, outputPath, trims, captions, captionFilePaths, options);
 
     const outputBuffer = fs.readFileSync(outputPath);
-    const s3FileName = `projects/${projectId}/trailer/merged_${id}.mp4`;
+    const s3FileName = `projects/${projectId}/trailer/merged_${id}.${format.extension}`;
 
     await s3Client.send(
       new PutObjectCommand({
         Bucket: VIDEOS_BUCKET_NAME,
         Key: s3FileName,
         Body: outputBuffer,
-        ContentType: 'video/mp4',
+        ContentType: format.contentType,
       })
     );
 
@@ -167,7 +296,7 @@ export async function concatClipsToSingleVideo(
 
     return { s3FileName, url };
   } finally {
-    for (const p of [...clipPaths, outputPath]) {
+    for (const p of [...clipPaths, outputPath, ...captionFilePaths.filter((p): p is string => p !== null)]) {
       try {
         if (fs.existsSync(p)) fs.unlinkSync(p);
       } catch {

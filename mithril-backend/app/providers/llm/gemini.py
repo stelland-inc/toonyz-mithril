@@ -28,16 +28,29 @@ def log_ai_call(
     latency_ms: float,
     status: str,
     error: str | None = None,
+    usage_metadata: Any = None,
 ) -> None:
-    """Print one JSON line for structured AI call logging."""
+    """Print one JSON line for structured AI call logging.
+
+    ``job_id`` comes from the bound job context so concurrent jobs' lines can be
+    told apart. Token counts come from Gemini ``usage_metadata`` when given;
+    ``thinking_tokens`` is ``thoughts_token_count`` (billed, not in output).
+    """
+    from app.observability import current_job_context
+
     record: dict[str, Any] = {
         "type": "ai_call",
+        "job_id": (current_job_context() or {}).get("job_id"),
         "stage": stage,
         "prompt_version": prompt_version,
         "model": model,
         "latency_ms": round(latency_ms, 1),
         "status": status,
     }
+    if usage_metadata is not None:
+        record["prompt_tokens"] = getattr(usage_metadata, "prompt_token_count", None)
+        record["output_tokens"] = getattr(usage_metadata, "candidates_token_count", None)
+        record["thinking_tokens"] = getattr(usage_metadata, "thoughts_token_count", None)
     if error is not None:
         record["error"] = error
     print(json.dumps(record, ensure_ascii=False), flush=True)
@@ -131,6 +144,7 @@ async def generate_structured_with_client(
     system_instruction: str | None = None,
     temperature: float | None = None,
     max_output_tokens: int | None = None,
+    thinking_budget: int | None = None,
     file_uri: str | None = None,
     file_mime_type: str = "text/plain",
     max_retries: int = 3,
@@ -165,6 +179,8 @@ async def generate_structured_with_client(
                 config_kwargs["temperature"] = temperature
             if max_output_tokens is not None:
                 config_kwargs["max_output_tokens"] = max_output_tokens
+            if thinking_budget is not None:
+                config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
 
             response = await client.aio.models.generate_content(
                 model=model,
@@ -248,6 +264,8 @@ async def generate_structured_with_client(
                     retry_config_kwargs["temperature"] = temperature
                 if max_output_tokens is not None:
                     retry_config_kwargs["max_output_tokens"] = max_output_tokens
+                if thinking_budget is not None:
+                    retry_config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
 
                 retry_response = await client.aio.models.generate_content(
                     model=model,
@@ -272,6 +290,7 @@ async def generate_structured_with_client(
         model=model,
         latency_ms=latency_ms,
         status="success",
+        usage_metadata=response.usage_metadata,
     )
 
     return result, response.usage_metadata
@@ -285,6 +304,7 @@ async def generate_text_with_client(
     system_instruction: str | None = None,
     temperature: float | None = None,
     max_output_tokens: int | None = None,
+    thinking_budget: int | None = None,
     max_retries: int = 1,
     initial_delay_ms: int = 2000,
     meta: dict | None = None,
@@ -293,7 +313,8 @@ async def generate_text_with_client(
 
     No ``response_schema``/JSON parsing. A ``GenerateContentConfig`` is only
     attached when one of the optional generation params is set, matching the
-    historical no-config call shape. Returns ``(text, usage_metadata)``.
+    historical no-config call shape. ``thinking_budget`` (None = provider
+    default) maps to ``ThinkingConfig``; 0 disables thinking on 2.5 Flash. Returns ``(text, usage_metadata)``.
     """
     from google.genai import types
 
@@ -301,7 +322,12 @@ async def generate_text_with_client(
     prompt_version = (meta or {}).get("prompt_version", "unknown")
 
     config = None
-    if system_instruction is not None or temperature is not None or max_output_tokens is not None:
+    if (
+        system_instruction is not None
+        or temperature is not None
+        or max_output_tokens is not None
+        or thinking_budget is not None
+    ):
         config_kwargs: dict[str, Any] = {}
         if system_instruction is not None:
             config_kwargs["system_instruction"] = system_instruction
@@ -309,6 +335,8 @@ async def generate_text_with_client(
             config_kwargs["temperature"] = temperature
         if max_output_tokens is not None:
             config_kwargs["max_output_tokens"] = max_output_tokens
+        if thinking_budget is not None:
+            config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
         config = types.GenerateContentConfig(**config_kwargs)
 
     delay_ms = initial_delay_ms
@@ -329,6 +357,7 @@ async def generate_text_with_client(
                 model=model,
                 latency_ms=latency_ms,
                 status="success",
+                usage_metadata=response.usage_metadata,
             )
             return response.text or "", response.usage_metadata
         except Exception as e:
@@ -373,6 +402,7 @@ class GeminiLLMProvider(LLMProvider):
         system_instruction: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
+        thinking_budget: int | None = None,
         file_uri: str | None = None,
         file_mime_type: str = "text/plain",
         max_retries: int = 3,
@@ -390,6 +420,7 @@ class GeminiLLMProvider(LLMProvider):
             system_instruction=system_instruction,
             temperature=temperature,
             max_output_tokens=max_output_tokens,
+            thinking_budget=thinking_budget,
             file_uri=file_uri,
             file_mime_type=file_mime_type,
             max_retries=max_retries,
@@ -407,6 +438,7 @@ class GeminiLLMProvider(LLMProvider):
         system_instruction: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
+        thinking_budget: int | None = None,
         max_retries: int = 1,
         initial_delay_ms: int = 2000,
         meta: dict | None = None,
@@ -421,6 +453,7 @@ class GeminiLLMProvider(LLMProvider):
             system_instruction=system_instruction,
             temperature=temperature,
             max_output_tokens=max_output_tokens,
+            thinking_budget=thinking_budget,
             max_retries=max_retries,
             initial_delay_ms=initial_delay_ms,
             meta=meta,

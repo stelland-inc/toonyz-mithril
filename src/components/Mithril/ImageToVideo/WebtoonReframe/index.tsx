@@ -6,6 +6,9 @@ import { useMithril } from '../../MithrilContext';
 import { getProjectTypeConfig } from '../../config/projectTypes';
 import { frameFractions } from './rebake';
 import type { WebtoonPanelState, WebtoonPlacement } from './types';
+import { Button } from '@/components/shadcnUI/Button';
+import { Input } from '@/components/shadcnUI/Input';
+import { Slider } from '@/components/shadcnUI/Slider';
 
 /** One labeled resize slider (width or height). */
 function AxisSlider({
@@ -24,17 +27,15 @@ function AxisSlider({
   return (
     <div className="flex items-center gap-2">
       <span className="text-[10px] text-gray-500 dark:text-gray-400 w-3">{label}</span>
-      <input
-        type="range"
+      <Slider
         min={20}
         max={100}
         step={5}
-        value={pct}
+        value={[pct]}
         disabled={disabled}
-        onChange={(e) => onInput(Number(e.target.value))}
-        onPointerUp={(e) => onCommit(Number((e.target as HTMLInputElement).value))}
-        onKeyUp={(e) => onCommit(Number((e.target as HTMLInputElement).value))}
-        className="flex-1 accent-indigo-500 disabled:opacity-50"
+        onValueChange={([v]) => onInput(v)}
+        onValueCommit={([v]) => onCommit(v)}
+        className="flex-1 data-[disabled]:opacity-50"
       />
       <span className="text-[10px] tabular-nums text-gray-600 dark:text-gray-300 w-8 text-right">
         {pct}%
@@ -202,28 +203,29 @@ function PanelCard({
         <div className="flex items-center gap-1.5">
           <StatusBadge status={panel.reframeStatus} />
           {panel.reframeStatus === 'failed' && (
-            <button
+            <Button
               onClick={() => onRetry(panel.panelIndex)}
-              className="text-xs px-2 py-0.5 text-white bg-blue-500 hover:bg-blue-600 rounded"
+              className="h-auto text-xs px-2 py-0.5 text-white bg-blue-500 hover:bg-blue-600 rounded"
             >
               Retry
-            </button>
+            </Button>
           )}
           {!isGenerating && panel.sourceImageRef && (
-            <button
+            <Button
               onClick={() => onReframe(panel.panelIndex)}
-              className="text-xs px-2 py-0.5 text-white bg-indigo-500 hover:bg-indigo-600 rounded"
+              className="h-auto text-xs px-2 py-0.5 text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded"
             >
               Reframe
-            </button>
+            </Button>
           )}
           {!isGenerating && (panel.reframeStatus || panel.reframedImageRef || panel.imageUrl) && (
-            <button
+            <Button
+              variant="ghost"
               onClick={() => onClear(panel.panelIndex)}
-              className="text-xs px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 rounded"
+              className="h-auto text-xs px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 rounded"
             >
               Clear
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -374,7 +376,7 @@ export default function WebtoonReframe() {
           <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
             Target Width (px)
           </label>
-          <input
+          <Input
             type="number"
             min={200}
             max={4000}
@@ -386,7 +388,7 @@ export default function WebtoonReframe() {
                 targetWidth: Math.max(200, Number(e.target.value)),
               })
             }
-            className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full h-auto px-3 py-1.5 !text-sm bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-200 focus-visible:ring-2 focus-visible:ring-blue-500"
           />
           <p className="text-[10px] text-gray-400 mt-1">
             Panels are fit into a portrait frame of this width, centered on a white background.
@@ -422,44 +424,47 @@ export default function WebtoonReframe() {
 
         {/* Actions */}
         <div className="flex items-center gap-2">
-          <button
+          <Button
+            variant="outline"
             onClick={refreshSources}
             disabled={isRefreshing || isDetecting || isReframing}
-            className="px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+            className="h-auto px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed gap-1.5"
           >
             {isRefreshing && (
               <span className="w-3 h-3 border border-gray-500 border-t-transparent rounded-full animate-spin inline-block" />
             )}
             Refresh Sources
-          </button>
+          </Button>
           {hasResults && (
-            <button
+            <Button
+              variant="outline"
               onClick={downloadAll}
-              className="px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600"
+              className="h-auto px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600"
             >
               Download ZIP
-            </button>
+            </Button>
           )}
-          <button
+          <Button
+            variant="outline"
             onClick={() => runDetection({ force: true })}
             disabled={isDetecting || pages.length === 0}
-            className="px-3 py-1.5 text-xs font-medium text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-700 rounded-md hover:bg-purple-100 dark:hover:bg-purple-900/40 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+            className="h-auto px-3 py-1.5 text-xs font-medium text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/20 border-purple-200 dark:border-purple-700 rounded-md hover:bg-purple-100 dark:hover:bg-purple-900/40 disabled:opacity-50 disabled:cursor-not-allowed gap-1.5"
           >
             {isDetecting && (
               <span className="w-3 h-3 border border-purple-500 border-t-transparent rounded-full animate-spin inline-block" />
             )}
             Detect Bubbles
-          </button>
-          <button
+          </Button>
+          <Button
             onClick={handleRunAll}
             disabled={isReframing || isDetecting || panels.length === 0}
-            className="px-4 py-1.5 text-xs font-medium text-white bg-blue-500 hover:bg-blue-600 rounded-md disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+            className="h-auto px-4 py-1.5 text-xs font-medium text-white bg-blue-500 hover:bg-blue-600 rounded-md disabled:opacity-50 disabled:cursor-not-allowed gap-1.5"
           >
             {isReframing && (
               <span className="w-3 h-3 border border-white border-t-transparent rounded-full animate-spin inline-block" />
             )}
             Reframe All
-          </button>
+          </Button>
         </div>
       </div>
 

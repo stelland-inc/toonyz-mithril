@@ -1,12 +1,13 @@
 {
   "name": "webnovel-platform-frontend",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "engines": {
     "node": ">=21.0.0"
   },
   "scripts": {
-    "dev": "concurrently \"next dev\" \"npx firebase emulators:start --only firestore --import=./firebase-data --export-on-exit=./firebase-data\" \"node scripts/auto-export-emulator.js\"",
+    "dev:sandbox": "tsx scripts/dev-sandbox.ts",
+    "dev": "concurrently \"next dev\" \"npx firebase emulators:start --only firestore --import=./firebase-data --export-on-exit=./firebase-data\" \"node scripts/auto-export-emulator.js\" \"node scripts/warmup-dev-routes.js\"",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
@@ -116,6 +117,7 @@
     "lottie-react": "^2.4.0",
     "lottie-web": "^5.12.2",
     "lucide-react": "^0.446.0",
+    "mammoth": "^1.12.3",
     "marked": "^15.0.9",
     "marked-react": "^3.0.0",
     "mediainfo.js": "^0.3.4",

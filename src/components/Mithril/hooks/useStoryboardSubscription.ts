@@ -216,6 +216,9 @@ export function useStoryboardSubscription({
                     backgroundIdD: clip.backgroundIdD || "",
                     dialogue: clip.dialogue || "",
                     dialogueEn: clip.dialogueEn || "",
+                    // #938: setDoc without merge — an omitted field erases it.
+                    speaker: clip.speaker,
+                    glossaryIdLeaks: clip.glossaryIdLeaks,
                     narration: clip.narration || "",
                     narrationEn: clip.narrationEn || "",
                     sfx: clip.sfx || "",
@@ -286,6 +289,9 @@ export function useStoryboardSubscription({
                     backgroundIdD: clip.backgroundIdD || "",
                     dialogue: clip.dialogue || "",
                     dialogueEn: clip.dialogueEn || "",
+                    // #938: setDoc without merge — an omitted field erases it.
+                    speaker: clip.speaker,
+                    glossaryIdLeaks: clip.glossaryIdLeaks,
                     narration: clip.narration || "",
                     narrationEn: clip.narrationEn || "",
                     sfx: clip.sfx || "",

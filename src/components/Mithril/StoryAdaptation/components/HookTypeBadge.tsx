@@ -40,14 +40,37 @@ interface HookTypeBadgeProps {
   hookType: HookType;
   conformant?: boolean;
   title?: string;
+  /** #945: when given, the badge is a select over the six hook types. */
+  onChange?: (hookType: HookType) => void;
 }
 
-export function HookTypeBadge({ hookType, conformant, title }: HookTypeBadgeProps) {
+export function HookTypeBadge({ hookType, conformant, title, onChange }: HookTypeBadgeProps) {
   const { t } = useLanguage();
   const config = HOOK_TYPE_CONFIG[hookType];
   // Unknown hook type (backend added one the UI has no key for): show the raw
   // enum value rather than an empty badge.
   const label = config ? t(config.labelKey) : hookType;
+
+  if (onChange) {
+    return (
+      <select
+        aria-label={t("story_adaptation_hook_select_label")}
+        title={title}
+        value={hookType}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+        onChange={(e) => onChange(e.target.value as HookType)}
+        className={`cursor-pointer rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${config?.className ?? FALLBACK_CLASSNAME} ${conformant ? "ring-1 ring-inset ring-current" : ""}`}
+      >
+        {!config && <option value={hookType}>{hookType}</option>}
+        {(Object.keys(HOOK_TYPE_CONFIG) as HookType[]).map((value) => (
+          <option key={value} value={value} className="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100">
+            {t(HOOK_TYPE_CONFIG[value].labelKey)}
+          </option>
+        ))}
+      </select>
+    );
+  }
 
   return (
     <span

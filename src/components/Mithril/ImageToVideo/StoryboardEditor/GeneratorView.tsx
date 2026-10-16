@@ -5,6 +5,9 @@ import { Loader2, Download, ImageIcon, Sparkles } from 'lucide-react';
 import { AssetManager } from './AssetManager';
 import { uploadI2VStoryboardFrameImage, uploadI2VStoryboardAssetImage } from '../../services/s3/images';
 import type { Scene, Continuity, Asset, AspectRatio } from './types';
+import { Button } from '@/components/shadcnUI/Button';
+import { Input } from '@/components/shadcnUI/Input';
+import { Textarea } from '@/components/shadcnUI/Textarea';
 
 // Helper to check if a string is a URL (not base64)
 function isUrl(str: string): boolean {
@@ -460,16 +463,16 @@ const FrameCard: React.FC<{
             )}
           </div>
           <div className="flex items-center space-x-2">
-            <button className="p-1.5 hover:bg-gray-800 rounded-lg text-gray-600 transition-colors">
+            <Button variant="ghost" className="h-auto w-auto p-1.5 hover:bg-gray-800 rounded-lg text-gray-600 transition-colors">
               <Download className="w-4 h-4" />
-            </button>
-            <button
+            </Button>
+            <Button
               onClick={() => handleGenerate(isEnd)}
               disabled={loading}
-              className="px-6 py-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-[10px] font-black rounded-lg transition-all shadow-lg active:scale-95 uppercase tracking-tighter"
+              className="h-auto px-6 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] disabled:opacity-50 disabled:cursor-not-allowed text-white text-[10px] font-black rounded-lg transition-all shadow-lg active:scale-95 uppercase tracking-tighter"
             >
               {loading ? 'Processing...' : 'Generate'}
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -478,47 +481,48 @@ const FrameCard: React.FC<{
           <span className="text-[9px] font-black text-gray-600 uppercase tracking-widest">
             Image Prompt
           </span>
-          <textarea
+          <Textarea
             value={prompt || ''}
             onChange={(e) => handlePromptChange(e.target.value, isEnd)}
-            className="w-full p-3 bg-gray-950/50 border border-gray-800 rounded-lg text-[11px] text-gray-400 min-h-[60px] leading-relaxed outline-none focus:ring-1 focus:ring-cyan-500/50 resize-none"
+            className="w-full p-3 bg-gray-950/50 border-gray-800 !text-[11px] text-gray-400 min-h-[60px] leading-relaxed focus-visible:ring-1 focus-visible:ring-cyan-500/50 resize-none"
           />
         </div>
 
         {/* Remix panel toggle */}
         {!remixOpen ? (
-          <button
+          <Button
+            variant="ghost"
             onClick={() => setRemixOpen(true)}
-            className="w-full py-2.5 bg-purple-900/20 hover:bg-purple-900/40 text-purple-400 text-[10px] font-black border border-purple-800/40 rounded-xl transition-all uppercase"
+            className="h-auto w-full py-2.5 bg-purple-900/20 hover:bg-purple-900/40 text-purple-400 text-[10px] font-black border border-purple-800/40 rounded-xl transition-all uppercase"
           >
             <Sparkles className="w-3 h-3 inline mr-1" />
             Open Remix / In-Between
-          </button>
+          </Button>
         ) : (
           <div className="space-y-3 p-4 bg-purple-900/10 border border-purple-800/30 rounded-2xl">
-            <button
+            <Button
               onClick={() => setRemixOpen(false)}
-              className="w-full py-2 bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-black rounded-lg transition-colors uppercase tracking-tight"
+              className="h-auto w-full py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-[10px] font-black rounded-lg transition-colors uppercase tracking-tight"
             >
               CLOSE REMIX PANEL
-            </button>
+            </Button>
             <div className="space-y-2">
               <span className="text-[9px] font-black text-purple-400 uppercase tracking-widest">
                 Remix Prompt
               </span>
-              <textarea
+              <Textarea
                 value={remixPrompt}
                 onChange={(e) => setRemixPrompt(e.target.value)}
                 placeholder="Enter changes or in-between action..."
-                className="w-full p-3 bg-gray-950 border border-purple-800/40 rounded-xl text-[11px] text-gray-200 outline-none focus:ring-2 focus:ring-purple-500 h-24 resize-none transition-all shadow-inner"
+                className="w-full p-3 bg-gray-950 border-purple-800/40 rounded-xl !text-[11px] text-gray-200 focus-visible:ring-2 focus-visible:ring-purple-500 h-24 resize-none transition-all shadow-inner"
               />
-              <button
+              <Button
                 onClick={() => handleRunRemix(isEnd)}
                 disabled={!generated || loading}
-                className="w-full py-2.5 bg-purple-700 hover:bg-purple-600 text-white text-[10px] font-black rounded-lg transition-all disabled:opacity-30 flex items-center justify-center space-x-2 shadow-xl shadow-purple-900/20 uppercase tracking-tighter"
+                className="h-auto w-full py-2.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-[10px] font-black rounded-lg transition-all disabled:opacity-30 justify-center gap-2 shadow-xl shadow-purple-900/20 uppercase tracking-tighter"
               >
                 <span>{loading ? 'Processing...' : 'RUN REMIX'}</span>
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -529,11 +533,11 @@ const FrameCard: React.FC<{
             <span className="text-[9px] text-gray-600 font-black uppercase">
               BG
             </span>
-            <input
+            <Input
               type="text"
               value={clip.backgroundId}
               readOnly
-              className="bg-transparent border-none text-[11px] text-cyan-600/70 font-mono focus:outline-none w-full"
+              className="h-auto bg-transparent border-none !text-[11px] text-cyan-600/70 font-mono focus-visible:ring-0 w-full"
             />
           </div>
           <div className="flex items-center space-x-2 bg-gray-950/80 border border-gray-800 rounded-lg px-3">

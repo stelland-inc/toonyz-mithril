@@ -4,6 +4,8 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight, BookOpen } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { RagReference } from "../../services/firestore/types";
+import { Button } from "@/components/shadcnUI/Button";
+import { Card } from "@/components/shadcnUI/Card";
 
 interface RagProvenancePanelProps {
   references?: RagReference[];
@@ -17,24 +19,18 @@ export function RagProvenancePanel({ references, skipped, idPrefix = "" }: RagPr
 
   const hasReferences = !skipped && Array.isArray(references) && references.length > 0;
 
-  // Empty / skip state — single muted, non-expandable line.
-  if (!hasReferences) {
-    return (
-      <div className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-100 px-4 py-2.5 text-sm text-gray-500 dark:border-gray-800 dark:bg-gray-900/60 dark:text-gray-500">
-        <BookOpen className="h-4 w-4 shrink-0" />
-        <span>{t("story_adaptation_rag_skipped")}</span>
-      </div>
-    );
-  }
+  // Nothing to show when no reference was used (RAG skipped): no placeholder line.
+  if (!hasReferences) return null;
 
   const refs = references as RagReference[];
 
   return (
-    <div className="rounded-lg border border-gray-200 dark:border-gray-800 overflow-hidden">
+    <Card className="rounded-lg border-gray-200 dark:border-gray-800 overflow-hidden p-0 gap-0">
       {/* Header */}
-      <button
+      <Button
         type="button"
-        className="w-full flex items-center gap-3 bg-gray-100 px-4 py-3 text-left hover:bg-gray-200 dark:bg-gray-900/60 dark:hover:bg-gray-900/80 transition-colors"
+        variant="ghost"
+        className="h-auto w-full justify-start gap-3 rounded-none bg-gray-100 px-4 py-3 text-left font-normal hover:bg-gray-200 dark:bg-gray-900/60 dark:hover:bg-gray-900/80"
         onClick={() => setIsExpanded((prev) => !prev)}
       >
         <span className="shrink-0 text-gray-400 dark:text-gray-500">
@@ -49,7 +45,7 @@ export function RagProvenancePanel({ references, skipped, idPrefix = "" }: RagPr
           {t("story_adaptation_rag_grounded_prefix")} {refs.length}
           {t("story_adaptation_rag_grounded_suffix")}
         </span>
-      </button>
+      </Button>
 
       {/* Reference rows */}
       {isExpanded && (
@@ -123,6 +119,6 @@ export function RagProvenancePanel({ references, skipped, idPrefix = "" }: RagPr
           })}
         </div>
       )}
-    </div>
+    </Card>
   );
 }

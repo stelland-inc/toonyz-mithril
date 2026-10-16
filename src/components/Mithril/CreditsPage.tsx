@@ -5,6 +5,8 @@ import { useMithrilAuth } from "./auth/MithrilAuthContext";
 import { listProjects } from "./services/firestore/projects";
 import type { ProjectMetadata } from "./services/firestore/types";
 import MithrilHeader from "./MithrilHeader";
+import { Button } from "@/components/shadcnUI/Button";
+import { Input } from "@/components/shadcnUI/Input";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -351,64 +353,67 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
           {/* Preset pills */}
           <div className="flex items-center gap-1 p-1 bg-[#211F21] border border-[#272727] rounded-lg">
             {PRESETS.map((p) => (
-              <button
+              <Button
                 key={p.label}
+                variant="ghost"
                 onClick={() => { setActiveDays(p.days); clearCustomRange(); }}
-                className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                className={`h-auto px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
                   !customRange && activeDays === p.days
-                    ? "bg-[#619CD1] text-white"
-                    : "text-gray-400 hover:text-[#E8E8E8]"
+                    ? "bg-[#619CD1] text-white hover:bg-[#619CD1]"
+                    : "text-gray-400 hover:text-[#E8E8E8] hover:bg-transparent"
                 }`}
               >
                 {p.label}
-              </button>
+              </Button>
             ))}
-            <button
+            <Button
+              variant="ghost"
               onClick={() => { setShowCustom((v) => !v); setTimeout(() => fromRef.current?.focus(), 50); }}
-              className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
+              className={`h-auto px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
                 customRange
-                  ? "bg-[#619CD1] text-white"
-                  : "text-gray-400 hover:text-[#E8E8E8]"
+                  ? "bg-[#619CD1] text-white hover:bg-[#619CD1]"
+                  : "text-gray-400 hover:text-[#E8E8E8] hover:bg-transparent"
               }`}
             >
               {customRange ? `${customRange.from} → ${customRange.to}` : "Custom"}
-            </button>
+            </Button>
           </div>
 
           {/* Custom date inputs — shown inline when Custom is open */}
           {showCustom && (
             <div className="flex items-center gap-2 px-3 py-1.5 bg-[#211F21] border border-[#272727] rounded-lg">
-              <input
+              <Input
                 ref={fromRef}
                 type="date"
                 value={customFrom}
                 max={customTo || todayString()}
                 onChange={(e) => setCustomFrom(e.target.value)}
-                className="bg-transparent text-sm text-[#E8E8E8] outline-none [color-scheme:dark] cursor-pointer"
+                className="h-auto w-auto border-none bg-transparent p-0 !text-sm text-[#E8E8E8] [color-scheme:dark] cursor-pointer focus-visible:ring-0"
               />
               <span className="text-gray-600 text-sm">→</span>
-              <input
+              <Input
                 type="date"
                 value={customTo}
                 min={customFrom}
                 max={todayString()}
                 onChange={(e) => setCustomTo(e.target.value)}
-                className="bg-transparent text-sm text-[#E8E8E8] outline-none [color-scheme:dark] cursor-pointer"
+                className="h-auto w-auto border-none bg-transparent p-0 !text-sm text-[#E8E8E8] [color-scheme:dark] cursor-pointer focus-visible:ring-0"
               />
-              <button
+              <Button
                 onClick={applyCustomRange}
                 disabled={!customFrom || !customTo}
-                className="px-3 py-1 bg-[#619CD1] disabled:opacity-40 text-white text-xs font-medium rounded-md transition-opacity"
+                className="h-auto px-3 py-1 bg-[#619CD1] hover:bg-[#619CD1]/90 disabled:opacity-40 text-white text-xs font-medium rounded-md transition-opacity"
               >
                 Apply
-              </button>
+              </Button>
               {customRange && (
-                <button
+                <Button
+                  variant="ghost"
                   onClick={clearCustomRange}
-                  className="text-gray-500 hover:text-[#E8E8E8] text-xs transition-colors"
+                  className="h-auto p-0 text-gray-500 hover:text-[#E8E8E8] hover:bg-transparent text-xs transition-colors"
                 >
                   Clear
-                </button>
+                </Button>
               )}
             </div>
           )}

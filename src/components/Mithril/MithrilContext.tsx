@@ -7,7 +7,7 @@ import type { BgSheetResultMetadata } from "./BgSheetGenerator/types";
 import type { CharacterSheetResultMetadata, Character } from "./CharacterSheetGenerator/types";
 import type { PropDesignerResultMetadata, Prop, DetectedId, PropDesignerSettings } from "./PropDesigner/types";
 import { useProject } from "@/contexts/ProjectContext";
-import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, getModeStages, isPipelineStage, getStageConfig, getProjectTypeConfig } from "./config/projectTypes";
+import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, getModeStages, isPipelineStage, getStageConfig, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
 import { isMockPipelineEnabled, mockDelay, MOCK_CHARACTER_NAMES, MOCK_IMAGE_URL } from "./Studio/mockPipeline";
 import { useUiMode } from "./hooks/useUiMode";
 
@@ -23,6 +23,7 @@ import {
 import {
   getMetadata,
   updateCurrentStage as updateCurrentStageFirestore,
+  markStageVisited as markStageVisitedFirestore,
   getChapter,
   getPipelineSettings as getPipelineSettingsFirestore,
   savePipelineSettings as savePipelineSettingsFirestore,
@@ -51,12 +52,14 @@ import {
   saveVoicePrompts,
   updateStoryboardJobId,
   updateClipField as updateClipFieldFirestore,
+  updateClipFields as updateClipFieldsFirestore,
   updateClipPromptSourceKo as updateClipPromptSourceKoFirestore,
   clearStoryboard,
   // Part-namespaced storyboard functions
   getAvailablePartIndices,
   loadStoryboardPart,
   updatePartClipField as updatePartClipFieldFirestore,
+  updatePartClipFields as updatePartClipFieldsFirestore,
   updatePartClipPromptSourceKo as updatePartClipPromptSourceKoFirestore,
   clearStoryboardPart,
   // PropDesigner (Stage 5)
@@ -71,6 +74,7 @@ import {
   type BackgroundDocument,
 } from "./services/firestore";
 import type { UploadType, StoryAdaptationDocument, PipelineSettings } from "./services/firestore/types";
+import { planGenreMigration } from "./config/workGenres";
 import { deleteAllBackgroundImages, uploadDataset } from "./services/s3";
 import type { PendingDataset } from "./services/datasets/types";
 import { extractExamplesFromD1, approveExample } from "./services/examples";
@@ -87,6 +91,7 @@ import type { StoryboardPartData } from "./loaders/types";
 import { normalizeClip } from "./utils/normalizeClip";
 import type { RawClip } from "./utils/normalizeClip";
 import { sortPendingDatasets } from "./utils/sortPendingDatasets";
+import { applyClipFieldEdit, applySourceKoEdit, buildSoraVideoPrompt, patchPartClip, planClipWrites } from "./utils/clipPromptPatch";
 import { useDirectionAnalysisSubscription } from "./hooks/useDirectionAnalysisSubscription";
 import { useStorySplitterSubscription } from "./hooks/useStorySplitterSubscription";
 import { useStoryboardSubscription } from "./hooks/useStoryboardSubscription";
@@ -95,6 +100,11 @@ const TOTAL_STAGES = 8;
 
 // Editable clip field type (shared across components)
 export type EditableClipField = 'imagePrompt' | 'imagePromptEnd' | 'imagePromptA' | 'imagePromptB' | 'imagePromptC' | 'imagePromptD' | 'attentionDevice' | 'attentionAction' | 'attentionExpression' | 'attentionMood' | 'videoPrompt' | 'videoPromptA' | 'videoPromptB' | 'videoPromptC' | 'videoPromptD' | 'dialogue' | 'dialogueEn' | 'sfx' | 'sfxEn' | 'bgm' | 'bgmEn' | 'story' | 'soraVideoPrompt' | 'veoVideoPrompt' | 'pixAiPrompt' | 'narration' | 'narrationEn' | 'trailerScriptKo' | 'trailerScriptEn' | 'backgroundId' | 'backgroundPrompt' | 'backgroundIdA' | 'backgroundIdB' | 'backgroundIdC' | 'backgroundIdD';
+
+/** Array positions inside `parts[partIndex]`. */
+export interface ClipPosition { scene: number; clip: number }
+/** Firestore `scene_{sceneIndex}/clip_{clipIndex}` ids. */
+export interface ClipDocIndex { sceneIndex: number; clipIndex: number }
 
 // Types for Story Splitter
 export interface Cliffhanger {
@@ -325,6 +335,8 @@ interface MithrilContextProps {
 
   // Storyboard Generator (Stage 5)
   storyboardGenerator: StoryboardGeneratorState;
+  /** A direction analysis job is in flight; it overwrites clip video prompts. */
+  isDirectionAnalysisRunning: boolean;
   setStoryboardGenerator: Dispatch<SetStateAction<StoryboardGeneratorState>>;
   startStoryboardGeneration: (params: GenerateStoryboardParams, partIndex?: number) => Promise<void>;
   splitStartEndFrames: () => Promise<void>;
@@ -334,6 +346,9 @@ interface MithrilContextProps {
   cancelStoryboardGeneration: () => Promise<void>;
   updateClipPrompt: (sceneIndex: number, clipIndex: number, field: EditableClipField, value: string) => void;
   updateClipPromptSourceKo: (sceneIndex: number, clipIndex: number, field: EditableClipField, value: string | null) => void;
+  /** Part-explicit edit (#932): `pos` indexes the context arrays, `doc` the Firestore ids. Rejects on write failure. */
+  updatePartClipPrompt: (partIndex: number, pos: ClipPosition, doc: ClipDocIndex, field: EditableClipField, value: string) => Promise<void>;
+  updatePartClipPromptSourceKo: (partIndex: number, pos: ClipPosition, doc: ClipDocIndex, field: EditableClipField, value: string | null) => Promise<void>;
   updateClipImageRef: (sceneIndex: number, clipIndex: number, imageRef: string) => void;
   getOriginalClipPrompt: (sceneIndex: number, clipIndex: number, field: EditableClipField) => string | null;
   updateSceneStyle: (sceneIndex: number, styleId: string | null) => void;
@@ -443,6 +458,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
     if (isPipelineStage(stageConfig)) return stage;
 
+    // The character stage (3) is tool-only, but for the character-hub project types it is a real page (the 캐릭터
+    // tab). A link or reload on ?stage=3 must land there, not on the nearest earlier step (the ID converter).
+    if (stage === 3 && (CHARACTER_HUB_PROJECT_TYPES as readonly string[]).includes(projectType)) return stage;
+
     // Tool-only: land on the nearest *visible* step at or before it in stage order.
     // Resolved positionally rather than as a hardcoded ID because which stages are
     // tool-only now depends on uiMode — simple mode demotes prop-designer (5), so
@@ -465,6 +484,22 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   useEffect(() => {
     currentStageRef.current = currentStage;
   }, [currentStage]);
+
+  // Stages the user has navigated into at least once for the current project
+  // (Firestore-backed via markStageVisitedFirestore below). A ref, not state,
+  // so goToNextStage can read it synchronously on the very next click without
+  // waiting on a Firestore round-trip. Reset on project switch; hydrated (and
+  // re-hydrated on every snapshot, union-only so it never loses an optimistic
+  // add) from currentProject.visitedStages.
+  const visitedStagesRef = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    visitedStagesRef.current = new Set();
+  }, [currentProjectId]);
+  useEffect(() => {
+    for (const stage of currentProject?.visitedStages ?? []) {
+      visitedStagesRef.current.add(stage);
+    }
+  }, [currentProject?.visitedStages]);
 
   // Track if we've initialized from URL to avoid overwriting with Firestore value
   const initializedFromUrl = useRef(false);
@@ -576,6 +611,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     activePartIndex: 0,
     parts: {},
   });
+  // Latest state for async updaters that must read a clip before awaiting a write (#932).
+  const storyboardGeneratorRef = useRef(storyboardGenerator);
+  storyboardGeneratorRef.current = storyboardGenerator;
   const [storyboardJobId, setStoryboardJobId] = useState<string | null>(null);
   const [lastStoryboardJobId, setLastStoryboardJobId] = useState<string | null>(null);
   const [pendingDatasets, setPendingDatasets] = useState<PendingDataset[]>([]);
@@ -716,7 +754,17 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       // Pipeline-wide settings live in their own doc — written at Stage 1 before
       // any chapter exists, so this must not be nested in the chapter block.
-      setPipelineSettingsState(await getPipelineSettingsFirestore(currentProjectId));
+      const loadedPipelineSettings = await getPipelineSettingsFirestore(currentProjectId);
+      // #920: an old genre spelling ("Sci-Fi", "Romance") becomes the current id on open.
+      // "Fantasy" is left alone — LegacyFantasyGenrePrompt asks which one it is.
+      const genreMigration = planGenreMigration(loadedPipelineSettings.genreHint);
+      if (genreMigration.kind === "rewrite") {
+        loadedPipelineSettings.genreHint = genreMigration.id;
+        savePipelineSettingsFirestore(currentProjectId, { genreHint: genreMigration.id }).catch((err) =>
+          console.error("[MithrilContext] Failed to migrate genreHint:", err),
+        );
+      }
+      setPipelineSettingsState(loadedPipelineSettings);
 
       // Story splitter data + active-job restoration (stays inline — touches refs)
       const storySplitsData = await getStorySplits(currentProjectId);
@@ -982,6 +1030,19 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       } catch (error) {
         console.error("Error updating current stage in Firestore:", error);
       }
+
+      // Record Item (5) / Background (6) visits — goToNextStage reads this
+      // (via visitedStagesRef, updated synchronously below) to decide whether
+      // leaving the Character hub should detour through them or skip straight
+      // to Image Gen. Synchronous local update first so the very next click
+      // sees it even before the Firestore write resolves; the write itself is
+      // fire-and-forget (arrayUnion, so never races or duplicates).
+      if (stage === 5 || stage === 6) {
+        visitedStagesRef.current.add(stage);
+        markStageVisitedFirestore(currentProjectId, stage).catch((error) => {
+          console.error("Error recording stage visit in Firestore:", error);
+        });
+      }
     }
   }, [currentProjectId, router, searchParams]);
 
@@ -1030,7 +1091,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   });
 
   // Direction analysis job subscription — reloads clip data when the chained job completes
-  useDirectionAnalysisSubscription(currentProjectId, loadFromFirestore);
+  const isDirectionAnalysisRunning = useDirectionAnalysisSubscription(currentProjectId, loadFromFirestore);
 
   // Story Splitter methods
   const startStorySplit = useCallback(async (text: string, guidelines: string, numParts: number, options?: StorySplitOptions) => {
@@ -1143,6 +1204,17 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         storySplitterPendingTimeoutRef.current = null;
         const jobId = storySplitterJobIdRef.current;
         if (!jobId) return; // Already resolved
+        // The Firestore snapshot that clears this timer can lag or be missed.
+        // Ask the backend before giving up: only a job still `pending` means
+        // the worker never picked it up.
+        try {
+          const statusRes = await fetch(`/api/story-splitter/orchestrator/status?jobId=${jobId}`);
+          if (statusRes.ok) {
+            const { status } = await statusRes.json();
+            if (status && status !== "pending") return; // worker has it; subscription will resolve
+          }
+        } catch { /* status check failed — fall through to the stale path */ }
+        if (storySplitterJobIdRef.current !== jobId) return; // resolved while checking
         try {
           await fetch(`/api/story-splitter/orchestrator/cancel?jobId=${jobId}`, { method: "POST" });
         } catch { /* best effort */ }
@@ -1685,6 +1757,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
               characterInfo: clip.characterInfo || "",
               dialogue: clip.dialogue || "",
               dialogueEn: clip.dialogueEn || "",
+              // #938: setDoc without merge — an omitted field erases it.
+              speaker: clip.speaker,
+              glossaryIdLeaks: clip.glossaryIdLeaks,
               narration: clip.narration || "",
               narrationEn: clip.narrationEn || "",
               sfx: clip.sfx || "",
@@ -1830,14 +1905,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       const clip = { ...clips[clipIndex], [field]: value };
 
       // Recalculate soraVideoPrompt (combination of imagePrompt, videoPrompt, dialogueEn, sfxEn, bgmEn)
-      const soraParts = [
-        clip.imagePrompt,
-        clip.videoPrompt,
-        clip.dialogueEn,
-        clip.sfxEn,
-        clip.bgmEn,
-      ].filter((part) => part && part.trim() !== "");
-      clip.soraVideoPrompt = soraParts.join("\n");
+      clip.soraVideoPrompt = buildSoraVideoPrompt(clip);
 
       clips[clipIndex] = clip;
       scene.clips = clips;
@@ -1897,6 +1965,71 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       const nextParts = { ...prev.parts, [activePartIndex]: { ...prevPart, scenes: newScenes } };
       return { ...prev, scenes: newScenes, parts: nextParts };
     });
+  }, [currentProjectId]);
+
+  // Part-explicit clip prompt edit (#932). Unlike `updateClipPrompt` it targets the
+  // given part, not the active one, awaits the write, and rethrows so the caller can revert.
+  const updatePartClipPrompt = useCallback(async (
+    partIndex: number,
+    pos: ClipPosition,
+    doc: ClipDocIndex,
+    field: EditableClipField,
+    value: string
+  ): Promise<void> => {
+    if (!currentProjectId) throw new Error("No project loaded");
+    const before = storyboardGeneratorRef.current.parts[partIndex]?.scenes[pos.scene]?.clips[pos.clip];
+    if (!before) throw new Error(`Storyboard part ${partIndex} clip ${pos.scene}/${pos.clip} is not loaded`);
+    const edited = applyClipFieldEdit(before, field, value);
+
+    const apply = (clip: Scene["clips"][number]) => applyClipFieldEdit(clip, field, value);
+    storyboardGeneratorRef.current = patchPartClip(storyboardGeneratorRef.current, partIndex, pos, apply);
+    setStoryboardGenerator(prev => patchPartClip(prev, partIndex, pos, apply));
+
+    const { fields, writeFlat } = planClipWrites(partIndex, field, edited);
+    try {
+      await updatePartClipFieldsFirestore(currentProjectId, partIndex, doc.sceneIndex, doc.clipIndex, fields);
+    } catch (error) {
+      // Put back only the fields this edit touched, so a concurrent edit to another field survives.
+      const revert = (clip: Scene["clips"][number]) =>
+        ({ ...clip, [field]: before[field], soraVideoPrompt: before.soraVideoPrompt });
+      storyboardGeneratorRef.current = patchPartClip(storyboardGeneratorRef.current, partIndex, pos, revert);
+      setStoryboardGenerator(prev => patchPartClip(prev, partIndex, pos, revert));
+      throw error;
+    }
+    if (writeFlat) {
+      updateClipFieldsFirestore(currentProjectId, doc.sceneIndex, doc.clipIndex, fields)
+        .catch(() => {/* flat path may not exist for newer projects */});
+    }
+  }, [currentProjectId]);
+
+  const updatePartClipPromptSourceKo = useCallback(async (
+    partIndex: number,
+    pos: ClipPosition,
+    doc: ClipDocIndex,
+    field: EditableClipField,
+    value: string | null
+  ): Promise<void> => {
+    if (!currentProjectId) throw new Error("No project loaded");
+    const before = storyboardGeneratorRef.current.parts[partIndex]?.scenes[pos.scene]?.clips[pos.clip];
+    if (!before) throw new Error(`Storyboard part ${partIndex} clip ${pos.scene}/${pos.clip} is not loaded`);
+
+    const apply = (clip: Scene["clips"][number]) => applySourceKoEdit(clip, field, value);
+    storyboardGeneratorRef.current = patchPartClip(storyboardGeneratorRef.current, partIndex, pos, apply);
+    setStoryboardGenerator(prev => patchPartClip(prev, partIndex, pos, apply));
+
+    try {
+      await updatePartClipPromptSourceKoFirestore(currentProjectId, partIndex, doc.sceneIndex, doc.clipIndex, field, value);
+    } catch (error) {
+      const revert = (clip: Scene["clips"][number]) => applySourceKoEdit(clip, field, before.promptSourceKo?.[field] ?? null);
+      storyboardGeneratorRef.current = patchPartClip(storyboardGeneratorRef.current, partIndex, pos, revert);
+      setStoryboardGenerator(prev => patchPartClip(prev, partIndex, pos, revert));
+      throw error;
+    }
+    // Flat legacy path is part 0 only; writing it for later parts clobbers part 0 (#935).
+    if (partIndex === 0) {
+      updateClipPromptSourceKoFirestore(currentProjectId, doc.sceneIndex, doc.clipIndex, field, value)
+        .catch(() => {/* flat path may not exist for newer projects */});
+    }
   }, [currentProjectId]);
 
   // Update a scene's per-scene directing style override
@@ -2038,8 +2171,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         });
       }
 
+      // A master-only sheet (no angle images, just the master reference) is
+      // user work too, so it counts as filled.
       const hasFilledAngle = (bg: BackgroundDocument) =>
-        (bg.angles || []).some((a) => a.imageRef);
+        !!bg.referenceImageRef || (bg.angles || []).some((a) => a.imageRef);
 
       // Find the existing doc this analyzed background maps to, if any.
       // Matched → by L_ id. Unmatched → by name among other unmatched docs.
@@ -2456,8 +2591,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         result: {
           ...prev.result,
           backgrounds: prev.result.backgrounds.map(bg => {
-            if ((bg.partIndex ?? 0) !== partIndex || !bg.images.some(i => i.imageId)) return bg;
-            const pushedAngles = bg.images.filter(i => !!i.imageId).map(i => i.angle);
+            const hasAngleImages = bg.images.some(i => i.imageId);
+            if ((bg.partIndex ?? 0) !== partIndex || (!hasAngleImages && !bg.referenceImageUrl)) return bg;
+            // Master-only background: the master is pushed as a single asset ("master").
+            const pushedAngles = hasAngleImages
+              ? bg.images.filter(i => !!i.imageId).map(i => i.angle)
+              : ["master"];
             return { ...bg, pushedToAssets: true, pushedAngles };
           }),
         },
@@ -2543,6 +2682,22 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // Navigation methods (follow pipeline order, skipping tool-only and skipped stages)
   const goToNextStage = useCallback(() => {
+    // Character (3, tool-only — see CHARACTER_HUB_PROJECT_TYPES) gets a
+    // dedicated Next behavior instead of the generic raw-array-walk fallback
+    // below: first visit, detour through Item (5) then Background (6) before
+    // Image Gen; once both have been visited at least once, skip straight to
+    // Image Gen (7) so a returning worker doesn't retread them every time.
+    if (currentStage === 3 && (CHARACTER_HUB_PROJECT_TYPES as readonly string[]).includes(projectType)) {
+      if (!visitedStagesRef.current.has(5)) {
+        setCurrentStage(5);
+      } else if (!visitedStagesRef.current.has(6)) {
+        setCurrentStage(6);
+      } else {
+        setCurrentStage(7);
+      }
+      return;
+    }
+
     const idx = pipelineStageIds.indexOf(currentStage);
     if (idx !== -1) {
       if (idx < pipelineStageIds.length - 1) {
@@ -2555,19 +2710,29 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     // in pipelineStageIds, so the lookup above always misses and Next silently
     // no-ops. Walk the project type's full stage list (tool stages included)
     // forward from here to the next stage that IS in the visible pipeline.
-    const allStages = getProjectTypeConfig(projectType).stages;
+    // Mode-resolved (identity in expert) so simple mode follows its own order
+    // (e.g. the demoted ID Converter -> Story Adaptation first, not Character).
+    const allStages = getModeStages(projectType, uiMode);
     const rawIdx = allStages.findIndex(s => s.id === currentStage);
     if (rawIdx === -1) return;
     const next = allStages.slice(rawIdx + 1).find(s => pipelineStageIds.includes(s.id));
     if (next) setCurrentStage(next.id);
-  }, [currentStage, pipelineStageIds, setCurrentStage, projectType]);
+  }, [currentStage, pipelineStageIds, setCurrentStage, projectType, uiMode]);
 
   const goToPreviousStage = useCallback(() => {
     const idx = pipelineStageIds.indexOf(currentStage);
     if (idx > 0) {
       setCurrentStage(pipelineStageIds[idx - 1]);
+      return;
     }
-  }, [currentStage, pipelineStageIds, setCurrentStage]);
+    // Simple mode only: a demoted tool stage (e.g. the full ID Converter opened
+    // from Story Adaptation) has no pipeline predecessor — Back returns to the
+    // nearest visible step instead of silently doing nothing.
+    if (idx === -1 && uiMode === 'simple') {
+      const target = normalizeStageForPipeline(currentStage);
+      if (target !== currentStage) setCurrentStage(target);
+    }
+  }, [currentStage, pipelineStageIds, setCurrentStage, uiMode, normalizeStageForPipeline]);
 
   // File management methods
   const addFile = (file: File) => {
@@ -2665,6 +2830,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         cancelStoryboardGeneration,
         updateClipPrompt,
         updateClipPromptSourceKo,
+        isDirectionAnalysisRunning,
+        updatePartClipPrompt,
+        updatePartClipPromptSourceKo,
         updateClipImageRef,
         getOriginalClipPrompt,
         updateSceneStyle,

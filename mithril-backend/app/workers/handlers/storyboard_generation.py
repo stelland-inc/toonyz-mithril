@@ -5,7 +5,6 @@ import functools
 import json
 import logging
 import re
-import textwrap
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
@@ -22,15 +21,8 @@ from app.core.clip_provenance import (
     build_generation_provenance,
 )
 from app.core.direction_grammar import get_pattern
+from app.core.original_dialogue import annotate_glossary_id_leaks
 from app.core.llm_stage_selection import resolve_max_output_tokens, resolve_stage_llm
-from app.core.production_context import (
-    build_production_context,
-    effective_environment,
-    effective_sound_cue,
-    effective_transition_out,
-)
-from app.core.production_grammar import resolve
-from app.core.shot_camera import select_shot_and_camera
 from app.core.errors import (
     ErrorCode,
     VideoJobError,
@@ -49,6 +41,10 @@ from app.prompts.storyboard import (
     ACTIVE_STORYBOARD_SLOT_PROMPT,
     format_character_appearances_block,
 )
+from app.prompts.storyboard_clip_spec import (
+    build_clip_spec_block,
+    build_translation_mode_instructions,
+)
 from app.prompts.storyboard_derive import (
     ACTIVE_STORYBOARD_DERIVE_PROMPT,
     CLIP_DERIVE_SCHEMA,
@@ -57,6 +53,11 @@ from app.prompts.storyboard_derive import (
 from app.services.examples import query_storyboard_examples
 from app.services.firestore import get_job_queue_service, get_location_registry_service
 from app.services.prompt_provenance import record_prompt_call
+from app.workers.handlers.original_dialogue import (
+    load_original_dialogue_lines,
+    load_original_text,
+    recover_original_lines,
+)
 from app.workers.handlers.series_video_guide import load_series_video_guide
 from app.providers.llm import Usage, get_llm_provider
 from app.services.gemini import _is_transient_gemini_error
@@ -96,6 +97,9 @@ _TRANSFORMATION_KEYWORDS: frozenset[str] = frozenset([
     "before and after", "변신", "텔레포트", "순간이동", "변형", "환경 전환",
 ])
 
+# #938: clip fields TTS voices; checked for leftover glossary IDs.
+_TTS_TEXT_FIELDS = ("dialogue", "dialogueEn", "narration", "narrationEn")
+
 STORYBOARD_RESPONSE_SCHEMA = {
     "type": "OBJECT",
     "properties": {
@@ -123,6 +127,8 @@ STORYBOARD_RESPONSE_SCHEMA = {
                                 "emotionIntensity": {"type": "INTEGER"},
                                 "dialogue": {"type": "STRING"},
                                 "dialogueEn": {"type": "STRING"},
+                                # #938: glossary ID of who speaks `dialogue`.
+                                "speaker": {"type": "STRING"},
                                 "narration": {"type": "STRING"},
                                 "narrationEn": {"type": "STRING"},
                                 "sfx": {"type": "STRING"},
@@ -241,6 +247,8 @@ SLOT_CLIP_SCHEMA = {
         "emotionIntensity": {"type": "INTEGER"},
         "dialogue": {"type": "STRING"},
         "dialogueEn": {"type": "STRING"},
+        # #938: glossary ID of who speaks `dialogue`.
+        "speaker": {"type": "STRING"},
         "narration": {"type": "STRING"},
         "narrationEn": {"type": "STRING"},
         "sfx": {"type": "STRING"},
@@ -344,8 +352,8 @@ def _build_cinematic_palette_block(job: JobDocument) -> str:
 
     entries = []
     for scene in adapted_scenes:
-        mood = scene.get("directionStyleMood", "").strip()
-        approach = scene.get("cinematicApproach", "").strip()
+        mood = (scene.get("directionStyleMood") or "").strip()
+        approach = (scene.get("cinematicApproach") or "").strip()
         if mood or approach:
             entries.append(f"- {mood} | {approach}" if (mood and approach) else f"- {mood or approach}")
 
@@ -420,174 +428,6 @@ def _build_adapted_scenes_block(job: JobDocument) -> str:
 def _has_v2_clips(adapted_scenes: list[dict]) -> bool:
     """Return True if any scene in adapted_scenes contains a non-empty 'clips' list (V2 format)."""
     return any(bool(scene.get("clips")) for scene in adapted_scenes)
-
-
-def _build_clip_spec_block(
-    adapted_scenes: list[dict],
-    global_ctx: dict | None = None,
-    series_guide: dict | None = None,
-) -> str:
-    """
-    Build a CLIP SPECIFICATIONS block for V2 (clip-level) adapted scenes.
-
-    Each AdaptedClip dict uses camelCase keys (serialized from the CamelCompatModel):
-      action, dialogue, emotionalBeat, charactersFeatured, characterEmotions,
-      focusCharacter, shotType, cameraMovement, transitionOut, colorPalette,
-      lightingMood, lightingStyle, atmosphere, estimatedDurationSeconds,
-      backgroundContext, soundDesignHint, location, timeOfDay, weather
-    """
-    lines = [
-        "CLIP SPECIFICATIONS (follow exactly — do not invent content):",
-        "",
-    ]
-
-    # Beat-tagging contract, emitted once per prompt rather than once per scene — the
-    # shared paragraph is ~400 chars and a long episode carries 30 patterned scenes.
-    # Guarded so a run with no resolvable pattern renders byte-identically to before.
-    if any(
-        scene.get("clips") and get_pattern(scene.get("directionPatternId"))
-        for scene in adapted_scenes
-    ):
-        lines.append(DIRECTION_PATTERN_TAGGING_INSTRUCTION)
-        lines.append("")
-
-    for scene_idx, scene in enumerate(adapted_scenes, 1):
-        scene_title = scene.get("sceneTitle") or ""
-        lines.append(f"Scene {scene_idx}: {scene_title}")
-
-        clips = scene.get("clips") or []
-
-        # Production context view (epic #634 slice-2, #640) — composed on read from the
-        # canonical global tier + scene + clip fields, never stored. Surfaces `pacing`
-        # (scene.rhythm if authored, else derive_pacing() fallback — #686/#690) into the
-        # prompt as proof the assembler threads doc+scene+clip. All other view fields
-        # already emit as their own canonical lines above/below, so only this one is
-        # surfaced here.
-        if clips:
-            _scene_ctx = build_production_context(clips[0], scene, global_ctx, series_guide)
-            lines.append(f"  Pacing: {_scene_ctx['sceneFlow']['pacing']}")
-
-        # Indented to the scene body's level (same as `Pacing:` above) so the block reads
-        # as scoped to this scene — flush-left it parses as a new top-level prompt section
-        # and the model applies it prompt-wide, which is exactly what #811's per-scene
-        # rephrasing was for. Guarded on `clips` for the same reason `Pacing:` is: beat
-        # guidance for a clip-less scene has nothing to attach to.
-        if clips:
-            pattern_block = build_direction_pattern_block(scene.get("directionPatternId"))
-            if pattern_block:
-                lines.append(textwrap.indent(pattern_block, "  "))
-
-        for clip_idx, clip in enumerate(clips, 1):
-            lines.append(f"  Clip {clip_idx}:")
-
-            # Observability (#634/#640): the production-context view collapses the scattered
-            # native fields (global tier + scene flow + per-clip action/env/visual) into one
-            # per-clip snapshot. Debug-level — off in normal runs, on when diagnosing clip drift.
-            logger.debug(
-                "[STORYBOARD] production_context scene=%s clip=%s: %s",
-                scene_idx, clip_idx,
-                build_production_context(clip, scene, global_ctx, series_guide),
-            )
-
-            action = clip.get("action") or ""
-            lines.append(f"    Action: {action}")
-
-            # SAS-3 (#655): shotType/cameraMovement have no producer post-split (Pass A
-            # dropped them, Pass B never owned them) — StoryboardGenerator decides them here,
-            # deterministically, from the scene's directionArchetype (Pass B) + clip position/
-            # duration, falling back to a #687-declared clip.shotType / #690-declared
-            # scene.movement when present (see shot_camera.py).
-            shot_type, camera_movement = select_shot_and_camera(clip, scene, clip_idx - 1, len(clips))
-            lines.append(f"    Shot: {shot_type} / {camera_movement}")
-
-            focus_character = clip.get("focusCharacter") or ""
-            lines.append(f"    Focus: {focus_character}")
-
-            characters_featured = clip.get("charactersFeatured") or []
-            lines.append(f"    Characters: {', '.join(characters_featured) if characters_featured else '—'}")
-
-            character_emotions: dict = clip.get("characterEmotions") or {}
-            if character_emotions:
-                emotions_str = ", ".join(f"{name}: {emotion}" for name, emotion in character_emotions.items())
-            else:
-                emotions_str = "—"
-            lines.append(f"    Emotions: {emotions_str}")
-
-            dialogue = clip.get("dialogue") or "none"
-            lines.append(f"    Dialogue: {dialogue}")
-
-            emotional_beat = clip.get("emotionalBeat") or ""
-            lines.append(f"    Emotional beat: {emotional_beat}")
-
-            color_palette = clip.get("colorPalette") or []
-            lines.append(f"    Color palette: {', '.join(color_palette) if color_palette else '—'}")
-
-            lighting_mood = clip.get("lightingMood") or ""
-            lines.append(f"    Lighting: {lighting_mood}")
-
-            lighting_style_fragment = resolve("lighting_style", clip.get("lightingStyle"))
-            if lighting_style_fragment:
-                lines.append(f"    Lighting style (hard constraint): {lighting_style_fragment}")
-
-            atmosphere = clip.get("atmosphere") or ""
-            lines.append(f"    Atmosphere: {atmosphere}")
-
-            duration = clip.get("estimatedDurationSeconds")
-            lines.append(f"    Duration: {duration if duration is not None else '—'}s")
-
-            transition_out = effective_transition_out(clip, scene) or "—"
-            lines.append(f"    Transition out: {transition_out}")
-
-            background_context = clip.get("backgroundContext") or "—"
-            lines.append(f"    BG context: {background_context}")
-
-            # Effective env = clip override ?? scene environment (issue #643) — inheriting
-            # keeps every clip in a scene structurally continuous unless it explicitly overrides.
-            _eff_env = effective_environment(clip, scene)
-            environment_fragments = [
-                resolve("location", _eff_env["location"]),
-                resolve("time_of_day", _eff_env["timeOfDay"]),
-                resolve("weather", _eff_env["weather"]),
-            ]
-            environment_fragment = " ".join(f for f in environment_fragments if f)
-            if environment_fragment:
-                lines.append(f"    Environment (hard constraint): {environment_fragment}")
-
-            sound_design_hint = effective_sound_cue(clip, scene) or "—"
-            lines.append(f"    Sound hint: {sound_design_hint}")
-
-        lines.append("")
-
-    return "\n".join(lines)
-
-
-def _build_translation_mode_instructions() -> str:
-    """Return the prompt instruction block for V2 clip-spec translation mode."""
-    return """\
-**[TRANSLATION MODE — translate each clip spec into prompts, do not invent content]**
-
-For every clip in the CLIP SPECIFICATIONS block above, produce the following output fields:
-- `imagePrompt`: Use `shotType` as the framing prefix (e.g. "Close-up of..."). Incorporate character emotions as expression descriptions. Append `colorPalette` and `lightingMood` as a style suffix; if a "Lighting style (hard constraint)" line is present, incorporate it verbatim as a stronger lighting directive than the free-text Lighting line. If an "Environment (hard constraint)" line is present, incorporate it (time of day, weather, location) so the frame's lighting and setting match the clip's environment.
-- `imagePromptEnd`: End-frame variant of `imagePrompt` showing the clip's resolved emotional state. Inherit the same "Environment (hard constraint)" setting as `imagePrompt`.
-- `videoPrompt`: Use `cameraMovement` (e.g. "Camera slowly dollies in..."). Append `atmosphere` as environmental context. If an "Environment (hard constraint)" line is present, also append/incorporate it as environmental context. Use `transitionOut` to inform the ending beat. Append `colorPalette` and `lightingMood` as a style suffix; if a "Lighting style (hard constraint)" line is present, incorporate it verbatim as a stronger lighting directive than the free-text Lighting line. Modulate the camera tempo + motion energy to the scene's "Pacing" value (see Rules) — WITHOUT changing `length`.
-- `soraVideoPrompt`: Sora-optimized version of `videoPrompt` (cinematic language, physically plausible motion).
-- `veoVideoPrompt`: Veo-optimized version of `videoPrompt` (similar structure to soraVideoPrompt).
-- `backgroundPrompt`: Seed from `backgroundContext`; the AI may expand with style, but the physical space described in `backgroundContext` must be preserved verbatim as the starting point. If an "Environment (hard constraint)" line is present, incorporate it as a stronger environmental directive than `backgroundContext` alone — it must not be contradicted, but `backgroundContext` still supplies the concrete place description.
-- `dialogue`: Copy verbatim from clip spec `dialogue` (use empty string if spec says "none").
-- `sfx` / `bgm`: Derive from `soundDesignHint`.
-- `length`: Use `estimatedDurationSeconds` verbatim (already snapped to the Seedance 5/8/10s grid; format as Korean e.g. "8초"). Do not substitute any other value.
-
-Rules:
-- Do NOT invent actions, characters, or emotions not present in the clip spec.
-- `characterEmotions` affects both `imagePrompt` (expression description) and `videoPrompt` (performance direction).
-- `atmosphere` is appended to `videoPrompt` as environmental context; the "Environment (hard constraint)" line (when present) is also incorporated into `imagePrompt`/`imagePromptEnd`, appended to `videoPrompt`, and folded into `backgroundPrompt`.
-- Scene "Pacing" shapes the video tempo of every clip in that scene — it is a rhythm/energy directive, NEVER a duration change (`length` stays exactly as given):
-  - `slow_burn`: lingering holds, slow sustained camera moves, minimal cutting energy, patient framing.
-  - `steady`: balanced, even camera motion; neither rushed nor languid.
-  - `fast_paced`: kinetic camera, quick punches of motion, urgent push-ins/whip movement, high cutting energy.
-  - `climax_explosive`: peak intensity — snap zooms, violent handheld, hardest motion contrast; the visual climax of the sequence.
-- Every clip in the spec must produce exactly one output clip. Do not merge or split clips.
-"""
 
 
 def _append_suffix(prompt: str) -> str:
@@ -790,7 +630,7 @@ def _apply_cross_part_background_consistency(result: dict, prev_part_context: di
     patched = 0
     for scene in result.get("scenes", []):
         for clip in scene.get("clips", []):
-            bg_id = clip.get("backgroundId", "").strip()
+            bg_id = (clip.get("backgroundId") or "").strip()
             if not bg_id:
                 continue
 
@@ -831,8 +671,8 @@ def _fix_background_id_conflicts(result: dict) -> int:
     # First pass: build canonical {bg_id -> first sentence of first-seen prompt}
     id_to_first_sentence: dict[str, str] = {}
     for clip in all_clips:
-        bg_id = clip.get("backgroundId", "").strip()
-        bg_prompt = clip.get("backgroundPrompt", "").strip()
+        bg_id = (clip.get("backgroundId") or "").strip()
+        bg_prompt = (clip.get("backgroundPrompt") or "").strip()
         if bg_id and bg_prompt and bg_id not in id_to_first_sentence:
             id_to_first_sentence[bg_id] = _first_sentence(bg_prompt)
 
@@ -842,8 +682,8 @@ def _fix_background_id_conflicts(result: dict) -> int:
     conflicts_fixed = 0
 
     for clip in all_clips:
-        bg_id = clip.get("backgroundId", "").strip()
-        bg_prompt = clip.get("backgroundPrompt", "").strip()
+        bg_id = (clip.get("backgroundId") or "").strip()
+        bg_prompt = (clip.get("backgroundPrompt") or "").strip()
 
         if not bg_id or not bg_prompt:
             continue
@@ -879,7 +719,7 @@ def _fix_background_id_conflicts(result: dict) -> int:
 
         # Update angle variants so their location number stays in sync
         for letter in ("A", "B", "C", "D"):
-            variant = clip.get(f"backgroundId{letter}", "").strip()
+            variant = (clip.get(f"backgroundId{letter}") or "").strip()
             if variant and "-" in variant:
                 v_loc, v_angle = variant.split("-", 1)
                 if v_loc == old_loc:
@@ -1072,15 +912,16 @@ def _extract_continuation_context(result: dict, prev_context: dict | None = None
         if scene.get("sceneTitle"):
             last_scene_title = scene["sceneTitle"]
         for clip in scene.get("clips", []):
-            bg_id = clip.get("backgroundId", "").strip()
-            bg_prompt = clip.get("backgroundPrompt", "").strip()
+            bg_id = (clip.get("backgroundId") or "").strip()
+            bg_prompt = (clip.get("backgroundPrompt") or "").strip()
             if bg_id:
                 last_background_id = bg_id
                 location_key = _background_location_key(bg_id)
                 if bg_prompt and location_key and location_key not in background_registry:
                     background_registry[location_key] = bg_prompt
-            if clip.get("accumulatedTime", "").strip():
-                last_accumulated_time = clip["accumulatedTime"].strip()
+            accumulated_time = (clip.get("accumulatedTime") or "").strip()
+            if accumulated_time:
+                last_accumulated_time = accumulated_time
 
     return {
         "last_background_id": last_background_id,
@@ -1284,6 +1125,10 @@ async def _generate_template_storyboard_with_gemini(
         use_windowing, panel_count, total_slots,
     )
 
+    # #938: the original is read once per job, then matched against each slot's text.
+    template_log_prefix = f"[STORYBOARD-TEMPLATE] Job {job.id}"
+    original_text = await load_original_text(job.project_id, template_log_prefix)
+
     collected_scenes: list[dict] = []
     prior_clip_summaries: list[str] = []
     adherence_records: list[dict] = []
@@ -1371,6 +1216,9 @@ async def _generate_template_storyboard_with_gemini(
                 feedback_block=feedback_block,
                 character_appearances_block=character_appearances_block,
                 two_stage_derive=two_stage_derive,
+                original_dialogue_lines=recover_original_lines(
+                    original_text, slot_source_text, template_log_prefix
+                ),
             )
 
             clip_response, usage = await provider.generate_structured(
@@ -2015,51 +1863,6 @@ async def process_storyboard(
         }
 
 
-DIRECTION_PATTERN_TAGGING_INSTRUCTION = """\
-**[DIRECTION GRAMMAR — BEAT TAGGING (Layer 1)]**
-Some scenes below carry a direction pattern: a named beat vocabulary describing how that
-scene discloses its information. For every clip in such a scene, set `patternBeat` to the
-beat name whose narrative function best matches that clip's content, and `patternBeatIndex`
-to that beat's 0-based ordinal in the scene's list.
-
-This is labelling only. The clips are already written, ordered, and fixed — do not reorder,
-merge, split, or rewrite a clip to fit a beat. Beats may be skipped, and several clips may
-share one beat. A clip that matches no beat leaves both fields empty.
-"""
-
-
-def build_direction_pattern_block(pattern_id: str | None) -> str:
-    """Build the per-scene beat vocabulary for a Layer-1 direction pattern.
-
-    Labelling only. The beat sequence is *not* a lever on clip order at this stage: by the
-    time the storyboard runs, stage 05 has already fixed each scene's clips and their order,
-    and this prompt's translation mode forbids reordering, merging or splitting them. All
-    this block can do is let the model tag each fixed clip with its nearest beat, so
-    `patternBeat` reaches DirectionAnalysis, which does act on it.
-
-    The shared explanation lives once per prompt in `DIRECTION_PATTERN_TAGGING_INSTRUCTION`;
-    this returns only the scene-specific vocabulary. Rendered once per scene by
-    `_build_clip_spec_block`, which indents it into the scene body.
-
-    Returns an empty string when no pattern is set or the id is unknown, so the
-    prompt is byte-identical to the legacy path in that case.
-    """
-    if not pattern_id:
-        return ""
-    pattern = get_pattern(pattern_id)
-    if not pattern:
-        return ""
-    sequence_lines = "\n".join(
-        f"  {i}. {beat}" for i, beat in enumerate(pattern["sequence"])
-    )
-    return f"""
-Direction pattern: {pattern['id']} "{pattern['patternName']}"
-Intent: {pattern['mithrilUsage']}
-Beats (tag `patternBeat` / `patternBeatIndex` per clip; labelling only, do not reorder):
-{sequence_lines}
-"""
-
-
 def _merge_usage(a: Usage, b: Usage) -> Usage:
     """Field-wise add two Usage instances (creative call + derive call)."""
     return Usage(
@@ -2160,7 +1963,6 @@ async def _generate_storyboard_with_gemini(
     continuation_context: dict | None = None,
     prompt_variant: str = "default",
     camera_feedback_block: str = "",
-    camera_purpose_block: str = "",
 ) -> dict:
     """
     Call Gemini API to generate storyboard.
@@ -2316,12 +2118,12 @@ async def _generate_storyboard_with_gemini(
     if is_v2:
         _adaptation_result = getattr(job, "story_adaptation_result", None) or {}
         _global_ctx = {
-            "genre": _adaptation_result.get("genre") or getattr(job, "genre_hint", None),
+            "genre": getattr(job, "genre_hint", None) or _adaptation_result.get("genre"),
             "techLevel": _adaptation_result.get("techLevel"),
             "visualTheme": _adaptation_result.get("visualTheme"),
         }
-        clip_spec_block = _build_clip_spec_block(adapted_scenes_list, _global_ctx, series_guide)
-        translation_mode_instructions = _build_translation_mode_instructions()
+        clip_spec_block = build_clip_spec_block(adapted_scenes_list, _global_ctx, series_guide)
+        translation_mode_instructions = build_translation_mode_instructions()
         adapted_scenes_block = ""
         logger.info(
             "[STORYBOARD] %s - V2 clip-level mode: %d total clips across %d scenes",
@@ -2359,6 +2161,12 @@ async def _generate_storyboard_with_gemini(
 
     two_stage_derive = settings.storyboard_two_stage_enabled
 
+    # Original quoted lines (#938): the tagged source has lost each speaker's own names
+    # and particles, so the model copies dialogue from these. Fail-open.
+    original_dialogue_lines = await load_original_dialogue_lines(
+        job.project_id, source_text, f"[STORYBOARD] Job {job.id}"
+    )
+
     prompt = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.render(
         job=job,
         source_text=source_text,
@@ -2372,11 +2180,11 @@ async def _generate_storyboard_with_gemini(
         clip_spec_block=clip_spec_block,
         translation_mode_instructions=translation_mode_instructions,
         camera_feedback_block=camera_feedback_block,
-        camera_purpose_block=camera_purpose_block,
         cinematic_palette_block=cinematic_palette_block,
         character_appearances_block=character_appearances_block,
         two_stage_derive=two_stage_derive,
         series_guide_block=series_guide_block,
+        original_dialogue_lines=original_dialogue_lines,
     )
     result, usage_metadata = await provider.generate_structured(
         _resolved_model,
@@ -2461,6 +2269,13 @@ def _postprocess_storyboard_result(result: dict) -> None:
         bool(first_clip.get("imagePromptD")),
     )
 
+    # #938: warn-only check for glossary IDs left in the fields TTS reads aloud.
+    leaking = annotate_glossary_id_leaks(result.get("scenes", []), _TTS_TEXT_FIELDS)
+    logger.info(
+        "[STORYBOARD] glossary-ID leaks in dialogue/narration: %d of %d clips",
+        leaking, sum(len(sc.get("clips") or []) for sc in result.get("scenes", [])),
+    )
+
     # Conflict splits mint slug keys, not numbers — the registry numbers them in
     # `_normalize_background_ids` downstream (#769 B1-b). See that function.
     fixed_count = _fix_background_id_conflicts(result)
@@ -2475,7 +2290,7 @@ def _postprocess_storyboard_result(result: dict) -> None:
 
             clip["imagePrompt"] = _append_suffix(clip.get("imagePrompt", ""))
 
-            raw = clip.get("pixAiPrompt", "").strip()
+            raw = (clip.get("pixAiPrompt") or "").strip()
             clip["pixAiPrompt"] = f"{raw}, {PIXAI_PROMPT_SUFFIX}" if raw else PIXAI_PROMPT_SUFFIX
 
             for letter in ("A", "B", "C", "D"):
@@ -2501,7 +2316,6 @@ async def _generate_trailer_storyboard_with_gemini(
     job: JobDocument,
     api_key: str,
     camera_feedback_block: str = "",
-    camera_purpose_block: str = "",
 ) -> tuple[dict, object]:
     """
     Generate a non-sequential trailer storyboard where each trailer script line
@@ -2512,8 +2326,6 @@ async def _generate_trailer_storyboard_with_gemini(
         camera_feedback_block: If provided, appended after the cameraTechnique
             instructions to ask the model to rebalance the camera technique
             distribution on a retry (only applies to the single-call path).
-        camera_purpose_block: If provided, injects scene_purpose codebook rules
-            into the prompt (applies to both single-call and batch paths).
     """
     _resolved_provider_id, _resolved_model = resolve_stage_llm(
         "storyboard", settings.storyboard_llm_provider,
@@ -2522,6 +2334,10 @@ async def _generate_trailer_storyboard_with_gemini(
     provider = get_llm_provider(_resolved_provider_id)
 
     exact_clip_count = job.clip_count if (job.clip_count and job.clip_count > 0) else 95
+
+    # #938: the original is read once per job, then matched against each batch's text.
+    trailer_log_prefix = f"[STORYBOARD] Job {job.id}"
+    original_text = await load_original_text(job.project_id, trailer_log_prefix)
 
     # Parse trailer script lines to determine scene structure
     trailer_lines_raw: list[str] = []
@@ -2579,8 +2395,10 @@ async def _generate_trailer_storyboard_with_gemini(
             adapted_scenes_block=adapted_scenes_block,
             rag_storyboard_block_trailer=rag_storyboard_block_trailer,
             camera_feedback_block=camera_feedback_block,
-            camera_purpose_block=camera_purpose_block,
             character_appearances_block=character_appearances_block,
+            original_dialogue_lines=recover_original_lines(
+                original_text, source_text, trailer_log_prefix
+            ),
         )
 
         result, usage_metadata = await provider.generate_structured(
@@ -2653,8 +2471,10 @@ async def _generate_trailer_storyboard_with_gemini(
             cinematic_palette_block=cinematic_palette_block,
             adapted_scenes_block=adapted_scenes_block,
             rag_storyboard_block_trailer=rag_storyboard_block_trailer,
-            camera_purpose_block=camera_purpose_block,
             character_appearances_block=character_appearances_block,
+            original_dialogue_lines=recover_original_lines(
+                original_text, source_batches[g], trailer_log_prefix
+            ),
         )
 
         group_result, usage = await provider.generate_structured(

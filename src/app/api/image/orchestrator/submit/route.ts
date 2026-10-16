@@ -16,6 +16,7 @@ interface OrchestratorImageSubmitRequest {
   prompt: string;
   stylePrompt?: string;
   referenceUrls?: string[];
+  referenceLabels?: string[];
   aspectRatio: "16:9" | "9:16" | "1:1";
   apiKey?: string;
   // Correlation ID for end-to-end tracing (optional)
@@ -67,6 +68,7 @@ export async function POST(request: NextRequest) {
         prompt: body.prompt,
         style_prompt: body.stylePrompt,
         reference_urls: body.referenceUrls || [],
+        reference_labels: body.referenceLabels || [],
         aspect_ratio: body.aspectRatio,
         api_key: body.apiKey,
         // Correlation ID forwarded for end-to-end tracing

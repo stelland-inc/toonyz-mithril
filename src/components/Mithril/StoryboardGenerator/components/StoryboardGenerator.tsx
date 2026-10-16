@@ -43,11 +43,15 @@ import {
   getMasterCharacters,
 } from "../../services/firestore";
 import { getCharacters } from "../../services/firestore/characterSheet";
+import { newImportJobId } from "../../services/firestore/storyAdaptation";
 import { resolveStyle } from "@/lib/ai/directing-style";
 import { useProject } from "@/contexts/ProjectContext";
 import type { Scene, Continuity } from "../types";
 import type { AdaptedScene, AdaptedClip } from "../../services/firestore/types";
 import { joinActionScript } from "../../services/firestore/types";
+import { Button } from "@/components/shadcnUI/Button";
+import { Input } from "@/components/shadcnUI/Input";
+import { Textarea } from "@/components/shadcnUI/Textarea";
 
 /**
  * Parse CSV text into a 2D array, handling quoted fields properly
@@ -340,6 +344,8 @@ export default function StoryboardGenerator() {
           adaptationNotes: raw.adaptationNotes ?? "",
           estimatedTotalDuration: raw.estimatedTotalDuration ?? "",
           characterSummary: Array.isArray(raw.characterSummary) ? raw.characterSummary : [],
+          // #902: approval is pinned to jobId, so an import needs one to be approvable.
+          jobId: newImportJobId(),
         });
         toast({ variant: "success", title: "Story Adaptation imported", description: `${adaptedScenes.length} scenes loaded for Part ${selectedPartIndex + 1}.` });
       } catch {
@@ -1165,20 +1171,21 @@ export default function StoryboardGenerator() {
           </label>
           <div className="flex flex-wrap gap-2">
             {splitParts.map((_, index) => (
-              <button
+              <Button
                 key={index}
+                variant="ghost"
                 onClick={() => {
                   setSelectedPartIndex(index);
                   setActiveStoryboardPartIndex(index);
                 }}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                className={`h-auto px-4 py-2 rounded-lg text-sm font-medium ${
                   selectedPartIndex === index
-                    ? "bg-[#619CD1] text-white"
+                    ? "bg-[#619CD1] text-white hover:bg-[#619CD1]"
                     : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
                 }`}
               >
                 {phrase(dictionary, "storysplitter_part", language)} {index + 1}
-              </button>
+              </Button>
             ))}
           </div>
 
@@ -1219,20 +1226,21 @@ export default function StoryboardGenerator() {
           </label>
           <div className="flex flex-wrap gap-2">
             {getGeneratedPartIndices().map((partIdx) => (
-              <button
+              <Button
                 key={partIdx}
+                variant="ghost"
                 onClick={() => {
                   setSelectedPartIndex(partIdx);
                   setActiveStoryboardPartIndex(partIdx);
                 }}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                className={`h-auto px-4 py-2 rounded-lg text-sm font-medium ${
                   selectedPartIndex === partIdx
-                    ? "bg-[#619CD1] text-white"
+                    ? "bg-[#619CD1] text-white hover:bg-[#619CD1]"
                     : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
                 }`}
               >
                 {phrase(dictionary, "storysplitter_part", language)} {partIdx + 1}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -1260,12 +1268,12 @@ export default function StoryboardGenerator() {
               <Clock className="w-4 h-4 text-[#619CD1]" />
               {phrase(dictionary, "storyboard_target_time", language) || "Total Running Time"}
             </label>
-            <input
+            <Input
               type="text"
               value={targetTime}
               onChange={(e) => setTargetTime(e.target.value)}
               placeholder="03:00"
-              className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
+              className="block w-full h-auto p-2.5 !text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border-gray-300 dark:border-gray-600 focus-visible:ring-[#619CD1]"
             />
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {phrase(dictionary, "storyboard_target_time_hint", language) || "Format: MM:SS (e.g., 03:00 for 3 minutes)"}
@@ -1279,12 +1287,12 @@ export default function StoryboardGenerator() {
             <BookOpen className="w-4 h-4 text-[#619CD1]" />
             {phrase(dictionary, "storyboard_story_guide", language) || "Story Guide"}
           </label>
-          <textarea
+          <Textarea
             rows={3}
             value={customInstruction}
             onChange={(e) => setCustomInstruction(e.target.value)}
             placeholder={phrase(dictionary, "storyboard_story_guide_placeholder", language) || "What to emphasize, what to omit, what narrative to extend..."}
-            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
+            className="block w-full p-2.5 !text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border-gray-300 dark:border-gray-600 focus-visible:ring-[#619CD1] resize-none"
           />
         </div>
 
@@ -1318,11 +1326,12 @@ export default function StoryboardGenerator() {
               onChange={(e) => handleConfigFileUpload(e, setBackgroundInstruction)}
               className="hidden"
             />
-            <button
+            <Button
+              variant="outline"
               onClick={() => bgInstructionFileRef.current?.click()}
-              className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm rounded-lg border-2 border-dashed transition-all ${
+              className={`h-auto w-full gap-2 px-4 py-2.5 text-sm rounded-lg border-2 border-dashed ${
                 backgroundInstruction
-                  ? "bg-blue-50 dark:bg-blue-900/20 border-blue-400 text-blue-700 dark:text-blue-300"
+                  ? "bg-blue-50 dark:bg-blue-900/20 border-blue-400 text-blue-700 dark:text-blue-300 hover:bg-blue-50"
                   : "bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-blue-400 hover:text-blue-600"
               }`}
             >
@@ -1337,7 +1346,7 @@ export default function StoryboardGenerator() {
                   {phrase(dictionary, "storyboard_upload_txt", language) || "Upload .txt"}
                 </>
               )}
-            </button>
+            </Button>
             {backgroundInstruction && (
               <p className="mt-1 text-xs text-blue-600 dark:text-blue-400 truncate" title={backgroundInstruction.slice(0, 100)}>
                 {backgroundInstruction.slice(0, 50)}...
@@ -1358,11 +1367,12 @@ export default function StoryboardGenerator() {
               onChange={(e) => handleConfigFileUpload(e, setNegativeInstruction)}
               className="hidden"
             />
-            <button
+            <Button
+              variant="outline"
               onClick={() => negativeInstructionFileRef.current?.click()}
-              className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm rounded-lg border-2 border-dashed transition-all ${
+              className={`h-auto w-full gap-2 px-4 py-2.5 text-sm rounded-lg border-2 border-dashed ${
                 negativeInstruction
-                  ? "bg-red-50 dark:bg-red-900/20 border-red-400 text-red-700 dark:text-red-300"
+                  ? "bg-red-50 dark:bg-red-900/20 border-red-400 text-red-700 dark:text-red-300 hover:bg-red-50"
                   : "bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-red-400 hover:text-red-600"
               }`}
             >
@@ -1377,7 +1387,7 @@ export default function StoryboardGenerator() {
                   {phrase(dictionary, "storyboard_upload_txt", language) || "Upload .txt"}
                 </>
               )}
-            </button>
+            </Button>
             {negativeInstruction && (
               <p className="mt-1 text-xs text-red-600 dark:text-red-400 truncate" title={negativeInstruction.slice(0, 100)}>
                 {negativeInstruction.slice(0, 50)}...
@@ -1398,11 +1408,12 @@ export default function StoryboardGenerator() {
               onChange={(e) => handleConfigFileUpload(e, setVideoInstruction)}
               className="hidden"
             />
-            <button
+            <Button
+              variant="outline"
               onClick={() => videoInstructionFileRef.current?.click()}
-              className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm rounded-lg border-2 border-dashed transition-all ${
+              className={`h-auto w-full gap-2 px-4 py-2.5 text-sm rounded-lg border-2 border-dashed ${
                 videoInstruction
-                  ? "bg-purple-50 dark:bg-purple-900/20 border-purple-400 text-purple-700 dark:text-purple-300"
+                  ? "bg-purple-50 dark:bg-purple-900/20 border-purple-400 text-purple-700 dark:text-purple-300 hover:bg-purple-50"
                   : "bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-purple-400 hover:text-purple-600"
               }`}
             >
@@ -1417,7 +1428,7 @@ export default function StoryboardGenerator() {
                   {phrase(dictionary, "storyboard_upload_txt", language) || "Upload .txt"}
                 </>
               )}
-            </button>
+            </Button>
             {videoInstruction && (
               <p className="mt-1 text-xs text-purple-600 dark:text-purple-400 truncate" title={videoInstruction.slice(0, 100)}>
                 {videoInstruction.slice(0, 50)}...
@@ -1429,9 +1440,10 @@ export default function StoryboardGenerator() {
 
       {/* Collapsible Conditions Section */}
       <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
-        <button
+        <Button
+          variant="ghost"
           onClick={() => setShowConditions(!showConditions)}
-          className="w-full flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+          className="h-auto w-full justify-between rounded-none p-4 bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700"
         >
           <span className="font-medium text-gray-700 dark:text-gray-300">
             {phrase(dictionary, "storyboard_generation_conditions", language)}
@@ -1441,7 +1453,7 @@ export default function StoryboardGenerator() {
           ) : (
             <ChevronDown className="w-5 h-5 text-gray-500" />
           )}
-        </button>
+        </Button>
 
         {showConditions && (
           <div className="p-4 space-y-4 bg-white dark:bg-gray-800">
@@ -1463,44 +1475,44 @@ export default function StoryboardGenerator() {
               <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
                 {phrase(dictionary, "storyboard_story_conditions", language)}
               </label>
-              <textarea
+              <Textarea
                 rows={4}
                 value={storyCondition}
                 onChange={(e) => setStoryCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
+                className="block w-full p-2.5 !text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border-gray-300 dark:border-gray-600 focus-visible:ring-[#619CD1] resize-none"
               />
             </div>
             <div>
               <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
                 {phrase(dictionary, "storyboard_image_conditions", language)}
               </label>
-              <textarea
+              <Textarea
                 rows={4}
                 value={imageCondition}
                 onChange={(e) => setImageCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
+                className="block w-full p-2.5 !text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border-gray-300 dark:border-gray-600 focus-visible:ring-[#619CD1] resize-none"
               />
             </div>
             <div>
               <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
                 {phrase(dictionary, "storyboard_video_conditions", language)}
               </label>
-              <textarea
+              <Textarea
                 rows={4}
                 value={videoCondition}
                 onChange={(e) => setVideoCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
+                className="block w-full p-2.5 !text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border-gray-300 dark:border-gray-600 focus-visible:ring-[#619CD1] resize-none"
               />
             </div>
             <div>
               <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
                 {phrase(dictionary, "storyboard_sound_conditions", language)}
               </label>
-              <textarea
+              <Textarea
                 rows={4}
                 value={soundCondition}
                 onChange={(e) => setSoundCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
+                className="block w-full p-2.5 !text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border-gray-300 dark:border-gray-600 focus-visible:ring-[#619CD1] resize-none"
               />
             </div>
 
@@ -1512,11 +1524,11 @@ export default function StoryboardGenerator() {
                 <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
                   {phrase(dictionary, "storyboard_image_guide", language)}
                 </label>
-                <input
+                <Input
                   type="text"
                   value={imageGuide}
                   onChange={(e) => setImageGuide(e.target.value)}
-                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
+                  className="block w-full h-auto p-2.5 !text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border-gray-300 dark:border-gray-600 focus-visible:ring-[#619CD1]"
                   placeholder={phrase(dictionary, "storyboard_image_guide_placeholder", language)}
                 />
               </div>
@@ -1599,20 +1611,21 @@ export default function StoryboardGenerator() {
             Story Adaptation is required before generating the storyboard.
           </p>
           <div className="flex flex-wrap gap-2">
-            <button
+            <Button
               onClick={() => setCurrentStage(35)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#619CD1] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#4A84BA]"
+              className="h-auto gap-1.5 rounded-md bg-[#619CD1] px-3 py-1.5 text-xs font-medium hover:bg-[#4A84BA]"
             >
               <Sparkles className="h-3.5 w-3.5" />
               Go to Story Adaptation
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="outline"
               onClick={() => adaptationFileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-50 dark:border-red-700 dark:bg-red-950 dark:text-red-300 dark:hover:bg-red-900/60"
+              className="h-auto gap-1.5 rounded-md border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-700 dark:bg-red-950 dark:text-red-300 dark:hover:bg-red-900/60"
             >
               <Upload className="h-3.5 w-3.5" />
               Import JSON
-            </button>
+            </Button>
           </div>
           <input
             ref={adaptationFileInputRef}
@@ -1626,15 +1639,15 @@ export default function StoryboardGenerator() {
 
       {/* Action Buttons */}
       <div className="flex flex-wrap items-center gap-3">
-        <button
+        <Button
           onClick={handleGenerate}
           disabled={isGenerating || splitParts.length === 0 || !activeAdaptation?.adaptedScenes?.length}
-          className="flex items-center gap-2 px-6 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="h-auto gap-2 px-6 py-3 bg-[#619CD1] hover:bg-[#4A84BA] rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Sparkles className="w-5 h-5" />
           {isGenerating ? phrase(dictionary, "storyboard_generating", language) : phrase(dictionary, "storyboard_generate", language)}
-        </button>
-        <button
+        </Button>
+        <Button
           onClick={async () => {
             try {
               await cancelStoryboardGeneration();
@@ -1651,11 +1664,11 @@ export default function StoryboardGenerator() {
             }
           }}
           disabled={!isGenerating}
-          className="flex items-center gap-2 px-4 py-3 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="h-auto gap-2 px-4 py-3 bg-red-600 hover:bg-red-700 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Ban className="w-5 h-5" />
           Cancel Generation
-        </button>
+        </Button>
 
         {/* Hidden file input for JSON import */}
         <input
@@ -1665,14 +1678,14 @@ export default function StoryboardGenerator() {
           onChange={handleImportJSON}
           className="hidden"
         />
-        <button
+        <Button
           onClick={() => fileInputRef.current?.click()}
           disabled={isGenerating}
-          className="flex items-center gap-2 px-4 py-3 bg-green-600 hover:bg-green-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="h-auto gap-2 px-4 py-3 bg-green-600 hover:bg-green-700 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <FileJson className="w-5 h-5" />
           {phrase(dictionary, "storyboard_json_import", language)}
-        </button>
+        </Button>
 
         {/* Hidden file input for CSV import */}
         <input
@@ -1682,14 +1695,14 @@ export default function StoryboardGenerator() {
           onChange={handleCSVImport}
           className="hidden"
         />
-        <button
+        <Button
           onClick={() => csvFileInputRef.current?.click()}
           disabled={isGenerating}
-          className="flex items-center gap-2 px-4 py-3 bg-orange-600 hover:bg-orange-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="h-auto gap-2 px-4 py-3 bg-[#619CD1] hover:bg-[#4A84BA] rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <FileSpreadsheet className="w-5 h-5" />
           {phrase(dictionary, "storyboard_csv_import", language)}
-        </button>
+        </Button>
 
         {/* <button
           onClick={() => setShowDriveSettings(!showDriveSettings)}
@@ -1716,14 +1729,16 @@ export default function StoryboardGenerator() {
               <strong className="font-bold">{phrase(dictionary, "storysplitter_error", language)} </strong>
               <span>{error}</span>
             </div>
-            <button
+            <Button
               type="button"
+              size="icon"
+              variant="ghost"
               onClick={clearStoryboardError}
-              className="inline-flex rounded-md p-1 text-red-500 transition-colors hover:bg-red-100 hover:text-red-700 dark:hover:bg-red-900/40 dark:hover:text-red-300"
+              className="h-auto w-auto rounded-md p-1 text-red-500 hover:bg-red-100 hover:text-red-700 dark:hover:bg-red-900/40 dark:hover:text-red-300"
               aria-label="Dismiss storyboard error"
             >
               <X className="h-4 w-4" />
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -1794,27 +1809,28 @@ export default function StoryboardGenerator() {
               })()}
             </div>
             <div className="flex gap-2">
-              <button
+              <Button
+                variant="secondary"
                 onClick={handleDownloadCSV}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-lg transition-colors"
+                className="h-auto gap-2 px-3 py-2 text-sm bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-lg"
               >
                 <Download className="w-4 h-4" />
                 {phrase(dictionary, "storyboard_csv_download", language)}
-              </button>
-              <button
+              </Button>
+              <Button
                 onClick={handleDownloadXLSX}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-green-600 hover:bg-green-700 text-white rounded-lg transition-colors"
+                className="h-auto gap-2 px-3 py-2 text-sm bg-green-600 hover:bg-green-700 rounded-lg"
               >
                 <FileSpreadsheet className="w-4 h-4" />
                 XLSX Download
-              </button>
-              <button
+              </Button>
+              <Button
                 onClick={handleDownloadJSON}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors"
+                className="h-auto gap-2 px-3 py-2 text-sm bg-blue-600 hover:bg-blue-700 rounded-lg"
               >
                 <FileJson className="w-4 h-4" />
                 {phrase(dictionary, "storyboard_json_download", language)}
-              </button>
+              </Button>
               {/* <button
                 onClick={handleSaveToDrive}
                 disabled={isSavingToDrive}
@@ -1824,14 +1840,14 @@ export default function StoryboardGenerator() {
                 {isSavingToDrive ? phrase(dictionary, "storyboard_saving", language) : phrase(dictionary, "storyboard_save_to_drive", language)}
               </button> */}
               {scenes.length > 0 && (
-                <button
+                <Button
                   onClick={() => clearStoryboardGeneration()}
                   disabled={isGenerating}
-                  className="flex items-center gap-2 px-3 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors disabled:opacity-50 text-sm"
+                  className="h-auto gap-2 px-3 py-2 bg-red-600 hover:bg-red-700 rounded-lg disabled:opacity-50 text-sm"
                 >
                   <Trash2 className="w-5 h-5" />
                   {phrase(dictionary, "storysplitter_clear", language)}
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -1861,7 +1877,7 @@ export default function StoryboardGenerator() {
               </p>
             </div>
             <div className="flex gap-2">
-              <button
+              <Button
                 onClick={async () => {
                   const reviewPartIndex = activePendingDataset.partIndex;
                   setDatasetApproving(true);
@@ -1875,53 +1891,57 @@ export default function StoryboardGenerator() {
                   }
                 }}
                 disabled={datasetApproving}
-                className="px-4 py-2 text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors disabled:opacity-50"
+                className="h-auto px-4 py-2 text-sm font-medium bg-[#619CD1] hover:bg-[#4A84BA] rounded-lg disabled:opacity-50"
               >
                 {datasetApproving ? "Saving…" : "Save Dataset"}
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="secondary"
                 onClick={() => rejectDataset(activePendingDataset.partIndex)}
                 disabled={datasetApproving}
-                className="px-4 py-2 text-sm font-medium bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-lg transition-colors disabled:opacity-50"
+                className="h-auto px-4 py-2 text-sm font-medium bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-lg disabled:opacity-50"
               >
                 Discard
-              </button>
+              </Button>
             </div>
           </div>
 
           {pendingDatasets.length > 1 && (
             <div className="flex flex-wrap gap-2">
               {pendingDatasets.map(dataset => (
-                <button
+                <Button
                   key={dataset.partIndex}
+                  variant="ghost"
                   onClick={() => setSelectedPendingDatasetPartIndex(dataset.partIndex)}
-                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${dataset.partIndex === activePendingDataset.partIndex ? "bg-indigo-600 text-white" : "bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 border border-indigo-300 dark:border-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"}`}
+                  className={`h-auto px-3 py-1 text-xs font-medium rounded-md ${dataset.partIndex === activePendingDataset.partIndex ? "bg-indigo-600 text-white hover:bg-indigo-600" : "bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 border border-indigo-300 dark:border-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"}`}
                 >
                   Part {dataset.partIndex + 1}
-                </button>
+                </Button>
               ))}
             </div>
           )}
 
-          <button
+          <Button
+            variant="ghost"
             onClick={() => setDatasetPreviewOpen(v => !v)}
-            className="flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+            className="h-auto p-0 gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline hover:bg-transparent"
           >
             {datasetPreviewOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             {datasetPreviewOpen ? "Hide" : "Preview"} JSON
-          </button>
+          </Button>
 
           {datasetPreviewOpen && (
             <div className="space-y-2">
               <div className="flex gap-1">
                 {(["d1", "d2"] as const).map(tab => (
-                  <button
+                  <Button
                     key={tab}
+                    variant="ghost"
                     onClick={() => setDatasetPreviewTab(tab)}
-                    className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${datasetPreviewTab === tab ? "bg-indigo-600 text-white" : "bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 border border-indigo-300 dark:border-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"}`}
+                    className={`h-auto px-3 py-1 text-xs font-medium rounded-md ${datasetPreviewTab === tab ? "bg-indigo-600 text-white hover:bg-indigo-600" : "bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 border border-indigo-300 dark:border-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"}`}
                   >
                     {tab.toUpperCase()}
-                  </button>
+                  </Button>
                 ))}
               </div>
               <pre className="text-xs bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg p-4 overflow-auto max-h-72 text-gray-700 dark:text-gray-300">

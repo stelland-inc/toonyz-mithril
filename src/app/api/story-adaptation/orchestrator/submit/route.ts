@@ -43,6 +43,8 @@ interface StoryAdaptationSubmitRequest {
   projectType?: string;
   // #861: per-job override of the deploy-wide STORY_ADAPTATION_LLM_PROVIDER default.
   llmProvider?: "gemini" | "openai" | "anthropic";
+  // "Generate all parts": parts the worker adapts one after another after this one.
+  chainParts?: Array<{ partIndex: number; text: string }>;
 }
 
 export async function POST(request: NextRequest) {
@@ -73,6 +75,10 @@ export async function POST(request: NextRequest) {
       series_id: body.seriesId,
       project_type: body.projectType,
       llm_provider: body.llmProvider,
+      chain_parts: (body.chainParts || []).map((part) => ({
+        part_index: part.partIndex,
+        text: part.text,
+      })),
     };
 
     const response = await fetch(endpoint, {

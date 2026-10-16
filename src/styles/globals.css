@@ -14,6 +14,19 @@
         -ms-overflow-style: none;  /* IE and Edge */
         scrollbar-width: none;  /* Firefox */
   }
+  /* A slim scrollbar that stays visible, for long lists that scroll inside their own panel */
+  .thin-scrollbar {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+  }
+  .thin-scrollbar::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+  }
+  .thin-scrollbar::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.25);
+        border-radius: 9999px;
+  }
 }
 
 del { text-decoration: none; }

@@ -10,6 +10,7 @@ import { ALL_STYLE_IDS } from "@/lib/ai/directing-style/registry";
 import { usePromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
 import ClipTableRow from "./ClipTableRow";
 import { buildStoryboardColumns } from "./storyboardColumns";
+import { Button } from "@/components/shadcnUI/Button";
 
 interface StoryboardTableProps {
   data: Scene[];
@@ -56,23 +57,25 @@ export default function StoryboardTable({
     <div className="space-y-4">
       <div className="flex justify-end gap-4">
         {readTranslation.active && (
-          <button
+          <Button
             type="button"
+            variant="ghost"
             onClick={() => setShowOriginals((v) => !v)}
-            className="flex items-center gap-1.5 text-sm text-[#619CD1] hover:text-[#4A84BA]"
+            className="h-auto p-0 gap-1.5 text-sm text-[#619CD1] hover:text-[#4A84BA] hover:bg-transparent"
           >
             <Languages className="w-4 h-4" />
             {showOriginals ? t("prompt_reading_show_translations") : t("prompt_reading_show_originals")}
-          </button>
+          </Button>
         )}
-        <button
+        <Button
           type="button"
+          variant="ghost"
           onClick={() => setShowDetails((v) => !v)}
-          className="flex items-center gap-1.5 text-sm text-[#619CD1] hover:text-[#4A84BA]"
+          className="h-auto p-0 gap-1.5 text-sm text-[#619CD1] hover:text-[#4A84BA] hover:bg-transparent"
         >
           {showDetails ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           {showDetails ? "Hide details" : "Show details"}
-        </button>
+        </Button>
       </div>
 
       {/* Table */}

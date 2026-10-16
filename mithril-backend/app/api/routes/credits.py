@@ -8,7 +8,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
 from app.api.deps import AuthenticatedUser
-from app.services.credits import get_credits_service, get_text_cost
+from app.services.credits import get_credit_cost, get_credits_service, get_text_cost
 
 logger = logging.getLogger(__name__)
 
@@ -16,12 +16,16 @@ router = APIRouter(prefix="/credits", tags=["credits"])
 
 
 class RecordCreditRequest(BaseModel):
-    model: str
+    model: str = ""
     input_tokens: int = 0
     output_tokens: int = 0
     job_type: str
     provider_id: str = "gemini"
     project_id: str | None = None
+    # "text" (default, token-based via get_text_cost) or "image" (flat
+    # per-image cost via get_credit_cost, same table the job-queue image
+    # handlers use) — direct synchronous image routes have no token usage.
+    cost_kind: str = "text"
 
 
 @router.get("/me")
@@ -272,7 +276,11 @@ async def get_usage_breakdown(
 @router.post("/record")
 async def record_direct_credit(body: RecordCreditRequest, user: AuthenticatedUser) -> dict:
     """Record cost for a direct (non-orchestrated) Gemini call reported by the frontend."""
-    cost = get_text_cost(body.model, body.input_tokens, body.output_tokens)
+    cost = (
+        get_credit_cost(body.job_type, body.provider_id)
+        if body.cost_kind == "image"
+        else get_text_cost(body.model, body.input_tokens, body.output_tokens)
+    )
     credits_service = get_credits_service()
     await credits_service.record_credit(
         user_id=user.uid,

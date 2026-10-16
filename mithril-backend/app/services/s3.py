@@ -1,5 +1,6 @@
 """S3 service for video and story-splitter text storage operations."""
 
+import asyncio
 import ipaddress
 import logging
 import socket
@@ -8,7 +9,13 @@ from urllib.parse import urlparse
 import json
 
 import boto3
-from botocore.exceptions import ClientError
+from botocore.exceptions import (
+    ClientError,
+    ConnectionClosedError,
+    ConnectTimeoutError,
+    EndpointConnectionError,
+    ReadTimeoutError,
+)
 
 from app.config import get_settings
 
@@ -352,6 +359,20 @@ def get_story_splitter_result_key(project_id: str, job_id: str) -> str:
     return f"mithril/story-splitter/results/{safe_project}/{safe_job}.json"
 
 
+def get_id_converter_chunk_key(project_id: str, batch_job_id: str, index: int) -> str:
+    """S3 key for one tagged IdConverter chunk. Mirrors the frontend `id-converter/` prefix."""
+    safe_project = _normalize_key_segment(project_id)
+    safe_job = _normalize_key_segment(batch_job_id)
+    return f"mithril/{safe_project}/id-converter/{safe_job}/chunk-{index:04d}.txt"
+
+
+def get_id_converter_converted_key(project_id: str, batch_job_id: str) -> str:
+    """S3 key for the joined IdConverter output of a finished batch job."""
+    safe_project = _normalize_key_segment(project_id)
+    safe_job = _normalize_key_segment(batch_job_id)
+    return f"mithril/{safe_project}/id-converter/{safe_job}/converted.txt"
+
+
 async def upload_text_object(
     key: str,
     text: str,
@@ -396,6 +417,22 @@ async def upload_json_object(
     await upload_text_object(key, text, content_type="application/json", bucket=bucket)
 
 
+# Network-level failures that are worth retrying; ClientError (NoSuchKey, AccessDenied, ...) is not.
+_TRANSIENT_S3_ERRORS = (
+    EndpointConnectionError,
+    ConnectTimeoutError,
+    ReadTimeoutError,
+    ConnectionClosedError,
+)
+_DOWNLOAD_MAX_ATTEMPTS = 4
+_DOWNLOAD_BACKOFF_BASE_SECONDS = 1.0
+
+
+def _read_object_bytes(client, bucket: str, key: str) -> bytes:
+    response = client.get_object(Bucket=bucket, Key=key)
+    return response["Body"].read()
+
+
 async def download_text_object(
     key: str,
     *,
@@ -403,18 +440,35 @@ async def download_text_object(
 ) -> str:
     """
     Download a UTF-8 text object from S3.
+
+    Transient network errors (e.g. WSL has no outbound route yet) are retried with
+    exponential backoff; the last one is re-raised so callers can tell a connectivity
+    failure from a missing object.
     """
     client = get_s3_client()
     target_bucket = bucket or settings.videos_bucket
-    try:
-        response = client.get_object(Bucket=target_bucket, Key=key)
-        body = response["Body"].read()
-        if isinstance(body, bytes):
-            return body.decode("utf-8")
-        return str(body)
-    except ClientError as exc:
-        logger.error(f"Failed to download text object {key} from S3: {exc}")
-        raise
+    for attempt in range(1, _DOWNLOAD_MAX_ATTEMPTS + 1):
+        try:
+            body = await asyncio.to_thread(_read_object_bytes, client, target_bucket, key)
+            if isinstance(body, bytes):
+                return body.decode("utf-8")
+            return str(body)
+        except _TRANSIENT_S3_ERRORS as exc:
+            if attempt == _DOWNLOAD_MAX_ATTEMPTS:
+                logger.error(
+                    f"Failed to download text object {key} from S3 after {attempt} attempts: "
+                    f"{type(exc).__name__}: {exc}"
+                )
+                raise
+            delay = _DOWNLOAD_BACKOFF_BASE_SECONDS * 2 ** (attempt - 1)
+            logger.warning(
+                f"Transient S3 error downloading {key} (attempt {attempt}/{_DOWNLOAD_MAX_ATTEMPTS}), "
+                f"retrying in {delay:.0f}s: {type(exc).__name__}: {exc}"
+            )
+            await asyncio.sleep(delay)
+        except ClientError as exc:
+            logger.error(f"Failed to download text object {key} from S3: {exc}")
+            raise
 
 
 async def download_json_object(

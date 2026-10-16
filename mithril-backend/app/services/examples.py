@@ -9,6 +9,7 @@ from google import genai
 
 from app.services.chroma import get_collection, upsert, query
 from app.services.datasets.taxonomy import MG_TAXONOMY, HOOK_TAXONOMY
+from app.services.datasets.direction_type import genre_lookup_keys
 
 if TYPE_CHECKING:
     from app.models.job import TemplateSlot, ProductionTemplate
@@ -194,10 +195,13 @@ def _base_query(
     if hook_type_en:
         extra_filters.append({"hook_type_en": hook_type_en})
 
+    # The v1.1 id and its pre-#920 labels ("romance_fantasy" also matches "romance fantasy").
+    genre_keys = genre_lookup_keys(genre)
+    genre_filter = {"genre": {"$in": genre_keys}} if len(genre_keys) > 1 else {"genre": genre}
     if genre and not extra_filters:
-        where: dict | None = {"genre": genre}
+        where: dict | None = genre_filter
     elif genre and extra_filters:
-        where = {"$and": [{"genre": genre}] + extra_filters}
+        where = {"$and": [genre_filter] + extra_filters}
     elif not genre and len(extra_filters) == 1:
         where = extra_filters[0]
     elif not genre and len(extra_filters) > 1:

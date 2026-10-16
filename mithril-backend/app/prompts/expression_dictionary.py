@@ -29,7 +29,7 @@ EXPRESSION_DICTIONARY: list[dict] = [
         "id": "fear",
         "ko": ["두려움", "공포", "무서움"],
         "visual": "wide-stretched eyes, dilated pupils, raised eyebrows, slightly open trembling mouth",
-        "lighting": "flickering cold white light, stark underlighting from below",
+        "lighting": "single hard cold white light, stark underlighting from below",
     },
     {
         "id": "surprised",
@@ -71,7 +71,7 @@ EXPRESSION_DICTIONARY: list[dict] = [
         "id": "anxious",
         "ko": ["불안", "초조"],
         "visual": "tense raised inner brows, rapid darting eyes, bitten trembling lip, fidgeting clenched hands",
-        "lighting": "flickering greenish fluorescent light, jittery uneven shadow",
+        "lighting": "dim greenish fluorescent light, uneven pooled shadow",
     },
     {
         "id": "jealous",

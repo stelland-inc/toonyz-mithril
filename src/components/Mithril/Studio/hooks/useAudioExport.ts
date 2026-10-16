@@ -181,6 +181,7 @@ export function useAudioExport(): UseAudioExport {
             chars.map((c: CharacterDocument) => ({
               id: c.id,
               name: c.name,
+              voiceId: c.voiceId,
             }))
           );
           setVoiceAssignments(built);

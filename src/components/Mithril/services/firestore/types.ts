@@ -55,6 +55,14 @@ export interface ProjectMetadata {
    *  action and by the Timeline Review's "Export" action; read by the
    *  /mithril/export completion page. */
   finalVideoUrl?: string;
+  /** Stage ids the user has ever navigated into, at least once (#next-nav).
+   *  Used to decide whether Next from the Character hub should detour through
+   *  Item/Background (first time) or skip straight to Image Gen (revisit). */
+  visitedStages?: number[];
+  /** The prompt typed into the "IP → Video" quick-start tab, for `ip-to-video`
+   *  projects only. Persisted on the project doc (not sessionStorage) so the
+   *  single-stage generator can prefill/regenerate after reload. */
+  ipPrompt?: string;
 }
 
 export interface CreateProjectInput {
@@ -69,6 +77,8 @@ export interface CreateProjectInput {
    *  (via predecessorId or seriesId+episodeNumber), the predecessor's
    *  styleId is inherited as the default (#560). */
   styleId?: string;
+  /** See `ProjectMetadata.ipPrompt`. */
+  ipPrompt?: string;
 }
 
 export interface UpdateProjectInput {
@@ -224,10 +234,11 @@ export interface SceneEnvironment {
   weather?: Weather;
 }
 
+export type DirectionType = 'emotional' | 'action' | 'psychological' | 'default';
+
 export type ScenePurpose =
   | 'betrayal'
   | 'danger'
-  | 'reveal'
   | 'regression'
   | 'confession'
   | 'awakening'
@@ -235,6 +246,12 @@ export type ScenePurpose =
   | 'romance_tension'
   | 'grief'
   | 'revenge'
+  | 'discovery'
+  | 'comedic_payoff'
+  | 'emotional_turn'
+  /** @deprecated scene tags v1.0 — read-only, old docs. Use hookType. */
+  | 'reveal'
+  /** @deprecated scene tags v1.0 — read-only, old docs. Use hookType. */
   | 'cliffhanger';
 
 /**
@@ -277,8 +294,24 @@ export interface AdaptedClip {
   clipIndex: number;
   // Narrative
   action: string;
+  /**
+   * Bookend intent (#926): this clip deliberately returns to an earlier one. Lives here, not in
+   * `action`, which must describe only what is visible in this clip. The target is addressed by
+   * uid only — never by position, which goes stale on any clip delete/reorder and would not match
+   * the globally renumbered `clipIndex` anyway. Unresolvable callbacks are dropped by the backend.
+   */
+  callback?: {
+    kind: 'repeat' | 'echo' | 'mirror';
+    change?: string;
+    targetClipUid: string;
+    targetSceneUid: string;
+  };
   dialogue?: string;
+  /** Glossary ID of who speaks `dialogue` (#937). The thinker of `internalThought` is `focusCharacter`. */
+  speaker?: string;
   internalThought?: string;
+  /** Glossary IDs left in dialogue / internalThought, per field; absent when clean (#937, warn-only). */
+  glossaryIdLeaks?: { dialogue?: string[]; internalThought?: string[] };
   emotionalBeat: string;
   /** Per-clip causal narrative emitted by the stage-05 action-script pass (Epic #610). */
   clipNarrative?: string;
@@ -373,6 +406,39 @@ export interface ImportanceRanking {
   ignore?: string[];
 }
 
+export type DirectionSelectionStep =
+  | { stage: 'parse'; action: 'kept' }
+  | { stage: 'parse'; action: 'invalid_goal_dropped' | 'invalid_id_dropped'; value: unknown }
+  | { stage: 'parse'; action: 'goal_corrected'; from: DirectionGoal; to: DirectionGoal }
+  | { stage: 'parse'; action: 'goal_from_purpose'; scenePurpose: string; to: DirectionGoal }
+  | { stage: 'parse'; action: 'default_filled'; to: string }
+  | {
+      stage: 'reasoning_override';
+      rule: 'arc_to_shock' | 'conflict_start_rising_arc' | 'emotional_transition';
+      revealTiming: string | null;
+      fromGoal: DirectionGoal | null;
+      toGoal: DirectionGoal;
+      from: string | null;
+      to: string;
+    };
+
+/** Provenance of a scene's direction pattern (backend `select_direction_pattern`). */
+export interface DirectionSelectionTrace {
+  /** The stage-35 LLM's raw answer, before any validation or fallback. */
+  llm: {
+    goal: unknown;
+    patternId: unknown;
+    confidence: unknown;
+    triggers: unknown;
+  };
+  steps: DirectionSelectionStep[];
+  final: {
+    goal: DirectionGoal | null;
+    patternId: string | null;
+    source: 'llm' | 'default' | 'reasoning' | null;
+  };
+}
+
 export interface AdaptedScene {
   /**
    * Stable per-scene identity (#734), backfilled by `saveStoryAdaptation` on every write.
@@ -389,6 +455,14 @@ export interface AdaptedScene {
    *  converting to reorder/visualize would break causal chain, character relationships, or
    *  reader comprehension. Absent on scenes never reconsidered or successfully converted. */
   conversionReason?: string;
+  /**
+   * When the scene happens relative to the story's present (#942). Absent on scenes the model
+   * left unmarked and on documents from before this field; never defaulted to 'present'.
+   * 'earlier' is the rewind after a moved opening hook, 'future' a flash-forward.
+   */
+  timeFrame?: 'present' | 'earlier' | 'flashback' | 'dream' | 'future' | 'imagined';
+  /** Viewer-facing time wording kept from the source (e.g. "5개월 전"). Absent when unmarked. */
+  timeLabel?: string;
   clips: AdaptedClip[];
   charactersFeatured: string[];
   directionArchetype?: 'pursuit' | 'duel' | 'impact' | 'journey' | 'atmosphere' | 'reveal' | 'confrontation' | 'interrogation' | 'negotiation';
@@ -397,9 +471,17 @@ export interface AdaptedScene {
   followsReferenceIndex?: number;
   scenePurpose?: ScenePurpose;
   /**
+   * Which direction-rule set directs this scene (#921), set in code by Story Adaptation, never
+   * the model. The work's type (from its genre) unless the scene's purpose leans to another.
+   * Absent on documents from before this field.
+   */
+  directionType?: DirectionType;
+  /** True when `directionType` differs from the work's type (a scene borrowing another type). */
+  directionTypeBorrowed?: boolean;
+  /**
    * Content-density tier used by camera-distribution / Scene Redirection intensity (stage 06).
    * 'core' is derived server-side from hookType/scenePurpose (opening_hook/cliffhanger/reveal/
-   * climax or betrayal/danger/reveal) — never model-authored. 'standard'/'filler' come from the
+   * climax or betrayal/danger/discovery, plus legacy reveal) — never model-authored. 'standard'/'filler' come from the
    * model's own judgment when a scene doesn't qualify as core.
    */
   sceneTier?: 'core' | 'standard' | 'filler';
@@ -407,6 +489,12 @@ export interface AdaptedScene {
   directionPatternId?: string;
   directionPatternConfidence?: number;
   directionMatchedTriggers?: string[];
+  /**
+   * How `directionGoal`/`directionPatternId` were chosen. Backend-written, read-only here.
+   * A `final` that no longer matches the scene's fields means the user edited the pattern
+   * after generation. Absent on documents generated before the trace landed.
+   */
+  directionSelectionTrace?: DirectionSelectionTrace;
   /**
    * Curiosity/spoiler telemetry for the Gate 4 story-break judge (#677 B5a).
    * `openQuestionCount` is how many reader questions are still unanswered after this
@@ -472,7 +560,7 @@ export interface EpisodeVideoScriptScene {
    *  uses, so the two join by it. Absent on docs written before this field landed. */
   sceneId?: string;
   sceneTitle?: string;
-  /** §5.2 — Pass A's optional scenePurpose enum tag (betrayal/danger/reveal/...). */
+  /** §5.2 — Pass A's optional scenePurpose enum tag (betrayal/danger/discovery/...). */
   purpose?: string | null;
   directingIntent?: string;
   emotion?: string;
@@ -520,6 +608,71 @@ export function joinActionScript(actionScript: AdaptedScene['actionScript']): st
   return actionScript ?? '';
 }
 
+/** Source-coverage report written by the backend (#909, epic #906). Advisory only.
+ *  `gaps` are stretches of the source with no scene; ratios are 0-1 over the NFKC-normalized
+ *  source. `unverified` means too few scene excerpts could be located to judge. */
+export interface AdaptationCoverageGap {
+  startRatio: number;
+  endRatio: number;
+  startChar: number;
+  endChar: number;
+  preview: string;
+}
+
+export interface AdaptationCoverage {
+  status: 'full' | 'partial' | 'unverified';
+  coveredRatio: number;
+  gaps: AdaptationCoverageGap[];
+  unlocatedSceneCount: number;
+  locatedSceneCount: number;
+}
+
+/** Structural-reference lint over clip `action` (#927, epic #925). Warn-only, never shown as
+ *  an error. A flagged clip's `action` points at another part of the video ("from the opening
+ *  hook", "클립 3", "첫 장면의 …") instead of describing what is on screen. Sample
+ *  `sceneIndex`/`clipIndex` are positions in `adaptedScenes`, not the clip's own `clipIndex`. */
+export interface AdaptationActionLint {
+  flaggedCount: number;
+  clipCount: number;
+  samples: { sceneIndex: number; clipIndex: number; match: string; action: string }[];
+}
+
+/** Source-order lint over the scenes after the opening hook (#944, epic #941). Warn-only.
+ *  `scenes` carries each scene's position in the source (0-1, null = could not be located),
+ *  keyed by `sceneUid`, so the flag can be recomputed after a manual move without a backend
+ *  call — see `findDisplacedSceneUids`. `displacedSceneUids` is the backend's answer for the
+ *  order the model produced. */
+export interface AdaptationOrderLint {
+  scenes: {
+    sceneUid?: string | null;
+    sourceStartRatio: number | null;
+    /** Set when the scene's excerpt is not in this part but in another (#951). 0-based part index. */
+    outOfPart?: { partIndex: number; sourceStartRatio: number };
+  }[];
+  displacedSceneUids: string[];
+  /** Scenes whose excerpt is found in another part of the split (#951). Absent on older docs. */
+  outOfPartSceneUids?: string[];
+  /** Scenes 2..N skipped by the order check because they carry a time marker (#947). Absent on older docs. */
+  markedSceneUids?: string[];
+  inversions: number;
+  backwardJumps: { fromSceneUid?: string | null; toSceneUid?: string | null; dropRatio: number }[];
+}
+
+/** Opening-hook check (#943, #948, #950), as the backend `HookReport.to_dict()` writes it. Warn-only.
+ *  Keys added by later issues are absent on documents written before them; `hookCallback` in
+ *  particular is present only from prompt v16 on, which is what the hook-callback badge gates on. */
+export interface AdaptationHookCheck {
+  hookMoved: boolean;
+  hookClipCount: number | null;
+  hookRatio: number | null;
+  hookPayoff: boolean | null;
+  /** #950: a later clip calls back to the hook with a non-empty `change`; null = hook not moved. */
+  hookCallback?: boolean | null;
+  openingHookCount?: number;
+  openingHookFirst?: boolean | null;
+  openingHookMisplaced?: number;
+}
+
 export interface StoryAdaptationDocument {
   projectId: string;
   partIndex?: number;
@@ -545,6 +698,19 @@ export interface StoryAdaptationDocument {
   targetDurationSeconds?: number | null;
   totalDurationSeconds?: number | null;
   budgetOvershoot?: number | null;
+  /** Source-coverage report (#909). Absent on documents generated before it landed; `null`
+   *  when the backend check itself failed. Tied to the draft that produced it — see
+   *  `resolveCoverage`. */
+  coverage?: AdaptationCoverage | null;
+  /** Action lint (#927). Same lifecycle as `coverage`: absent on older documents, `null` when
+   *  the backend lint itself failed, tied to the draft that produced it — see
+   *  `resolveActionLint`. */
+  actionLint?: AdaptationActionLint | null;
+  /** Source-order lint (#944). Same lifecycle as `actionLint`; `null` for trailer mode. */
+  orderLint?: AdaptationOrderLint | null;
+  /** Opening-hook check (#943). Same lifecycle as `orderLint`; `null` for trailer mode or when
+   *  the backend check itself failed. */
+  hookCheck?: AdaptationHookCheck | null;
   /** Episode Video Script §5.1 (#704) — top-level, since Pass A produces scenes. */
   episodeGoal?: string | null;
   emotionCurve?: string | null;
@@ -710,6 +876,10 @@ export interface CharacterSheetDocument {
   styleSlots: StyleSlotDocument[];
   activeStyleIndex: number | null;
   generatedAt: Timestamp;
+  /** Hidden style-lock rules derived from the story text (never shown in the UI). */
+  styleLock?: string;
+  /** hashSourceText() of the text the lock was derived from; a mismatch invalidates the cache. */
+  styleLockSourceHash?: string;
 }
 
 export interface ModeDocument {
@@ -766,6 +936,11 @@ export interface CharacterDocument {
   // Where the current masterSheetImageRef came from: the series master's
   // identitySheetRef, or generated locally in this project.
   identitySheetSource?: 'series' | 'local';
+
+  // ElevenLabs voice ID, manually picked in the character card. Absent/empty
+  // means "auto" — dialogue audio falls back to the hash-based assignment in
+  // src/utils/voiceAssignment.ts.
+  voiceId?: string;
 }
 
 // ============================================
@@ -854,6 +1029,10 @@ export interface MasterCharacterDocument {
   // ID token (e.g. "C_ELISA_YOUNG"). Base characters never write here; a
   // variant never writes identitySheetRef.
   variantIdentitySheets?: Record<string, { ref: string; prompt?: string }>;
+  // ElevenLabs voice ID shared across every project linked to this series
+  // master, so switching stories/episodes keeps the same character voice —
+  // see CharacterDocument.voiceId for the per-project override.
+  voiceId?: string | null;
   importedAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -1165,6 +1344,11 @@ export type SceneArchetype =
   | 'journey' | 'atmosphere' | 'reveal'
   | 'confrontation' | 'interrogation' | 'negotiation';
 
+export interface DirectionBeat {
+  t: number;
+  action: string;
+}
+
 export interface DirectionAnalysis {
   archetypeCategory: 'action' | 'general' | 'dialogue';
   sceneArchetype: SceneArchetype;
@@ -1181,6 +1365,22 @@ export interface DirectionAnalysis {
   audioNotes?: string;
   /** Reason set by direction-analysis when it deviates from the stage-05 adaptation_style_seed (archetype/style/shot-sequence). Empty when the seed was inherited as-is. */
   seedOverrideReason?: string;
+  /**
+   * Timed beats inside one continuous clip (#923). `t` is seconds from clip start. Non-empty means the
+   * clip uses the beat prompt format; absent or empty keeps the legacy format (old clips, multi-shot clips).
+   */
+  beats?: DirectionBeat[];
+  /** True when the doc was generated with beat timestamps on, so the prompt renders `[Ns]` before each beat (#918 gate). */
+  beatTimestamps?: boolean;
+  /** The clip's one camera move, with optional lens / aperture text (e.g. "slow push-in, 35mm anamorphic, f/2.0"). */
+  cameraMove?: string;
+  /** Standard camera vocabulary value for `cameraMove` (push_in, slow_orbit, crane_up, ...). */
+  cameraTechnique?: string;
+  /** Final Avoid list, always starting with "cuts". */
+  avoid?: string[];
+  /** The scene's direction type and whether it borrowed another type from the work's. */
+  directionType?: DirectionType;
+  directionTypeBorrowed?: boolean;
   /** @deprecated use dynamicDescriptionA */
   dynamicDescription?: string;
 }
@@ -1261,6 +1461,14 @@ export interface ClipGenerationParams {
   derivePromptVersion?: string;
 }
 
+/** Glossary IDs left in a storyboard clip's TTS-read text, per field (#938, warn-only). */
+export interface StoryboardGlossaryIdLeaks {
+  dialogue?: string[];
+  dialogueEn?: string[];
+  narration?: string[];
+  narrationEn?: string[];
+}
+
 export interface ClipDocument {
   clipIndex: number;
   partIndex?: number;
@@ -1305,6 +1513,10 @@ export interface ClipDocument {
   // Dialogue
   dialogue: string;
   dialogueEn: string;
+  /** Glossary ID of who speaks `dialogue` (#938). */
+  speaker?: string;
+  /** Glossary IDs left in the fields TTS reads; absent when clean (#938, warn-only). */
+  glossaryIdLeaks?: StoryboardGlossaryIdLeaks;
   // Narration (for clips without dialogue)
   narration?: string;
   narrationEn?: string;
@@ -1402,6 +1614,13 @@ export interface ImageGenFrameDocument {
   promptVariant?: 'A' | 'B' | 'C';
   clipNumber?: number;
   isFinalized?: boolean;
+  /** Stable identity of the storyboard clip this frame was generated from (survives part/index moves). */
+  clipUid?: string;
+  sceneUid?: string;
+  /** What the frame is for in Stage 8: single / start / end (webnovel generator) or a directing variant. */
+  frameRole?: 'single' | 'start' | 'end' | 'variant';
+  /** Directing variant letter when frameRole is 'variant'. */
+  variant?: 'A' | 'B' | 'C' | 'D';
 }
 
 export interface SaveImageGenFrameInput {
@@ -1429,6 +1648,13 @@ export interface SaveImageGenFrameInput {
   promptVariant?: 'A' | 'B' | 'C';
   clipNumber?: number;
   isFinalized?: boolean;
+  /** Stable identity of the storyboard clip this frame was generated from (survives part/index moves). */
+  clipUid?: string;
+  sceneUid?: string;
+  /** What the frame is for in Stage 8: single / start / end (webnovel generator) or a directing variant. */
+  frameRole?: 'single' | 'start' | 'end' | 'variant';
+  /** Directing variant letter when frameRole is 'variant'. */
+  variant?: 'A' | 'B' | 'C' | 'D';
 }
 
 export interface UpdateImageGenFrameInput {
@@ -1537,6 +1763,9 @@ export interface SaveCharacterInput {
   // Series linking (#551)
   masterCharacterId?: string;
   identitySheetSource?: 'series' | 'local';
+
+  // ElevenLabs voice ID — see CharacterDocument.voiceId.
+  voiceId?: string;
 }
 
 export interface UpdateCharacterInput {
@@ -1577,6 +1806,9 @@ export interface UpdateCharacterInput {
   // Series linking (#551)
   masterCharacterId?: string;
   identitySheetSource?: 'series' | 'local';
+
+  // ElevenLabs voice ID — see CharacterDocument.voiceId.
+  voiceId?: string;
 }
 
 export interface SaveModeInput {
@@ -1677,6 +1909,9 @@ export interface SaveClipInput {
   characterInfo?: string;
   dialogue: string;
   dialogueEn: string;
+  /** #938: written only when present — both clip writers are setDoc without merge. */
+  speaker?: string;
+  glossaryIdLeaks?: StoryboardGlossaryIdLeaks;
   narration?: string;
   narrationEn?: string;
   sfx: string;
@@ -2059,7 +2294,9 @@ export interface IdConverterDocument {
   textFileUrl?: string;       // S3 URL for source text
   fileUri?: string;           // Gemini File API URI
   glossary: IdConverterEntity[];
-  chunks: IdConverterChunk[];
+  chunks: IdConverterChunk[]; // Legacy inline chunks; absent/empty once convertedTextUrl is set (#895)
+  convertedTextUrl?: string | null; // S3 URL of the joined converted text (#895)
+  convertedTextKey?: string | null; // S3 key of the joined converted text (#895)
   currentStep: IdConverterStep;
   uploadType?: UploadType;    // Upload type (novel or chapter) - optional for backward compat
   generatedAt: Timestamp;
@@ -2095,6 +2332,8 @@ export interface UpdateIdConverterInput {
   fileUri?: string;
   glossary?: IdConverterEntity[];
   chunks?: IdConverterChunk[];
+  convertedTextUrl?: string | null;
+  convertedTextKey?: string | null;
   currentStep?: IdConverterStep;
   uploadType?: UploadType;      // Upload type (novel or chapter)
   glossaryJobId?: string;

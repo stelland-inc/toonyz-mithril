@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, Download, ImageOff, Loader2, Pencil, RefreshCw, Wand2 } from "lucide-react";
+import { ChevronDown, Download, ImageOff, Loader2, Pencil, RefreshCw, Upload, Wand2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { FrameCardProps } from "./types";
 
@@ -9,9 +9,8 @@ export default function FrameCard({
   frame,
   onPromptChange,
   onRemixPromptChange,
-  onBgChange,
-  onRefChange,
   onGenerate,
+  onUpload,
   onRemix,
   onEdit,
   onDownload,
@@ -22,7 +21,7 @@ export default function FrameCard({
   layout = "stacked",
 }: FrameCardProps) {
   const { t } = useLanguage();
-  const [isRemixOpen, setIsRemixOpen] = useState(false);
+  const [isRemixOpen, setIsRemixOpen] = useState(true);
   const isSplit = layout === "split";
 
   return (
@@ -81,6 +80,35 @@ export default function FrameCard({
                 <Download className="w-3.5 h-3.5" />
               </button>
             )}
+            {onUpload && (
+              <label
+                className={`p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-md transition-colors ${
+                  isBatchRunning || frame.isLoading ? "opacity-40 cursor-not-allowed pointer-events-none" : "cursor-pointer"
+                }`}
+                title={t("imagegen_upload_frame")}
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  disabled={isBatchRunning || frame.isLoading}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) onUpload(frame.id, file);
+                    // Reset so the same file can be picked again
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            )}
+            <button
+              onClick={() => onEdit(frame.id)}
+              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-md transition-colors"
+              title={t("imagegen_edit")}
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
             <button
               onClick={() => onGenerate(frame.id)}
               disabled={isBatchRunning || frame.isLoading}
@@ -202,13 +230,13 @@ export default function FrameCard({
                   value={frame.remixPrompt || ""}
                   onChange={(e) => onRemixPromptChange(frame.id, e.target.value)}
                   placeholder={t("imagegen_remix_placeholder")}
-                  className="w-full text-xs text-purple-100 bg-slate-950/60 p-2 rounded-md border border-purple-500/20 focus:border-purple-400 outline-none resize-none no-scrollbar"
-                  rows={3}
+                  className="w-full min-h-[8rem] text-sm text-purple-100 bg-slate-950/60 p-2.5 rounded-md border border-purple-500/20 focus:border-purple-400 outline-none resize-y no-scrollbar"
+                  rows={6}
                 />
                 <button
                   onClick={() => onRemix(frame.id)}
                   disabled={frame.isLoading || !frame.remixPrompt}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-medium rounded-md transition-colors"
+                  className="w-full flex items-center justify-center gap-1.5 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-medium rounded-md transition-colors"
                 >
                   {frame.isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   {frame.isLoading ? t("imagegen_remixing") : t("imagegen_run_remix")}
@@ -217,33 +245,6 @@ export default function FrameCard({
             )}
           </div>
         )}
-
-        {/* Bottom Controls Row */}
-        <div className="flex items-center gap-1.5 pt-0.5">
-          <input
-            type="text"
-            value={frame.backgroundId}
-            onChange={(e) => onBgChange(frame.id, e.target.value)}
-            className="flex-1 min-w-0 text-[11px] bg-slate-950/60 px-2 py-1.5 rounded-md border border-slate-800 text-slate-300 focus:border-[#619CD1] outline-none"
-            placeholder={t("imagegen_bg_id_placeholder")}
-            title={t("imagegen_bg_id_tooltip")}
-          />
-          <input
-            type="text"
-            value={frame.refFrame}
-            onChange={(e) => onRefChange(frame.id, e.target.value)}
-            className="w-14 shrink-0 text-[11px] bg-slate-950/60 px-2 py-1.5 rounded-md border border-slate-800 text-slate-300 focus:border-[#619CD1] outline-none"
-            placeholder={t("imagegen_ref")}
-            title={t("imagegen_ref_tooltip")}
-          />
-          <button
-            onClick={() => onEdit(frame.id)}
-            className="shrink-0 p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-md transition-colors"
-            title={t("imagegen_edit")}
-          >
-            <Pencil className="w-3.5 h-3.5" />
-          </button>
-        </div>
       </div>
       </div>
 

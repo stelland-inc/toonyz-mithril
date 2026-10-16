@@ -11,6 +11,7 @@ import { updatePartClipImage } from "../../services/firestore/storyboard";
 import { getCharacters } from "../../services/firestore/characterSheet";
 import type { CharacterDocument } from "../../services/firestore/types";
 import { DEFAULT_GUIDED_ASPECT } from "../guidedConfig";
+import { getProjectStylePrompt } from "../styleConfig";
 import { isMockPipelineEnabled, mockDelay, MOCK_IMAGE_URL } from "../mockPipeline";
 import {
   subscribeToProjectImageJobs,
@@ -479,7 +480,7 @@ export function useGuidedFrames(): UseGuidedFrames {
       return;
     }
 
-    const stylePrompt = currentProject?.guidedSettings?.stylePrompt ?? "";
+    const stylePrompt = getProjectStylePrompt(currentProject);
 
     setError(null);
     runningRef.current = true;
@@ -561,7 +562,7 @@ export function useGuidedFrames(): UseGuidedFrames {
       const projectId = currentProjectId;
       if (!projectId) return;
 
-      const stylePrompt = currentProject?.guidedSettings?.stylePrompt ?? "";
+      const stylePrompt = getProjectStylePrompt(currentProject);
       const referenceUrls = collectCharacterRefs(
         characterDocsRef.current,
         item.imagePrompt,

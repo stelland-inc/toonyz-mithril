@@ -2,10 +2,10 @@
 
 import React from "react";
 import Image from "next/image";
-import { X } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import { isUrl } from "../utils/imageUtils";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/shadcnUI/Dialog";
 
 interface LightboxModalProps {
   image: { base64: string; clipName: string };
@@ -22,26 +22,18 @@ export default function LightboxModal({ image, aspectRatio, onClose }: LightboxM
     : `data:image/jpeg;base64,${image.base64}`;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm"
-      onClick={onClose}
-    >
-      <div
-        className="relative max-w-[90vw] max-h-[90vh] bg-white dark:bg-gray-900 rounded-lg overflow-hidden shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        closeOnOutsideClick
+        showCloseButton
+        className="max-w-[90vw] w-auto max-h-[90vh] p-0 gap-0 overflow-hidden bg-white dark:bg-gray-900 rounded-lg"
       >
-        {/* Header with clip name and close button */}
-        <div className="flex items-center justify-between px-4 py-3 bg-gray-100 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
-          <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+        {/* Header with clip name */}
+        <DialogHeader className="px-4 py-3 bg-gray-100 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 text-left space-y-0">
+          <DialogTitle className="text-sm font-medium text-gray-700 dark:text-gray-300">
             {phrase(dictionary, "table_clip", language)} {image.clipName}
-          </span>
-          <button
-            onClick={onClose}
-            className="p-1 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
-          >
-            <X className="w-5 h-5 text-gray-500 dark:text-gray-400" />
-          </button>
-        </div>
+          </DialogTitle>
+        </DialogHeader>
 
         {/* Image container */}
         <div className="p-4">
@@ -58,7 +50,7 @@ export default function LightboxModal({ image, aspectRatio, onClose }: LightboxM
             />
           </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
