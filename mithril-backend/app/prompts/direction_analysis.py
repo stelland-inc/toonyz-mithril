@@ -15,6 +15,7 @@ from app.core.camera_choreography import CAMERA_TECHNIQUES
 from app.core import direction_beats
 from app.core.direction_beats import clip_avoid_rules, clip_seconds
 from app.core.production_grammar import resolve
+from app.core.reference_binding import clip_roster, is_withheld_reveal
 from app.prompts.base import PromptTemplate
 from app.services.datasets.direction_type import DIRECTION_TYPES, resolve_direction_type
 
@@ -539,6 +540,34 @@ def build_clip_narrative_lookup(
     return lookup
 
 
+def build_roster_lookup(
+    adapted_scenes_by_index: dict[int, dict] | None,
+    storyboard_clip_counts: dict[int, int] | None = None,
+) -> dict[tuple[int, int], dict]:
+    """Build (scene_index, clip_index) -> {"characters": [C_ IDs], "focus": C_ ID} from the
+    adapted clips' `charactersFeatured` / `focusCharacter` (#965, epic #962).
+
+    Same per-scene ordinal join and clip-count guard as `build_clip_narrative_lookup`. A clip
+    with no usable glossary ID is absent, so it writes no placeholder.
+    """
+    lookup: dict[tuple[int, int], dict] = {}
+    if not adapted_scenes_by_index:
+        return lookup
+    for scene_idx, scene in adapted_scenes_by_index.items():
+        if not isinstance(scene, dict):
+            continue
+        adapted_clips = scene.get("clips") or []
+        if storyboard_clip_counts is not None:
+            sb_count = storyboard_clip_counts.get(scene_idx)
+            if sb_count is not None and sb_count != len(adapted_clips):
+                continue
+        for clip_idx, clip in enumerate(adapted_clips):
+            roster = clip_roster(clip) if isinstance(clip, dict) else None
+            if roster:
+                lookup[(scene_idx, clip_idx)] = roster
+    return lookup
+
+
 def build_shot_count_lookup(
     adapted_scenes_by_index: dict[int, dict] | None,
     storyboard_clip_counts: dict[int, int] | None = None,
@@ -623,6 +652,22 @@ beats / camera_move / camera_technique / avoid를 작성하지 마세요 (멀티
 
 `dynamic_description_X`는 beats가 있어도 기존 규칙대로 작성하세요 (보관용 — 영상 프롬프트에는 beats 형식이 쓰입니다)."""
 BEATS_RULE_TEXT = BEATS_RULE_TEXT.replace("{camera_techniques}", ", ".join(CAMERA_TECHNIQUES))
+
+
+# #965: only appended when at least one clip carries a roster, so a project without glossary IDs
+# sees the v3 prompt body. `{ID}` is resolved to "from Image N" (or stripped) at submit (#963).
+ROSTER_RULE_TEXT = """## 등장인물 로스터 (character_roster) — `{C_…}` 자리표시자 (#965)
+
+클립 데이터에 `character_roster`(그 클립에 등장하는 캐릭터 글로서리 ID 목록)가 있으면, 각 `beats[].action`에서
+그 인물이 행동할 때마다 **외형·역할 묘사 바로 뒤에** 중괄호로 ID를 붙이세요: `the woman in the grey coat {C_HANGYEOUL_PRESENT} turns toward the door`.
+- ID는 `character_roster`에 있는 것만, 철자 그대로 쓰세요. 로스터에 없는 ID를 만들지 마세요.
+- `focus_character`가 있으면 그 인물이 클립의 주인공입니다. 묘사는 여전히 외형·역할로 하고 이름은 쓰지 마세요.
+- 자리표시자는 이름이 아닙니다 — 시스템이 영상 모델에 보내기 전에 이미지 번호로 바꾸거나 지웁니다. 캐릭터 이름 금지,
+  Age-Blind Labeling, Antislop Banlist는 그대로 적용됩니다.
+- `character_roster`가 없는 클립은 자리표시자를 쓰지 마세요 (기존 방식대로 외형·역할만).
+- 얼굴·정체를 일부러 숨기는 비트(`without_face`, `without_identity`, `suppressed` 등 withheld-reveal)에는 자리표시자를
+  쓰지 마세요 — 숨겨야 할 얼굴을 이미지에 묶으면 비트와 모순됩니다.
+- `narrative_action`, `static_description`, `dynamic_description_X`에는 자리표시자를 쓰지 마세요. `beats`에만 씁니다."""
 
 
 def _fmt_rules(rules: list[str]) -> str:
@@ -807,6 +852,7 @@ def _build_video_prompt_input(
     movement_speed_lookup: dict[tuple[int, int], dict] | None = None,
     shot_count_lookup: dict[tuple[int, int], int] | None = None,
     direction_type_lookup: dict[int, dict] | None = None,
+    roster_lookup: dict[tuple[int, int], dict] | None = None,
 ) -> str:
     story_by_key = index_story_results(story_results)
 
@@ -851,6 +897,14 @@ def _build_video_prompt_input(
                 entry["avoid_rules"] = clip_avoid_rules(
                     type_entry["direction_type"], type_entry["work_direction_type"]
                 )
+        # #965: who is in the clip, so beats can carry `{C_ID}` placeholders. Left out of
+        # withheld-reveal beats — binding a face the shot hides contradicts the beat.
+        if roster_lookup and not is_withheld_reveal(c.get("patternBeat")):
+            roster = roster_lookup.get((scene_idx, clip_idx))
+            if roster:
+                entry["character_roster"] = roster["characters"]
+                if roster.get("focus"):
+                    entry["focus_character"] = roster["focus"]
         seconds = clip_seconds(c)
         if seconds:
             entry["clip_seconds"] = seconds
@@ -877,6 +931,8 @@ def _build_video_prompt_input(
         {e["work_direction_type"] for e in type_entries},
     )
     beats_section = f"\n{BEATS_RULE_TEXT}\n" + (f"\n{type_section}\n" if type_section else "")
+    if any("character_roster" in e for e in entries):
+        beats_section += f"\n{ROSTER_RULE_TEXT}\n"
 
     scenes_section = ""
     if adapted_scenes_by_index:
@@ -928,6 +984,9 @@ def _direction_type_hash_extra() -> tuple[str, ...]:
 
 
 ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT = PromptTemplate(
-    id="direction_analysis_video", version="v3", model=MODEL_NAME, _render=_build_video_prompt_input,
-    _hash_extra=(VIDEO_MASTER_SYSTEM_PROMPT, MULTI_SHOT_RULE_TEXT, BEATS_RULE_TEXT, *_direction_type_hash_extra()),
+    id="direction_analysis_video", version="v4", model=MODEL_NAME, _render=_build_video_prompt_input,
+    _hash_extra=(
+        VIDEO_MASTER_SYSTEM_PROMPT, MULTI_SHOT_RULE_TEXT, BEATS_RULE_TEXT, ROSTER_RULE_TEXT,
+        *_direction_type_hash_extra(),
+    ),
 )

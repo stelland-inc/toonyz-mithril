@@ -15,6 +15,7 @@ from app.config import get_settings
 from app.core.direction_analysis import build_direction_analysis_result, check_attention_action_motion, check_narrative_action_emitted
 from app.core.direction_analysis_qa import build_direction_analysis_qa_report
 from app.core.direction_beats import check_avoid_translated, clip_avoid_rules, clip_seconds
+from app.core.reference_binding import placeholders_outside_beats, unknown_placeholder_ids
 from app.core.qa_reroll import select_reroll_targets
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
@@ -29,6 +30,7 @@ from app.prompts.direction_analysis import (
     build_clip_narrative_lookup,
     build_direction_type_lookup,
     build_movement_speed_lookup,
+    build_roster_lookup,
     build_shot_count_lookup,
     index_story_results,
 )
@@ -230,6 +232,9 @@ async def process_direction_analysis(
     )
     clip_by_key = {(c["__scene_index"], c["__clip_index"]): c for c in clips}
 
+    # Character roster per clip (#965, epic #962). Same clipIndex-mismatch guard as above.
+    roster_lookup = build_roster_lookup(adapted_scenes_by_index or None, storyboard_clip_counts)
+
     state_machine = JobStateMachine(job_id, job.status)
     state_machine.transition_to(JobStatus.GENERATING)
     await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
@@ -322,6 +327,7 @@ async def process_direction_analysis(
                     movement_speed_lookup=movement_speed_lookup,
                     shot_count_lookup=shot_count_lookup,
                     direction_type_lookup=direction_type_lookup,
+                    roster_lookup=roster_lookup,
                 )
                 batch_results, _u_video = await provider.generate_structured(
                     da_model,
@@ -375,6 +381,25 @@ async def process_direction_analysis(
                 )
                 if motion_warning:
                     logger.warning(f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} motion-amplitude QA: {motion_warning}")
+
+                # #965 warn-only: a placeholder ID outside the clip's roster resolves to no image
+                # and is stripped at submit, silently losing the binding.
+                roster = roster_lookup.get((scene_index, clip_index))
+                unknown_ids = unknown_placeholder_ids(
+                    [str(b.get("action") or "") for b in da.get("beats") or [] if isinstance(b, dict)],
+                    roster["characters"] if roster else [],
+                )
+                if unknown_ids:
+                    logger.warning(
+                        f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} placeholder QA: "
+                        f"IDs not in the roster: {unknown_ids}"
+                    )
+                misplaced = placeholders_outside_beats(da)
+                if misplaced:
+                    logger.warning(
+                        f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} placeholder QA: "
+                        f"placeholders outside beats: {misplaced}"
+                    )
 
                 # #633 QA: clip has clip_narrative but model didn't emit narrative_action.
                 # Non-fatal — logs only, never blocks write-back.

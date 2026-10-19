@@ -19,6 +19,87 @@ _PLACEHOLDER = re.compile(r"\{([CI]_[^{}\s]+)\}")
 
 OPENING_FRAME_LINE = "The opening frame is Image 1."
 
+# `patternBeat` names that withhold a face or identity on purpose (#965). A placeholder would
+# bind the very face the shot is meant to hide, so these clips get no roster at all.
+# Not a bare "suppressed": `suppressed_grief`, `suppressed_tears`, `impact_suppressed` hold back
+# an emotion, not a face, and the face is the point of those shots.
+WITHHELD_REVEAL_MARKERS: tuple[str, ...] = (
+    "without_face",
+    "without_identity",
+    "face_suppressed",
+    "identity_suppressed",
+    "identity_of_threat_suppressed",
+    "dominance_by_voice_only",
+    "absence_established",
+    "presence_confirmed_minimally",
+    "key_object_withheld",
+    "victim_face_withheld",
+)
+
+_CHARACTER_ID = re.compile(r"C_[^{}\s]+")
+
+
+def is_withheld_reveal(pattern_beat: object) -> bool:
+    return isinstance(pattern_beat, str) and any(m in pattern_beat for m in WITHHELD_REVEAL_MARKERS)
+
+
+def clip_roster(adapted_clip: dict) -> dict | None:
+    """The clip's character roster for Direction Analysis: `{"characters": [...], "focus": ...}`.
+
+    Glossary IDs only. Stage 05 fields written before #954 can hold plain names; those are
+    skipped, so such a clip gets no roster and writes no placeholder. `focus` is kept only
+    when it is itself on the roster. None when no usable ID remains.
+    """
+    featured = adapted_clip.get("charactersFeatured")
+    if not isinstance(featured, list):
+        return None
+    characters: list[str] = []
+    for raw in featured:
+        id_ = raw.strip() if isinstance(raw, str) else ""
+        if _CHARACTER_ID.fullmatch(id_) and id_ not in characters:
+            characters.append(id_)
+    if not characters:
+        return None
+    roster: dict = {"characters": characters}
+    focus = adapted_clip.get("focusCharacter")
+    if isinstance(focus, str) and focus.strip() in characters:
+        roster["focus"] = focus.strip()
+    return roster
+
+
+# Direction Analysis fields that must carry no placeholder (#965): only `beats` may. These feed
+# the legacy per-variant video prompts and the frame image prompt, and an image model has no
+# resolver in front of it.
+NO_PLACEHOLDER_FIELDS: tuple[str, ...] = (
+    "narrative_action",
+    "static_description",
+    "dynamic_description_a",
+    "dynamic_description_b",
+    "dynamic_description_c",
+    "dynamic_description_d",
+)
+
+
+def placeholders_outside_beats(da: dict) -> dict[str, list[str]]:
+    """Warn-only validator (#965): field -> placeholder IDs found in a field that must have none."""
+    found: dict[str, list[str]] = {}
+    for field in NO_PLACEHOLDER_FIELDS:
+        value = da.get(field)
+        ids = list(dict.fromkeys(_PLACEHOLDER.findall(value))) if isinstance(value, str) else []
+        if ids:
+            found[field] = ids
+    return found
+
+
+def unknown_placeholder_ids(texts: list[str], roster: list[str]) -> list[str]:
+    """Warn-only validator (#965): placeholder IDs written in `texts` that are not on the roster."""
+    unknown: list[str] = []
+    for text in texts:
+        for id_ in _PLACEHOLDER.findall(text or ""):
+            if id_ not in roster and id_ not in unknown:
+                unknown.append(id_)
+    return unknown
+
 
 class OrderedReference(NamedTuple):
     url: str
