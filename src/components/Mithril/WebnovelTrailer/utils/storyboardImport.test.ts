@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { ClipDocument, DirectionAnalysis, SceneDocument } from '../../services/firestore/types';
 import { assembleSeedanceVariantPrompt } from '../../VideoGenerator/utils/assembleSeedancePrompt';
-import { buildFramesFromStoryboardClips } from './storyboardImport';
+import { attachDirectionAnalysis, buildFramesFromStoryboardClips } from './storyboardImport';
 import { getEffectivePromptValue } from './effectivePrompt';
 import { getVariantS3FileName, getVariantStatus, getVariantVideoUrl, usesPerVariantVideoState } from './variantVideoState';
 
@@ -96,5 +96,22 @@ describe('usesPerVariantVideoState on a built clip (#959)', () => {
     expect(usesPerVariantVideoState(f)).toBe(true);
     expect(getVariantStatus(f, 'B')).toBe('generating');
     expect(getVariantStatus(f, 'A')).toBeUndefined();
+  });
+});
+
+describe('attachDirectionAnalysis', () => {
+  it('uses the frame\'s own part clips when scene/clip indices repeat across parts', () => {
+    const part0Frame = build(clip({ imagePromptA: 'img' }));
+    const part4Frame = build(clip({ imagePromptA: 'img' }));
+    attachDirectionAnalysis([part0Frame], [scene], [[clip({ directionAnalysis: da('part0') })]]);
+    attachDirectionAnalysis([part4Frame], [scene], [[clip({ directionAnalysis: da('part4') })]]);
+    expect(part0Frame.directionAnalysis?.dynamicDescriptionA).toBe('part0 A');
+    expect(part4Frame.directionAnalysis?.dynamicDescriptionA).toBe('part4 A');
+  });
+
+  it('leaves a frame untouched when its clip has no analysis', () => {
+    const f = build(clip({ imagePromptA: 'img' }));
+    attachDirectionAnalysis([f], [scene], [[clip({})]]);
+    expect(f.directionAnalysis).toBeUndefined();
   });
 });

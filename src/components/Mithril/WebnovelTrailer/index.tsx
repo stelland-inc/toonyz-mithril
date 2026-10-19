@@ -38,7 +38,6 @@ import { getVoiceConfig, saveVoiceConfig } from "../services/firestore/voiceConf
 import { LANGUAGE_OPTIONS } from "../audio/AudioExportPanel";
 import { getCharacters } from "../services/firestore/characterSheet";
 import type { CharacterVoiceAssignment, CharacterDocument, ClipDocument, DialogueLanguage } from "../services/firestore/types";
-import { getClips } from "../services/firestore/storyboard";
 import { useProject } from "@/contexts/ProjectContext";
 import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { updateProject } from "../services/firestore/projects";
@@ -51,7 +50,7 @@ import PromptReadingBadge from "../shared/PromptReadingBadge";
 import { usePromptReadingTranslation, type PromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { getModeStages } from "../config/projectTypes";
 import { parseCSV, autoDetectMapping, applyMapping } from "./utils/csvHelpers";
-import { buildFramesFromStoryboardClips } from "./utils/storyboardImport";
+import { attachDirectionAnalysis, buildFramesFromStoryboardClips } from "./utils/storyboardImport";
 import { getVariantVideoUrl, getVariantStatus, getVariantS3FileName } from "./utils/variantVideoState";
 import {
   getEffectivePromptValue,
@@ -1860,23 +1859,10 @@ export default function WebnovelTrailer() {
 
         // Attach directionAnalysis from storyboard clips (for on-demand Seedance prompt assembly)
         try {
-          // Keyed off the restored frames, not the raw docs: legacy documents all
-          // carry sceneIndex 0, so using them would only ever fetch scene 0's clips.
-          const uniqueSceneIndices = [...new Set(restoredFrames.map((f) => f.sceneIndex))];
-          const clipsByScene = new Map<number, import('../services/firestore/types').ClipDocument[]>();
-          await Promise.all(
-            uniqueSceneIndices.map(async (sceneIdx) => {
-              const storyboardClips = await getClips(currentProjectId, sceneIdx);
-              clipsByScene.set(sceneIdx, storyboardClips);
-            })
-          );
-          restoredFrames.forEach((frame) => {
-            const sceneClips = clipsByScene.get(frame.sceneIndex) ?? [];
-            const storyboardClip = sceneClips.find((c) => c.clipIndex === frame.clipIndex);
-            if (storyboardClip?.directionAnalysis) {
-              frame.directionAnalysis = storyboardClip.directionAnalysis;
-            }
-          });
+          // Per-part load: the global scenes/scene_N/clips path holds only the last
+          // generated part, so reading it gave every part that part's analysis.
+          const { scenes, clips } = await loadStoryboardPart(currentProjectId, selectedPartIndex);
+          attachDirectionAnalysis(restoredFrames, scenes, clips);
         } catch {
           // Non-critical: direction analysis enrichment failed; frames still load without it
         }
