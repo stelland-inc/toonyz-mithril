@@ -5,6 +5,7 @@ import logging
 
 import httpx
 
+from app.core.reference_binding import ordered_references
 from app.models.provider import (
     PollingConfig,
     ProviderConstraints,
@@ -110,30 +111,15 @@ class SeedanceProvider(VideoProvider):
                 "role": "reference_video",
             })
 
-        if request.image_url:
+        # Start, end, then extra references (character sheets / uploaded images): up to 9
+        # in total, duplicates skipped. The same function numbers the images for prompt
+        # placeholders (#963), so the payload and "Image N" cannot disagree.
+        for ref in ordered_references(
+            request.image_url, request.image_end_url, request.reference_image_urls
+        ):
             content.append({
                 "type": "image_url",
-                "image_url": {"url": request.image_url},
-                "role": "reference_image",
-            })
-
-        if request.image_end_url:
-            content.append({
-                "type": "image_url",
-                "image_url": {"url": request.image_end_url},
-                "role": "reference_image",
-            })
-
-        # Extra references (character sheets / uploaded images). Seedance takes up to 9
-        # reference images in total, counting the start/end images above; duplicates of an
-        # image already added are skipped.
-        already = {request.image_url, request.image_end_url}
-        extra_urls = [u for u in (request.reference_image_urls or []) if u and u not in already]
-        room = max(0, 9 - sum(1 for u in already if u))
-        for url in extra_urls[:room]:
-            content.append({
-                "type": "image_url",
-                "image_url": {"url": url},
+                "image_url": {"url": ref.url},
                 "role": "reference_image",
             })
 

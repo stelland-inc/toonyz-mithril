@@ -103,6 +103,9 @@ class JobSubmitRequest(BaseModel):
     # Extra reference images (character sheets, uploads). Only providers that accept several
     # references (Seedance) use them; the rest keep using image_url alone.
     reference_image_urls: list[str] = Field(default_factory=list, max_length=9)
+    # Glossary ID per reference image (`C_X` for a character sheet, None for uploads),
+    # same length and order as reference_image_urls, or empty (#963).
+    reference_ids: list[str | None] = Field(default_factory=list, max_length=9)
     duration: int = Field(ge=4, le=240)
     aspect_ratio: Literal["16:9", "9:16"]
     api_key: str | None = None  # Custom API key (optional)
@@ -138,6 +141,12 @@ class JobSubmitRequest(BaseModel):
     revoice_dialogue: str | None = None
     revoice_voice_id: str | None = None
     revoice_dialogue_hash: str | None = None
+
+    @model_validator(mode="after")
+    def _reference_ids_match_urls(self) -> "JobSubmitRequest":
+        if self.reference_ids and len(self.reference_ids) != len(self.reference_image_urls):
+            raise ValueError("reference_ids must be empty or the same length as reference_image_urls")
+        return self
 
 
 class JobSubmitResponse(BaseModel):
@@ -183,6 +192,8 @@ class JobDocument(BaseModel):
     image_url: str | None = None  # Video: source image for video generation
     image_end_url: str | None = None  # Video: optional end frame
     video_reference_image_urls: list[str] = []  # Video: extra reference images (multi-reference providers)
+    video_reference_ids: list[str | None] = []  # Video: glossary ID per reference image, parallel to the URLs (#963)
+    resolved_prompt: str | None = None  # Video: prompt as sent, `{ID}` placeholders resolved; `prompt` keeps the placeholder form
     duration: int | None = None  # Video only
     aspect_ratio: str
     api_key_hash: str | None = None  # Hashed for audit

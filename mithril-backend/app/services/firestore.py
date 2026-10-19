@@ -244,6 +244,7 @@ class JobQueueService:
             image_url=request.image_url,
             image_end_url=request.image_end_url,
             video_reference_image_urls=request.reference_image_urls,
+            video_reference_ids=request.reference_ids,
             duration=request.duration,
             aspect_ratio=request.aspect_ratio,
             api_key_hash=hash_api_key(request.api_key),

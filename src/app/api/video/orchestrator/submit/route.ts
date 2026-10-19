@@ -49,6 +49,8 @@ interface OrchestratorSubmitRequest {
   imageUrl?: string;
   imageEndUrl?: string;
   referenceImageUrls?: string[];
+  // Glossary ID per reference image (`C_X` for a sheet, null for uploads), parallel to referenceImageUrls (#963).
+  referenceIds?: (string | null)[];
   duration: number;
   aspectRatio: "16:9" | "9:16";
   apiKey?: string;
@@ -94,14 +96,15 @@ export async function POST(request: NextRequest) {
       : undefined;
 
     // Extra reference images: data URLs go to S3 like the start image, at most 9 (Seedance's limit).
-    const referenceImageUrls = Array.isArray(body.referenceImageUrls)
-      ? await Promise.all(
-          body.referenceImageUrls
-            .filter((u): u is string => typeof u === "string" && u.length > 0)
-            .slice(0, 9)
-            .map((u) => resolveImageUrl(u, s3Prefix))
-        )
+    // Each ID travels with its URL through the filter, so the two arrays stay parallel (#963).
+    const references = Array.isArray(body.referenceImageUrls)
+      ? body.referenceImageUrls
+          .map((url, i) => ({ url, id: body.referenceIds?.[i] ?? null }))
+          .filter((r): r is { url: string; id: string | null } => typeof r.url === "string" && r.url.length > 0)
+          .slice(0, 9)
       : [];
+    const referenceImageUrls = await Promise.all(references.map((r) => resolveImageUrl(r.url, s3Prefix)));
+    const referenceIds = Array.isArray(body.referenceIds) ? references.map((r) => r.id) : [];
 
     // Forward to orchestrator backend
     const correlationId = body.correlationId ?? "";
@@ -135,6 +138,7 @@ export async function POST(request: NextRequest) {
         image_url: imageUrl,
         image_end_url: imageEndUrl,
         reference_image_urls: referenceImageUrls,
+        reference_ids: referenceIds,
         duration: body.duration,
         aspect_ratio: body.aspectRatio,
         api_key: body.apiKey,

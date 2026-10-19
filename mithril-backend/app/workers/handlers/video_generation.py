@@ -13,6 +13,7 @@ from app.core.errors import (
     classify_exception,
 )
 from app.core.judge_sampling import should_sample
+from app.core.reference_binding import ordered_references, resolve_placeholders
 from app.core.retry import RetryState, get_retry_config
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
@@ -504,9 +505,26 @@ async def _stage_submit(
 
     logger.info(f"[{job.id}] Stage 1: Submitting to {provider.id}")
 
+    # Resolve `{ID}` placeholders to Seedance "Image N" from the same image order the
+    # provider sends (#963). A prompt without placeholders passes through untouched.
+    ordered = ordered_references(
+        job.image_url,
+        job.image_end_url,
+        job.video_reference_image_urls,
+        job.video_reference_ids,
+    )
+    prompt = resolve_placeholders(
+        job.prompt,
+        ordered,
+        enabled=settings.seedance_reference_binding_enabled,
+        multi_reference=provider.id == "seedance",
+    )
+    if prompt != job.prompt:
+        await job_queue_service.update_job(job.id, resolved_prompt=prompt)
+
     # Build request
     request = VideoSubmitRequest(
-        prompt=job.prompt,
+        prompt=prompt,
         image_url=job.image_url,
         image_end_url=job.image_end_url,
         reference_image_urls=job.video_reference_image_urls or [],

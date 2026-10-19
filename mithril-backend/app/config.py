@@ -234,6 +234,11 @@ class Settings(BaseSettings):
     # remains the default and the fallback.
     seedance_revoice_enabled: bool = False
 
+    # Seedance reference binding (#962/#963). On = `{C_X}` placeholders in a video
+    # prompt resolve to "from Image N" from the final reference order at submit.
+    # Off = placeholders are stripped and the prompt equals today's text.
+    seedance_reference_binding_enabled: bool = False
+
     # Live eval
     live_eval_enabled: bool = False
 
