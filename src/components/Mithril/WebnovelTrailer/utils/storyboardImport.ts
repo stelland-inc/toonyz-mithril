@@ -72,10 +72,6 @@ export function buildFramesFromStoryboardClips(
         imagePromptB:      imagePromptB || undefined,
         imagePromptC:      imagePromptC || undefined,
         imagePromptD:      imagePromptD || undefined,
-        videoPromptA:      videoPromptA || undefined,
-        videoPromptB:      videoPromptB || undefined,
-        videoPromptC:      videoPromptC || undefined,
-        videoPromptD:      videoPromptD || undefined,
         backgroundIdA:     clip.backgroundIdA || clip.backgroundId || undefined,
         backgroundIdB:     clip.backgroundIdB || undefined,
         backgroundIdC:     clip.backgroundIdC || undefined,
@@ -94,6 +90,7 @@ export function buildFramesFromStoryboardClips(
         sfxKo:             clip.sfx || undefined,
         bgmKo:             clip.bgm || undefined,
         bgmEn:             clip.bgmEn || undefined,
+        // videoPromptA-D stay unset: they are DA's output, and a copy here would outrank later DA runs (#959).
         directionAnalysis: clip.directionAnalysis,
       };
 

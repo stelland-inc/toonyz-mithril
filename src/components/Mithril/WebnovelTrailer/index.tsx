@@ -38,7 +38,6 @@ import { getVoiceConfig, saveVoiceConfig } from "../services/firestore/voiceConf
 import { LANGUAGE_OPTIONS } from "../audio/AudioExportPanel";
 import { getCharacters } from "../services/firestore/characterSheet";
 import type { CharacterVoiceAssignment, CharacterDocument, ClipDocument, DialogueLanguage } from "../services/firestore/types";
-import { assembleSeedanceVariantPrompt } from "../VideoGenerator/utils/assembleSeedancePrompt";
 import { getClips } from "../services/firestore/storyboard";
 import { useProject } from "@/contexts/ProjectContext";
 import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
@@ -53,6 +52,14 @@ import { usePromptReadingTranslation, type PromptReadingTranslation } from "../h
 import { getModeStages } from "../config/projectTypes";
 import { parseCSV, autoDetectMapping, applyMapping } from "./utils/csvHelpers";
 import { buildFramesFromStoryboardClips } from "./utils/storyboardImport";
+import { getVariantVideoUrl, getVariantStatus, getVariantS3FileName } from "./utils/variantVideoState";
+import {
+  getEffectivePromptValue,
+  getVariantPromptField,
+  type ProviderPromptField,
+  type VariantKey,
+  type VariantPromptField,
+} from "./utils/effectivePrompt";
 import { repairImageGenFramePartIndex, assignImageGenFramesToPart } from "../services/firestore/imageGenRepair";
 import { mergeStage7Images, type Stage7ImageUpdate } from "./utils/stage7ImageSync";
 import type { FrameGenerator } from "./utils/frameLabelVariant";
@@ -146,9 +153,6 @@ const VARIANT_DEFS = [
   { key: 'D' as const, label: 'Mood',       imageKey: 'imageUrlD' as const, attentionKey: 'attentionMood' as const },
 ];
 
-type VariantKey = 'A' | 'B' | 'C' | 'D';
-type ProviderPromptField = 'soraPrompt' | 'veoPromptOverride' | 'pixaiPrompt' | 'veoPrompt';
-type VariantPromptField = 'videoPromptA' | 'videoPromptB' | 'videoPromptC' | 'videoPromptD';
 type PromptField = ProviderPromptField | VariantPromptField;
 
 const FALLBACK_CLIP_DURATIONS = [5, 8, 10];
@@ -167,67 +171,12 @@ function snapToSupportedDuration(requested: number, supported: number[]): number
   );
 }
 
-function getEffectivePromptField(provider: string): ProviderPromptField {
-  if (provider === 'sora') return 'soraPrompt';
-  if (provider === 'veo3' || provider === 'veo') return 'veoPromptOverride';
-  if (provider === 'pixai') return 'pixaiPrompt';
-  return 'veoPrompt';
-}
-
-function getVariantPromptField(variant: VariantKey): VariantPromptField {
-  return `videoPrompt${variant}` as VariantPromptField;
-}
-
-function getEffectivePromptValue(frame: WebnovelTrailerFrame, provider: string, variant: VariantKey): string {
-  // videoPrompt(A-D) holds a manual edit or a CSV import, and an explicit edit outranks
-  // everything: the prompt textarea is controlled by this value, so if DirectionAnalysis
-  // won here every keystroke would be reverted on the next render and the field would
-  // read as uneditable. Editing seeds this field from the DA text (see beginPromptEdit),
-  // so the DA branch below is the source only until the director touches the prompt.
-  const variantPrompt = frame[getVariantPromptField(variant)]?.trim();
-  if (variantPrompt) return variantPrompt;
-  // DirectionAnalysis authors the final motion-rich Seedance prompt; storyboard no
-  // longer emits videoPrompt(A-D), so untouched clips fall through to here.
-  if (frame.directionAnalysis) {
-    return assembleSeedanceVariantPrompt(frame.directionAnalysis, variant);
-  }
-  const field = getEffectivePromptField(provider);
-  if (field !== 'veoPrompt' && frame[field]?.trim()) return frame[field]!;
-  return frame.veoPrompt;
-}
-
 function getSelectedImageUrl(frame: WebnovelTrailerFrame): string | null {
   const v = frame.selectedVariant ?? 'A';
   // B/C/D are style picks on A's shared reference image, not independent
   // uploads — fall back to it before the legacy single-image field.
   return { A: frame.imageUrlA, B: frame.imageUrlB, C: frame.imageUrlC, D: frame.imageUrlD }[v]
     ?? frame.imageUrlA ?? frame.imageUrl ?? null;
-}
-
-function usesPerVariantVideoState(frame: WebnovelTrailerFrame): boolean {
-  return Boolean(
-    frame.imageUrlA || frame.imageUrlB || frame.imageUrlC || frame.imageUrlD ||
-    frame.videoPromptA || frame.videoPromptB || frame.videoPromptC || frame.videoPromptD ||
-    frame.videoUrlA || frame.videoUrlB || frame.videoUrlC || frame.videoUrlD ||
-    frame.statusA || frame.statusB || frame.statusC || frame.statusD ||
-    frame.jobIdA || frame.jobIdB || frame.jobIdC || frame.jobIdD
-  );
-}
-
-function getVariantVideoUrl(frame: WebnovelTrailerFrame, v: VariantKey): string | null | undefined {
-  const variantVideoUrl = { A: frame.videoUrlA, B: frame.videoUrlB, C: frame.videoUrlC, D: frame.videoUrlD }[v];
-  if (usesPerVariantVideoState(frame)) return variantVideoUrl;
-  return variantVideoUrl ?? frame.videoUrl;
-}
-function getVariantStatus(frame: WebnovelTrailerFrame, v: VariantKey): string | undefined {
-  const variantStatus = { A: frame.statusA, B: frame.statusB, C: frame.statusC, D: frame.statusD }[v];
-  if (usesPerVariantVideoState(frame)) return variantStatus;
-  return variantStatus ?? frame.status;
-}
-function getVariantS3FileName(frame: WebnovelTrailerFrame, v: VariantKey): string | null | undefined {
-  const variantS3FileName = { A: frame.s3FileNameA, B: frame.s3FileNameB, C: frame.s3FileNameC, D: frame.s3FileNameD }[v];
-  if (usesPerVariantVideoState(frame)) return variantS3FileName;
-  return variantS3FileName ?? frame.s3FileName;
 }
 
 
