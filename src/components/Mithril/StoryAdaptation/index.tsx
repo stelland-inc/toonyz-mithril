@@ -1495,7 +1495,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
               <Button
                 className="h-auto gap-2 rounded-full bg-[#619CD1] px-10 py-2.5 text-sm font-semibold hover:bg-[#4A84BA] disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={handleGenerate}
-                disabled={splitParts.length === 0}
+                disabled={!hasSourceText}
               >
                 <Sparkles className="h-4 w-4" />
                 {resultForPart
