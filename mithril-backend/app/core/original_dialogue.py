@@ -236,3 +236,47 @@ def annotate_glossary_id_leaks(
             else:
                 clip.pop("glossaryIdLeaks", None)
     return leaking
+
+
+def _is_character_id(value: str) -> bool:
+    match = _GLOSSARY_ID.fullmatch(value.strip())
+    return bool(match) and value.strip().startswith("C_")
+
+
+def _flag_non_ids(target: dict, values: list[object], allowed: set[str]) -> bool:
+    """Set or clear `target["nonIdCharacters"]`; True when something was flagged."""
+    bad = list(dict.fromkeys(
+        str(v).strip() for v in values
+        if v and str(v).strip()
+        and (not _is_character_id(str(v)) or (allowed and str(v).strip() not in allowed))
+    ))
+    if bad:
+        target["nonIdCharacters"] = bad
+        return True
+    target.pop("nonIdCharacters", None)
+    return False
+
+
+def annotate_non_id_characters(scenes: list[dict], source_text: str = "") -> int:
+    """Record character-field values that are not this part's `C_` IDs (#954).
+
+    Checks the scene-level `charactersFeatured` (it feeds `characterSummary`) and, per
+    clip, `charactersFeatured`, `focusCharacter`, `speaker` and the keys of
+    `characterEmotions`. A value is flagged when it is not a `C_` ID, or — when
+    `source_text` carries `C_` tags — an ID the source never uses (a guessed `C_SUWAN`).
+    Sets `nonIdCharacters: [...]` (deduped, first-appearance order) on the scene or clip
+    that has any; a clean one loses a stale key. Warn-only: a plain name is never
+    rewritten, since it cannot be mapped to one ID (`수완` is both `_PRESENT` and
+    `_PAST`). Returns the number of clips flagged, for the job log.
+    """
+    allowed = {i for i in find_glossary_ids(source_text) if i.startswith("C_")}
+    flagged = 0
+    for scene in scenes:
+        _flag_non_ids(scene, list(scene.get("charactersFeatured") or []), allowed)
+        for clip in scene.get("clips") or []:
+            values: list[object] = list(clip.get("charactersFeatured") or [])
+            values += [clip.get("focusCharacter"), clip.get("speaker")]
+            emotions = clip.get("characterEmotions")
+            values += list(emotions) if isinstance(emotions, dict) else []
+            flagged += _flag_non_ids(clip, values, allowed)
+    return flagged

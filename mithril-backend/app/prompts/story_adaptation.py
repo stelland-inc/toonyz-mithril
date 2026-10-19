@@ -8,6 +8,7 @@ import inspect
 
 from app.core.clip_duration import SEEDANCE_DURATIONS, parse_target_seconds
 from app.core.direction_grammar import build_classifier_context
+from app.core.original_dialogue import find_glossary_ids
 from app.core.story_adaptation_coverage import CoverageReport
 from app.core.story_reasoning import _NARRATIVE_FUNCTIONS, _REVEAL_TIMINGS
 from app.prompts.base import PromptTemplate
@@ -590,6 +591,27 @@ _ORIGINAL_DIALOGUE_RULE = """- 위 "원문 대사" 블록은 이 파트 대사�
 - 블록에 없는 대사는 소설 텍스트에서 가져오되, 위 dialogue 규칙(화자 접두어 금지, 글로서리 ID 대신 원작의 이름·낱말)을 지키세요."""
 
 
+# #954: the character fields hold glossary IDs, never display names. The source text is
+# IdConverter-tagged, so the model copies the tag; the example list pins the exact spelling
+# (including time variants such as _PAST / _PRESENT) the downstream stages join on.
+_CHARACTER_ID_INSTRUCTION = """- charactersFeatured: 이 클립에 등장하는 인물의 ID 목록. 이름이 아니라 소설 텍스트의 C_로 시작하는 ID를 철자 그대로 쓰세요.
+- characterEmotions: {"character": 인물 ID, "emotion": 감정 상태} 형태의 객체 배열. character에도 이름이 아니라 ID를 쓰세요 (예: [{"character": "C_SUWAN_PRESENT", "emotion": "분노와 절망이 교차하는 표정"}])
+- focusCharacter, speaker, 씬 레벨 charactersFeatured(scene.charactersFeatured, 이 씬 전체에 등장하는 인물)도 같은 ID 규칙을 따릅니다. 같은 인물이라도 시점이 다른 ID(예: _PAST와 _PRESENT)는 서로 다른 ID이므로, 이 클립의 시점에 맞는 ID를 고르세요.
+- 인물 필드에는 이름(예: 수완)이나 설명(예: 태섭과 수완의 상호작용)을 쓰지 마세요. 아래 dialogue 규칙의 "글로서리 ID 대신 원작의 이름"은 dialogue와 internalThought 텍스트에만 적용되며, 인물 필드는 항상 ID입니다."""
+
+
+def _build_character_id_section(source_text: str) -> str:
+    """The `등장 인물 ID` block: every character ID tagged in this part's source (#954).
+
+    Empty when the source carries no `C_` tag (untagged or image-to-video text), leaving
+    the prompt with the ID rule but without a list to choose from.
+    """
+    ids = [i for i in find_glossary_ids(source_text) if i.startswith("C_")]
+    if not ids:
+        return ""
+    return "\n\n등장 인물 ID (이 파트의 소설 텍스트에 등장하는 ID, 인물 필드에는 이 중에서만 고르세요):\n" + "\n".join(ids)
+
+
 def _build_original_dialogue_section(original_lines: list[str] | None) -> str:
     """The `원문 대사` block: this part's quoted lines in their original wording (#937).
 
@@ -631,6 +653,7 @@ def _build_animation_prompt(
         f"\n{_SOURCE_PROVENANCE_INSTRUCTION_IMAGE}" if image_to_video else f"\n{_SOURCE_PROVENANCE_INSTRUCTION_NOVEL}"
     )
     original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines)
+    character_id_section = _build_character_id_section(source_text)
     classifier_section = build_classifier_context()
     staging_section = build_direction_staging_block(genre_hint)
     clip_budget_line = _build_clip_budget_line(target_duration)
@@ -721,8 +744,7 @@ def _build_animation_prompt(
   · 화면에 보이는 요소를 하나도 공유하지 않는 유사성(분위기·주제·감정의 평행)은 callback이 아닙니다. 이 경우 callback을 생략하세요.
 - movementSpeed: 이 클립의 동작 속도감 — walk_slow(느긋하고 절제된 페이싱) / run_fast(긴급하고 추격전 같은 에너지) / static(정지·움직임 없는 고정 숏) / erratic(불규칙하고 예측 불가능한 혼돈스러운 움직임) 중 하나
 - emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
-- charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
-- characterEmotions: {{"character": 캐릭터명, "emotion": 감정 상태}} 형태의 객체 배열 (예: [{{"character": "민준", "emotion": "분노와 절망이 교차하는 표정"}}])
+{_CHARACTER_ID_INSTRUCTION}
 - lightingStyle: 조명 카테고리 — dramatic_backlight(강한 역광/실루엣) / soft_ambient(부드럽고 확산된 은은한 조명) / harsh_spotlight(강한 직사광 스포트라이트, 고대비) 중 하나
 - environment (씬 레벨, scene.environment): 이 씬 전체의 기본 환경을 씬마다 한 번만 지정하세요 — location(indoor/outdoor/vehicle/mixed), timeOfDay(dawn/day/dusk/night), weather(clear/rain/snow/fog/storm/none). 같은 씬의 모든 클립은 기본적으로 이 환경을 상속합니다.
 - 클립의 location / timeOfDay / weather (선택, 오버라이드 전용): 씬 환경과 동일하면 **반드시 비워 두세요** (상속됨). 스토리상 이 클립에서 환경이 실제로 바뀔 때만(예: 인물이 실내에서 실외로 나감, 시간 경과) 바뀐 축만 채우고, envOverrideReason에 그 사유를 반드시 적으세요. 씬 환경과 같은 값을 클립마다 반복해서 채우지 마세요 — 이렇게 해야 씬 내 연속성이 구조적으로 보장됩니다.
@@ -742,7 +764,7 @@ def _build_animation_prompt(
   작성하세요 — 번역하지 마세요.
 
 소설 텍스트:
-{source_text}{original_dialogue_section}
+{source_text}{character_id_section}{original_dialogue_section}
 
 위 원칙에 따라 JSON으로 출력하세요."""
 
@@ -775,6 +797,7 @@ def _build_trailer_prompt(
         f"\n{_SOURCE_PROVENANCE_INSTRUCTION_IMAGE}" if image_to_video else f"\n{_SOURCE_PROVENANCE_INSTRUCTION_NOVEL}"
     )
     original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines)
+    character_id_section = _build_character_id_section(source_text)
     classifier_section = build_classifier_context()
     staging_section = build_direction_staging_block(genre_hint, adaptation_mode="trailer")
     clip_budget_line = _build_clip_budget_line(target_duration, adaptation_mode="trailer")
@@ -854,8 +877,7 @@ def _build_trailer_prompt(
   · 화면에 보이는 요소를 하나도 공유하지 않는 유사성(분위기·주제·감정의 평행)은 callback이 아닙니다. 이 경우 callback을 생략하세요.
 - movementSpeed: 이 클립의 동작 속도감 — walk_slow(느긋하고 절제된 페이싱) / run_fast(긴급하고 추격전 같은 에너지) / static(정지·움직임 없는 고정 숏) / erratic(불규칙하고 예측 불가능한 혼돈스러운 움직임) 중 하나
 - emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
-- charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
-- characterEmotions: {{"character": 캐릭터명, "emotion": 감정 상태}} 형태의 객체 배열 (예: [{{"character": "민준", "emotion": "분노와 절망이 교차하는 표정"}}])
+{_CHARACTER_ID_INSTRUCTION}
 - lightingStyle: 조명 카테고리 — dramatic_backlight(강한 역광/실루엣) / soft_ambient(부드럽고 확산된 은은한 조명) / harsh_spotlight(강한 직사광 스포트라이트, 고대비) 중 하나
 - environment (씬 레벨, scene.environment): 이 씬 전체의 기본 환경을 씬마다 한 번만 지정하세요 — location(indoor/outdoor/vehicle/mixed), timeOfDay(dawn/day/dusk/night), weather(clear/rain/snow/fog/storm/none). 같은 씬의 모든 클립은 기본적으로 이 환경을 상속합니다.
 - 클립의 location / timeOfDay / weather (선택, 오버라이드 전용): 씬 환경과 동일하면 **반드시 비워 두세요** (상속됨). 스토리상 이 클립에서 환경이 실제로 바뀔 때만(예: 인물이 실내에서 실외로 나감, 시간 경과) 바뀐 축만 채우고, envOverrideReason에 그 사유를 반드시 적으세요. 씬 환경과 같은 값을 클립마다 반복해서 채우지 마세요 — 이렇게 해야 씬 내 연속성이 구조적으로 보장됩니다.
@@ -875,7 +897,7 @@ def _build_trailer_prompt(
   작성하세요 — 번역하지 마세요.
 
 소설 텍스트:
-{source_text}{original_dialogue_section}
+{source_text}{character_id_section}{original_dialogue_section}
 
 위 원칙에 따라 JSON으로 출력하세요."""
 
@@ -1198,13 +1220,15 @@ sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # edit to `_SOURCE_PROVENANCE_INSTRUCTION_NOVEL` could ship unversioned with CI green. Any new
 # constant a builder interpolates must be added here too.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v18", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v19", model=MODEL_NAME, _render=_build_prompt,
     _hash_extra=(
         inspect.getsource(_build_animation_prompt),
         inspect.getsource(_build_trailer_prompt),
         inspect.getsource(_build_clip_budget_line),
         inspect.getsource(_build_original_dialogue_section),
         _DIALOGUE_INSTRUCTION,
+        _CHARACTER_ID_INSTRUCTION,
+        inspect.getsource(_build_character_id_section),
         _ORIGINAL_DIALOGUE_RULE,
         inspect.getsource(_character_canon),
         _SHOTS_INSTRUCTION,

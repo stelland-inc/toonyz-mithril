@@ -151,3 +151,51 @@ def test_annotate_clears_stale_flag_and_tolerates_missing_fields():
     scenes = [{"clips": [{"dialogue": None, "glossaryIdLeaks": {"dialogue": ["C_X"]}}]}, {}]
     assert annotate_glossary_id_leaks(scenes) == 0
     assert "glossaryIdLeaks" not in scenes[0]["clips"][0]
+
+
+def test_annotate_non_id_characters_flags_names_only():
+    from app.core.original_dialogue import annotate_non_id_characters
+
+    scenes = [{"clips": [
+        {"charactersFeatured": ["C_SUWAN_PRESENT"], "focusCharacter": "C_SUWAN_PRESENT",
+         "speaker": "C_SUWAN_PRESENT", "characterEmotions": {"C_SUWAN_PRESENT": "분노"},
+         "nonIdCharacters": ["stale"]},
+        {"charactersFeatured": ["수완", "C_MINJUN_PRESENT"], "focusCharacter": "수완",
+         "characterEmotions": {"민준": "슬픔"}},
+    ]}]
+    assert annotate_non_id_characters(scenes) == 1
+    clean, dirty = scenes[0]["clips"]
+    assert "nonIdCharacters" not in clean
+    assert dirty["nonIdCharacters"] == ["수완", "민준"]
+    assert dirty["charactersFeatured"] == ["수완", "C_MINJUN_PRESENT"]  # never rewritten
+
+
+def test_annotate_non_id_characters_flags_description_unknown_id_and_scene_level():
+    from app.core.original_dialogue import annotate_non_id_characters
+
+    source = "C_TAESEOB_PRESENT가 웃었다. C_SUWAN_PAST가 울었다."
+    scenes = [
+        {"charactersFeatured": ["C_TAESEOB_PRESENT", "태섭"], "clips": [
+            {"charactersFeatured": ["C_TAESEOB_PRESENT", "C_SUWAN_PAST"],
+             "focusCharacter": "C_SUWAN_PAST", "speaker": "C_TAESEOB_PRESENT"},
+            {"charactersFeatured": ["C_TAESEOB_PRESENT"],
+             "focusCharacter": "태섭과 수완의 상호작용", "speaker": "C_SUWAN_PRESENT"},
+        ]},
+        {"charactersFeatured": ["C_SUWAN_PAST"], "nonIdCharacters": ["stale"], "clips": []},
+    ]
+    assert annotate_non_id_characters(scenes, source) == 1
+    first, second = scenes
+    assert first["nonIdCharacters"] == ["태섭"]
+    assert "nonIdCharacters" not in second
+    clean, dirty = first["clips"]
+    assert "nonIdCharacters" not in clean
+    # A description and an ID the source never uses (only _PAST is tagged).
+    assert dirty["nonIdCharacters"] == ["태섭과 수완의 상호작용", "C_SUWAN_PRESENT"]
+
+
+def test_annotate_non_id_characters_untagged_source_checks_format_only():
+    from app.core.original_dialogue import annotate_non_id_characters
+
+    scenes = [{"clips": [{"charactersFeatured": ["C_ANY_ID", "수완"]}]}]
+    assert annotate_non_id_characters(scenes, "수완이 울었다.") == 1
+    assert scenes[0]["clips"][0]["nonIdCharacters"] == ["수완"]

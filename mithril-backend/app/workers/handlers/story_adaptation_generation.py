@@ -25,7 +25,7 @@ from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.episode_video_script import build_episode_video_script
 from app.core.errors import VideoJobError, classify_exception
 from app.core.judge_sampling import should_sample
-from app.core.original_dialogue import annotate_glossary_id_leaks
+from app.core.original_dialogue import annotate_glossary_id_leaks, annotate_non_id_characters
 from app.core.output_degeneration import find_degeneration, sanitize
 from app.core.llm_stage_selection import resolve_max_output_tokens, resolve_stage_llm
 from app.core.state_machine import JobStateMachine
@@ -1587,6 +1587,12 @@ async def process_story_adaptation(
             "[STORY-ADAPTATION] %s - glossary-ID leaks in dialogue/internalThought: "
             "%d of %d clips",
             job_id, leaking, result.get("totalClipCount", 0),
+        )
+        # #954: warn-only check for plain names left in the character fields.
+        non_id = annotate_non_id_characters(result["adaptedScenes"], source_text)
+        logger.info(
+            "[STORY-ADAPTATION] %s - non-ID character fields: %d of %d clips",
+            job_id, non_id, result.get("totalClipCount", 0),
         )
 
         # #865: stamp the provider/model that actually produced this result — frozen
