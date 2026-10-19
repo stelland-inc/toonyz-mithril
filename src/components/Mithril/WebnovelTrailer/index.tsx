@@ -1508,15 +1508,22 @@ export default function WebnovelTrailer() {
       return;
     }
 
-    // Legacy single-video path (backward compat for jobs not in variantJobMapRef)
+    // Legacy single-video path (backward compat for jobs not in variantJobMapRef).
+    // Also where a variant job lands after a part switch, since the part load
+    // clears variantJobMapRef. Row indices restart in every part, so the row
+    // fallback must also match the job's part or it writes onto the same row
+    // of whichever part is open. Unstamped (pre-#867) jobs keep the old match.
+    const isRowMatch = (f: WebnovelTrailerFrame) =>
+      f.rowIndex === update.clipIndex &&
+      (update.originPartIndex === undefined || (f.partIndex ?? 0) === update.originPartIndex);
     const currentFrames = framesRef.current;
     const byJobIdIndex = currentFrames.findIndex((f) => f.jobId === update.jobId);
     const trackedJob = activeJobsRef.current.has(update.jobId);
     const fallbackIndex = trackedJob
-      ? currentFrames.findIndex((f) => f.rowIndex === update.clipIndex)
+      ? currentFrames.findIndex(isRowMatch)
       : -1;
     const terminalFallbackIndex = isTerminal
-      ? currentFrames.findIndex((f) => f.rowIndex === update.clipIndex)
+      ? currentFrames.findIndex(isRowMatch)
       : -1;
     const syncTargetIndex = byJobIdIndex !== -1
       ? byJobIdIndex
@@ -1527,10 +1534,10 @@ export default function WebnovelTrailer() {
       const prevByJobId = prev.findIndex((f) => f.jobId === update.jobId);
       const prevTracked = activeJobsRef.current.has(update.jobId);
       const prevFallback = prevTracked
-        ? prev.findIndex((f) => f.rowIndex === update.clipIndex)
+        ? prev.findIndex(isRowMatch)
         : -1;
       const prevTerminalFallback = isTerminal
-        ? prev.findIndex((f) => f.rowIndex === update.clipIndex)
+        ? prev.findIndex(isRowMatch)
         : -1;
       const targetIndex = prevByJobId !== -1
         ? prevByJobId
@@ -1609,10 +1616,18 @@ export default function WebnovelTrailer() {
     // leave preview + the ClipReviewModal playing the silent original forever.
     const muxedVideoUrl = getVideoUrl(update.muxedS3FileName);
 
+    // Match on the silent video the job muxed, not on sceneIndex/clipIndex: those
+    // restart in every part, and the initial snapshot replays every finished embed
+    // job in the project on each load, so a coords match put another part's muxed
+    // video on this part's clip. Requiring the frame to still hold that exact video
+    // also drops a stale mux of a video that has since been regenerated, and an
+    // already-applied one (the frame then holds the muxed file instead).
+    const sourceVideo = update.videoS3FileName;
+    if (!sourceVideo) return;
+    const matchesSource = (f: WebnovelTrailerFrame) => f[s3FileNameKey] === sourceVideo;
+
     const currentFrames = framesRef.current;
-    const frame = currentFrames.find(
-      (f) => f.sceneIndex === update.sceneIndex && f.clipIndex === update.clipIndex
-    );
+    const frame = currentFrames.find(matchesSource);
     if (!frame) return;
 
     const previousSilentVideo = (frame[s3FileNameKey] as string | null) ?? null;
@@ -1622,9 +1637,7 @@ export default function WebnovelTrailer() {
     const silentBackupToWrite = existingSilentBackup ?? previousSilentVideo;
 
     setFrames((prev) => {
-      const idx = prev.findIndex(
-        (f) => f.sceneIndex === update.sceneIndex && f.clipIndex === update.clipIndex
-      );
+      const idx = prev.findIndex(matchesSource);
       if (idx === -1) return prev;
       const next = [...prev];
       const target = next[idx];
@@ -1886,6 +1899,8 @@ export default function WebnovelTrailer() {
         activeJobs.forEach((job) => {
           if (job.type && job.type !== 'video') return;
           if (job.scene_index !== 0) return;
+          // Rows restart per part: another part's in-flight job must not claim this row.
+          if (job.origin_part_index != null && job.origin_part_index !== selectedPartIndex) return;
           const frameIdx = frameIndexByRowIndex.get(job.clip_index) ?? -1;
           if (frameIdx === -1) return;
           const existingFrame = restoredFrames[frameIdx];

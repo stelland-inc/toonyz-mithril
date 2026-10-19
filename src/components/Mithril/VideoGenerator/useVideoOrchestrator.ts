@@ -81,6 +81,9 @@ export interface ClipUpdate {
   // #799: true when the provider generated this clip already speaking its line,
   // so the consumer must NOT also mux the dialogue on — that would double it.
   revoiceApplied?: boolean;
+  // Storyboard part the video was rendered from, when the submitter stamped it.
+  // Consumers that address jobs by row (the trailer stage) need it to tell parts apart.
+  originPartIndex?: number;
 }
 
 interface UseVideoOrchestratorOptions {
@@ -148,11 +151,13 @@ export function useVideoOrchestrator({
         // The consumer's loadData hasn't finished yet, so clips array is empty
         const updates: ClipUpdate[] = [];
 
-        // For each clip position, find the most recent job
+        // For each clip position, find the most recent job. The part is part of the
+        // position: trailer jobs are (0, rowIndex) in every part, so without it one
+        // part's newest job would hide another part's.
         const latestByClip = new Map<string, JobQueueDocument>();
         jobs.forEach((job) => {
           if (!job.id) return;
-          const clipKey = `${job.scene_index}-${job.clip_index}`;
+          const clipKey = `${job.origin_part_index ?? ''}-${job.scene_index}-${job.clip_index}`;
           const existing = latestByClip.get(clipKey);
           if (!existing || (job.created_at && existing.created_at && job.created_at > existing.created_at)) {
             latestByClip.set(clipKey, job);

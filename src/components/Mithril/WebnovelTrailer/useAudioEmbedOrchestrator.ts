@@ -23,6 +23,8 @@ export interface AudioEmbedUpdate {
   clipIndex: number;
   variant: EmbedVariant;
   status: JobStatus;
+  /** The silent video the job muxed onto — identifies the clip across parts, which sceneIndex/clipIndex cannot. */
+  videoS3FileName: string | null;
   muxedS3FileName: string | null;
   resultAudioS3Key: string | null;
   dialogueHash: string | null;
@@ -66,6 +68,7 @@ function mapJobToUpdate(job: JobQueueDocument, key: string): AudioEmbedUpdate {
     clipIndex: job.audio_embed_clip_index ?? job.clip_index ?? 0,
     variant: (job.audio_embed_variant ?? 'A') as EmbedVariant,
     status: job.status,
+    videoS3FileName: job.audio_embed_video_s3_file_name ?? null,
     muxedS3FileName: job.audio_embed_muxed_s3_file_name ?? null,
     resultAudioS3Key: job.audio_embed_result_audio_s3_key ?? null,
     dialogueHash: job.audio_embed_dialogue_hash ?? null,

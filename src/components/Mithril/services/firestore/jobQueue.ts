@@ -54,6 +54,10 @@ export interface JobQueueDocument {
   // #799: true when the video was generated already speaking its dialogue via
   // Seedance reference_audio, so the audio-embed mux must be skipped for it.
   revoice_applied?: boolean;
+  // Render provenance (#867): the storyboard part this video came from. The
+  // trailer stage addresses jobs as (0, rowIndex), and row indices restart in
+  // every part, so this is the only field that tells two parts' jobs apart.
+  origin_part_index?: number | null;
   error_code?: string;
   error_message?: string;
   error_retryable?: boolean;
@@ -229,6 +233,7 @@ export interface JobQueueDocument {
   audio_embed_scene_index?: number;
   audio_embed_clip_index?: number;
   audio_embed_variant?: 'A' | 'B' | 'C' | 'D';
+  audio_embed_video_s3_file_name?: string | null;  // the silent video the job muxes onto
   audio_embed_muxed_s3_file_name?: string;
   audio_embed_result_audio_s3_key?: string;
   audio_embed_dialogue_hash?: string;
@@ -421,6 +426,7 @@ export function mapJobToClipUpdate(job: JobQueueDocument) {
     // #799: set by the worker when the clip was generated already speaking its
     // dialogue, which means the audio-embed mux must be skipped for it.
     revoiceApplied: job.revoice_applied ?? false,
+    originPartIndex: job.origin_part_index ?? undefined,
   };
 }
 
