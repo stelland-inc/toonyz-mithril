@@ -1892,6 +1892,7 @@ export const TRANSLATIONS = {
   story_adaptation_preview: { ko: "미리보기", en: "Preview" },
   story_adaptation_chars: { ko: "자", en: "chars" },
   story_adaptation_source_missing: { ko: "이 파트의 원문이 지금은 불러와 있지 않습니다. 파트를 전환해 저장된 각색을 검토하거나, .txt 파일을 가져와 다시 생성할 수 있습니다.", en: "Source text for this saved part is not loaded right now. You can still switch parts and review the saved adaptation below, or import a .txt file to regenerate it." },
+  story_adaptation_source_from_last_run: { ko: "이 파트를 마지막으로 각색할 때 사용한 원문을 불러왔습니다.", en: "Loaded the source text this part's last adaptation used." },
   story_adaptation_no_parts_hint: { ko: "위에서 .txt 파일을 가져와 시작하세요.", en: "Import a .txt file above to get started." },
   story_adaptation_conditions: { ko: "생성 조건", en: "Generation Conditions" },
   story_adaptation_source_text: { ko: "원문", en: "Source Text" },

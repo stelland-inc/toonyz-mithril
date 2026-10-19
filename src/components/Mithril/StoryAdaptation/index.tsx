@@ -33,7 +33,7 @@ import {
   listUnlabeledAdaptationPairs,
   setAdaptationPairReason,
 } from "../services/firestore/adaptationPairs";
-import { markAdaptationReviewed } from "../services/firestore/storyAdaptation";
+import { getAdaptationSourceText, markAdaptationReviewed } from "../services/firestore/storyAdaptation";
 import { remapValidationAfterDelete, remapOpenSceneAfterDelete } from "./utils/sceneDelete";
 import { resolveCompletedJob } from "./utils/jobReplay";
 import { scenesTouchingFirstSlot } from "./utils/hookLabels";
@@ -188,6 +188,32 @@ export default function StoryAdaptation() {
   const { isGenerating, error, result } = storyAdaptation;
 
   const latestJobId = storyAdaptation.parts[selectedPartIndex]?.jobId ?? null;
+
+  // The split text is often absent here (StorySplitter is a tool stage, and its text sits
+  // in S3 behind a splitter job this session may not be able to read). A saved part still
+  // has the exact text its last adaptation ran on, so preview and regenerate fall back to it.
+  // Keyed by job id; "" records a miss so a failed lookup is not retried on every render.
+  const [savedSourceTexts, setSavedSourceTexts] = useState<Record<string, string>>({});
+  const splitSourceText = splitParts[selectedPartIndex] ?? "";
+  const savedSourceJobId = splitSourceText.trim() ? null : latestJobId;
+  useEffect(() => {
+    if (!savedSourceJobId || savedSourceTexts[savedSourceJobId] !== undefined) return;
+    let cancelled = false;
+    getAdaptationSourceText(savedSourceJobId)
+      .catch((err) => {
+        console.warn("[StoryAdaptation] Failed to load saved source text:", err);
+        return null;
+      })
+      .then((text) => {
+        if (!cancelled) setSavedSourceTexts((prev) => ({ ...prev, [savedSourceJobId]: text ?? "" }));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [savedSourceJobId, savedSourceTexts]);
+  const savedSourceText = savedSourceJobId ? savedSourceTexts[savedSourceJobId] ?? "" : "";
+  const usingSavedSource = !splitSourceText.trim() && Boolean(savedSourceText.trim());
+  const selectedSourceText = usingSavedSource ? savedSourceText : splitSourceText;
   const { schemaScore } = useEvalScores(latestJobId);
 
   useEffect(() => {
@@ -380,7 +406,7 @@ export default function StoryAdaptation() {
   }, [comparisonRun]);
 
   const handleCompare = useCallback(async () => {
-    const sourceText = splitParts[selectedPartIndex];
+    const sourceText = selectedSourceText;
     if (!sourceText?.trim()) {
       toast({
         title: t("story_adaptation_no_source_title"),
@@ -412,7 +438,7 @@ export default function StoryAdaptation() {
       });
     }
   }, [
-    splitParts,
+    selectedSourceText,
     selectedPartIndex,
     currentProjectId,
     targetDuration,
@@ -436,7 +462,7 @@ export default function StoryAdaptation() {
     comparisonActive && !(isTerminalStatus(withStatus) && isTerminalStatus(skipStatus));
 
   const handleGenerate = useCallback(async () => {
-    const sourceText = splitParts[selectedPartIndex];
+    const sourceText = selectedSourceText;
 
     if (!sourceText?.trim()) {
       toast({
@@ -492,6 +518,7 @@ export default function StoryAdaptation() {
   }, [
     latestJobId,
     splitParts,
+    selectedSourceText,
     selectedPartIndex,
     currentProjectId,
     targetDuration,
@@ -925,7 +952,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
       : savedPartIndices.length > 0
         ? savedPartIndices
         : splitParts.map((_, index) => index);
-  const hasSourceText = Boolean(splitParts[selectedPartIndex]?.trim());
+  const hasSourceText = Boolean(selectedSourceText.trim());
 
   // #736: unlabeled pairs for this project, loaded once per project. A read failure is
   // not worth surfacing — the prompt is optional and the corrections are already stored.
@@ -1023,7 +1050,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
     // MithrilContext's empty-sourceText guard. Chapter text is only a safe stand-in
     // when no parts loaded at all; with parts present, a missing index is a real
     // mismatch and must not silently take the whole chapter.
-    let sourceText = splitParts[selectedPartIndex];
+    let sourceText = selectedSourceText;
     if (!sourceText?.trim() && splitParts.length === 0 && currentProjectId) {
       try {
         const chapter = await getChapter(currentProjectId);
@@ -1140,6 +1167,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
   }, [
     resultForPart,
     splitParts,
+    selectedSourceText,
     selectedPartIndex,
     currentProjectId,
     currentProject,
@@ -1263,14 +1291,19 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                         {t("story_adaptation_preview")}
                       </span>
                       <span className="text-xs text-gray-500 dark:text-gray-400">
-                        {(splitParts[selectedPartIndex]?.length ?? 0).toLocaleString()}{" "}
+                        {selectedSourceText.length.toLocaleString()}{" "}
                         {t("story_adaptation_chars")}
                       </span>
                     </div>
+                    {usingSavedSource && (
+                      <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
+                        {t("story_adaptation_source_from_last_run")}
+                      </p>
+                    )}
                     <div className="max-h-24 overflow-y-auto scrollbar-hide">
                       <pre className="text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
-                        {splitParts[selectedPartIndex]?.slice(0, 300)}
-                        {(splitParts[selectedPartIndex]?.length ?? 0) > 300 && "..."}
+                        {selectedSourceText.slice(0, 300)}
+                        {selectedSourceText.length > 300 && "..."}
                       </pre>
                     </div>
                   </div>

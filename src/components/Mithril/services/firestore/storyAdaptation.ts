@@ -14,6 +14,31 @@ import { db } from '@/lib/firestore';
 import { StoryAdaptationDocument, AdaptedScene, AdaptedClip } from './types';
 import { getStorySplitsDocument } from './storySplitter';
 
+/**
+ * The exact text a Story Adaptation job ran on, or null when it cannot be read.
+ *
+ * Every submit (and every "Generate all parts" chain link) uploads its part text to the
+ * videos bucket and records the key on the job doc as `story_adaptation_text_s3_key`.
+ * Read back through the S3 proxy, so a saved part can be regenerated when the
+ * StorySplitter text is not loaded.
+ */
+export async function getAdaptationSourceText(jobId: string): Promise<string | null> {
+  const snapshot = await getDoc(doc(db, 'job_queue', jobId));
+  const key = snapshot.exists()
+    ? (snapshot.data().story_adaptation_text_s3_key as string | undefined)
+    : undefined;
+  const cdnHost = (process.env.NEXT_PUBLIC_VIDEOS_CLOUDFRONT ?? '')
+    .replace(/^https?:\/\//, '')
+    .replace(/\/+$/, '');
+  if (!key || !cdnHost) return null;
+
+  const url = `https://${cdnHost}/${key}`;
+  const response = await fetch(`/api/mithril/s3/proxy?url=${encodeURIComponent(url)}`);
+  if (!response.ok) return null;
+  const text = await response.text();
+  return text.trim() ? text : null;
+}
+
 export type { AdaptedScene };
 
 const getRef = (projectId: string) =>
