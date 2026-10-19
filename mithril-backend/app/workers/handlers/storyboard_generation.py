@@ -1760,6 +1760,31 @@ async def process_storyboard(
             logger.warning(f"[STORYBOARD] {job_id} - QA harness failed to build report", exc_info=True)
             qa_report = None
 
+        # #956: Direction Analysis is chained at COMPLETED and reads the per-part path, so
+        # this handler owns that write (the frontend no longer makes it). Write it here,
+        # after the duration repair, so DA analyzes this storyboard and not the last one.
+        per_part_saved = job.part_index is None
+        if job.part_index is not None:
+            try:
+                from app.services.firestore import get_storyboard_service
+
+                await get_storyboard_service().save_storyboard_part(
+                    project_id=job.project_id,
+                    part_index=job.part_index,
+                    scenes=result.get("scenes", []),
+                    voice_prompts=result.get("voicePrompts", []),
+                    character_id_summary=result.get("characterIdSummary", []),
+                    genre=result.get("genre", ""),
+                    llm_provider=result.get("llmProvider"),
+                    llm_model=result.get("llmModel"),
+                )
+                per_part_saved = True
+            except Exception:
+                logger.warning(
+                    f"[STORYBOARD] {job_id} - Failed to save per-part storyboard; skipping DA chain",
+                    exc_info=True,
+                )
+
         # Update job with results
         state_machine.transition_to(JobStatus.COMPLETED)
         await job_queue_service.update_job_status(
@@ -1768,6 +1793,9 @@ async def process_storyboard(
             progress=1.0,
             storyboard_result=result,
             qa_report=qa_report,
+            # The storyboard itself is fine; record why DA was not chained so the skip is
+            # visible on the job, not only in the worker log.
+            **({} if per_part_saved else {"direction_analysis_skipped_reason": "per_part_save_failed"}),
         )
 
         scene_count = len(result.get("scenes", []))
@@ -1775,22 +1803,24 @@ async def process_storyboard(
 
         logger.info(f"[STORYBOARD] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
 
-        # Chain direction analysis automatically
-        try:
-            from app.models.job import DirectionAnalysisJobSubmitRequest
-            from app.workers.tasks import process_direction_analysis_job
+        # Chain direction analysis automatically — only once the per-part path holds this
+        # storyboard, or DA would analyze a stale one (#956).
+        if per_part_saved:
+            try:
+                from app.models.job import DirectionAnalysisJobSubmitRequest
+                from app.workers.tasks import process_direction_analysis_job
 
-            da_request = DirectionAnalysisJobSubmitRequest(
-                project_id=job.project_id,
-                part_index=job.part_index,
-                skip_rag=job.skip_rag or False,
-                api_key=custom_api_key,
-            )
-            da_job = await job_queue_service.create_direction_analysis_job(da_request, job.user_id)
-            await process_direction_analysis_job.kiq(da_job.id, custom_api_key)
-            logger.info(f"[STORYBOARD] {job_id} - Chained direction analysis job {da_job.id}")
-        except Exception as da_exc:
-            logger.warning(f"[STORYBOARD] {job_id} - Failed to chain direction analysis: {da_exc}")
+                da_request = DirectionAnalysisJobSubmitRequest(
+                    project_id=job.project_id,
+                    part_index=job.part_index,
+                    skip_rag=job.skip_rag or False,
+                    api_key=custom_api_key,
+                )
+                da_job = await job_queue_service.create_direction_analysis_job(da_request, job.user_id)
+                await process_direction_analysis_job.kiq(da_job.id, custom_api_key)
+                logger.info(f"[STORYBOARD] {job_id} - Chained direction analysis job {da_job.id}")
+            except Exception as da_exc:
+                logger.warning(f"[STORYBOARD] {job_id} - Failed to chain direction analysis: {da_exc}")
 
         try:
             from app.config import get_settings as _get_settings

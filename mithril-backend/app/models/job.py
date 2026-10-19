@@ -448,6 +448,7 @@ class JobDocument(BaseModel):
     prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
     storyboard_result: dict | None = None  # {scenes: [...], voicePrompts: [...]}
     qa_report: dict | None = None  # Non-blocking sequence-QA harness report (#280)
+    direction_analysis_skipped_reason: str | None = None  # Set when the storyboard job did not chain DA (#956)
     prompt_engine_version: str | None = None  # Storyboard prompt-engine version, for A/B QA grouping (#281)
     character_appearances: dict[str, str] | None = None  # characterId → appearance string (#291)
 
