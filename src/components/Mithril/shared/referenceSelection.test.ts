@@ -36,6 +36,13 @@ describe('selectReferenceSheets', () => {
     expect(selectReferenceSheets('', SHEETS, { charactersFeatured: ['C_NOBODY'] })).toEqual([]);
   });
 
+  it('ignores plain-name entries and lets the prompt text decide', () => {
+    const child = sheet('C_HERO_CHILD');
+    const named = [{ ...child, name: '영웅' }, { ...HERO, name: '영웅' }];
+    const picked = selectReferenceSheets('C_HERO_ADULT walks', named, { focusCharacter: '영웅', charactersFeatured: ['영웅'] });
+    expect(picked.map((p) => p.id)).toEqual(['C_HERO_ADULT']);
+  });
+
   it('falls back to the prompt text when there is no clip', () => {
     const picked = selectReferenceSheets('C_VILLAIN_ADULT and I_SWORD', SHEETS, null);
     expect(picked.map((p) => p.id)).toEqual(['C_VILLAIN_ADULT', 'I_SWORD']);

@@ -10,6 +10,8 @@ import { matchSheetsForPrompt, type SheetLike } from './sheetMatching';
 
 export const MAX_REFERENCE_IMAGES = 9;
 
+const GLOSSARY_ID = /^[CI]_/;
+
 export interface SheetWithUrl extends SheetLike {
   imageUrl: string;
 }
@@ -39,7 +41,11 @@ export function selectReferenceSheets<T extends SheetLike>(
   const selected: SelectedSheet<T>[] = [];
   const taken = new Set<T>();
 
-  const featured = [...new Set([clip?.focusCharacter, ...(clip?.charactersFeatured ?? [])].filter((id): id is string => !!id))];
+  // Only glossary IDs bind. A plain name (pre-v19 adaptation, or a v19 slip flagged `nonIdCharacters`)
+  // would match sheets by name and can pick the wrong time variant; the prompt-text match below covers it.
+  const featured = [
+    ...new Set([clip?.focusCharacter, ...(clip?.charactersFeatured ?? [])].filter((id): id is string => !!id && GLOSSARY_ID.test(id))),
+  ];
   for (const id of featured) {
     const sheet = matchSheetsForPrompt(id, sheets).find((s) => !taken.has(s));
     if (!sheet) continue;

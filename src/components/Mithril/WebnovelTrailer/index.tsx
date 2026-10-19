@@ -2938,11 +2938,13 @@ export default function WebnovelTrailer() {
           characterSheetGenerator.result?.characters,
         );
         // The clip's own character list decides first (#964); the prompt text is the fallback for frames with
-        // no adaptation clip. Same positional join the hook badge uses, uid-checked when the storyboard has one.
+        // no adaptation clip. Joined by clipUid when the storyboard clip has one (the storyboard copies it from
+        // the adaptation, so a miss means the adaptation was regenerated and the clip at that position may be a
+        // different one: fall back to the prompt text). Positional only for storyboards without a uid.
         const adaptedClips = adaptedScenesByPart[revoiceCoords.partIndex]?.[revoiceCoords.sceneIndex]?.clips ?? [];
-        const adaptedClip =
-          (originUids.clipUid ? adaptedClips.find((c) => c.clipUid === originUids.clipUid) : undefined) ??
-          adaptedClips[revoiceCoords.clipIndex];
+        const adaptedClip = originUids.clipUid
+          ? adaptedClips.find((c) => c.clipUid === originUids.clipUid)
+          : adaptedClips[revoiceCoords.clipIndex];
         const selectedSheets = selectReferenceSheets(clipTokenText(frame, prompt), sheetAssets, adaptedClip);
         const referenceList =
           effectiveProvider === 'seedance'
