@@ -76,6 +76,7 @@ import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import { matchSheetsForPrompt } from "../shared/sheetMatching";
+import { buildReferenceList, selectReferenceSheets } from "../shared/referenceSelection";
 import { withCharacterStageSheets, type SheetAsset } from "../shared/characterSheetAssets";
 import { formatDialogue, humanizeIdTokens } from "../shared/displayName";
 import { VideoPromptEditor } from "./VideoPromptEditor";
@@ -2936,10 +2937,16 @@ export default function WebnovelTrailer() {
             .map((p) => ({ id: p.id, name: p.name, imageUrl: p.designSheetImageRef as string })),
           characterSheetGenerator.result?.characters,
         );
-        const sheetUrls = matchSheetsForPrompt(clipTokenText(frame, prompt), sheetAssets).map((a) => a.imageUrl);
-        const referenceImageUrls =
+        // The clip's own character list decides first (#964); the prompt text is the fallback for frames with
+        // no adaptation clip. Same positional join the hook badge uses, uid-checked when the storyboard has one.
+        const adaptedClips = adaptedScenesByPart[revoiceCoords.partIndex]?.[revoiceCoords.sceneIndex]?.clips ?? [];
+        const adaptedClip =
+          (originUids.clipUid ? adaptedClips.find((c) => c.clipUid === originUids.clipUid) : undefined) ??
+          adaptedClips[revoiceCoords.clipIndex];
+        const selectedSheets = selectReferenceSheets(clipTokenText(frame, prompt), sheetAssets, adaptedClip);
+        const referenceList =
           effectiveProvider === 'seedance'
-            ? [...new Set([resolvedStartImageUrl, ...sheetUrls, ...(frame.extraReferenceUrls ?? [])])].slice(0, 9)
+            ? buildReferenceList(resolvedStartImageUrl, selectedSheets, frame.extraReferenceUrls ?? [], prompt)
             : undefined;
 
         const response = await submitJob({
@@ -2949,7 +2956,9 @@ export default function WebnovelTrailer() {
           providerId:  effectiveProvider as 'sora' | 'veo3' | 'seedance' | 'grok_i2v' | 'grok_imagine_i2v' | 'wan_i2v' | 'wan22_i2v',
           prompt,
           imageUrl:    resolvedStartImageUrl,
-          ...(referenceImageUrls && referenceImageUrls.length > 1 ? { referenceImageUrls } : {}),
+          ...(referenceList && referenceList.urls.length > 1
+            ? { referenceImageUrls: referenceList.urls, referenceIds: referenceList.ids }
+            : {}),
           duration,
           aspectRatio,
           apiKey:      videoApiKey || undefined,
@@ -3047,7 +3056,7 @@ export default function WebnovelTrailer() {
         }
       }
     },
-    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId, selectedVisualStyleId, currentProject, audioEmbedCoords, resolveDialogueAndVoice, resolveOriginUids, submitEmbedJob]
+    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId, selectedVisualStyleId, currentProject, audioEmbedCoords, resolveDialogueAndVoice, resolveOriginUids, submitEmbedJob, adaptedScenesByPart]
   );
 
   const regenerateFrame = useCallback(

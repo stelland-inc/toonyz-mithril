@@ -17,6 +17,8 @@ interface SubmitJobParams {
   imageEndUrl?: string;
   /** Extra reference images (character sheets, uploads). Only Seedance uses several; others ignore them. */
   referenceImageUrls?: string[];
+  /** Glossary ID per reference image (`C_X` for a sheet, null for the frame and uploads), parallel to referenceImageUrls (#964). */
+  referenceIds?: (string | null)[];
   duration: number;
   aspectRatio: '16:9' | '9:16';
   apiKey?: string;
