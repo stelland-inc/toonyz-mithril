@@ -1647,6 +1647,8 @@ export const TRANSLATIONS = {
   propdesigner_role_prefix: { ko: "역할: ", en: "Role: " },
   propdesigner_age_prefix: { ko: "나이: ", en: "Age: " },
   propdesigner_gender_prefix: { ko: "성별: ", en: "Gender: " },
+  propdesigner_gender_from_source: { ko: "원문 기준", en: "from source" },
+  propdesigner_gender_evidence: { ko: "원문: \"{quote}\"", en: "Source: \"{quote}\"" },
   propdesigner_personality_prefix: { ko: "성격: ", en: "Personality: " },
   propdesigner_character: { ko: "캐릭터", en: "Character" },
   propdesigner_no_design_sheet: { ko: "아직 디자인 시트가 없습니다", en: "No design sheet yet" },

@@ -1644,6 +1644,8 @@ propdesigner_remove_custom_template,커스텀 템플릿 제거,,Remove custom te
 propdesigner_role_prefix,역할: ,,Role: 
 propdesigner_age_prefix,나이: ,,Age: 
 propdesigner_gender_prefix,성별: ,,Gender: 
+propdesigner_gender_from_source,원문 기준,,from source
+propdesigner_gender_evidence,"원문: ""{quote}""",,"Source: ""{quote}"""
 propdesigner_personality_prefix,성격: ,,Personality: 
 propdesigner_character,캐릭터,,Character
 propdesigner_no_design_sheet,아직 디자인 시트가 없습니다,,No design sheet yet

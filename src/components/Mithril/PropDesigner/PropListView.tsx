@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import React, { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
+import { CharacterAttributeChips } from "./CharacterAttributeChips";
 import { Prop, getEasyModeCharacterPrompt, getObjectDesignSheetPrompt, getCharacterDesignSheetPrompt, isIdentitySheetPrompt } from "./types";
 import { usePropImageOrchestrator, PropJobStatus, PropUpdate } from "./usePropImageOrchestrator";
 import { updatePropDesignSheetImage, updatePropDesignSheetPrompt } from "../services/firestore";
@@ -1770,22 +1771,7 @@ export default function PropListView({
                 </div>
 
                 {/* Character attribute chips */}
-                {isCharacter && prop.role && (
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 bg-black/40 rounded px-3 py-2 text-[10px] text-gray-400">
-                    <span>
-                      {t("propdesigner_role_prefix")}<b className="text-gray-200">{prop.role}</b>
-                    </span>
-                    <span>
-                      {t("propdesigner_age_prefix")}<b className="text-gray-200">{prop.age}</b>
-                    </span>
-                    <span>
-                      {t("propdesigner_gender_prefix")}<b className="text-gray-200">{prop.gender}</b>
-                    </span>
-                    <span>
-                      {t("propdesigner_personality_prefix")}<b className="text-gray-200">{prop.personality}</b>
-                    </span>
-                  </div>
-                )}
+                {isCharacter && <CharacterAttributeChips prop={prop} />}
 
                 {/* Reference images: upload control + the stack it feeds */}
                 <div className="space-y-2">
