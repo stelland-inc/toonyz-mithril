@@ -141,6 +141,82 @@ ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT = PromptTemplate(
 )
 
 
+def _swap(text: str, old: str, new: str) -> str:
+    """Replace `old` exactly once; fails at import if v1 drifts out from under the edit."""
+    if text.count(old) != 1:
+        raise ValueError(f"glossary v1 no longer contains the expected text: {old[:60]!r}")
+    return text.replace(old, new)
+
+
+_SOURCE_FACTS_GENDER_SECTION = """## Gender (CHARACTER variants only)
+
+For every CHARACTER variant, set `gender` from the source text only, in this order:
+1. The text calls the character 그녀 → `female`.
+2. A gendered title or noun for the character: 아가씨, 공주, 황후, 영애 → `female`; 왕자, 공자, 도련님 → `male`.
+3. A kinship term aimed at the character: 오빠, 형 → `male`; 언니, 누나 → `female`.
+4. 그 used as a personal pronoun for the character (그는, 그가, 그의 ...) → `male`. "그 사람", "그 남자" is 그 + noun, not a pronoun.
+그녀 outranks 그. If the cues conflict with no clear majority, or the text gives no cue, set `unknown`.
+Copy the shortest phrase that shows the gender into `genderEvidence`, exactly as written in the source and
+at most 40 characters. Leave `genderEvidence` empty when `gender` is `unknown`.
+Do not guess gender from the name, the role or the genre. Omit both fields for ITEM and LOCATION.
+
+"""
+
+_SOURCE_FACTS_DESCRIPTION_RULE = """
+The 'description' of a variant is how the character always looks in that variant: age, build, hair, eyes,
+lasting marks, usual outfit. Do not put emotions, poses, scene states (땀, 술에 취함, 피로) or temporary
+injuries (피, 멍, 상처) in it. A mark the text calls lasting (흉터, 의수, 실명) stays.
+"""
+
+_SOURCE_FACTS_ID_RULE = """For age-differentiated CHARACTER variants, include a life-stage suffix in the ID:
+- _CHILD (young child, 0-6), _PRETEEN (pre-teen, 7-11), _TEEN (teenager, 12-17), _YOUNG (young adult, 18-29), _ADULT (middle-aged, 30-55), _ELDER (elderly, 56+)
+- `_PRESENT` names the variant in the story's present timeline, at any age. A 25-year-old in the present is C_NAME_PRESENT with ageCategory "young_adult".
+- Age suffixes name only a variant whose life stage differs from the present-day variant: a flashback, a time skip, a life before regression.
+- A character who appears in only one timeline has a single base variant, C_NAME_PRESENT.
+- Never use _YOUNG for the present-day variant."""
+
+GLOSSARY_SOURCE_FACTS_SYSTEM_PROMPT = _swap(
+    _swap(
+        _swap(
+            _swap(
+                GLOSSARY_SYSTEM_PROMPT,
+                "## ID & Description Format\n",
+                _SOURCE_FACTS_GENDER_SECTION + "## ID & Description Format\n",
+            ),
+            """For age-differentiated CHARACTER variants, include a life-stage suffix in the ID:
+- _CHILD (young child, 0-6), _PRETEEN (pre-teen, 7-11), _TEEN (teenager, 12-17), _YOUNG (young adult, 18-29), _ADULT or _PRESENT (middle-aged, 30-55), _ELDER (elderly, 56+)""",
+            _SOURCE_FACTS_ID_RULE,
+        ),
+        "Keep the Korean description concise and summarized.\n",
+        "Keep the Korean description concise and summarized.\n" + _SOURCE_FACTS_DESCRIPTION_RULE,
+    ),
+    """  - Variant: 30 years old, before death -> C_ELISA_BEFORE_30 (description: "30세, 처형 직전, 후회로 가득 찬 모습")
+  - Variant: 20 years old, current time -> C_ELISA_PRESENT (description: "20세, 회귀 후, 결의에 찬 모습")""",
+    """  - Variant: 30 years old, before death -> C_ELISA_BEFORE_30 (description: "30세, 처형 직전 시점, 짧게 자른 흑발, 수수한 죄수복", gender: "female", genderEvidence: "그녀는")
+  - Variant: 20 years old, current time -> C_ELISA_PRESENT (description: "20세, 회귀 후, 긴 흑발, 귀족 영애의 드레스", gender: "female", genderEvidence: "그녀는")""",
+)
+
+
+def _render_glossary_source_facts_prompt(text: str, file_uri: str | None) -> str:
+    """Same shape as `_render_glossary_prompt`, with the source-facts system prompt."""
+    if file_uri:
+        return GLOSSARY_SOURCE_FACTS_SYSTEM_PROMPT
+    truncated_text = text[:800000] if len(text) > 800000 else text
+    return f"{GLOSSARY_SOURCE_FACTS_SYSTEM_PROMPT}\nTEXT CONTENT:\n{truncated_text}"
+
+
+ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT = PromptTemplate(
+    id="id_converter_glossary_source_facts",
+    # v1 (#968): v1 glossary + per-variant gender from source pronouns, lasting-look-only
+    # descriptions, and _PRESENT for the present-timeline variant at any age.
+    # Gated by settings.id_converter_glossary_source_facts_enabled, default OFF.
+    version="v1",
+    model="",  # model is chosen at runtime via settings.id_converter_llm_model
+    _render=_render_glossary_source_facts_prompt,
+    _hash_extra=(GLOSSARY_SOURCE_FACTS_SYSTEM_PROMPT,),
+)
+
+
 def _render_chunk_prompt(chunk_text: str, glossary: list[dict], previous_context: str) -> str:
     """Build the per-chunk conversion prompt from the glossary and preceding context."""
     glossary_parts = []

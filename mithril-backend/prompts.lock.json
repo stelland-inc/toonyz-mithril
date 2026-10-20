@@ -59,6 +59,10 @@
     "hash": "64339093ae0a",
     "version": "v1"
   },
+  "id_converter_glossary_source_facts": {
+    "hash": "5c5622b57e26",
+    "version": "v1"
+  },
   "image_generation": {
     "hash": "805e691df303",
     "version": "v1"
