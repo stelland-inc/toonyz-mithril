@@ -91,6 +91,11 @@ class Settings(BaseSettings):
     # fused translate+tag behavior; existing converted chunks are unaffected either way
     # (#882 "What does not migrate" — the gate changes new conversions only).
     id_converter_tag_only_enabled: bool = True
+    # #968: glossary source-facts prompt (per-variant gender from source cues with a
+    # verbatim quote, lasting-look-only descriptions, `_PRESENT` for the present-day
+    # variant). Default OFF. Applies only to a project's FIRST conversion; a project that
+    # already has a glossary keeps the v1 prompt so its IDs and props don't change.
+    id_converter_glossary_source_facts_enabled: bool = False
     # #898: tag chunks in parallel (tag-only output makes chunk i-1's ORIGINAL tail
     # equivalent context), then re-run any chunk whose entity variant flips across a
     # boundary. OFF = the sequential loop, unchanged. Only applies to the S3 path with

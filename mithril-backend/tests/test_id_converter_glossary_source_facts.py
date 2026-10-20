@@ -1,0 +1,190 @@
+"""#968 child 2: glossary source-facts gate, schema, selection and post-processing."""
+
+import asyncio
+
+import pytest
+
+from app.config import Settings
+from app.prompts.id_converter import (
+    ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT,
+    GLOSSARY_SOURCE_FACTS_SYSTEM_PROMPT,
+    GLOSSARY_SYSTEM_PROMPT,
+)
+from app.workers.handlers import id_converter_generation as handler
+
+_AGE_ENUM = ["young_child", "pre_teen", "teenager", "young_adult", "middle_aged", "elderly"]
+
+# Today's request schema, frozen. The gate-OFF path must keep producing exactly this.
+_V1_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "entities": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "type": {"type": "string", "enum": ["CHARACTER", "ITEM", "LOCATION"]},
+                    "role": {"type": "string", "enum": ["main", "supporting", "extra"]},
+                    "variants": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {"type": "string"},
+                                "description": {"type": "string"},
+                                "tags": {"type": "array", "items": {"type": "string"}},
+                                "ageCategory": {
+                                    "type": "string",
+                                    "enum": _AGE_ENUM,
+                                    "description": "Life stage of the character at this variant. Omit for ITEM/LOCATION or genuinely unknown character age.",
+                                },
+                            },
+                            "required": ["id", "description"],
+                        },
+                    },
+                },
+                "required": ["name", "type", "role", "variants"],
+            },
+        }
+    },
+    "required": ["entities"],
+}
+
+
+def test_gate_defaults_off():
+    assert Settings.model_fields["id_converter_glossary_source_facts_enabled"].default is False
+
+
+def test_gate_off_schema_is_todays_schema():
+    assert handler._glossary_response_schema(False) == _V1_SCHEMA
+
+
+def test_gate_on_schema_adds_only_the_two_fields():
+    schema = handler._glossary_response_schema(True)
+    props = schema["properties"]["entities"]["items"]["properties"]["variants"]["items"]["properties"]
+    assert props["gender"] == {"type": "string", "enum": ["female", "male", "unknown"]}
+    assert "genderEvidence" in props
+    props.pop("gender")
+    props.pop("genderEvidence")
+    assert schema == _V1_SCHEMA
+    # required list untouched: the model may omit them; post-processing defaults gender.
+    assert handler._glossary_response_schema(True)["properties"]["entities"]["items"]["properties"][
+        "variants"]["items"]["required"] == ["id", "description"]
+
+
+def test_template_selection_and_v1_untouched():
+    assert handler._glossary_template(False) is ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT
+    assert handler._glossary_template(True) is ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT
+    assert ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT.version == "v1"
+    assert ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT.id == "id_converter_glossary_source_facts"
+    assert ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT.render(text="x", file_uri=None) == GLOSSARY_SYSTEM_PROMPT + "\nTEXT CONTENT:\nx"
+
+
+def test_source_facts_prompt_carries_the_four_changes():
+    p = GLOSSARY_SOURCE_FACTS_SYSTEM_PROMPT
+    assert "## Gender (CHARACTER variants only)" in p
+    assert "genderEvidence" in p and "그녀 outranks 그" in p
+    assert "Do not put emotions, poses, scene states" in p
+    assert "Never use _YOUNG for the present-day variant." in p
+    assert "_ADULT or _PRESENT" not in p
+    assert "후회로 가득 찬 모습" not in p  # old scene-state example is gone
+
+
+class _FakeProvider:
+    def __init__(self, entities):
+        self.entities = entities
+        self.calls = []
+
+    async def generate_structured(self, model, prompt, schema, **kwargs):
+        self.calls.append({"prompt": prompt, "schema": schema, **kwargs})
+        return {"entities": self.entities}, {}
+
+
+def _run(source_facts, entities, monkeypatch):
+    provider = _FakeProvider(entities)
+    monkeypatch.setattr(handler, "get_llm_provider", lambda _name: provider)
+    out, _usage = asyncio.run(handler._analyze_glossary_with_gemini("본문", None, "key", source_facts=source_facts))
+    return out, provider.calls[0]
+
+
+def test_off_request_equals_v1_request(monkeypatch):
+    _out, call = _run(False, [], monkeypatch)
+    assert call["prompt"] == ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT.render(text="본문", file_uri=None)
+    assert call["schema"] == _V1_SCHEMA
+    assert call["meta"]["prompt_version"] == "v1"
+
+
+def test_on_request_uses_new_template(monkeypatch):
+    _out, call = _run(True, [], monkeypatch)
+    assert call["prompt"] == ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT.render(text="본문", file_uri=None)
+    assert call["schema"] != _V1_SCHEMA
+
+
+def _entities():
+    return [
+        {"name": "엘리사", "type": "CHARACTER", "role": "main", "variants": [
+            {"id": "C_ELISA_PRESENT", "description": "d", "ageCategory": "young_adult",
+             "gender": "female", "genderEvidence": "그녀는\x00 " + "가" * 60},
+            {"id": "C_ELISA_CHILD", "description": "d", "gender": "bogus", "genderEvidence": "x"},
+            {"id": "C_ELISA_TEEN", "description": "d"},
+            {"id": "C_ELISA_ELDER", "description": "d", "gender": "unknown", "genderEvidence": "그녀"},
+        ]},
+        {"name": "검", "type": "ITEM", "role": "main", "variants": [
+            {"id": "I_SWORD", "description": "d", "ageCategory": "elderly", "gender": "male", "genderEvidence": "그는"},
+        ]},
+    ]
+
+
+def test_on_postprocessing(monkeypatch):
+    out, _call = _run(True, _entities(), monkeypatch)
+    present, child, teen, elder = out[0]["variants"]
+    assert present["gender"] == "female"
+    assert len(present["genderEvidence"]) == 40 and "\x00" not in present["genderEvidence"]
+    assert (child["gender"], child["genderEvidence"]) == ("unknown", "")  # invalid value
+    assert (teen["gender"], teen["genderEvidence"]) == ("unknown", "")  # omitted by the model
+    assert (elder["gender"], elder["genderEvidence"]) == ("unknown", "")  # quote dropped when unknown
+    item = out[1]
+    assert "role" not in item
+    assert set(item["variants"][0]) == {"id", "description"}  # ageCategory, gender, evidence all dropped
+
+
+def test_off_postprocessing_leaves_gender_fields_alone(monkeypatch):
+    out, _call = _run(False, _entities(), monkeypatch)
+    assert out[0]["variants"][1]["gender"] == "bogus"  # untouched
+    assert "ageCategory" not in out[1]["variants"][0]
+    assert "role" not in out[1]
+
+
+class _Service:
+    def __init__(self, data=None, error=None):
+        self.data, self.error = data, error
+
+    async def get_data(self, _project_id):
+        if self.error:
+            raise self.error
+        return self.data
+
+
+@pytest.mark.parametrize(
+    "data, error, first",
+    [
+        (None, None, True),  # no doc
+        ({}, None, True),
+        ({"glossary": []}, None, True),  # upload wrote an empty glossary first
+        ({"glossary": [{"name": "a"}]}, None, False),
+        ({"glossary": [{"name": "a"}], "glossaryVersion": None}, None, False),  # pre-#771
+        (None, RuntimeError("boom"), False),  # unreadable: safe prompt
+    ],
+)
+def test_first_conversion_check(data, error, first):
+    assert asyncio.run(handler._is_first_conversion(_Service(data, error), "p1")) is first
+
+
+def test_gate_on_with_existing_glossary_keeps_v1(monkeypatch):
+    """NFR4: the job computes gate AND first; an existing glossary turns the new prompt off."""
+    service = _Service({"glossary": [{"name": "a"}]})
+    use = True and asyncio.run(handler._is_first_conversion(service, "p1"))
+    assert use is False
+    assert handler._glossary_template(use) is ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT

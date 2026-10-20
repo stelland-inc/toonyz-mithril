@@ -13,6 +13,7 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
+from app.core.character_facts_lint import lint_present_variant
 from app.core.id_converter_boundary import find_variant_flips
 from app.core.id_converter_qa import build_id_converter_qa_report, repair_tag_prefixes
 from app.core.qa_reroll import select_reroll_targets
@@ -25,6 +26,7 @@ from app.prompts.id_converter import (
     ACTIVE_ID_CONVERTER_CHUNK_PROMPT,
     ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PROMPT,
     ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT,
 )
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service, get_id_converter_service
@@ -217,15 +219,28 @@ async def process_glossary_analysis(
         source_text = await _load_source_text(job)
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - Source text: {len(source_text)} chars")
 
+        # #968: the source-facts prompt runs on a project's first conversion only.
+        use_source_facts = settings.id_converter_glossary_source_facts_enabled and await _is_first_conversion(
+            id_converter_service, job.project_id
+        )
+
         # Call Gemini for glossary analysis
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - Calling Gemini API for entity extraction...")
         entities, _usage = await _analyze_glossary_with_gemini(
             source_text,
             job.file_uri,
-            api_key
+            api_key,
+            source_facts=use_source_facts,
         )
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ Extracted {len(entities)} entities")
         validate_id_converter_glossary_output(entities)
+        if use_source_facts:
+            flagged = lint_present_variant(entities)
+            if flagged:
+                logger.warning(
+                    "[ID-CONV-GLOSSARY] %s - present-day _YOUNG without _PRESENT for %d character(s): %s",
+                    job_id, len(flagged), flagged,
+                )
 
         try:
             from app.services.credits import get_credits_service, get_text_cost_from_usage
@@ -242,7 +257,7 @@ async def process_glossary_analysis(
             await record_prompt_call(
                 job_queue_service,
                 job_id,
-                ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT,
+                _glossary_template(use_source_facts),
                 settings.id_converter_llm_model,
             )
         except Exception:
@@ -433,15 +448,43 @@ async def _chain_batch_conversion(
         )
 
 
-async def _analyze_glossary_with_gemini(
-    text: str,
-    file_uri: str | None,
-    api_key: str
-) -> list[dict]:
-    """Call the LLM to analyze text and extract entities."""
-    prompt = ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT.render(text=text, file_uri=file_uri)
+_GENDER_EVIDENCE_MAX_CHARS = 40
+_VALID_GENDERS = ("female", "male", "unknown")
 
-    response_schema = {
+
+def _glossary_template(source_facts: bool):
+    return (
+        ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT
+        if source_facts
+        else ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT
+    )
+
+
+async def _is_first_conversion(id_converter_service, project_id: str) -> bool:
+    """True when the project has no glossary yet (#968, NFR4).
+
+    Checks `glossary` non-empty, not `glossaryVersion`: a pre-#771 glossary has no
+    version but must still count as existing. A failed read counts as "not first", so
+    the safe v1 prompt runs.
+    """
+    try:
+        data = await id_converter_service.get_data(project_id)
+    except Exception:
+        logger.warning("[ID-CONV-GLOSSARY] could not read idConverter doc for %s; using v1 prompt", project_id,
+                       exc_info=True)
+        return False
+    return not (data or {}).get("glossary")
+
+
+def _clean_gender_evidence(value) -> str:
+    """Verbatim quote, control characters stripped, cut to the 40-char limit."""
+    text = "".join(ch for ch in str(value or "") if ch.isprintable()).strip()
+    return text[:_GENDER_EVIDENCE_MAX_CHARS]
+
+
+def _glossary_response_schema(source_facts: bool) -> dict:
+    """Glossary response schema. With `source_facts` off it is exactly today's schema."""
+    schema = {
         "type": "object",
         "properties": {
             "entities": {
@@ -483,6 +526,52 @@ async def _analyze_glossary_with_gemini(
         },
         "required": ["entities"]
     }
+    if source_facts:
+        variant_props = schema["properties"]["entities"]["items"]["properties"]["variants"]["items"]["properties"]
+        variant_props["gender"] = {"type": "string", "enum": list(_VALID_GENDERS)}
+        variant_props["genderEvidence"] = {
+            "type": "string",
+            "description": "Verbatim source quote, max 40 chars; empty if unknown.",
+        }
+    return schema
+
+
+def _postprocess_glossary_entities(entities: list[dict], source_facts: bool) -> None:
+    """Strip fields that only apply to CHARACTERs; normalise the #968 gender fields. In place."""
+    for entity in entities:
+        is_character = entity.get("type") == "CHARACTER"
+        if not is_character:
+            entity.pop("role", None)
+        for variant in entity.get("variants", []):
+            if not is_character:
+                variant.pop("ageCategory", None)
+            if not source_facts:
+                continue
+            if not is_character:
+                variant.pop("gender", None)
+                variant.pop("genderEvidence", None)
+                continue
+            gender = variant.get("gender")
+            if gender not in _VALID_GENDERS:
+                gender = "unknown"
+            variant["gender"] = gender
+            variant["genderEvidence"] = "" if gender == "unknown" else _clean_gender_evidence(variant.get("genderEvidence"))
+
+
+async def _analyze_glossary_with_gemini(
+    text: str,
+    file_uri: str | None,
+    api_key: str,
+    source_facts: bool = False,
+) -> list[dict]:
+    """Call the LLM to analyze text and extract entities.
+
+    `source_facts` (#968) swaps in the source-facts template and a schema with per-variant
+    `gender` / `genderEvidence`. Off, the request is exactly the v1 glossary request.
+    """
+    template = _glossary_template(source_facts)
+    prompt = template.render(text=text, file_uri=file_uri)
+    response_schema = _glossary_response_schema(source_facts)
 
     provider = get_llm_provider(settings.id_converter_llm_provider)
     result, usage = await provider.generate_structured(
@@ -493,14 +582,10 @@ async def _analyze_glossary_with_gemini(
         file_uri=file_uri,
         file_mime_type="text/plain",
         max_retries=1,
-        meta={"stage": "id_converter_glossary", "prompt_version": ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT.version},
+        meta={"stage": "id_converter_glossary", "prompt_version": template.version},
     )
     entities = result.get("entities", [])
-    for entity in entities:
-        if entity.get("type") != "CHARACTER":
-            entity.pop("role", None)
-            for variant in entity.get("variants", []):
-                variant.pop("ageCategory", None)
+    _postprocess_glossary_entities(entities, source_facts)
     return entities, usage
 
 
