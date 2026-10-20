@@ -159,13 +159,15 @@ For every CHARACTER variant, set `gender` from the source text only, in this ord
 Copy the shortest phrase that shows the gender into `genderEvidence`, exactly as written in the source and
 at most 40 characters. Leave `genderEvidence` empty when `gender` is `unknown`.
 Do not guess gender from the name, the role or the genre. Omit both fields for ITEM and LOCATION.
+The quote itself must contain the cue (그녀, 그는, 그가, 아가씨, 오빠 ...). A first-person pronoun (나는),
+a name, or a gender-neutral job title (검사님, 박사, 대표) is not a cue: with no such quote, set `unknown`.
 
 """
 
 _SOURCE_FACTS_DESCRIPTION_RULE = """
 The 'description' of a variant is how the character always looks in that variant: age, build, hair, eyes,
-lasting marks, usual outfit. Do not put emotions, poses, scene states (땀, 술에 취함, 피로) or temporary
-injuries (피, 멍, 상처) in it. A mark the text calls lasting (흉터, 의수, 실명) stays.
+lasting marks, usual outfit. Do not put emotions, poses, scene states (땀, 술에 취함, 피로, 초췌해진 얼굴,
+입원 중) or temporary injuries (피, 멍, 상처, 깁스) in it. A mark the text calls lasting (흉터, 의수, 실명) stays.
 """
 
 _SOURCE_FACTS_ID_RULE = """For age-differentiated CHARACTER variants, include a life-stage suffix in the ID:
@@ -209,8 +211,10 @@ ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT = PromptTemplate(
     id="id_converter_glossary_source_facts",
     # v1 (#968): v1 glossary + per-variant gender from source pronouns, lasting-look-only
     # descriptions, and _PRESENT for the present-timeline variant at any age.
+    # v2: the first sandbox project showed quotes that were not cues (나는, 김 검사님) and
+    # scene states still in descriptions (입원 후 초췌, 깁스): says so explicitly.
     # Gated by settings.id_converter_glossary_source_facts_enabled, default OFF.
-    version="v1",
+    version="v2",
     model="",  # model is chosen at runtime via settings.id_converter_llm_model
     _render=_render_glossary_source_facts_prompt,
     _hash_extra=(GLOSSARY_SOURCE_FACTS_SYSTEM_PROMPT,),

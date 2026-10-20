@@ -79,6 +79,7 @@ def test_template_selection_and_v1_untouched():
     assert handler._glossary_template(True) is ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT
     assert ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT.version == "v1"
     assert ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT.id == "id_converter_glossary_source_facts"
+    assert ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT.version == "v2"
     assert ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT.render(text="x", file_uri=None) == GLOSSARY_SYSTEM_PROMPT + "\nTEXT CONTENT:\nx"
 
 
@@ -88,6 +89,8 @@ def test_source_facts_prompt_carries_the_four_changes():
     assert "genderEvidence" in p and "그녀 outranks 그" in p
     assert "Do not put emotions, poses, scene states" in p
     assert "Never use _YOUNG for the present-day variant." in p
+    assert "is not a cue" in p  # first person / job title are not gender cues
+    assert "깁스" in p and "초췌" in p
     assert "_ADULT or _PRESENT" not in p
     assert "후회로 가득 찬 모습" not in p  # old scene-state example is gone
 
@@ -148,6 +151,20 @@ def test_on_postprocessing(monkeypatch):
     item = out[1]
     assert "role" not in item
     assert set(item["variants"][0]) == {"id", "description"}  # ageCategory, gender, evidence all dropped
+
+
+def test_on_postprocessing_drops_a_gender_whose_quote_is_not_a_cue(monkeypatch):
+    """First sandbox project: 나는 and 김 검사님 came back as female/male evidence."""
+    entities = [{"name": "한여름", "type": "CHARACTER", "role": "main", "variants": [
+        {"id": "C_A", "description": "d", "gender": "female", "genderEvidence": "나는"},
+        {"id": "C_B", "description": "d", "gender": "male", "genderEvidence": "김 검사님"},
+        {"id": "C_C", "description": "d", "gender": "male", "genderEvidence": "그는"},
+        {"id": "C_D", "description": "d", "gender": "male", "genderEvidence": ""},
+        {"id": "C_E", "description": "d", "gender": "female", "genderEvidence": "그는"},  # wrong-gender cue
+    ]}]
+    out, _call = _run(True, entities, monkeypatch)
+    got = [(v["gender"], v["genderEvidence"]) for v in out[0]["variants"]]
+    assert got == [("unknown", ""), ("unknown", ""), ("male", "그는"), ("unknown", ""), ("unknown", "")]
 
 
 def test_off_postprocessing_leaves_gender_fields_alone(monkeypatch):

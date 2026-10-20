@@ -13,7 +13,7 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
-from app.core.character_facts_lint import lint_present_variant
+from app.core.character_facts_lint import has_gender_cue, lint_present_variant
 from app.core.id_converter_boundary import find_variant_flips
 from app.core.id_converter_qa import build_id_converter_qa_report, repair_tag_prefixes
 from app.core.qa_reroll import select_reroll_targets
@@ -554,8 +554,13 @@ def _postprocess_glossary_entities(entities: list[dict], source_facts: bool) -> 
             gender = variant.get("gender")
             if gender not in _VALID_GENDERS:
                 gender = "unknown"
+            evidence = "" if gender == "unknown" else _clean_gender_evidence(variant.get("genderEvidence"))
+            # A gender whose quote holds no FR2 cue is a guess with a quote attached; unknown is
+            # a valid answer, a guess is not (#968).
+            if gender != "unknown" and not has_gender_cue(evidence, gender):
+                gender, evidence = "unknown", ""
             variant["gender"] = gender
-            variant["genderEvidence"] = "" if gender == "unknown" else _clean_gender_evidence(variant.get("genderEvidence"))
+            variant["genderEvidence"] = evidence
 
 
 async def _analyze_glossary_with_gemini(
