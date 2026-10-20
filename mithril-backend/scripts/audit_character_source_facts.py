@@ -15,6 +15,7 @@ Counts, per project and in total:
     export FIREBASE_SERVICE_ACCOUNT_JSON=...
     python scripts/audit_character_source_facts.py --project-id <id> [--project-id <id> ...]
     python scripts/audit_character_source_facts.py --all
+    python scripts/audit_character_source_facts.py --project-id <id> --source-file novel.txt
 
 Writes nothing. Read-only against Firestore and S3.
 """
@@ -87,7 +88,22 @@ async def _load_props(db, project_id: str) -> list[dict]:
     return props
 
 
+SOURCE_FILE: Path | None = None  # set by --source-file; replaces the S3 read for the one project audited
+
+
+def _read_local_source(path: Path) -> str:
+    raw = path.read_bytes()
+    for encoding in ("utf-8-sig", "cp949"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
 async def _load_source(project_id: str) -> str | None:
+    if SOURCE_FILE is not None:
+        return _read_local_source(SOURCE_FILE)
     try:
         return await download_text_object(
             SOURCE_KEY_TEMPLATE.format(project_id=project_id), bucket=get_settings().pictures_bucket
@@ -282,6 +298,12 @@ async def _audit_project(db, project_id: str, totals: Counter, terms: Counter, g
 
 
 async def main(args: argparse.Namespace) -> int:
+    global SOURCE_FILE
+    if args.source_file:
+        if args.all or len(args.project_id) != 1:
+            print("--source-file needs exactly one --project-id (it replaces that project's source.txt).")
+            return 2
+        SOURCE_FILE = Path(args.source_file)
     db = get_db()
     if args.all:
         project_ids = [doc.id async for doc in db.collection("projects").stream()]
@@ -320,6 +342,7 @@ def _parse_args() -> argparse.Namespace:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--project-id", action="append", help="repeatable")
     group.add_argument("--all", action="store_true", help="every project in the database")
+    parser.add_argument("--source-file", help="local source text for the single --project-id, instead of S3")
     return parser.parse_args()
 
 
