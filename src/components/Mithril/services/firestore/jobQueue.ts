@@ -9,7 +9,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { AdaptationActionLint, AdaptationCoverage, AdaptationHookCheck, AdaptationOrderLint, AdaptedClip, AdaptedScene, ClipGenerationParams, DirectionAnalysis, RagReference, EvalScoreDoc } from './types';
+import type { AdaptationActionLint, AdaptationCoverage, AdaptationHookCheck, AdaptationOrderLint, AdaptedClip, AdaptedScene, ClipGenerationParams, DirectionAnalysis, FrameReferenceSnapshot, RagReference, EvalScoreDoc } from './types';
 
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
@@ -495,6 +495,8 @@ export interface FrameUpdate {
   errorCode?: string;
   validationStage?: string;
   progress: number;
+  /** #967: what the backend received for this job; undefined on a job doc that has no reference list at all. */
+  references?: FrameReferenceSnapshot[];
 }
 
 /**
@@ -561,6 +563,27 @@ export async function getActiveProjectImageJobs(
 }
 
 /**
+ * The references of an image job as the card shows them. The three lists are parallel to
+ * `reference_urls`; labels and roles are empty on jobs from before #967, and `reference_loaded` is
+ * written by the backend after its fetch stage, so each is read by index and left out when absent.
+ */
+export function snapshotJobReferences(
+  job: Pick<JobQueueDocument, 'reference_urls' | 'reference_labels' | 'reference_roles' | 'reference_loaded'>
+): FrameReferenceSnapshot[] | undefined {
+  if (!job.reference_urls) return undefined;
+  return job.reference_urls.map((url, i) => {
+    const role = job.reference_roles?.[i];
+    const loaded = job.reference_loaded?.[i];
+    return {
+      url,
+      label: job.reference_labels?.[i] ?? '',
+      ...(role ? { role } : {}),
+      ...(loaded !== undefined ? { loaded } : {}),
+    };
+  });
+}
+
+/**
  * Map JobQueueDocument to a format compatible with ImageGenerator frames
  * Note: For image jobs, the backend uses `image_url` for the generated result
  * (not `result_image_url` which was a frontend-only distinction)
@@ -579,6 +602,7 @@ export function mapImageJobToFrameUpdate(job: JobQueueDocument): FrameUpdate {
     errorCode: job.error_code,
     validationStage: job.validation_stage,
     progress: job.progress,
+    references: snapshotJobReferences(job),
   };
 }
 

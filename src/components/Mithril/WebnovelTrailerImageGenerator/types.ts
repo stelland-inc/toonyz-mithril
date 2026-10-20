@@ -2,6 +2,8 @@
 // ImageGenerator Types (Stage 6)
 // ============================================
 
+import type { FrameReferenceSnapshot } from '../services/firestore/types';
+
 export type ImageGenAspectRatio = '1:1' | '16:9' | '9:16';
 export type ImageGenFrameStatus = 'pending' | 'generating' | 'completed' | 'failed' | 'retrying';
 
@@ -24,6 +26,8 @@ export interface ImageGenFrame {
   clipIndex: number; // From storyboard clip
   /** #967: stable identity of the storyboard clip; joins the frame to its adaptation clip's character roster. */
   clipUid?: string;
+  /** #967: the references of the latest image job for this frame; undefined on frames from before it was recorded. */
+  references?: FrameReferenceSnapshot[];
   partIndex?: number; // Storyboard part index
   frameLabel: string; // e.g., "1A", "1B", "2"
   frameNumber: string; // e.g., "001", "001A", "002"

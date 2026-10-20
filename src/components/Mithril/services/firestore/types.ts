@@ -1582,6 +1582,18 @@ export interface ImageGenDocument {
   stylePromptSourceKo?: string;
 }
 
+/**
+ * #967: one reference image as the backend actually received it for a frame's latest image job.
+ * Snapshotted onto the frame doc on completion so the card still shows it after job-doc cleanup.
+ * `role` is absent on jobs from before roles; `loaded` is absent until the backend's fetch stage ran.
+ */
+export interface FrameReferenceSnapshot {
+  url: string;
+  label: string;
+  role?: string;
+  loaded?: boolean;
+}
+
 export interface ImageGenFrameDocument {
   id: string;
   sceneIndex: number;
@@ -1621,6 +1633,8 @@ export interface ImageGenFrameDocument {
   frameRole?: 'single' | 'start' | 'end' | 'variant';
   /** Directing variant letter when frameRole is 'variant'. */
   variant?: 'A' | 'B' | 'C' | 'D';
+  /** #967: references of the latest completed image job. Missing = a frame from before this was recorded. */
+  references?: FrameReferenceSnapshot[];
 }
 
 export interface SaveImageGenFrameInput {
@@ -1655,6 +1669,8 @@ export interface SaveImageGenFrameInput {
   frameRole?: 'single' | 'start' | 'end' | 'variant';
   /** Directing variant letter when frameRole is 'variant'. */
   variant?: 'A' | 'B' | 'C' | 'D';
+  /** #967: omit to leave the stored snapshot alone (merge write). */
+  references?: FrameReferenceSnapshot[];
 }
 
 export interface UpdateImageGenFrameInput {

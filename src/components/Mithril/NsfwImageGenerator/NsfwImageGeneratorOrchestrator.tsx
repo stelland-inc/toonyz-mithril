@@ -173,7 +173,7 @@ export default function NsfwImageGeneratorOrchestrator() {
 
   // Save a single completed frame to Firestore (called from onFrameUpdate)
   const saveCompletedFrame = useCallback(
-    async (frame: ImageGenFrame, imageUrl: string) => {
+    async (frame: ImageGenFrame, imageUrl: string, references?: ImageGenFrame["references"]) => {
       const projectId = currentProjectIdRef.current;
       if (!projectId) return;
 
@@ -182,6 +182,7 @@ export default function NsfwImageGeneratorOrchestrator() {
           sceneIndex: frame.sceneIndex,
           clipIndex: frame.clipIndex,
           ...(frame.clipUid !== undefined && { clipUid: frame.clipUid }),
+          ...(references !== undefined && { references }),
           frameLabel: frame.frameLabel,
           frameNumber: frame.frameNumber,
           shotGroup: frame.shotGroup,
@@ -268,6 +269,7 @@ export default function NsfwImageGeneratorOrchestrator() {
             imageUpdatedAt: update.imageUrl && update.imageUrl.trim() !== "" ? Date.now() : frame.imageUpdatedAt,
             isLoading: update.status === "preparing" || update.status === "generating" || update.status === "uploading" || update.status === "retrying",
             error: update.error,
+            ...(update.references !== undefined && { references: update.references }),
           };
 
           return updatedFrames;
@@ -276,7 +278,7 @@ export default function NsfwImageGeneratorOrchestrator() {
         // Persist completed frame to Firestore OUTSIDE the updater
         if (update.status === "completed" && update.imageUrl && frameForSave) {
           trackImageGeneration(1);
-          saveCompletedFrame(frameForSave, update.imageUrl);
+          saveCompletedFrame(frameForSave, update.imageUrl, update.references);
         }
 
         // Show toast and clean up tracking for terminal states
@@ -637,6 +639,13 @@ export default function NsfwImageGeneratorOrchestrator() {
               }
             }
           }
+
+          // #967: the merge paths above rebuild frames from the storyboard, so carry the saved reference snapshot over by id.
+          const savedReferences = new Map(savedFrames.map((sf) => [sf.id, sf.references]));
+          mergedFrames = mergedFrames.map((f) => {
+            const references = savedReferences.get(f.id);
+            return references ? { ...f, references } : f;
+          });
 
           // Fetch active jobs from job_queue
           try {
