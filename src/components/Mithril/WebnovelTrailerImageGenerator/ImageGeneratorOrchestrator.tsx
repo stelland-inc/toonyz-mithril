@@ -59,7 +59,11 @@ import {
 import FrameCard from "./FrameCard";
 import ImageModal from "./ImageModal";
 import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
-import { anglesWithMasterFallback, getBackgroundLocationNumber, getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame } from "../shared/backgroundResolution";
+import { anglesWithMasterFallback, getBackgroundLocationNumber, getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame, resolveFrameBackgroundRef } from "../shared/backgroundResolution";
+import { collectFrameReferences, findAdaptedClip } from "../shared/collectFrameReferences";
+import { priorFramePolicy, isFrameReferenceBuilderEnabled } from "../shared/frameReferenceFlags";
+import { getStoryAdaptations } from "../services/firestore/storyAdaptation";
+import type { AdaptedScene } from "../services/firestore/types";
 import { parseCsvData, parseCellReference, colLetterToIndex } from "@/utils/csvHelper";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import JSZip from "jszip";
@@ -151,6 +155,8 @@ export default function ImageGeneratorOrchestrator() {
   const [characterAssets, setCharacterAssets] = useState<CharacterAssetRef[]>([]);
   const [backgroundAssets, setBackgroundAssets] = useState<BackgroundAssetRef[]>([]);
   const [masterCharacters, setMasterCharacters] = useState<MasterCharacterDocument[]>([]);
+  // #967: adapted scenes per part, the source of each clip's character roster. Loaded only when the shared reference builder is on.
+  const [adaptedScenesByPart, setAdaptedScenesByPart] = useState<Record<number, AdaptedScene[]>>({});
   const [episodeOverrides, setEpisodeOverrides] = useState<EpisodeOverrideDocument[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
@@ -494,6 +500,29 @@ export default function ImageGeneratorOrchestrator() {
       loadAssets();
     }
   }, [currentStage, hasLoaded, loadAssets]);
+
+  useEffect(() => {
+    if (currentStage !== 7 || !currentProjectId || !isFrameReferenceBuilderEnabled()) return;
+    let cancelled = false;
+
+    getStoryAdaptations(currentProjectId)
+      .then((parts) => {
+        if (cancelled) return;
+        const byPart: Record<number, AdaptedScene[]> = {};
+        Object.entries(parts).forEach(([partIndex, doc]) => {
+          byPart[Number(partIndex)] = doc.adaptedScenes || [];
+        });
+        setAdaptedScenesByPart(byPart);
+      })
+      .catch((err) => {
+        // Non-fatal: without it the prompt text alone picks the sheets.
+        console.error("[TrailerImageGenOrchestrator] Failed to load story adaptation:", err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentStage, currentProjectId]);
 
   // Load frames from Stage 4 storyboard
   const loadFramesFromStoryboard = useCallback(() => {
@@ -945,6 +974,27 @@ export default function ImageGeneratorOrchestrator() {
     [localAssets, backgroundAssets, characterAssets, masterCharacters]
   );
 
+  // #967: the shared builder, used instead of collectReferenceUrls when the gate is on.
+  const collectFrameRefs = useCallback(
+    (frame: ImageGenFrame) =>
+      collectFrameReferences({
+        frame,
+        frames: framesRef.current,
+        localAssets,
+        characterAssets,
+        masters: masterCharacters,
+        background: resolveFrameBackgroundRef(
+          frame.backgroundId,
+          frame.partIndex ?? 0,
+          localAssets.filter((a) => a.category === "background"),
+          backgroundAssets,
+        ),
+        clip: findAdaptedClip(adaptedScenesByPart, frame),
+        policy: priorFramePolicy(),
+      }),
+    [localAssets, characterAssets, masterCharacters, backgroundAssets, adaptedScenesByPart]
+  );
+
   // Generate image for a single frame using orchestrator
   const generateFrame = useCallback(
     async (frameId: string) => {
@@ -983,7 +1033,8 @@ export default function ImageGeneratorOrchestrator() {
 
       try {
         // Collect reference URLs
-        const referenceUrls = await collectReferenceUrls(frame);
+        const frameRefs = isFrameReferenceBuilderEnabled() ? collectFrameRefs(frame) : null;
+        const referenceUrls = frameRefs ? frameRefs.map((r) => r.url) : await collectReferenceUrls(frame);
 
         // Inject canonical master-character continuity into the prompt (#443).
         const finalPrompt = buildCharacterMergedPrompt(frame);
@@ -998,10 +1049,13 @@ export default function ImageGeneratorOrchestrator() {
           prompt: finalPrompt,
           stylePrompt: settings.stylePrompt,
           referenceUrls,
-          referenceLabels: labelReferenceUrls(referenceUrls, {
-            assets: [...characterAssets, ...localAssets],
-            backgrounds: backgroundAssets.map((bg) => ({ name: bg.name, masterImageRef: bg.masterImageRef, angles: bg.angles })),
-          }),
+          referenceLabels: frameRefs
+            ? frameRefs.map((r) => r.label)
+            : labelReferenceUrls(referenceUrls, {
+                assets: [...characterAssets, ...localAssets],
+                backgrounds: backgroundAssets.map((bg) => ({ name: bg.name, masterImageRef: bg.masterImageRef, angles: bg.angles })),
+              }),
+          ...(frameRefs && { referenceRoles: frameRefs.map((r) => r.role) }),
           aspectRatio: settings.aspectRatio,
           apiKey: customApiKey || undefined,
         });
@@ -1032,7 +1086,7 @@ export default function ImageGeneratorOrchestrator() {
         }
       }
     },
-    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, buildCharacterMergedPrompt, submitJob, toast, isClockedIn, t]
+    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, collectFrameRefs, buildCharacterMergedPrompt, submitJob, toast, isClockedIn, t]
   );
 
   // Parse batch range string

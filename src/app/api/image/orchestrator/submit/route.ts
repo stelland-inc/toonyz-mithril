@@ -17,6 +17,8 @@ interface OrchestratorImageSubmitRequest {
   stylePrompt?: string;
   referenceUrls?: string[];
   referenceLabels?: string[];
+  // Role of each reference, parallel to referenceUrls; absent for clients that predate roles (#967)
+  referenceRoles?: string[];
   aspectRatio: "16:9" | "9:16" | "1:1";
   apiKey?: string;
   // Correlation ID for end-to-end tracing (optional)
@@ -69,6 +71,7 @@ export async function POST(request: NextRequest) {
         style_prompt: body.stylePrompt,
         reference_urls: body.referenceUrls || [],
         reference_labels: body.referenceLabels || [],
+        reference_roles: body.referenceRoles || [],
         aspect_ratio: body.aspectRatio,
         api_key: body.apiKey,
         // Correlation ID forwarded for end-to-end tracing

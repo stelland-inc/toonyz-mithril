@@ -85,7 +85,9 @@ import {
 } from "../services/firestore/jobQueue";
 import { InpaintModal } from "../ImageToVideo/PanelEditor/InpaintModal";
 import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
-import { anglesWithMasterFallback, getBackgroundLocationNumber, getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame } from "../shared/backgroundResolution";
+import { anglesWithMasterFallback, getBackgroundLocationNumber, getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame, resolveFrameBackgroundRef } from "../shared/backgroundResolution";
+import { collectFrameReferences, findAdaptedClip } from "../shared/collectFrameReferences";
+import { priorFramePolicy, isFrameReferenceBuilderEnabled } from "../shared/frameReferenceFlags";
 import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Input } from "@/components/shadcnUI/Input";
@@ -1366,6 +1368,27 @@ const { t } = useLanguage();
     [localAssets, backgroundAssets, characterAssets, masterCharacters]
   );
 
+  // #967: the shared builder, used instead of collectReferenceUrls when the gate is on.
+  const collectFrameRefs = useCallback(
+    (frame: ImageGenFrame) =>
+      collectFrameReferences({
+        frame,
+        frames: framesRef.current,
+        localAssets,
+        characterAssets,
+        masters: masterCharacters,
+        background: resolveFrameBackgroundRef(
+          frame.backgroundId,
+          frame.partIndex ?? 0,
+          localAssets.filter((a) => a.category === "background"),
+          backgroundAssets,
+        ),
+        clip: findAdaptedClip(adaptedScenesByPart, frame),
+        policy: priorFramePolicy(),
+      }),
+    [localAssets, characterAssets, masterCharacters, backgroundAssets, adaptedScenesByPart]
+  );
+
   // Generate image for a single frame using orchestrator
   const generateFrame = useCallback(
     async (frameId: string) => {
@@ -1404,7 +1427,8 @@ const { t } = useLanguage();
 
       try {
         // Collect reference URLs
-        const referenceUrls = await collectReferenceUrls(frame);
+        const frameRefs = isFrameReferenceBuilderEnabled() ? collectFrameRefs(frame) : null;
+        const referenceUrls = frameRefs ? frameRefs.map((r) => r.url) : await collectReferenceUrls(frame);
 
         // Prepend background spatial description to anchor the model to the reference image
         const backgroundDescription = buildBackgroundDescription(frame);
@@ -1423,10 +1447,13 @@ const { t } = useLanguage();
           prompt: finalPrompt,
           stylePrompt: settings.stylePrompt,
           referenceUrls,
-          referenceLabels: labelReferenceUrls(referenceUrls, {
-            assets: [...characterAssets, ...localAssets],
-            backgrounds: backgroundAssets.map((bg) => ({ name: bg.name, masterImageRef: bg.masterImageRef, angles: bg.angles })),
-          }),
+          referenceLabels: frameRefs
+            ? frameRefs.map((r) => r.label)
+            : labelReferenceUrls(referenceUrls, {
+                assets: [...characterAssets, ...localAssets],
+                backgrounds: backgroundAssets.map((bg) => ({ name: bg.name, masterImageRef: bg.masterImageRef, angles: bg.angles })),
+              }),
+          ...(frameRefs && { referenceRoles: frameRefs.map((r) => r.role) }),
           aspectRatio: settings.aspectRatio,
           apiKey: customApiKey || undefined,
         });
@@ -1457,7 +1484,7 @@ const { t } = useLanguage();
         }
       }
     },
-    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, buildCharacterMergedPrompt, submitJob, toast, t, isClockedIn]
+    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, collectFrameRefs, buildCharacterMergedPrompt, submitJob, toast, t, isClockedIn]
   );
 
   // Parse batch range string

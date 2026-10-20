@@ -6,7 +6,7 @@ import type { PriorFramePolicy } from './frameReferences';
  */
 
 /** OFF (default): the stage keeps its own `collectReferenceUrls`. */
-export function useFrameReferenceBuilder(): boolean {
+export function isFrameReferenceBuilderEnabled(): boolean {
   return process.env.NEXT_PUBLIC_USE_FRAME_REFERENCE_BUILDER === 'true';
 }
 

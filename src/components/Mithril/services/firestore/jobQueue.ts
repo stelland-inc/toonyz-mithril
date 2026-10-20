@@ -77,6 +77,11 @@ export interface JobQueueDocument {
   frame_label?: string;
   style_prompt?: string;
   reference_urls?: string[];
+  /** #967: one per reference_urls entry; missing on jobs from before reference labels/roles. */
+  reference_labels?: string[];
+  reference_roles?: string[];
+  /** #967: written by the worker after the fetch stage; false where a download failed. */
+  reference_loaded?: boolean[];
   // Background-specific fields
   bg_id?: string;
   bg_angle?: string;

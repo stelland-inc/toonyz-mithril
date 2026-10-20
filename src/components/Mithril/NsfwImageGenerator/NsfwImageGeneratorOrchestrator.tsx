@@ -52,6 +52,8 @@ import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
 import { useImageOrchestrator, FrameUpdate } from "./useImageOrchestrator";
+import { collectFrameReferences } from "../shared/collectFrameReferences";
+import { priorFramePolicy, isFrameReferenceBuilderEnabled } from "../shared/frameReferenceFlags";
 import {
   getActiveProjectImageJobs,
   mapImageJobToFrameUpdate,
@@ -764,42 +766,44 @@ export default function NsfwImageGeneratorOrchestrator() {
   }, [frames]);
 
   // Collect reference URLs for a frame (backgrounds + characters)
+  // The frame's background image and name: a local upload with that id, else the Stage 6 slot ("N-M" =
+  // Nth background by name, Mth angle), else a raw angle name typed by hand.
+  const resolveFrameBackground = useCallback(
+    (frame: ImageGenFrame): { url: string; name: string } | null => {
+      if (!frame.backgroundId) return null;
+      const localBg = localAssets.find((a) => a.category === "background" && a.id === frame.backgroundId);
+      if (localBg?.imageUrl) return { url: localBg.imageUrl, name: localBg.name };
+
+      // backgroundId is in "N-M" slot format (e.g. "1-3" = 1st bg sorted by name, 3rd angle)
+      // which matches the slot labels shown in the asset panel.
+      const slotParts = frame.backgroundId.match(/^(\d+)-(\d+)$/);
+      if (slotParts) {
+        const bgIndex = parseInt(slotParts[1]) - 1;
+        const angleIndex = parseInt(slotParts[2]) - 1;
+        const sortedBgs = [...backgroundAssets].sort((a, b) =>
+          a.name.localeCompare(b.name, undefined, { numeric: true })
+        );
+        const matchedBg = sortedBgs[bgIndex];
+        const url = matchedBg?.angles[angleIndex]?.imageRef || "";
+        return url ? { url, name: matchedBg.name } : null;
+      }
+      // Fallback: backgroundId is a raw angle name (e.g. manually typed "Front View")
+      for (const bg of backgroundAssets) {
+        const angle = bg.angles.find((a) => a.angle === frame.backgroundId);
+        if (angle?.imageRef) return { url: angle.imageRef, name: bg.name };
+      }
+      return null;
+    },
+    [localAssets, backgroundAssets]
+  );
+
   const collectReferenceUrls = useCallback(
     async (frame: ImageGenFrame): Promise<string[]> => {
       const referenceUrls: string[] = [];
 
       // 1. Add background reference if specified
-      if (frame.backgroundId) {
-        // Check local uploaded backgrounds
-        const localBg = localAssets.find(
-          (a) => a.category === "background" && a.id === frame.backgroundId
-        );
-        if (localBg?.imageUrl) {
-          referenceUrls.push(localBg.imageUrl);
-        } else {
-          // Check Stage 6 backgrounds
-          // backgroundId is in "N-M" slot format (e.g. "1-3" = 1st bg sorted by name, 3rd angle)
-          // which matches the slot labels shown in the asset panel.
-          let matchedImageRef = "";
-          const slotParts = frame.backgroundId.match(/^(\d+)-(\d+)$/);
-          if (slotParts) {
-            const bgIndex = parseInt(slotParts[1]) - 1;
-            const angleIndex = parseInt(slotParts[2]) - 1;
-            const sortedBgs = [...backgroundAssets].sort((a, b) =>
-              a.name.localeCompare(b.name, undefined, { numeric: true })
-            );
-            const matchedBg = sortedBgs[bgIndex];
-            matchedImageRef = matchedBg?.angles[angleIndex]?.imageRef || "";
-          } else {
-            // Fallback: backgroundId is a raw angle name (e.g. manually typed "Front View")
-            for (const bg of backgroundAssets) {
-              const angle = bg.angles.find((a) => a.angle === frame.backgroundId);
-              if (angle?.imageRef) { matchedImageRef = angle.imageRef; break; }
-            }
-          }
-          if (matchedImageRef) referenceUrls.push(matchedImageRef);
-        }
-      }
+      const background = resolveFrameBackground(frame);
+      if (background) referenceUrls.push(background.url);
 
       // 2. Auto-detect characters in prompt and add their images
       const promptText = frame.prompt;
@@ -849,7 +853,24 @@ export default function NsfwImageGeneratorOrchestrator() {
 
       return referenceUrls;
     },
-    [localAssets, backgroundAssets, characterAssets]
+    [localAssets, characterAssets, resolveFrameBackground]
+  );
+
+  // #967: the shared builder, used instead of collectReferenceUrls when the gate is on. NSFW frames have no
+  // adaptation roster and no master characters, so the prompt text picks the sheets.
+  const collectFrameRefs = useCallback(
+    (frame: ImageGenFrame) =>
+      collectFrameReferences({
+        frame,
+        frames: framesRef.current,
+        localAssets,
+        characterAssets,
+        masters: [],
+        background: resolveFrameBackground(frame),
+        clip: null,
+        policy: priorFramePolicy(),
+      }),
+    [localAssets, characterAssets, resolveFrameBackground]
   );
 
   // Generate image for a single frame using orchestrator
@@ -890,7 +911,8 @@ export default function NsfwImageGeneratorOrchestrator() {
 
       try {
         // Collect reference URLs
-        const referenceUrls = await collectReferenceUrls(frame);
+        const frameRefs = isFrameReferenceBuilderEnabled() ? collectFrameRefs(frame) : null;
+        const referenceUrls = frameRefs ? frameRefs.map((r) => r.url) : await collectReferenceUrls(frame);
 
         // Submit to orchestrator
         const response = await submitJob({
@@ -902,6 +924,10 @@ export default function NsfwImageGeneratorOrchestrator() {
           prompt: frame.prompt,
           stylePrompt: settings.stylePrompt,
           referenceUrls,
+          ...(frameRefs && {
+            referenceLabels: frameRefs.map((r) => r.label),
+            referenceRoles: frameRefs.map((r) => r.role),
+          }),
           aspectRatio: settings.aspectRatio,
           apiKey: customApiKey || undefined,
         });
@@ -932,7 +958,7 @@ export default function NsfwImageGeneratorOrchestrator() {
         }
       }
     },
-    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, submitJob, toast, isClockedIn, t]
+    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, collectFrameRefs, submitJob, toast, isClockedIn, t]
   );
 
   // Parse batch range string

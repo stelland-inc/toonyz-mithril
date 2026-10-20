@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildFrameReferences,
   sanitizeReferenceLabel,
@@ -8,7 +8,7 @@ import {
   type FrameSheetInput,
   type PriorFrameInput,
 } from './frameReferences';
-import { parsePriorFramePolicy } from './frameReferenceFlags';
+import { isFrameReferenceBuilderEnabled, parsePriorFramePolicy, priorFramePolicy } from './frameReferenceFlags';
 
 const sheet = (id: string, name = id, extra: Partial<FrameSheetInput> = {}): FrameSheetInput => ({
   id,
@@ -223,5 +223,26 @@ describe('policy flag parsing', () => {
     expect(parsePriorFramePolicy('bogus')).toBe('legacy');
     expect(parsePriorFramePolicy('off')).toBe('off');
     expect(parsePriorFramePolicy('identity_only')).toBe('identity_only');
+  });
+});
+
+describe('gates', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('is off, with the legacy earlier-frame policy, unless the env says otherwise', () => {
+    expect(isFrameReferenceBuilderEnabled()).toBe(false);
+    expect(priorFramePolicy()).toBe('legacy');
+  });
+
+  it('turns on only for the exact value "true"', () => {
+    vi.stubEnv('NEXT_PUBLIC_USE_FRAME_REFERENCE_BUILDER', 'true');
+    expect(isFrameReferenceBuilderEnabled()).toBe(true);
+    vi.stubEnv('NEXT_PUBLIC_USE_FRAME_REFERENCE_BUILDER', '1');
+    expect(isFrameReferenceBuilderEnabled()).toBe(false);
+  });
+
+  it('reads the earlier-frame policy from the env', () => {
+    vi.stubEnv('NEXT_PUBLIC_IMAGE_PRIOR_FRAME_POLICY', 'identity_only');
+    expect(priorFramePolicy()).toBe('identity_only');
   });
 });
