@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
+from app.models.reference_roles import validate_reference_roles
+
 
 def _to_camel(value: str) -> str:
     """Convert snake_case field names to camelCase aliases."""
@@ -206,6 +208,12 @@ class JobDocument(BaseModel):
     # One short label per reference_urls entry ("Character: ...", "Item: ...", "Background: ..."), so the model
     # knows which image shows what. Same length and order as reference_urls, or empty.
     reference_labels: list[str] = []
+    # What each reference is, parallel to reference_urls: sheet | background | master | ref_frame |
+    # prior_frame | upload. Empty = a client that predates roles (#967).
+    reference_roles: list[str] = []
+    # Written by the worker after the fetch stage: True where reference_urls[i] was downloaded.
+    # A failed fetch does not fail the job, so this is the only record of what the model saw (#967).
+    reference_loaded: list[bool] = []
 
     # Background-specific fields (for type=BACKGROUND)
     bg_id: str | None = None  # Background ID
@@ -535,9 +543,15 @@ class ImageJobSubmitRequest(BaseModel):
     style_prompt: str | None = None
     reference_urls: list[str] = []  # Pre-uploaded S3 URLs for reference images
     reference_labels: list[str] = []  # What each reference shows (same order as reference_urls)
+    reference_roles: list[str] = []  # Role of each reference (same order), or empty (#967)
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
     api_key: str | None = None  # Custom API key (optional)
     correlation_id: str | None = None  # End-to-end correlation ID for tracing
+
+    @model_validator(mode="after")
+    def _check_reference_roles(self) -> "ImageJobSubmitRequest":
+        validate_reference_roles(self.reference_roles, self.reference_urls)
+        return self
 
 
 class ImageJobStatusResponse(BaseModel):

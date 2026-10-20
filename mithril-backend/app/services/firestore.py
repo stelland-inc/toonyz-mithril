@@ -309,6 +309,7 @@ class JobQueueService:
             style_prompt=request.style_prompt,
             reference_urls=request.reference_urls,
             reference_labels=request.reference_labels,
+            reference_roles=request.reference_roles,
             aspect_ratio=request.aspect_ratio,
             api_key_hash=hash_api_key(request.api_key),
             status=JobStatus.PENDING,

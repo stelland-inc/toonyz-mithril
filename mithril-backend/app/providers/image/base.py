@@ -23,6 +23,9 @@ class ImageGenerateRequest(BaseModel):
     identity_anchor_images: list[bytes] = []  # Canonical appearance of THIS character (Gemini only)
     reference_images: list[bytes] = []    # Prop-specific references — define the subject
     reference_labels: list[str] = []      # Optional: what each reference image shows (same order); Gemini names them to the model
+    # Role of each reference image (same order; see app/models/reference_roles.py), or empty. Used only
+    # when IMAGE_REFERENCE_ROLES_ENABLED is on. (Gemini only)
+    reference_roles: list[str] = []
     negative_reference_images: list[bytes] = []  # Previous failed outputs (Gemini only)
     layout_page_image: bytes | None = None  # Blank page to compose on — suppresses drawn grids (Gemini only)
     # A finished image to EDIT rather than take inspiration from. Sent unlabelled: the

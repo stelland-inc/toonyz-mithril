@@ -8,9 +8,11 @@ from typing import Any
 from google import genai
 from google.genai import types
 
+from app.config import get_settings
 from app.core.errors import ContentPolicyBlockedError
+from app.models.reference_roles import sanitize_label
 from app.core.rate_limiter import distributed_rate_limit
-from app.prompts.image import ACTIVE_IMAGE_PROMPT
+from app.prompts.image import ACTIVE_IMAGE_PROMPT, ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT
 from app.providers.image.base import (
     ImageGenerateRequest,
     ImageProvider,
@@ -47,6 +49,20 @@ def named_references(request) -> bool:
     """True when every reference image has a label (labels are all-or-nothing, same order as the images)."""
     labels = getattr(request, "reference_labels", None) or []
     return len(labels) == len(request.reference_images) and any(label.strip() for label in labels)
+
+
+def role_references(request) -> bool:
+    """True when this request should name its references by role (#967).
+
+    Needs the gate, a role for every image, and a non-character subject: character sheets
+    (`subject_is_character`) keep their own pose-scaffold wording.
+    """
+    roles = getattr(request, "reference_roles", None) or []
+    return (
+        get_settings().image_reference_roles_enabled
+        and not request.subject_is_character
+        and len(roles) == len(request.reference_images) > 0
+    )
 
 
 def reference_intro(index: int, label: str) -> str:
@@ -223,7 +239,10 @@ class GeminiImageProvider(ImageProvider):
         has_reference_images = len(request.reference_images) > 0
         if has_reference_images:
             logger.info(f"[GEMINI-IMAGE] Adding {len(request.reference_images)} prop reference(s)")
-            if request.subject_is_character:
+            use_roles = role_references(request)
+            if use_roles:
+                ref_label = ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT.render(part="header")
+            elif request.subject_is_character:
                 ref_label = (
                     "POSE REFERENCE IMAGES — these are generic pose and proportion scaffolds. "
                     "Use them for posing and framing only. Do not copy their face, hairstyle, "
@@ -245,10 +264,16 @@ class GeminiImageProvider(ImageProvider):
             parts.append(types.Part.from_text(text=ref_label))
             for i, img_bytes in enumerate(request.reference_images):
                 mime_type = _detect_mime_type(img_bytes)
-                if named_references(request) and not request.subject_is_character:
+                if use_roles:
+                    label = sanitize_label(request.reference_labels[i]) if i < len(request.reference_labels) else ""
+                    parts.append(types.Part.from_text(text=ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT.render(
+                        part="intro", index=i, label=label, role=request.reference_roles[i])))
+                elif named_references(request) and not request.subject_is_character:
                     parts.append(types.Part.from_text(text=reference_intro(i, request.reference_labels[i])))
                 parts.append(types.Part.from_bytes(data=img_bytes, mime_type=mime_type))
                 logger.info(f"[GEMINI-IMAGE] ✓ Added prop reference {i+1}/{len(request.reference_images)}: {mime_type}, {len(img_bytes)} bytes")
+            if use_roles:
+                parts.append(types.Part.from_text(text=ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT.render(part="closing")))
 
         logger.info(
             f"[GEMINI-IMAGE] Total parts built: {len(parts)} "

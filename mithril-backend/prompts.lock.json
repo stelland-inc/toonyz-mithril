@@ -63,6 +63,10 @@
     "hash": "805e691df303",
     "version": "v1"
   },
+  "image_reference_roles": {
+    "hash": "b75941851cfc",
+    "version": "v1"
+  },
   "panel_background": {
     "hash": "9a5083dd7603",
     "version": "v1"

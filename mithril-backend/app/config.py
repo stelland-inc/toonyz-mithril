@@ -161,6 +161,11 @@ class Settings(BaseSettings):
     # the handler; see app/core/lighting_panels.py + memory project_night_panel_fix. Default OFF.
     lighting_panel_fix_enabled: bool = False
 
+    # Scene-frame reference roles (#967). On: a gemini image request that carries `reference_roles`
+    # names each reference by role and tells the model earlier frames are identity-only. Off
+    # (default): the request is byte-identical to before.
+    image_reference_roles_enabled: bool = False
+
     # Character-sheet head-crop repair pass (#PropDesigner). The one-shot sheet prompt already
     # asks for neck-down body panels; this is a second image-to-image pass for when it disobeys.
     # Measured 4/11 -> 11/11 panels headless between prompt v1 and v2 (scripts/probe_sheet_headcrop_edit.py).
