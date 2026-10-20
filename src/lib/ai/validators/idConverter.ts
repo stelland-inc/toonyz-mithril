@@ -10,6 +10,8 @@ const VariantSchema = z.object({
   description: z.string().min(1),
   tags: z.array(z.string()).optional().default([]),
   ageCategory: z.string().optional(),
+  gender: z.enum(['female', 'male', 'unknown']).optional(),
+  genderEvidence: z.string().optional(),
 });
 
 const EntitySchema = z.object({

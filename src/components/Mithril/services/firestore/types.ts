@@ -2277,6 +2277,10 @@ export interface IdConverterVariant {
   description: string;  // Korean description
   tags: string[];
   ageCategory?: AgeCategory;
+  /** #968: from source cues (그녀/그, titles, kinship); absent on pre-#968 glossaries. */
+  gender?: 'female' | 'male' | 'unknown';
+  /** #968: verbatim source quote (≤ 40 chars) behind `gender`; empty when unknown. */
+  genderEvidence?: string;
 }
 
 export interface IdConverterEntity {

@@ -296,3 +296,36 @@ describe('validateAnalyzeGlossaryOutput', () => {
     }
   });
 });
+
+describe('validateAnalyzeGlossaryOutput gender fields (#968)', () => {
+  const entity = (variant: Record<string, unknown>) => ({
+    entities: [
+      {
+        name: '엘리사',
+        type: 'CHARACTER',
+        role: 'main',
+        variants: [{ id: 'C_ELISA_PRESENT', description: '20세', ...variant }],
+      },
+    ],
+  });
+
+  it('accepts an old variant with no gender fields', () => {
+    expect(() => validateAnalyzeGlossaryOutput(entity({}))).not.toThrow();
+  });
+
+  it('accepts gender and a verbatim quote', () => {
+    expect(() =>
+      validateAnalyzeGlossaryOutput(entity({ gender: 'female', genderEvidence: '그녀는' })),
+    ).not.toThrow();
+  });
+
+  it('accepts unknown with an empty quote', () => {
+    expect(() =>
+      validateAnalyzeGlossaryOutput(entity({ gender: 'unknown', genderEvidence: '' })),
+    ).not.toThrow();
+  });
+
+  it('rejects a gender outside the enum', () => {
+    expect(() => validateAnalyzeGlossaryOutput(entity({ gender: 'other' }))).toThrow(AIOutputError);
+  });
+});
