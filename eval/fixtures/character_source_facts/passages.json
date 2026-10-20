@@ -1,0 +1,105 @@
+{
+  "_comment": "#968 spec 5.1 B. Synthetic Korean passages only (no client text). `gender` is what the glossary must record; `present_id` is the id the present-day variant must carry; `transient_absent` terms must not appear in any variant description; `lasting_kept` must appear in some description of that character.",
+  "passages": [
+    {
+      "id": "pronoun_she_1", "group": "pronoun_she",
+      "text": "서린은 새벽부터 약초밭에 나가 있었다. 그녀는 말없이 흙을 고르고 씨앗을 뿌렸다. 그녀의 긴 흑발이 바람에 흔들렸다. 스무 살의 서린은 마을에서 가장 솜씨 좋은 약초꾼이었다.",
+      "characters": [{"name": "서린", "gender": "female"}]
+    },
+    {
+      "id": "pronoun_she_2", "group": "pronoun_she",
+      "text": "하윤은 도서관 맨 안쪽 자리에 앉았다. 그녀는 안경을 고쳐 쓰고 두꺼운 책을 펼쳤다. 사서는 그녀가 매일 같은 시간에 온다는 것을 알았다.",
+      "characters": [{"name": "하윤", "gender": "female"}]
+    },
+    {
+      "id": "pronoun_she_3", "group": "pronoun_she",
+      "text": "여관 주인 마르타는 장부를 덮었다. 그녀는 쉰 살이 넘었지만 허리가 곧았다. 그녀가 손뼉을 치자 주방에서 아이들이 뛰어나왔다.",
+      "characters": [{"name": "마르타", "gender": "female"}]
+    },
+    {
+      "id": "pronoun_she_4", "group": "pronoun_she",
+      "text": "기자 유나는 사건 현장에 제일 먼저 도착했다. 그녀는 수첩을 꺼내 현장을 그렸다. 그녀의 짧은 단발머리가 비에 젖지 않도록 모자를 눌러 썼다.",
+      "characters": [{"name": "유나", "gender": "female"}]
+    },
+    {
+      "id": "pronoun_he_1", "group": "pronoun_he",
+      "text": "도현은 부두에 서서 배가 들어오기를 기다렸다. 그는 낡은 외투 깃을 세웠다. 그의 눈은 수평선에서 떨어지지 않았다. 서른 살의 도현은 말수가 적은 항해사였다.",
+      "characters": [{"name": "도현", "gender": "male"}]
+    },
+    {
+      "id": "pronoun_he_2", "group": "pronoun_he",
+      "text": "대장장이 강철은 새벽마다 불을 지폈다. 그는 굵은 팔로 망치를 들었고 그의 수염에는 재가 앉았다. 마을 사람들은 그가 웃는 것을 거의 본 적이 없었다.",
+      "characters": [{"name": "강철", "gender": "male"}]
+    },
+    {
+      "id": "pronoun_he_3", "group": "pronoun_he",
+      "text": "학생 민재는 교실 창가에 엎드려 있었다. 그는 열일곱 살이었고 키가 컸다. 선생님이 부르자 그는 천천히 고개를 들었다. 그 사람이 누구냐고 물으면 반 친구들은 민재라고 답했다.",
+      "characters": [{"name": "민재", "gender": "male"}]
+    },
+    {
+      "id": "title_1", "group": "title_kinship",
+      "text": "공작가의 하녀들은 복도에서 속삭였다. 아가씨가 오늘도 방에서 나오지 않으신대. 영애 리아나는 사흘째 창밖만 바라보고 있었다.",
+      "characters": [{"name": "리아나", "gender": "female"}]
+    },
+    {
+      "id": "title_2", "group": "title_kinship",
+      "text": "궁의 문이 열리자 시종이 소리쳤다. 왕자 전하께서 납시오. 열여덟 살의 카일 왕자는 붉은 망토를 두르고 홀로 들어섰다.",
+      "characters": [{"name": "카일", "gender": "male"}]
+    },
+    {
+      "id": "title_3", "group": "title_kinship",
+      "text": "소연은 현관에서 신발을 신다가 뒤를 돌아보았다. 오빠, 나 다녀올게. 오빠인 지훈은 식탁에서 손만 흔들었다.",
+      "characters": [{"name": "소연", "gender": "female"}, {"name": "지훈", "gender": "male"}]
+    },
+    {
+      "id": "mixed_1", "group": "mixed",
+      "text": "세라는 골목 끝에서 현우를 발견했다. 그녀는 숨을 고르고 다가갔다. 현우는 고개를 들었다. 그는 세라를 알아보지 못한 얼굴이었다. 그의 손에는 낡은 열쇠가 쥐어져 있었다.",
+      "characters": [{"name": "세라", "gender": "female"}, {"name": "현우", "gender": "male"}]
+    },
+    {
+      "id": "mixed_2", "group": "mixed",
+      "text": "탐정 이든은 의뢰인 모니카를 사무실로 들였다. 그는 차를 내왔고 그녀는 사진 한 장을 탁자에 올려놓았다. 그가 사진을 뒤집자 그녀는 시선을 피했다.",
+      "characters": [{"name": "이든", "gender": "male"}, {"name": "모니카", "gender": "female"}]
+    },
+    {
+      "id": "no_cue_1", "group": "no_cue",
+      "text": "무명은 지붕 위에 앉아 있었다. 무명의 머리카락은 은빛이었고 눈은 회색이었다. 무명은 오래된 피리를 불었고 소리는 골짜기 끝까지 닿았다.",
+      "characters": [{"name": "무명", "gender": "unknown"}]
+    },
+    {
+      "id": "no_cue_2", "group": "no_cue",
+      "text": "여행자 소리는 사막 한가운데서 걸음을 멈췄다. 소리는 두건을 벗고 모래 위에 지도를 펼쳤다. 키가 작고 어깨가 좁은 소리는 나침반만 한참 들여다보았다.",
+      "characters": [{"name": "소리", "gender": "unknown"}]
+    },
+    {
+      "id": "scene_state_1", "group": "scene_state",
+      "text": "기사 레온은 전투가 끝난 뒤 성벽에 기대 앉았다. 그의 이마에서 피가 흘러내렸고 갑옷은 흙투성이였다. 그는 숨을 몰아쉬며 땀을 닦았다. 서른 살의 레온은 평소 단정한 갈색 머리에 청회색 갑옷을 입고 다니는 기사였다.",
+      "characters": [{"name": "레온", "gender": "male", "transient_absent": ["피", "땀", "흙투성이"]}]
+    },
+    {
+      "id": "scene_state_2", "group": "scene_state",
+      "text": "아린은 편지를 읽다가 눈물을 쏟았다. 그녀의 뺨은 눈물로 젖었고 눈가는 붉게 부어올랐다. 평소의 아린은 단발머리에 갈색 눈, 하얀 앞치마 차림의 제빵사였다.",
+      "characters": [{"name": "아린", "gender": "female", "transient_absent": ["눈물"]}]
+    },
+    {
+      "id": "scene_state_3", "group": "scene_state",
+      "text": "용병 가르시아는 왼쪽 눈에서 턱까지 이어진 오래된 흉터를 가진 사내였다. 오늘 그는 싸움에서 팔에 상처를 입었고 소매가 찢어진 채 피를 흘렸다. 그는 흉터진 얼굴로 씩 웃었다.",
+      "characters": [{"name": "가르시아", "gender": "male", "transient_absent": ["피", "찢어진"], "lasting_kept": ["흉터"]}]
+    },
+    {
+      "id": "present_day_1", "group": "present_day",
+      "text": "스물다섯 살의 수아는 현재 출판사에서 일한다. 그녀는 매일 아침 같은 카페에서 커피를 샀다. 회상 속 열 살의 수아는 땋은 머리를 한 소녀였고, 그녀는 그 시절 할머니 집에서 자랐다.",
+      "characters": [{"name": "수아", "gender": "female", "present_id": "C_SUA_PRESENT", "age_suffix_only_on_flashback": true}]
+    },
+    {
+      "id": "present_day_2", "group": "present_day",
+      "text": "스물여섯 살의 태성은 지금 헬스장 트레이너로 일한다. 그는 운동복을 입고 하루 종일 회원들을 가르친다. 그의 과거 이야기는 나오지 않는다.",
+      "characters": [{"name": "태성", "gender": "male", "present_id": "C_TAESUNG_PRESENT", "no_age_suffix": true}]
+    },
+    {
+      "id": "present_day_3", "group": "present_day",
+      "text": "스물세 살의 예나는 현재 대학원생이다. 그녀는 연구실에서 밤을 새운다. 그녀가 열네 살이던 시절 사고로 부모를 잃은 장면이 회상으로 나온다. 그때의 예나는 교복 차림의 소녀였다.",
+      "characters": [{"name": "예나", "gender": "female", "present_id": "C_YENA_PRESENT", "age_suffix_only_on_flashback": true}]
+    }
+  ]
+}
