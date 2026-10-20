@@ -61,6 +61,10 @@ export interface Prop {
   // Character metadata (for Easy Mode)
   age?: string;
   gender?: string;
+  /** #968: 'source' when the gender came from the novel via the glossary; 'unset' when it did not. Absent on older props. */
+  genderSource?: 'source' | 'unset';
+  /** #968: verbatim source quote (≤ 40 chars) behind a source gender. */
+  genderEvidence?: string;
   hairColor?: string; // e.g., 'Silver', 'Dark brown'
   hairStyle?: string; // e.g., 'Long straight', 'Short spiky'
   eyeColor?: string; // e.g., 'Golden', 'Blue'
@@ -145,6 +149,10 @@ export interface PropMetadata {
   // Character metadata
   age?: string;
   gender?: string;
+  /** #968: 'source' when the gender came from the novel via the glossary; 'unset' when it did not. Absent on older props. */
+  genderSource?: 'source' | 'unset';
+  /** #968: verbatim source quote (≤ 40 chars) behind a source gender. */
+  genderEvidence?: string;
   hairColor?: string;
   hairStyle?: string;
   eyeColor?: string;
@@ -357,8 +365,22 @@ export function isIdentitySheetPrompt(prompt: string | undefined | null): boolea
   );
 }
 
+const GENDER_WORD = /\b(female|male|woman|man|girl|boy)\b/i;
+
+/**
+ * #968 (FR4): puts a source-backed gender word in front of a description so it reaches the
+ * sheet prompt even when `csvDescription` carries the identity. Skips when the description
+ * already names a gender (it only ever avoids adding, never removes), and for anything but
+ * `Female` / `Male`.
+ */
+export function withSourceGender(description: string, gender: string | undefined): string {
+  if (gender !== "Female" && gender !== "Male") return description;
+  if (GENDER_WORD.test(description)) return description;
+  return `${gender}. ${description}`.trim();
+}
+
 export function getCharacterDesignSheetPrompt(
-  prop: { name: string; description: string; csvDescription?: string },
+  prop: { name: string; description: string; csvDescription?: string; gender?: string; genderSource?: "source" | "unset" },
   genre: string,
   styleKeyword: string,
   // Set when a canonical sheet of this character is sent as a labelled identity
@@ -374,7 +396,8 @@ export function getCharacterDesignSheetPrompt(
 
   const csvDesc = prop.csvDescription?.trim() ? ensurePeriod(prop.csvDescription) : "";
   const visualDesc = prop.description ? ensurePeriod(prop.description) : "";
-  const description = [csvDesc, visualDesc].filter(Boolean).join(" ");
+  const joined = [csvDesc, visualDesc].filter(Boolean).join(" ");
+  const description = prop.genderSource === "source" ? withSourceGender(joined, prop.gender) : joined;
   return buildCharacterIdentitySheetPrompt({ name: prop.name, description, genre, identityAnchor });
 }
 
@@ -386,6 +409,7 @@ export function getEasyModeCharacterPrompt(
     csvDescription?: string;
     age?: string;
     gender?: string;
+    genderSource?: "source" | "unset";
     hairColor?: string;
     hairStyle?: string;
     eyeColor?: string;
@@ -408,9 +432,10 @@ export function getEasyModeCharacterPrompt(
   if (prop.csvDescription && prop.csvDescription.trim()) {
     const csvDesc = ensurePeriod(prop.csvDescription);
     const visualDesc = prop.description ? ensurePeriod(prop.description) : '';
+    const joined = `${csvDesc} ${visualDesc}`.trim();
     return buildCharacterIdentitySheetPrompt({
       name: prop.name,
-      description: `${csvDesc} ${visualDesc}`.trim(),
+      description: prop.genderSource === "source" ? withSourceGender(joined, prop.gender) : joined,
       genre: genreText,
     });
   }

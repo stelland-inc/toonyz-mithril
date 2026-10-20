@@ -1193,6 +1193,10 @@ export interface PropDocument {
   // Character metadata (for Easy Mode)
   age?: string;
   gender?: string;
+  /** #968: 'source' when the gender came from the novel via the glossary; 'unset' when it did not. Absent on older props. */
+  genderSource?: 'source' | 'unset';
+  /** #968: verbatim source quote (≤ 40 chars) behind a source gender. */
+  genderEvidence?: string;
   hairColor?: string; // e.g., 'Silver', 'Dark brown'
   hairStyle?: string; // e.g., 'Long straight', 'Short spiky'
   eyeColor?: string; // e.g., 'Golden', 'Blue'
@@ -1260,6 +1264,10 @@ export interface SavePropInput {
   // Character metadata (for Easy Mode)
   age?: string;
   gender?: string;
+  /** #968: 'source' when the gender came from the novel via the glossary; 'unset' when it did not. Absent on older props. */
+  genderSource?: 'source' | 'unset';
+  /** #968: verbatim source quote (≤ 40 chars) behind a source gender. */
+  genderEvidence?: string;
   hairColor?: string;
   hairStyle?: string;
   eyeColor?: string;
@@ -1309,6 +1317,10 @@ export interface UpdatePropInput {
   // Character metadata (for Easy Mode)
   age?: string;
   gender?: string;
+  /** #968: 'source' when the gender came from the novel via the glossary; 'unset' when it did not. Absent on older props. */
+  genderSource?: 'source' | 'unset';
+  /** #968: verbatim source quote (≤ 40 chars) behind a source gender. */
+  genderEvidence?: string;
   hairColor?: string;
   hairStyle?: string;
   eyeColor?: string;
