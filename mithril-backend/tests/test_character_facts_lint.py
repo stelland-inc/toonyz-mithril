@@ -5,6 +5,7 @@ import pytest
 from app.core.character_facts_lint import (
     check_gender_evidence,
     find_transient_state_terms,
+    has_gender_cue,
     lint_present_variant,
 )
 
@@ -21,6 +22,9 @@ from app.core.character_facts_lint import (
         ("sweat on his brow, torn sleeve", ["sweat", "torn"]),
         ("bleeding wound and a bruise", ["bleeding", "wound", "bruise"]),
         ("her tears fell", ["tears"]),
+        ("사고 후 병원에 입원해 초췌해진 얼굴", ["입원", "초췌"]),
+        ("사고로 인한 팔 깁스를 한 상태", ["깁스"]),
+        ("소매가 찢어진 채", ["찢어진"]),
     ],
 )
 def test_transient_terms_found(text, expected):
@@ -36,6 +40,7 @@ def test_transient_terms_found(text, expected):
         "왼팔은 의수, 한쪽 눈은 실명",
         "a scar across the cheek, an eyepatch, a sweater",
         "old wound on the shoulder",
+        "쌍꺼풀 없이 길게 찢어진 눈, 큰 키",  # eye shape, not torn clothing
         "",
         None,
     ],
@@ -106,3 +111,30 @@ def test_check_gender_evidence_pronoun_outranks_kinship():
 
 def test_check_gender_evidence_missing_source():
     assert check_gender_evidence("그녀는", "female", None) is False
+
+
+@pytest.mark.parametrize(
+    "quote, gender, ok",
+    [
+        ("그녀는", "female", True),
+        ("그는", "male", True),
+        ("그가", "male", True),
+        ("그를", "male", True),
+        ("아가씨", "female", True),
+        ("오빠가", "male", True),
+        ("나는", "female", False),  # first person is not a cue
+        ("나는", "male", False),
+        ("김 검사님", "male", False),  # neutral job title
+        ("민 박사", "male", False),
+        ("그 사람은", "male", False),  # 그 + noun
+        ("그녀는", "male", False),
+        ("그는", "female", False),
+        ("그녀는 오빠를", "female", True),
+        ("그녀는 오빠를", "male", False),
+        ("그는", "unknown", False),
+        ("", "female", False),
+        (None, "male", False),
+    ],
+)
+def test_has_gender_cue(quote, gender, ok):
+    assert has_gender_cue(quote, gender) is ok

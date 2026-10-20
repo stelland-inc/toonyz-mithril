@@ -42,7 +42,11 @@ _TRANSIENT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("멍", re.compile(rf"(?<![{_HANGUL}])멍(?:이|을|도|은|는|자국)?(?![{_HANGUL}])")),
     ("상처", re.compile(r"상처")),
     ("흙투성이", re.compile(r"흙투성이")),
-    ("찢어진", re.compile(r"찢어진")),
+    # 찢어진 눈 / 찢어진 눈매 is an eye shape, not torn clothing.
+    ("찢어진", re.compile(r"찢어진(?!\s*눈)")),
+    ("깁스", re.compile(r"깁스")),
+    ("입원", re.compile(r"입원")),
+    ("초췌", re.compile(r"초췌")),
     ("술에 취", re.compile(r"술에\s*취")),
     ("피로", re.compile(r"피로|피곤")),
     ("sweat", re.compile(r"\bsweat(?:ing|y)?\b", re.IGNORECASE)),
@@ -123,6 +127,25 @@ def _squash(value: str) -> str:
     return "".join(value.split())
 
 
+def has_gender_cue(evidence: str | None, gender: str | None) -> bool:
+    """True when `evidence` itself holds an FR2 cue for `gender`, without looking at the source.
+
+    A first-person pronoun (나는) or a neutral job title (김 검사님, 박사) is not a cue. 그녀
+    outranks 그: a quote holding 그녀 is never male evidence, and a quote mixing kinship terms
+    of both genders is female evidence only when it holds 그녀.
+    """
+    if gender not in ("female", "male"):
+        return False
+    quote = (evidence or "").strip()
+    if not quote:
+        return False
+    female = bool(_FEMALE_CUE.search(quote))
+    male = bool(_MALE_CUE.search(quote))
+    if gender == "female":
+        return female and (not male or "그녀" in quote)
+    return male and not female
+
+
 def check_gender_evidence(evidence: str | None, gender: str | None, source_text: str | None) -> bool:
     """True when `evidence` is a verbatim source quote that shows `gender`.
 
@@ -138,9 +161,4 @@ def check_gender_evidence(evidence: str | None, gender: str | None, source_text:
         return False
     if _squash(quote) not in _squash(source_text or ""):
         return False
-
-    female = bool(_FEMALE_CUE.search(quote))
-    male = bool(_MALE_CUE.search(quote))
-    if gender == "female":
-        return female and (not male or "그녀" in quote)
-    return male and not female
+    return has_gender_cue(quote, gender)
