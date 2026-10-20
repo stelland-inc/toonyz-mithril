@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   collectFrameReferences,
   findAdaptedClip,
+  missingSheetsForFrame,
   type CollectFrameReferencesInput,
   type FrameLike,
 } from './collectFrameReferences';
@@ -127,5 +128,48 @@ describe('collectFrameReferences', () => {
     }));
     expect(refs.map((r) => r.role)).toEqual(['sheet', 'background']);
     expect(refs[1].label).toBe('Background: Throne room');
+  });
+});
+
+describe('missingSheetsForFrame', () => {
+  const elisa = { id: 'C_ELISA_PRESENT', name: 'C_ELISA_PRESENT', imageUrl: 'https://cdn/elisa.png' };
+
+  it('flags a prompt token with no sheet', () => {
+    expect(missingSheetsForFrame({ prompt: 'C_ELISA_PRESENT at the window', characterAssets: [], localAssets: [] })).toEqual([
+      'C_ELISA_PRESENT',
+    ]);
+  });
+
+  it('flags a roster character even when the prompt only uses the plain name', () => {
+    expect(
+      missingSheetsForFrame({
+        prompt: 'Elisa at the window',
+        clip: { charactersFeatured: ['C_ELISA_PRESENT'] },
+        characterAssets: [],
+        localAssets: [],
+      }),
+    ).toEqual(['C_ELISA_PRESENT']);
+  });
+
+  it('is quiet when a sheet covers the token, including under another state tag', () => {
+    expect(missingSheetsForFrame({ prompt: 'C_ELISA_PAST at the window', characterAssets: [elisa], localAssets: [] })).toEqual([]);
+  });
+
+  it('does not count a sheet that has no image', () => {
+    expect(
+      missingSheetsForFrame({ prompt: 'C_ELISA_PRESENT', characterAssets: [{ ...elisa, imageUrl: null }], localAssets: [] }),
+    ).toEqual(['C_ELISA_PRESENT']);
+  });
+
+  it('counts a local upload, and a removed one blocks the PropDesigner sheet', () => {
+    const local = { id: 'C_ELISA_PRESENT', name: 'Elisa', category: 'character', imageUrl: 'https://cdn/up.png' };
+    expect(missingSheetsForFrame({ prompt: 'C_ELISA_PRESENT', characterAssets: [], localAssets: [local] })).toEqual([]);
+    expect(
+      missingSheetsForFrame({ prompt: 'C_ELISA_PRESENT', characterAssets: [elisa], localAssets: [{ ...local, imageUrl: null, isRemoved: true }] }),
+    ).toEqual(['C_ELISA_PRESENT']);
+  });
+
+  it('ignores roster entries that are not character tokens', () => {
+    expect(missingSheetsForFrame({ prompt: 'x', clip: { charactersFeatured: ['Elisa', 'I_SWORD'] }, characterAssets: [], localAssets: [] })).toEqual([]);
   });
 });

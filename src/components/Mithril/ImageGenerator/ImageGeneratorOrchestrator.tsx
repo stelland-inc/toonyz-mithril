@@ -86,7 +86,7 @@ import {
 import { InpaintModal } from "../ImageToVideo/PanelEditor/InpaintModal";
 import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
 import { anglesWithMasterFallback, getBackgroundLocationNumber, getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame, resolveFrameBackgroundRef } from "../shared/backgroundResolution";
-import { collectFrameReferences, findAdaptedClip } from "../shared/collectFrameReferences";
+import { collectFrameReferences, findAdaptedClip, missingSheetsForFrame } from "../shared/collectFrameReferences";
 import { priorFramePolicy, isFrameReferenceBuilderEnabled } from "../shared/frameReferenceFlags";
 import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
@@ -3479,6 +3479,12 @@ const { t } = useLanguage();
                       readTranslation={readTranslation}
                       onPromptSourceKoChange={handlePromptSourceKoChange}
                       projectId={currentProjectId ?? undefined}
+                      missingSheets={missingSheetsForFrame({
+                        prompt: frame.prompt,
+                        clip: findAdaptedClip(adaptedScenesByPart, frame),
+                        characterAssets,
+                        localAssets,
+                      })}
                     />
                   ))}
                 </div>

@@ -176,6 +176,8 @@ export interface FrameCardProps {
    *  width each — matches the Video Gen clip card so a single-column list
    *  doesn't blow the image up to the full row width. */
   layout?: "stacked" | "split";
+  /** #967: character tokens in the prompt or clip roster that have no sheet; shown as a warning under the references. */
+  missingSheets?: string[];
 }
 
 /**

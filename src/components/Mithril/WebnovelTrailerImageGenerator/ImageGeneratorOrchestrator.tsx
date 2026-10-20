@@ -60,7 +60,7 @@ import FrameCard from "./FrameCard";
 import ImageModal from "./ImageModal";
 import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
 import { anglesWithMasterFallback, getBackgroundLocationNumber, getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame, resolveFrameBackgroundRef } from "../shared/backgroundResolution";
-import { collectFrameReferences, findAdaptedClip } from "../shared/collectFrameReferences";
+import { collectFrameReferences, findAdaptedClip, missingSheetsForFrame } from "../shared/collectFrameReferences";
 import { priorFramePolicy, isFrameReferenceBuilderEnabled } from "../shared/frameReferenceFlags";
 import { getStoryAdaptations } from "../services/firestore/storyAdaptation";
 import type { AdaptedScene } from "../services/firestore/types";
@@ -2783,6 +2783,12 @@ export default function ImageGeneratorOrchestrator() {
                       isBatchRunning={isBatchRunning}
                       globalIdx={frames.indexOf(frame)}
                       characterAssets={characterAssets}
+                      missingSheets={missingSheetsForFrame({
+                        prompt: frame.prompt,
+                        clip: findAdaptedClip(adaptedScenesByPart, frame),
+                        characterAssets,
+                        localAssets,
+                      })}
                     />
                   ))}
                 </div>

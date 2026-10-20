@@ -20,7 +20,7 @@ import {
   type PriorFramePolicy,
 } from './frameReferences';
 import type { ClipCharacters } from './referenceSelection';
-import { characterBaseKey } from './sheetMatching';
+import { characterBaseKey, missingCharacterSheets } from './sheetMatching';
 
 export interface FrameLike {
   id: string;
@@ -144,4 +144,28 @@ export function collectFrameReferences(input: CollectFrameReferencesInput): Fram
     partIndex: part,
     policy: input.policy,
   });
+}
+
+export interface MissingSheetsInput {
+  prompt: string;
+  clip?: ClipCharacters | null;
+  characterAssets: AssetLike[];
+  localAssets: LocalAssetLike[];
+}
+
+/**
+ * Character tokens a frame needs, in its prompt or its clip's roster, that no usable sheet covers (FR7).
+ * A sheet is usable when it has an image; a local entry the user removed blocks the PropDesigner sheet with
+ * the same id, the same rule the builder applies.
+ */
+export function missingSheetsForFrame(input: MissingSheetsInput): string[] {
+  const removed = new Set(input.localAssets.filter((a) => a.category === 'character' && a.isRemoved).map((a) => a.id));
+  const sheets = [
+    ...input.localAssets.filter((a) => a.category === 'character' && !a.isRemoved && !!a.imageUrl),
+    ...input.characterAssets.filter((a) => !!a.imageUrl && !removed.has(a.id)),
+  ];
+  const roster = [input.clip?.focusCharacter, ...(input.clip?.charactersFeatured ?? [])].filter(
+    (id): id is string => !!id && /^C_/i.test(id),
+  );
+  return missingCharacterSheets([input.prompt, ...roster], sheets);
 }

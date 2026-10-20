@@ -52,7 +52,7 @@ import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
 import { useImageOrchestrator, FrameUpdate } from "./useImageOrchestrator";
-import { collectFrameReferences } from "../shared/collectFrameReferences";
+import { collectFrameReferences, missingSheetsForFrame } from "../shared/collectFrameReferences";
 import { priorFramePolicy, isFrameReferenceBuilderEnabled } from "../shared/frameReferenceFlags";
 import {
   getActiveProjectImageJobs,
@@ -2505,6 +2505,7 @@ export default function NsfwImageGeneratorOrchestrator() {
                       isBatchRunning={isBatchRunning}
                       globalIdx={frames.indexOf(frame)}
                       characterAssets={characterAssets}
+                      missingSheets={missingSheetsForFrame({ prompt: frame.prompt, characterAssets, localAssets })}
                     />
                   ))}
                 </div>

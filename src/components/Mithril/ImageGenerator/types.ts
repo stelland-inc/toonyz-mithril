@@ -214,6 +214,8 @@ export interface FrameCardProps {
   onPromptSourceKoChange?: (id: string, value: string | null) => void;
   /** Needed to translate a Korean edit back to English on save. */
   projectId?: string;
+  /** #967: character tokens in the prompt or clip roster that have no sheet; shown as a warning under the references. */
+  missingSheets?: string[];
 }
 
 /**

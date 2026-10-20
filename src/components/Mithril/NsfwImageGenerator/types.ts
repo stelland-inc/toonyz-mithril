@@ -156,6 +156,8 @@ export interface FrameCardProps {
   isBatchRunning: boolean;
   globalIdx: number;
   characterAssets: CharacterAssetRef[];
+  /** #967: character tokens in the prompt that have no sheet; shown as a warning under the references. */
+  missingSheets?: string[];
 }
 
 /**

@@ -214,3 +214,37 @@ describe('FrameCard prompt language (#804)', () => {
     );
   });
 });
+
+describe('FrameCard references (#967)', () => {
+  const references = [
+    { url: 'https://cdn/taeuk.png', label: 'C_TAEUK_PRESENT (Taeuk)', role: 'sheet', loaded: true },
+    { url: 'https://cdn/throne.png', label: 'Background: Throne room', role: 'background', loaded: false },
+  ];
+  const title = (n: number) => translate('imagegen_refs_title', 'ko').replace('{n}', String(n));
+
+  it('shows the references strip for a frame that has them', () => {
+    renderCard({ frame: { ...frame, references } });
+    expect(screen.getByRole('button', { name: title(2) })).toBeTruthy();
+  });
+
+  it('opens the image modal from a reference thumbnail', () => {
+    const onOpenModal = vi.fn();
+    renderCard({ frame: { ...frame, references }, onOpenModal });
+    fireEvent.click(screen.getByRole('button', { name: title(2) }));
+    fireEvent.click(screen.getByRole('button', { name: /Taeuk/ }));
+    expect(onOpenModal).toHaveBeenCalledWith('https://cdn/taeuk.png');
+  });
+
+  it('renders a frame saved before references were recorded, with no strip', () => {
+    renderCard({ frame });
+    expect(screen.queryByRole('button', { name: /참조 이미지/ })).toBeNull();
+    expect(screen.getByText(frame.story)).toBeTruthy();
+  });
+
+  it('shows the missing-sheet warning without any recorded references', () => {
+    renderCard({ frame, missingSheets: ['C_ELISA_PRESENT'] });
+    expect(
+      screen.getByText(translate('imagegen_refs_missing_sheet', 'ko').replace('{name}', 'Elisa')),
+    ).toBeTruthy();
+  });
+});
