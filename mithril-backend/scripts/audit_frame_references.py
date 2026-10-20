@@ -194,6 +194,13 @@ def evaluate_job_refs(job: dict, sheets: list[Sheet], frame_urls: set[str],
 
 
 def _ts(value) -> datetime | None:
+    """Firestore Timestamp / datetime / ISO string. Job docs are written with
+    `model_dump(mode="json")`, so `created_at` is usually an ISO string."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
     if isinstance(value, datetime):
         return value if value.tzinfo else value.replace(tzinfo=UTC)
     return None
@@ -215,7 +222,8 @@ async def _fetch_jobs(project_id: str | None, since: datetime) -> list[dict]:
         data = doc.to_dict() or {}
         data["id"] = doc.id
         data["created_at"] = _ts(data.get("created_at"))
-        if data["created_at"] and data["created_at"] < since:
+        # Undated jobs cannot be placed in the window; counting them would skew the numbers.
+        if not data["created_at"] or data["created_at"] < since:
             continue
         if data.get("status") not in ("completed", "failed"):
             continue

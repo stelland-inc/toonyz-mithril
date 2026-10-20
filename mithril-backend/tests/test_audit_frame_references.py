@@ -10,6 +10,7 @@ from audit_frame_references import (  # noqa: E402
     character_base_key,
     classify_references,
     evaluate_job_refs,
+    _ts,
     find_adapted_clip,
 )
 
@@ -100,3 +101,9 @@ def test_find_adapted_clip_by_position():
     assert find_adapted_clip(parts, {"sceneIndex": 5, "clipIndex": 0}, {}) is None
     # no frame doc: fall back to the job's own indexes
     assert find_adapted_clip(parts, None, {"scene_index": 0, "clip_index": 0}) == {"id": "a"}
+
+
+def test_ts_parses_iso_strings():
+    assert _ts("2026-10-01T12:00:00Z").year == 2026
+    assert _ts("2026-10-01T12:00:00").tzinfo is not None
+    assert _ts("garbage") is None and _ts(None) is None
