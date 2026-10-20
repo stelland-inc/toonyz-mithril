@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText } from "@/lib/ai/gemini";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
-import { propDetectCharactersV1, propDetectObjectsV1 } from "@/lib/ai/prompts/prop-detect";
+import { propDetectCharactersV1, propDetectCharactersV2, propDetectObjectsV1 } from "@/lib/ai/prompts/prop-detect";
 import { buildPromptProvenance, type PromptProvenance } from "@/lib/ai/prompts/provenance";
 import { ensureFamilyHasBase, VariantFlaggedCharacter } from "./variantBase";
+import { applySourceGender, sanitizeSourceFacts, type CharacterSourceFacts, type GenderedCharacter } from "./sourceFacts";
 
 // Single-sourced so the model in `params` and the model reported as resolved in
 // provenance can't drift apart (#712).
@@ -31,6 +32,7 @@ interface DetectRequest {
   objectIds?: string[]; // Object IDs to analyze
   characterIds?: string[]; // Character IDs to analyze
   characterDescriptions?: Record<string, string>; // Character ID -> description from storyboard generator
+  characterSourceFacts?: unknown; // #968: glossary gender facts; validated by sanitizeSourceFacts before use
   targetIds?: string[]; // Legacy: treated as objectIds for backward compatibility
   genre: string;
   customApiKey?: string;
@@ -367,6 +369,22 @@ const characterDetectionSchema = {
   },
 };
 
+// #968: same schema, with the gender description changed (empty unless the request gave a fact).
+const characterDetectionSchemaV2 = {
+  ...characterDetectionSchema,
+  items: {
+    ...characterDetectionSchema.items,
+    properties: {
+      ...characterDetectionSchema.items.properties,
+      gender: {
+        type: Type.STRING,
+        description:
+          "'Male' or 'Female' only when given in the 원문 확정 사실 block, otherwise an empty string",
+      },
+    },
+  },
+};
+
 async function detectObjects(
   apiKey: string,
   allClips: { clipId: string; story: string; imagePrompt: string; refFileName?: string }[],
@@ -384,8 +402,19 @@ async function detectCharacters(
   allClips: { clipId: string; story: string; imagePrompt: string; refFileName?: string }[],
   targetIds: string[],
   genre: string,
-  characterDescriptions?: Record<string, string>
+  characterDescriptions?: Record<string, string>,
+  characterSourceFacts?: CharacterSourceFacts
 ) {
+  // #968: V2 only when the gate is ON and the request carried facts; otherwise the
+  // request is byte-identical to V1.
+  if (characterSourceFacts) {
+    const prompt = propDetectCharactersV2.render({
+      allClips, targetIds, genre, characterDescriptions, characterSourceFacts,
+    });
+    return generateStructuredArrayWithRetry(
+      apiKey, prompt, characterDetectionSchemaV2, "characters", propDetectCharactersV2
+    );
+  }
   const prompt = propDetectCharactersV1.render({ allClips, targetIds, genre, characterDescriptions });
   return generateStructuredArrayWithRetry(
     apiKey, prompt, characterDetectionSchema, "characters", propDetectCharactersV1
@@ -395,7 +424,7 @@ async function detectCharacters(
 export async function POST(request: NextRequest) {
   try {
     const body: DetectRequest = await request.json();
-    const { scenes, objectIds, characterIds, characterDescriptions, targetIds, genre, customApiKey } = body;
+    const { scenes, objectIds, characterIds, characterDescriptions, characterSourceFacts, targetIds, genre, customApiKey } = body;
 
     if (!scenes || !Array.isArray(scenes)) {
       return NextResponse.json(
@@ -422,6 +451,12 @@ export async function POST(request: NextRequest) {
         { status: 500 }
       );
     }
+
+    // #968: source facts are honoured only with the gate ON and at least one valid entry.
+    const sanitizedFacts = process.env.NEXT_PUBLIC_USE_CHARACTER_SOURCE_FACTS === "true"
+      ? sanitizeSourceFacts(characterSourceFacts, finalCharacterIds)
+      : {};
+    const sourceFacts = Object.keys(sanitizedFacts).length > 0 ? sanitizedFacts : undefined;
 
     // Prepare clip data for analysis
     const allClips = scenes.flatMap((scene, sIdx) =>
@@ -452,9 +487,11 @@ export async function POST(request: NextRequest) {
     }
 
     if (finalCharacterIds.length > 0) {
-      promptProvenance.push(buildPromptProvenance(propDetectCharactersV1, MODEL, STAGE));
+      promptProvenance.push(
+        buildPromptProvenance(sourceFacts ? propDetectCharactersV2 : propDetectCharactersV1, MODEL, STAGE)
+      );
       promises.push(
-        detectCharacters(apiKey, allClips, finalCharacterIds, genre, characterDescriptions).then((chars) => {
+        detectCharacters(apiKey, allClips, finalCharacterIds, genre, characterDescriptions, sourceFacts).then((chars) => {
           results.characters = chars;
         })
       );
@@ -464,6 +501,12 @@ export async function POST(request: NextRequest) {
 
     // #840 — guarantee every all-variant family gets exactly one base character.
     results.characters = ensureFamilyHasBase(results.characters as VariantFlaggedCharacter[]);
+
+    // #968 (FR3): the glossary's fact wins over whatever the model returned; no fact leaves
+    // gender empty. V2 path only, so V1 behaviour is unchanged.
+    if (sourceFacts) {
+      results.characters = applySourceGender(results.characters as GenderedCharacter[], sourceFacts);
+    }
 
     return NextResponse.json({ ...results, promptProvenance });
   } catch (error: unknown) {
