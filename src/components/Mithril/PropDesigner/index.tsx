@@ -36,6 +36,7 @@ import {
   buildMasterAppearanceSeed,
   promoteSheetToMaster,
   getIdentitySheet,
+  recordPromptProvenance,
 } from "../services/firestore";
 import { getStyleProfile, saveStyleProfile } from "../services/firestore/propDesigner";
 import { getBackgrounds, saveBackground, updateBackgroundAngleImage } from "../services/firestore/bgSheet";
@@ -1347,6 +1348,7 @@ export default function PropDesigner() {
 
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "API request failed");
+      if (currentProjectId) await recordPromptProvenance(currentProjectId, data.promptProvenance);
 
       // Create a map of existing props by name to preserve images
       const existingPropsByName = new Map<string, Prop>();
@@ -1586,6 +1588,7 @@ export default function PropDesigner() {
     activeScenes,
     genre,
     customApiKey,
+    currentProjectId,
     allProps,
     createSessionFromDetection,
     idDescriptions,
@@ -1626,6 +1629,7 @@ export default function PropDesigner() {
 
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "API request failed");
+      if (currentProjectId) await recordPromptProvenance(currentProjectId, data.promptProvenance);
 
       // Create a map of existing props by name to preserve images
       const existingPropsByName = new Map<string, Prop>();
@@ -1685,6 +1689,7 @@ export default function PropDesigner() {
     activeScenes,
     genre,
     customApiKey,
+    currentProjectId,
     allProps,
     createSessionFromDetection,
     styleKeyword,

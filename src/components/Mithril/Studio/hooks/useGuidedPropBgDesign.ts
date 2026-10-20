@@ -504,7 +504,8 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
               customApiKey: customApiKey || undefined,
             }),
           });
-          const detectData = await detectRes.json() as { objects?: Array<{ name: string; description?: string; descriptionKo?: string; appearingClips?: string[]; contextPrompts?: Array<{ clipId: string; text: string; refFileName?: string }>; productSheetPrompt?: string }> };
+          const detectData = await detectRes.json() as { promptProvenance?: PromptProvenance[]; objects?: Array<{ name: string; description?: string; descriptionKo?: string; appearingClips?: string[]; contextPrompts?: Array<{ clipId: string; text: string; refFileName?: string }>; productSheetPrompt?: string }> };
+          if (detectRes.ok) await recordPromptProvenance(projectId, detectData.promptProvenance);
           if (detectRes.ok && Array.isArray(detectData.objects)) {
             for (const obj of detectData.objects) {
               const prompt = obj.productSheetPrompt

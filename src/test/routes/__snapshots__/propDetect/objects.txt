@@ -1,0 +1,33 @@
+
+[오브젝트 감지 및 디자인 시트 마스터 프롬프트]
+장르/시대 배경: Fantasy
+
+다음 애니메이션 콘티 데이터를 분석하여, 아래 제공된 'Target Object IDs' 리스트에 있는 모든 오브젝트에 대한 상세 정보를 생성해줘.
+
+**[필수 지시사항]**
+1. **Target Object IDs 리스트에 포함된 모든 ID를 무조건 결과에 포함하십시오.**
+2. **출력 필드 'name'은 반드시 해당 ID와 토씨 하나 틀리지 않고 동일해야 합니다.**
+3. **문장 발췌 규칙:** 'contextPrompts'의 'text' 필드에는 해당 ID가 포함된 문장을 **원본 텍스트 그대로 토씨 하나 틀리지 않게(verbatim)** 발췌하십시오. 대문자로 표기된 ID와 문장 부호를 절대로 재해석하거나 요약하지 마십시오.
+4. **참조 이미지 파일명:** 콘티 데이터의 각 클립에 'refFileName' 필드가 있으면, 해당 클립의 contextPrompts에 'refFileName'을 그대로 포함하십시오.
+5. **묘사 스타일:** 'description' (영문 시각적 묘사)은 핵심 키워드와 구(phrase) 중심의 짧은 리스트 스타일로 작성하십시오.
+6. **디자인 시트 형식:** "anime 2d style white background. 2d anime white product sheet of [OBJECT NAME] in Fantasy setting, [VISUAL DESCRIPTION], front view, side view, top view, high quality, character design sheet style, shading detail, no text"
+
+결과는 반드시 JSON 배열 형태여야 합니다.
+
+**Target Object IDs:** I_DEMON_SWORD
+
+**콘티 데이터:**
+[
+  {
+    "clipId": "1-1",
+    "story": "C_ELISA_PRESENT walks into I_DEMON_SWORD hall.",
+    "imagePrompt": "C_ELISA_PRESENT, wide shot, L_CAPITAL_CITY",
+    "refFileName": "ref1.png"
+  },
+  {
+    "clipId": "1-2",
+    "story": "C_KYLE_PRESENT answers.",
+    "imagePrompt": "C_KYLE_PRESENT, close up"
+  }
+]
+  
