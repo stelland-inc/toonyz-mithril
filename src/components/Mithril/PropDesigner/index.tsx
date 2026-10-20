@@ -39,6 +39,9 @@ import {
   recordPromptProvenance,
 } from "../services/firestore";
 import { getStyleProfile, saveStyleProfile } from "../services/firestore/propDesigner";
+
+// #968: send the glossary's source gender facts to detect and honour them on the way back.
+const USE_CHARACTER_SOURCE_FACTS = process.env.NEXT_PUBLIC_USE_CHARACTER_SOURCE_FACTS === "true";
 import { getBackgrounds, saveBackground, updateBackgroundAngleImage } from "../services/firestore/bgSheet";
 import { uploadBackgroundImage, uploadPropDesignSheetImage } from "../services/s3";
 import type { StyleProfile, MasterCharacterDocument } from "../services/firestore/types";
@@ -440,6 +443,23 @@ export default function PropDesigner() {
     }
     return map;
   }, [idConverterGlossary]);
+  // #968: variantId → gender the glossary read from the source text. Empty when the gate is
+  // OFF or the glossary predates the gender fields, in which case nothing is sent.
+  const characterSourceFacts = useMemo(() => {
+    const facts: Record<string, { gender: "female" | "male" | "unknown"; evidence?: string }> = {};
+    if (!USE_CHARACTER_SOURCE_FACTS) return facts;
+    for (const entity of idConverterGlossary) {
+      if (entity.type !== "CHARACTER") continue;
+      for (const variant of entity.variants) {
+        if (!variant.gender) continue;
+        facts[variant.id] = {
+          gender: variant.gender,
+          ...(variant.genderEvidence ? { evidence: variant.genderEvidence } : {}),
+        };
+      }
+    }
+    return facts;
+  }, [idConverterGlossary]);
   // CSV imported scenes (local storyboard data)
   const [importedScenes, setImportedScenes] = useState<CsvScene[]>([]);
   // Version counter to force re-computation when CSV is imported
@@ -708,6 +728,8 @@ export default function PropDesigner() {
         referenceImages: p.referenceImageRefs,
         age: p.age,
         gender: p.gender,
+        genderSource: p.genderSource,
+        genderEvidence: p.genderEvidence,
         hairColor: p.hairColor,
         hairStyle: p.hairStyle,
         eyeColor: p.eyeColor,
@@ -750,6 +772,8 @@ export default function PropDesigner() {
             referenceImages: p.referenceImageRefs,
             age: p.age,
             gender: p.gender,
+            genderSource: p.genderSource,
+            genderEvidence: p.genderEvidence,
             hairColor: p.hairColor,
             hairStyle: p.hairStyle,
             eyeColor: p.eyeColor,
@@ -976,6 +1000,8 @@ export default function PropDesigner() {
     referenceImageRefs: p.referenceImages,
     age: p.age,
     gender: p.gender,
+    genderSource: p.genderSource,
+    genderEvidence: p.genderEvidence,
     hairColor: p.hairColor,
     hairStyle: p.hairStyle,
     eyeColor: p.eyeColor,
@@ -1035,6 +1061,8 @@ export default function PropDesigner() {
         ),
         age: prop.age,
         gender: prop.gender,
+        genderSource: prop.genderSource,
+        genderEvidence: prop.genderEvidence,
         hairColor: prop.hairColor,
         hairStyle: prop.hairStyle,
         eyeColor: prop.eyeColor,
@@ -1340,6 +1368,7 @@ export default function PropDesigner() {
           objectIds: [],
           characterIds,
           characterDescriptions: Object.keys(charDescObj).length > 0 ? charDescObj : undefined,
+          characterSourceFacts: Object.keys(characterSourceFacts).length > 0 ? characterSourceFacts : undefined,
           genre,
           customApiKey: customApiKey || undefined,
         }),
@@ -1369,6 +1398,8 @@ export default function PropDesigner() {
         // Easy Mode metadata
         age?: string;
         gender?: string;
+        genderSource?: "source" | "unset";
+        genderEvidence?: string;
         hairColor?: string;
         hairStyle?: string;
         eyeColor?: string;
@@ -1443,6 +1474,10 @@ export default function PropDesigner() {
         // Base character's colors take priority over variant's API-returned values
         const resolvedHairColor = baseChar?.hairColor || char.hairColor;
         const resolvedEyeColor = baseChar?.eyeColor || char.eyeColor;
+        // #968: an existing gender wins (as before) and keeps the basis it was saved with.
+        const resolvedGender = existing?.gender || char.gender;
+        const resolvedGenderSource = existing?.gender ? existing.genderSource : char.genderSource;
+        const resolvedGenderEvidence = existing?.gender ? existing.genderEvidence : char.genderEvidence;
 
         // Build design sheet prompt. Rebuild whenever the seeded value is not already
         // an identity sheet — empty, a legacy 3-view prompt (detect route's
@@ -1458,7 +1493,8 @@ export default function PropDesigner() {
                 description: char.description,
                 csvDescription: csvDescription || undefined,
                 age: char.age,
-                gender: char.gender,
+                gender: resolvedGenderSource === "source" ? resolvedGender : char.gender,
+                genderSource: resolvedGenderSource,
                 hairColor: resolvedHairColor,
                 hairStyle: char.hairStyle,
                 eyeColor: resolvedEyeColor,
@@ -1474,6 +1510,8 @@ export default function PropDesigner() {
                 name: char.name,
                 description: char.description,
                 csvDescription: csvDescription || undefined,
+                gender: resolvedGender,
+                genderSource: resolvedGenderSource,
               },
               genre,
               styleKeyword
@@ -1510,7 +1548,9 @@ export default function PropDesigner() {
           isGenerating: false,
           // Easy Mode metadata (preserve existing if available)
           age: existing?.age || char.age,
-          gender: existing?.gender || char.gender,
+          gender: resolvedGender,
+          genderSource: resolvedGenderSource,
+          genderEvidence: resolvedGenderEvidence,
           hairColor: existing?.hairColor || resolvedHairColor,
           hairStyle: existing?.hairStyle || char.hairStyle,
           eyeColor: existing?.eyeColor || resolvedEyeColor,
@@ -1589,6 +1629,7 @@ export default function PropDesigner() {
     genre,
     customApiKey,
     currentProjectId,
+    characterSourceFacts,
     allProps,
     createSessionFromDetection,
     idDescriptions,
@@ -2400,7 +2441,7 @@ export default function PropDesigner() {
         id: p.id, name: p.name, category: p.category, description: p.description, descriptionKo: p.descriptionKo,
         csvDescription: p.csvDescription, appearingClips: p.appearingClips, contextPrompts: p.contextPrompts,
         designSheetPrompt: p.designSheetPrompt, designSheetImageUrl: p.designSheetImageUrl, referenceImages: p.referenceImages,
-        age: p.age, gender: p.gender, hairColor: p.hairColor, hairStyle: p.hairStyle, eyeColor: p.eyeColor,
+        age: p.age, gender: p.gender, genderSource: p.genderSource, genderEvidence: p.genderEvidence, hairColor: p.hairColor, hairStyle: p.hairStyle, eyeColor: p.eyeColor,
         personality: p.personality, role: p.role, isVariant: p.isVariant, variantDetails: p.variantDetails, variantVisuals: p.variantVisuals,
       })),
       sessions: sessions.map(s => ({
@@ -2461,6 +2502,8 @@ export default function PropDesigner() {
           referenceImages: p.referenceImages as string[] | undefined,
           age: p.age as string | undefined,
           gender: p.gender as string | undefined,
+          genderSource: p.genderSource as 'source' | 'unset' | undefined,
+          genderEvidence: p.genderEvidence as string | undefined,
           hairColor: p.hairColor as string | undefined,
           hairStyle: p.hairStyle as string | undefined,
           eyeColor: p.eyeColor as string | undefined,

@@ -314,7 +314,7 @@ function computeSeededPrompt(prop: Prop, genre: string, styleKeyword: string): s
     return isIdentitySheetPrompt(prop.designSheetPrompt)
       ? prop.designSheetPrompt
       : getCharacterDesignSheetPrompt(
-          { name: prop.name, description: prop.description, csvDescription: prop.csvDescription },
+          { name: prop.name, description: prop.description, csvDescription: prop.csvDescription, gender: prop.gender, genderSource: prop.genderSource },
           genre,
           styleKeyword
         );
@@ -930,7 +930,7 @@ export default function PropListView({
       const directorAuthored = isDirectorAuthoredPrompt(prop) || containsHangul(prompt);
       if (prop.category === "character" && !isIdentitySheetPrompt(prompt) && !directorAuthored) {
         prompt = getCharacterDesignSheetPrompt(
-          { name: prop.name, description: prop.description, csvDescription: prop.csvDescription },
+          { name: prop.name, description: prop.description, csvDescription: prop.csvDescription, gender: prop.gender, genderSource: prop.genderSource },
           genre,
           styleKeyword,
           Boolean(identityAnchorUrl)
