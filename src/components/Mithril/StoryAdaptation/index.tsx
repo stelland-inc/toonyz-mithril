@@ -1653,7 +1653,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
             adaptedScenes={resultForPart.adaptedScenes}
             originalScenes={resultForPart.originalScenes}
           />
-          <PartSeamSummary parts={storyAdaptation.parts} />
+          <PartSeamSummary parts={storyAdaptation.parts} partIndex={selectedPartIndex} />
 
           {resultForPart.adaptationNotes && (
             <p className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700 dark:bg-gray-800 dark:text-gray-300">
