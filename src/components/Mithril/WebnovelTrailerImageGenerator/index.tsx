@@ -236,7 +236,7 @@ export default function ImageGenerator() {
   }, [currentStage, hasLoaded, loadAssets]);
 
   // Load frames from Stage 4 storyboard
-  const loadFramesFromStoryboard = useCallback(() => {
+  const loadFramesFromStoryboard = useCallback((): ImageGenFrame[] => {
     const storyboardData = getStageResult(4) as { scenes: Scene[] } | null;
     if (!storyboardData?.scenes || storyboardData.scenes.length === 0) {
       // Dev-only escape hatch (see mockPipeline.ts): with no real storyboard,
@@ -290,6 +290,7 @@ export default function ImageGenerator() {
             id: uuidv4(),
             sceneIndex,
             clipIndex,
+            clipUid: clip.clipUid,
             frameLabel: clip.imagePromptEnd ? `${shotGroup}A` : `${shotGroup}`,
             frameNumber: clip.imagePromptEnd ? `${frameNumber}A` : frameNumber,
             shotGroup,
@@ -315,6 +316,7 @@ export default function ImageGenerator() {
             id: uuidv4(),
             sceneIndex,
             clipIndex,
+            clipUid: clip.clipUid,
             frameLabel: `${shotGroup}B`,
             frameNumber: `${frameNumber}B`,
             shotGroup,
@@ -550,6 +552,7 @@ export default function ImageGenerator() {
                       id: uuidv4(),
                       sceneIndex,
                       clipIndex,
+                      clipUid: clip.clipUid,
                       frameLabel: clip.imagePromptEnd ? `${shotGroup}A` : `${shotGroup}`,
                       frameNumber: clip.imagePromptEnd ? `${frameNumber}A` : frameNumber,
                       shotGroup,
@@ -573,6 +576,7 @@ export default function ImageGenerator() {
                       id: uuidv4(),
                       sceneIndex,
                       clipIndex,
+                      clipUid: clip.clipUid,
                       frameLabel: `${shotGroup}B`,
                       frameNumber: `${frameNumber}B`,
                       shotGroup,
@@ -628,6 +632,7 @@ export default function ImageGenerator() {
                 id: sf.id,
                 sceneIndex: sf.sceneIndex,
                 clipIndex: sf.clipIndex,
+                clipUid: sf.clipUid,
                 frameLabel: sf.frameLabel,
                 frameNumber: sf.frameNumber,
                 shotGroup: sf.shotGroup,
@@ -1060,6 +1065,7 @@ export default function ImageGenerator() {
             await saveImageGenFrame(currentProjectId, frameId, {
               sceneIndex: frame.sceneIndex,
               clipIndex: frame.clipIndex,
+              ...(frame.clipUid !== undefined && { clipUid: frame.clipUid }),
               frameLabel: frame.frameLabel,
               frameNumber: frame.frameNumber,
               shotGroup: frame.shotGroup,
@@ -1168,6 +1174,7 @@ export default function ImageGenerator() {
           await saveImageGenFrame(currentProjectId, frameId, {
             sceneIndex: frame.sceneIndex,
             clipIndex: frame.clipIndex,
+            ...(frame.clipUid !== undefined && { clipUid: frame.clipUid }),
             frameLabel: frame.frameLabel,
             frameNumber: frame.frameNumber,
             shotGroup: frame.shotGroup,
@@ -1306,6 +1313,7 @@ export default function ImageGenerator() {
         input: {
           sceneIndex: f.sceneIndex,
           clipIndex: f.clipIndex,
+          ...(f.clipUid !== undefined && { clipUid: f.clipUid }),
           frameLabel: f.frameLabel,
           frameNumber: f.frameNumber,
           shotGroup: f.shotGroup,
@@ -1409,6 +1417,7 @@ export default function ImageGenerator() {
           input: {
             sceneIndex: f.sceneIndex,
             clipIndex: f.clipIndex,
+            ...(f.clipUid !== undefined && { clipUid: f.clipUid }),
             frameLabel: f.frameLabel,
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
@@ -1555,6 +1564,7 @@ export default function ImageGenerator() {
           await saveImageGenFrame(currentProjectId, frameId, {
             sceneIndex: frame.sceneIndex,
             clipIndex: frame.clipIndex,
+            ...(frame.clipUid !== undefined && { clipUid: frame.clipUid }),
             frameLabel: frame.frameLabel,
             frameNumber: frame.frameNumber,
             shotGroup: frame.shotGroup,

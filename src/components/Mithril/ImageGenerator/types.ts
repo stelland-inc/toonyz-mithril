@@ -32,6 +32,8 @@ export interface ImageGenFrame {
   sceneIndex: number; // From storyboard scene
   clipIndex: number; // From storyboard clip
   partIndex?: number; // Which storyboard part this frame belongs to (0-based)
+  /** #967: stable identity of the storyboard clip; joins the frame to its adaptation clip's character roster. */
+  clipUid?: string;
   frameLabel: string; // e.g., "1A", "1B", "2"
   frameNumber: string; // e.g., "001", "001A", "002"
   shotGroup: number; // Grouping for UI display

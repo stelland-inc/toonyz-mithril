@@ -179,6 +179,7 @@ export default function NsfwImageGeneratorOrchestrator() {
         await saveImageGenFrame(projectId, frame.id, {
           sceneIndex: frame.sceneIndex,
           clipIndex: frame.clipIndex,
+          ...(frame.clipUid !== undefined && { clipUid: frame.clipUid }),
           frameLabel: frame.frameLabel,
           frameNumber: frame.frameNumber,
           shotGroup: frame.shotGroup,
@@ -370,6 +371,7 @@ export default function NsfwImageGeneratorOrchestrator() {
             id: uuidv4(),
             sceneIndex,
             clipIndex,
+            clipUid: clip.clipUid,
             frameLabel: `${shotGroup}${v.suffix}`,
             frameNumber: `${frameNumber}${v.suffix}`,
             shotGroup,
@@ -460,6 +462,7 @@ export default function NsfwImageGeneratorOrchestrator() {
               id: sf.id,
               sceneIndex: sf.sceneIndex,
               clipIndex: sf.clipIndex,
+              clipUid: sf.clipUid,
               frameLabel: sf.frameLabel,
               frameNumber: sf.frameNumber,
               shotGroup: sf.shotGroup,
@@ -571,6 +574,7 @@ export default function NsfwImageGeneratorOrchestrator() {
                       fbFrames.push({
                         id: uuidv4(),
                         sceneIndex, clipIndex,
+                        clipUid: clip.clipUid,
                         frameLabel: `${shotGroup}${v.suffix}`,
                         frameNumber: `${frameNumber}${v.suffix}`,
                         shotGroup, prompt: v.prompt!,
@@ -614,7 +618,7 @@ export default function NsfwImageGeneratorOrchestrator() {
                 setStageResult(4, { scenes: scenesWithClips });
               } else {
                 mergedFrames = savedFrames.map((sf) => ({
-                  id: sf.id, sceneIndex: sf.sceneIndex, clipIndex: sf.clipIndex,
+                  id: sf.id, sceneIndex: sf.sceneIndex, clipIndex: sf.clipIndex, clipUid: sf.clipUid,
                   frameLabel: sf.frameLabel, frameNumber: sf.frameNumber, shotGroup: sf.shotGroup,
                   prompt: sf.prompt, backgroundId: sf.backgroundId, refFrame: sf.refFrame,
                   attentionLabel: sf.attentionLabel,
@@ -1106,6 +1110,7 @@ export default function NsfwImageGeneratorOrchestrator() {
         input: {
           sceneIndex: f.sceneIndex,
           clipIndex: f.clipIndex,
+          ...(f.clipUid !== undefined && { clipUid: f.clipUid }),
           frameLabel: f.frameLabel,
           frameNumber: f.frameNumber,
           shotGroup: f.shotGroup,
@@ -1206,6 +1211,7 @@ export default function NsfwImageGeneratorOrchestrator() {
           input: {
             sceneIndex: f.sceneIndex,
             clipIndex: f.clipIndex,
+            ...(f.clipUid !== undefined && { clipUid: f.clipUid }),
             frameLabel: f.frameLabel,
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
@@ -1448,6 +1454,7 @@ export default function NsfwImageGeneratorOrchestrator() {
           input: {
             sceneIndex: f.sceneIndex,
             clipIndex: f.clipIndex,
+            ...(f.clipUid !== undefined && { clipUid: f.clipUid }),
             frameLabel: f.frameLabel,
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
