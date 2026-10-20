@@ -111,6 +111,10 @@
     "version": "1.0.0",
     "hash": "0904a47ed87a"
   },
+  "prop-detect-characters-v2": {
+    "version": "1.1.0",
+    "hash": "b86102ae1b84"
+  },
   "prop-detect-objects-v1": {
     "version": "1.0.0",
     "hash": "80f36b563266"
