@@ -243,6 +243,13 @@ class Settings(BaseSettings):
     # and storyboard hint are byte-identical to before.
     story_adaptation_shot_plan_enabled: bool = False
 
+    # #969: a scene with no goal and no pattern from the model and no scenePurpose takes its
+    # directionGoal from hookType (opening_hook/reveal -> shock, escalation/cliffhanger/climax ->
+    # tension, resolution -> emotion), and the family default fills the pattern. scenePurpose stays
+    # null. Default OFF: with it off those scenes keep a null goal and pattern as before. The table
+    # is pending PD review (spec Q2).
+    direction_goal_hook_fallback_enabled: bool = False
+
     # Seedance dialogue re-voicing (#799): instead of muxing the ElevenLabs track
     # onto a finished silent clip, hand that track to Seedance as a
     # `reference_audio` input with generate_audio=True, so the clip is generated

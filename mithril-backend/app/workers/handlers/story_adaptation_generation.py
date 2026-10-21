@@ -760,6 +760,8 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             s.get("scene_purpose"),
             confidence=s.get("direction_pattern_confidence"),
             triggers=s.get("direction_matched_triggers"),
+            hook_type=s.get("hook_type"),
+            goal_from_hook=settings.direction_goal_hook_fallback_enabled,
         )
 
         scenes.append({

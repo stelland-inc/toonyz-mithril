@@ -32,6 +32,16 @@ _SCENE_PURPOSE_TO_GOAL: dict[str, str] = {
     "awakening": "emotion",
     "revenge": "tension",
 }
+# hookType -> goal, the last resort when the model gave no goal or pattern AND the scene has no
+# scenePurpose (#969, DIRECTION_GOAL_HOOK_FALLBACK_ENABLED). Proposal pending PD review (spec Q2).
+_HOOK_TYPE_TO_GOAL: dict[str, str] = {
+    "opening_hook": "shock",
+    "reveal": "shock",
+    "escalation": "tension",
+    "cliffhanger": "tension",
+    "climax": "tension",
+    "resolution": "emotion",
+}
 # default pattern id per goal when full fallback is needed
 _GOAL_DEFAULT_PATTERN: dict[str, str] = {
     "shock": "S-01",
@@ -175,6 +185,8 @@ def select_direction_pattern(
     scene_purpose: str | None,
     confidence: object = None,
     triggers: object = None,
+    hook_type: str | None = None,
+    goal_from_hook: bool = False,
 ) -> tuple[str | None, str | None, dict]:
     """Coerce the stage-35 LLM's direction classification into a valid (goal, pattern id)
     and record how it got there.
@@ -185,6 +197,10 @@ def select_direction_pattern(
     `llm` (the model's pattern stood), `default` (the family default filled a gap), or
     None (no goal could be resolved, so no pattern either). `_apply_reasoning_direction_prior`
     later appends its own step and rewrites `final`.
+
+    `goal_from_hook` (#969, DIRECTION_GOAL_HOOK_FALLBACK_ENABLED): when the goal is still empty
+    after the `scenePurpose` step, take it from `hook_type`. `scenePurpose` itself stays as it was;
+    the family default then fills the pattern. Off, the result is unchanged.
     """
     goal = raw_goal or None
     pattern_id = raw_pattern_id or None
@@ -208,6 +224,11 @@ def select_direction_pattern(
         goal = _SCENE_PURPOSE_TO_GOAL.get(scene_purpose or "")
         if goal is not None:
             steps.append({"stage": "parse", "action": "goal_from_purpose", "scenePurpose": scene_purpose, "to": goal})
+
+    if goal is None and goal_from_hook:
+        goal = _HOOK_TYPE_TO_GOAL.get(hook_type or "")
+        if goal is not None:
+            steps.append({"stage": "parse", "action": "goal_from_hook", "hookType": hook_type, "to": goal})
 
     source: str | None = "llm" if pattern_id is not None else None
     if goal is not None and pattern_id is None:
