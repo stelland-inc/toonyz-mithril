@@ -434,6 +434,9 @@ async def process_direction_analysis(
                     "clipSeconds": clip_seconds(clip_by_key.get((scene_index, clip_index)) or {}),
                     # #924: core-tier clips are the peak (fast-move rule) and sit out the variety cap.
                     "sceneTier": (adapted_scenes_by_index.get(scene_index) or {}).get("sceneTier"),
+                    # #969: for the shot variety / approach agreement checks.
+                    "sceneIndex": scene_index,
+                    "cinematicApproach": (adapted_scenes_by_index.get(scene_index) or {}).get("cinematicApproach"),
                 })
                 if built["doc"]["beats"] and type_entry:
                     avoid_warning = check_avoid_translated(

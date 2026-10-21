@@ -200,7 +200,7 @@ def test_archetype_override_violation_unexplained_change() -> None:
 def test_build_report_clean_pass() -> None:
     report = build_direction_analysis_qa_report("job-1", [_clean_clip()])
     assert report["overall_pass"] is True
-    assert len(report["items"]) == 11
+    assert len(report["items"]) == 13
     assert all(item["status"] in ("pass", "not_applicable") for item in report["items"])
 
 
@@ -208,3 +208,57 @@ def test_build_report_never_raises_on_malformed_input() -> None:
     report = build_direction_analysis_qa_report("job-2", [{}])
     assert isinstance(report, dict)
     assert isinstance(report["overall_pass"], bool)
+
+
+# --- #969: final-shot variety and approach agreement -------------------------------------
+
+def _shot_doc(scene, opening, approach="", **extra):
+    final = {"openingShot": opening} if opening is not None else {"openingShot": None}
+    return {"sceneIndex": scene, "finalShot": final, "cinematicApproach": approach, **extra}
+
+
+def test_scene_shot_variety_warns_on_a_uniform_scene():
+    from app.core.direction_analysis_qa import evaluate_scene_shot_variety_qa
+
+    item = evaluate_scene_shot_variety_qa([_shot_doc(0, "medium"), _shot_doc(0, "medium"), _shot_doc(1, "wide"), _shot_doc(1, "close_up")])
+    assert item.status == "fail"
+    assert item.metrics["uniform_scenes"] == [0]
+    assert item.metrics["checked"] == 2
+
+
+def test_scene_shot_variety_passes_and_skips_undecided_or_single_clip_scenes():
+    from app.core.direction_analysis_qa import evaluate_scene_shot_variety_qa
+
+    assert evaluate_scene_shot_variety_qa([_shot_doc(0, "wide"), _shot_doc(0, "close_up")]).status == "pass"
+    # One undecided clip, one single-clip scene, and a doc written with the gate off.
+    docs = [_shot_doc(0, "medium"), _shot_doc(0, None), _shot_doc(1, "wide"), {"sceneIndex": 2}]
+    assert evaluate_scene_shot_variety_qa(docs).status == "not_applicable"
+
+
+def test_approach_agreement_warns_when_the_opening_shot_is_not_named():
+    from app.core.direction_analysis_qa import evaluate_approach_shot_agreement_qa
+
+    docs = [
+        _shot_doc(0, "close_up", "Open wide, then a close-up"),
+        _shot_doc(0, "extreme_close_up", "Open wide, then a close-up"),
+    ]
+    item = evaluate_approach_shot_agreement_qa(docs)
+    assert item.status == "fail"
+    assert item.metrics["disagreement_count"] == 1
+    assert item.metrics["disagreements"][0]["clip_index"] == 1
+
+
+def test_approach_agreement_skips_silent_sides():
+    from app.core.direction_analysis_qa import evaluate_approach_shot_agreement_qa
+
+    docs = [_shot_doc(0, None, "wide shot"), _shot_doc(0, "wide", ""), _shot_doc(0, "wide", "a slow reveal")]
+    assert evaluate_approach_shot_agreement_qa(docs).status == "not_applicable"
+
+
+def test_new_items_do_not_change_overall_pass_without_final_shots():
+    from app.core.direction_analysis_qa import build_direction_analysis_qa_report
+
+    report = build_direction_analysis_qa_report("job", [], built_docs=[{"sceneIndex": 0, "cinematicApproach": "wide"}])
+    by_item = {i["item"]: i["status"] for i in report["items"]}
+    assert by_item["scene_shot_variety"] == "not_applicable"
+    assert by_item["approach_shot_agreement"] == "not_applicable"

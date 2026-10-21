@@ -38,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from app.core.direction_analysis_qa import evaluate_type_avoid_rules_qa
 from app.core.final_shot import resolve_final_shot
 from app.core.shot_camera import select_shot_and_camera
-from app.core.shot_prose import _SHOT_PATTERNS, _ordered_matches
+from app.core.shot_prose import all_shots
 
 JOB_TYPE = "story_adaptation"
 
@@ -90,9 +90,7 @@ def approach_agrees(opening_shot: str | None, cinematic_approach: str | None) ->
     """M5: does the approach text name the clip's opening shot? None when either side is silent."""
     if not opening_shot or not (cinematic_approach or "").strip():
         return None
-    # parse_shot_prose keeps only the first and last distinct framing; an approach can name more.
-    named = {label for _, label in _ordered_matches(cinematic_approach, _SHOT_PATTERNS)}
-    return opening_shot in named
+    return opening_shot in all_shots(cinematic_approach)
 
 
 def uniform_scenes(openings_by_scene: dict[str, list[str | None]]) -> tuple[int, int]:

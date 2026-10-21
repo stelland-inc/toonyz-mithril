@@ -22,6 +22,7 @@ from typing import Literal
 
 from app.core.camera_choreography import evaluate_camera_distribution_by_type, summarize_typed_distribution
 from app.core.direction_analysis import check_attention_action_motion
+from app.core.shot_prose import all_shots
 from app.prompts.direction_analysis import (
     AGE_BLIND_EN,
     AGE_BLIND_KO,
@@ -575,6 +576,68 @@ def evaluate_type_pacing_qa(docs: list[dict]) -> QARubricItem:
 
 
 # ============================================================================
+# 11. Final-shot variety and approach agreement (#969)
+# ============================================================================
+
+
+def evaluate_scene_shot_variety_qa(docs: list[dict]) -> QARubricItem:
+    """Warn on a multi-clip scene whose clips all open on one shot size (direction_type_rules
+    v1.1: vary shot size within a scene).
+
+    ``docs`` are the built Direction Analysis docs with `finalShot` and `sceneIndex`. Only
+    scenes where every clip has an opening shot are judged: a clip with no decided shot says
+    nothing about variety.
+    """
+    openings: dict[object, list[str | None]] = {}
+    for doc in docs:
+        final = doc.get("finalShot")
+        if not isinstance(final, dict) or doc.get("sceneIndex") is None:
+            continue
+        openings.setdefault(doc["sceneIndex"], []).append(final.get("openingShot"))
+    judged = {s: o for s, o in openings.items() if len(o) >= 2 and all(o)}
+    uniform = sorted(s for s, o in judged.items() if len(set(o)) == 1)
+    status: QAStatus = "fail" if uniform else ("pass" if judged else "not_applicable")
+    return QARubricItem(
+        item="scene_shot_variety",
+        label="Shot size varies within a multi-clip scene",
+        status=status,
+        metrics={"uniform_scenes": uniform, "uniform_count": len(uniform), "checked": len(judged)},
+        detail=f"{len(uniform)} single-shot scene(s) across {len(judged)} judged scene(s)",
+    )
+
+
+def evaluate_approach_shot_agreement_qa(docs: list[dict]) -> QARubricItem:
+    """Warn when a clip's opening shot is not named in its scene's `cinematicApproach`
+    (v1.1: `cinematicApproach` must agree with `shotType`).
+
+    ``docs`` need `finalShot`, `cinematicApproach` and `sceneIndex`. A clip with no opening
+    shot, or a scene with no approach text, is skipped.
+    """
+    disagreements: list[dict] = []
+    checked = 0
+    for clip_index, doc in enumerate(docs):
+        final = doc.get("finalShot")
+        opening = final.get("openingShot") if isinstance(final, dict) else None
+        named = all_shots(doc.get("cinematicApproach"))
+        if not opening or not named:
+            continue
+        checked += 1
+        if opening not in named:
+            disagreements.append({
+                "clip_index": clip_index, "scene_index": doc.get("sceneIndex"),
+                "opening_shot": opening, "approach_shots": sorted(named),
+            })
+    status: QAStatus = "fail" if disagreements else ("pass" if checked else "not_applicable")
+    return QARubricItem(
+        item="approach_shot_agreement",
+        label="Clip opening shot is named in the scene's cinematic approach",
+        status=status,
+        metrics={"disagreements": disagreements, "disagreement_count": len(disagreements), "checked": checked},
+        detail=f"{len(disagreements)} clip(s) disagree with their scene approach across {checked} checked",
+    )
+
+
+# ============================================================================
 # Top-level entry point
 # ============================================================================
 
@@ -614,6 +677,8 @@ def build_direction_analysis_qa_report(
         evaluate_type_avoid_rules_qa(built_docs or []),
         evaluate_type_camera_variety_qa(built_docs or []),
         evaluate_type_pacing_qa(built_docs or []),
+        evaluate_scene_shot_variety_qa(built_docs or []),
+        evaluate_approach_shot_agreement_qa(built_docs or []),
     ]
 
     overall_pass = all(item.status in ("pass", "not_applicable") for item in items)
