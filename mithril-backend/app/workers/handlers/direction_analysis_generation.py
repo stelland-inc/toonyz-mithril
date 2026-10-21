@@ -14,6 +14,7 @@ import anyio
 from app.config import get_settings
 from app.core.direction_analysis import build_direction_analysis_result, check_attention_action_motion, check_narrative_action_emitted
 from app.core.direction_analysis_qa import build_direction_analysis_qa_report
+from app.core.final_shot import attach_final_shot
 from app.core.direction_beats import check_avoid_translated, clip_avoid_rules, clip_seconds
 from app.core.reference_binding import placeholders_outside_beats, unknown_placeholder_ids
 from app.core.qa_reroll import select_reroll_targets
@@ -426,6 +427,8 @@ async def process_direction_analysis(
                     direction_type_borrowed=bool(type_entry.get("borrowed")),
                     beat_timestamps=settings.direction_beat_timestamps_enabled,
                 )
+                if settings.direction_final_shot_enabled:
+                    attach_final_shot(built, clip_by_key.get((scene_index, clip_index)))
                 qa_built_docs.append({
                     **built["doc"],
                     "clipSeconds": clip_seconds(clip_by_key.get((scene_index, clip_index)) or {}),

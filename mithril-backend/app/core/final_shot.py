@@ -53,6 +53,18 @@ def _strip_avoid(text: str | None) -> str:
     return _AVOID_LINE.sub("", text or "").strip()
 
 
+def attach_final_shot(built: dict, storyboard_clip: dict | None) -> None:
+    """Set `built["doc"]["finalShot"]` from a `build_direction_analysis_result` return value.
+
+    Always the full object: the per-part write is a deep `set(merge=True)`, so explicit `None`s
+    keep an earlier run's values from surviving. The caller owns the gate.
+    """
+    clip = storyboard_clip or {}
+    built["doc"]["finalShot"] = resolve_final_shot(
+        built["doc"], built["video_prompt_a"], clip.get("imagePrompt"), clip.get("imagePromptEnd")
+    )
+
+
 def resolve_final_shot(
     doc: dict,
     video_prompt: str | None,

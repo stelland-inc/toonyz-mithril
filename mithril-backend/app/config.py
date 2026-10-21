@@ -230,6 +230,12 @@ class Settings(BaseSettings):
     # until #918 reports go; flipping it applies to newly analysed clips only.
     direction_beat_timestamps_enabled: bool = False
 
+    # #969: write `directionAnalysis.finalShot` on every analysed clip — the opening/closing
+    # shot and main move read from the text that reaches the models (core/final_shot.py),
+    # instead of the Pass A `medium`/`static` placeholder. Default OFF: with it off the saved
+    # doc is byte-identical to before.
+    direction_final_shot_enabled: bool = False
+
     # Seedance dialogue re-voicing (#799): instead of muxing the ElevenLabs track
     # onto a finished silent clip, hand that track to Seedance as a
     # `reference_audio` input with generate_audio=True, so the clip is generated
