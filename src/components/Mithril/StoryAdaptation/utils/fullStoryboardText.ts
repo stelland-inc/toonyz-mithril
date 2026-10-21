@@ -32,6 +32,8 @@ export interface FullStoryboardLabels {
   emotionalBeat: string;
   characterEmotions: string;
   shot: string;
+  /** Label for the shot read from the finished prompts (#969), kept apart from the declared `shot`. */
+  finalShot: string;
   camera: string;
   cameraSpeed: string;
   background: string;
@@ -61,6 +63,12 @@ export interface StoryboardSceneSection {
 
 type Raw = string | number | string[] | undefined | null;
 
+/**
+ * A clip's final shot (#969), already rendered to display text by the caller (labels and
+ * "A, then B" wording come from i18n, which this file stays free of), keyed by `clipUid`.
+ */
+export type FinalShotTexts = Record<string, { shot: string; camera?: string }>;
+
 function push(fields: StoryboardField[], label: string, raw: Raw): void {
   if (raw === undefined || raw === null) return;
   const value = Array.isArray(raw) ? raw.filter((v) => v?.trim()).join(', ') : String(raw);
@@ -74,7 +82,14 @@ function emotionsText(emotions: Record<string, string> | undefined): string {
     .join(', ');
 }
 
-function clipSection(scene: AdaptedScene, clip: AdaptedClip, sceneNo: number, clipNo: number, l: FullStoryboardLabels): StoryboardClipSection {
+function clipSection(
+  scene: AdaptedScene,
+  clip: AdaptedClip,
+  sceneNo: number,
+  clipNo: number,
+  l: FullStoryboardLabels,
+  finalShots?: FinalShotTexts
+): StoryboardClipSection {
   const f: StoryboardField[] = [];
   push(f, l.action, clip.action);
   push(f, l.narrative, clip.clipNarrative);
@@ -84,8 +99,18 @@ function clipSection(scene: AdaptedScene, clip: AdaptedClip, sceneNo: number, cl
   push(f, l.emotionalBeat, clip.emotionalBeat);
   push(f, l.characters, clip.charactersFeatured);
   push(f, l.characterEmotions, emotionsText(clip.characterEmotions));
-  push(f, l.shot, clip.shotType);
-  push(f, l.camera, clip.cameraMovement);
+  // Stage 05 stores `medium` / `static` on every clip as a placeholder, so the pair is never
+  // printed as the clip's shot. A split clip's shot was declared, and the final shot (read from
+  // the finished prompts) is what the clip is rendered with (#969).
+  if (clip.clipSplit) {
+    push(f, l.shot, clip.shotType);
+    push(f, l.camera, clip.cameraMovement);
+  }
+  const final = clip.clipUid ? finalShots?.[clip.clipUid] : undefined;
+  if (final) {
+    push(f, l.finalShot, final.shot);
+    push(f, l.camera, final.camera);
+  }
   push(f, l.cameraSpeed, clip.movementSpeed);
   push(f, l.transition, clip.transitionOut);
   push(f, l.location, clip.location ?? scene.environment?.location);
@@ -103,7 +128,11 @@ function clipSection(scene: AdaptedScene, clip: AdaptedClip, sceneNo: number, cl
 }
 
 /** Every human-readable field the data model holds for each scene/clip, nothing truncated. */
-export function buildStoryboardSections(scenes: AdaptedScene[], l: FullStoryboardLabels): StoryboardSceneSection[] {
+export function buildStoryboardSections(
+  scenes: AdaptedScene[],
+  l: FullStoryboardLabels,
+  finalShots?: FinalShotTexts
+): StoryboardSceneSection[] {
   return scenes.map((scene, i) => {
     const f: StoryboardField[] = [];
     push(f, l.summary, scene.narrativeBeat);
@@ -129,7 +158,7 @@ export function buildStoryboardSections(scenes: AdaptedScene[], l: FullStoryboar
     return {
       heading: `${l.scene} ${i + 1}${scene.sceneTitle ? `. ${scene.sceneTitle}` : ''}`,
       fields: f,
-      clips: (scene.clips ?? []).map((clip, ci) => clipSection(scene, clip, i + 1, ci + 1, l)),
+      clips: (scene.clips ?? []).map((clip, ci) => clipSection(scene, clip, i + 1, ci + 1, l, finalShots)),
     };
   });
 }
@@ -139,7 +168,7 @@ export type StoryboardTextFormat = 'md' | 'txt';
 /** Renders the sections as a Markdown or plain-text document. */
 export function buildFullStoryboardText(
   scenes: AdaptedScene[],
-  opts: { format: StoryboardTextFormat; labels: FullStoryboardLabels; title?: string; note?: string }
+  opts: { format: StoryboardTextFormat; labels: FullStoryboardLabels; title?: string; note?: string; finalShots?: FinalShotTexts }
 ): string {
   const md = opts.format === 'md';
   const out: string[] = [];
@@ -147,7 +176,7 @@ export function buildFullStoryboardText(
   if (opts.note) out.push(md ? `> ${opts.note}` : `[${opts.note}]`, '');
   const bar = '='.repeat(40);
   const sub = '-'.repeat(40);
-  for (const section of buildStoryboardSections(scenes, opts.labels)) {
+  for (const section of buildStoryboardSections(scenes, opts.labels, opts.finalShots)) {
     out.push(md ? `## ${section.heading}` : `${bar}\n${section.heading}\n${bar}`, '');
     for (const field of section.fields) out.push(md ? `- **${field.label}**: ${field.value.replace(/\n/g, '\n  ')}` : `${field.label}: ${field.value}`);
     if (section.fields.length) out.push('');

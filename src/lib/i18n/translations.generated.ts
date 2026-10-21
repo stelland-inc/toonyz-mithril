@@ -2724,6 +2724,15 @@ export const TRANSLATIONS = {
   story_adaptation_seam_tail: { ko: "{part}화의 끝부분 약 {percent}%가 각색되지 않았습니다", en: "the ending of part {part} is not adapted (about {percent}%)" },
   story_adaptation_seam_head: { ko: "{part}화의 시작 부분 약 {percent}%가 각색되지 않았습니다", en: "the opening of part {part} is not adapted (about {percent}%)" },
   story_adaptation_seam_overlap: { ko: "이웃한 화의 원문을 가져온 씬 {count}개", en: "{count} scene(s) quote the neighbouring part" },
+  direction_final_shot: { ko: "최종 샷", en: "Final shot" },
+  direction_final_shot_then: { ko: "{a} → {b}", en: "{a}, then {b}" },
+  direction_final_camera: { ko: "카메라", en: "Camera" },
+  direction_final_shot_from_start_frame: { ko: "시작 프레임 기준", en: "from the start frame" },
+  direction_final_shot_from_video_prompt: { ko: "영상 프롬프트 기준", en: "from the video prompt" },
+  direction_final_shot_not_decided: { ko: "아직 정해지지 않음. 연출 분석 후 결정됩니다.", en: "Not decided yet. Direction Analysis sets it." },
+  direction_final_shot_after_da: { ko: "샷 크기는 연출 분석 후 정해집니다.", en: "Shot sizes are set after Direction Analysis." },
+  direction_archive_description_note: { ko: "이전 초안이며 영상 모델에는 전달되지 않습니다.", en: "Earlier draft, not sent to the video model." },
+  story_adaptation_export_final_shot: { ko: "최종 샷", en: "Final shot" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

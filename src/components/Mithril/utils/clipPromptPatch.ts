@@ -12,6 +12,36 @@ export function buildSoraVideoPrompt(
     .join("\n");
 }
 
+/**
+ * Fields the saved final shot (#969) is read from: the start/end frame prompts and the video
+ * prompt variants. Editing any of them makes `directionAnalysis.finalShot` stale.
+ */
+const FINAL_SHOT_SOURCE_FIELDS: ReadonlySet<string> = new Set([
+  "imagePrompt",
+  "imagePromptEnd",
+  "imagePromptA",
+  "imagePromptB",
+  "imagePromptC",
+  "imagePromptD",
+  "videoPrompt",
+  "videoPromptA",
+  "videoPromptB",
+  "videoPromptC",
+  "videoPromptD",
+]);
+
+/** Firestore field path of the final shot inside a clip doc. */
+export const FINAL_SHOT_FIELD_PATH = "directionAnalysis.finalShot";
+
+/**
+ * True when editing `field` leaves a saved final shot stale. False for a clip with no final
+ * shot: writing the nested path there would create a `directionAnalysis` stub, and the app
+ * reads a truthy `directionAnalysis` as "analysis done".
+ */
+export function invalidatesFinalShot(field: string, clip: StoryboardClip | undefined): boolean {
+  return FINAL_SHOT_SOURCE_FIELDS.has(field) && !!clip?.directionAnalysis?.finalShot;
+}
+
 /** Apply one field edit to a clip, recomputing `soraVideoPrompt` unless it is the edited field. */
 export function applyClipFieldEdit(
   clip: StoryboardClip,
@@ -20,6 +50,9 @@ export function applyClipFieldEdit(
 ): StoryboardClip {
   const next = { ...clip, [field]: value } as StoryboardClip;
   if (field !== "soraVideoPrompt") next.soraVideoPrompt = buildSoraVideoPrompt(next);
+  if (invalidatesFinalShot(field, clip)) {
+    next.directionAnalysis = { ...clip.directionAnalysis!, finalShot: null };
+  }
   return next;
 }
 
@@ -32,12 +65,15 @@ export function applyClipFieldEdit(
 export function planClipWrites(
   partIndex: number,
   field: string,
-  edited: StoryboardClip
-): { fields: Record<string, string>; writeFlat: boolean } {
-  const fields: Record<string, string> = {
+  edited: StoryboardClip,
+  before?: StoryboardClip
+): { fields: Record<string, string | null>; writeFlat: boolean } {
+  const fields: Record<string, string | null> = {
     [field]: (edited as unknown as Record<string, string>)[field] ?? "",
   };
   if (field !== "soraVideoPrompt") fields.soraVideoPrompt = edited.soraVideoPrompt ?? "";
+  // Same write as the edit, so the prompt and the shot read from it never disagree on disk.
+  if (invalidatesFinalShot(field, before)) fields[FINAL_SHOT_FIELD_PATH] = null;
   return { fields, writeFlat: partIndex === 0 };
 }
 

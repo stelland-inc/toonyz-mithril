@@ -267,20 +267,21 @@ export async function updateClipField(
   sceneIndex: number,
   clipIndex: number,
   field: string,
-  value: string
+  value: string | null
 ): Promise<void> {
   const docRef = getClipRef(projectId, sceneIndex, clipIndex);
   await updateDoc(docRef, { [field]: value });
 }
 
 /**
- * Update several string fields on a clip in one write, so they land together or not at all.
+ * Update several fields on a clip in one write, so they land together or not at all.
+ * `null` writes a null (used to clear `directionAnalysis.finalShot`, #969).
  */
 export async function updateClipFields(
   projectId: string,
   sceneIndex: number,
   clipIndex: number,
-  fields: Record<string, string>
+  fields: Record<string, string | null>
 ): Promise<void> {
   const docRef = getClipRef(projectId, sceneIndex, clipIndex);
   await updateDoc(docRef, fields as UpdateData<DocumentData>);
@@ -616,22 +617,22 @@ export async function updatePartClipField(
   sceneIndex: number,
   clipIndex: number,
   field: string,
-  value: string
+  value: string | null
 ): Promise<void> {
   const ref = getPartClipRef(projectId, partIndex, sceneIndex, clipIndex);
   await updateDoc(ref, { [field]: value } as UpdateData<DocumentData>);
 }
 
 /**
- * Update several string fields on a clip within a specific part in one write,
- * so they land together or not at all.
+ * Update several fields on a clip within a specific part in one write,
+ * so they land together or not at all. `null` writes a null (see `updateClipFields`).
  */
 export async function updatePartClipFields(
   projectId: string,
   partIndex: number,
   sceneIndex: number,
   clipIndex: number,
-  fields: Record<string, string>
+  fields: Record<string, string | null>
 ): Promise<void> {
   const ref = getPartClipRef(projectId, partIndex, sceneIndex, clipIndex);
   await updateDoc(ref, fields as UpdateData<DocumentData>);

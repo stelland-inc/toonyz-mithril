@@ -320,8 +320,15 @@ export interface AdaptedClip {
   characterEmotions: Record<string, string>;
   focusCharacter?: string;
   // Cinematics
+  /**
+   * Stage 05 stores the placeholder `medium` / `static` on every clip. It is a real, declared
+   * decision only on a split clip (`clipSplit`); everywhere else do not show it as the clip's
+   * shot (#969). The shot a clip is rendered with is `DirectionAnalysis.finalShot`.
+   */
   shotType: ShotType;
   cameraMovement: CameraMovement;
+  /** True on a clip made by subject-change splitting (#686/#687), whose `shotType` was declared. */
+  clipSplit?: boolean;
   transitionOut: TransitionType;
   movementSpeed?: MovementSpeed;
   // Visual direction
@@ -1361,6 +1368,21 @@ export interface DirectionBeat {
   action: string;
 }
 
+/**
+ * The one shot a clip is actually rendered with (#969), read by the backend from the text that
+ * reaches the models. Every field is null when that text never names it. Cleared (set to null on
+ * `DirectionAnalysis.finalShot`) when the prompt it was read from is edited.
+ */
+export interface FinalShot {
+  openingShot: ShotType | null;
+  /** Null when the clip holds one framing. */
+  closingShot: ShotType | null;
+  primaryMove: CameraMovement | null;
+  /** `start_frame`: read from imagePrompt (beat clips). `video_prompt`: multi-shot and legacy clips. */
+  framingSource: 'start_frame' | 'video_prompt' | null;
+  moveSource: 'camera_line' | 'video_prompt' | null;
+}
+
 export interface DirectionAnalysis {
   archetypeCategory: 'action' | 'general' | 'dialogue';
   sceneArchetype: SceneArchetype;
@@ -1393,6 +1415,8 @@ export interface DirectionAnalysis {
   /** The scene's direction type and whether it borrowed another type from the work's. */
   directionType?: DirectionType;
   directionTypeBorrowed?: boolean;
+  /** Absent on docs from before #969 or with the backend gate off; null after a prompt edit. Both mean "not decided". */
+  finalShot?: FinalShot | null;
   /** @deprecated use dynamicDescriptionA */
   dynamicDescription?: string;
 }

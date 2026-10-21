@@ -1762,6 +1762,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
             onClose={() => setStoryboardPopupOpen(false)}
             projectName={currentProject?.name}
             partNumber={(resultForPart.partIndex ?? selectedPartIndex) + 1}
+            storyboardScenes={storyboardScenesForPart}
             onGoToVideoScript={
               videoScriptStageId !== undefined ? () => setCurrentStage(videoScriptStageId) : undefined
             }

@@ -1,4 +1,4 @@
-import type { AdaptedScene } from '../../services/firestore/types';
+import type { AdaptedScene, FinalShot } from '../../services/firestore/types';
 
 export interface StoryboardTotals {
   sceneCount: number;
@@ -49,4 +49,28 @@ export function changedSceneIndices(original: AdaptedScene[], draft: AdaptedScen
     if (JSON.stringify(scene) !== JSON.stringify(original[index])) changed.push(index);
   });
   return changed;
+}
+
+/** The slice of a storyboard clip the final-shot lookup reads. */
+interface StoryboardClipShot {
+  clipUid?: string;
+  directionAnalysis?: { finalShot?: FinalShot | null };
+}
+
+/**
+ * Final shots (#969) of the storyboard clips that have one, by the `clipUid` they share with the
+ * adapted clip. A clip with no uid, or no final shot (not analysed yet, gate off, or its prompts
+ * were edited), is absent: the join never falls back to position, which goes stale on reorder.
+ */
+export function finalShotsByClipUid(
+  storyboardScenes: ReadonlyArray<{ clips: ReadonlyArray<StoryboardClipShot> }> | undefined
+): Record<string, FinalShot> {
+  const out: Record<string, FinalShot> = {};
+  for (const scene of storyboardScenes ?? []) {
+    for (const clip of scene.clips ?? []) {
+      const finalShot = clip.directionAnalysis?.finalShot;
+      if (clip.clipUid && finalShot) out[clip.clipUid] = finalShot;
+    }
+  }
+  return out;
 }
