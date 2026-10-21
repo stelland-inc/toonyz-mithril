@@ -14,8 +14,11 @@ export const MAX_GENDER_EVIDENCE_CHARS = 40;
 const HANGUL = '가-힣';
 const SUFFIX = '(?:님|은|이|가|을|를|의|에게|도)?';
 
+// 그녀석 ("that guy") is 그 + 녀석, not the pronoun 그녀.
+const SHE = /그녀(?!석)/;
+
 const FEMALE_CUE = new RegExp(
-  `그녀|아가씨|공주|황후|영애|(?<![${HANGUL}])(?:언니|누나)${SUFFIX}(?![${HANGUL}])`,
+  `그녀(?!석)|아가씨|공주|황후|영애|(?<![${HANGUL}])(?:언니|누나)${SUFFIX}(?![${HANGUL}])`,
 );
 
 // 그 counts only as a personal pronoun (그는/그가/...), never 그 + noun ("그 사람").
@@ -37,7 +40,7 @@ export function hasGenderCue(evidence: string | null | undefined, gender: string
   if (!quote) return false;
   const female = FEMALE_CUE.test(quote);
   const male = MALE_CUE.test(quote);
-  if (gender === 'female') return female && (!male || quote.includes('그녀'));
+  if (gender === 'female') return female && (!male || SHE.test(quote));
   return male && !female;
 }
 

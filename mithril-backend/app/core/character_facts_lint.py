@@ -110,8 +110,10 @@ def lint_present_variant(entities: list[dict] | None) -> list[str]:
     return flagged
 
 
+# 그녀석 ("that guy") is 그 + 녀석, not the pronoun 그녀.
+_SHE = re.compile(r"그녀(?!석)")
 _FEMALE_CUE = re.compile(
-    rf"그녀|아가씨|공주|황후|영애|(?<![{_HANGUL}])(?:언니|누나)(?:님|은|이|가|을|를|의|에게|도)?(?![{_HANGUL}])"
+    rf"그녀(?!석)|아가씨|공주|황후|영애|(?<![{_HANGUL}])(?:언니|누나)(?:님|은|이|가|을|를|의|에게|도)?(?![{_HANGUL}])"
 )
 # 그 counts only as a personal pronoun (그는/그가/...), never 그 + noun ("그 사람").
 _MALE_CUE = re.compile(
@@ -142,7 +144,7 @@ def has_gender_cue(evidence: str | None, gender: str | None) -> bool:
     female = bool(_FEMALE_CUE.search(quote))
     male = bool(_MALE_CUE.search(quote))
     if gender == "female":
-        return female and (not male or "그녀" in quote)
+        return female and (not male or bool(_SHE.search(quote)))
     return male and not female
 
 

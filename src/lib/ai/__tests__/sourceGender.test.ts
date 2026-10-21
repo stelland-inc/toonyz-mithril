@@ -18,6 +18,9 @@ describe('hasGenderCue (mirrors the backend table)', () => {
     ['그는', 'female', false],
     ['그녀는 오빠를', 'female', true],
     ['그녀는 오빠를', 'male', false],
+    ['그녀석이', 'female', false], // 그 + 녀석, not 그녀
+    ['그녀석이', 'male', false],
+    ['그녀석은 그녀를', 'female', true],
     ['그는', 'unknown', false],
     ['', 'female', false],
     [null, 'male', false],

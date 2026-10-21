@@ -131,6 +131,9 @@ def test_check_gender_evidence_missing_source():
         ("그는", "female", False),
         ("그녀는 오빠를", "female", True),
         ("그녀는 오빠를", "male", False),
+        ("그녀석이", "female", False),  # 그 + 녀석, not 그녀
+        ("그녀석이", "male", False),
+        ("그녀석은 그녀를", "female", True),
         ("그는", "unknown", False),
         ("", "female", False),
         (None, "male", False),
