@@ -27,6 +27,9 @@ VALID_CAMERA_MOVEMENTS: tuple[str, ...] = (
     "static", "pan", "tilt", "zoom_in", "zoom_out", "dolly", "tracking", "handheld",
 )
 
+# What Pass B may plan (#969): no `handheld` - v1.1 bans camera shake on every direction type.
+PLANNABLE_CAMERA_MOVEMENTS: tuple[str, ...] = tuple(m for m in VALID_CAMERA_MOVEMENTS if m != "handheld")
+
 # directionArchetype -> baseline (shotType, cameraMovement). One deterministic pair per
 # archetype capturing its dominant visual grammar.
 _ARCHETYPE_BASE: dict[str, tuple[str, str]] = {
@@ -84,7 +87,19 @@ def _normalize_shot_type(raw: object) -> str | None:
     return normalized if normalized in VALID_SHOT_TYPES else None
 
 
-def select_shot_and_camera(clip: dict, scene: dict, clip_index: int, clip_count: int) -> tuple[str, str]:
+PLACEHOLDER_CAMERA_MOVEMENT = "static"
+SHOT_PLAN_SOURCE_PASS_B = "pass_b"
+
+
+def is_planned(clip: dict) -> bool:
+    """True when Pass B wrote this clip's shot plan (#969), so `shotType`/`cameraMovement` are
+    declared values rather than the Pass A placeholder."""
+    return clip.get("shotPlanSource") == SHOT_PLAN_SOURCE_PASS_B
+
+
+def select_shot_and_camera(
+    clip: dict, scene: dict, clip_index: int, clip_count: int, honor_plan: bool = False,
+) -> tuple[str, str]:
     """Return (shotType, cameraMovement) for one clip. Always returns a valid, non-empty pair.
 
     Deterministic: the scene's `directionArchetype` (Pass B) sets the baseline visual grammar;
@@ -94,13 +109,25 @@ def select_shot_and_camera(clip: dict, scene: dict, clip_index: int, clip_count:
     StoryAdaptation model, now enforced here instead — see SAS-1's removal of the "Double
     Contrast" prompt line); `estimatedDurationSeconds` caps movement complexity for single-beat
     5s clips. Never re-derives from atmosphere/cinematicApproach free text.
+
+    `honor_plan` (#969, STORY_ADAPTATION_SHOT_PLAN_ENABLED): a clip carrying Pass B's shot plan
+    declares its `shotType` and `cameraMovement`, and the plan already accounts for position, so
+    the Visual Hook and Double Contrast overrides are skipped. On any other clip the Pass A
+    placeholder `static` no longer counts as a declared move, so `scene.movement` and the
+    archetype apply again. Off, the behavior is unchanged.
     """
     archetype_shot_type, archetype_camera_movement = _ARCHETYPE_BASE.get(_resolve_archetype(scene), _DEFAULT_BASE)
 
-    declared_shot_type = _normalize_shot_type(clip.get("shotType")) if clip.get("clipSplit") else None
+    planned = honor_plan and is_planned(clip)
+    declared_shot_type = (
+        _normalize_shot_type(clip.get("shotType")) if clip.get("clipSplit") or planned else None
+    )
     shot_type = declared_shot_type or archetype_shot_type
 
-    declared_camera_movement = clip.get("cameraMovement") or scene.get("movement")
+    clip_camera_movement = clip.get("cameraMovement")
+    if honor_plan and not planned and clip_camera_movement == PLACEHOLDER_CAMERA_MOVEMENT:
+        clip_camera_movement = None
+    declared_camera_movement = clip_camera_movement or scene.get("movement")
     camera_movement = (
         declared_camera_movement
         if declared_camera_movement in VALID_CAMERA_MOVEMENTS
@@ -112,12 +139,12 @@ def select_shot_and_camera(clip: dict, scene: dict, clip_index: int, clip_count:
     is_last = clip_count > 1 and clip_index == clip_count - 1
 
     # Visual Hook: a core-hook scene's opening clip frames tight to land its first-second impact.
-    if is_first and hook_type in _CORE_HOOK_TYPES and shot_type not in _HOOK_FRAMING_SHOTS:
+    if not planned and is_first and hook_type in _CORE_HOOK_TYPES and shot_type not in _HOOK_FRAMING_SHOTS:
         shot_type = "close_up"
 
     # Double Contrast: a cliffhanger/climax scene closes by pulling back to a wide reveal,
     # contrasting against a tight opening.
-    if is_last and hook_type in ("cliffhanger", "climax"):
+    if not planned and is_last and hook_type in ("cliffhanger", "climax"):
         shot_type = "wide"
 
     try:

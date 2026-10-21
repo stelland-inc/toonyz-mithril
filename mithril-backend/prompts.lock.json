@@ -115,6 +115,10 @@
     "hash": "80cb2a52e19a",
     "version": "v1"
   },
+  "story_adaptation_direction_shot_plan": {
+    "hash": "2e0a1dd7a02f",
+    "version": "v1"
+  },
   "story_adaptation_emotion_progression": {
     "hash": "72a096f882e2",
     "version": "v1"
@@ -148,8 +152,8 @@
     "version": "v1"
   },
   "storyboard_free_form": {
-    "hash": "9990b3583cd1",
-    "version": "v6"
+    "hash": "d5297d481b54",
+    "version": "v7"
   },
   "storyboard_slot": {
     "hash": "a6bc85a9a23f",

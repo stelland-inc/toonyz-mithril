@@ -2152,7 +2152,10 @@ async def _generate_storyboard_with_gemini(
             "techLevel": _adaptation_result.get("techLevel"),
             "visualTheme": _adaptation_result.get("visualTheme"),
         }
-        clip_spec_block = build_clip_spec_block(adapted_scenes_list, _global_ctx, series_guide)
+        clip_spec_block = build_clip_spec_block(
+            adapted_scenes_list, _global_ctx, series_guide,
+            honor_shot_plan=settings.story_adaptation_shot_plan_enabled,
+        )
         translation_mode_instructions = build_translation_mode_instructions()
         adapted_scenes_block = ""
         logger.info(

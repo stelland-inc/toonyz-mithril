@@ -70,11 +70,17 @@ def effective_environment(clip: dict, scene: dict) -> dict:
     }
 
 
-def effective_camera_movement(clip: dict, scene: dict) -> str | None:
+def effective_camera_movement(clip: dict, scene: dict, honor_plan: bool = False) -> str | None:
     """Resolve EFFECTIVE camera movement (#686/#690, EVS scene-tier promotion): clip's own
     `cameraMovement` if present, else the scene's `movement`. Same #643 inherit pattern as
-    `effective_environment`."""
-    return clip.get("cameraMovement") or scene.get("movement")
+    `effective_environment`.
+
+    `honor_plan` (#969): the Pass A placeholder `static` on a clip Pass B did not plan is not a
+    declared move, so the scene's `movement` applies. Same rule as `select_shot_and_camera`."""
+    own = clip.get("cameraMovement")
+    if honor_plan and own == "static" and clip.get("shotPlanSource") != "pass_b":
+        own = None
+    return own or scene.get("movement")
 
 
 def effective_transition_out(clip: dict, scene: dict) -> str | None:

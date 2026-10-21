@@ -7,6 +7,7 @@ app.workers.handlers.story_adaptation_generation, which owns the actual Gemini c
 import re
 
 from app.core.direction_grammar import get_pattern, get_patterns_by_goal
+from app.core.shot_camera import PLANNABLE_CAMERA_MOVEMENTS, SHOT_PLAN_SOURCE_PASS_B, VALID_SHOT_TYPES
 
 _NARRATIVE_FUNCTIONS = (
     "foreshadowing", "conflict_start", "twist", "emotional_transition",
@@ -320,6 +321,7 @@ _TRANSITION_OUTS = frozenset({"cut", "smash_cut", "fade", "match_cut", "whip_pan
 _CAMERA_MOVEMENTS = frozenset({
     "static", "pan", "tilt", "zoom_in", "zoom_out", "dolly", "tracking", "handheld",
 })
+_PLANNED_MOVEMENTS = frozenset(PLANNABLE_CAMERA_MOVEMENTS)
 _RHYTHMS = frozenset({"climax_explosive", "slow_burn", "fast_paced", "steady"})
 
 # `emotion` (#691) is free text whose prompt example uses "긴장 → 압박 → 경외", but the model
@@ -359,12 +361,18 @@ def is_well_formed_arrow_flow(normalized: str) -> bool:
     return True
 
 
-def _apply_direction(scenes: list[dict], items: list[dict]) -> None:
+def _apply_direction(scenes: list[dict], items: list[dict], plan_shots: bool = False) -> None:
     """Merge validated Pass B (direction) output onto `scenes` in place, keyed by
     scene_index/clip_index. B has no authority over narrative content, scene order,
     hookType, or adaptationAction — only the B-owned fields below are ever written.
     Invalid/out-of-range/malformed items are skipped — fail open, Pass A's result is
-    unaffected."""
+    unaffected.
+
+    `plan_shots` (#969, STORY_ADAPTATION_SHOT_PLAN_ENABLED): also write each clip's planned
+    `shotType` and `cameraMovement` plus `shotPlanSource="pass_b"`, only when both are valid
+    enum values (`handheld` is not one) and the clip is not a subject-change split, whose
+    `shotType` is already declared. Anything else leaves the clip on the Pass A placeholder."""
+    movements = _PLANNED_MOVEMENTS if plan_shots else _CAMERA_MOVEMENTS
     for item in items:
         try:
             scene_index = int(item.get("scene_index"))
@@ -399,7 +407,7 @@ def _apply_direction(scenes: list[dict], items: list[dict]) -> None:
 
         # Episode Video Script scene-tier promotion (#686/#690) — all optional.
         movement = item.get("movement")
-        if movement in _CAMERA_MOVEMENTS:
+        if movement in movements:
             scene["movement"] = movement
         shot_transition = item.get("shot_transition")
         if shot_transition in _TRANSITION_OUTS:
@@ -438,3 +446,11 @@ def _apply_direction(scenes: list[dict], items: list[dict]) -> None:
             sound_design_hint = rc.get("sound_design_hint")
             if isinstance(sound_design_hint, str) and sound_design_hint.strip():
                 clip["soundDesignHint"] = sound_design_hint
+
+            if plan_shots and not clip.get("clipSplit"):
+                shot_size = rc.get("shot_size")
+                camera_movement = rc.get("camera_movement")
+                if shot_size in VALID_SHOT_TYPES and camera_movement in PLANNABLE_CAMERA_MOVEMENTS:
+                    clip["shotType"] = shot_size
+                    clip["cameraMovement"] = camera_movement
+                    clip["shotPlanSource"] = SHOT_PLAN_SOURCE_PASS_B

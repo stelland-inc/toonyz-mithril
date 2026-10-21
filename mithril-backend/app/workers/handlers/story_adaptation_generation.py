@@ -49,15 +49,18 @@ from app.prompts.story_adaptation import (
     ACTIVE_STORY_ADAPTATION_PROMPT,
     ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT,
     ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT,
+    ACTIVE_STORY_ADAPTATION_DIRECTION_SHOT_PLAN_PROMPT,
     ACTIVE_STORY_ADAPTATION_EMOTION_PROGRESSION_PROMPT,
     ACTIVE_STORY_ADAPTATION_GLOBAL_CONTEXT_PROMPT,
     ACTIVE_STORY_ADAPTATION_REASONING_PROMPT,
     CLIP_EMOTION_PROGRESSION_SCHEMA,
     DIRECTION_PASS_SCHEMA,
+    DIRECTION_SHOT_PLAN_SCHEMA,
     GLOBAL_CONTEXT_SCHEMA,
     SCENE_REASONING_SCHEMA,
     _build_action_script_prompt,
     _build_direction_prompt,
+    _build_direction_shot_plan_prompt,
     _build_emotion_progression_prompt,
     _build_gate_feedback,
     build_gap_feedback,
@@ -328,9 +331,20 @@ async def _generate_direction(
     clip-level visual/atmosphere/sound fields from the adapted scenes. It reads nothing
     Pass A writes, so the two run concurrently. Any failure leaves the SAS-1
     present-but-default values (None/'medium'/'static'/'cut'/[]/'') untouched — B is
-    additive, never blocking."""
+    additive, never blocking.
+
+    With STORY_ADAPTATION_SHOT_PLAN_ENABLED (#969) the sibling shot-plan template and schema are
+    used instead, and each clip also gets a planned shot size and camera move. Off, the prompt,
+    schema and merge are exactly as before."""
     if not any(s.get("clips") for s in scenes):
         return
+    plan_shots = settings.story_adaptation_shot_plan_enabled
+    if plan_shots:
+        template = ACTIVE_STORY_ADAPTATION_DIRECTION_SHOT_PLAN_PROMPT
+        build_prompt, schema = _build_direction_shot_plan_prompt, DIRECTION_SHOT_PLAN_SCHEMA
+    else:
+        template = ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT
+        build_prompt, schema = _build_direction_prompt, DIRECTION_PASS_SCHEMA
     try:
         resolved_provider_id, model = resolve_stage_llm(
             "story_adaptation_reasoning", settings.story_adaptation_llm_provider,
@@ -340,14 +354,14 @@ async def _generate_direction(
         raw_data, _u = await _guarded_structured(
             lambda: provider.generate_structured(
                 model,
-                _build_direction_prompt(scenes),
-                DIRECTION_PASS_SCHEMA,
+                build_prompt(scenes),
+                schema,
                 api_key=api_key,
                 max_output_tokens=resolve_max_output_tokens(model, None),
                 temperature=0.7,
                 thinking_budget=_thinking_budget_for(model),
                 max_retries=1,
-                meta={"stage": "story_adaptation_direction", "prompt_version": ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT.version},
+                meta={"stage": "story_adaptation_direction", "prompt_version": template.version},
             ),
             job_id=job_id, job=job, provider_id=resolved_provider_id, model=model,
             stage="story_adaptation_direction", degeneration=degeneration,
@@ -359,13 +373,13 @@ async def _generate_direction(
         )
         try:
             await record_prompt_call(
-                get_job_queue_service(), job_id, ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT, model
+                get_job_queue_service(), job_id, template, model
             )
         except Exception:
             logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
         items = raw_data.get("scenes", [])
         if isinstance(items, list):
-            _apply_direction(scenes, items)
+            _apply_direction(scenes, items, plan_shots=plan_shots)
     except Exception as exc:
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} direction pass failed, keeping default direction fields: {exc}")
 

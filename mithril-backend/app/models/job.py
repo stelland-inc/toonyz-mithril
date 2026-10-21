@@ -1534,6 +1534,8 @@ class AdaptedClip(CamelCompatModel):
     # Cinematics
     shot_type: str
     camera_movement: str
+    # #969: "pass_b" when Pass B planned shot_type / camera_movement; absent = Pass A placeholder.
+    shot_plan_source: str | None = None
     transition_out: str
     # Visual direction
     color_palette: list[str] = []

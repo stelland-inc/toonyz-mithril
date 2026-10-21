@@ -236,6 +236,13 @@ class Settings(BaseSettings):
     # doc is byte-identical to before.
     direction_final_shot_enabled: bool = False
 
+    # #969: Story Adaptation Pass B plans a shot size and camera move per clip, consistent with
+    # its own `cinematicApproach` (sibling template `story_adaptation_direction_shot_plan`). The
+    # storyboard `Shot:` hint then follows the plan, and the Pass A placeholder `static` stops
+    # masking `scene.movement`. Default OFF: with it off the Pass B prompt, schema, saved docs
+    # and storyboard hint are byte-identical to before.
+    story_adaptation_shot_plan_enabled: bool = False
+
     # Seedance dialogue re-voicing (#799): instead of muxing the ElevenLabs track
     # onto a finished silent clip, hand that track to Seedance as a
     # `reference_audio` input with generate_audio=True, so the clip is generated

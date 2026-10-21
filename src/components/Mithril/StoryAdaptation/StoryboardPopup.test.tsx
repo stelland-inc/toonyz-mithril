@@ -84,3 +84,25 @@ describe('StoryboardPopup clip details (#969)', () => {
     expect(screen.queryByText(t('direction_final_shot_after_da'))).toBeNull();
   });
 });
+
+describe('StoryboardPopup planned shot (#969)', () => {
+  const planned = { shotPlanSource: 'pass_b', shotType: 'wide', cameraMovement: 'tracking' };
+  const plannedText = `${t('direction_planned_shot')}: ${shotTypeLabel('wide', 'ko')} / ${cameraMovementLabel('tracking', 'ko')}`;
+
+  it('labels the Pass B plan as planned, and drops the "after Direction Analysis" line', () => {
+    renderPopup(clip('c1', planned), [{ clips: [{ clipUid: 'c1' }] }]);
+    expect(screen.getByText(plannedText)).toBeTruthy();
+    expect(screen.queryByText(t('direction_final_shot_after_da'))).toBeNull();
+  });
+
+  it('shows the planned shot only when there is no final shot', () => {
+    renderPopup(clip('c1', planned), [{ clips: [{ clipUid: 'c1', directionAnalysis: { finalShot } }] }]);
+    expect(screen.queryByText(plannedText)).toBeNull();
+    expect(screen.getByText(t('direction_final_shot'), { exact: false })).toBeTruthy();
+  });
+
+  it('shows no planned chip for an unplanned clip', () => {
+    renderPopup(clip('c1'), [{ clips: [{ clipUid: 'c1' }] }]);
+    expect(screen.queryByText(new RegExp(t('direction_planned_shot')))).toBeNull();
+  });
+});

@@ -2739,5 +2739,6 @@ direction_final_shot_from_start_frame,시작 프레임 기준,,from the start fr
 direction_final_shot_from_video_prompt,영상 프롬프트 기준,,from the video prompt
 direction_final_shot_not_decided,아직 정해지지 않음. 연출 분석 후 결정됩니다.,,Not decided yet. Direction Analysis sets it.
 direction_final_shot_after_da,샷 크기는 연출 분석 후 정해집니다.,,Shot sizes are set after Direction Analysis.
+direction_planned_shot,계획 샷,,Planned shot
 direction_archive_description_note,이전 초안이며 영상 모델에는 전달되지 않습니다.,,"Earlier draft, not sent to the video model."
 story_adaptation_export_final_shot,최종 샷,,Final shot

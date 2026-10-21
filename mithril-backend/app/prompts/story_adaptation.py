@@ -4,16 +4,21 @@ Pure string/schema builders — no I/O, no job/credits coupling. Used by
 app.workers.handlers.story_adaptation_generation.
 """
 
+import copy
 import inspect
+import json
 
 from app.core.clip_duration import SEEDANCE_DURATIONS, parse_target_seconds
 from app.core.direction_grammar import build_classifier_context
 from app.core.original_dialogue import find_glossary_ids
+from app.core.shot_camera import PLANNABLE_CAMERA_MOVEMENTS, VALID_SHOT_TYPES
 from app.core.story_adaptation_coverage import CoverageReport
 from app.core.story_reasoning import _NARRATIVE_FUNCTIONS, _REVEAL_TIMINGS
 from app.prompts.base import PromptTemplate
+from app.prompts.direction_analysis import _direction_type_hash_extra, build_direction_type_section
 from app.prompts.direction_staging import build_direction_staging_block, staging_hash_extra
 from app.prompts import character_canon as _character_canon
+from app.services.datasets.direction_type import DIRECTION_TYPES
 from app.services.datasets.scene_tags import (
     HOOK_TYPE_VALUES,
     SCENE_PURPOSE_VALUES,
@@ -399,6 +404,22 @@ DIRECTION_PASS_SCHEMA = {
     },
     "required": ["scenes"],
 }
+
+
+def _build_direction_shot_plan_schema() -> dict:
+    """Pass B schema plus a per-clip shot plan (#969). `movement` and `camera_movement` leave out
+    `handheld`: v1.1 bans camera shake on every direction type."""
+    schema = copy.deepcopy(DIRECTION_PASS_SCHEMA)
+    scene_props = schema["properties"]["scenes"]["items"]["properties"]
+    scene_props["movement"]["enum"] = list(PLANNABLE_CAMERA_MOVEMENTS)
+    clip_items = scene_props["clips"]["items"]
+    clip_items["properties"]["shot_size"] = {"type": "STRING", "enum": list(VALID_SHOT_TYPES)}
+    clip_items["properties"]["camera_movement"] = {"type": "STRING", "enum": list(PLANNABLE_CAMERA_MOVEMENTS)}
+    clip_items["required"] = [*clip_items["required"], "shot_size", "camera_movement"]
+    return schema
+
+
+DIRECTION_SHOT_PLAN_SCHEMA = _build_direction_shot_plan_schema()
 
 
 # Global tier foundation (issue #635, epic #634) — pass-0 whole-story inference, frozen
@@ -1186,6 +1207,91 @@ clips: [{{clip_index, color_palette, lighting_mood, atmosphere, transition_out,
 sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 
 
+def _build_direction_shot_plan_prompt(scenes: list[dict]) -> str:
+    """Pass B with a per-clip shot plan (#969, STORY_ADAPTATION_SHOT_PLAN_ENABLED). Same contract
+    as `_build_direction_prompt` - Pass A's scenes are read-only context - plus each scene's
+    stamped `directionType` with that type's shot and camera rules, and a `shot_size` /
+    `camera_movement` per clip that must agree with the scene's `cinematic_approach`.
+
+    The text carries no instruction for a shaking camera: v1.1 bans it on every direction type."""
+    blocks = []
+    scene_types: set[str] = set()
+    for scene_index, scene in enumerate(scenes):
+        clips = scene.get("clips", [])
+        if not clips:
+            continue
+        direction_type = scene.get("directionType")
+        if direction_type in DIRECTION_TYPES:
+            scene_types.add(direction_type)
+        clip_lines = []
+        for i, c in enumerate(clips):
+            clip_lines.append(
+                f"  [clip {c.get('clipIndex', i)}]"
+                f" action: {c.get('action', '')}"
+                f" | emotional_beat: {c.get('emotionalBeat', '')}"
+                f" | dialogue: {c.get('dialogue') or ''}"
+                f" | duration: {c.get('estimatedDurationSeconds', 5)}s"
+                f" | background: {c.get('backgroundContext') or ''}"
+            )
+        env = scene.get("environment") or {}
+        env_str = ", ".join(f"{k}={v}" for k, v in env.items() if v) or "미지정"
+        blocks.append(
+            f"씬 {scene_index} [{scene.get('sceneTitle', '')}]"
+            f" (hookType: {scene.get('hookType', '')}, scenePurpose: {scene.get('scenePurpose') or '미지정'},"
+            f" direction_type: {direction_type or '미지정'}, environment: {env_str}):\n"
+            f"  narrative_beat: {scene.get('narrativeBeat', '')}\n"
+            + "\n".join(clip_lines)
+        )
+    scenes_block = "\n\n".join(blocks)
+    type_section = build_direction_type_section(scene_types, set())
+    type_block = f"\n{type_section}\n" if type_section else ""
+    shot_sizes = "/".join(VALID_SHOT_TYPES)
+    camera_moves = "/".join(PLANNABLE_CAMERA_MOVEMENTS)
+    return f"""당신은 연출(direction) 전문가입니다. 아래는 이미 확정된 스토리 각색 결과입니다 —
+씬의 순서, 내용, 대사, 내면 독백은 절대 변경할 수 없으며 참고용으로만 제공됩니다.
+
+**금지 사항 (반드시 준수):**
+- 씬 순서를 바꾸거나 씬을 추가/삭제/병합하지 마세요.
+- hookType, adaptationAction 값을 변경하거나 재해석하지 마세요.
+- action, dialogue, internalThought 등 서사 내용을 새로 쓰거나 수정하지 마세요 — 오직
+  아래에 명시된 연출 필드만 채우세요.
+- 카메라 흔들림은 어떤 타입에서도 쓰지 마세요. 움직임은 아래 목록의 값만 사용합니다.
+{type_block}
+각 씬에 대해 다음 연출 필드를 작성하세요:
+- directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
+- directionStyleMood: 시각적 톤과 분위기를 영어로. 'Beautiful'·'Breathtaking' 같은 감탄사 대신 'Anamorphic lens flares', 'Grainy 35mm film', 'Slow push-in tension' 같은 장비·기법 용어를 사용하세요 (예: "high-contrast chiaroscuro, slow push-in tension, anamorphic lens flares")
+- cinematicApproach: 씬 연출 방식을 영어로 작성하되, 샷 사이즈·카메라 모드 전환을 명시하세요. 다단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)는 8초 이상 클립이 포함된 씬에 적용하고, 짧은 5초 단일 비트 클립에는 강요하지 마세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide tracking shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
+- directingIntent (선택): 이 씬의 연출 의도를 산문으로. 카메라·공간·리듬에 대한 감독의 의도를 서술하세요 (예: "인간은 매우 작아 보인다. 용은 거의 움직이지 않는다. 침묵을 길게 사용한다.")
+- emotion (선택): 씬 전체의 감정 흐름을 화살표로 연결해 작성하세요 (예: "긴장 → 압박 → 경외"). 클립 단위의 emotionalBeat와는 별개로, 씬 전체를 관통하는 감정 곡선입니다.
+- movement (선택): 씬 전체에 걸친 기본 카메라 움직임 — {camera_moves} 중 하나. 씬의 모든 클립에 공통으로 적용되지 않으면 생략하세요.
+- shotTransition (선택): 씬 안의 클립들이 기본으로 사용할 전환 — cut/smash_cut/fade/match_cut/whip_pan/dissolve 중 하나. 개별 클립이 다르게 요구할 때만 그 클립의 transitionOut으로 덮어쓰세요.
+- soundCue (선택): 씬 전체에 깔리는 음향/BGM 힌트. 개별 클립에 더 구체적인 힌트가 필요할 때만 그 클립의 soundDesignHint로 덮어쓰세요.
+- rhythm (선택): 씬의 편집 리듬 — climax_explosive/slow_burn/fast_paced/steady 중 하나. 확신이 없으면 생략하세요 (생략 시 씬 길이·티어로부터 자동 유추됩니다).
+
+각 씬의 clips 배열에 있는 클립마다 다음 필드를 작성하세요:
+- shot_size: 이 클립의 시작 프레임 샷 사이즈 — {shot_sizes} 중 하나
+- camera_movement: 이 클립의 카메라 움직임 — {camera_moves} 중 하나
+- colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
+- lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
+- atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
+- transitionOut: cut / smash_cut / fade / match_cut / whip_pan / dissolve 중 하나
+- soundDesignHint (선택): 음향 효과 또는 BGM 힌트
+
+샷 계획 규칙 (shot_size, camera_movement):
+- 씬의 direction_type에 해당하는 「샷·카메라」 규칙을 따르세요.
+- 씬의 cinematicApproach가 말하는 샷 사이즈와 카메라 움직임이 클립 순서대로 shot_size와 camera_movement에 그대로 나타나야 합니다. 둘이 서로 어긋나면 안 됩니다.
+- 한 씬에 클립이 둘 이상이면 연속한 클립은 서로 다른 shot_size를 쓰세요. 클립이 하나뿐인 씬에는 강요하지 않습니다.
+- 감정 정점 클립은 해당 타입이 정한 정점 프레이밍을 쓰고, camera_movement는 static 또는 dolly만 쓰세요.
+
+씬 목록 (읽기 전용 컨텍스트):
+{scenes_block}
+
+각 씬(scene_index)마다 하나의 {{scene_index, direction_archetype, direction_style_mood,
+cinematic_approach, directing_intent, emotion, movement, shot_transition, sound_cue, rhythm,
+clips: [{{clip_index, shot_size, camera_movement, color_palette, lighting_mood, atmosphere,
+transition_out, sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
+
+
 # PromptTemplate wrappers (#714). Handlers keep calling the bare builder functions above
 # directly for rendering; these exist so handler `meta={...}` dicts can read `.version`
 # instead of hardcoding a literal string.
@@ -1251,6 +1357,11 @@ ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT = PromptTemplate(
 )
 ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT = PromptTemplate(
     id="story_adaptation_direction", version="v1", model=REASONING_MODEL_NAME, _render=_build_direction_prompt,
+)
+ACTIVE_STORY_ADAPTATION_DIRECTION_SHOT_PLAN_PROMPT = PromptTemplate(
+    id="story_adaptation_direction_shot_plan", version="v1", model=REASONING_MODEL_NAME,
+    _render=_build_direction_shot_plan_prompt,
+    _hash_extra=(json.dumps(DIRECTION_SHOT_PLAN_SCHEMA, sort_keys=True), *_direction_type_hash_extra()),
 )
 ACTIVE_STORY_ADAPTATION_GLOBAL_CONTEXT_PROMPT = PromptTemplate(
     id="story_adaptation_global_context", version="v2", model=REASONING_MODEL_NAME, _render=_build_global_context_prompt,

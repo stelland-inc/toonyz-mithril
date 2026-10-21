@@ -2731,6 +2731,7 @@ export const TRANSLATIONS = {
   direction_final_shot_from_video_prompt: { ko: "영상 프롬프트 기준", en: "from the video prompt" },
   direction_final_shot_not_decided: { ko: "아직 정해지지 않음. 연출 분석 후 결정됩니다.", en: "Not decided yet. Direction Analysis sets it." },
   direction_final_shot_after_da: { ko: "샷 크기는 연출 분석 후 정해집니다.", en: "Shot sizes are set after Direction Analysis." },
+  direction_planned_shot: { ko: "계획 샷", en: "Planned shot" },
   direction_archive_description_note: { ko: "이전 초안이며 영상 모델에는 전달되지 않습니다.", en: "Earlier draft, not sent to the video model." },
   story_adaptation_export_final_shot: { ko: "최종 샷", en: "Final shot" },
 } as const;

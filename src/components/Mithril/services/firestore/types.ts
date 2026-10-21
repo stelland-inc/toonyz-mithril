@@ -329,6 +329,11 @@ export interface AdaptedClip {
   cameraMovement: CameraMovement;
   /** True on a clip made by subject-change splitting (#686/#687), whose `shotType` was declared. */
   clipSplit?: boolean;
+  /**
+   * `pass_b` when Story Adaptation Pass B planned `shotType` / `cameraMovement` for this clip
+   * (STORY_ADAPTATION_SHOT_PLAN_ENABLED, #969). Absent = the Pass A placeholder, or an old doc.
+   */
+  shotPlanSource?: 'pass_b';
   transitionOut: TransitionType;
   movementSpeed?: MovementSpeed;
   // Visual direction

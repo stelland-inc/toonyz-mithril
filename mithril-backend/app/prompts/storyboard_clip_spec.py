@@ -72,9 +72,13 @@ def build_clip_spec_block(
     adapted_scenes: list[dict],
     global_ctx: dict | None = None,
     series_guide: dict | None = None,
+    honor_shot_plan: bool = False,
 ) -> str:
     """
     Build a CLIP SPECIFICATIONS block for V2 (clip-level) adapted scenes.
+
+    `honor_shot_plan` (#969, STORY_ADAPTATION_SHOT_PLAN_ENABLED): the `Shot:` hint follows Pass B's
+    planned shot and camera move (see shot_camera.select_shot_and_camera).
 
     Each AdaptedClip dict uses camelCase keys (serialized from the CamelCompatModel):
       action, dialogue, emotionalBeat, charactersFeatured, characterEmotions,
@@ -143,7 +147,9 @@ def build_clip_spec_block(
             # deterministically, from the scene's directionArchetype (Pass B) + clip position/
             # duration, falling back to a #687-declared clip.shotType / #690-declared
             # scene.movement when present (see shot_camera.py).
-            shot_type, camera_movement = select_shot_and_camera(clip, scene, clip_idx - 1, len(clips))
+            shot_type, camera_movement = select_shot_and_camera(
+                clip, scene, clip_idx - 1, len(clips), honor_plan=honor_shot_plan
+            )
             lines.append(f"    Shot: {shot_type} / {camera_movement}")
 
             focus_character = clip.get("focusCharacter") or ""

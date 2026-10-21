@@ -483,6 +483,7 @@ export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClos
                     const detailKey = selected * 1000 + clipIndex;
                     const detailsOpen = !!openDetails[detailKey];
                     const finalShot = clip.clipUid ? finalShotTexts[clip.clipUid] : undefined;
+                    const planned = clip.shotPlanSource === "pass_b";
                     const where = clipWhere(clip, current);
                     return (
                       <li key={clipIndex} className="relative rounded-lg border border-gray-800 bg-gray-950/60 p-3">
@@ -592,7 +593,14 @@ export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClos
                               )}
                               {finalShot?.shot && <Chip>{t("direction_final_shot")}: {finalShot.shot}</Chip>}
                               {finalShot?.camera && <Chip>{t("direction_final_camera")}: {finalShot.camera}</Chip>}
-                              {!clip.clipSplit && !finalShot && <span>{t("direction_final_shot_after_da")}</span>}
+                              {/* Pass B's plan is an input, not the truth: shown only until Direction Analysis
+                                  saves a final shot, and labelled as planned (#969). */}
+                              {planned && !finalShot && (
+                                <Chip>
+                                  {t("direction_planned_shot")}: {shotTypeLabel(clip.shotType, labelLang)} / {cameraMovementLabel(clip.cameraMovement, labelLang)}
+                                </Chip>
+                              )}
+                              {!clip.clipSplit && !planned && !finalShot && <span>{t("direction_final_shot_after_da")}</span>}
                               {!(clip.shotType === "medium" && clip.cameraMovement === "static" && clip.transitionOut === "cut") && (
                                 <Chip>{t("story_adaptation_popup_transition")}: {transitionLabel(clip.transitionOut, labelLang)}</Chip>
                               )}

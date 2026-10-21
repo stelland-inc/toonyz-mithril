@@ -113,6 +113,7 @@ def build_shot_spec(
     clip_index: int = 0,
     clip_count: int = 1,
     variant: str = "a",
+    honor_plan: bool = False,
 ) -> ShotSpec:
     """Project one completed clip and its stage-05 intent into a ShotSpec.
 
@@ -128,6 +129,8 @@ def build_shot_spec(
       * no `adapted_clip`/`scene` -> `shot_type`, `camera_movement` and `characters` are
         unset. The shot grammar is a function of the scene's archetype and the clip's
         position; without them there is nothing to re-derive from.
+      * `honor_plan` must match the flag the storyboard ran under (STORY_ADAPTATION_SHOT_PLAN_ENABLED,
+        #969), so the re-derived shot is the one that reached the model.
       * no `directionAnalysis` on the clip (the job never ran, or failed open) -> the
         direction-sourced fields are unset. Duration, shot grammar and background still
         resolve.
@@ -142,7 +145,7 @@ def build_shot_spec(
     camera_movement: str | None = None
     if adapted_clip is not None and scene is not None:
         shot_type, camera_movement = select_shot_and_camera(
-            adapted_clip, scene, clip_index, clip_count
+            adapted_clip, scene, clip_index, clip_count, honor_plan=honor_plan
         )
 
     return ShotSpec(
