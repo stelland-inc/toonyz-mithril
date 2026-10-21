@@ -240,6 +240,6 @@ Rules:
   - `slow_burn`: lingering holds, slow sustained camera moves, minimal cutting energy, patient framing.
   - `steady`: balanced, even camera motion; neither rushed nor languid.
   - `fast_paced`: kinetic camera, quick punches of motion, urgent push-ins/whip movement, high cutting energy.
-  - `climax_explosive`: peak intensity — snap zooms, violent handheld, hardest motion contrast; the visual climax of the sequence.
+  - `climax_explosive`: peak intensity — hard push-ins and fast tracking, no camera shake, hardest motion contrast; the visual climax of the sequence.
 - Every clip in the spec must produce exactly one output clip. Do not merge or split clips.
 """

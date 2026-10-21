@@ -318,10 +318,9 @@ _DIRECTION_ARCHETYPES = frozenset({
     "confrontation", "interrogation", "negotiation",
 })
 _TRANSITION_OUTS = frozenset({"cut", "smash_cut", "fade", "match_cut", "whip_pan", "dissolve"})
-_CAMERA_MOVEMENTS = frozenset({
-    "static", "pan", "tilt", "zoom_in", "zoom_out", "dolly", "tracking", "handheld",
-})
-_PLANNED_MOVEMENTS = frozenset(PLANNABLE_CAMERA_MOVEMENTS)
+# `handheld` is not written (#969): v1.1 bans camera shake, so a scene that asks for it keeps no
+# `movement` and the archetype camera applies.
+_CAMERA_MOVEMENTS = frozenset(PLANNABLE_CAMERA_MOVEMENTS)
 _RHYTHMS = frozenset({"climax_explosive", "slow_burn", "fast_paced", "steady"})
 
 # `emotion` (#691) is free text whose prompt example uses "긴장 → 압박 → 경외", but the model
@@ -372,7 +371,6 @@ def _apply_direction(scenes: list[dict], items: list[dict], plan_shots: bool = F
     `shotType` and `cameraMovement` plus `shotPlanSource="pass_b"`, only when both are valid
     enum values (`handheld` is not one) and the clip is not a subject-change split, whose
     `shotType` is already declared. Anything else leaves the clip on the Pass A placeholder."""
-    movements = _PLANNED_MOVEMENTS if plan_shots else _CAMERA_MOVEMENTS
     for item in items:
         try:
             scene_index = int(item.get("scene_index"))
@@ -407,7 +405,7 @@ def _apply_direction(scenes: list[dict], items: list[dict], plan_shots: bool = F
 
         # Episode Video Script scene-tier promotion (#686/#690) — all optional.
         movement = item.get("movement")
-        if movement in movements:
+        if movement in _CAMERA_MOVEMENTS:
             scene["movement"] = movement
         shot_transition = item.get("shot_transition")
         if shot_transition in _TRANSITION_OUTS:

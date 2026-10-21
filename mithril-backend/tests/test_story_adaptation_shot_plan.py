@@ -46,7 +46,7 @@ def test_template_registered_with_new_id():
     assert ACTIVE_STORY_ADAPTATION_DIRECTION_SHOT_PLAN_PROMPT in ALL_PROMPT_TEMPLATES
     assert ACTIVE_STORY_ADAPTATION_DIRECTION_SHOT_PLAN_PROMPT.id == "story_adaptation_direction_shot_plan"
     assert ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT.id == "story_adaptation_direction"
-    assert ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT.version == "v1"
+    assert ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT.version == "v2"
 
 
 def test_rendered_prompt_has_type_shot_preference_and_no_handheld():
@@ -83,11 +83,12 @@ def test_schema_adds_plan_fields_without_handheld_and_leaves_v1_schema_alone():
     # the gate-off schema is the v1 one, untouched
     v1 = DIRECTION_PASS_SCHEMA["properties"]["scenes"]["items"]["properties"]
     assert "shot_size" not in v1["clips"]["items"]["properties"]
-    assert "handheld" in v1["movement"]["enum"]
+    assert "handheld" not in v1["movement"]["enum"]
 
 
-def test_v1_prompt_unchanged_by_the_sibling():
-    assert "Handheld urgency" in _build_direction_prompt([_scene()])
+def test_gate_off_prompt_is_handheld_free_too():
+    rendered = _build_direction_prompt([_scene()])
+    assert "handheld" not in rendered.lower().replace("(핸드헬드)", "")
 
 
 # --- merge -------------------------------------------------------------------------------
@@ -101,11 +102,11 @@ def test_gate_off_ignores_plan_fields():
         assert "shotPlanSource" not in clip
 
 
-def test_scene_movement_handheld_kept_off_and_dropped_on():
+def test_scene_movement_handheld_dropped_with_the_gate_off_or_on():
     item = _item([{"clip_index": 0, "lighting_mood": "dim", "transition_out": "fade"}], movement="handheld")
     off, on = [_scene()], [_scene()]
     _apply_direction(off, [item])
-    assert off[0]["movement"] == "handheld"  # v1 behavior kept until the prompt bump
+    assert "movement" not in off[0]
     _apply_direction(on, [item], plan_shots=True)
     assert "movement" not in on[0]
 

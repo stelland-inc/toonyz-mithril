@@ -34,7 +34,7 @@ PLANNABLE_CAMERA_MOVEMENTS: tuple[str, ...] = tuple(m for m in VALID_CAMERA_MOVE
 # archetype capturing its dominant visual grammar.
 _ARCHETYPE_BASE: dict[str, tuple[str, str]] = {
     "pursuit": ("wide", "tracking"),
-    "duel": ("medium_close_up", "handheld"),
+    "duel": ("medium_close_up", "static"),
     "impact": ("close_up", "zoom_in"),
     "journey": ("wide", "pan"),
     "atmosphere": ("extreme_wide", "static"),

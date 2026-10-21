@@ -1,6 +1,7 @@
 import inspect
 from typing import TYPE_CHECKING
 
+from app.core.camera_choreography import build_camera_rebalance_feedback
 from app.prompts.base import PromptTemplate
 from app.prompts.expression_dictionary import (
     EXPRESSION_ENFORCEMENT_RULE,
@@ -702,7 +703,7 @@ def _render_slot(
 
 ACTIVE_STORYBOARD_FREE_FORM_PROMPT = PromptTemplate(
     id="storyboard_free_form",
-    version="v7",
+    version="v8",
     model=MODEL_NAME,
     # Clip-level (V2) mode splices these handler-built blocks into the prompt as finished
     # strings, so the render source alone never reflected their text (#938).
@@ -710,6 +711,8 @@ ACTIVE_STORYBOARD_FREE_FORM_PROMPT = PromptTemplate(
         inspect.getsource(build_clip_spec_block),
         inspect.getsource(build_translation_mode_instructions),
         inspect.getsource(build_direction_pattern_block),
+        # The rebalance feedback is appended to a regeneration prompt, so its wording reaches the model (#969).
+        inspect.getsource(build_camera_rebalance_feedback),
         DIRECTION_PATTERN_TAGGING_INSTRUCTION,
         inspect.getsource(_build_original_dialogue_section),
         inspect.getsource(_dialogue_rules),

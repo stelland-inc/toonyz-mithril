@@ -368,7 +368,7 @@ DIRECTION_PASS_SCHEMA = {
                     # when their own per-clip field is absent (#643 pattern).
                     "movement": {
                         "type": "STRING",
-                        "enum": ["static", "pan", "tilt", "zoom_in", "zoom_out", "dolly", "tracking", "handheld"],
+                        "enum": ["static", "pan", "tilt", "zoom_in", "zoom_out", "dolly", "tracking"],
                     },
                     "shot_transition": {
                         "type": "STRING",
@@ -1179,14 +1179,15 @@ def _build_direction_prompt(scenes: list[dict]) -> str:
 - hookType, adaptationAction 값을 변경하거나 재해석하지 마세요.
 - action, dialogue, internalThought 등 서사 내용을 새로 쓰거나 수정하지 마세요 — 오직
   아래에 명시된 연출 필드만 채우세요.
+- 흔들리는 카메라(핸드헬드)는 모든 타입에서 금지입니다 (v1.1).
 
 각 씬에 대해 다음 연출 필드를 작성하세요:
 - directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
-- directionStyleMood: 시각적 톤과 분위기를 영어로. 'Beautiful'·'Breathtaking' 같은 감탄사 대신 'Anamorphic lens flares', 'Grainy 35mm film', 'Handheld urgency' 같은 장비·기법 용어를 사용하세요 (예: "high-contrast chiaroscuro, handheld urgency, anamorphic lens flares")
-- cinematicApproach: 씬 연출 방식을 영어로 작성하되, 샷 사이즈·카메라 모드 전환을 명시하세요. 다단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)는 8초 이상 클립이 포함된 씬에 적용하고, 짧은 5초 단일 비트 클립에는 강요하지 마세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
+- directionStyleMood: 시각적 톤과 분위기를 영어로. 'Beautiful'·'Breathtaking' 같은 감탄사 대신 'Anamorphic lens flares', 'Grainy 35mm film', 'Slow push-in tension' 같은 장비·기법 용어를 사용하세요 (예: "high-contrast chiaroscuro, slow push-in tension, anamorphic lens flares")
+- cinematicApproach: 씬 연출 방식을 영어로 작성하되, 샷 사이즈·카메라 모드 전환을 명시하세요. 다단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)는 8초 이상 클립이 포함된 씬에 적용하고, 짧은 5초 단일 비트 클립에는 강요하지 마세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide tracking shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
 - directingIntent (선택): 이 씬의 연출 의도를 산문으로. 카메라·공간·리듬에 대한 감독의 의도를 서술하세요 (예: "인간은 매우 작아 보인다. 용은 거의 움직이지 않는다. 침묵을 길게 사용한다.")
 - emotion (선택): 씬 전체의 감정 흐름을 화살표로 연결해 작성하세요 (예: "긴장 → 압박 → 경외"). 클립 단위의 emotionalBeat와는 별개로, 씬 전체를 관통하는 감정 곡선입니다.
-- movement (선택): 씬 전체에 걸친 기본 카메라 움직임 — static/pan/tilt/zoom_in/zoom_out/dolly/tracking/handheld 중 하나. 씬의 모든 클립에 공통으로 적용되지 않으면 생략하세요.
+- movement (선택): 씬 전체에 걸친 기본 카메라 움직임 — static/pan/tilt/zoom_in/zoom_out/dolly/tracking 중 하나. 씬의 모든 클립에 공통으로 적용되지 않으면 생략하세요.
 - shotTransition (선택): 씬 안의 클립들이 기본으로 사용할 전환 — cut/smash_cut/fade/match_cut/whip_pan/dissolve 중 하나. 개별 클립이 다르게 요구할 때만 그 클립의 transitionOut으로 덮어쓰세요.
 - soundCue (선택): 씬 전체에 깔리는 음향/BGM 힌트. 개별 클립에 더 구체적인 힌트가 필요할 때만 그 클립의 soundDesignHint로 덮어쓰세요.
 - rhythm (선택): 씬의 편집 리듬 — climax_explosive/slow_burn/fast_paced/steady 중 하나. 확신이 없으면 생략하세요 (생략 시 씬 길이·티어로부터 자동 유추됩니다).
@@ -1356,7 +1357,7 @@ ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT = PromptTemplate(
     id="story_adaptation_action_script", version="v2", model=REASONING_MODEL_NAME, _render=_build_action_script_prompt,
 )
 ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT = PromptTemplate(
-    id="story_adaptation_direction", version="v1", model=REASONING_MODEL_NAME, _render=_build_direction_prompt,
+    id="story_adaptation_direction", version="v2", model=REASONING_MODEL_NAME, _render=_build_direction_prompt,
 )
 ACTIVE_STORY_ADAPTATION_DIRECTION_SHOT_PLAN_PROMPT = PromptTemplate(
     id="story_adaptation_direction_shot_plan", version="v1", model=REASONING_MODEL_NAME,

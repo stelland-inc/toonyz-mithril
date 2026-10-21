@@ -11,7 +11,7 @@ that intent into Seedance camera/shot direction.
 import inspect
 import json
 
-from app.core.camera_choreography import CAMERA_TECHNIQUES
+from app.core.camera_choreography import OUTPUT_CAMERA_TECHNIQUES
 from app.core import direction_beats
 from app.core.direction_beats import clip_avoid_rules, clip_seconds
 from app.core.production_grammar import resolve
@@ -151,7 +151,7 @@ STORY_MASTER_SYSTEM_PROMPT = f"""당신은 스토리 각색 및 씬 분석 전�
 - attention role 레이블 (attention_device — 소품 강조 / attention_action — 동작 강조 / attention_expression — 감정 강조 / attention_mood — 분위기 강조 등)
 - 해당 variant에서 벌어지는 physical story-intent (관찰 가능한 물리적 행동/사건, 카메라 용어 없이)
 
-**절대 금지**: 샷 크기(ECU/CU/MS/LS/WS), 카메라 모드(handheld/push-in/tracking 등) 언급 금지.
+**절대 금지**: 샷 크기(ECU/CU/MS/LS/WS), 카메라 모드(push-in/tracking 등) 언급 금지.
 순수 스토리/피사체 층위 서술만 작성하세요.
 
 **예시 (같은 장면, 4개 variant)**:
@@ -175,7 +175,7 @@ STORY_MASTER_SYSTEM_PROMPT = f"""당신은 스토리 각색 및 씬 분석 전�
 이는 참고점이 아니라 **상속해야 할 결정**입니다. stage 05의 결정이 우선하며, imagePrompt 기반으로 임의 변경하지 마세요.
 
 - `scene_archetype`: 시드의 `directionArchetype`를 **그대로 사용**하세요. imagePrompt를 근거로 다른 아키타입으로 재분류하지 마세요 (stage 05 결정 우선).
-- `style_mood`: 시드의 `directionStyleMood`를 **톤 그대로 상속**하세요. imagePrompt의 실제 시각 내용에 맞는 디테일(조명·색감 뉘앙스)만 덧붙이고, **톤 자체는 바꾸지 마세요.** 시드의 질감·조명·기법 용어를 유지하세요 (예: "anamorphic lens flares", "handheld urgency").
+- `style_mood`: 시드의 `directionStyleMood`를 **톤 그대로 상속**하세요. imagePrompt의 실제 시각 내용에 맞는 디테일(조명·색감 뉘앙스)만 덧붙이고, **톤 자체는 바꾸지 마세요.** 시드의 질감·조명·기법 용어를 유지하세요 (예: "anamorphic lens flares", "locked-off stillness").
 - `attention_X`: 시드의 `cinematicApproach`에 명시된 샷 시퀀스(Visual Hook → 핵심 액션 → 클리프행어/전환)를 **순서 그대로** 스토리적 사건으로 반영하세요. 카메라 용어는 사용하지 마세요 (Layer 2에서 처리).
 
 **재해석은 예외적으로만** 허용됩니다: imagePrompt가 시드의 방향과 **명백히 모순**될 때만, 그리고 그 경우 `seed_override_reason` 필드에 사유를 명시하세요. 사유 없는 임의 재해석은 금지입니다.
@@ -291,7 +291,7 @@ VIDEO_DIRECTION_SCHEMA = {
                     # clips, and a clip whose beats fail validation keeps the legacy prompt.
                     "beats": BEATS_ARRAY_SCHEMA,
                     "camera_move": {"type": "STRING"},
-                    "camera_technique": {"type": "STRING", "enum": list(CAMERA_TECHNIQUES)},
+                    "camera_technique": {"type": "STRING", "enum": list(OUTPUT_CAMERA_TECHNIQUES)},
                     "avoid": {"type": "ARRAY", "items": {"type": "STRING"}},
                 },
                 "required": ["archetype_category", "scene_archetype", "style_mood", "narrative_action", "dynamic_description_a", "dynamic_description_b", "dynamic_description_c", "dynamic_description_d", "static_description", "lighting_notes", "negative_constraints"],
@@ -309,7 +309,7 @@ Layer 1(Story Master)에서 각 클립의 `archetype_category`, `scene_archetype
 
 ## 각색 스타일 시드 (adaptation_style_seed) — [강제 상속, 재해석 금지]
 클립에 `adaptation_style_seed`가 포함된 경우, StoryAdaptation(stage 05) 연출 계획이 확정된 것입니다. 참고점이 아니라 상속 대상입니다.
-- `dynamic_description_X`: 시드의 `cinematicApproach`에 명시된 샷 시퀀스(Visual Hook → 핵심 액션 → 클리프행어/전환)를 **순서 그대로** 따르되, 각 비트를 해당 variant의 imagePrompt 내용에 맞는 구체적인 샷 크기(ECU 8-18° / CU 18-29° / MS 29-47° / LS 47-84° / WS 84-107°, 화각까지 병기)·카메라 모드(handheld/push-in/tracking/fixed 등)로 변환하세요.
+- `dynamic_description_X`: 시드의 `cinematicApproach`에 명시된 샷 시퀀스(Visual Hook → 핵심 액션 → 클리프행어/전환)를 **순서 그대로** 따르되, 각 비트를 해당 variant의 imagePrompt 내용에 맞는 구체적인 샷 크기(ECU 8-18° / CU 18-29° / MS 29-47° / LS 47-84° / WS 84-107°, 화각까지 병기)·카메라 모드(push-in/tracking/fixed 등)로 변환하세요.
 - `style_mood`: 시드의 `directionStyleMood` 톤을 유지하세요. 톤을 바꾸지 마세요.
 - **재해석은 예외적으로만** 허용됩니다: imagePrompt가 시드의 방향과 **명백히 모순**될 때만, 그리고 그 경우 `seed_override_reason` 필드에 사유를 명시하세요. 사유 없는 임의 재해석은 금지입니다.
 시드가 없는 클립은 `attention_X`와 imagePrompt만으로 추론하세요 (기존 동작 유지).
@@ -327,11 +327,13 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
 (기존 동작 유지) — 존재하지 않는 서사를 지어내지 마세요.
 
 `attention_X`의 physical story-intent에 따라 카메라 연출을 결정하세요:
-- 폭발·충격·전투 자세 → 공격적 핸드헬드, 빠른 줌, 충격 직후 스로우모션 전환
+- 폭발·충격·전투 자세 → 충격 직후 빠른 푸시인·스로우모션 전환, 흔들림 없이
 - 감정 클로즈업·눈물·응시 → 미세한 푸시인, 호흡하듯 느리고 안정적인 이동
 - 긴장된 대치·정적 장면 → 절제된 저속 크리프, 인물 간 시선 교차 강조
 - 공간 이동·도주·추격 → 피사체 추종 트래킹, 속도감 강조
 - 분위기·환경 강조 → 느린 환경 패닝, 디테일 점진적 공개
+
+흔들리는 카메라(핸드헬드)는 모든 타입에서 금지입니다 (v1.1). 감정 정점 클립에서는 whip pan·빠른 줌 같은 빠른 카메라 움직임도 쓰지 마세요.
 
 샷 타입 레이블(attention_device/action/expression/mood)을 카메라 결정의 유일한 근거로 사용하지 마세요.
 반드시 `attention_X`의 physical story-intent 내용에서 연출을 추론하세요.
@@ -348,13 +350,13 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
 에너지 총량에 상한을 겁니다.
 
 - `movementSpeedConstraint`가 static 계열(정지·최소 동작)을 지시하면: clip_narrative가 이동·동작을 암시하더라도
-  카메라를 고정하거나 진폭을 최소로 유지하세요 — **tracking, handheld 추종, large 진폭 샷을 추가하지 마세요.**
+  카메라를 고정하거나 진폭을 최소로 유지하세요 — **tracking 추종, large 진폭 샷을 추가하지 마세요.**
   이 경우 §하드 룰(같은 클립 내 최소 1개 샷 moderate 이상)과 상충하는 것처럼 보일 수 있으나, 상충이 아닙니다:
   moderate 진폭을 요구하는 attention_action variant는 그 "moderate"를 **진폭 상한 안에서 가장 절제된 형태**
   (예: 고개·상체의 작은 움직임, fixed 카메라 위에서의 인물 자세 변화)로 표현하세요 — 즉 하드 룰을 충족시키기
-  위한 구실로 tracking/handheld/large 동작을 끌어오지 마세요.
+  위한 구실로 tracking/large 동작을 끌어오지 마세요.
 - `movementSpeedConstraint`가 fast/erratic 계열(급박·불규칙)을 지시하면: 진폭·속도를 크게 끌어올리세요 —
-  tracking, handheld, large 진폭, 급격한 컷 전환을 적극적으로 사용하세요.
+  tracking, large 진폭, 급격한 컷 전환을 적극적으로 사용하세요.
 - `movementSpeedConstraint`가 moderate 계열(느린 걸음 등 절제된 이동)을 지시하면: 진폭은 최대 moderate까지만
   허용하고, 신중하고 절제된 속도감을 유지하세요.
 - **클립에 `movementSpeedConstraint`가 없는 경우**: 기존 방식대로 attention_X와 clip_narrative만으로 진폭·속도를
@@ -362,7 +364,7 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
 
 각 `dynamic_description_X`는 2–3개의 순차적 샷을 현재형으로 묘사하세요. 각 샷은 반드시 다음 3요소를 모두 포함해야 합니다:
 - **샷 크기**: ECU(8-18°) / CU(18-29°) / MS(29-47°) / LS(47-84°) / WS(84-107°) 중 하나 — 화각(°)까지 함께 표기
-- **카메라 모드**: handheld / slow push-in / tracking / fixed / slow pull-out / pan / orbit 중 하나
+- **카메라 모드**: slow push-in / tracking / fixed / slow pull-out / pan / orbit 중 하나
 - **모션 진폭**: micro(눈꺼풀·손가락 등 미세동작) / moderate(고개·상체 움직임) / large(전신 이동·격렬한 동작) 중 하나 — 반드시 명시
 
 **[하드 룰] 같은 클립 안에서 모든 샷이 micro인 것을 금지합니다.** 최소 1개 샷은 moderate 이상이어야 합니다.
@@ -381,7 +383,7 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
 
 **예시 (같은 장면, 4개 variant — 모션 진폭 포함):**
 - dynamic_description_a (attention_device — 소품 ECU, micro): ECU fixed, micro — 손가락이 전화기를 쥔다, 정지. CU slow push-in, micro — 손목의 힘줄이 긴장.
-- dynamic_description_b (attention_action — 동작 MS, **moderate 이상 필수**): MS handheld, moderate — 여자가 몸을 돌려 전화기를 귀에 댄다. LS tracking, large — 그녀가 방을 가로질러 창가로 걸어간다.
+- dynamic_description_b (attention_action — 동작 MS, **moderate 이상 필수**): MS tracking, moderate — 여자가 몸을 돌려 전화기를 귀에 댄다. LS tracking, large — 그녀가 방을 가로질러 창가로 걸어간다.
 - dynamic_description_c (attention_expression — 감정 CU, micro): CU slow push-in, micro — 눈이 부드럽게 응시, 동공 안정. ECU fixed, micro — 입술 끝이 미세하게 올라간다.
 - dynamic_description_d (attention_mood — 분위기 WS, moderate): WS pan, moderate — 공간 전체를 훑으며 분위기 확립. MS fixed, micro — 빛의 방향이 인물을 감싼다.
 
@@ -411,7 +413,7 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
 
 ## 컷 규칙 (Cut Rules — Seedance 2.0)
 
-**Double Contrast**: 모든 컷은 샷 크기(ECU 8-18° / CU 18-29° / MS 29-47° / LS 47-84° / WS 84-107°, 화각까지 병기)와 카메라 모드(handheld/push-in/tracking/fixed 등) 둘 다 변경해야 합니다. 샷 크기만 바꾸거나 카메라 모드만 바꾸는 컷은 금지입니다.
+**Double Contrast**: 모든 컷은 샷 크기(ECU 8-18° / CU 18-29° / MS 29-47° / LS 47-84° / WS 84-107°, 화각까지 병기)와 카메라 모드(push-in/tracking/fixed 등) 둘 다 변경해야 합니다. 샷 크기만 바꾸거나 카메라 모드만 바꾸는 컷은 금지입니다.
 
 **Re-anchoring after 180°**: 180° 교차 컷(axis crossing) 이후 다음 컷은 반드시 공간 축(spatial axis)을 재확립하는 샷으로 시작해야 합니다.
 
@@ -651,7 +653,7 @@ beats / camera_move / camera_technique / avoid를 작성하지 마세요 (멀티
 규칙을 빼거나 합치거나 새로 추가하지 마세요. `cuts`, camera shake, flickering light는 시스템이 항상 추가하므로 쓰지 마세요.
 
 `dynamic_description_X`는 beats가 있어도 기존 규칙대로 작성하세요 (보관용 — 영상 프롬프트에는 beats 형식이 쓰입니다)."""
-BEATS_RULE_TEXT = BEATS_RULE_TEXT.replace("{camera_techniques}", ", ".join(CAMERA_TECHNIQUES))
+BEATS_RULE_TEXT = BEATS_RULE_TEXT.replace("{camera_techniques}", ", ".join(OUTPUT_CAMERA_TECHNIQUES))
 
 
 # #965: only appended when at least one clip carries a roster, so a project without glossary IDs
@@ -967,7 +969,7 @@ def _build_video_prompt_input(
 # can read `.version` instead of hardcoding a literal string. Versions match today's inline
 # literals exactly — no version is changing.
 ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT = PromptTemplate(
-    id="direction_analysis_story", version="v2", model=MODEL_NAME, _render=_build_story_prompt,
+    id="direction_analysis_story", version="v3", model=MODEL_NAME, _render=_build_story_prompt,
     _hash_extra=(STORY_MASTER_SYSTEM_PROMPT,),
 )
 def _direction_type_hash_extra() -> tuple[str, ...]:
@@ -984,9 +986,10 @@ def _direction_type_hash_extra() -> tuple[str, ...]:
 
 
 ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT = PromptTemplate(
-    id="direction_analysis_video", version="v4", model=MODEL_NAME, _render=_build_video_prompt_input,
+    id="direction_analysis_video", version="v5", model=MODEL_NAME, _render=_build_video_prompt_input,
     _hash_extra=(
         VIDEO_MASTER_SYSTEM_PROMPT, MULTI_SHOT_RULE_TEXT, BEATS_RULE_TEXT, ROSTER_RULE_TEXT,
+        json.dumps(VIDEO_DIRECTION_SCHEMA, sort_keys=True),
         *_direction_type_hash_extra(),
     ),
 )

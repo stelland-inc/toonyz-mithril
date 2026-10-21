@@ -1,6 +1,6 @@
 """#923: Direction Analysis timed beats, the beat-format prompt, and its prompt-side plumbing."""
 
-from app.core.camera_choreography import CAMERA_TECHNIQUES
+from app.core.camera_choreography import CAMERA_TECHNIQUES, OUTPUT_CAMERA_TECHNIQUES
 from app.core.direction_analysis import build_direction_analysis_result
 from app.core.direction_beats import (
     ALWAYS_AVOID,
@@ -236,7 +236,8 @@ def test_schema_exposes_beat_fields_without_requiring_them():
     props = VIDEO_DIRECTION_SCHEMA["items"]["properties"]["video_direction"]
     assert {"beats", "camera_move", "camera_technique", "avoid"} <= set(props["properties"])
     assert not {"beats", "camera_move", "camera_technique", "avoid"} & set(props["required"])
-    assert props["properties"]["camera_technique"]["enum"] == list(CAMERA_TECHNIQUES)
+    assert props["properties"]["camera_technique"]["enum"] == list(OUTPUT_CAMERA_TECHNIQUES)
+    assert "handheld" not in props["properties"]["camera_technique"]["enum"]
 
 
 def test_rule_text_lists_the_camera_vocabulary():

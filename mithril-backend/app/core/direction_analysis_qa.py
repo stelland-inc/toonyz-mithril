@@ -434,9 +434,9 @@ _LEGACY_PROMPT_FIELDS = ("dynamicDescriptionA", "dynamicDescriptionB", "dynamicD
 
 
 def _beat_prompt_text(doc: dict) -> str:
-    """The text that reaches the clip's video prompt: beats + camera + light for a beat clip,
+    """The text that reaches the clip's video prompt: beats + camera + light + style for a beat clip,
     the dynamic descriptions + light for a legacy-format clip."""
-    parts = [str(doc.get("cameraMove") or ""), str(doc.get("lightingNotes") or "")]
+    parts = [str(doc.get("cameraMove") or ""), str(doc.get("lightingNotes") or ""), str(doc.get("styleMood") or "")]
     beats = [b for b in doc.get("beats") or [] if isinstance(b, dict)]
     if beats:
         parts += [str(b.get("action") or "") for b in beats]

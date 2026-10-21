@@ -4,12 +4,12 @@
     "version": "v2"
   },
   "direction_analysis_story": {
-    "hash": "bc3c9edc9a1d",
-    "version": "v2"
+    "hash": "aa793d295112",
+    "version": "v3"
   },
   "direction_analysis_video": {
-    "hash": "016800644f75",
-    "version": "v4"
+    "hash": "e1952da650f4",
+    "version": "v5"
   },
   "episode_batch_summary": {
     "hash": "c980a4abc1b4",
@@ -112,8 +112,8 @@
     "version": "v2"
   },
   "story_adaptation_direction": {
-    "hash": "80cb2a52e19a",
-    "version": "v1"
+    "hash": "3b944761ef43",
+    "version": "v2"
   },
   "story_adaptation_direction_shot_plan": {
     "hash": "2e0a1dd7a02f",
@@ -152,8 +152,8 @@
     "version": "v1"
   },
   "storyboard_free_form": {
-    "hash": "d5297d481b54",
-    "version": "v7"
+    "hash": "2a6b1f10ec48",
+    "version": "v8"
   },
   "storyboard_slot": {
     "hash": "a6bc85a9a23f",
