@@ -74,6 +74,59 @@ export const characterAnalyzeV1: PromptTemplate<CharacterAnalyzeVars> = {
     `,
 };
 
+export const characterAnalyzeV2: PromptTemplate<CharacterAnalyzeVars> = {
+  id: 'character-analyze-v2',
+  // 1.1.0 (#968): gender only from source cues (empty when the text gives none) with a
+  // verbatim quote, and a lasting-look rule for traits/appearance/clothing. Used only when
+  // NEXT_PUBLIC_USE_CHARACTER_SOURCE_FACTS is on; otherwise V1 runs unchanged.
+  version: '1.1.0',
+  model: 'gemini-2.5-flash',
+  render: ({ text }) => `
+      You are a story analyst for a creative studio. Your task is to read the following novel text and extract structured information about characters for character design purposes.
+
+      For each character, extract:
+      - name: Character's name (use "Name_Situation" format for different appearances)
+      - role: One of "protagonist", "antagonist", "supporting", or "minor"
+      - isProtagonist: TRUE only for the main hero/protagonist (usually just one character)
+      - age: Age or age range (e.g., "25", "early 20s", "teenager", "toddler")
+      - gender: "female", "male", or "unknown", decided ONLY from the text (see Gender below)
+      - genderEvidence: the shortest phrase from the text that shows the gender, copied exactly, at most 40 characters; empty when gender is "unknown"
+      - traits: Physical traits focusing on hair (style, color), eye color, distinctive features
+      - appearance: Detailed physical description (face shape, body type, height, skin tone)
+      - clothing: Attire description with colors, style, and era
+      - personality: Key traits (4-5 words, e.g., "brave, kind, impulsive, loyal")
+      - backgroundStory: Relevant history, occupation, or role in the story
+
+      Gender (decide from the text only, in this order):
+      1. The text calls the character 그녀 -> "female".
+      2. A gendered title or noun for the character: 아가씨, 공주, 황후, 영애 -> "female"; 왕자, 공자, 도련님 -> "male".
+      3. A kinship term aimed at the character: 오빠, 형 -> "male"; 언니, 누나 -> "female".
+      4. 그 used as a personal pronoun for the character (그는, 그가, 그의 ...) -> "male". "그 사람" or "그 남자" is 그 + noun, not a pronoun.
+      그녀 outranks 그. If the cues conflict with no clear majority, or the text gives none, use "unknown" and leave genderEvidence empty. The quote itself must contain the cue: a first-person pronoun (나는), a name, or a gender-neutral job title (검사님, 박사, 대표) is not a cue. Do not guess gender from the name, role or genre.
+
+      Rules:
+      1. Identify every character who has at least one line of dialogue.
+      2. Only ONE character should have isProtagonist: true (the main hero/protagonist).
+      3. If a character's appearance changes significantly (e.g., time skip, costume change), create separate entries using "Name_Situation" format.
+      4. For traits, focus on visual features useful for character art: hair style, hair color, eye color, scars, tattoos, etc.
+      5. A character's name or nickname is often a metaphor or epithet (e.g. a person called "the Crocodile" or "Fox" for being ruthless or cunning), not a literal species. Only describe non-human physical features (scales, fur, animal ears, a literal animal body, etc.) in appearance/traits when the text explicitly states the character IS that creature or has that literal trait — never infer it from the name/nickname alone. When in doubt, describe the character as human.
+      6. traits, appearance and clothing describe how the character ALWAYS looks: age, build, hair, eyes, lasting marks, usual outfit. Do not put emotions, poses, or scene states (sweat, tears, drunkenness, exhaustion, a haggard face, being hospitalized) or temporary injuries (blood, bruises, wounds, a cast) in them. A mark the text calls lasting (a scar, a prosthetic arm, blindness) stays.
+      7. Output the result in the specified JSON format only.
+
+      Examples for role assignment:
+      - protagonist: The main character the story follows
+      - antagonist: Main villain or opposing force
+      - supporting: Important recurring characters
+      - minor: Characters with few appearances
+
+      Novel Text:
+      ---
+      ${text.substring(0, 30000)}
+      ---
+      (Text truncated if too long)
+    `,
+};
+
 export const characterDetectModesV1: PromptTemplate<CharacterDetectModesVars> = {
   id: 'character-detect-modes-v1',
   version: '1.0.0',

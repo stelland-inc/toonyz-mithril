@@ -48,3 +48,53 @@ describe('POST /api/generate_character_sheet/analyze, gate OFF', () => {
     expect(json.promptProvenance.promptStamp).toBe('character-analyze-v1@1.0.0')
   })
 })
+
+describe('POST /api/generate_character_sheet/analyze, gate ON (#968)', () => {
+  const modelCharacters = [
+    { name: '수아', gender: 'female', genderEvidence: '그녀는 웃었다', appearance: 'a' },
+    { name: '윤재', gender: 'male', genderEvidence: '그는 담배를', appearance: 'a' },
+    { name: '김원', gender: 'male', genderEvidence: '김 검사님', appearance: 'a' }, // not a cue
+    { name: '한여름', gender: 'female', genderEvidence: '나는', appearance: 'a' }, // not a cue
+    { name: '민희', gender: 'female', genderEvidence: '그녀는 문을 열었다', appearance: 'a' }, // not in source
+    { name: '무명', gender: 'unknown', genderEvidence: '', appearance: 'a' },
+  ]
+
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_USE_CHARACTER_SOURCE_FACTS', 'true')
+    mockGenerateContent.mockResolvedValue({ text: JSON.stringify({ characters: modelCharacters }), usageMetadata: {} })
+  })
+
+  it('uses the V2 prompt, schema and provenance', async () => {
+    const res = await invokeRoute(POST, 'POST', { text: TEXT })
+    const sent = call()
+    expect(sent.contents).toContain('그녀 outranks 그')
+    expect(sent.contents).toContain('traits, appearance and clothing describe how the character ALWAYS looks')
+    const schema = JSON.stringify(sent.config.responseSchema)
+    expect(schema).toContain('genderEvidence')
+    expect(schema).toContain('"unknown"')
+    const json = (await res.json()) as { promptProvenance: { promptStamp: string } }
+    expect(json.promptProvenance.promptStamp).toBe('character-analyze-v2@1.1.0')
+  })
+
+  it('keeps a gender only when its quote is in the source and holds a cue', async () => {
+    const res = await invokeRoute(POST, 'POST', { text: `${TEXT} 김 검사님이 왔다.` })
+    const json = (await res.json()) as { characters: Array<{ name: string; gender: string; genderEvidence?: string }> }
+    const gender = Object.fromEntries(json.characters.map((c) => [c.name, c.gender]))
+    expect(gender).toEqual({ 수아: 'female', 윤재: 'male', 김원: '', 한여름: '', 민희: '', 무명: '' })
+    expect(json.characters.every((c) => !('genderEvidence' in c))).toBe(true)
+  })
+
+  it('ignores a quote that sits past the 30000 characters the model was shown', async () => {
+    const long = `${'가'.repeat(30000)} 그녀는 웃었다`
+    const res = await invokeRoute(POST, 'POST', { text: long })
+    const json = (await res.json()) as { characters: Array<{ name: string; gender: string }> }
+    expect(json.characters.find((c) => c.name === '수아')?.gender).toBe('')
+  })
+
+  it('gate OFF with the same model output changes nothing', async () => {
+    vi.stubEnv('NEXT_PUBLIC_USE_CHARACTER_SOURCE_FACTS', '')
+    const res = await invokeRoute(POST, 'POST', { text: TEXT })
+    const json = (await res.json()) as { characters: Array<{ name: string; gender: string; genderEvidence?: string }> }
+    expect(json.characters.find((c) => c.name === '한여름')).toMatchObject({ gender: 'female', genderEvidence: '나는' })
+  })
+})
