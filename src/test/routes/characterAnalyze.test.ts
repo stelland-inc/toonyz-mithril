@@ -135,6 +135,22 @@ describe('POST /api/generate_character_sheet/analyze, glossary facts (#968)', ()
     })
   })
 
+  it('a name that extends or shortens a glossary ID still gets its fact', async () => {
+    mockGenerateContent.mockResolvedValue({
+      text: JSON.stringify({
+        characters: [
+          { name: 'C_YOONJAE_PRESENT_INJURED', gender: 'female', genderEvidence: '', appearance: 'a' },
+          { name: 'C_SUAH', gender: 'male', genderEvidence: '', appearance: 'a' },
+        ],
+      }),
+      usageMetadata: {},
+    })
+    expect(await genders({ characterSourceFacts: FACTS })).toEqual({
+      C_YOONJAE_PRESENT_INJURED: 'male',
+      C_SUAH: 'female',
+    })
+  })
+
   it('a glossary unknown blanks the gender even when the text would back one', async () => {
     mockGenerateContent.mockResolvedValue({
       text: JSON.stringify({ characters: [{ name: 'C_MINHEE_PRESENT', gender: 'female', genderEvidence: '그녀는 웃었다', appearance: 'a' }] }),

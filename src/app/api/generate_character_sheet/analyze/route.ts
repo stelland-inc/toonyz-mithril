@@ -3,7 +3,7 @@ import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 import { ACTIVE_CHARACTER_SHEET_PROMPT, characterAnalyzeV2 } from "@/lib/ai/prompts/character-sheet";
 import { enforceSourceGender } from "@/lib/ai/sourceGender";
-import { sanitizeSourceFacts } from "@/app/api/generate_prop_sheet/detect/sourceFacts";
+import { findSourceFact, sanitizeSourceFacts } from "@/app/api/generate_prop_sheet/detect/sourceFacts";
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 
 // Single-sourced so the model in `params` and the model reported as resolved
@@ -177,7 +177,7 @@ export async function POST(request: NextRequest) {
       const raw = characterSourceFacts && typeof characterSourceFacts === "object" ? characterSourceFacts : {};
       const facts = sanitizeSourceFacts(raw, Object.keys(raw));
       for (const character of result.characters as Array<Record<string, unknown>>) {
-        const fact = typeof character.name === "string" ? facts[character.name] : undefined;
+        const fact = typeof character.name === "string" ? findSourceFact(facts, character.name) : undefined;
         character.gender = fact
           ? fact.gender === "female" || fact.gender === "male" ? fact.gender : ""
           : enforceSourceGender(character.gender, character.genderEvidence, text.substring(0, 30000));

@@ -1,5 +1,32 @@
 import { describe, it, expect } from 'vitest';
-import { applySourceGender, hasKnownFact, sanitizeSourceFacts } from './sourceFacts';
+import { applySourceGender, findSourceFact, hasKnownFact, sanitizeSourceFacts } from './sourceFacts';
+
+describe('findSourceFact', () => {
+  const facts = {
+    C_SUAH_PRESENT: { gender: 'female' as const, evidence: '그녀는' },
+    C_SUAH_YOUNG: { gender: 'female' as const },
+    C_KIM_PRESENT: { gender: 'male' as const },
+    C_KIM_YOUNG: { gender: 'unknown' as const },
+  };
+
+  it('prefers an exact ID', () => {
+    expect(findSourceFact(facts, 'C_KIM_YOUNG')).toEqual({ gender: 'unknown' });
+  });
+
+  it('matches a name that extends a glossary ID', () => {
+    expect(findSourceFact(facts, 'C_SUAH_PRESENT_INJURED')).toEqual({ gender: 'female', evidence: '그녀는' });
+  });
+
+  it('matches a short name when every variant agrees', () => {
+    expect(findSourceFact(facts, 'C_SUAH')).toEqual({ gender: 'female' });
+  });
+
+  it('gives nothing when near matches disagree, or nothing is near', () => {
+    expect(findSourceFact(facts, 'C_KIM')).toBeUndefined();
+    expect(findSourceFact(facts, 'C_SUAHN_PRESENT')).toBeUndefined();
+    expect(findSourceFact(facts, 'C_OTHER_PRESENT')).toBeUndefined();
+  });
+});
 
 const IDS = ['C_ELISA_PRESENT', 'C_KYLE_PRESENT', 'C_엘리사_현재'];
 

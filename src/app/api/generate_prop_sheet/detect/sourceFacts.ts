@@ -53,6 +53,23 @@ export function hasKnownFact(facts: CharacterSourceFacts): boolean {
   return Object.values(facts).some((f) => f.gender === 'female' || f.gender === 'male');
 }
 
+/**
+ * The fact for a character the model named itself. An exact ID wins. Otherwise the name may
+ * extend a glossary ID (`C_SUAH_PRESENT_INJURED`) or be cut short of one (`C_SUAH`); such a
+ * near match counts only when every near-matching ID has the same gender, so a name that
+ * spans variants or characters with different facts gets none.
+ */
+export function findSourceFact(facts: CharacterSourceFacts, name: string): SourceFact | undefined {
+  if (facts[name]) return facts[name];
+  const near = Object.entries(facts).filter(
+    ([id]) => name.startsWith(`${id}_`) || id.startsWith(`${name}_`),
+  );
+  if (near.length === 0) return undefined;
+  const gender = near[0][1].gender;
+  if (!near.every(([, fact]) => fact.gender === gender)) return undefined;
+  return near.length === 1 ? near[0][1] : { gender };
+}
+
 export interface GenderedCharacter {
   name: string;
   gender?: string;
