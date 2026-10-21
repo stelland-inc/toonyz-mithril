@@ -3,6 +3,7 @@ import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 import { ACTIVE_CHARACTER_SHEET_PROMPT, characterAnalyzeV2 } from "@/lib/ai/prompts/character-sheet";
 import { enforceSourceGender } from "@/lib/ai/sourceGender";
+import { sanitizeSourceFacts } from "@/app/api/generate_prop_sheet/detect/sourceFacts";
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 
 // Single-sourced so the model in `params` and the model reported as resolved
@@ -12,6 +13,8 @@ const STAGE = "character-analyze";
 
 interface AnalyzeRequest {
   text: string;
+  /** #968: variantId -> gender the glossary read from the raw source; validated before use. */
+  characterSourceFacts?: unknown;
 }
 
 const analysisSchema = {
@@ -119,7 +122,7 @@ const analysisSchemaV2 = {
 export async function POST(request: NextRequest) {
   try {
     const body: AnalyzeRequest = await request.json();
-    const { text } = body;
+    const { text, characterSourceFacts } = body;
 
     if (!text || typeof text !== "string") {
       return NextResponse.json(
@@ -165,10 +168,19 @@ export async function POST(request: NextRequest) {
     const result = JSON.parse(jsonText);
 
     if (sourceFacts && Array.isArray(result.characters)) {
-      // A gender survives only with a verbatim quote that holds a cue; the model's word is
-      // never enough. Unset is "" and the quote is dropped from the response.
+      // The chapter this route reads is IdConverter output: nearly every 그녀/그 was replaced
+      // by an ID tag, so the glossary's facts (read from the raw source) are authoritative
+      // and keyed by the same IDs the characters are named with. A glossary "unknown" means
+      // the source has no cue, so it blanks the gender too. A character with no fact falls
+      // back to the text: the gender survives only with a verbatim quote that holds a cue.
+      // Unset is "" and the quote is dropped from the response.
+      const raw = characterSourceFacts && typeof characterSourceFacts === "object" ? characterSourceFacts : {};
+      const facts = sanitizeSourceFacts(raw, Object.keys(raw));
       for (const character of result.characters as Array<Record<string, unknown>>) {
-        character.gender = enforceSourceGender(character.gender, character.genderEvidence, text.substring(0, 30000));
+        const fact = typeof character.name === "string" ? facts[character.name] : undefined;
+        character.gender = fact
+          ? fact.gender === "female" || fact.gender === "male" ? fact.gender : ""
+          : enforceSourceGender(character.gender, character.genderEvidence, text.substring(0, 30000));
         delete character.genderEvidence;
       }
     }

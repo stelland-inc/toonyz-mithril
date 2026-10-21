@@ -11,6 +11,7 @@ import {
   updateCharacterMasterSheetImage,
 } from "../../services/firestore/characterSheet";
 import { getIdConverter } from "../../services/firestore/idConverter";
+import { buildCharacterSourceFacts, type CharacterSourceFacts } from "../../shared/characterSourceFacts";
 import { getChapter } from "../../services/firestore/chapter";
 import type { IdConverterEntity } from "../../services/firestore/types";
 import { saveImageGenMeta } from "../../services/firestore/imageGen";
@@ -417,10 +418,21 @@ export function useGuidedDesign(): UseGuidedDesign {
         try {
           const chapter = await getChapter(projectId);
           if (chapter?.content) {
+            // #968: the converted chapter has almost no 그녀/그 left, so the glossary's gender
+            // (read from the raw source) goes along with the text. {} when the gate is off.
+            let characterSourceFacts: CharacterSourceFacts = {};
+            try {
+              characterSourceFacts = buildCharacterSourceFacts((await getIdConverter(projectId))?.glossary);
+            } catch {
+              // Non-fatal: analysis falls back to the text alone.
+            }
             const analyzeRes = await fetch("/api/generate_character_sheet/analyze", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ text: chapter.content }),
+              body: JSON.stringify({
+                text: chapter.content,
+                characterSourceFacts: Object.keys(characterSourceFacts).length > 0 ? characterSourceFacts : undefined,
+              }),
             });
             if (analyzeRes.ok) {
               const analyzeData = await analyzeRes.json();

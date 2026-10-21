@@ -95,6 +95,7 @@ import { applyClipFieldEdit, applySourceKoEdit, buildSoraVideoPrompt, patchPartC
 import { useDirectionAnalysisSubscription } from "./hooks/useDirectionAnalysisSubscription";
 import { useStorySplitterSubscription } from "./hooks/useStorySplitterSubscription";
 import { useStoryboardSubscription } from "./hooks/useStoryboardSubscription";
+import { buildCharacterSourceFacts, type CharacterSourceFacts } from "./shared/characterSourceFacts";
 
 const TOTAL_STAGES = 8;
 
@@ -2389,10 +2390,23 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           })),
         };
       } else {
+        // #968: the converted chapter has almost no 그녀/그 left (IdConverter tagged them), so
+        // the gender the glossary read from the raw source goes along with the text.
+        let characterSourceFacts: CharacterSourceFacts = {};
+        if (currentProjectId) {
+          try {
+            characterSourceFacts = buildCharacterSourceFacts((await getIdConverter(currentProjectId))?.glossary);
+          } catch {
+            // Non-fatal: analysis falls back to the text alone.
+          }
+        }
         const response = await fetch("/api/generate_character_sheet/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text }),
+          body: JSON.stringify({
+            text,
+            characterSourceFacts: Object.keys(characterSourceFacts).length > 0 ? characterSourceFacts : undefined,
+          }),
         });
 
         data = await response.json();

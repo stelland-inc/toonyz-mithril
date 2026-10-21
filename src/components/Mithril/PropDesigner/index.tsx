@@ -39,9 +39,7 @@ import {
   recordPromptProvenance,
 } from "../services/firestore";
 import { getStyleProfile, saveStyleProfile } from "../services/firestore/propDesigner";
-
-// #968: send the glossary's source gender facts to detect and honour them on the way back.
-const USE_CHARACTER_SOURCE_FACTS = process.env.NEXT_PUBLIC_USE_CHARACTER_SOURCE_FACTS === "true";
+import { buildCharacterSourceFacts } from "../shared/characterSourceFacts";
 import { getBackgrounds, saveBackground, updateBackgroundAngleImage } from "../services/firestore/bgSheet";
 import { uploadBackgroundImage, uploadPropDesignSheetImage } from "../services/s3";
 import type { StyleProfile, MasterCharacterDocument } from "../services/firestore/types";
@@ -445,21 +443,10 @@ export default function PropDesigner() {
   }, [idConverterGlossary]);
   // #968: variantId → gender the glossary read from the source text. Empty when the gate is
   // OFF or the glossary predates the gender fields, in which case nothing is sent.
-  const characterSourceFacts = useMemo(() => {
-    const facts: Record<string, { gender: "female" | "male" | "unknown"; evidence?: string }> = {};
-    if (!USE_CHARACTER_SOURCE_FACTS) return facts;
-    for (const entity of idConverterGlossary) {
-      if (entity.type !== "CHARACTER") continue;
-      for (const variant of entity.variants) {
-        if (!variant.gender) continue;
-        facts[variant.id] = {
-          gender: variant.gender,
-          ...(variant.genderEvidence ? { evidence: variant.genderEvidence } : {}),
-        };
-      }
-    }
-    return facts;
-  }, [idConverterGlossary]);
+  const characterSourceFacts = useMemo(
+    () => buildCharacterSourceFacts(idConverterGlossary),
+    [idConverterGlossary],
+  );
   // CSV imported scenes (local storyboard data)
   const [importedScenes, setImportedScenes] = useState<CsvScene[]>([]);
   // Version counter to force re-computation when CSV is imported
