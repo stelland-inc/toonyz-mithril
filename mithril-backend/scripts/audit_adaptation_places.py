@@ -46,6 +46,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from app.core.original_dialogue import _GLOSSARY_ID  # noqa: E402
+from app.core.place_continuity import carried_place as last_place  # noqa: E402,F401 (the carried place, #970)
+from app.core.place_continuity import location_ids, location_names  # noqa: E402,F401
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -62,11 +64,6 @@ _SENTENCE_END = re.compile(r"[.!?。…\n]|(?<=[다요죠까])\s")
 # --------------------------------------------------------------------------- pure helpers
 
 
-def location_ids(text: str) -> list[str]:
-    """Location IDs (`L_...`) in order of appearance, repeats kept."""
-    return [m.group(0) for m in _GLOSSARY_ID.finditer(text or "") if m.group(0).startswith("L_")]
-
-
 def first_place_ratio(text: str) -> float | None:
     """Where the first location tag sits in `text`, 0..1; None when the text has none."""
     if not text:
@@ -80,26 +77,6 @@ def first_place_ratio(text: str) -> float | None:
 def starts_without_place(text: str, head_ratio: float = HEAD_RATIO) -> bool:
     ratio = first_place_ratio(text)
     return ratio is None or ratio > head_ratio
-
-
-def last_place(text: str) -> str | None:
-    """The last location ID in `text`, or None. The carried place for the next part (FR1)."""
-    ids = location_ids(text)
-    return ids[-1] if ids else None
-
-
-def location_names(glossary: list | None) -> dict[str, str]:
-    """{location ID: name} from the IdConverter glossary (`type == "LOCATION"`)."""
-    names: dict[str, str] = {}
-    for entry in glossary or []:
-        if not isinstance(entry, dict) or str(entry.get("type") or "").upper() != "LOCATION":
-            continue
-        name = str(entry.get("name") or "").strip()
-        ids = [entry.get("id")] + [v.get("id") for v in entry.get("variants") or [] if isinstance(v, dict)]
-        for entry_id in ids:
-            if isinstance(entry_id, str) and entry_id.startswith("L_"):
-                names[entry_id] = name
-    return names
 
 
 @dataclass
