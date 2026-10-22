@@ -914,6 +914,63 @@ describe('saveStoryAdaptation — hook check (#943/#950)', () => {
   });
 });
 
+describe('saveStoryAdaptation — place context (#970)', () => {
+  const placeContext = {
+    carriedPlaceId: 'L_SUWAN_YARD',
+    carriedFromPart: 0,
+    partPlaceIds: ['L_TAESEOB_HOUSE'],
+    placeNames: { L_SUWAN_YARD: '수완의 집 마당', L_TAESEOB_HOUSE: '태섭의 집' },
+  };
+
+  it('keeps the context across a director edit of the same draft', async () => {
+    existingDoc({ jobId: 'job-1', placeContext });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-1' }));
+
+    expect(writtenPartDoc().placeContext).toEqual(placeContext);
+  });
+
+  it('writes the context a finished job brings', async () => {
+    existingDoc({ jobId: 'job-1' });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-2', placeContext }));
+
+    expect(writtenPartDoc().placeContext).toEqual(placeContext);
+  });
+
+  it('keeps a null context the backend reported', async () => {
+    existingDoc({ jobId: 'job-1', placeContext });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-2', placeContext: null }));
+
+    expect(writtenPartDoc().placeContext).toBeNull();
+  });
+
+  it('drops the previous draft context when a new job brings none', async () => {
+    existingDoc({ jobId: 'job-1', placeContext });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-2' }));
+
+    expect(writtenPartDoc().placeContext).toBeUndefined();
+  });
+
+  it('drops the context on a JSON import', async () => {
+    existingDoc({ jobId: 'job-1', placeContext });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: undefined }));
+
+    expect(writtenPartDoc().placeContext).toBeUndefined();
+  });
+
+  it('writes nothing for a document generated before the field existed', async () => {
+    existingDoc(null);
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-a' }));
+
+    expect('placeContext' in writtenPartDoc()).toBe(false);
+  });
+});
+
 describe('saveStoryAdaptation — action lint report (#927)', () => {
   const actionLint = {
     flaggedCount: 1,

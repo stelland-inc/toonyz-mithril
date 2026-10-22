@@ -562,6 +562,27 @@ export interface AdaptedScene {
   /** Provenance id into the source. Format branches by source type: web novel
    *  `seg_{episode}_{paragraph}`, webtoon `ep{episode}_c{cut}`, manga `v{volume}_p{page}_c{cut}`. */
   sourceSegmentId?: string;
+  /** The location glossary ID this scene is set in (#970). Present only on drafts generated with
+   *  place continuity on; a director's pick from the part's places overwrites it. */
+  placeId?: string | null;
+  /** Where `placeId` came from (#970). Recomputed in the browser from `placeId` and the part's
+   *  `placeContext`, so this is only the backend's stamp; absent on older drafts. */
+  placeSource?: ScenePlaceSource | null;
+}
+
+/** Where a scene's `placeId` comes from (#970): named in this part's text, carried from the end of
+ *  the previous part, an ID the source does not support, or no place at all. */
+export type ScenePlaceSource = 'text' | 'carried' | 'outside' | 'none';
+
+/** The place a part starts in, derived from the split text (#970). `carriedPlaceId` is the last
+ *  location ID of the previous part, or null when there is none (the first part, or an untagged
+ *  previous part). `placeNames` holds names only for the IDs the part can use. */
+export interface AdaptationPlaceContext {
+  carriedPlaceId: string | null;
+  /** 0-based index of the part the place was carried from. */
+  carriedFromPart: number | null;
+  partPlaceIds: string[];
+  placeNames: Record<string, string>;
 }
 
 /** Episode Video Script (#704, spec Part B §5) — a projection over `adaptedScenes`,
@@ -723,6 +744,9 @@ export interface StoryAdaptationDocument {
   /** Opening-hook check (#943). Same lifecycle as `orderLint`; `null` for trailer mode or when
    *  the backend check itself failed. */
   hookCheck?: AdaptationHookCheck | null;
+  /** The place this part starts in (#970). Same lifecycle as `hookCheck`; absent on older
+   *  documents, `null` when the backend could not build it. */
+  placeContext?: AdaptationPlaceContext | null;
   /** Episode Video Script §5.1 (#704) — top-level, since Pass A produces scenes. */
   episodeGoal?: string | null;
   emotionCurve?: string | null;

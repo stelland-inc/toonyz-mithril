@@ -274,6 +274,16 @@ function resolveHookCheck(
   return prev.hookCheck === undefined ? {} : { hookCheck: prev.hookCheck };
 }
 
+/** #970: the place context follows the same rule as `resolveHookCheck`. The scene badges and the
+ *  part-header note read it, so a director edit must not drop it. */
+function resolvePlaceContext(
+  jobId: string | undefined,
+  prev: StoryAdaptationDocument | null
+): Pick<StoryAdaptationDocument, 'placeContext'> {
+  if (jobId === undefined || !prev || prev.jobId !== jobId) return {};
+  return prev.placeContext === undefined ? {} : { placeContext: prev.placeContext };
+}
+
 type SplitProvenance = Pick<
   StoryAdaptationDocument,
   'sourceSplitJobId' | 'sourceSplitGeneratedAt'
@@ -480,6 +490,7 @@ export async function saveStoryAdaptation(
   const actionLint = resolveActionLint(data.jobId, prev);
   const orderLint = resolveOrderLint(data.jobId, prev);
   const hookCheck = resolveHookCheck(data.jobId, prev);
+  const placeContext = resolvePlaceContext(data.jobId, prev);
   const splitProvenance = await resolveSplitProvenance(projectId, data.jobId, prev, data);
   const llmProvenance = resolveLlmProvenance(data.jobId, prev, data);
 
@@ -496,6 +507,7 @@ export async function saveStoryAdaptation(
     ...(data.actionLint === undefined ? stripUndefined(actionLint) : {}),
     ...(data.orderLint === undefined ? stripUndefined(orderLint) : {}),
     ...(data.hookCheck === undefined ? stripUndefined(hookCheck) : {}),
+    ...(data.placeContext === undefined ? stripUndefined(placeContext) : {}),
     // After the caller's own fields: `resolveSplitProvenance` has already given a
     // caller-supplied value precedence, so this is the resolved answer, not a default.
     ...stripUndefined(splitProvenance),
