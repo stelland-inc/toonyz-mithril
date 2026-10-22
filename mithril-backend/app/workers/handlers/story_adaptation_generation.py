@@ -76,7 +76,7 @@ from app.prompts.story_adaptation import (
 from app.prompts.character_canon import _build_canon_constraints_line
 from app.prompts.series_video_guide import _build_series_guide_constraints_line
 from app.workers.handlers.character_canon import select_canon_for_text
-from app.core.place_continuity import build_place_context
+from app.core.place_continuity import build_place_context, classify_place
 from app.workers.handlers.original_dialogue import load_id_converter_doc, load_original_dialogue_lines
 from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost_from_usage
@@ -799,6 +799,10 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             "environment": scene_env,
             "clips": clips,
         })
+        # #970: only present when the place schema property was requested; the source is
+        # stamped by `_stamp_place_sources` once the part's place context is known.
+        if "place_id" in s:
+            scenes[-1]["placeId"] = str(s.get("place_id") or "").strip() or None
     remap_callbacks(scenes, first_expanded, pending_callbacks)
     # #687: renumber clipIndex globally, exactly once, now that splits (if any)
     # have changed each scene's clip count — must happen before apply_clip_durations.
@@ -1095,6 +1099,30 @@ async def _load_other_parts(job_id: str, job) -> dict[int, str] | None:
         return None
     own = job.part_index if job.part_index is not None else 0
     return {i: t for i, t in texts.items() if i != own}
+
+
+def _stamp_place_sources(job_id: str, scenes: list[dict], place_context: dict | None) -> None:
+    """#970: set each scene's `placeSource` from its `placeId` and the part's place context.
+
+    Warn-only (NFR6): nothing is retried or rewritten, and an ID the source does not support is
+    kept as written with `outside` so the PD sees it. Skipped when there is no context, because
+    the carried place is then unknown and every carried scene would read as `outside`.
+    Logs counts only (NFR8).
+    """
+    if place_context is None:
+        return
+    part_ids = place_context.get("partPlaceIds") or []
+    carried = place_context.get("carriedPlaceId")
+    counts: dict[str, int] = {}
+    for scene in scenes:
+        if not isinstance(scene, dict):
+            continue
+        place_id = scene.get("placeId") or None
+        scene["placeId"] = place_id
+        source = classify_place(place_id, part_ids, carried)
+        scene["placeSource"] = source
+        counts[source] = counts.get(source, 0) + 1
+    logger.info(f"[STORY-ADAPTATION] Job {job_id} place sources: {counts}")
 
 
 async def _build_place_context(job_id: str, job, source_text: str, id_converter_doc: dict | None) -> dict | None:
@@ -1513,6 +1541,14 @@ async def process_story_adaptation(
         job.project_id, source_text, f"[STORY-ADAPTATION] Job {job_id}", id_converter_doc
     )
     place_context = await _build_place_context(job_id, job, source_text, id_converter_doc)
+    # #970: text-to-video only, like the context it reads. Gate OFF leaves the prompt and schema
+    # untouched.
+    place_continuity = (
+        settings.story_adaptation_place_continuity_enabled
+        and job.project_type not in _IMAGE_TO_VIDEO_PROJECT_TYPES
+    )
+    carried_place_id = (place_context or {}).get("carriedPlaceId")
+    carried_place_name = ((place_context or {}).get("placeNames") or {}).get(carried_place_id or "")
 
     base_prompt = _build_prompt(
         source_text=source_text,
@@ -1527,9 +1563,13 @@ async def process_story_adaptation(
         clip_split_enabled=settings.clip_splitting_enabled,
         image_to_video=job.project_type in _IMAGE_TO_VIDEO_PROJECT_TYPES,
         original_dialogue_lines=original_dialogue_lines,
+        place_continuity_enabled=place_continuity,
+        carried_place_id=carried_place_id,
+        carried_place_name=carried_place_name,
     )
     adaptation_schema = build_story_adaptation_schema(
-        settings.story_adaptation_open_question_fields_enabled
+        settings.story_adaptation_open_question_fields_enabled,
+        place_continuity,
     )
 
     resolved_provider_id, model = resolve_stage_llm(
@@ -1640,6 +1680,8 @@ async def process_story_adaptation(
         result["hookCheck"] = _check_hook(job_id, source_text, result["adaptedScenes"], job.story_adaptation_mode)
         # #970: advisory record of the place this part starts in; None when it could not be built.
         result["placeContext"] = place_context
+        if place_continuity:
+            _stamp_place_sources(job_id, result["adaptedScenes"], place_context)
 
         # #937: warn-only check for glossary IDs left in dialogue / internalThought.
         leaking = annotate_glossary_id_leaks(result["adaptedScenes"])

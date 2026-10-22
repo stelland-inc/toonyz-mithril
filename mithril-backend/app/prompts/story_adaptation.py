@@ -215,15 +215,31 @@ _OPEN_QUESTION_SCENE_PROPS = {
 }
 
 
-def build_story_adaptation_schema(open_question_fields_enabled: bool = False) -> dict:
+# #970 — the location a scene is set in, a glossary ID (`L_...`). Kept out of the base schema for
+# the same reason as the B5a fields; spliced in only when place continuity is on. Never required:
+# a scene with no fitting place leaves it out.
+_PLACE_SCENE_PROPS = {
+    "place_id": {"type": "STRING"},
+}
+
+
+def build_story_adaptation_schema(
+    open_question_fields_enabled: bool = False,
+    place_continuity_enabled: bool = False,
+) -> dict:
     """Response schema for the main adaptation call.
 
-    Returns `STORY_ADAPTATION_SCHEMA` unchanged when the flag is off, so the control
-    arm and every pre-#677 caller are unaffected. When on, returns a deep-ish copy with
-    the two B5a scene properties added (the copy only forks the nodes on the mutation
+    Returns `STORY_ADAPTATION_SCHEMA` unchanged when every flag is off, so the control
+    arm and every pre-#677 caller are unaffected. When one is on, returns a deep-ish copy
+    with that flag's scene properties added (the copy only forks the nodes on the mutation
     path — nothing shared is written to).
     """
-    if not open_question_fields_enabled:
+    extra: dict = {}
+    if open_question_fields_enabled:
+        extra.update(_OPEN_QUESTION_SCENE_PROPS)
+    if place_continuity_enabled:
+        extra.update(_PLACE_SCENE_PROPS)
+    if not extra:
         return STORY_ADAPTATION_SCHEMA
 
     scenes = STORY_ADAPTATION_SCHEMA["properties"]["adapted_scenes"]
@@ -236,7 +252,7 @@ def build_story_adaptation_schema(open_question_fields_enabled: bool = False) ->
                 **scenes,
                 "items": {
                     **items,
-                    "properties": {**items["properties"], **_OPEN_QUESTION_SCENE_PROPS},
+                    "properties": {**items["properties"], **extra},
                 },
             },
         },
@@ -552,6 +568,38 @@ _OPEN_QUESTION_INSTRUCTION = """- openQuestionCount: 이 씬을 본 직후 시�
 - 위 두 값은 각색 품질을 측정하기 위한 관찰용 지표입니다. 이 숫자를 좋게 만들려고 각색 방식(씬 순서, adaptationAction, 클립 구성)을 바꾸지 마세요 — 각색은 위 원칙 그대로 수행하고, 그 결과를 있는 그대로 측정해 기입하세요."""
 
 
+# #970: place continuity. A part can begin in the middle of a scene the previous part placed
+# somewhere and name no place for its first lines; the model then invents one (a gallery for
+# Suwan's yard). Only injected when story_adaptation_place_continuity_enabled is on; the section
+# follows the source text. The carried-place sentences are left out when there is nothing to
+# carry (the first part, or a previous part with no location tag) and the rest stays.
+_PLACE_CARRIED_LINE = (
+    "이 파트 앞부분의 장소: 이 파트는 장소를 말하지 않고 시작할 수 있습니다. "
+    "직전 파트의 마지막 장소는 {place}입니다. "
+    "원작이 다른 장소를 말하기 전까지의 씬은 이 장소에서 이어집니다.\n"
+)
+_PLACE_CONTINUITY_INSTRUCTION = (
+    "각 씬의 place_id에는 이 파트 본문에 나오는 L_ 장소 ID 또는 위 장소를 쓰세요. "
+    "맞는 장소가 없으면 비워 두세요. 원작에 없는 장소(예: 미술관, 카페)를 지어내지 마세요. "
+    "backgroundContext는 place_id의 장소를 묘사해야 합니다."
+)
+
+
+def _build_place_section(
+    place_continuity_enabled: bool,
+    carried_place_id: str | None = None,
+    carried_place_name: str | None = None,
+) -> str:
+    """The #970 place section, or "" when the flag is off (the prompt is then byte-identical)."""
+    if not place_continuity_enabled:
+        return ""
+    carried_line = ""
+    if carried_place_id:
+        place = f"{carried_place_id} ({carried_place_name})" if carried_place_name else carried_place_id
+        carried_line = _PLACE_CARRIED_LINE.format(place=place)
+    return f"\n\n장소 규칙:\n{carried_line}{_PLACE_CONTINUITY_INSTRUCTION}"
+
+
 # #942: scene time markers. The instruction goes in both modes; the rewind rule only in
 # animation, since a trailer orders scenes by impact rather than time.
 _TIME_FRAME_INSTRUCTION = """- timeFrame (선택): 이 씬이 이야기의 현재 시점에서 일어나는 일이면 present(또는 생략), 아니면 다음 중 하나를 기입하세요: earlier(현재보다 앞선 시점으로 되돌아간 씬), flashback(인물의 회상 씬), dream(꿈 씬), future(미래를 앞서 보여주는 씬), imagined(인물의 상상·망상 씬). 현재가 아닌 씬(과거·꿈·미래·상상)에는 반드시 present가 아닌 timeFrame을 기입하세요.
@@ -663,6 +711,9 @@ def _build_animation_prompt(
     clip_split_enabled: bool = False,
     image_to_video: bool = False,
     original_dialogue_lines: list[str] | None = None,
+    place_continuity_enabled: bool = False,
+    carried_place_id: str | None = None,
+    carried_place_name: str | None = None,
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -679,6 +730,7 @@ def _build_animation_prompt(
         f"\n{_SOURCE_PROVENANCE_INSTRUCTION_IMAGE}" if image_to_video else f"\n{_SOURCE_PROVENANCE_INSTRUCTION_NOVEL}"
     )
     original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines)
+    place_section = _build_place_section(place_continuity_enabled, carried_place_id, carried_place_name)
     character_id_section = _build_character_id_section(source_text)
     classifier_section = build_classifier_context()
     staging_section = build_direction_staging_block(genre_hint)
@@ -790,7 +842,7 @@ def _build_animation_prompt(
   작성하세요 — 번역하지 마세요.
 
 소설 텍스트:
-{source_text}{character_id_section}{original_dialogue_section}
+{source_text}{character_id_section}{original_dialogue_section}{place_section}
 
 위 원칙에 따라 JSON으로 출력하세요."""
 
@@ -807,6 +859,9 @@ def _build_trailer_prompt(
     clip_split_enabled: bool = False,
     image_to_video: bool = False,
     original_dialogue_lines: list[str] | None = None,
+    place_continuity_enabled: bool = False,
+    carried_place_id: str | None = None,
+    carried_place_name: str | None = None,
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -823,6 +878,7 @@ def _build_trailer_prompt(
         f"\n{_SOURCE_PROVENANCE_INSTRUCTION_IMAGE}" if image_to_video else f"\n{_SOURCE_PROVENANCE_INSTRUCTION_NOVEL}"
     )
     original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines)
+    place_section = _build_place_section(place_continuity_enabled, carried_place_id, carried_place_name)
     character_id_section = _build_character_id_section(source_text)
     classifier_section = build_classifier_context()
     staging_section = build_direction_staging_block(genre_hint, adaptation_mode="trailer")
@@ -923,7 +979,7 @@ def _build_trailer_prompt(
   작성하세요 — 번역하지 마세요.
 
 소설 텍스트:
-{source_text}{character_id_section}{original_dialogue_section}
+{source_text}{character_id_section}{original_dialogue_section}{place_section}
 
 위 원칙에 따라 JSON으로 출력하세요."""
 
@@ -941,10 +997,13 @@ def _build_prompt(
     open_question_fields_enabled: bool = False,
     image_to_video: bool = False,
     original_dialogue_lines: list[str] | None = None,
+    place_continuity_enabled: bool = False,
+    carried_place_id: str | None = None,
+    carried_place_name: str | None = None,
 ) -> str:
     if adaptation_mode == "trailer":
-        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled, clip_split_enabled=clip_split_enabled, image_to_video=image_to_video, original_dialogue_lines=original_dialogue_lines)
-    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled, clip_split_enabled=clip_split_enabled, image_to_video=image_to_video, original_dialogue_lines=original_dialogue_lines)
+        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled, clip_split_enabled=clip_split_enabled, image_to_video=image_to_video, original_dialogue_lines=original_dialogue_lines, place_continuity_enabled=place_continuity_enabled, carried_place_id=carried_place_id, carried_place_name=carried_place_name)
+    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled, clip_split_enabled=clip_split_enabled, image_to_video=image_to_video, original_dialogue_lines=original_dialogue_lines, place_continuity_enabled=place_continuity_enabled, carried_place_id=carried_place_id, carried_place_name=carried_place_name)
     
 
 def _build_gate_feedback(current_share: float, target_share: float) -> str:
@@ -1336,7 +1395,7 @@ transition_out, sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # edit to `_SOURCE_PROVENANCE_INSTRUCTION_NOVEL` could ship unversioned with CI green. Any new
 # constant a builder interpolates must be added here too.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v19", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v20", model=MODEL_NAME, _render=_build_prompt,
     _hash_extra=(
         inspect.getsource(_build_animation_prompt),
         inspect.getsource(_build_trailer_prompt),
@@ -1353,6 +1412,10 @@ ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
         _SOURCE_PROVENANCE_INSTRUCTION_IMAGE,
         _TIME_FRAME_INSTRUCTION,
         _TIME_FRAME_REWIND_RULE,
+        _PLACE_CARRIED_LINE,
+        _PLACE_CONTINUITY_INSTRUCTION,
+        inspect.getsource(_build_place_section),
+        json.dumps(_PLACE_SCENE_PROPS, sort_keys=True),
         *staging_hash_extra(),
     ),
 )
