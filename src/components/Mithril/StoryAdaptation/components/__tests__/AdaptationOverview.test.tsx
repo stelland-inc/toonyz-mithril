@@ -146,3 +146,47 @@ describe('AdaptationOverview hook editing (#945)', () => {
     expect(screen.getByText('story_adaptation_hook_warn_not_first')).toBeTruthy();
   });
 });
+
+describe('AdaptationOverview place (#970)', () => {
+  const placeContext = {
+    carriedPlaceId: 'L_SUWAN_YARD',
+    carriedFromPart: 0,
+    partPlaceIds: ['L_TAESEOB_HOUSE'],
+    placeNames: { L_SUWAN_YARD: 'Suwan yard', L_TAESEOB_HOUSE: 'Taeseob house' },
+  };
+  const placed = [
+    { sceneUid: 'a', sceneTitle: 'Text', placeId: 'L_TAESEOB_HOUSE', placeSource: 'text', clips: [] },
+    { sceneUid: 'b', sceneTitle: 'Outside', placeId: 'L_GALLERY', placeSource: 'outside', clips: [] },
+    { sceneUid: 'c', sceneTitle: 'None', placeId: null, placeSource: 'none', clips: [] },
+  ] as unknown as AdaptedScene[];
+
+  it('badges the default view for a place outside the source or missing', () => {
+    render(<AdaptationOverview scenes={placed} projectId="p" partIndex={1} hasStoryboard={false} placeContext={placeContext} />);
+    expect(screen.getAllByText('story_adaptation_place_outside')).toHaveLength(1);
+    expect(screen.getAllByText('story_adaptation_place_none')).toHaveLength(1);
+  });
+
+  it('shows no badge on an old draft', () => {
+    const old = [{ sceneUid: 'a', sceneTitle: 'Old', clips: [] }] as unknown as AdaptedScene[];
+    render(<AdaptationOverview scenes={old} projectId="p" partIndex={1} hasStoryboard={false} placeContext={placeContext} />);
+    expect(screen.queryByText('story_adaptation_place_none')).toBeNull();
+  });
+
+  it('lets the place be changed beside the header', () => {
+    const onUpdateScene = vi.fn();
+    render(
+      <AdaptationOverview
+        scenes={placed}
+        projectId="p"
+        partIndex={1}
+        hasStoryboard={false}
+        placeContext={placeContext}
+        onUpdateScene={onUpdateScene}
+      />,
+    );
+    fireEvent.change(screen.getAllByLabelText('story_adaptation_place_label')[1], {
+      target: { value: 'L_TAESEOB_HOUSE' },
+    });
+    expect(onUpdateScene).toHaveBeenCalledWith(1, { placeId: 'L_TAESEOB_HOUSE', placeSource: 'text' });
+  });
+});

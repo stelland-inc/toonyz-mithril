@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Clock, Film } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import type { AdaptationHookCheck, AdaptationOrderLint, AdaptedClip, AdaptedScene, ClipDocument } from "../../services/firestore/types";
+import type { AdaptationHookCheck, AdaptationOrderLint, AdaptationPlaceContext, AdaptedClip, AdaptedScene, ClipDocument } from "../../services/firestore/types";
 import { loadStoryboardPart } from "../../services/firestore/storyboard";
 import { ClipBody, Field } from "../StoryboardViewerPopup";
 import { ReadingText } from "./ReadingText";
@@ -18,6 +18,9 @@ import { callbackTargets, findDisplacedSceneUids, findHookWithoutNewMeaning, fin
 import { buildHookHints, findHookWarnings } from "../utils/hookLabels";
 import { HookHintLine, HookLabelWarning } from "./HookLabelNotices";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
+import { ScenePlaceBadge } from "./ScenePlaceBadge";
+import { ScenePlaceControl } from "./ScenePlaceControl";
+import { placeName, scenePlaceState } from "../utils/scenePlace";
 import { formatSeconds, sceneSeconds } from "../utils/storyboardPopup";
 import { humanizeIdTokens } from "../../shared/displayName";
 
@@ -43,6 +46,8 @@ interface Props {
   orderLint?: AdaptationOrderLint | null;
   /** #950: the backend hook check; the hook-callback badge shows only when it carries `hookCallback` (v16+). */
   hookCheck?: AdaptationHookCheck | null;
+  /** #970: the place this part starts in; the place badge and select read it. */
+  placeContext?: AdaptationPlaceContext | null;
   /** #945: edit `hookType` (re-derives tier + clip lengths). Without it the badge is read-only. */
   onChangeHookType?: (index: number, hookType: AdaptedScene["hookType"]) => void;
   /** #945: edit the directing archetype. */
@@ -113,6 +118,7 @@ export function AdaptationOverview({
   hasStoryboard,
   orderLint,
   hookCheck,
+  placeContext,
   onChangeHookType,
   onUpdateScene,
   hintSceneUids,
@@ -191,6 +197,7 @@ export function AdaptationOverview({
       {scenes.map((scene, sceneIndex) => {
         const isOpen = openScene === sceneIndex;
         const clips = scene.clips ?? [];
+        const placeState = scenePlaceState(scene, placeContext);
         return (
           <div key={scene.sceneUid ?? sceneIndex} className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800">
             <button
@@ -214,6 +221,9 @@ export function AdaptationOverview({
                   {scene.sceneUid && displacedUids.has(scene.sceneUid) && <SourceOrderBadge />}
                   {scene.sceneUid && outOfPart.has(scene.sceneUid) && <OutOfPartBadge partIndex={outOfPart.get(scene.sceneUid) as number} />}
                   {scene.sceneUid && scene.sceneUid === hookNoMeaningUid && <HookCallbackBadge />}
+                  {(placeState === "outside" || placeState === "none") && (
+                    <ScenePlaceBadge state={placeState} place={scene.placeId ? placeName(scene.placeId, placeContext) : undefined} />
+                  )}
                   <span className="text-[11px] text-gray-500">
                     {clips.length} {tr("story_adaptation_clips_suffix")} · {formatSeconds(sceneSeconds(scene))}
                   </span>
@@ -240,6 +250,13 @@ export function AdaptationOverview({
                   <DirectionArchetypeBadge
                     archetype={scene.directionArchetype}
                     onChange={(next) => onUpdateScene(sceneIndex, { directionArchetype: next })}
+                  />
+                )}
+                {onUpdateScene && placeContext && placeState !== "unknown" && (
+                  <ScenePlaceControl
+                    placeId={scene.placeId}
+                    placeContext={placeContext}
+                    onChange={(patch) => onUpdateScene(sceneIndex, patch)}
                   />
                 )}
               </div>

@@ -13,9 +13,13 @@ import { buildHookHints, findHookWarnings } from "../utils/hookLabels";
 import { HookHintLine, HookLabelWarning } from "./HookLabelNotices";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
 import { DirectionGoalPatternControl } from "./DirectionGoalPatternControl";
+import { ScenePlaceBadge } from "./ScenePlaceBadge";
+import { ScenePlaceControl } from "./ScenePlaceControl";
+import { placeName, scenePlaceState } from "../utils/scenePlace";
 import type {
   AdaptationHookCheck,
   AdaptationOrderLint,
+  AdaptationPlaceContext,
   AdaptedScene,
   AdaptedClip,
   DirectionValidationMessage,
@@ -50,6 +54,9 @@ interface ScriptTableProps {
   orderLint?: AdaptationOrderLint | null;
   /** #950: the backend hook check; the hook-callback badge shows only when it carries `hookCallback` (v16+). */
   hookCheck?: AdaptationHookCheck | null;
+  /** #970: the place this part starts in; the place badge and select read it. Without it, or on a
+   *  draft with no place data, neither shows. */
+  placeContext?: AdaptationPlaceContext | null;
   /** #945: edit `hookType` (re-derives tier + clip lengths). Without it the badge is read-only. */
   onChangeHookType?: (index: number, hookType: AdaptedScene["hookType"]) => void;
   /** #945: scene uids a move put at, or took from, position 1; they get a one-line hint. */
@@ -77,6 +84,7 @@ export function ScriptTable({
   references,
   orderLint,
   hookCheck,
+  placeContext,
   onChangeHookType,
   hintSceneUids,
   onDismissHint,
@@ -130,6 +138,7 @@ export function ScriptTable({
         const isOpen = openSceneIndex === sceneIndex;
         const clips = scene.clips ?? [];
         const sceneMessages = (directionValidation ?? []).filter((m) => m.sceneIndex === sceneIndex);
+        const placeState = scenePlaceState(scene, placeContext);
 
         // Tier 2 — conformance: match this scene's hookType to an approved
         // taxonomy reference by its normalized hookTypeEn.
@@ -223,6 +232,16 @@ export function ScriptTable({
                 {scene.sceneUid && displacedUids.has(scene.sceneUid) && <SourceOrderBadge />}
                 {scene.sceneUid && outOfPart.has(scene.sceneUid) && <OutOfPartBadge partIndex={outOfPart.get(scene.sceneUid) as number} />}
                 {scene.sceneUid && scene.sceneUid === hookNoMeaningUid && <HookCallbackBadge />}
+                {(placeState === "outside" || placeState === "none") && (
+                  <ScenePlaceBadge state={placeState} place={scene.placeId ? placeName(scene.placeId, placeContext) : undefined} />
+                )}
+                {onUpdateScene && placeContext && placeState !== "unknown" && (
+                  <ScenePlaceControl
+                    placeId={scene.placeId}
+                    placeContext={placeContext}
+                    onChange={(patch) => onUpdateScene(sceneIndex, patch)}
+                  />
+                )}
                 {(scene.directionArchetype || onUpdateScene) && (
                   <DirectionArchetypeBadge
                     archetype={scene.directionArchetype}

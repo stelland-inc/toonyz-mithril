@@ -4,7 +4,6 @@ import {
   placeName,
   placeOptions,
   placePatch,
-  scenePlaceNeedsAttention,
   scenePlaceState,
 } from "../scenePlace";
 
@@ -59,16 +58,6 @@ describe("scenePlaceState", () => {
   });
 });
 
-describe("scenePlaceNeedsAttention", () => {
-  it("flags only outside and none", () => {
-    expect(scenePlaceNeedsAttention("outside")).toBe(true);
-    expect(scenePlaceNeedsAttention("none")).toBe(true);
-    expect(scenePlaceNeedsAttention("text")).toBe(false);
-    expect(scenePlaceNeedsAttention("carried")).toBe(false);
-    expect(scenePlaceNeedsAttention("unknown")).toBe(false);
-  });
-});
-
 describe("placeOptions", () => {
   it("lists this part's places, then the carried one", () => {
     expect(placeOptions(context)).toEqual([
@@ -112,9 +101,9 @@ describe("placePatch", () => {
     expect(placePatch(null, context)).toEqual({ placeId: null, placeSource: "none" });
   });
 
-  it("round-trips: a pick leaves a scene that needs no attention", () => {
-    const patch = placePatch("L_SUWAN_YARD", context);
-    expect(scenePlaceNeedsAttention(scenePlaceState(patch, context))).toBe(false);
+  it("round-trips: a pick reads back as the state it was stamped with", () => {
+    expect(scenePlaceState(placePatch("L_SUWAN_YARD", context), context)).toBe("carried");
+    expect(scenePlaceState(placePatch("L_GALLERY", context), context)).toBe("outside");
   });
 
   it("keeps a cleared place visible as none, never unknown", () => {

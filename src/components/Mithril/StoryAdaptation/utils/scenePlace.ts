@@ -32,11 +32,6 @@ export function scenePlaceState(
   return "outside";
 }
 
-/** The badge shows for a place the source does not support, or no place at all. */
-export function scenePlaceNeedsAttention(state: ScenePlaceState): boolean {
-  return state === "outside" || state === "none";
-}
-
 export interface PlaceOption {
   id: string;
   name: string;

@@ -42,6 +42,7 @@ import { useLanguage } from "../../../contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import { AdaptationCoverageNotice } from "./components/AdaptationCoverageNotice";
 import { PartSeamSummary } from "./components/PartSeamSummary";
+import { CarriedPlaceNote } from "./components/CarriedPlaceNote";
 import { ALL_STYLE_IDS, resolveStyle } from "@/lib/ai/directing-style";
 import { useDirectingStyle } from "../hooks/useDirectingStyle";
 import { getClipCountLimits, getClipCountOptions, resolveClipCount } from "../config/clipCount";
@@ -1656,6 +1657,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
             originalScenes={resultForPart.originalScenes}
           />
           <PartSeamSummary parts={storyAdaptation.parts} partIndex={selectedPartIndex} />
+          <CarriedPlaceNote placeContext={resultForPart.placeContext} partIndex={selectedPartIndex} />
 
           {resultForPart.adaptationNotes && (
             <p className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700 dark:bg-gray-800 dark:text-gray-300">
@@ -1716,6 +1718,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
               hasStoryboard={storyboardScenesForPart.length > 0}
               orderLint={resultForPart.orderLint}
               hookCheck={resultForPart.hookCheck}
+              placeContext={resultForPart.placeContext}
               onChangeHookType={handleChangeHookType}
               onUpdateScene={handleUpdateScene}
               hintSceneUids={hintSceneUids}
@@ -1748,6 +1751,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
             directionValidation={resultForPart.directionValidation}
             orderLint={resultForPart.orderLint}
             hookCheck={resultForPart.hookCheck}
+            placeContext={resultForPart.placeContext}
             onChangeHookType={handleChangeHookType}
             hintSceneUids={hintSceneUids}
             onDismissHint={handleDismissHint}
