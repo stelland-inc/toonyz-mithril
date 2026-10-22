@@ -88,7 +88,7 @@ This spec:
 | FR3 | *(Gated.)* Each adapted scene carries `placeId`: a location ID from this part's text or the carried place, or null when neither fits. The handler stamps `placeSource`: `text`, `carried`, `outside` (an ID the source doesn't support) or `none`. The model is never asked to invent a place name. | Schema test; handler unit test |
 | FR4 | Clip `backgroundContext` for a scene with a `placeId` describes that place. With the gate ON, the prompt says so. | Prompt render test; hand-check in §5.6 |
 | FR5 | Stage 35 shows, before approval: (a) on the part-seam notice, which place a part was treated as starting in and why; (b) on each scene whose `placeSource` is `outside` or `none`, a badge saying so. | Component tests |
-| FR6 | A PD can set or change a scene's place from the scene detail panel, choosing from this part's places and the carried place. The badge reflects the edit immediately. | Component test; contract test on the save path |
+| FR6 | A PD can set or change a scene's place from the scene header row in the script table, choosing from this part's places and the carried place. The badge reflects the edit immediately. | Component test; contract test on the save path |
 | FR7 | *(Gated.)* The tagger uses a location ID only for the exact place the text puts the scene in. A room in a place with no glossary entry of its own gets the owner's broader location if there is one (`L_TAESEOB_HOUSE`), and otherwise stays untagged. It never uses another character's place. | Prompt render test; hand-check M4 |
 | FR8 | Director edits keep the new part-doc fields (`placeContext`), the same way `orderLint` and `hookCheck` survive (`storyAdaptation.ts:257-275`). | Contract test |
 

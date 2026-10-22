@@ -58,6 +58,7 @@ FIELDS = [
     "story_adaptation_text_s3_key",
     "story_adaptation_result",
     "project_type",
+    "part_index",
     # #716: "{prompt_id}@{version}" per LLM call; lets the order audit keep only jobs
     # generated on a given prompt version (--prompt-version).
     "promptStamps",
