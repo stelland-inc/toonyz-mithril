@@ -4,6 +4,8 @@ Pure string builders — no I/O, no job/credits coupling. Used by
 app.workers.handlers.id_converter_generation.
 """
 
+import inspect
+
 from app.prompts.base import PromptTemplate
 
 GLOSSARY_SYSTEM_PROMPT = """
@@ -199,6 +201,23 @@ GLOSSARY_SOURCE_FACTS_SYSTEM_PROMPT = _swap(
 )
 
 
+_PLACES_GLOSSARY_SECTION = """## Location granularity (LOCATION entities)
+
+Make one LOCATION entity per physical place a scene happens in, and put the owner or building in the name:
+수완의 집 주방 and 태섭의 집 주방 are two entities, never one shared 주방. The name and the description say
+whose place it is. When two characters each have a home or a room that scenes happen in, each place gets its
+own entity. Do not stand in one character's place for another's. Do not make an entity for a place the story
+only mentions and never shows a scene in.
+
+"""
+
+GLOSSARY_SOURCE_FACTS_PLACES_SYSTEM_PROMPT = _swap(
+    GLOSSARY_SOURCE_FACTS_SYSTEM_PROMPT,
+    "## Role Classification (CRITICAL",
+    _PLACES_GLOSSARY_SECTION + "## Role Classification (CRITICAL",
+)
+
+
 def _render_glossary_source_facts_prompt(text: str, file_uri: str | None) -> str:
     """Same shape as `_render_glossary_prompt`, with the source-facts system prompt."""
     if file_uri:
@@ -218,6 +237,27 @@ ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT = PromptTemplate(
     model="",  # model is chosen at runtime via settings.id_converter_llm_model
     _render=_render_glossary_source_facts_prompt,
     _hash_extra=(GLOSSARY_SOURCE_FACTS_SYSTEM_PROMPT,),
+)
+
+
+def _render_glossary_source_facts_places_prompt(text: str, file_uri: str | None) -> str:
+    """Same shape as `_render_glossary_source_facts_prompt`, with the places rule added."""
+    if file_uri:
+        return GLOSSARY_SOURCE_FACTS_PLACES_SYSTEM_PROMPT
+    truncated_text = text[:800000] if len(text) > 800000 else text
+    return f"{GLOSSARY_SOURCE_FACTS_PLACES_SYSTEM_PROMPT}\nTEXT CONTENT:\n{truncated_text}"
+
+
+ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT = PromptTemplate(
+    id="id_converter_glossary_source_facts_places",
+    # v1 (#970): the source-facts template (v2) plus a LOCATION granularity rule — one
+    # owner-qualified entity per physical place a scene happens in. Sibling, so the live
+    # template stays byte-identical. Gated by settings.id_converter_place_tags_enabled AND
+    # settings.id_converter_glossary_source_facts_enabled, default OFF.
+    version="v1",
+    model="",  # model is chosen at runtime via settings.id_converter_llm_model
+    _render=_render_glossary_source_facts_places_prompt,
+    _hash_extra=(GLOSSARY_SOURCE_FACTS_PLACES_SYSTEM_PROMPT,),
 )
 
 
@@ -340,4 +380,39 @@ ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PROMPT = PromptTemplate(
     version="v1",
     model="",  # model is chosen at runtime via settings.id_converter_llm_model
     _render=_render_chunk_tag_only_prompt,
+)
+
+
+_PLACES_CHUNK_SECTION = """CRITICAL INSTRUCTION - LOCATION IDs:
+1. Use a location ID only for the exact place the text puts the scene in.
+2. A room or part of a place that has no glossary entry of its own takes the owner's broader location ID if the glossary has one. If it has none, leave the place as written.
+3. Never use a location that belongs to a different character or building.
+   - Source: 태섭의 집 주방 (the glossary has L_SUWAN_KITCHEN and L_TAESEOB_HOUSE)
+   - CORRECT: L_TAESEOB_HOUSE
+   - INCORRECT: L_SUWAN_KITCHEN
+
+"""
+
+
+def _render_chunk_tag_only_places_prompt(chunk_text: str, glossary: list[dict], previous_context: str) -> str:
+    """Tag-only prompt plus the LOCATION rules, placed before the dialogue-protection block.
+
+    Inserted at the first match: the anchor is static text that sits ahead of the glossary
+    and the chunk, so nothing the caller passes in can be the match.
+    """
+    base = _render_chunk_tag_only_prompt(chunk_text, glossary, previous_context)
+    anchor = "CRITICAL INSTRUCTION - DIALOGUE PROTECTION:"
+    return base.replace(anchor, _PLACES_CHUNK_SECTION + anchor, 1)
+
+
+ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PLACES_PROMPT = PromptTemplate(
+    id="id_converter_chunk_tag_only_places",
+    # v1 (#970): tag-only v1 plus LOCATION rules — a location ID only for the exact place, the
+    # owner's broader location when the room has no entry, never another character's place.
+    # Sibling, so id_converter_chunk_tag_only v1 stays byte-identical. Gated by
+    # settings.id_converter_place_tags_enabled, default OFF.
+    version="v1",
+    model="",  # model is chosen at runtime via settings.id_converter_llm_model
+    _render=_render_chunk_tag_only_places_prompt,
+    _hash_extra=(_PLACES_CHUNK_SECTION, inspect.getsource(_render_chunk_tag_only_prompt)),
 )

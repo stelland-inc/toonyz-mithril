@@ -55,6 +55,10 @@
     "hash": "1a8d8d53fc59",
     "version": "v1"
   },
+  "id_converter_chunk_tag_only_places": {
+    "hash": "d1bb07f9a074",
+    "version": "v1"
+  },
   "id_converter_glossary": {
     "hash": "64339093ae0a",
     "version": "v1"
@@ -62,6 +66,10 @@
   "id_converter_glossary_source_facts": {
     "hash": "b145abbfd311",
     "version": "v2"
+  },
+  "id_converter_glossary_source_facts_places": {
+    "hash": "570e8542c42b",
+    "version": "v1"
   },
   "image_generation": {
     "hash": "805e691df303",
