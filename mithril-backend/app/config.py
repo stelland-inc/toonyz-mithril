@@ -96,6 +96,12 @@ class Settings(BaseSettings):
     # variant). Default OFF. Applies only to a project's FIRST conversion; a project that
     # already has a glossary keeps the v1 prompt so its IDs and props don't change.
     id_converter_glossary_source_facts_enabled: bool = False
+    # #970: place tags. The chunk tagger uses a location ID only for the exact place the text
+    # names (owner's broader location when the room has no entry, never another character's
+    # place), and the glossary adds an owner-qualified LOCATION granularity rule. The glossary
+    # half also needs id_converter_glossary_source_facts_enabled and, like it, runs on a
+    # project's FIRST conversion only. Adds a warn-only location-owner QA item. Default OFF.
+    id_converter_place_tags_enabled: bool = False
     # #898: tag chunks in parallel (tag-only output makes chunk i-1's ORIGINAL tail
     # equivalent context), then re-run any chunk whose entity variant flips across a
     # boundary. OFF = the sequential loop, unchanged. Only applies to the S3 path with

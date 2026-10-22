@@ -24,8 +24,10 @@ from app.core.validators import validate_id_converter_glossary_output, validate_
 from app.models.job import IdConverterBatchJobSubmitRequest, JobDocument, JobStatus
 from app.prompts.id_converter import (
     ACTIVE_ID_CONVERTER_CHUNK_PROMPT,
+    ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PLACES_PROMPT,
     ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PROMPT,
     ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT,
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT,
 )
 from app.providers.llm import get_llm_provider
@@ -224,6 +226,9 @@ async def process_glossary_analysis(
             id_converter_service, job.project_id
         )
 
+        # #970: the places glossary rides on the source-facts template, so it needs both gates.
+        use_place_tags = use_source_facts and settings.id_converter_place_tags_enabled
+
         # Call Gemini for glossary analysis
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - Calling Gemini API for entity extraction...")
         entities, _usage = await _analyze_glossary_with_gemini(
@@ -231,6 +236,7 @@ async def process_glossary_analysis(
             job.file_uri,
             api_key,
             source_facts=use_source_facts,
+            place_tags=use_place_tags,
         )
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ Extracted {len(entities)} entities")
         validate_id_converter_glossary_output(entities)
@@ -257,7 +263,7 @@ async def process_glossary_analysis(
             await record_prompt_call(
                 job_queue_service,
                 job_id,
-                _glossary_template(use_source_facts),
+                _glossary_template(use_source_facts, use_place_tags),
                 settings.id_converter_llm_model,
             )
         except Exception:
@@ -306,6 +312,7 @@ async def process_glossary_analysis(
             qa_report = build_id_converter_qa_report(
                 job_id, entities, source_text=source_text,
                 repaired=repaired_records,
+                location_owner_qa=settings.id_converter_place_tags_enabled,
             )
             qa_items = qa_report.get("items", [])
             failed_items = [item["item"] for item in qa_items if item.get("status") == "fail"]
@@ -452,12 +459,23 @@ _GENDER_EVIDENCE_MAX_CHARS = 40
 _VALID_GENDERS = ("female", "male", "unknown")
 
 
-def _glossary_template(source_facts: bool):
+def _glossary_template(source_facts: bool, place_tags: bool = False):
+    """`place_tags` (#970) only takes effect together with `source_facts`: the places
+    glossary is a sibling of the source-facts template."""
+    if source_facts and place_tags:
+        return ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT
     return (
         ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT
         if source_facts
         else ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT
     )
+
+
+def _chunk_tag_only_template():
+    """Tag-only chunk template, with the #970 LOCATION rules when the gate is ON."""
+    if settings.id_converter_place_tags_enabled:
+        return ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PLACES_PROMPT
+    return ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PROMPT
 
 
 async def _is_first_conversion(id_converter_service, project_id: str) -> bool:
@@ -568,13 +586,14 @@ async def _analyze_glossary_with_gemini(
     file_uri: str | None,
     api_key: str,
     source_facts: bool = False,
+    place_tags: bool = False,
 ) -> list[dict]:
     """Call the LLM to analyze text and extract entities.
 
     `source_facts` (#968) swaps in the source-facts template and a schema with per-variant
     `gender` / `genderEvidence`. Off, the request is exactly the v1 glossary request.
     """
-    template = _glossary_template(source_facts)
+    template = _glossary_template(source_facts, place_tags)
     prompt = template.render(text=text, file_uri=file_uri)
     response_schema = _glossary_response_schema(source_facts)
 
@@ -846,7 +865,7 @@ async def process_batch_conversion(
         # so writes still land in order and a failure surfaces promptly
         # rather than silently at job end.
         chunk_prompt_template = (
-            ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PROMPT
+            _chunk_tag_only_template()
             if settings.id_converter_tag_only_enabled
             else ACTIVE_ID_CONVERTER_CHUNK_PROMPT
         )
