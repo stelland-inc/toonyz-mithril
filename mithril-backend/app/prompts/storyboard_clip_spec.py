@@ -114,7 +114,9 @@ def build_clip_spec_block(
         # already emit as their own canonical lines above/below, so only this one is
         # surfaced here.
         if clips:
-            _scene_ctx = build_production_context(clips[0], scene, global_ctx, series_guide)
+            _scene_ctx = build_production_context(
+                clips[0], scene, global_ctx, series_guide, honor_plan=honor_shot_plan
+            )
             lines.append(f"  Pacing: {_scene_ctx['sceneFlow']['pacing']}")
 
         # Indented to the scene body's level (same as `Pacing:` above) so the block reads
@@ -136,7 +138,7 @@ def build_clip_spec_block(
             logger.debug(
                 "[STORYBOARD] production_context scene=%s clip=%s: %s",
                 scene_idx, clip_idx,
-                build_production_context(clip, scene, global_ctx, series_guide),
+                build_production_context(clip, scene, global_ctx, series_guide, honor_plan=honor_shot_plan),
             )
 
             action = clip.get("action") or ""

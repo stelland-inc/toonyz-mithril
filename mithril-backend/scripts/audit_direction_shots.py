@@ -207,6 +207,10 @@ class Tally:
 
 
 def _audit_project(project_id: str, job: dict, parts, storyboard_by_part, tally: Tally) -> None:
+    from app.config import get_settings
+
+    # M4 compares against the hint the storyboard saw, so use the shot-plan flag of the env being read.
+    honor_plan = get_settings().story_adaptation_shot_plan_enabled
     versions = prompt_stamp_versions(job)
     version = versions[0]
     for part_index, scenes in parts:
@@ -259,7 +263,9 @@ def _audit_project(project_id: str, job: dict, parts, storyboard_by_part, tally:
                     tally.m5_agree += int(agree)
 
                 if final["framingSource"] == "start_frame":
-                    hint_shot, _ = select_shot_and_camera(clip, scene, clip_index, len(clips))
+                    hint_shot, _ = select_shot_and_camera(
+                        clip, scene, clip_index, len(clips), honor_plan=honor_plan
+                    )
                     tally.m4_total += 1
                     tally.m4_followed += int(hint_shot == final["openingShot"])
 

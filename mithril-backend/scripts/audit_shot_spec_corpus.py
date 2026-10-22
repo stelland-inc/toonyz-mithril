@@ -135,8 +135,11 @@ def join_scene(adapted, sidx, clip, cidx):
 
 
 async def main() -> None:
+    from app.config import get_settings
     from app.services.firestore import get_job_queue_service
     db = get_job_queue_service().db
+    # #969: re-derive the shot the storyboard saw, under this env's shot-plan flag.
+    honor_plan = get_settings().story_adaptation_shot_plan_enabled
 
     intent = await intent_projects(db)
     rend, stamped, rend_total = await rendered(db, intent)
@@ -169,7 +172,7 @@ async def main() -> None:
             ac, sc, how = join_scene(ad, sidx, clip, cidx)
             joins[how] += 1
             d = build_shot_spec(clip, adapted_clip=ac, scene=sc,
-                                clip_index=cidx, clip_count=n).model_dump()
+                                clip_index=cidx, clip_count=n, honor_plan=honor_plan).model_dump()
             for f in CHECKABLE + CONTEXT:
                 if d.get(f) not in (None, "", []):
                     fields[f] += 1

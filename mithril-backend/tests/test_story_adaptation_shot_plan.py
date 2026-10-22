@@ -66,6 +66,13 @@ def test_prompt_lists_every_enum_value_the_schema_allows():
         assert value in rendered
 
 
+def test_prompt_states_the_short_clip_camera_cap():
+    # select_shot_and_camera flattens any other move on a <=5s clip to static, so the plan is told first.
+    rendered = _build_direction_shot_plan_prompt([_scene()])
+    assert "duration이 5초 이하인 클립" in rendered
+    assert "camera_movement는 static/pan 중 하나만" in rendered
+
+
 def test_scene_without_type_still_renders():
     rendered = _build_direction_shot_plan_prompt([_scene(direction_type=None)])
     assert "direction_type: 미지정" in rendered

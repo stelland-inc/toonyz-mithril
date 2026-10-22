@@ -30,6 +30,11 @@ VALID_CAMERA_MOVEMENTS: tuple[str, ...] = (
 # What Pass B may plan (#969): no `handheld` - v1.1 bans camera shake on every direction type.
 PLANNABLE_CAMERA_MOVEMENTS: tuple[str, ...] = tuple(m for m in VALID_CAMERA_MOVEMENTS if m != "handheld")
 
+# A single-beat clip this short has no room for a multi-stage camera move: any other move is
+# flattened to `static`. The Pass B shot-plan prompt states the same cap (#969).
+SHORT_CLIP_MAX_SECONDS = 5.0
+SHORT_CLIP_CAMERA_MOVEMENTS: tuple[str, ...] = ("static", "pan")
+
 # directionArchetype -> baseline (shotType, cameraMovement). One deterministic pair per
 # archetype capturing its dominant visual grammar.
 _ARCHETYPE_BASE: dict[str, tuple[str, str]] = {
@@ -151,7 +156,7 @@ def select_shot_and_camera(
         duration = float(clip.get("estimatedDurationSeconds"))
     except (TypeError, ValueError):
         duration = 5.0
-    if duration <= 5 and camera_movement not in ("static", "pan"):
+    if duration <= SHORT_CLIP_MAX_SECONDS and camera_movement not in SHORT_CLIP_CAMERA_MOVEMENTS:
         # A single-beat 5s clip has no room for a multi-stage camera move.
         camera_movement = "static"
 

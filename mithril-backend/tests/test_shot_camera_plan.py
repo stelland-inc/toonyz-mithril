@@ -1,6 +1,6 @@
 """#969 child 4: select_shot_and_camera / effective_camera_movement with honor_plan."""
 
-from app.core.production_context import effective_camera_movement
+from app.core.production_context import build_production_context, effective_camera_movement
 from app.core.shot_camera import select_shot_and_camera
 
 _PLANNED = {
@@ -68,3 +68,19 @@ def test_effective_camera_movement_placeholder_rule():
     assert effective_camera_movement(clip, scene) == "static"
     planned = {"cameraMovement": "static", "shotPlanSource": "pass_b"}
     assert effective_camera_movement(planned, scene, honor_plan=True) == "static"
+
+
+def test_production_context_camera_agrees_with_shot_hint():
+    clip = {"estimatedDurationSeconds": 10, "shotType": "medium", "cameraMovement": "static"}
+    scene = {"directionArchetype": "atmosphere", "movement": "pan"}
+    for honor_plan in (False, True):
+        ctx = build_production_context(clip, scene, honor_plan=honor_plan)
+        _, hint_move = select_shot_and_camera(clip, scene, 0, 1, honor_plan=honor_plan)
+        assert ctx["visualHints"]["cameraFocus"]["cameraMovement"] == hint_move
+
+
+def test_planned_move_on_short_clip_is_flattened():
+    # The cap the shot-plan prompt states: a <=5s clip keeps only static/pan.
+    clip = {**_PLANNED, "estimatedDurationSeconds": 5}
+    assert select_shot_and_camera(clip, {}, 0, 1, honor_plan=True)[1] == "static"
+    assert select_shot_and_camera({**clip, "cameraMovement": "pan"}, {}, 0, 1, honor_plan=True)[1] == "pan"
