@@ -76,7 +76,8 @@ from app.prompts.story_adaptation import (
 from app.prompts.character_canon import _build_canon_constraints_line
 from app.prompts.series_video_guide import _build_series_guide_constraints_line
 from app.workers.handlers.character_canon import select_canon_for_text
-from app.workers.handlers.original_dialogue import load_original_dialogue_lines
+from app.core.place_continuity import build_place_context
+from app.workers.handlers.original_dialogue import load_id_converter_doc, load_original_dialogue_lines
 from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.datasets.direction_type import resolve_scene_direction_type
@@ -932,6 +933,8 @@ async def _persist_adaptation_result(job_id: str, job: JobDocument, result: dict
         # #943: warn-only one-clip-hook / payoff check; None for trailer mode or on failure.
         "hookCheck": result.get("hookCheck"),
         "orderLint": result.get("orderLint"),
+        # #970: the place this part starts in, from the split text; None when it could not be built.
+        "placeContext": result.get("placeContext"),
         # #704 (spec Part B) — projection over the fields above, not a stored
         # generation output. Rebuilt on every write so it never drifts from scenes.
         "episodeVideoScript": build_episode_video_script(
@@ -1064,9 +1067,9 @@ def _order_retry_enabled(retry_flag: bool, adaptation_mode: str | None) -> bool:
     return retry_flag and (adaptation_mode or "animation") == "animation"
 
 
-async def _load_other_parts(job_id: str, job) -> dict[int, str] | None:
-    """#951: {part index: text} of the split's OTHER parts, or None when the split cannot be
-    loaded. Fail-open: the cross-part check is advisory (#684) and is skipped, never fails the
+async def _load_split_texts(job_id: str, job) -> dict[int, str] | None:
+    """{part index: text} of every part in the project's split, or None when the split cannot be
+    loaded. Fail-open: the callers are advisory checks (#684) that are skipped, never fail the
     adaptation. Reads Firestore `parts[].text`, else the S3 `resultKey` for a large split, as
     `_load_story_split_parts` does."""
     try:
@@ -1078,14 +1081,49 @@ async def _load_other_parts(job_id: str, job) -> dict[int, str] | None:
             parts = await download_json_object(splits["resultKey"])
         if not isinstance(parts, list):
             return None
-        own = job.part_index if job.part_index is not None else 0
-        return {
-            i: p["text"] for i, p in enumerate(parts)
-            if i != own and isinstance(p, dict) and isinstance(p.get("text"), str)
-        }
+        return {i: p["text"] for i, p in enumerate(parts) if isinstance(p, dict) and isinstance(p.get("text"), str)}
     except Exception:
-        logger.warning(f"[STORY-ADAPTATION] Job {job_id} could not load other parts; skipping out-of-part check", exc_info=True)
+        logger.warning(f"[STORY-ADAPTATION] Job {job_id} could not load the split parts", exc_info=True)
         return None
+
+
+async def _load_other_parts(job_id: str, job) -> dict[int, str] | None:
+    """#951: {part index: text} of the split's OTHER parts, or None when the split cannot be
+    loaded (the out-of-part check is skipped)."""
+    texts = await _load_split_texts(job_id, job)
+    if texts is None:
+        return None
+    own = job.part_index if job.part_index is not None else 0
+    return {i: t for i, t in texts.items() if i != own}
+
+
+async def _build_place_context(job_id: str, job, source_text: str, id_converter_doc: dict | None) -> dict | None:
+    """#970: the place this part starts in (`placeContext`), or None when it cannot be built.
+
+    Advisory and always on: nothing in the prompt reads it. Fail-open to None when the split or
+    the glossary cannot be read, and skipped for image-to-video types (text-to-video only).
+    Logs counts only, never place names or text (NFR8).
+    """
+    if job.project_type in _IMAGE_TO_VIDEO_PROJECT_TYPES or id_converter_doc is None:
+        return None
+    try:
+        texts = await _load_split_texts(job_id, job)
+        if texts is None:
+            return None
+        own = job.part_index if job.part_index is not None else 0
+        previous = texts.get(own - 1) if own > 0 else None
+        context = build_place_context(
+            source_text, previous, own - 1 if previous is not None else None,
+            id_converter_doc.get("glossary"),
+        )
+    except Exception:
+        logger.warning(f"[STORY-ADAPTATION] Job {job_id} place context failed", exc_info=True)
+        return None
+    logger.info(
+        f"[STORY-ADAPTATION] Job {job_id} place context: carried={'yes' if context['carriedPlaceId'] else 'no'} "
+        f"part_places={len(context['partPlaceIds'])}"
+    )
+    return context
 
 
 def _evaluate_order(job_id: str, source_text: str, scenes: list[dict]) -> OrderReport | None:
@@ -1468,9 +1506,13 @@ async def process_story_adaptation(
 
     # Original quoted lines (#937): the tagged text has lost each speaker's own
     # names and particles, so the model copies dialogue from these. Fail-open.
+    # The IdConverter doc is read once: it holds the original text and the glossary the
+    # place context (#970) names its locations from.
+    id_converter_doc = await load_id_converter_doc(job.project_id, f"[STORY-ADAPTATION] Job {job_id}")
     original_dialogue_lines = await load_original_dialogue_lines(
-        job.project_id, source_text, f"[STORY-ADAPTATION] Job {job_id}"
+        job.project_id, source_text, f"[STORY-ADAPTATION] Job {job_id}", id_converter_doc
     )
+    place_context = await _build_place_context(job_id, job, source_text, id_converter_doc)
 
     base_prompt = _build_prompt(
         source_text=source_text,
@@ -1596,6 +1638,8 @@ async def process_story_adaptation(
         result["actionLint"] = _lint_actions(job_id, result["adaptedScenes"])
         # #943: animation only; a trailer orders scenes by impact on purpose.
         result["hookCheck"] = _check_hook(job_id, source_text, result["adaptedScenes"], job.story_adaptation_mode)
+        # #970: advisory record of the place this part starts in; None when it could not be built.
+        result["placeContext"] = place_context
 
         # #937: warn-only check for glossary IDs left in dialogue / internalThought.
         leaking = annotate_glossary_id_leaks(result["adaptedScenes"])
