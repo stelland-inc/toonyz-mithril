@@ -1597,6 +1597,10 @@ class AdaptedScene(CamelCompatModel):
     source_excerpt: str | None = None
     compression_note: str | None = None
     source_segment_id: str | None = None
+    # #970: the location ID this scene is set in, and where it came from ("text" | "carried" |
+    # "outside" | "none"). Only written when story_adaptation_place_continuity_enabled is on.
+    place_id: str | None = None
+    place_source: str | None = None
     clips: list[AdaptedClip] = []
 
 

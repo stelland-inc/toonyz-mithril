@@ -199,6 +199,13 @@ class Settings(BaseSettings):
     # probe (scripts/probe_story_adaptation_ab.py) shows no adaptation-quality regression.
     story_adaptation_open_question_fields_enabled: bool = False
 
+    # #970: each scene carries a `place_id` (a location ID from the part's text or the place the
+    # previous part ended in), and the prompt tells the model to stay in the carried place until
+    # the text names another. Default OFF: adds one prompt section and one schema property to the
+    # touchiest stage, so the rendered prompt and schema are byte-identical to the prior version
+    # until flipped. `placeContext` itself is written whatever this says.
+    story_adaptation_place_continuity_enabled: bool = False
+
     # Camera choreography regen gate (storyboard cameraTechnique distribution).
     # Enforces a balanced camera-technique distribution across a clip sequence by
     # regenerating valid-but-imbalanced results (e.g. every cut defaulting to "fixed").
