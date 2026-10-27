@@ -90,6 +90,19 @@ async def _tag_batch(
     return out
 
 
+def _assessment_doc(by_text: dict[str, TextAssessment], assessed_at: str, job_id: str) -> dict:
+    """The stored `directionAnalysis.hardScene` value. Raises ValueError over the N7 size cap."""
+    settings = get_settings()
+    return HardSceneAssessment(
+        policy_version=settings.hard_scene_policy_version,
+        prompt_version=ACTIVE_HARD_SCENE_TAGGING_PROMPT.version,
+        model=settings.hard_scene_llm_model,
+        assessed_at=assessed_at,
+        da_job_id=job_id,
+        by_text=by_text,
+    ).to_doc()
+
+
 async def run_hard_scene_tagging(job_id: str) -> dict:
     """Tag every clip of a completed Direction Analysis job and store `directionAnalysis.hardScene`.
 
@@ -140,14 +153,15 @@ async def run_hard_scene_tagging(job_id: str) -> dict:
     states: Counter = Counter()
     for clip, hashes in clip_hashes:
         by_text = {h: assessed_by_key[keys[h]] for h in hashes}
-        doc = HardSceneAssessment(
-            policy_version=settings.hard_scene_policy_version,
-            prompt_version=ACTIVE_HARD_SCENE_TAGGING_PROMPT.version,
-            model=settings.hard_scene_llm_model,
-            assessed_at=assessed_at,
-            da_job_id=job_id,
-            by_text=by_text,
-        ).to_doc()
+        try:
+            doc = _assessment_doc(by_text, assessed_at, job_id)
+        except ValueError:
+            # Over the N7 size cap (long quotes or review reasons): the clip still gets a state,
+            # withheld, rather than none, and the other clips are written as usual.
+            logger.warning("[HARD-SCENE] %s clip %s-%s over the size cap; withheld",
+                           job_id, clip["__scene_index"], clip["__clip_index"])
+            by_text = {h: TextAssessment.withheld(INVALID_RESPONSE) for h in hashes}
+            doc = _assessment_doc(by_text, assessed_at, job_id)
         try:
             outcome = await storyboard.update_clip_hard_scene(
                 job.project_id, clip["__scene_index"], clip["__clip_index"], doc, part_index=part_index,

@@ -72,7 +72,7 @@ import { HookTypeBadge } from "../StoryAdaptation/components/HookTypeBadge";
 import { HardSceneBadge } from "./components/HardSceneBadge";
 import { HardSceneSummary } from "./components/HardSceneSummary";
 import { hardSceneBucket, type HardSceneBucket } from "./components/hardSceneLabels";
-import type { HardSceneState } from "./utils/hardSceneLookup";
+import { textHash, type HardSceneState } from "./utils/hardSceneLookup";
 import { useHardSceneStates } from "./utils/useHardSceneStates";
 import { isHardSceneFlagsEnabled } from "../shared/hardSceneFlags";
 import { getStoryAdaptations } from "../services/firestore/storyAdaptation";
@@ -2933,6 +2933,10 @@ export default function WebnovelTrailer() {
         const prompt = movementTokens.length > 0
           ? `${movementTokens.join("; ")}. ${styledBasePrompt}`
           : styledBasePrompt;
+        // #971: stamp the hash the hard-scene badge is looked up by (the text before the style lines
+        // are added), so a render joins to its assessment. Sent whether or not the badge flag is on:
+        // the validation set is rendered with badges hidden. A hashing failure only loses the join.
+        const hardSceneTextHash = await textHash(basePrompt).catch(() => undefined);
 
         // #799: resolve the line BEFORE submitting, so the worker can hand it to
         // Seedance as a reference_audio input. Sent unconditionally — the backend
@@ -3019,7 +3023,8 @@ export default function WebnovelTrailer() {
           originClipUid:    originUids.clipUid,
           originSceneUid:   originUids.sceneUid,
           originVariant:    variant.toLowerCase() as 'a' | 'b' | 'c' | 'd',
-          revoiceDialogue:     revoice?.dialogue,
+          hardSceneTextHash,
+          revoiceDialogue:    revoice?.dialogue,
           revoiceVoiceId:      revoice?.voiceId,
           revoiceDialogueHash: revoice?.dialogueHash,
         });

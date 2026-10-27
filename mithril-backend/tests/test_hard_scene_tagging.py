@@ -188,3 +188,69 @@ def test_summary_logs_no_prompt_text(monkeypatch, caplog):
     with caplog.at_level("INFO"):
         _run()
     assert "wrist" not in caplog.text and "rooftop" not in caplog.text
+
+
+def test_clip_over_size_cap_is_withheld_and_the_rest_still_written(monkeypatch):
+    monkeypatch.setattr("app.core.hard_scene.MAX_DOC_BYTES", 600)
+
+    def respond(prompt):
+        payload = prompt.split("<clips>")[1].split("</clips>")[0]
+        return {"results": [
+            {"clip_key": i["clip_key"], "codes": [], "evidence": [], "needs_review": True,
+             "review_reasons": ["x" * 200] * 3}
+            for i in json.loads(payload)
+        ]}
+
+    storyboard, _, _ = _wire(monkeypatch, [_clip(0, 0, BEAT_DA), _clip(0, 1, BEAT_DA)], respond)
+    assert _run()["writes"] == {"written": 2}
+    for _, _, doc, _ in storyboard.writes:
+        entry = next(iter(doc["byText"].values()))
+        assert entry["status"] == "withheld" and entry["withheldReason"] == "invalid_response"
+
+
+# --- dispatch from the Direction Analysis handler (plan step 9, riskiest step) ------------------
+
+
+class _Kiq:
+    def __init__(self, error=None):
+        self.error, self.calls = error, []
+
+    async def __call__(self, job_id):
+        self.calls.append(job_id)
+        if self.error:
+            raise self.error
+
+
+def _wire_dispatch(monkeypatch, enabled=True, error=None):
+    from app.workers import tasks
+    from app.workers.handlers import direction_analysis_generation as da
+
+    kiq = _Kiq(error)
+    monkeypatch.setattr(tasks.run_hard_scene_tagging_job, "kiq", kiq)
+    monkeypatch.setattr(da, "settings", _settings(hard_scene_tagging_enabled=enabled))
+    return da, kiq
+
+
+def test_dispatch_gate_off_sends_nothing(monkeypatch):
+    da, kiq = _wire_dispatch(monkeypatch, enabled=False)
+    anyio.run(da._dispatch_hard_scene_tagging, "job-1", 3)
+    assert kiq.calls == []
+
+
+def test_dispatch_skips_a_job_that_updated_no_clips(monkeypatch):
+    da, kiq = _wire_dispatch(monkeypatch)
+    anyio.run(da._dispatch_hard_scene_tagging, "job-1", 0)
+    assert kiq.calls == []
+
+
+def test_dispatch_sends_the_da_job_id(monkeypatch):
+    da, kiq = _wire_dispatch(monkeypatch)
+    anyio.run(da._dispatch_hard_scene_tagging, "job-1", 3)
+    assert kiq.calls == ["job-1"]
+
+
+def test_dispatch_failure_never_raises_into_the_completed_da_job(monkeypatch):
+    # A raise here would reach process_direction_analysis's retry `except` and fail_job a completed job.
+    da, kiq = _wire_dispatch(monkeypatch, error=ConnectionError("redis down"))
+    anyio.run(da._dispatch_hard_scene_tagging, "job-1", 3)
+    assert kiq.calls == ["job-1"]

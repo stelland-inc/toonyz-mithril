@@ -107,6 +107,21 @@ def _log_pattern_beat_constraints(clips: list[dict], story_results: list[dict]) 
     )
 
 
+async def _dispatch_hard_scene_tagging(job_id: str, completed: int) -> None:
+    """Hard-scene tagging (#971): warn-only, a separate task. Called after this job is COMPLETED.
+
+    Never raises: an exception here would reach the retry loop's `except` and fail a job that
+    has already completed.
+    """
+    try:
+        if settings.hard_scene_tagging_enabled and completed:
+            from app.workers.tasks import run_hard_scene_tagging_job
+            await run_hard_scene_tagging_job.kiq(job_id)
+            logger.info(f"[DIRECTION-ANALYSIS] {job_id} - Dispatched hard-scene tagging task")
+    except Exception as exc:
+        logger.warning(f"[DIRECTION-ANALYSIS] {job_id} - Failed to dispatch hard-scene tagging task: {exc}")
+
+
 async def process_direction_analysis(
     job_id: str,
     custom_api_key: str | None = None,
@@ -505,14 +520,7 @@ async def process_direction_analysis(
             await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED, qa_report=qa_report)
             logger.info(f"[DIRECTION-ANALYSIS] Job {job_id} completed: {completed}/{len(clips)} clips updated")
 
-            # Hard-scene tagging (#971) — warn-only, separate task; never changes this job's status.
-            try:
-                if settings.hard_scene_tagging_enabled and completed:
-                    from app.workers.tasks import run_hard_scene_tagging_job
-                    await run_hard_scene_tagging_job.kiq(job_id)
-                    logger.info(f"[DIRECTION-ANALYSIS] {job_id} - Dispatched hard-scene tagging task")
-            except Exception as _tag_exc:
-                logger.warning(f"[DIRECTION-ANALYSIS] {job_id} - Failed to dispatch hard-scene tagging task: {_tag_exc}")
+            await _dispatch_hard_scene_tagging(job_id, completed)
 
             return {"job_id": job_id, "status": "completed", "clips_updated": completed}
 
