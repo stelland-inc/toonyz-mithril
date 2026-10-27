@@ -28,6 +28,7 @@ interface JobRequest {
   originVariant?: "a" | "b" | "c" | "d";
   originClipUid?: string;
   originSceneUid?: string;
+  hardSceneTextHash?: string;
 }
 
 interface BatchSubmitRequest {
@@ -68,6 +69,7 @@ export async function POST(request: NextRequest) {
       origin_variant: job.originVariant ?? null,
       origin_clip_uid: job.originClipUid ?? null,
       origin_scene_uid: job.originSceneUid ?? null,
+      hard_scene_text_hash: job.hardSceneTextHash ?? null,
     }));
 
     // Forward to orchestrator backend

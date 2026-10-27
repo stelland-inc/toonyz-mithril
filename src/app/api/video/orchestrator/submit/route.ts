@@ -66,6 +66,8 @@ interface OrchestratorSubmitRequest {
   originVariant?: "a" | "b" | "c" | "d";
   originClipUid?: string;
   originSceneUid?: string;
+  // #971: hash of the Direction Analysis text the hard-scene badge was looked up by.
+  hardSceneTextHash?: string;
   // #799 Seedance re-voicing: the clip's dialogue, its assigned voice, and the
   // content hash that lets the worker reuse the #800 prewarmed TTS.
   revoiceDialogue?: string;
@@ -153,6 +155,7 @@ export async function POST(request: NextRequest) {
         origin_variant: body.originVariant ?? null,
         origin_clip_uid: body.originClipUid ?? null,
         origin_scene_uid: body.originSceneUid ?? null,
+        hard_scene_text_hash: body.hardSceneTextHash ?? null,
         // #799 Seedance re-voicing inputs. Forwarded unconditionally; the worker
         // acts on them only when seedance_revoice_enabled is on.
         revoice_dialogue: body.revoiceDialogue ?? null,

@@ -135,6 +135,10 @@ class JobSubmitRequest(BaseModel):
     # Currently null across historical data; stamped when the caller has it.
     origin_clip_uid: str | None = None
     origin_scene_uid: str | None = None
+    # Hash of the direction-analysis text the PD saw when the hard-scene badge was shown (#971).
+    # `prompt` carries a style suffix and PD edits, so hashing it matched the DA text for 1 clip
+    # in 28 in the probe; the caller stamps the hash it looked the assessment up by.
+    hard_scene_text_hash: str | None = None
 
     # Seedance re-voicing (#799). The caller sends the same (dialogue, voiceId,
     # hash) triple it would send to the audio-embed job; the worker only acts on
@@ -385,6 +389,7 @@ class JobDocument(BaseModel):
     origin_variant: str | None = None
     origin_clip_uid: str | None = None
     origin_scene_uid: str | None = None
+    hard_scene_text_hash: str | None = None  # see JobSubmitRequest (#971)
 
     # Video Assemble-specific fields (for type=VIDEO_ASSEMBLE)
     restyle_job_ids: list[str] = []          # IDs of child video_restyle jobs

@@ -99,6 +99,7 @@ describe('POST /api/video/orchestrator/submit', () => {
       originClipUid: 'clip-uid-abc',
       originSceneUid: 'scene-uid-xyz',
       originVariant: 'b',
+      hardSceneTextHash: 'abc123',
     })
 
     const [, init] = vi.mocked(fetch).mock.calls[0] as [string, RequestInit]
@@ -108,6 +109,7 @@ describe('POST /api/video/orchestrator/submit', () => {
     expect(forwarded.origin_part_index).toBe(1)
     expect(forwarded.origin_clip_index).toBe(3)
     expect(forwarded.origin_variant).toBe('b')
+    expect(forwarded.hard_scene_text_hash).toBe('abc123')
   })
 
   it('nulls provenance a CSV-imported frame cannot supply rather than omitting it', async () => {
@@ -124,6 +126,7 @@ describe('POST /api/video/orchestrator/submit', () => {
     // missing key is what made pre-#867 job docs unjoinable in the first place.
     expect(forwarded).toHaveProperty('origin_clip_uid', null)
     expect(forwarded).toHaveProperty('origin_scene_uid', null)
+    expect(forwarded).toHaveProperty('hard_scene_text_hash', null)
   })
 
   it('handles backend error response', async () => {

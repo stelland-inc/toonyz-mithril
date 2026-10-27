@@ -37,6 +37,8 @@ interface SubmitJobParams {
   originVariant?: 'a' | 'b' | 'c' | 'd';
   originClipUid?: string;
   originSceneUid?: string;
+  // #971: hash of the Direction Analysis text the hard-scene badge was looked up by.
+  hardSceneTextHash?: string;
   // #799 Seedance re-voicing: the clip's line, so the worker can hand it to the
   // provider as a reference_audio input instead of muxing it on afterwards.
   // Always safe to send — the backend gate decides whether to use it.

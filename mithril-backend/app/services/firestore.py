@@ -264,6 +264,7 @@ class JobQueueService:
             origin_variant=request.origin_variant,
             origin_clip_uid=request.origin_clip_uid,
             origin_scene_uid=request.origin_scene_uid,
+            hard_scene_text_hash=request.hard_scene_text_hash,
             # #799 re-voice inputs. Persisted unconditionally; the worker decides
             # whether to act on them based on the seedance_revoice_enabled gate,
             # so flipping the gate does not require resubmitting clips.

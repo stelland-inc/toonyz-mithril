@@ -1866,6 +1866,32 @@ async def run_gate7_judge_job(job_id: str) -> dict:
 
 @broker.task
 @isolate_job_scope
+async def run_hard_scene_tagging_job(job_id: str) -> dict:
+    """
+    Fire-and-forget hard-scene tagging task (#971).
+
+    Swallows all exceptions so a tagger failure never surfaces as a DLQ entry or
+    affects the parent Direction Analysis job's completed status.
+
+    Args:
+        job_id: The completed direction_analysis job's Firestore ID
+
+    Returns:
+        dict with tagging counts or {"status": "tagging_error", ...} on failure
+    """
+    from app.workers.handlers.hard_scene_tagging import run_hard_scene_tagging
+
+    try:
+        result = await run_hard_scene_tagging(job_id)
+        logger.info(f"[HARD-SCENE-TASK] Tagging for job {job_id} finished: {result.get('status')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[HARD-SCENE-TASK] Tagging for job {job_id} raised unexpectedly")
+        return {"job_id": job_id, "status": "tagging_error", "error": str(e)}
+
+
+@broker.task
+@isolate_job_scope
 async def run_gate2_judge_job(job_id: str) -> dict:
     """
     Fire-and-forget Gate 2 episode-ending curiosity judge task (#679).
