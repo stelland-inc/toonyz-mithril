@@ -282,6 +282,17 @@ class Settings(BaseSettings):
     # Off = placeholders are stripped and the prompt equals today's text.
     seedance_reference_binding_enabled: bool = False
 
+    # Hard-scene tagging (#971) — warn-only generation-risk flags on a finished Direction
+    # Analysis clip. Default OFF: nothing dispatches, no clip doc changes. Policy
+    # `0.1-m1` reports code D as "not checked" (a clip has no location path); `0.1`
+    # is the PM doc's strict rule. Disabled codes are dropped after validation.
+    hard_scene_tagging_enabled: bool = False
+    hard_scene_llm_provider: str = "gemini"
+    hard_scene_llm_model: str = "gemini-2.5-flash"
+    hard_scene_max_clips_per_call: int = 10
+    hard_scene_policy_version: str = "0.1-m1"
+    hard_scene_disabled_codes_csv: str = ""
+
     # Live eval
     live_eval_enabled: bool = False
 

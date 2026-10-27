@@ -39,6 +39,10 @@
     "hash": "8f20c28a8d03",
     "version": "v1"
   },
+  "hard_scene_tagging": {
+    "hash": "3686116c76bd",
+    "version": "v1"
+  },
   "i2v_action_script": {
     "hash": "1036e8732f7c",
     "version": "v1"
