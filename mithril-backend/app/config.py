@@ -556,6 +556,12 @@ class Settings(BaseSettings):
     # until the injection issue (3/5) reads it.
     character_canon_enabled: bool = False
 
+    # Common required rules (#977): one rules block in front of Story Adaptation, Storyboard
+    # and Direction Analysis prompts, with each stage's own copies of those rules left out.
+    # Default OFF; OFF renders every in-scope prompt byte-identical to before. Read once at
+    # the start of each job and recorded as `common_rules` in the job's LLM meta.
+    common_prompt_rules_enabled: bool = False
+
     # Character consistency (CC-001..CC-012, AnimeAdapter spec 2026-09-23). Research
     # work that runs only in the isolated sandbox deploy (`sandbox/`, own Firebase
     # project + VM). Default OFF so nothing it gates can reach prod by accident.

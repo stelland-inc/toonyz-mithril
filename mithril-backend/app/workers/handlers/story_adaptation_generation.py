@@ -176,6 +176,7 @@ async def _guarded_structured(
 
 async def _generate_scene_reasoning(
     job_id: str, job: JobDocument, api_key: str, scenes: list[dict], degeneration: list | None = None,
+    common_rules: bool = False,
 ) -> None:
     """Run Pass 1 (Reasoning) and merge onto `scenes` in place. Never raises — any failure
     (bad JSON, API error, validation failure) leaves reasoning/importance absent so the
@@ -191,14 +192,14 @@ async def _generate_scene_reasoning(
         raw_data, _u = await _guarded_structured(
             lambda: provider.generate_structured(
                 model,
-                _build_reasoning_prompt(scenes),
+                _build_reasoning_prompt(scenes, common_rules),
                 SCENE_REASONING_SCHEMA,
                 api_key=api_key,
                 max_output_tokens=resolve_max_output_tokens(model, None),
                 temperature=0.4,
                 thinking_budget=_thinking_budget_for(model),
                 max_retries=1,
-                meta={"stage": "story_adaptation_reasoning", "prompt_version": ACTIVE_STORY_ADAPTATION_REASONING_PROMPT.version},
+                meta={"stage": "story_adaptation_reasoning", "prompt_version": ACTIVE_STORY_ADAPTATION_REASONING_PROMPT.version, "common_rules": common_rules},
             ),
             job_id=job_id, job=job, provider_id=resolved_provider_id, model=model,
             stage="story_adaptation_reasoning", degeneration=degeneration,
@@ -270,7 +271,7 @@ async def _generate_clip_emotion_progression(
 
 async def _generate_action_script(
     job_id: str, job: JobDocument, api_key: str, scenes: list[dict], result: dict,
-    degeneration: list | None = None,
+    degeneration: list | None = None, common_rules: bool = False,
 ) -> None:
     """Pass A — fail-open post-hoc pass that weaves each scene's ordered clips into a
     beat-array action script written onto the scene as `actionScript` (#704: array, not a
@@ -288,14 +289,14 @@ async def _generate_action_script(
         raw_data, _u = await _guarded_structured(
             lambda: provider.generate_structured(
                 model,
-                _build_action_script_prompt(scenes, cliffhanger_sentence),
+                _build_action_script_prompt(scenes, cliffhanger_sentence, common_rules),
                 ACTION_SCRIPT_SCHEMA,
                 api_key=api_key,
                 max_output_tokens=resolve_max_output_tokens(model, None),
                 temperature=0.4,
                 thinking_budget=_thinking_budget_for(model),
                 max_retries=1,
-                meta={"stage": "story_adaptation_action_script", "prompt_version": ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT.version},
+                meta={"stage": "story_adaptation_action_script", "prompt_version": ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT.version, "common_rules": common_rules},
             ),
             job_id=job_id, job=job, provider_id=resolved_provider_id, model=model,
             stage="story_adaptation_action_script", degeneration=degeneration,
@@ -387,7 +388,7 @@ async def _generate_direction(
 
 async def _generate_action_script_and_direction(
     job_id: str, job: JobDocument, api_key: str, scenes: list[dict], result: dict,
-    degeneration: list | None = None,
+    degeneration: list | None = None, common_rules: bool = False,
 ) -> None:
     """Run Pass A and Pass B concurrently. They are independent: B reads none of A's
     outputs (actionScript/clipNarrative/episodeGoal/emotionCurve) and the two write disjoint
@@ -395,7 +396,7 @@ async def _generate_action_script_and_direction(
     either result is applied, so A sees the main call's value, exactly as it did when it ran
     first. Both passes are fail-open, so neither can cancel the other."""
     await asyncio.gather(
-        _generate_action_script(job_id, job, api_key, scenes, result, degeneration),
+        _generate_action_script(job_id, job, api_key, scenes, result, degeneration, common_rules),
         _generate_direction(job_id, job, api_key, scenes, degeneration),
     )
 
@@ -1547,6 +1548,7 @@ async def process_story_adaptation(
         settings.story_adaptation_place_continuity_enabled
         and job.project_type not in _IMAGE_TO_VIDEO_PROJECT_TYPES
     )
+    common_rules = settings.common_prompt_rules_enabled  # #977: read once; gate-feedback reruns reuse base_prompt
     carried_place_id = (place_context or {}).get("carriedPlaceId")
     carried_place_name = ((place_context or {}).get("placeNames") or {}).get(carried_place_id or "")
 
@@ -1566,6 +1568,7 @@ async def process_story_adaptation(
         place_continuity_enabled=place_continuity,
         carried_place_id=carried_place_id,
         carried_place_name=carried_place_name,
+        common_rules=common_rules,
     )
     adaptation_schema = build_story_adaptation_schema(
         settings.story_adaptation_open_question_fields_enabled,
@@ -1597,7 +1600,7 @@ async def process_story_adaptation(
                         temperature=1.0,
                         thinking_budget=_thinking_budget_for(model),
                         max_retries=1,
-                        meta={"stage": "story_adaptation", "prompt_version": ACTIVE_STORY_ADAPTATION_PROMPT.version},
+                        meta={"stage": "story_adaptation", "prompt_version": ACTIVE_STORY_ADAPTATION_PROMPT.version, "common_rules": common_rules},
                     ),
                     job_id=job_id, job=job, provider_id=resolved_provider_id, model=model,
                     stage="story_adaptation", degeneration=attempt_degeneration,
@@ -1822,6 +1825,8 @@ async def process_story_adaptation_enrichment(job_id: str, custom_api_key: str |
         )
         return {"job_id": job_id, "status": "skipped"}
 
+    common_rules = settings.common_prompt_rules_enabled  # #977: read once for the whole phase
+
     # #940: continues the list the main phase persisted so one field holds the whole job.
     degeneration_records: list[dict] = list(result.get("outputDegeneration") or [])
     result["outputDegeneration"] = degeneration_records
@@ -1832,7 +1837,7 @@ async def process_story_adaptation_enrichment(job_id: str, custom_api_key: str |
         # Pass 1 (Reasoning) — spec docs/story-reasoning-schema-spec.md §5. Runs against the
         # final scenes so reasoning stays index-aligned with what's persisted. Fail-open:
         # never blocks or fails the adaptation.
-        await _generate_scene_reasoning(job_id, job, api_key, scenes, degeneration_records)
+        await _generate_scene_reasoning(job_id, job, api_key, scenes, degeneration_records, common_rules)
 
         # RS-3 (spec §4) — feed the reasoning into directionGoal selection as a stronger prior
         # than the cold classification. No-op on scenes without reasoning (fail open, no
@@ -1852,7 +1857,7 @@ async def process_story_adaptation_enrichment(job_id: str, custom_api_key: str |
         # concurrently; they are independent. Both fail-open; B leaves SAS-1's
         # present-but-default values untouched on failure.
         await _generate_action_script_and_direction(
-            job_id, job, api_key, result["adaptedScenes"], result, degeneration_records
+            job_id, job, api_key, result["adaptedScenes"], result, degeneration_records, common_rules
         )
 
         # Run direction-grammar validation on the final coerced scenes.

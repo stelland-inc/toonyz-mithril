@@ -112,4 +112,4 @@ def test_the_place_section_is_in_the_content_hash():
     assert "지어내지 마세요" in extras  # _PLACE_CONTINUITY_INSTRUCTION
     assert "def _build_place_section" in extras
     assert "place_id" in extras
-    assert ACTIVE_STORY_ADAPTATION_PROMPT.version == "v20"
+    assert ACTIVE_STORY_ADAPTATION_PROMPT.version == "v21"

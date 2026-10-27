@@ -116,12 +116,12 @@
     "version": "v1"
   },
   "story_adaptation": {
-    "hash": "b16d6be2dd68",
-    "version": "v20"
+    "hash": "1cd9a468113a",
+    "version": "v21"
   },
   "story_adaptation_action_script": {
-    "hash": "9aa2237c9288",
-    "version": "v2"
+    "hash": "ad7de187a1cc",
+    "version": "v3"
   },
   "story_adaptation_direction": {
     "hash": "3b944761ef43",
@@ -140,8 +140,8 @@
     "version": "v2"
   },
   "story_adaptation_reasoning": {
-    "hash": "266fe95ecba6",
-    "version": "v1"
+    "hash": "5b6b9ad0d5e6",
+    "version": "v2"
   },
   "story_splitter_candidates": {
     "hash": "1f805de5f83b",
