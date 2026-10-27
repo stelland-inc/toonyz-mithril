@@ -112,6 +112,12 @@ EXPRESSION_ENFORCEMENT_RULE: str = (
     "아래 감정-시각 사전을 참고하여 반드시 구체적인 표정/신체 묘사와 조명·색감 큐를 함께 포함하십시오."
 )
 
+# Gate ON (#977): common rule 7 carries the "no bare emotion word" rule, so the table
+# keeps a one-line lead-in instead of the sentence above.
+EXPRESSION_DICTIONARY_LEAD_IN: str = (
+    "아래 감정-시각 사전은 공통 규칙 7의 구체적인 표정/신체 묘사와 조명·색감 큐를 쓸 때 참고하십시오."
+)
+
 
 def format_expression_dictionary_block() -> str:
     """Render EXPRESSION_DICTIONARY as a compact markdown table for prompt embedding."""

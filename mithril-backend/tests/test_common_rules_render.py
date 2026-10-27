@@ -12,7 +12,26 @@ from app.prompts.story_adaptation import (
     _build_prompt,
     _build_reasoning_prompt,
 )
-from tests.common_rules_fixtures import _ADAPTED_SCENES, DIALOGUE_LINES, SOURCE
+from types import SimpleNamespace
+
+from app.prompts.expression_dictionary import (
+    EXPRESSION_DICTIONARY_LEAD_IN,
+    EXPRESSION_ENFORCEMENT_RULE,
+)
+from app.prompts.storyboard import (
+    ACTIVE_STORYBOARD_FREE_FORM_PROMPT,
+    ACTIVE_STORYBOARD_SLOT_PROMPT,
+    ACTIVE_STORYBOARD_TRAILER_PROMPT,
+)
+from app.prompts.storyboard_derive import ACTIVE_STORYBOARD_DERIVE_PROMPT
+from tests.common_rules_fixtures import (
+    _ADAPTED_SCENES,
+    DIALOGUE_LINES,
+    SOURCE,
+    _derive,
+    _free_form,
+    _job,
+)
 
 
 def _animation(common_rules: bool) -> str:
@@ -129,3 +148,140 @@ def test_rules_1_to_4_render_with_the_main_prompt():
 def test_block_stays_under_the_length_cap():
     """NFR4: ~2,500 Korean characters at the largest (Storyboard)."""
     assert len(render_common_rules("storyboard")) < 2500
+
+
+# ---------------------------------------------------------------------------
+# Storyboard (Stage 5)
+# ---------------------------------------------------------------------------
+
+def _sb_free_form_v1(common_rules: bool) -> str:
+    return _free_form(common_rules=common_rules)
+
+
+def _sb_free_form_v2(common_rules: bool) -> str:
+    return _free_form(
+        common_rules=common_rules, exact_clip_count=2, adapted_mode=True,
+        clip_spec_block="CLIP SPECIFICATIONS (follow exactly — do not invent content):",
+        translation_mode_instructions="Do not merge or split clips.",
+    )
+
+
+def _sb_trailer(common_rules: bool) -> str:
+    return ACTIVE_STORYBOARD_TRAILER_PROMPT.render(
+        job=_job(), source_text=SOURCE, exact_clip_count=3, num_trailer_lines=1,
+        clips_per_scene=3, trailer_script_text="1. 수완이 병원에 도착한다",
+        cinematic_palette_block="", adapted_scenes_block="", rag_storyboard_block_trailer="",
+        original_dialogue_lines=DIALOGUE_LINES, common_rules=common_rules,
+    )
+
+
+def _sb_slot(common_rules: bool) -> str:
+    return ACTIVE_STORYBOARD_SLOT_PROMPT.render(
+        job=_job(), slot=SimpleNamespace(structure_slot="hook"), template_block="",
+        rag_block="", prior_context_block="", slot_index=0, total_slots=1,
+        source_text=SOURCE, original_dialogue_lines=DIALOGUE_LINES, common_rules=common_rules,
+    )
+
+
+def _sb_derive(common_rules: bool) -> str:
+    digest = [{
+        "sceneIndex": 0, "clipIndex": 0, "imagePrompt": "C_SUWAN_PRESENT opens the door",
+        "attentionDevice": "door handle", "attentionAction": "pushes the door",
+        "attentionExpression": "tense eyes", "attentionMood": "dread",
+        "backgroundId": "1", "backgroundPrompt": "hospital corridor",
+    }]
+    return ACTIVE_STORYBOARD_DERIVE_PROMPT.render(clips_digest=digest, common_rules=common_rules)
+
+
+STORYBOARD_MAIN = [
+    _sb_free_form_v1, _sb_free_form_v2, _sb_trailer, _sb_slot,
+]
+STORYBOARD_ALL = [(("storyboard"), r) for r in STORYBOARD_MAIN] + [("storyboard_derive", _sb_derive)]
+
+
+@pytest.mark.parametrize("stage,render", STORYBOARD_ALL)
+def test_storyboard_block_is_first_and_appears_once(stage, render):
+    block = render_common_rules(stage)
+    prompt = render(True)
+    assert prompt.startswith(block)
+    assert prompt.count(block) == 1
+    assert prompt.count("[공통 필수 규칙") == 1
+
+
+@pytest.mark.parametrize("stage,render", STORYBOARD_ALL)
+def test_storyboard_gate_off_has_no_block(stage, render):
+    assert "[공통 필수 규칙" not in render(False)
+
+
+def test_storyboard_rules_per_stage():
+    main, derive = _sb_free_form_v1(True), _sb_derive(True)
+    for number in range(1, 8):
+        assert f"{chr(10)}{number}. " in main.split("다음 원본 텍스트")[0]
+    head = derive.split("아래는")[0]
+    for number in (1, 3, 5):
+        assert f"{chr(10)}{number}. " in head
+    for number in (2, 4):  # derive writes no dialogue or prose fields
+        assert f"{chr(10)}{number}. " not in head
+
+
+@pytest.mark.parametrize("render", STORYBOARD_MAIN)
+def test_storyboard_drops_the_dialogue_copies(render):
+    off, on = render(False), render(True)
+    for phrase in (
+        "화자 이름·ID를 대사 앞에 붙이지 마세요",
+        "dialogue·narration에 글로서리 ID",
+        "dialogueEn·narrationEn에도 글로서리 ID",
+        "위 규칙(화자 접두어 금지",
+    ):
+        assert phrase in off, phrase
+        assert phrase not in on, phrase
+    assert "공통 규칙 2를 지키세요" in on  # original-dialogue block points at rule 2
+
+
+@pytest.mark.parametrize("render", [_sb_trailer, _sb_slot, _sb_free_form_v1])
+def test_storyboard_exchange_split_rule_stays(render):
+    assert "한 클립의 dialogue는 한 명의 화자만의 말입니다" in render(True)
+
+
+def test_storyboard_clip_level_mode_still_forbids_no_split_rule():
+    """V2 never carried the split bullet; the gate must not add it."""
+    assert "한 클립의 dialogue는 한 명의 화자만의 말입니다" not in _sb_free_form_v2(True)
+    assert "한 클립의 dialogue는 한 명의 화자만의 말입니다" not in _sb_free_form_v2(False)
+
+
+@pytest.mark.parametrize("render", STORYBOARD_MAIN)
+def test_storyboard_drops_the_vague_reference_item(render):
+    off, on = render(False), render(True)
+    assert "'two people'" in off
+    assert "'two people'" not in on
+    assert "Vague terms 금지" not in on and "모호한 표현 금지" not in on
+    assert "상대적인 위치(왼쪽/오른쪽)" in on or "상대적 위치(왼쪽/오른쪽)" in on or "왼쪽/오른쪽 위치" in on  # position wording stays
+
+
+@pytest.mark.parametrize("render", STORYBOARD_MAIN)
+def test_storyboard_expression_sentence_becomes_a_lead_in(render):
+    off, on = render(False), render(True)
+    assert EXPRESSION_ENFORCEMENT_RULE in off
+    assert EXPRESSION_ENFORCEMENT_RULE not in on
+    assert EXPRESSION_DICTIONARY_LEAD_IN in on
+    assert "| Korean keywords | Visual descriptor | Lighting/color cue |" in on  # table stays
+
+
+def test_free_form_keeps_the_headline_only():
+    off, on = _sb_free_form_v1(False), _sb_free_form_v1(True)
+    assert "[CRITICAL: 절대 창작 금지]**: 대사(dialogue)는 반드시" in off
+    assert "[CRITICAL: 절대 창작 금지]**" in on
+    assert "토씨 하나 틀리지 않고" not in on
+
+
+def test_derive_drops_the_no_invention_line():
+    off, on = _sb_derive(False), _sb_derive(True)
+    assert "새로 지어내지 마십시오" in off
+    assert "새로 지어내지 마십시오" not in on
+    assert "imagePrompt의 사실관계를 절대 모순시키지 마십시오" in on  # rest of the bullet list stays
+
+
+@pytest.mark.parametrize("stage,render", STORYBOARD_ALL)
+def test_storyboard_rule_3_uses_the_default_slot(stage, render):
+    prompt = render(True)
+    assert "imagePrompt* 안에서는 인물을 C_ ID로, 철자 그대로 쓰세요" in prompt

@@ -14,6 +14,7 @@ handler list missed; caught while wiring the #717 guard test).
 """
 
 from app.prompts.base import PromptTemplate
+from app.prompts.common_rules import COMMON_RULES_HASH_EXTRA, render_common_rules
 
 CLIP_DERIVE_SCHEMA = {
     "type": "ARRAY",
@@ -67,6 +68,7 @@ def build_derive_prompt(
     clips_digest: list[dict],
     backgrounds_block: str = "",
     character_appearances_block: str = "",
+    common_rules: bool = False,
 ) -> str:
     """Build the Stage-2 derive prompt.
 
@@ -76,8 +78,14 @@ def build_derive_prompt(
     story/emotion here, only reframe composition per cut type.
     """
     digest_block = _format_clips_digest(clips_digest)
+    common_block = render_common_rules("storyboard_derive") + "\n" if common_rules else ""
+    # Gate ON (#977): common rule 1 says it.
+    no_invention_line = (
+        "" if common_rules else
+        "\n    - 등장하지 않는 사건이나 캐릭터를 새로 지어내지 마십시오."
+    )
 
-    return f"""
+    return f"""{common_block}
     아래는 이미 확정된 콘티 클립들입니다. 각 클립의 story, imagePrompt, attention 필드는 **고정 입력**이며
     재해석하거나 다시 창작하지 마십시오. 당신의 임무는 오직 각 클립의 imagePromptA-D와 backgroundIdA-D
     (4가지 어텐션-컷 변형)를 생성하는 것입니다.
@@ -85,8 +93,7 @@ def build_derive_prompt(
     **[CRITICAL: imagePromptA-D는 별개 컷 타입이지 단순 포맷 변형이 아닙니다]**
     각 변형은 imagePrompt와 다른 구도의 **독립된 인서트/클로즈업 샷**입니다. 다음 원칙을 절대 준수하십시오:
     - imagePromptA-D는 반드시 imagePrompt의 피사체 정체성(subject-identity), 톤(tone), 핵심 사건(primary event)을 보존해야 합니다.
-    - 구도(composition)만 컷 타입에 맞게 재구성하십시오. imagePrompt의 사실관계를 절대 모순시키지 마십시오.
-    - 등장하지 않는 사건이나 캐릭터를 새로 지어내지 마십시오.
+    - 구도(composition)만 컷 타입에 맞게 재구성하십시오. imagePrompt의 사실관계를 절대 모순시키지 마십시오.{no_invention_line}
 
     **[imagePromptA-D 작성 규칙]**
 
@@ -139,7 +146,9 @@ def build_derive_prompt(
 
 ACTIVE_STORYBOARD_DERIVE_PROMPT = PromptTemplate(
     id="storyboard_derive",
-    version="v2",
+    version="v3",
     model="gemini-2.5-flash",
+    # The gate-ON block is rendered from constants the function source doesn't contain (#977).
+    _hash_extra=(COMMON_RULES_HASH_EXTRA,),
     _render=build_derive_prompt,
 )

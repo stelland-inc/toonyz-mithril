@@ -102,3 +102,32 @@ def test_enrichment_phase_reads_the_gate_once_and_passes_it_on():
     src = inspect.getsource(handler.process_story_adaptation_enrichment)
     assert src.count("settings.common_prompt_rules_enabled") == 1
     assert "degeneration_records, common_rules" in src
+
+
+# ---------------------------------------------------------------------------
+# Storyboard (Stage 5): every render site passes the gate and records it in meta.
+# ---------------------------------------------------------------------------
+
+from app.workers.handlers import storyboard_generation as storyboard_handler  # noqa: E402
+
+STORYBOARD_SITES = [
+    ("_generate_template_storyboard_with_gemini", 1, '"stage": "storyboard_slot"'),
+    ("_derive_clip_variants", 1, '"stage": "storyboard_derive"'),
+    ("_generate_storyboard_with_gemini", 1, '"stage": "storyboard_free_form"'),
+]
+
+
+@pytest.mark.parametrize("name,reads,stage", STORYBOARD_SITES)
+def test_storyboard_site_reads_the_gate_once_and_records_it(name, reads, stage):
+    src = inspect.getsource(getattr(storyboard_handler, name))
+    assert src.count("settings.common_prompt_rules_enabled") == reads
+    assert "common_rules=common_rules" in src
+    assert stage in src
+    assert "common_rules\": common_rules" in src
+
+
+def test_storyboard_trailer_passes_the_gate_at_both_render_sites():
+    src = inspect.getsource(storyboard_handler._generate_trailer_storyboard_with_gemini)
+    assert src.count("settings.common_prompt_rules_enabled") == 1
+    assert src.count("common_rules=common_rules") == 2  # single call and batched
+    assert src.count("common_rules\": common_rules") == 2

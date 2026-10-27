@@ -1117,6 +1117,7 @@ async def _generate_template_storyboard_with_gemini(
     genre = job.genre_hint or None
     total_slots = len(template.slots)
     two_stage_derive = settings.storyboard_two_stage_enabled
+    common_rules = settings.common_prompt_rules_enabled  # #977: read once per job
 
     panel_count = len(re.findall(r'\[PANEL \d+\]', source_text))
     use_windowing = panel_count > BATCH_SIZE and total_slots > 1
@@ -1219,6 +1220,7 @@ async def _generate_template_storyboard_with_gemini(
                 original_dialogue_lines=recover_original_lines(
                     original_text, slot_source_text, template_log_prefix
                 ),
+                common_rules=common_rules,
             )
 
             clip_response, usage = await provider.generate_structured(
@@ -1230,6 +1232,7 @@ async def _generate_template_storyboard_with_gemini(
                 meta={
                     "stage": "storyboard_slot",
                     "prompt_version": ACTIVE_STORYBOARD_SLOT_PROMPT.version,
+                    "common_rules": common_rules,
                 },
             )
             total_usage_input += usage.input_tokens
@@ -1928,9 +1931,11 @@ async def _derive_clip_variants(result: dict, job: JobDocument, api_key: str) ->
         return Usage(0, 0, 0)
 
     character_appearances_block = format_character_appearances_block(job.character_appearances)
+    common_rules = settings.common_prompt_rules_enabled  # #977
     prompt = build_derive_prompt(
         clips_digest,
         character_appearances_block=character_appearances_block,
+        common_rules=common_rules,
     )
     _derive_provider_id, _derive_model = resolve_stage_llm(
         "storyboard_derive", settings.storyboard_derive_llm_provider,
@@ -1948,7 +1953,7 @@ async def _derive_clip_variants(result: dict, job: JobDocument, api_key: str) ->
                 CLIP_DERIVE_SCHEMA,
                 api_key=api_key,
                 max_output_tokens=resolve_max_output_tokens(_derive_model, 65536),
-                meta={"stage": "storyboard_derive", "prompt_version": ACTIVE_STORYBOARD_DERIVE_PROMPT.version},
+                meta={"stage": "storyboard_derive", "prompt_version": ACTIVE_STORYBOARD_DERIVE_PROMPT.version, "common_rules": common_rules},
             )
             usage = derive_usage
             break
@@ -2193,6 +2198,7 @@ async def _generate_storyboard_with_gemini(
     character_appearances_block = format_character_appearances_block(job.character_appearances)
 
     two_stage_derive = settings.storyboard_two_stage_enabled
+    common_rules = settings.common_prompt_rules_enabled  # #977: read once per job
 
     # Original quoted lines (#938): the tagged source has lost each speaker's own names
     # and particles, so the model copies dialogue from these. Fail-open.
@@ -2218,6 +2224,7 @@ async def _generate_storyboard_with_gemini(
         two_stage_derive=two_stage_derive,
         series_guide_block=series_guide_block,
         original_dialogue_lines=original_dialogue_lines,
+        common_rules=common_rules,
     )
     result, usage_metadata = await provider.generate_structured(
         _resolved_model,
@@ -2228,6 +2235,7 @@ async def _generate_storyboard_with_gemini(
         meta={
             "stage": "storyboard_free_form",
             "prompt_version": ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version,
+            "common_rules": common_rules,
         },
     )
     try:
@@ -2367,6 +2375,7 @@ async def _generate_trailer_storyboard_with_gemini(
     provider = get_llm_provider(_resolved_provider_id)
 
     exact_clip_count = job.clip_count if (job.clip_count and job.clip_count > 0) else 95
+    common_rules = settings.common_prompt_rules_enabled  # #977: read once per job
 
     # #938: the original is read once per job, then matched against each batch's text.
     trailer_log_prefix = f"[STORYBOARD] Job {job.id}"
@@ -2432,6 +2441,7 @@ async def _generate_trailer_storyboard_with_gemini(
             original_dialogue_lines=recover_original_lines(
                 original_text, source_text, trailer_log_prefix
             ),
+            common_rules=common_rules,
         )
 
         result, usage_metadata = await provider.generate_structured(
@@ -2443,6 +2453,7 @@ async def _generate_trailer_storyboard_with_gemini(
             meta={
                 "stage": "storyboard_trailer",
                 "prompt_version": ACTIVE_STORYBOARD_TRAILER_PROMPT.version,
+                "common_rules": common_rules,
             },
         )
         try:
@@ -2508,6 +2519,7 @@ async def _generate_trailer_storyboard_with_gemini(
             original_dialogue_lines=recover_original_lines(
                 original_text, source_batches[g], trailer_log_prefix
             ),
+            common_rules=common_rules,
         )
 
         group_result, usage = await provider.generate_structured(
@@ -2519,6 +2531,7 @@ async def _generate_trailer_storyboard_with_gemini(
             meta={
                 "stage": "storyboard_trailer",
                 "prompt_version": ACTIVE_STORYBOARD_TRAILER_PROMPT.version,
+                "common_rules": common_rules,
             },
         )
         total_usage_input += usage.input_tokens
