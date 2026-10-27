@@ -28,6 +28,8 @@ from tests.common_rules_fixtures import (
     _ADAPTED_SCENES,
     DIALOGUE_LINES,
     SOURCE,
+    _da_story,
+    _da_video,
     _derive,
     _free_form,
     _job,
@@ -285,3 +287,106 @@ def test_derive_drops_the_no_invention_line():
 def test_storyboard_rule_3_uses_the_default_slot(stage, render):
     prompt = render(True)
     assert "imagePrompt* 안에서는 인물을 C_ ID로, 철자 그대로 쓰세요" in prompt
+
+
+# ---------------------------------------------------------------------------
+# Direction Analysis (Stages 9 and 10)
+# ---------------------------------------------------------------------------
+
+def _da_story_render(common_rules: bool) -> str:
+    return _da_story(common_rules)
+
+
+def _da_video_render(common_rules: bool) -> str:
+    return _da_video(roster=True, common_rules=common_rules)
+
+
+def _da_video_no_roster(common_rules: bool) -> str:
+    return _da_video(roster=False, common_rules=common_rules)
+
+
+DA_ALL = [
+    ("da_story", _da_story_render),
+    ("da_video", _da_video_render),
+    ("da_video", _da_video_no_roster),
+]
+
+
+@pytest.mark.parametrize("stage,render", DA_ALL)
+def test_da_block_is_first_and_appears_once(stage, render):
+    block = render_common_rules(stage)
+    prompt = render(True)
+    assert prompt.startswith(block)
+    assert prompt.count(block) == 1
+    assert prompt.count("[공통 필수 규칙") == 1
+
+
+@pytest.mark.parametrize("stage,render", DA_ALL)
+def test_da_gate_off_has_no_block(stage, render):
+    assert "[공통 필수 규칙" not in render(False)
+
+
+@pytest.mark.parametrize("stage,render", DA_ALL)
+def test_da_rules_1_3_4_5_6_7_render_and_2_does_not(stage, render):
+    head = render(True).split("당신은")[0]
+    for number in (1, 3, 4, 5, 6, 7):
+        assert f"{chr(10)}{number}. " in head
+    assert f"{chr(10)}2. " not in head  # DA writes no dialogue
+
+
+@pytest.mark.parametrize("stage,render", DA_ALL)
+def test_da_drops_the_stage_rules_sections(stage, render):
+    off, on = render(False), render(True)
+    for phrase in ("## 표현 규칙", "## Age-Blind Labeling (CRITICAL)", "## Antislop Banlist"):
+        assert phrase in off, phrase
+        assert phrase not in on, phrase
+    # The lists reach the model once, through rules 5 and 6.
+    assert off.count("EN banned words:") == 1
+    assert on.count("EN banned words:") == 1
+    assert on.count("EN banned:") == 1
+
+
+@pytest.mark.parametrize("render", [_da_video_render, _da_video_no_roster])
+def test_da_video_keeps_a_stillness_line_with_the_hold_exception(render):
+    off, on = render(False), render(True)
+    assert "## 정지 표현" not in off
+    assert "## 정지 표현" in on
+    assert "camera holds fixed while [micro-action]" in on.split("## 정지 표현")[1].split("\n\n")[1]
+
+
+def test_da_video_back_references_point_at_the_common_rules():
+    off, on = _da_video_render(False), _da_video_render(True)
+    for gone in (
+        "위 Age-Blind Labeling / Antislop Banlist / HARD RULES",
+        "Age-Blind Labeling / Antislop Banlist / HARD RULES(대사·SFX·BGM 내용 금지, 캐릭터 이름 금지",
+        "Age-Blind Labeling, Antislop Banlist는 그대로 적용됩니다",
+    ):
+        assert gone in off, gone
+        assert gone not in on, gone
+        assert "Age-Blind" not in on.split("[공통 필수 규칙")[1].split("당신은")[1]
+    assert "공통 규칙(3·5·6번 포함)과 HARD RULES" in on
+    assert "공통 규칙과 HARD RULES(대사·SFX·BGM 내용 금지, 줄거리 요약 금지)" in on
+    assert "공통 규칙 5·6번은 그대로 적용됩니다" in on
+
+
+def test_da_video_without_roster_has_no_roster_text_either_way():
+    assert "등장인물 로스터" not in _da_video_no_roster(True)
+    assert "등장인물 로스터" in _da_video_render(True)
+
+
+@pytest.mark.parametrize("stage,render", DA_ALL)
+def test_da_rule_3_uses_the_default_slot(stage, render):
+    from app.prompts.common_rules import DEFAULT_CHARACTER_SLOT
+
+    assert DEFAULT_CHARACTER_SLOT[stage] in render(True)
+
+
+def test_da_video_rule_3_slot_keeps_bare_ids_out_of_narrative_fields():
+    prompt = _da_video_render(True)
+    assert "맨 ID가 아니라 외형·역할로 묘사하세요" in prompt
+    assert "beats[].action에서는 로스터 규칙을 따르세요" in prompt
+
+
+def test_da_block_fits_the_length_cap():
+    assert len(render_common_rules("da_story")) < 2500
+    assert len(render_common_rules("da_video")) < 2500

@@ -18,6 +18,7 @@ from app.core.production_grammar import resolve
 from app.core.reference_binding import clip_roster, is_withheld_reveal
 from app.prompts.base import PromptTemplate
 from app.prompts.common_rules import (
+    COMMON_RULES_HASH_EXTRA,
     AGE_WORDS_EN,
     AGE_WORDS_KO,
     AGE_WORDS_LINE,
@@ -28,6 +29,7 @@ from app.prompts.common_rules import (
     FILLER_WORDS_LINE,
     STILLNESS_WORDS_EN,
     STILLNESS_WORDS_KO,
+    render_common_rules,
 )
 from app.services.datasets.direction_type import DIRECTION_TYPES, resolve_direction_type
 
@@ -205,6 +207,16 @@ STORY_MASTER_SYSTEM_PROMPT = "\n\n".join(
         _STORY_TAIL,
     )
 )
+
+
+def _story_master_system_prompt(common_rules: bool = False) -> str:
+    """OFF: today's prompt. ON (#977): the common block first, and without the 표현 규칙 /
+    Age-Blind / Antislop sections it replaces (rules 3, 5, 6, 7)."""
+    if not common_rules:
+        return STORY_MASTER_SYSTEM_PROMPT
+    return "\n\n".join(
+        (render_common_rules("da_story"), _STORY_HEAD, _STORY_SEED_PATTERN, _STORY_TAIL)
+    )
 
 
 # ============================================================================
@@ -472,6 +484,32 @@ VIDEO_MASTER_SYSTEM_PROMPT = "\n\n".join(
     )
 )
 
+_NARRATIVE_ACTION_BACKREF = """- 위 Age-Blind Labeling / Antislop Banlist / HARD RULES(대사·SFX·BGM 내용 금지, 줄거리 요약·재서술 금지,
+  캐릭터 이름 사용 금지)를 `narrative_action`에도 그대로 적용하세요."""
+_NARRATIVE_ACTION_BACKREF_COMMON = """- 공통 규칙(3·5·6번 포함)과 HARD RULES(대사·SFX·BGM 내용 금지, 줄거리 요약·재서술 금지)를
+  `narrative_action`에도 그대로 적용하세요."""
+
+# Rule 6 carries the stillness words with their "holds fixed while [micro-action]" exception;
+# this line keeps the Layer 2 reminder that used to sit in the Antislop section.
+_VIDEO_STILLNESS_LINE = (
+    "## 정지 표현\n\n"
+    "정지 화면·고정된 장면 같은 정지 표현은 쓰지 마세요. 단 \"camera holds fixed while [micro-action]\"처럼 "
+    "미세 동작과 함께 쓰는 의도적 정지(hold)는 예외입니다."
+)
+
+assert _NARRATIVE_ACTION_BACKREF in _VIDEO_HEAD
+_VIDEO_HEAD_COMMON = _VIDEO_HEAD.replace(_NARRATIVE_ACTION_BACKREF, _NARRATIVE_ACTION_BACKREF_COMMON)
+
+
+def _video_master_system_prompt(common_rules: bool = False) -> str:
+    """OFF: today's prompt. ON (#977): the common block first, and without the 표현 규칙 /
+    Age-Blind / Antislop sections it replaces; a one-line stillness reminder stays."""
+    if not common_rules:
+        return VIDEO_MASTER_SYSTEM_PROMPT
+    return "\n\n".join(
+        (render_common_rules("da_video"), _VIDEO_HEAD_COMMON, _VIDEO_STILLNESS_LINE, _VIDEO_TAIL)
+    )
+
 
 def _build_style_seed(adapted: dict) -> dict:
     """Extract the StoryAdaptation (stage 05) direction plan into a seed the
@@ -653,6 +691,10 @@ beats / camera_move / camera_technique / avoid를 작성하지 마세요 (멀티
 
 `dynamic_description_X`는 beats가 있어도 기존 규칙대로 작성하세요 (보관용 — 영상 프롬프트에는 beats 형식이 쓰입니다)."""
 BEATS_RULE_TEXT = BEATS_RULE_TEXT.replace("{camera_techniques}", ", ".join(OUTPUT_CAMERA_TECHNIQUES))
+_BEATS_BACKREF = "Age-Blind Labeling / Antislop Banlist / HARD RULES(대사·SFX·BGM 내용 금지, 캐릭터 이름 금지, 줄거리 요약 금지)를 그대로 적용하세요."
+_BEATS_BACKREF_COMMON = "공통 규칙과 HARD RULES(대사·SFX·BGM 내용 금지, 줄거리 요약 금지)를 그대로 적용하세요. 인물 표기는 공통 규칙 3번의 beats 규칙을 따르세요."
+assert _BEATS_BACKREF in BEATS_RULE_TEXT
+BEATS_RULE_TEXT_COMMON = BEATS_RULE_TEXT.replace(_BEATS_BACKREF, _BEATS_BACKREF_COMMON)
 
 
 # #965: only appended when at least one clip carries a roster, so a project without glossary IDs
@@ -669,6 +711,12 @@ ROSTER_RULE_TEXT = """## 등장인물 로스터 (character_roster) — `{C_…}`
 - 얼굴·정체를 일부러 숨기는 비트(`without_face`, `without_identity`, `suppressed` 등 withheld-reveal)에는 자리표시자를
   쓰지 마세요 — 숨겨야 할 얼굴을 이미지에 묶으면 비트와 모순됩니다.
 - `narrative_action`, `static_description`, `dynamic_description_X`에는 자리표시자를 쓰지 마세요. `beats`에만 씁니다."""
+_ROSTER_BACKREF = """캐릭터 이름 금지,
+  Age-Blind Labeling, Antislop Banlist는 그대로 적용됩니다."""
+_ROSTER_BACKREF_COMMON = """캐릭터 이름 금지와
+  공통 규칙 5·6번은 그대로 적용됩니다."""
+assert _ROSTER_BACKREF in ROSTER_RULE_TEXT
+ROSTER_RULE_TEXT_COMMON = ROSTER_RULE_TEXT.replace(_ROSTER_BACKREF, _ROSTER_BACKREF_COMMON)
 
 
 def _fmt_rules(rules: list[str]) -> str:
@@ -825,10 +873,11 @@ def _build_story_prompt(
     clips: list[dict],
     adapted_scenes_by_index: dict[int, dict] | None = None,
     clip_narrative_lookup: dict[tuple[int, int], dict] | None = None,
+    common_rules: bool = False,
 ) -> str:
     entries = _build_entries(clips, adapted_scenes_by_index, clip_narrative_lookup)
     clips_json = json.dumps(entries, ensure_ascii=False, indent=2)
-    return f"""{STORY_MASTER_SYSTEM_PROMPT}
+    return f"""{_story_master_system_prompt(common_rules)}
 
 분석할 클립 목록 (JSON):
 {clips_json}
@@ -854,6 +903,7 @@ def _build_video_prompt_input(
     shot_count_lookup: dict[tuple[int, int], int] | None = None,
     direction_type_lookup: dict[int, dict] | None = None,
     roster_lookup: dict[tuple[int, int], dict] | None = None,
+    common_rules: bool = False,
 ) -> str:
     story_by_key = index_story_results(story_results)
 
@@ -931,9 +981,11 @@ def _build_video_prompt_input(
         {e["direction_type"] for e in type_entries},
         {e["work_direction_type"] for e in type_entries},
     )
-    beats_section = f"\n{BEATS_RULE_TEXT}\n" + (f"\n{type_section}\n" if type_section else "")
+    beats_text = BEATS_RULE_TEXT_COMMON if common_rules else BEATS_RULE_TEXT
+    roster_text = ROSTER_RULE_TEXT_COMMON if common_rules else ROSTER_RULE_TEXT
+    beats_section = f"\n{beats_text}\n" + (f"\n{type_section}\n" if type_section else "")
     if any("character_roster" in e for e in entries):
-        beats_section += f"\n{ROSTER_RULE_TEXT}\n"
+        beats_section += f"\n{roster_text}\n"
 
     scenes_section = ""
     if adapted_scenes_by_index:
@@ -955,7 +1007,7 @@ def _build_video_prompt_input(
                 f"{scripts_json}\n"
             )
 
-    return f"""{VIDEO_MASTER_SYSTEM_PROMPT}{rag_section}
+    return f"""{_video_master_system_prompt(common_rules)}{rag_section}
 {multi_shot_section}{beats_section}{scenes_section}
 분석할 클립 목록 (JSON, story_analysis는 Layer 1 결과):
 {entries_json}
@@ -968,8 +1020,10 @@ def _build_video_prompt_input(
 # can read `.version` instead of hardcoding a literal string. Versions match today's inline
 # literals exactly — no version is changing.
 ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT = PromptTemplate(
-    id="direction_analysis_story", version="v3", model=MODEL_NAME, _render=_build_story_prompt,
-    _hash_extra=(STORY_MASTER_SYSTEM_PROMPT,),
+    id="direction_analysis_story", version="v4", model=MODEL_NAME, _render=_build_story_prompt,
+    _hash_extra=(
+        STORY_MASTER_SYSTEM_PROMPT, inspect.getsource(_story_master_system_prompt), COMMON_RULES_HASH_EXTRA,
+    ),
 )
 def _direction_type_hash_extra() -> tuple[str, ...]:
     """What shapes the injected rule text outside `_build_video_prompt_input`: the section
@@ -985,9 +1039,11 @@ def _direction_type_hash_extra() -> tuple[str, ...]:
 
 
 ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT = PromptTemplate(
-    id="direction_analysis_video", version="v5", model=MODEL_NAME, _render=_build_video_prompt_input,
+    id="direction_analysis_video", version="v6", model=MODEL_NAME, _render=_build_video_prompt_input,
     _hash_extra=(
         VIDEO_MASTER_SYSTEM_PROMPT, MULTI_SHOT_RULE_TEXT, BEATS_RULE_TEXT, ROSTER_RULE_TEXT,
+        BEATS_RULE_TEXT_COMMON, ROSTER_RULE_TEXT_COMMON, _VIDEO_HEAD_COMMON, _VIDEO_STILLNESS_LINE,
+        inspect.getsource(_video_master_system_prompt), COMMON_RULES_HASH_EXTRA,
         json.dumps(VIDEO_DIRECTION_SCHEMA, sort_keys=True),
         *_direction_type_hash_extra(),
     ),

@@ -123,15 +123,16 @@ def _derive() -> str:
     return ACTIVE_STORYBOARD_DERIVE_PROMPT.render(clips_digest=digest)
 
 
-def _da_story() -> str:
+def _da_story(common_rules: bool = False) -> str:
     return ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT.render(
         clips=_STORY_CLIPS,
         adapted_scenes_by_index={0: _ADAPTED_SCENES[0]},
         clip_narrative_lookup=build_clip_narrative_lookup({0: _ADAPTED_SCENES[0]}),
+        common_rules=common_rules,
     )
 
 
-def _da_video(roster: bool) -> str:
+def _da_video(roster: bool, common_rules: bool = False) -> str:
     scenes = {0: _ADAPTED_SCENES[0]}
     return ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT.render(
         story_results=_STORY_RESULTS,
@@ -139,6 +140,7 @@ def _da_video(roster: bool) -> str:
         adapted_scenes_by_index=scenes,
         clip_narrative_lookup=build_clip_narrative_lookup(scenes),
         roster_lookup=build_roster_lookup(scenes) if roster else None,
+        common_rules=common_rules,
     )
 
 
