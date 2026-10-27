@@ -276,7 +276,10 @@ async def process_direction_analysis(
             )
         )
 
-    story_prompt = _build_story_prompt(clips, adapted_scenes_by_index or None, clip_narrative_lookup)
+    common_rules = settings.common_prompt_rules_enabled  # #977: read once per job, both passes and every retry
+    story_prompt = _build_story_prompt(
+        clips, adapted_scenes_by_index or None, clip_narrative_lookup, common_rules=common_rules
+    )
 
     max_retries = 3
     for attempt in range(max_retries):
@@ -298,7 +301,7 @@ async def process_direction_analysis(
                 api_key=api_key,
                 temperature=1.0,
                 max_retries=1,
-                meta={"stage": "direction_analysis_story", "prompt_version": ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT.version},
+                meta={"stage": "direction_analysis_story", "prompt_version": ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT.version, "common_rules": common_rules},
             )
             await get_credits_service().record_credit(
                 user_id=job.user_id, project_id=job.project_id, job_id=job_id,
@@ -344,6 +347,7 @@ async def process_direction_analysis(
                     shot_count_lookup=shot_count_lookup,
                     direction_type_lookup=direction_type_lookup,
                     roster_lookup=roster_lookup,
+                    common_rules=common_rules,
                 )
                 batch_results, _u_video = await provider.generate_structured(
                     da_model,
@@ -353,7 +357,7 @@ async def process_direction_analysis(
                     temperature=1.0,
                     max_retries=1,
                     max_output_tokens=_VIDEO_MASTER_MAX_OUTPUT_TOKENS,
-                    meta={"stage": "direction_analysis_video", "prompt_version": ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT.version},
+                    meta={"stage": "direction_analysis_video", "prompt_version": ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT.version, "common_rules": common_rules},
                 )
                 results.extend(batch_results)
                 await get_credits_service().record_credit(

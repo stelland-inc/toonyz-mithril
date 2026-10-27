@@ -131,3 +131,35 @@ def test_storyboard_trailer_passes_the_gate_at_both_render_sites():
     assert src.count("settings.common_prompt_rules_enabled") == 1
     assert src.count("common_rules=common_rules") == 2  # single call and batched
     assert src.count("common_rules\": common_rules") == 2
+
+
+# ---------------------------------------------------------------------------
+# Direction Analysis (Stages 9 and 10): one read per job feeds both passes and every retry.
+# ---------------------------------------------------------------------------
+
+from app.workers.handlers import direction_analysis_generation as da_handler  # noqa: E402
+
+
+def _da_source() -> str:
+    return inspect.getsource(da_handler)
+
+
+def test_da_reads_the_gate_once_per_job():
+    src = _da_source()
+    assert src.count("settings.common_prompt_rules_enabled") == 1
+    # The read sits before the retry loop, so a mid-job flip cannot mix texts.
+    assert src.index("settings.common_prompt_rules_enabled") < src.index("for attempt in range(max_retries)")
+
+
+def test_da_passes_the_gate_to_both_builders():
+    src = _da_source()
+    assert "clips, adapted_scenes_by_index or None, clip_narrative_lookup, common_rules=common_rules" in src
+    video_call = src.split("video_prompt = _build_video_prompt_input(")[1].split("batch_results")[0]
+    assert "common_rules=common_rules" in video_call
+
+
+@pytest.mark.parametrize("stage", ["direction_analysis_story", "direction_analysis_video"])
+def test_da_records_the_gate_in_each_llm_meta(stage):
+    src = _da_source()
+    line = next(l for l in src.splitlines() if f'"stage": "{stage}"' in l)
+    assert '"common_rules": common_rules' in line
