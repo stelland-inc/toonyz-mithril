@@ -17,65 +17,46 @@ from app.core.direction_beats import clip_avoid_rules, clip_seconds
 from app.core.production_grammar import resolve
 from app.core.reference_binding import clip_roster, is_withheld_reveal
 from app.prompts.base import PromptTemplate
+from app.prompts.common_rules import (
+    AGE_WORDS_EN,
+    AGE_WORDS_KO,
+    AGE_WORDS_LINE,
+    FILLER_EN_EXCEPTION_NOTE,
+    FILLER_KO_EXCEPTION_NOTE,
+    FILLER_WORDS_EN,
+    FILLER_WORDS_KO,
+    FILLER_WORDS_LINE,
+    STILLNESS_WORDS_EN,
+    STILLNESS_WORDS_KO,
+)
 from app.services.datasets.direction_type import DIRECTION_TYPES, resolve_direction_type
 
 MODEL_NAME = "gemini-2.5-pro"
 
 # ============================================================================
-# Age-Blind Labeling / Antislop Banlist — single source of truth for both the
-# Layer 1 (Story Master) / Layer 2 (Video Master) prompt reminders below and
-# the Gate 6 QA linter (app.core.direction_analysis_qa, #659). Do not
-# redefine these lists elsewhere.
+# Age-Blind Labeling / Antislop Banlist — the lists live in app.prompts.common_rules
+# (#977); these names re-export them with the same contents and order for the
+# Layer 1 / Layer 2 prompt reminders below and the Gate 6 QA linter
+# (app.core.direction_analysis_qa, #659). Do not redefine them here.
 # ============================================================================
 
-AGE_BLIND_EN: list[str] = [
-    "teenager", "teen", "young", "youth", "minor", "child", "boy", "girl",
-    "adolescent", "juvenile", "underage", "youthful", "young-looking", "childlike",
-]
-AGE_BLIND_KO: list[str] = [
-    "10대", "청소년", "어린", "미성년", "소년", "소녀", "아이", "어린이",
-    "어린아이", "유년", "어려 보이는", "아이 같은",
-]
+AGE_BLIND_EN: list[str] = AGE_WORDS_EN
+AGE_BLIND_KO: list[str] = AGE_WORDS_KO
 
 # Entries may carry a clarifying "(...)" annotation (e.g. "cinematic (as filler)");
 # the annotation is prompt-facing prose, not part of the matched term.
-ANTISLOP_EN: list[str] = [
-    "ethereal", "haunting", "mesmerizing", "surreal", "breathtaking", "stunning",
-    "majestic", "epic", "transcendent", "luminous", "enchanting", "captivating",
-    "vibrant", "dreamlike", "cinematic (as filler)", "beautiful", "gorgeous",
-    "incredible", "amazing", "magical", "mystical", "otherworldly", "still shot",
-    "static shot", "motionless", "frozen frame",
-]
-ANTISLOP_EN_EXCEPTION_NOTE = (
-    '(단, "camera holds fixed while [micro-action]" 형태의 의도적 정지 표현은 예외)'
-)
-ANTISLOP_KO: list[str] = [
-    "황홀한", "몽환적인", "신비로운", "눈부신", "장엄한", "환상적인", "매혹적인",
-    "숨막히는", "경이로운", "황홀하다", "눈부시다", "아름답다 (감탄 형용사)",
-    "전율하는", "경외로운", "정지 화면", "가만히", "고정된 장면",
-]
-ANTISLOP_KO_EXCEPTION_NOTE = (
-    '(단독 사용 시 — "카메라는 고정된 채 [미세 동작]"처럼 micro 동작과 함께 '
-    "쓰이는 의도적 정지 표현은 예외)"
-)
+ANTISLOP_EN: list[str] = FILLER_WORDS_EN
+ANTISLOP_EN_EXCEPTION_NOTE = FILLER_EN_EXCEPTION_NOTE
+ANTISLOP_KO: list[str] = FILLER_WORDS_KO
+ANTISLOP_KO_EXCEPTION_NOTE = FILLER_KO_EXCEPTION_NOTE
 
 # Terms that get a pass when the "camera holds fixed while [micro-action]"
 # exception phrase is present nearby (stillness-only terms).
-ANTISLOP_STILLNESS_TERMS_EN: frozenset[str] = frozenset(
-    {"still shot", "static shot", "motionless", "frozen frame"}
-)
-ANTISLOP_STILLNESS_TERMS_KO: frozenset[str] = frozenset(
-    {"정지 화면", "가만히", "고정된 장면"}
-)
+ANTISLOP_STILLNESS_TERMS_EN: frozenset[str] = frozenset(STILLNESS_WORDS_EN)
+ANTISLOP_STILLNESS_TERMS_KO: frozenset[str] = frozenset(STILLNESS_WORDS_KO)
 
-_AGE_BLIND_LINE = (
-    f"EN banned words: {', '.join(AGE_BLIND_EN)}\n"
-    f"KO banned words: {', '.join(AGE_BLIND_KO)}"
-)
-_ANTISLOP_LINE = (
-    f"EN banned: {', '.join(ANTISLOP_EN)} {ANTISLOP_EN_EXCEPTION_NOTE}\n"
-    f"KO banned: {', '.join(ANTISLOP_KO)} {ANTISLOP_KO_EXCEPTION_NOTE}"
-)
+_AGE_BLIND_LINE = AGE_WORDS_LINE
+_ANTISLOP_LINE = FILLER_WORDS_LINE
 
 # ============================================================================
 # LAYER 1 — Story Master: scene-archetype classification + story-level intent
