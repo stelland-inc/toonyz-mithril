@@ -4223,6 +4223,54 @@ class StoryboardService:
         if part_index is not None:
             await self._part_clip_ref(project_id, part_index, scene_index, clip_index).set(update_payload, merge=True)
 
+    async def update_clip_hard_scene(
+        self,
+        project_id: str,
+        scene_index: int,
+        clip_index: int,
+        hard_scene: dict,
+        part_index: int | None = None,
+    ) -> str:
+        """Write `directionAnalysis.hardScene` only if it still describes the clip's current text (#971).
+
+        Direction Analysis can run again while the tagger is working, and that replaces the whole
+        `directionAnalysis` object. So the clip is re-read inside a transaction and the write is
+        dropped unless its effective texts hash to exactly the `byText` keys being written; the new
+        DA run has its own tagging pass. Only the nested field is written, never the whole clip.
+
+        The per-part path is authoritative when `part_index` is given, and the flat path is then
+        mirrored under the same check (as `update_clip_direction_analysis` does), so a flat clip that
+        belongs to another part is left alone.
+
+        Returns "written", "stale" (hashes differ), or "skipped" (no clip or no Direction Analysis).
+        """
+        from app.core.hard_scene import effective_texts
+
+        wanted = set(hard_scene.get("byText") or {})
+
+        async def _write_if_current(ref: DocumentReference) -> str:
+            transaction = self.db.transaction()
+
+            @firestore.async_transactional
+            async def _txn(transaction: firestore.AsyncTransaction) -> str:
+                snapshot = await ref.get(transaction=transaction)
+                da = (snapshot.to_dict() or {}).get("directionAnalysis") if snapshot.exists else None
+                if not isinstance(da, dict) or not da:
+                    return "skipped"
+                if set(effective_texts(da)) != wanted:
+                    return "stale"
+                transaction.update(ref, {"directionAnalysis.hardScene": hard_scene})
+                return "written"
+
+            return await _txn(transaction)
+
+        if part_index is None:
+            return await _write_if_current(self._clip_ref(project_id, scene_index, clip_index))
+        outcome = await _write_if_current(self._part_clip_ref(project_id, part_index, scene_index, clip_index))
+        if outcome == "written":
+            await _write_if_current(self._clip_ref(project_id, scene_index, clip_index))
+        return outcome
+
 
 class I2VScriptService:
     """Service for saving I2V storyboard results to project Firestore."""
