@@ -69,6 +69,12 @@ import { StageSidebarPortal } from "../StageSidebarContext";
 import AudioExportPanel from "../audio/AudioExportPanel";
 import ClipReviewModal from "./ClipReviewModal";
 import { HookTypeBadge } from "../StoryAdaptation/components/HookTypeBadge";
+import { HardSceneBadge } from "./components/HardSceneBadge";
+import { HardSceneSummary } from "./components/HardSceneSummary";
+import { hardSceneBucket, type HardSceneBucket } from "./components/hardSceneLabels";
+import type { HardSceneState } from "./utils/hardSceneLookup";
+import { useHardSceneStates } from "./utils/useHardSceneStates";
+import { isHardSceneFlagsEnabled } from "../shared/hardSceneFlags";
 import { getStoryAdaptations } from "../services/firestore/storyAdaptation";
 import type { AdaptedScene } from "../services/firestore/types";
 import { Button } from "@/components/shadcnUI/Button";
@@ -133,6 +139,8 @@ interface TrailerClipCardProps {
   requestDelete: (action: () => void, options?: ConfirmDeleteOptions) => void;
   /** #598: the mockup labels each card with its scene number and hook type. */
   hookType?: AdaptedScene['hookType'];
+  /** Warn-only hard-scene state for the selected variant (#971). Absent with the gate OFF: no badge. */
+  hardScene?: HardSceneState;
   /**
    * #804 reading layer. Instantiated once by the parent for the whole clip
    * grid so the IntersectionObserver and request batching are shared across
@@ -240,6 +248,7 @@ export function TrailerClipCard({
   onRestoreVariant,
   requestDelete,
   hookType,
+  hardScene,
   readTranslation,
   isPromptTranslating,
 }: TrailerClipCardProps) {
@@ -431,6 +440,7 @@ export function TrailerClipCard({
             {t("imagegen_scene")} {frame.sceneIndex + 1}
           </span>
           {hookType && <HookTypeBadge hookType={hookType} />}
+          {hardScene && <HardSceneBadge state={hardScene} />}
         </div>
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1">
@@ -1058,6 +1068,31 @@ export default function WebnovelTrailer() {
   // ── Video generation state ───────────────────────────────
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
   const [selectedProvider, setSelectedProvider] = useState(getDefaultProviderId());
+  // Warn-only hard-scene check (#971). Gate OFF: no states are resolved and nothing renders.
+  const hardSceneEnabled = isHardSceneFlagsEnabled();
+  const hardSceneStates = useHardSceneStates(filteredFrames, selectedProvider, hardSceneEnabled);
+  const [hardSceneFilter, setHardSceneFilter] = useState<HardSceneBucket | null>(null);
+  const hardSceneCounts = useMemo(() => {
+    const counts: Record<HardSceneBucket, number> = { priority: 0, caution: 0, clear: 0, unassessed: 0 };
+    hardSceneStates.forEach((state) => {
+      counts[hardSceneBucket(state)] += 1;
+    });
+    return counts;
+  }, [hardSceneStates]);
+  const hardSceneCheckedCount = useMemo(
+    () => Array.from(hardSceneStates.values()).filter((s) => s.state !== 'none').length,
+    [hardSceneStates],
+  );
+  const gridFrames = useMemo(
+    () =>
+      hardSceneEnabled && hardSceneFilter
+        ? filteredFrames.filter((f) => {
+            const state = hardSceneStates.get(f.id);
+            return state ? hardSceneBucket(state) === hardSceneFilter : false;
+          })
+        : filteredFrames,
+    [hardSceneEnabled, hardSceneFilter, filteredFrames, hardSceneStates],
+  );
   const [translatingFrameIds, setTranslatingFrameIds] = useState<Set<string>>(new Set());
   const [isSaving, setIsSaving] = useState(false);
 
@@ -4050,6 +4085,15 @@ export default function WebnovelTrailer() {
             />
           )}
 
+          {hardSceneEnabled && (
+            <HardSceneSummary
+              counts={hardSceneCounts}
+              checkedCount={hardSceneCheckedCount}
+              filter={hardSceneFilter}
+              onFilterChange={setHardSceneFilter}
+            />
+          )}
+
           {/* Clip cards */}
           {/* One clip per row — the Higgsfield-style card (video left / prompt right)
               needs the full row width, so a second column would cramp it. */}
@@ -4086,7 +4130,7 @@ export default function WebnovelTrailer() {
 
             {/* Flat two-column grid — the mockup has no sequence wrapper; each card
                 carries its own scene-number header instead (Figma 214:839). */}
-            {filteredFrames.map((frame) => (
+            {gridFrames.map((frame) => (
               <TrailerClipCard
                 key={frame.id}
                 frame={frame}
@@ -4095,6 +4139,7 @@ export default function WebnovelTrailer() {
                 onRemoveReferenceImage={removeReferenceImage}
                 globalProvider={selectedProvider}
                 hookType={adaptedScenesByPart[frame.partIndex ?? 0]?.[frame.sceneIndex]?.hookType}
+                hardScene={hardSceneEnabled ? hardSceneStates.get(frame.id) : undefined}
                 onGenerate={generateFrame}
                 onRegenerate={regenerateFrame}
                 onCancel={handleCancelClip}

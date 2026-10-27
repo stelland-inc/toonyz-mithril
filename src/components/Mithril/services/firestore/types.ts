@@ -1412,6 +1412,41 @@ export interface FinalShot {
   moveSource: 'camera_line' | 'video_prompt' | null;
 }
 
+/** Risk codes the tagger can return. D is never tagged: it needs a location path a clip does not have (#971). */
+export type HardSceneCode = 'A1' | 'A2' | 'B' | 'C' | 'E' | 'F';
+
+export type HardSceneWithheldReason =
+  | 'no_text'
+  | 'call_failed'
+  | 'invalid_response'
+  | 'blocked'
+  | 'unbacked_evidence'
+  | 'needs_review'
+  | 'code_conflict'
+  | 'no_location_path';
+
+export interface HardSceneEntry {
+  status: 'assessed' | 'withheld';
+  /** 0 no risk found, 1 caution, 2 priority review. Null when withheld. */
+  level: 0 | 1 | 2 | null;
+  codes: HardSceneCode[];
+  /** One exact quote per code, taken from the setting and beat lines. */
+  evidence: Array<{ code: HardSceneCode; quote: string }>;
+  reviewReasons: string[];
+  withheldReason?: HardSceneWithheldReason;
+}
+
+/** `directionAnalysis.hardScene` (#971). `byText` keys are SHA-256 hashes of the normalized effective prompt. */
+export interface HardSceneAssessment {
+  policyVersion: string;
+  promptVersion: string;
+  model: string;
+  assessedAt: string;
+  daJobId: string;
+  dChecked: boolean;
+  byText: Record<string, HardSceneEntry>;
+}
+
 export interface DirectionAnalysis {
   archetypeCategory: 'action' | 'general' | 'dialogue';
   sceneArchetype: SceneArchetype;
@@ -1446,6 +1481,8 @@ export interface DirectionAnalysis {
   directionTypeBorrowed?: boolean;
   /** Absent on docs from before #969 or with the backend gate off; null after a prompt edit. Both mean "not decided". */
   finalShot?: FinalShot | null;
+  /** Warn-only hard-scene check of the text the video model receives (#971). Keyed by text hash; absent until the backend gate has run. */
+  hardScene?: HardSceneAssessment;
   /** @deprecated use dynamicDescriptionA */
   dynamicDescription?: string;
 }
