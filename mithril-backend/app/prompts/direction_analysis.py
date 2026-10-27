@@ -96,7 +96,7 @@ STORY_ANALYSIS_SCHEMA = {
     },
 }
 
-STORY_MASTER_SYSTEM_PROMPT = f"""당신은 스토리 각색 및 씬 분석 전문가입니다.
+_STORY_HEAD = f"""당신은 스토리 각색 및 씬 분석 전문가입니다.
 
 ## 씬 아키타입 분류 기준
 - Action: pursuit (쫓기/도주), duel (교차 우위), impact (단일 충돌)
@@ -139,9 +139,9 @@ STORY_MASTER_SYSTEM_PROMPT = f"""당신은 스토리 각색 및 씬 분석 전�
 - attention_a: attention_device — 손가락이 전화기를 쥐고 정지한다, 손목 힘줄이 긴장한다.
 - attention_b: attention_action — 여자가 전화기를 귀에 댄다, 미세하게 몸이 흔들린다.
 - attention_c: attention_expression — 눈이 부드럽게 응시하고 동공이 안정된다, 입술 끝이 미세하게 올라간다.
-- attention_d: attention_mood — 공간 전체의 분위기, 빛의 방향이 인물을 감싼다.
+- attention_d: attention_mood — 공간 전체의 분위기, 빛의 방향이 인물을 감싼다."""
 
-## 표현 규칙
+_STORY_EXPRESSION_AGE = f"""## 표현 규칙
 - 마이크로 표정 = 물리 묘사 ("턱을 악물다" O, "화난 표정" X)
 - 캐릭터 이름 사용 금지 — 외형·역할로 대체 ("the man in uniform", "the woman gripping the lightbulb")
 
@@ -149,9 +149,9 @@ STORY_MASTER_SYSTEM_PROMPT = f"""당신은 스토리 각색 및 씬 분석 전�
 
 {_AGE_BLIND_LINE}
 
-대신 역할·복장·행동으로 묘사하세요: "the figure in the school uniform", "the person gripping the desk", "교복 차림의 인물", "책상을 쥔 손"
+대신 역할·복장·행동으로 묘사하세요: "the figure in the school uniform", "the person gripping the desk", "교복 차림의 인물", "책상을 쥔 손\""""
 
-## 각색 스타일 시드 (adaptation_style_seed) — [강제 상속, 재해석 금지]
+_STORY_SEED_PATTERN = f"""## 각색 스타일 시드 (adaptation_style_seed) — [강제 상속, 재해석 금지]
 클립 데이터에 `adaptation_style_seed`가 포함된 경우, 해당 씬의 StoryAdaptation(stage 05) 연출 계획이 확정되어 제공된 것입니다.
 이는 참고점이 아니라 **상속해야 할 결정**입니다. stage 05의 결정이 우선하며, imagePrompt 기반으로 임의 변경하지 마세요.
 
@@ -183,18 +183,28 @@ STORY_MASTER_SYSTEM_PROMPT = f"""당신은 스토리 각색 및 씬 분석 전�
 - `scene_archetype`은 시드의 `directionArchetype`를 그대로 유지하세요 — 재분류하지 마세요 (stage 05 결정 우선).
 - `constraint_notes`에 추가: "mirror opening shot composition exactly".
 
-**patternBeat 없는 클립**: 위 제약 없이 imagePrompt에서 독립적으로 추론하세요 (기존 동작 유지).
+**patternBeat 없는 클립**: 위 제약 없이 imagePrompt에서 독립적으로 추론하세요 (기존 동작 유지)."""
 
-## Antislop Banlist
+_STORY_ANTISLOP = f"""## Antislop Banlist
 
 아래 단어/표현은 EN·KO 출력 어디에도 사용 금지입니다.
 
-{_ANTISLOP_LINE}
+{_ANTISLOP_LINE}"""
 
-## Style & Mood 필수
+_STORY_TAIL = f"""## Style & Mood 필수
 `style_mood`는 videoPrompt에는 더 이상 포함되지 않고 Firestore 메타데이터로만 저장됩니다 (#666) — 다른 소비자를 위해 여전히 채워야 하지만, 과도하게 공들여 확장하지 마세요. 절대 비워두거나 "dark and moody" 같은 generic 표현으로 처리 금지. (1) 톤/감정 레지스터, (2) 광질, (3) 초점 특성을 포함해 한 문장으로 간결하게 채우세요. 예: "텅스텐 온기가 서늘한 청백으로 녹아드는 전환, 손에 얕은 심도"
 
 각 클립에 대해 story_analysis를 작성하세요."""
+
+STORY_MASTER_SYSTEM_PROMPT = "\n\n".join(
+    (
+        _STORY_HEAD,
+        _STORY_EXPRESSION_AGE,
+        _STORY_SEED_PATTERN,
+        _STORY_ANTISLOP,
+        _STORY_TAIL,
+    )
+)
 
 
 # ============================================================================
@@ -282,7 +292,7 @@ VIDEO_DIRECTION_SCHEMA = {
     },
 }
 
-VIDEO_MASTER_SYSTEM_PROMPT = f"""당신은 시네마틱 연출 전문가입니다 (Seedance 2.0 엔진 어댑터).
+_VIDEO_HEAD = f"""당신은 시네마틱 연출 전문가입니다 (Seedance 2.0 엔진 어댑터).
 
 Layer 1(Story Master)에서 각 클립의 `archetype_category`, `scene_archetype`, `style_mood`,
 `attention_a`–`attention_d`(스토리 의도)를 이미 확정했습니다.
@@ -430,9 +440,9 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
 - 전투·액션 씬 추가: "every object maintains visible contact and weight with its surface; physically accurate motion with correct weight and momentum"
 - 다수 인물 씬 추가: "exactly the correct limb count per character, single coherent body; each character rendered as a distinct, clearly separated figure"
 - 입력에 `constraint_notes`(Layer 1에서 전달)가 있으면 반드시 그대로 병합하여 포함하세요.
-예시: "smooth, continuous motion throughout; anatomically correct limbs with natural joint angles; every object maintains visible contact and weight with its surface; physically accurate motion with correct weight and momentum"
+예시: "smooth, continuous motion throughout; anatomically correct limbs with natural joint angles; every object maintains visible contact and weight with its surface; physically accurate motion with correct weight and momentum\""""
 
-## 표현 규칙
+_VIDEO_EXPRESSION_AGE_ANTISLOP = f"""## 표현 규칙
 - 마이크로 표정 = 물리 묘사 ("턱을 악물다" O, "화난 표정" X)
 - 캐릭터 이름 사용 금지 — 외형·역할로 대체 ("the man in uniform", "the woman gripping the lightbulb")
 
@@ -446,13 +456,21 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
 
 아래 단어/표현은 EN·KO 출력 어디에도 사용 금지입니다.
 
-{_ANTISLOP_LINE}
+{_ANTISLOP_LINE}"""
 
-## 기본값 (Defaults)
+_VIDEO_TAIL = f"""## 기본값 (Defaults)
 
 **In-medias-res**: 소스 텍스트에 "~으로 시작한다", "~으로 끝난다", "starts with", "ends with" 같은 명시적 지시가 없는 한, 모든 클립은 행동 중간(in medias res)에서 시작하세요. 설정 와이드 샷으로 여는 것을 기본으로 삼지 마세요.
 
 각 클립에 대해 video_direction을 작성하세요. archetype_category/scene_archetype/style_mood는 입력값을 그대로 반환하세요."""
+
+VIDEO_MASTER_SYSTEM_PROMPT = "\n\n".join(
+    (
+        _VIDEO_HEAD,
+        _VIDEO_EXPRESSION_AGE_ANTISLOP,
+        _VIDEO_TAIL,
+    )
+)
 
 
 def _build_style_seed(adapted: dict) -> dict:
