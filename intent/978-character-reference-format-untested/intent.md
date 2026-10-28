@@ -72,12 +72,11 @@ get frames and video in both, each labelled with its format. The comparison's ow
 the CEO's call, not something this change measures.
 
 ## Open questions
-- **ID + appearance wording:** the CEO's `C_X (appearance)` at the image stage, and today's
-  appearance + `{C_X}` at video (the binder needs the braces). (CEO / PD)
-- **Where the appearance text comes from:** the storyboard request already carries
-  `characterAppearances` from the character sheets and master (`StoryAdaptation/index.tsx:1095`).
-  Use that, or the model's own wording from the source? (PD)
-- **Is the image-stage legend part of the format,** or the same for all? (PD)
+- ~~ID + appearance wording~~ Answered 2026-10-28: `C_X (appearance)` at the image stage, and
+  today's appearance + `{C_X}` at video.
+- ~~Where the appearance text comes from~~ Answered 2026-10-28: the saved character appearance
+  (`characterAppearances`), falling back to the source when a character has none.
+- ~~Is the image-stage legend part of the format~~ Answered 2026-10-28: no, identical for all.
 - **Should copies keep Stage 35 approval,** including the original reviewer's ID? (product owner)
-- **The prompt guide bans runtime A/B** (`guides/prompt-management.md:169`). Who signs off a
-  temporary exception? (Rafi)
+- ~~The prompt guide bans runtime A/B~~ Answered 2026-10-28: Rafi owns
+  `guides/prompt-management.md` and approved a temporary exception for #978.

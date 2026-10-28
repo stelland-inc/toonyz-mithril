@@ -169,8 +169,12 @@ to `render_common_rules(stage, character_slot=…)`.
 - ID only also swaps the roster block's "describe by appearance" line for a sibling,
   `ROSTER_RULE_TEXT_COMMON_ID_ONLY`, hashed in DA video.
 - ID + appearance at video is today's text. The binder needs the braces, and the CEO's
-  `C_X (appearance)` without braces would reach Seedance raw (Q1).
-- The frame legend (`prompts/image.py`) doesn't change (Q3).
+  `C_X (appearance)` without braces would reach Seedance raw. The split between the image and
+  video forms was accepted 2026-10-28 (Q1).
+- ID + appearance takes its appearance text from the character appearance block, falling back to
+  the source only for a character with no saved appearance (Q2).
+- The frame legend (`prompts/image.py`) stays identical in all formats, so the only difference
+  between projects is the prompt's wording (Q3).
 
 ### 5.5 UI (admin only, Story Adaptation storyboard panel)
 
@@ -273,8 +277,7 @@ damage is limited to wording on a project the user already has access to.
 **C2. Per-project prompt selection against `guides/prompt-management.md:169`.** The guide says to
 file an issue for a concrete A/B, and #978 is that issue. Mitigation: every format text is hashed
 under a bumped version, the meta and the written docs record the format, and the exception is dated
-and removed by child 6. If the guide owner won't allow it, the fallback is a deploy-wide flag. That
-loses the side-by-side and brings back the risk of mixing formats.
+and removed by child 6. The guide's owner (Rafi) approved the exception on 2026-10-28.
 
 **C3. No eval for the new wording.** The guide asks for one; none covers these templates. This
 waiver is the same one as #977 C8. The CEO and PD comparing by eye is the only check, and it is not
@@ -304,10 +307,10 @@ point for the CEO and PD, and it's out of scope by request.
 
 | # | Question | Who |
 |---|---|---|
-| Q1 | ID + appearance wording: `C_X (appearance)` at the image stage, and today's appearance + `{C_X}` at video (§5.4). Accept the split? | CEO / PD |
-| Q2 | Appearance text from the character appearance block, with the source as fallback (proposed), or always the model's own wording? | PD |
-| Q3 | Keep the frame legend the same for all formats? | PD |
+| Q1 | ~~ID + appearance wording: `C_X (appearance)` at the image stage, and today's appearance + `{C_X}` at video (§5.4). Accept the split?~~ Yes, 2026-10-28. | CEO / PD |
+| Q2 | ~~Appearance text from the character appearance block, with the source as fallback (proposed), or always the model's own wording?~~ The appearance block, with the source as fallback, 2026-10-28. | PD |
+| Q3 | ~~Keep the frame legend the same for all formats?~~ Yes, identical, 2026-10-28. | PD |
 | Q4 | Should copies keep Stage 35 approval, including the reviewer's ID (C4)? | Product owner |
-| Q5 | Who signs off the temporary exception to the prompt guide (C2)? | Rafi |
+| Q5 | ~~Who signs off the temporary exception to the prompt guide (C2)?~~ Rafi owns the guide and approved it 2026-10-28. The note goes into the guide with child 2, when the code exists. | Rafi |
 
-Next step: answer Q1–Q5, then `plan.md`, then child 1.
+Next step: answer Q4, then `plan.md`, then child 1.
