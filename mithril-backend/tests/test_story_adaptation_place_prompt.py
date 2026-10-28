@@ -1,6 +1,6 @@
 """#970: the place-continuity section of the Story Adaptation prompt and its schema property.
 
-Gate OFF must render byte-identical to v19 apart from the v22 clip-budget wording (2~8 clips per scene
+Gate OFF must render byte-identical to v19 apart from the clip-budget wording (v22-v23: 2~8 clips per scene
 now defers to the clip budget). The hashes below are the sha256 of that rendering of `SOURCE`; if the prompt changes on purpose later, regenerate them in the
 same commit as the version bump.
 """
@@ -21,10 +21,10 @@ from app.prompts.story_adaptation import (
 SOURCE = "수완은 L_SUWAN_YARD에서 C_SUWAN과 이야기했다. “내가 그린 거거든.”"
 
 V19 = {
-    ("animation", False): "dc4789a927d47391bf7680d6fbe8daa926baef6280a3a52da5d2a32affa8758d",
-    ("animation", True): "bedff41936d4c376db77f3f365ae7b817ff5098ecbdb5af46c651238b3cd3321",
-    ("trailer", False): "4c894889b1918245174a77617d4e822a178b76920128f4713fb46764fde4cb2b",
-    ("trailer", True): "4c0ea8cbe7b8e1da52948b34b50e4d9fcd7bcf67e1f356d6e2a0dd42577a175b",
+    ("animation", False): "d692a80c09a0747c408a4aa5cb07a810bde883aabb2858be81861e653073c920",
+    ("animation", True): "73816693a64dc3f1617d3bb00d0a66975db4cbaca7ddf5f957095ad2221b5d8b",
+    ("trailer", False): "b53d76069acc76d195c5a57e2d2f1c381d6a615363584749d3a43edd9fda0b42",
+    ("trailer", True): "0f133af3a726686fa56c0a48160528b235911e0e94b24f98f1b90be32b1eb22f",
 }
 SCHEMA_V19 = {
     False: "3bb99bcc60a2f6eaee0fe5673bec314c99a5f72f19144404546db62a32526eaf",
@@ -112,4 +112,4 @@ def test_the_place_section_is_in_the_content_hash():
     assert "지어내지 마세요" in extras  # _PLACE_CONTINUITY_INSTRUCTION
     assert "def _build_place_section" in extras
     assert "place_id" in extras
-    assert ACTIVE_STORY_ADAPTATION_PROMPT.version == "v22"
+    assert ACTIVE_STORY_ADAPTATION_PROMPT.version == "v23"

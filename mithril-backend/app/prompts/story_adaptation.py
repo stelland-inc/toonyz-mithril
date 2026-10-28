@@ -625,6 +625,15 @@ def _build_clip_budget_line(target_duration: str, adaptation_mode: str = "animat
     min_clip = SEEDANCE_DURATIONS[0]
     max_clips = max(1, target_seconds // min_clip)
     recommended = max(1, min(max_clips, round(target_seconds / 8)))
+    # Every scene but the animation's one-clip opening hook needs at least 2 clips, so the
+    # clip cap also caps the scene count. Stating it saves the model from planning scenes
+    # first and finding the clip total over budget afterwards.
+    if adaptation_mode == "trailer":
+        max_scenes = max(1, max_clips // 2)
+        hook_exception = ""
+    else:
+        max_scenes = max(1, 1 + (max_clips - 1) // 2)
+        hook_exception = "(오프닝 훅 씬은 1개라 제외) "
     if adaptation_mode == "trailer":
         over_budget = "예산을 넘을 것 같으면 씬 수를 줄이고 merge·compress·omit으로 압축하세요."
     else:
@@ -637,7 +646,11 @@ def _build_clip_budget_line(target_duration: str, adaptation_mode: str = "animat
         f"{target_seconds}초를 넘지 않아야 하며, 클립 최소 길이가 {min_clip}초이므로 전체 클립 수"
         f"(모든 씬 합계)는 최대 {max_clips}개입니다. 핵심·일반 씬의 클립은 보통 8초 이상으로 "
         f"확정되므로 {recommended}개 내외를 권장합니다. 이 총량 제한은 아래 '씬당 클립 수' "
-        f"규칙보다 우선합니다 — {over_budget}"
+        f"규칙보다 우선합니다 — {over_budget}\n"
+        f"씬 수는 최대 {max_scenes}개입니다: 씬마다 최소 2개의 클립이 필요하므로 {hook_exception}"
+        f"씬이 그보다 많으면 클립 합계가 예산을 넘습니다. 씬을 나누기 전에 클립 총량 "
+        f"{max_clips}개 이하를 먼저 정하고 씬에 배분하세요. 출력하기 전에 모든 씬의 클립 수를 합산해 "
+        f"{max_clips}개 이하인지 확인하고, 넘으면 씬을 합치세요."
     )
 
 
@@ -1444,7 +1457,7 @@ transition_out, sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # edit to `_SOURCE_PROVENANCE_INSTRUCTION_NOVEL` could ship unversioned with CI green. Any new
 # constant a builder interpolates must be added here too.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v22", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v23", model=MODEL_NAME, _render=_build_prompt,
     _hash_extra=(
         inspect.getsource(_build_animation_prompt),
         inspect.getsource(_build_trailer_prompt),
