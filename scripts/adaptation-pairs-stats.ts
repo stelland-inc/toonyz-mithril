@@ -15,6 +15,7 @@
  *   npm run pairs:stats -- --genre romance
  *   npm run pairs:stats -- --project abc123
  *   npm run pairs:stats -- --language ko
+ *   npm run pairs:stats -- --include-copies   (also count projects made with Copy, #978)
  */
 
 import fs from 'node:fs';
@@ -76,7 +77,9 @@ function parseArgs(argv: string[]): PairFilters {
 }
 
 async function main() {
-  const filters = parseArgs(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const filters = parseArgs(argv);
+  const includeCopies = argv.includes('--include-copies');
 
   const { listAllAdaptationPairs } = await import(
     '../src/components/Mithril/services/firestore/adaptationPairs'
@@ -87,7 +90,7 @@ async function main() {
 
   const [all, { cases, excludedCases }] = await Promise.all([
     listAllAdaptationPairs(),
-    listAdaptationSceneCounts(),
+    listAdaptationSceneCounts({ includeCopies }),
   ]);
 
   const pairs = filterPairs(all, filters);

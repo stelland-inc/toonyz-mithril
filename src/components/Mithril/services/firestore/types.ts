@@ -32,6 +32,8 @@ export interface ProjectMetadata {
   projectType: ProjectType;
   /** User-assigned IP/series scope for shared character master data (#444). */
   seriesId?: string;
+  /** Set by `copyProject` (#978). Missing = an original project. */
+  copiedFromProjectId?: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
   currentStage: number;
@@ -708,6 +710,9 @@ export interface AdaptationHookCheck {
 
 export interface StoryAdaptationDocument {
   projectId: string;
+  /** Set on documents made by `copyProject` (#978). Cross-project adaptation reads skip them
+   *  by default so a copy is not counted as a second case. */
+  copiedFromProjectId?: string;
   partIndex?: number;
   adaptedScenes: AdaptedScene[];
   genre: string;

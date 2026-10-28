@@ -546,6 +546,16 @@ export interface CaseSceneCount {
   reviewed: boolean;
 }
 
+export interface ListAdaptationOptions {
+  /** Count parts made by `copyProject` too (#978). Off by default: a copy carries the source's
+   *  approval and frozen original, so counting it would score the same case twice. */
+  includeCopies?: boolean;
+}
+
+function isSkippedCopy(data: StoryAdaptationDocument, options: ListAdaptationOptions): boolean {
+  return Boolean(data.copiedFromProjectId) && !options.includeCopies;
+}
+
 /**
  * Every case's frozen-original scene count, cross-project — the denominator side of the
  * first-pass rate (#762). Pure Firestore read; the rate itself is computed in
@@ -567,7 +577,7 @@ export interface CaseSceneCount {
  * check below every storyboard part would land in `excludedCases` and the report would
  * print a fabricated "not yet imported" count.
  */
-export async function listAdaptationSceneCounts(): Promise<{
+export async function listAdaptationSceneCounts(options: ListAdaptationOptions = {}): Promise<{
   cases: CaseSceneCount[];
   excludedCases: number;
 }> {
@@ -581,6 +591,7 @@ export async function listAdaptationSceneCounts(): Promise<{
 
   const consume = (docSnapshot: (typeof partsSnapshot)['docs'][number]) => {
     const data = docSnapshot.data() as StoryAdaptationDocument;
+    if (isSkippedCopy(data, options)) return;
     if (!Array.isArray(data.originalScenes)) {
       excludedCases += 1;
       return;
@@ -731,7 +742,9 @@ export interface AdaptationDocSummary {
  * documented there — `parts` is also used by `storyboard.ts`'s `savePartMeta`, and those
  * docs would otherwise be audited as adaptation docs missing a draft.
  */
-export async function listAdaptationDocSummaries(): Promise<AdaptationDocSummary[]> {
+export async function listAdaptationDocSummaries(
+  options: ListAdaptationOptions = {}
+): Promise<AdaptationDocSummary[]> {
   const [partsSnapshot, legacySnapshot] = await Promise.all([
     getDocs(collectionGroup(db, 'parts')),
     getDocs(collectionGroup(db, 'storyAdaptation')),
@@ -742,6 +755,7 @@ export async function listAdaptationDocSummaries(): Promise<AdaptationDocSummary
   const consume =
     (isLegacyRoot: boolean) => (docSnapshot: (typeof partsSnapshot)['docs'][number]) => {
       const data = docSnapshot.data() as StoryAdaptationDocument;
+      if (isSkippedCopy(data, options)) return;
       const partIndex = data.partIndex ?? Number(docSnapshot.id.replace('part_', ''));
       summaries.push({
         projectId: data.projectId,

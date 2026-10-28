@@ -259,15 +259,30 @@ export async function markStageVisited(
   });
 }
 
-function shouldResetCopyField(fieldName: string): boolean {
+/**
+ * Per-stage copy behaviour. `keepJobIds` is for documents whose job ids are provenance rather
+ * than live state (Stage 35: `reviewedJobId` must still match `jobId` for the approval to
+ * hold). `overrides` stamps fields onto the copied document after the transform.
+ */
+interface CopyOptions {
+  keepJobIds?: boolean;
+  overrides?: Record<string, unknown>;
+}
+
+function shouldResetCopyField(fieldName: string, keepJobIds = false): boolean {
   const normalized = fieldName.toLowerCase();
-  if (normalized.endsWith('jobid')) return true;
+  if (normalized.endsWith('jobid')) return !keepJobIds;
   if (normalized === 'sessionid') return true;
   if (normalized === 'originalpageid') return true;
   return false;
 }
 
-function transformCopiedValue(value: unknown, sourcePrefix: string, destinationPrefix: string): unknown {
+function transformCopiedValue(
+  value: unknown,
+  sourcePrefix: string,
+  destinationPrefix: string,
+  keepJobIds = false
+): unknown {
   if (typeof value === 'string') {
     return value.includes(sourcePrefix)
       ? value.replaceAll(sourcePrefix, destinationPrefix)
@@ -275,10 +290,16 @@ function transformCopiedValue(value: unknown, sourcePrefix: string, destinationP
   }
 
   if (Array.isArray(value)) {
-    return value.map((item) => transformCopiedValue(item, sourcePrefix, destinationPrefix));
+    return value.map((item) => transformCopiedValue(item, sourcePrefix, destinationPrefix, keepJobIds));
   }
 
   if (!value || typeof value !== 'object') {
+    return value;
+  }
+
+  // A Firestore Timestamp is an object with seconds/nanoseconds; walking it would write back a
+  // plain map and lose `toDate()`.
+  if (typeof (value as { toDate?: unknown }).toDate === 'function') {
     return value;
   }
 
@@ -286,11 +307,11 @@ function transformCopiedValue(value: unknown, sourcePrefix: string, destinationP
   const transformed: Record<string, unknown> = {};
 
   for (const [key, nestedValue] of Object.entries(sourceObject)) {
-    if (shouldResetCopyField(key)) {
+    if (shouldResetCopyField(key, keepJobIds)) {
       continue;
     }
 
-    transformed[key] = transformCopiedValue(nestedValue, sourcePrefix, destinationPrefix);
+    transformed[key] = transformCopiedValue(nestedValue, sourcePrefix, destinationPrefix, keepJobIds);
   }
 
   return transformed;
@@ -300,7 +321,8 @@ async function copyDocumentIfExists(
   sourcePath: string[],
   destinationPath: string[],
   sourcePrefix: string,
-  destinationPrefix: string
+  destinationPrefix: string,
+  options: CopyOptions = {}
 ): Promise<void> {
   const sourceRef = getDocRefFromPath(sourcePath);
   const sourceSnapshot = await getDoc(sourceRef);
@@ -311,9 +333,14 @@ async function copyDocumentIfExists(
 
   const destinationRef = getDocRefFromPath(destinationPath);
   const sourceData = sourceSnapshot.data();
-  const transformedData = transformCopiedValue(sourceData, sourcePrefix, destinationPrefix) as Record<string, unknown>;
+  const transformedData = transformCopiedValue(
+    sourceData,
+    sourcePrefix,
+    destinationPrefix,
+    options.keepJobIds
+  ) as Record<string, unknown>;
 
-  await setDoc(destinationRef, transformedData);
+  await setDoc(destinationRef, { ...transformedData, ...options.overrides });
 }
 
 async function copyCollectionWithNested(
@@ -321,7 +348,8 @@ async function copyCollectionWithNested(
   destinationPath: string[],
   sourcePrefix: string,
   destinationPrefix: string,
-  copyNested?: (sourceDocPath: string[], destinationDocPath: string[]) => Promise<void>
+  copyNested?: (sourceDocPath: string[], destinationDocPath: string[]) => Promise<void>,
+  options: CopyOptions = {}
 ): Promise<void> {
   const sourceCollectionRef = getCollectionRefFromPath(sourcePath);
   const sourceSnapshot = await getDocs(sourceCollectionRef);
@@ -332,10 +360,11 @@ async function copyCollectionWithNested(
     const transformedData = transformCopiedValue(
       sourceDoc.data(),
       sourcePrefix,
-      destinationPrefix
+      destinationPrefix,
+      options.keepJobIds
     ) as Record<string, unknown>;
 
-    await setDoc(destinationRef, transformedData);
+    await setDoc(destinationRef, { ...transformedData, ...options.overrides });
 
     if (copyNested) {
       await copyNested([...sourcePath, sourceDoc.id], destinationDocPath);
@@ -369,6 +398,7 @@ export async function copyProject(
     projectType: sourceProject.projectType,
     ownerId: sourceProject.ownerId,
     ...(sourceProject.seriesId !== undefined ? { seriesId: sourceProject.seriesId } : {}),
+    copiedFromProjectId: sourceProjectId,
     createdAt: now,
     updatedAt: now,
     currentStage: sourceProject.currentStage || 1,
@@ -506,6 +536,28 @@ export async function copyProject(
       ['projects', destinationProjectId, 'styleConverter', 'data'],
       sourcePrefix,
       destinationPrefix
+    );
+
+    // Stage 35 (#978): approval is kept, so job ids stay. `projectId` points at the copy, and
+    // `copiedFromProjectId` keeps cross-project adaptation reads from counting it twice.
+    const adaptationCopyOptions: CopyOptions = {
+      keepJobIds: true,
+      overrides: { projectId: destinationProjectId, copiedFromProjectId: sourceProjectId },
+    };
+    await copyDocumentIfExists(
+      ['projects', sourceProjectId, 'storyAdaptation', 'data'],
+      ['projects', destinationProjectId, 'storyAdaptation', 'data'],
+      sourcePrefix,
+      destinationPrefix,
+      adaptationCopyOptions
+    );
+    await copyCollectionWithNested(
+      ['projects', sourceProjectId, 'storyAdaptation', 'data', 'parts'],
+      ['projects', destinationProjectId, 'storyAdaptation', 'data', 'parts'],
+      sourcePrefix,
+      destinationPrefix,
+      undefined,
+      adaptationCopyOptions
     );
 
     // Collections and nested collections
