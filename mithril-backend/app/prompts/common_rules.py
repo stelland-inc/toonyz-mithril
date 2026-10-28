@@ -35,39 +35,41 @@ AGE_WORDS_KO: list[str] = [
 STILLNESS_WORDS_EN: list[str] = ["still shot", "static shot", "motionless", "frozen frame"]
 STILLNESS_WORDS_KO: list[str] = ["정지 화면", "가만히", "고정된 장면"]
 
+STILLNESS_EN_EXCEPTION_NOTE = (
+    '(단, "camera holds fixed while [micro-action]" 형태의 의도적 정지 표현은 예외)'
+)
+STILLNESS_KO_EXCEPTION_NOTE = (
+    '(단독 사용 시 — "카메라는 고정된 채 [미세 동작]"처럼 micro 동작과 함께 '
+    "쓰이는 의도적 정지 표현은 예외)"
+)
+
+# Filler adjectives only (rule 6). The stillness terms are a video-direction rule and stay
+# in the Direction Analysis video pass; its ANTISLOP lists are these plus STILLNESS_WORDS.
 # Entries may carry a clarifying "(...)" annotation (e.g. "cinematic (as filler)");
 # the annotation is prompt-facing prose, not part of the matched term.
-_FILLER_ONLY_EN: list[str] = [
+FILLER_WORDS_EN: list[str] = [
     "ethereal", "haunting", "mesmerizing", "surreal", "breathtaking", "stunning",
     "majestic", "epic", "transcendent", "luminous", "enchanting", "captivating",
     "vibrant", "dreamlike", "cinematic (as filler)", "beautiful", "gorgeous",
     "incredible", "amazing", "magical", "mystical", "otherworldly",
 ]
-_FILLER_ONLY_KO: list[str] = [
+FILLER_WORDS_KO: list[str] = [
     "황홀한", "몽환적인", "신비로운", "눈부신", "장엄한", "환상적인", "매혹적인",
     "숨막히는", "경이로운", "황홀하다", "눈부시다", "아름답다 (감탄 형용사)",
     "전율하는", "경외로운",
 ]
-
-# Filler adjectives plus the stillness terms, in the order the old ANTISLOP lists had them.
-FILLER_WORDS_EN: list[str] = _FILLER_ONLY_EN + STILLNESS_WORDS_EN
-FILLER_WORDS_KO: list[str] = _FILLER_ONLY_KO + STILLNESS_WORDS_KO
-
-FILLER_EN_EXCEPTION_NOTE = (
-    '(단, "camera holds fixed while [micro-action]" 형태의 의도적 정지 표현은 예외)'
-)
-FILLER_KO_EXCEPTION_NOTE = (
-    '(단독 사용 시 — "카메라는 고정된 채 [미세 동작]"처럼 micro 동작과 함께 '
-    "쓰이는 의도적 정지 표현은 예외)"
-)
 
 AGE_WORDS_LINE: Final[str] = (
     f"EN banned words: {', '.join(AGE_WORDS_EN)}\n"
     f"KO banned words: {', '.join(AGE_WORDS_KO)}"
 )
 FILLER_WORDS_LINE: Final[str] = (
-    f"EN banned: {', '.join(FILLER_WORDS_EN)} {FILLER_EN_EXCEPTION_NOTE}\n"
-    f"KO banned: {', '.join(FILLER_WORDS_KO)} {FILLER_KO_EXCEPTION_NOTE}"
+    f"EN banned: {', '.join(FILLER_WORDS_EN)}\n"
+    f"KO banned: {', '.join(FILLER_WORDS_KO)}"
+)
+STILLNESS_WORDS_LINE: Final[str] = (
+    f"EN: {', '.join(STILLNESS_WORDS_EN)} {STILLNESS_EN_EXCEPTION_NOTE}\n"
+    f"KO: {', '.join(STILLNESS_WORDS_KO)} {STILLNESS_KO_EXCEPTION_NOTE}"
 )
 
 # ============================================================================
@@ -102,7 +104,8 @@ RULE_2_DIALOGUE_VERBATIM = (
 RULE_3_CHARACTER_BASE = (
     "3. 인물 참조: ID 전용 필드(charactersFeatured, speaker, focusCharacter, "
     "characterEmotions.character, primary_focus)에는 C_ ID를 철자 그대로 쓰세요. "
-    "\"두 사람\", \"한 남자\", \"그 남자\", \"the woman\"처럼 얼버무리는 지칭은 금지입니다. "
+    "\"두 사람\", \"한 남자\", \"그 남자\", 다른 묘사 없이 쓴 \"the woman\"처럼 누구인지 "
+    "가리키지 못하는 지칭은 금지입니다. "
     "장면에 맞는 시간대 변형(_PAST / _PRESENT 등)을 고르세요. 대사 안에서는 2번에 따라 "
     "원작의 호칭을 쓰세요."
 )

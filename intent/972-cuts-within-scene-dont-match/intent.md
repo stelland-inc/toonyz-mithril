@@ -1,4 +1,4 @@
-# Intent: Cuts inside one scene don't match when each is its own generation
+# Intent: Shots inside one scene don't match across cuts when each is its own generation
 
 - **Author:** Rafi Ramadhan
 - **Issue:** #972
@@ -64,6 +64,28 @@ scenes (ones where #686 would split on a subject change, plus same-subject contr
 render each both ways with the same inputs, and have the PD score continuity between
 neighbouring cuts side by side (pose, background, light, character look), blind to
 which arm is which. The scoring sheet and the pass threshold are fixed before rendering.
+
+Scene lengths on sandbox (2026-10-26, read-only): how much of a scene can come from one
+generation at all. Length is the sum of the scene's clip `estimatedDurationSeconds` on the
+current stage-35 part docs: 985 scenes, 66 projects, 252 parts.
+
+| Scene length | Share of scenes |
+|---|---|
+| ≤ 12s (multi-shot cap, #668) | 72% |
+| ≤ 15s (Seedance ceiling) | 81% |
+| ≤ 20s | 93% |
+| ≤ 30s | 97% |
+
+- Median 10s, p75 15s, p90 20s, max 68s.
+- Clips per scene: 1 clip 56%, 2 clips 26%, 3+ clips 17% (up to 8). A 1-clip scene has no
+  cut between generations, so R1 already holds there.
+- Half the projects have no scene over 15s (35 of 66); long scenes cluster in a few.
+- So the A/B can cover roughly 72–81% of scenes. The 3+ clip scenes keep at least one cut
+  between generations under the 2-shot cap, whichever arm wins.
+- Limits: planned lengths, not rendered ones (estimates only take 5, 8 or 10s per clip);
+  latest part state only, not job history; 22 projects have no project doc, so their type
+  is unknown, and the other 44 are all `text-to-video`, so `webnovel-trailer` is not
+  reported separately.
 
 ## Open questions
 - Which gates are ON in sandbox right now, `MULTI_SHOT_CLIPS_ENABLED`,

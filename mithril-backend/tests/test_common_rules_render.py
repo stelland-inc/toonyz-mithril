@@ -272,8 +272,10 @@ def test_storyboard_expression_sentence_becomes_a_lead_in(render):
 def test_free_form_keeps_the_headline_only():
     off, on = _sb_free_form_v1(False), _sb_free_form_v1(True)
     assert "[CRITICAL: 절대 창작 금지]**: 대사(dialogue)는 반드시" in off
-    assert "[CRITICAL: 절대 창작 금지]**" in on
+    assert "[CRITICAL: 절대 창작 금지]**: 공통 규칙 2를 따르고" in on
     assert "토씨 하나 틀리지 않고" not in on
+    # Field-specific instruction rule 2 doesn't cover: leave dialogue empty when there is none.
+    assert "원본 텍스트에 캐릭터의 대사가 있는 경우에만 이 필드를 채우십시오" in on
 
 
 def test_derive_drops_the_no_invention_line():
@@ -352,6 +354,16 @@ def test_da_video_keeps_a_stillness_line_with_the_hold_exception(render):
     assert "## 정지 표현" not in off
     assert "## 정지 표현" in on
     assert "camera holds fixed while [micro-action]" in on.split("## 정지 표현")[1].split("\n\n")[1]
+    # Every stillness term is stated once, in this section only (not in rule 6).
+    for term in ("still shot", "static shot", "motionless", "frozen frame", "정지 화면", "가만히", "고정된 장면"):
+        assert on.count(term) == 1, term
+
+
+@pytest.mark.parametrize("render", [_da_story_render, *STORYBOARD_MAIN, _sb_derive])
+def test_no_stillness_ban_outside_the_da_video_pass(render):
+    on = render(True)
+    for term in ("still shot", "static shot", "frozen frame", "고정된 장면"):
+        assert term not in on, term
 
 
 def test_da_video_back_references_point_at_the_common_rules():

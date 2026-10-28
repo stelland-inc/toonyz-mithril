@@ -39,17 +39,24 @@ def test_reexported_lists_equal_old_values_in_order():
     assert da.ANTISLOP_STILLNESS_TERMS_KO == frozenset({"정지 화면", "가만히", "고정된 장면"})
 
 
-def test_stillness_terms_are_inside_filler_lists():
-    assert set(cr.STILLNESS_WORDS_EN) <= set(cr.FILLER_WORDS_EN)
-    assert set(cr.STILLNESS_WORDS_KO) <= set(cr.FILLER_WORDS_KO)
+def test_rule_6_bans_filler_only_not_stillness():
+    # Stillness is a video-direction rule; it stays in the DA video pass (#977 spec §5.2).
+    for term in cr.STILLNESS_WORDS_EN + cr.STILLNESS_WORDS_KO:
+        assert term not in cr.FILLER_WORDS_EN + cr.FILLER_WORDS_KO
+        assert term not in cr.RULE_6_NO_FILLER
+    assert cr.STILLNESS_EN_EXCEPTION_NOTE not in cr.RULE_6_NO_FILLER
+    assert da.ANTISLOP_EN == cr.FILLER_WORDS_EN + cr.STILLNESS_WORDS_EN
+    assert da.ANTISLOP_KO == cr.FILLER_WORDS_KO + cr.STILLNESS_WORDS_KO
 
 
 def test_prompt_lines_unchanged():
     assert da._AGE_BLIND_LINE == (
         f"EN banned words: {', '.join(_AGE_EN)}\nKO banned words: {', '.join(_AGE_KO)}"
     )
-    assert da._ANTISLOP_LINE.startswith("EN banned: ethereal, haunting")
-    assert da._ANTISLOP_LINE.count(cr.FILLER_EN_EXCEPTION_NOTE) == 1
+    assert da._ANTISLOP_LINE == (
+        f"EN banned: {', '.join(_ANTISLOP_EN)} {cr.STILLNESS_EN_EXCEPTION_NOTE}\n"
+        f"KO banned: {', '.join(_ANTISLOP_KO)} {cr.STILLNESS_KO_EXCEPTION_NOTE}"
+    )
 
 
 @pytest.mark.parametrize("stage", ["storyboard", "storyboard_derive", "da_story", "da_video"])

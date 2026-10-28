@@ -154,9 +154,10 @@ def _render_free_form(
     original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines, common_rules)
     dialogue_rules = _dialogue_rules(split_exchanges=not clip_spec_block, common_rules=common_rules)
     common_block = _common_block("storyboard", common_rules)
-    # Gate ON (#977): the "절대 창작 금지" headline stays; its body is common rules 1 and 2.
+    # Gate ON (#977): the "절대 창작 금지" headline stays; common rules 1 and 2 replace its
+    # body, except the field-specific instruction to leave dialogue empty when there is none.
     if common_rules:
-        no_invention_body = ""
+        no_invention_body = ": 공통 규칙 2를 따르고, 원본 텍스트에 캐릭터의 대사가 있는 경우에만 이 필드를 채우십시오."
         vague_reference_line = ""
     else:
         no_invention_body = (

@@ -22,13 +22,13 @@ from app.prompts.common_rules import (
     AGE_WORDS_EN,
     AGE_WORDS_KO,
     AGE_WORDS_LINE,
-    FILLER_EN_EXCEPTION_NOTE,
-    FILLER_KO_EXCEPTION_NOTE,
     FILLER_WORDS_EN,
     FILLER_WORDS_KO,
-    FILLER_WORDS_LINE,
+    STILLNESS_EN_EXCEPTION_NOTE,
+    STILLNESS_KO_EXCEPTION_NOTE,
     STILLNESS_WORDS_EN,
     STILLNESS_WORDS_KO,
+    STILLNESS_WORDS_LINE,
     render_common_rules,
 )
 from app.services.datasets.direction_type import DIRECTION_TYPES, resolve_direction_type
@@ -47,10 +47,10 @@ AGE_BLIND_KO: list[str] = AGE_WORDS_KO
 
 # Entries may carry a clarifying "(...)" annotation (e.g. "cinematic (as filler)");
 # the annotation is prompt-facing prose, not part of the matched term.
-ANTISLOP_EN: list[str] = FILLER_WORDS_EN
-ANTISLOP_EN_EXCEPTION_NOTE = FILLER_EN_EXCEPTION_NOTE
-ANTISLOP_KO: list[str] = FILLER_WORDS_KO
-ANTISLOP_KO_EXCEPTION_NOTE = FILLER_KO_EXCEPTION_NOTE
+ANTISLOP_EN: list[str] = FILLER_WORDS_EN + STILLNESS_WORDS_EN
+ANTISLOP_EN_EXCEPTION_NOTE = STILLNESS_EN_EXCEPTION_NOTE
+ANTISLOP_KO: list[str] = FILLER_WORDS_KO + STILLNESS_WORDS_KO
+ANTISLOP_KO_EXCEPTION_NOTE = STILLNESS_KO_EXCEPTION_NOTE
 
 # Terms that get a pass when the "camera holds fixed while [micro-action]"
 # exception phrase is present nearby (stillness-only terms).
@@ -58,7 +58,10 @@ ANTISLOP_STILLNESS_TERMS_EN: frozenset[str] = frozenset(STILLNESS_WORDS_EN)
 ANTISLOP_STILLNESS_TERMS_KO: frozenset[str] = frozenset(STILLNESS_WORDS_KO)
 
 _AGE_BLIND_LINE = AGE_WORDS_LINE
-_ANTISLOP_LINE = FILLER_WORDS_LINE
+_ANTISLOP_LINE = (
+    f"EN banned: {', '.join(ANTISLOP_EN)} {ANTISLOP_EN_EXCEPTION_NOTE}\n"
+    f"KO banned: {', '.join(ANTISLOP_KO)} {ANTISLOP_KO_EXCEPTION_NOTE}"
+)
 
 # ============================================================================
 # LAYER 1 — Story Master: scene-archetype classification + story-level intent
@@ -489,12 +492,12 @@ _NARRATIVE_ACTION_BACKREF = """- 위 Age-Blind Labeling / Antislop Banlist / HAR
 _NARRATIVE_ACTION_BACKREF_COMMON = """- 공통 규칙(3·5·6번 포함)과 HARD RULES(대사·SFX·BGM 내용 금지, 줄거리 요약·재서술 금지)를
   `narrative_action`에도 그대로 적용하세요."""
 
-# Rule 6 carries the stillness words with their "holds fixed while [micro-action]" exception;
-# this line keeps the Layer 2 reminder that used to sit in the Antislop section.
+# Rule 6 bans filler adjectives only; the stillness words are a video-direction rule, so the
+# Layer 2 prompt keeps them here with their "holds fixed while [micro-action]" exception.
 _VIDEO_STILLNESS_LINE = (
     "## 정지 표현\n\n"
-    "정지 화면·고정된 장면 같은 정지 표현은 쓰지 마세요. 단 \"camera holds fixed while [micro-action]\"처럼 "
-    "미세 동작과 함께 쓰는 의도적 정지(hold)는 예외입니다."
+    "아래 정지 표현은 출력 어디에도 쓰지 마세요.\n"
+    f"{STILLNESS_WORDS_LINE}"
 )
 
 assert _NARRATIVE_ACTION_BACKREF in _VIDEO_HEAD

@@ -21,6 +21,11 @@ controls:
 Source: manual production pilot of 〈The Guardian of the Four Gods〉 ep. 1 (Higgsfield,
 10/16–10/23), feedback log 2026-10-23 (not in the repo), sections 5 and 6.
 
+The CEO's 10/27 "Common Required Rules" block had R9 as rule 8 ("no on-screen text or
+manga symbols"). It was dropped from that block on 2026-10-27 and left to this issue: the
+LLM stages the block covers (5, 6b) cannot draw text, and no count says the problem exists
+in Mithril yet.
+
 How Mithril differs from the pilot, from the code:
 - Mithril's video is silent. The WebnovelTrailer submit never sets `generate_audio`;
   dialogue is added afterwards by ElevenLabs TTS (#793–#795). So the risk is not extra
