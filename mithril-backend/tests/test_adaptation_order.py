@@ -139,7 +139,7 @@ def test_animation_prompt_asks_for_one_clip_hook_then_source_order() -> None:
         source_text="원문", genre_hint="", target_duration="30s",
         custom_instruction="", adaptation_mode="animation",
     )
-    assert "클립 단 1개" in text and "원작의 처음부터 끝까지 원작 순서" in text
+    assert "클립 1개로 맨 앞에" in text and "원작 처음으로 돌아가서 순서대로" in text
     assert "전치되는 것은 가장 강력한 훅 하나뿐" not in text
     # #943: the clip-writing section must not contradict the one-clip hook.
     assert "각 씬은 반드시 2~8개의 클립을" not in text
@@ -151,7 +151,7 @@ def test_animation_prompt_asks_for_a_hook_callback_that_adds_meaning() -> None:
         source_text="원문", genre_hint="", target_duration="30s",
         custom_instruction="", adaptation_mode="animation",
     )
-    assert "scene_index 0, clip_index 0" in text and "새로운 정보나 의미를 더하는" in text
+    assert "scene_index 0, clip_index 0" in text and "훅에서는 몰랐던 정보나 의미를 더해" in text
     trailer = ACTIVE_STORY_ADAPTATION_PROMPT.render(
         source_text="원문", genre_hint="", target_duration="30s",
         custom_instruction="", adaptation_mode="trailer",

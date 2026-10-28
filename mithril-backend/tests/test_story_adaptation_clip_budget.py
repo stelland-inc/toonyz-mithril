@@ -24,9 +24,16 @@ def test_unparseable_target_renders_nothing(target: str) -> None:
     assert _build_clip_budget_line(target) == ""
 
 
-@pytest.mark.parametrize("mode", ["animation", "trailer"])
-def test_both_prompt_modes_carry_the_budget(mode: str) -> None:
-    prompt = _build_prompt("민준은 검을 놓았다.", "", "30", "", adaptation_mode=mode)
+def test_animation_states_the_budget_as_a_rule() -> None:
+    # Stage 4 v24: the animation prompt states the cap as a formula, not computed numbers.
+    prompt = _build_prompt("민준은 검을 놓았다.", "", "30", "", adaptation_mode="animation")
+    assert "클립 예산 (엄격 준수)" not in prompt
+    assert "전체 합계는 30초를 넘지 마" in prompt
+    assert "최대 (목표 초 ÷ 5)개, 권장 (목표 초 ÷ 7.5)개" in prompt
+
+
+def test_trailer_carries_the_computed_budget() -> None:
+    prompt = _build_prompt("민준은 검을 놓았다.", "", "30", "", adaptation_mode="trailer")
     assert "목표 영상 길이: 30\n클립 예산 (엄격 준수)" in prompt
     assert "최대 6개" in prompt
 
@@ -41,8 +48,8 @@ def test_budget_line_compresses_evenly_and_never_cuts_the_tail() -> None:
 
 def test_animation_prompt_has_full_range_rule() -> None:
     prompt = _build_prompt("민준은 검을 놓았다.", "", "90", "", adaptation_mode="animation")
-    assert "전체 범위 각색" in prompt
-    assert "후속편·시퀄·다음 영상용으로 남겨두지 마세요" in prompt
+    assert "원작 처음부터 끝까지 다뤄" in prompt
+    assert "뒷부분을 다음 편으로 미루지 말고" in prompt
 
 
 def test_trailer_prompt_has_no_full_range_rule() -> None:
@@ -56,16 +63,16 @@ def test_trailer_prompt_has_no_full_range_rule() -> None:
     assert "씬 수를 줄이고 merge·compress·omit으로 압축하세요" in prompt
 
 
-def test_animation_prompt_budget_line_forbids_dropping_a_stretch() -> None:
+def test_animation_prompt_compresses_evenly() -> None:
     prompt = _build_prompt("민준은 검을 놓았다.", "", "90", "", adaptation_mode="animation")
-    assert "통째로 빼지 마세요" in prompt
+    assert "시간이 모자라면 전체를 고르게 줄여" in prompt
     assert "씬 수를 줄이고 merge" not in prompt
 
 
 def test_full_range_rule_asks_for_coverage_not_scene_order() -> None:
     # The opening hook moves a late beat to the front; the rule must not pin the last scene.
     prompt = _build_prompt("민준은 검을 놓았다.", "", "90", "", adaptation_mode="animation")
-    assert "원작의 마지막 구간을 다루는 씬이 반드시 있어야 합니다" in prompt
+    assert "원작 처음부터 끝까지 다뤄" in prompt
     assert "마지막 씬은 원작의 마지막 구간에서 가져와야" not in prompt
 
 

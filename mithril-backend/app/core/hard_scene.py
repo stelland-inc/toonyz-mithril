@@ -398,3 +398,23 @@ class HardSceneAssessment:
         if size > MAX_DOC_BYTES:
             raise ValueError(f"hardScene is {size} bytes, over the {MAX_DOC_BYTES} cap")
         return doc
+
+
+_CLIP_FLAG_CODES: tuple[str, ...] = ("A1", "A2", "B", "C", "D", "E", "F")
+
+
+def parse_clip_difficulty_flags(raw: object) -> dict | None:
+    """Stage 4 `difficulty_flags` -> `{"level", "codes"}`, or None when absent or unusable.
+
+    The model tags a clip at adaptation time (no quote, no text hash), so this is a hint,
+    not a #971 assessment. The level is recomputed from the codes with the doc's rule
+    (any level-2 code, or two level-1 codes, is level 2), never taken from the model.
+    """
+    if not isinstance(raw, dict) or not isinstance(raw.get("codes"), list):
+        return None
+    found = {str(c).strip().upper() for c in raw["codes"]}
+    codes = [c for c in _CLIP_FLAG_CODES if c in found]
+    if not codes:
+        return None
+    level = 2 if (found & LEVEL2_CODES or len(found & LEVEL1_CODES) >= 2) else 1
+    return {"level": level, "codes": codes}

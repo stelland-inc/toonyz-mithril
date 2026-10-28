@@ -31,7 +31,8 @@ def test_psychological_and_default_are_never_borrowed():
     assert "위협 대상보다 주인공·피해자의 반응 우선" not in block
 
 
-@pytest.mark.parametrize("mode", ["animation", "trailer"])
+# Stage 4 v24 dropped the block from the animation prompt; only the trailer carries it.
+@pytest.mark.parametrize("mode", ["trailer"])
 def test_block_reaches_both_adaptation_prompts(mode):
     prompt = _build_prompt("본문", "action", "5분", "", adaptation_mode=mode)
     assert "연출 규칙 — 씬을 클립으로 나눌 때 적용" in prompt

@@ -188,6 +188,20 @@ STORY_ADAPTATION_SCHEMA = {
                                 },
                                 "env_override_reason": {"type": "STRING"},
                                 "prop_notes": {"type": "STRING"},
+                                # Stage 4 pilot rules: freeze the last 2s (title / final clip),
+                                # and tag clips that are hard to render (#971's A1-F codes).
+                                "hold": {"type": "BOOLEAN"},
+                                "difficulty_flags": {
+                                    "type": "OBJECT",
+                                    "properties": {
+                                        "level": {"type": "INTEGER"},
+                                        "codes": {
+                                            "type": "ARRAY",
+                                            "items": {"type": "STRING", "enum": ["A1", "A2", "B", "C", "D", "E", "F"]},
+                                        },
+                                    },
+                                    "required": ["level", "codes"],
+                                },
                             },
                             "required": ["clip_index", "action", "emotional_beat", "characters_featured", "movement_speed", "lighting_style", "estimated_duration_seconds"],
                         },
@@ -723,6 +737,97 @@ def _build_original_dialogue_section(original_lines: list[str] | None, common_ru
     return f"\n\n원문 대사 (원작 표현 그대로):\n{body}\n{rule}"
 
 
+# Stage 4 rewrite (PD/CEO "2_업데이트_Stage4_미스릴용_현재형식", 2026-10-28): a short
+# condition list plus the manual-pilot rules (hold, difficultyFlags, match cut, ...) in
+# place of the worked example and the long principle list. Field definitions reuse the
+# existing constants. Data blocks (character IDs, 원문 대사, place, canon, RAG) and the
+# flag-gated shots / openQuestion lines still splice in; with all of them empty the
+# rendered text is the PD file. Common rules always render here — `common_rules` only
+# matters to the trailer builder now.
+_ANIMATION_CONDITIONS = """# 조건
+- 원작 처음부터 끝까지 다뤄. 뒷부분을 다음 편으로 미루지 말고, 시간이 모자라면 전체를 고르게 줄여.
+- 원작에서 제일 강렬한 순간(반전·배신·위기) 하나를 클립 1개로 맨 앞에 보여줘(훅). 그다음부터는 원작 처음으로 돌아가서 순서대로 가.
+- 훅으로 보여준 순간은 원작 제자리에서 다시 나오게 하되, 똑같이 반복하지 말고 훅에서는 몰랐던 정보나 의미를 더해.
+- 마지막 15~20% 구간은 다음 편이 궁금해지는 장면으로 끝내.
+- 세계관 설명·긴 독백은 줄이고, 아낀 시간을 표정과 몸 연기에 써. 훅·배신·위기 장면은 줄이지 마.
+- 클립 길이는 5초(동작 1개), 8초(동작 1개+전환), 10초(동작 2개+전환) 중 하나. 전체 합계는 {target}{object_particle} 넘지 마. 클립 수는 최대 (목표 초 ÷ 5)개, 권장 (목표 초 ÷ 7.5)개 내외로 (60초 = 최대 12개·권장 8개, 90초 = 최대 18개·권장 12개).
+- 중요한 대사나 사건 뒤에는 대사 없는 반응 클립을 하나 넣어.
+- 원작 대사는 그대로 쓰고, 한 클립에는 한 사람 대사만 넣어.
+- 원작에 없는 사건이나 인물은 만들지 마.
+- 씬마다 아래 연출 패턴 목록에서 하나를 골라서, 그 패턴의 비트 순서대로 클립을 배치해."""
+
+_PILOT_CONDITIONS = """# 파일럿에서 추가한 조건 (영상 단계 문제 예방)
+- 클립의 첫 1초에 가장 큰 시각적 변화를 둬.
+- 인물 의상이 평소(캐릭터 시트)와 다르면(교복, 잠옷, 어린 시절 옷 등) action에 의상을 적어.
+- 대사 없는 클립은 dialogue와 speaker를 비우고, action에 말하는 입 모양을 쓰지 마.
+- 정지 구간: 영상의 마지막 클립과 제목이 들어갈 클립(보통 훅 바로 다음) 두 개에 "hold": true를 달고 8초 이상으로 잡아. action 끝에 "마지막 2초는 화면이 멈춘 채 유지된다"를 적고, 그 2초에는 대사를 넣지 마.
+- 이야기에 꼭 필요한 등장·소멸(괴물이 나타나거나 사라짐, 인물이 빛으로 사라짐, 중요한 소품 등장)은 다른 동작과 섞지 말고 클립 하나를 따로 줘.
+- 변신·순간이동·환경 전환·크기 변화처럼 한 클립에 담기 어려운 변환은 "변환 전" 클립과 "변환 후" 클립 2개로 나눠. 두 클립도 클립 수 안에 넣어.
+- 매치컷: 같은 이미지(뻗은 손, 같은 물건 등)로 바로 붙은 두 클립을 이을 때만, 두 action에 그 이미지를 똑같이 적고 propNotes에 "매치컷: …"으로 남겨.
+- difficultyFlags(선택): 영상으로 만들기 어려운 클립에 표시만 해. 동작을 빼거나 바꾸지는 마.
+  · 레벨 2: A2 두 인물의 움직이는 신체 접촉(받아 안기, 밀치기, 부딪힘) / B 소품 상태 변화(문 열고 닫기, 물건 건네기) / C 두 인물이 한 화면에서 주고받는 연기 / D 한 클립 안에서 장소 이동
+  · 레벨 1: A1 정지된 접촉(손잡기, 기대기) / E 생성·소멸·크기 변화 / F 정밀한 손동작(새끼손가락 약속). 레벨 1이 두 개 이상이면 레벨 2
+  · 형식: {"level": 1|2, "codes": ["A2", "B"]}"""
+
+_ANIMATION_OUTPUT_FORMAT = """# 출력 형식
+JSON 하나로만 출력해줘. 서사 내용은 소설과 같은 언어로 써.
+scenes[] 각 씬:
+- sceneTitle, narrativeBeat
+- hookType: opening_hook / escalation / reveal / climax / resolution / cliffhanger
+- adaptationAction: keep / reorder / visualize / compress / omit / merge
+- scenePurpose(선택), sceneTier: standard / filler
+- timeFrame, timeLabel: 훅은 future, 훅 바로 다음 씬은 earlier + "그 전날"·"그 전" 같은 시간 표지
+- sourceExcerpt(원문 2~3문장 그대로), compressionNote(뺀 것 한 줄), sourceSegmentId({segment_format})
+- directionGoal(shock / tension / emotion), directionPatternId
+- environment: location, timeOfDay, weather
+- charactersFeatured
+- clips[] 각 클립:
+  - action: 화면에 보이는 동작만 구체적으로 ("주먹이 얼굴에 꽂히며 고개가 꺾인다" 수준). 다른 클립이나 순서는 언급하지 마.
+  - dialogue, speaker, internalThought (있을 때만)
+  - estimatedDurationSeconds: 5 / 8 / 10
+  - movementSpeed: walk_slow / run_fast / static / erratic
+  - emotionalBeat, charactersFeatured, characterEmotions, focusCharacter
+  - lightingStyle: dramatic_backlight / soft_ambient / harsh_spotlight
+  - callback: 훅을 다시 보여주는 클립만 {{"scene_index":0,"clip_index":0,"kind":"repeat|echo|mirror","change":"달라진 점"}}
+  - backgroundContext, propNotes (선택)
+  - hold (해당 클립만 true), difficultyFlags (선택)
+  - location / timeOfDay / weather + envOverrideReason (씬 환경과 달라질 때만)"""
+
+_CLIP_DETAIL_INSTRUCTION = """클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
+- 각 씬은 2~8개의 클립을 가져야 합니다. 단, 오프닝 훅 씬은 예외로 정확히 1개이며, 클립 예산 때문에 불가피하면 다른 씬도 더 적게 둘 수 있습니다
+- action: 해당 클립에서 일어나는 물리적 동작을 구체적으로 묘사하세요 (예: "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다")
+  · action에는 이 클립에서 화면에 보이는 것만 쓰세요. 오프닝·훅·다른 클립·다른 씬·클립 번호, 그리고 "첫 장면"·"처음 장면"·"마지막 장면" 같은 순서 표현을 언급하지 마세요 (예: "오프닝 훅처럼", "클립 3이 반복된다", "첫 장면의 수술 자국" 금지 — 대신 "왼쪽 옆구리의 수술 자국"처럼 그 대상을 직접 묘사하세요).
+  · 이 클립이 앞선 샷을 반복하거나 되울리는 경우에도 그 샷을 누가·무엇을·어디서 하는지 처음부터 다시 완전하게 묘사하세요. action을 읽는 쪽은 다른 클립을 볼 수 없습니다.
+- callback (선택): 이 클립이 앞선 클립으로 의도적으로 돌아가는 경우(opening_repeated_with_new_meaning, same_object_new_meaning, opening_emotion_completed 같은 수미상관 비트)에만 채우세요. {"scene_index": 대상 씬의 출력 순서 인덱스, "clip_index": 그 씬 clips 배열 안의 인덱스, "kind": "repeat"|"echo"|"mirror", "change": 이번에 달라지는 점 (원작과 같은 언어)}. 반드시 출력 순서상 앞쪽 클립을 가리켜야 합니다. 해당 없으면 생략하세요. 수미상관 의도는 action이 아니라 callback에 적습니다.
+  · 훅의 순간을 원작의 제자리에서 다시 다루는 클립(훅 해소)은 반드시 훅 클립(scene_index 0, clip_index 0)을 가리키는 callback을 채우고, change에는 훅에서는 알 수 없던 새로운 정보나 달라진 의미를 비워 두지 말고 적으세요. 훅과 똑같이 반복하는 것은 허용되지 않습니다.
+  · kind=repeat: 같은 샷을 다시 보여줍니다 — 같은 장소·인물·구도이며, change에 적은 점만 달라집니다.
+  · kind=echo: 다른 샷이지만 대상 클립의 구체적인 시각 요소(소품·동작·이미지)를 화면에 다시 사용합니다. 그 요소가 무엇인지 change에 적으세요.
+  · kind=mirror: 대상 클립의 구도를 뒤집습니다 — 위치가 바뀌거나, 힘의 관계가 역전되거나, 같은 연출을 반대편에서 보여줍니다.
+  · 화면에 보이는 요소를 하나도 공유하지 않는 유사성(분위기·주제·감정의 평행)은 callback이 아닙니다. 이 경우 callback을 생략하세요.
+- movementSpeed: 이 클립의 동작 속도감 — walk_slow(느긋하고 절제된 페이싱) / run_fast(긴급하고 추격전 같은 에너지) / static(정지·움직임 없는 고정 숏) / erratic(불규칙하고 예측 불가능한 혼돈스러운 움직임) 중 하나
+- emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요"""
+
+_CLIP_DETAIL_INSTRUCTION_TAIL = """- lightingStyle: 조명 카테고리 — dramatic_backlight(강한 역광/실루엣) / soft_ambient(부드럽고 확산된 은은한 조명) / harsh_spotlight(강한 직사광 스포트라이트, 고대비) 중 하나
+- environment (씬 레벨, scene.environment): 이 씬 전체의 기본 환경을 씬마다 한 번만 지정하세요 — location(indoor/outdoor/vehicle/mixed), timeOfDay(dawn/day/dusk/night), weather(clear/rain/snow/fog/storm/none). 같은 씬의 모든 클립은 기본적으로 이 환경을 상속합니다.
+- 클립의 location / timeOfDay / weather (선택, 오버라이드 전용): 씬 환경과 동일하면 **반드시 비워 두세요** (상속됨). 스토리상 이 클립에서 환경이 실제로 바뀔 때만(예: 인물이 실내에서 실외로 나감, 시간 경과) 바뀐 축만 채우고, envOverrideReason에 그 사유를 반드시 적으세요. 씬 환경과 같은 값을 클립마다 반복해서 채우지 마세요 — 이렇게 해야 씬 내 연속성이 구조적으로 보장됩니다.
+- 클립 길이별 전개 구조 (엄격 준수): 각 클립이 담는 내용의 양은 배정한 길이와 반드시 일치해야 합니다.
+  · 5초 = 정확히 1개의 액션 비트. 단일 동작 또는 표정 하나. 전개(development) 없음.
+  · 8초 = 1개 액션 비트 + 짧은 전환 1개. 시작-전개 2단계 구조.
+  · 10초 = 최대 2개 액션 비트 + 전환 1개. 코어 씬의 멀티컷 시퀀스에 적합.
+  5초 분량에 10초짜리 전개를 욱여넣거나, 10초 클립을 5초 분량 내용으로 늘어뜨리는 것은 모두 하드 실패입니다.
+- estimatedDurationSeconds: 위 '클립 길이별 전개 구조'에 따라, 이 클립이 담은 액션 비트 수를 기준으로 5·8·10초 중 하나를 추정하세요 (비트 없음/단일 동작=5, 1비트+전환=8, 2비트+전환=10). 실제 생성 길이는 이후 단계에서 5/8/10초 격자로 확정됩니다."""
+
+_CLASSIFIER_OUTPUT_FIELDS_MARKER = "\n\n출력 필드 (scene 객체에 추가):"
+
+
+def _object_particle(word: str) -> str:
+    """을 after a final consonant (5분을), 를 otherwise (30초를)."""
+    last = word[-1:]
+    if "가" <= last <= "힣":
+        return "을" if (ord(last) - ord("가")) % 28 else "를"
+    return "을"
+
+
 def _build_animation_prompt(
     source_text: str,
     genre_hint: str,
@@ -740,9 +845,9 @@ def _build_animation_prompt(
     carried_place_name: str | None = None,
     common_rules: bool = False,
 ) -> str:
-    genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
+    target_seconds = parse_target_seconds(target_duration)
+    target = f"{target_seconds}초" if target_seconds else target_duration
     rag_section = f"\n{rag_context}\n" if rag_context else ""
-    custom_line = f"\n추가 지시사항: {custom_instruction}" if custom_instruction else ""
     reference_attribution_line = (
         "\n- followsReferenceIndex: 이 씬을 각색할 때 위 참고 사례 중 하나를 직접 참고했다면 해당 사례 번호(1부터 시작, [사례 N]의 N)를 정수로 기입하세요. 참고하지 않았다면 이 필드를 생략하세요."
         if rag_context else ""
@@ -751,88 +856,36 @@ def _build_animation_prompt(
     open_question_line = (
         f"\n{_OPEN_QUESTION_INSTRUCTION}" if open_question_fields_enabled else ""
     )
-    source_provenance_line = (
-        f"\n{_SOURCE_PROVENANCE_INSTRUCTION_IMAGE}" if image_to_video else f"\n{_SOURCE_PROVENANCE_INSTRUCTION_NOVEL}"
+    source_provenance = (
+        _SOURCE_PROVENANCE_INSTRUCTION_IMAGE if image_to_video else _SOURCE_PROVENANCE_INSTRUCTION_NOVEL
     )
-    original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines, common_rules)
-    common_block = render_common_rules("story_adaptation") + "\n\n" if common_rules else ""
-    dialogue_instruction = _DIALOGUE_INSTRUCTION_COMMON if common_rules else _DIALOGUE_INSTRUCTION
-    filler_compress_line = (
-        "- 필러 압축: 세계관 설명, 긴 독백, 부연 묘사는 과감히 생략하세요. 이렇게 절약한 시간과 분량은 표정 묘사와 신체 동작 묘사에 재배분하세요"
-        if common_rules else
-        "- 필러 압축: 세계관 설명, 긴 독백, 부연 묘사는 자막 한 줄로 압축하거나 과감히 생략하세요. 이렇게 절약한 시간과 분량은 표정 묘사와 신체 동작 묘사에 재배분하세요"
+    output_format = _ANIMATION_OUTPUT_FORMAT.format(
+        segment_format="ep화_c컷" if image_to_video else "seg_화_문단",
     )
-    invent_language_lines = "" if common_rules else """
-- 원작 텍스트에 등장하지 않는 캐릭터를 임의로 생성하지 마세요
-- 언어 규칙 (반드시 준수): sceneTitle, narrativeBeat, action, dialogue, internalThought,
-  emotionalBeat, backgroundContext, propNotes 등 서사 내용을 담는 모든 필드는 위 지시문이나
-  각색 예시가 한국어라도 그 언어를 따르지 말고, 반드시 아래 "소설 텍스트"와 동일한 언어로
-  작성하세요 — 번역하지 마세요."""
+    original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines, common_rules=True)
     place_section = _build_place_section(place_continuity_enabled, carried_place_id, carried_place_name)
     character_id_section = _build_character_id_section(source_text)
-    classifier_section = build_classifier_context()
-    staging_section = build_direction_staging_block(genre_hint)
-    clip_budget_line = _build_clip_budget_line(target_duration)
-    no_invent_sentence = "" if common_rules else "\n원작에 없는 사건은 절대 창작하지 말 것."
-    return f"""{common_block}당신은 숏폼 애니메이션 각색 전문가입니다.
+    # The classifier's "출력 필드" tail moves up into the field definitions; the pattern
+    # list keeps its own section.
+    classifier_body, classifier_fields = build_classifier_context().split(_CLASSIFIER_OUTPUT_FIELDS_MARKER, 1)
+    classifier_fields = _CLASSIFIER_OUTPUT_FIELDS_MARKER.strip() + classifier_fields
+    return f"""{render_common_rules("story_adaptation")}
 
-소설/스토리를 숏폼 애니메이션에 최적화된 구조로 재구성하세요.
-{genre_line}{global_constraints}{rag_section}
-목표 영상 길이: {target_duration}{clip_budget_line}
-{custom_line}
+# 역할
+너는 웹소설을 숏폼 애니메이션으로 각색하는 시나리오 작가야.
 
-**[각색 예시 - 아래 발췌문과 결과를 참고하여 동일한 수준의 각색 강도를 적용하세요]**
-원작 발췌 (시간 순):
-"민준은 3년 전 그 사건 이후로 검을 놓았다. 오늘도 도장 바닥을 다시 닦으며 하루를 보냈다.
-그날 저녁, 이상한 편지 한 통이 도착했다. '네 아버지는 살해당했다.' 민준의 손이 떨렸다.
-다음 날 그는 사부를 찾아가 진실을 물었다. 사부는 침묵했다. 그날 밤, 사부가 남긴 유품 상자
-속에서 3년 전 사건 현장 사진을 발견했다 - 범인은 다름 아닌 자신의 형이었다."
+# 작업
+아래 소설 텍스트를 {target} 분량의 숏폼 2D 애니메이션 1편으로 각색해서, 씬·클립 단위 JSON으로 줘.
+장르: {genre_hint or "없음"} / 추가 지시: {custom_instruction or "없음"}{global_constraints}{rag_section}
 
-각색 결과 (JSON 요약):
-- 씬1 [opening_hook, reorder, timeFrame=future]: 4번째 문단(사진을 발견하는 순간)의 가장 강렬한
-  한 컷만 클립 1개로 맨 앞에 짧게 보여줌 (씬1은 클립이 정확히 1개)
-- 씬2 [escalation, compress, timeFrame=earlier, timeLabel="그 전날"]: 여기서부터 원작의 처음으로
-  돌아가 순서대로 진행. 훅 직후이므로 되감기를 표시 (원작의 "다음 날"에서 하루 전임을 알 수 있음).
-  도장 생활 묘사를 한 줄로 축소 (도장에서 홀로 지내는 일상이라는 사건 자체는 재구성 가능), 절약한
-  시간은 절제된 표정 클로즈업에 재배분
-- 씬3 [reveal, visualize]: "편지가 도착했다"를 3개 클립으로 확장 - 편지를 여는 손, 읽어 내려가는
-  눈동자, 떨리는 손
-- 씬4 [cliffhanger, merge]: "사부에게 진실을 묻는 대화"와 "그날 밤 유품 상자에서 사진을 발견하는
-  장면"은 원작에서 별도로 서술되지만 인과적으로 밀접해 나누면 리듬이 깨지므로, 표정 연기 중심의
-  한 씬으로 결합 (compress 아님 - 두 사건의 정보 모두 손실 없이 유지됨). 훅으로 보여준 사진
-  발견 장면이 여기서 원작 순서대로 다시 등장해 훅이 해소되며, 유품 상자를 클리프행어로 마무리
-핵심 요점: (1) 훅은 가장 충격적인 순간 하나를 클립 1개로만 앞에 둘 것 (그 뒤는 원작 처음부터 끝까지 순서대로, 훅의 순간도 제자리에서 다시 다룰 것) (2) 설명적인 문장은 표정·신체 연기
-시간으로 재배분할 것 (3) 짧은 암시는 visualize로 확장할 것 (4) 인과적으로 밀접한 사건은 merge로
-하나의 씬에 묶을 것 (5) 정보가 보존되는 축소는 compress, 정보가 사실상 소실되는 축소만 omit으로
-구분할 것 (6) 훅 클립에는 timeFrame=future, 훅 바로 다음 씬에는 timeFrame=earlier와 timeLabel로 되감기를 표시할 것.{no_invent_sentence}
+{_ANIMATION_CONDITIONS.format(target=target, object_particle=_object_particle(target))}
 
-각색 원칙:
-- 전체 범위 각색: 원작의 처음부터 끝까지 모두 각색하세요. 뒷부분을 후속편·시퀄·다음 영상용으로 남겨두지 마세요. 원작의 마지막 구간을 다루는 씬이 반드시 있어야 합니다 (씬의 배치 순서는 아래 오프닝 훅 전치 원칙을 따릅니다). 예산이 부족하면 뒷부분을 자르지 말고 전체에 걸쳐 고르게 compress/merge하세요
-- 오프닝 훅 전치: 원작에서 가장 강렬한 훅 비트(반전·배신·위기 등 reveal/climax급 사건)를 영상의 맨 처음에 클립 단 1개로 먼저 보여주세요. 이 훅 씬(hookType opening_hook, adaptationAction reorder, timeFrame future)은 클립이 정확히 1개여야 하며, 해당 비트가 원작 시간 순서상 뒤에 있더라도 그 한 컷만 앞에 둡니다. 훅 씬 다음 씬부터는 원작의 처음에서 시작해 끝까지 원작 순서대로 진행하며, 훅으로 보여준 순간도 원작의 제자리에서 다시 다루어 훅이 해소되게 하되, 훅의 정확한 반복이 아니라 새로운 정보나 의미를 더하는 되돌아옴이어야 합니다 (아래 callback 규칙 참고). 훅 클립 외에 전치되는 씬은 없습니다
-- 타임라인 배분: 목표 영상 길이({target_duration})에 비례하여 씬·클립 배치를 조율하세요. openingHook은 전체 타임라인의 약 첫 10% 구간(예: 30초 영상이라면 0~3초)에 배치하고, cliffhanger는 마지막 약 15~20% 구간(예: 30초 영상이라면 25~30초)에 배치하세요. 위 30초 예시는 비율 감각을 보여주기 위한 예시일 뿐이며, 실제 목표 길이에 맞게 비례적으로 조정하세요
-{filler_compress_line}
-- 핵심 콘텐츠 강조: 훅, 클리프행어, 배신·위험이 걸린 비트는 시청 이탈을 막는 핵심 콘텐츠입니다. 절대 압축하거나 생략하지 말고 시각적으로 최대한 부각시키세요
-{_TIME_FRAME_REWIND_RULE}
-- 스토리 흐름 유지: 훅 클립 이후의 모든 씬은 원작의 처음부터 끝까지 원작 순서를 그대로 따르고(훅의 순간을 다루는 원작 위치까지 반드시 도달), 숏폼에 맞게 불필요한 장면만 압축하세요
-- 감정 페이싱: 씬 내부에서 감정의 고조와 해소를 조율하여 각 씬이 독립적으로 몰입감을 가지도록 하세요
-- 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
-- 각 씬에는 2~8개의 클립을 포함하세요 (총 목표 길이 기준). 클립 예산이 주어진 경우 전체 클립 수 상한이 이 범위보다 우선합니다 — 목표 길이가 짧으면 씬 수와 씬당 클립 수를 줄이세요. 단, 오프닝 훅 씬은 예외로 클립 1개입니다
-- hookType: 이 씬의 에피소드 내 위치를 다음 중 하나로 기입하세요: {render_hook_type_glosses()}
-- adaptationAction: 이 씬이 원작 텍스트로부터 어떻게 도출되었는지를 나타내는 값으로, 다음 중 하나를 반드시 기입하세요
-  - keep: 원작의 순서와 내용을 거의 그대로 유지한 씬
-  - reorder: 원작과 다른 시간 순서로 배치된 씬 (내용 자체는 변경 없음)
-  - visualize: 원작의 짧은 묘사나 암시를 구체적인 액션이 있는 여러 클립으로 확장한 씬 (원작 텍스트 분량보다 훨씬 풍부하게 표현됨)
-  - compress: 하나의 씬 길이를 줄이되, 축소된 내용만 보고도 원작 사건을 재구성할 수 있는 씬
-  - omit: 정보 손실이 커서 축소된 내용만으로는 원작 사건을 재구성할 수 없고, 다음 씬으로 넘어가기 위한 최소한의 연결고리만 남은 씬 (compress보다 더 강한 축소)
-  - merge: 원작에서 별도로 서술된 2개 이상의 사건/씬을 하나의 씬으로 결합한 씬 (compress와 다름 - compress는 하나의 씬을 줄이는 것이고, merge는 여러 씬을 하나로 합치는 것입니다)
-  compress vs omit 판단 기준: 축소된 씬만 보고도 원작 사건을 재구성할 수 있다면 compress, 재구성이 불가능하고 다음 씬으로 넘어가기 위한 최소한의 연결고리만 남았다면 omit입니다.
-  각 씬을 원작에서 실제로 어떻게 가져왔는지 가장 정확히 설명하는 값을 선택하세요
+{_PILOT_CONDITIONS}
 
-액션 밀도 원칙 (각 클립에 적용):
-- Visual Hook: 클립의 첫 1초에 가장 큰 시각적 변화(폭발, 빠른 줌인, Fast Motion 등)를 배치하세요
-- Time-Slice Structure: 클립을 길이에 따라 시간 구간으로 나눠 구간마다 동작 강도가 달라지도록 구성하세요. 단, 구간 수는 아래 '클립 길이별 전개 구조'를 따릅니다 (5초=단일 구간, 8초=2단계, 10초=최대 2비트+전환). 5초 클립을 억지로 여러 단계로 쪼개지 마세요
-- Physics-Based Action: "싸운다"가 아니라 "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다"처럼 물리적 충돌 결과를 묘사하세요
+{output_format}
 
+
+# 필드 정의 (현재 미스릴 Stage 4와 같은 값만 써)
 씬 태깅 — 각 씬에 대해:
 - scenePurpose: 이 씬에서 일어나는 일(감정·서사적 목적)을 다음 중 하나로 태깅하세요: {render_scene_purpose_glosses()}
   - reveal(공개)과 cliffhanger(클리프행어)는 hookType 전용이며 scenePurpose에는 쓰지 않습니다. 인물이 스스로 숨겨진 사실을 찾아내면 discovery, 숨겨진 사실이 관객·상대에게 드러나면 hookType reveal입니다.
@@ -842,42 +895,25 @@ def _build_animation_prompt(
   - standard: 고조·갈등·대화 등 일반적인 스토리 진행 씬
   - filler: 세계관 설명, 이동, 분위기 조성 등 정보 밀도가 낮은 씬{open_question_line}
 {_TIME_FRAME_INSTRUCTION}
-- 원작 출처 기록 (반드시 기입):{source_provenance_line}
-{classifier_section}
+- 원작 출처 기록 (반드시 기입):
+{source_provenance}
 
-{staging_section}
+{classifier_fields}
 
-클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
-- 각 씬은 2~8개의 클립을 가져야 합니다. 단, 오프닝 훅 씬은 예외로 정확히 1개이며, 클립 예산 때문에 불가피하면 다른 씬도 더 적게 둘 수 있습니다
-- action: 해당 클립에서 일어나는 물리적 동작을 구체적으로 묘사하세요 (예: "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다")
-  · action에는 이 클립에서 화면에 보이는 것만 쓰세요. 오프닝·훅·다른 클립·다른 씬·클립 번호, 그리고 "첫 장면"·"처음 장면"·"마지막 장면" 같은 순서 표현을 언급하지 마세요 (예: "오프닝 훅처럼", "클립 3이 반복된다", "첫 장면의 수술 자국" 금지 — 대신 "왼쪽 옆구리의 수술 자국"처럼 그 대상을 직접 묘사하세요).
-  · 이 클립이 앞선 샷을 반복하거나 되울리는 경우에도 그 샷을 누가·무엇을·어디서 하는지 처음부터 다시 완전하게 묘사하세요. action을 읽는 쪽은 다른 클립을 볼 수 없습니다.
-- callback (선택): 이 클립이 앞선 클립으로 의도적으로 돌아가는 경우(opening_repeated_with_new_meaning, same_object_new_meaning, opening_emotion_completed 같은 수미상관 비트)에만 채우세요. {{"scene_index": 대상 씬의 출력 순서 인덱스, "clip_index": 그 씬 clips 배열 안의 인덱스, "kind": "repeat"|"echo"|"mirror", "change": 이번에 달라지는 점 (원작과 같은 언어)}}. 반드시 출력 순서상 앞쪽 클립을 가리켜야 합니다. 해당 없으면 생략하세요. 수미상관 의도는 action이 아니라 callback에 적습니다.
-  · 훅의 순간을 원작의 제자리에서 다시 다루는 클립(훅 해소)은 반드시 훅 클립(scene_index 0, clip_index 0)을 가리키는 callback을 채우고, change에는 훅에서는 알 수 없던 새로운 정보나 달라진 의미를 비워 두지 말고 적으세요. 훅과 똑같이 반복하는 것은 허용되지 않습니다.
-  · kind=repeat: 같은 샷을 다시 보여줍니다 — 같은 장소·인물·구도이며, change에 적은 점만 달라집니다.
-  · kind=echo: 다른 샷이지만 대상 클립의 구체적인 시각 요소(소품·동작·이미지)를 화면에 다시 사용합니다. 그 요소가 무엇인지 change에 적으세요.
-  · kind=mirror: 대상 클립의 구도를 뒤집습니다 — 위치가 바뀌거나, 힘의 관계가 역전되거나, 같은 연출을 반대편에서 보여줍니다.
-  · 화면에 보이는 요소를 하나도 공유하지 않는 유사성(분위기·주제·감정의 평행)은 callback이 아닙니다. 이 경우 callback을 생략하세요.
-- movementSpeed: 이 클립의 동작 속도감 — walk_slow(느긋하고 절제된 페이싱) / run_fast(긴급하고 추격전 같은 에너지) / static(정지·움직임 없는 고정 숏) / erratic(불규칙하고 예측 불가능한 혼돈스러운 움직임) 중 하나
-- emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
+{_CLIP_DETAIL_INSTRUCTION}
 {_CHARACTER_ID_INSTRUCTION}
-- lightingStyle: 조명 카테고리 — dramatic_backlight(강한 역광/실루엣) / soft_ambient(부드럽고 확산된 은은한 조명) / harsh_spotlight(강한 직사광 스포트라이트, 고대비) 중 하나
-- environment (씬 레벨, scene.environment): 이 씬 전체의 기본 환경을 씬마다 한 번만 지정하세요 — location(indoor/outdoor/vehicle/mixed), timeOfDay(dawn/day/dusk/night), weather(clear/rain/snow/fog/storm/none). 같은 씬의 모든 클립은 기본적으로 이 환경을 상속합니다.
-- 클립의 location / timeOfDay / weather (선택, 오버라이드 전용): 씬 환경과 동일하면 **반드시 비워 두세요** (상속됨). 스토리상 이 클립에서 환경이 실제로 바뀔 때만(예: 인물이 실내에서 실외로 나감, 시간 경과) 바뀐 축만 채우고, envOverrideReason에 그 사유를 반드시 적으세요. 씬 환경과 같은 값을 클립마다 반복해서 채우지 마세요 — 이렇게 해야 씬 내 연속성이 구조적으로 보장됩니다.
-- 클립 길이별 전개 구조 (엄격 준수): 각 클립이 담는 내용의 양은 배정한 길이와 반드시 일치해야 합니다.
-  · 5초 = 정확히 1개의 액션 비트. 단일 동작 또는 표정 하나. 전개(development) 없음.
-  · 8초 = 1개 액션 비트 + 짧은 전환 1개. 시작-전개 2단계 구조.
-  · 10초 = 최대 2개 액션 비트 + 전환 1개. 코어 씬의 멀티컷 시퀀스에 적합.
-  5초 분량에 10초짜리 전개를 욱여넣거나, 10초 클립을 5초 분량 내용으로 늘어뜨리는 것은 모두 하드 실패입니다.
-- estimatedDurationSeconds: 위 '클립 길이별 전개 구조'에 따라, 이 클립이 담은 액션 비트 수를 기준으로 5·8·10초 중 하나를 추정하세요 (비트 없음/단일 동작=5, 1비트+전환=8, 2비트+전환=10). 실제 생성 길이는 이후 단계에서 5/8/10초 격자로 확정됩니다.{shot_count_line}
-{dialogue_instruction}
+{_CLIP_DETAIL_INSTRUCTION_TAIL}{shot_count_line}
+{_DIALOGUE_INSTRUCTION_COMMON}
+
 - backgroundContext (선택): 배경 장소 및 설정 설명
-- propNotes (선택): 중요한 소품이나 오브젝트 메모{invent_language_lines}
+- propNotes (선택): 중요한 소품이나 오브젝트 메모
 
-소설 텍스트:
+# 연출 패턴 목록{classifier_body}
+
+
+# 소설 텍스트
 {source_text}{character_id_section}{original_dialogue_section}{place_section}
-
-위 원칙에 따라 JSON으로 출력하세요."""
+"""
 
 
 def _build_trailer_prompt(
@@ -1457,9 +1493,14 @@ transition_out, sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # edit to `_SOURCE_PROVENANCE_INSTRUCTION_NOVEL` could ship unversioned with CI green. Any new
 # constant a builder interpolates must be added here too.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v23", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v24", model=MODEL_NAME, _render=_build_prompt,
     _hash_extra=(
         inspect.getsource(_build_animation_prompt),
+        _ANIMATION_CONDITIONS,
+        _PILOT_CONDITIONS,
+        _ANIMATION_OUTPUT_FORMAT,
+        _CLIP_DETAIL_INSTRUCTION,
+        _CLIP_DETAIL_INSTRUCTION_TAIL,
         inspect.getsource(_build_trailer_prompt),
         inspect.getsource(_build_clip_budget_line),
         inspect.getsource(_build_original_dialogue_section),

@@ -51,8 +51,13 @@ def test_every_spec_purpose_has_fallbacks():
 
 
 def test_prompt_renders_spec_definitions():
-    for mode in ("animation", "trailer"):
-        _assert_renders(_build_prompt("본문", "", "30", "", adaptation_mode=mode))
+    _assert_renders(_build_prompt("본문", "", "30", "", adaptation_mode="trailer"))
+    # Stage 4 v24: the animation prompt lists hookType values bare, without glosses.
+    animation = _build_prompt("본문", "", "30", "", adaptation_mode="animation")
+    for e in _SPEC["scene_purpose"]:
+        assert f"{e['tag']}({e['name_ko']}: {e['definition']})" in animation
+    for e in _SPEC["scene_tag"]:
+        assert e["tag"] in animation
 
 
 def _assert_renders(prompt: str) -> None:

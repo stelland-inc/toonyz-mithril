@@ -57,7 +57,8 @@ def test_both_modes_ask_for_time_markers_and_keep_source_time_cards() -> None:
 
 
 def test_only_animation_requires_rewind_after_moved_hook() -> None:
-    assert "오프닝 훅 전치 직후 되감기" in _render("animation")
+    # Stage 4 v24: the animation prompt asks for the rewind in its output-format line.
+    assert "훅 바로 다음 씬은 earlier" in _render("animation")
     assert "오프닝 훅 전치 직후 되감기" not in _render("trailer")
 
 
@@ -67,9 +68,3 @@ def test_rewind_rule_never_suggests_an_invented_time() -> None:
     # "그 전날" asserts "the day before"; with nothing in the source it is a guess.
     assert "그 전날" not in _TIME_FRAME_REWIND_RULE
     assert '"그 전", "이전"' in _TIME_FRAME_REWIND_RULE
-
-
-def test_animation_example_marks_the_rewind_after_the_hook() -> None:
-    text = _render("animation")
-    assert "씬2 [escalation, compress, timeFrame=earlier" in text
-    assert "훅 바로 다음 씬에는 timeFrame=earlier" in text

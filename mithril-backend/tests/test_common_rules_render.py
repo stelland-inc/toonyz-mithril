@@ -75,9 +75,14 @@ def test_block_is_first_and_appears_once(stage, render):
     assert prompt.count("[공통 필수 규칙") == 1
 
 
-@pytest.mark.parametrize("stage,render", STAGE_4)
+@pytest.mark.parametrize("stage,render", [s for s in STAGE_4 if s[1] is not _animation])
 def test_gate_off_has_no_block(stage, render):
     assert "[공통 필수 규칙" not in render(False)
+
+
+def test_animation_always_renders_the_block():
+    """Stage 4 v24: the animation prompt carries the block whatever the gate says."""
+    assert _animation(False) == _animation(True)
 
 
 @pytest.mark.parametrize("stage,render", STAGE_4)
@@ -89,7 +94,7 @@ def test_only_the_stage_rules_render(stage, render):
     assert "7. 감정은 감정 단어가 아니라" not in prompt
 
 
-@pytest.mark.parametrize("render", [_animation, _trailer])
+@pytest.mark.parametrize("render", [_trailer])
 def test_main_prompt_drops_the_stage_copies(render):
     off, on = render(False), render(True)
     for phrase in (
@@ -108,11 +113,18 @@ def test_main_prompt_drops_the_stage_copies(render):
     assert "언어 규칙 (반드시 준수)" in off
 
 
-@pytest.mark.parametrize("render", [_animation, _trailer])
+@pytest.mark.parametrize("render", [_trailer])
 def test_subtitle_compression_is_gone(render):
     """FR3: no instruction to compress anything into a subtitle line."""
     assert "자막" not in render(True)
     assert "자막 한 줄" in render(False)
+
+
+def test_animation_has_no_stage_copies_or_subtitle_line():
+    prompt = _animation(True)
+    assert "자막" not in prompt
+    for phrase in ("언어 규칙 (반드시 준수)", "화자 이름·ID를 대사 앞에 붙이지 마세요", "위 dialogue 규칙"):
+        assert phrase not in prompt, phrase
 
 
 @pytest.mark.parametrize("render", [_animation, _trailer])

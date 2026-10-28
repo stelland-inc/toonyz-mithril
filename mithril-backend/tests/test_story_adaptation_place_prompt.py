@@ -1,7 +1,7 @@
 """#970: the place-continuity section of the Story Adaptation prompt and its schema property.
 
 Gate OFF must render byte-identical to v19 apart from the clip-budget wording (v22-v23: 2~8 clips per scene
-now defers to the clip budget). The hashes below are the sha256 of that rendering of `SOURCE`; if the prompt changes on purpose later, regenerate them in the
+now defers to the clip budget; v24: Stage 4 animation rewrite and the clip `hold` / `difficulty_flags` schema fields). The hashes below are the sha256 of that rendering of `SOURCE`; if the prompt changes on purpose later, regenerate them in the
 same commit as the version bump.
 """
 
@@ -21,14 +21,14 @@ from app.prompts.story_adaptation import (
 SOURCE = "수완은 L_SUWAN_YARD에서 C_SUWAN과 이야기했다. “내가 그린 거거든.”"
 
 V19 = {
-    ("animation", False): "d692a80c09a0747c408a4aa5cb07a810bde883aabb2858be81861e653073c920",
-    ("animation", True): "73816693a64dc3f1617d3bb00d0a66975db4cbaca7ddf5f957095ad2221b5d8b",
+    ("animation", False): "ed870fac2b184171c4b214f04fa4e924b702c0c94b3a748ff81154e639790695",
+    ("animation", True): "73c36191649bf0b9b39d7179596f12d0f92428facdbb005645aca5736f43941a",
     ("trailer", False): "b53d76069acc76d195c5a57e2d2f1c381d6a615363584749d3a43edd9fda0b42",
     ("trailer", True): "0f133af3a726686fa56c0a48160528b235911e0e94b24f98f1b90be32b1eb22f",
 }
 SCHEMA_V19 = {
-    False: "3bb99bcc60a2f6eaee0fe5673bec314c99a5f72f19144404546db62a32526eaf",
-    True: "cca8167d35d81f9c89857c1f063218524e8c6c6191dda18924c14eaa5d1b5fb7",
+    False: "97feb7929e3c3741ef1e2ff2d434d4d73ce96a3b9af8cf6f05f5c9d580bd57d6",
+    True: "55f42aad72f0d661bb6c9acde9502df64655dbcadbf0b9598391284f561e662e",
 }
 
 
@@ -84,7 +84,9 @@ def test_gate_on_with_a_carried_place(mode):
     assert "place_id" in prompt
     assert "지어내지 마세요" in prompt
     # After the source text, before the closing instruction.
-    assert prompt.index(SOURCE) < prompt.index("장소 규칙:") < prompt.index("위 원칙에 따라 JSON으로 출력하세요.")
+    assert prompt.index(SOURCE) < prompt.index("장소 규칙:")
+    if mode == "trailer":
+        assert prompt.index("장소 규칙:") < prompt.index("위 원칙에 따라 JSON으로 출력하세요.")
 
 
 @pytest.mark.parametrize("mode", ["animation", "trailer"])
@@ -112,4 +114,4 @@ def test_the_place_section_is_in_the_content_hash():
     assert "지어내지 마세요" in extras  # _PLACE_CONTINUITY_INSTRUCTION
     assert "def _build_place_section" in extras
     assert "place_id" in extras
-    assert ACTIVE_STORY_ADAPTATION_PROMPT.version == "v23"
+    assert ACTIVE_STORY_ADAPTATION_PROMPT.version == "v24"

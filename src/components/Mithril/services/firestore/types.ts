@@ -363,6 +363,10 @@ export interface AdaptedClip {
   estimatedDurationSeconds: number;
   backgroundContext?: string;
   propNotes?: string;
+  /** Stage 4 pilot rule: the clip ends on a 2s freeze (title clip, final clip). Absent on older docs. */
+  hold?: boolean;
+  /** Stage 4 pilot rule: generation-risk codes (#971's A1–F); level recomputed from the codes. Absent on older docs. */
+  difficultyFlags?: { level: 1 | 2; codes: string[] } | null;
   soundDesignHint?: string;
   patternBeat?: string;
   patternBeatIndex?: number;

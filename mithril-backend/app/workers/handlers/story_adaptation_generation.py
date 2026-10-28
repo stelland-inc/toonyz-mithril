@@ -24,6 +24,7 @@ from app.core.clip_splitting import (
 from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.episode_video_script import build_episode_video_script
 from app.core.errors import VideoJobError, classify_exception
+from app.core.hard_scene import parse_clip_difficulty_flags
 from app.core.judge_sampling import should_sample
 from app.core.original_dialogue import annotate_glossary_id_leaks, annotate_non_id_characters
 from app.core.output_degeneration import find_degeneration, sanitize
@@ -729,6 +730,8 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 "weather": c.get("weather") or None,
                 "envOverrideReason": c.get("env_override_reason") or None,
                 "propNotes": c.get("prop_notes"),
+                "hold": c.get("hold") is True,
+                "difficultyFlags": parse_clip_difficulty_flags(c.get("difficulty_flags")),
                 "soundDesignHint": None,
                 # Populated later by the action-script pass (_apply_action_script);
                 # defaults to None here so the key is always present on the persisted clip.
