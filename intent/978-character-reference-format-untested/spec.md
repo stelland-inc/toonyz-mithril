@@ -286,7 +286,7 @@ a measurement. Record it on #978.
 **C4. Copy changes for everyone.** Bringing Stage 35 along fixes a real gap for every user. It also
 carries approval and the reviewer's ID onto a copy nobody reviewed. The spec keeps approval, because
 the content is identical, and without it every copy would need re-approval before its storyboard can
-run. Product owner to confirm (Q4).
+run. Confirmed 2026-10-28 (Q4).
 
 **C5. A regenerated storyboard can drift from the copied sheets.** PropDesigner and BgSheet ran on
 the source's storyboard. A rerun in a copy may rename a `backgroundId` or use an ID with no sheet.
@@ -310,7 +310,7 @@ point for the CEO and PD, and it's out of scope by request.
 | Q1 | ~~ID + appearance wording: `C_X (appearance)` at the image stage, and today's appearance + `{C_X}` at video (§5.4). Accept the split?~~ Yes, 2026-10-28. | CEO / PD |
 | Q2 | ~~Appearance text from the character appearance block, with the source as fallback (proposed), or always the model's own wording?~~ The appearance block, with the source as fallback, 2026-10-28. | PD |
 | Q3 | ~~Keep the frame legend the same for all formats?~~ Yes, identical, 2026-10-28. | PD |
-| Q4 | Should copies keep Stage 35 approval, including the reviewer's ID (C4)? | Product owner |
+| Q4 | ~~Should copies keep Stage 35 approval, including the reviewer's ID (C4)?~~ Yes, 2026-10-28. `copiedFromProjectId` shows where it came from, and regenerating Stage 35 in the copy resets it as usual. | Product owner |
 | Q5 | ~~Who signs off the temporary exception to the prompt guide (C2)?~~ Rafi owns the guide and approved it 2026-10-28. The note goes into the guide with child 2, when the code exists. | Rafi |
 
-Next step: answer Q4, then `plan.md`, then child 1.
+All answered 2026-10-28. Next step: `plan.md`, then child 1.

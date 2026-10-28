@@ -77,6 +77,6 @@ the CEO's call, not something this change measures.
 - ~~Where the appearance text comes from~~ Answered 2026-10-28: the saved character appearance
   (`characterAppearances`), falling back to the source when a character has none.
 - ~~Is the image-stage legend part of the format~~ Answered 2026-10-28: no, identical for all.
-- **Should copies keep Stage 35 approval,** including the original reviewer's ID? (product owner)
+- ~~Should copies keep Stage 35 approval~~ Answered 2026-10-28: yes, including the reviewer's ID.
 - ~~The prompt guide bans runtime A/B~~ Answered 2026-10-28: Rafi owns
   `guides/prompt-management.md` and approved a temporary exception for #978.
