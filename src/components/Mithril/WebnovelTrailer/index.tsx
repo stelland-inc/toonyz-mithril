@@ -70,6 +70,8 @@ import AudioExportPanel from "../audio/AudioExportPanel";
 import ClipReviewModal from "./ClipReviewModal";
 import { HookTypeBadge } from "../StoryAdaptation/components/HookTypeBadge";
 import { HardSceneBadge } from "./components/HardSceneBadge";
+import { CharRefFormatBadge } from "./components/CharRefFormatBadge";
+import { useMithrilAuth } from "../auth/MithrilAuthContext";
 import { HardSceneSummary } from "./components/HardSceneSummary";
 import { hardSceneBucket, type HardSceneBucket } from "./components/hardSceneLabels";
 import { textHash, type HardSceneState } from "./utils/hardSceneLookup";
@@ -141,6 +143,8 @@ interface TrailerClipCardProps {
   hookType?: AdaptedScene['hookType'];
   /** Warn-only hard-scene state for the selected variant (#971). Absent with the gate OFF: no badge. */
   hardScene?: HardSceneState;
+  /** Admins see which character reference format the clip was made with (#978). */
+  isAdmin?: boolean;
   /**
    * #804 reading layer. Instantiated once by the parent for the whole clip
    * grid so the IntersectionObserver and request batching are shared across
@@ -249,6 +253,7 @@ export function TrailerClipCard({
   requestDelete,
   hookType,
   hardScene,
+  isAdmin = false,
   readTranslation,
   isPromptTranslating,
 }: TrailerClipCardProps) {
@@ -441,6 +446,7 @@ export function TrailerClipCard({
           </span>
           {hookType && <HookTypeBadge hookType={hookType} />}
           {hardScene && <HardSceneBadge state={hardScene} />}
+          <CharRefFormatBadge isAdmin={isAdmin} format={frame.directionAnalysis?.characterRefFormat} />
         </div>
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1">
@@ -1016,6 +1022,7 @@ export default function WebnovelTrailer() {
   const visualStylePackOptions = GUIDED_STYLE_ORDER.filter((id) => GUIDED_STYLES[id].thumbnail);
 
   const { t } = useLanguage();
+  const { isAdmin } = useMithrilAuth();
 
   // ── Loading ──────────────────────────────────────────────
   const [isLoadingData, setIsLoadingData] = useState(true);
@@ -4142,6 +4149,7 @@ export default function WebnovelTrailer() {
               <TrailerClipCard
                 key={frame.id}
                 frame={frame}
+                isAdmin={isAdmin}
                 sheetAssets={clipSheetAssets}
                 onAddReferenceImage={addReferenceImage}
                 onRemoveReferenceImage={removeReferenceImage}

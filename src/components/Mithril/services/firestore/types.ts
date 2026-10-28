@@ -151,6 +151,12 @@ export interface PipelineSettings {
    * takes precedence once it exists — same precedence as `videoProvider` above.
    */
   aspectRatio?: '16:9' | '9:16';
+  /**
+   * How storyboard and video prompts refer to characters (#978, admin-only A/B switch).
+   * Absent means the default format. Read once by the Storyboard job, which stamps it on
+   * the scenes it writes; later stages inherit the stamp rather than this setting.
+   */
+  characterRefFormat?: CharacterRefFormat;
 }
 
 export interface ChapterDocument {

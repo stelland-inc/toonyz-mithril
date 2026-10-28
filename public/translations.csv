@@ -2775,3 +2775,10 @@ hard_scene_summary_label,생성 위험 확인 요약,,Generation risk check summ
 hard_scene_summary_empty,아직 확인된 클립이 없습니다. 확인은 방향 분석 후에 실행됩니다.,,No clips checked yet. Checks run after Direction Analysis.
 hard_scene_show_all,전체 보기,,Show all
 hard_scene_filter_empty,이 단계에 해당하는 클립이 없습니다.,,No clips in this state.
+story_adaptation_char_ref_format,캐릭터 표기 방식,,Character reference format
+story_adaptation_char_ref_format_default,기본값,,Default
+story_adaptation_char_ref_format_id_only,ID만,,ID only
+story_adaptation_char_ref_format_id_appearance,ID + 외형,,ID + appearance
+story_adaptation_char_ref_format_made_with,생성 방식,,Made with
+story_adaptation_char_ref_format_mismatch_note,이 설정은 다음 스토리보드 생성부터 적용됩니다. 지금 스토리보드에는 적용되지 않았으니 다시 생성하세요.,,"This setting applies on the next storyboard generation. The current storyboard was made with another format, so regenerate it."
+video_gen_char_ref_made_with,캐릭터 표기,,Character reference

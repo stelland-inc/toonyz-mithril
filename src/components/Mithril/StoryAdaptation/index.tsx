@@ -28,6 +28,7 @@ import { StoryboardPopup } from "./StoryboardPopup";
 import { ReadingContext, ReadingText } from "./components/ReadingText";
 import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { useMithrilAuth } from "../auth/MithrilAuthContext";
+import { CharRefFormatControl } from "./CharRefFormatControl";
 import {
   captureAdaptationPair,
   listUnlabeledAdaptationPairs,
@@ -108,7 +109,7 @@ export default function StoryAdaptation() {
 
   const { currentProjectId, currentProject } = useProject();
   const reading = usePromptReadingTranslation(currentProjectId);
-  const { user } = useMithrilAuth();
+  const { user, isAdmin } = useMithrilAuth();
   const { toast } = useToast();
   const { t } = useLanguage();
 
@@ -1778,6 +1779,15 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
 
       {/* The storyboard is generated automatically once the plan is approved (handleApprovePlan) and says
           nothing about it unless it fails, in which case 다시 시도 is offered below. */}
+      {/* #978 — admin-only character reference format switch (temporary A/B). */}
+      <CharRefFormatControl
+        isAdmin={isAdmin}
+        value={pipelineSettings.characterRefFormat}
+        madeWith={storyboardScenesForPart[0]?.characterRefFormat}
+        hasStoryboard={storyboardScenesForPart.length > 0}
+        disabled={isGenerating || storyboardGenerator.isGenerating}
+        onChange={(next) => setPipelineSettings({ characterRefFormat: next })}
+      />
       <div className="flex items-center justify-center gap-3">
         {/* #733 / #902 — approving the plan is the storyboard trigger: read the script, approve,
             and the storyboard job starts. Editing a scene keeps the approval; regenerating the

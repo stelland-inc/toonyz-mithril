@@ -2767,6 +2767,13 @@ export const TRANSLATIONS = {
   hard_scene_summary_empty: { ko: "아직 확인된 클립이 없습니다. 확인은 방향 분석 후에 실행됩니다.", en: "No clips checked yet. Checks run after Direction Analysis." },
   hard_scene_show_all: { ko: "전체 보기", en: "Show all" },
   hard_scene_filter_empty: { ko: "이 단계에 해당하는 클립이 없습니다.", en: "No clips in this state." },
+  story_adaptation_char_ref_format: { ko: "캐릭터 표기 방식", en: "Character reference format" },
+  story_adaptation_char_ref_format_default: { ko: "기본값", en: "Default" },
+  story_adaptation_char_ref_format_id_only: { ko: "ID만", en: "ID only" },
+  story_adaptation_char_ref_format_id_appearance: { ko: "ID + 외형", en: "ID + appearance" },
+  story_adaptation_char_ref_format_made_with: { ko: "생성 방식", en: "Made with" },
+  story_adaptation_char_ref_format_mismatch_note: { ko: "이 설정은 다음 스토리보드 생성부터 적용됩니다. 지금 스토리보드에는 적용되지 않았으니 다시 생성하세요.", en: "This setting applies on the next storyboard generation. The current storyboard was made with another format, so regenerate it." },
+  video_gen_char_ref_made_with: { ko: "캐릭터 표기", en: "Character reference" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
