@@ -85,8 +85,8 @@ There is no skill or written guide for security or UX in this repo. The project 
 | FR1 | `settings/pipeline.characterRefFormat` ∈ {`id_only`, `id_appearance`}. Missing means Default. Default, unknown values and read errors all render today's prompt. | Backend unit tests |
 | FR2 | An admin sees a format selector (Default / ID only / ID + appearance) in the Story Adaptation storyboard panel. A non-admin never sees it. Changing it merge-writes the field. Default deletes the field. | Component tests |
 | FR3 | A Storyboard job reads the format once at start and uses it for every part, pass and retry. Each storyboard scene doc it writes is stamped `characterRefFormat`, but only when the format was applied (gate ON and a non-default value). | Handler tests |
-| FR4 | Direction Analysis takes the format from the stamp on the storyboard scenes it reads, not from the setting. Its `directionAnalysis` output is stamped the same way. | Handler tests |
-| FR5 | Video submit takes the format from the clip's `directionAnalysis` stamp. In `id_only`, a resolved placeholder becomes `the character from Image N` and an unresolved one becomes `the character`. The video job is stamped. | Binder and handler tests |
+| FR4 | Direction Analysis takes the format from the stamp on the storyboard scenes it reads, not from the setting. When those stamps differ, it uses Default and logs a warning (the slot is in the job-wide system prompt; plan.md). Its `directionAnalysis` output is stamped the same way. | Handler tests |
+| FR5 | Video submit takes the format from the clip's `directionAnalysis` stamp. The browser sends it on the submit request as `character_ref_format`, validated against the enum (plan.md). In `id_only`, a resolved placeholder becomes `the character from Image N` and an unresolved one becomes `the character`. The video job is stamped. | Binder and handler tests |
 | FR6 | With a format applied, the rule 3 slot for `storyboard`, `storyboard_derive` and `da_video` renders that format's text (§5.4). Other stages keep the default. | Render tests |
 | FR7 | Without an applied format, every template renders byte-identical to the #977 golden or default-slot renders, and the binder's output is unchanged. | Golden tests; #963 fixtures |
 | FR8 | For admins, the panel shows which format the current part's storyboard was made with ("made with"). When that differs from the setting, a note says to regenerate the storyboard to apply it. The video-gen stage shows the same "made with" label per clip. | Component tests |
@@ -149,9 +149,9 @@ This fixes Copy for every user, not just admins (C4).
 | Step | Reads the format from | Stamps |
 |---|---|---|
 | Storyboard job | `settings/pipeline` (once per job) | each scene doc, job meta |
-| Direction Analysis (auto-chained or rerun) | the storyboard scene stamps it reads; with mixed or missing stamps, per clip | `directionAnalysis.characterRefFormat`, job meta |
+| Direction Analysis (auto-chained or rerun) | the storyboard scene stamps it reads; Default + warning when they differ | `directionAnalysis.characterRefFormat`, job meta |
 | Image gen | nothing; the frame prompt is the storyboard's `imagePrompt*` | — |
-| Video submit | the clip's `directionAnalysis` stamp | video job `characterRefFormat` |
+| Video submit | the clip's `directionAnalysis` stamp, sent by the browser on the submit request | video job `character_ref_format` |
 
 A format counts as applied only when `common_rules` is ON for that job. With the gate OFF, no stamp
 is written, and the meta says `applied: false`.
@@ -248,7 +248,7 @@ well. Using it needs #977's gate ON on that server.
 | Golden | No format, gate OFF and ON: all 9 #977 templates equal their renders (FR7) |
 | Render | Each format × the three stages renders its slot once; other stages unchanged; ID-only roster line only for ID only (FR6) |
 | Firestore | Missing, unknown and error cases → None (FR1) |
-| Handler | Storyboard: one read per job, stamps only when applied (FR3, FR11). DA: inherits from scene stamps, per clip when mixed (FR4). Video: inherits from the DA stamp (FR5) |
+| Handler | Storyboard: one read per job, stamps only when applied (FR3, FR11). DA: inherits from scene stamps, Default + warning when mixed (FR4). Video: inherits from the DA stamp (FR5) |
 | Binder | `subject_noun=None` equals today on the #963 fixtures; ID-only resolved, unresolved, disabled and single-image cases (FR5, FR7) |
 | Copy | Stage 35 copied, approval kept, prefixes rewritten, `copiedFromProjectId` set; audits skip copies (FR9, FR10) |
 | UI | Selector hidden for non-admin, saves and clears the field, disabled while generating; "made with" label and mismatch note; video-gen chip (FR2, FR8) |
