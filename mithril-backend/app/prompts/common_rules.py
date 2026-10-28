@@ -16,6 +16,8 @@ so importing this module changes no prompt.
 import inspect
 from typing import Final
 
+from app.models.job import CharacterRefFormat
+
 # ============================================================================
 # Word lists — single source of truth for rules 5/6 and the Gate 6 QA linter
 # (app.core.direction_analysis_qa, #659). Do not redefine these lists elsewhere.
@@ -157,6 +159,46 @@ DEFAULT_CHARACTER_SLOT: Final[dict[str, str]] = {
     ),
 }
 
+# #978: the two arms of the character reference A/B (spec §5.4). Selected per job by
+# `character_slot_for`; the format value only picks among these constants and never appears
+# in prompt text. A stage with no entry keeps its DEFAULT_CHARACTER_SLOT text, which is how
+# ID + appearance keeps today's wording at `da_video` (the binder needs its braces).
+_STORYBOARD_ID_ONLY_SLOT: Final[str] = (
+    "imagePrompt* 안에서는 인물을 C_ ID만으로, 철자 그대로 쓰세요. 머리색·얼굴·체형·복장 "
+    "같은 외형은 쓰지 마세요. 외형은 캐릭터 시트가 정합니다. 두 명 이상이 등장하면 각 "
+    "인물의 왼쪽/오른쪽 위치를 명시하세요."
+)
+_STORYBOARD_ID_APPEARANCE_SLOT: Final[str] = (
+    "imagePrompt* 안에서는 각 프롬프트에서 인물이 처음 나올 때 \"C_ID (외형)\"으로 쓰고, "
+    "이후에는 C_ID만 쓰세요. 외형은 캐릭터 외형 목록에 그 인물이 있으면 그 문구를 쓰고, "
+    "없으면 원작에서 가져오세요. C_ ID는 철자 그대로 쓰세요. 두 명 이상이 등장하면 각 "
+    "인물의 왼쪽/오른쪽 위치를 명시하세요."
+)
+
+CHARACTER_REF_FORMAT_SLOTS: Final[dict[CharacterRefFormat, dict[str, str]]] = {
+    CharacterRefFormat.ID_ONLY: {
+        "storyboard": _STORYBOARD_ID_ONLY_SLOT,
+        "storyboard_derive": _STORYBOARD_ID_ONLY_SLOT,
+        "da_video": (
+            "beats[].action에서 주어는 외형 없이 {C_ID}만 쓰세요 "
+            "(예: {C_HANA_PRESENT} turns toward the door). static_description은 장소만 "
+            "묘사하고 인물은 쓰지 마세요."
+        ),
+    },
+    CharacterRefFormat.ID_APPEARANCE: {
+        "storyboard": _STORYBOARD_ID_APPEARANCE_SLOT,
+        "storyboard_derive": _STORYBOARD_ID_APPEARANCE_SLOT,
+    },
+}
+
+
+def character_slot_for(stage: str, character_ref_format: CharacterRefFormat | None) -> str | None:
+    """The rule 3 slot text for `stage` under `character_ref_format`, or None for the default."""
+    if character_ref_format is None:
+        return None
+    return CHARACTER_REF_FORMAT_SLOTS.get(character_ref_format, {}).get(stage)
+
+
 # Rule numbers per stage (spec §5.4). Stages 1–3, 7, 8, 9, 10 are absent on purpose.
 STAGE_RULES: Final[dict[str, tuple[int, ...]]] = {
     "story_adaptation": (1, 2, 3, 4),
@@ -208,6 +250,15 @@ def _render_rule_3(stage: str, character_slot: str | None) -> str:
         parts.append(slot)
     return " ".join(parts)
 
+
+# Templates that take a format (#978) hash its slot texts on top of COMMON_RULES_HASH_EXTRA, so
+# the default-format templates (story adaptation) keep the hash they have today.
+CHARACTER_REF_FORMAT_HASH_EXTRA: Final[str] = "".join(
+    (
+        repr(sorted((fmt.value, sorted(slots.items())) for fmt, slots in CHARACTER_REF_FORMAT_SLOTS.items())),
+        inspect.getsource(character_slot_for),
+    )
+)
 
 # Every template that renders the block lists this in its `_hash_extra`: the constants
 # the renderer interpolates are not in its source, so an edit to a rule text must change

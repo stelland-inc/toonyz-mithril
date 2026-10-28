@@ -2,8 +2,14 @@ import inspect
 from typing import TYPE_CHECKING
 
 from app.core.camera_choreography import build_camera_rebalance_feedback
+from app.models.job import CharacterRefFormat
 from app.prompts.base import PromptTemplate
-from app.prompts.common_rules import COMMON_RULES_HASH_EXTRA, render_common_rules
+from app.prompts.common_rules import (
+    CHARACTER_REF_FORMAT_HASH_EXTRA,
+    COMMON_RULES_HASH_EXTRA,
+    character_slot_for,
+    render_common_rules,
+)
 from app.prompts.expression_dictionary import (
     EXPRESSION_DICTIONARY_LEAD_IN,
     EXPRESSION_ENFORCEMENT_RULE,
@@ -72,9 +78,16 @@ def _build_original_dialogue_section(original_lines: list[str] | None, common_ru
     return f"\n\n    원문 대사 (원작 표현 그대로):\n{body}\n    {rule}"
 
 
-def _common_block(stage: str, common_rules: bool) -> str:
-    """The common-rules block (#977), or "" with the gate OFF so the render is unchanged."""
-    return render_common_rules(stage) + "\n" if common_rules else ""
+def _common_block(
+    stage: str, common_rules: bool, character_ref_format: CharacterRefFormat | None = None
+) -> str:
+    """The common-rules block (#977), or "" with the gate OFF so the render is unchanged.
+
+    `character_ref_format` (#978) swaps rule 3's character slot; None keeps the default.
+    """
+    if not common_rules:
+        return ""
+    return render_common_rules(stage, character_slot_for(stage, character_ref_format)) + "\n"
 
 
 def _expression_rule_block(common_rules: bool) -> str:
@@ -130,6 +143,7 @@ def _render_free_form(
     series_guide_block: str = "",
     original_dialogue_lines: list[str] | None = None,
     common_rules: bool = False,
+    character_ref_format: CharacterRefFormat | None = None,
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -153,7 +167,7 @@ def _render_free_form(
     expression_rule = _expression_rule_block(common_rules)
     original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines, common_rules)
     dialogue_rules = _dialogue_rules(split_exchanges=not clip_spec_block, common_rules=common_rules)
-    common_block = _common_block("storyboard", common_rules)
+    common_block = _common_block("storyboard", common_rules, character_ref_format)
     # Gate ON (#977): the "절대 창작 금지" headline stays; common rules 1 and 2 replace its
     # body, except the field-specific instruction to leave dialogue empty when there is none.
     if common_rules:
@@ -415,6 +429,7 @@ def _render_trailer(
     character_appearances_block: str = "",
     original_dialogue_lines: list[str] | None = None,
     common_rules: bool = False,
+    character_ref_format: CharacterRefFormat | None = None,
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -433,7 +448,7 @@ def _render_trailer(
     expression_rule = _expression_rule_block(common_rules)
     original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines, common_rules)
     dialogue_rules = _dialogue_rules(split_exchanges=True, common_rules=common_rules)
-    common_block = _common_block("storyboard", common_rules)
+    common_block = _common_block("storyboard", common_rules, character_ref_format)
     vague_reference_line = (
         "" if common_rules else
         "\n    - 'two people', 'two characters', 'a man' 등 모호한 표현 금지 — 반드시 고유 캐릭터 ID 사용."
@@ -646,6 +661,7 @@ def _render_slot(
     two_stage_derive: bool = False,
     original_dialogue_lines: list[str] | None = None,
     common_rules: bool = False,
+    character_ref_format: CharacterRefFormat | None = None,
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -659,7 +675,7 @@ def _render_slot(
     expression_rule = _expression_rule_block(common_rules)
     original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines, common_rules)
     dialogue_rules = _dialogue_rules(split_exchanges=True, common_rules=common_rules)
-    common_block = _common_block("storyboard", common_rules)
+    common_block = _common_block("storyboard", common_rules, character_ref_format)
     vague_reference_line = (
         "" if common_rules else
         "\n    - 'two people', 'a man' 등 모호한 표현 금지 — 반드시 고유 캐릭터 ID 사용."
@@ -759,7 +775,7 @@ def _render_slot(
 
 ACTIVE_STORYBOARD_FREE_FORM_PROMPT = PromptTemplate(
     id="storyboard_free_form",
-    version="v10",
+    version="v11",
     model=MODEL_NAME,
     # Clip-level (V2) mode splices these handler-built blocks into the prompt as finished
     # strings, so the render source alone never reflected their text (#938).
@@ -782,6 +798,8 @@ ACTIVE_STORYBOARD_FREE_FORM_PROMPT = PromptTemplate(
         COMMON_RULES_HASH_EXTRA,
         EXPRESSION_DICTIONARY_LEAD_IN,
         inspect.getsource(_common_block),
+        # #978: the format slot texts reach the prompt through _common_block.
+        CHARACTER_REF_FORMAT_HASH_EXTRA,
         inspect.getsource(_expression_rule_block),
         # Rendered from data at call time, so the render source never carried its text (#919).
         EXPRESSION_ENFORCEMENT_RULE,
@@ -792,6 +810,33 @@ ACTIVE_STORYBOARD_FREE_FORM_PROMPT = PromptTemplate(
 
 ACTIVE_STORYBOARD_TRAILER_PROMPT = PromptTemplate(
     id="storyboard_trailer",
+    version="v7",
+    model=MODEL_NAME,
+    _hash_extra=(
+        inspect.getsource(_build_original_dialogue_section),
+        inspect.getsource(_dialogue_rules),
+        _DIALOGUE_PREFIX_RULE,
+        _DIALOGUE_SPLIT_RULE,
+        _DIALOGUE_ID_RULES,
+        _SPEAKER_RULE,
+        _ORIGINAL_DIALOGUE_RULE,
+        _ORIGINAL_DIALOGUE_RULE_COMMON,
+        # Gate-ON text is built from these at call time (#977).
+        COMMON_RULES_HASH_EXTRA,
+        EXPRESSION_DICTIONARY_LEAD_IN,
+        inspect.getsource(_common_block),
+        # #978: the format slot texts reach the prompt through _common_block.
+        CHARACTER_REF_FORMAT_HASH_EXTRA,
+        inspect.getsource(_expression_rule_block),
+        # Rendered from data at call time, so the render source never carried its text (#919).
+        EXPRESSION_ENFORCEMENT_RULE,
+        format_expression_dictionary_block(),
+    ),
+    _render=_render_trailer,
+)
+
+ACTIVE_STORYBOARD_SLOT_PROMPT = PromptTemplate(
+    id="storyboard_slot",
     version="v6",
     model=MODEL_NAME,
     _hash_extra=(
@@ -807,31 +852,8 @@ ACTIVE_STORYBOARD_TRAILER_PROMPT = PromptTemplate(
         COMMON_RULES_HASH_EXTRA,
         EXPRESSION_DICTIONARY_LEAD_IN,
         inspect.getsource(_common_block),
-        inspect.getsource(_expression_rule_block),
-        # Rendered from data at call time, so the render source never carried its text (#919).
-        EXPRESSION_ENFORCEMENT_RULE,
-        format_expression_dictionary_block(),
-    ),
-    _render=_render_trailer,
-)
-
-ACTIVE_STORYBOARD_SLOT_PROMPT = PromptTemplate(
-    id="storyboard_slot",
-    version="v5",
-    model=MODEL_NAME,
-    _hash_extra=(
-        inspect.getsource(_build_original_dialogue_section),
-        inspect.getsource(_dialogue_rules),
-        _DIALOGUE_PREFIX_RULE,
-        _DIALOGUE_SPLIT_RULE,
-        _DIALOGUE_ID_RULES,
-        _SPEAKER_RULE,
-        _ORIGINAL_DIALOGUE_RULE,
-        _ORIGINAL_DIALOGUE_RULE_COMMON,
-        # Gate-ON text is built from these at call time (#977).
-        COMMON_RULES_HASH_EXTRA,
-        EXPRESSION_DICTIONARY_LEAD_IN,
-        inspect.getsource(_common_block),
+        # #978: the format slot texts reach the prompt through _common_block.
+        CHARACTER_REF_FORMAT_HASH_EXTRA,
         inspect.getsource(_expression_rule_block),
         # Rendered from data at call time, so the render source never carried its text (#919).
         EXPRESSION_ENFORCEMENT_RULE,

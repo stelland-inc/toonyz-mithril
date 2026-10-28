@@ -13,8 +13,14 @@ meta literal, uncoupled from this module (a gap the issue's grep-derived
 handler list missed; caught while wiring the #717 guard test).
 """
 
+from app.models.job import CharacterRefFormat
 from app.prompts.base import PromptTemplate
-from app.prompts.common_rules import COMMON_RULES_HASH_EXTRA, render_common_rules
+from app.prompts.common_rules import (
+    CHARACTER_REF_FORMAT_HASH_EXTRA,
+    COMMON_RULES_HASH_EXTRA,
+    character_slot_for,
+    render_common_rules,
+)
 
 CLIP_DERIVE_SCHEMA = {
     "type": "ARRAY",
@@ -69,6 +75,7 @@ def build_derive_prompt(
     backgrounds_block: str = "",
     character_appearances_block: str = "",
     common_rules: bool = False,
+    character_ref_format: CharacterRefFormat | None = None,
 ) -> str:
     """Build the Stage-2 derive prompt.
 
@@ -78,7 +85,10 @@ def build_derive_prompt(
     story/emotion here, only reframe composition per cut type.
     """
     digest_block = _format_clips_digest(clips_digest)
-    common_block = render_common_rules("storyboard_derive") + "\n" if common_rules else ""
+    common_block = (
+        render_common_rules("storyboard_derive", character_slot_for("storyboard_derive", character_ref_format)) + "\n"
+        if common_rules else ""
+    )
     # Gate ON (#977): common rule 1 says it.
     no_invention_line = (
         "" if common_rules else
@@ -146,9 +156,9 @@ def build_derive_prompt(
 
 ACTIVE_STORYBOARD_DERIVE_PROMPT = PromptTemplate(
     id="storyboard_derive",
-    version="v3",
+    version="v4",
     model="gemini-2.5-flash",
     # The gate-ON block is rendered from constants the function source doesn't contain (#977).
-    _hash_extra=(COMMON_RULES_HASH_EXTRA,),
+    _hash_extra=(COMMON_RULES_HASH_EXTRA, CHARACTER_REF_FORMAT_HASH_EXTRA),
     _render=build_derive_prompt,
 )

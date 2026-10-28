@@ -167,3 +167,5 @@ This constraint has been waived once, knowingly: the id-converter chunk prompt (
 ## What this does not do
 
 No runtime prompt selection, no A/B, no rollback without a deploy. Prompt text is bound to the deployed commit by design. That capability was scoped and deliberately not built — file an issue if there is something concrete to A/B.
+
+**Temporary exception (#978, approved 2026-10-28).** Storyboard, Storyboard derive and Direction Analysis (video pass) pick one of two fixed character-reference slot texts per project from `settings/pipeline.characterRefFormat` (`id_only` / `id_appearance`; absent = the default text). It exists so the CEO and PD can compare the two formats by eye. Each slot text is hashed into the templates that render it (`CHARACTER_REF_FORMAT_HASH_EXTRA`, bumped and relocked), the chosen format is stamped on the storyboard scenes and recorded in the LLM call meta, and the value only selects among constants, never appearing in prompt text. No eval covers the new wording (same waiver as #977 C8). The switch is removed by the follow-up issue once a format is chosen; do not copy this pattern for other prompts.

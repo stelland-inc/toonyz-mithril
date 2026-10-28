@@ -152,8 +152,8 @@
     "version": "v1"
   },
   "storyboard_derive": {
-    "hash": "b6007f4dc5c1",
-    "version": "v3"
+    "hash": "097551520061",
+    "version": "v4"
   },
   "storyboard_editor_generate": {
     "hash": "44f135d9362b",
@@ -164,16 +164,16 @@
     "version": "v1"
   },
   "storyboard_free_form": {
-    "hash": "ef84101777ed",
-    "version": "v10"
+    "hash": "0ff833dc81a3",
+    "version": "v11"
   },
   "storyboard_slot": {
-    "hash": "b716495a8280",
-    "version": "v5"
+    "hash": "92783e032b94",
+    "version": "v6"
   },
   "storyboard_trailer": {
-    "hash": "20bc6124e98b",
-    "version": "v6"
+    "hash": "40eb8a35327c",
+    "version": "v7"
   },
   "webtoon_bubble_detect": {
     "hash": "df26eb2b8402",

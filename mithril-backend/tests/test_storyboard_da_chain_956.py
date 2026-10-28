@@ -54,6 +54,7 @@ def _run(monkeypatch, job: JobDocument, save_part: AsyncMock) -> tuple[list[str]
 
     svc = MagicMock()
     svc.get_job = AsyncMock(return_value=job)
+    svc.get_character_ref_format = AsyncMock(return_value=None)
     svc.update_job = AsyncMock()
 
     async def _update_status(job_id, status, **kwargs):

@@ -25,6 +25,7 @@ from app.models.job import (
     AudioExportJobSubmitRequest,
     BgJobSubmitRequest,
     CharacterLabelingJobSubmitRequest,
+    CharacterRefFormat,
     IdConverterBatchJobSubmitRequest,
     IdConverterGlossaryJobSubmitRequest,
     ImageJobSubmitRequest,
@@ -2464,6 +2465,28 @@ class JobQueueService:
         genre = ((snap.to_dict() or {}).get("genreHint") if snap.exists else None) or ""
         return genre.strip() or fallback
 
+    async def get_character_ref_format(self, project_id: str) -> CharacterRefFormat | None:
+        """The project's character reference format (#978): `characterRefFormat` in
+        `projects/{id}/settings/pipeline`. None (the default format) for a missing doc or
+        field, a value outside the allowlist, or a failed read.
+        """
+        try:
+            snap = await (
+                self.db.collection("projects").document(project_id)
+                .collection("settings").document("pipeline").get()
+            )
+        except Exception:
+            logger.warning(f"Failed to read pipeline settings for project {project_id}", exc_info=True)
+            return None
+        raw = (snap.to_dict() or {}).get("characterRefFormat") if snap.exists else None
+        if raw in (None, ""):
+            return None
+        try:
+            return CharacterRefFormat(raw)
+        except ValueError:
+            logger.warning(f"Unknown characterRefFormat {raw!r} for project {project_id}; using default")
+            return None
+
     async def get_production_template(self, genre: str) -> "ProductionTemplate | None":
         """
         Load and validate the production template for a genre from Firestore.
@@ -3948,6 +3971,8 @@ class StoryboardService:
                 # #807: stage-05 scene identity, attached to the result by the storyboard
                 # handler. Same write-only-when-present rule as the clip uids below.
                 **({"sceneUid": scene["sceneUid"]} if scene.get("sceneUid") else {}),
+                # #978: the character reference format this scene's prompts were built with.
+                **({"characterRefFormat": scene["characterRefFormat"]} if scene.get("characterRefFormat") else {}),
             }
             await self._scene_ref(project_id, scene_index).set(scene_data)
 
@@ -4099,6 +4124,8 @@ class StoryboardService:
                 "partIndex": part_index,
                 "sceneTitle": scene.get("sceneTitle", ""),
                 **({"sceneUid": scene["sceneUid"]} if scene.get("sceneUid") else {}),
+                # #978: the character reference format this scene's prompts were built with.
+                **({"characterRefFormat": scene["characterRefFormat"]} if scene.get("characterRefFormat") else {}),
             }
             await part_ref.collection("scenes").document(f"scene_{scene_index}").set(scene_data)
 

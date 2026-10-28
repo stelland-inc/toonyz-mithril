@@ -168,6 +168,7 @@ def _make_job_queue_service(job: JobDocument) -> MagicMock:
     """Build a mock JobQueueService that returns the given job from get_job."""
     svc = MagicMock()
     svc.get_job = AsyncMock(return_value=job)
+    svc.get_character_ref_format = AsyncMock(return_value=None)
     svc.update_job = AsyncMock()
     svc.update_job_status = AsyncMock()
     svc.move_to_dlq = AsyncMock()

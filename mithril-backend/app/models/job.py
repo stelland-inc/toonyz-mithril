@@ -83,6 +83,13 @@ class ErrorCode(str, Enum):
     CANCELLED = "cancelled"
 
 
+class CharacterRefFormat(str, Enum):
+    """How prompts refer to characters (#978). The absence of a value is the default format."""
+
+    ID_ONLY = "id_only"
+    ID_APPEARANCE = "id_appearance"
+
+
 class JobError(BaseModel):
     """Error information for failed jobs."""
 
