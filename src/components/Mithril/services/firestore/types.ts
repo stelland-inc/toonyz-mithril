@@ -1452,7 +1452,12 @@ export interface HardSceneAssessment {
   byText: Record<string, HardSceneEntry>;
 }
 
+/** How prompts refer to characters (#978). Absent means the default format. */
+export type CharacterRefFormat = 'id_only' | 'id_appearance';
+
 export interface DirectionAnalysis {
+  /** The format this analysis was made with; only written when it took effect (#978). Absent means default. */
+  characterRefFormat?: CharacterRefFormat;
   archetypeCategory: 'action' | 'general' | 'dialogue';
   sceneArchetype: SceneArchetype;
   styleMood: string;

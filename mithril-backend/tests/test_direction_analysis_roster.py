@@ -114,5 +114,5 @@ def test_unknown_placeholder_ids_flags_only_ids_outside_the_roster():
     assert unknown_placeholder_ids(texts, []) == ["C_A", "C_X"]
 
 
-def test_prompt_version_is_v6():
-    assert ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT.version == "v6"
+def test_prompt_version_is_v7():
+    assert ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT.version == "v7"

@@ -32,6 +32,7 @@ from app.core.state_machine import JobStateMachine
 from app.core.qa_reroll import select_reroll_targets
 from app.core.storyboard_qa import build_storyboard_qa_report, repair_clip_durations
 from app.core.validators import validate_storyboard_output
+from app.core.character_ref_format import char_ref_meta
 from app.models.job import CharacterRefFormat, JobDocument, JobStatus
 from app.prompts.scene_redirection import detect_hard_categories
 from app.prompts.series_video_guide import build_storyboard_series_guide_block
@@ -312,13 +313,7 @@ class CancellationRequested(Exception):
     pass
 
 
-def _char_ref_meta(character_ref_format: CharacterRefFormat | None, common_rules: bool) -> dict:
-    """LLM-call meta for the character reference format (#978). The format only takes effect
-    with the common-rules gate ON, so `applied` says whether the prompt actually changed."""
-    return {
-        "character_ref_format": character_ref_format.value if character_ref_format else None,
-        "character_ref_format_applied": character_ref_format is not None and common_rules,
-    }
+_char_ref_meta = char_ref_meta  # #978: shared with Direction Analysis
 
 
 async def check_cancellation(job_id: str) -> None:

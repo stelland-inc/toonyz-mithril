@@ -246,6 +246,7 @@ class JobQueueService:
             image_end_url=request.image_end_url,
             video_reference_image_urls=request.reference_image_urls,
             video_reference_ids=request.reference_ids,
+            character_ref_format=request.character_ref_format,
             duration=request.duration,
             aspect_ratio=request.aspect_ratio,
             api_key_hash=hash_api_key(request.api_key),
@@ -4183,7 +4184,8 @@ class StoryboardService:
         storage path used by the frontend. Falls back to the flat path
         (storyboard/data/scenes/...) when part_index is None.
 
-        Returns a flat list of clip dicts, each with __scene_index and __clip_index injected.
+        Returns a flat list of clip dicts, each with __scene_index and __clip_index injected,
+        plus __scene_char_ref_format (#978): the scene's `characterRefFormat` stamp, if any.
         """
         if part_index is not None:
             scenes_ref = (
@@ -4216,6 +4218,7 @@ class StoryboardService:
                 clip_data["__scene_index"] = scene_index
                 clip_data["__clip_index"] = clip_data.get("clipIndex", int(clip_doc.id.replace("clip_", "")))
                 clip_data["__doc_path"] = clip_doc.reference.path
+                clip_data["__scene_char_ref_format"] = scene_data.get("characterRefFormat")
                 clips.append(clip_data)
 
         clips.sort(key=lambda c: (c["__scene_index"], c["__clip_index"]))

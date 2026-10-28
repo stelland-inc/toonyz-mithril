@@ -16,7 +16,7 @@ from app.core.judge_sampling import should_sample
 from app.core.reference_binding import ordered_references, resolve_placeholders
 from app.core.retry import RetryState, get_retry_config
 from app.core.state_machine import JobStateMachine
-from app.models.job import JobDocument, JobStatus
+from app.models.job import CharacterRefFormat, JobDocument, JobStatus
 from app.models.provider import VideoSubmitRequest
 from app.observability import bind_job_context, maybe_raise_smoke_test
 from app.providers import get_provider
@@ -518,6 +518,8 @@ async def _stage_submit(
         ordered,
         enabled=settings.seedance_reference_binding_enabled,
         multi_reference=provider.id == "seedance",
+        # #978: ID only keeps a subject where the placeholder stood alone.
+        subject_noun="the character" if job.character_ref_format == CharacterRefFormat.ID_ONLY else None,
     )
     if prompt != job.prompt:
         await job_queue_service.update_job(job.id, resolved_prompt=prompt)

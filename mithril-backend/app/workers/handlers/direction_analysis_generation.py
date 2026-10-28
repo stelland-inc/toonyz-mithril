@@ -14,6 +14,7 @@ import anyio
 from app.config import get_settings
 from app.core.direction_analysis import build_direction_analysis_result, check_attention_action_motion, check_narrative_action_emitted
 from app.core.direction_analysis_qa import build_direction_analysis_qa_report
+from app.core.character_ref_format import char_ref_meta, inherit_from_clips, stamp_direction_analysis
 from app.core.final_shot import attach_final_shot
 from app.core.direction_beats import check_avoid_translated, clip_avoid_rules, clip_seconds
 from app.core.reference_binding import placeholders_outside_beats, unknown_placeholder_ids
@@ -277,6 +278,16 @@ async def process_direction_analysis(
         )
 
     common_rules = settings.common_prompt_rules_enabled  # #977: read once per job, both passes and every retry
+    # #978: the format comes from the scene stamps Storyboard wrote, not the live setting, so a
+    # change to the setting mid-run can't mix formats. The slot sits in the job-wide system prompt,
+    # so stamps that disagree fall back to Default.
+    character_ref_format, stamps_mixed = inherit_from_clips(clips)
+    if stamps_mixed:
+        logger.warning(
+            f"[DIRECTION-ANALYSIS] {job_id} - storyboard scenes carry different characterRefFormat "
+            f"stamps; using Default"
+        )
+    char_ref_job_meta = char_ref_meta(character_ref_format, common_rules)
     story_prompt = _build_story_prompt(
         clips, adapted_scenes_by_index or None, clip_narrative_lookup, common_rules=common_rules
     )
@@ -348,6 +359,7 @@ async def process_direction_analysis(
                     direction_type_lookup=direction_type_lookup,
                     roster_lookup=roster_lookup,
                     common_rules=common_rules,
+                    character_ref_format=character_ref_format,
                 )
                 batch_results, _u_video = await provider.generate_structured(
                     da_model,
@@ -357,7 +369,7 @@ async def process_direction_analysis(
                     temperature=1.0,
                     max_retries=1,
                     max_output_tokens=_VIDEO_MASTER_MAX_OUTPUT_TOKENS,
-                    meta={"stage": "direction_analysis_video", "prompt_version": ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT.version, "common_rules": common_rules},
+                    meta={"stage": "direction_analysis_video", "prompt_version": ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT.version, "common_rules": common_rules, **char_ref_job_meta},
                 )
                 results.extend(batch_results)
                 await get_credits_service().record_credit(
@@ -474,7 +486,7 @@ async def process_direction_analysis(
                         job.project_id,
                         scene_index,
                         clip_index,
-                        built["doc"],
+                        stamp_direction_analysis(built["doc"], character_ref_format, common_rules),
                         video_prompt_a=built["video_prompt_a"],
                         video_prompt_b=built["video_prompt_b"],
                         video_prompt_c=built["video_prompt_c"],

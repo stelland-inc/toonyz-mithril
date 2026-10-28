@@ -3001,6 +3001,9 @@ export default function WebnovelTrailer() {
           ...(referenceList && referenceList.urls.length > 1
             ? { referenceImageUrls: referenceList.urls, referenceIds: referenceList.ids }
             : {}),
+          // #978: the format this clip's Direction Analysis was made with; ID only changes how the
+          // `{ID}` placeholders resolve at submit.
+          characterRefFormat: frame.directionAnalysis?.characterRefFormat,
           duration,
           aspectRatio,
           apiKey:      videoApiKey || undefined,

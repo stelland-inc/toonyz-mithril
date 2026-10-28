@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.reference_roles import validate_reference_roles
 
@@ -115,6 +115,9 @@ class JobSubmitRequest(BaseModel):
     # Glossary ID per reference image (`C_X` for a character sheet, None for uploads),
     # same length and order as reference_image_urls, or empty (#963).
     reference_ids: list[str | None] = Field(default_factory=list, max_length=9)
+    # The format the clip's Direction Analysis was made with (#978), sent by the browser. Only
+    # `id_only` changes the video prompt; an unknown value is Default, never a rejected submit.
+    character_ref_format: CharacterRefFormat | None = None
     duration: int = Field(ge=4, le=240)
     aspect_ratio: Literal["16:9", "9:16"]
     api_key: str | None = None  # Custom API key (optional)
@@ -154,6 +157,14 @@ class JobSubmitRequest(BaseModel):
     revoice_dialogue: str | None = None
     revoice_voice_id: str | None = None
     revoice_dialogue_hash: str | None = None
+
+    @field_validator("character_ref_format", mode="before")
+    @classmethod
+    def _unknown_format_is_default(cls, value: object) -> object:
+        try:
+            return CharacterRefFormat(value) if value is not None else None
+        except ValueError:
+            return None
 
     @model_validator(mode="after")
     def _reference_ids_match_urls(self) -> "JobSubmitRequest":
@@ -206,6 +217,7 @@ class JobDocument(BaseModel):
     image_end_url: str | None = None  # Video: optional end frame
     video_reference_image_urls: list[str] = []  # Video: extra reference images (multi-reference providers)
     video_reference_ids: list[str | None] = []  # Video: glossary ID per reference image, parallel to the URLs (#963)
+    character_ref_format: CharacterRefFormat | None = None  # Video: format of the clip's Direction Analysis (#978)
     resolved_prompt: str | None = None  # Video: prompt as sent, `{ID}` placeholders resolved; `prompt` keeps the placeholder form
     duration: int | None = None  # Video only
     aspect_ratio: str

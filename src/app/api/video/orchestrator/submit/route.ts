@@ -51,6 +51,8 @@ interface OrchestratorSubmitRequest {
   referenceImageUrls?: string[];
   // Glossary ID per reference image (`C_X` for a sheet, null for uploads), parallel to referenceImageUrls (#963).
   referenceIds?: (string | null)[];
+  // Character reference format of the clip's Direction Analysis; the backend treats anything but `id_only` as default (#978).
+  characterRefFormat?: "id_only" | "id_appearance";
   duration: number;
   aspectRatio: "16:9" | "9:16";
   apiKey?: string;
@@ -141,6 +143,7 @@ export async function POST(request: NextRequest) {
         image_end_url: imageEndUrl,
         reference_image_urls: referenceImageUrls,
         reference_ids: referenceIds,
+        character_ref_format: body.characterRefFormat ?? null,
         duration: body.duration,
         aspect_ratio: body.aspectRatio,
         api_key: body.apiKey,

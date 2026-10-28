@@ -177,3 +177,56 @@ def test_reference_ids_parallel_to_urls():
 def test_reference_ids_length_mismatch_rejected():
     with pytest.raises(ValidationError):
         request(reference_image_urls=[SHEET_A], reference_ids=["C_A", "C_B"])
+
+
+# --- subject_noun (#978, ID only) ---------------------------------------------
+
+NOUN = "the character"
+
+
+def resolve_id_only(prompt, refs, enabled=True, multi=True):
+    return resolve_placeholders(
+        prompt, refs, enabled=enabled, multi_reference=multi, subject_noun=NOUN
+    )
+
+
+def test_noun_none_matches_todays_output():
+    refs = ordered_references(START, None, [SHEET_A, SHEET_B], ["C_A", "C_B"])
+    prompt = "[0s] The woman {C_A} hands it to {C_B}, then {C_Z} leaves."
+    assert resolve_placeholders(prompt, refs, enabled=True, multi_reference=True, subject_noun=None) == resolve(
+        prompt, refs
+    )
+
+
+def test_noun_names_a_resolved_subject():
+    refs = ordered_references(START, None, [SHEET_A, SHEET_B], ["C_A", "C_B"])
+    out = resolve_id_only("[0s] {C_A} hands the letter to {C_B}.", refs)
+    assert out == (
+        f"{OPENING_FRAME_LINE}\n"
+        "[0s] the character from Image 2 hands the letter to the character from Image 3."
+    )
+
+
+def test_noun_replaces_an_unresolved_id_instead_of_removing_it():
+    refs = ordered_references(START, None, [SHEET_A], ["C_A"])
+    out = resolve_id_only("{C_A} hands it to {C_B}, smiling.", refs)
+    assert out.endswith("the character from Image 2 hands it to the character, smiling.")
+
+
+def test_noun_with_no_image_at_all_gives_no_opening_frame_line():
+    refs = ordered_references(START, None, [], [])
+    assert resolve_id_only("{C_A} waits.", refs) == "the character waits."
+
+
+@pytest.mark.parametrize("kwargs", [{"enabled": False}, {"multi": False}])
+def test_noun_when_binding_is_off_still_keeps_a_subject(kwargs):
+    refs = ordered_references(START, None, [SHEET_A], ["C_A"])
+    assert resolve_id_only("[0s] {C_A} waits for {C_B}.", refs, **kwargs) == (
+        "[0s] the character waits for the character."
+    )
+
+
+def test_noun_leaves_a_prompt_without_placeholders_untouched():
+    refs = ordered_references(START, END, [SHEET_A], ["C_A"])
+    prompt = "  [0s] A figure walks.  \nAvoid: blur\n"
+    assert resolve_id_only(prompt, refs) == prompt

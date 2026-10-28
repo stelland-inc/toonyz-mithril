@@ -5,6 +5,7 @@ import {
   mapJobToClipUpdate,
   JobQueueDocument,
 } from '../services/firestore/jobQueue';
+import type { CharacterRefFormat } from '../services/firestore/types';
 import { isMockPipelineEnabled, mockDelay, MOCK_VIDEO_URL } from '../Studio/mockPipeline';
 
 interface SubmitJobParams {
@@ -19,6 +20,8 @@ interface SubmitJobParams {
   referenceImageUrls?: string[];
   /** Glossary ID per reference image (`C_X` for a sheet, null for the frame and uploads), parallel to referenceImageUrls (#964). */
   referenceIds?: (string | null)[];
+  /** The clip's Direction Analysis format (#978). Only `id_only` changes the video prompt. */
+  characterRefFormat?: CharacterRefFormat;
   duration: number;
   aspectRatio: '16:9' | '9:16';
   apiKey?: string;

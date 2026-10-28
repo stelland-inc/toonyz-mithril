@@ -17,7 +17,9 @@ from app.core.direction_beats import clip_avoid_rules, clip_seconds
 from app.core.production_grammar import resolve
 from app.core.reference_binding import clip_roster, is_withheld_reveal
 from app.prompts.base import PromptTemplate
+from app.models.job import CharacterRefFormat
 from app.prompts.common_rules import (
+    CHARACTER_REF_FORMAT_HASH_EXTRA,
     COMMON_RULES_HASH_EXTRA,
     AGE_WORDS_EN,
     AGE_WORDS_KO,
@@ -29,6 +31,7 @@ from app.prompts.common_rules import (
     STILLNESS_WORDS_EN,
     STILLNESS_WORDS_KO,
     STILLNESS_WORDS_LINE,
+    character_slot_for,
     render_common_rules,
 )
 from app.services.datasets.direction_type import DIRECTION_TYPES, resolve_direction_type
@@ -504,13 +507,21 @@ assert _NARRATIVE_ACTION_BACKREF in _VIDEO_HEAD
 _VIDEO_HEAD_COMMON = _VIDEO_HEAD.replace(_NARRATIVE_ACTION_BACKREF, _NARRATIVE_ACTION_BACKREF_COMMON)
 
 
-def _video_master_system_prompt(common_rules: bool = False) -> str:
+def _video_master_system_prompt(
+    common_rules: bool = False, character_ref_format: CharacterRefFormat | None = None
+) -> str:
     """OFF: today's prompt. ON (#977): the common block first, and without the 표현 규칙 /
-    Age-Blind / Antislop sections it replaces; a one-line stillness reminder stays."""
+    Age-Blind / Antislop sections it replaces; a one-line stillness reminder stays.
+    `character_ref_format` (#978) swaps rule 3's slot and only counts with the block ON."""
     if not common_rules:
         return VIDEO_MASTER_SYSTEM_PROMPT
     return "\n\n".join(
-        (render_common_rules("da_video"), _VIDEO_HEAD_COMMON, _VIDEO_STILLNESS_LINE, _VIDEO_TAIL)
+        (
+            render_common_rules("da_video", character_slot_for("da_video", character_ref_format)),
+            _VIDEO_HEAD_COMMON,
+            _VIDEO_STILLNESS_LINE,
+            _VIDEO_TAIL,
+        )
     )
 
 
@@ -721,6 +732,25 @@ _ROSTER_BACKREF_COMMON = """캐릭터 이름 금지와
 assert _ROSTER_BACKREF in ROSTER_RULE_TEXT
 ROSTER_RULE_TEXT_COMMON = ROSTER_RULE_TEXT.replace(_ROSTER_BACKREF, _ROSTER_BACKREF_COMMON)
 
+# #978 ID only: the subject of a beat is the placeholder alone. Each swap is asserted so an
+# edit to the lines above can't silently leave the appearance wording in this sibling.
+_ROSTER_ID_ONLY_SWAPS = (
+    (
+        "각 `beats[].action`에서\n그 인물이 행동할 때마다 **외형·역할 묘사 바로 뒤에** 중괄호로 ID를 붙이세요: "
+        "`the woman in the grey coat {C_HANGYEOUL_PRESENT} turns toward the door`.",
+        "각 `beats[].action`에서\n그 인물이 행동할 때마다 **외형·역할 묘사 없이** 중괄호 ID만 주어로 쓰세요: "
+        "`{C_HANGYEOUL_PRESENT} turns toward the door`.",
+    ),
+    (
+        "묘사는 여전히 외형·역할로 하고 이름은 쓰지 마세요.",
+        "그 인물도 외형 묘사 없이 ID만 쓰고 이름은 쓰지 마세요.",
+    ),
+)
+ROSTER_RULE_TEXT_COMMON_ID_ONLY = ROSTER_RULE_TEXT_COMMON
+for _old, _new in _ROSTER_ID_ONLY_SWAPS:
+    assert _old in ROSTER_RULE_TEXT_COMMON_ID_ONLY
+    ROSTER_RULE_TEXT_COMMON_ID_ONLY = ROSTER_RULE_TEXT_COMMON_ID_ONLY.replace(_old, _new)
+
 
 def _fmt_rules(rules: list[str]) -> str:
     return "\n".join(f"  - {r}" for r in rules)
@@ -907,6 +937,7 @@ def _build_video_prompt_input(
     direction_type_lookup: dict[int, dict] | None = None,
     roster_lookup: dict[tuple[int, int], dict] | None = None,
     common_rules: bool = False,
+    character_ref_format: CharacterRefFormat | None = None,
 ) -> str:
     story_by_key = index_story_results(story_results)
 
@@ -986,6 +1017,8 @@ def _build_video_prompt_input(
     )
     beats_text = BEATS_RULE_TEXT_COMMON if common_rules else BEATS_RULE_TEXT
     roster_text = ROSTER_RULE_TEXT_COMMON if common_rules else ROSTER_RULE_TEXT
+    if common_rules and character_ref_format == CharacterRefFormat.ID_ONLY:
+        roster_text = ROSTER_RULE_TEXT_COMMON_ID_ONLY
     beats_section = f"\n{beats_text}\n" + (f"\n{type_section}\n" if type_section else "")
     if any("character_roster" in e for e in entries):
         beats_section += f"\n{roster_text}\n"
@@ -1010,7 +1043,7 @@ def _build_video_prompt_input(
                 f"{scripts_json}\n"
             )
 
-    return f"""{_video_master_system_prompt(common_rules)}{rag_section}
+    return f"""{_video_master_system_prompt(common_rules, character_ref_format)}{rag_section}
 {multi_shot_section}{beats_section}{scenes_section}
 분석할 클립 목록 (JSON, story_analysis는 Layer 1 결과):
 {entries_json}
@@ -1042,11 +1075,13 @@ def _direction_type_hash_extra() -> tuple[str, ...]:
 
 
 ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT = PromptTemplate(
-    id="direction_analysis_video", version="v6", model=MODEL_NAME, _render=_build_video_prompt_input,
+    id="direction_analysis_video", version="v7", model=MODEL_NAME, _render=_build_video_prompt_input,
     _hash_extra=(
         VIDEO_MASTER_SYSTEM_PROMPT, MULTI_SHOT_RULE_TEXT, BEATS_RULE_TEXT, ROSTER_RULE_TEXT,
-        BEATS_RULE_TEXT_COMMON, ROSTER_RULE_TEXT_COMMON, _VIDEO_HEAD_COMMON, _VIDEO_STILLNESS_LINE,
+        BEATS_RULE_TEXT_COMMON, ROSTER_RULE_TEXT_COMMON, ROSTER_RULE_TEXT_COMMON_ID_ONLY,
+        _VIDEO_HEAD_COMMON, _VIDEO_STILLNESS_LINE,
         inspect.getsource(_video_master_system_prompt), COMMON_RULES_HASH_EXTRA,
+        CHARACTER_REF_FORMAT_HASH_EXTRA,
         json.dumps(VIDEO_DIRECTION_SCHEMA, sort_keys=True),
         *_direction_type_hash_extra(),
     ),

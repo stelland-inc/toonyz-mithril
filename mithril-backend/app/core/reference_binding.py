@@ -193,18 +193,23 @@ def resolve_placeholders(
     ordered: list[OrderedReference],
     enabled: bool,
     multi_reference: bool,
+    subject_noun: str | None = None,
 ) -> str:
     """Replace `{ID}` placeholders with `from Image N`, or remove them.
 
     Removed (prompt reads as it did before binding) when the gate is off, the provider
     takes a single image, or the ID has no image. A prompt without placeholders comes
     back untouched.
+
+    `subject_noun` (#978, ID only) is for prompts where the placeholder is the whole subject:
+    a resolved one becomes `<noun> from Image N` and one that would be removed becomes
+    `<noun>`, so the sentence keeps a subject. None keeps the behaviour above.
     """
     if not _PLACEHOLDER.search(prompt):
         return prompt
 
     if not enabled or not multi_reference:
-        return _remove(prompt)
+        return _PLACEHOLDER.sub(subject_noun, prompt) if subject_noun else _remove(prompt)
 
     numbers = _number_by_id(ordered)
     resolved = 0
@@ -213,9 +218,10 @@ def resolve_placeholders(
         nonlocal resolved
         number = numbers.get(match.group(1))
         if number is None:
-            return match.group(0)  # left in place; removed below with its spacing
+            # left in place; removed below with its spacing, or named by the noun
+            return subject_noun or match.group(0)
         resolved += 1
-        return f"from Image {number}"
+        return f"{subject_noun} from Image {number}" if subject_noun else f"from Image {number}"
 
     replaced = _PLACEHOLDER.sub(repl, prompt)
     replaced = _remove(replaced)
