@@ -1,7 +1,7 @@
 """#970: the place-continuity section of the Story Adaptation prompt and its schema property.
 
-Gate OFF must render byte-identical to v19. The hashes below are the sha256 of the v19 rendering of
-`SOURCE` taken before the v20 edit; if the prompt changes on purpose later, regenerate them in the
+Gate OFF must render byte-identical to v19 apart from the v22 clip-budget wording (2~8 clips per scene
+now defers to the clip budget). The hashes below are the sha256 of that rendering of `SOURCE`; if the prompt changes on purpose later, regenerate them in the
 same commit as the version bump.
 """
 
@@ -21,14 +21,14 @@ from app.prompts.story_adaptation import (
 SOURCE = "수완은 L_SUWAN_YARD에서 C_SUWAN과 이야기했다. “내가 그린 거거든.”"
 
 V19 = {
-    ("animation", False): "2df98036891faa0ac9199edba306a3188e10f19af9a86971f527ca2c959677ed",
-    ("animation", True): "e3bb64a4b6835f2f2d2ba4f671b9e8b5ceabb3727b5c8879378004c015c80fc9",
-    ("trailer", False): "2cb2c011ba1ee7aa4397b26adbe3f1558d4526104de6568fa37ae67cc5a2e372",
-    ("trailer", True): "501f8678a7c8b460ea3dcbc9f40251f0580e9c4d3b6cc0824f18fcc9c176a7df",
+    ("animation", False): "dc4789a927d47391bf7680d6fbe8daa926baef6280a3a52da5d2a32affa8758d",
+    ("animation", True): "bedff41936d4c376db77f3f365ae7b817ff5098ecbdb5af46c651238b3cd3321",
+    ("trailer", False): "4c894889b1918245174a77617d4e822a178b76920128f4713fb46764fde4cb2b",
+    ("trailer", True): "4c0ea8cbe7b8e1da52948b34b50e4d9fcd7bcf67e1f356d6e2a0dd42577a175b",
 }
 SCHEMA_V19 = {
-    False: "55ddba4c4399f4a331665ee1cad2bbdb4dfc1b270950599ff0006179eb598f4a",
-    True: "91fb434e816bf4c7804be11697a75c9f74b7c6ed33904570f5794046ffec65fd",
+    False: "3bb99bcc60a2f6eaee0fe5673bec314c99a5f72f19144404546db62a32526eaf",
+    True: "cca8167d35d81f9c89857c1f063218524e8c6c6191dda18924c14eaa5d1b5fb7",
 }
 
 
@@ -112,4 +112,4 @@ def test_the_place_section_is_in_the_content_hash():
     assert "지어내지 마세요" in extras  # _PLACE_CONTINUITY_INSTRUCTION
     assert "def _build_place_section" in extras
     assert "place_id" in extras
-    assert ACTIVE_STORY_ADAPTATION_PROMPT.version == "v21"
+    assert ACTIVE_STORY_ADAPTATION_PROMPT.version == "v22"

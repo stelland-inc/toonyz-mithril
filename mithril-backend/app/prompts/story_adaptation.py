@@ -198,10 +198,9 @@ STORY_ADAPTATION_SCHEMA = {
         },
         "genre": {"type": "STRING"},
         "adaptation_notes": {"type": "STRING"},
-        "estimated_total_duration": {"type": "STRING"},
         "character_summary": {"type": "ARRAY", "items": {"type": "STRING"}},
     },
-    "required": ["adapted_scenes", "genre", "adaptation_notes", "estimated_total_duration", "character_summary"],
+    "required": ["adapted_scenes", "genre", "adaptation_notes", "character_summary"],
 }
 
 
@@ -804,7 +803,7 @@ def _build_animation_prompt(
 - 스토리 흐름 유지: 훅 클립 이후의 모든 씬은 원작의 처음부터 끝까지 원작 순서를 그대로 따르고(훅의 순간을 다루는 원작 위치까지 반드시 도달), 숏폼에 맞게 불필요한 장면만 압축하세요
 - 감정 페이싱: 씬 내부에서 감정의 고조와 해소를 조율하여 각 씬이 독립적으로 몰입감을 가지도록 하세요
 - 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
-- 각 씬에는 2~8개의 클립을 포함하세요 (총 목표 길이 기준). 단, 오프닝 훅 씬은 예외로 클립 1개입니다
+- 각 씬에는 2~8개의 클립을 포함하세요 (총 목표 길이 기준). 클립 예산이 주어진 경우 전체 클립 수 상한이 이 범위보다 우선합니다 — 목표 길이가 짧으면 씬 수와 씬당 클립 수를 줄이세요. 단, 오프닝 훅 씬은 예외로 클립 1개입니다
 - hookType: 이 씬의 에피소드 내 위치를 다음 중 하나로 기입하세요: {render_hook_type_glosses()}
 - adaptationAction: 이 씬이 원작 텍스트로부터 어떻게 도출되었는지를 나타내는 값으로, 다음 중 하나를 반드시 기입하세요
   - keep: 원작의 순서와 내용을 거의 그대로 유지한 씬
@@ -956,7 +955,7 @@ def _build_trailer_prompt(
 {filler_compress_line}
 - 핵심 콘텐츠 강조: 훅, 클리프행어, 배신·위험이 걸린 비트는 시청 이탈을 막는 핵심 콘텐츠입니다. 절대 압축하거나 생략하지 말고 시각적으로 최대한 부각시키세요
 - 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
-- 각 씬에는 2~8개의 클립을 포함하세요 (총 목표 길이 기준)
+- 각 씬에는 2~8개의 클립을 포함하세요 (총 목표 길이 기준). 클립 예산이 주어진 경우 전체 클립 수 상한이 이 범위보다 우선합니다 — 목표 길이가 짧으면 씬 수와 씬당 클립 수를 줄이세요.
 - hookType: 이 씬의 에피소드 내 위치를 다음 중 하나로 기입하세요: {render_hook_type_glosses()}
 - adaptationAction: 이 씬이 원작 텍스트로부터 어떻게 도출되었는지를 나타내는 값으로, 다음 중 하나를 반드시 기입하세요
   - keep: 원작의 순서와 내용을 거의 그대로 유지한 씬
@@ -1445,7 +1444,7 @@ transition_out, sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # edit to `_SOURCE_PROVENANCE_INSTRUCTION_NOVEL` could ship unversioned with CI green. Any new
 # constant a builder interpolates must be added here too.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v21", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v22", model=MODEL_NAME, _render=_build_prompt,
     _hash_extra=(
         inspect.getsource(_build_animation_prompt),
         inspect.getsource(_build_trailer_prompt),

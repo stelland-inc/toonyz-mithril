@@ -813,7 +813,8 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
         "adaptedScenes": scenes,
         "genre": raw.get("genre", ""),
         "adaptationNotes": raw.get("adaptation_notes", ""),
-        "estimatedTotalDuration": raw.get("estimated_total_duration", ""),
+        # Not asked of the model: filled from the clip durations once they are final.
+        "estimatedTotalDuration": "",
         "characterSummary": _derive_character_summary(scenes),
         "totalClipCount": total_clip_count,
     }
@@ -1720,6 +1721,10 @@ async def process_story_adaptation(
         result["targetDurationSeconds"] = budget_info["targetDurationSeconds"]
         result["totalDurationSeconds"] = budget_info["totalDurationSeconds"]
         result["budgetOvershoot"] = budget_info["budgetOvershoot"]
+        # The frontend parses this as MM:SS (target time for Storyboard), so it is the real
+        # clip total, not a model guess.
+        total_seconds = budget_info["totalDurationSeconds"]
+        result["estimatedTotalDuration"] = f"{total_seconds // 60:02d}:{total_seconds % 60:02d}"
         if not budget_info["converged"]:
             logger.warning(
                 "[STORY-ADAPTATION] %s - target_duration budget not converged: "
