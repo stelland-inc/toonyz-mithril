@@ -27,13 +27,13 @@ class TestResolveStageLlm:
         "stage,provider,expected_model",
         [
             ("story_adaptation", "openai", "gpt-5.6-terra"),
-            ("story_adaptation", "anthropic", "claude-sonnet-5"),
+            ("story_adaptation", "anthropic", "claude-sonnet-5-5"),
             ("story_adaptation_reasoning", "openai", "gpt-5.6-luna"),
-            ("story_adaptation_reasoning", "anthropic", "claude-haiku-4-5"),
+            ("story_adaptation_reasoning", "anthropic", "claude-haiku-5-5"),
             ("storyboard", "openai", "gpt-5.6-terra"),
-            ("storyboard", "anthropic", "claude-sonnet-5"),
+            ("storyboard", "anthropic", "claude-sonnet-5-5"),
             ("storyboard_derive", "openai", "gpt-5.6-luna"),
-            ("storyboard_derive", "anthropic", "claude-haiku-4-5"),
+            ("storyboard_derive", "anthropic", "claude-haiku-5-5"),
         ],
     )
     def test_override_swaps_in_the_stage_preset(self, stage, provider, expected_model):
@@ -70,8 +70,8 @@ class TestResolveMaxOutputTokens:
             ("gpt-4.1-mini", 32768),
             ("gpt-5.6-terra", 128000),
             ("gpt-5.6-luna", 128000),
-            ("claude-haiku-4-5", 64000),
-            ("claude-sonnet-5", 128000),
+            ("claude-haiku-5-5", 128000),
+            ("claude-sonnet-5-5", 128000),
         ],
     )
     def test_request_is_clamped_to_the_provider_ceiling(self, model, cap):
@@ -80,8 +80,8 @@ class TestResolveMaxOutputTokens:
     def test_absent_request_gets_the_model_ceiling(self):
         # Anthropic requires max_tokens; without this it falls back to 8192 and
         # truncates a long structured response mid-JSON.
-        assert resolve_max_output_tokens("claude-sonnet-5", None) == 128000
-        assert resolve_max_output_tokens("claude-haiku-4-5", None) == 64000
+        assert resolve_max_output_tokens("claude-sonnet-5-5", None) == 128000
+        assert resolve_max_output_tokens("claude-haiku-5-5", None) == 128000
 
     def test_a_smaller_request_is_left_alone(self):
         assert resolve_max_output_tokens("gpt-4.1", 4096) == 4096
@@ -91,6 +91,6 @@ class TestResolveMaxOutputTokens:
         # with a value its provider actually accepts, never the raw request.
         for model, cap in (
             ("gpt-5.6-terra", 128000), ("gpt-5.6-luna", 128000),
-            ("claude-sonnet-5", 128000), ("claude-haiku-4-5", 64000),
+            ("claude-sonnet-5-5", 128000), ("claude-haiku-5-5", 128000),
         ):
             assert resolve_max_output_tokens(model, 65536) <= cap

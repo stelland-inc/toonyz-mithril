@@ -14,22 +14,22 @@ _STAGE_PROVIDER_MODELS: dict[str, dict[str, str]] = {
     "story_adaptation": {
         "gemini": "gemini-2.5-pro",
         "openai": "gpt-5.6-terra",
-        "anthropic": "claude-sonnet-5",
+        "anthropic": "claude-sonnet-5-5",
     },
     "story_adaptation_reasoning": {
         "gemini": "gemini-2.5-flash",
         "openai": "gpt-5.6-luna",
-        "anthropic": "claude-haiku-4-5",
+        "anthropic": "claude-haiku-5-5",
     },
     "storyboard": {
         "gemini": "gemini-2.5-pro",
         "openai": "gpt-5.6-terra",
-        "anthropic": "claude-sonnet-5",
+        "anthropic": "claude-sonnet-5-5",
     },
     "storyboard_derive": {
         "gemini": "gemini-2.5-flash",
         "openai": "gpt-5.6-luna",
-        "anthropic": "claude-haiku-4-5",
+        "anthropic": "claude-haiku-5-5",
     },
 }
 
@@ -66,8 +66,8 @@ _MODEL_MAX_OUTPUT_TOKENS: dict[str, int] = {
     # 1,050,000 context / 128,000 max output, so the 65536 request passes through.
     "gpt-5.6-terra": 128000,
     "gpt-5.6-luna": 128000,
-    "claude-sonnet-5": 128000,
-    "claude-haiku-4-5": 64000,
+    "claude-sonnet-5-5": 128000,
+    "claude-haiku-5-5": 128000,
 }
 
 
@@ -75,7 +75,7 @@ def resolve_max_output_tokens(model: str, requested: int | None) -> int | None:
     """Clamp an output-token ceiling to what ``model`` actually accepts.
 
     The storyboard stages ask for 65536, which is fine on Gemini but a 400 on
-    ``gpt-4.1`` (32768) and ``claude-haiku-4-5`` (64000). When the caller asks for
+    ``gpt-4.1`` (32768). When the caller asks for
     nothing, the model's own ceiling is returned instead of None so Anthropic —
     which requires ``max_tokens`` — doesn't fall back to its small internal
     default and truncate a long structured response mid-JSON. Models not listed
