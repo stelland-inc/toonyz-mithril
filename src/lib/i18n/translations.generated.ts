@@ -2916,6 +2916,8 @@ export const TRANSLATIONS = {
   rc3_video_issues: { ko: "영상 요청 이슈", en: "Video request issues" },
   rc3_video_generate: { ko: "클립 생성", en: "Generate clips" },
   rc3_video_generating: { ko: "생성 중…", en: "Generating…" },
+  rc3_video_stop: { ko: "중지", en: "Stop" },
+  rc3_video_stop_failed: { ko: "중지하지 못했습니다", en: "Could not stop the clip" },
   rc3_video_redo: { ko: "다시 만들기", en: "Redo" },
   rc3_video_play_all: { ko: "순서대로 재생", en: "Play in order" },
   rc3_video_play_close: { ko: "재생 닫기", en: "Close player" },

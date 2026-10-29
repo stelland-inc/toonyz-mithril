@@ -12,6 +12,7 @@ const mockSubscribeClips = vi.fn();
 const mockSubmitPlan = vi.fn();
 const mockCancelPlan = vi.fn();
 const mockSubmitClip = vi.fn();
+const mockCancelClip = vi.fn();
 
 vi.mock('../../services/firestore/rc3Runs', async () => {
   const actual = await vi.importActual<typeof import('../../services/firestore/rc3Runs')>(
@@ -34,7 +35,7 @@ vi.mock('../hooks/useRc3VideoRequestOrchestrator', () => ({
 vi.mock('../hooks/useRc3ClipOrchestrator', () => ({
   useRc3ClipOrchestrator: () => ({
     submitJob: mockSubmitClip,
-    cancelJob: vi.fn(),
+    cancelJob: mockCancelClip,
     pendingCompletedUpdates: [],
     clearPendingUpdates: vi.fn(),
   }),
@@ -163,6 +164,7 @@ beforeEach(() => {
   mockSubmitPlan.mockReset().mockResolvedValue({ success: true, jobId: 'new-plan' });
   mockCancelPlan.mockReset();
   mockSubmitClip.mockReset().mockResolvedValue({ success: true, jobId: 'cj' });
+  mockCancelClip.mockReset().mockResolvedValue({ success: true });
   show([]);
 });
 afterEach(cleanup);
@@ -287,6 +289,34 @@ describe('VideoSection', () => {
     renderSection();
     expect(screen.getByTestId('plan-stale')).toBeTruthy();
     expect((screen.getByText(t('rc3_video_generate')).closest('button') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('offers Stop only while a clip is in flight and cancels that clip job', async () => {
+    show([plan()], [clip('SH1')]);
+    renderSection();
+    expect(screen.queryByText(t('rc3_video_stop'))).toBeNull();
+
+    cleanup();
+    show([plan()], [clip('SH1'), clip('SH2', { status: 'generating', videoUrl: null, jobId: 'job-2' })]);
+    renderSection();
+    const stop = screen.getByText(t('rc3_video_stop')).closest('button') as HTMLButtonElement;
+    fireEvent.click(stop);
+
+    await waitFor(() => expect(mockCancelClip).toHaveBeenCalledTimes(1));
+    expect(mockCancelClip).toHaveBeenCalledWith('job-2');
+    await waitFor(() => expect(stop.disabled).toBe(true));
+  });
+
+  it('shows why Stop failed and lets the admin try again', async () => {
+    mockCancelClip.mockResolvedValue({ success: false, error: 'cannot be cancelled' });
+    show([plan()], [clip('SH2', { status: 'submitting', videoUrl: null, jobId: 'job-2' })]);
+    renderSection();
+
+    const stop = screen.getByText(t('rc3_video_stop')).closest('button') as HTMLButtonElement;
+    fireEvent.click(stop);
+
+    await waitFor(() => expect(screen.getByText(/cannot be cancelled/)).toBeTruthy());
+    expect(stop.disabled).toBe(false);
   });
 
   it('Redo resubmits one shot without chaining and is disabled while that clip is in flight', async () => {

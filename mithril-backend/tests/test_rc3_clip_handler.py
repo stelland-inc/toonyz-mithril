@@ -375,3 +375,18 @@ async def test_cancelled_before_start_fails_without_chaining(env):
     assert result["status"] == "failed" and FakeSeedance.instances == []
     assert env.runs.clips["SH1"]["error"]["code"] == "CANCELLED"
     assert env.enqueued == []
+    # The chain ends visibly: the shots still queued are failed with the same code.
+    for shot in ("SH2", "SH3"):
+        assert env.runs.clips[shot]["status"] == "failed"
+        assert env.runs.clips[shot]["error"]["code"] == "CANCELLED"
+
+
+@pytest.mark.asyncio
+async def test_cancelled_redo_leaves_the_running_chains_queued_shots_alone(env):
+    env.job.cancellation_requested = True
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    assert env.runs.clips["SH1"]["error"]["code"] == "CANCELLED"
+    assert env.runs.clips["SH2"]["status"] == "queued"
+    assert env.runs.clips["SH3"]["status"] == "queued"

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle, Film, Loader2, Play, RefreshCw, X } from "lucide-react";
+import { CheckCircle, Film, Loader2, Play, RefreshCw, Square, X } from "lucide-react";
 import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
@@ -252,6 +252,7 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
   const [clips, setClips] = useState<Rc3Clip[]>([]);
   const [clipError, setClipError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [playlist, setPlaylist] = useState<Rc3Clip[] | null>(null);
   const [playIndex, setPlayIndex] = useState(0);
   const playerRef = useRef<HTMLVideoElement | null>(null);
@@ -267,7 +268,7 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
     }
   }, []);
 
-  const { submitJob, pendingCompletedUpdates, clearPendingUpdates } = useRc3ClipOrchestrator({
+  const { submitJob, cancelJob, pendingCompletedUpdates, clearPendingUpdates } = useRc3ClipOrchestrator({
     projectId,
     runId: run.id,
     directionId: direction.id,
@@ -301,6 +302,25 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
     setSubmitting(false);
     if (!response.success) setClipError(response.error ?? "");
   };
+
+  // Stop: cancel the clip job(s) in flight. The chain ends with the cancelled job, and the
+  // backend marks the shots still queued failed (they restart with Generate). The Seedance task
+  // already submitted keeps running on their side; only the next shots are saved.
+  const handleStop = async () => {
+    setStopping(true);
+    setClipError(null);
+    const inFlight = clips.filter((clip) => IN_FLIGHT.includes(clip.status) && clip.jobId);
+    const results = await Promise.all(inFlight.map((clip) => cancelJob(clip.jobId as string)));
+    const failed = results.find((result) => !result.success);
+    if (failed) {
+      setClipError(`${t("rc3_video_stop_failed")}: ${failed.error ?? ""}`);
+      setStopping(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!anyInFlight) setStopping(false);
+  }, [anyInFlight]);
 
   const handleRedo = async (shotId: string) => {
     setClipError(null);
@@ -424,6 +444,12 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
             {submitting || anyInFlight ? <Loader2 className="h-4 w-4 animate-spin" /> : <Film className="h-4 w-4" />}
             {submitting || anyInFlight ? t("rc3_video_generating") : t("rc3_video_generate")}
           </Button>
+          {anyInFlight && (
+            <Button variant="outline" className="h-auto gap-2 px-3 py-2 text-sm" onClick={handleStop} disabled={stopping}>
+              <Square className="h-4 w-4" />
+              {t("rc3_video_stop")}
+            </Button>
+          )}
           <Button variant="outline" className="h-auto gap-2 px-3 py-2 text-sm" onClick={handlePlayAll}>
             <Play className="h-4 w-4" />
             {t("rc3_video_play_all")}

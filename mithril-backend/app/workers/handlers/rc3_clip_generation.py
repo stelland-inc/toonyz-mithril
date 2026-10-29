@@ -15,6 +15,8 @@ With ``rc3_chain`` set, the job starts the next ``queued`` shot when it ends, do
 queued one fail with ``BUDGET_REACHED`` and nothing more is started. A chained job also refuses
 to start while a finished clip has no recorded cost (``COST_UNKNOWN``): the cap cannot be
 enforced without it. A redo (not chained) never fails the queued shots of a running chain.
+A chained clip that is cancelled (the page's Stop) ends the chain and fails the queued shots
+with ``CANCELLED``; Generate restarts from the first shot that is not done.
 """
 
 import asyncio
@@ -91,7 +93,12 @@ async def process_rc3_clip(job_id: str) -> dict:
         await job_queue_service.fail_job(job_id, _job_error_code(stop.code), message, retryable=False)
         result = {"job_id": job_id, "status": "failed", "error": message}
         # Only the chain owns the queued shots; a redo that hits the cap leaves them alone.
-        if job.rc3_chain and stop.code in (BUDGET_REACHED, STORYBOARD_CHANGED, COST_UNKNOWN):
+        if job.rc3_chain and stop.code in (
+            BUDGET_REACHED,
+            STORYBOARD_CHANGED,
+            COST_UNKNOWN,
+            CANCELLED,
+        ):
             await _fail_queued(ids, plan_id, stop.code, message)
     except Exception as exc:
         logger.exception(f"[RC3-CLIP] {job_id} failed")
