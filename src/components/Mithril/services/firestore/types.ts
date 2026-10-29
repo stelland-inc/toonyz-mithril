@@ -2857,3 +2857,66 @@ export interface JudgeReportRollup {
   verdicts_scanned: number;
   gates: JudgeReportGateRollup[];
 }
+
+// ============================================
+// RC3 test lane (#979 / #980)
+// ============================================
+
+export type Rc3RunStatus = 'running' | 'blocked' | 'failed' | 'ready';
+
+/** An issue from an RC3 reply (`issues[]` in story/adaptation schemas). */
+export interface Rc3Issue {
+  code: string;
+  path: string;
+  message: string;
+  repair_owner: string;
+}
+
+export interface Rc3Call {
+  stage: 'rc3_story_understanding' | 'rc3_adaptation_script';
+  /** Request + reply JSON in S3; read through the S3 proxy. */
+  s3Key: string;
+  promptVersion: string;
+  usage: { inputTokens: number; outputTokens: number; totalTokens: number } | null;
+  latencyMs: number;
+  status: 'ok' | 'failed';
+}
+
+export interface Rc3Views {
+  story: string;
+  screenplay: string;
+  /** Digest of the script the views were rendered from. */
+  scriptDigest: string;
+}
+
+export interface Rc3Approval {
+  /** The script digest the approver saw. */
+  scriptDigest: string;
+  approvedBy: { id: string; name: string };
+  approvedAt: Timestamp;
+}
+
+/**
+ * One RC3 01 -> 02 run: `projects/{projectId}/rc3Runs/{runId}` (runId = backend job id).
+ * Written by the backend except `approval`, which only the page writes. `storyPack` and
+ * `script` are the package schemas' payloads; the page treats them as opaque JSON.
+ */
+export interface Rc3Run {
+  id: string;
+  status: Rc3RunStatus;
+  source: { partIndex: number | null; textDigest: string; paragraphCount: number | null; s3Key?: string };
+  brief: Record<string, unknown>;
+  model: { provider: 'gemini' | 'anthropic'; model: string } | null;
+  storyPack: Record<string, unknown> | null;
+  storyIssues: Rc3Issue[];
+  script: Record<string, unknown> | null;
+  scriptIssues: Rc3Issue[];
+  checkErrors: string[];
+  views: Rc3Views | null;
+  approval: Rc3Approval | null;
+  calls: Rc3Call[];
+  error: { stage: string | null; message: string } | null;
+  jobId: string;
+  createdBy: string;
+  createdAt: Timestamp | null;
+}
