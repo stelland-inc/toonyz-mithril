@@ -27,6 +27,12 @@ vi.mock('../hooks/useRc3DirectionOrchestrator', () => ({
   }),
 }));
 
+vi.mock('./StoryboardSection', () => ({
+  StoryboardSection: (props: { projectId: string; direction: Rc3Direction; approver: unknown }) => (
+    <div data-testid="storyboard-section">{`${props.projectId}:${props.direction.id}`}</div>
+  ),
+}));
+
 import { DirectionSection } from './DirectionSection';
 
 const run = {
@@ -299,5 +305,38 @@ describe('DirectionSection', () => {
     renderSection();
     expect(screen.getByText(t('rc3_direction_call'))).toBeTruthy();
     expect(screen.getByText('1.5s')).toBeTruthy();
+  });
+
+  it('shows the storyboard section only under an approved direction, scoped to that direction', () => {
+    showDirections([direction()]);
+    const unapproved = renderSection();
+    expect(screen.queryByTestId('storyboard-section')).toBeNull();
+    unapproved.unmount();
+
+    showDirections([
+      direction({
+        approval: {
+          directionDigest: 'dd',
+          approvedBy: { id: 'u1', name: 'PD Kim' },
+          approvedAt: { toDate: () => new Date() } as never,
+        },
+      }),
+    ]);
+    renderSection();
+    expect(screen.getByTestId('storyboard-section').textContent).toBe('p1:dir-12345678');
+  });
+
+  it('a stale direction approval shows no storyboard section', () => {
+    showDirections([
+      direction({
+        approval: {
+          directionDigest: 'old',
+          approvedBy: { id: 'u1', name: 'PD Kim' },
+          approvedAt: { toDate: () => new Date() } as never,
+        },
+      }),
+    ]);
+    renderSection();
+    expect(screen.queryByTestId('storyboard-section')).toBeNull();
   });
 });

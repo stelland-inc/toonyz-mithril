@@ -2860,3 +2860,41 @@ rc3_direction_approve,이 연출 승인,,Approve this direction
 rc3_direction_approve_failed,승인을 저장하지 못했습니다,,Could not save the approval
 rc3_direction_approved_by,{name} 승인 · {time},,Approved by {name} · {time}
 rc3_direction_call,03 연출,,03 Direction
+rc3_storyboard_title,스토리보드(05),,Storyboard (05)
+rc3_storyboard_run,스토리보드 실행,,Run storyboard
+rc3_storyboard_running,실행 중…,,Running…
+rc3_storyboard_cancel,취소,,Cancel
+rc3_storyboard_list,스토리보드 기록,,Storyboards
+rc3_storyboard_none,아직 스토리보드 기록이 없습니다.,,No storyboards yet.
+rc3_storyboard_status_running,실행 중,,Running
+rc3_storyboard_status_blocked,중단됨,,Blocked
+rc3_storyboard_status_review,검토 필요,,Needs review
+rc3_storyboard_status_failed,실패,,Failed
+rc3_storyboard_status_ready,준비됨,,Ready
+rc3_storyboard_issues,스토리보드(05) 문제,,Storyboard (05) issues
+rc3_storyboard_check_errors,프레임 검사 오류,,Frame check errors
+rc3_storyboard_check_clean,프레임 검사 오류 없음,,Frame check: no errors
+rc3_storyboard_image_settings,이미지 설정,,Image settings
+rc3_storyboard_style,스타일,,Style
+rc3_storyboard_aspect,화면 비율,,Aspect ratio
+rc3_storyboard_source_imageGen,이미지 생성 단계 설정,,Image stage setting
+rc3_storyboard_source_brief,브리프,,Brief
+rc3_storyboard_source_project,프로젝트 설정,,Project setting
+rc3_storyboard_source_default,기본값,,Default
+rc3_storyboard_frames,첫 프레임,,First frames
+rc3_storyboard_frame_status_queued,대기 중,,Queued
+rc3_storyboard_frame_status_drawing,그리는 중,,Drawing
+rc3_storyboard_frame_status_done,완료,,Done
+rc3_storyboard_frame_status_failed,실패,,Failed
+rc3_storyboard_frame_beats,담당 비트,,Beats covered
+rc3_storyboard_frame_start_state,시작 상태,,Start state
+rc3_storyboard_frame_instruction,시각 지시,,Visual instruction
+rc3_storyboard_frame_sheets,사용한 시트,,Sheets used
+rc3_storyboard_frame_no_sheets,사용한 시트 없음,,No sheets used
+rc3_storyboard_frame_no_sheet,시트 없음: {id},,no sheet: {id}
+rc3_storyboard_redraw,다시 그리기,,Redraw
+rc3_storyboard_frame_approve,이 프레임 승인,,Approve this frame
+rc3_storyboard_frame_approved_by,{name} 승인 · {time},,Approved by {name} · {time}
+rc3_storyboard_approve_failed,승인을 저장하지 못했습니다,,Could not save the approval
+rc3_storyboard_approved,스토리보드 승인됨,,Storyboard approved
+rc3_storyboard_call,05 스토리보드,,05 Storyboard

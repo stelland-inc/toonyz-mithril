@@ -20,6 +20,7 @@ import type {
 } from "../../services/firestore/types";
 import { useRc3DirectionOrchestrator, type Rc3DirectionJobUpdate } from "../hooks/useRc3DirectionOrchestrator";
 import { rc3CallUrl } from "../utils/brief";
+import { StoryboardSection } from "./StoryboardSection";
 import { beatTextById, sheetImageUrl } from "../utils/direction";
 
 const STATUS_KEYS: Record<Rc3DirectionStatus, TranslationKey> = {
@@ -170,12 +171,14 @@ function approvedAtLabel(direction: Rc3Direction): string {
 }
 
 interface DirectionDetailProps {
+  projectId: string;
   direction: Rc3Direction;
   run: Rc3Run;
+  approver: { id: string; name: string } | null;
   onApprove: (direction: Rc3Direction) => Promise<void>;
 }
 
-function DirectionDetail({ direction, run, onApprove }: DirectionDetailProps) {
+function DirectionDetail({ projectId, direction, run, approver, onApprove }: DirectionDetailProps) {
   const { t } = useLanguage();
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
@@ -279,6 +282,8 @@ function DirectionDetail({ direction, run, onApprove }: DirectionDetailProps) {
           </div>
         </>
       )}
+
+      {approved && <StoryboardSection projectId={projectId} run={run} direction={direction} approver={approver} />}
 
       {direction.calls.length > 0 && (
         <section className="space-y-1">
@@ -418,7 +423,14 @@ export function DirectionSection({ projectId, run, approver }: DirectionSectionP
             ))}
           </div>
           {selected && (
-            <DirectionDetail key={selected.id} direction={selected} run={run} onApprove={handleApprove} />
+            <DirectionDetail
+              key={selected.id}
+              projectId={projectId}
+              direction={selected}
+              run={run}
+              approver={approver}
+              onApprove={handleApprove}
+            />
           )}
         </>
       )}
