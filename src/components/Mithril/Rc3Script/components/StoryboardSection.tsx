@@ -120,7 +120,7 @@ function FrameCard({
   const shotId = storyboardFrame.shot_id;
   const shot = direction.direction?.shots.find((s) => s.shot_id === shotId);
   const status: Rc3FrameStatus = frame?.status ?? "queued";
-  const busy = status === "queued" || status === "drawing";
+  const busy = status === "drawing" || (status === "queued" && Boolean(frame?.jobId));
   const approved = frame ? isRc3FrameApproved(frame, storyboard) : false;
   const canApprove = Boolean(frame && frame.status === "done" && frame.imageKey && !approved && approver);
 

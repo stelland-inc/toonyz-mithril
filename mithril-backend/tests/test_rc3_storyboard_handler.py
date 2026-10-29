@@ -121,6 +121,11 @@ class FakeRuns:
             "providerProfile": rc3_storyboard.image_provider_profile("16:9"),
         }
         self.writes = []
+        self.frames = []
+
+    async def upsert_frame(self, project_id, run_id, direction_id, storyboard_id, shot_id, fields):
+        assert "approval" not in fields
+        self.frames.append((shot_id, fields))
 
     async def get_run(self, project_id, run_id):
         return self.run
@@ -283,6 +288,9 @@ async def test_a_frame_that_cannot_be_queued_is_reported_not_fatal(env):
 
     assert result["status"] == "completed"
     assert result["frames_not_queued"] == ["SH1"] and env.enqueued == []
+    shot_id, fields = env.runs.frames[0]
+    assert shot_id == "SH1" and fields["status"] == "failed" and fields["order"] == 0
+    assert "Could not queue" in fields["error"]
 
 
 @pytest.mark.asyncio

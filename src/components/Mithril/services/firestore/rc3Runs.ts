@@ -317,12 +317,14 @@ export function subscribeToRc3Frames(
 }
 
 /**
- * True only while the approval still names the image on the frame and the storyboard the
- * page shows: a redraw writes a new `imageKey`, which stops the old approval counting.
+ * True only while the frame is drawn, and the approval still names the image on the frame
+ * and the storyboard the page shows. A finished redraw writes a new `imageKey`; until then
+ * (queued, drawing, failed) the old image is not the shot's current result, so it stops counting.
  */
 export function isRc3FrameApproved(frame: Rc3Frame, storyboard: Rc3Storyboard): boolean {
   return Boolean(
-    frame.approval &&
+    frame.status === 'done' &&
+      frame.approval &&
       frame.imageKey &&
       storyboard.storyboardDigest &&
       frame.approval.imageKey === frame.imageKey &&
@@ -330,9 +332,14 @@ export function isRc3FrameApproved(frame: Rc3Frame, storyboard: Rc3Storyboard): 
   );
 }
 
-/** The storyboard is approved when it has frames and every one of them is. */
+/** The storyboard is approved when every shot it names has a frame doc and each one is approved. */
 export function isRc3StoryboardApproved(storyboard: Rc3Storyboard, frames: Rc3Frame[]): boolean {
-  return frames.length > 0 && frames.every((frame) => isRc3FrameApproved(frame, storyboard));
+  const shotIds = (storyboard.storyboard?.frames ?? []).map((f) => f.shot_id);
+  if (shotIds.length === 0) return false;
+  return shotIds.every((shotId) => {
+    const frame = frames.find((f) => f.shotId === shotId);
+    return frame !== undefined && isRc3FrameApproved(frame, storyboard);
+  });
 }
 
 /**

@@ -284,7 +284,11 @@ describe('subscribeToRc3Storyboards / subscribeToRc3Frames', () => {
 });
 
 describe('frame and storyboard approval', () => {
-  const storyboard = toRc3Storyboard('s1', 'r1', 'd1', { storyboardDigest: 'sd1', status: 'ready' });
+  const storyboard = toRc3Storyboard('s1', 'r1', 'd1', {
+    storyboardDigest: 'sd1',
+    status: 'ready',
+    storyboard: { frames: ['A', 'B'].map((shot_id) => ({ shot_id, asset_ids: [], start_state: 's', visual_instruction: 'v' })) },
+  });
   const approval = (imageKey: string, storyboardDigest = 'sd1') => ({
     imageKey,
     storyboardDigest,
@@ -321,6 +325,13 @@ describe('frame and storyboard approval', () => {
     expect(isRc3FrameApproved(frame('A', null, approval('k1')), storyboard)).toBe(false);
   });
 
+  it('an approved frame stops counting while it is redrawn or after the redraw failed', () => {
+    for (const status of ['queued', 'drawing', 'failed'] as const) {
+      const redrawing = toRc3Frame('A', { status, imageKey: 'k1', approval: approval('k1') });
+      expect(isRc3FrameApproved(redrawing, storyboard)).toBe(false);
+    }
+  });
+
   it('a storyboard is approved only when it has frames and every one is approved', () => {
     const a = frame('A', 'k1', approval('k1'));
     const b = frame('B', 'k2', approval('k2'));
@@ -328,5 +339,7 @@ describe('frame and storyboard approval', () => {
     expect(isRc3StoryboardApproved(storyboard, [a, frame('B', 'k3', approval('k2'))])).toBe(false);
     expect(isRc3StoryboardApproved(storyboard, [a, frame('B', 'k2', null)])).toBe(false);
     expect(isRc3StoryboardApproved(storyboard, [])).toBe(false);
+    // A shot with no frame doc is not approved.
+    expect(isRc3StoryboardApproved(storyboard, [a])).toBe(false);
   });
 });
