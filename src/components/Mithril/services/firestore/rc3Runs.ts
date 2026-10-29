@@ -9,7 +9,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { Rc3Direction, Rc3Frame, Rc3Run, Rc3Storyboard } from './types';
+import type { Rc3Clip, Rc3Direction, Rc3Frame, Rc3Run, Rc3Storyboard, Rc3VideoPlan } from './types';
 
 /**
  * RC3 test-lane runs (#980): `projects/{projectId}/rc3Runs/{runId}`.
@@ -380,5 +380,195 @@ export async function markRc3FrameApproved(
       },
     },
     { merge: true }
+  );
+}
+
+// --- Video (#983): .../storyboards/{storyboardId}/videoPlans/{planId}[/clips/{shotId}] ---
+
+function getVideoPlansCollection(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string
+) {
+  return collection(
+    db,
+    'projects',
+    projectId,
+    'rc3Runs',
+    runId,
+    'directions',
+    directionId,
+    'storyboards',
+    storyboardId,
+    'videoPlans'
+  );
+}
+
+function getClipsCollection(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string
+) {
+  return collection(
+    db,
+    'projects',
+    projectId,
+    'rc3Runs',
+    runId,
+    'directions',
+    directionId,
+    'storyboards',
+    storyboardId,
+    'videoPlans',
+    planId,
+    'clips'
+  );
+}
+
+/** Fill the fields a half-written (still `running`) plan doc may not have yet. */
+export function toRc3VideoPlan(
+  id: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  data: Partial<Rc3VideoPlan>
+): Rc3VideoPlan {
+  return {
+    status: 'running',
+    model: null,
+    budgetUsd: 0,
+    aspectRatio: '',
+    frameAspectRatio: null,
+    storyboardDigest: null,
+    directionDigest: null,
+    plan: null,
+    brief: null,
+    planChecks: [],
+    waived: [],
+    totalSec: null,
+    targetSec: null,
+    generation: null,
+    issues: [],
+    calls: [],
+    error: null,
+    jobId: id,
+    createdBy: '',
+    createdAt: null,
+    ...data,
+    id,
+    runId,
+    directionId,
+    storyboardId,
+  };
+}
+
+/** Fill the fields a clip doc may not have yet (it is created `queued` with few fields). */
+export function toRc3Clip(shotId: string, data: Partial<Rc3Clip>): Rc3Clip {
+  return {
+    order: 0,
+    jobKey: '',
+    status: 'queued',
+    providerPrompt: '',
+    durationSec: null,
+    aspectRatio: '',
+    model: null,
+    generateAudio: false,
+    startImage: null,
+    references: [],
+    skipped: [],
+    frameImageKey: null,
+    storyboardDigest: null,
+    seedanceTaskId: null,
+    submitKey: null,
+    videoKey: null,
+    videoUrl: null,
+    drawnAt: null,
+    history: [],
+    jobId: null,
+    costUsd: null,
+    totalTokens: null,
+    latencyMs: null,
+    error: null,
+    ...data,
+    id: shotId,
+    shotId,
+  };
+}
+
+/** Newest first, same rule as runs, directions and storyboards. */
+export function sortRc3VideoPlans(plans: Rc3VideoPlan[]): Rc3VideoPlan[] {
+  const seconds = (p: Rc3VideoPlan) => p.createdAt?.seconds ?? Number.POSITIVE_INFINITY;
+  return [...plans].sort((a, b) => seconds(b) - seconds(a));
+}
+
+export function subscribeToRc3VideoPlans(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  callback: (plans: Rc3VideoPlan[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    getVideoPlansCollection(projectId, runId, directionId, storyboardId),
+    (snapshot) => {
+      callback(
+        sortRc3VideoPlans(
+          snapshot.docs.map((docSnapshot) =>
+            toRc3VideoPlan(
+              docSnapshot.id,
+              runId,
+              directionId,
+              storyboardId,
+              docSnapshot.data() as Partial<Rc3VideoPlan>
+            )
+          )
+        )
+      );
+    }
+  );
+}
+
+/** Clips of one plan in shot order (the doc field `order`). */
+export function subscribeToRc3Clips(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  callback: (clips: Rc3Clip[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(getClipsCollection(projectId, runId, directionId, storyboardId, planId), orderBy('order')),
+    (snapshot) => {
+      callback(
+        snapshot.docs.map((docSnapshot) =>
+          toRc3Clip(docSnapshot.id, docSnapshot.data() as Partial<Rc3Clip>)
+        )
+      );
+    }
+  );
+}
+
+/** A plan made on a different storyboard digest is stale: shown, never rebuilt on its own (D9). */
+export function isRc3VideoPlanCurrent(plan: Rc3VideoPlan, storyboard: Rc3Storyboard): boolean {
+  return Boolean(
+    plan.storyboardDigest &&
+      storyboard.storyboardDigest &&
+      plan.storyboardDigest === storyboard.storyboardDigest
+  );
+}
+
+/**
+ * A clip counts only while its pinned frame and storyboard are still the approved ones (D9):
+ * a redraw or a new 05 run makes it stale. Mirrors the backend's `clip_is_current`.
+ */
+export function isRc3ClipCurrent(clip: Rc3Clip, frame: Rc3Frame, storyboard: Rc3Storyboard): boolean {
+  return Boolean(
+    isRc3FrameApproved(frame, storyboard) &&
+      clip.frameImageKey === frame.imageKey &&
+      clip.storyboardDigest === storyboard.storyboardDigest
   );
 }

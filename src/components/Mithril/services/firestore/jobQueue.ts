@@ -14,7 +14,7 @@ import type { AdaptationActionLint, AdaptationCoverage, AdaptationHookCheck, Ada
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
  */
-export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'character_labeling' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'video_inpaint' | 'krea_style_converter' | 'modelslab_style_converter' | 'story_adaptation' | 'direction_analysis' | 'webtoon_bubble_detect' | 'webtoon_panel' | 'video_splitter' | 'video_restyle' | 'video_assemble' | 'audio_export' | 'audio_embed' | 'rc3_script' | 'rc3_direction' | 'rc3_storyboard' | 'rc3_frame';
+export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'character_labeling' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'video_inpaint' | 'krea_style_converter' | 'modelslab_style_converter' | 'story_adaptation' | 'direction_analysis' | 'webtoon_bubble_detect' | 'webtoon_panel' | 'video_splitter' | 'video_restyle' | 'video_assemble' | 'audio_export' | 'audio_embed' | 'rc3_script' | 'rc3_direction' | 'rc3_storyboard' | 'rc3_frame' | 'rc3_video_request' | 'rc3_clip';
 
 /**
  * Job status from the orchestrator
@@ -132,6 +132,8 @@ export interface JobQueueDocument {
   rc3_direction_id?: string;
   rc3_storyboard_id?: string;
   rc3_shot_id?: string;
+  /** RC3 video request and clip jobs (#983): the plan doc id (= the video request job id). */
+  rc3_plan_id?: string;
   storyboard_result?: {
     scenes: Array<{
       sceneTitle: string;
@@ -2728,6 +2730,100 @@ export function mapRc3FrameJobToUpdate(job: JobQueueDocument): Rc3FrameJobUpdate
   return {
     jobId: job.id,
     storyboardId: job.rc3_storyboard_id,
+    shotId: job.rc3_shot_id,
+    status: toRc3JobStatus(job.status),
+    progress: job.progress,
+    error: job.error_message,
+  };
+}
+
+/** Progress of one RC3 video request (06) job (#983); the result is the plan doc. */
+export interface Rc3VideoRequestJobUpdate {
+  jobId: string;
+  storyboardId?: string;
+  status: Rc3ScriptJobStatus;
+  progress: number;
+  error?: string;
+}
+
+/** Progress of one RC3 clip job (#983); the result is the clip doc. */
+export interface Rc3ClipJobUpdate {
+  jobId: string;
+  planId?: string;
+  shotId?: string;
+  status: Rc3ScriptJobStatus;
+  progress: number;
+  error?: string;
+}
+
+export function subscribeToRc3VideoRequestJobs(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  callback: JobsStatusCallback
+): Unsubscribe {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'rc3_video_request'),
+    where('rc3_run_id', '==', runId),
+    where('rc3_direction_id', '==', directionId),
+    where('rc3_storyboard_id', '==', storyboardId)
+  );
+
+  return onSnapshot(jobsQuery, (snapshot) => {
+    callback(
+      snapshot.docs.map((docSnapshot) => ({
+        ...docSnapshot.data(),
+        id: docSnapshot.id,
+      } as JobQueueDocument))
+    );
+  });
+}
+
+export function mapRc3VideoRequestJobToUpdate(job: JobQueueDocument): Rc3VideoRequestJobUpdate {
+  return {
+    jobId: job.id,
+    storyboardId: job.rc3_storyboard_id,
+    status: toRc3JobStatus(job.status),
+    progress: job.progress,
+    error: job.error_message,
+  };
+}
+
+export function subscribeToRc3ClipJobs(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  callback: JobsStatusCallback
+): Unsubscribe {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'rc3_clip'),
+    where('rc3_run_id', '==', runId),
+    where('rc3_direction_id', '==', directionId),
+    where('rc3_storyboard_id', '==', storyboardId),
+    where('rc3_plan_id', '==', planId)
+  );
+
+  return onSnapshot(jobsQuery, (snapshot) => {
+    callback(
+      snapshot.docs.map((docSnapshot) => ({
+        ...docSnapshot.data(),
+        id: docSnapshot.id,
+      } as JobQueueDocument))
+    );
+  });
+}
+
+export function mapRc3ClipJobToUpdate(job: JobQueueDocument): Rc3ClipJobUpdate {
+  return {
+    jobId: job.id,
+    planId: job.rc3_plan_id,
     shotId: job.rc3_shot_id,
     status: toRc3JobStatus(job.status),
     progress: job.progress,

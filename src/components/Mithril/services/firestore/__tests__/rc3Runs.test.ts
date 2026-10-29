@@ -15,15 +15,21 @@ vi.mock('firebase/firestore', () => ({
 vi.mock('@/lib/firestore', () => ({ db: {} }));
 
 import {
+  isRc3ClipCurrent,
   isRc3DirectionApproved,
   isRc3FrameApproved,
   isRc3StoryboardApproved,
+  isRc3VideoPlanCurrent,
   markRc3FrameApproved,
   sortRc3Storyboards,
+  subscribeToRc3Clips,
   subscribeToRc3Frames,
   subscribeToRc3Storyboards,
+  subscribeToRc3VideoPlans,
+  toRc3Clip,
   toRc3Frame,
   toRc3Storyboard,
+  toRc3VideoPlan,
   isRc3ScriptApproved,
   markRc3DirectionApproved,
   markRc3ScriptApproved,
@@ -341,5 +347,83 @@ describe('frame and storyboard approval', () => {
     expect(isRc3StoryboardApproved(storyboard, [])).toBe(false);
     // A shot with no frame doc is not approved.
     expect(isRc3StoryboardApproved(storyboard, [a])).toBe(false);
+  });
+});
+
+describe('video plans and clips (#983)', () => {
+  const storyboard = toRc3Storyboard('s1', 'r1', 'd1', { storyboardDigest: 'sd1', status: 'ready' });
+  const frame = (key: string, imageKey: string, status: Rc3Frame['status'] = 'done') =>
+    toRc3Frame('SH1', {
+      status,
+      imageKey,
+      approval: { imageKey: key, storyboardDigest: 'sd1', approvedBy: { id: 'u', name: 'n' }, approvedAt: ts(1) as never },
+    });
+
+  it('a new plan is running with empty lists and carries its ids; a new clip is queued', () => {
+    expect(toRc3VideoPlan('p1', 'r1', 'd1', 's1', {})).toMatchObject({
+      id: 'p1',
+      runId: 'r1',
+      directionId: 'd1',
+      storyboardId: 's1',
+      status: 'running',
+      planChecks: [],
+      waived: [],
+      generation: null,
+    });
+    expect(toRc3Clip('SH1', {})).toMatchObject({ id: 'SH1', shotId: 'SH1', status: 'queued', videoUrl: null });
+  });
+
+  it('subscribes to the plans of a storyboard, newest first', () => {
+    const unsubscribe = vi.fn();
+    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+      expect(ref).toEqual({ path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/videoPlans' });
+      next({
+        docs: [
+          { id: 'a', data: () => ({ createdAt: ts(1) }) },
+          { id: 'b', data: () => ({ createdAt: ts(2) }) },
+        ],
+      });
+      return unsubscribe;
+    });
+    const callback = vi.fn();
+
+    expect(subscribeToRc3VideoPlans('p1', 'r1', 'd1', 's1', callback)).toBe(unsubscribe);
+    expect(callback.mock.calls[0][0].map((p: { id: string }) => p.id)).toEqual(['b', 'a']);
+  });
+
+  it('subscribes to the clips of one plan ordered by order', () => {
+    const unsubscribe = vi.fn();
+    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+      expect(ref).toEqual({
+        path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/videoPlans/plan1/clips',
+        constraints: [{ orderBy: 'order' }],
+      });
+      next({ docs: [{ id: 'SH1', data: () => ({ order: 0, status: 'done' }) }] });
+      return unsubscribe;
+    });
+    const callback = vi.fn();
+
+    expect(subscribeToRc3Clips('p1', 'r1', 'd1', 's1', 'plan1', callback)).toBe(unsubscribe);
+    expect(callback.mock.calls[0][0][0]).toMatchObject({ id: 'SH1', shotId: 'SH1', status: 'done' });
+  });
+
+  it('a clip is current only while its pinned frame and storyboard are the approved ones', () => {
+    const clip = toRc3Clip('SH1', { status: 'done', frameImageKey: 'k1', storyboardDigest: 'sd1' });
+    expect(isRc3ClipCurrent(clip, frame('k1', 'k1'), storyboard)).toBe(true);
+    // Frame redrawn: new image key.
+    expect(isRc3ClipCurrent(clip, frame('k2', 'k2'), storyboard)).toBe(false);
+    // Redraw in progress or approval lost.
+    expect(isRc3ClipCurrent(clip, frame('k1', 'k1', 'drawing'), storyboard)).toBe(false);
+    expect(isRc3ClipCurrent(clip, frame('old', 'k1'), storyboard)).toBe(false);
+    // New 05 run: different storyboard digest.
+    const other = toRc3Storyboard('s2', 'r1', 'd1', { storyboardDigest: 'sd2', status: 'ready' });
+    expect(isRc3ClipCurrent(clip, frame('k1', 'k1'), other)).toBe(false);
+  });
+
+  it('a plan is current only on the storyboard digest it was made on', () => {
+    const plan = toRc3VideoPlan('p1', 'r1', 'd1', 's1', { storyboardDigest: 'sd1' });
+    expect(isRc3VideoPlanCurrent(plan, storyboard)).toBe(true);
+    expect(isRc3VideoPlanCurrent({ ...plan, storyboardDigest: 'old' }, storyboard)).toBe(false);
+    expect(isRc3VideoPlanCurrent({ ...plan, storyboardDigest: null }, storyboard)).toBe(false);
   });
 });

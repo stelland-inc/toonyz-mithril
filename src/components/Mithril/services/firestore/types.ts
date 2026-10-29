@@ -3076,6 +3076,112 @@ export interface Rc3Frame {
   error: string | null;
 }
 
+// --- Video (#983): .../storyboards/{storyboardId}/videoPlans/{planId}[/clips/{shotId}] ---
+
+export type Rc3VideoPlanStatus = 'running' | 'blocked' | 'review' | 'failed' | 'ready';
+
+export type Rc3VideoCall = Omit<Rc3Call, 'stage'> & { stage: 'rc3_video_request' };
+
+/** One shot's job in the server-built generation plan (`generation_plan.jobs[]`). */
+export interface Rc3VideoPlanJob {
+  job_id: string;
+  shot_ids: string[];
+  request_duration_sec: number;
+  reference_ids: string[];
+}
+
+export interface Rc3VideoGenerationJob {
+  job_id: string;
+  shot_ids: string[];
+  provider_prompt: string;
+}
+
+/**
+ * One RC3 06 run: `.../storyboards/{storyboardId}/videoPlans/{planId}` (planId = backend job id).
+ * Written by the backend; the page never writes it.
+ */
+export interface Rc3VideoPlan {
+  id: string;
+  runId: string;
+  directionId: string;
+  storyboardId: string;
+  status: Rc3VideoPlanStatus;
+  model: { provider: 'gemini' | 'anthropic'; model: string } | null;
+  /** The admin's hard cost cap, USD. */
+  budgetUsd: number;
+  aspectRatio: string;
+  frameAspectRatio: string | null;
+  /** Pinned: a different storyboard digest makes the plan stale. */
+  storyboardDigest: string | null;
+  directionDigest: string | null;
+  plan: { script_hash: string; direction_hash: string; jobs: Rc3VideoPlanJob[] } | null;
+  /** The brief copy with the video profile and cap overlaid; the stored brief is unchanged. */
+  brief: Record<string, unknown> | null;
+  /** `check_plan` result after the waiver, plus ASPECT_MISMATCH. */
+  planChecks: string[];
+  waived: string[];
+  totalSec: number | null;
+  targetSec: number | null;
+  generation: { jobs: Rc3VideoGenerationJob[] } | null;
+  issues: Rc3Issue[];
+  calls: Rc3VideoCall[];
+  error: { stage: string | null; message: string } | null;
+  jobId: string;
+  createdBy: string;
+  createdAt: Timestamp | null;
+}
+
+export type Rc3ClipStatus = 'queued' | 'submitting' | 'generating' | 'done' | 'failed';
+
+export interface Rc3ClipReference {
+  assetId: string;
+  name: string;
+  imageRef: string;
+}
+
+/**
+ * One shot's silent clip: `.../videoPlans/{planId}/clips/{shotId}`. Written by the backend.
+ */
+export interface Rc3Clip {
+  /** The shot id (doc id). */
+  id: string;
+  shotId: string;
+  /** Index of the shot in the plan. */
+  order: number;
+  /** The plan's `job_id` for the shot. */
+  jobKey: string;
+  status: Rc3ClipStatus;
+  providerPrompt: string;
+  durationSec: number | null;
+  aspectRatio: string;
+  model: string | null;
+  generateAudio: boolean;
+  startImage: { imageKey: string | null; imageUrl: string | null } | null;
+  references: Rc3ClipReference[];
+  /** Asset IDs with no sheet image, left out of the request. */
+  skipped: string[];
+  /** The frame and storyboard this clip was made from (staleness pin). */
+  frameImageKey: string | null;
+  storyboardDigest: string | null;
+  seedanceTaskId: string | null;
+  submitKey: string | null;
+  videoKey: string | null;
+  videoUrl: string | null;
+  drawnAt: string | null;
+  history: {
+    videoKey: string;
+    videoUrl: string | null;
+    taskId: string | null;
+    costUsd: number | null;
+    drawnAt: string | null;
+  }[];
+  jobId: string | null;
+  costUsd: number | null;
+  totalTokens: number | null;
+  latencyMs: number | null;
+  error: string | { code?: string; message: string } | null;
+}
+
 /**
  * One RC3 01 -> 02 run: `projects/{projectId}/rc3Runs/{runId}` (runId = backend job id).
  * Written by the backend except `approval`, which only the page writes. `storyPack` and
