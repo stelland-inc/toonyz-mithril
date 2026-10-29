@@ -2,12 +2,14 @@ import {
   collection,
   doc,
   onSnapshot,
+  orderBy,
+  query,
   setDoc,
   Timestamp,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { Rc3Direction, Rc3Run } from './types';
+import type { Rc3Direction, Rc3Frame, Rc3Run, Rc3Storyboard } from './types';
 
 /**
  * RC3 test-lane runs (#980): `projects/{projectId}/rc3Runs/{runId}`.
@@ -183,6 +185,189 @@ export async function markRc3DirectionApproved(
     {
       approval: {
         directionDigest,
+        approvedBy: approver,
+        approvedAt: Timestamp.now(),
+      },
+    },
+    { merge: true }
+  );
+}
+
+// --- Storyboard (#982): .../directions/{directionId}/storyboards/{storyboardId} ---
+
+function getStoryboardsCollection(projectId: string, runId: string, directionId: string) {
+  return collection(db, 'projects', projectId, 'rc3Runs', runId, 'directions', directionId, 'storyboards');
+}
+
+function getFramesCollection(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string
+) {
+  return collection(
+    db,
+    'projects',
+    projectId,
+    'rc3Runs',
+    runId,
+    'directions',
+    directionId,
+    'storyboards',
+    storyboardId,
+    'frames'
+  );
+}
+
+/** Fill the fields a half-written (still `running`) storyboard doc may not have yet. */
+export function toRc3Storyboard(
+  id: string,
+  runId: string,
+  directionId: string,
+  data: Partial<Rc3Storyboard>
+): Rc3Storyboard {
+  return {
+    status: 'running',
+    directionDigest: '',
+    model: null,
+    providerProfile: null,
+    imageSettings: null,
+    storyboard: null,
+    issues: [],
+    checkErrors: [],
+    storyboardDigest: null,
+    calls: [],
+    error: null,
+    jobId: id,
+    createdBy: '',
+    createdAt: null,
+    ...data,
+    id,
+    runId,
+    directionId,
+  };
+}
+
+/** Fill the fields a frame doc may not have yet (it is created `queued` with few fields). */
+export function toRc3Frame(shotId: string, data: Partial<Rc3Frame>): Rc3Frame {
+  return {
+    order: 0,
+    status: 'queued',
+    missing: [],
+    prompt: '',
+    stylePrompt: '',
+    aspectRatio: '',
+    references: [],
+    imageKey: null,
+    imageUrl: null,
+    drawnAt: null,
+    history: [],
+    costUsd: null,
+    latencyMs: null,
+    approval: null,
+    jobId: null,
+    error: null,
+    ...data,
+    id: shotId,
+    shotId,
+  };
+}
+
+/** Newest first, same rule as runs and directions. */
+export function sortRc3Storyboards(storyboards: Rc3Storyboard[]): Rc3Storyboard[] {
+  const seconds = (s: Rc3Storyboard) => s.createdAt?.seconds ?? Number.POSITIVE_INFINITY;
+  return [...storyboards].sort((a, b) => seconds(b) - seconds(a));
+}
+
+export function subscribeToRc3Storyboards(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  callback: (storyboards: Rc3Storyboard[]) => void
+): Unsubscribe {
+  return onSnapshot(getStoryboardsCollection(projectId, runId, directionId), (snapshot) => {
+    callback(
+      sortRc3Storyboards(
+        snapshot.docs.map((docSnapshot) =>
+          toRc3Storyboard(docSnapshot.id, runId, directionId, docSnapshot.data() as Partial<Rc3Storyboard>)
+        )
+      )
+    );
+  });
+}
+
+/** Frames of one storyboard in shot order (the doc field `order`). */
+export function subscribeToRc3Frames(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  callback: (frames: Rc3Frame[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(getFramesCollection(projectId, runId, directionId, storyboardId), orderBy('order')),
+    (snapshot) => {
+      callback(
+        snapshot.docs.map((docSnapshot) =>
+          toRc3Frame(docSnapshot.id, docSnapshot.data() as Partial<Rc3Frame>)
+        )
+      );
+    }
+  );
+}
+
+/**
+ * True only while the approval still names the image on the frame and the storyboard the
+ * page shows: a redraw writes a new `imageKey`, which stops the old approval counting.
+ */
+export function isRc3FrameApproved(frame: Rc3Frame, storyboard: Rc3Storyboard): boolean {
+  return Boolean(
+    frame.approval &&
+      frame.imageKey &&
+      storyboard.storyboardDigest &&
+      frame.approval.imageKey === frame.imageKey &&
+      frame.approval.storyboardDigest === storyboard.storyboardDigest
+  );
+}
+
+/** The storyboard is approved when it has frames and every one of them is. */
+export function isRc3StoryboardApproved(storyboard: Rc3Storyboard, frames: Rc3Frame[]): boolean {
+  return frames.length > 0 && frames.every((frame) => isRc3FrameApproved(frame, storyboard));
+}
+
+/**
+ * Record the PD's approval of one shot's frame (#982 R10). `merge: true` and the one
+ * `approval` key, like the script and direction approvals: it must never rewrite the frame
+ * it signs off. `imageKey` and `storyboardDigest` pin it to what the PD was shown.
+ */
+export async function markRc3FrameApproved(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  shotId: string,
+  imageKey: string,
+  storyboardDigest: string,
+  approver: { id: string; name: string }
+): Promise<void> {
+  await setDoc(
+    doc(
+      db,
+      'projects',
+      projectId,
+      'rc3Runs',
+      runId,
+      'directions',
+      directionId,
+      'storyboards',
+      storyboardId,
+      'frames',
+      shotId
+    ),
+    {
+      approval: {
+        imageKey,
+        storyboardDigest,
         approvedBy: approver,
         approvedAt: Timestamp.now(),
       },

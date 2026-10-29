@@ -7,6 +7,8 @@ vi.mock('firebase/firestore', () => ({
   collection: vi.fn((_db: unknown, ...path: string[]) => ({ path: path.join('/') })),
   doc: vi.fn((_db: unknown, ...path: string[]) => ({ path: path.join('/') })),
   onSnapshot: (...args: unknown[]) => mockOnSnapshot(...args),
+  orderBy: vi.fn((field: string) => ({ orderBy: field })),
+  query: vi.fn((ref: { path: string }, ...constraints: unknown[]) => ({ ...ref, constraints })),
   setDoc: (...args: unknown[]) => mockSetDoc(...args),
   Timestamp: { now: vi.fn(() => ({ seconds: 1000, marker: 'now' })) },
 }));
@@ -14,6 +16,14 @@ vi.mock('@/lib/firestore', () => ({ db: {} }));
 
 import {
   isRc3DirectionApproved,
+  isRc3FrameApproved,
+  isRc3StoryboardApproved,
+  markRc3FrameApproved,
+  sortRc3Storyboards,
+  subscribeToRc3Frames,
+  subscribeToRc3Storyboards,
+  toRc3Frame,
+  toRc3Storyboard,
   isRc3ScriptApproved,
   markRc3DirectionApproved,
   markRc3ScriptApproved,
@@ -24,7 +34,7 @@ import {
   toRc3Direction,
   toRc3Run,
 } from '../rc3Runs';
-import type { Rc3Direction, Rc3Run } from '../types';
+import type { Rc3Direction, Rc3Frame, Rc3Run, Rc3Storyboard } from '../types';
 
 const ts = (seconds: number) => ({ seconds }) as unknown as Rc3Run['createdAt'];
 
@@ -206,5 +216,117 @@ describe('sortRc3Directions / subscribeToRc3Directions', () => {
     const mapped = callback.mock.calls[0][0] as Rc3Direction[];
     expect(mapped.map((d) => d.id)).toEqual(['b', 'a']);
     expect(mapped.every((d) => d.runId === 'r1')).toBe(true);
+  });
+});
+
+describe('toRc3Storyboard / toRc3Frame', () => {
+  it('a new storyboard is running with empty lists and carries its ids', () => {
+    const storyboard = toRc3Storyboard('s1', 'r1', 'd1', {});
+    expect(storyboard.status).toBe('running');
+    expect(storyboard.storyboard).toBeNull();
+    expect(storyboard.checkErrors).toEqual([]);
+    expect(storyboard.id).toBe('s1');
+    expect(storyboard.runId).toBe('r1');
+    expect(storyboard.directionId).toBe('d1');
+  });
+
+  it('a queued frame has no image and no approval; the doc id is the shot id', () => {
+    const frame = toRc3Frame('SH1', { order: 2 });
+    expect(frame).toMatchObject({ id: 'SH1', shotId: 'SH1', order: 2, status: 'queued', imageKey: null, approval: null });
+    expect(frame.references).toEqual([]);
+    expect(frame.missing).toEqual([]);
+  });
+});
+
+describe('subscribeToRc3Storyboards / subscribeToRc3Frames', () => {
+  it('sorts storyboards newest first', () => {
+    const list = [
+      toRc3Storyboard('old', 'r', 'd', { createdAt: ts(1) }),
+      toRc3Storyboard('new', 'r', 'd', { createdAt: ts(5) }),
+    ];
+    expect(sortRc3Storyboards(list).map((s) => s.id)).toEqual(['new', 'old']);
+  });
+
+  it('subscribes to the storyboards subcollection of the direction', () => {
+    const unsubscribe = vi.fn();
+    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+      expect(ref).toEqual({ path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards' });
+      next({
+        docs: [
+          { id: 'a', data: () => ({ status: 'ready', createdAt: ts(1) }) },
+          { id: 'b', data: () => ({ status: 'running', createdAt: ts(2) }) },
+        ],
+      });
+      return unsubscribe;
+    });
+    const callback = vi.fn();
+
+    expect(subscribeToRc3Storyboards('p1', 'r1', 'd1', callback)).toBe(unsubscribe);
+    expect(callback.mock.calls[0][0].map((s: Rc3Storyboard) => s.id)).toEqual(['b', 'a']);
+    expect(callback.mock.calls[0][0][0].directionId).toBe('d1');
+  });
+
+  it('subscribes to the frames of one storyboard ordered by order', () => {
+    const unsubscribe = vi.fn();
+    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+      expect(ref).toEqual({
+        path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/frames',
+        constraints: [{ orderBy: 'order' }],
+      });
+      next({ docs: [{ id: 'SH1', data: () => ({ order: 0, status: 'done' }) }] });
+      return unsubscribe;
+    });
+    const callback = vi.fn();
+
+    expect(subscribeToRc3Frames('p1', 'r1', 'd1', 's1', callback)).toBe(unsubscribe);
+    expect(callback.mock.calls[0][0][0]).toMatchObject({ id: 'SH1', shotId: 'SH1', status: 'done' });
+  });
+});
+
+describe('frame and storyboard approval', () => {
+  const storyboard = toRc3Storyboard('s1', 'r1', 'd1', { storyboardDigest: 'sd1', status: 'ready' });
+  const approval = (imageKey: string, storyboardDigest = 'sd1') => ({
+    imageKey,
+    storyboardDigest,
+    approvedBy: { id: 'u', name: 'n' },
+    approvedAt: ts(1) as never,
+  });
+  const frame = (shotId: string, imageKey: string | null, approved: Rc3Frame['approval']): Rc3Frame =>
+    toRc3Frame(shotId, { status: 'done', imageKey, approval: approved });
+
+  beforeEach(() => mockSetDoc.mockReset());
+
+  it('markRc3FrameApproved stores image key, digest, approver and time, merging only approval', async () => {
+    await markRc3FrameApproved('p1', 'r1', 'd1', 's1', 'SH1', 'k1', 'sd1', { id: 'u1', name: 'PD' });
+
+    const [ref, data, options] = mockSetDoc.mock.calls[0];
+    expect(ref).toEqual({ path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/frames/SH1' });
+    expect(Object.keys(data)).toEqual(['approval']);
+    expect(data.approval).toEqual({
+      imageKey: 'k1',
+      storyboardDigest: 'sd1',
+      approvedBy: { id: 'u1', name: 'PD' },
+      approvedAt: { seconds: 1000, marker: 'now' },
+    });
+    expect(options).toEqual({ merge: true });
+  });
+
+  it('a frame is approved only while the approval names its current image and the storyboard digest', () => {
+    expect(isRc3FrameApproved(frame('A', 'k1', approval('k1')), storyboard)).toBe(true);
+    // Redraw: new image key, old approval no longer counts.
+    expect(isRc3FrameApproved(frame('A', 'k2', approval('k1')), storyboard)).toBe(false);
+    // Storyboard changed after approval.
+    expect(isRc3FrameApproved(frame('A', 'k1', approval('k1', 'old')), storyboard)).toBe(false);
+    expect(isRc3FrameApproved(frame('A', 'k1', null), storyboard)).toBe(false);
+    expect(isRc3FrameApproved(frame('A', null, approval('k1')), storyboard)).toBe(false);
+  });
+
+  it('a storyboard is approved only when it has frames and every one is approved', () => {
+    const a = frame('A', 'k1', approval('k1'));
+    const b = frame('B', 'k2', approval('k2'));
+    expect(isRc3StoryboardApproved(storyboard, [a, b])).toBe(true);
+    expect(isRc3StoryboardApproved(storyboard, [a, frame('B', 'k3', approval('k2'))])).toBe(false);
+    expect(isRc3StoryboardApproved(storyboard, [a, frame('B', 'k2', null)])).toBe(false);
+    expect(isRc3StoryboardApproved(storyboard, [])).toBe(false);
   });
 });
