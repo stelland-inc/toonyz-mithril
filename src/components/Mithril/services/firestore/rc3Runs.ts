@@ -7,7 +7,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { Rc3Run } from './types';
+import type { Rc3Direction, Rc3Run } from './types';
 
 /**
  * RC3 test-lane runs (#980): `projects/{projectId}/rc3Runs/{runId}`.
@@ -91,6 +91,98 @@ export async function markRc3ScriptApproved(
     {
       approval: {
         scriptDigest,
+        approvedBy: approver,
+        approvedAt: Timestamp.now(),
+      },
+    },
+    { merge: true }
+  );
+}
+
+// --- Direction (#981): projects/{projectId}/rc3Runs/{runId}/directions/{directionId} ---
+
+function getDirectionsCollection(projectId: string, runId: string) {
+  return collection(db, 'projects', projectId, 'rc3Runs', runId, 'directions');
+}
+
+/** Fill the fields a half-written (still `running`) direction doc may not have yet. */
+export function toRc3Direction(
+  id: string,
+  runId: string,
+  data: Partial<Rc3Direction>
+): Rc3Direction {
+  return {
+    status: 'running',
+    scriptDigest: '',
+    model: null,
+    assets: [],
+    assetSources: {},
+    unused: [],
+    unlinked: [],
+    missing: { characters: [], locations: [] },
+    direction: null,
+    issues: [],
+    checkErrors: [],
+    directionDigest: null,
+    approval: null,
+    calls: [],
+    error: null,
+    jobId: id,
+    createdBy: '',
+    createdAt: null,
+    ...data,
+    id,
+    runId,
+  };
+}
+
+/** Newest first, same rule as runs. */
+export function sortRc3Directions(directions: Rc3Direction[]): Rc3Direction[] {
+  const seconds = (d: Rc3Direction) => d.createdAt?.seconds ?? Number.POSITIVE_INFINITY;
+  return [...directions].sort((a, b) => seconds(b) - seconds(a));
+}
+
+export function subscribeToRc3Directions(
+  projectId: string,
+  runId: string,
+  callback: (directions: Rc3Direction[]) => void
+): Unsubscribe {
+  return onSnapshot(getDirectionsCollection(projectId, runId), (snapshot) => {
+    callback(
+      sortRc3Directions(
+        snapshot.docs.map((docSnapshot) =>
+          toRc3Direction(docSnapshot.id, runId, docSnapshot.data() as Partial<Rc3Direction>)
+        )
+      )
+    );
+  });
+}
+
+/** True only while the approval still matches the direction the page shows. */
+export function isRc3DirectionApproved(direction: Rc3Direction): boolean {
+  return Boolean(
+    direction.approval &&
+      direction.directionDigest &&
+      direction.approval.directionDigest === direction.directionDigest
+  );
+}
+
+/**
+ * Record the PD's approval of a direction (#981 R9). Same `merge: true`, one-key pattern as
+ * `markRc3ScriptApproved`; `directionDigest` pins it to the shots the PD was shown.
+ */
+export async function markRc3DirectionApproved(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  directionDigest: string,
+  approver: { id: string; name: string }
+): Promise<void> {
+  await setDoc(
+    doc(db, 'projects', projectId, 'rc3Runs', runId, 'directions', directionId),
+    {
+      approval: {
+        directionDigest,
         approvedBy: approver,
         approvedAt: Timestamp.now(),
       },

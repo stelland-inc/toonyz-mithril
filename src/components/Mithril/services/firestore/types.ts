@@ -2896,6 +2896,91 @@ export interface Rc3Approval {
   approvedAt: Timestamp;
 }
 
+// --- Direction (#981) ---
+
+/** The 03 call recorded on a direction; same shape as a run's calls. */
+export type Rc3DirectionCall = Omit<Rc3Call, 'stage'> & { stage: 'rc3_direction' };
+
+export type Rc3DirectionStatus = 'running' | 'blocked' | 'review' | 'failed' | 'ready';
+
+/** One RC3 asset (`assets.schema.json`), built from the project's sheets. */
+export interface Rc3Asset {
+  asset_id: string;
+  entity_ref: string;
+  state_ref: string;
+  kind: 'character' | 'prop' | 'background';
+  description: string;
+  design_origin: 'source' | 'test_design';
+  source_refs: string[];
+}
+
+/** Where an asset's sheet lives, for the thumbnail and for the next child. */
+export interface Rc3AssetSource {
+  sheetType: 'prop' | 'background';
+  docId: string;
+  name: string;
+  imageRef: string;
+}
+
+export interface Rc3Acting {
+  actor_ref: string;
+  beat_id: string;
+  instruction: string;
+}
+
+/** One shot of the 03 payload (`direction.schema.json`); `asset_ids` are server-linked. */
+export interface Rc3Shot {
+  shot_id: string;
+  scene_id: string;
+  primary_beat_ids: string[];
+  purpose: string;
+  entry_state: string;
+  exit_state: string;
+  camera_movement: string;
+  focus: string;
+  composition: string;
+  acting: Rc3Acting[];
+  audio_intent: string;
+  asset_ids: string[];
+}
+
+export interface Rc3DirectionApproval {
+  /** The direction digest the approver saw. */
+  directionDigest: string;
+  approvedBy: { id: string; name: string };
+  approvedAt: Timestamp;
+}
+
+/**
+ * One RC3 03 run: `projects/{projectId}/rc3Runs/{runId}/directions/{directionId}`
+ * (directionId = backend job id). Written by the backend except `approval`.
+ */
+export interface Rc3Direction {
+  id: string;
+  runId: string;
+  status: Rc3DirectionStatus;
+  /** The approved script's digest at submit. */
+  scriptDigest: string;
+  model: { provider: 'gemini' | 'anthropic'; model: string } | null;
+  assets: Rc3Asset[];
+  assetSources: Record<string, Rc3AssetSource>;
+  /** Backgrounds that lost to another background for the same place. */
+  unused: { docId: string; name: string; locationId: string }[];
+  /** Backgrounds with an image but no `matchedLocationId`. */
+  unlinked: { docId: string; name: string }[];
+  missing: { characters: string[]; locations: string[] };
+  direction: { shots: Rc3Shot[] } | null;
+  issues: Rc3Issue[];
+  checkErrors: string[];
+  directionDigest: string | null;
+  approval: Rc3DirectionApproval | null;
+  calls: Rc3DirectionCall[];
+  error: { stage: string | null; message: string } | null;
+  jobId: string;
+  createdBy: string;
+  createdAt: Timestamp | null;
+}
+
 /**
  * One RC3 01 -> 02 run: `projects/{projectId}/rc3Runs/{runId}` (runId = backend job id).
  * Written by the backend except `approval`, which only the page writes. `storyPack` and
