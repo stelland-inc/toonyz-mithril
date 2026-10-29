@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { LanguageProvider } from '@/contexts/LanguageContext';
+import { translate } from '@/lib/i18n';
+import { RunDetail } from './RunDetail';
+import { toRc3Run } from '../../services/firestore/rc3Runs';
+import type { Rc3Run } from '../../services/firestore/types';
+
+const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
+
+const views = { story: 'SYNOPSIS TEXT', screenplay: 'SCREENPLAY TEXT', scriptDigest: 'd1' };
+const readyRun = (extra: Partial<Rc3Run> = {}) =>
+  toRc3Run('run-1', { status: 'ready', views, model: { provider: 'gemini', model: 'm1' }, ...extra });
+
+const renderDetail = (run: Rc3Run, onApprove = vi.fn().mockResolvedValue(undefined)) => {
+  render(
+    <LanguageProvider>
+      <RunDetail run={run} onApprove={onApprove} />
+    </LanguageProvider>
+  );
+  return onApprove;
+};
+
+afterEach(cleanup);
+
+describe('RunDetail', () => {
+  it('shows the synopsis first and the screenplay on the other tab', () => {
+    renderDetail(readyRun());
+    expect(screen.getByText('SYNOPSIS TEXT')).toBeTruthy();
+    fireEvent.click(screen.getByText(t('rc3_script_view_screenplay')));
+    expect(screen.getByText('SCREENPLAY TEXT')).toBeTruthy();
+    expect(screen.queryByText('SYNOPSIS TEXT')).toBeNull();
+  });
+
+  it('approve calls onApprove with the run', async () => {
+    const onApprove = renderDetail(readyRun());
+    fireEvent.click(screen.getByText(t('rc3_script_approve')));
+    await waitFor(() => expect(onApprove).toHaveBeenCalledTimes(1));
+    expect(onApprove.mock.calls[0][0].id).toBe('run-1');
+  });
+
+  it('hides the button and shows the approver once approved', () => {
+    renderDetail(
+      readyRun({
+        approval: {
+          scriptDigest: 'd1',
+          approvedBy: { id: 'u1', name: 'PD Kim' },
+          approvedAt: { toDate: () => new Date('2026-10-29T10:00:00Z') } as never,
+        },
+      })
+    );
+    expect(screen.queryByText(t('rc3_script_approve'))).toBeNull();
+    expect(screen.getByText(/PD Kim/)).toBeTruthy();
+  });
+
+  it('offers approval again when the stored approval is for a different script', () => {
+    renderDetail(
+      readyRun({
+        approval: {
+          scriptDigest: 'old',
+          approvedBy: { id: 'u1', name: 'PD Kim' },
+          approvedAt: { toDate: () => new Date() } as never,
+        },
+      })
+    );
+    expect(screen.getByText(t('rc3_script_approve'))).toBeTruthy();
+  });
+
+  it('shows an error and keeps the button when saving the approval fails', async () => {
+    const onApprove = vi.fn().mockRejectedValue(new Error('denied'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderDetail(readyRun(), onApprove);
+    fireEvent.click(screen.getByText(t('rc3_script_approve')));
+    await waitFor(() => expect(screen.getByText(t('rc3_script_approve_failed'))).toBeTruthy());
+    expect(screen.getByText(t('rc3_script_approve'))).toBeTruthy();
+  });
+
+  it('never offers approval for a run that is not ready or has no views', () => {
+    renderDetail(toRc3Run('r', { status: 'blocked', storyIssues: [{ code: 'MISSING', path: 'source', message: 'no source', repair_owner: 'input' }] }));
+    expect(screen.queryByText(t('rc3_script_approve'))).toBeNull();
+    expect(screen.getByText('MISSING')).toBeTruthy();
+  });
+
+  it('shows check errors instead of the clean note, and a failed run error', () => {
+    renderDetail(readyRun({ checkErrors: ['UNKNOWN_ACTOR'] }));
+    expect(screen.getByText('UNKNOWN_ACTOR')).toBeTruthy();
+    expect(screen.queryByText(t('rc3_script_check_clean'))).toBeNull();
+    cleanup();
+
+    renderDetail(toRc3Run('r', { status: 'failed', error: { stage: 'rc3_adaptation_script', message: 'schema broke' } }));
+    expect(screen.getByText(/schema broke/)).toBeTruthy();
+    expect(screen.queryByText(t('rc3_script_view_story'))).toBeNull();
+  });
+
+  it('lists calls with their stage and prompt version', () => {
+    renderDetail(
+      readyRun({
+        calls: [
+          { stage: 'rc3_story_understanding', s3Key: 'rc3/p/r/01.json', promptVersion: 'v1', usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 }, latencyMs: 1500, status: 'ok' },
+          { stage: 'rc3_adaptation_script', s3Key: 'rc3/p/r/02.json', promptVersion: 'v1', usage: null, latencyMs: 900, status: 'failed' },
+        ],
+      })
+    );
+    expect(screen.getByText(t('rc3_script_call_story'))).toBeTruthy();
+    expect(screen.getByText(t('rc3_script_call_script'))).toBeTruthy();
+    expect(screen.getByText(t('rc3_script_call_failed'))).toBeTruthy();
+  });
+});

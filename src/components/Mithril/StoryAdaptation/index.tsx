@@ -102,6 +102,8 @@ export default function StoryAdaptation() {
   // from the stepper and only reachable from here — the stage that produces the
   // document it renders. Undefined on project types without a story-adaptation stage.
   const videoScriptStageId = getStageIdByKey(projectType, 'video-script');
+  // #980: RC3 test lane, admin only. Undefined on project types without the stage.
+  const rc3ScriptStageId = getStageIdByKey(projectType, 'rc3-script');
 
   const adaptationMode: "animation" | "trailer" = isTrailerProjectType(projectType)
     ? "trailer"
@@ -1596,6 +1598,17 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                 >
                   <FileText className="w-4 h-4" />
                   {t("story_adaptation_video_script")}
+                </Button>
+              )}
+              {isAdmin && rc3ScriptStageId !== undefined && (
+                <Button
+                  variant="outline"
+                  onClick={() => setCurrentStage(rc3ScriptStageId)}
+                  className="h-auto gap-2 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border-gray-300 rounded text-sm font-bold dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-300 dark:border-gray-600"
+                  title={t("story_adaptation_rc3_link_hint")}
+                >
+                  <GitCompare className="w-4 h-4" />
+                  {t("story_adaptation_rc3_link")}
                 </Button>
               )}
             </div>
