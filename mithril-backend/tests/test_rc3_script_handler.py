@@ -9,6 +9,7 @@ import pytest
 
 from app.models.job import JobStatus
 from app.providers.llm.base import Usage
+from app.workers.handlers import rc3_calls
 from app.workers.handlers import rc3_script_generation as handler
 
 FIXTURE = (
@@ -144,7 +145,7 @@ def env(monkeypatch):
 
     monkeypatch.setattr(handler, "get_job_queue_service", lambda: queue)
     monkeypatch.setattr(handler, "get_rc3_run_service", lambda: runs)
-    monkeypatch.setattr(handler, "upload_json_object", fake_upload)
+    monkeypatch.setattr(rc3_calls, "upload_json_object", fake_upload)
     monkeypatch.setattr(handler, "download_text_object", fake_download)
     monkeypatch.setattr(handler, "load_id_converter_doc", fake_glossary_doc)
     monkeypatch.setattr(handler, "bind_job_context", lambda job: None)
