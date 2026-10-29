@@ -35,7 +35,7 @@ def test_budget_unset_restores_default(monkeypatch):
 
 @pytest.mark.parametrize(
     "provider,model",
-    [("gemini", "gemini-2.5-pro"), ("openai", "gpt-5"), ("anthropic", "claude-sonnet-5")],
+    [("gemini", "gemini-2.5-pro"), ("openai", "gpt-5"), ("anthropic", "claude-sonnet-5-5")],
 )
 def test_budget_skipped_where_invalid(monkeypatch, provider, model):
     _cfg(monkeypatch, provider=provider, model=model)
