@@ -9,6 +9,7 @@ import type { TranslationKey } from "@/lib/i18n";
 import { isRc3ScriptApproved } from "../../services/firestore/rc3Runs";
 import type { Rc3Call, Rc3Issue, Rc3Run, Rc3RunStatus } from "../../services/firestore/types";
 import { rc3CallUrl } from "../utils/brief";
+import { DirectionSection } from "./DirectionSection";
 
 const STATUS_KEYS: Record<Rc3RunStatus, TranslationKey> = {
   running: "rc3_script_status_running",
@@ -55,9 +56,13 @@ function approvedAtLabel(run: Rc3Run): string {
 interface RunDetailProps {
   run: Rc3Run;
   onApprove: (run: Rc3Run) => Promise<void>;
+  /** Needed for the Direction section (#981), which shows once the script is approved. */
+  projectId?: string | null;
+  /** The session user, written as the direction approver. */
+  approver?: { id: string; name: string } | null;
 }
 
-export function RunDetail({ run, onApprove }: RunDetailProps) {
+export function RunDetail({ run, onApprove, projectId = null, approver = null }: RunDetailProps) {
   const { t } = useLanguage();
   const [view, setView] = useState<"story" | "screenplay">("story");
   const [approving, setApproving] = useState(false);
@@ -159,6 +164,8 @@ export function RunDetail({ run, onApprove }: RunDetailProps) {
           </div>
         </>
       )}
+
+      {approved && projectId && <DirectionSection projectId={projectId} run={run} approver={approver} />}
 
       {run.calls.length > 0 && (
         <section className="space-y-1">

@@ -2825,3 +2825,38 @@ rc3_script_call_story,01 원작 이해,,01 Story understanding
 rc3_script_call_script,02 각색 대본,,02 Adaptation script
 rc3_script_call_open,열기,,Open
 rc3_script_call_failed,실패,,failed
+rc3_direction_title,연출(03),,Direction (03)
+rc3_direction_run,연출 실행,,Run direction
+rc3_direction_running,실행 중…,,Running…
+rc3_direction_cancel,취소,,Cancel
+rc3_direction_list,연출 기록,,Directions
+rc3_direction_none,아직 연출 기록이 없습니다.,,No directions yet.
+rc3_direction_status_running,실행 중,,Running
+rc3_direction_status_blocked,중단됨,,Blocked
+rc3_direction_status_review,검토 필요,,Needs review
+rc3_direction_status_failed,실패,,Failed
+rc3_direction_status_ready,준비됨,,Ready
+rc3_direction_issues,연출(03) 문제,,Direction (03) issues
+rc3_direction_check_errors,연출 검사 오류,,Direction check errors
+rc3_direction_check_clean,연출 검사 오류 없음,,Direction check: no errors
+rc3_direction_missing,시트가 없는 항목,,Without a sheet
+rc3_direction_missing_characters,인물,,Characters
+rc3_direction_missing_locations,장소,,Places
+rc3_direction_unused,쓰지 않은 배경 시트,,Unused background sheets
+rc3_direction_unlinked,장소와 연결되지 않은 배경,,Backgrounds not linked to a place
+rc3_direction_shots,샷,,Shots
+rc3_direction_shot_scene,장면,,Scene
+rc3_direction_shot_beats,담당 비트,,Beats covered
+rc3_direction_shot_purpose,목적,,Purpose
+rc3_direction_shot_states,시작 상태 → 끝 상태,,Entry state → exit state
+rc3_direction_shot_camera,카메라,,Camera
+rc3_direction_shot_focus,초점,,Focus
+rc3_direction_shot_composition,구도,,Composition
+rc3_direction_shot_acting,연기,,Acting
+rc3_direction_shot_audio,소리 의도,,Audio intent
+rc3_direction_shot_assets,연결된 시트,,Linked sheets
+rc3_direction_shot_no_assets,연결된 시트 없음,,No linked sheets
+rc3_direction_approve,이 연출 승인,,Approve this direction
+rc3_direction_approve_failed,승인을 저장하지 못했습니다,,Could not save the approval
+rc3_direction_approved_by,{name} 승인 · {time},,Approved by {name} · {time}
+rc3_direction_call,03 연출,,03 Direction

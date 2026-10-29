@@ -261,7 +261,15 @@ export default function Rc3Script() {
                 </Button>
               ))}
             </div>
-            {selectedRun && <RunDetail key={selectedRun.id} run={selectedRun} onApprove={handleApprove} />}
+            {selectedRun && (
+              <RunDetail
+                key={selectedRun.id}
+                run={selectedRun}
+                onApprove={handleApprove}
+                projectId={currentProjectId}
+                approver={user ? { id: user.id, name: user.displayName || user.email } : null}
+              />
+            )}
           </>
         )}
       </section>

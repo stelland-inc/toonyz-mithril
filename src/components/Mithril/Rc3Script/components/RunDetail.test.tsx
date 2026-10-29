@@ -5,6 +5,12 @@ import { LanguageProvider } from '@/contexts/LanguageContext';
 import { translate } from '@/lib/i18n';
 import { RunDetail } from './RunDetail';
 import { toRc3Run } from '../../services/firestore/rc3Runs';
+
+vi.mock('./DirectionSection', () => ({
+  DirectionSection: ({ projectId, run }: { projectId: string; run: { id: string } }) => (
+    <div data-testid="direction-section">{projectId}/{run.id}</div>
+  ),
+}));
 import type { Rc3Run } from '../../services/firestore/types';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
@@ -91,6 +97,40 @@ describe('RunDetail', () => {
     renderDetail(toRc3Run('r', { status: 'failed', error: { stage: 'rc3_adaptation_script', message: 'schema broke' } }));
     expect(screen.getByText(/schema broke/)).toBeTruthy();
     expect(screen.queryByText(t('rc3_script_view_story'))).toBeNull();
+  });
+
+  describe('Direction section (#981)', () => {
+    const approval = {
+      scriptDigest: 'd1',
+      approvedBy: { id: 'u1', name: 'PD Kim' },
+      approvedAt: { toDate: () => new Date('2026-10-29T10:00:00Z') } as never,
+    };
+    const renderWithProject = (run: Rc3Run) =>
+      render(
+        <LanguageProvider>
+          <RunDetail run={run} onApprove={vi.fn()} projectId="p1" approver={{ id: 'u1', name: 'PD Kim' }} />
+        </LanguageProvider>
+      );
+
+    it('shows no Direction section while the script is not approved', () => {
+      renderWithProject(readyRun());
+      expect(screen.queryByTestId('direction-section')).toBeNull();
+    });
+
+    it('shows no Direction section when the approval is for a different script', () => {
+      renderWithProject(readyRun({ approval: { ...approval, scriptDigest: 'old' } }));
+      expect(screen.queryByTestId('direction-section')).toBeNull();
+    });
+
+    it('shows the Direction section for the approved run once the project is known', () => {
+      renderWithProject(readyRun({ approval }));
+      expect(screen.getByTestId('direction-section').textContent).toBe('p1/run-1');
+    });
+
+    it('shows no Direction section without a project id', () => {
+      renderDetail(readyRun({ approval }));
+      expect(screen.queryByTestId('direction-section')).toBeNull();
+    });
   });
 
   it('lists calls with their stage and prompt version', () => {
