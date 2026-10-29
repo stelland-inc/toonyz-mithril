@@ -49,6 +49,7 @@ class JobType(str, Enum):
     VIDEO_INPAINT = "video_inpaint"
     STORY_ADAPTATION = "story_adaptation"
     RC3_SCRIPT = "rc3_script"
+    RC3_DIRECTION = "rc3_direction"
     DIRECTION_ANALYSIS = "direction_analysis"
     VIDEO_SPLITTER = "video_splitter"
     VIDEO_RESTYLE = "video_restyle"
@@ -464,6 +465,8 @@ class JobDocument(BaseModel):
     # RC3 script-specific fields (for type=RC3_SCRIPT, #980). The run doc id is the job id.
     rc3_text_s3_key: str | None = None  # S3 key of the uploaded source text
     rc3_brief: dict | None = None  # RC3 brief as entered
+    # RC3 direction-specific fields (for type=RC3_DIRECTION, #981). The direction doc id is the job id.
+    rc3_run_id: str | None = None  # Run whose approved script this direction is for
 
     # Direction Analysis-specific fields (for type=DIRECTION_ANALYSIS)
     direction_analysis_clips_count: int | None = None
@@ -1712,6 +1715,32 @@ class Rc3ScriptJobStatusResponse(BaseModel):
     status: JobStatus
     progress: float = 0.0
     run_id: str
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class Rc3DirectionJobSubmitRequest(BaseModel):
+    """Request model for submitting an RC3 direction (03) job (#981)."""
+
+    project_id: str
+    run_id: str  # RC3 run whose script the PD approved
+
+
+class Rc3DirectionJobStatusResponse(BaseModel):
+    """Response model for RC3 direction job status queries.
+
+    The result is the direction doc
+    `projects/{projectId}/rc3Runs/{runId}/directions/{jobId}`, read by the frontend
+    through Firestore; the job only reports progress.
+    """
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    run_id: str
+    direction_id: str
     error: JobError | None = None
     created_at: datetime
     updated_at: datetime

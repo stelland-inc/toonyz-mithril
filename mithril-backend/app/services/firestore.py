@@ -44,6 +44,7 @@ from app.models.job import (
     StyleConverterJobSubmitRequest,
     KreaStyleConverterJobSubmitRequest,
     ModelsLabStyleConverterJobSubmitRequest,
+    Rc3DirectionJobSubmitRequest,
     Rc3ScriptJobSubmitRequest,
     StoryAdaptationJobSubmitRequest,
     DirectionAnalysisJobSubmitRequest,
@@ -160,6 +161,18 @@ def normalize_genre(genre: str | None) -> str:
     Must be applied identically on both write (seeding/building) and read (lookup).
     """
     return " ".join((genre or "").split()).lower()
+
+
+class Rc3DirectionRefused(Exception):
+    """Raised when an RC3 direction job cannot start (#981).
+
+    ``reason`` is ``run_not_found`` or ``script_not_approved``; the route maps it to
+    404 / 409.
+    """
+
+    def __init__(self, reason: str, message: str):
+        self.reason = reason
+        super().__init__(message)
 
 
 class DuplicateGpuEvalJob(Exception):
@@ -1995,6 +2008,93 @@ class JobQueueService:
             },
         )
         logger.info(f"Created RC3 script job {job_id} for project {request.project_id}")
+        return job
+
+    async def create_rc3_direction_job(
+        self,
+        request: Rc3DirectionJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """Create an RC3 direction (03) job on an approved run (#981).
+
+        Refuses unless the run's ``approval.scriptDigest`` equals ``views.scriptDigest``
+        (the same rule the page applies). Reads the project's sheets, snapshots the asset
+        list, and creates the direction doc ``running`` under the run; the job id is the
+        direction id.
+        """
+        runs = get_rc3_run_service()
+        run = await runs.get_run(request.project_id, request.run_id)
+        if not run:
+            raise Rc3DirectionRefused("run_not_found", f"RC3 run {request.run_id} not found")
+        script_digest = (run.get("views") or {}).get("scriptDigest")
+        approval = run.get("approval") or {}
+        if (
+            not run.get("script")
+            or not script_digest
+            or approval.get("scriptDigest") != script_digest
+        ):
+            raise Rc3DirectionRefused(
+                "script_not_approved", "The run's script is not approved (or changed since)"
+            )
+
+        from app.core import rc3_direction
+
+        built = rc3_direction.build_assets(
+            await runs.list_character_props(request.project_id),
+            await runs.list_backgrounds(request.project_id),
+        )
+        missing = rc3_direction.missing_entities(run["script"], built["assets"])
+
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+        job = JobDocument(
+            id=job_id,
+            type=JobType.RC3_DIRECTION,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="gemini",
+            prompt="",
+            aspect_ratio="",
+            api_key_hash=hash_api_key(None),
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            rc3_run_id=request.run_id,
+            max_retries=1,
+            correlation_id=current_correlation_id(),
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+        await runs.create_direction(
+            request.project_id,
+            request.run_id,
+            job_id,
+            {
+                "status": "running",
+                "scriptDigest": script_digest,
+                "model": run.get("model"),
+                "assets": built["assets"],
+                "assetSources": built["assetSources"],
+                "unused": built["unused"],
+                "unlinked": built["unlinked"],
+                "missing": missing,
+                "direction": None,
+                "issues": [],
+                "checkErrors": [],
+                "directionDigest": None,
+                "approval": None,
+                "calls": [],
+                "error": None,
+                "jobId": job_id,
+                "createdBy": user_id,
+            },
+        )
+        logger.info(
+            f"Created RC3 direction job {job_id} for run {request.run_id} "
+            f"in project {request.project_id}"
+        )
         return job
 
     async def create_story_adaptation_job(
@@ -4587,6 +4687,61 @@ class Rc3RunService:
         if "approval" in fields:
             raise ValueError("The backend never writes a run's approval")
         await self._doc_ref(project_id, run_id).update(fields)
+
+    async def get_run(self, project_id: str, run_id: str) -> dict | None:
+        snapshot = await self._doc_ref(project_id, run_id).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    def _direction_ref(
+        self, project_id: str, run_id: str, direction_id: str
+    ) -> DocumentReference:
+        return self._doc_ref(project_id, run_id).collection("directions").document(direction_id)
+
+    async def create_direction(
+        self, project_id: str, run_id: str, direction_id: str, data: dict
+    ) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._direction_ref(project_id, run_id, direction_id).set(
+            {**data, "createdAt": SERVER_TIMESTAMP}
+        )
+
+    async def get_direction(
+        self, project_id: str, run_id: str, direction_id: str
+    ) -> dict | None:
+        snapshot = await self._direction_ref(project_id, run_id, direction_id).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def update_direction(
+        self, project_id: str, run_id: str, direction_id: str, fields: dict
+    ) -> None:
+        """Merge ``fields`` onto a direction. Never touches ``approval``."""
+        if "approval" in fields:
+            raise ValueError("The backend never writes a direction's approval")
+        await self._direction_ref(project_id, run_id, direction_id).update(fields)
+
+    async def list_character_props(self, project_id: str) -> list[dict]:
+        """Character props (``category == "character"``), each with its doc ``id``. Read only."""
+        ref = (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("propDesigner")
+            .document("settings")
+            .collection("props")
+            .where("category", "==", "character")
+        )
+        return [{**(doc.to_dict() or {}), "id": doc.id} async for doc in ref.stream()]
+
+    async def list_backgrounds(self, project_id: str) -> list[dict]:
+        """BgSheet backgrounds, each with its doc ``id``. Read only."""
+        ref = (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("bgSheet")
+            .document("settings")
+            .collection("backgrounds")
+        )
+        return [{**(doc.to_dict() or {}), "id": doc.id} async for doc in ref.stream()]
 
 
 _rc3_run_service: Rc3RunService | None = None

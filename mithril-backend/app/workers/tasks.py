@@ -1540,6 +1540,27 @@ async def process_rc3_script_job(job_id: str) -> dict:
 
 
 # ============================================================================
+# RC3 Direction Tasks (#981)
+# ============================================================================
+
+@broker.task
+@isolate_job_scope
+async def process_rc3_direction_job(job_id: str) -> dict:
+    """RC3 task: direction (03) on a run's approved script."""
+    from app.workers.handlers.rc3_direction_generation import process_rc3_direction
+
+    logger.info(f"[RC3-DIRECTION-TASK] Starting RC3 direction job {job_id}")
+
+    try:
+        result = await process_rc3_direction(job_id)
+        logger.info(f"[RC3-DIRECTION-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[RC3-DIRECTION-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+# ============================================================================
 # Story Adaptation Tasks
 # ============================================================================
 
