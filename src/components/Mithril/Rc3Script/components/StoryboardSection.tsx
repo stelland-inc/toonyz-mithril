@@ -31,6 +31,7 @@ import {
 } from "../hooks/useRc3StoryboardOrchestrator";
 import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, sheetImageUrl } from "../utils/direction";
+import { VideoSection } from "./VideoSection";
 
 const STATUS_KEYS: Record<Rc3StoryboardStatus, TranslationKey> = {
   running: "rc3_storyboard_status_running",
@@ -399,6 +400,16 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver }: S
             ))}
           </ul>
         </section>
+      )}
+
+      {showGrid && (
+        <VideoSection
+          projectId={projectId}
+          run={run}
+          direction={direction}
+          storyboard={storyboard}
+          frames={frames}
+        />
       )}
 
       {storyboard.calls.length > 0 && (

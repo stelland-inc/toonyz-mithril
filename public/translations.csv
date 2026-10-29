@@ -2898,3 +2898,50 @@ rc3_storyboard_frame_approved_by,{name} 승인 · {time},,Approved by {name} · 
 rc3_storyboard_approve_failed,승인을 저장하지 못했습니다,,Could not save the approval
 rc3_storyboard_approved,스토리보드 승인됨,,Storyboard approved
 rc3_storyboard_call,05 스토리보드,,05 Storyboard
+rc3_video_title,영상(06·클립),,Video (06 + clips)
+rc3_video_cap_label,비용 상한(USD),,Cost cap (USD)
+rc3_video_cap_required,비용 상한을 0보다 크게 입력하세요,,Enter a cost cap above 0
+rc3_video_build,영상 계획 만들기,,Build plan
+rc3_video_building,계획 만드는 중…,,Building…
+rc3_video_cancel,취소,,Cancel
+rc3_video_none,아직 영상 계획이 없습니다,,No video plans yet
+rc3_video_list,영상 계획 목록,,Video plans
+rc3_video_status_running,실행 중,,Running
+rc3_video_status_blocked,차단됨,,Blocked
+rc3_video_status_review,검토 필요,,Needs review
+rc3_video_status_failed,실패,,Failed
+rc3_video_status_ready,준비됨,,Ready
+rc3_video_plan_stale,스토리보드가 바뀐 오래된 계획,,Stale plan: the storyboard changed
+rc3_video_cap,상한,,Cap
+rc3_video_spent,사용,,Spent
+rc3_video_aspect,화면비,,Aspect
+rc3_video_total,총 길이,,Total length
+rc3_video_target,목표,,target
+rc3_video_checks,계획 검사 오류,,Plan check errors
+rc3_video_checks_clean,계획 검사를 통과했습니다,,The plan passed its checks
+rc3_video_waived,면제됨,,Waived
+rc3_video_waived_note,외부 음성 길이는 이 테스트에서 측정하지 않습니다,,External audio length is not measured in this test
+rc3_video_issues,영상 요청 이슈,,Video request issues
+rc3_video_generate,클립 생성,,Generate clips
+rc3_video_generating,생성 중…,,Generating…
+rc3_video_redo,다시 만들기,,Redo
+rc3_video_play_all,순서대로 재생,,Play in order
+rc3_video_play_close,재생 닫기,,Close player
+rc3_video_now_playing,재생 중,,Playing
+rc3_video_play_none,재생할 최신 클립이 없습니다,,No current clips to play
+rc3_video_shots,샷,,Shots
+rc3_video_clip_queued,대기 중,,Queued
+rc3_video_clip_submitting,제출 중,,Submitting
+rc3_video_clip_generating,생성 중,,Generating
+rc3_video_clip_done,완료,,Done
+rc3_video_clip_failed,실패,,Failed
+rc3_video_length,길이,,Length
+rc3_video_beats,비트,,Beats
+rc3_video_frame,첫 프레임,,First frame
+rc3_video_refs,참조 시트,,Reference sheets
+rc3_video_no_sheet,시트 없음: {id},,No sheet: {id}
+rc3_video_cost,비용,,Cost
+rc3_video_clip_stale,오래된 클립: 프레임이나 스토리보드가 바뀌었습니다,,Stale clip: the frame or storyboard changed
+rc3_video_history,이전 클립 {n}개,,{n} earlier clips
+rc3_video_call,06 영상 요청,,06 Video request
+rc3_video_submit_open,Seedance 요청,,Seedance request

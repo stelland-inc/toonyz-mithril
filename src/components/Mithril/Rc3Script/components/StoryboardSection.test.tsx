@@ -42,6 +42,12 @@ vi.mock('../hooks/useRc3FrameOrchestrator', () => ({
   }),
 }));
 
+vi.mock('./VideoSection', () => ({
+  VideoSection: (props: { storyboard: { id: string }; frames: unknown[] }) => (
+    <div data-testid="video-section-stub">{`${props.storyboard.id}:${props.frames.length}`}</div>
+  ),
+}));
+
 import { StoryboardSection } from './StoryboardSection';
 import { toRc3Frame, toRc3Storyboard } from '../../services/firestore/rc3Runs';
 
@@ -215,6 +221,17 @@ describe('StoryboardSection', () => {
     expect(screen.getByText('16:9')).toBeTruthy();
     expect(screen.getByText(`(${t('rc3_storyboard_source_project')})`)).toBeTruthy();
     expect(screen.getByText('2.5s')).toBeTruthy();
+  });
+
+  it('renders the Video section under a ready storyboard with its frames, and not otherwise', () => {
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+    expect(screen.getByTestId('video-section-stub').textContent).toBe('sb-12345678:2');
+
+    cleanup();
+    show([storyboard({ status: 'failed', storyboard: null, storyboardDigest: null })]);
+    renderSection();
+    expect(screen.queryByTestId('video-section-stub')).toBeNull();
   });
 
   it('a failed storyboard shows its error and no grid', () => {
