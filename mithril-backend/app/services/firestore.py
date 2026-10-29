@@ -44,6 +44,7 @@ from app.models.job import (
     StyleConverterJobSubmitRequest,
     KreaStyleConverterJobSubmitRequest,
     ModelsLabStyleConverterJobSubmitRequest,
+    Rc3ScriptJobSubmitRequest,
     StoryAdaptationJobSubmitRequest,
     DirectionAnalysisJobSubmitRequest,
     GpuEvalJobSubmitRequest,
@@ -1925,6 +1926,76 @@ class JobQueueService:
 
         await self.db.collection(self.DLQ_COLLECTION).document(dlq_id).set(dlq_doc)
         logger.warning(f"Job {job_id} moved to DLQ as {dlq_id}")
+
+    async def create_rc3_script_job(
+        self,
+        request: Rc3ScriptJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """Create an RC3 story-understanding + script job (#980).
+
+        The job id is also the run id: the run doc is
+        ``projects/{projectId}/rc3Runs/{jobId}``, created here as ``running`` so the page
+        shows the run before a worker picks it up.
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        from app.services.s3 import upload_text_object as _upload_text
+
+        text_s3_key = f"rc3/{request.project_id}/{job_id}/source.txt"
+        await _upload_text(text_s3_key, request.text)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.RC3_SCRIPT,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="gemini",
+            prompt="",
+            aspect_ratio="",
+            api_key_hash=hash_api_key(None),
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            part_index=request.part_index,
+            rc3_text_s3_key=text_s3_key,
+            rc3_brief=request.brief,
+            llm_provider=request.llm_provider,
+            max_retries=1,
+            correlation_id=current_correlation_id(),
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+        await get_rc3_run_service().create_run(
+            request.project_id,
+            job_id,
+            {
+                "status": "running",
+                "source": {
+                    "partIndex": request.part_index,
+                    "textDigest": hashlib.sha256(request.text.encode("utf-8")).hexdigest(),
+                    "paragraphCount": None,
+                },
+                "brief": request.brief,
+                "model": None,
+                "storyPack": None,
+                "storyIssues": [],
+                "script": None,
+                "scriptIssues": [],
+                "checkErrors": [],
+                "views": None,
+                "approval": None,
+                "calls": [],
+                "error": None,
+                "jobId": job_id,
+                "createdBy": user_id,
+            },
+        )
+        logger.info(f"Created RC3 script job {job_id} for project {request.project_id}")
+        return job
 
     async def create_story_adaptation_job(
         self,
@@ -4486,6 +4557,47 @@ def get_prop_design_sheet_service() -> PropDesignSheetService:
     if _prop_design_sheet_service is None:
         _prop_design_sheet_service = PropDesignSheetService()
     return _prop_design_sheet_service
+
+
+class Rc3RunService:
+    """RC3 test-lane run docs: ``projects/{projectId}/rc3Runs/{runId}`` (#980).
+
+    Additive and read only by the RC3 Script page; ``copyProject`` does not copy it.
+    Raw source and every call's request/reply live in S3, not here (1 MiB doc limit).
+    """
+
+    def __init__(self) -> None:
+        self.db = get_db()
+
+    def _doc_ref(self, project_id: str, run_id: str) -> DocumentReference:
+        return (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("rc3Runs")
+            .document(run_id)
+        )
+
+    async def create_run(self, project_id: str, run_id: str, data: dict) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._doc_ref(project_id, run_id).set({**data, "createdAt": SERVER_TIMESTAMP})
+
+    async def update_run(self, project_id: str, run_id: str, fields: dict) -> None:
+        """Merge ``fields`` onto the run. Never touches ``approval``."""
+        if "approval" in fields:
+            raise ValueError("The backend never writes a run's approval")
+        await self._doc_ref(project_id, run_id).update(fields)
+
+
+_rc3_run_service: Rc3RunService | None = None
+
+
+def get_rc3_run_service() -> Rc3RunService:
+    """Get or create Rc3RunService instance."""
+    global _rc3_run_service
+    if _rc3_run_service is None:
+        _rc3_run_service = Rc3RunService()
+    return _rc3_run_service
 
 
 def get_id_converter_service() -> IdConverterService:

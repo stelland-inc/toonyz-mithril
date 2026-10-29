@@ -48,6 +48,7 @@ class JobType(str, Enum):
     MODELSLAB_STYLE_CONVERTER = "modelslab_style_converter"
     VIDEO_INPAINT = "video_inpaint"
     STORY_ADAPTATION = "story_adaptation"
+    RC3_SCRIPT = "rc3_script"
     DIRECTION_ANALYSIS = "direction_analysis"
     VIDEO_SPLITTER = "video_splitter"
     VIDEO_RESTYLE = "video_restyle"
@@ -459,6 +460,10 @@ class JobDocument(BaseModel):
     # one completes, carrying the tail — so the run survives the user leaving the page.
     story_adaptation_chain: list[dict] = []
     chained_from_job_id: str | None = None  # Previous job in a "generate all parts" run
+
+    # RC3 script-specific fields (for type=RC3_SCRIPT, #980). The run doc id is the job id.
+    rc3_text_s3_key: str | None = None  # S3 key of the uploaded source text
+    rc3_brief: dict | None = None  # RC3 brief as entered
 
     # Direction Analysis-specific fields (for type=DIRECTION_ANALYSIS)
     direction_analysis_clips_count: int | None = None
@@ -1679,6 +1684,34 @@ class StoryAdaptationJobStatusResponse(BaseModel):
     status: JobStatus
     progress: float = 0.0
     result: StoryAdaptationResult | None = None
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class Rc3ScriptJobSubmitRequest(BaseModel):
+    """Request model for submitting an RC3 story-understanding + script job (#980)."""
+
+    project_id: str
+    part_index: int | None = None  # Story Splitter part the text came from, if any
+    text: str  # Source text
+    brief: dict  # RC3 brief (data/brief.example.json shape)
+    # Same override Story Adaptation takes; "openai" is refused by the handler.
+    llm_provider: Literal["gemini", "openai", "anthropic"] | None = None
+
+
+class Rc3ScriptJobStatusResponse(BaseModel):
+    """Response model for RC3 script job status queries.
+
+    The result is the run doc `projects/{projectId}/rc3Runs/{jobId}`, read by the
+    frontend through Firestore; the job only reports progress.
+    """
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    run_id: str
     error: JobError | None = None
     created_at: datetime
     updated_at: datetime

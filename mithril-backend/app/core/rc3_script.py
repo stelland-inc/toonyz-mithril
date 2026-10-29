@@ -6,7 +6,6 @@ No provider, Firestore, S3 or credit calls. The RC3 package under
 
 from __future__ import annotations
 
-import copy
 import json
 import re
 from typing import Any
@@ -19,7 +18,8 @@ _BLANK_LINE = re.compile(r"\n[ \t]*\n+")
 
 # Draft 2020-12 keywords Gemini's response_json_schema rejects or ignores. The
 # status → payload/issues rules they carry are re-checked by validate().
-_GEMINI_STRIPPED_KEYS = ("allOf",)
+# ``$schema`` is a draft marker, not a constraint; dropped so the provider never sees it.
+_GEMINI_STRIPPED_KEYS = ("allOf", "$schema")
 
 
 def split_paragraphs(text: str) -> list[dict[str, str]]:
@@ -81,14 +81,16 @@ def build_editorial_contract(
     }
 
 
-def gemini_schema(stage: str) -> dict[str, Any]:
-    """The stage schema as a loaded copy with the conditional blocks removed."""
-    schema = json.loads(
-        (contracts.ROOT / "schemas" / f"{stage}.schema.json").read_text(
-            encoding="utf-8"
-        )
+def full_schema(stage: str) -> dict[str, Any]:
+    """The stage schema exactly as delivered (sent unchanged as the Anthropic tool schema)."""
+    return json.loads(
+        (contracts.ROOT / "schemas" / f"{stage}.schema.json").read_text(encoding="utf-8")
     )
-    schema = copy.deepcopy(schema)
+
+
+def gemini_schema(stage: str) -> dict[str, Any]:
+    """The stage schema as a loaded copy with the conditional blocks and ``$schema`` removed."""
+    schema = full_schema(stage)
     for key in _GEMINI_STRIPPED_KEYS:
         schema.pop(key, None)
     return schema

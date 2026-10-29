@@ -101,7 +101,7 @@ def test_gemini_schema_strips_conditionals_without_touching_the_file():
         sort_keys=True,
     )
     stripped = core.gemini_schema("adaptation")
-    assert "allOf" not in stripped
+    assert "allOf" not in stripped and "$schema" not in stripped
     assert "$defs" in stripped and "properties" in stripped
     again = json.dumps(
         json.loads(

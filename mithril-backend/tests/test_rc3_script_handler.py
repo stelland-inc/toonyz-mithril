@@ -1,0 +1,353 @@
+"""#980 step 6 — RC3 script handler: 01 → 02 → checks → views → run doc."""
+
+import copy
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from app.models.job import JobStatus
+from app.providers.llm.base import Usage
+from app.workers.handlers import rc3_script_generation as handler
+
+FIXTURE = (
+    Path(__file__).resolve().parent.parent
+    / "app" / "prompts" / "rc3" / "tests" / "script_fixture.json"
+)
+SOURCE = "그녀는 소리쳤다.\n\n도와줘!"
+BRIEF = {"package_version": "RC3", "purpose": "series_regular"}
+
+
+def _story_pack():
+    return {
+        "entities": [
+            {"entity_id": "P1", "source_refs": ["P0001"], "facts": "f", "display_name": "나린"}
+        ],
+        "locations": [{"location_id": "L1", "source_refs": ["P0001"], "facts": "f"}],
+        "events": [
+            {
+                "event_id": e,
+                "source_refs": ["P0001"],
+                "cause": "c",
+                "result": "r",
+                "knowledge_state": "k",
+            }
+            for e in ("E1", "E2", "E3")
+        ],
+        "unknowns": [],
+    }
+
+
+def _script():
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    for scene in data["scenes"]:
+        for beat in scene["beats"]:
+            beat["source_refs"] = ["P0001"]
+    return data
+
+
+ISSUE = {"code": "C", "path": "p", "message": "m", "repair_owner": "o"}
+
+
+def story_reply(status="ready"):
+    if status == "blocked":
+        return {"status": "blocked", "payload": None, "issues": [ISSUE]}
+    issues = [ISSUE] if status == "review" else []
+    return {"status": status, "payload": _story_pack(), "issues": issues}
+
+
+def script_reply(status="ready"):
+    return {"status": status, "payload": _script(), "issues": [ISSUE] if status == "review" else []}
+
+
+class FakeProvider:
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    async def generate_structured(self, model, prompt, response_schema, **kwargs):
+        self.calls.append(
+            {"model": model, "prompt": prompt, "schema": response_schema, **kwargs}
+        )
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return copy.deepcopy(reply), Usage(10, 20, 30)
+
+
+class FakeQueue:
+    def __init__(self, job):
+        self.job = job
+        self.statuses = []
+        self.failures = []
+
+    async def get_job(self, job_id):
+        return self.job
+
+    async def update_job_status(self, job_id, status, **kwargs):
+        self.statuses.append(status)
+
+    async def fail_job(self, job_id, code, message, retryable=False):
+        self.failures.append((code, message))
+
+
+class FakeRuns:
+    def __init__(self):
+        self.doc = {}
+        self.writes = []
+
+    async def update_run(self, project_id, run_id, fields):
+        assert "approval" not in fields
+        self.writes.append(fields)
+        for key, value in fields.items():
+            if "." in key:
+                outer, inner = key.split(".", 1)
+                self.doc.setdefault(outer, {})[inner] = value
+            else:
+                self.doc[key] = value
+
+
+@pytest.fixture
+def env(monkeypatch):
+    uploads = {}
+
+    async def fake_upload(key, payload, **_):
+        uploads[key] = payload
+
+    async def fake_download(key, **_):
+        return SOURCE
+
+    async def fake_glossary_doc(project_id, prefix):
+        return {
+            "glossary": [
+                {
+                    "name": "나린",
+                    "type": "CHARACTER",
+                    "variants": [{"id": "NARIN", "description": "주인공"}],
+                }
+            ]
+        }
+
+    job = SimpleNamespace(
+        id="job-1",
+        project_id="proj-1",
+        status=JobStatus.PENDING,
+        rc3_text_s3_key="rc3/proj-1/job-1/source.txt",
+        rc3_brief=BRIEF,
+        llm_provider=None,
+        cancellation_requested=False,
+    )
+    queue = FakeQueue(job)
+    runs = FakeRuns()
+    state = SimpleNamespace(job=job, queue=queue, runs=runs, uploads=uploads, provider=None)
+
+    monkeypatch.setattr(handler, "get_job_queue_service", lambda: queue)
+    monkeypatch.setattr(handler, "get_rc3_run_service", lambda: runs)
+    monkeypatch.setattr(handler, "upload_json_object", fake_upload)
+    monkeypatch.setattr(handler, "download_text_object", fake_download)
+    monkeypatch.setattr(handler, "load_id_converter_doc", fake_glossary_doc)
+    monkeypatch.setattr(handler, "bind_job_context", lambda job: None)
+    monkeypatch.setattr(handler, "get_llm_provider", lambda provider_id: state.provider)
+    monkeypatch.setattr(handler.settings, "story_adaptation_llm_provider", "gemini")
+    monkeypatch.setattr(handler.settings, "story_adaptation_llm_model", "gemini-test-pro")
+    monkeypatch.setattr(handler.settings, "gemini_api_key", "key")
+    return state
+
+
+async def _run(env, replies):
+    env.provider = FakeProvider(replies)
+    return await handler.process_rc3_script("job-1")
+
+
+@pytest.mark.asyncio
+async def test_ready_path(env):
+    result = await _run(env, [story_reply(), script_reply()])
+
+    assert result["status"] == "completed" and result["run_status"] == "ready"
+    doc = env.runs.doc
+    assert doc["status"] == "ready"
+    assert doc["checkErrors"] == []
+    assert doc["storyPack"]["entities"][0]["entity_id"] == "P1"
+    assert doc["script"]["scenes"][0]["scene_id"] == "SC1"
+    assert set(doc["views"]) == {"story", "screenplay", "scriptDigest"}
+    assert "나린" in doc["views"]["story"]
+    assert doc["model"] == {"provider": "gemini", "model": "gemini-test-pro"}
+    assert doc["source"]["paragraphCount"] == 2
+    assert doc["source"]["s3Key"] == "rc3/proj-1/job-1/source.txt"
+    assert env.queue.statuses == [JobStatus.GENERATING, JobStatus.COMPLETED]
+    assert env.queue.failures == []
+
+
+@pytest.mark.asyncio
+async def test_calls_recorded_with_s3_keys_for_01_and_02(env):
+    await _run(env, [story_reply(), script_reply()])
+
+    calls = env.runs.doc["calls"]
+    assert [c["stage"] for c in calls] == ["rc3_story_understanding", "rc3_adaptation_script"]
+    assert [c["s3Key"] for c in calls] == [
+        "rc3/proj-1/job-1/01_story_understanding.json",
+        "rc3/proj-1/job-1/02_adaptation_script.json",
+    ]
+    assert all(c["status"] == "ok" and c["promptVersion"] == "v1" for c in calls)
+    assert calls[0]["usage"] == {"inputTokens": 10, "outputTokens": 20, "totalTokens": 30}
+    saved = env.uploads[calls[0]["s3Key"]]
+    assert saved["request"]["system"].startswith("당신은 MITHRIL")
+    assert saved["request"]["user"]["source_bundle"]["paragraphs"][0]["id"] == "P0001"
+    assert saved["request"]["user"]["source_bundle"]["glossary"][0]["id"] == "NARIN"
+    assert saved["request"]["schema"]
+    assert saved["response"]["status"] == "ready"
+
+
+@pytest.mark.asyncio
+async def test_02_gets_story_pack_contract_and_paragraphs(env):
+    await _run(env, [story_reply(), script_reply()])
+
+    payload = json.loads(env.provider.calls[1]["prompt"])
+    assert payload["StoryPack"]["entities"][0]["entity_id"] == "P1"
+    assert payload["editorial_contract"]["source_ids"] == ["P0001", "P0002"]
+    assert payload["editorial_contract"]["event_ids"] == ["E1", "E2", "E3"]
+    assert [p["id"] for p in payload["source"]] == ["P0001", "P0002"]
+    assert payload["timing_feedback"] is None
+
+
+@pytest.mark.asyncio
+async def test_gemini_gets_stripped_schema_in_json_schema_format(env):
+    await _run(env, [story_reply(), script_reply()])
+
+    call = env.provider.calls[0]
+    assert call["schema_format"] == "json_schema"
+    assert "allOf" not in call["schema"]
+    assert call["meta"] == {"stage": "rc3_story_understanding", "prompt_version": "v1"}
+    assert "temperature" not in call
+
+
+@pytest.mark.asyncio
+async def test_anthropic_gets_full_schema_and_no_schema_format(env):
+    env.job.llm_provider = "anthropic"
+    await _run(env, [story_reply(), script_reply()])
+
+    call = env.provider.calls[0]
+    assert "schema_format" not in call
+    assert "allOf" in call["schema"]
+    assert env.runs.doc["model"]["provider"] == "anthropic"
+    assert env.runs.doc["model"]["model"]
+
+
+@pytest.mark.asyncio
+async def test_openai_is_refused_without_a_provider_call(env):
+    env.job.llm_provider = "openai"
+    result = await _run(env, [])
+
+    assert result["status"] == "failed"
+    assert env.provider.calls == []
+    assert env.runs.doc["status"] == "failed"
+    assert env.queue.failures and env.queue.failures[0][0] == "invalid_request"
+
+
+@pytest.mark.asyncio
+async def test_01_blocked_stops_before_02(env):
+    result = await _run(env, [story_reply("blocked")])
+
+    assert result["run_status"] == "blocked"
+    assert len(env.provider.calls) == 1
+    assert env.runs.doc["status"] == "blocked"
+    assert env.runs.doc["storyIssues"] == [ISSUE]
+    assert env.runs.doc.get("script") is None
+    assert env.queue.statuses[-1] == JobStatus.COMPLETED
+
+
+@pytest.mark.asyncio
+async def test_01_review_continues_and_keeps_issues(env):
+    result = await _run(env, [story_reply("review"), script_reply()])
+
+    assert result["run_status"] == "ready"
+    assert len(env.provider.calls) == 2
+    assert env.runs.doc["storyIssues"] == [ISSUE]
+
+
+@pytest.mark.asyncio
+async def test_02_review_keeps_script_issues(env):
+    await _run(env, [story_reply(), script_reply("review")])
+
+    assert env.runs.doc["status"] == "ready"
+    assert env.runs.doc["scriptIssues"] == [ISSUE]
+
+
+@pytest.mark.asyncio
+async def test_02_blocked_is_blocked_run(env):
+    blocked = {"status": "blocked", "payload": None, "issues": [ISSUE]}
+    result = await _run(env, [story_reply(), blocked])
+
+    assert result["run_status"] == "blocked"
+    assert env.runs.doc["status"] == "blocked"
+    assert env.runs.doc["scriptIssues"] == [ISSUE]
+    assert "views" not in env.runs.doc
+
+
+@pytest.mark.asyncio
+async def test_invalid_02_reply_fails_run_keeps_raw_reply_and_shows_no_views(env):
+    bad = script_reply()
+    del bad["payload"]["adaptation_changes"]
+    result = await _run(env, [story_reply(), bad])
+
+    assert result["status"] == "failed"
+    doc = env.runs.doc
+    assert doc["status"] == "failed"
+    assert "SCHEMA:" in doc["error"]["message"]
+    assert doc["error"]["stage"] == "rc3_adaptation_script"
+    assert doc.get("script") is None and doc.get("views") is None
+    assert doc["calls"][1]["status"] == "failed"
+    saved = env.uploads["rc3/proj-1/job-1/02_adaptation_script.json"]
+    assert saved["response"]["payload"]["scenes"]
+    assert saved["error"]
+    assert env.queue.failures
+
+
+@pytest.mark.asyncio
+async def test_invalid_01_reply_stops_before_02(env):
+    bad = story_reply()
+    del bad["payload"]["unknowns"]
+    result = await _run(env, [bad])
+
+    assert result["status"] == "failed"
+    assert len(env.provider.calls) == 1
+    assert env.runs.doc["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_provider_exception_fails_run_and_records_the_call(env):
+    result = await _run(env, [RuntimeError("400 schema rejected")])
+
+    assert result["status"] == "failed"
+    assert "400 schema rejected" in env.runs.doc["error"]["message"]
+    assert env.runs.doc["calls"][0]["status"] == "failed"
+    saved = env.uploads["rc3/proj-1/job-1/01_story_understanding.json"]
+    assert saved["response"] is None and "400 schema rejected" in saved["error"]
+
+
+@pytest.mark.asyncio
+async def test_check_errors_are_shown_not_hidden(env):
+    script = script_reply()
+    script["payload"]["scenes"][0]["beats"][0]["actor_refs"] = ["GHOST"]
+    await _run(env, [story_reply(), script])
+
+    assert env.runs.doc["status"] == "ready"
+    assert "UNKNOWN_ACTOR" in env.runs.doc["checkErrors"]
+
+
+@pytest.mark.asyncio
+async def test_cancellation_between_01_and_02(env, monkeypatch):
+    class CancelAfterFirst(FakeQueue):
+        async def get_job(self, job_id):
+            if self.statuses:
+                self.job.cancellation_requested = True
+            return self.job
+
+    queue = CancelAfterFirst(env.job)
+    monkeypatch.setattr(handler, "get_job_queue_service", lambda: queue)
+    result = await _run(env, [story_reply(), script_reply()])
+
+    assert result["status"] == "cancelled"
+    assert len(env.provider.calls) == 1
+    assert queue.statuses[-1] == JobStatus.CANCELLED
