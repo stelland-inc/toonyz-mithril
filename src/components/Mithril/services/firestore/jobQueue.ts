@@ -128,6 +128,10 @@ export interface JobQueueDocument {
   part_index?: number;
   /** RC3 direction jobs (#981): the run whose approved script is being directed. */
   rc3_run_id?: string;
+  /** RC3 storyboard and frame jobs (#982): the approved direction, storyboard and shot. */
+  rc3_direction_id?: string;
+  rc3_storyboard_id?: string;
+  rc3_shot_id?: string;
   storyboard_result?: {
     scenes: Array<{
       sceneTitle: string;
@@ -2625,6 +2629,107 @@ export function mapRc3DirectionJobToUpdate(job: JobQueueDocument): Rc3DirectionJ
     jobId: job.id,
     runId: job.rc3_run_id,
     status,
+    progress: job.progress,
+    error: job.error_message,
+  };
+}
+
+/**
+ * Progress of an RC3 05 job (#982). The result is the storyboard doc, read through
+ * `subscribeToRc3Storyboards`; the job only reports progress.
+ */
+export interface Rc3StoryboardJobUpdate {
+  jobId: string;
+  runId?: string;
+  directionId?: string;
+  status: Rc3ScriptJobStatus;
+  progress: number;
+  error?: string;
+}
+
+/** Progress of one RC3 frame job (#982); the result is the frame doc. */
+export interface Rc3FrameJobUpdate {
+  jobId: string;
+  storyboardId?: string;
+  shotId?: string;
+  status: Rc3ScriptJobStatus;
+  progress: number;
+  error?: string;
+}
+
+function toRc3JobStatus(status: JobQueueDocument['status']): Rc3ScriptJobStatus {
+  return status === 'generating' || status === 'completed' || status === 'failed' || status === 'cancelled'
+    ? status
+    : 'pending';
+}
+
+export function subscribeToRc3StoryboardJobs(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  callback: JobsStatusCallback
+): Unsubscribe {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'rc3_storyboard'),
+    where('rc3_run_id', '==', runId),
+    where('rc3_direction_id', '==', directionId)
+  );
+
+  return onSnapshot(jobsQuery, (snapshot) => {
+    callback(
+      snapshot.docs.map((docSnapshot) => ({
+        ...docSnapshot.data(),
+        id: docSnapshot.id,
+      } as JobQueueDocument))
+    );
+  });
+}
+
+export function mapRc3StoryboardJobToUpdate(job: JobQueueDocument): Rc3StoryboardJobUpdate {
+  return {
+    jobId: job.id,
+    runId: job.rc3_run_id,
+    directionId: job.rc3_direction_id,
+    status: toRc3JobStatus(job.status),
+    progress: job.progress,
+    error: job.error_message,
+  };
+}
+
+export function subscribeToRc3FrameJobs(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  callback: JobsStatusCallback
+): Unsubscribe {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'rc3_frame'),
+    where('rc3_run_id', '==', runId),
+    where('rc3_direction_id', '==', directionId),
+    where('rc3_storyboard_id', '==', storyboardId)
+  );
+
+  return onSnapshot(jobsQuery, (snapshot) => {
+    callback(
+      snapshot.docs.map((docSnapshot) => ({
+        ...docSnapshot.data(),
+        id: docSnapshot.id,
+      } as JobQueueDocument))
+    );
+  });
+}
+
+export function mapRc3FrameJobToUpdate(job: JobQueueDocument): Rc3FrameJobUpdate {
+  return {
+    jobId: job.id,
+    storyboardId: job.rc3_storyboard_id,
+    shotId: job.rc3_shot_id,
+    status: toRc3JobStatus(job.status),
     progress: job.progress,
     error: job.error_message,
   };
