@@ -2528,6 +2528,59 @@ function mapJobStatusToStoryAdaptationStatus(
 }
 
 // ============================================================================
+// RC3 Script Job Functions (#980)
+// ============================================================================
+
+export type Rc3ScriptJobStatus = 'pending' | 'generating' | 'completed' | 'failed' | 'cancelled';
+
+/**
+ * Progress of an RC3 01 -> 02 job. The result is not here: it is the run doc
+ * (`projects/{projectId}/rc3Runs/{jobId}`, see `rc3Runs.ts`). The job only says whether the
+ * worker is still going, and carries a failure the worker could not write to the run.
+ */
+export interface Rc3ScriptJobUpdate {
+  jobId: string;
+  status: Rc3ScriptJobStatus;
+  progress: number;
+  partIndex?: number;
+  error?: string;
+}
+
+export function subscribeToProjectRc3ScriptJobs(
+  projectId: string,
+  callback: JobsStatusCallback
+): Unsubscribe {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'rc3_script')
+  );
+
+  return onSnapshot(jobsQuery, (snapshot) => {
+    const jobs = snapshot.docs.map((docSnapshot) => ({
+      ...docSnapshot.data(),
+      id: docSnapshot.id,
+    } as JobQueueDocument));
+
+    callback(jobs);
+  });
+}
+
+export function mapRc3ScriptJobToUpdate(job: JobQueueDocument): Rc3ScriptJobUpdate {
+  const status: Rc3ScriptJobStatus =
+    job.status === 'generating' || job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled'
+      ? job.status
+      : 'pending';
+  return {
+    jobId: job.id,
+    status,
+    progress: job.progress,
+    partIndex: job.part_index,
+    error: job.error_message,
+  };
+}
+
+// ============================================================================
 // Direction Analysis Job Functions
 // ============================================================================
 
