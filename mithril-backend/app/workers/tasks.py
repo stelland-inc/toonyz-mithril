@@ -1561,6 +1561,44 @@ async def process_rc3_direction_job(job_id: str) -> dict:
 
 
 # ============================================================================
+# RC3 Storyboard Tasks (#982)
+# ============================================================================
+
+@broker.task
+@isolate_job_scope
+async def process_rc3_storyboard_job(job_id: str) -> dict:
+    """RC3 task: storyboard (05) on an approved direction, then one frame job per shot."""
+    from app.workers.handlers.rc3_storyboard_generation import process_rc3_storyboard
+
+    logger.info(f"[RC3-STORYBOARD-TASK] Starting RC3 storyboard job {job_id}")
+
+    try:
+        result = await process_rc3_storyboard(job_id)
+        logger.info(f"[RC3-STORYBOARD-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[RC3-STORYBOARD-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+@broker.task
+@isolate_job_scope
+async def process_rc3_frame_job(job_id: str) -> dict:
+    """RC3 task: draw one shot's first frame."""
+    from app.workers.handlers.rc3_frame_generation import process_rc3_frame
+
+    logger.info(f"[RC3-FRAME-TASK] Starting RC3 frame job {job_id}")
+
+    try:
+        result = await process_rc3_frame(job_id)
+        logger.info(f"[RC3-FRAME-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[RC3-FRAME-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+# ============================================================================
 # Story Adaptation Tasks
 # ============================================================================
 

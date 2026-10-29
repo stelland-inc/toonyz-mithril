@@ -45,7 +45,9 @@ from app.models.job import (
     KreaStyleConverterJobSubmitRequest,
     ModelsLabStyleConverterJobSubmitRequest,
     Rc3DirectionJobSubmitRequest,
+    Rc3FrameJobSubmitRequest,
     Rc3ScriptJobSubmitRequest,
+    Rc3StoryboardJobSubmitRequest,
     StoryAdaptationJobSubmitRequest,
     DirectionAnalysisJobSubmitRequest,
     GpuEvalJobSubmitRequest,
@@ -168,6 +170,19 @@ class Rc3DirectionRefused(Exception):
 
     ``reason`` is ``run_not_found`` or ``script_not_approved``; the route maps it to
     404 / 409.
+    """
+
+    def __init__(self, reason: str, message: str):
+        self.reason = reason
+        super().__init__(message)
+
+
+class Rc3StoryboardRefused(Exception):
+    """Raised when an RC3 storyboard or frame job cannot start (#982).
+
+    ``reason`` is ``run_not_found``, ``direction_not_found``, ``storyboard_not_found`` or
+    ``shot_not_found`` (route: 404), or ``direction_not_approved``, ``storyboard_not_ready``
+    or ``frame_drawing`` (route: 409).
     """
 
     def __init__(self, reason: str, message: str):
@@ -2094,6 +2109,178 @@ class JobQueueService:
         logger.info(
             f"Created RC3 direction job {job_id} for run {request.run_id} "
             f"in project {request.project_id}"
+        )
+        return job
+
+    def _rc3_job(
+        self, job_type: JobType, request: Any, user_id: str, **fields: Any
+    ) -> JobDocument:
+        now = datetime.now(timezone.utc)
+        return JobDocument(
+            id=str(uuid.uuid4()),
+            type=job_type,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="gemini",
+            prompt="",
+            aspect_ratio="",
+            api_key_hash=hash_api_key(None),
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            rc3_run_id=request.run_id,
+            rc3_direction_id=request.direction_id,
+            max_retries=1,
+            correlation_id=current_correlation_id(),
+            **fields,
+        )
+
+    async def create_rc3_storyboard_job(
+        self,
+        request: Rc3StoryboardJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """Create an RC3 storyboard (05) job on an approved direction (#982).
+
+        Refuses unless the direction's ``approval.directionDigest`` equals its
+        ``directionDigest`` (the rule the page applies). Reads A's ``imageGen/settings`` and
+        the project doc for the image style and aspect (read only) and creates the
+        storyboard doc ``running``; the job id is the storyboard id.
+        """
+        from app.core import rc3_storyboard
+
+        runs = get_rc3_run_service()
+        run = await runs.get_run(request.project_id, request.run_id)
+        if not run:
+            raise Rc3StoryboardRefused("run_not_found", f"RC3 run {request.run_id} not found")
+        direction = await runs.get_direction(
+            request.project_id, request.run_id, request.direction_id
+        )
+        if not direction:
+            raise Rc3StoryboardRefused(
+                "direction_not_found", f"RC3 direction {request.direction_id} not found"
+            )
+        digest = direction.get("directionDigest")
+        approval = direction.get("approval") or {}
+        if (
+            not direction.get("direction")
+            or not digest
+            or approval.get("directionDigest") != digest
+        ):
+            raise Rc3StoryboardRefused(
+                "direction_not_approved", "The direction is not approved (or changed since)"
+            )
+
+        image_settings = rc3_storyboard.resolve_image_settings(
+            await runs.get_image_gen_settings(request.project_id),
+            await runs.get_project(request.project_id),
+            run.get("brief"),
+        )
+        job = self._rc3_job(JobType.RC3_STORYBOARD, request, user_id)
+        await self._job_ref(job.id).set(job.model_dump(mode="json"))
+        await runs.create_storyboard(
+            request.project_id,
+            request.run_id,
+            request.direction_id,
+            job.id,
+            {
+                "status": "running",
+                "directionDigest": digest,
+                "model": run.get("model"),
+                "providerProfile": rc3_storyboard.image_provider_profile(
+                    image_settings["aspectRatio"]
+                ),
+                "imageSettings": image_settings,
+                "storyboard": None,
+                "issues": [],
+                "checkErrors": [],
+                "storyboardDigest": None,
+                "calls": [],
+                "error": None,
+                "jobId": job.id,
+                "createdBy": user_id,
+            },
+        )
+        logger.info(
+            f"Created RC3 storyboard job {job.id} for direction {request.direction_id} "
+            f"in run {request.run_id}"
+        )
+        return job
+
+    async def create_rc3_frame_job(
+        self,
+        request: Rc3FrameJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """Create a job that draws one RC3 shot's first frame (#982).
+
+        Refuses unless the storyboard is ``ready`` with no check errors, the shot is one of
+        its frames, and the frame is not being drawn. Upserts the frame doc ``queued`` (its
+        ``approval`` is never touched); the job id is recorded on it.
+        """
+        from app.core import rc3_storyboard
+
+        runs = get_rc3_run_service()
+        args = (request.project_id, request.run_id, request.direction_id)
+        run = await runs.get_run(request.project_id, request.run_id)
+        direction = await runs.get_direction(*args)
+        if not run or not direction:
+            raise Rc3StoryboardRefused(
+                "direction_not_found", f"RC3 direction {request.direction_id} not found"
+            )
+        storyboard = await runs.get_storyboard(*args, request.storyboard_id)
+        if not storyboard:
+            raise Rc3StoryboardRefused(
+                "storyboard_not_found", f"RC3 storyboard {request.storyboard_id} not found"
+            )
+        if (
+            storyboard.get("status") != "ready"
+            or storyboard.get("checkErrors")
+            or not storyboard.get("storyboard")
+        ):
+            raise Rc3StoryboardRefused(
+                "storyboard_not_ready", "The storyboard is not ready or failed its frame check"
+            )
+        shots = (direction.get("direction") or {}).get("shots") or []
+        order = next(
+            (i for i, s in enumerate(shots) if s.get("shot_id") == request.shot_id), None
+        )
+        frame_ids = [f.get("shot_id") for f in storyboard["storyboard"].get("frames") or []]
+        if order is None or request.shot_id not in frame_ids:
+            raise Rc3StoryboardRefused(
+                "shot_not_found", f"Shot {request.shot_id} is not in this storyboard"
+            )
+        existing = await runs.get_frame(*args, request.storyboard_id, request.shot_id)
+        if existing and existing.get("status") == "drawing":
+            raise Rc3StoryboardRefused("frame_drawing", "This shot is already being drawn")
+
+        job = self._rc3_job(
+            JobType.RC3_FRAME,
+            request,
+            user_id,
+            rc3_storyboard_id=request.storyboard_id,
+            rc3_shot_id=request.shot_id,
+        )
+        await self._job_ref(job.id).set(job.model_dump(mode="json"))
+        await runs.upsert_frame(
+            *args,
+            request.storyboard_id,
+            request.shot_id,
+            {
+                "order": order,
+                "status": "queued",
+                "missing": rc3_storyboard.missing_for_shot(
+                    shots[order], run.get("script") or {}, direction.get("assets") or []
+                ),
+                "jobId": job.id,
+                "error": None,
+            },
+        )
+        logger.info(
+            f"Created RC3 frame job {job.id} for shot {request.shot_id} "
+            f"of storyboard {request.storyboard_id}"
         )
         return job
 
@@ -4719,6 +4906,100 @@ class Rc3RunService:
         if "approval" in fields:
             raise ValueError("The backend never writes a direction's approval")
         await self._direction_ref(project_id, run_id, direction_id).update(fields)
+
+    def _storyboard_ref(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str
+    ) -> DocumentReference:
+        return (
+            self._direction_ref(project_id, run_id, direction_id)
+            .collection("storyboards")
+            .document(storyboard_id)
+        )
+
+    async def create_storyboard(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str, data: dict
+    ) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._storyboard_ref(project_id, run_id, direction_id, storyboard_id).set(
+            {**data, "createdAt": SERVER_TIMESTAMP}
+        )
+
+    async def get_storyboard(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str
+    ) -> dict | None:
+        snapshot = await self._storyboard_ref(
+            project_id, run_id, direction_id, storyboard_id
+        ).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def update_storyboard(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str, fields: dict
+    ) -> None:
+        """Merge ``fields`` onto a storyboard. Never touches ``approval``."""
+        if "approval" in fields:
+            raise ValueError("The backend never writes an approval")
+        await self._storyboard_ref(project_id, run_id, direction_id, storyboard_id).update(
+            fields
+        )
+
+    def _frame_ref(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str, shot_id: str
+    ) -> DocumentReference:
+        return (
+            self._storyboard_ref(project_id, run_id, direction_id, storyboard_id)
+            .collection("frames")
+            .document(shot_id)
+        )
+
+    async def get_frame(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str, shot_id: str
+    ) -> dict | None:
+        snapshot = await self._frame_ref(
+            project_id, run_id, direction_id, storyboard_id, shot_id
+        ).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def upsert_frame(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        shot_id: str,
+        fields: dict,
+    ) -> None:
+        """Create the frame doc or merge ``fields`` onto it. Never touches ``approval``."""
+        if "approval" in fields:
+            raise ValueError("The backend never writes an approval")
+        await self._frame_ref(project_id, run_id, direction_id, storyboard_id, shot_id).set(
+            fields, merge=True
+        )
+
+    async def list_frames(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str
+    ) -> list[dict]:
+        ref = self._storyboard_ref(project_id, run_id, direction_id, storyboard_id).collection(
+            "frames"
+        )
+        frames = [{**(doc.to_dict() or {}), "shotId": doc.id} async for doc in ref.stream()]
+        return sorted(frames, key=lambda f: f.get("order", 0))
+
+    async def get_image_gen_settings(self, project_id: str) -> dict | None:
+        """A's ``imageGen/settings`` (style prompt, aspect ratio). Read only."""
+        snapshot = await (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("imageGen")
+            .document("settings")
+            .get()
+        )
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def get_project(self, project_id: str) -> dict | None:
+        """The project doc. Read only."""
+        snapshot = await self.db.collection("projects").document(project_id).get()
+        return snapshot.to_dict() if snapshot.exists else None
 
     async def list_character_props(self, project_id: str) -> list[dict]:
         """Character props (``category == "character"``), each with its doc ``id``. Read only."""

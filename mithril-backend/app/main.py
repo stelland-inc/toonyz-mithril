@@ -8,7 +8,7 @@ from typing import AsyncGenerator
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import admin, anime_bg, audio_embed_jobs, audio_export_jobs, audio_tts, bg_jobs, character_labeling_jobs, credits, direction_analysis_jobs, examples, gpu_eval_jobs, health, i2v_storyboard_jobs, id_converter_jobs, image_jobs, jobs, krea_style_converter_jobs, modelslab_style_converter_jobs, monitoring, panel_colorizer_jobs, panel_jobs, panel_splitter_jobs, panorama, prop_design_jobs, qa_review, rc3_direction_jobs, rc3_script_jobs, render_3d, series_video_guide, story_adaptation_jobs, story_splitter_jobs, storyboard_editor_jobs, storyboard_jobs, style_converter_jobs, video_assemble_jobs, video_inpaint_jobs, video_restyle_jobs, video_splitter_jobs, webtoon_bubble_detect_jobs, webtoon_reframe_jobs
+from app.api.routes import admin, anime_bg, audio_embed_jobs, audio_export_jobs, audio_tts, bg_jobs, character_labeling_jobs, credits, direction_analysis_jobs, examples, gpu_eval_jobs, health, i2v_storyboard_jobs, id_converter_jobs, image_jobs, jobs, krea_style_converter_jobs, modelslab_style_converter_jobs, monitoring, panel_colorizer_jobs, panel_jobs, panel_splitter_jobs, panorama, prop_design_jobs, qa_review, rc3_direction_jobs, rc3_frame_jobs, rc3_script_jobs, rc3_storyboard_jobs, render_3d, series_video_guide, story_adaptation_jobs, story_splitter_jobs, storyboard_editor_jobs, storyboard_jobs, style_converter_jobs, video_assemble_jobs, video_inpaint_jobs, video_restyle_jobs, video_splitter_jobs, webtoon_bubble_detect_jobs, webtoon_reframe_jobs
 from app.config import get_settings
 from app.observability import (
     CorrelationIdMiddleware,
@@ -100,6 +100,8 @@ app.include_router(character_labeling_jobs.router, prefix="/api/v1")
 app.include_router(story_adaptation_jobs.router, prefix="/api/v1")
 app.include_router(rc3_script_jobs.router, prefix="/api/v1")
 app.include_router(rc3_direction_jobs.router, prefix="/api/v1")
+app.include_router(rc3_storyboard_jobs.router, prefix="/api/v1")
+app.include_router(rc3_frame_jobs.router, prefix="/api/v1")
 app.include_router(direction_analysis_jobs.router, prefix="/api/v1")
 app.include_router(panel_splitter_jobs.router, prefix="/api/v1")
 app.include_router(storyboard_jobs.router, prefix="/api/v1")

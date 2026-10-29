@@ -50,6 +50,8 @@ class JobType(str, Enum):
     STORY_ADAPTATION = "story_adaptation"
     RC3_SCRIPT = "rc3_script"
     RC3_DIRECTION = "rc3_direction"
+    RC3_STORYBOARD = "rc3_storyboard"
+    RC3_FRAME = "rc3_frame"
     DIRECTION_ANALYSIS = "direction_analysis"
     VIDEO_SPLITTER = "video_splitter"
     VIDEO_RESTYLE = "video_restyle"
@@ -467,6 +469,11 @@ class JobDocument(BaseModel):
     rc3_brief: dict | None = None  # RC3 brief as entered
     # RC3 direction-specific fields (for type=RC3_DIRECTION, #981). The direction doc id is the job id.
     rc3_run_id: str | None = None  # Run whose approved script this direction is for
+    # RC3 storyboard / frame fields (for type=RC3_STORYBOARD / RC3_FRAME, #982). The storyboard doc id is the
+    # RC3_STORYBOARD job id; a frame job names the storyboard it draws for and the shot.
+    rc3_direction_id: str | None = None  # Approved direction the storyboard is for
+    rc3_storyboard_id: str | None = None
+    rc3_shot_id: str | None = None
 
     # Direction Analysis-specific fields (for type=DIRECTION_ANALYSIS)
     direction_analysis_clips_count: int | None = None
@@ -1741,6 +1748,63 @@ class Rc3DirectionJobStatusResponse(BaseModel):
     progress: float = 0.0
     run_id: str
     direction_id: str
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class Rc3StoryboardJobSubmitRequest(BaseModel):
+    """Request model for submitting an RC3 storyboard (05) job (#982)."""
+
+    project_id: str
+    run_id: str
+    direction_id: str  # Direction the PD approved
+
+
+class Rc3StoryboardJobStatusResponse(BaseModel):
+    """Response model for RC3 storyboard job status queries.
+
+    The result is the storyboard doc
+    `projects/{projectId}/rc3Runs/{runId}/directions/{directionId}/storyboards/{jobId}`,
+    read by the frontend through Firestore; the job only reports progress.
+    """
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class Rc3FrameJobSubmitRequest(BaseModel):
+    """Request model for drawing (or redrawing) one RC3 shot's first frame (#982)."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    shot_id: str
+
+
+class Rc3FrameJobStatusResponse(BaseModel):
+    """Response model for RC3 frame job status queries.
+
+    The result is the frame doc `.../storyboards/{storyboardId}/frames/{shotId}`.
+    """
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    shot_id: str
     error: JobError | None = None
     created_at: datetime
     updated_at: datetime
