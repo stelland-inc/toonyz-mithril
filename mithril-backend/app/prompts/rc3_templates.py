@@ -1,4 +1,4 @@
-"""RC3 story understanding (01), adaptation script (02), direction (03) and storyboard (05) prompts (#980-#982).
+"""RC3 story understanding (01), adaptation script (02), direction (03) storyboard (05) and video request (06) prompts (#980-#983).
 
 The prompt text is the RC3 package's, used as delivered: the system instruction is
 `00_common.txt` + a blank line + the stage's `.txt`. The files are read as bytes and
@@ -26,6 +26,7 @@ STORY_UNDERSTANDING_TEXT = _read("01_story_understanding.txt")
 ADAPTATION_SCRIPT_TEXT = _read("02_adaptation_script.txt")
 DIRECTION_TEXT = _read("03_direction.txt")
 STORYBOARD_TEXT = _read("05_storyboard.txt")
+VIDEO_REQUEST_TEXT = _read("06_video_request.txt")
 
 
 def _system_text(stage_text: str) -> str:
@@ -46,6 +47,10 @@ def _render_direction() -> str:
 
 def _render_storyboard() -> str:
     return _system_text(STORYBOARD_TEXT)
+
+
+def _render_video_request() -> str:
+    return _system_text(VIDEO_REQUEST_TEXT)
 
 
 ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT = PromptTemplate(
@@ -75,4 +80,11 @@ ACTIVE_RC3_STORYBOARD_PROMPT = PromptTemplate(
     model=MODEL_NAME,
     _render=_render_storyboard,
     _hash_extra=(COMMON_TEXT, STORYBOARD_TEXT),
+)
+ACTIVE_RC3_VIDEO_REQUEST_PROMPT = PromptTemplate(
+    id="rc3_video_request",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_video_request,
+    _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT),
 )

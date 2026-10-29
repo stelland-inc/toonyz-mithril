@@ -23,6 +23,7 @@ def _text(name: str) -> str:
         (t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT, "02_adaptation_script.txt"),
         (t.ACTIVE_RC3_DIRECTION_PROMPT, "03_direction.txt"),
         (t.ACTIVE_RC3_STORYBOARD_PROMPT, "05_storyboard.txt"),
+        (t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT, "06_video_request.txt"),
     ],
 )
 def test_system_text_is_common_plus_stage_exactly_once(template, stage_file):
@@ -42,6 +43,8 @@ def test_ids_versions_and_registration():
     assert t.ACTIVE_RC3_DIRECTION_PROMPT.version == "v1"
     assert ids["rc3_storyboard"] is t.ACTIVE_RC3_STORYBOARD_PROMPT
     assert t.ACTIVE_RC3_STORYBOARD_PROMPT.version == "v1"
+    assert ids["rc3_video_request"] is t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT
+    assert t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT.version == "v1"
 
 
 def test_hash_changes_when_a_txt_byte_changes(monkeypatch):
