@@ -117,6 +117,12 @@ def _repair_json(text: str) -> str:
     return text
 
 
+_SCHEMA_CONFIG_KEYS = {
+    "response_schema": "response_schema",
+    "json_schema": "response_json_schema",
+}
+
+
 def _build_contents(prompt: Any, file_uri: str | None, file_mime_type: str) -> Any:
     """Return Gemini ``contents``: raw prompt, or a text+file Content when a
     ``file_uri`` is attached."""
@@ -150,14 +156,22 @@ async def generate_structured_with_client(
     max_retries: int = 3,
     initial_delay_ms: int = 2000,
     meta: dict | None = None,
+    schema_format: str = "response_schema",
 ) -> tuple[Any, Any]:
     """Core structured Gemini caller with retry, JSON repair, and logging.
 
     Takes an explicit ``client`` and ``model``. Returns ``(parsed_dict,
     usage_metadata)`` — the raw Gemini usage object — so the legacy shim keeps
     its exact contract. The provider wrapper converts usage into ``Usage``.
+
+    ``schema_format`` picks the config field the schema is sent in:
+    ``"response_schema"`` (default, Gemini's OpenAPI-subset dict) or
+    ``"json_schema"`` (``response_json_schema``, plain JSON Schema such as the
+    RC3 package's, #980).
     """
     from google.genai import types
+
+    schema_key = _SCHEMA_CONFIG_KEYS[schema_format]
 
     stage = (meta or {}).get("stage", "unknown")
     prompt_version = (meta or {}).get("prompt_version", "unknown")
@@ -171,7 +185,7 @@ async def generate_structured_with_client(
         try:
             config_kwargs: dict[str, Any] = {
                 "response_mime_type": "application/json",
-                "response_schema": response_schema,
+                schema_key: response_schema,
             }
             if system_instruction is not None:
                 config_kwargs["system_instruction"] = system_instruction
@@ -256,7 +270,7 @@ async def generate_structured_with_client(
                 logger.warning("[call_gemini] JSON repair failed, retrying Gemini call once...")
                 retry_config_kwargs: dict[str, Any] = {
                     "response_mime_type": "application/json",
-                    "response_schema": response_schema,
+                    schema_key: response_schema,
                 }
                 if system_instruction is not None:
                     retry_config_kwargs["system_instruction"] = system_instruction
@@ -408,6 +422,7 @@ class GeminiLLMProvider(LLMProvider):
         max_retries: int = 3,
         initial_delay_ms: int = 2000,
         meta: dict | None = None,
+        schema_format: str = "response_schema",
     ) -> tuple[Any, Usage]:
         from google import genai
 
@@ -426,6 +441,7 @@ class GeminiLLMProvider(LLMProvider):
             max_retries=max_retries,
             initial_delay_ms=initial_delay_ms,
             meta=meta,
+            schema_format=schema_format,
         )
         return result, Usage.from_gemini(usage_metadata)
 
