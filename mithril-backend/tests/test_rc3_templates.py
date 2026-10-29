@@ -22,6 +22,7 @@ def _text(name: str) -> str:
         (t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT, "01_story_understanding.txt"),
         (t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT, "02_adaptation_script.txt"),
         (t.ACTIVE_RC3_DIRECTION_PROMPT, "03_direction.txt"),
+        (t.ACTIVE_RC3_STORYBOARD_PROMPT, "05_storyboard.txt"),
     ],
 )
 def test_system_text_is_common_plus_stage_exactly_once(template, stage_file):
@@ -39,6 +40,8 @@ def test_ids_versions_and_registration():
     assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.version == "v1"
     assert ids["rc3_direction"] is t.ACTIVE_RC3_DIRECTION_PROMPT
     assert t.ACTIVE_RC3_DIRECTION_PROMPT.version == "v1"
+    assert ids["rc3_storyboard"] is t.ACTIVE_RC3_STORYBOARD_PROMPT
+    assert t.ACTIVE_RC3_STORYBOARD_PROMPT.version == "v1"
 
 
 def test_hash_changes_when_a_txt_byte_changes(monkeypatch):
@@ -46,6 +49,7 @@ def test_hash_changes_when_a_txt_byte_changes(monkeypatch):
         "01": t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.content_hash,
         "02": t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.content_hash,
         "03": t.ACTIVE_RC3_DIRECTION_PROMPT.content_hash,
+        "05": t.ACTIVE_RC3_STORYBOARD_PROMPT.content_hash,
     }
     # Re-import with a changed file read: the hash must follow the .txt contents.
     real_read_bytes = Path.read_bytes
@@ -62,6 +66,7 @@ def test_hash_changes_when_a_txt_byte_changes(monkeypatch):
         assert reloaded.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.content_hash != before["02"]
         assert reloaded.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.content_hash == before["01"]
         assert reloaded.ACTIVE_RC3_DIRECTION_PROMPT.content_hash == before["03"]
+        assert reloaded.ACTIVE_RC3_STORYBOARD_PROMPT.content_hash == before["05"]
     finally:
         monkeypatch.undo()
         importlib.reload(t)
@@ -72,6 +77,7 @@ def test_common_text_change_moves_both_hashes(monkeypatch):
         t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.content_hash,
         t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.content_hash,
         t.ACTIVE_RC3_DIRECTION_PROMPT.content_hash,
+        t.ACTIVE_RC3_STORYBOARD_PROMPT.content_hash,
     )
     real_read_bytes = Path.read_bytes
 
@@ -85,6 +91,7 @@ def test_common_text_change_moves_both_hashes(monkeypatch):
         assert reloaded.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.content_hash != before[0]
         assert reloaded.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.content_hash != before[1]
         assert reloaded.ACTIVE_RC3_DIRECTION_PROMPT.content_hash != before[2]
+        assert reloaded.ACTIVE_RC3_STORYBOARD_PROMPT.content_hash != before[3]
     finally:
         monkeypatch.undo()
         importlib.reload(t)
@@ -100,5 +107,6 @@ def test_prompt_files_match_delivered_checksums():
         "01_story_understanding.txt",
         "02_adaptation_script.txt",
         "03_direction.txt",
+        "05_storyboard.txt",
     ):
         assert hashlib.sha256((PROMPTS / name).read_bytes()).hexdigest() == sums[f"prompts/{name}"]
