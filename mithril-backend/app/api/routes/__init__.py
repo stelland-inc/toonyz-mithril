@@ -11,6 +11,7 @@ from app.api.routes import rc3_direction_jobs  # noqa: F401
 from app.api.routes import rc3_storyboard_jobs  # noqa: F401
 from app.api.routes import rc3_frame_jobs  # noqa: F401
 from app.api.routes import rc3_video_request_jobs  # noqa: F401
+from app.api.routes import rc3_clip_jobs  # noqa: F401
 from app.api.routes import series_video_guide  # noqa: F401
 from app.api.routes import video_assemble_jobs  # noqa: F401
 from app.api.routes import video_restyle_jobs  # noqa: F401

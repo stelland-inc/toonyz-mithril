@@ -1619,6 +1619,23 @@ async def process_rc3_video_request_job(job_id: str) -> dict:
         return {"job_id": job_id, "status": "error", "error": str(e)}
 
 
+@broker.task
+@isolate_job_scope
+async def process_rc3_clip_job(job_id: str) -> dict:
+    """RC3 task: generate one shot's silent Seedance clip, then chain to the next queued shot."""
+    from app.workers.handlers.rc3_clip_generation import process_rc3_clip
+
+    logger.info(f"[RC3-CLIP-TASK] Starting RC3 clip job {job_id}")
+
+    try:
+        result = await process_rc3_clip(job_id)
+        logger.info(f"[RC3-CLIP-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[RC3-CLIP-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
 # ============================================================================
 # Story Adaptation Tasks
 # ============================================================================

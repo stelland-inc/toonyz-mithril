@@ -47,6 +47,7 @@ from app.models.job import (
     ModelsLabStyleConverterJobSubmitRequest,
     Rc3DirectionJobSubmitRequest,
     Rc3FrameJobSubmitRequest,
+    Rc3ClipJobSubmitRequest,
     Rc3ScriptJobSubmitRequest,
     Rc3StoryboardJobSubmitRequest,
     Rc3VideoRequestJobSubmitRequest,
@@ -186,7 +187,7 @@ class Rc3StoryboardRefused(Exception):
     ``shot_not_found`` (route: 404), or ``direction_not_approved``, ``storyboard_not_ready``
     or ``frame_drawing`` (route: 409). Video jobs (#983) add ``storyboard_not_approved``,
     ``budget_unset``, ``plan_not_found`` (404) and ``plan_not_ready``, ``clip_generating``
-    (409).
+    (409). ``shot_not_found`` also covers a shot outside the plan.
     """
 
     def __init__(self, reason: str, message: str):
@@ -2367,6 +2368,90 @@ class JobQueueService:
         logger.info(
             f"Created RC3 video request job {job.id} for storyboard {request.storyboard_id} "
             f"in run {request.run_id}"
+        )
+        return job
+
+    async def create_rc3_clip_job(
+        self,
+        request: Rc3ClipJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """Create a job that generates one RC3 shot's silent clip (#983).
+
+        Refuses unless the plan is ``ready`` and pinned to the storyboard's current digest,
+        every frame is still approved, the shot is in the plan and its clip is not in flight.
+        Upserts the clip doc ``queued``; with ``chain`` the plan's other shots from this one
+        on that have no clip yet, or a failed one, are queued too (D8).
+        """
+        from app.core import rc3_video
+
+        runs = get_rc3_run_service()
+        args = (request.project_id, request.run_id, request.direction_id)
+        storyboard = await runs.get_storyboard(*args, request.storyboard_id)
+        if not storyboard:
+            raise Rc3StoryboardRefused(
+                "storyboard_not_found", f"RC3 storyboard {request.storyboard_id} not found"
+            )
+        plan_doc = await runs.get_video_plan(*args, request.storyboard_id, request.plan_id)
+        if not plan_doc:
+            raise Rc3StoryboardRefused("plan_not_found", f"RC3 video plan {request.plan_id} not found")
+        if plan_doc.get("status") != "ready" or not plan_doc.get("plan"):
+            raise Rc3StoryboardRefused("plan_not_ready", "The video plan is not ready")
+        frames = await runs.list_frames(*args, request.storyboard_id)
+        if plan_doc.get("storyboardDigest") != storyboard.get(
+            "storyboardDigest"
+        ) or not rc3_video.storyboard_approved(storyboard, frames):
+            raise Rc3StoryboardRefused(
+                "storyboard_not_approved", "Every frame must be approved, and the plan current"
+            )
+
+        jobs = plan_doc["plan"]["jobs"]
+        shot_ids = [j["shot_ids"][0] for j in jobs]
+        if request.shot_id not in shot_ids:
+            raise Rc3StoryboardRefused(
+                "shot_not_found", f"Shot {request.shot_id} is not in this plan"
+            )
+        clips = {
+            c["shotId"]: c
+            for c in await runs.list_clips(*args, request.storyboard_id, request.plan_id)
+        }
+        in_flight = ("submitting", "generating")
+        if (clips.get(request.shot_id) or {}).get("status") in in_flight:
+            raise Rc3StoryboardRefused("clip_generating", "This shot is already being generated")
+
+        job = self._rc3_job(
+            JobType.RC3_CLIP,
+            request,
+            user_id,
+            rc3_storyboard_id=request.storyboard_id,
+            rc3_plan_id=request.plan_id,
+            rc3_shot_id=request.shot_id,
+            rc3_chain=request.chain,
+        )
+        await self._job_ref(job.id).set(job.model_dump(mode="json"))
+
+        async def queue(order: int, shot_id: str, job_id: str | None) -> None:
+            fields = {
+                "order": order,
+                "jobKey": jobs[order]["job_id"],
+                "status": "queued",
+                "error": None,
+            }
+            if job_id:
+                fields["jobId"] = job_id
+            await runs.upsert_clip(
+                *args, request.storyboard_id, request.plan_id, shot_id, fields
+            )
+
+        start = shot_ids.index(request.shot_id)
+        await queue(start, request.shot_id, job.id)
+        if request.chain:
+            for order in range(start + 1, len(shot_ids)):
+                existing = clips.get(shot_ids[order])
+                if existing is None or existing.get("status") == "failed":
+                    await queue(order, shot_ids[order], None)
+        logger.info(
+            f"Created RC3 clip job {job.id} for shot {request.shot_id} of plan {request.plan_id}"
         )
         return job
 
@@ -5118,6 +5203,61 @@ class Rc3RunService:
         await self._video_plan_ref(
             project_id, run_id, direction_id, storyboard_id, plan_id
         ).update(fields)
+
+    async def get_clip(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        shot_id: str,
+    ) -> dict | None:
+        snapshot = await self._clip_ref(
+            project_id, run_id, direction_id, storyboard_id, plan_id, shot_id
+        ).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    def _clip_ref(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        shot_id: str,
+    ) -> DocumentReference:
+        return (
+            self._video_plan_ref(project_id, run_id, direction_id, storyboard_id, plan_id)
+            .collection("clips")
+            .document(shot_id)
+        )
+
+    async def upsert_clip(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        shot_id: str,
+        fields: dict,
+    ) -> None:
+        """Create the clip doc or merge ``fields`` onto it. Never touches ``approval``."""
+        if "approval" in fields:
+            raise ValueError("The backend never writes an approval")
+        await self._clip_ref(
+            project_id, run_id, direction_id, storyboard_id, plan_id, shot_id
+        ).set(fields, merge=True)
+
+    async def list_clips(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str, plan_id: str
+    ) -> list[dict]:
+        ref = self._video_plan_ref(
+            project_id, run_id, direction_id, storyboard_id, plan_id
+        ).collection("clips")
+        clips = [{**(doc.to_dict() or {}), "shotId": doc.id} async for doc in ref.stream()]
+        return sorted(clips, key=lambda c: c.get("order", 0))
 
     async def get_video_doc(self, project_id: str) -> dict | None:
         """A's ``storyboard/video`` doc (aspect ratio). Read only."""

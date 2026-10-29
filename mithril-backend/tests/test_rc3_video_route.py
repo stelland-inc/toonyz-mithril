@@ -221,3 +221,176 @@ async def test_create_records_aspect_cap_and_running_plan_doc(monkeypatch):
     assert data["aspectRatio"] == "9:16" and data["frameAspectRatio"] == "9:16"
     assert data["storyboardDigest"] == "sd" and data["createdBy"] == "u1"
     assert data["model"] == {"provider": "gemini", "model": "m"}
+
+
+# --- clip route and service guards (step 6) ---------------------------------------------
+
+from app.api.routes import rc3_clip_jobs as clip_route  # noqa: E402
+from app.models.job import Rc3ClipJobSubmitRequest  # noqa: E402
+
+CLIP_REQUEST = Rc3ClipJobSubmitRequest(
+    project_id="p",
+    run_id="r",
+    direction_id="d",
+    storyboard_id="s",
+    plan_id="plan",
+    shot_id="SH1",
+    chain=True,
+)
+
+
+class _ClipRouteQueue(_RouteQueue):
+    async def create_rc3_clip_job(self, request, user_id):
+        return await self.create_rc3_video_request_job(request, user_id)
+
+
+@pytest.fixture
+def clip_task(monkeypatch):
+    t = _Task()
+    monkeypatch.setattr(clip_route, "process_rc3_clip_job", t)
+    return t
+
+
+@pytest.mark.asyncio
+async def test_clip_submit_creates_and_queues(monkeypatch, clip_task):
+    queue = _ClipRouteQueue()
+    monkeypatch.setattr(clip_route, "get_job_queue_service", lambda: queue)
+
+    response = await clip_route.submit_rc3_clip_job(CLIP_REQUEST, USER)
+
+    assert response.job_id == "job-1" and queue.created[0][0].chain is True
+    assert clip_task.queued == ["job-1"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reason, code",
+    [
+        ("plan_not_ready", 409),
+        ("storyboard_not_approved", 409),
+        ("clip_generating", 409),
+        ("plan_not_found", 404),
+        ("shot_not_found", 404),
+    ],
+)
+async def test_clip_refusal_maps_to_http_and_queues_nothing(monkeypatch, clip_task, reason, code):
+    queue = _ClipRouteQueue(refuse=Rc3StoryboardRefused(reason, "nope"))
+    monkeypatch.setattr(clip_route, "get_job_queue_service", lambda: queue)
+
+    with pytest.raises(HTTPException) as exc:
+        await clip_route.submit_rc3_clip_job(CLIP_REQUEST, USER)
+
+    assert exc.value.status_code == code and clip_task.queued == []
+
+
+@pytest.mark.asyncio
+async def test_clip_status_rejects_other_users_and_other_job_types(monkeypatch):
+    other_user = SimpleNamespace(type=JobType.RC3_CLIP, user_id="someone-else")
+    monkeypatch.setattr(clip_route, "get_job_queue_service", lambda: _RouteQueue(other_user))
+    with pytest.raises(HTTPException) as exc:
+        await clip_route.get_rc3_clip_job_status("j", USER)
+    assert exc.value.status_code == 403
+
+    wrong_type = SimpleNamespace(type=JobType.RC3_FRAME, user_id="u1")
+    monkeypatch.setattr(clip_route, "get_job_queue_service", lambda: _RouteQueue(wrong_type))
+    with pytest.raises(HTTPException) as exc:
+        await clip_route.get_rc3_clip_job_status("j", USER)
+    assert exc.value.status_code == 400
+
+
+class _ClipRuns(_FakeRuns):
+    def __init__(self, plan="ready", clips=None, **kwargs):
+        super().__init__(**kwargs)
+        self.plan = (
+            {
+                "status": "ready",
+                "storyboardDigest": "sd",
+                "plan": {
+                    "jobs": [
+                        {"job_id": f"VJ-{s}", "shot_ids": [s]} for s in ("SH1", "SH2", "SH3")
+                    ]
+                },
+            }
+            if plan == "ready"
+            else plan
+        )
+        self.clips = clips or []
+        self.upserts = []
+
+    async def get_video_plan(self, project_id, run_id, direction_id, storyboard_id, plan_id):
+        return self.plan
+
+    async def list_clips(self, project_id, run_id, direction_id, storyboard_id, plan_id):
+        return self.clips
+
+    async def upsert_clip(self, project_id, run_id, direction_id, storyboard_id, plan_id, shot_id, fields):
+        self.upserts.append((shot_id, fields))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "runs, reason",
+    [
+        (_ClipRuns(plan=None), "plan_not_found"),
+        (_ClipRuns(plan={"status": "failed", "plan": {"jobs": []}}), "plan_not_ready"),
+        (_ClipRuns(frames=[_frame(digest="old")]), "storyboard_not_approved"),
+        (
+            _ClipRuns(storyboard={"storyboardDigest": "new", "storyboard": {"frames": [{"shot_id": "SH1"}]}}),
+            "storyboard_not_approved",
+        ),
+        (_ClipRuns(clips=[{"shotId": "SH1", "status": "generating"}]), "clip_generating"),
+    ],
+)
+async def test_clip_create_refusals(monkeypatch, runs, reason):
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_clip_job(CLIP_REQUEST, "u1")
+
+    assert exc.value.reason == reason and ref.docs == [] and runs.upserts == []
+
+
+@pytest.mark.asyncio
+async def test_clip_create_refuses_a_shot_outside_the_plan(monkeypatch):
+    runs = _ClipRuns()
+    service, _ = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_clip_job(
+            CLIP_REQUEST.model_copy(update={"shot_id": "SH9"}), "u1"
+        )
+
+    assert exc.value.reason == "shot_not_found"
+
+
+@pytest.mark.asyncio
+async def test_generate_queues_missing_and_failed_later_shots_only(monkeypatch):
+    runs = _ClipRuns(
+        clips=[
+            {"shotId": "SH1", "status": "done"},
+            {"shotId": "SH2", "status": "failed"},
+            {"shotId": "SH3", "status": "done"},
+        ]
+    )
+    service, ref = _service(monkeypatch, runs)
+
+    job = await service.create_rc3_clip_job(CLIP_REQUEST, "u1")
+
+    assert job.type == JobType.RC3_CLIP
+    assert (job.rc3_plan_id, job.rc3_shot_id, job.rc3_chain) == ("plan", "SH1", True)
+    queued = {shot: fields for shot, fields in runs.upserts}
+    assert set(queued) == {"SH1", "SH2"}
+    assert queued["SH1"]["jobId"] == job.id and queued["SH1"]["status"] == "queued"
+    assert "jobId" not in queued["SH2"] and queued["SH2"]["jobKey"] == "VJ-SH2"
+
+
+@pytest.mark.asyncio
+async def test_redo_queues_only_its_own_shot(monkeypatch):
+    runs = _ClipRuns(clips=[{"shotId": "SH1", "status": "done"}])
+    service, _ = _service(monkeypatch, runs)
+
+    job = await service.create_rc3_clip_job(
+        CLIP_REQUEST.model_copy(update={"chain": False}), "u1"
+    )
+
+    assert [s for s, _ in runs.upserts] == ["SH1"] and job.rc3_chain is False

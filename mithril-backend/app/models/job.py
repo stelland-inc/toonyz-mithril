@@ -1848,6 +1848,43 @@ class Rc3VideoRequestJobStatusResponse(BaseModel):
     completed_at: datetime | None = None
 
 
+class Rc3ClipJobSubmitRequest(BaseModel):
+    """Request model for generating (or redoing) one RC3 shot's silent clip (#983).
+
+    ``chain`` queues every not-yet-done shot of the plan from ``shot_id`` on and makes each
+    clip job start the next queued shot when it ends (Generate); without it only this shot runs
+    (Redo).
+    """
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    shot_id: str
+    chain: bool = False
+
+
+class Rc3ClipJobStatusResponse(BaseModel):
+    """Response model for RC3 clip job status queries.
+
+    The result is the clip doc `.../videoPlans/{planId}/clips/{shotId}`.
+    """
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    shot_id: str
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
 class VideoInpaintSignedUrlRequest(BaseModel):
     """Request model for generating a GCS signed upload URL."""
 
