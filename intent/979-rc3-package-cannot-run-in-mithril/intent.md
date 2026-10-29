@@ -40,20 +40,22 @@ The PD can't run that test today:
 
 ## Affected users and systems
 - Users: PD and admin run and review it. Regular creators see nothing.
-- Pipelines and project types: text-to-video; which type depends on the test source (Open
-  questions).
+- Pipelines and project types: text-to-video (the source is a web novel); the exact type is
+  settled with child 1.
 - Stages: reads `story-splitter` / source text, `prop-designer`, `bg-sheet`; sits alongside
   `story-adaptation`, `storyboard`, `direction-analysis`, `image-gen`, `video-gen` without
   changing them.
 - Backend: new job type(s) for the RC3 stages; existing image generation and Seedance submit.
 - Data: new RC3 data per project, kept apart from today's documents. `copyProject` already
   copies Story Adaptation (a4a82860, #978).
-- Prompts: nine RC3 prompts enter the codebase; lockfile applies.
+- Prompts: nine RC3 prompts enter the codebase; lockfile applies. The package sits unchanged
+  in `mithril-backend/app/prompts/rc3/` (checked by its `SHA256SUMS.txt`).
 
 ## Constraints
 - Originator decision: built on branch `rc3-test`, additive only, so it can be merged or
   dropped later. Today's pipeline is untouched and keeps running on the same deploy.
-- RC3 prompt text is used as delivered (package rule: prompts unchanged).
+- RC3 prompt text is used as delivered (package rule: prompts unchanged). Running it next to
+  the current prompts is a temporary exception in `guides/prompt-management.md` (#979).
 - Silent video, deliberate deviation from RC3: the brief sets `audio_mode=external`, the
   measured-audio check (`AUDIO_MEASUREMENT_MISSING` in `check_plan`) is waived, shot lengths come
   from the script's estimates, and Seedance runs with `generate_audio=False`. RC3's `silent`
@@ -80,13 +82,14 @@ The PD's review can't cover cut-off lines, speaker switches, lip sync or sound. 
 muted or its audio ignored so the comparison stays fair.
 
 ## Open questions
-- Test source: is *Guardian of the Four Gods* (사방신의 수호자) episodes 1–2 a web novel
-  (text) or a webtoon (images)? RC3 01 reads both, but it decides the project type. (PD)
 - Brief: confirm 60 s, Korean, art style, must-keep events, hidden information. (PD)
 - Seedance facts for `provider_profile`: model, supported lengths, resolution, reference
   limit. (Rafi, from the account contract and docs)
-- Where does the RC3 package live in the repo, so the team can read it? (Rafi)
-- `guides/prompt-management.md` bans runtime A/B; does RC3 get a temporary exception like
-  #978? (Rafi)
 - Does the PD approve the script and storyboard in the app, or in a test log? (PD)
 - Cost cap and number of runs. (PO / test lead)
+- ~~Web novel or webtoon~~ Answered 2026-10-29: *Guardian of the Four Gods* (사방신의 수호자)
+  is a web novel.
+- ~~Where the RC3 package lives~~ Answered 2026-10-29: `mithril-backend/app/prompts/rc3/`,
+  byte-for-byte as delivered.
+- ~~Exception to the prompt guide's "no A/B" rule~~ Answered 2026-10-29: Rafi approved a
+  temporary exception, recorded in `guides/prompt-management.md`.

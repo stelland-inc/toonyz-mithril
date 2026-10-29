@@ -1,0 +1,59 @@
+{
+  "scenes": [
+    {
+      "scene_id": "SC1",
+      "location_ref": "L1",
+      "time_context": "밤",
+      "purpose": "위협에서 안도로",
+      "estimated_duration_sec": 8,
+      "beats": [
+        {
+          "beat_id": "B1",
+          "kind": "action",
+          "actor_refs": [
+            "P1"
+          ],
+          "text": "인물이 위험을 발견한다.",
+          "delivery": "visual",
+          "source_refs": [
+            "SRC1"
+          ],
+          "event_refs": [
+            "E1"
+          ]
+        },
+        {
+          "beat_id": "B2",
+          "kind": "dialogue",
+          "actor_refs": [
+            "P1"
+          ],
+          "text": "도와줘!",
+          "delivery": "spoken",
+          "source_refs": [
+            "SRC1"
+          ],
+          "event_refs": [
+            "E2"
+          ]
+        },
+        {
+          "beat_id": "B3",
+          "kind": "reaction",
+          "actor_refs": [
+            "P1"
+          ],
+          "text": "도움을 받은 인물이 안도한다.",
+          "delivery": "visual",
+          "source_refs": [
+            "SRC1"
+          ],
+          "event_refs": [
+            "E3"
+          ]
+        }
+      ]
+    }
+  ],
+  "adaptation_changes": []
+}

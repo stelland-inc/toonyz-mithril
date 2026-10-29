@@ -1,0 +1,173 @@
+{
+  "package_version": "RC3",
+  "presets": [
+    {
+      "preset_id": "ACT01",
+      "name": "경계에서 결심으로",
+      "category": "acting",
+      "scope_type": "entity_beat",
+      "field": "acting",
+      "value": "hesitate_then_resolve",
+      "purpose": "도움 요청이나 선택의 변화",
+      "apply_when": "원작에 실제 선택이 있고 변화가 필요한 경우",
+      "avoid_when": "이미 결심한 인물 또는 짧은 스침 장면",
+      "provider_fragment": "A brief hesitation in the gaze; the eyes settle on the goal before the character acts.",
+      "verification_questions": [
+        "망설임과 행동 개시가 구분되는가",
+        "대본에 없는 결심을 추가하지 않았는가"
+      ],
+      "origin": "original_authored_candidate",
+      "rights_status": "original_text_no_external_media",
+      "validation_status": "unverified",
+      "production_enabled": false,
+      "provider_model_version": null
+    },
+    {
+      "preset_id": "ACT02",
+      "name": "안전해진 뒤 긴장 완화",
+      "category": "acting",
+      "scope_type": "entity_beat",
+      "field": "acting",
+      "value": "release_after_safety",
+      "purpose": "위험 해소의 감정 보상",
+      "apply_when": "구출·안전 확보가 먼저 화면으로 전달된 경우",
+      "avoid_when": "위협이 계속되거나 의식 없는 인물",
+      "provider_fragment": "After reaching safety, the shoulders ease and the character exhales before looking toward the helper.",
+      "verification_questions": [
+        "안전 확보가 먼저 보이는가",
+        "호흡·시선 반응이 인물 상태와 맞는가"
+      ],
+      "origin": "original_authored_candidate",
+      "rights_status": "original_text_no_external_media",
+      "validation_status": "unverified",
+      "production_enabled": false,
+      "provider_model_version": null
+    },
+    {
+      "preset_id": "ACT03",
+      "name": "숨기는 불안",
+      "category": "acting",
+      "scope_type": "entity_beat",
+      "field": "acting",
+      "value": "restrained_anxiety",
+      "purpose": "말과 속마음의 차이",
+      "apply_when": "원작에서 불안을 숨기는 인물",
+      "avoid_when": "공포를 노골적으로 드러내는 상황",
+      "provider_fragment": "The character keeps a composed posture, with a brief interruption in eye contact before resuming.",
+      "verification_questions": [
+        "미세 반응을 읽을 수 있는가",
+        "과장 연기로 의미가 바뀌지 않았는가"
+      ],
+      "origin": "original_authored_candidate",
+      "rights_status": "original_text_no_external_media",
+      "validation_status": "unverified",
+      "production_enabled": false,
+      "provider_model_version": null
+    },
+    {
+      "preset_id": "CAM01",
+      "name": "고정 구도 안의 행동",
+      "category": "camera",
+      "scope_type": "shot",
+      "field": "camera_movement",
+      "value": "locked",
+      "purpose": "행동·공간 관계를 명료하게 전달",
+      "apply_when": "장면 안에서 행동이 진행되고 위치가 중요한 경우",
+      "avoid_when": "새 정보 없이 정지만 길게 유지될 경우",
+      "provider_fragment": "Keep the camera fixed while the characters perform the specified action.",
+      "verification_questions": [
+        "고정 구도 안에서 정보가 진행되는가",
+        "인물 행동이 정지하지 않았는가"
+      ],
+      "origin": "original_authored_candidate",
+      "rights_status": "original_text_no_external_media",
+      "validation_status": "unverified",
+      "production_enabled": false,
+      "provider_model_version": null
+    },
+    {
+      "preset_id": "CAM02",
+      "name": "감정 변화로 다가가기",
+      "category": "camera",
+      "scope_type": "shot",
+      "field": "camera_movement",
+      "value": "slow_push_in",
+      "purpose": "중요한 인식·감정 변화 강조",
+      "apply_when": "표정 변화가 장면의 중심인 경우",
+      "avoid_when": "전신 행동·공간 정보가 잘릴 경우",
+      "provider_fragment": "Move slowly closer as the emotional change develops; keep the required action visible.",
+      "verification_questions": [
+        "움직임이 실제로 구현됐는가",
+        "필수 행동을 가리지 않는가"
+      ],
+      "origin": "original_authored_candidate",
+      "rights_status": "original_text_no_external_media",
+      "validation_status": "unverified",
+      "production_enabled": false,
+      "provider_model_version": null
+    },
+    {
+      "preset_id": "CAM03",
+      "name": "이동하는 인물 따라가기",
+      "category": "camera",
+      "scope_type": "shot",
+      "field": "camera_movement",
+      "value": "lateral_follow",
+      "purpose": "인물 이동과 주변 상황 연결",
+      "apply_when": "방향이 명확한 이동 행동",
+      "avoid_when": "정적 대화·협소한 공간에서 불필요한 이동",
+      "provider_fragment": "Follow the character laterally, preserving the established direction of travel.",
+      "verification_questions": [
+        "좌우 방향이 유지되는가",
+        "이동과 배경 공간이 연결되는가"
+      ],
+      "origin": "original_authored_candidate",
+      "rights_status": "original_text_no_external_media",
+      "validation_status": "unverified",
+      "production_enabled": false,
+      "provider_model_version": null
+    },
+    {
+      "preset_id": "FOC01",
+      "name": "시선 대상에 초점 이동",
+      "category": "focus",
+      "scope_type": "shot",
+      "field": "focus",
+      "value": "subject_to_relevant_object",
+      "purpose": "발견할 단서 강조",
+      "apply_when": "관객이 알아야 할 대상이 화면에 함께 존재",
+      "avoid_when": "대상이 없거나 표정이 계속 핵심일 경우",
+      "provider_fragment": "Shift focus from the character to the specified visible object as it becomes relevant.",
+      "verification_questions": [
+        "지정 대상이 보이고 초점이 이동하는가",
+        "필수 표정 정보가 사라지지 않는가"
+      ],
+      "origin": "original_authored_candidate",
+      "rights_status": "original_text_no_external_media",
+      "validation_status": "unverified",
+      "production_enabled": false,
+      "provider_model_version": null
+    },
+    {
+      "preset_id": "CMP01",
+      "name": "두 인물과 위협의 관계",
+      "category": "composition",
+      "scope_type": "shot",
+      "field": "composition",
+      "value": "relationship_readable",
+      "purpose": "거리·관계·위협 전달",
+      "apply_when": "접근·대치·구출의 공간 설명이 필요",
+      "avoid_when": "표정의 미세 변화가 유일한 목적",
+      "provider_fragment": "Frame the participants and the source of threat so their relative positions remain readable.",
+      "verification_questions": [
+        "상대 위치와 위협 방향을 이해할 수 있는가",
+        "인물이 지나치게 작아지지 않는가"
+      ],
+      "origin": "original_authored_candidate",
+      "rights_status": "original_text_no_external_media",
+      "validation_status": "unverified",
+      "production_enabled": false,
+      "provider_model_version": null
+    }
+  ]
+}

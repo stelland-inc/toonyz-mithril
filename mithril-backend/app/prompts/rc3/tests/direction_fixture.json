@@ -1,0 +1,30 @@
+{
+  "shots": [
+    {
+      "shot_id": "SH1",
+      "scene_id": "SC1",
+      "primary_beat_ids": [
+        "B1",
+        "B2",
+        "B3"
+      ],
+      "purpose": "위험 뒤 도움 요청",
+      "entry_state": "위험을 발견하기 직전",
+      "exit_state": "도움을 받은 뒤",
+      "camera_movement": "locked",
+      "focus": "인물",
+      "composition": "위험과 인물의 관계가 보임",
+      "acting": [
+        {
+          "actor_ref": "P1",
+          "beat_id": "B3",
+          "instruction": "안도한다"
+        }
+      ],
+      "audio_intent": "도움 요청 대사가 들린다",
+      "asset_ids": [
+        "A1"
+      ]
+    }
+  ]
+}
