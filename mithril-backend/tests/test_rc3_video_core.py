@@ -187,3 +187,11 @@ def test_spent_counts_history():
     ]
     assert core.spent_usd(clips) == 2.1
     assert core.spent_usd([]) == 0
+
+
+def test_cost_unknown_for_a_done_clip_or_history_entry_without_cost():
+    assert core.cost_unknown([{"status": "done", "costUsd": None}])
+    assert core.cost_unknown([{"status": "done", "costUsd": 1.0, "history": [{"videoKey": "k", "costUsd": None}]}])
+    assert not core.cost_unknown([{"status": "done", "costUsd": 0.0}])
+    assert not core.cost_unknown([{"status": "failed", "costUsd": None}, {"status": "queued"}])
+    assert not core.cost_unknown([])

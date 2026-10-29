@@ -263,6 +263,47 @@ async def test_budget_reached_stops_the_chain_and_fails_the_queued_shots(env):
 
 
 @pytest.mark.asyncio
+async def test_redo_that_hits_the_cap_leaves_the_running_chains_queued_shots_alone(env):
+    env.runs.clips["SH1"].update({"status": "done", "costUsd": 11.0})
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed" and FakeSeedance.instances == []
+    assert env.runs.clips["SH1"]["error"]["code"] == "BUDGET_REACHED"
+    assert env.runs.clips["SH2"]["status"] == "queued"
+    assert env.runs.clips["SH3"]["status"] == "queued"
+
+
+@pytest.mark.asyncio
+async def test_missing_token_usage_marks_the_clip_and_the_next_chained_job_stops(env):
+    env.job.rc3_chain = True
+    FakeSeedance.tokens = None
+    await handler.process_rc3_clip("clip-SH1")
+
+    clip = env.runs.clips["SH1"]
+    assert clip["status"] == "done" and clip["costUsd"] is None and clip["costUnknown"] is True
+    assert env.enqueued == ["clip-SH2"]
+
+    # The chained job for SH2 refuses to submit: the cap cannot be enforced.
+    next_job = env.queue.jobs["clip-SH2"]
+    FakeSeedance.instances.clear()
+    result = await handler.process_rc3_clip(next_job.id)
+    assert result["status"] == "failed" and FakeSeedance.instances == []
+    for shot in ("SH2", "SH3"):
+        assert env.runs.clips[shot]["status"] == "failed"
+        assert env.runs.clips[shot]["error"]["code"] == "COST_UNKNOWN"
+    assert env.queue.failures[-1][0] == "invalid_request"
+
+
+@pytest.mark.asyncio
+async def test_a_redo_is_not_blocked_by_an_unknown_cost(env):
+    env.runs.clips["SH1"].update({"status": "done", "costUsd": None})
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "completed"
+    assert env.runs.clips["SH1"]["costUnknown"] is False
+
+
+@pytest.mark.asyncio
 async def test_failure_still_starts_the_next_shot_when_chained(env):
     env.job.rc3_chain = True
     FakeSeedance.statuses = ["failed"]

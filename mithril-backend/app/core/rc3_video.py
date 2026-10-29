@@ -220,3 +220,16 @@ def spent_usd(clips: list[dict[str, Any]]) -> float:
         total += sum(h.get("costUsd") or 0 for h in clip.get("history") or [])
     return total
 
+
+def cost_unknown(clips: list[dict[str, Any]]) -> bool:
+    """True when a finished clip, or a redo's earlier clip, has no recorded cost (D8).
+
+    Seedance reports cost only through token usage; without it ``spent_usd`` counts the clip as
+    free, so a chain must not go on trusting the cap.
+    """
+    for clip in clips:
+        if clip.get("status") == "done" and clip.get("costUsd") is None:
+            return True
+        if any(h.get("videoKey") and h.get("costUsd") is None for h in clip.get("history") or []):
+            return True
+    return False

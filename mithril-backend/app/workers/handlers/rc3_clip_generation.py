@@ -12,7 +12,9 @@ beside it.
 
 With ``rc3_chain`` set, the job starts the next ``queued`` shot when it ends, done or failed
 (D8). The cost cap is checked before every submit; once it is reached this clip and every
-queued one fail with ``BUDGET_REACHED`` and nothing more is started.
+queued one fail with ``BUDGET_REACHED`` and nothing more is started. A chained job also refuses
+to start while a finished clip has no recorded cost (``COST_UNKNOWN``): the cap cannot be
+enforced without it. A redo (not chained) never fails the queued shots of a running chain.
 """
 
 import asyncio
@@ -37,6 +39,7 @@ settings = get_settings()
 
 BUDGET_REACHED = "BUDGET_REACHED"
 STORYBOARD_CHANGED = "STORYBOARD_CHANGED"
+COST_UNKNOWN = "COST_UNKNOWN"
 CANCELLED = "CANCELLED"
 
 
@@ -87,7 +90,8 @@ async def process_rc3_clip(job_id: str) -> dict:
         await update_clip({"status": "failed", "error": {"code": stop.code, "message": message}})
         await job_queue_service.fail_job(job_id, _job_error_code(stop.code), message, retryable=False)
         result = {"job_id": job_id, "status": "failed", "error": message}
-        if stop.code in (BUDGET_REACHED, STORYBOARD_CHANGED):
+        # Only the chain owns the queued shots; a redo that hits the cap leaves them alone.
+        if job.rc3_chain and stop.code in (BUDGET_REACHED, STORYBOARD_CHANGED, COST_UNKNOWN):
             await _fail_queued(ids, plan_id, stop.code, message)
     except Exception as exc:
         logger.exception(f"[RC3-CLIP] {job_id} failed")
@@ -105,6 +109,7 @@ def _job_error_code(code: str) -> str:
     return "cancelled" if code == CANCELLED else "invalid_request" if code in (
         BUDGET_REACHED,
         STORYBOARD_CHANGED,
+        COST_UNKNOWN,
     ) else "provider_error"
 
 
@@ -188,6 +193,13 @@ async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_cli
         raise ClipStopped("invalid_request", f"Shot {shot_id} has no plan job, prompt or frame", chain=False)
 
     clips = await runs.list_clips(*ids, plan_id)
+    if job.rc3_chain and rc3_video.cost_unknown(clips):
+        raise ClipStopped(
+            COST_UNKNOWN,
+            "A finished clip has no recorded cost (no token usage from Seedance), "
+            "so the cap cannot be enforced; the chain stopped",
+            chain=False,
+        )
     spent = rc3_video.spent_usd(clips)
     cap = plan_doc.get("budgetUsd") or 0
     if spent >= cap:
@@ -285,6 +297,7 @@ async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_cli
             "history": history,
             "totalTokens": total_tokens,
             "costUsd": get_seedance_token_cost(total_tokens) if total_tokens is not None else None,
+            "costUnknown": total_tokens is None,
             "latencyMs": int((time.monotonic() - started) * 1000),
             "error": None,
         }
