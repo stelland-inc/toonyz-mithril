@@ -126,6 +126,8 @@ export interface JobQueueDocument {
   source_text?: string;
   target_time?: string;
   part_index?: number;
+  /** RC3 direction jobs (#981): the run whose approved script is being directed. */
+  rc3_run_id?: string;
   storyboard_result?: {
     scenes: Array<{
       sceneTitle: string;
@@ -2576,6 +2578,54 @@ export function mapRc3ScriptJobToUpdate(job: JobQueueDocument): Rc3ScriptJobUpda
     status,
     progress: job.progress,
     partIndex: job.part_index,
+    error: job.error_message,
+  };
+}
+
+/**
+ * Progress of an RC3 03 job (#981). Like `Rc3ScriptJobUpdate`, the result is the direction
+ * doc (`rc3Runs/{runId}/directions/{jobId}`), not the job.
+ */
+export interface Rc3DirectionJobUpdate {
+  jobId: string;
+  runId?: string;
+  status: Rc3ScriptJobStatus;
+  progress: number;
+  error?: string;
+}
+
+export function subscribeToRc3DirectionJobs(
+  projectId: string,
+  runId: string,
+  callback: JobsStatusCallback
+): Unsubscribe {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'rc3_direction'),
+    where('rc3_run_id', '==', runId)
+  );
+
+  return onSnapshot(jobsQuery, (snapshot) => {
+    const jobs = snapshot.docs.map((docSnapshot) => ({
+      ...docSnapshot.data(),
+      id: docSnapshot.id,
+    } as JobQueueDocument));
+
+    callback(jobs);
+  });
+}
+
+export function mapRc3DirectionJobToUpdate(job: JobQueueDocument): Rc3DirectionJobUpdate {
+  const status: Rc3ScriptJobStatus =
+    job.status === 'generating' || job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled'
+      ? job.status
+      : 'pending';
+  return {
+    jobId: job.id,
+    runId: job.rc3_run_id,
+    status,
+    progress: job.progress,
     error: job.error_message,
   };
 }
