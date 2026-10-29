@@ -1,0 +1,189 @@
+"""RC3 video core (#983): lengths, brief overlay, plan, plan check, payload, approval, clips."""
+
+import copy
+import json
+
+from app.core import rc3_direction
+from app.core import rc3_video as core
+from app.prompts.rc3 import contracts
+
+TESTS = contracts.ROOT / "tests"
+SCRIPT = json.loads((TESTS / "script_fixture.json").read_text(encoding="utf-8"))
+DIRECTION = json.loads((TESTS / "direction_fixture.json").read_text(encoding="utf-8"))
+BRIEF = json.loads((contracts.ROOT / "data" / "brief.example.json").read_text(encoding="utf-8"))
+
+
+def lengths():
+    return core.shot_lengths(SCRIPT, DIRECTION)
+
+
+def plan():
+    return core.build_plan(SCRIPT, DIRECTION, lengths())
+
+
+def overlay(budget=20.0):
+    return core.brief_overlay(BRIEF, budget)
+
+
+def with_estimate(seconds, shot_count):
+    script = copy.deepcopy(SCRIPT)
+    script["scenes"] = script["scenes"][:1]
+    script["scenes"][0]["estimated_duration_sec"] = seconds
+    direction = {"shots": [dict(DIRECTION["shots"][0], shot_id=f"S{i}") for i in range(shot_count)]}
+    for shot in direction["shots"]:
+        shot["scene_id"] = script["scenes"][0]["scene_id"]
+    return script, direction
+
+
+def test_one_shot_scene_takes_the_whole_estimate_snapped():
+    script, direction = with_estimate(9, 1)
+    assert core.shot_lengths(script, direction) == {"S0": 8}
+
+
+def test_scene_estimate_is_split_equally_then_snapped():
+    script, direction = with_estimate(20, 2)
+    assert core.shot_lengths(script, direction) == {"S0": 10, "S1": 10}
+    script, direction = with_estimate(12, 3)
+    assert set(core.shot_lengths(script, direction).values()) == {5}
+
+
+def test_tie_breaks_toward_the_shorter_length():
+    script, direction = with_estimate(13, 2)  # 6.5 is as near 5 as 8
+    assert set(core.shot_lengths(script, direction).values()) == {5}
+    script, direction = with_estimate(9, 2)  # 4.5
+    assert set(core.shot_lengths(script, direction).values()) == {5}
+    script, direction = with_estimate(13, 1)
+    assert core.shot_lengths(script, direction) == {"S0": 10}
+
+
+def test_overlay_adds_profile_and_cap_and_leaves_stored_brief_alone():
+    before = copy.deepcopy(BRIEF)
+    result = overlay(12.5)
+    assert BRIEF == before
+    assert result["limits"]["budget"] == 12.5
+    assert result["limits"]["max_retries"] == BRIEF["limits"]["max_retries"]
+    assert result["provider_profile"]["verified"] is True
+    assert result["provider_profile"]["request_durations_sec"] == [5, 8, 10]
+    assert result["provider_profile"]["reference_limit"] == 8
+
+
+def test_plan_has_one_job_per_shot_in_order_with_asset_ids_as_references():
+    built = plan()
+    shots = DIRECTION["shots"]
+    assert [j["shot_ids"] for j in built["jobs"]] == [[s["shot_id"]] for s in shots]
+    assert [j["reference_ids"] for j in built["jobs"]] == [s["asset_ids"] for s in shots]
+    assert built["script_hash"] == contracts.digest(SCRIPT)
+    assert built["direction_hash"] == contracts.digest(DIRECTION)
+    assert len({j["job_id"] for j in built["jobs"]}) == len(built["jobs"])
+
+
+def test_plan_check_removes_only_the_audio_measurement_code():
+    errors, waived = core.plan_errors(plan(), overlay(), SCRIPT, DIRECTION, "16:9", "16:9")
+    raw = contracts.check_plan(plan(), overlay(), SCRIPT, DIRECTION, {})
+    assert "AUDIO_MEASUREMENT_MISSING" not in errors
+    assert errors == [c for c in raw if c != "AUDIO_MEASUREMENT_MISSING"]
+    assert waived == (["AUDIO_MEASUREMENT_MISSING"] if "AUDIO_MEASUREMENT_MISSING" in raw else [])
+
+
+def test_unset_cap_is_still_an_error():
+    errors, _ = core.plan_errors(plan(), overlay(0), SCRIPT, DIRECTION, "16:9", None)
+    assert "BUDGET_UNSET" in errors
+
+
+def test_aspect_mismatch_for_unsupported_or_different_frame_aspect():
+    errors, _ = core.plan_errors(plan(), overlay(), SCRIPT, DIRECTION, "1:1", "1:1")
+    assert "ASPECT_MISMATCH" in errors
+    errors, _ = core.plan_errors(plan(), overlay(), SCRIPT, DIRECTION, "16:9", "9:16")
+    assert "ASPECT_MISMATCH" in errors
+    errors, _ = core.plan_errors(plan(), overlay(), SCRIPT, DIRECTION, "9:16", "9:16")
+    assert "ASPECT_MISMATCH" not in errors
+
+
+def test_aspect_comes_from_video_doc_then_project_then_default():
+    assert core.resolve_aspect({"aspectRatio": "9:16"}, {"aspectRatio": "16:9"}) == "9:16"
+    assert core.resolve_aspect({}, {"aspectRatio": "9:16"}) == "9:16"
+    assert core.resolve_aspect(None, None) == "16:9"
+
+
+def test_payload_has_exactly_the_seven_inputs():
+    built = plan()
+    run = {"script": SCRIPT, "brief": BRIEF}
+    doc = {"direction": DIRECTION, "assets": []}
+    payload = core.video_payload(run, doc, {"frames": []}, overlay(), built)
+    assert sorted(payload) == sorted(
+        ["script", "direction", "storyboard", "assets", "brief", "job_context", "generation_plan"]
+    )
+    assert payload["generation_plan"] is built
+    assert payload["brief"]["limits"]["budget"] == 20.0
+    assert payload["job_context"]["script_hash"] == contracts.digest(SCRIPT)
+
+
+def frame(shot, key="k1", digest="d1", status="done"):
+    return {
+        "shotId": shot,
+        "status": status,
+        "imageKey": key,
+        "imageUrl": f"https://cdn/{key}.png",
+        "approval": {"imageKey": key, "storyboardDigest": digest},
+    }
+
+
+def storyboard(shots=("A", "B"), digest="d1"):
+    return {"storyboardDigest": digest, "storyboard": {"frames": [{"shot_id": s} for s in shots]}}
+
+
+def test_storyboard_approved_needs_every_shot_approved():
+    assert core.storyboard_approved(storyboard(), [frame("A"), frame("B")])
+    assert not core.storyboard_approved(storyboard(), [frame("A")])
+    assert not core.storyboard_approved(storyboard(), [frame("A"), dict(frame("B"), imageKey="k9")])
+    assert not core.storyboard_approved(storyboard(), [frame("A"), frame("B", status="drawing")])
+    assert not core.storyboard_approved(storyboard(), [frame("A"), frame("B", digest="old")])
+    assert not core.storyboard_approved(storyboard(shots=()), [])
+
+
+def test_clip_request_orders_references_and_lists_skipped_sheets():
+    job = {"request_duration_sec": 8, "reference_ids": ["CHAR:P1", "BG:L1", "CHAR:P2"]}
+    sources = {
+        "CHAR:P1": {"name": "P1", "imageRef": "https://cdn/p1.png"},
+        "CHAR:P2": {"name": "P2", "imageRef": ""},
+        "BG:L1": {"imageRef": "https://cdn/l1.png"},
+    }
+    request = core.clip_request(job, frame("A"), sources, "Prompt.")
+    assert request["providerPrompt"] == "Prompt."
+    assert request["durationSec"] == 8
+    assert request["startImage"] == {"imageKey": "k1", "imageUrl": "https://cdn/k1.png"}
+    assert [r["assetId"] for r in request["references"]] == ["CHAR:P1", "BG:L1"]
+    assert request["references"][1]["name"] == "BG:L1"
+    assert request["skipped"] == ["CHAR:P2"]
+
+
+def test_clip_is_stale_after_frame_or_storyboard_change():
+    clip = {"frameImageKey": "k1", "storyboardDigest": "d1"}
+    board = storyboard()
+    assert core.clip_is_current(clip, frame("A"), board)
+    assert not core.clip_is_current(clip, frame("A", key="k2"), board)
+    assert not core.clip_is_current(clip, frame("A"), storyboard(digest="d2"))
+    assert not core.clip_is_current(clip, dict(frame("A"), approval=None), board)
+
+
+def test_next_queued_shot_follows_plan_order_and_skips_other_states():
+    built = {"jobs": [{"shot_ids": [s]} for s in ("A", "B", "C")]}
+    clips = [
+        {"shotId": "A", "status": "done"},
+        {"shotId": "B", "status": "failed"},
+        {"shotId": "C", "status": "queued"},
+    ]
+    assert core.next_queued_shot(built, clips) == "C"
+    assert core.next_queued_shot(built, clips[:2]) is None
+    clips[1]["status"] = "queued"
+    assert core.next_queued_shot(built, clips) == "B"
+
+
+def test_spent_counts_history():
+    clips = [
+        {"costUsd": 0.6, "history": [{"costUsd": 0.5}, {}]},
+        {"costUsd": None},
+        {"costUsd": 1.0},
+    ]
+    assert core.spent_usd(clips) == 2.1
+    assert core.spent_usd([]) == 0

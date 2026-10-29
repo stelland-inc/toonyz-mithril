@@ -1,0 +1,222 @@
+"""RC3 video (06 + Seedance clips): pure logic (#983).
+
+No provider, Firestore, S3 or credit calls. Builds the server-owned generation plan, checks it
+with the package's ``check_plan`` (minus the one waived audio code), builds prompt 06's
+payload, and turns a plan job plus its approved frame into a clip request. The package under
+``app/prompts/rc3`` is used as delivered.
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+from app.core.clip_duration import snap_to_grid
+from app.core.rc3_direction import _text
+from app.prompts.rc3 import contracts
+
+VIDEO_MODEL_ID = "dreamina-seedance-2-0-fast-260128"
+EVIDENCE_REF = "providers/seedance.py SEEDANCE_CONSTRAINTS"
+REQUEST_DURATIONS_SEC = [5, 8, 10]
+REFERENCE_LIMIT = 8
+SUPPORTED_ASPECTS = ("16:9", "9:16")
+DEFAULT_ASPECT = "16:9"
+WAIVED = ("AUDIO_MEASUREMENT_MISSING",)
+
+ASPECT_MISMATCH = "ASPECT_MISMATCH"
+
+
+def seedance_profile() -> dict[str, Any]:
+    """The video model's profile sent to 06 and checked by ``check_plan`` (D2)."""
+    return {
+        "verified": True,
+        "model_id": VIDEO_MODEL_ID,
+        "audio_modes": ["external"],
+        "resolutions": ["720p"],
+        "request_durations_sec": list(REQUEST_DURATIONS_SEC),
+        "reference_limit": REFERENCE_LIMIT,
+        "evidence_ref": EVIDENCE_REF,
+    }
+
+
+def brief_overlay(brief: dict[str, Any] | None, budget_usd: float) -> dict[str, Any]:
+    """A copy of the run's brief with the video profile and the admin's cap (D2).
+
+    The stored brief is never changed; the copy is what the plan saves and 06 reads.
+    """
+    overlay = copy.deepcopy(brief or {})
+    overlay["provider_profile"] = seedance_profile()
+    overlay["limits"] = {**(overlay.get("limits") or {}), "budget": budget_usd}
+    return overlay
+
+
+def shot_lengths(script: dict[str, Any], direction: dict[str, Any]) -> dict[str, int]:
+    """``request_duration_sec`` per shot: the scene's estimate split equally, snapped (D3)."""
+    shots = direction.get("shots") or []
+    count: dict[str, int] = {}
+    for shot in shots:
+        count[shot.get("scene_id")] = count.get(shot.get("scene_id"), 0) + 1
+    estimate = {s.get("scene_id"): s.get("estimated_duration_sec") for s in script.get("scenes", [])}
+    lengths: dict[str, int] = {}
+    for shot in shots:
+        scene_id = shot.get("scene_id")
+        share = estimate.get(scene_id, 0) / count[scene_id] if estimate.get(scene_id) else 0
+        lengths[shot["shot_id"]] = snap_to_grid(share)
+    return lengths
+
+
+def build_plan(
+    script: dict[str, Any], direction: dict[str, Any], lengths: dict[str, int]
+) -> dict[str, Any]:
+    """One job per shot, in direction order, with ``reference_ids = asset_ids`` (D3, D4)."""
+    return {
+        "script_hash": contracts.digest(script),
+        "direction_hash": contracts.digest(direction),
+        "jobs": [
+            {
+                "job_id": f"VJ-{shot['shot_id']}",
+                "shot_ids": [shot["shot_id"]],
+                "request_duration_sec": lengths[shot["shot_id"]],
+                "reference_ids": list(shot.get("asset_ids") or []),
+            }
+            for shot in direction.get("shots") or []
+        ],
+    }
+
+
+def plan_errors(
+    plan: dict[str, Any],
+    brief: dict[str, Any],
+    script: dict[str, Any],
+    direction: dict[str, Any],
+    aspect: str,
+    frame_aspect: str | None,
+) -> tuple[list[str], list[str]]:
+    """``(errors, waived)``: ``check_plan`` minus the waived audio code, plus ``ASPECT_MISMATCH``.
+
+    ``waived`` lists only the codes that were actually removed (D6). The aspect must be one
+    Seedance supports and match the frames' (D10).
+    """
+    found = contracts.check_plan(plan, brief, script, direction, {})
+    waived = [code for code in WAIVED if code in found]
+    errors = [code for code in found if code not in WAIVED]
+    if aspect not in SUPPORTED_ASPECTS or (frame_aspect and frame_aspect != aspect):
+        errors.append(ASPECT_MISMATCH)
+    return errors, waived
+
+
+def resolve_aspect(video_doc: dict[str, Any] | None, project: dict[str, Any] | None) -> str:
+    """The plan's aspect: ``storyboard/video``, else the project's, else 16:9 (D10)."""
+    for source in (video_doc, project):
+        value = _text((source or {}).get("aspectRatio"))
+        if value:
+            return value
+    return DEFAULT_ASPECT
+
+
+def video_payload(
+    run: dict[str, Any],
+    direction_doc: dict[str, Any],
+    storyboard: dict[str, Any],
+    brief: dict[str, Any],
+    plan: dict[str, Any],
+) -> dict[str, Any]:
+    """Prompt 06 user payload: exactly the seven inputs (R4)."""
+    shot_ids = [sid for job in plan["jobs"] for sid in job["shot_ids"]]
+    direction = direction_doc["direction"]
+    return {
+        "script": run["script"],
+        "direction": direction,
+        "storyboard": storyboard,
+        "assets": direction_doc["assets"],
+        "brief": brief,
+        "job_context": contracts.make_context(run["script"], direction, shot_ids, brief),
+        "generation_plan": plan,
+    }
+
+
+def frame_approved(frame: dict[str, Any], storyboard_doc: dict[str, Any]) -> bool:
+    """Mirror of the frontend's ``isRc3FrameApproved``."""
+    approval = frame.get("approval") or {}
+    digest = storyboard_doc.get("storyboardDigest")
+    return bool(
+        frame.get("status") == "done"
+        and approval
+        and frame.get("imageKey")
+        and digest
+        and approval.get("imageKey") == frame.get("imageKey")
+        and approval.get("storyboardDigest") == digest
+    )
+
+
+def storyboard_approved(storyboard_doc: dict[str, Any], frames: list[dict[str, Any]]) -> bool:
+    """Every shot the storyboard names has an approved frame (mirror of the frontend rule)."""
+    shot_ids = [f.get("shot_id") for f in (storyboard_doc.get("storyboard") or {}).get("frames") or []]
+    if not shot_ids:
+        return False
+    by_shot = {f.get("shotId"): f for f in frames}
+    return all(
+        sid in by_shot and frame_approved(by_shot[sid], storyboard_doc) for sid in shot_ids
+    )
+
+
+def clip_request(
+    plan_job: dict[str, Any],
+    frame: dict[str, Any],
+    asset_sources: dict[str, dict[str, Any]],
+    prompt: str,
+) -> dict[str, Any]:
+    """Start image, references and prompt for one clip (D4, D5).
+
+    The frame is reference slot 1; the sheets follow in ``reference_ids`` order. A sheet with
+    no source image is skipped and listed in ``skipped``. The prompt is sent as written.
+    """
+    references = []
+    skipped = []
+    for asset_id in plan_job.get("reference_ids") or []:
+        source = asset_sources.get(asset_id) or {}
+        image = _text(source.get("imageRef"))
+        if not image:
+            skipped.append(asset_id)
+            continue
+        references.append(
+            {"assetId": asset_id, "name": _text(source.get("name")) or asset_id, "imageRef": image}
+        )
+    return {
+        "providerPrompt": prompt,
+        "durationSec": plan_job["request_duration_sec"],
+        "startImage": {"imageKey": frame.get("imageKey"), "imageUrl": frame.get("imageUrl")},
+        "references": references,
+        "skipped": skipped,
+    }
+
+
+def clip_is_current(
+    clip: dict[str, Any], frame: dict[str, Any], storyboard_doc: dict[str, Any]
+) -> bool:
+    """A clip counts only while its pinned frame and storyboard are still the approved ones (D9)."""
+    return bool(
+        frame_approved(frame, storyboard_doc)
+        and clip.get("frameImageKey") == frame.get("imageKey")
+        and clip.get("storyboardDigest") == storyboard_doc.get("storyboardDigest")
+    )
+
+
+def next_queued_shot(plan: dict[str, Any], clips: list[dict[str, Any]]) -> str | None:
+    """The first shot, in plan order, whose clip is still ``queued`` (the chain's next step)."""
+    status = {c.get("shotId"): c.get("status") for c in clips}
+    for job in plan.get("jobs") or []:
+        shot_id = job["shot_ids"][0]
+        if status.get(shot_id) == "queued":
+            return shot_id
+    return None
+
+
+def spent_usd(clips: list[dict[str, Any]]) -> float:
+    """Recorded cost of the plan's clips, redo history included (D8)."""
+    total = 0.0
+    for clip in clips:
+        total += clip.get("costUsd") or 0
+        total += sum(h.get("costUsd") or 0 for h in clip.get("history") or [])
+    return total
+
