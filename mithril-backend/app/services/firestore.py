@@ -6,6 +6,7 @@ import difflib
 import hashlib
 import json
 import logging
+import math
 import random
 import re
 import uuid
@@ -48,6 +49,7 @@ from app.models.job import (
     Rc3FrameJobSubmitRequest,
     Rc3ScriptJobSubmitRequest,
     Rc3StoryboardJobSubmitRequest,
+    Rc3VideoRequestJobSubmitRequest,
     StoryAdaptationJobSubmitRequest,
     DirectionAnalysisJobSubmitRequest,
     GpuEvalJobSubmitRequest,
@@ -182,7 +184,9 @@ class Rc3StoryboardRefused(Exception):
 
     ``reason`` is ``run_not_found``, ``direction_not_found``, ``storyboard_not_found`` or
     ``shot_not_found`` (route: 404), or ``direction_not_approved``, ``storyboard_not_ready``
-    or ``frame_drawing`` (route: 409).
+    or ``frame_drawing`` (route: 409). Video jobs (#983) add ``storyboard_not_approved``,
+    ``budget_unset``, ``plan_not_found`` (404) and ``plan_not_ready``, ``clip_generating``
+    (409).
     """
 
     def __init__(self, reason: str, message: str):
@@ -2281,6 +2285,88 @@ class JobQueueService:
         logger.info(
             f"Created RC3 frame job {job.id} for shot {request.shot_id} "
             f"of storyboard {request.storyboard_id}"
+        )
+        return job
+
+    async def create_rc3_video_request_job(
+        self,
+        request: Rc3VideoRequestJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """Create an RC3 video request (06) job on an approved storyboard (#983).
+
+        Refuses unless every frame is approved against the storyboard's digest and the cap
+        is a positive number. Reads A's ``storyboard/video`` doc and the project doc for the
+        aspect (read only) and creates the plan doc ``running``; the job id is the plan id.
+        """
+        from app.core import rc3_video
+
+        runs = get_rc3_run_service()
+        args = (request.project_id, request.run_id, request.direction_id)
+        run = await runs.get_run(request.project_id, request.run_id)
+        direction = await runs.get_direction(*args)
+        if not run or not direction:
+            raise Rc3StoryboardRefused(
+                "direction_not_found", f"RC3 direction {request.direction_id} not found"
+            )
+        storyboard = await runs.get_storyboard(*args, request.storyboard_id)
+        if not storyboard:
+            raise Rc3StoryboardRefused(
+                "storyboard_not_found", f"RC3 storyboard {request.storyboard_id} not found"
+            )
+        budget = request.budget_usd
+        if not math.isfinite(budget) or budget <= 0:
+            raise Rc3StoryboardRefused("budget_unset", "The cost cap must be a positive number")
+        frames = await runs.list_frames(*args, request.storyboard_id)
+        if (
+            storyboard.get("directionDigest") != direction.get("directionDigest")
+            or not rc3_video.storyboard_approved(storyboard, frames)
+        ):
+            raise Rc3StoryboardRefused(
+                "storyboard_not_approved", "Every frame must be approved before a video plan"
+            )
+
+        aspect = rc3_video.resolve_aspect(
+            await runs.get_video_doc(request.project_id),
+            await runs.get_project(request.project_id),
+        )
+        job = self._rc3_job(
+            JobType.RC3_VIDEO_REQUEST,
+            request,
+            user_id,
+            rc3_storyboard_id=request.storyboard_id,
+        )
+        job.rc3_plan_id = job.id
+        await self._job_ref(job.id).set(job.model_dump(mode="json"))
+        await runs.create_video_plan(
+            *args,
+            request.storyboard_id,
+            job.id,
+            {
+                "status": "running",
+                "model": run.get("model"),
+                "budgetUsd": budget,
+                "aspectRatio": aspect,
+                "frameAspectRatio": (storyboard.get("imageSettings") or {}).get("aspectRatio"),
+                "storyboardDigest": storyboard.get("storyboardDigest"),
+                "directionDigest": direction.get("directionDigest"),
+                "plan": None,
+                "brief": None,
+                "planChecks": [],
+                "waived": [],
+                "totalSec": None,
+                "targetSec": None,
+                "generation": None,
+                "issues": [],
+                "calls": [],
+                "error": None,
+                "jobId": job.id,
+                "createdBy": user_id,
+            },
+        )
+        logger.info(
+            f"Created RC3 video request job {job.id} for storyboard {request.storyboard_id} "
+            f"in run {request.run_id}"
         )
         return job
 
@@ -4984,6 +5070,65 @@ class Rc3RunService:
         )
         frames = [{**(doc.to_dict() or {}), "shotId": doc.id} async for doc in ref.stream()]
         return sorted(frames, key=lambda f: f.get("order", 0))
+
+    def _video_plan_ref(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str, plan_id: str
+    ) -> DocumentReference:
+        return (
+            self._storyboard_ref(project_id, run_id, direction_id, storyboard_id)
+            .collection("videoPlans")
+            .document(plan_id)
+        )
+
+    async def create_video_plan(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        data: dict,
+    ) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._video_plan_ref(project_id, run_id, direction_id, storyboard_id, plan_id).set(
+            {**data, "createdAt": SERVER_TIMESTAMP}
+        )
+
+    async def get_video_plan(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str, plan_id: str
+    ) -> dict | None:
+        snapshot = await self._video_plan_ref(
+            project_id, run_id, direction_id, storyboard_id, plan_id
+        ).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def update_video_plan(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        fields: dict,
+    ) -> None:
+        """Merge ``fields`` onto a video plan. Never touches ``approval``."""
+        if "approval" in fields:
+            raise ValueError("The backend never writes an approval")
+        await self._video_plan_ref(
+            project_id, run_id, direction_id, storyboard_id, plan_id
+        ).update(fields)
+
+    async def get_video_doc(self, project_id: str) -> dict | None:
+        """A's ``storyboard/video`` doc (aspect ratio). Read only."""
+        snapshot = await (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("storyboard")
+            .document("video")
+            .get()
+        )
+        return snapshot.to_dict() if snapshot.exists else None
 
     async def get_image_gen_settings(self, project_id: str) -> dict | None:
         """A's ``imageGen/settings`` (style prompt, aspect ratio). Read only."""

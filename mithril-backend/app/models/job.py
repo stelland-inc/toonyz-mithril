@@ -52,6 +52,8 @@ class JobType(str, Enum):
     RC3_DIRECTION = "rc3_direction"
     RC3_STORYBOARD = "rc3_storyboard"
     RC3_FRAME = "rc3_frame"
+    RC3_VIDEO_REQUEST = "rc3_video_request"
+    RC3_CLIP = "rc3_clip"
     DIRECTION_ANALYSIS = "direction_analysis"
     VIDEO_SPLITTER = "video_splitter"
     VIDEO_RESTYLE = "video_restyle"
@@ -474,6 +476,11 @@ class JobDocument(BaseModel):
     rc3_direction_id: str | None = None  # Approved direction the storyboard is for
     rc3_storyboard_id: str | None = None
     rc3_shot_id: str | None = None
+    # RC3 video fields (for type=RC3_VIDEO_REQUEST / RC3_CLIP, #983). The video plan doc id is the
+    # RC3_VIDEO_REQUEST job id; a clip job names the plan and the shot; rc3_chain starts the next
+    # queued shot when the job ends.
+    rc3_plan_id: str | None = None
+    rc3_chain: bool = False
 
     # Direction Analysis-specific fields (for type=DIRECTION_ANALYSIS)
     direction_analysis_clips_count: int | None = None
@@ -1805,6 +1812,36 @@ class Rc3FrameJobStatusResponse(BaseModel):
     direction_id: str
     storyboard_id: str
     shot_id: str
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class Rc3VideoRequestJobSubmitRequest(BaseModel):
+    """Request model for building an RC3 generation plan and running 06 on it (#983)."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str  # Storyboard whose frames the PD approved
+    budget_usd: float  # Hard cap on the plan's recorded clip cost
+
+
+class Rc3VideoRequestJobStatusResponse(BaseModel):
+    """Response model for RC3 video request (06) job status queries.
+
+    The result is the plan doc
+    `.../storyboards/{storyboardId}/videoPlans/{jobId}`, read by the frontend through Firestore.
+    """
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
     error: JobError | None = None
     created_at: datetime
     updated_at: datetime

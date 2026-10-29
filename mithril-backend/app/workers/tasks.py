@@ -1599,6 +1599,27 @@ async def process_rc3_frame_job(job_id: str) -> dict:
 
 
 # ============================================================================
+# RC3 Video Tasks (#983)
+# ============================================================================
+
+@broker.task
+@isolate_job_scope
+async def process_rc3_video_request_job(job_id: str) -> dict:
+    """RC3 task: build the generation plan on an approved storyboard, then run 06."""
+    from app.workers.handlers.rc3_video_request_generation import process_rc3_video_request
+
+    logger.info(f"[RC3-VIDEO-TASK] Starting RC3 video request job {job_id}")
+
+    try:
+        result = await process_rc3_video_request(job_id)
+        logger.info(f"[RC3-VIDEO-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[RC3-VIDEO-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+# ============================================================================
 # Story Adaptation Tasks
 # ============================================================================
 
