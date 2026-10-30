@@ -91,10 +91,7 @@ export interface UpdateProjectInput {
   projectType?: ProjectType; // Updated by the guided Type & Genre step (PR4)
   guidedSettings?: GuidedSettings; // Guided flow Type & Genre selections (PR4)
   styleId?: string | null;
-  seriesId?: string | null;
-  episodeNumber?: number | null;
-  predecessorId?: string | null;
-  continuity?: 'continues' | 'recap' | null;
+  // Series fields are written only by setProjectSeries / createProject (#986)
   finalVideoUrl?: string | null;
 }
 

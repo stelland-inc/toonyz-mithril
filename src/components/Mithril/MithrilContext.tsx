@@ -1480,6 +1480,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           projectId: currentProjectId,
           sourceText: params.sourceText,
           partIndex,
+          // Series comes from the project, never from the stage UI
+          seriesId: currentProject?.seriesId,
           // Conditions
           storyCondition: params.storyCondition,
           imageCondition: params.imageCondition,
@@ -1539,7 +1541,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         error: errorMessage,
       }));
     }
-  }, [buildPrevPartContext, currentProjectId, customApiKey, storyboardGenerator.parts]);
+  }, [buildPrevPartContext, currentProjectId, currentProject?.seriesId, customApiKey, storyboardGenerator.parts]);
 
   const cancelStoryboardGeneration = useCallback(async () => {
     const activeJobId = storyboardJobIdRef.current || storyboardJobId;

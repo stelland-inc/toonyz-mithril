@@ -32,6 +32,7 @@ import { joinConvertedText, loadConvertedText } from "./IdConverter/idConverterC
 import { guidelinesForGenre } from "./StorySplitter/genrePresets";
 import { WORK_GENRES, toWorkGenreId } from "./config/workGenres";
 import { ConfirmDeleteDialog } from "./shared/ConfirmDeleteDialog";
+import { ProjectSeriesNote } from "./shared/ProjectSeriesNote";
 import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Input } from "@/components/shadcnUI/Input";
@@ -161,7 +162,7 @@ const INITIAL_STATE: ProjectState = {
 
 export default function IdConverter() {
   const { t } = useLanguage();
-  const { currentProjectId } = useProject();
+  const { currentProjectId, currentProject } = useProject();
   const {
     customApiKey,
     uploadType,
@@ -220,7 +221,6 @@ export default function IdConverter() {
   // with the flag off (every deploy today) this stays false and the classic
   // 몇 화 control renders.
   const [episodeModeEnabled, setEpisodeModeEnabled] = useState(false);
-  const [seriesId, setSeriesId] = useState("");
 
   // Episode count / series ID are alternate controls for the same slot (#679's
   // episode mode swaps one for the other) — required only while actually
@@ -314,7 +314,7 @@ export default function IdConverter() {
       // backend ORs the two, so this stays correct if the flag flips mid-session.
       await startStorySplit(convertedText, guidelines, episodeCount, {
         autoEpisodes: true,
-        seriesId: seriesId.trim() || undefined,
+        seriesId: currentProject?.seriesId,
       });
       return;
     }
@@ -332,7 +332,7 @@ export default function IdConverter() {
     uploadType,
     convertedText,
     episodeModeEnabled,
-    seriesId,
+    currentProject?.seriesId,
     startStorySplit,
     clearStorySplit,
     storySplitter.result,
@@ -1536,22 +1536,9 @@ export default function IdConverter() {
                     </div>
                   )}
 
-                  {/* Episode mode only: seriesId keeps episode numbering running
-                      across jobs of the same series. Without it, every split
-                      restarts at episode 1. */}
-                  {uploadType !== 'chapter' && episodeModeEnabled && (
-                    <div>
-                      <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
-                        {t("id_converter_series_id")}
-                      </label>
-                      <Input
-                        type="text"
-                        value={seriesId}
-                        onChange={(e) => setSeriesId(e.target.value)}
-                        className="w-48 h-auto p-2 !text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border-gray-300 dark:border-gray-600 focus-visible:ring-[#619CD1]"
-                      />
-                    </div>
-                  )}
+                  {/* Episode mode only: the project's series keeps episode
+                      numbering running across jobs. Read-only here (#986). */}
+                  {uploadType !== 'chapter' && episodeModeEnabled && <ProjectSeriesNote />}
                 </div>
 
                 <div>

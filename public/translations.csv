@@ -402,8 +402,6 @@ storysplitter_part,파트,,Part
 storysplitter_episode,회차,,Episode
 storysplitter_chars,자,,chars
 storysplitter_episode_mode_note,AI가 원고를 읽고 회차 수를 직접 정합니다. 작은 사건이 마무리되며 클리프행어가 걸리는 지점에서 나뉘며 긴 원고는 자동으로 나누어 읽습니다.,,The AI reads the manuscript and decides the episode count itself. Episodes end where a small event resolves and a cliffhanger lands; long manuscripts are read in batches automatically.
-storysplitter_series_id,시리즈 ID (선택),,Series ID (optional)
-storysplitter_series_id_placeholder,예: my-webnovel-s1,,e.g. my-webnovel-s1
 storysplitter_series_id_hint,연재 중인 시리즈의 회차 번호를 이어서 매깁니다. 비워두면 1회차부터 시작합니다.,,Continues episode numbering for an ongoing series. Leave empty to start at episode 1.
 storysplitter_error,오류:,,Error:
 storyboard_title,AI 애니메이션 스토리보드 생성기,,AI Animation Storyboard Generator
@@ -845,7 +843,6 @@ id_converter_target_duration,목표 시간,,Target Duration
 id_converter_genre,장르,,Genre
 id_converter_genre_auto,자동 감지,,Auto-detect
 id_converter_episode_count,몇 화,,Episodes
-id_converter_series_id,시리즈 ID (선택 사항),,Series ID (optional)
 id_converter_custom_instruction,맞춤형 지침 (선택 사항),,Custom Instruction (optional)
 id_converter_next_blocked,스토리 준비가 끝나면 다음 단계로 진행할 수 있습니다,,You can continue to the next stage once the story is ready
 id_converter_video_config_required,영상 구성에서 목표 시간·장르·몇 화를 선택해주세요,,Please select target duration/genre/episode count in Video Configuration
@@ -1206,17 +1203,6 @@ imagegen_aspect_square,정사각 (1:1),,Square (1:1)
 imagegen_script_button,스크립트,,Script
 imagegen_script_button_empty,이 화의 스크립트가 아직 없어요,,No script for this part yet
 charlabel_back,뒤로,,Back
-charlabel_series_id,시리즈 ID,,Series ID
-charlabel_link_to_project,프로젝트에 연결,,Link to Project
-charlabel_link_tooltip,이 시리즈 ID를 프로젝트에 저장해 프롬프트 조립 단계에서 마스터 캐릭터를 사용하도록 합니다,,Persist this Series ID onto the project so prompt-assembly stages use its master characters
-charlabel_linked_to_series,연결된 시리즈:,,Linked to series:
-charlabel_series_not_created,(아직 생성되지 않은 시리즈),,(series not created yet)
-charlabel_not_linked,프로젝트 시리즈에 연결되지 않음,,Not linked to a project series
-charlabel_link_cleared,이 프로젝트의 시리즈 연결을 해제했습니다.,,Cleared the series link for this project.
-charlabel_linked_prefix,시리즈 ,,Linked to series 
-charlabel_linked_suffix,에 연결되었습니다.,,.
-charlabel_linked_new_series,연결되었습니다. 새 시리즈 — 마스터 캐릭터가 아직 없습니다.,,Linked. New series — no master characters yet.
-charlabel_link_failed,시리즈 연결에 실패했습니다,,Failed to link series
 charlabel_episode,에피소드,,Episode
 charlabel_run,실행,,Run
 charlabel_cancel,취소,,Cancel
@@ -2813,3 +2799,5 @@ series_save_failed,프로젝트를 저장하지 못했습니다. 다시 시도�
 series_note_label,시리즈,,Series
 series_note_change,프로젝트 설정에서 변경,,change in Project Settings
 series_note_none,시리즈 없음,,No series
+charlabel_series_required,이 프로젝트에 시리즈가 없습니다. 프로젝트 설정에서 시리즈를 선택해야 실행할 수 있습니다.,,This project has no series. Choose one in Project Settings to run.
+charlabel_series_mismatch,이 검토 파일은 이 프로젝트의 시리즈와 다른 시리즈의 것입니다.,,This review file belongs to a different series than this project.
