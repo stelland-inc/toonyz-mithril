@@ -72,11 +72,7 @@ export interface CreateProjectInput {
   projectType: ProjectType;
   ownerId: string; // User ID who is creating the project
   seriesId?: string;
-  predecessorId?: string;
-  continuity?: 'continues' | 'recap';
-  /** Explicit override. If unset and this episode links to a predecessor
-   *  via predecessorId, the predecessor's styleId is inherited as the
-   *  default (#560). The creation page sets no predecessor (#986). */
+  /** Explicit style. Creation takes no predecessor, so none is inherited (#986). */
   styleId?: string;
   /** See `ProjectMetadata.ipPrompt`. */
   ipPrompt?: string;

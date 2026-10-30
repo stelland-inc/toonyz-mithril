@@ -29,26 +29,8 @@ beforeEach(() => {
   mockAddDoc.mockResolvedValue({ id: 'new-project-id' });
 });
 
-describe('createProject style continuity (#560)', () => {
-  it('inherits predecessor styleId via explicit predecessorId', async () => {
-    mockGetDoc.mockResolvedValue({
-      exists: () => true,
-      id: 'proj-1',
-      data: () => ({ name: 'Episode 1', projectType: 'text-to-video', ownerId: 'user-1', styleId: 'wkw-itmfl' }),
-    });
-
-    await createProject({
-      name: 'Episode 2',
-      projectType: 'text-to-video',
-      ownerId: 'user-1',
-      predecessorId: 'proj-1',
-    });
-
-    const [, projectData] = mockAddDoc.mock.calls[0];
-    expect(projectData.styleId).toBe('wkw-itmfl');
-  });
-
-  it('does not look for a predecessor when only a series is given (#986)', async () => {
+describe('createProject takes no predecessor (#986, was style continuity #560)', () => {
+  it('does not look for a predecessor when only a series is given', async () => {
     // createProject validates the series before anything else.
     mockGetDoc.mockResolvedValue({
       exists: () => true,
@@ -81,18 +63,11 @@ describe('createProject style continuity (#560)', () => {
     expect(projectData.styleId).toBeUndefined();
   });
 
-  it('respects an explicit styleId override over predecessor inheritance', async () => {
-    mockGetDoc.mockResolvedValue({
-      exists: () => true,
-      id: 'proj-1',
-      data: () => ({ name: 'Episode 1', projectType: 'text-to-video', ownerId: 'user-1', styleId: 'wkw-itmfl' }),
-    });
-
+  it('keeps an explicit styleId', async () => {
     await createProject({
       name: 'Episode 2',
       projectType: 'text-to-video',
       ownerId: 'user-1',
-      predecessorId: 'proj-1',
       styleId: 'custom-override',
     });
 

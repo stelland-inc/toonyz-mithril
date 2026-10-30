@@ -22,7 +22,6 @@ import {
   MithrilUserRole,
   ProjectSeriesAssignment,
 } from './types';
-import { resolvePredecessor } from './episodeContinuity';
 import { getSeries } from './characterMasters';
 
 // User context for access control
@@ -126,7 +125,8 @@ export async function setProjectSeries(
 }
 
 /**
- * Create a new project. A `seriesId` is validated like `setProjectSeries`;
+ * Create a new project. A `seriesId` is validated like `setProjectSeries`; creation takes
+ * no predecessor or continuity (set later in Project Settings, #986);
  * `user` defaults to the owner as a non-admin.
  */
 export async function createProject(
@@ -136,22 +136,7 @@ export async function createProject(
   const now = Timestamp.now();
 
   if (input.seriesId) {
-    await validateSeriesAssignment(
-      { projectType: input.projectType },
-      {
-        seriesId: input.seriesId,
-        predecessorId: input.predecessorId,
-      },
-      user
-    );
-  }
-
-  // Style continuity (#560): a linked episode with no explicit styleId
-  // inherits its predecessor's styleId as the default.
-  let styleId = input.styleId;
-  if (styleId === undefined && input.predecessorId) {
-    const predecessor = await resolvePredecessor({ predecessorId: input.predecessorId });
-    styleId = predecessor?.styleId;
+    await validateSeriesAssignment({ projectType: input.projectType }, { seriesId: input.seriesId }, user);
   }
 
   const projectData = {
@@ -159,9 +144,7 @@ export async function createProject(
     projectType: input.projectType,
     ownerId: input.ownerId,
     ...(input.seriesId !== undefined ? { seriesId: input.seriesId } : {}),
-    ...(input.predecessorId !== undefined ? { predecessorId: input.predecessorId } : {}),
-    ...(input.continuity !== undefined ? { continuity: input.continuity } : {}),
-    ...(styleId !== undefined ? { styleId } : {}),
+    ...(input.styleId !== undefined ? { styleId: input.styleId } : {}),
     ...(input.ipPrompt !== undefined ? { ipPrompt: input.ipPrompt } : {}),
     createdAt: now,
     updatedAt: now,
