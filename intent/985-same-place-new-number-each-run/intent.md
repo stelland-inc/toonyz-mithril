@@ -18,9 +18,12 @@ Sandbox audit, 2026-10-29 (read-only; 61 projects with an IdConverter glossary; 
 - The #771 aliases record renames only within one project's glossary history, not across projects.
 - Short and long names of one place appear in the same IP: 공항 / 다낭 공항, 해변 / 리조트 해변, 한시장 / 한시시장.
 
+A second, larger cause was found on 2026-10-30 (see Measurement): storyboard clips almost never use the glossary locations at all. The storyboard prompt lets the model either reuse a glossary ID or number places itself (`storyboard_generation.py:2118`: "번호 체계(1-1, 1-2 등)를 적용할 수 있습니다"), and it numbers them itself nearly every time. The registry skips plain numbers (`firestore.py:3709`), so those clips are numbered locally, after the glossary places. On the one sandbox project in a series (`BDm8pstSymssfFaUSRGj`), the registry gave its 5 glossary places numbers 1-5, and its 52 clips use 6-12: no clip lands on a registry number. Fixing the key alone would therefore change nothing for these clips.
+
 Until today the registry never ran: `allocate` returns `{}` without `seriesId` (`firestore.py:3745`), and no sandbox project had one. #986 (closed 2026-10-30) added the series picker, and storyboard submit now sends `seriesId` (7ed77da4). From now on, every storyboard run in a series writes slug-keyed entries into `series/{seriesId}/locationRegistry/map`, so the bad keys start to pile up.
 
 ## Proposed outcome
+- A clip set in a place the glossary lists gets that place's series number, not a number of its own.
 - Two projects of the same series that refer to the same place get the same location number, whatever slug the model writes for it.
 - Two different places are never merged automatically, including places with a generic or similar name (two different cafés, 집, 방). When it is not certain that two names are one place, they stay separate.
 - A short and a long name of one place (공항 / 다낭 공항) share a number only after the PD confirms it.
@@ -32,7 +35,7 @@ Until today the registry never ran: `allocate` returns `{}` without `seriesId` (
 - Stages: `IdConverter` (where the glossary location name and slug come from), `WebnovelStoryboardGenerator` (where numbers are allocated), `BgSheetGenerator` (plates keyed `{location}-{angle}`).
 - Backend: `storyboard` job (`storyboard_generation.py:1564`, `:1612`), `LocationRegistryService`, the #771 alias path (`firestore.py:3354`).
 - Data: `series/{seriesId}/locationRegistry/map` (`slugs`, `aliases`, `rawVariants`, `nextNumber`); `projects/{id}/idConverter/data.glossary`. Existing registry docs and background docs must still load.
-- Prompts: none expected. The storyboard job already receives the glossary location `name` in `detected_locations` (`job.py:488`).
+- Prompts: likely the storyboard prompt's location block (`storyboard_generation.py:2103-2119`), which today allows the model's own numbering. Prompt lockfile applies (version bump). The storyboard job already receives the glossary location `name` in `detected_locations` (`job.py:488`).
 
 ## Constraints
 - Location numbers only climb and are never reused (#769). A number already in a registry keeps meaning the same place.
@@ -51,9 +54,16 @@ Until today the registry never ran: `allocate` returns `{}` without `seriesId` (
 - Image-to-video and video-to-video backgrounds.
 
 ## Measurement
-Baseline: sandbox, 2026-10-29, 4/71 identical location ID sets across projects of the same inferred IP. The audit script is in a session scratchpad, not tracked. First steps:
-- Re-run the audit as a tracked script, keyed on the Korean name, to see how many of the 67 a name key would fix and how many wrong merges it would make.
-- Measure prod; sandbox is mostly reruns of one file.
+Baseline: sandbox, 2026-10-29, 4/71 identical location ID sets across projects of the same inferred IP.
+
+Name-key audit, sandbox, 2026-10-30 (`mithril-backend/scripts/audit_location_names.py`, read-only; 79 projects, 58 with glossary locations, 7 IP groups). Prod is not measured, by decision.
+- Same name in several projects of an IP: 63 cases; identical slug sets in 2, and `normalize_key` adds none (the 10-29 baseline reproduces).
+- Clips: in 39 of 40 storyboards, 220 of 223 clip location numbers are above the glossary's range, so they did not come from a glossary place. The saved storyboard keeps only numbers, so this is inferred from the numbering order; the series project above shows it directly.
+- Same place, different name, where two names share a slug: 14 slugs, and the samples look like real same-place pairs (한시장 / 한시시장, 식당 / 현지 식당, 수완의 집 / 이수완의 집, 나린의 원룸 / 나린의 자취방).
+- One name containing another: 82 pairs, mostly part-of rather than same place (수완의 집 ⊃ 수완의 집 주방, 다낭 ⊃ 다낭 카페, 도서관 ⊃ 도서관 열람실). As merge suggestions they would mostly be wrong.
+- Glossary entities with several variants: 5 of 332. Some variants are different places, not time states: one 공항 entity holds `L_DA_NANG_AIRPORT` and `L_SEOUL_AIRPORT`, and 튜토리얼 타워 holds six floors. A key on the name alone would merge them.
+- The level of detail also drifts between runs: one run lists 다낭 (the city), another 다낭 공항.
+- Description similarity was tried as a wrong-merge signal and dropped: the flagged cases were paraphrases of the same place.
 
 After the change, on new projects in a real series, count:
 - places that resolve to the same number across projects;
@@ -64,6 +74,5 @@ After the change, on new projects in a real series, count:
 - What match rate counts as success, given that short/long pairs stay apart until the PD confirms them? (PD / Rafi)
 - Where and how does the PD confirm that two names are one place: in the app for each episode (for example in the IdConverter glossary view, before the storyboard), or once per series in an offline review like the #986 series proposal script? Can the same step serve #984's character merges? (PD / Rafi; the measured pair count should decide whether a UI is worth building)
 - How many PD confirmations per episode are acceptable? (PD)
-- Does the glossary `name` for one place also drift between runs (as character names do: 수완 / 이수완), and how often? (Measurement)
-- Are generic names (카페, 집, 방) common enough in one series that a name key alone would merge different places? (Measurement)
-- Do prod projects show the same drift as sandbox? (Measurement)
+- Are generic names (카페, 집, 방) common enough in one series that a name key alone would merge different places? The 10-30 audit found no name used by two entities in one glossary, but that does not rule out merges across projects; a person has to judge the review list. (PD)
+- When a clip is set somewhere the glossary does not list, should the storyboard still be allowed to create a new place, and how does it then join the series? (PD / Rafi)
