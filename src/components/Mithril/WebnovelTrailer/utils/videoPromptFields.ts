@@ -3,7 +3,7 @@
  * and back. The director edits the fields; the prompt string the video model receives is rebuilt from them,
  * so nobody has to read or hand-edit "Action: ... Camera: ... Setting: ..." text.
  *
- * Two prompt formats, both assembled by DirectionAnalysis (see VideoGenerator/utils/assembleSeedancePrompt):
+ * Two prompt formats, both assembled by DirectionAnalysis (backend `app/core/video_prompt.py`):
  * - labelled: segments joined by a space ("Action: ... Camera: ... Setting: ..."). Prompts with no labels at all
  *   are treated as one action field and are written back unchanged until a field is edited.
  * - beats (#923): one line per part — "<setting>, one continuous shot." then one line per timed beat, then

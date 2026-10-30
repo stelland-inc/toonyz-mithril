@@ -5,7 +5,7 @@ video provider, per variant. Pure: no I/O, no LLM. The result is written to
 `directionAnalysis.videoPrompts` and to the storyboard clip's `videoPrompt*`, so what readers
 see is what is sent.
 
-Output is held byte-identical to the TS assembler it replaces (`assembleSeedancePrompt.ts`) by
+Output was held byte-identical to the TS assembler it replaced (deleted in #987 child 3) by
 `tests/fixtures/video_prompt_parity.json`. The legacy branch keeps that assembler's quirks:
 single-space joins, the untrimmed merged fallback, an empty `staticDescription` giving
 `Setting: `.

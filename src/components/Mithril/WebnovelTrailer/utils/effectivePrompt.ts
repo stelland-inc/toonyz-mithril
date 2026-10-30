@@ -1,5 +1,4 @@
 import type { WebnovelTrailerFrame } from '../types';
-import { assembleSeedanceVariantPrompt, hasBeats } from '../../VideoGenerator/utils/assembleSeedancePrompt';
 import type { VideoPromptSource } from '../../services/firestore/types';
 
 export type VariantKey = 'A' | 'B' | 'C' | 'D';
@@ -44,14 +43,13 @@ export function getEffectivePromptSource(
   // fall through to here.
   const da = frame.directionAnalysis;
   if (da) {
-    const stored = da.videoPrompts?.[variant];
-    // Until the backfill has run everywhere, docs without videoPrompts are assembled here (removed in #987 child 3).
-    const text = stored || assembleSeedanceVariantPrompt(da, variant);
+    // Written by the backend's one assembler (#987). A clip from before it has none and shows empty until Direction Analysis re-runs.
+    const text = da.videoPrompts?.[variant] ?? '';
     return {
       text,
       source: {
         kind: 'direction_analysis',
-        format: da.videoPrompts?.format ?? (hasBeats(da) ? 'beat' : 'legacy'),
+        format: da.videoPrompts?.format,
         daPromptVersion: da.videoPromptVersion ?? null,
         daJobId: da.jobId ?? null,
       },

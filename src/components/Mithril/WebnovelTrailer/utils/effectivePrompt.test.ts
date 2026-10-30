@@ -35,15 +35,10 @@ describe('getEffectivePromptSource (#987)', () => {
     });
   });
 
-  it('falls back to the TS assembler on a doc without videoPrompts, version null', () => {
+  it('shows empty for a doc without videoPrompts, with no format or version', () => {
     const { text, source } = getEffectivePromptSource(frame({ directionAnalysis: da() }), 'seedance', 'A');
-    expect(text).toContain('walks A');
-    expect(source).toEqual({ kind: 'direction_analysis', format: 'legacy', daPromptVersion: null, daJobId: null });
-  });
-
-  it('reports beat format for a doc with beats and no videoPrompts', () => {
-    const f = frame({ directionAnalysis: da({ beats: [{ action: 'turns' }] as DirectionAnalysis['beats'] }) });
-    expect(getEffectivePromptSource(f, 'seedance', 'A').source.format).toBe('beat');
+    expect(text).toBe('');
+    expect(source).toEqual({ kind: 'direction_analysis', format: undefined, daPromptVersion: null, daJobId: null });
   });
 
   it('an override wins, with its recorded origin', () => {

@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import type { ClipDocument, DirectionAnalysis, SceneDocument } from '../../services/firestore/types';
-import { assembleSeedanceVariantPrompt } from '../../VideoGenerator/utils/assembleSeedancePrompt';
 import { attachDirectionAnalysis, buildFramesFromStoryboardClips } from './storyboardImport';
 import { getEffectivePromptValue } from './effectivePrompt';
 import { getVariantS3FileName, getVariantStatus, getVariantVideoUrl, usesPerVariantVideoState } from './variantVideoState';
@@ -10,6 +9,13 @@ const clip = (over: Partial<ClipDocument>): ClipDocument => ({ clipIndex: 0, ...
 const build = (c: ClipDocument) => buildFramesFromStoryboardClips([scene], new Map([[0, [c]]]), 0)[0];
 
 const da = (dynamic: string): DirectionAnalysis => ({
+  videoPrompts: {
+    format: 'legacy',
+    A: `${dynamic} prompt A`,
+    B: `${dynamic} prompt B`,
+    C: `${dynamic} prompt C`,
+    D: `${dynamic} prompt D`,
+  },
   archetypeCategory: 'general',
   sceneArchetype: 'atmosphere',
   styleMood: 'moody',
@@ -43,14 +49,14 @@ describe('buildFramesFromStoryboardClips (#959)', () => {
 
   it('an untouched built clip shows the latest DA run, not the DA text it was built from', () => {
     const firstDa = da('first run');
-    const f = build(clip({ videoPromptA: assembleSeedanceVariantPrompt(firstDa, 'A'), directionAnalysis: firstDa }));
-    expect(getEffectivePromptValue(f, 'seedance', 'A')).toBe(assembleSeedanceVariantPrompt(firstDa, 'A'));
+    const f = build(clip({ videoPromptA: firstDa.videoPrompts!['A'], directionAnalysis: firstDa }));
+    expect(getEffectivePromptValue(f, 'seedance', 'A')).toBe(firstDa.videoPrompts!['A']);
 
     // DA re-runs; the load path re-attaches the storyboard clip's new directionAnalysis.
     const rerun = da('second run');
     const reloaded = { ...f, directionAnalysis: rerun };
     for (const v of ['A', 'B', 'C', 'D'] as const) {
-      expect(getEffectivePromptValue(reloaded, 'seedance', v)).toBe(assembleSeedanceVariantPrompt(rerun, v));
+      expect(getEffectivePromptValue(reloaded, 'seedance', v)).toBe(rerun.videoPrompts![v]);
     }
   });
 });
@@ -60,12 +66,12 @@ describe('getEffectivePromptValue ordering', () => {
     const f = { ...build(clip({ videoPromptA: 'x' })), videoPromptA: 'manual edit', directionAnalysis: da('latest') };
     expect(getEffectivePromptValue(f, 'seedance', 'A')).toBe('manual edit');
     // Variants without their own edit still follow DA.
-    expect(getEffectivePromptValue(f, 'seedance', 'B')).toBe(assembleSeedanceVariantPrompt(da('latest'), 'B'));
+    expect(getEffectivePromptValue(f, 'seedance', 'B')).toBe(da('latest').videoPrompts!['B']);
   });
 
   it('directionAnalysis wins over provider prompts and veoPrompt', () => {
     const f = { ...build(clip({ videoPromptA: 'sb', soraVideoPrompt: 'sora text' })), directionAnalysis: da('latest') };
-    expect(getEffectivePromptValue(f, 'sora', 'A')).toBe(assembleSeedanceVariantPrompt(da('latest'), 'A'));
+    expect(getEffectivePromptValue(f, 'sora', 'A')).toBe(da('latest').videoPrompts!['A']);
   });
 
   it('without DA, a provider prompt wins over veoPrompt', () => {
