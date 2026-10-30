@@ -53,6 +53,7 @@ import { parseCSV, autoDetectMapping, applyMapping } from "./utils/csvHelpers";
 import { attachDirectionAnalysis, buildFramesFromStoryboardClips } from "./utils/storyboardImport";
 import { getVariantVideoUrl, getVariantStatus, getVariantS3FileName } from "./utils/variantVideoState";
 import {
+  getEffectivePromptSource,
   getEffectivePromptValue,
   getVariantPromptField,
   type ProviderPromptField,
@@ -78,7 +79,7 @@ import { textHash, type HardSceneState } from "./utils/hardSceneLookup";
 import { useHardSceneStates } from "./utils/useHardSceneStates";
 import { isHardSceneFlagsEnabled } from "../shared/hardSceneFlags";
 import { getStoryAdaptations } from "../services/firestore/storyAdaptation";
-import type { AdaptedScene } from "../services/firestore/types";
+import type { AdaptedScene, VideoPromptSource } from "../services/firestore/types";
 import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Textarea } from "@/components/shadcnUI/Textarea";
@@ -1842,6 +1843,10 @@ export default function WebnovelTrailer() {
           videoPromptB: clip.videoPromptB ?? undefined,
           videoPromptC: clip.videoPromptC ?? undefined,
           videoPromptD: clip.videoPromptD ?? undefined,
+          videoPromptOriginA: clip.videoPromptOriginA ?? undefined,
+          videoPromptOriginB: clip.videoPromptOriginB ?? undefined,
+          videoPromptOriginC: clip.videoPromptOriginC ?? undefined,
+          videoPromptOriginD: clip.videoPromptOriginD ?? undefined,
           backgroundIdA: clip.backgroundIdA ?? undefined,
           backgroundIdB: clip.backgroundIdB ?? undefined,
           backgroundIdC: clip.backgroundIdC ?? undefined,
@@ -1894,6 +1899,10 @@ export default function WebnovelTrailer() {
                     videoPromptB:        frame.videoPromptB,
                     videoPromptC:        frame.videoPromptC,
                     videoPromptD:        frame.videoPromptD,
+                    videoPromptOriginA: frame.videoPromptOriginA,
+                    videoPromptOriginB: frame.videoPromptOriginB,
+                    videoPromptOriginC: frame.videoPromptOriginC,
+                    videoPromptOriginD: frame.videoPromptOriginD,
                     backgroundIdA:       frame.backgroundIdA,
                     backgroundIdB:       frame.backgroundIdB,
                     backgroundIdC:       frame.backgroundIdC,
@@ -2191,6 +2200,10 @@ export default function WebnovelTrailer() {
               videoPromptB:        frame.videoPromptB,
               videoPromptC:        frame.videoPromptC,
               videoPromptD:        frame.videoPromptD,
+              videoPromptOriginA: frame.videoPromptOriginA,
+              videoPromptOriginB: frame.videoPromptOriginB,
+              videoPromptOriginC: frame.videoPromptOriginC,
+              videoPromptOriginD: frame.videoPromptOriginD,
               backgroundIdA:       frame.backgroundIdA,
               backgroundIdB:       frame.backgroundIdB,
               backgroundIdC:       frame.backgroundIdC,
@@ -2281,6 +2294,10 @@ export default function WebnovelTrailer() {
               videoPromptB:        frame.videoPromptB,
               videoPromptC:        frame.videoPromptC,
               videoPromptD:        frame.videoPromptD,
+              videoPromptOriginA: frame.videoPromptOriginA,
+              videoPromptOriginB: frame.videoPromptOriginB,
+              videoPromptOriginC: frame.videoPromptOriginC,
+              videoPromptOriginD: frame.videoPromptOriginD,
               backgroundIdA:       frame.backgroundIdA,
               backgroundIdB:       frame.backgroundIdB,
               backgroundIdC:       frame.backgroundIdC,
@@ -2535,7 +2552,10 @@ export default function WebnovelTrailer() {
 
   const updatePrompt = useCallback((id: string, field: PromptField, value: string) => {
     setFrames((prev) => {
-      const updated = prev.map((f) => (f.id === id ? { ...f, [field]: value } : f));
+      // #987: a typed videoPromptX is a director override; record it so the job can say so.
+      const isVariantField = field === 'videoPromptA' || field === 'videoPromptB' || field === 'videoPromptC' || field === 'videoPromptD';
+      const originField = isVariantField ? `videoPromptOrigin${field.slice(-1)}` : null;
+      const updated = prev.map((f) => (f.id === id ? { ...f, [field]: value, ...(originField ? { [originField]: 'manual' } : {}) } : f));
       const frame = updated.find((f) => f.id === id);
       if (frame) {
         const firestoreField =
@@ -2545,7 +2565,7 @@ export default function WebnovelTrailer() {
           field === 'veoPrompt' ? { videoPrompt: value } :
           // videoPromptA-D: persist the raw keystrokes here. Translation is
           // deferred to commitVariantPrompt (blur / done-editing) — see #803.
-          { [field]: value } as Parameters<typeof updateWebnovelTrailerClipStatus>[2];
+          { [field]: value, ...(originField ? { [originField]: 'manual' } : {}) } as Parameters<typeof updateWebnovelTrailerClipStatus>[2];
         debounceSaveClip(frame, firestoreField);
       }
       return updated;
@@ -2923,7 +2943,7 @@ export default function WebnovelTrailer() {
           throw new Error(`${t("trailer_error_no_image_prefix")}${variant}${t("trailer_error_no_image_suffix")}`);
         }
 
-        const basePrompt = getEffectivePromptValue(frame, effectiveProvider, variant);
+        const { text: basePrompt, source: basePromptSource } = getEffectivePromptSource(frame, effectiveProvider, variant);
         // DirectionAnalysis is mandatory: a storyboard-origin frame has no prompt
         // until DA runs (storyboard no longer authors videoPrompt). CSV-imported
         // frames with their own prompt still pass through the fallback.
@@ -2940,6 +2960,13 @@ export default function WebnovelTrailer() {
         const prompt = movementTokens.length > 0
           ? `${movementTokens.join("; ")}. ${styledBasePrompt}`
           : styledBasePrompt;
+        // #987: say where the text came from, including the style lines added on top of it.
+        const promptSource: VideoPromptSource = {
+          ...basePromptSource,
+          ...(selectedVisualStyleId ? { visualStyleId: selectedVisualStyleId } : {}),
+          projectStyle: !selectedVisualStyleId && styledBasePrompt !== basePrompt,
+          ...(movementTokens.length > 0 && selectedStyleId ? { movementStyleId: selectedStyleId } : {}),
+        };
         // #971: stamp the hash the hard-scene badge is looked up by (the text before the style lines
         // are added), so a render joins to its assessment. Sent whether or not the badge flag is on:
         // the validation set is rendered with badges hidden. A hashing failure only loses the join.
@@ -3011,6 +3038,7 @@ export default function WebnovelTrailer() {
           // #978: the format this clip's Direction Analysis was made with; ID only changes how the
           // `{ID}` placeholders resolve at submit.
           characterRefFormat: frame.directionAnalysis?.characterRefFormat,
+          promptSource,
           duration,
           aspectRatio,
           apiKey:      videoApiKey || undefined,
@@ -3458,6 +3486,10 @@ export default function WebnovelTrailer() {
         videoPromptB: f.videoPromptB,
         videoPromptC: f.videoPromptC,
         videoPromptD: f.videoPromptD,
+        videoPromptOriginA: f.videoPromptOriginA,
+        videoPromptOriginB: f.videoPromptOriginB,
+        videoPromptOriginC: f.videoPromptOriginC,
+        videoPromptOriginD: f.videoPromptOriginD,
         dialogue:    f.dialogue,
         sfx:         f.sfx,
         clipLength:  f.clipLength,
@@ -3517,6 +3549,10 @@ export default function WebnovelTrailer() {
           videoPromptB:      f.videoPromptB,
           videoPromptC:      f.videoPromptC,
           videoPromptD:      f.videoPromptD,
+          videoPromptOriginA: f.videoPromptOriginA,
+          videoPromptOriginB: f.videoPromptOriginB,
+          videoPromptOriginC: f.videoPromptOriginC,
+          videoPromptOriginD: f.videoPromptOriginD,
           referenceFilename: '',
           dialogue:          f.dialogue,
           sfx:               f.sfx,

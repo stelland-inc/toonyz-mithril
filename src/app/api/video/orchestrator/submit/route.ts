@@ -53,6 +53,17 @@ interface OrchestratorSubmitRequest {
   referenceIds?: (string | null)[];
   // Character reference format of the clip's Direction Analysis; the backend treats anything but `id_only` as default (#978).
   characterRefFormat?: "id_only" | "id_appearance";
+  // Where `prompt` came from (#987); tracing only, stored as `prompt_source` on the job.
+  promptSource?: {
+    kind: string;
+    format?: "beat" | "legacy";
+    daPromptVersion?: string | null;
+    daJobId?: string | null;
+    translatedFromKo?: boolean;
+    visualStyleId?: string;
+    projectStyle?: boolean;
+    movementStyleId?: string;
+  };
   duration: number;
   aspectRatio: "16:9" | "9:16";
   apiKey?: string;
@@ -144,6 +155,18 @@ export async function POST(request: NextRequest) {
         reference_image_urls: referenceImageUrls,
         reference_ids: referenceIds,
         character_ref_format: body.characterRefFormat ?? null,
+        prompt_source: body.promptSource
+          ? {
+              kind: body.promptSource.kind,
+              format: body.promptSource.format ?? null,
+              da_prompt_version: body.promptSource.daPromptVersion ?? null,
+              da_job_id: body.promptSource.daJobId ?? null,
+              translated_from_ko: body.promptSource.translatedFromKo ?? false,
+              visual_style_id: body.promptSource.visualStyleId ?? null,
+              project_style: body.promptSource.projectStyle ?? false,
+              movement_style_id: body.promptSource.movementStyleId ?? null,
+            }
+          : null,
         duration: body.duration,
         aspect_ratio: body.aspectRatio,
         api_key: body.apiKey,

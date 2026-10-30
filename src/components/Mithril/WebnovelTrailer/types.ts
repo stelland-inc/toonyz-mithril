@@ -1,6 +1,6 @@
 export type { CsvColumnMapping, CsvFrame, CsvFrameStatus } from '../ImageToVideo/CsvVideoGenerator/types';
 import type { CsvColumnMapping, CsvFrame } from '../ImageToVideo/CsvVideoGenerator/types';
-import type { DirectionAnalysis } from '../services/firestore/types';
+import type { DirectionAnalysis, VideoPromptOrigin } from '../services/firestore/types';
 
 /** One previously-current video that got replaced by a regeneration. The S3
  *  file itself is never deleted (generate_video_filename always produces a
@@ -38,6 +38,11 @@ export interface WebnovelTrailerFrame extends CsvFrame {
   videoPromptB?: string;
   videoPromptC?: string;
   videoPromptD?: string;
+  /** Who wrote the override in videoPromptX: the director or a CSV import (#987). Absent on an override = unknown. */
+  videoPromptOriginA?: VideoPromptOrigin;
+  videoPromptOriginB?: VideoPromptOrigin;
+  videoPromptOriginC?: VideoPromptOrigin;
+  videoPromptOriginD?: VideoPromptOrigin;
   // Per-variant background IDs (from CSV)
   backgroundIdA?: string;
   backgroundIdB?: string;

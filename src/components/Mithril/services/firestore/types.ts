@@ -1475,7 +1475,29 @@ export interface HardSceneAssessment {
 /** How prompts refer to characters (#978). Absent means the default format. */
 export type CharacterRefFormat = 'id_only' | 'id_appearance';
 
+/** Where a video prompt came from, sent with the job as `prompt_source` (#987). Tracing only. */
+export type VideoPromptOrigin = 'manual' | 'csv';
+
+export interface VideoPromptSource {
+  kind: 'direction_analysis' | 'manual' | 'csv' | 'override_unknown' | 'provider_field' | 'storyboard_fallback';
+  /** kind === 'direction_analysis' */
+  format?: 'beat' | 'legacy';
+  /** `directionAnalysis.videoPromptVersion`; null on docs from before #987. */
+  daPromptVersion?: string | null;
+  daJobId?: string | null;
+  translatedFromKo?: boolean;
+  visualStyleId?: string;
+  projectStyle?: boolean;
+  movementStyleId?: string;
+}
+
 export interface DirectionAnalysis {
+  /** The prompt text sent to the video model, per variant, from the backend's one assembler (#987). Absent on docs from before it. */
+  videoPrompts?: { format: 'beat' | 'legacy'; A: string; B: string; C: string; D: string };
+  /** The `direction_analysis_video` version that wrote `videoPrompts`; absent after a backfill. */
+  videoPromptVersion?: string;
+  /** The Direction Analysis job that wrote this doc. */
+  jobId?: string;
   /** The format this analysis was made with; only written when it took effect (#978). Absent means default. */
   characterRefFormat?: CharacterRefFormat;
   archetypeCategory: 'action' | 'general' | 'dialogue';

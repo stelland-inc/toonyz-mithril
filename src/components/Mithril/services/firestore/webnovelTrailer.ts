@@ -13,7 +13,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { AspectRatio } from './types';
+import type { AspectRatio, VideoPromptOrigin } from './types';
 
 /** One previously-current video a regeneration replaced — see types.ts in
  *  WebnovelTrailer for the full rationale. Mirrored here as the Firestore
@@ -65,6 +65,11 @@ export interface WebnovelTrailerClipDocument {
   videoPromptB?: string;
   videoPromptC?: string;
   videoPromptD?: string;
+  /** Who wrote the override in videoPromptX: the director or a CSV import (#987). Absent on an override = unknown. */
+  videoPromptOriginA?: VideoPromptOrigin;
+  videoPromptOriginB?: VideoPromptOrigin;
+  videoPromptOriginC?: VideoPromptOrigin;
+  videoPromptOriginD?: VideoPromptOrigin;
   // Per-variant background IDs
   backgroundIdA?: string;
   backgroundIdB?: string;
@@ -167,6 +172,11 @@ export interface SaveWebnovelTrailerClipInput {
   videoPromptB?: string;
   videoPromptC?: string;
   videoPromptD?: string;
+  /** Who wrote the override in videoPromptX: the director or a CSV import (#987). Absent on an override = unknown. */
+  videoPromptOriginA?: VideoPromptOrigin;
+  videoPromptOriginB?: VideoPromptOrigin;
+  videoPromptOriginC?: VideoPromptOrigin;
+  videoPromptOriginD?: VideoPromptOrigin;
   backgroundIdA?: string;
   backgroundIdB?: string;
   backgroundIdC?: string;
@@ -203,6 +213,11 @@ export interface UpdateWebnovelTrailerClipInput {
   videoPromptB?: string;
   videoPromptC?: string;
   videoPromptD?: string;
+  /** Who wrote the override in videoPromptX: the director or a CSV import (#987). Absent on an override = unknown. */
+  videoPromptOriginA?: VideoPromptOrigin;
+  videoPromptOriginB?: VideoPromptOrigin;
+  videoPromptOriginC?: VideoPromptOrigin;
+  videoPromptOriginD?: VideoPromptOrigin;
   backgroundIdA?: string;
   backgroundIdB?: string;
   backgroundIdC?: string;
@@ -372,6 +387,10 @@ export async function saveWebnovelTrailerClip(
     videoPromptB:        input.videoPromptB ?? null,
     videoPromptC:        input.videoPromptC ?? null,
     videoPromptD:        input.videoPromptD ?? null,
+    videoPromptOriginA: input.videoPromptOriginA ?? null,
+    videoPromptOriginB: input.videoPromptOriginB ?? null,
+    videoPromptOriginC: input.videoPromptOriginC ?? null,
+    videoPromptOriginD: input.videoPromptOriginD ?? null,
     backgroundIdA:       input.backgroundIdA ?? null,
     backgroundIdB:       input.backgroundIdB ?? null,
     backgroundIdC:       input.backgroundIdC ?? null,
@@ -425,6 +444,10 @@ export async function saveWebnovelTrailerClipsBatch(
         videoPromptB:        input.videoPromptB ?? null,
         videoPromptC:        input.videoPromptC ?? null,
         videoPromptD:        input.videoPromptD ?? null,
+        videoPromptOriginA: input.videoPromptOriginA ?? null,
+        videoPromptOriginB: input.videoPromptOriginB ?? null,
+        videoPromptOriginC: input.videoPromptOriginC ?? null,
+        videoPromptOriginD: input.videoPromptOriginD ?? null,
         backgroundIdA:       input.backgroundIdA ?? null,
         backgroundIdB:       input.backgroundIdB ?? null,
         backgroundIdC:       input.backgroundIdC ?? null,
