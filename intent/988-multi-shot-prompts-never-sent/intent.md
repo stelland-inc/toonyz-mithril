@@ -22,9 +22,13 @@ The issue's "nobody has hit this because the flag is off" is wrong: this is live
   renderer was deleted in #987 child 1, so the shot lines now exist nowhere.
 - `PromptSource.format` allows only `beat | legacy` (`models/job.py:100`).
 
-Observed (from code, not yet measured): a multi-shot clip is sent as a legacy prompt and renders as
-one shot. Because the rule tells the model to write shots *instead of* dynamic descriptions, its
-`Camera:` line is likely empty too.
+Observed (reproduced offline, 2026-10-31): a rule-compliant `shot_count=2` output (`shots_a-d`
+filled, `dynamic_description_a-d` empty) run through `build_direction_analysis_result` and
+`assemble_video_prompts` stores no shot field, clears the beats, and assembles a `legacy` prompt
+with an empty camera line on every variant:
+`Action: … Camera:  Setting: … Style & Mood: …`. Not yet seen on a real run: whether Gemini
+actually leaves `dynamic_description_X` empty. If it fills both, `Camera:` has text but the shots
+are still missing.
 
 Expected: the sent prompt describes both shots.
 
@@ -39,9 +43,8 @@ Expected: the sent prompt describes both shots.
 - Stages: StoryAdaptation (sets `shotCount`), DirectionAnalysis, WebnovelTrailer (video)
 - Backend: `direction_analysis` and `video` job types; `direction_analysis_generation.py`
 - Data: storyboard clip `directionAnalysis` (`videoPrompts`, and whatever holds the shots);
-  video job `prompt_source`. Existing multi-shot docs (sandbox and prod) hold no shots and cannot
-  be backfilled without a Direction Analysis re-run. Prod data is due to be wiped before the #987
-  deploy, so prod old docs may not matter.
+  video job `prompt_source`. No stored Direction Analysis doc is multi-shot yet (see
+  Measurement), so there is nothing to backfill.
 - Prompts: `direction_analysis_video` text is not expected to change (lockfile applies if it does)
 
 ## Constraints
@@ -58,15 +61,27 @@ Expected: the sent prompt describes both shots.
 - Changing the multi-shot rule text or the beat format.
 
 ## Measurement
-No baseline. First step: on sandbox, find or make a `shotCount: 2` clip and record its
-Direction Analysis doc and the sent prompt (`resolved_prompt` else `prompt` on the video job).
-Confirm the shot lines are missing and whether `Camera:` is empty. Done means the same check shows
-both shots in the sent prompt and `prompt_source.format` is multi-shot, and a clip that is not
-multi-shot has unchanged text.
+Baseline (sandbox, 2026-10-31, `scripts/audit_multi_shot_prompts.py`, newest Story Adaptation
+job of 80 projects over 120 days, both flags on):
+- 3 of 2,063 adapted clips (0.1%) have `shotCount: 2`; 400 (19.4%) are split clips. Most
+  two-shot scenes change subject, so splitting takes them. The bug is real but rarely hit.
+- None of the 3 has a storyboard (projects `HPWUgYOkx1ljPBhAyTuU`, `o53AMbRqrxomCSIxN1Sr`,
+  `oY06CfZMfVVjZLc5ppYD`), so no stored Direction Analysis doc or video job shows the defect.
+  Prod is in the same state (originator) and was not read.
+- The defect itself is confirmed by the offline repro under Problem; that repro becomes the test
+  fixture.
+
+Done means: on one sandbox `shotCount: 2` clip run through Storyboard and Direction Analysis
+(paid LLM calls, plus one Seedance render to see the sent text), the sent prompt
+(`resolved_prompt` else `prompt` on the video job) shows both shots, `prompt_source.format` is
+multi-shot, and a clip that is not multi-shot has unchanged text. The same run answers whether
+Gemini leaves `dynamic_description_X` empty.
 
 ## Open questions
 - Confirm PD still wants same-subject cuts kept in one clip (the deployed setting, per PD's
-  #686 addendum) rather than dropped or always split. (PD; not asked yet)
+  #686 addendum) rather than dropped or always split. Tell PD it is 0.1% of clips on sandbox.
+  (PD; not asked yet)
 - What does the multi-shot prompt carry besides the two shot lines (Setting, Style & Mood,
   Lighting, Avoid)? (PD, then design)
-- How many sandbox and prod clips already have `shotCount: 2`, and do they need a Direction Analysis re-run? (dev, measure step)
+- ~~How many clips already have `shotCount: 2`, and do they need a Direction Analysis
+  re-run?~~ Answered: 3 on sandbox, none with a storyboard, so nothing to re-run or backfill.
