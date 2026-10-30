@@ -20,8 +20,10 @@ import {
   CreateProjectInput,
   UpdateProjectInput,
   MithrilUserRole,
+  ProjectSeriesAssignment,
 } from './types';
 import { resolvePredecessor } from './episodeContinuity';
+import { getSeries } from './characterMasters';
 
 // User context for access control
 export interface UserContext {
@@ -50,12 +52,85 @@ function getCollectionRefFromPath(pathSegments: string[]) {
 }
 
 /**
- * Create a new project
+ * Series rules shared by `createProject` and `setProjectSeries` (#986, FR5).
+ * Throws unless: the series exists, its projectType equals the project's, a
+ * non-admin owns it, and any predecessor sits in the same series and is
+ * visible to the user. A null/absent series is always valid (the write clears the
+ * episode links). Does not check project access; callers do.
+ */
+export async function validateSeriesAssignment(
+  project: Pick<ProjectMetadata, 'projectType'>,
+  value: ProjectSeriesAssignment,
+  user: UserContext
+): Promise<void> {
+  if (!value.seriesId) return;
+
+  const series = await getSeries(value.seriesId);
+  if (!series) {
+    throw new Error('Series not found');
+  }
+  if (series.projectType !== project.projectType) {
+    throw new Error('Series project type does not match the project');
+  }
+  if (user.role !== 'admin' && series.ownerId !== user.id) {
+    throw new Error('Access denied to series');
+  }
+
+  if (value.predecessorId) {
+    const predecessor = await getProject(value.predecessorId, user);
+    if (!predecessor || predecessor.seriesId !== value.seriesId) {
+      throw new Error('Predecessor is not in the series');
+    }
+  }
+}
+
+/**
+ * The only writer of `seriesId`, `episodeNumber`, `predecessorId` and
+ * `continuity` on an existing project (#986, FR5). `null` clears a field.
+ * Clearing the series clears all four.
+ */
+export async function setProjectSeries(
+  projectId: string,
+  value: ProjectSeriesAssignment,
+  user: UserContext
+): Promise<void> {
+  const project = await getProject(projectId, user);
+  if (!project) {
+    throw new Error('Project not found or access denied');
+  }
+
+  await validateSeriesAssignment(project, value, user);
+
+  const cleared = !value.seriesId;
+  await updateDoc(doc(db, PROJECTS_COLLECTION, projectId), {
+    seriesId: value.seriesId ?? null,
+    episodeNumber: cleared ? null : value.episodeNumber ?? null,
+    predecessorId: cleared ? null : value.predecessorId ?? null,
+    continuity: cleared ? null : value.continuity ?? null,
+    updatedAt: Timestamp.now(),
+  });
+}
+
+/**
+ * Create a new project. A `seriesId` is validated like `setProjectSeries`;
+ * `user` defaults to the owner as a non-admin.
  */
 export async function createProject(
-  input: CreateProjectInput
+  input: CreateProjectInput,
+  user: UserContext = { id: input.ownerId, role: 'user' }
 ): Promise<string> {
   const now = Timestamp.now();
+
+  if (input.seriesId) {
+    await validateSeriesAssignment(
+      { projectType: input.projectType },
+      {
+        seriesId: input.seriesId,
+        predecessorId: input.predecessorId,
+      },
+      user
+    );
+  }
 
   // Style continuity (#560): a linked episode with no explicit styleId
   // inherits its predecessor's styleId as the default.
@@ -171,12 +246,14 @@ export async function listProjects(user: UserContext): Promise<ProjectMetadata[]
 }
 
 /**
- * List projects in a series, for populating a predecessor picker (#561).
+ * List projects in a series that `user` can open, for populating a predecessor
+ * picker (#561, #986).
  * Excludes `excludeProjectId` (the project being created/edited) so it can't
  * be picked as its own predecessor.
  */
 export async function listProjectsBySeries(
   seriesId: string,
+  user: UserContext,
   excludeProjectId?: string
 ): Promise<ProjectMetadata[]> {
   const q = query(
@@ -194,8 +271,9 @@ export async function listProjectsBySeries(
         ...data,
         projectType: data.projectType || 'text-to-video',
         ownerId: data.ownerId || '',
-      };
-    }) as ProjectMetadata[];
+      } as ProjectMetadata;
+    })
+    .filter((project) => hasProjectAccess(project, user));
 }
 
 /**

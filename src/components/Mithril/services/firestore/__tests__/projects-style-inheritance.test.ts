@@ -49,6 +49,12 @@ describe('createProject style continuity (#560)', () => {
   });
 
   it('inherits predecessor styleId via seriesId + episodeNumber - 1 fallback', async () => {
+    // #986: createProject validates the series before anything else.
+    mockGetDoc.mockResolvedValue({
+      exists: () => true,
+      id: 'series-a',
+      data: () => ({ name: 'A', projectType: 'text-to-video', ownerId: 'user-1' }),
+    });
     mockGetDocs.mockResolvedValue({
       empty: false,
       docs: [

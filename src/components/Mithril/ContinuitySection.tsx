@@ -18,6 +18,7 @@ import {
   listProjectsBySeries,
   type SeriesDocument,
   type ProjectMetadata,
+  type UserContext,
 } from './services/firestore';
 
 const NEW_SERIES_VALUE = '__new_series__';
@@ -35,6 +36,8 @@ interface ContinuitySectionProps {
   onChange: (patch: Partial<ContinuityValue>) => void;
   /** Excluded from the predecessor picker (a project can't precede itself). */
   currentProjectId?: string;
+  /** Siblings are filtered to projects this user can open (#986). */
+  user: UserContext;
   disabled?: boolean;
 }
 
@@ -54,6 +57,7 @@ export default function ContinuitySection({
   value,
   onChange,
   currentProjectId,
+  user,
   disabled,
 }: ContinuitySectionProps) {
   const [series, setSeries] = useState<SeriesDocument[]>([]);
@@ -89,7 +93,7 @@ export default function ContinuitySection({
     }
     let cancelled = false;
     setSiblingsLoading(true);
-    void listProjectsBySeries(value.seriesId, currentProjectId)
+    void listProjectsBySeries(value.seriesId, user, currentProjectId)
       .then((list) => {
         if (!cancelled) setSiblingProjects(list);
       })
@@ -99,7 +103,7 @@ export default function ContinuitySection({
     return () => {
       cancelled = true;
     };
-  }, [value.seriesId, currentProjectId]);
+  }, [value.seriesId, currentProjectId, user]);
 
   async function handleCreateSeries() {
     const trimmedName = newSeriesName.trim();

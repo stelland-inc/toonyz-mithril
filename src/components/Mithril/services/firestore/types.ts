@@ -998,6 +998,10 @@ export interface SeriesDocument {
   id: string;
   name: string;
   ipCode?: string;
+  /** Exact project type the series belongs to (#986). Missing = legacy doc, never listed in a picker. */
+  projectType?: ProjectType;
+  /** Creator of the series (#986). Missing = legacy doc. */
+  ownerId?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -1005,6 +1009,21 @@ export interface SeriesDocument {
 export interface UpsertSeriesInput {
   name: string;
   ipCode?: string;
+}
+
+export interface CreateSeriesInput {
+  name: string;
+  ipCode?: string;
+  projectType: ProjectType;
+  ownerId: string;
+}
+
+/** The four project fields `setProjectSeries` writes together (#986). `null` clears. */
+export interface ProjectSeriesAssignment {
+  seriesId: string | null;
+  episodeNumber?: number | null;
+  predecessorId?: string | null;
+  continuity?: 'continues' | 'recap' | null;
 }
 
 export interface MasterCharacterAttribute {

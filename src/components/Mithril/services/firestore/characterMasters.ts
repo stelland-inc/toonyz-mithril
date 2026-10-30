@@ -4,14 +4,19 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
   runTransaction,
   setDoc,
   Timestamp,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
+import type { ProjectType } from '../../config/projectTypes';
+import type { UserContext } from './projects';
 import {
   CharacterMasterImportDataset,
+  CreateSeriesInput,
   EpisodeOverrideDocument,
   EpisodeOverrideAttribute,
   MasterCharacterAttribute,
@@ -132,7 +137,85 @@ export async function listSeries(): Promise<SeriesDocument[]> {
 }
 
 /**
+ * Name key for the duplicate check (#986): trim, NFC, lowercase, collapse
+ * whitespace runs. "  Solo  Leveling " and "solo leveling" are one name.
+ */
+export function normalizeSeriesName(name: string): string {
+  return name.trim().normalize('NFC').toLowerCase().replace(/\s+/g, ' ');
+}
+
+/**
+ * List the series a user may pick for a project of `projectType` (#986).
+ * Exact type match; own series only unless admin. Legacy docs with no
+ * `projectType` are never listed.
+ */
+export async function listSeriesFor(params: {
+  projectType: ProjectType;
+  user: UserContext;
+}): Promise<SeriesDocument[]> {
+  const { projectType, user } = params;
+  const all = await listSeries();
+
+  return all.filter(
+    (series) =>
+      series.projectType === projectType &&
+      (user.role === 'admin' || series.ownerId === user.id)
+  );
+}
+
+export type CreateSeriesResult =
+  | { created: true; series: SeriesDocument }
+  | { created: false; existing: SeriesDocument };
+
+/**
+ * Create a series with a generated ID (#986). The name is not part of the ID,
+ * so two names can never merge. If the same owner already has a series of this
+ * type with the same normalized name, nothing is written and the existing doc
+ * is returned so the caller can offer it instead.
+ */
+export async function createSeries(input: CreateSeriesInput): Promise<CreateSeriesResult> {
+  const name = input.name.trim();
+  if (!name) {
+    throw new Error('Series name is required');
+  }
+
+  const mine = await getDocs(
+    query(
+      collection(db, 'series'),
+      where('ownerId', '==', input.ownerId),
+      where('projectType', '==', input.projectType)
+    )
+  );
+  const key = normalizeSeriesName(name);
+  const duplicate = mine.docs.find(
+    (docSnap) => normalizeSeriesName(String(docSnap.data().name ?? '')) === key
+  );
+  if (duplicate) {
+    return {
+      created: false,
+      existing: { id: duplicate.id, ...duplicate.data() } as SeriesDocument,
+    };
+  }
+
+  const ref = doc(collection(db, 'series'));
+  const now = Timestamp.now();
+  const data = stripUndefinedDeep({
+    id: ref.id,
+    name,
+    ipCode: input.ipCode,
+    projectType: input.projectType,
+    ownerId: input.ownerId,
+    createdAt: now,
+    updatedAt: now,
+  });
+  await setDoc(ref, data);
+
+  return { created: true, series: data as SeriesDocument };
+}
+
+/**
  * Create or update series/IP metadata. seriesId is user-assigned.
+ * For scripts and the character-master tools; the picker uses `createSeries`.
  */
 export async function upsertSeries(
   seriesId: string,
