@@ -3,7 +3,7 @@
 - **Author:** Rafi Ramadhan
 - **Issue:** #988
 - **Type:** bug
-- **Status:** draft
+- **Status:** accepted
 - **Date:** 2026-10-31
 
 ## Problem
@@ -78,10 +78,12 @@ multi-shot, and a clip that is not multi-shot has unchanged text. The same run a
 Gemini leaves `dynamic_description_X` empty.
 
 ## Open questions
-- Confirm PD still wants same-subject cuts kept in one clip (the deployed setting, per PD's
-  #686 addendum) rather than dropped or always split. Tell PD it is 0.1% of clips on sandbox.
-  (PD; not asked yet)
-- What does the multi-shot prompt carry besides the two shot lines (Setting, Style & Mood,
-  Lighting, Avoid)? (PD, then design)
+- ~~Keep same-subject cuts in one clip, always split, or drop the second shot?~~ Answered
+  (originator, 2026-10-31): keep one clip with a cut inside it, the deployed setting.
+- ~~What does the multi-shot prompt carry besides the two shot lines?~~ Answered (originator,
+  2026-10-31): `Shot 1:` / `Shot 2:` lines (action + camera, shot 2 opens with
+  `Cut to [size], [angle]`), then one shared `Setting:`, `Style & Mood:`, `Lighting:` and
+  `Avoid:` for both shots. `Avoid:` must not list `cuts` (`ALWAYS_AVOID`,
+  `core/direction_beats.py:28`), which would contradict the cut.
 - ~~How many clips already have `shotCount: 2`, and do they need a Direction Analysis
   re-run?~~ Answered: 3 on sandbox, none with a storyboard, so nothing to re-run or backfill.
