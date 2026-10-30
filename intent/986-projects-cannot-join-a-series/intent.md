@@ -63,7 +63,7 @@ Baseline: 0 of 81 sandbox projects have `seriesId`; prod is unmeasured. First st
 - whether the location registry doc exists for series that ran storyboard.
 
 ## Open questions
-- Was dropping the picker in `e0c4c6fb` intended? (Commit author, wjdalss21)
-- Does an NSFW variant share a series with its SFW counterpart, or count as a different project type here? (Product owner) The answer decides whether the series stores the exact project type or a family.
-- What should happen to registries and the glossary when a project's series changes after IdConverter has run? (Design)
-- Is a series required at creation, or optional with a default of "none"? (Product owner)
+- ~~Was dropping the picker in `e0c4c6fb` intended?~~ No, a mistake during the UI update (2026-10-30).
+- ~~Does an NSFW variant share a series with its SFW counterpart?~~ No; a different project type (2026-10-30).
+- ~~What happens when a project's series changes after IdConverter has run?~~ Warn and move nothing; a PD repairs with `repoint_series_id.py` (2026-10-30).
+- ~~Is a series required at creation?~~ Yes, as an explicit choice with nothing preselected: existing, new, or Standalone (2026-10-30).
