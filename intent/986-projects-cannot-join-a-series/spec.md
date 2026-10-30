@@ -85,9 +85,9 @@ reads it from the project, and a series belongs to one project type and one owne
 | FR2 | A new series gets a generated ID that never collides with an existing doc. The name is not part of the ID. Creating a series whose normalized name (trimmed, NFC, case-folded) already exists for the same owner and project type is refused, and the existing series is offered instead. | Unit tests |
 | FR3 | The picker lists only series of exactly the project's type (§5.1) that the user may see: their own, or all for an admin. A series doc with no `projectType` is never listed. | Unit + component tests |
 | FR4 | The predecessor list shows only projects in the series that the user can open (`hasProjectAccess`). | Unit tests |
-| FR5 | One function, `setProjectSeries(projectId, value, user)`, writes `seriesId`, `episodeNumber`, `predecessorId` and `continuity`. It checks project access, that the series exists, and that its type equals the project's. `createProject` validates the same way. No other code writes `projects.seriesId`. | Unit tests; grep in review |
+| FR5 | One function, `setProjectSeries(projectId, value, user)`, writes `seriesId`, `predecessorId` and `continuity`; nothing writes `episodeNumber` any more. It checks project access, that the series exists, and that its type equals the project's. `createProject` validates the same way. No other code writes `projects.seriesId`. | Unit tests; grep in review |
 | FR6 | Project creation shows the series section for the types in §5.3, and Create stays disabled until the creator makes an explicit choice: an existing series, a new series, or "Standalone". Nothing is preselected. | Component tests |
-| FR7 | Project Settings shows the restored section in the dark style and saves through `setProjectSeries`. Clearing the series is allowed. | Component tests |
+| FR7 | Project Settings shows the restored section in the dark style and saves through `setProjectSeries`. Clearing the series is allowed. Predecessor and continuity sit in a collapsed "Continues from" section there only; creation has neither. No episode number input exists (§5.4). | Component tests |
 | FR8 | Changing or clearing the series on a project that has already run IdConverter asks for confirmation, explaining that existing IDs and location numbers stay as they are. | Component tests |
 | FR9 | Storyboard submit sends `currentProject.seriesId`. | Unit test on the submit body |
 | FR10 | IdConverter, StorySplitter and CharacterLabeling no longer take free text. They show the project's series read-only, with a link to Project Settings, and send `currentProject.seriesId`. CharacterLabeling can't submit without one and says why. | Component tests |
@@ -154,16 +154,19 @@ interface SeriesDocument {
 
 ### 5.2 One write path
 
-`setProjectSeries(projectId, { seriesId, episodeNumber, predecessorId, continuity }, user)` in
+`setProjectSeries(projectId, { seriesId, predecessorId, continuity }, user)` in
 `projects.ts`:
 
 1. `getProject(projectId, user)`; no access → error.
 2. If `seriesId` is set: load the series, check it exists and its `projectType` equals the project's. For a
    non-admin, the series' `ownerId` must be the user.
-3. If `predecessorId` is set, it must be in the same series and accessible.
-4. Write the four fields (null clears them).
+3. If `predecessorId` is set, it must be in the same series and accessible. `continuity` needs a
+   predecessor.
+4. Write the three fields (null clears them). A series change clears `predecessorId` and
+   `continuity` unless the same call sets them.
 
-`createProject` runs steps 2 and 3 on its input. `UpdateProjectInput` drops `seriesId`, so
+It never writes `episodeNumber` (§5.4). `createProject` runs step 2 on its input; creation takes no
+predecessor. `UpdateProjectInput` drops `seriesId`, so
 `updateProject` can't be used to write it (FR5). CharacterLabeling's direct write is removed.
 
 ### 5.3 Where the picker appears
@@ -171,7 +174,7 @@ interface SeriesDocument {
 | Place | Types | Behavior |
 |---|---|---|
 | `CreateProjectPage`, step 2 | text-to-video pipeline types (the six `isTextToVideoType` types) | Required explicit choice, nothing preselected: existing series, new series, or "Standalone (not part of a series)". Passed to `createProject`. Standalone writes no `seriesId`. |
-| Project Settings (`RenameProjectModal`) | Same | Loads the project's current values; saves through `setProjectSeries`. |
+| Project Settings (`RenameProjectModal`) | Same | Series, plus a collapsed "Continues from" section (predecessor, then continues / recap). Loads the project's current values; saves through `setProjectSeries`. |
 | IdConverter, StorySplitter, CharacterLabeling | — | Read-only series name and a "change in Project Settings" link. |
 
 Image-to-video and video-to-video types don't show it, because nothing they run reads it (§1, item 7).
@@ -179,7 +182,16 @@ Turning it on for them later is a one-line change in the type list.
 
 ### 5.4 The restored section
 
-- Same controls as today: series, episode number, predecessor, continuity.
+- **Fewer controls than #561 (decided 2026-10-30).**
+  - Creation shows the series choice only.
+  - Project Settings shows the series and a collapsed "Continues from" section: the predecessor
+    (same-series projects the user can open), then continues / recap once one is picked. These feed
+    the #559/#562 anchor frame and recap clip; no series-scoped feature reads them.
+  - **No episode number input anywhere.** It only served as a fallback way to find the predecessor
+    (`resolvePredecessor`, `episodeContinuity.ts:54`), which the picker states directly. In episode
+    mode one project holds several episodes numbered by the series counter (`episodeSeries/{id}`),
+    so a per-project number is ambiguous. Existing values stay readable and the fallback stays for
+    legacy data.
 - Dark style matching the dialog (`bg-black`, `border-white/15`, white text).
 - "New series" takes a name and optional IP code. On a duplicate name it shows the existing series
   with a "use this one" action instead of creating.
@@ -297,6 +309,11 @@ happens for every project in a series. PD should know before child 4 ships.
 a creator won't see a series the PD owns. Admins see everything, so a PD with the admin role is fine.
 Owner-only was confirmed (Q4); this is recorded so it isn't mistaken for a bug.
 
+**C6. Predecessor style inheritance becomes rare.** `createProject` copies the predecessor's
+`styleId` only at creation, and creation no longer takes a predecessor. A predecessor set later in
+Project Settings doesn't copy the style; the creator picks it. Accepted with the narrowed picker
+(2026-10-30).
+
 **C5. No setting guarantees cross-project ID consistency.** A Standalone project, or one that joins a
 series after IdConverter, keeps IDs that only aliases can link. Even inside a series, IDs drift until
 #984 seeds the glossary from it. The required choice (Q2) stops the series from being skipped
@@ -313,5 +330,7 @@ silently. The Standalone share is measured after launch (intent, Measurement).
 | Q3 | ~~On a series change after IdConverter, warn and move nothing, or block the change?~~ Warn and move nothing, 2026-10-30. | Design / PD |
 | Q4 | ~~Owner only, admins see all?~~ Yes, 2026-10-30. | Product owner |
 | Q5 | ~~Was dropping the picker in `e0c4c6fb` intended?~~ No, a mistake during the UI update, 2026-10-30. | wjdalss21 |
+
+| Q6 | ~~Keep episode number and predecessor in the picker?~~ Episode number removed; predecessor and continuity only in Project Settings, collapsed, 2026-10-30 (§5.4, C6). | Rafi |
 
 All answered 2026-10-30. Next step: `plan.md`, then child 1.

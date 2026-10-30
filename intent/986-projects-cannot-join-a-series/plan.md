@@ -21,7 +21,7 @@ Frontend
 | `src/components/Mithril/services/firestore/types.ts` | `SeriesDocument.projectType?`, `ownerId?`; `CreateSeriesInput`; last step: drop the four series fields from `UpdateProjectInput` | FR1, FR5 |
 | `src/components/Mithril/services/firestore/characterMasters.ts` | `normalizeSeriesName`, `createSeries` (auto ID + duplicate refusal), `listSeriesFor({projectType, user})` | FR1–FR3 |
 | `src/components/Mithril/services/firestore/projects.ts` | `validateSeriesAssignment` (shared), `setProjectSeries`, `createProject` validation, `listProjectsBySeries(seriesId, user, exclude)` filtered by `hasProjectAccess` | FR4, FR5, FR11 |
-| `src/components/Mithril/ContinuitySection.tsx` | Rework: `projectType` + `user` props, `listSeriesFor`/`createSeries`, duplicate → "use existing", legacy value shown read-only, `mode: 'create' \| 'settings'` (create adds Standalone, no preselection), dark style, `t()` | FR2, FR3, FR6, FR7 |
+| `src/components/Mithril/ContinuitySection.tsx` | Rework: `projectType` + `user` props, `listSeriesFor`/`createSeries`, duplicate → "use existing", legacy value shown read-only, `mode: 'create' \| 'settings'` (create: series choice + Standalone, no preselection; settings: series + collapsed "Continues from" with predecessor and continues/recap), episode number input removed, dark style, `t()` | FR2, FR3, FR6, FR7 |
 | `src/components/Mithril/RenameProjectModal.tsx` | Restore the section for text-to-video types; save name via `updateProject` and series via `setProjectSeries` only when changed; confirm when `getIdConverter(projectId)` is non-null and the series changes or is cleared | FR7, FR8 |
 | `src/components/Mithril/CreateProjectPage.tsx` | Section in step 2 when `isTextToVideoType(selectedType)`; Create disabled until a choice is made; choice reset when the type changes; passed to `createProject` | FR6 |
 | `src/components/Mithril/shared/ProjectSeriesNote.tsx` (new) | Read-only "Series: X · change in Project Settings" line used by three stages | FR10 |
@@ -56,7 +56,7 @@ Each step is one commit and leaves the tree green (`npx tsc --noEmit`, `npm run 
    - The duplicate check queries `ownerId` + `projectType` and compares normalized names (FR1–FR3).
 
    Done when: the tests cover the auto ID, duplicate refusal (returns the existing doc), type filter, owner filter, admin sees all, and legacy docs hidden.
-4. `projects.ts`: `validateSeriesAssignment(project, value, user)`, `setProjectSeries`, `createProject` calling the validator, and `listProjectsBySeries` taking `user` (FR4, FR5). `copyProject` keeps copying `seriesId` (same type; noted in Risks). Done when: `projects.series.test.ts` covers access denied, missing series, type mismatch, foreign-owner series for a non-admin, a predecessor outside the series, clearing with null, and the sibling access filter; `projects-style-inheritance.test.ts` still passes.
+4. `projects.ts`: `validateSeriesAssignment(project, value, user)`, `setProjectSeries` (writes `seriesId`, `predecessorId`, `continuity`; never `episodeNumber`; a series change clears predecessor and continuity), `createProject` calling the validator (series only, no predecessor), and `listProjectsBySeries` taking `user` (FR4, FR5). `copyProject` keeps copying `seriesId` (same type; noted in Risks). `resolvePredecessor`'s `episodeNumber` fallback stays for legacy data. Done when: `projects.series.test.ts` covers access denied, missing series, type mismatch, foreign-owner series for a non-admin, a predecessor outside the series, continuity without a predecessor refused, a series change clearing predecessor and continuity, clearing with null, and the sibling access filter; `projects-style-inheritance.test.ts` still passes.
 
 **Child 3: Picker UI**
 5. Translation keys (Korean first), then `npm run i18n:generate` (NFR2). Done when: `i18n:check` and `i18n:generate -- --check` pass.
@@ -65,14 +65,17 @@ Each step is one commit and leaves the tree green (`npx tsc --noEmit`, `npm run 
    - a duplicate name offers the existing series;
    - Standalone appears only in `create` mode;
    - nothing is preselected in `create`;
+   - `create` shows no predecessor or continuity; `settings` shows them in a collapsed "Continues from" section, with continues/recap only after a predecessor is picked;
+   - no episode number input in either mode;
    - a legacy value shows read-only;
    - no raw strings.
 7. `RenameProjectModal` restore + confirm (FR7, FR8). Done when: the tests cover:
    - load, save, clear;
+   - "Continues from" saves predecessor and continuity through `setProjectSeries`, and a legacy `episodeNumber` is left untouched;
    - the section is hidden for image-to-video and video-to-video types;
    - confirm appears only when the idConverter doc exists and the series changed;
    - `onProjectRenamed` carries the new series fields, so `MithrilHeader` updates `currentProject`.
-8. `CreateProjectPage` (FR6). Done when: the tests show Create disabled with no choice; Standalone creates with no `seriesId`; picking a series passes it to `createProject`; switching variant resets the choice; the section is absent for non-text-to-video categories.
+8. `CreateProjectPage` (FR6). Done when: the tests show Create disabled with no choice; no predecessor control on the page; Standalone creates with no `seriesId`; picking a series passes it to `createProject`; switching variant resets the choice; the section is absent for non-text-to-video categories.
 
 **Child 4: Jobs read from the project**
 
@@ -110,6 +113,7 @@ Each step is one commit and leaves the tree green (`npx tsc --noEmit`, `npm run 
 | Browser-only enforcement | No `firestore.rules`; SDK write bypasses `setProjectSeries` (spec C1) | Accepted, recorded in spec §8 |
 | `copyProject` writes `seriesId` outside `setProjectSeries` | An admin copying another owner's project keeps a series the new owner can't see in the picker | Copy keeps the same type, so the series stays valid; shown as a legacy read-only value; accepted |
 | Duplicate check races (two tabs create the same name) | Two series docs with one name | Low frequency; the audit (child 1) and proposal script list same-name series; no transaction needed |
+| Predecessor no longer chosen at creation | `createProject` style inheritance (#560) rarely fires; a predecessor set later doesn't copy `styleId` (spec C6) | Accepted 2026-10-30; the creator picks the style |
 | Old series docs vanish from the picker | Legacy docs without `projectType` are hidden (FR3) | The project still shows its current value read-only; child 5 proposes types |
 | CreateProjectPage mounted in tests | 642-line page with many contexts | Mock contexts like the existing component tests; if too heavy, extract the series block as a small component and test that |
 
