@@ -12,16 +12,21 @@ import {
 import { Input } from '@/components/shadcnUI/Input';
 import { Label } from '@/components/shadcnUI/Label';
 import { Button } from '@/components/shadcnUI/Button';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { interpolate } from '@/lib/i18n';
 import {
-  listSeries,
-  upsertSeries,
+  listSeriesFor,
+  createSeries,
   listProjectsBySeries,
   type SeriesDocument,
   type ProjectMetadata,
   type UserContext,
 } from './services/firestore';
+import type { ProjectType } from './config/projectTypes';
 
 const NEW_SERIES_VALUE = '__new_series__';
+const STANDALONE_VALUE = '__standalone__';
+const NO_SERIES_VALUE = '__no_series__';
 const NO_PREDECESSOR_VALUE = '__none__';
 
 export interface ContinuityValue {
@@ -29,37 +34,43 @@ export interface ContinuityValue {
   episodeNumber?: number;
   predecessorId?: string;
   continuity?: 'continues' | 'recap';
+  /** `create` mode only: the creator chose Standalone on purpose (#986). */
+  standalone?: boolean;
 }
 
 interface ContinuitySectionProps {
   value: ContinuityValue;
   onChange: (patch: Partial<ContinuityValue>) => void;
+  /** Only series of this exact type are listed, and new series are made with it. */
+  projectType: ProjectType;
+  /**
+   * `create` adds Standalone and preselects nothing, so the choice is explicit.
+   * `settings` offers "No series" to clear it.
+   */
+  mode: 'create' | 'settings';
   /** Excluded from the predecessor picker (a project can't precede itself). */
   currentProjectId?: string;
-  /** Siblings are filtered to projects this user can open (#986). */
+  /** Series are limited to this user's own (admins see all); siblings to projects they can open. */
   user: UserContext;
   disabled?: boolean;
 }
 
-function slugifySeriesName(name: string): string {
-  return name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '') || `series-${Date.now()}`;
-}
+const triggerClass = 'bg-black border-white/15 text-white';
 
 /**
  * Series/episode/predecessor/continuity controls, shared by the project
- * creation modal and project settings (#561).
+ * creation page and project settings (#561, #986).
  */
 export default function ContinuitySection({
   value,
   onChange,
+  projectType,
+  mode,
   currentProjectId,
   user,
   disabled,
 }: ContinuitySectionProps) {
+  const { t } = useLanguage();
   const [series, setSeries] = useState<SeriesDocument[]>([]);
   const [seriesLoading, setSeriesLoading] = useState(false);
   const [isCreatingSeries, setIsCreatingSeries] = useState(false);
@@ -67,16 +78,23 @@ export default function ContinuitySection({
   const [newSeriesIpCode, setNewSeriesIpCode] = useState('');
   const [creatingSeries, setCreatingSeries] = useState(false);
   const [createSeriesError, setCreateSeriesError] = useState<string | null>(null);
+  const [duplicateSeries, setDuplicateSeries] = useState<SeriesDocument | null>(null);
 
   const [siblingProjects, setSiblingProjects] = useState<ProjectMetadata[]>([]);
   const [siblingsLoading, setSiblingsLoading] = useState(false);
 
+  const userId = user.id;
+  const userRole = user.role;
+
   useEffect(() => {
     let cancelled = false;
     setSeriesLoading(true);
-    void listSeries()
+    void listSeriesFor({ projectType, user: { id: userId, role: userRole } })
       .then((list) => {
         if (!cancelled) setSeries(list);
+      })
+      .catch(() => {
+        if (!cancelled) setSeries([]);
       })
       .finally(() => {
         if (!cancelled) setSeriesLoading(false);
@@ -84,7 +102,7 @@ export default function ContinuitySection({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [projectType, userId, userRole]);
 
   useEffect(() => {
     if (!value.seriesId) {
@@ -93,9 +111,12 @@ export default function ContinuitySection({
     }
     let cancelled = false;
     setSiblingsLoading(true);
-    void listProjectsBySeries(value.seriesId, user, currentProjectId)
+    void listProjectsBySeries(value.seriesId, { id: userId, role: userRole }, currentProjectId)
       .then((list) => {
         if (!cancelled) setSiblingProjects(list);
+      })
+      .catch(() => {
+        if (!cancelled) setSiblingProjects([]);
       })
       .finally(() => {
         if (!cancelled) setSiblingsLoading(false);
@@ -103,50 +124,96 @@ export default function ContinuitySection({
     return () => {
       cancelled = true;
     };
-  }, [value.seriesId, currentProjectId, user]);
+  }, [value.seriesId, currentProjectId, userId, userRole]);
+
+  function selectSeries(seriesId: string) {
+    onChange({ seriesId, standalone: false, predecessorId: undefined, continuity: undefined });
+  }
+
+  function resetNewSeriesForm() {
+    setIsCreatingSeries(false);
+    setNewSeriesName('');
+    setNewSeriesIpCode('');
+    setCreateSeriesError(null);
+    setDuplicateSeries(null);
+  }
 
   async function handleCreateSeries() {
     const trimmedName = newSeriesName.trim();
     if (!trimmedName) {
-      setCreateSeriesError('Series name is required');
+      setCreateSeriesError(t('series_name_required'));
       return;
     }
     setCreatingSeries(true);
     setCreateSeriesError(null);
+    setDuplicateSeries(null);
     try {
-      const seriesId = slugifySeriesName(trimmedName);
-      await upsertSeries(seriesId, {
+      const result = await createSeries({
         name: trimmedName,
         ipCode: newSeriesIpCode.trim() || undefined,
+        projectType,
+        ownerId: userId,
       });
-      setSeries((prev) => [...prev, { id: seriesId, name: trimmedName, ipCode: newSeriesIpCode.trim() || undefined }]);
-      onChange({ seriesId });
-      setIsCreatingSeries(false);
-      setNewSeriesName('');
-      setNewSeriesIpCode('');
-    } catch (err) {
-      setCreateSeriesError(err instanceof Error ? err.message : 'Failed to create series');
+      if (!result.created) {
+        setDuplicateSeries(result.existing);
+        return;
+      }
+      setSeries((prev) => [...prev, result.series]);
+      selectSeries(result.series.id);
+      resetNewSeriesForm();
+    } catch {
+      setCreateSeriesError(t('series_create_failed'));
     } finally {
       setCreatingSeries(false);
     }
   }
 
-  // Ensure the currently-selected series is always shown, even if it isn't in
-  // the registry (e.g. a seriesId set via CharacterLabeling free-text that never
-  // created a `series` doc). Without this the Select renders blank for it.
-  const seriesOptions = useMemo(() => {
-    if (value.seriesId && !series.some((s) => s.id === value.seriesId)) {
-      return [{ id: value.seriesId, name: value.seriesId }, ...series];
-    }
-    return series;
-  }, [series, value.seriesId]);
+  function handleUseExisting() {
+    if (!duplicateSeries) return;
+    const existing = duplicateSeries;
+    setSeries((prev) => (prev.some((s) => s.id === existing.id) ? prev : [...prev, existing]));
+    selectSeries(existing.id);
+    resetNewSeriesForm();
+  }
+
+  // A series set the old way (free text, no registry doc or no type) isn't in the
+  // list. Keep it visible, read-only, until the creator picks a listed one.
+  const legacySeriesId =
+    !seriesLoading && value.seriesId && !series.some((s) => s.id === value.seriesId)
+      ? value.seriesId
+      : null;
+
+  const selectValue = useMemo(() => {
+    if (value.seriesId) return value.seriesId;
+    if (mode === 'create' && value.standalone) return STANDALONE_VALUE;
+    return '';
+  }, [value.seriesId, value.standalone, mode]);
 
   function handleSeriesSelect(selected: string) {
     if (selected === NEW_SERIES_VALUE) {
       setIsCreatingSeries(true);
       return;
     }
-    onChange({ seriesId: selected, predecessorId: undefined, continuity: undefined });
+    if (selected === STANDALONE_VALUE) {
+      onChange({
+        seriesId: undefined,
+        standalone: true,
+        episodeNumber: undefined,
+        predecessorId: undefined,
+        continuity: undefined,
+      });
+      return;
+    }
+    if (selected === NO_SERIES_VALUE) {
+      onChange({
+        seriesId: undefined,
+        episodeNumber: undefined,
+        predecessorId: undefined,
+        continuity: undefined,
+      });
+      return;
+    }
+    selectSeries(selected);
   }
 
   function handlePredecessorSelect(selected: string) {
@@ -157,61 +224,101 @@ export default function ContinuitySection({
     onChange({ predecessorId: selected });
   }
 
-  return (
-    <div className="grid gap-4 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
-      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-        Continuity (optional)
-      </p>
+  const showEpisodeFields = Boolean(value.seriesId);
 
-      {/* Series picker */}
+  return (
+    <div className="grid gap-4 rounded-lg border border-white/10 p-4">
+      <div className="grid gap-1">
+        <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">
+          {t('series_section_title')}
+        </p>
+        <p className="text-xs text-gray-500">{t('series_section_hint')}</p>
+      </div>
+
       <div className="grid gap-2">
-        <Label>Series</Label>
+        <Label>{t('series_section_title')}</Label>
         {isCreatingSeries ? (
           <div className="grid gap-2">
             <Input
-              placeholder="Series name"
+              placeholder={t('series_new_name_placeholder')}
               value={newSeriesName}
-              onChange={(e) => setNewSeriesName(e.target.value)}
+              onChange={(e) => {
+                setNewSeriesName(e.target.value);
+                setDuplicateSeries(null);
+              }}
               disabled={creatingSeries}
               autoFocus
+              className="bg-black border-white/15 text-white placeholder:text-white/40"
             />
             <Input
-              placeholder="IP code (optional)"
+              placeholder={t('series_new_ip_placeholder')}
               value={newSeriesIpCode}
               onChange={(e) => setNewSeriesIpCode(e.target.value)}
               disabled={creatingSeries}
+              className="bg-black border-white/15 text-white placeholder:text-white/40"
             />
-            {createSeriesError && <p className="text-sm text-red-500">{createSeriesError}</p>}
+            {createSeriesError && <p className="text-sm text-red-400">{createSeriesError}</p>}
+            {duplicateSeries && (
+              <div className="grid gap-2">
+                <p className="text-sm text-amber-400">
+                  {t('series_duplicate_notice')} ({duplicateSeries.name})
+                </p>
+                <Button type="button" size="sm" variant="outline" onClick={handleUseExisting}>
+                  {t('series_use_existing')}
+                </Button>
+              </div>
+            )}
             <div className="flex gap-2">
-              <Button type="button" size="sm" onClick={handleCreateSeries} disabled={creatingSeries || !newSeriesName.trim()}>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => void handleCreateSeries()}
+                disabled={creatingSeries || !newSeriesName.trim()}
+              >
                 {creatingSeries ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
-                Create series
+                {t('series_create_button')}
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  setIsCreatingSeries(false);
-                  setCreateSeriesError(null);
-                }}
+                onClick={resetNewSeriesForm}
                 disabled={creatingSeries}
               >
-                Cancel
+                {t('cancel')}
               </Button>
             </div>
           </div>
         ) : (
           <Select
-            value={value.seriesId ?? ''}
+            value={selectValue}
             onValueChange={handleSeriesSelect}
             disabled={disabled || seriesLoading}
           >
-            <SelectTrigger>
-              <SelectValue placeholder={seriesLoading ? 'Loading series…' : 'No series'} />
+            <SelectTrigger className={triggerClass}>
+              <SelectValue
+                placeholder={
+                  seriesLoading
+                    ? t('series_placeholder_loading')
+                    : mode === 'create'
+                      ? t('series_placeholder_choose')
+                      : t('series_placeholder_none')
+                }
+              />
             </SelectTrigger>
             <SelectContent className="z-[600]">
-              {seriesOptions.map((s) => (
+              {mode === 'create' && (
+                <SelectItem value={STANDALONE_VALUE}>{t('series_option_standalone')}</SelectItem>
+              )}
+              {mode === 'settings' && (
+                <SelectItem value={NO_SERIES_VALUE}>{t('series_placeholder_none')}</SelectItem>
+              )}
+              {legacySeriesId && (
+                <SelectItem value={legacySeriesId} disabled>
+                  {t('series_legacy_value')}: {legacySeriesId}
+                </SelectItem>
+              )}
+              {series.map((s) => (
                 <SelectItem key={s.id} value={s.id}>
                   {s.name}
                 </SelectItem>
@@ -219,7 +326,7 @@ export default function ContinuitySection({
               <SelectItem value={NEW_SERIES_VALUE}>
                 <span className="flex items-center gap-1.5">
                   <Plus className="w-3.5 h-3.5" />
-                  New series
+                  {t('series_option_new')}
                 </span>
               </SelectItem>
             </SelectContent>
@@ -227,11 +334,10 @@ export default function ContinuitySection({
         )}
       </div>
 
-      {value.seriesId && (
+      {showEpisodeFields && (
         <>
-          {/* Episode number */}
           <div className="grid gap-2">
-            <Label htmlFor="episode-number">Episode number</Label>
+            <Label htmlFor="episode-number">{t('series_episode_number')}</Label>
             <Input
               id="episode-number"
               type="number"
@@ -243,63 +349,64 @@ export default function ContinuitySection({
                 onChange({ episodeNumber: parsed !== undefined && Number.isFinite(parsed) ? parsed : undefined });
               }}
               disabled={disabled}
+              className="bg-black border-white/15 text-white placeholder:text-white/40"
             />
           </div>
 
-          {/* Predecessor picker */}
           <div className="grid gap-2">
-            <Label>Predecessor episode</Label>
+            <Label>{t('series_predecessor')}</Label>
             <Select
               value={value.predecessorId ?? NO_PREDECESSOR_VALUE}
               onValueChange={handlePredecessorSelect}
               disabled={disabled || siblingsLoading || siblingProjects.length === 0}
             >
-              <SelectTrigger>
+              <SelectTrigger className={triggerClass}>
                 <SelectValue
                   placeholder={
                     siblingsLoading
-                      ? 'Loading episodes…'
+                      ? t('series_predecessor_loading')
                       : siblingProjects.length === 0
-                        ? 'No other episodes in this series yet'
-                        : 'None'
+                        ? t('series_predecessor_empty')
+                        : t('series_predecessor_none')
                   }
                 />
               </SelectTrigger>
               <SelectContent className="z-[600]">
-                <SelectItem value={NO_PREDECESSOR_VALUE}>None</SelectItem>
+                <SelectItem value={NO_PREDECESSOR_VALUE}>{t('series_predecessor_none')}</SelectItem>
                 {siblingProjects.map((project) => (
                   <SelectItem key={project.id} value={project.id}>
                     {project.name}
-                    {project.episodeNumber !== undefined ? ` (Episode ${project.episodeNumber})` : ''}
+                    {project.episodeNumber !== undefined
+                      ? ` (${interpolate(t('series_episode_suffix'), { n: project.episodeNumber })})`
+                      : ''}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
 
-          {/* Continuity toggle — only when a predecessor is set */}
           {value.predecessorId && (
             <div className="grid gap-2">
-              <Label>Continuity</Label>
+              <Label>{t('series_continuity')}</Label>
               <div className="flex gap-2">
-                {(['continues', 'recap'] as const).map((mode) => {
-                  const isSelected = value.continuity === mode;
+                {(['continues', 'recap'] as const).map((option) => {
+                  const isSelected = value.continuity === option;
                   return (
                     <button
-                      key={mode}
+                      key={option}
                       type="button"
                       disabled={disabled}
-                      onClick={() => onChange({ continuity: isSelected ? undefined : mode })}
+                      onClick={() => onChange({ continuity: isSelected ? undefined : option })}
                       className={`
-                        px-3 py-1.5 rounded-md border text-sm capitalize transition-colors
+                        px-3 py-1.5 rounded-md border text-sm transition-colors
                         ${isSelected
                           ? 'border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1]'
-                          : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-gray-300 dark:hover:border-gray-600'
+                          : 'border-white/10 text-gray-300 hover:border-white/20'
                         }
                         ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
                       `}
                     >
-                      {mode}
+                      {t(option === 'continues' ? 'series_continuity_continues' : 'series_continuity_recap')}
                     </button>
                   );
                 })}

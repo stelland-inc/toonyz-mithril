@@ -821,7 +821,7 @@ project_type_text_to_video_nsfw_3d_bg_desc,3D 애니메 배경 스튜디오를 �
 project_type_manga_to_video,망가 → 비디오,,Manga to Video
 project_type_manga_to_video_desc,망가 패널을 분할하고 대본을 만들어 영상으로 변환합니다.,,Split manga panels and write a script to generate a video.
 project_type_manga_to_video_nsfw,망가 → 비디오 (NSFW),,Manga to Video (NSFW)
-project_type_manga_to_video_nsfw_desc,망가 패널을 분할하고 대본을 만들어 영상으로 변환합니다 (NSFW).,,Split manga panels and write a script to generate a video (NSFW).
+project_type_manga_to_video_nsfw_desc,망가 패널을 분할하고 대본을 만들어 ���상으로 변환합니다 (NSFW).,,Split manga panels and write a script to generate a video (NSFW).
 project_type_webtoon_to_video,웹툰 → 비디오,,Webtoon to Video
 project_type_webtoon_to_video_desc,웹툰 패널에서 스토리보드를 만들고 영상으로 변환합니다.,,Build a storyboard from webtoon panels and generate a video.
 project_type_webtoon_to_video_nsfw,웹툰 → 비디오 (NSFW),,Webtoon to Video (NSFW)
@@ -2782,3 +2782,34 @@ story_adaptation_char_ref_format_id_appearance,ID + 외형,,ID + appearance
 story_adaptation_char_ref_format_made_with,생성 방식,,Made with
 story_adaptation_char_ref_format_mismatch_note,이 설정은 다음 스토리보드 생성부터 적용됩니다. 지금 스토리보드에는 적용되지 않았으니 다시 생성하세요.,,"This setting applies on the next storyboard generation. The current storyboard was made with another format, so regenerate it."
 video_gen_char_ref_made_with,캐릭터 표기,,Character reference
+series_section_title,시리즈,,Series
+series_section_hint,같은 작품의 회차는 한 시리즈로 묶어야 장소와 캐릭터가 이어집니다.,,Group the episodes of one work in a series so locations and characters carry over.
+series_placeholder_choose,시리즈를 선택하세요,,Choose a series
+series_placeholder_loading,시리즈 불러오는 중…,,Loading series…
+series_placeholder_none,시리즈 없음,,No series
+series_option_standalone,단독 작품 (시리즈 없음),,Standalone (no series)
+series_option_new,새 시리즈,,New series
+series_required_hint,시리즈 또는 단독 작품을 선택해야 시작할 수 있습니다.,,Choose a series or Standalone to continue.
+series_new_name_placeholder,시리즈 이름,,Series name
+series_new_ip_placeholder,IP 코드 (선택),,IP code (optional)
+series_create_button,시리즈 만들기,,Create series
+series_name_required,시리즈 이름을 입력해 주세요.,,Series name is required.
+series_create_failed,시리즈를 만들지 못했습니다.,,Failed to create series.
+series_duplicate_notice,같은 이름의 시리즈가 이미 있습니다.,,A series with this name already exists.
+series_use_existing,기존 시리즈 사용,,Use existing series
+series_legacy_value,현재 값 (이전 방식으로 설정됨),,Current value (set the old way)
+series_episode_number,회차 번호,,Episode number
+series_predecessor,이전 회차,,Predecessor episode
+series_predecessor_loading,회차 불러오는 중…,,Loading episodes…
+series_predecessor_empty,이 시리즈에 다른 회차가 아직 없습니다,,No other episodes in this series yet
+series_predecessor_none,없음,,None
+series_episode_suffix,{n}회차,,Episode {n}
+series_continuity,연속성,,Continuity
+series_continuity_continues,이어서,,Continues
+series_continuity_recap,요약,,Recap
+series_change_confirm,이 프로젝트는 이미 ID 변환을 마쳤습니다. 시리즈를 바꾸거나 해제해도 기존 변환 결과는 그대로 유지됩니다. 계속할까요?,,This project already has an ID conversion. Changing or clearing the series keeps the existing conversion as is. Continue?
+series_change_confirm_ok,계속,,Continue
+series_save_failed,프로젝트를 저장하지 못했습니다. 다시 시도해 주세요.,,Failed to save the project. Please try again.
+series_note_label,시리즈,,Series
+series_note_change,프로젝트 설정에서 변경,,change in Project Settings
+series_note_none,시리즈 없음,,No series
