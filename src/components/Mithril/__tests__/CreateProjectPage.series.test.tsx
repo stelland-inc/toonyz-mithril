@@ -93,7 +93,11 @@ describe('CreateProjectPage series choice', () => {
     fireEvent.click(screen.getByText('pick-s1'));
     fireEvent.click(startButton());
     await waitFor(() => expect(createProject).toHaveBeenCalled());
-    expect(createProject.mock.calls[0][0]).toMatchObject({ seriesId: 's1', projectType: 'text-to-video' });
+    const input = createProject.mock.calls[0][0];
+    expect(input).toMatchObject({ seriesId: 's1', projectType: 'text-to-video' });
+    expect(input).not.toHaveProperty('predecessorId');
+    expect(input).not.toHaveProperty('continuity');
+    expect(input).not.toHaveProperty('episodeNumber');
     expect(createProject.mock.calls[0][1]).toEqual({ id: 'u1', role: 'user' });
   });
 

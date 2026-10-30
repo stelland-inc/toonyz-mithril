@@ -72,12 +72,11 @@ export interface CreateProjectInput {
   projectType: ProjectType;
   ownerId: string; // User ID who is creating the project
   seriesId?: string;
-  episodeNumber?: number;
   predecessorId?: string;
   continuity?: 'continues' | 'recap';
   /** Explicit override. If unset and this episode links to a predecessor
-   *  (via predecessorId or seriesId+episodeNumber), the predecessor's
-   *  styleId is inherited as the default (#560). */
+   *  via predecessorId, the predecessor's styleId is inherited as the
+   *  default (#560). The creation page sets no predecessor (#986). */
   styleId?: string;
   /** See `ProjectMetadata.ipPrompt`. */
   ipPrompt?: string;
@@ -1015,10 +1014,13 @@ export interface CreateSeriesInput {
   ownerId: string;
 }
 
-/** The four project fields `setProjectSeries` writes together (#986). `null` clears. */
+/**
+ * The project fields `setProjectSeries` writes (#986). `null` clears. An absent
+ * `predecessorId`/`continuity` is left as is, unless the series changes: then it clears.
+ * `episodeNumber` is never written (legacy values stay readable).
+ */
 export interface ProjectSeriesAssignment {
   seriesId: string | null;
-  episodeNumber?: number | null;
   predecessorId?: string | null;
   continuity?: 'continues' | 'recap' | null;
 }

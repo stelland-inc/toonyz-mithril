@@ -292,14 +292,7 @@ function CreateProjectPageContent() {
           name: name.trim(),
           projectType: selectedType,
           ownerId: user.id,
-          ...(showSeries && series.seriesId
-            ? {
-                seriesId: series.seriesId,
-                episodeNumber: series.episodeNumber,
-                predecessorId: series.predecessorId,
-                continuity: series.continuity,
-              }
-            : {}),
+          ...(showSeries && series.seriesId ? { seriesId: series.seriesId } : {}),
         },
         { id: user.id, role: user.role }
       );

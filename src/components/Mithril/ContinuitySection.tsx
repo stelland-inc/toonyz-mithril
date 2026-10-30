@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from 'react';
-import { Loader2, Plus } from 'lucide-react';
+import { ChevronDown, Loader2, Plus } from 'lucide-react';
 import {
   Select,
   SelectContent,
@@ -13,7 +13,6 @@ import { Input } from '@/components/shadcnUI/Input';
 import { Label } from '@/components/shadcnUI/Label';
 import { Button } from '@/components/shadcnUI/Button';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { interpolate } from '@/lib/i18n';
 import {
   listSeriesFor,
   createSeries,
@@ -31,7 +30,6 @@ const NO_PREDECESSOR_VALUE = '__none__';
 
 export interface ContinuityValue {
   seriesId?: string;
-  episodeNumber?: number;
   predecessorId?: string;
   continuity?: 'continues' | 'recap';
   /** `create` mode only: the creator chose Standalone on purpose (#986). */
@@ -44,8 +42,9 @@ interface ContinuitySectionProps {
   /** Only series of this exact type are listed, and new series are made with it. */
   projectType: ProjectType;
   /**
-   * `create` adds Standalone and preselects nothing, so the choice is explicit.
-   * `settings` offers "No series" to clear it.
+   * `create` adds Standalone and preselects nothing, so the choice is explicit; it has no
+   * predecessor or continuity. `settings` offers "No series" to clear it and a collapsed
+   * "Continues from" section.
    */
   mode: 'create' | 'settings';
   /** Excluded from the predecessor picker (a project can't precede itself). */
@@ -58,7 +57,7 @@ interface ContinuitySectionProps {
 const triggerClass = 'bg-black border-white/15 text-white';
 
 /**
- * Series/episode/predecessor/continuity controls, shared by the project
+ * Series (and, in settings, predecessor/continuity) controls, shared by the project
  * creation page and project settings (#561, #986).
  */
 export default function ContinuitySection({
@@ -82,6 +81,7 @@ export default function ContinuitySection({
 
   const [siblingProjects, setSiblingProjects] = useState<ProjectMetadata[]>([]);
   const [siblingsLoading, setSiblingsLoading] = useState(false);
+  const [continuesOpen, setContinuesOpen] = useState(Boolean(value.predecessorId));
 
   const userId = user.id;
   const userRole = user.role;
@@ -105,7 +105,7 @@ export default function ContinuitySection({
   }, [projectType, userId, userRole]);
 
   useEffect(() => {
-    if (!value.seriesId) {
+    if (mode !== 'settings' || !value.seriesId) {
       setSiblingProjects([]);
       return;
     }
@@ -124,7 +124,7 @@ export default function ContinuitySection({
     return () => {
       cancelled = true;
     };
-  }, [value.seriesId, currentProjectId, userId, userRole]);
+  }, [mode, value.seriesId, currentProjectId, userId, userRole]);
 
   function selectSeries(seriesId: string) {
     onChange({ seriesId, standalone: false, predecessorId: undefined, continuity: undefined });
@@ -198,7 +198,6 @@ export default function ContinuitySection({
       onChange({
         seriesId: undefined,
         standalone: true,
-        episodeNumber: undefined,
         predecessorId: undefined,
         continuity: undefined,
       });
@@ -207,7 +206,6 @@ export default function ContinuitySection({
     if (selected === NO_SERIES_VALUE) {
       onChange({
         seriesId: undefined,
-        episodeNumber: undefined,
         predecessorId: undefined,
         continuity: undefined,
       });
@@ -224,7 +222,7 @@ export default function ContinuitySection({
     onChange({ predecessorId: selected });
   }
 
-  const showEpisodeFields = Boolean(value.seriesId);
+  const showContinues = mode === 'settings' && Boolean(value.seriesId);
 
   return (
     <div className="grid gap-4 rounded-lg border border-white/10 p-4">
@@ -334,25 +332,19 @@ export default function ContinuitySection({
         )}
       </div>
 
-      {showEpisodeFields && (
-        <>
-          <div className="grid gap-2">
-            <Label htmlFor="episode-number">{t('series_episode_number')}</Label>
-            <Input
-              id="episode-number"
-              type="number"
-              min={1}
-              placeholder="1"
-              value={value.episodeNumber ?? ''}
-              onChange={(e) => {
-                const parsed = e.target.value === '' ? undefined : Number(e.target.value);
-                onChange({ episodeNumber: parsed !== undefined && Number.isFinite(parsed) ? parsed : undefined });
-              }}
-              disabled={disabled}
-              className="bg-black border-white/15 text-white placeholder:text-white/40"
-            />
-          </div>
-
+      {showContinues && (
+        <div className="grid gap-3">
+          <button
+            type="button"
+            aria-expanded={continuesOpen}
+            onClick={() => setContinuesOpen((open) => !open)}
+            className="flex items-center gap-1.5 text-sm text-gray-300 hover:text-white"
+          >
+            <ChevronDown className={`w-4 h-4 transition-transform ${continuesOpen ? '' : '-rotate-90'}`} />
+            {t('series_continues_from')}
+          </button>
+          {continuesOpen && (
+            <>
           <div className="grid gap-2">
             <Label>{t('series_predecessor')}</Label>
             <Select
@@ -376,9 +368,6 @@ export default function ContinuitySection({
                 {siblingProjects.map((project) => (
                   <SelectItem key={project.id} value={project.id}>
                     {project.name}
-                    {project.episodeNumber !== undefined
-                      ? ` (${interpolate(t('series_episode_suffix'), { n: project.episodeNumber })})`
-                      : ''}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -413,7 +402,9 @@ export default function ContinuitySection({
               </div>
             </div>
           )}
-        </>
+            </>
+          )}
+        </div>
       )}
     </div>
   );

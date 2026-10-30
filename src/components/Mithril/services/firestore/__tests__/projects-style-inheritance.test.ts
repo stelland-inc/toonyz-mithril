@@ -48,21 +48,12 @@ describe('createProject style continuity (#560)', () => {
     expect(projectData.styleId).toBe('wkw-itmfl');
   });
 
-  it('inherits predecessor styleId via seriesId + episodeNumber - 1 fallback', async () => {
-    // #986: createProject validates the series before anything else.
+  it('does not look for a predecessor when only a series is given (#986)', async () => {
+    // createProject validates the series before anything else.
     mockGetDoc.mockResolvedValue({
       exists: () => true,
       id: 'series-a',
       data: () => ({ name: 'A', projectType: 'text-to-video', ownerId: 'user-1' }),
-    });
-    mockGetDocs.mockResolvedValue({
-      empty: false,
-      docs: [
-        {
-          id: 'proj-1',
-          data: () => ({ name: 'Episode 1', projectType: 'text-to-video', ownerId: 'user-1', seriesId: 'series-a', episodeNumber: 1, styleId: 'anime-2d' }),
-        },
-      ],
     });
 
     await createProject({
@@ -70,11 +61,11 @@ describe('createProject style continuity (#560)', () => {
       projectType: 'text-to-video',
       ownerId: 'user-1',
       seriesId: 'series-a',
-      episodeNumber: 2,
     });
 
+    expect(mockGetDocs).not.toHaveBeenCalled();
     const [, projectData] = mockAddDoc.mock.calls[0];
-    expect(projectData.styleId).toBe('anime-2d');
+    expect(projectData.styleId).toBeUndefined();
   });
 
   it('leaves unlinked episode unaffected (no styleId set)', async () => {

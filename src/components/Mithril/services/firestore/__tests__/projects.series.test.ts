@@ -54,22 +54,59 @@ beforeEach(() => {
 });
 
 describe('setProjectSeries (#986)', () => {
-  it('writes the four fields together', async () => {
+  it('writes series, predecessor and continuity, and never episodeNumber', async () => {
     mockDocs({ 'projects/p1': project, 'series/s1': series, 'projects/p0': { ...project, seriesId: 's1' } });
 
-    await setProjectSeries(
-      'p1',
-      { seriesId: 's1', episodeNumber: 2, predecessorId: 'p0', continuity: 'continues' },
-      owner
-    );
+    await setProjectSeries('p1', { seriesId: 's1', predecessorId: 'p0', continuity: 'continues' }, owner);
 
     const [, update] = mockUpdateDoc.mock.calls[0];
-    expect(update).toMatchObject({
-      seriesId: 's1',
-      episodeNumber: 2,
-      predecessorId: 'p0',
-      continuity: 'continues',
+    expect(update).toMatchObject({ seriesId: 's1', predecessorId: 'p0', continuity: 'continues' });
+    expect(update).not.toHaveProperty('episodeNumber');
+  });
+
+  it('keeps predecessor and continuity when the series is unchanged and they are absent', async () => {
+    mockDocs({
+      'projects/p1': { ...project, seriesId: 's1', predecessorId: 'p0', continuity: 'recap' },
+      'series/s1': series,
     });
+
+    await setProjectSeries('p1', { seriesId: 's1' }, owner);
+
+    const [, update] = mockUpdateDoc.mock.calls[0];
+    expect(update).toMatchObject({ seriesId: 's1', predecessorId: 'p0', continuity: 'recap' });
+  });
+
+  it('clears predecessor and continuity when the series changes', async () => {
+    mockDocs({
+      'projects/p1': { ...project, seriesId: 's1', predecessorId: 'p0', continuity: 'recap' },
+      'series/s2': series,
+    });
+
+    await setProjectSeries('p1', { seriesId: 's2' }, owner);
+
+    const [, update] = mockUpdateDoc.mock.calls[0];
+    expect(update).toMatchObject({ seriesId: 's2', predecessorId: null, continuity: null });
+  });
+
+  it('lets the same call set a predecessor while changing the series', async () => {
+    mockDocs({
+      'projects/p1': { ...project, seriesId: 's1' },
+      'series/s2': series,
+      'projects/p0': { ...project, seriesId: 's2' },
+    });
+
+    await setProjectSeries('p1', { seriesId: 's2', predecessorId: 'p0' }, owner);
+
+    expect(mockUpdateDoc.mock.calls[0][1]).toMatchObject({ seriesId: 's2', predecessorId: 'p0' });
+  });
+
+  it('refuses continuity without a predecessor', async () => {
+    mockDocs({ 'projects/p1': project, 'series/s1': series });
+
+    await expect(
+      setProjectSeries('p1', { seriesId: 's1', continuity: 'continues' }, owner)
+    ).rejects.toThrow('Continuity needs a predecessor');
+    expect(mockUpdateDoc).not.toHaveBeenCalled();
   });
 
   it('denies a user who cannot open the project', async () => {
@@ -149,18 +186,16 @@ describe('setProjectSeries (#986)', () => {
     ).rejects.toThrow('Predecessor is not in the series');
   });
 
-  it('clears all four fields with a null series', async () => {
-    mockDocs({ 'projects/p1': { ...project, seriesId: 's1', episodeNumber: 3 } });
+  it('clears the series, predecessor and continuity with a null series', async () => {
+    mockDocs({
+      'projects/p1': { ...project, seriesId: 's1', episodeNumber: 3, predecessorId: 'p0', continuity: 'recap' },
+    });
 
-    await setProjectSeries('p1', { seriesId: null, episodeNumber: 3, predecessorId: 'p0' }, owner);
+    await setProjectSeries('p1', { seriesId: null }, owner);
 
     const [, update] = mockUpdateDoc.mock.calls[0];
-    expect(update).toMatchObject({
-      seriesId: null,
-      episodeNumber: null,
-      predecessorId: null,
-      continuity: null,
-    });
+    expect(update).toMatchObject({ seriesId: null, predecessorId: null, continuity: null });
+    expect(update).not.toHaveProperty('episodeNumber');
   });
 });
 

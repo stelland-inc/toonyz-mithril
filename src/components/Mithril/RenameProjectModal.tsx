@@ -27,7 +27,6 @@ import { Loader2 } from 'lucide-react';
 function seriesValueOf(project: ProjectMetadata | null): ContinuityValue {
   return {
     seriesId: project?.seriesId ?? undefined,
-    episodeNumber: project?.episodeNumber ?? undefined,
     predecessorId: project?.predecessorId ?? undefined,
     continuity: project?.continuity ?? undefined,
   };
@@ -36,7 +35,6 @@ function seriesValueOf(project: ProjectMetadata | null): ContinuityValue {
 function sameSeriesValue(a: ContinuityValue, b: ContinuityValue): boolean {
   return (
     a.seriesId === b.seriesId &&
-    a.episodeNumber === b.episodeNumber &&
     a.predecessorId === b.predecessorId &&
     a.continuity === b.continuity
   );
@@ -101,7 +99,7 @@ export default function RenameProjectModal({
       const userContext = { id: user.id, role: user.role };
 
       // A different series after the glossary is built: the existing conversion stays as is,
-      // so ask first. Only a changed or cleared series counts, not an episode-number edit.
+      // so ask first. Only a changed or cleared series counts, not a predecessor edit.
       if (seriesChanged && !confirmingSeriesChange && seriesValue.seriesId !== originalSeries.seriesId) {
         if (await getIdConverter(project.id)) {
           setConfirmingSeriesChange(true);
@@ -117,7 +115,6 @@ export default function RenameProjectModal({
           project.id,
           {
             seriesId: seriesValue.seriesId ?? null,
-            episodeNumber: seriesValue.episodeNumber ?? null,
             predecessorId: seriesValue.predecessorId ?? null,
             continuity: seriesValue.continuity ?? null,
           },
@@ -131,7 +128,6 @@ export default function RenameProjectModal({
         ...(seriesChanged
           ? {
               seriesId: seriesValue.seriesId,
-              episodeNumber: seriesValue.episodeNumber,
               predecessorId: seriesValue.predecessorId,
               continuity: seriesValue.continuity,
             }

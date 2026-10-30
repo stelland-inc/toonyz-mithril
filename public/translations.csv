@@ -2784,12 +2784,11 @@ series_create_failed,시리즈를 만들지 못했습니다.,,Failed to create s
 series_duplicate_notice,같은 이름의 시리즈가 이미 있습니다.,,A series with this name already exists.
 series_use_existing,기존 시리즈 사용,,Use existing series
 series_legacy_value,현재 값 (이전 방식으로 설정됨),,Current value (set the old way)
-series_episode_number,회차 번호,,Episode number
+series_continues_from,이어지는 회차,,Continues from
 series_predecessor,이전 회차,,Predecessor episode
 series_predecessor_loading,회차 불러오는 중…,,Loading episodes…
 series_predecessor_empty,이 시리즈에 다른 회차가 아직 없습니다,,No other episodes in this series yet
 series_predecessor_none,없음,,None
-series_episode_suffix,{n}회차,,Episode {n}
 series_continuity,연속성,,Continuity
 series_continuity_continues,이어서,,Continues
 series_continuity_recap,요약,,Recap

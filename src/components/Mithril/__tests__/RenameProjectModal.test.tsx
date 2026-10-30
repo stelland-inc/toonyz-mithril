@@ -39,7 +39,7 @@ vi.mock('../ContinuitySection', () => ({
     <div data-testid="series-section" data-type={projectType} data-mode={mode}>
       <button type="button" onClick={() => onChange({ seriesId: 's2' })}>pick-s2</button>
       <button type="button" onClick={() => onChange({ seriesId: undefined })}>clear</button>
-      <button type="button" onClick={() => onChange({ episodeNumber: 5 })}>episode-5</button>
+      <button type="button" onClick={() => onChange({ predecessorId: 'p0', continuity: 'recap' })}>continue-p0</button>
     </div>
   ),
 }));
@@ -94,14 +94,14 @@ describe('RenameProjectModal series', () => {
     expect(updateProject).not.toHaveBeenCalled();
     expect(setProjectSeries).toHaveBeenCalledWith(
       'p1',
-      { seriesId: 's2', episodeNumber: null, predecessorId: null, continuity: null },
+      { seriesId: 's2', predecessorId: null, continuity: null },
       { id: 'u1', role: 'user' }
     );
     expect(onProjectRenamed.mock.calls[0][0]).toMatchObject({ id: 'p1', seriesId: 's2' });
   });
 
   it('clears the series with null', async () => {
-    const { onProjectRenamed } = renderModal(project({ seriesId: 's1', episodeNumber: 3 }));
+    const { onProjectRenamed } = renderModal(project({ seriesId: 's1' }));
     fireEvent.click(screen.getByText('clear'));
     save();
     await waitFor(() => expect(onProjectRenamed).toHaveBeenCalled());
@@ -140,13 +140,16 @@ describe('RenameProjectModal series', () => {
     expect(screen.queryByText(t('series_change_confirm'))).toBeNull();
   });
 
-  it('does not ask for an episode-number edit within the same series', async () => {
+  it('saves "Continues from" without asking, and leaves a legacy episodeNumber alone', async () => {
     getIdConverter.mockResolvedValue({ id: 'doc' });
-    const { onProjectRenamed } = renderModal(project({ seriesId: 's1' }));
-    fireEvent.click(screen.getByText('episode-5'));
+    const { onProjectRenamed } = renderModal(project({ seriesId: 's1', episodeNumber: 3 }));
+    fireEvent.click(screen.getByText('continue-p0'));
     save();
     await waitFor(() => expect(onProjectRenamed).toHaveBeenCalled());
     expect(getIdConverter).not.toHaveBeenCalled();
-    expect(setProjectSeries.mock.calls[0][1]).toMatchObject({ seriesId: 's1', episodeNumber: 5 });
+    const value = setProjectSeries.mock.calls[0][1];
+    expect(value).toEqual({ seriesId: 's1', predecessorId: 'p0', continuity: 'recap' });
+    expect(value).not.toHaveProperty('episodeNumber');
+    expect(onProjectRenamed.mock.calls[0][0]).toMatchObject({ predecessorId: 'p0', continuity: 'recap', episodeNumber: 3 });
   });
 });

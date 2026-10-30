@@ -85,9 +85,10 @@ export async function validateSeriesAssignment(
 }
 
 /**
- * The only writer of `seriesId`, `episodeNumber`, `predecessorId` and
- * `continuity` on an existing project (#986, FR5). `null` clears a field.
- * Clearing the series clears all four.
+ * The only writer of `seriesId`, `predecessorId` and `continuity` on an existing
+ * project (#986, FR5). `null` clears a field; an absent predecessor/continuity is
+ * kept unless the series changes, which clears both. Clearing the series clears
+ * both. `continuity` needs a predecessor. Never writes `episodeNumber`.
  */
 export async function setProjectSeries(
   projectId: string,
@@ -102,11 +103,24 @@ export async function setProjectSeries(
   await validateSeriesAssignment(project, value, user);
 
   const cleared = !value.seriesId;
+  const seriesChanged = (value.seriesId ?? null) !== (project.seriesId ?? null);
+  const resetLinks = cleared || seriesChanged;
+  const predecessorId =
+    value.predecessorId !== undefined ? value.predecessorId : resetLinks ? null : project.predecessorId ?? null;
+  const continuity =
+    value.continuity !== undefined ? value.continuity : resetLinks ? null : project.continuity ?? null;
+
+  if (cleared && (value.predecessorId || value.continuity)) {
+    throw new Error('Predecessor needs a series');
+  }
+  if (continuity && !predecessorId) {
+    throw new Error('Continuity needs a predecessor');
+  }
+
   await updateDoc(doc(db, PROJECTS_COLLECTION, projectId), {
     seriesId: value.seriesId ?? null,
-    episodeNumber: cleared ? null : value.episodeNumber ?? null,
-    predecessorId: cleared ? null : value.predecessorId ?? null,
-    continuity: cleared ? null : value.continuity ?? null,
+    predecessorId: cleared ? null : predecessorId,
+    continuity: cleared ? null : continuity,
     updatedAt: Timestamp.now(),
   });
 }
@@ -135,12 +149,8 @@ export async function createProject(
   // Style continuity (#560): a linked episode with no explicit styleId
   // inherits its predecessor's styleId as the default.
   let styleId = input.styleId;
-  if (styleId === undefined && (input.predecessorId || (input.seriesId && input.episodeNumber !== undefined))) {
-    const predecessor = await resolvePredecessor({
-      predecessorId: input.predecessorId,
-      seriesId: input.seriesId,
-      episodeNumber: input.episodeNumber,
-    });
+  if (styleId === undefined && input.predecessorId) {
+    const predecessor = await resolvePredecessor({ predecessorId: input.predecessorId });
     styleId = predecessor?.styleId;
   }
 
@@ -149,7 +159,6 @@ export async function createProject(
     projectType: input.projectType,
     ownerId: input.ownerId,
     ...(input.seriesId !== undefined ? { seriesId: input.seriesId } : {}),
-    ...(input.episodeNumber !== undefined ? { episodeNumber: input.episodeNumber } : {}),
     ...(input.predecessorId !== undefined ? { predecessorId: input.predecessorId } : {}),
     ...(input.continuity !== undefined ? { continuity: input.continuity } : {}),
     ...(styleId !== undefined ? { styleId } : {}),

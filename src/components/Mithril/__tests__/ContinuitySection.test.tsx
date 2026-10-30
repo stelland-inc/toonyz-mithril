@@ -153,12 +153,45 @@ describe('ContinuitySection', () => {
     expect((legacy as HTMLOptionElement).disabled).toBe(true);
   });
 
-  it('hides episode fields until a series is chosen', async () => {
-    renderSection();
+  it('has no predecessor controls in create mode, and loads no siblings', async () => {
+    renderSection({ value: { seriesId: 's1' } });
     await waitFor(() => expect(optionTexts()).toContain('Solo'));
-    expect(screen.queryByText(t('series_episode_number'))).toBeNull();
+    expect(screen.queryByText(t('series_continues_from'))).toBeNull();
+    expect(screen.queryByText(t('series_predecessor'))).toBeNull();
+    expect(listProjectsBySeries).not.toHaveBeenCalled();
+  });
+
+  it('keeps "Continues from" collapsed in settings until opened, and hidden without a series', async () => {
+    renderSection({ mode: 'settings' });
+    await waitFor(() => expect(optionTexts()).toContain('Solo'));
+    expect(screen.queryByText(t('series_continues_from'))).toBeNull();
+    cleanup();
+
+    renderSection({ mode: 'settings', value: { seriesId: 's1' } });
+    const toggle = await screen.findByText(t('series_continues_from'));
+    expect(screen.queryByText(t('series_predecessor'))).toBeNull();
+    fireEvent.click(toggle);
+    expect(await screen.findByText(t('series_predecessor'))).toBeTruthy();
+  });
+
+  it('shows continues/recap only once a predecessor is picked, open by default then', async () => {
+    renderSection({ mode: 'settings', value: { seriesId: 's1' } });
+    fireEvent.click(await screen.findByText(t('series_continues_from')));
+    await screen.findByText(t('series_predecessor'));
+    expect(screen.queryByText(t('series_continuity'))).toBeNull();
+    cleanup();
+
+    renderSection({ mode: 'settings', value: { seriesId: 's1', predecessorId: 'p0' } });
+    expect(await screen.findByText(t('series_continuity'))).toBeTruthy();
+  });
+
+  it('has no episode number input in either mode', async () => {
+    renderSection({ mode: 'settings', value: { seriesId: 's1', predecessorId: 'p0' } });
+    await screen.findByText(t('series_continuity'));
+    expect(document.querySelector('input[type="number"]')).toBeNull();
     cleanup();
     renderSection({ value: { seriesId: 's1' } });
-    expect(await screen.findByText(t('series_episode_number'))).toBeTruthy();
+    await waitFor(() => expect(optionTexts()).toContain('Solo'));
+    expect(document.querySelector('input[type="number"]')).toBeNull();
   });
 });
