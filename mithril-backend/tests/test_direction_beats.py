@@ -2,6 +2,7 @@
 
 from app.core.camera_choreography import CAMERA_TECHNIQUES, OUTPUT_CAMERA_TECHNIQUES
 from app.core.direction_analysis import build_direction_analysis_result
+from app.core.video_prompt import assemble_video_prompts
 from app.core.direction_beats import (
     ALWAYS_AVOID,
     build_avoid,
@@ -168,10 +169,12 @@ def test_result_uses_beat_format_for_all_variants():
     built = build_direction_analysis_result(
         _da(), clip_seconds=8, direction_type="action", direction_type_borrowed=True
     )
-    for v in "abcd":
-        assert built[f"video_prompt_{v}"] == built["video_prompt_a"]
-    assert built["video_prompt_a"].startswith("Moonlit castle courtyard, one continuous shot.\n")
-    assert "Light: Warm lantern key from frame-left, cool blue spill behind." in built["video_prompt_a"]
+    prompts = assemble_video_prompts(built["doc"])
+    assert prompts["format"] == "beat"
+    for v in "BCD":
+        assert prompts[v] == prompts["A"]
+    assert prompts["A"].startswith("Moonlit castle courtyard, one continuous shot.\n")
+    assert "Light: Warm lantern key from frame-left, cool blue spill behind." in prompts["A"]
     doc = built["doc"]
     assert [b["t"] for b in doc["beats"]] == [0, 1, 2, 4, 6]
     assert doc["directionType"] == "action" and doc["directionTypeBorrowed"] is True
@@ -182,14 +185,15 @@ def test_result_uses_beat_format_for_all_variants():
 
 def test_result_timestamps_flag_renders_seconds():
     built = build_direction_analysis_result(_da(), clip_seconds=8, beat_timestamps=True)
-    assert "[4s] The opponent staggers" in built["video_prompt_a"]
+    assert "[4s] The opponent staggers" in assemble_video_prompts(built["doc"])["A"]
     assert built["doc"]["beatTimestamps"] is True
 
 
 def test_result_without_beats_keeps_legacy_prompt_and_clears_stale_beats():
     built = build_direction_analysis_result(_da(beats=None), clip_seconds=8)
-    assert built["video_prompt_a"].startswith("Action: the swordsman strikes")
-    assert "one continuous shot" not in built["video_prompt_a"]
+    prompt = assemble_video_prompts(built["doc"])["A"]
+    assert prompt.startswith("Action: the swordsman strikes")
+    assert "one continuous shot" not in prompt
     assert built["doc"]["beats"] == []
 
 
@@ -202,11 +206,11 @@ def test_result_legacy_regeneration_clears_every_beat_field():
 
 def test_result_beat_prompt_carries_audio_for_dialogue_only():
     dialogue = _da(archetype_category="dialogue", audio_notes="Seol: I told you no.")
-    lines = build_direction_analysis_result(dialogue, clip_seconds=8)["video_prompt_a"].split("\n")
+    lines = assemble_video_prompts(build_direction_analysis_result(dialogue, clip_seconds=8)["doc"])["A"].split("\n")
     assert lines[-2] == "Audio: Seol: I told you no."
     assert lines[-1].startswith("Avoid:")
     action = _da(audio_notes="grunts")
-    assert "Audio:" not in build_direction_analysis_result(action, clip_seconds=8)["video_prompt_a"]
+    assert "Audio:" not in assemble_video_prompts(build_direction_analysis_result(action, clip_seconds=8)["doc"])["A"]
 
 
 def test_result_multi_shot_clip_is_excluded_from_beat_format():
@@ -215,8 +219,9 @@ def test_result_multi_shot_clip_is_excluded_from_beat_format():
         {"shot_index": 2, "action": "cut to CU, the blade lands", "camera": "CU fixed"},
     ]
     built = build_direction_analysis_result(_da(shots_a=shots), clip_seconds=12)
-    assert built["video_prompt_a"].startswith("Shot 1:")
+    assert [s["action"] for s in built["shots_a"]] == ["he draws", "cut to CU, the blade lands"]
     assert built["doc"]["beats"] == []
+    assert assemble_video_prompts(built["doc"])["format"] == "legacy"  # multi-shot text is never sent (#988)
 
 
 def test_result_ignores_unknown_camera_technique():

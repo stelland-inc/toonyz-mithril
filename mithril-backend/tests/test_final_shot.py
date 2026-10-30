@@ -89,7 +89,7 @@ def test_angle_beats_token():
 def test_attach_final_shot_writes_full_object_with_none_gaps():
     from app.core.final_shot import attach_final_shot
 
-    built = {"doc": {"beats": []}, "video_prompt_a": "A woman waits."}
+    built = {"doc": {"beats": [], "dynamicDescriptionA": "A woman waits."}, "shots_a": None}
     attach_final_shot(built, {"imagePrompt": "unused for a legacy clip"})
     assert built["doc"]["finalShot"] == {
         "openingShot": None,
@@ -103,7 +103,7 @@ def test_attach_final_shot_writes_full_object_with_none_gaps():
 def test_attach_final_shot_uses_the_storyboard_clip_start_frame():
     from app.core.final_shot import attach_final_shot
 
-    built = {"doc": dict(BEAT_DOC), "video_prompt_a": BEAT_PROMPT}
+    built = {"doc": dict(BEAT_DOC), "shots_a": None}
     attach_final_shot(built, {"imagePrompt": "Wide shot of an alley"})
     assert built["doc"]["finalShot"]["openingShot"] == "wide"
 
@@ -111,7 +111,7 @@ def test_attach_final_shot_uses_the_storyboard_clip_start_frame():
 def test_attach_final_shot_tolerates_a_missing_storyboard_clip():
     from app.core.final_shot import attach_final_shot
 
-    built = {"doc": dict(BEAT_DOC), "video_prompt_a": BEAT_PROMPT}
+    built = {"doc": dict(BEAT_DOC), "shots_a": None}
     attach_final_shot(built, None)
     assert built["doc"]["finalShot"]["openingShot"] is None
 

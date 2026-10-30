@@ -90,6 +90,22 @@ class CharacterRefFormat(str, Enum):
     ID_APPEARANCE = "id_appearance"
 
 
+class PromptSource(BaseModel):
+    """Where a video job's prompt text came from (#987). Client-written provenance for tracing:
+    the worker never reads it, and it never gates or prices a job."""
+
+    kind: Literal[
+        "direction_analysis", "manual", "csv", "override_unknown", "provider_field", "storyboard_fallback"
+    ]
+    format: Literal["beat", "legacy"] | None = None  # kind == direction_analysis
+    da_prompt_version: str | None = None  # directionAnalysis.videoPromptVersion; None on docs from before #987
+    da_job_id: str | None = None  # directionAnalysis.jobId
+    translated_from_ko: bool = False  # manual edit committed in Korean (#803)
+    visual_style_id: str | None = None  # selectedVisualStyleId, when set
+    project_style: bool = False  # the project style line was added instead
+    movement_style_id: str | None = None  # selectedStyleId, when it added movement tokens
+
+
 class JobError(BaseModel):
     """Error information for failed jobs."""
 
@@ -118,6 +134,7 @@ class JobSubmitRequest(BaseModel):
     # The format the clip's Direction Analysis was made with (#978), sent by the browser. Only
     # `id_only` changes the video prompt; an unknown value is Default, never a rejected submit.
     character_ref_format: CharacterRefFormat | None = None
+    prompt_source: PromptSource | None = None  # Where `prompt` came from (#987); tracing only
     duration: int = Field(ge=4, le=240)
     aspect_ratio: Literal["16:9", "9:16"]
     api_key: str | None = None  # Custom API key (optional)
@@ -218,6 +235,7 @@ class JobDocument(BaseModel):
     video_reference_image_urls: list[str] = []  # Video: extra reference images (multi-reference providers)
     video_reference_ids: list[str | None] = []  # Video: glossary ID per reference image, parallel to the URLs (#963)
     character_ref_format: CharacterRefFormat | None = None  # Video: format of the clip's Direction Analysis (#978)
+    prompt_source: PromptSource | None = None  # Video: where `prompt` came from (#987); None = job made before it
     resolved_prompt: str | None = None  # Video: prompt as sent, `{ID}` placeholders resolved; `prompt` keeps the placeholder form
     duration: int | None = None  # Video only
     aspect_ratio: str

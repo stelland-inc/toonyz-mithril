@@ -16,6 +16,7 @@ from app.core.direction_analysis import build_direction_analysis_result, check_a
 from app.core.direction_analysis_qa import build_direction_analysis_qa_report
 from app.core.character_ref_format import char_ref_meta, inherit_from_clips, stamp_direction_analysis
 from app.core.final_shot import attach_final_shot
+from app.core.video_prompt import stamp_video_prompts
 from app.core.direction_beats import check_avoid_translated, clip_avoid_rules, clip_seconds
 from app.core.reference_binding import placeholders_outside_beats, unknown_placeholder_ids
 from app.core.qa_reroll import select_reroll_targets
@@ -460,6 +461,10 @@ async def process_direction_analysis(
                 )
                 if settings.direction_final_shot_enabled:
                     attach_final_shot(built, clip_by_key.get((scene_index, clip_index)))
+                # #987: the one assembler renders the doc; the trailer reads it back from the doc.
+                prompts = stamp_video_prompts(
+                    built["doc"], version=ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT.version, job_id=job_id
+                )
                 qa_built_docs.append({
                     **built["doc"],
                     "clipSeconds": clip_seconds(clip_by_key.get((scene_index, clip_index)) or {}),
@@ -478,7 +483,7 @@ async def process_direction_analysis(
                         logger.warning(f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} {avoid_warning}")
                 logger.info(
                     f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} "
-                    f"video_prompt_a={built['video_prompt_a']!r}"
+                    f"video_prompt_a={prompts['A']!r}"
                 )
 
                 try:
@@ -487,10 +492,10 @@ async def process_direction_analysis(
                         scene_index,
                         clip_index,
                         stamp_direction_analysis(built["doc"], character_ref_format, common_rules),
-                        video_prompt_a=built["video_prompt_a"],
-                        video_prompt_b=built["video_prompt_b"],
-                        video_prompt_c=built["video_prompt_c"],
-                        video_prompt_d=built["video_prompt_d"],
+                        video_prompt_a=prompts["A"],
+                        video_prompt_b=prompts["B"],
+                        video_prompt_c=prompts["C"],
+                        video_prompt_d=prompts["D"],
                         part_index=part_index,
                     )
                     completed += 1
