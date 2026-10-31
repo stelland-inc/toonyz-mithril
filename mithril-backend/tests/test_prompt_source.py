@@ -27,6 +27,16 @@ def test_request_round_trips_into_the_job_doc():
     assert JobDocument(**doc.model_dump()).prompt_source == doc.prompt_source
 
 
+def test_multi_shot_format_round_trips():
+    request = JobSubmitRequest(
+        **_REQUEST,
+        prompt_source={"kind": "direction_analysis", "format": "multi_shot", "da_prompt_version": "v7", "da_job_id": "j"},
+    )
+    doc = JobDocument(**_DOC, prompt_source=request.prompt_source)
+    assert doc.prompt_source.format == "multi_shot"
+    assert JobDocument(**doc.model_dump()).prompt_source == doc.prompt_source
+
+
 def test_old_job_doc_without_the_field_still_parses():
     assert JobDocument(**_DOC).prompt_source is None
 

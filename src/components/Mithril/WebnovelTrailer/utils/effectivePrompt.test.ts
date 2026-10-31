@@ -35,6 +35,20 @@ describe('getEffectivePromptSource (#987)', () => {
     });
   });
 
+  it('passes a stored multi_shot doc through as sent text and format (#988)', () => {
+    const f = frame({
+      directionAnalysis: da({
+        videoPrompts: { format: 'multi_shot', A: 'Shot 1: a', B: 'Shot 1: b', C: 'Shot 1: c', D: 'Shot 1: d' },
+        videoPromptVersion: 'v7',
+        jobId: 'job-2',
+      }),
+    });
+    expect(getEffectivePromptSource(f, 'seedance', 'A')).toEqual({
+      text: 'Shot 1: a',
+      source: { kind: 'direction_analysis', format: 'multi_shot', daPromptVersion: 'v7', daJobId: 'job-2' },
+    });
+  });
+
   it('shows empty for a doc without videoPrompts, with no format or version', () => {
     const { text, source } = getEffectivePromptSource(frame({ directionAnalysis: da() }), 'seedance', 'A');
     expect(text).toBe('');

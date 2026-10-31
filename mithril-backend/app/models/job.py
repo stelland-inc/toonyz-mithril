@@ -97,7 +97,7 @@ class PromptSource(BaseModel):
     kind: Literal[
         "direction_analysis", "manual", "csv", "override_unknown", "provider_field", "storyboard_fallback"
     ]
-    format: Literal["beat", "legacy"] | None = None  # kind == direction_analysis
+    format: Literal["beat", "legacy", "multi_shot"] | None = None  # kind == direction_analysis
     da_prompt_version: str | None = None  # directionAnalysis.videoPromptVersion; None on docs from before #987
     da_job_id: str | None = None  # directionAnalysis.jobId
     translated_from_ko: bool = False  # manual edit committed in Korean (#803)

@@ -63,3 +63,70 @@ def test_handler_stamps_through_the_assembler_and_writes_the_same_text():
     for v in "ABCD":
         assert f'video_prompt_{v.lower()}=prompts["{v}"]' in src
     assert "ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT.version, job_id=job_id" in src
+
+
+# --- multi_shot (#988) ------------------------------------------------------
+
+_SHOTS = [
+    {"action": "Mina turns to the window", "camera": "slow push in"},
+    {"action": "cut to close-up, eye level: Mina's hand tightens on the letter", "camera": "static"},
+]
+_MULTI = {
+    "shotsA": _SHOTS,
+    "shotsB": [],
+    "shotsC": [],
+    "shotsD": [],
+    "staticDescription": "dim study, rain on glass",
+    "styleMood": "quiet dread",
+    "lightingNotes": "cold window light",
+    "narrativeAction": "ignored",
+    "dynamicDescriptionA": "ignored",
+}
+
+
+def test_multi_shot_format_wins():
+    assert assemble_video_prompts({**_MULTI, "beats": [{"t": 0, "action": "a"}]})["format"] == "multi_shot"
+
+
+def test_multi_shot_text_for_the_repro_doc():
+    assert assemble_video_prompts(_MULTI)["A"] == (
+        "Shot 1: Mina turns to the window, camera slow push in.\n"
+        "Shot 2: cut to close-up, eye level: Mina's hand tightens on the letter, camera static.\n"
+        "Setting: dim study, rain on glass\n"
+        "Style & Mood: quiet dread\n"
+        "Lighting: cold window light\n"
+        "Avoid: camera shake, flickering light"
+    )
+
+
+def test_multi_shot_variant_uses_own_shots_else_first_with_shots():
+    other = [{"action": "x", "camera": "y"}, {"action": "cut to z", "camera": "w"}]
+    out = assemble_video_prompts({**_MULTI, "shotsA": [], "shotsC": other})
+    assert out["A"] == out["B"] == out["C"] == out["D"]
+    assert out["A"].startswith("Shot 1: x, camera y.\nShot 2: cut to z, camera w.\n")
+    out = assemble_video_prompts({**_MULTI, "shotsB": other})
+    assert out["A"].startswith("Shot 1: Mina turns")
+    assert out["B"].startswith("Shot 1: x, camera y.")
+    assert out["C"].startswith("Shot 1: Mina turns")
+
+
+def test_multi_shot_without_lighting_has_no_lighting_line():
+    assert "Lighting:" not in assemble_video_prompts({**_MULTI, "lightingNotes": ""})["A"]
+
+
+def test_multi_shot_dialogue_gets_audio():
+    out = assemble_video_prompts({**_MULTI, "archetypeCategory": "dialogue", "audioNotes": "low murmur"})
+    assert out["A"].endswith("\nAudio: low murmur")
+    assert "Audio:" not in assemble_video_prompts({**_MULTI, "audioNotes": "low murmur"})["A"]
+
+
+def test_multi_shot_avoid_has_no_cuts():
+    avoid = assemble_video_prompts(_MULTI)["A"].splitlines()
+    assert [l for l in avoid if l.startswith("Avoid:")] == ["Avoid: camera shake, flickering light"]
+    assert "cuts" not in "".join(l for l in avoid if l.startswith("Avoid:"))
+
+
+def test_empty_shots_lists_stay_beat_or_legacy():
+    empty = {"shotsA": [], "shotsB": [], "shotsC": [], "shotsD": []}
+    assert assemble_video_prompts({**empty, "styleMood": "s"})["format"] == "legacy"
+    assert assemble_video_prompts({**empty, "beats": [{"t": 0, "action": "a"}]})["format"] == "beat"

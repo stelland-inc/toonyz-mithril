@@ -10,6 +10,8 @@ Output was held byte-identical to the TS assembler it replaced (deleted in #987 
 single-space joins, the untrimmed merged fallback, an empty `staticDescription` giving
 `Setting: `.
 
+The multi-shot branch (#988) renders `Shot N:` lines from the stored `shotsA-D`.
+
 The beat branch renders through `direction_beats.build_beat_prompt`, which trims `audioNotes`
 where TS did not; they differ only on an `audioNotes` with surrounding whitespace.
 """
@@ -17,6 +19,10 @@ where TS did not; they differ only on an `audioNotes` with surrounding whitespac
 from app.core.direction_beats import ALWAYS_AVOID, build_beat_prompt
 
 VARIANTS = ("A", "B", "C", "D")
+
+# The beat format's default avoid list minus `cuts`, which contradicts a two-shot clip. Lives here,
+# not in direction_beats.py, which is inside the direction_analysis_video prompt hash.
+MULTI_SHOT_AVOID: tuple[str, ...] = tuple(a for a in ALWAYS_AVOID if a != "cuts")
 
 
 def _has_beats(da: dict) -> bool:
@@ -62,12 +68,46 @@ def _legacy_prompt(da: dict, variant: str) -> str:
     return " ".join(parts)
 
 
-def assemble_video_prompts(da: dict) -> dict:
-    """`{"format": "beat" | "legacy", "A": str, "B": str, "C": str, "D": str}`.
+def _has_shots(da: dict) -> bool:
+    return any(da.get(f"shots{v}") for v in VARIANTS)
 
-    A doc with a non-empty `beats` list is `beat`: one prompt shared by all four variants.
-    Everything else, multi-shot clips included, is `legacy`.
+
+def _variant_shots(da: dict, variant: str) -> list[dict]:
+    """The variant's own shots, else the first variant (A→D) that has them."""
+    own = da.get(f"shots{variant}")
+    if own:
+        return own
+    for v in VARIANTS:
+        if da.get(f"shots{v}"):
+            return da[f"shots{v}"]
+    return []
+
+
+def _multi_shot_prompt(da: dict, variant: str) -> str:
+    shots = _variant_shots(da, variant)
+    parts = [
+        f"Shot {i}: {s.get('action') or ''}, camera {s.get('camera') or ''}."
+        for i, s in enumerate(shots, 1)
+    ]
+    parts.append(f"Setting: {da.get('staticDescription') or ''}")
+    parts.append(f"Style & Mood: {da.get('styleMood') or ''}")
+    if da.get("lightingNotes"):
+        parts.append(f"Lighting: {da['lightingNotes']}")
+    parts.append(f"Avoid: {', '.join(MULTI_SHOT_AVOID)}")
+    if da.get("archetypeCategory") == "dialogue" and da.get("audioNotes"):
+        parts.append(f"Audio: {da['audioNotes']}")
+    return "\n".join(parts)
+
+
+def assemble_video_prompts(da: dict) -> dict:
+    """`{"format": "multi_shot" | "beat" | "legacy", "A": str, "B": str, "C": str, "D": str}`.
+
+    A doc with a non-empty `shotsA-D` is `multi_shot` (#988): the shots, a shared Setting, Style &
+    Mood and Lighting, and an `Avoid:` without `cuts`. A doc with a non-empty `beats` list is
+    `beat`: one prompt shared by all four variants. Everything else is `legacy`.
     """
+    if _has_shots(da):
+        return {"format": "multi_shot", **{v: _multi_shot_prompt(da, v) for v in VARIANTS}}
     if _has_beats(da):
         prompt = _beat_prompt(da)
         return {"format": "beat", **{v: prompt for v in VARIANTS}}

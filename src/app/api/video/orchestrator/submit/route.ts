@@ -56,7 +56,7 @@ interface OrchestratorSubmitRequest {
   // Where `prompt` came from (#987); tracing only, stored as `prompt_source` on the job.
   promptSource?: {
     kind: string;
-    format?: "beat" | "legacy";
+    format?: "beat" | "legacy" | "multi_shot";
     daPromptVersion?: string | null;
     daJobId?: string | null;
     translatedFromKo?: boolean;

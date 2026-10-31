@@ -221,7 +221,11 @@ def test_result_multi_shot_clip_is_excluded_from_beat_format():
     built = build_direction_analysis_result(_da(shots_a=shots), clip_seconds=12)
     assert [s["action"] for s in built["shots_a"]] == ["he draws", "cut to CU, the blade lands"]
     assert built["doc"]["beats"] == []
-    assert assemble_video_prompts(built["doc"])["format"] == "legacy"  # multi-shot text is never sent (#988)
+    assert built["doc"]["shotsA"] == [
+        {"action": "he draws", "camera": "MS fixed"},
+        {"action": "cut to CU, the blade lands", "camera": "CU fixed"},
+    ]
+    assert assemble_video_prompts(built["doc"])["format"] == "multi_shot"  # #988
 
 
 def test_result_ignores_unknown_camera_technique():

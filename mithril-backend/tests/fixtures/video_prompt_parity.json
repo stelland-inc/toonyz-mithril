@@ -546,39 +546,6 @@
         "C": "Style & Mood: hard teal light Dynamic Description: OTS pan, large Static Description: Moonlit castle courtyard",
         "D": "Style & Mood: hard teal light Dynamic Description: WS crane, slow Static Description: Moonlit castle courtyard"
       }
-    },
-    {
-      "name": "legacy_multi_shot_fields_ignored",
-      "doc": {
-        "archetypeCategory": "action",
-        "sceneArchetype": "duel",
-        "styleMood": "hard teal light",
-        "staticDescription": "Moonlit castle courtyard",
-        "lightingNotes": "Warm lantern key from frame-left.",
-        "negativeConstraints": "smooth motion",
-        "dynamicDescriptionA": "MS handheld, moderate",
-        "dynamicDescriptionB": "CU push-in, small",
-        "dynamicDescriptionC": "  OTS pan, large  ",
-        "dynamicDescriptionD": "WS crane, slow",
-        "narrativeAction": "He strikes.",
-        "shotsA": [
-          {
-            "action": "x",
-            "camera": "y"
-          },
-          {
-            "action": "z",
-            "camera": "w"
-          }
-        ]
-      },
-      "expected": {
-        "format": "legacy",
-        "A": "Action: He strikes. Camera: MS handheld, moderate Setting: Moonlit castle courtyard Style & Mood: hard teal light",
-        "B": "Action: He strikes. Camera: CU push-in, small Setting: Moonlit castle courtyard Style & Mood: hard teal light",
-        "C": "Action: He strikes. Camera: OTS pan, large Setting: Moonlit castle courtyard Style & Mood: hard teal light",
-        "D": "Action: He strikes. Camera: WS crane, slow Setting: Moonlit castle courtyard Style & Mood: hard teal light"
-      }
     }
   ]
 }

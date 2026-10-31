@@ -26,9 +26,9 @@ Design rules (do not relax without re-reading the issue):
    field becomes a guaranteed false positive the moment the gate has teeth (#870).
 
 There is deliberately no `shots[]` field. `_clamp_shots` runs inside
-`build_direction_analysis_result`, but the clamped arrays are spent on the four video
-prompts and never written to the `directionAnalysis` doc, so multi-shot structure is not
-recoverable from a stored clip. Re-add this only alongside a writer that persists it.
+`build_direction_analysis_result`, and since #988 the clamped arrays are stored on the
+`directionAnalysis` doc as `shotsA-D` (`{action, camera}`). ShotSpec does not project them yet;
+adding `shots[]` is deferred.
 
 Pure functions only — no I/O, no genai. Mirrors the style of `clip_duration.py` /
 `shot_camera.py`.

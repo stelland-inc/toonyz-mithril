@@ -22,6 +22,14 @@ def _clamp_shots(shots: object) -> list[dict] | None:
     return valid if len(valid) >= 2 else None
 
 
+def _shot_fields(shot: dict) -> dict:
+    """The stored shape of one shot: `shot_index` dropped, list order is the order (#988)."""
+    return {
+        "action": (shot.get("action") or "").strip(),
+        "camera": (shot.get("camera") or "").strip(),
+    }
+
+
 def build_direction_analysis_result(
     da: dict,
     *,
@@ -35,7 +43,8 @@ def build_direction_analysis_result(
 
     The video prompts are not built here: `video_prompt.assemble_video_prompts(doc)` renders
     them from the stored doc, so the live path and the backfill share one assembler (#987).
-    `shots_a` is the clamped multi-shot array, kept only as `final_shot`'s legacy input.
+    `shots_a` is the clamped multi-shot array, kept only as `final_shot`'s legacy input. The
+    clamped shots of all four variants are also stored on the doc as `shotsA-D` (#988).
 
     A clip with usable `beats` (#923) gets the beat fields. Multi-shot clips and clips whose
     beats don't survive `normalize_beats` get them cleared.
@@ -49,8 +58,9 @@ def build_direction_analysis_result(
     static_description = da.get("static_description", "")
     lighting_notes = da.get("lighting_notes", "")
     negative_constraints = da.get("negative_constraints", "")
-    shots_a = _clamp_shots(da.get("shots_a"))
-    is_multi_shot = any(_clamp_shots(da.get(f"shots_{v}")) for v in "abcd")
+    shots = {v: _clamp_shots(da.get(f"shots_{v.lower()}")) or [] for v in "ABCD"}
+    shots_a = shots["A"] or None
+    is_multi_shot = any(shots.values())
     # Multi-shot clips are excluded from the beat format: "Avoid: cuts" contradicts them (#923).
     beats = [] if is_multi_shot else normalize_beats(da.get("beats"), clip_seconds)
 
@@ -65,6 +75,9 @@ def build_direction_analysis_result(
         "staticDescription": static_description,
         "lightingNotes": lighting_notes,
         "negativeConstraints": negative_constraints,
+        # `[]` on every clip: the per-part write is a merge, so a clip that was multi-shot on an
+        # earlier run must have its shots overwritten (#988).
+        **{f"shots{v}": [_shot_fields(s) for s in shots[v]] for v in "ABCD"},
     }
     if narrative_action:
         direction_analysis_doc["narrativeAction"] = narrative_action
