@@ -3,7 +3,7 @@
 - **Author:** Rafi Ramadhan
 - **Issue:** #989
 - **Type:** bug
-- **Status:** draft
+- **Status:** accepted
 - **Date:** 2026-11-01
 
 ## Problem
@@ -49,7 +49,7 @@ tab stops offering video prompt edits:
 - The tab tells PD where video prompts are edited (the trailer stage).
 - Image prompt and story fields on the tab stay editable.
 
-Checkable: on the Storyboard tab, no video field accepts input. For a clip with Direction
+Checkable: on the Storyboard tab, no video field accepts input and only A-D are shown. For a clip with Direction
 Analysis, each variant's text on the tab matches the trailer frame's effective prompt
 (`source.kind = direction_analysis`) and the video job's sent prompt.
 
@@ -95,10 +95,23 @@ video field, and its A-D text matches the trailer frame's effective prompt and t
 - 2026-11-02: the trailer stage owns video prompt edits; PD already edits prompts there. The
   Storyboard tab's video fields become read-only. This also settles whether tab edits should
   survive a Direction Analysis re-run: there are no tab edits.
+- 2026-11-02: the Sora, Veo and main `videoPrompt` fields are removed from the tab; it shows A-D
+  only. Removal is display-only: the clip fields stay in Firestore and the trailer still copies
+  `soraVideoPrompt` / `veoVideoPrompt` into `soraPrompt` / `veoPromptOverride` at first build.
+  Nothing is lost, because nothing typed into these fields reached the render:
+  - main `videoPrompt` is the same text Direction Analysis writes to `videoPromptA`
+    (`firestore.py:4246-4247`), so it duplicates A;
+  - Sora and Veo stay selectable trailer providers, but their fields rank below Direction Analysis
+    (`effectivePrompt.ts:44-58`) and are copied only at first build, so a tab edit could reach the
+    render only on a clip with no Direction Analysis whose trailer frames did not exist yet.
+  The popup's `buildSoraVideoPrompt` recompute on other edits (`StoryboardViewerPopup.tsx:474-482`)
+  keeps the stored value fresh for that first build and stays.
+- 2026-11-02: for each variant the tab shows the text that is sent, labelled with its source:
+  "Direction Analysis", or "Edited on trailer stage" when the trailer frame has its own edit or
+  CSV import. Showing Direction Analysis text for a trailer-edited clip would repeat this bug in
+  reverse. This needs the tab to read trailer frames; the Image Gen frame lookup
+  (`findFrameForPrompt`, #934) is the precedent. Fallback, only if that read proves costly:
+  Direction Analysis text plus an "overridden on trailer stage" note.
 
 ## Open questions
-- The Sora, Veo and main `videoPrompt` fields are not on the Seedance path. Show them read-only,
-  or remove them from the tab? (PD)
-- A clip edited on the trailer stage sends the trailer text, not Direction Analysis. Should the
-  tab show that text for such clips, or only the Direction Analysis text with a note that the
-  trailer overrides it? (spec)
+None.
