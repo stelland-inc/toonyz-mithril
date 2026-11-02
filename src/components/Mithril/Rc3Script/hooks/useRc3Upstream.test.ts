@@ -30,7 +30,7 @@ vi.mock('../../services/firestore/rc3Runs', async () => {
 import { useRc3Upstream } from './useRc3Upstream';
 
 const ts = (seconds: number) => ({ seconds }) as never;
-const selection = { runId: null, directionId: null, storyboardId: null };
+const selection = { partIndex: null, runId: null, directionId: null, storyboardId: null };
 
 const approvedRun = (scriptDigest: string) =>
   toRc3Run('r1', {
@@ -90,5 +90,46 @@ describe('useRc3Upstream directions (#995 D5)', () => {
     const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
 
     expect(result.current.directions.map((d) => d.id)).toEqual(['legacy']);
+  });
+});
+
+describe('useRc3Upstream part default', () => {
+  const partRun = (id: string, partIndex: number, createdAt: number) =>
+    toRc3Run(id, {
+      status: 'ready',
+      source: { partIndex, textDigest: '', paragraphCount: null },
+      views: { story: '', screenplay: '', scriptDigest: 'd' },
+      createdAt: ts(createdAt),
+      approval: { scriptDigest: 'd', approvedBy: { id: 'u', name: 'n' }, approvedAt: ts(1) },
+    });
+
+  beforeEach(() => {
+    // newest first
+    runs = [partRun('p2-new', 1, 3), partRun('p1-new', 0, 2), partRun('p1-old', 0, 1)];
+  });
+
+  it('defaults to the newest approved run of the picked part', () => {
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 1, { ...selection, partIndex: 0 }));
+    expect(result.current.run?.id).toBe('p1-new');
+    expect(result.current.runs.map((r) => r.id)).toEqual(['p2-new', 'p1-new', 'p1-old']);
+  });
+
+  it('falls back to the newest approved run of any part', () => {
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 1, { ...selection, partIndex: 4 }));
+    expect(result.current.run?.id).toBe('p2-new');
+  });
+
+  it('keeps the user pick from another part', () => {
+    const { result } = renderHook(() =>
+      useRc3Upstream('p1', true, 1, { ...selection, partIndex: 0, runId: 'p2-new' })
+    );
+    expect(result.current.run?.id).toBe('p2-new');
+  });
+
+  it('labels runs by part, oldest first', () => {
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 1, selection));
+    expect(result.current.runTags['p1-old']).toEqual({ part: 1, seq: 1 });
+    expect(result.current.runTags['p1-new']).toEqual({ part: 1, seq: 2 });
+    expect(result.current.runTags['p2-new']).toEqual({ part: 2, seq: 1 });
   });
 });

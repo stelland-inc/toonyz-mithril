@@ -9,12 +9,15 @@ const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 const mockAuth = vi.fn();
 const mockSubscribeRuns = vi.fn();
 const mockSubmitJob = vi.fn();
+const mockSetRc3Selection = vi.fn();
 
 // Stable references: the page's parts effect depends on `storySplitter.result`, so a fresh
 // object per render would loop forever.
 const mithrilState = {
   storySplitter: { result: { parts: [{ text: 'FIRST PART TEXT' }, { text: 'SECOND PART TEXT' }] } },
   isStageSkipped: () => false,
+  rc3Selection: { partIndex: null as number | null, runId: null, directionId: null, storyboardId: null },
+  setRc3Selection: (...args: unknown[]) => mockSetRc3Selection(...args),
 };
 vi.mock('../MithrilContext', () => ({ useMithril: () => mithrilState }));
 vi.mock('@/contexts/ProjectContext', () => ({ useProject: () => ({ currentProjectId: 'p1' }) }));
@@ -49,6 +52,8 @@ beforeEach(() => {
   mockAuth.mockReturnValue({ user: { id: 'u1', displayName: 'PD', email: 'pd@x.y' }, isAdmin: true });
   mockSubscribeRuns.mockReturnValue(() => {});
   mockSubmitJob.mockReset();
+  mockSetRc3Selection.mockReset();
+  mithrilState.rc3Selection.partIndex = null;
   mockSubscribeRuns.mockClear();
 });
 afterEach(cleanup);
@@ -111,5 +116,55 @@ describe('Rc3Script page', () => {
     await waitFor(() => expect(screen.getByText('NEWEST STORY')).toBeTruthy());
     expect(screen.getByText('#1')).toBeTruthy();
     expect(screen.getByText('#2')).toBeTruthy();
+  });
+
+  const partRun = (id: string, partIndex: number | null, story: string) => ({
+    id, status: 'ready', source: { partIndex, textDigest: '', paragraphCount: null },
+    views: { story, screenplay: 's', scriptDigest: 'd' }, model: null, storyIssues: [], scriptIssues: [],
+    checkErrors: [], calls: [], approval: null, error: null, jobId: id,
+  });
+  const partLabel = (n: number, k: number) => `${t('rc3_script_source_part').replace('{n}', String(n))} · #${k}`;
+
+  it('lists only the picked part runs, labelled by part', async () => {
+    mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
+      callback([partRun('p2-run', 1, 'PART TWO STORY'), partRun('p1-run', 0, 'PART ONE STORY')]);
+      return () => {};
+    });
+    renderPage();
+    await waitFor(() => expect(screen.getByText('PART ONE STORY')).toBeTruthy());
+    expect(screen.getByText(partLabel(1, 1))).toBeTruthy();
+    expect(screen.queryByText(partLabel(2, 1))).toBeNull();
+
+    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: '1' } });
+    await waitFor(() => expect(screen.getByText('PART TWO STORY')).toBeTruthy());
+    expect(screen.getByText(partLabel(2, 1))).toBeTruthy();
+    expect(screen.queryByText(partLabel(1, 1))).toBeNull();
+  });
+
+  it('a new part clears the later step picks and shares the part', async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getAllByRole('combobox')[0]).toBeTruthy());
+    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: '1' } });
+    expect(mockSetRc3Selection).toHaveBeenCalledWith({ partIndex: 1, runId: null, directionId: null, storyboardId: null });
+  });
+
+  it('starts on the part picked earlier and records the part on run', async () => {
+    mithrilState.rc3Selection.partIndex = 1;
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-2' });
+    renderPage();
+    await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByText(t('rc3_script_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    expect(mockSubmitJob.mock.calls[0][0].text).toBe('SECOND PART TEXT');
+    // already shared, so no write
+    expect(mockSetRc3Selection).not.toHaveBeenCalled();
+  });
+
+  it('shares the part on run when none was picked yet', async () => {
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-3' });
+    renderPage();
+    await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByText(t('rc3_script_run')));
+    await waitFor(() => expect(mockSetRc3Selection).toHaveBeenCalledWith({ partIndex: 0 }));
   });
 });

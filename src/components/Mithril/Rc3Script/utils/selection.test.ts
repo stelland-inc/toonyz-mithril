@@ -27,4 +27,18 @@ describe('pickApproved', () => {
   it('returns nothing when nothing is approved', () => {
     expect(pickApproved([{ id: 'x', ok: false }], approved, 'x')).toEqual({ options: [], selected: null });
   });
+
+  it('defaults to the newest approved item prefer accepts', () => {
+    const { options, selected } = pickApproved(items, approved, null, (i) => i.id === 'a');
+    expect(options.map((i) => i.id)).toEqual(['c', 'a']);
+    expect(selected?.id).toBe('a');
+  });
+
+  it('falls back to the newest approved item when prefer accepts none', () => {
+    expect(pickApproved(items, approved, null, (i) => i.id === 'b').selected?.id).toBe('c');
+  });
+
+  it('keeps the user pick over prefer', () => {
+    expect(pickApproved(items, approved, 'c', (i) => i.id === 'a').selected?.id).toBe('c');
+  });
 });

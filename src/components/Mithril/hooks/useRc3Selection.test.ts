@@ -17,7 +17,7 @@ describe('useRc3Selection', () => {
     act(() => result.current.setRc3Selection({ runId: 'r1' }));
     act(() => result.current.setRc3Selection({ directionId: 'd1' }));
     rerender();
-    expect(result.current.rc3Selection).toEqual({ runId: 'r1', directionId: 'd1', storyboardId: null });
+    expect(result.current.rc3Selection).toEqual({ partIndex: null, runId: 'r1', directionId: 'd1', storyboardId: null });
   });
 
   it('resets when the project changes, and never leaks back', () => {
@@ -26,7 +26,7 @@ describe('useRc3Selection', () => {
     rerender({ id: 'p2' });
     expect(result.current.rc3Selection).toEqual(EMPTY_RC3_SELECTION);
     act(() => result.current.setRc3Selection({ storyboardId: 's2' }));
-    expect(result.current.rc3Selection).toEqual({ runId: null, directionId: null, storyboardId: 's2' });
+    expect(result.current.rc3Selection).toEqual({ partIndex: null, runId: null, directionId: null, storyboardId: 's2' });
     rerender({ id: 'p1' });
     expect(result.current.rc3Selection).toEqual(EMPTY_RC3_SELECTION);
   });

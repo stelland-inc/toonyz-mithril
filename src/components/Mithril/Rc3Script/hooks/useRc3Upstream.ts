@@ -63,8 +63,14 @@ export function useRc3Upstream(
   }, [live, projectId]);
 
   const { options: runs, selected: run } = useMemo(
-    () => pickApproved(allRuns, isRc3ScriptApproved, selection.runId),
-    [allRuns, selection.runId]
+    () =>
+      pickApproved(
+        allRuns,
+        isRc3ScriptApproved,
+        selection.runId,
+        selection.partIndex === null ? undefined : (r) => r.source?.partIndex === selection.partIndex
+      ),
+    [allRuns, selection.runId, selection.partIndex]
   );
   const runTags = useMemo(() => rc3RunTags(allRuns), [allRuns]);
   const runId = run?.id ?? null;

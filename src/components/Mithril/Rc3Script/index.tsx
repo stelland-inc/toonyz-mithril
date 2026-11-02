@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Play } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
@@ -31,7 +31,7 @@ const FIELD_CLASS =
  * writes Story Adaptation data.
  */
 export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) {
-  const { storySplitter, isStageSkipped } = useMithril();
+  const { storySplitter, isStageSkipped, rc3Selection, setRc3Selection } = useMithril();
   const { currentProjectId } = useProject();
   const { user } = useMithrilAuth();
   // #991: the kill-switch gates every load and subscription, not just the render.
@@ -39,7 +39,8 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   const { t } = useLanguage();
 
   const [splitParts, setSplitParts] = useState<string[]>([]);
-  const [partIndex, setPartIndex] = useState(0);
+  // Starts from the part picked earlier in this project, so coming back to the step keeps it.
+  const [partIndex, setPartIndex] = useState(rc3Selection.partIndex ?? 0);
   const [form, setForm] = useState<Rc3BriefForm>(DEFAULT_BRIEF_FORM);
   const [provider, setProvider] = useState<ProviderChoice>("");
   const [runs, setRuns] = useState<Rc3Run[]>([]);
@@ -73,6 +74,15 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     loadParts();
   }, [rc3Allowed, storySplitter.result, isStageSkipped, currentProjectId]);
 
+  // Another project: its selection starts empty, so the part starts at the first one too.
+  const projectRef = useRef(currentProjectId);
+  useEffect(() => {
+    if (projectRef.current === currentProjectId) return;
+    projectRef.current = currentProjectId;
+    setPartIndex(0);
+    setSelectedRunId(null);
+  }, [currentProjectId]);
+
   useEffect(() => {
     if (!rc3Allowed || !currentProjectId) {
       setRuns([]);
@@ -100,8 +110,31 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     clearPendingUpdates();
   }, [pendingCompletedUpdates, handleJobUpdate, clearPendingUpdates]);
 
-  const selectedRun = runs.find((run) => run.id === selectedRunId) ?? runs[0] ?? null;
+  // Numbered against every run so labels match the stepper pickers; listed for the picked part
+  // only. A run with no part on its doc (none are written that way today) shows under every part.
   const runTags = useMemo(() => rc3RunTags(runs), [runs]);
+  const partRuns = useMemo(
+    () =>
+      runs.filter((run) => {
+        const runPart = run.source?.partIndex ?? null;
+        return runPart === null || runPart === partIndex;
+      }),
+    [runs, partIndex]
+  );
+  const selectedRun = partRuns.find((run) => run.id === selectedRunId) ?? partRuns[0] ?? null;
+
+  // A new part is a new choice: later steps drop their picks and default to this part's newest
+  // approved run (#991 D6 + part default).
+  const handlePartChange = (next: number) => {
+    setPartIndex(next);
+    setSelectedRunId(null);
+    setRc3Selection({ partIndex: next, runId: null, directionId: null, storyboardId: null });
+  };
+  // Running or approving on a part also tells later steps which part is in use, for a user who
+  // never touched the dropdown.
+  const rememberPart = () => {
+    if (rc3Selection.partIndex !== partIndex) setRc3Selection({ partIndex });
+  };
   const sourceText = splitParts[partIndex] ?? "";
   const canRun = !submitting && sourceText.trim().length > 0;
 
@@ -109,6 +142,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     setSubmitting(true);
     setSubmitError(null);
     setJobError(null);
+    rememberPart();
     const response = await submitJob({
       text: sourceText,
       partIndex,
@@ -125,6 +159,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
 
   const handleApprove = async (run: Rc3Run) => {
     if (!currentProjectId || !user || !run.views) return;
+    rememberPart();
     await markRc3ScriptApproved(currentProjectId, run.id, run.views.scriptDigest, {
       id: user.id,
       name: user.displayName || user.email,
@@ -150,7 +185,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
             <select
               className={FIELD_CLASS}
               value={partIndex}
-              onChange={(event) => setPartIndex(Number(event.target.value))}
+              onChange={(event) => handlePartChange(Number(event.target.value))}
               disabled={splitParts.length === 0}
             >
               {splitParts.map((_, index) => (
@@ -236,12 +271,12 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
 
       <section className="space-y-3">
         <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">{t("rc3_script_runs")}</h3>
-        {runs.length === 0 ? (
+        {partRuns.length === 0 ? (
           <p className="text-sm text-gray-500 dark:text-gray-400">{t("rc3_script_no_runs")}</p>
         ) : (
           <>
             <div className="flex flex-wrap gap-2">
-              {runs.map((run) => (
+              {partRuns.map((run) => (
                 <Button
                   key={run.id}
                   variant={run.id === selectedRun?.id ? "default" : "outline"}

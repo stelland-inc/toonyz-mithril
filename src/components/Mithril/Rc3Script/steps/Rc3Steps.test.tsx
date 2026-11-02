@@ -17,7 +17,7 @@ vi.mock('./useRc3Step', () => ({
     approver: { id: 'u1', name: 'PD' },
     stageIdOf: (key: string) => ({ 'rc3-script': 40, 'rc3-direction': 42, 'rc3-storyboard': 43 })[key],
     goToStage: vi.fn(),
-    rc3Selection: { runId: null, directionId: null, storyboardId: null },
+    rc3Selection: { partIndex: null, runId: null, directionId: null, storyboardId: null },
     setRc3Selection: vi.fn(),
   }),
 }));
