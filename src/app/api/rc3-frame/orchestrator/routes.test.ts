@@ -41,7 +41,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", mockFetch);
 });
 
-describe("RC3 frame proxies: admin gate", () => {
+describe("RC3 frame proxies: session gate", () => {
   const calls: Array<[string, () => Promise<Response>]> = [
     ["submit", () => submit(post("/s", BODY))],
     ["status", () => status(new NextRequest("http://localhost/s?jobId=j1", { method: "GET" }))],
@@ -54,10 +54,11 @@ describe("RC3 frame proxies: admin gate", () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it.each(calls)("%s returns 403 for a non-admin and never reaches the backend", async (_name, call) => {
+  it.each(calls)("%s forwards a non-admin session to the backend (#991 D8)", async (_name, call) => {
     mockGetCurrentSession.mockResolvedValue(USER);
-    expect((await call()).status).toBe(403);
-    expect(mockFetch).not.toHaveBeenCalled();
+    backendReturns({ jobId: "j1", status: "pending" });
+    expect((await call()).status).not.toBe(403);
+    expect(mockFetch).toHaveBeenCalled();
   });
 });
 
