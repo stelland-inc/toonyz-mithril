@@ -2535,6 +2535,8 @@ export const TRANSLATIONS = {
   sbv_edit_locked_generating: { ko: "스토리보드를 생성하는 동안에는 수정할 수 없습니다.", en: "Editing is locked while the storyboard is generating." },
   sbv_video_edit_on_trailer: { ko: "영상 프롬프트는 트레일러 단계에서 수정합니다. 여기서는 읽기 전용입니다.", en: "Video prompts are edited on the trailer stage. They are read-only here." },
   sbv_video_none: { ko: "아직 영상 프롬프트가 없습니다.", en: "No video prompt yet." },
+  sbv_video_src_da: { ko: "연출 분석", en: "Direction Analysis" },
+  sbv_video_src_trailer: { ko: "트레일러 단계에서 수정됨", en: "Edited on trailer stage" },
   sbv_edit_save_failed: { ko: "프롬프트를 저장하지 못했습니다. 다시 시도해 주세요.", en: "Could not save the prompt. Please try again." },
   sbv_edit_frame_has_image: { ko: "이 프레임은 이미 이미지가 있어 이미지 생성 단계의 프롬프트는 바뀌지 않았습니다. 다시 생성하려면 이미지 생성 단계에서 프롬프트도 수정하세요.", en: "This frame already has an image, so its Image Generation prompt was not changed. To regenerate it with this text, edit the prompt in Image Generation too." },
   sbv_edit_frame_sync_failed: { ko: "이미지 생성 프레임에 프롬프트를 반영하지 못했습니다.", en: "Could not update the Image Generation frame prompt." },

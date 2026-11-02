@@ -4,7 +4,8 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { translate, type TranslationKey } from '@/lib/i18n';
 import { ClipBody, type ClipEdit } from './StoryboardViewerPopup';
-import type { ClipDocument } from '../services/firestore/types';
+import type { ClipDocument, VideoPromptSource } from '../services/firestore/types';
+import type { SentVideoPrompts } from './utils/sentVideoPrompt';
 
 vi.mock('@/contexts/ProjectContext', () => ({ useProject: () => ({ currentProjectId: 'p1' }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
@@ -53,13 +54,15 @@ function makeClip(extra: Partial<ClipDocument> = {}): ClipDocument {
   } as ClipDocument;
 }
 
-function renderBody(tab: 'image' | 'video', clip: ClipDocument, edit?: ClipEdit) {
+function renderBody(tab: 'image' | 'video', clip: ClipDocument, edit?: ClipEdit, sentVideo?: SentVideoPrompts) {
   render(
     <LanguageProvider>
-      <ClipBody tab={tab} clip={clip} lang="ko" tr={t} edit={edit} />
+      <ClipBody tab={tab} clip={clip} lang="ko" tr={t} edit={edit} sentVideo={sentVideo} />
     </LanguageProvider>,
   );
 }
+
+const sent = (text: string, kind: VideoPromptSource['kind']) => ({ text, source: { kind } });
 
 const editButtons = () => screen.queryAllByTitle(translate('storyboard_edit_button', 'ko'));
 
@@ -92,6 +95,42 @@ describe('ClipBody video tab (#989)', () => {
     expect(screen.getAllByText(t('sbv_video_none'))).toHaveLength(2);
     expect(screen.getByText(`C · ${t('sbv_var_c')}`)).toBeTruthy();
     expect(screen.getByText(`D · ${t('sbv_var_d')}`)).toBeTruthy();
+  });
+});
+
+describe('ClipBody video tab: sent text and source (#989)', () => {
+  const sentVideo: SentVideoPrompts = {
+    A: sent('da text A', 'direction_analysis'),
+    B: sent('trailer edit B', 'manual'),
+    C: sent('csv text C', 'csv'),
+    D: sent('variant D video text', 'storyboard_fallback'),
+  };
+
+  it('shows the sent text, not the stored text', () => {
+    renderBody('video', makeClip(), makeEdit(), sentVideo);
+    expect(screen.getByText('da text A')).toBeTruthy();
+    expect(screen.getByText('trailer edit B')).toBeTruthy();
+    expect(screen.queryByText('variant A video text')).toBeNull();
+    expect(screen.queryByText('variant B video text')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('badges Direction Analysis and trailer edits, nothing for a fallback', () => {
+    renderBody('video', makeClip(), makeEdit(), sentVideo);
+    const badges = screen.getAllByTestId('sent-video-source').map((el) => el.textContent);
+    expect(badges).toEqual([t('sbv_video_src_da'), t('sbv_video_src_trailer'), t('sbv_video_src_trailer')]);
+  });
+
+  it('an empty sent variant shows the empty note even when the stored text is filled', () => {
+    renderBody('video', makeClip(), makeEdit(), { ...sentVideo, A: sent('', 'direction_analysis') });
+    expect(screen.getAllByText(t('sbv_video_none'))).toHaveLength(1);
+    expect(screen.queryByText('variant A video text')).toBeNull();
+  });
+
+  it('without sentVideo shows the stored text and no badge', () => {
+    renderBody('video', makeClip(), makeEdit());
+    expect(screen.getByText('variant A video text')).toBeTruthy();
+    expect(screen.queryAllByTestId('sent-video-source')).toHaveLength(0);
   });
 });
 
