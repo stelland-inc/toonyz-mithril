@@ -30,7 +30,7 @@ const FIELD_CLASS =
  * synopsis + screenplay, and lets the PD approve the script. Additive: nothing here reads or
  * writes Story Adaptation data.
  */
-export default function Rc3Script() {
+export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) {
   const { storySplitter, isStageSkipped, projectType, previousStage, setCurrentStage } = useMithril();
   const { currentProjectId } = useProject();
   const { user } = useMithrilAuth();
@@ -270,6 +270,7 @@ export default function Rc3Script() {
                 run={selectedRun}
                 onApprove={handleApprove}
                 projectId={currentProjectId}
+                nested={nested}
                 approver={user ? { id: user.id, name: user.displayName || user.email } : null}
               />
             )}

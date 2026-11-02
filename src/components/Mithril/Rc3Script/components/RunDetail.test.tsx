@@ -60,6 +60,26 @@ describe('RunDetail', () => {
     expect(screen.getByText(/PD Kim/)).toBeTruthy();
   });
 
+  it('shows the direction section for an approved run, but not when nested is false (#991 D5)', () => {
+    const approved = readyRun({
+      approval: {
+        scriptDigest: 'd1',
+        approvedBy: { id: 'u1', name: 'PD Kim' },
+        approvedAt: { toDate: () => new Date() } as never,
+      },
+    });
+    const ui = (nested?: boolean) => (
+      <LanguageProvider>
+        <RunDetail run={approved} onApprove={vi.fn()} projectId="p1" nested={nested} />
+      </LanguageProvider>
+    );
+    const first = render(ui());
+    expect(screen.getByTestId('direction-section')).toBeTruthy();
+    first.unmount();
+    render(ui(false));
+    expect(screen.queryByTestId('direction-section')).toBeNull();
+  });
+
   it('offers approval again when the stored approval is for a different script', () => {
     renderDetail(
       readyRun({

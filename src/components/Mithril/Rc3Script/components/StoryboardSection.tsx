@@ -258,9 +258,11 @@ interface StoryboardDetailProps {
   direction: Rc3Direction;
   storyboard: Rc3Storyboard;
   approver: { id: string; name: string } | null;
+  /** #991 D5: false when a stepper step hosts this section alone, so it renders no child section. */
+  nested?: boolean;
 }
 
-function StoryboardDetail({ projectId, run, direction, storyboard, approver }: StoryboardDetailProps) {
+function StoryboardDetail({ projectId, run, direction, storyboard, approver, nested = true }: StoryboardDetailProps) {
   const { t } = useLanguage();
   const [frames, setFrames] = useState<Rc3Frame[]>([]);
   const [submittingShot, setSubmittingShot] = useState<string | null>(null);
@@ -402,7 +404,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver }: S
         </section>
       )}
 
-      {showGrid && (
+      {nested && showGrid && (
         <VideoSection
           projectId={projectId}
           run={run}
@@ -449,6 +451,8 @@ interface StoryboardSectionProps {
   direction: Rc3Direction;
   /** The session user, written as the approver; null disables approving. */
   approver: { id: string; name: string } | null;
+  /** #991 D5: false when a stepper step hosts this section alone, so it renders no child section. */
+  nested?: boolean;
 }
 
 /**
@@ -457,7 +461,7 @@ interface StoryboardSectionProps {
  * the PD redraws single shots and approves each one here. Approvals are written by this page,
  * never by the backend.
  */
-export function StoryboardSection({ projectId, run, direction, approver }: StoryboardSectionProps) {
+export function StoryboardSection({ projectId, run, direction, approver, nested = true }: StoryboardSectionProps) {
   const { t } = useLanguage();
   const [storyboards, setStoryboards] = useState<Rc3Storyboard[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -555,6 +559,7 @@ export function StoryboardSection({ projectId, run, direction, approver }: Story
               direction={direction}
               storyboard={selected}
               approver={approver}
+              nested={nested}
             />
           )}
         </>

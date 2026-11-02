@@ -60,9 +60,11 @@ interface RunDetailProps {
   projectId?: string | null;
   /** The session user, written as the direction approver. */
   approver?: { id: string; name: string } | null;
+  /** #991 D5: false when a stepper step hosts this section alone, so it renders no child section. */
+  nested?: boolean;
 }
 
-export function RunDetail({ run, onApprove, projectId = null, approver = null }: RunDetailProps) {
+export function RunDetail({ run, onApprove, projectId = null, approver = null, nested = true }: RunDetailProps) {
   const { t } = useLanguage();
   const [view, setView] = useState<"story" | "screenplay">("story");
   const [approving, setApproving] = useState(false);
@@ -165,7 +167,7 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null }:
         </>
       )}
 
-      {approved && projectId && <DirectionSection projectId={projectId} run={run} approver={approver} />}
+      {nested && approved && projectId && <DirectionSection projectId={projectId} run={run} approver={approver} />}
 
       {run.calls.length > 0 && (
         <section className="space-y-1">
