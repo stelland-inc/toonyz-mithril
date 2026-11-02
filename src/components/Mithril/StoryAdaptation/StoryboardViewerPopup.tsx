@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ImageOff, Loader2, MapPin, User } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
+import type { TranslationKey } from "@/lib/i18n";
 import { useToast } from "@/hooks/use-toast";
 import { useMithril, type EditableClipField } from "../MithrilContext";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/shadcnUI/Dialog";
@@ -74,6 +75,27 @@ export function Field({ label, value }: { label: string; value?: string | null }
       <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-100">
         {isKorean(text) ? humanizeIdTokens(text) : <ReadingText text={text} />}
       </p>
+    </div>
+  );
+}
+
+const VIDEO_VARIANTS = ["A", "B", "C", "D"] as const;
+type VideoVariant = (typeof VIDEO_VARIANTS)[number];
+
+const VARIANT_LABEL_KEY: Record<VideoVariant, TranslationKey> = {
+  A: "sbv_var_a",
+  B: "sbv_var_b",
+  C: "sbv_var_c",
+  D: "sbv_var_d",
+};
+
+/** One read-only video variant. Unlike `Field`, an empty variant stays visible with a note. */
+function VideoVariantField({ label, text, tr }: { label: string; text?: string | null; tr: (key: string) => string }) {
+  if ((text ?? "").trim()) return <Field label={label} value={text} />;
+  return (
+    <div>
+      <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500">{label}</p>
+      <p className="text-sm italic text-gray-500">{tr("sbv_video_none")}</p>
     </div>
   );
 }
@@ -161,15 +183,14 @@ export function ClipBody({ tab, clip, lang, tr, edit }: { tab: TabId; clip: Clip
     );
   }
   if (tab === "video") {
+    // #989: read-only on every mount; the trailer stage owns video edits. Only A-D are shown:
+    // Sora, Veo and the main prompt never reach the render.
     return (
       <div className="space-y-3">
-        {field(tr("sbv_video_main"), "videoPrompt", clip.videoPrompt)}
-        {field("Sora", "soraVideoPrompt", clip.soraVideoPrompt)}
-        {field("Veo", "veoVideoPrompt", clip.veoVideoPrompt)}
-        {field(`A · ${tr("sbv_var_a")}`, "videoPromptA", clip.videoPromptA)}
-        {field(`B · ${tr("sbv_var_b")}`, "videoPromptB", clip.videoPromptB)}
-        {field(`C · ${tr("sbv_var_c")}`, "videoPromptC", clip.videoPromptC)}
-        {field(`D · ${tr("sbv_var_d")}`, "videoPromptD", clip.videoPromptD)}
+        <p className="text-[11px] text-gray-400">{tr("sbv_video_edit_on_trailer")}</p>
+        {VIDEO_VARIANTS.map((v) => (
+          <VideoVariantField key={v} label={`${v} · ${tr(VARIANT_LABEL_KEY[v])}`} text={clip[`videoPrompt${v}`]} tr={tr} />
+        ))}
       </div>
     );
   }
@@ -343,7 +364,7 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
   // `${scene}_${clip}_${variant}` of edits whose frame already had an image (#934).
   const [imageFrameNotes, setImageFrameNotes] = useState<Set<string>>(new Set());
   const { toast } = useToast();
-  const { storyboardGenerator, isDirectionAnalysisRunning, updatePartClipPrompt, updatePartClipPromptSourceKo } = useMithril();
+  const { storyboardGenerator, updatePartClipPrompt, updatePartClipPromptSourceKo } = useMithril();
   const savingRef = useRef(0);
   const frameSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [reloadToken, setReloadToken] = useState(0);
@@ -466,8 +487,8 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
         const variant = imagePromptVariant(field);
         return variant && imageFrameNotes.has(`${sceneIdx}_${clipIdx}_${variant}`) ? tr("sbv_edit_frame_has_image") : null;
       },
-      lockReason: (field) => {
-        const key = editLockKey(field, storyboardGenerator.isGenerating, isDirectionAnalysisRunning);
+      lockReason: () => {
+        const key = editLockKey(storyboardGenerator.isGenerating);
         return key ? tr(key) : null;
       },
       onSave: (field, value) => {
