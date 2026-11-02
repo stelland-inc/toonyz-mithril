@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, FileUp, Link2, Loader2, Play, X } from 'lucide-react';
+import { ArrowLeft, FileUp, Loader2, Play, X } from 'lucide-react';
 import { useMithril } from '../MithrilContext';
 import { useProject } from '@/contexts/ProjectContext';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { getSeries, updateProject } from '../services/firestore';
+import { ProjectSeriesNote } from '../shared/ProjectSeriesNote';
 import { CharacterLabelingReviewPanel } from './CharacterLabelingReviewPanel';
 import { MasterPromotionReviewPanel } from './MasterPromotionReviewPanel';
 import {
@@ -32,17 +32,15 @@ function isReviewImport(value: unknown): value is CharacterLabelingReviewImport 
 
 export default function CharacterLabeling() {
   const { currentProjectId, customApiKey, previousStage, setCurrentStage } = useMithril();
-  const { currentProject, setCurrentProject } = useProject();
+  const { currentProject } = useProject();
   const { t } = useLanguage();
-  const [seriesId, setSeriesId] = useState('');
+  // The series belongs to the project (#986); this stage only reads it.
+  const seriesId = currentProject?.seriesId ?? '';
   const [episodeLabel, setEpisodeLabel] = useState('');
   const [episodeText, setEpisodeText] = useState('');
   const [activeJob, setActiveJob] = useState<CharacterLabelingJobUpdate | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [approvalMessage, setApprovalMessage] = useState<string | null>(null);
-  const [linkedSeriesName, setLinkedSeriesName] = useState<string | null>(null);
-  const [isLinking, setIsLinking] = useState(false);
-  const [linkMessage, setLinkMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const {
@@ -65,68 +63,12 @@ export default function CharacterLabeling() {
     clearPendingUpdates();
   }, [pendingUpdates, clearPendingUpdates]);
 
-  // Seed the Series ID input from the project's persisted link when the project changes.
-  useEffect(() => {
-    setSeriesId(currentProject?.seriesId ?? '');
-    setLinkMessage(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentProjectId]);
-
-  // Lazily resolve the linked series name so the confirmation shows without clicking Link.
-  useEffect(() => {
-    const linkedId = currentProject?.seriesId;
-    if (!linkedId) {
-      setLinkedSeriesName(null);
-      return;
-    }
-    let cancelled = false;
-    void getSeries(linkedId)
-      .then((series) => {
-        if (!cancelled) setLinkedSeriesName(series?.name ?? null);
-      })
-      .catch(() => {
-        if (!cancelled) setLinkedSeriesName(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentProject?.seriesId]);
-
-  const handleLinkSeries = async () => {
-    if (!currentProjectId) return;
-    setLinkMessage(null);
-    setIsLinking(true);
-    const trimmed = seriesId.trim();
-    try {
-      await updateProject(currentProjectId, { seriesId: trimmed || null });
-      if (currentProject) {
-        setCurrentProject({ ...currentProject, seriesId: trimmed || undefined });
-      }
-      if (!trimmed) {
-        setLinkedSeriesName(null);
-        setLinkMessage(t('charlabel_link_cleared'));
-        return;
-      }
-      const series = await getSeries(trimmed);
-      setLinkedSeriesName(series?.name ?? null);
-      setLinkMessage(
-        series
-          ? `${t('charlabel_linked_prefix')}"${series.name}"${t('charlabel_linked_suffix')}`
-          : t('charlabel_linked_new_series')
-      );
-    } catch (err) {
-      setLinkMessage(err instanceof Error ? err.message : t('charlabel_link_failed'));
-    } finally {
-      setIsLinking(false);
-    }
-  };
-
   const submit = async () => {
     setError(null);
     setApprovalMessage(null);
 
     const response = await submitJob({
-      seriesId: seriesId.trim(),
+      seriesId,
       episodeLabel: episodeLabel.trim(),
       episodeText,
     });
@@ -140,7 +82,7 @@ export default function CharacterLabeling() {
       jobId: response.jobId || '',
       status: response.status as CharacterLabelingJobUpdate['status'],
       progress: 0,
-      seriesId: seriesId.trim(),
+      seriesId,
       episodeLabel: episodeLabel.trim(),
       extractedCharacters: [],
       proposals: [],
@@ -166,14 +108,16 @@ export default function CharacterLabeling() {
         throw new Error(t('charlabel_invalid_review_json'));
       }
 
-      if (parsed.seriesId) setSeriesId(parsed.seriesId);
+      if (parsed.seriesId && parsed.seriesId !== seriesId) {
+        throw new Error(t('charlabel_series_mismatch'));
+      }
       if (parsed.episodeLabel) setEpisodeLabel(parsed.episodeLabel);
 
       setActiveJob({
         jobId: `local-import-${Date.now()}`,
         status: 'completed',
         progress: 1,
-        seriesId: parsed.seriesId ?? seriesId.trim(),
+        seriesId,
         episodeLabel: parsed.episodeLabel ?? episodeLabel.trim(),
         extractedCharacters: parsed.extractedCharacters ?? [],
         proposals: parsed.proposedUpserts ?? [],
@@ -184,7 +128,7 @@ export default function CharacterLabeling() {
   };
 
   const isRunning = Boolean(activeJob && !['completed', 'failed', 'cancelled'].includes(activeJob.status));
-  const canSubmit = Boolean(currentProjectId && seriesId.trim() && episodeText.trim() && !isRunning);
+  const canSubmit = Boolean(currentProjectId && seriesId && episodeText.trim() && !isRunning);
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4">
@@ -200,42 +144,14 @@ export default function CharacterLabeling() {
       )}
       <section className="w-full border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
         <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto]">
-          <label className="block">
-            <span className="text-xs font-medium text-gray-700 dark:text-gray-200">{t('charlabel_series_id')}</span>
-            <div className="mt-1 flex gap-2">
-              <input
-                value={seriesId}
-                onChange={(event) => setSeriesId(event.target.value)}
-                className="h-9 w-full rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-950 dark:text-gray-100"
-                placeholder="this-life"
-              />
-              <button
-                type="button"
-                onClick={handleLinkSeries}
-                disabled={isLinking || !currentProjectId}
-                title={t('charlabel_link_tooltip')}
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-indigo-300 px-2.5 text-sm font-medium text-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-indigo-500/50 dark:text-indigo-300"
-              >
-                {isLinking ? <Loader2 size={14} className="animate-spin" /> : <Link2 size={14} />}
-                {t('charlabel_link_to_project')}
-              </button>
-            </div>
-            {currentProject?.seriesId ? (
-              <span className="mt-1 block text-xs text-emerald-600 dark:text-emerald-300">
-                {t('charlabel_linked_to_series')} {currentProject.seriesId}
-                {linkedSeriesName
-                  ? ` (${linkedSeriesName})`
-                  : ` ${t('charlabel_series_not_created')}`}
-              </span>
-            ) : (
-              <span className="mt-1 block text-xs text-gray-400 dark:text-gray-500">
-                {t('charlabel_not_linked')}
+          <div className="block">
+            <ProjectSeriesNote className="text-xs text-gray-700 dark:text-gray-200" />
+            {!seriesId && (
+              <span className="mt-1 block text-xs text-amber-600 dark:text-amber-300">
+                {t('charlabel_series_required')}
               </span>
             )}
-            {linkMessage && (
-              <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">{linkMessage}</span>
-            )}
-          </label>
+          </div>
           <label className="block">
             <span className="text-xs font-medium text-gray-700 dark:text-gray-200">{t('charlabel_episode')}</span>
             <input
@@ -305,10 +221,10 @@ export default function CharacterLabeling() {
 
       {activeJob?.proposals?.length ? (
         <CharacterLabelingReviewPanel
-          seriesId={seriesId.trim() || activeJob.seriesId || ''}
+          seriesId={seriesId || activeJob.seriesId || ''}
           projectId={currentProjectId || ''}
           proposals={activeJob.proposals}
-          disabled={!currentProjectId || !seriesId.trim()}
+          disabled={!currentProjectId || !seriesId}
           onApproved={(result) => {
             setApprovalMessage(
               `${t('charlabel_result_approved')} ${result.approved}; ${t('charlabel_result_rejected')} ${result.rejected}; ${t('charlabel_result_unresolved')} ${result.skippedAmbiguous}.`
@@ -319,9 +235,9 @@ export default function CharacterLabeling() {
         />
       ) : null}
 
-      {seriesId.trim() && (
+      {seriesId && (
         <MasterPromotionReviewPanel
-          seriesId={seriesId.trim()}
+          seriesId={seriesId}
           disabled={!currentProjectId}
           onCommitted={(proposal) =>
             setApprovalMessage(

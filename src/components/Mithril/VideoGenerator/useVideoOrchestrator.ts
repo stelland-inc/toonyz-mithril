@@ -5,7 +5,7 @@ import {
   mapJobToClipUpdate,
   JobQueueDocument,
 } from '../services/firestore/jobQueue';
-import type { CharacterRefFormat } from '../services/firestore/types';
+import type { CharacterRefFormat, VideoPromptSource } from '../services/firestore/types';
 import { isMockPipelineEnabled, mockDelay, MOCK_VIDEO_URL } from '../Studio/mockPipeline';
 
 interface SubmitJobParams {
@@ -22,6 +22,8 @@ interface SubmitJobParams {
   referenceIds?: (string | null)[];
   /** The clip's Direction Analysis format (#978). Only `id_only` changes the video prompt. */
   characterRefFormat?: CharacterRefFormat;
+  /** Where `prompt` came from (#987). Stored on the job for tracing; the worker never reads it. */
+  promptSource?: VideoPromptSource;
   duration: number;
   aspectRatio: '16:9' | '9:16';
   apiKey?: string;

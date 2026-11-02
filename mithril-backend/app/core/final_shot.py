@@ -38,6 +38,45 @@ _AVOID_LINE = re.compile(r"\bAvoid:.*", re.IGNORECASE | re.DOTALL)
 _SHOT_CAMERA = re.compile(r"\bShot\s+\d+:.*?,\s*camera\s+(.*?)\.(?=\s*Shot\s+\d+:|\s*$)", re.DOTALL)
 
 
+# #666: start frame already encodes setting/style/mood — restating them in the prompt wastes
+# conditioning. Lighting is the one dimension that can legitimately change mid-clip, so it's
+# kept only when the notes describe a shift away from the start frame.
+_LIGHTING_TRANSITION_MARKERS = (
+    "shift", "transition", "fade", "melt", "turn to", "turns to", "turning to",
+    "cross-fade", "crossfade", "warms to", "cools to", "brightens", "dims to",
+    "flickers on", "kicks in", "cuts to",
+)
+
+
+def _lighting_departs_start_frame(lighting_notes: str) -> bool:
+    lowered = lighting_notes.lower()
+    return any(marker in lowered for marker in _LIGHTING_TRANSITION_MARKERS)
+
+
+def _legacy_shot_text(doc: dict, shots_a: list[dict] | None) -> str:
+    """Parser input for a non-beat clip: the `videoPromptA` text the backend wrote before #987
+    (`Shot N:` blocks, or `Action:` + `Camera:`, then conditional `Lighting:` and `Avoid:`).
+
+    Not a prompt and never sent: `assemble_video_prompts` makes the sent text. It stays here so
+    `finalShot` reads the same words as before.
+    """
+    if shots_a:
+        parts = [
+            f"Shot {i}: {(s.get('action') or '').strip()}, camera {(s.get('camera') or '').strip()}."
+            for i, s in enumerate(shots_a, start=1)
+        ]
+    elif doc.get("narrativeAction"):
+        parts = [f"Action: {doc['narrativeAction']}", f"Camera: {doc.get('dynamicDescriptionA', '')}"]
+    else:
+        parts = [f"Dynamic Description: {doc.get('dynamicDescriptionA', '')}"]
+    lighting_notes = doc.get("lightingNotes", "")
+    if lighting_notes and _lighting_departs_start_frame(lighting_notes):
+        parts.append(f"Lighting: {lighting_notes}")
+    if doc.get("negativeConstraints"):
+        parts.append(f"Avoid: {doc['negativeConstraints']}")
+    return " ".join(parts).strip()
+
+
 def _empty() -> dict:
     return {
         "openingShot": None,
@@ -56,13 +95,16 @@ def _strip_avoid(text: str | None) -> str:
 def attach_final_shot(built: dict, storyboard_clip: dict | None) -> None:
     """Set `built["doc"]["finalShot"]` from a `build_direction_analysis_result` return value.
 
+    A beat clip reads its start frame and `cameraMove` and never the prompt text; every other
+    clip reads `_legacy_shot_text`.
+
     Always the full object: the per-part write is a deep `set(merge=True)`, so explicit `None`s
     keep an earlier run's values from surviving. The caller owns the gate.
     """
     clip = storyboard_clip or {}
-    built["doc"]["finalShot"] = resolve_final_shot(
-        built["doc"], built["video_prompt_a"], clip.get("imagePrompt"), clip.get("imagePromptEnd")
-    )
+    doc = built["doc"]
+    video_text = None if doc.get("beats") else _legacy_shot_text(doc, built.get("shots_a"))
+    doc["finalShot"] = resolve_final_shot(doc, video_text, clip.get("imagePrompt"), clip.get("imagePromptEnd"))
 
 
 def resolve_final_shot(

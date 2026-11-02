@@ -1,0 +1,551 @@
+{
+  "cases": [
+    {
+      "name": "beat_no_timestamps",
+      "doc": {
+        "archetypeCategory": "action",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": "Moonlit castle courtyard",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "beats": [
+          {
+            "t": 0,
+            "action": "He plants his back foot."
+          },
+          {
+            "t": 1.5,
+            "action": " He lunges. "
+          },
+          {
+            "t": 4,
+            "action": "Dust settles."
+          }
+        ],
+        "beatTimestamps": false,
+        "cameraMove": "fixed low angle",
+        "avoid": [
+          "cuts",
+          "camera shake"
+        ]
+      },
+      "expected": {
+        "format": "beat",
+        "A": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: fixed low angle\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts, camera shake",
+        "B": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: fixed low angle\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts, camera shake",
+        "C": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: fixed low angle\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts, camera shake",
+        "D": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: fixed low angle\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts, camera shake"
+      }
+    },
+    {
+      "name": "beat_timestamps",
+      "doc": {
+        "archetypeCategory": "action",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": "Moonlit castle courtyard",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "beats": [
+          {
+            "t": 0,
+            "action": "He plants his back foot."
+          },
+          {
+            "t": 1.5,
+            "action": " He lunges. "
+          },
+          {
+            "t": 4,
+            "action": "Dust settles."
+          }
+        ],
+        "beatTimestamps": true,
+        "cameraMove": "fixed low angle",
+        "avoid": [
+          "cuts"
+        ]
+      },
+      "expected": {
+        "format": "beat",
+        "A": "Moonlit castle courtyard, one continuous shot.\n[0s] He plants his back foot.\n[1.5s] He lunges.\n[4s] Dust settles.\nCamera: fixed low angle\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts",
+        "B": "Moonlit castle courtyard, one continuous shot.\n[0s] He plants his back foot.\n[1.5s] He lunges.\n[4s] Dust settles.\nCamera: fixed low angle\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts",
+        "C": "Moonlit castle courtyard, one continuous shot.\n[0s] He plants his back foot.\n[1.5s] He lunges.\n[4s] Dust settles.\nCamera: fixed low angle\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts",
+        "D": "Moonlit castle courtyard, one continuous shot.\n[0s] He plants his back foot.\n[1.5s] He lunges.\n[4s] Dust settles.\nCamera: fixed low angle\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts"
+      }
+    },
+    {
+      "name": "beat_fractional_t",
+      "doc": {
+        "archetypeCategory": "action",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": "Moonlit castle courtyard",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "beats": [
+          {
+            "t": 0,
+            "action": "a"
+          },
+          {
+            "t": 0.5,
+            "action": "b"
+          },
+          {
+            "t": 2.5,
+            "action": "c"
+          }
+        ],
+        "beatTimestamps": true,
+        "cameraMove": "",
+        "avoid": []
+      },
+      "expected": {
+        "format": "beat",
+        "A": "Moonlit castle courtyard, one continuous shot.\n[0s] a\n[0.5s] b\n[2.5s] c\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts, camera shake, flickering light",
+        "B": "Moonlit castle courtyard, one continuous shot.\n[0s] a\n[0.5s] b\n[2.5s] c\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts, camera shake, flickering light",
+        "C": "Moonlit castle courtyard, one continuous shot.\n[0s] a\n[0.5s] b\n[2.5s] c\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts, camera shake, flickering light",
+        "D": "Moonlit castle courtyard, one continuous shot.\n[0s] a\n[0.5s] b\n[2.5s] c\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts, camera shake, flickering light"
+      }
+    },
+    {
+      "name": "beat_empty_avoid_fallback",
+      "doc": {
+        "archetypeCategory": "action",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": "Moonlit castle courtyard",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "beats": [
+          {
+            "t": 0,
+            "action": "He plants his back foot."
+          },
+          {
+            "t": 1.5,
+            "action": " He lunges. "
+          },
+          {
+            "t": 4,
+            "action": "Dust settles."
+          }
+        ],
+        "cameraMove": "slow dolly",
+        "avoid": []
+      },
+      "expected": {
+        "format": "beat",
+        "A": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: slow dolly\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts, camera shake, flickering light",
+        "B": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: slow dolly\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts, camera shake, flickering light",
+        "C": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: slow dolly\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts, camera shake, flickering light",
+        "D": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: slow dolly\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts, camera shake, flickering light"
+      }
+    },
+    {
+      "name": "beat_no_avoid_key",
+      "doc": {
+        "archetypeCategory": "action",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": "Moonlit castle courtyard",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "beats": [
+          {
+            "t": 0,
+            "action": "He plants his back foot."
+          },
+          {
+            "t": 1.5,
+            "action": " He lunges. "
+          },
+          {
+            "t": 4,
+            "action": "Dust settles."
+          }
+        ],
+        "cameraMove": "slow dolly"
+      },
+      "expected": {
+        "format": "beat",
+        "A": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: slow dolly\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts, camera shake, flickering light",
+        "B": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: slow dolly\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts, camera shake, flickering light",
+        "C": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: slow dolly\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts, camera shake, flickering light",
+        "D": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: slow dolly\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts, camera shake, flickering light"
+      }
+    },
+    {
+      "name": "beat_dialogue_audio",
+      "doc": {
+        "archetypeCategory": "dialogue",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": "Moonlit castle courtyard",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "audioNotes": "Low voice, rain.",
+        "beats": [
+          {
+            "t": 0,
+            "action": "He plants his back foot."
+          },
+          {
+            "t": 1.5,
+            "action": " He lunges. "
+          },
+          {
+            "t": 4,
+            "action": "Dust settles."
+          }
+        ],
+        "beatTimestamps": false,
+        "cameraMove": "static",
+        "avoid": [
+          "cuts"
+        ]
+      },
+      "expected": {
+        "format": "beat",
+        "A": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: static\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAudio: Low voice, rain.\nAvoid: cuts",
+        "B": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: static\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAudio: Low voice, rain.\nAvoid: cuts",
+        "C": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: static\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAudio: Low voice, rain.\nAvoid: cuts",
+        "D": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: static\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAudio: Low voice, rain.\nAvoid: cuts"
+      }
+    },
+    {
+      "name": "beat_nondialogue_audio",
+      "doc": {
+        "archetypeCategory": "action",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": "Moonlit castle courtyard",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "audioNotes": "Rain.",
+        "beats": [
+          {
+            "t": 0,
+            "action": "He plants his back foot."
+          },
+          {
+            "t": 1.5,
+            "action": " He lunges. "
+          },
+          {
+            "t": 4,
+            "action": "Dust settles."
+          }
+        ],
+        "cameraMove": "static",
+        "avoid": [
+          "cuts"
+        ]
+      },
+      "expected": {
+        "format": "beat",
+        "A": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: static\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts",
+        "B": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: static\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts",
+        "C": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: static\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts",
+        "D": "Moonlit castle courtyard, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: static\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts"
+      }
+    },
+    {
+      "name": "beat_trailing_punct_setting",
+      "doc": {
+        "archetypeCategory": "action",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": " A hall.,. ",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "beats": [
+          {
+            "t": 0,
+            "action": "He plants his back foot."
+          },
+          {
+            "t": 1.5,
+            "action": " He lunges. "
+          },
+          {
+            "t": 4,
+            "action": "Dust settles."
+          }
+        ],
+        "cameraMove": "x",
+        "avoid": [
+          "cuts"
+        ]
+      },
+      "expected": {
+        "format": "beat",
+        "A": "A hall, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: x\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts",
+        "B": "A hall, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: x\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts",
+        "C": "A hall, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: x\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts",
+        "D": "A hall, one continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nCamera: x\nLight: Warm lantern key from frame-left.\nStyle: hard teal light\nAvoid: cuts"
+      }
+    },
+    {
+      "name": "beat_empty_setting_and_fields",
+      "doc": {
+        "archetypeCategory": "action",
+        "sceneArchetype": "duel",
+        "styleMood": "",
+        "staticDescription": "",
+        "lightingNotes": "  ",
+        "negativeConstraints": "smooth motion",
+        "beats": [
+          {
+            "t": 0,
+            "action": "He plants his back foot."
+          },
+          {
+            "t": 1.5,
+            "action": " He lunges. "
+          },
+          {
+            "t": 4,
+            "action": "Dust settles."
+          }
+        ],
+        "avoid": [
+          "cuts"
+        ]
+      },
+      "expected": {
+        "format": "beat",
+        "A": "One continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nAvoid: cuts",
+        "B": "One continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nAvoid: cuts",
+        "C": "One continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nAvoid: cuts",
+        "D": "One continuous shot.\nHe plants his back foot.\nHe lunges.\nDust settles.\nAvoid: cuts"
+      }
+    },
+    {
+      "name": "beats_empty_array_is_legacy",
+      "doc": {
+        "archetypeCategory": "action",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": "Moonlit castle courtyard",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "dynamicDescriptionA": "MS handheld, moderate",
+        "dynamicDescriptionB": "CU push-in, small",
+        "dynamicDescriptionC": "  OTS pan, large  ",
+        "dynamicDescriptionD": "WS crane, slow",
+        "narrativeAction": "He strikes.",
+        "beats": []
+      },
+      "expected": {
+        "format": "legacy",
+        "A": "Action: He strikes. Camera: MS handheld, moderate Setting: Moonlit castle courtyard Style & Mood: hard teal light",
+        "B": "Action: He strikes. Camera: CU push-in, small Setting: Moonlit castle courtyard Style & Mood: hard teal light",
+        "C": "Action: He strikes. Camera: OTS pan, large Setting: Moonlit castle courtyard Style & Mood: hard teal light",
+        "D": "Action: He strikes. Camera: WS crane, slow Setting: Moonlit castle courtyard Style & Mood: hard teal light"
+      }
+    },
+    {
+      "name": "legacy_narrative_action",
+      "doc": {
+        "archetypeCategory": "action",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": "Moonlit castle courtyard",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "dynamicDescriptionA": "MS handheld, moderate",
+        "dynamicDescriptionB": "CU push-in, small",
+        "dynamicDescriptionC": "  OTS pan, large  ",
+        "dynamicDescriptionD": "WS crane, slow",
+        "narrativeAction": "The swordsman strikes."
+      },
+      "expected": {
+        "format": "legacy",
+        "A": "Action: The swordsman strikes. Camera: MS handheld, moderate Setting: Moonlit castle courtyard Style & Mood: hard teal light",
+        "B": "Action: The swordsman strikes. Camera: CU push-in, small Setting: Moonlit castle courtyard Style & Mood: hard teal light",
+        "C": "Action: The swordsman strikes. Camera: OTS pan, large Setting: Moonlit castle courtyard Style & Mood: hard teal light",
+        "D": "Action: The swordsman strikes. Camera: WS crane, slow Setting: Moonlit castle courtyard Style & Mood: hard teal light"
+      }
+    },
+    {
+      "name": "legacy_no_narrative_action",
+      "doc": {
+        "archetypeCategory": "action",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": "Moonlit castle courtyard",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "dynamicDescriptionA": "MS handheld, moderate",
+        "dynamicDescriptionB": "CU push-in, small",
+        "dynamicDescriptionC": "  OTS pan, large  ",
+        "dynamicDescriptionD": "WS crane, slow"
+      },
+      "expected": {
+        "format": "legacy",
+        "A": "Style & Mood: hard teal light Dynamic Description: MS handheld, moderate Static Description: Moonlit castle courtyard",
+        "B": "Style & Mood: hard teal light Dynamic Description: CU push-in, small Static Description: Moonlit castle courtyard",
+        "C": "Style & Mood: hard teal light Dynamic Description: OTS pan, large Static Description: Moonlit castle courtyard",
+        "D": "Style & Mood: hard teal light Dynamic Description: WS crane, slow Static Description: Moonlit castle courtyard"
+      }
+    },
+    {
+      "name": "legacy_empty_variant_fields",
+      "doc": {
+        "archetypeCategory": "action",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": "Moonlit castle courtyard",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "dynamicDescriptionA": "MS handheld",
+        "dynamicDescriptionB": "",
+        "dynamicDescriptionC": "   ",
+        "dynamicDescriptionD": "WS crane "
+      },
+      "expected": {
+        "format": "legacy",
+        "A": "Style & Mood: hard teal light Dynamic Description: MS handheld Static Description: Moonlit castle courtyard",
+        "B": "Style & Mood: hard teal light Dynamic Description: MS handheld     WS crane  Static Description: Moonlit castle courtyard",
+        "C": "Style & Mood: hard teal light Dynamic Description: MS handheld     WS crane  Static Description: Moonlit castle courtyard",
+        "D": "Style & Mood: hard teal light Dynamic Description: WS crane Static Description: Moonlit castle courtyard"
+      }
+    },
+    {
+      "name": "legacy_all_dynamic_empty",
+      "doc": {
+        "archetypeCategory": "action",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": "Moonlit castle courtyard",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "narrativeAction": "He strikes.",
+        "dynamicDescriptionA": "",
+        "dynamicDescriptionB": "",
+        "dynamicDescriptionC": "",
+        "dynamicDescriptionD": ""
+      },
+      "expected": {
+        "format": "legacy",
+        "A": "Action: He strikes. Camera:  Setting: Moonlit castle courtyard Style & Mood: hard teal light",
+        "B": "Action: He strikes. Camera:  Setting: Moonlit castle courtyard Style & Mood: hard teal light",
+        "C": "Action: He strikes. Camera:  Setting: Moonlit castle courtyard Style & Mood: hard teal light",
+        "D": "Action: He strikes. Camera:  Setting: Moonlit castle courtyard Style & Mood: hard teal light"
+      }
+    },
+    {
+      "name": "legacy_missing_dynamic_keys",
+      "doc": {
+        "archetypeCategory": "action",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": "Moonlit castle courtyard",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "narrativeAction": "He strikes."
+      },
+      "expected": {
+        "format": "legacy",
+        "A": "Action: He strikes. Camera:  Setting: Moonlit castle courtyard Style & Mood: hard teal light",
+        "B": "Action: He strikes. Camera:  Setting: Moonlit castle courtyard Style & Mood: hard teal light",
+        "C": "Action: He strikes. Camera:  Setting: Moonlit castle courtyard Style & Mood: hard teal light",
+        "D": "Action: He strikes. Camera:  Setting: Moonlit castle courtyard Style & Mood: hard teal light"
+      }
+    },
+    {
+      "name": "legacy_empty_static",
+      "doc": {
+        "archetypeCategory": "action",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": "",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "dynamicDescriptionA": "MS handheld, moderate",
+        "dynamicDescriptionB": "CU push-in, small",
+        "dynamicDescriptionC": "  OTS pan, large  ",
+        "dynamicDescriptionD": "WS crane, slow"
+      },
+      "expected": {
+        "format": "legacy",
+        "A": "Style & Mood: hard teal light Dynamic Description: MS handheld, moderate Static Description: ",
+        "B": "Style & Mood: hard teal light Dynamic Description: CU push-in, small Static Description: ",
+        "C": "Style & Mood: hard teal light Dynamic Description: OTS pan, large Static Description: ",
+        "D": "Style & Mood: hard teal light Dynamic Description: WS crane, slow Static Description: "
+      }
+    },
+    {
+      "name": "legacy_dialogue_audio",
+      "doc": {
+        "archetypeCategory": "dialogue",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": "Moonlit castle courtyard",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "dynamicDescriptionA": "MS handheld, moderate",
+        "dynamicDescriptionB": "CU push-in, small",
+        "dynamicDescriptionC": "  OTS pan, large  ",
+        "dynamicDescriptionD": "WS crane, slow",
+        "audioNotes": "Whispered line."
+      },
+      "expected": {
+        "format": "legacy",
+        "A": "Style & Mood: hard teal light Dynamic Description: MS handheld, moderate Static Description: Moonlit castle courtyard Audio: Whispered line.",
+        "B": "Style & Mood: hard teal light Dynamic Description: CU push-in, small Static Description: Moonlit castle courtyard Audio: Whispered line.",
+        "C": "Style & Mood: hard teal light Dynamic Description: OTS pan, large Static Description: Moonlit castle courtyard Audio: Whispered line.",
+        "D": "Style & Mood: hard teal light Dynamic Description: WS crane, slow Static Description: Moonlit castle courtyard Audio: Whispered line."
+      }
+    },
+    {
+      "name": "legacy_dialogue_no_audio",
+      "doc": {
+        "archetypeCategory": "dialogue",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": "Moonlit castle courtyard",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "dynamicDescriptionA": "MS handheld, moderate",
+        "dynamicDescriptionB": "CU push-in, small",
+        "dynamicDescriptionC": "  OTS pan, large  ",
+        "dynamicDescriptionD": "WS crane, slow",
+        "audioNotes": ""
+      },
+      "expected": {
+        "format": "legacy",
+        "A": "Style & Mood: hard teal light Dynamic Description: MS handheld, moderate Static Description: Moonlit castle courtyard",
+        "B": "Style & Mood: hard teal light Dynamic Description: CU push-in, small Static Description: Moonlit castle courtyard",
+        "C": "Style & Mood: hard teal light Dynamic Description: OTS pan, large Static Description: Moonlit castle courtyard",
+        "D": "Style & Mood: hard teal light Dynamic Description: WS crane, slow Static Description: Moonlit castle courtyard"
+      }
+    },
+    {
+      "name": "legacy_nondialogue_audio",
+      "doc": {
+        "archetypeCategory": "action",
+        "sceneArchetype": "duel",
+        "styleMood": "hard teal light",
+        "staticDescription": "Moonlit castle courtyard",
+        "lightingNotes": "Warm lantern key from frame-left.",
+        "negativeConstraints": "smooth motion",
+        "dynamicDescriptionA": "MS handheld, moderate",
+        "dynamicDescriptionB": "CU push-in, small",
+        "dynamicDescriptionC": "  OTS pan, large  ",
+        "dynamicDescriptionD": "WS crane, slow",
+        "audioNotes": "Rain."
+      },
+      "expected": {
+        "format": "legacy",
+        "A": "Style & Mood: hard teal light Dynamic Description: MS handheld, moderate Static Description: Moonlit castle courtyard",
+        "B": "Style & Mood: hard teal light Dynamic Description: CU push-in, small Static Description: Moonlit castle courtyard",
+        "C": "Style & Mood: hard teal light Dynamic Description: OTS pan, large Static Description: Moonlit castle courtyard",
+        "D": "Style & Mood: hard teal light Dynamic Description: WS crane, slow Static Description: Moonlit castle courtyard"
+      }
+    }
+  ]
+}

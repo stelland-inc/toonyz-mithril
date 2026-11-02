@@ -72,12 +72,7 @@ export interface CreateProjectInput {
   projectType: ProjectType;
   ownerId: string; // User ID who is creating the project
   seriesId?: string;
-  episodeNumber?: number;
-  predecessorId?: string;
-  continuity?: 'continues' | 'recap';
-  /** Explicit override. If unset and this episode links to a predecessor
-   *  (via predecessorId or seriesId+episodeNumber), the predecessor's
-   *  styleId is inherited as the default (#560). */
+  /** Explicit style. Creation takes no predecessor, so none is inherited (#986). */
   styleId?: string;
   /** See `ProjectMetadata.ipPrompt`. */
   ipPrompt?: string;
@@ -91,10 +86,7 @@ export interface UpdateProjectInput {
   projectType?: ProjectType; // Updated by the guided Type & Genre step (PR4)
   guidedSettings?: GuidedSettings; // Guided flow Type & Genre selections (PR4)
   styleId?: string | null;
-  seriesId?: string | null;
-  episodeNumber?: number | null;
-  predecessorId?: string | null;
-  continuity?: 'continues' | 'recap' | null;
+  // Series fields are written only by setProjectSeries / createProject (#986)
   finalVideoUrl?: string | null;
 }
 
@@ -998,6 +990,10 @@ export interface SeriesDocument {
   id: string;
   name: string;
   ipCode?: string;
+  /** Exact project type the series belongs to (#986). Missing = legacy doc, never listed in a picker. */
+  projectType?: ProjectType;
+  /** Creator of the series (#986). Missing = legacy doc. */
+  ownerId?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -1005,6 +1001,24 @@ export interface SeriesDocument {
 export interface UpsertSeriesInput {
   name: string;
   ipCode?: string;
+}
+
+export interface CreateSeriesInput {
+  name: string;
+  ipCode?: string;
+  projectType: ProjectType;
+  ownerId: string;
+}
+
+/**
+ * The project fields `setProjectSeries` writes (#986). `null` clears. An absent
+ * `predecessorId`/`continuity` is left as is, unless the series changes: then it clears.
+ * `episodeNumber` is never written (legacy values stay readable).
+ */
+export interface ProjectSeriesAssignment {
+  seriesId: string | null;
+  predecessorId?: string | null;
+  continuity?: 'continues' | 'recap' | null;
 }
 
 export interface MasterCharacterAttribute {
@@ -1461,7 +1475,29 @@ export interface HardSceneAssessment {
 /** How prompts refer to characters (#978). Absent means the default format. */
 export type CharacterRefFormat = 'id_only' | 'id_appearance';
 
+/** Where a video prompt came from, sent with the job as `prompt_source` (#987). Tracing only. */
+export type VideoPromptOrigin = 'manual' | 'csv';
+
+export interface VideoPromptSource {
+  kind: 'direction_analysis' | 'manual' | 'csv' | 'override_unknown' | 'provider_field' | 'storyboard_fallback';
+  /** kind === 'direction_analysis' */
+  format?: 'beat' | 'legacy' | 'multi_shot';
+  /** `directionAnalysis.videoPromptVersion`; null on docs from before #987. */
+  daPromptVersion?: string | null;
+  daJobId?: string | null;
+  translatedFromKo?: boolean;
+  visualStyleId?: string;
+  projectStyle?: boolean;
+  movementStyleId?: string;
+}
+
 export interface DirectionAnalysis {
+  /** The prompt text sent to the video model, per variant, from the backend's one assembler (#987). Absent on docs from before it. */
+  videoPrompts?: { format: 'beat' | 'legacy' | 'multi_shot'; A: string; B: string; C: string; D: string };
+  /** The `direction_analysis_video` version that wrote `videoPrompts`; absent after a backfill. */
+  videoPromptVersion?: string;
+  /** The Direction Analysis job that wrote this doc. */
+  jobId?: string;
   /** The format this analysis was made with; only written when it took effect (#978). Absent means default. */
   characterRefFormat?: CharacterRefFormat;
   archetypeCategory: 'action' | 'general' | 'dialogue';
@@ -1477,6 +1513,11 @@ export interface DirectionAnalysis {
   lightingNotes: string;
   negativeConstraints: string;
   audioNotes?: string;
+  /** Clamped two-shot arrays of a multi-shot clip (#988); `[]` or absent otherwise. Non-empty means the `multi_shot` prompt format. */
+  shotsA?: { action: string; camera: string }[];
+  shotsB?: { action: string; camera: string }[];
+  shotsC?: { action: string; camera: string }[];
+  shotsD?: { action: string; camera: string }[];
   /** Reason set by direction-analysis when it deviates from the stage-05 adaptation_style_seed (archetype/style/shot-sequence). Empty when the seed was inherited as-is. */
   seedOverrideReason?: string;
   /**

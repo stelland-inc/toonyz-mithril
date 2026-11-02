@@ -51,8 +51,10 @@ import { usePromptReadingTranslation, type PromptReadingTranslation } from "../h
 import { getModeStages } from "../config/projectTypes";
 import { parseCSV, autoDetectMapping, applyMapping } from "./utils/csvHelpers";
 import { attachDirectionAnalysis, buildFramesFromStoryboardClips } from "./utils/storyboardImport";
+import { restoreFrameFromClip } from "./utils/restoreFrame";
 import { getVariantVideoUrl, getVariantStatus, getVariantS3FileName } from "./utils/variantVideoState";
 import {
+  getEffectivePromptSource,
   getEffectivePromptValue,
   getVariantPromptField,
   type ProviderPromptField,
@@ -62,7 +64,7 @@ import {
 import { repairImageGenFramePartIndex, assignImageGenFramesToPart } from "../services/firestore/imageGenRepair";
 import { mergeStage7Images, type Stage7ImageUpdate } from "./utils/stage7ImageSync";
 import type { FrameGenerator } from "./utils/frameLabelVariant";
-import { detectSeedanceAlert, requiresBgmStripping, stripBgmFromPrompt } from "./utils/apiSelector";
+import { detectSeedanceAlert, requiresBgmStripping } from "./utils/apiSelector";
 import VideoInpaintEditor from "@/components/Mithril/VideoInpaint/VideoInpaintEditor";
 import { useConfirmDelete, type ConfirmDeleteOptions } from "../shared/ConfirmDeleteDialog";
 import { StageSidebarPortal } from "../StageSidebarContext";
@@ -78,7 +80,7 @@ import { textHash, type HardSceneState } from "./utils/hardSceneLookup";
 import { useHardSceneStates } from "./utils/useHardSceneStates";
 import { isHardSceneFlagsEnabled } from "../shared/hardSceneFlags";
 import { getStoryAdaptations } from "../services/firestore/storyAdaptation";
-import type { AdaptedScene } from "../services/firestore/types";
+import type { AdaptedScene, VideoPromptSource } from "../services/firestore/types";
 import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Textarea } from "@/components/shadcnUI/Textarea";
@@ -189,19 +191,6 @@ function getSelectedImageUrl(frame: WebnovelTrailerFrame): string | null {
   // uploads — fall back to it before the legacy single-image field.
   return { A: frame.imageUrlA, B: frame.imageUrlB, C: frame.imageUrlC, D: frame.imageUrlD }[v]
     ?? frame.imageUrlA ?? frame.imageUrl ?? null;
-}
-
-
-/**
- * #598: every save path persisted `sceneIndex: 0`, so restored clips all claimed
- * to be scene 1 — which made the scene-number header and the hookType chip read scene 0
- * for every card. frameNumber ("N-M") still encodes the real coordinates, so
- * recover them on load for documents written before the save paths were fixed.
- */
-function parseSceneCoords(frameNumber: string | number | null | undefined): { sceneIndex: number; clipIndex: number } | null {
-  const match = String(frameNumber ?? '').trim().match(/^(\d+)-(\d+)$/);
-  if (!match) return null;
-  return { sceneIndex: parseInt(match[1], 10) - 1, clipIndex: parseInt(match[2], 10) - 1 };
 }
 
 function normalizeSequenceNumber(value: string | number | null | undefined): string | null {
@@ -1770,91 +1759,7 @@ export default function WebnovelTrailer() {
         const savedClips = await getWebnovelTrailerClipsByPart(currentProjectId, selectedPartIndex);
         if (cancelled) return;
 
-        let restoredFrames: WebnovelTrailerFrame[] = savedClips.map((clip, idx) => {
-          const frameNumber = clip.sceneTitle?.replace('Clip ', '') || String(clip.clipIndex + 1);
-          const coords = parseSceneCoords(frameNumber);
-          return ({
-          id: `frame-${selectedPartIndex}-${clip.clipIndex}-restored`,
-          rowIndex: clip.clipIndex,
-          partIndex: selectedPartIndex,
-          frameNumber,
-          veoPrompt: stripBgmFromPrompt(clip.videoPrompt || ''),
-          referenceFilename: '',
-          clipLength: clip.length?.replace(/[^0-9]/g, '') || '5',
-          videoApi: clip.videoApi ?? undefined,
-          imageData: null,
-          endFrameData: null,
-          imageUrl: clip.imageUrlA ?? clip.imageUrl ?? null,
-          videoUrl: clip.videoRef ?? null,
-          jobId: clip.jobId ?? null,
-          s3FileName: clip.s3FileName ?? null,
-          status: (clip.status as WebnovelTrailerFrame['status']) || 'idle',
-          error: clip.error,
-          providerId: clip.providerId,
-          shotGroup: clip.shotGroup ?? (idx + 1),
-          // Stored 0 is ambiguous: it means both "scene 1" and "flattened by an
-          // older save". frameNumber wins when it disagrees.
-          sceneIndex: clip.sceneIndex || coords?.sceneIndex || 0,
-          clipIndex: coords?.clipIndex ?? clip.clipIndex ?? idx,
-          selectedVariant: clip.selectedVariant ?? 'A',
-          imageUrlA: clip.imageUrlA ?? clip.imageUrl ?? null,
-          imageUrlB: clip.imageUrlB ?? null,
-          imageUrlC: clip.imageUrlC ?? null,
-          imageUrlD: clip.imageUrlD ?? null,
-          videoUrlA: clip.videoRefA ?? null,
-          videoUrlB: clip.videoRefB ?? null,
-          videoUrlC: clip.videoRefC ?? null,
-          videoUrlD: clip.videoRefD ?? null,
-          jobIdA: clip.jobIdA ?? null,
-          jobIdB: clip.jobIdB ?? null,
-          jobIdC: clip.jobIdC ?? null,
-          jobIdD: clip.jobIdD ?? null,
-          statusA: (clip.statusA as WebnovelTrailerFrame['statusA']) ?? undefined,
-          statusB: (clip.statusB as WebnovelTrailerFrame['statusB']) ?? undefined,
-          statusC: (clip.statusC as WebnovelTrailerFrame['statusC']) ?? undefined,
-          statusD: (clip.statusD as WebnovelTrailerFrame['statusD']) ?? undefined,
-          s3FileNameA: clip.s3FileNameA ?? null,
-          s3FileNameB: clip.s3FileNameB ?? null,
-          s3FileNameC: clip.s3FileNameC ?? null,
-          s3FileNameD: clip.s3FileNameD ?? null,
-          extraReferenceUrls: clip.extraReferenceUrls ?? undefined,
-          videoHistoryA: clip.videoHistoryA ?? undefined,
-          videoHistoryB: clip.videoHistoryB ?? undefined,
-          videoHistoryC: clip.videoHistoryC ?? undefined,
-          videoHistoryD: clip.videoHistoryD ?? undefined,
-          dialogueAudioHashA: clip.dialogueAudioHashA ?? null,
-          dialogueAudioHashB: clip.dialogueAudioHashB ?? null,
-          dialogueAudioHashC: clip.dialogueAudioHashC ?? null,
-          dialogueAudioHashD: clip.dialogueAudioHashD ?? null,
-          dialogueAudioS3KeyA: clip.dialogueAudioS3KeyA ?? null,
-          dialogueAudioS3KeyB: clip.dialogueAudioS3KeyB ?? null,
-          dialogueAudioS3KeyC: clip.dialogueAudioS3KeyC ?? null,
-          dialogueAudioS3KeyD: clip.dialogueAudioS3KeyD ?? null,
-          silentS3FileNameA: clip.silentS3FileNameA ?? null,
-          silentS3FileNameB: clip.silentS3FileNameB ?? null,
-          silentS3FileNameC: clip.silentS3FileNameC ?? null,
-          silentS3FileNameD: clip.silentS3FileNameD ?? null,
-          imagePromptA: clip.imagePromptA ?? undefined,
-          imagePromptB: clip.imagePromptB ?? undefined,
-          imagePromptC: clip.imagePromptC ?? undefined,
-          imagePromptD: clip.imagePromptD ?? undefined,
-          videoPromptA: clip.videoPromptA ?? undefined,
-          videoPromptB: clip.videoPromptB ?? undefined,
-          videoPromptC: clip.videoPromptC ?? undefined,
-          videoPromptD: clip.videoPromptD ?? undefined,
-          backgroundIdA: clip.backgroundIdA ?? undefined,
-          backgroundIdB: clip.backgroundIdB ?? undefined,
-          backgroundIdC: clip.backgroundIdC ?? undefined,
-          backgroundIdD: clip.backgroundIdD ?? undefined,
-          attentionDevice: clip.attentionDevice ?? undefined,
-          attentionAction: clip.attentionAction ?? undefined,
-          attentionExpression: clip.attentionExpression ?? undefined,
-          attentionMood: clip.attentionMood ?? undefined,
-          soraPrompt: clip.soraPrompt ?? undefined,
-          veoPromptOverride: clip.veoPromptOverride ?? undefined,
-          pixaiPrompt: clip.pixaiPrompt ?? undefined,
-          });
-        });
+        let restoredFrames: WebnovelTrailerFrame[] = savedClips.map((clip, idx) => restoreFrameFromClip(clip, idx, selectedPartIndex));
 
         // No saved clips for this part — auto-build directly from Storyboard (no CSV needed)
         if (restoredFrames.length === 0) {
@@ -1894,6 +1799,10 @@ export default function WebnovelTrailer() {
                     videoPromptB:        frame.videoPromptB,
                     videoPromptC:        frame.videoPromptC,
                     videoPromptD:        frame.videoPromptD,
+                    videoPromptOriginA: frame.videoPromptOriginA,
+                    videoPromptOriginB: frame.videoPromptOriginB,
+                    videoPromptOriginC: frame.videoPromptOriginC,
+                    videoPromptOriginD: frame.videoPromptOriginD,
                     backgroundIdA:       frame.backgroundIdA,
                     backgroundIdB:       frame.backgroundIdB,
                     backgroundIdC:       frame.backgroundIdC,
@@ -2191,6 +2100,10 @@ export default function WebnovelTrailer() {
               videoPromptB:        frame.videoPromptB,
               videoPromptC:        frame.videoPromptC,
               videoPromptD:        frame.videoPromptD,
+              videoPromptOriginA: frame.videoPromptOriginA,
+              videoPromptOriginB: frame.videoPromptOriginB,
+              videoPromptOriginC: frame.videoPromptOriginC,
+              videoPromptOriginD: frame.videoPromptOriginD,
               backgroundIdA:       frame.backgroundIdA,
               backgroundIdB:       frame.backgroundIdB,
               backgroundIdC:       frame.backgroundIdC,
@@ -2281,6 +2194,10 @@ export default function WebnovelTrailer() {
               videoPromptB:        frame.videoPromptB,
               videoPromptC:        frame.videoPromptC,
               videoPromptD:        frame.videoPromptD,
+              videoPromptOriginA: frame.videoPromptOriginA,
+              videoPromptOriginB: frame.videoPromptOriginB,
+              videoPromptOriginC: frame.videoPromptOriginC,
+              videoPromptOriginD: frame.videoPromptOriginD,
               backgroundIdA:       frame.backgroundIdA,
               backgroundIdB:       frame.backgroundIdB,
               backgroundIdC:       frame.backgroundIdC,
@@ -2535,7 +2452,10 @@ export default function WebnovelTrailer() {
 
   const updatePrompt = useCallback((id: string, field: PromptField, value: string) => {
     setFrames((prev) => {
-      const updated = prev.map((f) => (f.id === id ? { ...f, [field]: value } : f));
+      // #987: a typed videoPromptX is a director override; record it so the job can say so.
+      const isVariantField = field === 'videoPromptA' || field === 'videoPromptB' || field === 'videoPromptC' || field === 'videoPromptD';
+      const originField = isVariantField ? `videoPromptOrigin${field.slice(-1)}` : null;
+      const updated = prev.map((f) => (f.id === id ? { ...f, [field]: value, ...(originField ? { [originField]: 'manual' } : {}) } : f));
       const frame = updated.find((f) => f.id === id);
       if (frame) {
         const firestoreField =
@@ -2545,7 +2465,7 @@ export default function WebnovelTrailer() {
           field === 'veoPrompt' ? { videoPrompt: value } :
           // videoPromptA-D: persist the raw keystrokes here. Translation is
           // deferred to commitVariantPrompt (blur / done-editing) — see #803.
-          { [field]: value } as Parameters<typeof updateWebnovelTrailerClipStatus>[2];
+          { [field]: value, ...(originField ? { [originField]: 'manual' } : {}) } as Parameters<typeof updateWebnovelTrailerClipStatus>[2];
         debounceSaveClip(frame, firestoreField);
       }
       return updated;
@@ -2923,7 +2843,7 @@ export default function WebnovelTrailer() {
           throw new Error(`${t("trailer_error_no_image_prefix")}${variant}${t("trailer_error_no_image_suffix")}`);
         }
 
-        const basePrompt = getEffectivePromptValue(frame, effectiveProvider, variant);
+        const { text: basePrompt, source: basePromptSource } = getEffectivePromptSource(frame, effectiveProvider, variant);
         // DirectionAnalysis is mandatory: a storyboard-origin frame has no prompt
         // until DA runs (storyboard no longer authors videoPrompt). CSV-imported
         // frames with their own prompt still pass through the fallback.
@@ -2940,6 +2860,13 @@ export default function WebnovelTrailer() {
         const prompt = movementTokens.length > 0
           ? `${movementTokens.join("; ")}. ${styledBasePrompt}`
           : styledBasePrompt;
+        // #987: say where the text came from, including the style lines added on top of it.
+        const promptSource: VideoPromptSource = {
+          ...basePromptSource,
+          ...(selectedVisualStyleId ? { visualStyleId: selectedVisualStyleId } : {}),
+          projectStyle: !selectedVisualStyleId && styledBasePrompt !== basePrompt,
+          ...(movementTokens.length > 0 && selectedStyleId ? { movementStyleId: selectedStyleId } : {}),
+        };
         // #971: stamp the hash the hard-scene badge is looked up by (the text before the style lines
         // are added), so a render joins to its assessment. Sent whether or not the badge flag is on:
         // the validation set is rendered with badges hidden. A hashing failure only loses the join.
@@ -3011,6 +2938,7 @@ export default function WebnovelTrailer() {
           // #978: the format this clip's Direction Analysis was made with; ID only changes how the
           // `{ID}` placeholders resolve at submit.
           characterRefFormat: frame.directionAnalysis?.characterRefFormat,
+          promptSource,
           duration,
           aspectRatio,
           apiKey:      videoApiKey || undefined,
@@ -3458,6 +3386,10 @@ export default function WebnovelTrailer() {
         videoPromptB: f.videoPromptB,
         videoPromptC: f.videoPromptC,
         videoPromptD: f.videoPromptD,
+        videoPromptOriginA: f.videoPromptOriginA,
+        videoPromptOriginB: f.videoPromptOriginB,
+        videoPromptOriginC: f.videoPromptOriginC,
+        videoPromptOriginD: f.videoPromptOriginD,
         dialogue:    f.dialogue,
         sfx:         f.sfx,
         clipLength:  f.clipLength,
@@ -3517,6 +3449,10 @@ export default function WebnovelTrailer() {
           videoPromptB:      f.videoPromptB,
           videoPromptC:      f.videoPromptC,
           videoPromptD:      f.videoPromptD,
+          videoPromptOriginA: f.videoPromptOriginA,
+          videoPromptOriginB: f.videoPromptOriginB,
+          videoPromptOriginC: f.videoPromptOriginC,
+          videoPromptOriginD: f.videoPromptOriginD,
           referenceFilename: '',
           dialogue:          f.dialogue,
           sfx:               f.sfx,

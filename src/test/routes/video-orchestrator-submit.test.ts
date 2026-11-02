@@ -148,6 +148,37 @@ describe('POST /api/video/orchestrator/submit', () => {
     expect(bodies[1]).toHaveProperty('character_ref_format', null)
   })
 
+  it('maps promptSource to prompt_source, and sends null when absent (#987)', async () => {
+    mockFetch([{
+      status: 200,
+      body: { job_id: 'job-vid', status: 'pending', created_at: '2026-01-03T00:00:00Z' },
+    }, {
+      status: 200,
+      body: { job_id: 'job-vid-2', status: 'pending', created_at: '2026-01-03T00:00:00Z' },
+    }])
+
+    await invokeRoute(POST, 'POST', {
+      ...VALID_BODY,
+      promptSource: { kind: 'direction_analysis', format: 'beat', daPromptVersion: 'v7', daJobId: 'da-1', movementStyleId: 'dolly' },
+    })
+    await invokeRoute(POST, 'POST', VALID_BODY)
+
+    const bodies = vi.mocked(fetch).mock.calls.map(
+      ([, init]) => JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>,
+    )
+    expect(bodies[0].prompt_source).toEqual({
+      kind: 'direction_analysis',
+      format: 'beat',
+      da_prompt_version: 'v7',
+      da_job_id: 'da-1',
+      translated_from_ko: false,
+      visual_style_id: null,
+      project_style: false,
+      movement_style_id: 'dolly',
+    })
+    expect(bodies[1]).toHaveProperty('prompt_source', null)
+  })
+
   it('handles backend error response', async () => {
     mockFetch([{
       status: 503,

@@ -14,6 +14,7 @@ import { useMithrilAuth } from './auth/MithrilAuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import type { TranslationKey } from '@/lib/i18n';
 import { ProjectType, isTextToVideoType } from './config/projectTypes';
+import ContinuitySection, { type ContinuityValue } from './ContinuitySection';
 import { ASPECT_RATIOS } from './VideoGenerator/types';
 import type { AspectRatio } from './VideoGenerator/providers/types';
 import { getStyleEntry, ALL_STYLE_IDS } from '@/lib/ai/directing-style';
@@ -167,6 +168,8 @@ function CreateProjectPageContent() {
     initialCategory ? CATEGORY_VARIANTS[initialCategory][0].type : null
   );
   const [name, setName] = useState('');
+  // Series choice (#986). `standalone` is an explicit "no series"; neither set means not chosen yet.
+  const [series, setSeries] = useState<ContinuityValue>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // `loading` alone doesn't stop a rapid double/triple-click: React batches the
@@ -203,6 +206,8 @@ function CreateProjectPageContent() {
   // shares `showFullSettings` (both collect story text/settings inline here)
   // but has its own fuller pipeline, so it must land on the normal Stage 1
   // (ID Converter) instead, same as before this quickstart flow existed.
+  const showSeries = Boolean(selectedType && isTextToVideoType(selectedType));
+  const seriesChosen = Boolean(series.seriesId || series.standalone);
   const goToQuickstartIngest = selectedCategory === 'webnovel-trailer';
 
   // Trailer: prefill a sample manuscript + project name so the sidebar's
@@ -219,10 +224,16 @@ function CreateProjectPageContent() {
       });
   }, [selectedCategory]);
 
+  // A series belongs to one exact project type, so switching variant drops the choice.
+  function chooseType(type: ProjectType | null) {
+    setSelectedType(type);
+    setSeries({});
+  }
+
   function handleCategorySelect(category: CategoryCard) {
     setSelectedCategory(category.id);
     const variants = CATEGORY_VARIANTS[category.id];
-    setSelectedType(variants[0].type);
+    chooseType(variants[0].type);
     setName('');
     setError(null);
     setStep(2);
@@ -238,7 +249,7 @@ function CreateProjectPageContent() {
       }
       setStep(1);
       setSelectedCategory(null);
-      setSelectedType(null);
+      chooseType(null);
       setError(null);
     } else {
       router.back();
@@ -267,12 +278,24 @@ function CreateProjectPageContent() {
       setError(t('newproj_err_login'));
       return;
     }
+    if (showSeries && !seriesChosen) {
+      setError(t('series_required_hint'));
+      return;
+    }
 
     isSubmittingRef.current = true;
     try {
       setLoading(true);
       setError(null);
-      const projectId = await createProject({ name: name.trim(), projectType: selectedType, ownerId: user.id });
+      const projectId = await createProject(
+        {
+          name: name.trim(),
+          projectType: selectedType,
+          ownerId: user.id,
+          ...(showSeries && series.seriesId ? { seriesId: series.seriesId } : {}),
+        },
+        { id: user.id, role: user.role }
+      );
       const newProject = await getProject(projectId);
       if (!newProject) return;
 
@@ -399,7 +422,7 @@ function CreateProjectPageContent() {
                       <Button
                         key={variant.type}
                         variant="ghost"
-                        onClick={() => setSelectedType(variant.type)}
+                        onClick={() => chooseType(variant.type)}
                         disabled={loading}
                         className={`h-auto gap-2 px-4 py-2 rounded-full border text-sm font-medium transition-all duration-150 ${
                           isSelected
@@ -439,6 +462,23 @@ function CreateProjectPageContent() {
                   <p className="text-sm text-red-400 mt-2">{error}</p>
                 )}
               </div>
+
+              {/* Series: required, explicit choice (#986) */}
+              {showSeries && selectedType && user && (
+                <div className="mb-6">
+                  <ContinuitySection
+                    value={series}
+                    onChange={(patch) => setSeries((prev) => ({ ...prev, ...patch }))}
+                    projectType={selectedType}
+                    mode="create"
+                    user={{ id: user.id, role: user.role }}
+                    disabled={loading}
+                  />
+                  {!seriesChosen && (
+                    <p className="text-xs text-gray-500 mt-2">{t('series_required_hint')}</p>
+                  )}
+                </div>
+              )}
 
               {/* Text-to-video only: story text + video composition settings, inline */}
               {showFullSettings && (
@@ -613,7 +653,7 @@ function CreateProjectPageContent() {
               <div className="flex items-center gap-3">
                 <Button
                   onClick={() => void handleCreate()}
-                  disabled={loading || !name.trim() || (showFullSettings && (!storyText.trim() || !genre))}
+                  disabled={loading || !name.trim() || (showSeries && !seriesChosen) || (showFullSettings && (!storyText.trim() || !genre))}
                   className="bg-[#619CD1] hover:bg-[#4A84BA] text-white"
                 >
                   {loading ? (

@@ -7,6 +7,7 @@ import { EvalBadge } from "./shared/EvalBadge";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate, type Translate, type TranslationKey } from "@/lib/i18n";
 import { useProject } from "@/contexts/ProjectContext";
+import { ProjectSeriesNote } from "./shared/ProjectSeriesNote";
 import { getChapter, getIdConverter } from "./services/firestore";
 import { GENRE_PRESETS } from "./StorySplitter/genrePresets";
 import JSZip from "jszip";
@@ -50,7 +51,7 @@ export default function StorySplitter() {
   const { setStageResult, storySplitter, startStorySplit, clearStorySplit, isStageSkipped, goToNextStage, lastStorySplitterJobId, pipelineSettings } = useMithril();
   const { schemaScore } = useEvalScores(lastStorySplitterJobId);
   const { t } = useLanguage();
-  const { currentProjectId } = useProject();
+  const { currentProjectId, currentProject } = useProject();
 
   const [originalText, setOriginalText] = useState<string>("");
   const [fileName, setFileName] = useState<string>("");
@@ -58,9 +59,8 @@ export default function StorySplitter() {
   const [numParts, setNumParts] = useState<number>(8);
   // Gate 2 (#679): episode mode is selected by the backend deploy flag, never by
   // the user — so the only thing this component decides is which controls are
-  // worth showing. seriesId keeps episode numbers running across jobs.
+  // worth showing. The project's series keeps episode numbers running across jobs.
   const [episodeModeEnabled, setEpisodeModeEnabled] = useState<boolean>(false);
-  const [seriesId, setSeriesId] = useState<string>("");
   const [selectedGenre, setSelectedGenre] = useState<string>("fantasy");
   const [guidelines, setGuidelines] = useState<string>(GENRE_PRESETS.fantasy);
   const [isUploading, setIsUploading] = useState(false);
@@ -157,7 +157,7 @@ export default function StorySplitter() {
       // backend ORs the two, so this stays correct if the flag flips mid-session.
       await startStorySplit(originalText, guidelines, numParts, {
         autoEpisodes: true,
-        seriesId: seriesId.trim() || undefined,
+        seriesId: currentProject?.seriesId,
       });
       return;
     }
@@ -168,7 +168,7 @@ export default function StorySplitter() {
     } else {
       await startStorySplit(originalText, guidelines, numParts);
     }
-  }, [originalText, guidelines, numParts, episodeModeEnabled, seriesId, startStorySplit]);
+  }, [originalText, guidelines, numParts, episodeModeEnabled, currentProject?.seriesId, startStorySplit]);
 
   const handleDownload = useCallback(async () => {
     if (!splitResult) return;
@@ -418,20 +418,7 @@ export default function StorySplitter() {
             <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
               {t("storysplitter_episode_mode_note")}
             </p>
-            <label
-              htmlFor="seriesId"
-              className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300"
-            >
-              {t("storysplitter_series_id")}
-            </label>
-            <input
-              type="text"
-              id="seriesId"
-              value={seriesId}
-              onChange={(e) => setSeriesId(e.target.value)}
-              placeholder={t("storysplitter_series_id_placeholder")}
-              className="block w-full max-w-sm p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
-            />
+            <ProjectSeriesNote />
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {t("storysplitter_series_id_hint")}
             </p>
