@@ -2973,7 +2973,7 @@ charlabel_series_required,이 프로젝트에 시리즈가 없습니다. 프로�
 charlabel_series_mismatch,이 검토 파일은 이 프로젝트의 시리즈와 다른 시리즈의 것입니다.,,This review file belongs to a different series than this project.
 mithril_stage_rc3_script_step,대본,,Script
 mithril_stage_rc3_script_step_desc,원작 한 파트에서 RC3 대본을 만들고 승인합니다.,,Build and approve the RC3 script from one source part.
-mithril_stage_rc3_sheets,시트,,Sheets
+mithril_stage_rc3_sheets,캐릭터,,Character
 mithril_stage_rc3_sheets_desc,승인된 대본의 캐릭터·배경 시트를 만들고 그립니다.,,Create and draw the character and background sheets the approved script needs.
 mithril_stage_rc3_direction,연출,,Direction
 mithril_stage_rc3_direction_desc,승인된 대본으로 샷별 연출을 만들고 승인합니다.,,Build and approve the shot direction from the approved script.
@@ -2991,7 +2991,7 @@ rc3_step_approve_script_first,먼저 대본을 승인하세요.,,Approve a scrip
 rc3_step_approve_direction_first,먼저 연출을 승인하세요.,,Approve a direction first.
 rc3_step_approve_storyboard_first,먼저 스토리보드의 모든 프레임을 승인하세요.,,Approve every storyboard frame first.
 rc3_step_go_approve,승인하러 가기,,Go approve it
-rc3_sheets_title,시트,,Sheets
+rc3_sheets_title,캐릭터,,Character
 rc3_sheets_intro,연출은 시작하는 시점의 시트를 그대로 가져갑니다. 시트를 바꾸면 연출을 다시 실행하세요. 시트가 없어도 연출은 진행됩니다.,,Direction takes the sheets as they are when it starts. If you change a sheet later, run direction again. Direction still runs without sheets.
 rc3_sheets_create,항목 만들기,,Create entries
 rc3_sheets_creating,만드는 중…,,Creating…

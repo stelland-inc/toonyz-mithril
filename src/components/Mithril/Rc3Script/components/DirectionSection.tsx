@@ -423,14 +423,14 @@ export function DirectionSection({ projectId, run, approver, nested = true }: Di
         <>
           <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_direction_list")}</h5>
           <div className="flex flex-wrap gap-2">
-            {directions.map((direction) => (
+            {directions.map((direction, index) => (
               <Button
                 key={direction.id}
                 variant={direction.id === selected?.id ? "default" : "outline"}
                 className="h-auto px-3 py-1 font-mono text-xs"
                 onClick={() => setSelectedId(direction.id)}
               >
-                {direction.id.slice(0, 8)}
+                #{index + 1}
                 {!isRc3DirectionCurrent(direction, run) && (
                   <span className="ml-1 text-amber-600 dark:text-amber-400" title={t("rc3_script_edit_direction_stale")}>
                     ⚠

@@ -239,14 +239,14 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
         ) : (
           <>
             <div className="flex flex-wrap gap-2">
-              {runs.map((run) => (
+              {runs.map((run, index) => (
                 <Button
                   key={run.id}
                   variant={run.id === selectedRun?.id ? "default" : "outline"}
                   className="h-auto px-3 py-1 font-mono text-xs"
                   onClick={() => setSelectedRunId(run.id)}
                 >
-                  {run.id.slice(0, 8)}
+                  #{index + 1}
                 </Button>
               ))}
             </div>

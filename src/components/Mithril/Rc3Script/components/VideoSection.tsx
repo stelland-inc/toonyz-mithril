@@ -662,14 +662,14 @@ export function VideoSection({ projectId, run, direction, storyboard, frames }: 
         <>
           <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_video_list")}</h5>
           <div className="flex flex-wrap gap-2">
-            {plans.map((plan) => (
+            {plans.map((plan, index) => (
               <Button
                 key={plan.id}
                 variant={plan.id === selected?.id ? "default" : "outline"}
                 className="h-auto px-3 py-1 font-mono text-xs"
                 onClick={() => setSelectedId(plan.id)}
               >
-                {plan.id.slice(0, 8)}
+                #{index + 1}
               </Button>
             ))}
           </div>

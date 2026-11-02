@@ -109,7 +109,7 @@ describe('Rc3Script page', () => {
     });
     renderPage();
     await waitFor(() => expect(screen.getByText('NEWEST STORY')).toBeTruthy());
-    expect(screen.getByText('newest-r')).toBeTruthy();
-    expect(screen.getByText('older-ru')).toBeTruthy();
+    expect(screen.getByText('#1')).toBeTruthy();
+    expect(screen.getByText('#2')).toBeTruthy();
   });
 });

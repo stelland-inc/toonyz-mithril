@@ -540,14 +540,14 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
         <>
           <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_storyboard_list")}</h5>
           <div className="flex flex-wrap gap-2">
-            {storyboards.map((storyboard) => (
+            {storyboards.map((storyboard, index) => (
               <Button
                 key={storyboard.id}
                 variant={storyboard.id === selected?.id ? "default" : "outline"}
                 className="h-auto px-3 py-1 font-mono text-xs"
                 onClick={() => setSelectedId(storyboard.id)}
               >
-                {storyboard.id.slice(0, 8)}
+                #{index + 1}
               </Button>
             ))}
           </div>
