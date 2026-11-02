@@ -21,7 +21,7 @@ import {
   type ProjectMetadata,
   type UserContext,
 } from './services/firestore';
-import type { ProjectType } from './config/projectTypes';
+import { fromRc3ProjectType, type ProjectType } from './config/projectTypes';
 
 const NEW_SERIES_VALUE = '__new_series__';
 const STANDALONE_VALUE = '__standalone__';
@@ -63,13 +63,15 @@ const triggerClass = 'bg-black border-white/15 text-white';
 export default function ContinuitySection({
   value,
   onChange,
-  projectType,
+  projectType: projectTypeProp,
   mode,
   currentProjectId,
   user,
   disabled,
 }: ContinuitySectionProps) {
   const { t } = useLanguage();
+  // An RC3 project (#991) shares the series of its base type.
+  const projectType = fromRc3ProjectType(projectTypeProp);
   const [series, setSeries] = useState<SeriesDocument[]>([]);
   const [seriesLoading, setSeriesLoading] = useState(false);
   const [isCreatingSeries, setIsCreatingSeries] = useState(false);
