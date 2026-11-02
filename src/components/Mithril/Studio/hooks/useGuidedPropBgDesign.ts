@@ -105,7 +105,7 @@ function deriveBgName(description: string, index: number): string {
  * weights leading and trailing tokens heavily — without the trailing anchor an
  * animation style tends to drift to a photoreal render.
  */
-function buildBgImagePrompt(stylePrompt: string, description: string): string {
+export function buildBgImagePrompt(stylePrompt: string, description: string): string {
   return `${stylePrompt}. Background art, environment only, no characters or people. ${description}. Wide establishing shot. Art style: ${stylePrompt}.`;
 }
 
@@ -115,7 +115,7 @@ function buildBgImagePrompt(stylePrompt: string, description: string): string {
  * 3D Anime) aren't fought. Empty for the live-action preset, which wants
  * realism.
  */
-function buildBgNegativePrompt(styleId: string | undefined): string {
+export function buildBgNegativePrompt(styleId: string | undefined): string {
   if (styleId === "live-action") return "";
   return "photorealistic, photograph, photo, realistic photograph, hyperrealistic, dslr, stock photo, live action footage";
 }
