@@ -1,6 +1,8 @@
 'use client';
 
 import { useLanguage } from '@/contexts/LanguageContext';
+import { interpolate } from '@/lib/i18n';
+import { formatRc3RunTag } from '../utils/runLabel';
 import { StoryboardSection } from '../components/StoryboardSection';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
@@ -21,7 +23,10 @@ export default function Rc3StoryboardStep() {
       <Rc3UpstreamPicker
         labelKey="rc3_step_pick_run"
         missingKey="rc3_step_approve_script_first"
-        options={up.runs.map((r, i) => ({ id: r.id, label: `#${i + 1}` }))}
+        options={up.runs.map((r) => ({
+          id: r.id,
+          label: formatRc3RunTag(up.runTags[r.id], (n) => interpolate(t('rc3_script_source_part'), { n })),
+        }))}
         selectedId={up.run?.id ?? null}
         onChange={(id) => step.setRc3Selection({ runId: id, directionId: null, storyboardId: null })}
         approveStageId={step.stageIdOf('rc3-script')}

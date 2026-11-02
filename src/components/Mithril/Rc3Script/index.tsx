@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Play } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
@@ -17,6 +17,7 @@ import { useRc3ScriptOrchestrator, type Rc3ScriptJobUpdate } from "./hooks/useRc
 import { RunDetail } from "./components/RunDetail";
 import { buildBrief, DEFAULT_BRIEF_FORM, type Rc3BriefForm } from "./utils/brief";
 import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
+import { formatRc3RunTag, rc3RunTags } from "./utils/runLabel";
 
 type ProviderChoice = "" | "gemini" | "anthropic";
 
@@ -100,6 +101,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   }, [pendingCompletedUpdates, handleJobUpdate, clearPendingUpdates]);
 
   const selectedRun = runs.find((run) => run.id === selectedRunId) ?? runs[0] ?? null;
+  const runTags = useMemo(() => rc3RunTags(runs), [runs]);
   const sourceText = splitParts[partIndex] ?? "";
   const canRun = !submitting && sourceText.trim().length > 0;
 
@@ -239,14 +241,14 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
         ) : (
           <>
             <div className="flex flex-wrap gap-2">
-              {runs.map((run, index) => (
+              {runs.map((run) => (
                 <Button
                   key={run.id}
                   variant={run.id === selectedRun?.id ? "default" : "outline"}
                   className="h-auto px-3 py-1 font-mono text-xs"
                   onClick={() => setSelectedRunId(run.id)}
                 >
-                  #{index + 1}
+                  {formatRc3RunTag(runTags[run.id], (n) => interpolate(t("rc3_script_source_part"), { n }))}
                 </Button>
               ))}
             </div>

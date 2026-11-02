@@ -54,7 +54,7 @@ import Rc3VideoStep from './Rc3VideoStep';
 const run = { id: 'run00001' } as Rc3Run;
 const direction = { id: 'dir00001' } as Rc3Direction;
 const storyboard = { id: 'sb000001' } as Rc3Storyboard;
-const empty = { runs: [], run: null, directions: [], direction: null, storyboards: [], storyboard: null, frames: [] };
+const empty = { runs: [], run: null, runTags: {}, directions: [], direction: null, storyboards: [], storyboard: null, frames: [] };
 
 const wrap = (node: React.ReactNode) => render(<LanguageProvider>{node}</LanguageProvider>);
 

@@ -20,6 +20,7 @@ import type {
 } from '../../services/firestore/types';
 import type { Rc3Selection } from '../../hooks/useRc3Selection';
 import { pickApproved } from '../utils/selection';
+import { rc3RunTags, type Rc3RunTag } from '../utils/runLabel';
 
 /**
  * What an RC3 stepper step can work on (#991 D6): the approved items of each earlier level,
@@ -30,6 +31,8 @@ import { pickApproved } from '../utils/selection';
 export interface Rc3Upstream {
   runs: Rc3Run[];
   run: Rc3Run | null;
+  /** Part + per-part number for every run, approved or not (stable labels). */
+  runTags: Record<string, Rc3RunTag>;
   directions: Rc3Direction[];
   direction: Rc3Direction | null;
   storyboards: Rc3Storyboard[];
@@ -63,6 +66,7 @@ export function useRc3Upstream(
     () => pickApproved(allRuns, isRc3ScriptApproved, selection.runId),
     [allRuns, selection.runId]
   );
+  const runTags = useMemo(() => rc3RunTags(allRuns), [allRuns]);
   const runId = run?.id ?? null;
 
   useEffect(() => {
@@ -118,6 +122,7 @@ export function useRc3Upstream(
   return {
     runs,
     run,
+    runTags,
     directions,
     direction,
     storyboards,
