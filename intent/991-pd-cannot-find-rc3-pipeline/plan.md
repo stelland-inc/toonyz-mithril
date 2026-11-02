@@ -59,6 +59,11 @@ Bottom-up. `npx tsc --noEmit` after every step; each step is one commit on `rc3-
 7. **Types, stages, creation** (D1–D4). `RC3_STAGES` (1, 2 tool, 40, 41, 42, 43, 44), two types, helpers, `createProject` mapping, CreateProjectPage routing, ProjectListPage map. Last on purpose: nothing creates RC3 projects until the steps exist. Done when: `projectTypes.test.ts` (order, visibility, `getStageIdByKey` for every key on both types, simple `uiMode` leaves RC3 stages alone, both types absent from `getAvailableProjectTypes`), `projects.test.ts` (flag ON/OFF × each type), CreateProjectPage test (RC3 → `/mithril?project=`).
 8. **Type-check sweep** (risk 3). Walk callers of `isTextToVideoType`, `isTrailerProjectType`, `CHARACTER_HUB_PROJECT_TYPES`, `clipCount.ts`, sidebar asset section reached on RC3 types. Fix only what breaks an RC3 step. Done when: findings are listed in the commit message; full vitest, tsc and `npm run lint` all exit 0.
 9. **Sandbox check** (intent measurement). Needs your go-ahead: push `rc3-test`, open a PR to `sandbox` (as #992), Vercel builds. Free part: as a non-admin, create both types, check the stepper order and that an old A project still shows A. Paid part (Gemini images): draw sheets for one short run. Done when: results recorded in `plan.md`; any break is fixed before the PD gets it.
+   **Result 2026-11-02 (Rafi, sandbox at d2f8224f, pushed directly to `sandbox`, no PR):** all four checks pass.
+   (1) As a non-admin, new Novel to Video and Trailer projects show source → script → sheets → direction →
+   storyboard → video. (2) Homepage "Make a trailer" lands on RC3 stage 1 with the story uploaded, not
+   quick-start. (3) An existing A project still shows A's stepper. (4) Sheets drawn for one short run.
+   No breaks found.
 
 ## Risks
 | Risk | Why it matters | Mitigation |
