@@ -826,6 +826,10 @@ project_type_webtoon_to_video_nsfw,웹툰 → 비디오 (NSFW),,Webtoon to Video
 project_type_webtoon_to_video_nsfw_desc,웹툰 패널에서 스토리보드를 만들고 영상으로 변환합니다 (NSFW).,,Build a storyboard from webtoon panels and generate a video (NSFW).
 project_type_webnovel_trailer,웹소설 트레일러,,Webnovel Trailer
 project_type_webnovel_trailer_desc,웹소설로 짧은 홍보 트레일러 영상을 만듭니다.,,Create a short promotional trailer video from a webnovel.
+project_type_text_to_video_rc3,웹소설 → 비디오 (RC3),,Text to Video (RC3)
+project_type_text_to_video_rc3_desc,RC3 대본·시트·연출로 웹소설을 영상으로 변환합니다.,,"Turn webnovel text into a video with the RC3 script, sheets and direction."
+project_type_webnovel_trailer_rc3,웹소설 트레일러 (RC3),,Webnovel Trailer (RC3)
+project_type_webnovel_trailer_rc3_desc,RC3 대본·시트·연출로 트레일러를 만듭니다.,,"Create a trailer with the RC3 script, sheets and direction."
 project_type_webnovel_trailer_nsfw,웹소설 트레일러 (NSFW),,Webnovel Trailer (NSFW)
 project_type_webnovel_trailer_nsfw_desc,웹소설로 짧은 홍보 트레일러 영상을 만듭니다 (NSFW).,,Create a short promotional trailer video from a webnovel (NSFW).
 project_type_video_to_video,비디오 → 비디오,,Video to Video

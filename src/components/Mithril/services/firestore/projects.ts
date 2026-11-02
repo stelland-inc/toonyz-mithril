@@ -23,6 +23,8 @@ import {
   ProjectSeriesAssignment,
 } from './types';
 import { getSeries } from './characterMasters';
+import { fromRc3ProjectType, toRc3ProjectType } from '../../config/projectTypes';
+import { isRc3Enabled } from '@/lib/rc3/rc3Enabled';
 
 // User context for access control
 export interface UserContext {
@@ -68,7 +70,8 @@ export async function validateSeriesAssignment(
   if (!series) {
     throw new Error('Series not found');
   }
-  if (series.projectType !== project.projectType) {
+  // An RC3 project (#991) belongs to the series of its base type: the picker only knows that one.
+  if ((series.projectType && fromRc3ProjectType(series.projectType)) !== fromRc3ProjectType(project.projectType)) {
     throw new Error('Series project type does not match the project');
   }
   if (user.role !== 'admin' && series.ownerId !== user.id) {
@@ -139,9 +142,12 @@ export async function createProject(
     await validateSeriesAssignment({ projectType: input.projectType }, { seriesId: input.seriesId }, user);
   }
 
+  // RC3 kill-switch ON (#991 D2): new text-to-video / webnovel-trailer projects get the RC3 stepper.
+  const projectType = isRc3Enabled() ? toRc3ProjectType(input.projectType) : input.projectType;
+
   const projectData = {
     name: input.name,
-    projectType: input.projectType,
+    projectType,
     ownerId: input.ownerId,
     ...(input.seriesId !== undefined ? { seriesId: input.seriesId } : {}),
     ...(input.styleId !== undefined ? { styleId: input.styleId } : {}),
