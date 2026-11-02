@@ -9,16 +9,12 @@ const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 const mockAuth = vi.fn();
 const mockSubscribeRuns = vi.fn();
 const mockSubmitJob = vi.fn();
-const mockSetCurrentStage = vi.fn();
 
 // Stable references: the page's parts effect depends on `storySplitter.result`, so a fresh
 // object per render would loop forever.
 const mithrilState = {
   storySplitter: { result: { parts: [{ text: 'FIRST PART TEXT' }, { text: 'SECOND PART TEXT' }] } },
   isStageSkipped: () => false,
-  projectType: 'text-to-video',
-  previousStage: null,
-  setCurrentStage: mockSetCurrentStage,
 };
 vi.mock('../MithrilContext', () => ({ useMithril: () => mithrilState }));
 vi.mock('@/contexts/ProjectContext', () => ({ useProject: () => ({ currentProjectId: 'p1' }) }));
@@ -53,7 +49,6 @@ beforeEach(() => {
   mockAuth.mockReturnValue({ user: { id: 'u1', displayName: 'PD', email: 'pd@x.y' }, isAdmin: true });
   mockSubscribeRuns.mockReturnValue(() => {});
   mockSubmitJob.mockReset();
-  mockSetCurrentStage.mockReset();
   mockSubscribeRuns.mockClear();
 });
 afterEach(cleanup);
@@ -72,6 +67,12 @@ describe('Rc3Script page', () => {
     renderPage();
     expect(screen.getByText(t('rc3_script_run'))).toBeTruthy();
     expect(mockSubscribeRuns).toHaveBeenCalled();
+  });
+
+  it('has no back button: the page is reached from the stepper', () => {
+    renderPage();
+    expect(screen.getByText(t('rc3_script_title'))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Story Adaptation|각색으로/ })).toBeNull();
   });
 
   it('submits the selected part with the brief for an admin', async () => {

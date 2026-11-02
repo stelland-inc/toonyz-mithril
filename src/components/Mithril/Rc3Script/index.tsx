@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Loader2, Play } from "lucide-react";
+import { Loader2, Play } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useMithrilAuth } from "../auth/MithrilAuthContext";
@@ -13,7 +13,6 @@ import { Textarea } from "@/components/shadcnUI/Textarea";
 import { getChapter } from "../services/firestore";
 import { markRc3ScriptApproved, subscribeToRc3Runs } from "../services/firestore/rc3Runs";
 import type { Rc3Run } from "../services/firestore/types";
-import { getStageIdByKey } from "../config/projectTypes";
 import { useRc3ScriptOrchestrator, type Rc3ScriptJobUpdate } from "./hooks/useRc3ScriptOrchestrator";
 import { RunDetail } from "./components/RunDetail";
 import { buildBrief, DEFAULT_BRIEF_FORM, type Rc3BriefForm } from "./utils/brief";
@@ -31,7 +30,7 @@ const FIELD_CLASS =
  * writes Story Adaptation data.
  */
 export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) {
-  const { storySplitter, isStageSkipped, projectType, previousStage, setCurrentStage } = useMithril();
+  const { storySplitter, isStageSkipped } = useMithril();
   const { currentProjectId } = useProject();
   const { user } = useMithrilAuth();
   // #991: the kill-switch gates every load and subscription, not just the render.
@@ -47,9 +46,6 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [jobError, setJobError] = useState<string | null>(null);
-
-  const storyAdaptationStageId = getStageIdByKey(projectType, "story-adaptation");
-  const backStageId = previousStage ?? storyAdaptationStageId;
 
   // Same source as Story Adaptation: the Story Splitter parts, or the chapter when the
   // splitter is skipped.
@@ -142,16 +138,6 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   return (
     <div className="mx-auto max-w-4xl space-y-6 p-4">
       <div className="flex items-center gap-3">
-        {backStageId !== undefined && (
-          <Button
-            variant="outline"
-            className="h-auto gap-2 px-3 py-1.5 text-sm"
-            onClick={() => setCurrentStage(backStageId)}
-          >
-            <ArrowLeft className="h-4 w-4" />
-            {t("rc3_script_back")}
-          </Button>
-        )}
         <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{t("rc3_script_title")}</h2>
       </div>
 

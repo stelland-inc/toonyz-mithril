@@ -2780,7 +2780,6 @@ mithril_stage_rc3_script_desc,RC3 프롬프트 01·02로 원작 이해와 각색
 story_adaptation_rc3_link,RC3 스크립트 (관리자),,RC3 Script (admin)
 story_adaptation_rc3_link_hint,같은 원문으로 RC3 프롬프트를 실행해 결과를 비교합니다,,Run the RC3 prompts on the same source text and compare the result
 rc3_script_title,RC3 스크립트,,RC3 Script
-rc3_script_back,각색으로 돌아가기,,Back to Story Adaptation
 rc3_script_disabled,이 환경에서는 RC3를 사용할 수 없습니다.,,RC3 is not enabled in this environment.
 rc3_script_source,원문,,Source
 rc3_script_source_part,{n}번째 파트,,Part {n}

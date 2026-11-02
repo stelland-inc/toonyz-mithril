@@ -2772,7 +2772,6 @@ export const TRANSLATIONS = {
   story_adaptation_rc3_link: { ko: "RC3 스크립트 (관리자)", en: "RC3 Script (admin)" },
   story_adaptation_rc3_link_hint: { ko: "같은 원문으로 RC3 프롬프트를 실행해 결과를 비교합니다", en: "Run the RC3 prompts on the same source text and compare the result" },
   rc3_script_title: { ko: "RC3 스크립트", en: "RC3 Script" },
-  rc3_script_back: { ko: "각색으로 돌아가기", en: "Back to Story Adaptation" },
   rc3_script_disabled: { ko: "이 환경에서는 RC3를 사용할 수 없습니다.", en: "RC3 is not enabled in this environment." },
   rc3_script_source: { ko: "원문", en: "Source" },
   rc3_script_source_part: { ko: "{n}번째 파트", en: "Part {n}" },
