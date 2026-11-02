@@ -190,7 +190,7 @@ export default function IdConverter() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // 영상 구성 (Video Configuration) panel — shared pipeline settings, #593
-  const durationOptions = ["30s", "90s", "180s"];
+  const durationOptions = ["30s", "60s", "90s", "180s"];
   const [isVideoConfigOpen, setIsVideoConfigOpen] = useState(false);
   // Starts unselected (not durationOptions[0]) so the field has a genuine
   // "not chosen yet" state to gate on — see videoConfigComplete below.

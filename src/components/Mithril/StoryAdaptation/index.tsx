@@ -133,8 +133,8 @@ export default function StoryAdaptation() {
    *  dismissed prompt comes back on the next visit. */
   const [pendingPairs, setPendingPairs] = useState<AdaptationPairDocument[]>([]);
 
-  const durationOptions = ["30s", "90s", "180s"];
-  const [targetDuration, setTargetDuration] = useState(durationOptions[1]);
+  const durationOptions = ["30s", "60s", "90s", "180s"];
+  const [targetDuration, setTargetDuration] = useState("90s");
   // The work's genre (#920), shared with stage 1 through pipeline settings. "" only
   // while unpicked (or a legacy "Fantasy"); the backend then uses the default rules.
   const [genreHint, setGenreHint] = useState("");
