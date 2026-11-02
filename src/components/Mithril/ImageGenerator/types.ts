@@ -3,6 +3,7 @@
 // ============================================
 
 import type { PromptReadingTranslation } from '../hooks/usePromptReadingTranslation';
+import type { FrameReferenceSnapshot } from '../services/firestore/types';
 
 export type ImageGenAspectRatio = '1:1' | '16:9' | '9:16';
 export type ImageGenFrameStatus = 'pending' | 'generating' | 'completed' | 'failed' | 'retrying';
@@ -32,6 +33,10 @@ export interface ImageGenFrame {
   sceneIndex: number; // From storyboard scene
   clipIndex: number; // From storyboard clip
   partIndex?: number; // Which storyboard part this frame belongs to (0-based)
+  /** #967: stable identity of the storyboard clip; joins the frame to its adaptation clip's character roster. */
+  clipUid?: string;
+  /** #967: the references of the latest image job for this frame; undefined on frames from before it was recorded. */
+  references?: FrameReferenceSnapshot[];
   frameLabel: string; // e.g., "1A", "1B", "2"
   frameNumber: string; // e.g., "001", "001A", "002"
   shotGroup: number; // Grouping for UI display
@@ -209,6 +214,8 @@ export interface FrameCardProps {
   onPromptSourceKoChange?: (id: string, value: string | null) => void;
   /** Needed to translate a Korean edit back to English on save. */
   projectId?: string;
+  /** #967: character tokens in the prompt or clip roster that have no sheet; shown as a warning under the references. */
+  missingSheets?: string[];
 }
 
 /**

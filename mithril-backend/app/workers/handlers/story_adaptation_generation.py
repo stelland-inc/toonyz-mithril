@@ -25,7 +25,7 @@ from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.episode_video_script import build_episode_video_script
 from app.core.errors import VideoJobError, classify_exception
 from app.core.judge_sampling import should_sample
-from app.core.original_dialogue import annotate_glossary_id_leaks
+from app.core.original_dialogue import annotate_glossary_id_leaks, annotate_non_id_characters
 from app.core.output_degeneration import find_degeneration, sanitize
 from app.core.llm_stage_selection import resolve_max_output_tokens, resolve_stage_llm
 from app.core.state_machine import JobStateMachine
@@ -49,15 +49,18 @@ from app.prompts.story_adaptation import (
     ACTIVE_STORY_ADAPTATION_PROMPT,
     ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT,
     ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT,
+    ACTIVE_STORY_ADAPTATION_DIRECTION_SHOT_PLAN_PROMPT,
     ACTIVE_STORY_ADAPTATION_EMOTION_PROGRESSION_PROMPT,
     ACTIVE_STORY_ADAPTATION_GLOBAL_CONTEXT_PROMPT,
     ACTIVE_STORY_ADAPTATION_REASONING_PROMPT,
     CLIP_EMOTION_PROGRESSION_SCHEMA,
     DIRECTION_PASS_SCHEMA,
+    DIRECTION_SHOT_PLAN_SCHEMA,
     GLOBAL_CONTEXT_SCHEMA,
     SCENE_REASONING_SCHEMA,
     _build_action_script_prompt,
     _build_direction_prompt,
+    _build_direction_shot_plan_prompt,
     _build_emotion_progression_prompt,
     _build_gate_feedback,
     build_gap_feedback,
@@ -73,7 +76,8 @@ from app.prompts.story_adaptation import (
 from app.prompts.character_canon import _build_canon_constraints_line
 from app.prompts.series_video_guide import _build_series_guide_constraints_line
 from app.workers.handlers.character_canon import select_canon_for_text
-from app.workers.handlers.original_dialogue import load_original_dialogue_lines
+from app.core.place_continuity import build_place_context, classify_place
+from app.workers.handlers.original_dialogue import load_id_converter_doc, load_original_dialogue_lines
 from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.datasets.direction_type import resolve_scene_direction_type
@@ -172,6 +176,7 @@ async def _guarded_structured(
 
 async def _generate_scene_reasoning(
     job_id: str, job: JobDocument, api_key: str, scenes: list[dict], degeneration: list | None = None,
+    common_rules: bool = False,
 ) -> None:
     """Run Pass 1 (Reasoning) and merge onto `scenes` in place. Never raises — any failure
     (bad JSON, API error, validation failure) leaves reasoning/importance absent so the
@@ -187,14 +192,14 @@ async def _generate_scene_reasoning(
         raw_data, _u = await _guarded_structured(
             lambda: provider.generate_structured(
                 model,
-                _build_reasoning_prompt(scenes),
+                _build_reasoning_prompt(scenes, common_rules),
                 SCENE_REASONING_SCHEMA,
                 api_key=api_key,
                 max_output_tokens=resolve_max_output_tokens(model, None),
                 temperature=0.4,
                 thinking_budget=_thinking_budget_for(model),
                 max_retries=1,
-                meta={"stage": "story_adaptation_reasoning", "prompt_version": ACTIVE_STORY_ADAPTATION_REASONING_PROMPT.version},
+                meta={"stage": "story_adaptation_reasoning", "prompt_version": ACTIVE_STORY_ADAPTATION_REASONING_PROMPT.version, "common_rules": common_rules},
             ),
             job_id=job_id, job=job, provider_id=resolved_provider_id, model=model,
             stage="story_adaptation_reasoning", degeneration=degeneration,
@@ -266,7 +271,7 @@ async def _generate_clip_emotion_progression(
 
 async def _generate_action_script(
     job_id: str, job: JobDocument, api_key: str, scenes: list[dict], result: dict,
-    degeneration: list | None = None,
+    degeneration: list | None = None, common_rules: bool = False,
 ) -> None:
     """Pass A — fail-open post-hoc pass that weaves each scene's ordered clips into a
     beat-array action script written onto the scene as `actionScript` (#704: array, not a
@@ -284,14 +289,14 @@ async def _generate_action_script(
         raw_data, _u = await _guarded_structured(
             lambda: provider.generate_structured(
                 model,
-                _build_action_script_prompt(scenes, cliffhanger_sentence),
+                _build_action_script_prompt(scenes, cliffhanger_sentence, common_rules),
                 ACTION_SCRIPT_SCHEMA,
                 api_key=api_key,
                 max_output_tokens=resolve_max_output_tokens(model, None),
                 temperature=0.4,
                 thinking_budget=_thinking_budget_for(model),
                 max_retries=1,
-                meta={"stage": "story_adaptation_action_script", "prompt_version": ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT.version},
+                meta={"stage": "story_adaptation_action_script", "prompt_version": ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT.version, "common_rules": common_rules},
             ),
             job_id=job_id, job=job, provider_id=resolved_provider_id, model=model,
             stage="story_adaptation_action_script", degeneration=degeneration,
@@ -328,9 +333,20 @@ async def _generate_direction(
     clip-level visual/atmosphere/sound fields from the adapted scenes. It reads nothing
     Pass A writes, so the two run concurrently. Any failure leaves the SAS-1
     present-but-default values (None/'medium'/'static'/'cut'/[]/'') untouched — B is
-    additive, never blocking."""
+    additive, never blocking.
+
+    With STORY_ADAPTATION_SHOT_PLAN_ENABLED (#969) the sibling shot-plan template and schema are
+    used instead, and each clip also gets a planned shot size and camera move. Off, the prompt,
+    schema and merge are exactly as before."""
     if not any(s.get("clips") for s in scenes):
         return
+    plan_shots = settings.story_adaptation_shot_plan_enabled
+    if plan_shots:
+        template = ACTIVE_STORY_ADAPTATION_DIRECTION_SHOT_PLAN_PROMPT
+        build_prompt, schema = _build_direction_shot_plan_prompt, DIRECTION_SHOT_PLAN_SCHEMA
+    else:
+        template = ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT
+        build_prompt, schema = _build_direction_prompt, DIRECTION_PASS_SCHEMA
     try:
         resolved_provider_id, model = resolve_stage_llm(
             "story_adaptation_reasoning", settings.story_adaptation_llm_provider,
@@ -340,14 +356,14 @@ async def _generate_direction(
         raw_data, _u = await _guarded_structured(
             lambda: provider.generate_structured(
                 model,
-                _build_direction_prompt(scenes),
-                DIRECTION_PASS_SCHEMA,
+                build_prompt(scenes),
+                schema,
                 api_key=api_key,
                 max_output_tokens=resolve_max_output_tokens(model, None),
                 temperature=0.7,
                 thinking_budget=_thinking_budget_for(model),
                 max_retries=1,
-                meta={"stage": "story_adaptation_direction", "prompt_version": ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT.version},
+                meta={"stage": "story_adaptation_direction", "prompt_version": template.version},
             ),
             job_id=job_id, job=job, provider_id=resolved_provider_id, model=model,
             stage="story_adaptation_direction", degeneration=degeneration,
@@ -359,20 +375,20 @@ async def _generate_direction(
         )
         try:
             await record_prompt_call(
-                get_job_queue_service(), job_id, ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT, model
+                get_job_queue_service(), job_id, template, model
             )
         except Exception:
             logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
         items = raw_data.get("scenes", [])
         if isinstance(items, list):
-            _apply_direction(scenes, items)
+            _apply_direction(scenes, items, plan_shots=plan_shots)
     except Exception as exc:
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} direction pass failed, keeping default direction fields: {exc}")
 
 
 async def _generate_action_script_and_direction(
     job_id: str, job: JobDocument, api_key: str, scenes: list[dict], result: dict,
-    degeneration: list | None = None,
+    degeneration: list | None = None, common_rules: bool = False,
 ) -> None:
     """Run Pass A and Pass B concurrently. They are independent: B reads none of A's
     outputs (actionScript/clipNarrative/episodeGoal/emotionCurve) and the two write disjoint
@@ -380,7 +396,7 @@ async def _generate_action_script_and_direction(
     either result is applied, so A sees the main call's value, exactly as it did when it ran
     first. Both passes are fail-open, so neither can cancel the other."""
     await asyncio.gather(
-        _generate_action_script(job_id, job, api_key, scenes, result, degeneration),
+        _generate_action_script(job_id, job, api_key, scenes, result, degeneration, common_rules),
         _generate_direction(job_id, job, api_key, scenes, degeneration),
     )
 
@@ -746,6 +762,8 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             s.get("scene_purpose"),
             confidence=s.get("direction_pattern_confidence"),
             triggers=s.get("direction_matched_triggers"),
+            hook_type=s.get("hook_type"),
+            goal_from_hook=settings.direction_goal_hook_fallback_enabled,
         )
 
         scenes.append({
@@ -782,6 +800,10 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             "environment": scene_env,
             "clips": clips,
         })
+        # #970: only present when the place schema property was requested; the source is
+        # stamped by `_stamp_place_sources` once the part's place context is known.
+        if "place_id" in s:
+            scenes[-1]["placeId"] = str(s.get("place_id") or "").strip() or None
     remap_callbacks(scenes, first_expanded, pending_callbacks)
     # #687: renumber clipIndex globally, exactly once, now that splits (if any)
     # have changed each scene's clip count — must happen before apply_clip_durations.
@@ -791,7 +813,8 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
         "adaptedScenes": scenes,
         "genre": raw.get("genre", ""),
         "adaptationNotes": raw.get("adaptation_notes", ""),
-        "estimatedTotalDuration": raw.get("estimated_total_duration", ""),
+        # Not asked of the model: filled from the clip durations once they are final.
+        "estimatedTotalDuration": "",
         "characterSummary": _derive_character_summary(scenes),
         "totalClipCount": total_clip_count,
     }
@@ -916,6 +939,8 @@ async def _persist_adaptation_result(job_id: str, job: JobDocument, result: dict
         # #943: warn-only one-clip-hook / payoff check; None for trailer mode or on failure.
         "hookCheck": result.get("hookCheck"),
         "orderLint": result.get("orderLint"),
+        # #970: the place this part starts in, from the split text; None when it could not be built.
+        "placeContext": result.get("placeContext"),
         # #704 (spec Part B) — projection over the fields above, not a stored
         # generation output. Rebuilt on every write so it never drifts from scenes.
         "episodeVideoScript": build_episode_video_script(
@@ -1048,9 +1073,9 @@ def _order_retry_enabled(retry_flag: bool, adaptation_mode: str | None) -> bool:
     return retry_flag and (adaptation_mode or "animation") == "animation"
 
 
-async def _load_other_parts(job_id: str, job) -> dict[int, str] | None:
-    """#951: {part index: text} of the split's OTHER parts, or None when the split cannot be
-    loaded. Fail-open: the cross-part check is advisory (#684) and is skipped, never fails the
+async def _load_split_texts(job_id: str, job) -> dict[int, str] | None:
+    """{part index: text} of every part in the project's split, or None when the split cannot be
+    loaded. Fail-open: the callers are advisory checks (#684) that are skipped, never fail the
     adaptation. Reads Firestore `parts[].text`, else the S3 `resultKey` for a large split, as
     `_load_story_split_parts` does."""
     try:
@@ -1062,14 +1087,73 @@ async def _load_other_parts(job_id: str, job) -> dict[int, str] | None:
             parts = await download_json_object(splits["resultKey"])
         if not isinstance(parts, list):
             return None
-        own = job.part_index if job.part_index is not None else 0
-        return {
-            i: p["text"] for i, p in enumerate(parts)
-            if i != own and isinstance(p, dict) and isinstance(p.get("text"), str)
-        }
+        return {i: p["text"] for i, p in enumerate(parts) if isinstance(p, dict) and isinstance(p.get("text"), str)}
     except Exception:
-        logger.warning(f"[STORY-ADAPTATION] Job {job_id} could not load other parts; skipping out-of-part check", exc_info=True)
+        logger.warning(f"[STORY-ADAPTATION] Job {job_id} could not load the split parts", exc_info=True)
         return None
+
+
+async def _load_other_parts(job_id: str, job) -> dict[int, str] | None:
+    """#951: {part index: text} of the split's OTHER parts, or None when the split cannot be
+    loaded (the out-of-part check is skipped)."""
+    texts = await _load_split_texts(job_id, job)
+    if texts is None:
+        return None
+    own = job.part_index if job.part_index is not None else 0
+    return {i: t for i, t in texts.items() if i != own}
+
+
+def _stamp_place_sources(job_id: str, scenes: list[dict], place_context: dict | None) -> None:
+    """#970: set each scene's `placeSource` from its `placeId` and the part's place context.
+
+    Warn-only (NFR6): nothing is retried or rewritten, and an ID the source does not support is
+    kept as written with `outside` so the PD sees it. Skipped when there is no context, because
+    the carried place is then unknown and every carried scene would read as `outside`.
+    Logs counts only (NFR8).
+    """
+    if place_context is None:
+        return
+    part_ids = place_context.get("partPlaceIds") or []
+    carried = place_context.get("carriedPlaceId")
+    counts: dict[str, int] = {}
+    for scene in scenes:
+        if not isinstance(scene, dict):
+            continue
+        place_id = scene.get("placeId") or None
+        scene["placeId"] = place_id
+        source = classify_place(place_id, part_ids, carried)
+        scene["placeSource"] = source
+        counts[source] = counts.get(source, 0) + 1
+    logger.info(f"[STORY-ADAPTATION] Job {job_id} place sources: {counts}")
+
+
+async def _build_place_context(job_id: str, job, source_text: str, id_converter_doc: dict | None) -> dict | None:
+    """#970: the place this part starts in (`placeContext`), or None when it cannot be built.
+
+    Advisory and always on: nothing in the prompt reads it. Fail-open to None when the split or
+    the glossary cannot be read, and skipped for image-to-video types (text-to-video only).
+    Logs counts only, never place names or text (NFR8).
+    """
+    if job.project_type in _IMAGE_TO_VIDEO_PROJECT_TYPES or id_converter_doc is None:
+        return None
+    try:
+        texts = await _load_split_texts(job_id, job)
+        if texts is None:
+            return None
+        own = job.part_index if job.part_index is not None else 0
+        previous = texts.get(own - 1) if own > 0 else None
+        context = build_place_context(
+            source_text, previous, own - 1 if previous is not None else None,
+            id_converter_doc.get("glossary"),
+        )
+    except Exception:
+        logger.warning(f"[STORY-ADAPTATION] Job {job_id} place context failed", exc_info=True)
+        return None
+    logger.info(
+        f"[STORY-ADAPTATION] Job {job_id} place context: carried={'yes' if context['carriedPlaceId'] else 'no'} "
+        f"part_places={len(context['partPlaceIds'])}"
+    )
+    return context
 
 
 def _evaluate_order(job_id: str, source_text: str, scenes: list[dict]) -> OrderReport | None:
@@ -1452,9 +1536,22 @@ async def process_story_adaptation(
 
     # Original quoted lines (#937): the tagged text has lost each speaker's own
     # names and particles, so the model copies dialogue from these. Fail-open.
+    # The IdConverter doc is read once: it holds the original text and the glossary the
+    # place context (#970) names its locations from.
+    id_converter_doc = await load_id_converter_doc(job.project_id, f"[STORY-ADAPTATION] Job {job_id}")
     original_dialogue_lines = await load_original_dialogue_lines(
-        job.project_id, source_text, f"[STORY-ADAPTATION] Job {job_id}"
+        job.project_id, source_text, f"[STORY-ADAPTATION] Job {job_id}", id_converter_doc
     )
+    place_context = await _build_place_context(job_id, job, source_text, id_converter_doc)
+    # #970: text-to-video only, like the context it reads. Gate OFF leaves the prompt and schema
+    # untouched.
+    place_continuity = (
+        settings.story_adaptation_place_continuity_enabled
+        and job.project_type not in _IMAGE_TO_VIDEO_PROJECT_TYPES
+    )
+    common_rules = settings.common_prompt_rules_enabled  # #977: read once; gate-feedback reruns reuse base_prompt
+    carried_place_id = (place_context or {}).get("carriedPlaceId")
+    carried_place_name = ((place_context or {}).get("placeNames") or {}).get(carried_place_id or "")
 
     base_prompt = _build_prompt(
         source_text=source_text,
@@ -1469,9 +1566,14 @@ async def process_story_adaptation(
         clip_split_enabled=settings.clip_splitting_enabled,
         image_to_video=job.project_type in _IMAGE_TO_VIDEO_PROJECT_TYPES,
         original_dialogue_lines=original_dialogue_lines,
+        place_continuity_enabled=place_continuity,
+        carried_place_id=carried_place_id,
+        carried_place_name=carried_place_name,
+        common_rules=common_rules,
     )
     adaptation_schema = build_story_adaptation_schema(
-        settings.story_adaptation_open_question_fields_enabled
+        settings.story_adaptation_open_question_fields_enabled,
+        place_continuity,
     )
 
     resolved_provider_id, model = resolve_stage_llm(
@@ -1499,7 +1601,7 @@ async def process_story_adaptation(
                         temperature=1.0,
                         thinking_budget=_thinking_budget_for(model),
                         max_retries=1,
-                        meta={"stage": "story_adaptation", "prompt_version": ACTIVE_STORY_ADAPTATION_PROMPT.version},
+                        meta={"stage": "story_adaptation", "prompt_version": ACTIVE_STORY_ADAPTATION_PROMPT.version, "common_rules": common_rules},
                     ),
                     job_id=job_id, job=job, provider_id=resolved_provider_id, model=model,
                     stage="story_adaptation", degeneration=attempt_degeneration,
@@ -1580,6 +1682,10 @@ async def process_story_adaptation(
         result["actionLint"] = _lint_actions(job_id, result["adaptedScenes"])
         # #943: animation only; a trailer orders scenes by impact on purpose.
         result["hookCheck"] = _check_hook(job_id, source_text, result["adaptedScenes"], job.story_adaptation_mode)
+        # #970: advisory record of the place this part starts in; None when it could not be built.
+        result["placeContext"] = place_context
+        if place_continuity:
+            _stamp_place_sources(job_id, result["adaptedScenes"], place_context)
 
         # #937: warn-only check for glossary IDs left in dialogue / internalThought.
         leaking = annotate_glossary_id_leaks(result["adaptedScenes"])
@@ -1587,6 +1693,12 @@ async def process_story_adaptation(
             "[STORY-ADAPTATION] %s - glossary-ID leaks in dialogue/internalThought: "
             "%d of %d clips",
             job_id, leaking, result.get("totalClipCount", 0),
+        )
+        # #954: warn-only check for plain names left in the character fields.
+        non_id = annotate_non_id_characters(result["adaptedScenes"], source_text)
+        logger.info(
+            "[STORY-ADAPTATION] %s - non-ID character fields: %d of %d clips",
+            job_id, non_id, result.get("totalClipCount", 0),
         )
 
         # #865: stamp the provider/model that actually produced this result — frozen
@@ -1609,6 +1721,10 @@ async def process_story_adaptation(
         result["targetDurationSeconds"] = budget_info["targetDurationSeconds"]
         result["totalDurationSeconds"] = budget_info["totalDurationSeconds"]
         result["budgetOvershoot"] = budget_info["budgetOvershoot"]
+        # The frontend parses this as MM:SS (target time for Storyboard), so it is the real
+        # clip total, not a model guess.
+        total_seconds = budget_info["totalDurationSeconds"]
+        result["estimatedTotalDuration"] = f"{total_seconds // 60:02d}:{total_seconds % 60:02d}"
         if not budget_info["converged"]:
             logger.warning(
                 "[STORY-ADAPTATION] %s - target_duration budget not converged: "
@@ -1714,6 +1830,8 @@ async def process_story_adaptation_enrichment(job_id: str, custom_api_key: str |
         )
         return {"job_id": job_id, "status": "skipped"}
 
+    common_rules = settings.common_prompt_rules_enabled  # #977: read once for the whole phase
+
     # #940: continues the list the main phase persisted so one field holds the whole job.
     degeneration_records: list[dict] = list(result.get("outputDegeneration") or [])
     result["outputDegeneration"] = degeneration_records
@@ -1724,7 +1842,7 @@ async def process_story_adaptation_enrichment(job_id: str, custom_api_key: str |
         # Pass 1 (Reasoning) — spec docs/story-reasoning-schema-spec.md §5. Runs against the
         # final scenes so reasoning stays index-aligned with what's persisted. Fail-open:
         # never blocks or fails the adaptation.
-        await _generate_scene_reasoning(job_id, job, api_key, scenes, degeneration_records)
+        await _generate_scene_reasoning(job_id, job, api_key, scenes, degeneration_records, common_rules)
 
         # RS-3 (spec §4) — feed the reasoning into directionGoal selection as a stronger prior
         # than the cold classification. No-op on scenes without reasoning (fail open, no
@@ -1744,7 +1862,7 @@ async def process_story_adaptation_enrichment(job_id: str, custom_api_key: str |
         # concurrently; they are independent. Both fail-open; B leaves SAS-1's
         # present-but-default values untouched on failure.
         await _generate_action_script_and_direction(
-            job_id, job, api_key, result["adaptedScenes"], result, degeneration_records
+            job_id, job, api_key, result["adaptedScenes"], result, degeneration_records, common_rules
         )
 
         # Run direction-grammar validation on the final coerced scenes.

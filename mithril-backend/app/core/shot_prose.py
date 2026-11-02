@@ -147,6 +147,15 @@ def _ordered_matches(text: str, patterns: tuple[tuple[str, str], ...]) -> list[t
     return [(start, label) for start, _, label in spans]
 
 
+def all_shots(text: str | None) -> set[str]:
+    """Every framing the text names by token, not just the first and last distinct one.
+
+    For checking whether a description *mentions* a shot (#969 approach agreement). Not a
+    label for a rendered clip: use `parse_shot_prose` for that.
+    """
+    return {label for _, label in _ordered_matches(text or "", _SHOT_PATTERNS)}
+
+
 def parse_shot_prose(text: str | None) -> ProseShotGrammar:
     """Extract the shot grammar from one clip's `dynamicDescription` / `narrativeAction`.
 

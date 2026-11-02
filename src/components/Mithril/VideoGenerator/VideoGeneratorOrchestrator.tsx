@@ -32,7 +32,6 @@ import {
   getProviderPrompt,
   getProviderPromptSource,
 } from "./utils/promptSelection";
-import { assembleSeedancePrompt } from "./utils/assembleSeedancePrompt";
 import {
   getVideoMeta,
   getVideoClips,
@@ -559,10 +558,7 @@ export default function VideoGeneratorOrchestrator() {
         );
 
         // Assembled Seedance prompt from DirectionAnalysis (when available)
-        const seedancePrompts = clip.directionAnalysis
-          ? assembleSeedancePrompt(clip.directionAnalysis)
-          : null;
-        const seedanceEnPrompt = seedancePrompts?.[0]?.prompt || null;
+        const seedanceEnPrompt = clip.directionAnalysis?.videoPrompts?.A || null;
 
         // `videoPrompt` is the Seedance/default baseline. Sora and Veo use
         // provider-specific overrides when present.

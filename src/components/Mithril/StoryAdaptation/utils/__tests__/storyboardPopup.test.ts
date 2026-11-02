@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   changedSceneIndices,
   computeStoryboardTotals,
+  finalShotsByClipUid,
   formatSeconds,
   sceneMatchesQuery,
   sceneSeconds,
@@ -55,5 +56,22 @@ describe('changedSceneIndices', () => {
     const b = [a[0], { ...a[1], sceneTitle: 'b2' }];
     expect(changedSceneIndices(a, b)).toEqual([1]);
     expect(changedSceneIndices(a, a)).toEqual([]);
+  });
+});
+
+describe('finalShotsByClipUid (#969)', () => {
+  const shot = { openingShot: 'close_up', closingShot: null, primaryMove: 'dolly', framingSource: 'start_frame', moveSource: 'camera_line' } as const;
+
+  it('maps clips that have a final shot, by clipUid', () => {
+    const scenes = [
+      { clips: [{ clipUid: 'a', directionAnalysis: { finalShot: shot } }, { clipUid: 'b', directionAnalysis: {} }] },
+      { clips: [{ clipUid: 'c', directionAnalysis: { finalShot: null } }, { directionAnalysis: { finalShot: shot } }, { clipUid: 'd' }] },
+    ];
+    expect(finalShotsByClipUid(scenes)).toEqual({ a: shot });
+  });
+
+  it('is empty without storyboard scenes', () => {
+    expect(finalShotsByClipUid(undefined)).toEqual({});
+    expect(finalShotsByClipUid([])).toEqual({});
   });
 });

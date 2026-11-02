@@ -48,3 +48,23 @@ def test_schema_has_speaker():
     schema = build_story_adaptation_schema()
     clip = schema["properties"]["adapted_scenes"]["items"]["properties"]["clips"]["items"]
     assert clip["properties"]["speaker"] == {"type": "STRING"}
+
+
+def test_character_id_block_lists_source_ids_only():
+    from app.prompts.story_adaptation import _build_prompt
+
+    source = "C_SUWAN_PRESENT가 L_HOSPITAL에 갔다. C_SUWAN_PAST는 웃었다. C_SUWAN_PRESENT가 울었다."
+    prompt = _build_prompt(source, "", "30초", "")
+    block = prompt.split("등장 인물 ID", 1)[1].split("\n\n", 1)[0]
+    assert block.count("C_SUWAN_PRESENT") == 1
+    assert "C_SUWAN_PAST" in block and "L_HOSPITAL" not in block
+    assert "캐릭터명" not in prompt  # old name-based wording is gone
+    # #954: scene-level list pinned, and the #937 name rule scoped to the text fields.
+    assert "씬 레벨 charactersFeatured" in prompt
+    assert "dialogue와 internalThought 텍스트에만 적용되며, 인물 필드는 항상 ID" in prompt
+
+
+def test_character_id_block_absent_without_tags():
+    from app.prompts.story_adaptation import _build_prompt
+
+    assert "등장 인물 ID" not in _build_prompt("수완이 병원에 갔다.", "", "30초", "")

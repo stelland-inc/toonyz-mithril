@@ -5,6 +5,7 @@ import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
 import { ChevronDown, ChevronUp, Loader2, Upload, Wand2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { FrameCardProps } from "./types";
+import FrameReferenceStrip from "../shared/FrameReferenceStrip";
 
 const ImageIcon = () => (
   <svg
@@ -50,6 +51,7 @@ export default function FrameCard({
   readTranslation,
   onPromptSourceKoChange,
   projectId,
+  missingSheets,
 }: FrameCardProps) {
   const { t } = useLanguage();
   // #597: the prompt sits collapsed until clicked, then expands downward for editing.
@@ -480,6 +482,9 @@ export default function FrameCard({
           {frame.story}
         </p>
       </div>
+
+      {/* #967: the references the backend received for this image (read-only) */}
+      <FrameReferenceStrip references={frame.references} missingSheets={missingSheets} onOpenImage={onOpenModal} />
 
       {/* Error Display */}
       {frame.error && (

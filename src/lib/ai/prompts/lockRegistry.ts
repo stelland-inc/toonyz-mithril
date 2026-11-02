@@ -13,6 +13,7 @@ export const PROMPT_MODULE_FILES: string[] = [
   path.join(__dirname, 'manga.ts'),
   path.join(__dirname, 'misc.ts'),
   path.join(__dirname, 'prompt-translate.ts'),
+  path.join(__dirname, 'prop-detect.ts'),
   path.join(__dirname, 'storyboard-editor.ts'),
   path.join(__dirname, 'storyboard.ts'),
   path.join(__dirname, 'trailer.ts'),

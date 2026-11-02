@@ -32,7 +32,8 @@ from app.core.state_machine import JobStateMachine
 from app.core.qa_reroll import select_reroll_targets
 from app.core.storyboard_qa import build_storyboard_qa_report, repair_clip_durations
 from app.core.validators import validate_storyboard_output
-from app.models.job import JobDocument, JobStatus
+from app.core.character_ref_format import char_ref_meta
+from app.models.job import CharacterRefFormat, JobDocument, JobStatus
 from app.prompts.scene_redirection import detect_hard_categories
 from app.prompts.series_video_guide import build_storyboard_series_guide_block
 from app.prompts.storyboard import (
@@ -310,6 +311,9 @@ SLOT_CLIP_CREATIVE_SCHEMA = _strip_derived_fields_flat(SLOT_CLIP_SCHEMA)
 class CancellationRequested(Exception):
     """Raised when job cancellation is detected."""
     pass
+
+
+_char_ref_meta = char_ref_meta  # #978: shared with Direction Analysis
 
 
 async def check_cancellation(job_id: str) -> None:
@@ -1097,6 +1101,7 @@ async def _generate_template_storyboard_with_gemini(
     job: "JobDocument",
     api_key: str,
     template: "ProductionTemplate",
+    character_ref_format: CharacterRefFormat | None = None,
 ) -> tuple[dict, object]:
     """
     Template-driven generation: one shot per slot, sequentially.
@@ -1117,6 +1122,7 @@ async def _generate_template_storyboard_with_gemini(
     genre = job.genre_hint or None
     total_slots = len(template.slots)
     two_stage_derive = settings.storyboard_two_stage_enabled
+    common_rules = settings.common_prompt_rules_enabled  # #977: read once per job
 
     panel_count = len(re.findall(r'\[PANEL \d+\]', source_text))
     use_windowing = panel_count > BATCH_SIZE and total_slots > 1
@@ -1219,6 +1225,8 @@ async def _generate_template_storyboard_with_gemini(
                 original_dialogue_lines=recover_original_lines(
                     original_text, slot_source_text, template_log_prefix
                 ),
+                common_rules=common_rules,
+                character_ref_format=character_ref_format,
             )
 
             clip_response, usage = await provider.generate_structured(
@@ -1230,6 +1238,8 @@ async def _generate_template_storyboard_with_gemini(
                 meta={
                     "stage": "storyboard_slot",
                     "prompt_version": ACTIVE_STORYBOARD_SLOT_PROMPT.version,
+                    "common_rules": common_rules,
+                    **_char_ref_meta(character_ref_format, common_rules),
                 },
             )
             total_usage_input += usage.input_tokens
@@ -1347,7 +1357,7 @@ async def _generate_template_storyboard_with_gemini(
     if two_stage_derive:
         # One batched derive call across all slots' clips (accumulated, not per-slot) —
         # slot-validation already ran against the creative fields above, unaffected.
-        derive_usage = await _derive_clip_variants(result, job, api_key)
+        derive_usage = await _derive_clip_variants(result, job, api_key, character_ref_format)
         usage = _merge_usage(usage, derive_usage)
 
     _postprocess_storyboard_result(result)
@@ -1409,6 +1419,15 @@ async def process_storyboard(
         settings.storyboard_derive_llm_model, _job_llm_provider,
     )
 
+    # #978: the project's character reference format, read once so every part, pass and
+    # retry of this job uses the same one. A change to the setting waits for the next job.
+    character_ref_format = await job_queue_service.get_character_ref_format(job.project_id)
+    if character_ref_format and not settings.common_prompt_rules_enabled:
+        logger.warning(
+            f"[STORYBOARD] {job_id} - characterRefFormat={character_ref_format.value} ignored: "
+            "COMMON_PROMPT_RULES_ENABLED is off"
+        )
+
     # Initialize state machine
     state_machine = JobStateMachine(job_id, job.status)
 
@@ -1462,7 +1481,9 @@ async def process_storyboard(
         if template:
             # Template-driven: one shot per slot, in order
             logger.info(f"[STORYBOARD] {job_id} - Starting template-driven storyboard generation...")
-            result, _usage = await _generate_template_storyboard_with_gemini(job, api_key, template)
+            result, _usage = await _generate_template_storyboard_with_gemini(
+                job, api_key, template, character_ref_format=character_ref_format
+            )
             generation_mode = "template"
             generation_prompt_version = ACTIVE_STORYBOARD_SLOT_PROMPT.version
             validate_storyboard_output(result)
@@ -1507,6 +1528,7 @@ async def process_storyboard(
                     source_text_override=batch_text,
                     continuation_context=continuation_context,
                     prompt_variant=prompt_variant,
+                    character_ref_format=character_ref_format,
                 )
                 total_usage_input += batch_usage.input_tokens
                 total_usage_output += batch_usage.output_tokens
@@ -1559,7 +1581,9 @@ async def process_storyboard(
 
             if job.is_trailer_mode and job.selected_trailer_script:
                 logger.info(f"[STORYBOARD] {job_id} - Trailer mode: non-sequential storyboard generation...")
-                result, _usage = await _generate_trailer_storyboard_with_gemini(job, api_key)
+                result, _usage = await _generate_trailer_storyboard_with_gemini(
+                    job, api_key, character_ref_format=character_ref_format
+                )
                 generation_mode = "trailer"
                 generation_prompt_version = ACTIVE_STORYBOARD_TRAILER_PROMPT.version
             else:
@@ -1568,6 +1592,7 @@ async def process_storyboard(
                     job, api_key,
                     continuation_context=job.prev_part_context or None,
                     prompt_variant=prompt_variant,
+                    character_ref_format=character_ref_format,
                 )
                 generation_mode = "single"
                 generation_prompt_version = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version
@@ -1653,6 +1678,12 @@ async def process_storyboard(
                 f"[STORYBOARD] {job_id} - Stamped generation provenance on {stamped} clip(s) "
                 f"(mode={generation_mode} model={resolved_model})"
             )
+
+        # #978: stamp the format the prompts were built with on each scene, only when it took
+        # effect, so Direction Analysis and the admin UI can read what produced the storyboard.
+        if character_ref_format and settings.common_prompt_rules_enabled:
+            for scene in result.get("scenes", []):
+                scene["characterRefFormat"] = character_ref_format.value
 
         # Overwrite backgroundPrompt for any clip reusing a previous-part background ID
         patched = _apply_cross_part_background_consistency(result, job.prev_part_context)
@@ -1760,6 +1791,31 @@ async def process_storyboard(
             logger.warning(f"[STORYBOARD] {job_id} - QA harness failed to build report", exc_info=True)
             qa_report = None
 
+        # #956: Direction Analysis is chained at COMPLETED and reads the per-part path, so
+        # this handler owns that write (the frontend no longer makes it). Write it here,
+        # after the duration repair, so DA analyzes this storyboard and not the last one.
+        per_part_saved = job.part_index is None
+        if job.part_index is not None:
+            try:
+                from app.services.firestore import get_storyboard_service
+
+                await get_storyboard_service().save_storyboard_part(
+                    project_id=job.project_id,
+                    part_index=job.part_index,
+                    scenes=result.get("scenes", []),
+                    voice_prompts=result.get("voicePrompts", []),
+                    character_id_summary=result.get("characterIdSummary", []),
+                    genre=result.get("genre", ""),
+                    llm_provider=result.get("llmProvider"),
+                    llm_model=result.get("llmModel"),
+                )
+                per_part_saved = True
+            except Exception:
+                logger.warning(
+                    f"[STORYBOARD] {job_id} - Failed to save per-part storyboard; skipping DA chain",
+                    exc_info=True,
+                )
+
         # Update job with results
         state_machine.transition_to(JobStatus.COMPLETED)
         await job_queue_service.update_job_status(
@@ -1768,6 +1824,9 @@ async def process_storyboard(
             progress=1.0,
             storyboard_result=result,
             qa_report=qa_report,
+            # The storyboard itself is fine; record why DA was not chained so the skip is
+            # visible on the job, not only in the worker log.
+            **({} if per_part_saved else {"direction_analysis_skipped_reason": "per_part_save_failed"}),
         )
 
         scene_count = len(result.get("scenes", []))
@@ -1775,22 +1834,24 @@ async def process_storyboard(
 
         logger.info(f"[STORYBOARD] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
 
-        # Chain direction analysis automatically
-        try:
-            from app.models.job import DirectionAnalysisJobSubmitRequest
-            from app.workers.tasks import process_direction_analysis_job
+        # Chain direction analysis automatically — only once the per-part path holds this
+        # storyboard, or DA would analyze a stale one (#956).
+        if per_part_saved:
+            try:
+                from app.models.job import DirectionAnalysisJobSubmitRequest
+                from app.workers.tasks import process_direction_analysis_job
 
-            da_request = DirectionAnalysisJobSubmitRequest(
-                project_id=job.project_id,
-                part_index=job.part_index,
-                skip_rag=job.skip_rag or False,
-                api_key=custom_api_key,
-            )
-            da_job = await job_queue_service.create_direction_analysis_job(da_request, job.user_id)
-            await process_direction_analysis_job.kiq(da_job.id, custom_api_key)
-            logger.info(f"[STORYBOARD] {job_id} - Chained direction analysis job {da_job.id}")
-        except Exception as da_exc:
-            logger.warning(f"[STORYBOARD] {job_id} - Failed to chain direction analysis: {da_exc}")
+                da_request = DirectionAnalysisJobSubmitRequest(
+                    project_id=job.project_id,
+                    part_index=job.part_index,
+                    skip_rag=job.skip_rag or False,
+                    api_key=custom_api_key,
+                )
+                da_job = await job_queue_service.create_direction_analysis_job(da_request, job.user_id)
+                await process_direction_analysis_job.kiq(da_job.id, custom_api_key)
+                logger.info(f"[STORYBOARD] {job_id} - Chained direction analysis job {da_job.id}")
+            except Exception as da_exc:
+                logger.warning(f"[STORYBOARD] {job_id} - Failed to chain direction analysis: {da_exc}")
 
         try:
             from app.config import get_settings as _get_settings
@@ -1872,7 +1933,12 @@ def _merge_usage(a: Usage, b: Usage) -> Usage:
     )
 
 
-async def _derive_clip_variants(result: dict, job: JobDocument, api_key: str) -> Usage:
+async def _derive_clip_variants(
+    result: dict,
+    job: JobDocument,
+    api_key: str,
+    character_ref_format: CharacterRefFormat | None = None,
+) -> Usage:
     """Stage 2 of the two-stage split (#613): fill imagePromptA-D + backgroundIdA-D on
     every clip in ``result`` in-place via a single derive-model call. Degrades to copying
     imagePrompt/backgroundId onto the A-D fields on failure — image generation needs 4
@@ -1898,9 +1964,12 @@ async def _derive_clip_variants(result: dict, job: JobDocument, api_key: str) ->
         return Usage(0, 0, 0)
 
     character_appearances_block = format_character_appearances_block(job.character_appearances)
+    common_rules = settings.common_prompt_rules_enabled  # #977
     prompt = build_derive_prompt(
         clips_digest,
         character_appearances_block=character_appearances_block,
+        common_rules=common_rules,
+        character_ref_format=character_ref_format,
     )
     _derive_provider_id, _derive_model = resolve_stage_llm(
         "storyboard_derive", settings.storyboard_derive_llm_provider,
@@ -1918,7 +1987,7 @@ async def _derive_clip_variants(result: dict, job: JobDocument, api_key: str) ->
                 CLIP_DERIVE_SCHEMA,
                 api_key=api_key,
                 max_output_tokens=resolve_max_output_tokens(_derive_model, 65536),
-                meta={"stage": "storyboard_derive", "prompt_version": ACTIVE_STORYBOARD_DERIVE_PROMPT.version},
+                meta={"stage": "storyboard_derive", "prompt_version": ACTIVE_STORYBOARD_DERIVE_PROMPT.version, "common_rules": common_rules, **_char_ref_meta(character_ref_format, common_rules)},
             )
             usage = derive_usage
             break
@@ -1963,6 +2032,7 @@ async def _generate_storyboard_with_gemini(
     continuation_context: dict | None = None,
     prompt_variant: str = "default",
     camera_feedback_block: str = "",
+    character_ref_format: CharacterRefFormat | None = None,
 ) -> dict:
     """
     Call Gemini API to generate storyboard.
@@ -2122,7 +2192,10 @@ async def _generate_storyboard_with_gemini(
             "techLevel": _adaptation_result.get("techLevel"),
             "visualTheme": _adaptation_result.get("visualTheme"),
         }
-        clip_spec_block = build_clip_spec_block(adapted_scenes_list, _global_ctx, series_guide)
+        clip_spec_block = build_clip_spec_block(
+            adapted_scenes_list, _global_ctx, series_guide,
+            honor_shot_plan=settings.story_adaptation_shot_plan_enabled,
+        )
         translation_mode_instructions = build_translation_mode_instructions()
         adapted_scenes_block = ""
         logger.info(
@@ -2160,6 +2233,7 @@ async def _generate_storyboard_with_gemini(
     character_appearances_block = format_character_appearances_block(job.character_appearances)
 
     two_stage_derive = settings.storyboard_two_stage_enabled
+    common_rules = settings.common_prompt_rules_enabled  # #977: read once per job
 
     # Original quoted lines (#938): the tagged source has lost each speaker's own names
     # and particles, so the model copies dialogue from these. Fail-open.
@@ -2185,6 +2259,8 @@ async def _generate_storyboard_with_gemini(
         two_stage_derive=two_stage_derive,
         series_guide_block=series_guide_block,
         original_dialogue_lines=original_dialogue_lines,
+        common_rules=common_rules,
+        character_ref_format=character_ref_format,
     )
     result, usage_metadata = await provider.generate_structured(
         _resolved_model,
@@ -2195,6 +2271,8 @@ async def _generate_storyboard_with_gemini(
         meta={
             "stage": "storyboard_free_form",
             "prompt_version": ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version,
+            "common_rules": common_rules,
+            **_char_ref_meta(character_ref_format, common_rules),
         },
     )
     try:
@@ -2205,7 +2283,7 @@ async def _generate_storyboard_with_gemini(
     except Exception:
         logger.warning(f"Failed to record prompt provenance for job {job.id}", exc_info=True)
     if two_stage_derive:
-        derive_usage = await _derive_clip_variants(result, job, api_key)
+        derive_usage = await _derive_clip_variants(result, job, api_key, character_ref_format)
         usage_metadata = _merge_usage(usage_metadata, derive_usage)
     _postprocess_storyboard_result(result)
     if is_v2:
@@ -2316,6 +2394,7 @@ async def _generate_trailer_storyboard_with_gemini(
     job: JobDocument,
     api_key: str,
     camera_feedback_block: str = "",
+    character_ref_format: CharacterRefFormat | None = None,
 ) -> tuple[dict, object]:
     """
     Generate a non-sequential trailer storyboard where each trailer script line
@@ -2334,6 +2413,7 @@ async def _generate_trailer_storyboard_with_gemini(
     provider = get_llm_provider(_resolved_provider_id)
 
     exact_clip_count = job.clip_count if (job.clip_count and job.clip_count > 0) else 95
+    common_rules = settings.common_prompt_rules_enabled  # #977: read once per job
 
     # #938: the original is read once per job, then matched against each batch's text.
     trailer_log_prefix = f"[STORYBOARD] Job {job.id}"
@@ -2399,6 +2479,8 @@ async def _generate_trailer_storyboard_with_gemini(
             original_dialogue_lines=recover_original_lines(
                 original_text, source_text, trailer_log_prefix
             ),
+            common_rules=common_rules,
+            character_ref_format=character_ref_format,
         )
 
         result, usage_metadata = await provider.generate_structured(
@@ -2410,6 +2492,8 @@ async def _generate_trailer_storyboard_with_gemini(
             meta={
                 "stage": "storyboard_trailer",
                 "prompt_version": ACTIVE_STORYBOARD_TRAILER_PROMPT.version,
+                "common_rules": common_rules,
+                **_char_ref_meta(character_ref_format, common_rules),
             },
         )
         try:
@@ -2475,6 +2559,8 @@ async def _generate_trailer_storyboard_with_gemini(
             original_dialogue_lines=recover_original_lines(
                 original_text, source_batches[g], trailer_log_prefix
             ),
+            common_rules=common_rules,
+            character_ref_format=character_ref_format,
         )
 
         group_result, usage = await provider.generate_structured(
@@ -2486,6 +2572,8 @@ async def _generate_trailer_storyboard_with_gemini(
             meta={
                 "stage": "storyboard_trailer",
                 "prompt_version": ACTIVE_STORYBOARD_TRAILER_PROMPT.version,
+                "common_rules": common_rules,
+                **_char_ref_meta(character_ref_format, common_rules),
             },
         )
         total_usage_input += usage.input_tokens

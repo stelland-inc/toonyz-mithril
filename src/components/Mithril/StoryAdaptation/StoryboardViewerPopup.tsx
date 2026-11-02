@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ImageOff, Loader2, MapPin, User } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
+import type { TranslationKey } from "@/lib/i18n";
 import { useToast } from "@/hooks/use-toast";
 import { useMithril, type EditableClipField } from "../MithrilContext";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/shadcnUI/Dialog";
 import { loadStoryboardPart } from "../services/firestore/storyboard";
-import { getImageGenFrames, updateImageGenFrame } from "../services/firestore";
+import { getImageGenFrames, getWebnovelTrailerClipsByPart, getWebnovelTrailerMeta, updateImageGenFrame, type WebnovelTrailerClipDocument } from "../services/firestore";
 import type { AdaptedScene, ClipDocument, ImageGenFrameDocument, SceneDocument } from "../services/firestore/types";
 import { usePromptReadingTranslation, type PromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { ReadingContext, ReadingText } from "./components/ReadingText";
@@ -19,6 +20,8 @@ import { GlossaryIdWarning } from "../shared/GlossaryIdWarning";
 import { buildSoraVideoPrompt } from "../utils/clipPromptPatch";
 import { editLockKey } from "./utils/storyboardEditLock";
 import { enqueueAfterSave, findFrameForPrompt, hasImageVariants, imagePromptVariant } from "./utils/frameSync";
+import { resolveSentVideoPrompts, sentSourceLabel, type SentSourceLabel, type SentVideoPrompts, type SentVideoVariant } from "./utils/sentVideoPrompt";
+import { getDefaultProviderId } from "../VideoGenerator/providers";
 
 /**
  * Read-only viewer for a part's storyboard — the production design built from the script:
@@ -78,6 +81,55 @@ export function Field({ label, value }: { label: string; value?: string | null }
   );
 }
 
+const VIDEO_VARIANTS = ["A", "B", "C", "D"] as const;
+type VideoVariant = (typeof VIDEO_VARIANTS)[number];
+
+const VARIANT_LABEL_KEY: Record<VideoVariant, TranslationKey> = {
+  A: "sbv_var_a",
+  B: "sbv_var_b",
+  C: "sbv_var_c",
+  D: "sbv_var_d",
+};
+
+const SOURCE_BADGE_KEY: Record<Exclude<SentSourceLabel, null>, TranslationKey> = {
+  direction_analysis: "sbv_video_src_da",
+  trailer_edit: "sbv_video_src_trailer",
+};
+
+/**
+ * One read-only video variant. With `sent`, shows the text the trailer would send and a badge for
+ * where it came from (#989); without it (read-only mounts, failed trailer read), the stored
+ * `fallback` with no badge. Unlike `Field`, an empty variant stays visible with a note.
+ */
+function VideoVariantField({ label, sent, fallback, tr }: { label: string; sent?: SentVideoVariant; fallback?: string | null; tr: (key: string) => string }) {
+  const text = ((sent ? sent.text : fallback) ?? "").trim();
+  const badge = sent ? sentSourceLabel(sent.source.kind) : null;
+  return (
+    <div>
+      <div className="mb-0.5 flex items-center gap-1.5">
+        <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">{label}</p>
+        {badge && (
+          <span
+            data-testid="sent-video-source"
+            className={`rounded px-1.5 py-px text-[10px] font-medium ${
+              badge === "trailer_edit" ? "bg-amber-500/15 text-amber-300" : "bg-[#619CD1]/15 text-[#8DB9E3]"
+            }`}
+          >
+            {tr(SOURCE_BADGE_KEY[badge])}
+          </span>
+        )}
+      </div>
+      {text ? (
+        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-100">
+          {isKorean(text) ? humanizeIdTokens(text) : <ReadingText text={text} />}
+        </p>
+      ) : (
+        <p className="text-sm italic text-gray-500">{tr("sbv_video_none")}</p>
+      )}
+    </div>
+  );
+}
+
 /** Per-clip edit hooks handed to `ClipBody`; absent = read-only. */
 export interface ClipEdit {
   projectId: string | null;
@@ -90,7 +142,22 @@ export interface ClipEdit {
   frameNote?: (field: EditableClipField) => string | null;
 }
 
-export function ClipBody({ tab, clip, lang, tr, edit }: { tab: TabId; clip: ClipDocument; lang: "ko" | "en"; tr: (key: string) => string; edit?: ClipEdit }) {
+export function ClipBody({
+  tab,
+  clip,
+  lang,
+  tr,
+  edit,
+  sentVideo,
+}: {
+  tab: TabId;
+  clip: ClipDocument;
+  lang: "ko" | "en";
+  tr: (key: string) => string;
+  edit?: ClipEdit;
+  /** #989: what the trailer would send per variant; absent = show the stored text. */
+  sentVideo?: SentVideoPrompts;
+}) {
   // Editable fields render even when empty (Field hides empties) so they can be filled in.
   const field = (label: string, name: EditableClipField, value?: string | null) => {
     if (!edit) return <Field label={label} value={value} />;
@@ -161,15 +228,14 @@ export function ClipBody({ tab, clip, lang, tr, edit }: { tab: TabId; clip: Clip
     );
   }
   if (tab === "video") {
+    // #989: read-only on every mount; the trailer stage owns video edits. Only A-D are shown:
+    // Sora, Veo and the main prompt never reach the render.
     return (
       <div className="space-y-3">
-        {field(tr("sbv_video_main"), "videoPrompt", clip.videoPrompt)}
-        {field("Sora", "soraVideoPrompt", clip.soraVideoPrompt)}
-        {field("Veo", "veoVideoPrompt", clip.veoVideoPrompt)}
-        {field(`A · ${tr("sbv_var_a")}`, "videoPromptA", clip.videoPromptA)}
-        {field(`B · ${tr("sbv_var_b")}`, "videoPromptB", clip.videoPromptB)}
-        {field(`C · ${tr("sbv_var_c")}`, "videoPromptC", clip.videoPromptC)}
-        {field(`D · ${tr("sbv_var_d")}`, "videoPromptD", clip.videoPromptD)}
+        <p className="text-[11px] text-gray-400">{tr("sbv_video_edit_on_trailer")}</p>
+        {VIDEO_VARIANTS.map((v) => (
+          <VideoVariantField key={v} label={`${v} · ${tr(VARIANT_LABEL_KEY[v])}`} sent={sentVideo?.[v]} fallback={clip[`videoPrompt${v}`]} tr={tr} />
+        ))}
       </div>
     );
   }
@@ -217,8 +283,10 @@ function ClipCard({
   lang,
   tr,
   edit,
+  sentVideo,
 }: {
   edit?: ClipEdit;
+  sentVideo?: SentVideoPrompts;
   clip: ClipDocument;
   number: number;
   imageUrl?: string;
@@ -321,7 +389,7 @@ function ClipCard({
                 </button>
               ))}
             </div>
-            <ClipBody tab={tab} clip={clip} lang={lang} tr={tr} edit={edit} />
+            <ClipBody tab={tab} clip={clip} lang={lang} tr={tr} edit={edit} sentVideo={sentVideo} />
           </div>
         )}
       </div>
@@ -340,10 +408,14 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
   const [clips, setClips] = useState<ClipDocument[][]>([]);
   const [images, setImages] = useState<Map<string, string>>(new Map());
   const [frames, setFrames] = useState<ImageGenFrameDocument[]>([]);
+  // #989, editable only: the part's saved trailer clips (null = not read, or the read failed) and
+  // the trailer's provider, so the video tab shows what the trailer would send.
+  const [trailerClips, setTrailerClips] = useState<WebnovelTrailerClipDocument[] | null>(null);
+  const [trailerProvider, setTrailerProvider] = useState<string | null>(null);
   // `${scene}_${clip}_${variant}` of edits whose frame already had an image (#934).
   const [imageFrameNotes, setImageFrameNotes] = useState<Set<string>>(new Set());
   const { toast } = useToast();
-  const { storyboardGenerator, isDirectionAnalysisRunning, updatePartClipPrompt, updatePartClipPromptSourceKo } = useMithril();
+  const { storyboardGenerator, updatePartClipPrompt, updatePartClipPromptSourceKo } = useMithril();
   const savingRef = useRef(0);
   const frameSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [reloadToken, setReloadToken] = useState(0);
@@ -369,19 +441,33 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
     let cancelled = false;
     setLoading(true);
     setFailed(false);
-    Promise.all([loadStoryboardPart(projectId, partIndex), getImageGenFrames(projectId).catch(() => [])])
-      .then(([data, frames]) => {
+    Promise.all([
+      loadStoryboardPart(projectId, partIndex),
+      getImageGenFrames(projectId).catch(() => []),
+      // A failed trailer read never blocks the tab: the video tab falls back to the stored text (#989).
+      editable ? getWebnovelTrailerClipsByPart(projectId, partIndex).catch(() => null) : null,
+      editable ? getWebnovelTrailerMeta(projectId).catch(() => null) : null,
+    ])
+      .then(([data, frames, savedTrailerClips, trailerMeta]) => {
         if (cancelled) return;
         setScenes(data.scenes);
         setClips(data.clips);
         setImages(pickFrameImages(frames, partIndex));
         setFrames(frames);
         setImageFrameNotes(new Set());
+        setTrailerClips(savedTrailerClips);
+        setTrailerProvider(trailerMeta?.providerId ?? null);
       })
       .catch(() => { if (!cancelled) setFailed(true); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [active, projectId, partIndex, reloadToken]);
+  }, [active, projectId, partIndex, reloadToken, editable]);
+
+  // `${scene.sceneIndex}_${clip.clipIndex}` -> per-variant sent text and source (#989).
+  const sentVideoByCoords = useMemo(
+    () => (editable ? resolveSentVideoPrompts(scenes, clips, trailerClips, partIndex, trailerProvider ?? getDefaultProviderId()) : null),
+    [editable, scenes, clips, trailerClips, partIndex, trailerProvider]
+  );
 
   // clipUid -> script action, so a card can show the script line it was built from.
   const scriptLineByClipUid = useMemo(() => {
@@ -466,8 +552,8 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
         const variant = imagePromptVariant(field);
         return variant && imageFrameNotes.has(`${sceneIdx}_${clipIdx}_${variant}`) ? tr("sbv_edit_frame_has_image") : null;
       },
-      lockReason: (field) => {
-        const key = editLockKey(field, storyboardGenerator.isGenerating, isDirectionAnalysisRunning);
+      lockReason: () => {
+        const key = editLockKey(storyboardGenerator.isGenerating);
         return key ? tr(key) : null;
       },
       onSave: (field, value) => {
@@ -540,6 +626,7 @@ export function StoryboardViewer({ projectId, partIndex, active = true, classNam
                       lang={lang}
                       tr={tr}
                       edit={buildEdit(sceneIdx, clipIdx)}
+                      sentVideo={sentVideoByCoords?.get(`${scene.sceneIndex}_${clip.clipIndex}`)}
                     />
                   ))}
                 </div>

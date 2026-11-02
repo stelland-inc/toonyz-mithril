@@ -6,6 +6,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import type { DirectionAnalysis } from "../../services/firestore/types";
 import type { PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
 import PromptReadingBadge from "../../shared/PromptReadingBadge";
+import { formatFinalShot } from "../../StoryAdaptation/utils/finalShotText";
 import { ArchetypeBadge } from "./ArchetypeBadge";
 
 interface DirectionAnalysisPanelProps {
@@ -58,8 +59,11 @@ function TranslatedField({
 }
 
 export function DirectionAnalysisPanel({ directionAnalysis, videoPrompt, readTranslation, showOriginals }: DirectionAnalysisPanelProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [open, setOpen] = useState(false);
+  const finalShot = formatFinalShot(directionAnalysis.finalShot, language === "ko" ? "ko" : "en", t);
+  // A beat clip's prompt carries no shot size, so these descriptions never reach the video model (#969).
+  const descriptionsAreArchive = (directionAnalysis.beats?.length ?? 0) > 0;
 
   const styleMoodReadActive = readTranslation.active && !showOriginals;
   const styleMoodDisplay = styleMoodReadActive
@@ -100,7 +104,34 @@ export function DirectionAnalysisPanel({ directionAnalysis, videoPrompt, readTra
             </span>
           </div>
 
+          <div className="text-xs text-gray-500 dark:text-gray-400">
+            {finalShot ? (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  {finalShot.shot && (
+                    <span>
+                      {t("direction_final_shot")}: <strong className="text-gray-800 dark:text-gray-200">{finalShot.shot}</strong>
+                    </span>
+                  )}
+                  {finalShot.camera && (
+                    <span>
+                      {t("direction_final_camera")}: <strong className="text-gray-800 dark:text-gray-200">{finalShot.camera}</strong>
+                    </span>
+                  )}
+                </div>
+                {finalShot.source && <p className="mt-0.5">({finalShot.source})</p>}
+              </>
+            ) : (
+              <p>
+                {t("direction_final_shot")}: {t("direction_final_shot_not_decided")}
+              </p>
+            )}
+          </div>
+
           <div className="space-y-2">
+            {descriptionsAreArchive && variants.some(({ desc }) => desc) && (
+              <p className="text-xs italic text-gray-500 dark:text-gray-400">{t("direction_archive_description_note")}</p>
+            )}
             {variants.map(({ key, desc }) => desc ? (
               <div key={key}>
                 <p className="mb-0.5 text-xs font-semibold text-gray-500 dark:text-gray-400">

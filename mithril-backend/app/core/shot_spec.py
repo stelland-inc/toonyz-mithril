@@ -26,9 +26,9 @@ Design rules (do not relax without re-reading the issue):
    field becomes a guaranteed false positive the moment the gate has teeth (#870).
 
 There is deliberately no `shots[]` field. `_clamp_shots` runs inside
-`build_direction_analysis_result`, but the clamped arrays are spent on the four video
-prompts and never written to the `directionAnalysis` doc, so multi-shot structure is not
-recoverable from a stored clip. Re-add this only alongside a writer that persists it.
+`build_direction_analysis_result`, and since #988 the clamped arrays are stored on the
+`directionAnalysis` doc as `shotsA-D` (`{action, camera}`). ShotSpec does not project them yet;
+adding `shots[]` is deferred.
 
 Pure functions only — no I/O, no genai. Mirrors the style of `clip_duration.py` /
 `shot_camera.py`.
@@ -113,6 +113,7 @@ def build_shot_spec(
     clip_index: int = 0,
     clip_count: int = 1,
     variant: str = "a",
+    honor_plan: bool = False,
 ) -> ShotSpec:
     """Project one completed clip and its stage-05 intent into a ShotSpec.
 
@@ -128,6 +129,8 @@ def build_shot_spec(
       * no `adapted_clip`/`scene` -> `shot_type`, `camera_movement` and `characters` are
         unset. The shot grammar is a function of the scene's archetype and the clip's
         position; without them there is nothing to re-derive from.
+      * `honor_plan` must match the flag the storyboard ran under (STORY_ADAPTATION_SHOT_PLAN_ENABLED,
+        #969), so the re-derived shot is the one that reached the model.
       * no `directionAnalysis` on the clip (the job never ran, or failed open) -> the
         direction-sourced fields are unset. Duration, shot grammar and background still
         resolve.
@@ -142,7 +145,7 @@ def build_shot_spec(
     camera_movement: str | None = None
     if adapted_clip is not None and scene is not None:
         shot_type, camera_movement = select_shot_and_camera(
-            adapted_clip, scene, clip_index, clip_count
+            adapted_clip, scene, clip_index, clip_count, honor_plan=honor_plan
         )
 
     return ShotSpec(

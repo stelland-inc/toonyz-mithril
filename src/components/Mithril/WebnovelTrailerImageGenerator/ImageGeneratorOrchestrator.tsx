@@ -59,7 +59,11 @@ import {
 import FrameCard from "./FrameCard";
 import ImageModal from "./ImageModal";
 import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
-import { anglesWithMasterFallback, getBackgroundLocationNumber, getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame } from "../shared/backgroundResolution";
+import { anglesWithMasterFallback, getBackgroundLocationNumber, getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame, resolveFrameBackgroundRef } from "../shared/backgroundResolution";
+import { collectFrameReferences, findAdaptedClip, missingSheetsForFrame } from "../shared/collectFrameReferences";
+import { priorFramePolicy, isFrameReferenceBuilderEnabled } from "../shared/frameReferenceFlags";
+import { getStoryAdaptations } from "../services/firestore/storyAdaptation";
+import type { AdaptedScene } from "../services/firestore/types";
 import { parseCsvData, parseCellReference, colLetterToIndex } from "@/utils/csvHelper";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import JSZip from "jszip";
@@ -151,6 +155,8 @@ export default function ImageGeneratorOrchestrator() {
   const [characterAssets, setCharacterAssets] = useState<CharacterAssetRef[]>([]);
   const [backgroundAssets, setBackgroundAssets] = useState<BackgroundAssetRef[]>([]);
   const [masterCharacters, setMasterCharacters] = useState<MasterCharacterDocument[]>([]);
+  // #967: adapted scenes per part, the source of each clip's character roster. Loaded only when the shared reference builder is on.
+  const [adaptedScenesByPart, setAdaptedScenesByPart] = useState<Record<number, AdaptedScene[]>>({});
   const [episodeOverrides, setEpisodeOverrides] = useState<EpisodeOverrideDocument[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
@@ -295,7 +301,7 @@ export default function ImageGeneratorOrchestrator() {
 
   // Save a single completed frame to Firestore (called from onFrameUpdate)
   const saveCompletedFrame = useCallback(
-    async (frame: ImageGenFrame, imageUrl: string) => {
+    async (frame: ImageGenFrame, imageUrl: string, references?: ImageGenFrame["references"]) => {
       const projectId = currentProjectIdRef.current;
       if (!projectId) return;
 
@@ -304,6 +310,8 @@ export default function ImageGeneratorOrchestrator() {
           sceneIndex: frame.sceneIndex,
           clipIndex: frame.clipIndex,
           partIndex: frame.partIndex ?? selectedPartIndexRef.current,
+          ...(frame.clipUid !== undefined && { clipUid: frame.clipUid }),
+          ...(references !== undefined && { references }),
           frameLabel: frame.frameLabel,
           frameNumber: frame.frameNumber,
           shotGroup: frame.shotGroup,
@@ -406,6 +414,7 @@ export default function ImageGeneratorOrchestrator() {
             imageUpdatedAt: update.imageUrl && update.imageUrl.trim() !== "" ? Date.now() : frame.imageUpdatedAt,
             isLoading: update.status === "preparing" || update.status === "generating" || update.status === "uploading" || update.status === "retrying",
             error: update.error,
+            ...(update.references !== undefined && { references: update.references }),
           };
 
           return updatedFrames;
@@ -414,7 +423,7 @@ export default function ImageGeneratorOrchestrator() {
         // Persist completed frame to Firestore OUTSIDE the updater
         if (update.status === "completed" && update.imageUrl && frameForSave) {
           trackImageGeneration(1);
-          saveCompletedFrame(frameForSave, update.imageUrl);
+          saveCompletedFrame(frameForSave, update.imageUrl, update.references);
         }
 
         // Show toast and clean up tracking for terminal states
@@ -494,6 +503,29 @@ export default function ImageGeneratorOrchestrator() {
     }
   }, [currentStage, hasLoaded, loadAssets]);
 
+  useEffect(() => {
+    if (currentStage !== 7 || !currentProjectId || !isFrameReferenceBuilderEnabled()) return;
+    let cancelled = false;
+
+    getStoryAdaptations(currentProjectId)
+      .then((parts) => {
+        if (cancelled) return;
+        const byPart: Record<number, AdaptedScene[]> = {};
+        Object.entries(parts).forEach(([partIndex, doc]) => {
+          byPart[Number(partIndex)] = doc.adaptedScenes || [];
+        });
+        setAdaptedScenesByPart(byPart);
+      })
+      .catch((err) => {
+        // Non-fatal: without it the prompt text alone picks the sheets.
+        console.error("[TrailerImageGenOrchestrator] Failed to load story adaptation:", err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentStage, currentProjectId]);
+
   // Load frames from Stage 4 storyboard
   const loadFramesFromStoryboard = useCallback(() => {
     const partIndices = getGeneratedPartIndices();
@@ -523,6 +555,7 @@ export default function ImageGeneratorOrchestrator() {
               id: uuidv4(),
               sceneIndex,
               clipIndex,
+              clipUid: clip.clipUid,
               partIndex: partIdx,
               frameLabel: `${shotGroup}${v.suffix}`,
               frameNumber: `${frameNumber}${v.suffix}`,
@@ -615,6 +648,7 @@ export default function ImageGeneratorOrchestrator() {
               id: sf.id,
               sceneIndex: sf.sceneIndex,
               clipIndex: sf.clipIndex,
+              clipUid: sf.clipUid,
               partIndex: sf.partIndex ?? 0,
               frameLabel: sf.frameLabel,
               frameNumber: sf.frameNumber,
@@ -666,7 +700,7 @@ export default function ImageGeneratorOrchestrator() {
               });
             } else {
               mergedFrames = savedFrames.map((sf) => ({
-                id: sf.id, sceneIndex: sf.sceneIndex, clipIndex: sf.clipIndex,
+                id: sf.id, sceneIndex: sf.sceneIndex, clipIndex: sf.clipIndex, clipUid: sf.clipUid,
                 partIndex: sf.partIndex ?? 0,
                 frameLabel: sf.frameLabel, frameNumber: sf.frameNumber, shotGroup: sf.shotGroup,
                 prompt: sf.prompt, backgroundId: sf.backgroundId, refFrame: sf.refFrame,
@@ -680,6 +714,13 @@ export default function ImageGeneratorOrchestrator() {
               }));
             }
           }
+
+          // #967: the merge paths above rebuild frames from the storyboard, so carry the saved reference snapshot over by id.
+          const savedReferences = new Map(savedFrames.map((sf) => [sf.id, sf.references]));
+          mergedFrames = mergedFrames.map((f) => {
+            const references = savedReferences.get(f.id);
+            return references ? { ...f, references } : f;
+          });
 
           // Fetch active jobs from job_queue
           try {
@@ -942,6 +983,27 @@ export default function ImageGeneratorOrchestrator() {
     [localAssets, backgroundAssets, characterAssets, masterCharacters]
   );
 
+  // #967: the shared builder, used instead of collectReferenceUrls when the gate is on.
+  const collectFrameRefs = useCallback(
+    (frame: ImageGenFrame) =>
+      collectFrameReferences({
+        frame,
+        frames: framesRef.current,
+        localAssets,
+        characterAssets,
+        masters: masterCharacters,
+        background: resolveFrameBackgroundRef(
+          frame.backgroundId,
+          frame.partIndex ?? 0,
+          localAssets.filter((a) => a.category === "background"),
+          backgroundAssets,
+        ),
+        clip: findAdaptedClip(adaptedScenesByPart, frame),
+        policy: priorFramePolicy(),
+      }),
+    [localAssets, characterAssets, masterCharacters, backgroundAssets, adaptedScenesByPart]
+  );
+
   // Generate image for a single frame using orchestrator
   const generateFrame = useCallback(
     async (frameId: string) => {
@@ -980,7 +1042,8 @@ export default function ImageGeneratorOrchestrator() {
 
       try {
         // Collect reference URLs
-        const referenceUrls = await collectReferenceUrls(frame);
+        const frameRefs = isFrameReferenceBuilderEnabled() ? collectFrameRefs(frame) : null;
+        const referenceUrls = frameRefs ? frameRefs.map((r) => r.url) : await collectReferenceUrls(frame);
 
         // Inject canonical master-character continuity into the prompt (#443).
         const finalPrompt = buildCharacterMergedPrompt(frame);
@@ -995,10 +1058,13 @@ export default function ImageGeneratorOrchestrator() {
           prompt: finalPrompt,
           stylePrompt: settings.stylePrompt,
           referenceUrls,
-          referenceLabels: labelReferenceUrls(referenceUrls, {
-            assets: [...characterAssets, ...localAssets],
-            backgrounds: backgroundAssets.map((bg) => ({ name: bg.name, masterImageRef: bg.masterImageRef, angles: bg.angles })),
-          }),
+          referenceLabels: frameRefs
+            ? frameRefs.map((r) => r.label)
+            : labelReferenceUrls(referenceUrls, {
+                assets: [...characterAssets, ...localAssets],
+                backgrounds: backgroundAssets.map((bg) => ({ name: bg.name, masterImageRef: bg.masterImageRef, angles: bg.angles })),
+              }),
+          ...(frameRefs && { referenceRoles: frameRefs.map((r) => r.role) }),
           aspectRatio: settings.aspectRatio,
           apiKey: customApiKey || undefined,
         });
@@ -1029,7 +1095,7 @@ export default function ImageGeneratorOrchestrator() {
         }
       }
     },
-    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, buildCharacterMergedPrompt, submitJob, toast, isClockedIn, t]
+    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, collectFrameRefs, buildCharacterMergedPrompt, submitJob, toast, isClockedIn, t]
   );
 
   // Parse batch range string
@@ -1189,6 +1255,7 @@ export default function ImageGeneratorOrchestrator() {
           sceneIndex: f.sceneIndex,
           clipIndex: f.clipIndex,
           partIndex: f.partIndex,
+          ...(f.clipUid !== undefined && { clipUid: f.clipUid }),
           frameLabel: f.frameLabel,
           frameNumber: f.frameNumber,
           shotGroup: f.shotGroup,
@@ -1288,6 +1355,7 @@ export default function ImageGeneratorOrchestrator() {
             sceneIndex: f.sceneIndex,
             clipIndex: f.clipIndex,
             partIndex: f.partIndex,
+            ...(f.clipUid !== undefined && { clipUid: f.clipUid }),
             frameLabel: f.frameLabel,
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
@@ -1630,6 +1698,7 @@ export default function ImageGeneratorOrchestrator() {
             sceneIndex: f.sceneIndex,
             clipIndex: f.clipIndex,
             partIndex: f.partIndex,
+            ...(f.clipUid !== undefined && { clipUid: f.clipUid }),
             frameLabel: f.frameLabel,
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
@@ -2714,6 +2783,12 @@ export default function ImageGeneratorOrchestrator() {
                       isBatchRunning={isBatchRunning}
                       globalIdx={frames.indexOf(frame)}
                       characterAssets={characterAssets}
+                      missingSheets={missingSheetsForFrame({
+                        prompt: frame.prompt,
+                        clip: findAdaptedClip(adaptedScenesByPart, frame),
+                        characterAssets,
+                        localAssets,
+                      })}
                     />
                   ))}
                 </div>

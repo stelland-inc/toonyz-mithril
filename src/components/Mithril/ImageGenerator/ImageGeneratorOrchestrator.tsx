@@ -85,7 +85,9 @@ import {
 } from "../services/firestore/jobQueue";
 import { InpaintModal } from "../ImageToVideo/PanelEditor/InpaintModal";
 import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
-import { anglesWithMasterFallback, getBackgroundLocationNumber, getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame } from "../shared/backgroundResolution";
+import { anglesWithMasterFallback, getBackgroundLocationNumber, getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame, resolveFrameBackgroundRef } from "../shared/backgroundResolution";
+import { collectFrameReferences, findAdaptedClip, missingSheetsForFrame } from "../shared/collectFrameReferences";
+import { priorFramePolicy, isFrameReferenceBuilderEnabled } from "../shared/frameReferenceFlags";
 import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Input } from "@/components/shadcnUI/Input";
@@ -411,7 +413,7 @@ const { t } = useLanguage();
 
   // Save a single completed frame to Firestore (called from onFrameUpdate)
   const saveCompletedFrame = useCallback(
-    async (frame: ImageGenFrame, imageUrl: string) => {
+    async (frame: ImageGenFrame, imageUrl: string, references?: ImageGenFrame["references"]) => {
       const projectId = currentProjectIdRef.current;
       if (!projectId) return;
 
@@ -420,6 +422,8 @@ const { t } = useLanguage();
           sceneIndex: frame.sceneIndex,
           clipIndex: frame.clipIndex,
           partIndex: frame.partIndex ?? selectedPartIndexRef.current,
+          ...(frame.clipUid !== undefined && { clipUid: frame.clipUid }),
+          ...(references !== undefined && { references }),
           frameLabel: frame.frameLabel,
           frameNumber: frame.frameNumber,
           shotGroup: frame.shotGroup,
@@ -521,6 +525,7 @@ const { t } = useLanguage();
             imageUpdatedAt: update.imageUrl && update.imageUrl.trim() !== "" ? Date.now() : frame.imageUpdatedAt,
             isLoading: update.status === "preparing" || update.status === "generating" || update.status === "uploading" || update.status === "retrying",
             error: update.error,
+            ...(update.references !== undefined && { references: update.references }),
           };
 
           return updatedFrames;
@@ -529,7 +534,7 @@ const { t } = useLanguage();
         // Persist completed frame to Firestore OUTSIDE the updater
         if (update.status === "completed" && update.imageUrl && frameForSave) {
           trackImageGeneration(1);
-          saveCompletedFrame(frameForSave, update.imageUrl);
+          saveCompletedFrame(frameForSave, update.imageUrl, update.references);
         }
 
         // Show toast and clean up tracking for terminal states
@@ -745,6 +750,7 @@ const { t } = useLanguage();
             sceneIndex,
             clipIndex,
             partIndex: partIndex ?? 0,
+            clipUid: clip.clipUid,
             frameLabel: `${shotGroup}${v.suffix}`,
             frameNumber: `${frameNumber}${v.suffix}`,
             shotGroup,
@@ -848,6 +854,7 @@ const { t } = useLanguage();
               sceneIndex: sf.sceneIndex,
               clipIndex: sf.clipIndex,
               partIndex: sf.partIndex ?? 0,
+              clipUid: sf.clipUid,
               frameLabel: sf.frameLabel,
               frameNumber: sf.frameNumber,
               shotGroup: sf.shotGroup,
@@ -967,6 +974,7 @@ const { t } = useLanguage();
                         id: uuidv4(),
                         sceneIndex, clipIndex,
                         partIndex: 0,
+                        clipUid: clip.clipUid,
                         frameLabel: `${shotGroup}${v.suffix}`,
                         frameNumber: `${frameNumber}${v.suffix}`,
                         shotGroup, prompt: v.prompt!,
@@ -1015,6 +1023,7 @@ const { t } = useLanguage();
                 mergedFrames = savedFrames.map((sf) => ({
                   id: sf.id, sceneIndex: sf.sceneIndex, clipIndex: sf.clipIndex,
                   partIndex: sf.partIndex ?? 0,
+                  clipUid: sf.clipUid,
                   frameLabel: sf.frameLabel, frameNumber: sf.frameNumber, shotGroup: sf.shotGroup,
                   prompt: sf.prompt, promptSourceKo: sf.promptSourceKo ?? null, story: sf.story || "", backgroundId: sf.backgroundId, refFrame: sf.refFrame,
                   attentionLabel: sf.attentionLabel,
@@ -1029,6 +1038,13 @@ const { t } = useLanguage();
               }
             }
           }
+
+          // #967: the merge paths above rebuild frames from the storyboard, so carry the saved reference snapshot over by id.
+          const savedReferences = new Map(savedFrames.map((sf) => [sf.id, sf.references]));
+          mergedFrames = mergedFrames.map((f) => {
+            const references = savedReferences.get(f.id);
+            return references ? { ...f, references } : f;
+          });
 
           // Fetch active jobs from job_queue
           try {
@@ -1361,6 +1377,27 @@ const { t } = useLanguage();
     [localAssets, backgroundAssets, characterAssets, masterCharacters]
   );
 
+  // #967: the shared builder, used instead of collectReferenceUrls when the gate is on.
+  const collectFrameRefs = useCallback(
+    (frame: ImageGenFrame) =>
+      collectFrameReferences({
+        frame,
+        frames: framesRef.current,
+        localAssets,
+        characterAssets,
+        masters: masterCharacters,
+        background: resolveFrameBackgroundRef(
+          frame.backgroundId,
+          frame.partIndex ?? 0,
+          localAssets.filter((a) => a.category === "background"),
+          backgroundAssets,
+        ),
+        clip: findAdaptedClip(adaptedScenesByPart, frame),
+        policy: priorFramePolicy(),
+      }),
+    [localAssets, characterAssets, masterCharacters, backgroundAssets, adaptedScenesByPart]
+  );
+
   // Generate image for a single frame using orchestrator
   const generateFrame = useCallback(
     async (frameId: string) => {
@@ -1399,7 +1436,8 @@ const { t } = useLanguage();
 
       try {
         // Collect reference URLs
-        const referenceUrls = await collectReferenceUrls(frame);
+        const frameRefs = isFrameReferenceBuilderEnabled() ? collectFrameRefs(frame) : null;
+        const referenceUrls = frameRefs ? frameRefs.map((r) => r.url) : await collectReferenceUrls(frame);
 
         // Prepend background spatial description to anchor the model to the reference image
         const backgroundDescription = buildBackgroundDescription(frame);
@@ -1418,10 +1456,13 @@ const { t } = useLanguage();
           prompt: finalPrompt,
           stylePrompt: settings.stylePrompt,
           referenceUrls,
-          referenceLabels: labelReferenceUrls(referenceUrls, {
-            assets: [...characterAssets, ...localAssets],
-            backgrounds: backgroundAssets.map((bg) => ({ name: bg.name, masterImageRef: bg.masterImageRef, angles: bg.angles })),
-          }),
+          referenceLabels: frameRefs
+            ? frameRefs.map((r) => r.label)
+            : labelReferenceUrls(referenceUrls, {
+                assets: [...characterAssets, ...localAssets],
+                backgrounds: backgroundAssets.map((bg) => ({ name: bg.name, masterImageRef: bg.masterImageRef, angles: bg.angles })),
+              }),
+          ...(frameRefs && { referenceRoles: frameRefs.map((r) => r.role) }),
           aspectRatio: settings.aspectRatio,
           apiKey: customApiKey || undefined,
         });
@@ -1452,7 +1493,7 @@ const { t } = useLanguage();
         }
       }
     },
-    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, buildCharacterMergedPrompt, submitJob, toast, t, isClockedIn]
+    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, collectFrameRefs, buildCharacterMergedPrompt, submitJob, toast, t, isClockedIn]
   );
 
   // Parse batch range string
@@ -1631,6 +1672,7 @@ const { t } = useLanguage();
           sceneIndex: f.sceneIndex,
           clipIndex: f.clipIndex,
           partIndex: f.partIndex,
+          ...(f.clipUid !== undefined && { clipUid: f.clipUid }),
           frameLabel: f.frameLabel,
           frameNumber: f.frameNumber,
           shotGroup: f.shotGroup,
@@ -1726,6 +1768,7 @@ const { t } = useLanguage();
             sceneIndex: f.sceneIndex,
             clipIndex: f.clipIndex,
             partIndex: selectedPartIndex,
+            ...(f.clipUid !== undefined && { clipUid: f.clipUid }),
             frameLabel: f.frameLabel,
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
@@ -1845,6 +1888,7 @@ const { t } = useLanguage();
         sceneIndex: frame.sceneIndex,
         clipIndex: frame.clipIndex,
         partIndex: frame.partIndex ?? selectedPartIndexRef.current,
+        ...(frame.clipUid !== undefined && { clipUid: frame.clipUid }),
         frameLabel: frame.frameLabel,
         frameNumber: frame.frameNumber,
         shotGroup: frame.shotGroup,
@@ -1901,6 +1945,7 @@ const { t } = useLanguage();
           sceneIndex: frame.sceneIndex,
           clipIndex: frame.clipIndex,
           partIndex: frame.partIndex ?? selectedPartIndexRef.current,
+          ...(frame.clipUid !== undefined && { clipUid: frame.clipUid }),
           frameLabel: frame.frameLabel,
           frameNumber: frame.frameNumber,
           shotGroup: frame.shotGroup,
@@ -2263,6 +2308,7 @@ const { t } = useLanguage();
             sceneIndex: f.sceneIndex,
             clipIndex: f.clipIndex,
             partIndex: selectedPartIndex,
+            ...(f.clipUid !== undefined && { clipUid: f.clipUid }),
             frameLabel: f.frameLabel,
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
@@ -3433,6 +3479,12 @@ const { t } = useLanguage();
                       readTranslation={readTranslation}
                       onPromptSourceKoChange={handlePromptSourceKoChange}
                       projectId={currentProjectId ?? undefined}
+                      missingSheets={missingSheetsForFrame({
+                        prompt: frame.prompt,
+                        clip: findAdaptedClip(adaptedScenesByPart, frame),
+                        characterAssets,
+                        localAssets,
+                      })}
                     />
                   ))}
                 </div>

@@ -22,16 +22,38 @@ def _key_from_url(url: str) -> str:
     return unquote(urlparse(url).path.lstrip("/"))
 
 
-async def load_original_text(project_id: str, log_prefix: str) -> str:
+async def load_id_converter_doc(project_id: str, log_prefix: str) -> dict | None:
+    """The project's IdConverter doc (`{}` when it has none), or None when the read failed.
+
+    A caller that needs the doc for more than the original text reads it once here and passes
+    it on as `doc=`, instead of each loader reading it again. Fail-open like the loaders.
+    """
+    try:
+        from app.services.firestore import get_id_converter_service
+
+        return await get_id_converter_service().get_data(project_id) or {}
+    except Exception:
+        logger.warning(
+            "%s failed to read the IdConverter doc for project %s",
+            log_prefix, project_id, exc_info=True,
+        )
+        return None
+
+
+async def load_original_text(project_id: str, log_prefix: str, doc: dict | None = None) -> str:
     """The project's original text, or "" when unavailable.
+
+    `doc` is the IdConverter doc when the caller already read it; None reads it here.
 
     **Fail-open**: a missing doc, a missing upload or a failed read returns ""
     and the caller runs without the original lines. This must never fail a job.
     """
     try:
-        from app.services.firestore import get_id_converter_service
+        if doc is None:
+            from app.services.firestore import get_id_converter_service
 
-        data = await get_id_converter_service().get_data(project_id) or {}
+            doc = await get_id_converter_service().get_data(project_id)
+        data = doc or {}
         url = data.get("textFileUrl")
         if url:
             return await download_text_object(
@@ -47,10 +69,10 @@ async def load_original_text(project_id: str, log_prefix: str) -> str:
 
 
 async def load_original_dialogue_lines(
-    project_id: str, tagged_part: str, log_prefix: str
+    project_id: str, tagged_part: str, log_prefix: str, doc: dict | None = None
 ) -> list[str]:
     """Original wording of the quoted lines in `tagged_part`; [] when unrecoverable."""
-    original = await load_original_text(project_id, log_prefix)
+    original = await load_original_text(project_id, log_prefix, doc)
     return recover_original_lines(original, tagged_part, log_prefix)
 
 

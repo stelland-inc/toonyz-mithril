@@ -92,8 +92,9 @@ TOKEN_PRICING: dict[str, tuple[float, float]] = {
     "gpt-4.1-mini": (0.40, 1.60),  # verified against OpenAI pricing
     "gpt-5.6-terra": (2.00, 12.00),  # verified against OpenAI pricing
     "gpt-5.6-luna": (0.20, 1.20),  # verified against OpenAI pricing
-    "claude-sonnet-5": (2.00, 10.00),
-    "claude-haiku-4-5": (1.00, 5.00),
+    "claude-sonnet-5-5": (2.00, 10.00),
+    # Tiered: $0.50 / $2.50 beyond 100K-token prompts; this flat table holds the base tier.
+    "claude-haiku-5-5": (0.10, 0.50),
     # Not an override preset: the gate-4 judge (config.judge_gate4_model_b_model)
     # and scripts/llm_provider_parity.py still run gpt-4o.
     "gpt-4o": (2.50, 10.00),  # verified against OpenAI pricing

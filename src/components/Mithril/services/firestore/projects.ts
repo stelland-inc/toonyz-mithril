@@ -20,8 +20,9 @@ import {
   CreateProjectInput,
   UpdateProjectInput,
   MithrilUserRole,
+  ProjectSeriesAssignment,
 } from './types';
-import { resolvePredecessor } from './episodeContinuity';
+import { getSeries } from './characterMasters';
 
 // User context for access control
 export interface UserContext {
@@ -50,23 +51,92 @@ function getCollectionRefFromPath(pathSegments: string[]) {
 }
 
 /**
- * Create a new project
+ * Series rules shared by `createProject` and `setProjectSeries` (#986, FR5).
+ * Throws unless: the series exists, its projectType equals the project's, a
+ * non-admin owns it, and any predecessor sits in the same series and is
+ * visible to the user. A null/absent series is always valid (the write clears the
+ * episode links). Does not check project access; callers do.
+ */
+export async function validateSeriesAssignment(
+  project: Pick<ProjectMetadata, 'projectType'>,
+  value: ProjectSeriesAssignment,
+  user: UserContext
+): Promise<void> {
+  if (!value.seriesId) return;
+
+  const series = await getSeries(value.seriesId);
+  if (!series) {
+    throw new Error('Series not found');
+  }
+  if (series.projectType !== project.projectType) {
+    throw new Error('Series project type does not match the project');
+  }
+  if (user.role !== 'admin' && series.ownerId !== user.id) {
+    throw new Error('Access denied to series');
+  }
+
+  if (value.predecessorId) {
+    const predecessor = await getProject(value.predecessorId, user);
+    if (!predecessor || predecessor.seriesId !== value.seriesId) {
+      throw new Error('Predecessor is not in the series');
+    }
+  }
+}
+
+/**
+ * The only writer of `seriesId`, `predecessorId` and `continuity` on an existing
+ * project (#986, FR5). `null` clears a field; an absent predecessor/continuity is
+ * kept unless the series changes, which clears both. Clearing the series clears
+ * both. `continuity` needs a predecessor. Never writes `episodeNumber`.
+ */
+export async function setProjectSeries(
+  projectId: string,
+  value: ProjectSeriesAssignment,
+  user: UserContext
+): Promise<void> {
+  const project = await getProject(projectId, user);
+  if (!project) {
+    throw new Error('Project not found or access denied');
+  }
+
+  await validateSeriesAssignment(project, value, user);
+
+  const cleared = !value.seriesId;
+  const seriesChanged = (value.seriesId ?? null) !== (project.seriesId ?? null);
+  const resetLinks = cleared || seriesChanged;
+  const predecessorId =
+    value.predecessorId !== undefined ? value.predecessorId : resetLinks ? null : project.predecessorId ?? null;
+  const continuity =
+    value.continuity !== undefined ? value.continuity : resetLinks ? null : project.continuity ?? null;
+
+  if (cleared && (value.predecessorId || value.continuity)) {
+    throw new Error('Predecessor needs a series');
+  }
+  if (continuity && !predecessorId) {
+    throw new Error('Continuity needs a predecessor');
+  }
+
+  await updateDoc(doc(db, PROJECTS_COLLECTION, projectId), {
+    seriesId: value.seriesId ?? null,
+    predecessorId: cleared ? null : predecessorId,
+    continuity: cleared ? null : continuity,
+    updatedAt: Timestamp.now(),
+  });
+}
+
+/**
+ * Create a new project. A `seriesId` is validated like `setProjectSeries`; creation takes
+ * no predecessor or continuity (set later in Project Settings, #986);
+ * `user` defaults to the owner as a non-admin.
  */
 export async function createProject(
-  input: CreateProjectInput
+  input: CreateProjectInput,
+  user: UserContext = { id: input.ownerId, role: 'user' }
 ): Promise<string> {
   const now = Timestamp.now();
 
-  // Style continuity (#560): a linked episode with no explicit styleId
-  // inherits its predecessor's styleId as the default.
-  let styleId = input.styleId;
-  if (styleId === undefined && (input.predecessorId || (input.seriesId && input.episodeNumber !== undefined))) {
-    const predecessor = await resolvePredecessor({
-      predecessorId: input.predecessorId,
-      seriesId: input.seriesId,
-      episodeNumber: input.episodeNumber,
-    });
-    styleId = predecessor?.styleId;
+  if (input.seriesId) {
+    await validateSeriesAssignment({ projectType: input.projectType }, { seriesId: input.seriesId }, user);
   }
 
   const projectData = {
@@ -74,10 +144,7 @@ export async function createProject(
     projectType: input.projectType,
     ownerId: input.ownerId,
     ...(input.seriesId !== undefined ? { seriesId: input.seriesId } : {}),
-    ...(input.episodeNumber !== undefined ? { episodeNumber: input.episodeNumber } : {}),
-    ...(input.predecessorId !== undefined ? { predecessorId: input.predecessorId } : {}),
-    ...(input.continuity !== undefined ? { continuity: input.continuity } : {}),
-    ...(styleId !== undefined ? { styleId } : {}),
+    ...(input.styleId !== undefined ? { styleId: input.styleId } : {}),
     ...(input.ipPrompt !== undefined ? { ipPrompt: input.ipPrompt } : {}),
     createdAt: now,
     updatedAt: now,
@@ -171,12 +238,14 @@ export async function listProjects(user: UserContext): Promise<ProjectMetadata[]
 }
 
 /**
- * List projects in a series, for populating a predecessor picker (#561).
+ * List projects in a series that `user` can open, for populating a predecessor
+ * picker (#561, #986).
  * Excludes `excludeProjectId` (the project being created/edited) so it can't
  * be picked as its own predecessor.
  */
 export async function listProjectsBySeries(
   seriesId: string,
+  user: UserContext,
   excludeProjectId?: string
 ): Promise<ProjectMetadata[]> {
   const q = query(
@@ -194,8 +263,9 @@ export async function listProjectsBySeries(
         ...data,
         projectType: data.projectType || 'text-to-video',
         ownerId: data.ownerId || '',
-      };
-    }) as ProjectMetadata[];
+      } as ProjectMetadata;
+    })
+    .filter((project) => hasProjectAccess(project, user));
 }
 
 /**
@@ -259,15 +329,30 @@ export async function markStageVisited(
   });
 }
 
-function shouldResetCopyField(fieldName: string): boolean {
+/**
+ * Per-stage copy behaviour. `keepJobIds` is for documents whose job ids are provenance rather
+ * than live state (Stage 35: `reviewedJobId` must still match `jobId` for the approval to
+ * hold). `overrides` stamps fields onto the copied document after the transform.
+ */
+interface CopyOptions {
+  keepJobIds?: boolean;
+  overrides?: Record<string, unknown>;
+}
+
+function shouldResetCopyField(fieldName: string, keepJobIds = false): boolean {
   const normalized = fieldName.toLowerCase();
-  if (normalized.endsWith('jobid')) return true;
+  if (normalized.endsWith('jobid')) return !keepJobIds;
   if (normalized === 'sessionid') return true;
   if (normalized === 'originalpageid') return true;
   return false;
 }
 
-function transformCopiedValue(value: unknown, sourcePrefix: string, destinationPrefix: string): unknown {
+function transformCopiedValue(
+  value: unknown,
+  sourcePrefix: string,
+  destinationPrefix: string,
+  keepJobIds = false
+): unknown {
   if (typeof value === 'string') {
     return value.includes(sourcePrefix)
       ? value.replaceAll(sourcePrefix, destinationPrefix)
@@ -275,10 +360,16 @@ function transformCopiedValue(value: unknown, sourcePrefix: string, destinationP
   }
 
   if (Array.isArray(value)) {
-    return value.map((item) => transformCopiedValue(item, sourcePrefix, destinationPrefix));
+    return value.map((item) => transformCopiedValue(item, sourcePrefix, destinationPrefix, keepJobIds));
   }
 
   if (!value || typeof value !== 'object') {
+    return value;
+  }
+
+  // A Firestore Timestamp is an object with seconds/nanoseconds; walking it would write back a
+  // plain map and lose `toDate()`.
+  if (typeof (value as { toDate?: unknown }).toDate === 'function') {
     return value;
   }
 
@@ -286,11 +377,11 @@ function transformCopiedValue(value: unknown, sourcePrefix: string, destinationP
   const transformed: Record<string, unknown> = {};
 
   for (const [key, nestedValue] of Object.entries(sourceObject)) {
-    if (shouldResetCopyField(key)) {
+    if (shouldResetCopyField(key, keepJobIds)) {
       continue;
     }
 
-    transformed[key] = transformCopiedValue(nestedValue, sourcePrefix, destinationPrefix);
+    transformed[key] = transformCopiedValue(nestedValue, sourcePrefix, destinationPrefix, keepJobIds);
   }
 
   return transformed;
@@ -300,7 +391,8 @@ async function copyDocumentIfExists(
   sourcePath: string[],
   destinationPath: string[],
   sourcePrefix: string,
-  destinationPrefix: string
+  destinationPrefix: string,
+  options: CopyOptions = {}
 ): Promise<void> {
   const sourceRef = getDocRefFromPath(sourcePath);
   const sourceSnapshot = await getDoc(sourceRef);
@@ -311,9 +403,14 @@ async function copyDocumentIfExists(
 
   const destinationRef = getDocRefFromPath(destinationPath);
   const sourceData = sourceSnapshot.data();
-  const transformedData = transformCopiedValue(sourceData, sourcePrefix, destinationPrefix) as Record<string, unknown>;
+  const transformedData = transformCopiedValue(
+    sourceData,
+    sourcePrefix,
+    destinationPrefix,
+    options.keepJobIds
+  ) as Record<string, unknown>;
 
-  await setDoc(destinationRef, transformedData);
+  await setDoc(destinationRef, { ...transformedData, ...options.overrides });
 }
 
 async function copyCollectionWithNested(
@@ -321,7 +418,8 @@ async function copyCollectionWithNested(
   destinationPath: string[],
   sourcePrefix: string,
   destinationPrefix: string,
-  copyNested?: (sourceDocPath: string[], destinationDocPath: string[]) => Promise<void>
+  copyNested?: (sourceDocPath: string[], destinationDocPath: string[]) => Promise<void>,
+  options: CopyOptions = {}
 ): Promise<void> {
   const sourceCollectionRef = getCollectionRefFromPath(sourcePath);
   const sourceSnapshot = await getDocs(sourceCollectionRef);
@@ -332,10 +430,11 @@ async function copyCollectionWithNested(
     const transformedData = transformCopiedValue(
       sourceDoc.data(),
       sourcePrefix,
-      destinationPrefix
+      destinationPrefix,
+      options.keepJobIds
     ) as Record<string, unknown>;
 
-    await setDoc(destinationRef, transformedData);
+    await setDoc(destinationRef, { ...transformedData, ...options.overrides });
 
     if (copyNested) {
       await copyNested([...sourcePath, sourceDoc.id], destinationDocPath);
@@ -369,6 +468,7 @@ export async function copyProject(
     projectType: sourceProject.projectType,
     ownerId: sourceProject.ownerId,
     ...(sourceProject.seriesId !== undefined ? { seriesId: sourceProject.seriesId } : {}),
+    copiedFromProjectId: sourceProjectId,
     createdAt: now,
     updatedAt: now,
     currentStage: sourceProject.currentStage || 1,
@@ -506,6 +606,28 @@ export async function copyProject(
       ['projects', destinationProjectId, 'styleConverter', 'data'],
       sourcePrefix,
       destinationPrefix
+    );
+
+    // Stage 35 (#978): approval is kept, so job ids stay. `projectId` points at the copy, and
+    // `copiedFromProjectId` keeps cross-project adaptation reads from counting it twice.
+    const adaptationCopyOptions: CopyOptions = {
+      keepJobIds: true,
+      overrides: { projectId: destinationProjectId, copiedFromProjectId: sourceProjectId },
+    };
+    await copyDocumentIfExists(
+      ['projects', sourceProjectId, 'storyAdaptation', 'data'],
+      ['projects', destinationProjectId, 'storyAdaptation', 'data'],
+      sourcePrefix,
+      destinationPrefix,
+      adaptationCopyOptions
+    );
+    await copyCollectionWithNested(
+      ['projects', sourceProjectId, 'storyAdaptation', 'data', 'parts'],
+      ['projects', destinationProjectId, 'storyAdaptation', 'data', 'parts'],
+      sourcePrefix,
+      destinationPrefix,
+      undefined,
+      adaptationCopyOptions
     );
 
     // Collections and nested collections

@@ -2,7 +2,7 @@
   "project_id": "IP_001",
   "title": "devilhunt_001-010",
   "media_type": "webnovel",
-  "genre": "martial arts",
+  "genre": "action",
   "scenes": [
     {
       "scene_id": "IP_001_EP_001_SC_001",
@@ -397,12 +397,13 @@
       "evidence": "<무림대전은 팔황의 기획이다.> 말도 안 되는 글귀가 적혀 있었다. 지나가던 개도 웃지 않을 수준의 이야기였다. 하지만 석무장은 심각하게 밀서를 살폈다. 밀서에 동봉된 한 장의 보고서 때문이었다. 그것도 무려 종2품 포정사의 관인이 찍힌 보고서였다.",
       "adaptation_action": "visualize",
       "target_format": "180s",
-      "format_role": "reveal",
+      "format_role": "escalation",
       "adaptation_priority": "high",
       "spoiler_level": "major",
       "ai_confidence": 5,
       "labeler_status": "ai_draft",
-      "pd_decision": "pending"
+      "pd_decision": "pending",
+      "review_note": "Relabeled for Gate 0 schema: format_role reveal->escalation"
     },
     {
       "scene_id": "IP_001_EP_001_SC_017",

@@ -108,3 +108,40 @@ export function anglesWithMasterFallback(
   }
   return list;
 }
+
+interface FrameBackgroundSource {
+  name: string;
+  partIndex?: number;
+  locationNumber?: string;
+  masterImageRef?: string;
+  angles: { angle: string; imageRef: string }[];
+}
+
+/**
+ * The background image a frame refers to, with the name it is known by: a locally uploaded background with
+ * that id first, then the storyboard slot's sheet (requested angle, else the location master), then a raw
+ * angle name typed by hand. Null when none has an image. Same lookup the scene-image stages used inline.
+ */
+export function resolveFrameBackgroundRef(
+  backgroundId: string,
+  partIndex: number,
+  localBackgrounds: { id: string; name: string; imageUrl?: string | null }[],
+  backgrounds: FrameBackgroundSource[],
+): { url: string; name: string } | null {
+  if (!backgroundId) return null;
+  const local = localBackgrounds.find((a) => a.id === backgroundId);
+  if (local?.imageUrl) return { url: local.imageUrl, name: local.name };
+
+  const slot = parseBackgroundSlot(backgroundId);
+  if (slot) {
+    const candidates = resolveBackgroundForFrame(backgroundId, backgrounds, partIndex);
+    const matched = candidates.find((bg) => !!bg.angles[slot.angleIndex]?.imageRef) ?? candidates[0];
+    const url = matched?.angles?.[slot.angleIndex]?.imageRef || matched?.masterImageRef || '';
+    return url ? { url, name: matched.name } : null;
+  }
+  for (const bg of backgrounds) {
+    const angle = bg.angles.find((a) => a.angle === backgroundId);
+    if (angle?.imageRef) return { url: angle.imageRef, name: bg.name };
+  }
+  return null;
+}

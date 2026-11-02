@@ -52,6 +52,8 @@ import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
 import { useImageOrchestrator, FrameUpdate } from "./useImageOrchestrator";
+import { collectFrameReferences, missingSheetsForFrame } from "../shared/collectFrameReferences";
+import { priorFramePolicy, isFrameReferenceBuilderEnabled } from "../shared/frameReferenceFlags";
 import {
   getActiveProjectImageJobs,
   mapImageJobToFrameUpdate,
@@ -171,7 +173,7 @@ export default function NsfwImageGeneratorOrchestrator() {
 
   // Save a single completed frame to Firestore (called from onFrameUpdate)
   const saveCompletedFrame = useCallback(
-    async (frame: ImageGenFrame, imageUrl: string) => {
+    async (frame: ImageGenFrame, imageUrl: string, references?: ImageGenFrame["references"]) => {
       const projectId = currentProjectIdRef.current;
       if (!projectId) return;
 
@@ -179,6 +181,8 @@ export default function NsfwImageGeneratorOrchestrator() {
         await saveImageGenFrame(projectId, frame.id, {
           sceneIndex: frame.sceneIndex,
           clipIndex: frame.clipIndex,
+          ...(frame.clipUid !== undefined && { clipUid: frame.clipUid }),
+          ...(references !== undefined && { references }),
           frameLabel: frame.frameLabel,
           frameNumber: frame.frameNumber,
           shotGroup: frame.shotGroup,
@@ -265,6 +269,7 @@ export default function NsfwImageGeneratorOrchestrator() {
             imageUpdatedAt: update.imageUrl && update.imageUrl.trim() !== "" ? Date.now() : frame.imageUpdatedAt,
             isLoading: update.status === "preparing" || update.status === "generating" || update.status === "uploading" || update.status === "retrying",
             error: update.error,
+            ...(update.references !== undefined && { references: update.references }),
           };
 
           return updatedFrames;
@@ -273,7 +278,7 @@ export default function NsfwImageGeneratorOrchestrator() {
         // Persist completed frame to Firestore OUTSIDE the updater
         if (update.status === "completed" && update.imageUrl && frameForSave) {
           trackImageGeneration(1);
-          saveCompletedFrame(frameForSave, update.imageUrl);
+          saveCompletedFrame(frameForSave, update.imageUrl, update.references);
         }
 
         // Show toast and clean up tracking for terminal states
@@ -370,6 +375,7 @@ export default function NsfwImageGeneratorOrchestrator() {
             id: uuidv4(),
             sceneIndex,
             clipIndex,
+            clipUid: clip.clipUid,
             frameLabel: `${shotGroup}${v.suffix}`,
             frameNumber: `${frameNumber}${v.suffix}`,
             shotGroup,
@@ -460,6 +466,7 @@ export default function NsfwImageGeneratorOrchestrator() {
               id: sf.id,
               sceneIndex: sf.sceneIndex,
               clipIndex: sf.clipIndex,
+              clipUid: sf.clipUid,
               frameLabel: sf.frameLabel,
               frameNumber: sf.frameNumber,
               shotGroup: sf.shotGroup,
@@ -571,6 +578,7 @@ export default function NsfwImageGeneratorOrchestrator() {
                       fbFrames.push({
                         id: uuidv4(),
                         sceneIndex, clipIndex,
+                        clipUid: clip.clipUid,
                         frameLabel: `${shotGroup}${v.suffix}`,
                         frameNumber: `${frameNumber}${v.suffix}`,
                         shotGroup, prompt: v.prompt!,
@@ -614,7 +622,7 @@ export default function NsfwImageGeneratorOrchestrator() {
                 setStageResult(4, { scenes: scenesWithClips });
               } else {
                 mergedFrames = savedFrames.map((sf) => ({
-                  id: sf.id, sceneIndex: sf.sceneIndex, clipIndex: sf.clipIndex,
+                  id: sf.id, sceneIndex: sf.sceneIndex, clipIndex: sf.clipIndex, clipUid: sf.clipUid,
                   frameLabel: sf.frameLabel, frameNumber: sf.frameNumber, shotGroup: sf.shotGroup,
                   prompt: sf.prompt, backgroundId: sf.backgroundId, refFrame: sf.refFrame,
                   attentionLabel: sf.attentionLabel,
@@ -631,6 +639,13 @@ export default function NsfwImageGeneratorOrchestrator() {
               }
             }
           }
+
+          // #967: the merge paths above rebuild frames from the storyboard, so carry the saved reference snapshot over by id.
+          const savedReferences = new Map(savedFrames.map((sf) => [sf.id, sf.references]));
+          mergedFrames = mergedFrames.map((f) => {
+            const references = savedReferences.get(f.id);
+            return references ? { ...f, references } : f;
+          });
 
           // Fetch active jobs from job_queue
           try {
@@ -760,42 +775,44 @@ export default function NsfwImageGeneratorOrchestrator() {
   }, [frames]);
 
   // Collect reference URLs for a frame (backgrounds + characters)
+  // The frame's background image and name: a local upload with that id, else the Stage 6 slot ("N-M" =
+  // Nth background by name, Mth angle), else a raw angle name typed by hand.
+  const resolveFrameBackground = useCallback(
+    (frame: ImageGenFrame): { url: string; name: string } | null => {
+      if (!frame.backgroundId) return null;
+      const localBg = localAssets.find((a) => a.category === "background" && a.id === frame.backgroundId);
+      if (localBg?.imageUrl) return { url: localBg.imageUrl, name: localBg.name };
+
+      // backgroundId is in "N-M" slot format (e.g. "1-3" = 1st bg sorted by name, 3rd angle)
+      // which matches the slot labels shown in the asset panel.
+      const slotParts = frame.backgroundId.match(/^(\d+)-(\d+)$/);
+      if (slotParts) {
+        const bgIndex = parseInt(slotParts[1]) - 1;
+        const angleIndex = parseInt(slotParts[2]) - 1;
+        const sortedBgs = [...backgroundAssets].sort((a, b) =>
+          a.name.localeCompare(b.name, undefined, { numeric: true })
+        );
+        const matchedBg = sortedBgs[bgIndex];
+        const url = matchedBg?.angles[angleIndex]?.imageRef || "";
+        return url ? { url, name: matchedBg.name } : null;
+      }
+      // Fallback: backgroundId is a raw angle name (e.g. manually typed "Front View")
+      for (const bg of backgroundAssets) {
+        const angle = bg.angles.find((a) => a.angle === frame.backgroundId);
+        if (angle?.imageRef) return { url: angle.imageRef, name: bg.name };
+      }
+      return null;
+    },
+    [localAssets, backgroundAssets]
+  );
+
   const collectReferenceUrls = useCallback(
     async (frame: ImageGenFrame): Promise<string[]> => {
       const referenceUrls: string[] = [];
 
       // 1. Add background reference if specified
-      if (frame.backgroundId) {
-        // Check local uploaded backgrounds
-        const localBg = localAssets.find(
-          (a) => a.category === "background" && a.id === frame.backgroundId
-        );
-        if (localBg?.imageUrl) {
-          referenceUrls.push(localBg.imageUrl);
-        } else {
-          // Check Stage 6 backgrounds
-          // backgroundId is in "N-M" slot format (e.g. "1-3" = 1st bg sorted by name, 3rd angle)
-          // which matches the slot labels shown in the asset panel.
-          let matchedImageRef = "";
-          const slotParts = frame.backgroundId.match(/^(\d+)-(\d+)$/);
-          if (slotParts) {
-            const bgIndex = parseInt(slotParts[1]) - 1;
-            const angleIndex = parseInt(slotParts[2]) - 1;
-            const sortedBgs = [...backgroundAssets].sort((a, b) =>
-              a.name.localeCompare(b.name, undefined, { numeric: true })
-            );
-            const matchedBg = sortedBgs[bgIndex];
-            matchedImageRef = matchedBg?.angles[angleIndex]?.imageRef || "";
-          } else {
-            // Fallback: backgroundId is a raw angle name (e.g. manually typed "Front View")
-            for (const bg of backgroundAssets) {
-              const angle = bg.angles.find((a) => a.angle === frame.backgroundId);
-              if (angle?.imageRef) { matchedImageRef = angle.imageRef; break; }
-            }
-          }
-          if (matchedImageRef) referenceUrls.push(matchedImageRef);
-        }
-      }
+      const background = resolveFrameBackground(frame);
+      if (background) referenceUrls.push(background.url);
 
       // 2. Auto-detect characters in prompt and add their images
       const promptText = frame.prompt;
@@ -845,7 +862,24 @@ export default function NsfwImageGeneratorOrchestrator() {
 
       return referenceUrls;
     },
-    [localAssets, backgroundAssets, characterAssets]
+    [localAssets, characterAssets, resolveFrameBackground]
+  );
+
+  // #967: the shared builder, used instead of collectReferenceUrls when the gate is on. NSFW frames have no
+  // adaptation roster and no master characters, so the prompt text picks the sheets.
+  const collectFrameRefs = useCallback(
+    (frame: ImageGenFrame) =>
+      collectFrameReferences({
+        frame,
+        frames: framesRef.current,
+        localAssets,
+        characterAssets,
+        masters: [],
+        background: resolveFrameBackground(frame),
+        clip: null,
+        policy: priorFramePolicy(),
+      }),
+    [localAssets, characterAssets, resolveFrameBackground]
   );
 
   // Generate image for a single frame using orchestrator
@@ -886,7 +920,8 @@ export default function NsfwImageGeneratorOrchestrator() {
 
       try {
         // Collect reference URLs
-        const referenceUrls = await collectReferenceUrls(frame);
+        const frameRefs = isFrameReferenceBuilderEnabled() ? collectFrameRefs(frame) : null;
+        const referenceUrls = frameRefs ? frameRefs.map((r) => r.url) : await collectReferenceUrls(frame);
 
         // Submit to orchestrator
         const response = await submitJob({
@@ -898,6 +933,10 @@ export default function NsfwImageGeneratorOrchestrator() {
           prompt: frame.prompt,
           stylePrompt: settings.stylePrompt,
           referenceUrls,
+          ...(frameRefs && {
+            referenceLabels: frameRefs.map((r) => r.label),
+            referenceRoles: frameRefs.map((r) => r.role),
+          }),
           aspectRatio: settings.aspectRatio,
           apiKey: customApiKey || undefined,
         });
@@ -928,7 +967,7 @@ export default function NsfwImageGeneratorOrchestrator() {
         }
       }
     },
-    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, submitJob, toast, isClockedIn, t]
+    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, collectFrameRefs, submitJob, toast, isClockedIn, t]
   );
 
   // Parse batch range string
@@ -1106,6 +1145,7 @@ export default function NsfwImageGeneratorOrchestrator() {
         input: {
           sceneIndex: f.sceneIndex,
           clipIndex: f.clipIndex,
+          ...(f.clipUid !== undefined && { clipUid: f.clipUid }),
           frameLabel: f.frameLabel,
           frameNumber: f.frameNumber,
           shotGroup: f.shotGroup,
@@ -1206,6 +1246,7 @@ export default function NsfwImageGeneratorOrchestrator() {
           input: {
             sceneIndex: f.sceneIndex,
             clipIndex: f.clipIndex,
+            ...(f.clipUid !== undefined && { clipUid: f.clipUid }),
             frameLabel: f.frameLabel,
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
@@ -1448,6 +1489,7 @@ export default function NsfwImageGeneratorOrchestrator() {
           input: {
             sceneIndex: f.sceneIndex,
             clipIndex: f.clipIndex,
+            ...(f.clipUid !== undefined && { clipUid: f.clipUid }),
             frameLabel: f.frameLabel,
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
@@ -2463,6 +2505,7 @@ export default function NsfwImageGeneratorOrchestrator() {
                       isBatchRunning={isBatchRunning}
                       globalIdx={frames.indexOf(frame)}
                       characterAssets={characterAssets}
+                      missingSheets={missingSheetsForFrame({ prompt: frame.prompt, characterAssets, localAssets })}
                     />
                   ))}
                 </div>

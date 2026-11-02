@@ -91,10 +91,11 @@ import type { StoryboardPartData } from "./loaders/types";
 import { normalizeClip } from "./utils/normalizeClip";
 import type { RawClip } from "./utils/normalizeClip";
 import { sortPendingDatasets } from "./utils/sortPendingDatasets";
-import { applyClipFieldEdit, applySourceKoEdit, buildSoraVideoPrompt, patchPartClip, planClipWrites } from "./utils/clipPromptPatch";
+import { FINAL_SHOT_FIELD_PATH, applyClipFieldEdit, applySourceKoEdit, buildSoraVideoPrompt, invalidatesFinalShot, patchPartClip, planClipWrites } from "./utils/clipPromptPatch";
 import { useDirectionAnalysisSubscription } from "./hooks/useDirectionAnalysisSubscription";
 import { useStorySplitterSubscription } from "./hooks/useStorySplitterSubscription";
 import { useStoryboardSubscription } from "./hooks/useStoryboardSubscription";
+import { buildCharacterSourceFacts, type CharacterSourceFacts } from "./shared/characterSourceFacts";
 
 const TOTAL_STAGES = 8;
 
@@ -1479,6 +1480,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           projectId: currentProjectId,
           sourceText: params.sourceText,
           partIndex,
+          // Series comes from the project, never from the stage UI
+          seriesId: currentProject?.seriesId,
           // Conditions
           storyCondition: params.storyCondition,
           imageCondition: params.imageCondition,
@@ -1538,7 +1541,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         error: errorMessage,
       }));
     }
-  }, [buildPrevPartContext, currentProjectId, customApiKey, storyboardGenerator.parts]);
+  }, [buildPrevPartContext, currentProjectId, currentProject?.seriesId, customApiKey, storyboardGenerator.parts]);
 
   const cancelStoryboardGeneration = useCallback(async () => {
     const activeJobId = storyboardJobIdRef.current || storyboardJobId;
@@ -1906,6 +1909,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       // Recalculate soraVideoPrompt (combination of imagePrompt, videoPrompt, dialogueEn, sfxEn, bgmEn)
       clip.soraVideoPrompt = buildSoraVideoPrompt(clip);
+      // #969: the saved final shot was read from the prompt being replaced.
+      const staleFinalShot = invalidatesFinalShot(field, clips[clipIndex]);
+      if (staleFinalShot) clip.directionAnalysis = { ...clip.directionAnalysis!, finalShot: null };
 
       clips[clipIndex] = clip;
       scene.clips = clips;
@@ -1923,6 +1929,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           .catch(() => {/* flat path may not exist for newer projects */});
         updateClipFieldFirestore(currentProjectId, sceneIndex, clipIndex, 'soraVideoPrompt', clip.soraVideoPrompt)
           .catch(() => {/* flat path may not exist for newer projects */});
+        if (staleFinalShot) {
+          updatePartClipFieldFirestore(currentProjectId, activePartIndex, sceneIndex, clipIndex, FINAL_SHOT_FIELD_PATH, null)
+            .catch(error => console.error("Error clearing finalShot in Firestore:", error));
+          updateClipFieldFirestore(currentProjectId, sceneIndex, clipIndex, FINAL_SHOT_FIELD_PATH, null)
+            .catch(() => {/* flat path may not exist for newer projects */});
+        }
       }
       const prevPart = prev.parts[activePartIndex] || { scenes: [], voicePrompts: prev.voicePrompts };
       const nextParts = { ...prev.parts, [activePartIndex]: { ...prevPart, scenes: newScenes } };
@@ -1985,13 +1997,13 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     storyboardGeneratorRef.current = patchPartClip(storyboardGeneratorRef.current, partIndex, pos, apply);
     setStoryboardGenerator(prev => patchPartClip(prev, partIndex, pos, apply));
 
-    const { fields, writeFlat } = planClipWrites(partIndex, field, edited);
+    const { fields, writeFlat } = planClipWrites(partIndex, field, edited, before);
     try {
       await updatePartClipFieldsFirestore(currentProjectId, partIndex, doc.sceneIndex, doc.clipIndex, fields);
     } catch (error) {
       // Put back only the fields this edit touched, so a concurrent edit to another field survives.
       const revert = (clip: Scene["clips"][number]) =>
-        ({ ...clip, [field]: before[field], soraVideoPrompt: before.soraVideoPrompt });
+        ({ ...clip, [field]: before[field], soraVideoPrompt: before.soraVideoPrompt, directionAnalysis: invalidatesFinalShot(field, before) ? before.directionAnalysis : clip.directionAnalysis });
       storyboardGeneratorRef.current = patchPartClip(storyboardGeneratorRef.current, partIndex, pos, revert);
       setStoryboardGenerator(prev => patchPartClip(prev, partIndex, pos, revert));
       throw error;
@@ -2389,10 +2401,23 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           })),
         };
       } else {
+        // #968: the converted chapter has almost no 그녀/그 left (IdConverter tagged them), so
+        // the gender the glossary read from the raw source goes along with the text.
+        let characterSourceFacts: CharacterSourceFacts = {};
+        if (currentProjectId) {
+          try {
+            characterSourceFacts = buildCharacterSourceFacts((await getIdConverter(currentProjectId))?.glossary);
+          } catch {
+            // Non-fatal: analysis falls back to the text alone.
+          }
+        }
         const response = await fetch("/api/generate_character_sheet/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text }),
+          body: JSON.stringify({
+            text,
+            characterSourceFacts: Object.keys(characterSourceFacts).length > 0 ? characterSourceFacts : undefined,
+          }),
         });
 
         data = await response.json();

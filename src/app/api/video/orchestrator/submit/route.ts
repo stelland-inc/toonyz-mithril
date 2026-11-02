@@ -49,6 +49,21 @@ interface OrchestratorSubmitRequest {
   imageUrl?: string;
   imageEndUrl?: string;
   referenceImageUrls?: string[];
+  // Glossary ID per reference image (`C_X` for a sheet, null for uploads), parallel to referenceImageUrls (#963).
+  referenceIds?: (string | null)[];
+  // Character reference format of the clip's Direction Analysis; the backend treats anything but `id_only` as default (#978).
+  characterRefFormat?: "id_only" | "id_appearance";
+  // Where `prompt` came from (#987); tracing only, stored as `prompt_source` on the job.
+  promptSource?: {
+    kind: string;
+    format?: "beat" | "legacy" | "multi_shot";
+    daPromptVersion?: string | null;
+    daJobId?: string | null;
+    translatedFromKo?: boolean;
+    visualStyleId?: string;
+    projectStyle?: boolean;
+    movementStyleId?: string;
+  };
   duration: number;
   aspectRatio: "16:9" | "9:16";
   apiKey?: string;
@@ -64,6 +79,8 @@ interface OrchestratorSubmitRequest {
   originVariant?: "a" | "b" | "c" | "d";
   originClipUid?: string;
   originSceneUid?: string;
+  // #971: hash of the Direction Analysis text the hard-scene badge was looked up by.
+  hardSceneTextHash?: string;
   // #799 Seedance re-voicing: the clip's dialogue, its assigned voice, and the
   // content hash that lets the worker reuse the #800 prewarmed TTS.
   revoiceDialogue?: string;
@@ -94,14 +111,15 @@ export async function POST(request: NextRequest) {
       : undefined;
 
     // Extra reference images: data URLs go to S3 like the start image, at most 9 (Seedance's limit).
-    const referenceImageUrls = Array.isArray(body.referenceImageUrls)
-      ? await Promise.all(
-          body.referenceImageUrls
-            .filter((u): u is string => typeof u === "string" && u.length > 0)
-            .slice(0, 9)
-            .map((u) => resolveImageUrl(u, s3Prefix))
-        )
+    // Each ID travels with its URL through the filter, so the two arrays stay parallel (#963).
+    const references = Array.isArray(body.referenceImageUrls)
+      ? body.referenceImageUrls
+          .map((url, i) => ({ url, id: body.referenceIds?.[i] ?? null }))
+          .filter((r): r is { url: string; id: string | null } => typeof r.url === "string" && r.url.length > 0)
+          .slice(0, 9)
       : [];
+    const referenceImageUrls = await Promise.all(references.map((r) => resolveImageUrl(r.url, s3Prefix)));
+    const referenceIds = Array.isArray(body.referenceIds) ? references.map((r) => r.id) : [];
 
     // Forward to orchestrator backend
     const correlationId = body.correlationId ?? "";
@@ -135,6 +153,20 @@ export async function POST(request: NextRequest) {
         image_url: imageUrl,
         image_end_url: imageEndUrl,
         reference_image_urls: referenceImageUrls,
+        reference_ids: referenceIds,
+        character_ref_format: body.characterRefFormat ?? null,
+        prompt_source: body.promptSource
+          ? {
+              kind: body.promptSource.kind,
+              format: body.promptSource.format ?? null,
+              da_prompt_version: body.promptSource.daPromptVersion ?? null,
+              da_job_id: body.promptSource.daJobId ?? null,
+              translated_from_ko: body.promptSource.translatedFromKo ?? false,
+              visual_style_id: body.promptSource.visualStyleId ?? null,
+              project_style: body.promptSource.projectStyle ?? false,
+              movement_style_id: body.promptSource.movementStyleId ?? null,
+            }
+          : null,
         duration: body.duration,
         aspect_ratio: body.aspectRatio,
         api_key: body.apiKey,
@@ -149,6 +181,7 @@ export async function POST(request: NextRequest) {
         origin_variant: body.originVariant ?? null,
         origin_clip_uid: body.originClipUid ?? null,
         origin_scene_uid: body.originSceneUid ?? null,
+        hard_scene_text_hash: body.hardSceneTextHash ?? null,
         // #799 Seedance re-voicing inputs. Forwarded unconditionally; the worker
         // acts on them only when seedance_revoice_enabled is on.
         revoice_dialogue: body.revoiceDialogue ?? null,

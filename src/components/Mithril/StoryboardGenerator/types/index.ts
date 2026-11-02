@@ -106,6 +106,8 @@ export interface Scene {
   styleId?: string;
   /** Stage-05 provenance (#807). Mirrors the per-clip `sceneUid`. */
   sceneUid?: string;
+  /** Character reference format the Storyboard job applied (#978). Absent means default. */
+  characterRefFormat?: 'id_only' | 'id_appearance';
   clips: Continuity[];
 }
 

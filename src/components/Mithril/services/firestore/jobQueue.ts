@@ -9,7 +9,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { AdaptationActionLint, AdaptationCoverage, AdaptationHookCheck, AdaptationOrderLint, AdaptedClip, AdaptedScene, ClipGenerationParams, DirectionAnalysis, RagReference, EvalScoreDoc } from './types';
+import type { AdaptationActionLint, AdaptationCoverage, AdaptationHookCheck, AdaptationOrderLint, AdaptationPlaceContext, AdaptedClip, AdaptedScene, ClipGenerationParams, DirectionAnalysis, FrameReferenceSnapshot, RagReference, EvalScoreDoc } from './types';
 
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
@@ -54,6 +54,10 @@ export interface JobQueueDocument {
   // #799: true when the video was generated already speaking its dialogue via
   // Seedance reference_audio, so the audio-embed mux must be skipped for it.
   revoice_applied?: boolean;
+  // Render provenance (#867): the storyboard part this video came from. The
+  // trailer stage addresses jobs as (0, rowIndex), and row indices restart in
+  // every part, so this is the only field that tells two parts' jobs apart.
+  origin_part_index?: number | null;
   error_code?: string;
   error_message?: string;
   error_retryable?: boolean;
@@ -73,6 +77,11 @@ export interface JobQueueDocument {
   frame_label?: string;
   style_prompt?: string;
   reference_urls?: string[];
+  /** #967: one per reference_urls entry; missing on jobs from before reference labels/roles. */
+  reference_labels?: string[];
+  reference_roles?: string[];
+  /** #967: written by the worker after the fetch stage; false where a download failed. */
+  reference_loaded?: boolean[];
   // Background-specific fields
   bg_id?: string;
   bg_angle?: string;
@@ -229,6 +238,7 @@ export interface JobQueueDocument {
   audio_embed_scene_index?: number;
   audio_embed_clip_index?: number;
   audio_embed_variant?: 'A' | 'B' | 'C' | 'D';
+  audio_embed_video_s3_file_name?: string | null;  // the silent video the job muxes onto
   audio_embed_muxed_s3_file_name?: string;
   audio_embed_result_audio_s3_key?: string;
   audio_embed_dialogue_hash?: string;
@@ -421,6 +431,7 @@ export function mapJobToClipUpdate(job: JobQueueDocument) {
     // #799: set by the worker when the clip was generated already speaking its
     // dialogue, which means the audio-embed mux must be skipped for it.
     revoiceApplied: job.revoice_applied ?? false,
+    originPartIndex: job.origin_part_index ?? undefined,
   };
 }
 
@@ -484,6 +495,8 @@ export interface FrameUpdate {
   errorCode?: string;
   validationStage?: string;
   progress: number;
+  /** #967: what the backend received for this job; undefined on a job doc that has no reference list at all. */
+  references?: FrameReferenceSnapshot[];
 }
 
 /**
@@ -550,6 +563,27 @@ export async function getActiveProjectImageJobs(
 }
 
 /**
+ * The references of an image job as the card shows them. The three lists are parallel to
+ * `reference_urls`; labels and roles are empty on jobs from before #967, and `reference_loaded` is
+ * written by the backend after its fetch stage, so each is read by index and left out when absent.
+ */
+export function snapshotJobReferences(
+  job: Pick<JobQueueDocument, 'reference_urls' | 'reference_labels' | 'reference_roles' | 'reference_loaded'>
+): FrameReferenceSnapshot[] | undefined {
+  if (!job.reference_urls) return undefined;
+  return job.reference_urls.map((url, i) => {
+    const role = job.reference_roles?.[i];
+    const loaded = job.reference_loaded?.[i];
+    return {
+      url,
+      label: job.reference_labels?.[i] ?? '',
+      ...(role ? { role } : {}),
+      ...(loaded !== undefined ? { loaded } : {}),
+    };
+  });
+}
+
+/**
  * Map JobQueueDocument to a format compatible with ImageGenerator frames
  * Note: For image jobs, the backend uses `image_url` for the generated result
  * (not `result_image_url` which was a frontend-only distinction)
@@ -568,6 +602,7 @@ export function mapImageJobToFrameUpdate(job: JobQueueDocument): FrameUpdate {
     errorCode: job.error_code,
     validationStage: job.validation_stage,
     progress: job.progress,
+    references: snapshotJobReferences(job),
   };
 }
 
@@ -2430,6 +2465,8 @@ export interface StoryAdaptationJobUpdate {
     orderLint?: AdaptationOrderLint | null;
     /** Opening-hook check (#943/#948/#950). Warn-only. */
     hookCheck?: AdaptationHookCheck | null;
+    /** The place this part starts in (#970). */
+    placeContext?: AdaptationPlaceContext | null;
     /** Which LLM produced this adaptation (#865). */
     llmProvider?: 'gemini' | 'openai' | 'anthropic';
     llmModel?: string;

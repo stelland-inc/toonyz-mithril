@@ -7,6 +7,7 @@ app.workers.handlers.story_adaptation_generation, which owns the actual Gemini c
 import re
 
 from app.core.direction_grammar import get_pattern, get_patterns_by_goal
+from app.core.shot_camera import PLANNABLE_CAMERA_MOVEMENTS, SHOT_PLAN_SOURCE_PASS_B, VALID_SHOT_TYPES
 
 _NARRATIVE_FUNCTIONS = (
     "foreshadowing", "conflict_start", "twist", "emotional_transition",
@@ -30,6 +31,16 @@ _SCENE_PURPOSE_TO_GOAL: dict[str, str] = {
     "grief": "emotion",
     "awakening": "emotion",
     "revenge": "tension",
+}
+# hookType -> goal, the last resort when the model gave no goal or pattern AND the scene has no
+# scenePurpose (#969, DIRECTION_GOAL_HOOK_FALLBACK_ENABLED). Proposal pending PD review (spec Q2).
+_HOOK_TYPE_TO_GOAL: dict[str, str] = {
+    "opening_hook": "shock",
+    "reveal": "shock",
+    "escalation": "tension",
+    "cliffhanger": "tension",
+    "climax": "tension",
+    "resolution": "emotion",
 }
 # default pattern id per goal when full fallback is needed
 _GOAL_DEFAULT_PATTERN: dict[str, str] = {
@@ -174,6 +185,8 @@ def select_direction_pattern(
     scene_purpose: str | None,
     confidence: object = None,
     triggers: object = None,
+    hook_type: str | None = None,
+    goal_from_hook: bool = False,
 ) -> tuple[str | None, str | None, dict]:
     """Coerce the stage-35 LLM's direction classification into a valid (goal, pattern id)
     and record how it got there.
@@ -184,6 +197,10 @@ def select_direction_pattern(
     `llm` (the model's pattern stood), `default` (the family default filled a gap), or
     None (no goal could be resolved, so no pattern either). `_apply_reasoning_direction_prior`
     later appends its own step and rewrites `final`.
+
+    `goal_from_hook` (#969, DIRECTION_GOAL_HOOK_FALLBACK_ENABLED): when the goal is still empty
+    after the `scenePurpose` step, take it from `hook_type`. `scenePurpose` itself stays as it was;
+    the family default then fills the pattern. Off, the result is unchanged.
     """
     goal = raw_goal or None
     pattern_id = raw_pattern_id or None
@@ -207,6 +224,11 @@ def select_direction_pattern(
         goal = _SCENE_PURPOSE_TO_GOAL.get(scene_purpose or "")
         if goal is not None:
             steps.append({"stage": "parse", "action": "goal_from_purpose", "scenePurpose": scene_purpose, "to": goal})
+
+    if goal is None and goal_from_hook:
+        goal = _HOOK_TYPE_TO_GOAL.get(hook_type or "")
+        if goal is not None:
+            steps.append({"stage": "parse", "action": "goal_from_hook", "hookType": hook_type, "to": goal})
 
     source: str | None = "llm" if pattern_id is not None else None
     if goal is not None and pattern_id is None:
@@ -317,9 +339,9 @@ _DIRECTION_ARCHETYPES = frozenset({
     "confrontation", "interrogation", "negotiation",
 })
 _TRANSITION_OUTS = frozenset({"cut", "smash_cut", "fade", "match_cut", "whip_pan", "dissolve"})
-_CAMERA_MOVEMENTS = frozenset({
-    "static", "pan", "tilt", "zoom_in", "zoom_out", "dolly", "tracking", "handheld",
-})
+# `handheld` is not written (#969): v1.1 bans camera shake, so a scene that asks for it keeps no
+# `movement` and the archetype camera applies.
+_CAMERA_MOVEMENTS = frozenset(PLANNABLE_CAMERA_MOVEMENTS)
 _RHYTHMS = frozenset({"climax_explosive", "slow_burn", "fast_paced", "steady"})
 
 # `emotion` (#691) is free text whose prompt example uses "긴장 → 압박 → 경외", but the model
@@ -359,12 +381,17 @@ def is_well_formed_arrow_flow(normalized: str) -> bool:
     return True
 
 
-def _apply_direction(scenes: list[dict], items: list[dict]) -> None:
+def _apply_direction(scenes: list[dict], items: list[dict], plan_shots: bool = False) -> None:
     """Merge validated Pass B (direction) output onto `scenes` in place, keyed by
     scene_index/clip_index. B has no authority over narrative content, scene order,
     hookType, or adaptationAction — only the B-owned fields below are ever written.
     Invalid/out-of-range/malformed items are skipped — fail open, Pass A's result is
-    unaffected."""
+    unaffected.
+
+    `plan_shots` (#969, STORY_ADAPTATION_SHOT_PLAN_ENABLED): also write each clip's planned
+    `shotType` and `cameraMovement` plus `shotPlanSource="pass_b"`, only when both are valid
+    enum values (`handheld` is not one) and the clip is not a subject-change split, whose
+    `shotType` is already declared. Anything else leaves the clip on the Pass A placeholder."""
     for item in items:
         try:
             scene_index = int(item.get("scene_index"))
@@ -438,3 +465,11 @@ def _apply_direction(scenes: list[dict], items: list[dict]) -> None:
             sound_design_hint = rc.get("sound_design_hint")
             if isinstance(sound_design_hint, str) and sound_design_hint.strip():
                 clip["soundDesignHint"] = sound_design_hint
+
+            if plan_shots and not clip.get("clipSplit"):
+                shot_size = rc.get("shot_size")
+                camera_movement = rc.get("camera_movement")
+                if shot_size in VALID_SHOT_TYPES and camera_movement in PLANNABLE_CAMERA_MOVEMENTS:
+                    clip["shotType"] = shot_size
+                    clip["cameraMovement"] = camera_movement
+                    clip["shotPlanSource"] = SHOT_PLAN_SOURCE_PASS_B

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ChevronDown, Download, ImageOff, Loader2, Pencil, RefreshCw, Upload, Wand2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { FrameCardProps } from "./types";
+import FrameReferenceStrip from "../shared/FrameReferenceStrip";
 
 export default function FrameCard({
   frame,
@@ -19,6 +20,7 @@ export default function FrameCard({
   globalIdx,
   characterAssets,
   layout = "stacked",
+  missingSheets,
 }: FrameCardProps) {
   const { t } = useLanguage();
   const [isRemixOpen, setIsRemixOpen] = useState(true);
@@ -148,6 +150,9 @@ export default function FrameCard({
             {frame.story}
           </p>
         </div>
+
+        {/* #967: the references the backend received for this image (read-only) */}
+        <FrameReferenceStrip references={frame.references} missingSheets={missingSheets} onOpenImage={onOpenModal} />
 
         {/* Inpaint result — legacy data only; nothing in the app writes this
             field anymore, so it only ever shows for frames carried over from

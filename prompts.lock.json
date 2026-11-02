@@ -27,6 +27,10 @@
     "version": "1.0.0",
     "hash": "d4d6b12450c9"
   },
+  "character-analyze-v2": {
+    "version": "1.1.0",
+    "hash": "26846d8cf9e2"
+  },
   "character-detect-modes-v1": {
     "version": "1.0.0",
     "hash": "d467d4f83d93"
@@ -106,6 +110,18 @@
   "prompt-translate-v1": {
     "version": "1.0.0",
     "hash": "055c244df4b3"
+  },
+  "prop-detect-characters-v1": {
+    "version": "1.0.0",
+    "hash": "0904a47ed87a"
+  },
+  "prop-detect-characters-v2": {
+    "version": "1.1.0",
+    "hash": "b86102ae1b84"
+  },
+  "prop-detect-objects-v1": {
+    "version": "1.0.0",
+    "hash": "80f36b563266"
   },
   "split-start-end-frames-v1": {
     "version": "1.0.0",

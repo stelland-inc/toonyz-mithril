@@ -27,6 +27,11 @@ CAMERA_TECHNIQUES: list[str] = [
     "slow_pan",
 ]
 
+# What the models may be asked to produce (#969): v1.1 bans camera shake on every direction type,
+# so `handheld` is not offered. `CAMERA_TECHNIQUES` keeps it so old docs still validate on read and
+# the trailer judge can still name it.
+OUTPUT_CAMERA_TECHNIQUES: list[str] = [t for t in CAMERA_TECHNIQUES if t != "handheld"]
+
 # Distribution thresholds (fractions of total clips).
 TARGET_MAX_SHARE = 0.30   # Soft target: `is_ok` (the only thing the regen gate reads) fails here.
 # #670: advisory-only, by design — NOT part of `is_ok` and not read by any regen/failure
@@ -275,7 +280,7 @@ def build_camera_rebalance_feedback(result: CameraDistributionResult) -> str:
     """Korean feedback block appended to a regeneration prompt when the camera
     distribution gate fires, asking the model to rebalance `cameraTechnique`
     assignment across the clip sequence."""
-    vocab_str = ", ".join(f"`{t}`" for t in CAMERA_TECHNIQUES)
+    vocab_str = ", ".join(f"`{t}`" for t in OUTPUT_CAMERA_TECHNIQUES)
     overused_line = ""
     if result.max_technique:
         overused_line = (
@@ -287,7 +292,7 @@ def build_camera_rebalance_feedback(result: CameraDistributionResult) -> str:
     if result.invalid_count > 0:
         invalid_line = (
             f"또한 {result.invalid_count}개 클립의 cameraTechnique 값이 비어있거나 "
-            f"표준 값 중 하나가 아니었습니다. 모든 클립은 반드시 다음 {len(CAMERA_TECHNIQUES)}가지 표준 값 중 "
+            f"표준 값 중 하나가 아니었습니다. 모든 클립은 반드시 다음 {len(OUTPUT_CAMERA_TECHNIQUES)}가지 표준 값 중 "
             f"정확히 하나를 사용해야 합니다.\n"
         )
 
@@ -295,7 +300,7 @@ def build_camera_rebalance_feedback(result: CameraDistributionResult) -> str:
         f"\n\n[카메라 재배분 피드백]\n"
         f"{overused_line}"
         f"{invalid_line}"
-        f"카메라 기법(cameraTechnique)은 다음 {len(CAMERA_TECHNIQUES)}가지 표준 값 중 정확히 하나여야 합니다: {vocab_str}.\n"
+        f"카메라 기법(cameraTechnique)은 다음 {len(OUTPUT_CAMERA_TECHNIQUES)}가지 표준 값 중 정확히 하나여야 합니다: {vocab_str}.\n"
         f"분배 규칙은 sceneTier가 standard 또는 filler인 클립만을 대상으로 계산합니다. "
         f"이 대상 집합에서 단일 기법이 30%를 초과하면 목표 위반입니다 (#670: 정성적 권고일 뿐, 작업을 "
         f"실패시키지 않습니다).\n"

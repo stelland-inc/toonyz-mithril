@@ -30,14 +30,14 @@ def test_schema_subcommand_empty_dir_exits_zero(tmp_path: Path) -> None:
 
 
 def test_schema_valid_episodes() -> None:
-    """All 20 stub episodes must validate against the real EpisodeLabel schema."""
+    """Every episode in data/episodes must validate against the real SceneBatch schema."""
     import json
     from pathlib import Path
     from eval.gates.gate0.schema import SceneBatch
 
     episodes_dir = Path(__file__).parent.parent / "data" / "episodes"
     files = sorted(episodes_dir.glob("*.json"))
-    assert len(files) == 20, f"Expected 20 scene batch files, found {len(files)}"
+    assert files, "Expected at least one scene batch file in data/episodes"
     for f in files:
         raw = json.loads(f.read_text(encoding="utf-8-sig"))  # handle BOM if present
         SceneBatch.model_validate(raw)

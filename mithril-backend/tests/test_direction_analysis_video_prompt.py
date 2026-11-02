@@ -1,6 +1,20 @@
-"""Tests for #666: _build_video_prompt stops restating the start frame."""
+"""Tests for #666: finalShot's legacy parser input stops restating the start frame.
 
-from app.core.direction_analysis import _build_video_prompt
+The text is `final_shot._legacy_shot_text`, moved out of `direction_analysis` by #987; it is never sent.
+"""
+
+from app.core.final_shot import _legacy_shot_text
+
+
+def _build_video_prompt(dynamic, lighting_notes, negative_constraints, narrative_action="", shots=None):
+    doc = {
+        "dynamicDescriptionA": dynamic,
+        "lightingNotes": lighting_notes,
+        "negativeConstraints": negative_constraints,
+    }
+    if narrative_action:
+        doc["narrativeAction"] = narrative_action
+    return _legacy_shot_text(doc, shots)
 
 
 def test_video_prompt_has_no_setting_or_style_mood_segment():

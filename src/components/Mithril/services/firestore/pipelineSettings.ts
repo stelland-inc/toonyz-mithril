@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, deleteDoc, deleteField } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
 import { PipelineSettings } from './types';
 
@@ -28,13 +28,18 @@ export async function getPipelineSettings(projectId: string): Promise<PipelineSe
 
 /**
  * Merge-write a partial patch, so saving one field never drops the others.
+ * An explicit `characterRefFormat: undefined` deletes the field (Default, #978).
  */
 export async function savePipelineSettings(
   projectId: string,
   patch: PipelineSettings
 ): Promise<void> {
   const docRef = getPipelineSettingsRef(projectId);
-  await setDoc(docRef, patch, { merge: true });
+  const data: Record<string, unknown> = { ...patch };
+  if ('characterRefFormat' in patch && patch.characterRefFormat === undefined) {
+    data.characterRefFormat = deleteField();
+  }
+  await setDoc(docRef, data, { merge: true });
 }
 
 export async function deletePipelineSettings(projectId: string): Promise<void> {

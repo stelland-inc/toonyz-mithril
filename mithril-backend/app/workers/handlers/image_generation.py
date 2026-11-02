@@ -108,13 +108,14 @@ async def process_image_generation(
         api_key = _get_api_key(job, custom_api_key)
 
         # === Stage 1: Prepare - fetch reference images ===
-        reference_images, reference_labels = await _stage_prepare(job, state_machine)
+        reference_images, reference_labels, reference_roles = await _stage_prepare(job, state_machine)
 
         # === CHECKPOINT 2: Before generating ===
         await check_cancellation(job_id)
 
         # === Stage 2: Generate image ===
-        image_bytes = await _stage_generate(job, reference_images, reference_labels, api_key, state_machine)
+        image_bytes = await _stage_generate(
+            job, reference_images, reference_labels, reference_roles, api_key, state_machine)
 
         # === CHECKPOINT 3: Before upload ===
         await check_cancellation(job_id)
@@ -168,8 +169,12 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
 async def _stage_prepare(
     job: JobDocument,
     state_machine: JobStateMachine,
-) -> list[bytes]:
-    """Stage 1: Fetch reference images from S3."""
+) -> tuple[list[bytes], list[str], list[str]]:
+    """Stage 1: Fetch reference images from S3.
+
+    Returns the images that loaded with their labels and roles, kept parallel. A failed fetch
+    does not fail the job; `reference_loaded` on the job doc records which ones made it (#967).
+    """
     job_queue_service = get_job_queue_service()
 
     logger.info(f"[IMAGE-GEN] {job.id} - Stage 1: PREPARING (fetching reference images)")
@@ -180,7 +185,10 @@ async def _stage_prepare(
 
     reference_images: list[bytes] = []
     reference_labels: list[str] = []
+    reference_roles: list[str] = []
+    reference_loaded: list[bool] = []
     labels = job.reference_labels if len(job.reference_labels or []) == len(job.reference_urls or []) else []
+    roles = job.reference_roles if len(job.reference_roles or []) == len(job.reference_urls or []) else []
 
     if job.reference_urls:
         logger.info(f"[IMAGE-GEN] {job.id} - Fetching {len(job.reference_urls)} reference images from S3")
@@ -190,22 +198,31 @@ async def _stage_prepare(
                 img_bytes = await download_image(url)
                 reference_images.append(img_bytes)
                 reference_labels.append(labels[i] if labels else "")
+                if roles:
+                    reference_roles.append(roles[i])
+                reference_loaded.append(True)
                 logger.info(f"[IMAGE-GEN] {job.id} - ✓ Fetched reference {i+1}: {len(img_bytes)} bytes")
             except Exception as e:
                 logger.warning(f"[IMAGE-GEN] {job.id} - ✗ Failed to fetch reference image {url}: {e}")
                 # Continue without this reference
+                reference_loaded.append(False)
     else:
         logger.info(f"[IMAGE-GEN] {job.id} - No reference images to fetch")
 
-    await job_queue_service.update_job(job.id, progress=0.2)
+    # update_job drops None but keeps an empty list; only write when there was something to load.
+    if reference_loaded:
+        await job_queue_service.update_job(job.id, progress=0.2, reference_loaded=reference_loaded)
+    else:
+        await job_queue_service.update_job(job.id, progress=0.2)
     logger.info(f"[IMAGE-GEN] {job.id} - Stage 1 complete: {len(reference_images)} references loaded")
-    return reference_images, reference_labels
+    return reference_images, reference_labels, reference_roles
 
 
 async def _stage_generate(
     job: JobDocument,
     reference_images: list[bytes],
     reference_labels: list[str],
+    reference_roles: list[str],
     api_key: str,
     state_machine: JobStateMachine,
 ) -> bytes:
@@ -224,6 +241,7 @@ async def _stage_generate(
         style_prompt=job.style_prompt,
         reference_images=reference_images,
         reference_labels=reference_labels,
+        reference_roles=reference_roles,
         aspect_ratio=job.aspect_ratio,
     )
     logger.info(f"[IMAGE-GEN] {job.id} - Request built: prompt_len={len(job.prompt)}, style_prompt={bool(job.style_prompt)}, refs={len(reference_images)}, ratio={job.aspect_ratio}")

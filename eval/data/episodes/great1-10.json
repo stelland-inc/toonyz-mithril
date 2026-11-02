@@ -147,12 +147,13 @@
       "evidence": "병신같이 닭대가리 원사에게 그렇게 당해 놓고 시베리아에서 귤 까먹을 바텐더 잭에게 또 당했냐고 호구 취급할 수도 있겠지만, 나도 다 생각이 있어서 계약서에 사인을 한 거다. (중략) PMC들이 여기저기에서 워낙 욕을 처먹고 있어서 미래 선택지에서 제외했었는데, 잭의 말을 듣고 있다 보니 내심 혹하더라고. (중략) 마지막은 장점이라기보단 내 친구 꼬이 때문이다. 원 플러스 원, 또는 덤이라고 들어 봤지? 바텐더 잭이 계약을 원하는 대상은 처음부터 꼬이가 아니라 나였더라고. 꼬이는 나를 섭외하기 위한 일종의 연결점 정도였다고 할까.",
       "adaptation_action": "visualize",
       "target_format": "180s",
-      "format_role": "reveal",
+      "format_role": "escalation",
       "adaptation_priority": "high",
       "spoiler_level": "medium",
       "ai_confidence": 5,
       "labeler_status": "ai_draft",
-      "pd_decision": "pending"
+      "pd_decision": "pending",
+      "review_note": "Relabeled for Gate 0 schema: format_role reveal->escalation"
     },
     {
       "scene_id": "IP_001_EP_001_SC_007",
@@ -247,12 +248,13 @@
       "evidence": "‘뭐야…….’ 내가 의문 섞인 표정으로 잭을 바라보자, 녀석은 씩 웃음만 흘릴 뿐이다. 나 아무래도 잘못 걸린 것 같다. 평범한 용병 사무실이라고 하기엔 시작부터가 만만치 않다.",
       "adaptation_action": "visualize",
       "target_format": "90s",
-      "format_role": "reveal",
+      "format_role": "escalation",
       "adaptation_priority": "high",
       "spoiler_level": "medium",
       "ai_confidence": 5,
       "labeler_status": "ai_draft",
-      "pd_decision": "pending"
+      "pd_decision": "pending",
+      "review_note": "Relabeled for Gate 0 schema: format_role reveal->escalation"
     },
     {
       "scene_id": "IP_001_EP_001_SC_011",
@@ -522,12 +524,13 @@
       "evidence": "“진짜 험하게 굴릴 생각인가 보군. 길 가다 시비가 붙어 사람을 죽일 정도로 스트레스가 어마어마하다는 소리 같은데.” ... “평소에도 그렇게 생각 좀 하고 살라고. 핵심을 탁 집어내잖아.”",
       "adaptation_action": "keep",
       "target_format": "90s",
-      "format_role": "reveal",
+      "format_role": "escalation",
       "adaptation_priority": "high",
       "spoiler_level": "minor",
       "ai_confidence": 4,
       "labeler_status": "ai_draft",
-      "pd_decision": "pending"
+      "pd_decision": "pending",
+      "review_note": "Relabeled for Gate 0 schema: format_role reveal->escalation"
     },
     {
       "scene_id": "IP_001_EP_001_SC_022",

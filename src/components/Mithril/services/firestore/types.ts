@@ -32,6 +32,8 @@ export interface ProjectMetadata {
   projectType: ProjectType;
   /** User-assigned IP/series scope for shared character master data (#444). */
   seriesId?: string;
+  /** Set by `copyProject` (#978). Missing = an original project. */
+  copiedFromProjectId?: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
   currentStage: number;
@@ -70,12 +72,7 @@ export interface CreateProjectInput {
   projectType: ProjectType;
   ownerId: string; // User ID who is creating the project
   seriesId?: string;
-  episodeNumber?: number;
-  predecessorId?: string;
-  continuity?: 'continues' | 'recap';
-  /** Explicit override. If unset and this episode links to a predecessor
-   *  (via predecessorId or seriesId+episodeNumber), the predecessor's
-   *  styleId is inherited as the default (#560). */
+  /** Explicit style. Creation takes no predecessor, so none is inherited (#986). */
   styleId?: string;
   /** See `ProjectMetadata.ipPrompt`. */
   ipPrompt?: string;
@@ -89,10 +86,7 @@ export interface UpdateProjectInput {
   projectType?: ProjectType; // Updated by the guided Type & Genre step (PR4)
   guidedSettings?: GuidedSettings; // Guided flow Type & Genre selections (PR4)
   styleId?: string | null;
-  seriesId?: string | null;
-  episodeNumber?: number | null;
-  predecessorId?: string | null;
-  continuity?: 'continues' | 'recap' | null;
+  // Series fields are written only by setProjectSeries / createProject (#986)
   finalVideoUrl?: string | null;
 }
 
@@ -149,6 +143,12 @@ export interface PipelineSettings {
    * takes precedence once it exists — same precedence as `videoProvider` above.
    */
   aspectRatio?: '16:9' | '9:16';
+  /**
+   * How storyboard and video prompts refer to characters (#978, admin-only A/B switch).
+   * Absent means the default format. Read once by the Storyboard job, which stamps it on
+   * the scenes it writes; later stages inherit the stamp rather than this setting.
+   */
+  characterRefFormat?: CharacterRefFormat;
 }
 
 export interface ChapterDocument {
@@ -320,8 +320,20 @@ export interface AdaptedClip {
   characterEmotions: Record<string, string>;
   focusCharacter?: string;
   // Cinematics
+  /**
+   * Stage 05 stores the placeholder `medium` / `static` on every clip. It is a real, declared
+   * decision only on a split clip (`clipSplit`); everywhere else do not show it as the clip's
+   * shot (#969). The shot a clip is rendered with is `DirectionAnalysis.finalShot`.
+   */
   shotType: ShotType;
   cameraMovement: CameraMovement;
+  /** True on a clip made by subject-change splitting (#686/#687), whose `shotType` was declared. */
+  clipSplit?: boolean;
+  /**
+   * `pass_b` when Story Adaptation Pass B planned `shotType` / `cameraMovement` for this clip
+   * (STORY_ADAPTATION_SHOT_PLAN_ENABLED, #969). Absent = the Pass A placeholder, or an old doc.
+   */
+  shotPlanSource?: 'pass_b';
   transitionOut: TransitionType;
   movementSpeed?: MovementSpeed;
   // Visual direction
@@ -550,6 +562,27 @@ export interface AdaptedScene {
   /** Provenance id into the source. Format branches by source type: web novel
    *  `seg_{episode}_{paragraph}`, webtoon `ep{episode}_c{cut}`, manga `v{volume}_p{page}_c{cut}`. */
   sourceSegmentId?: string;
+  /** The location glossary ID this scene is set in (#970). Present only on drafts generated with
+   *  place continuity on; a director's pick from the part's places overwrites it. */
+  placeId?: string | null;
+  /** Where `placeId` came from (#970). Recomputed in the browser from `placeId` and the part's
+   *  `placeContext`, so this is only the backend's stamp; absent on older drafts. */
+  placeSource?: ScenePlaceSource | null;
+}
+
+/** Where a scene's `placeId` comes from (#970): named in this part's text, carried from the end of
+ *  the previous part, an ID the source does not support, or no place at all. */
+export type ScenePlaceSource = 'text' | 'carried' | 'outside' | 'none';
+
+/** The place a part starts in, derived from the split text (#970). `carriedPlaceId` is the last
+ *  location ID of the previous part, or null when there is none (the first part, or an untagged
+ *  previous part). `placeNames` holds names only for the IDs the part can use. */
+export interface AdaptationPlaceContext {
+  carriedPlaceId: string | null;
+  /** 0-based index of the part the place was carried from. */
+  carriedFromPart: number | null;
+  partPlaceIds: string[];
+  placeNames: Record<string, string>;
 }
 
 /** Episode Video Script (#704, spec Part B §5) — a projection over `adaptedScenes`,
@@ -675,6 +708,9 @@ export interface AdaptationHookCheck {
 
 export interface StoryAdaptationDocument {
   projectId: string;
+  /** Set on documents made by `copyProject` (#978). Cross-project adaptation reads skip them
+   *  by default so a copy is not counted as a second case. */
+  copiedFromProjectId?: string;
   partIndex?: number;
   adaptedScenes: AdaptedScene[];
   genre: string;
@@ -711,6 +747,9 @@ export interface StoryAdaptationDocument {
   /** Opening-hook check (#943). Same lifecycle as `orderLint`; `null` for trailer mode or when
    *  the backend check itself failed. */
   hookCheck?: AdaptationHookCheck | null;
+  /** The place this part starts in (#970). Same lifecycle as `hookCheck`; absent on older
+   *  documents, `null` when the backend could not build it. */
+  placeContext?: AdaptationPlaceContext | null;
   /** Episode Video Script §5.1 (#704) — top-level, since Pass A produces scenes. */
   episodeGoal?: string | null;
   emotionCurve?: string | null;
@@ -951,6 +990,10 @@ export interface SeriesDocument {
   id: string;
   name: string;
   ipCode?: string;
+  /** Exact project type the series belongs to (#986). Missing = legacy doc, never listed in a picker. */
+  projectType?: ProjectType;
+  /** Creator of the series (#986). Missing = legacy doc. */
+  ownerId?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -958,6 +1001,24 @@ export interface SeriesDocument {
 export interface UpsertSeriesInput {
   name: string;
   ipCode?: string;
+}
+
+export interface CreateSeriesInput {
+  name: string;
+  ipCode?: string;
+  projectType: ProjectType;
+  ownerId: string;
+}
+
+/**
+ * The project fields `setProjectSeries` writes (#986). `null` clears. An absent
+ * `predecessorId`/`continuity` is left as is, unless the series changes: then it clears.
+ * `episodeNumber` is never written (legacy values stay readable).
+ */
+export interface ProjectSeriesAssignment {
+  seriesId: string | null;
+  predecessorId?: string | null;
+  continuity?: 'continues' | 'recap' | null;
 }
 
 export interface MasterCharacterAttribute {
@@ -1193,6 +1254,10 @@ export interface PropDocument {
   // Character metadata (for Easy Mode)
   age?: string;
   gender?: string;
+  /** #968: 'source' when the gender came from the novel via the glossary; 'unset' when it did not. Absent on older props. */
+  genderSource?: 'source' | 'unset';
+  /** #968: verbatim source quote (≤ 40 chars) behind a source gender. */
+  genderEvidence?: string;
   hairColor?: string; // e.g., 'Silver', 'Dark brown'
   hairStyle?: string; // e.g., 'Long straight', 'Short spiky'
   eyeColor?: string; // e.g., 'Golden', 'Blue'
@@ -1260,6 +1325,10 @@ export interface SavePropInput {
   // Character metadata (for Easy Mode)
   age?: string;
   gender?: string;
+  /** #968: 'source' when the gender came from the novel via the glossary; 'unset' when it did not. Absent on older props. */
+  genderSource?: 'source' | 'unset';
+  /** #968: verbatim source quote (≤ 40 chars) behind a source gender. */
+  genderEvidence?: string;
   hairColor?: string;
   hairStyle?: string;
   eyeColor?: string;
@@ -1309,6 +1378,10 @@ export interface UpdatePropInput {
   // Character metadata (for Easy Mode)
   age?: string;
   gender?: string;
+  /** #968: 'source' when the gender came from the novel via the glossary; 'unset' when it did not. Absent on older props. */
+  genderSource?: 'source' | 'unset';
+  /** #968: verbatim source quote (≤ 40 chars) behind a source gender. */
+  genderEvidence?: string;
   hairColor?: string;
   hairStyle?: string;
   eyeColor?: string;
@@ -1349,7 +1422,84 @@ export interface DirectionBeat {
   action: string;
 }
 
+/**
+ * The one shot a clip is actually rendered with (#969), read by the backend from the text that
+ * reaches the models. Every field is null when that text never names it. Cleared (set to null on
+ * `DirectionAnalysis.finalShot`) when the prompt it was read from is edited.
+ */
+export interface FinalShot {
+  openingShot: ShotType | null;
+  /** Null when the clip holds one framing. */
+  closingShot: ShotType | null;
+  primaryMove: CameraMovement | null;
+  /** `start_frame`: read from imagePrompt (beat clips). `video_prompt`: multi-shot and legacy clips. */
+  framingSource: 'start_frame' | 'video_prompt' | null;
+  moveSource: 'camera_line' | 'video_prompt' | null;
+}
+
+/** Risk codes the tagger can return. D is never tagged: it needs a location path a clip does not have (#971). */
+export type HardSceneCode = 'A1' | 'A2' | 'B' | 'C' | 'E' | 'F';
+
+export type HardSceneWithheldReason =
+  | 'no_text'
+  | 'call_failed'
+  | 'invalid_response'
+  | 'blocked'
+  | 'unbacked_evidence'
+  | 'needs_review'
+  | 'code_conflict'
+  | 'no_location_path';
+
+export interface HardSceneEntry {
+  status: 'assessed' | 'withheld';
+  /** 0 no risk found, 1 caution, 2 priority review. Null when withheld. */
+  level: 0 | 1 | 2 | null;
+  codes: HardSceneCode[];
+  /** One exact quote per code, taken from the setting and beat lines. */
+  evidence: Array<{ code: HardSceneCode; quote: string }>;
+  reviewReasons: string[];
+  withheldReason?: HardSceneWithheldReason;
+}
+
+/** `directionAnalysis.hardScene` (#971). `byText` keys are SHA-256 hashes of the normalized effective prompt. */
+export interface HardSceneAssessment {
+  policyVersion: string;
+  promptVersion: string;
+  model: string;
+  assessedAt: string;
+  daJobId: string;
+  dChecked: boolean;
+  byText: Record<string, HardSceneEntry>;
+}
+
+/** How prompts refer to characters (#978). Absent means the default format. */
+export type CharacterRefFormat = 'id_only' | 'id_appearance';
+
+/** Where a video prompt came from, sent with the job as `prompt_source` (#987). Tracing only. */
+export type VideoPromptOrigin = 'manual' | 'csv';
+
+export interface VideoPromptSource {
+  kind: 'direction_analysis' | 'manual' | 'csv' | 'override_unknown' | 'provider_field' | 'storyboard_fallback';
+  /** kind === 'direction_analysis' */
+  format?: 'beat' | 'legacy' | 'multi_shot';
+  /** `directionAnalysis.videoPromptVersion`; null on docs from before #987. */
+  daPromptVersion?: string | null;
+  daJobId?: string | null;
+  translatedFromKo?: boolean;
+  visualStyleId?: string;
+  projectStyle?: boolean;
+  movementStyleId?: string;
+}
+
 export interface DirectionAnalysis {
+  /** The prompt text sent to the video model, per variant, from the backend's one assembler (#987). Absent on docs from before it. */
+  videoPrompts?: { format: 'beat' | 'legacy' | 'multi_shot'; A: string; B: string; C: string; D: string };
+  /** The `direction_analysis_video` version that wrote `videoPrompts`; absent after a backfill. */
+  videoPromptVersion?: string;
+  /** The Direction Analysis job that wrote this doc. */
+  jobId?: string;
+  /** The format this analysis was made with; only written when it took effect (#978). Absent means default. */
+  characterRefFormat?: CharacterRefFormat;
   archetypeCategory: 'action' | 'general' | 'dialogue';
   sceneArchetype: SceneArchetype;
   styleMood: string;
@@ -1363,6 +1513,11 @@ export interface DirectionAnalysis {
   lightingNotes: string;
   negativeConstraints: string;
   audioNotes?: string;
+  /** Clamped two-shot arrays of a multi-shot clip (#988); `[]` or absent otherwise. Non-empty means the `multi_shot` prompt format. */
+  shotsA?: { action: string; camera: string }[];
+  shotsB?: { action: string; camera: string }[];
+  shotsC?: { action: string; camera: string }[];
+  shotsD?: { action: string; camera: string }[];
   /** Reason set by direction-analysis when it deviates from the stage-05 adaptation_style_seed (archetype/style/shot-sequence). Empty when the seed was inherited as-is. */
   seedOverrideReason?: string;
   /**
@@ -1381,6 +1536,10 @@ export interface DirectionAnalysis {
   /** The scene's direction type and whether it borrowed another type from the work's. */
   directionType?: DirectionType;
   directionTypeBorrowed?: boolean;
+  /** Absent on docs from before #969 or with the backend gate off; null after a prompt edit. Both mean "not decided". */
+  finalShot?: FinalShot | null;
+  /** Warn-only hard-scene check of the text the video model receives (#971). Keyed by text hash; absent until the backend gate has run. */
+  hardScene?: HardSceneAssessment;
   /** @deprecated use dynamicDescriptionA */
   dynamicDescription?: string;
 }
@@ -1582,6 +1741,18 @@ export interface ImageGenDocument {
   stylePromptSourceKo?: string;
 }
 
+/**
+ * #967: one reference image as the backend actually received it for a frame's latest image job.
+ * Snapshotted onto the frame doc on completion so the card still shows it after job-doc cleanup.
+ * `role` is absent on jobs from before roles; `loaded` is absent until the backend's fetch stage ran.
+ */
+export interface FrameReferenceSnapshot {
+  url: string;
+  label: string;
+  role?: string;
+  loaded?: boolean;
+}
+
 export interface ImageGenFrameDocument {
   id: string;
   sceneIndex: number;
@@ -1621,6 +1792,8 @@ export interface ImageGenFrameDocument {
   frameRole?: 'single' | 'start' | 'end' | 'variant';
   /** Directing variant letter when frameRole is 'variant'. */
   variant?: 'A' | 'B' | 'C' | 'D';
+  /** #967: references of the latest completed image job. Missing = a frame from before this was recorded. */
+  references?: FrameReferenceSnapshot[];
 }
 
 export interface SaveImageGenFrameInput {
@@ -1655,6 +1828,8 @@ export interface SaveImageGenFrameInput {
   frameRole?: 'single' | 'start' | 'end' | 'variant';
   /** Directing variant letter when frameRole is 'variant'. */
   variant?: 'A' | 'B' | 'C' | 'D';
+  /** #967: omit to leave the stored snapshot alone (merge write). */
+  references?: FrameReferenceSnapshot[];
 }
 
 export interface UpdateImageGenFrameInput {
@@ -2261,6 +2436,10 @@ export interface IdConverterVariant {
   description: string;  // Korean description
   tags: string[];
   ageCategory?: AgeCategory;
+  /** #968: from source cues (그녀/그, titles, kinship); absent on pre-#968 glossaries. */
+  gender?: 'female' | 'male' | 'unknown';
+  /** #968: verbatim source quote (≤ 40 chars) behind `gender`; empty when unknown. */
+  genderEvidence?: string;
 }
 
 export interface IdConverterEntity {

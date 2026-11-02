@@ -46,6 +46,29 @@ describe('POST /api/image/orchestrator/submit', () => {
     expect(result.status).toBe(200)
   })
 
+  it('forwards reference roles, and sends an empty list when a client omits them', async () => {
+    const sent: Record<string, unknown>[] = []
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(init.body as string) as Record<string, unknown>)
+      return Promise.resolve(new Response(
+        JSON.stringify({ job_id: 'job-img', status: 'pending', created_at: '2026-01-01T00:00:00Z' }),
+        { status: 200 },
+      ))
+    }))
+
+    await invokeRoute(POST, 'POST', {
+      ...VALID_BODY,
+      referenceUrls: ['https://cdn/a.png', 'https://cdn/b.png'],
+      referenceLabels: ['C_A (A)', 'Background: Hall'],
+      referenceRoles: ['sheet', 'background'],
+    })
+    await invokeRoute(POST, 'POST', VALID_BODY)
+
+    expect(sent[0]['reference_roles']).toEqual(['sheet', 'background'])
+    expect(sent[0]['reference_labels']).toEqual(['C_A (A)', 'Background: Hall'])
+    expect(sent[1]['reference_roles']).toEqual([])
+  })
+
   it('forwards body to backend with snake_case keys', async () => {
     let capturedBody: Record<string, unknown> | null = null
     vi.stubGlobal('fetch', vi.fn().mockImplementation((_url: string, init: RequestInit) => {

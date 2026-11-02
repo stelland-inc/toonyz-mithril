@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyClipFieldEdit, applySourceKoEdit, buildSoraVideoPrompt, patchPartClip, planClipWrites } from "./clipPromptPatch";
+import { applyClipFieldEdit, applySourceKoEdit, buildSoraVideoPrompt, invalidatesFinalShot, patchPartClip, planClipWrites } from "./clipPromptPatch";
 import type { StoryboardGeneratorState } from "../MithrilContext";
 
 const clip = (n: number) => ({ imagePrompt: `img${n}`, videoPrompt: `vid${n}` }) as never;
@@ -88,5 +88,44 @@ describe("applySourceKoEdit", () => {
   it("clears an entry on null", () => {
     const next = applySourceKoEdit({ promptSourceKo: { videoPromptA: "ko-a" } } as never, "videoPromptA", null);
     expect(next.promptSourceKo).toEqual({});
+  });
+});
+
+describe("final shot invalidation (#969)", () => {
+  const finalShot = { openingShot: "close_up", closingShot: null, primaryMove: "dolly", framingSource: "start_frame", moveSource: "camera_line" };
+  const analysedRaw = { imagePrompt: "a", videoPrompt: "v", directionAnalysis: { styleMood: "calm", finalShot } };
+  const analysed = analysedRaw as never;
+
+  it.each([
+    "imagePrompt", "imagePromptEnd", "imagePromptA", "imagePromptB", "imagePromptC", "imagePromptD",
+    "videoPrompt", "videoPromptA", "videoPromptB", "videoPromptC", "videoPromptD",
+  ])("clears the final shot when %s is edited", (field) => {
+    const next = applyClipFieldEdit(analysed, field, "new");
+    expect(next.directionAnalysis?.finalShot).toBeNull();
+    expect(next.directionAnalysis?.styleMood).toBe("calm");
+    expect(planClipWrites(2, field, next, analysed).fields["directionAnalysis.finalShot"]).toBeNull();
+  });
+
+  it.each(["dialogue", "dialogueEn", "sfx", "story", "soraVideoPrompt", "attentionMood"])(
+    "leaves the final shot alone when %s is edited",
+    (field) => {
+      const next = applyClipFieldEdit(analysed, field, "new");
+      expect(next.directionAnalysis?.finalShot).toEqual(finalShot);
+      expect(planClipWrites(2, field, next, analysed).fields).not.toHaveProperty("directionAnalysis.finalShot");
+    }
+  );
+
+  it("never creates a directionAnalysis stub on a clip that has no final shot", () => {
+    const bare = { imagePrompt: "a", videoPrompt: "v" } as never;
+    expect(applyClipFieldEdit(bare, "videoPrompt", "v2")).not.toHaveProperty("directionAnalysis");
+    const noShot = { imagePrompt: "a", directionAnalysis: { styleMood: "x" } } as never;
+    expect(invalidatesFinalShot("imagePrompt", noShot)).toBe(false);
+    expect(planClipWrites(2, "imagePrompt", noShot, noShot).fields).not.toHaveProperty("directionAnalysis.finalShot");
+    expect(planClipWrites(2, "imagePrompt", noShot).fields).not.toHaveProperty("directionAnalysis.finalShot");
+  });
+
+  it("does not mutate the clip it was given", () => {
+    applyClipFieldEdit(analysed, "imagePrompt", "new");
+    expect(analysedRaw.directionAnalysis.finalShot).toEqual(finalShot);
   });
 });

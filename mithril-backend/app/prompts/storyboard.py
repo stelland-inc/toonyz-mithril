@@ -1,8 +1,17 @@
 import inspect
 from typing import TYPE_CHECKING
 
+from app.core.camera_choreography import build_camera_rebalance_feedback
+from app.models.job import CharacterRefFormat
 from app.prompts.base import PromptTemplate
+from app.prompts.common_rules import (
+    CHARACTER_REF_FORMAT_HASH_EXTRA,
+    COMMON_RULES_HASH_EXTRA,
+    character_slot_for,
+    render_common_rules,
+)
 from app.prompts.expression_dictionary import (
+    EXPRESSION_DICTIONARY_LEAD_IN,
     EXPRESSION_ENFORCEMENT_RULE,
     format_expression_dictionary_block,
 )
@@ -34,9 +43,15 @@ _DIALOGUE_ID_RULES = """
       - dialogueEn·narrationEn에도 글로서리 ID를 남기지 말고 인물의 이름으로 번역하세요."""
 
 
-def _dialogue_rules(split_exchanges: bool) -> str:
-    """#938 dialogue rules; `split_exchanges` is False only in clip-level (V2) mode."""
+def _dialogue_rules(split_exchanges: bool, common_rules: bool = False) -> str:
+    """#938 dialogue rules; `split_exchanges` is False only in clip-level (V2) mode.
+
+    Gate ON (#977): the speaker-prefix and glossary-ID bullets are common rule 2, so only
+    the exchange-splitting bullet is left.
+    """
     split = _DIALOGUE_SPLIT_RULE if split_exchanges else ""
+    if common_rules:
+        return split.strip()
     return f"{_DIALOGUE_PREFIX_RULE}{split}{_DIALOGUE_ID_RULES}"
 
 _SPEAKER_RULE = "dialogue의 화자 인물 ID. dialogue가 있으면 반드시 채우고, 없으면 빈 문자열."
@@ -44,8 +59,12 @@ _SPEAKER_RULE = "dialogue의 화자 인물 ID. dialogue가 있으면 반드시 �
 _ORIGINAL_DIALOGUE_RULE = """- 위 "원문 대사" 블록은 이 원본 텍스트 대사의 원문입니다. 블록에 있는 대사는 dialogue에 따옴표를 빼고 글자 그대로 복사하세요. 단어를 빼거나 바꾸거나 지어내지 마세요.
 - 블록에 없는 대사는 원본 텍스트에서 가져오되, 위 규칙(화자 접두어 금지, 글로서리 ID 대신 원작의 이름·낱말)을 지키세요."""
 
+# Gate ON (#977): the prefix / glossary-ID rules live in common rule 2.
+_ORIGINAL_DIALOGUE_RULE_COMMON = """- 위 "원문 대사" 블록은 이 원본 텍스트 대사의 원문입니다. 블록에 있는 대사는 dialogue에 따옴표를 빼고 글자 그대로 복사하세요. 단어를 빼거나 바꾸거나 지어내지 마세요.
+- 블록에 없는 대사는 원본 텍스트에서 가져오되, 공통 규칙 2를 지키세요."""
 
-def _build_original_dialogue_section(original_lines: list[str] | None) -> str:
+
+def _build_original_dialogue_section(original_lines: list[str] | None, common_rules: bool = False) -> str:
     """The `원문 대사` block: the source text's quoted lines in their original wording (#938).
 
     The storyboard only sees IdConverter-tagged text, where a name is a glossary ID, so the
@@ -55,7 +74,26 @@ def _build_original_dialogue_section(original_lines: list[str] | None) -> str:
     if not original_lines:
         return ""
     body = "\n".join(original_lines)
-    return f"\n\n    원문 대사 (원작 표현 그대로):\n{body}\n    {_ORIGINAL_DIALOGUE_RULE}"
+    rule = _ORIGINAL_DIALOGUE_RULE_COMMON if common_rules else _ORIGINAL_DIALOGUE_RULE
+    return f"\n\n    원문 대사 (원작 표현 그대로):\n{body}\n    {rule}"
+
+
+def _common_block(
+    stage: str, common_rules: bool, character_ref_format: CharacterRefFormat | None = None
+) -> str:
+    """The common-rules block (#977), or "" with the gate OFF so the render is unchanged.
+
+    `character_ref_format` (#978) swaps rule 3's character slot; None keeps the default.
+    """
+    if not common_rules:
+        return ""
+    return render_common_rules(stage, character_slot_for(stage, character_ref_format)) + "\n"
+
+
+def _expression_rule_block(common_rules: bool) -> str:
+    """Line above the expression dictionary. Gate ON keeps the table and swaps the rule
+    sentence (common rule 7 says it) for a one-line lead-in."""
+    return EXPRESSION_DICTIONARY_LEAD_IN if common_rules else EXPRESSION_ENFORCEMENT_RULE
 
 
 def format_character_appearances_block(character_appearances: dict[str, str] | None) -> str:
@@ -104,6 +142,8 @@ def _render_free_form(
     two_stage_derive: bool = False,
     series_guide_block: str = "",
     original_dialogue_lines: list[str] | None = None,
+    common_rules: bool = False,
+    character_ref_format: CharacterRefFormat | None = None,
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -124,8 +164,26 @@ def _render_free_form(
         adaptation_section = adapted_scenes_block
 
     expression_dictionary_block = format_expression_dictionary_block()
-    original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines)
-    dialogue_rules = _dialogue_rules(split_exchanges=not clip_spec_block)
+    expression_rule = _expression_rule_block(common_rules)
+    original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines, common_rules)
+    dialogue_rules = _dialogue_rules(split_exchanges=not clip_spec_block, common_rules=common_rules)
+    common_block = _common_block("storyboard", common_rules, character_ref_format)
+    # Gate ON (#977): the "절대 창작 금지" headline stays; common rules 1 and 2 replace its
+    # body, except the field-specific instruction to leave dialogue empty when there is none.
+    if common_rules:
+        no_invention_body = ": 공통 규칙 2를 따르고, 원본 텍스트에 캐릭터의 대사가 있는 경우에만 이 필드를 채우십시오."
+        vague_reference_line = ""
+    else:
+        no_invention_body = (
+            ": 대사(dialogue)는 반드시 원본 텍스트(Source Text)에서 토씨 하나 틀리지 않고 그대로 발췌해야 합니다. "
+            "AI가 임의로 대사를 지어내거나, 원문을 수정, 요약, 재해석해서는 절대 안 됩니다. "
+            "원본 텍스트에 캐릭터의 대사가 있는 경우에만 이 필드를 채우십시오."
+        )
+        vague_reference_line = (
+            "\n    - **명확한 캐릭터 지칭 (Vague terms 금지)**: 'two people', 'two characters', 'the baby', "
+            "'a man' 등 얼버무리는 표현을 절대 사용하지 마십시오. 갓난아기라도 반드시 각 캐릭터의 고유 ID"
+            "(예: [LEON_BABY], [ELISA_PRESENT])를 사용하여 누구의 샷인지 명확히 밝히십시오."
+        )
 
     # Two-stage split (#613): Stage 1 (creative) skips the A-D cut-typing rules
     # (4-2..4-5) and backgroundIdA-D angle rules (3-a..3-d) — those move to the
@@ -159,7 +217,7 @@ def _render_free_form(
 
     4-4. **imagePromptC**: 감정(attention_expression) 타입 — attentionExpression 항목을 소재로 사용. 캐릭터의 얼굴, 눈, 동공 극단적 클로즈업으로 감정 강조. 배경은 단색(검정, 빨강, 진한 파랑 등)으로 처리.
 
-    {EXPRESSION_ENFORCEMENT_RULE}
+    {expression_rule}
 
     {character_appearances_block}
 
@@ -170,7 +228,7 @@ def _render_free_form(
     {f'이미지 가이드 패키지가 제공된 경우, 위 4-2~4-5 프롬프트는 아래 패키지의 스타일·구조·패턴을 분석하여 동일한 유형으로 작성하십시오.' if image_prompt_qa else ''}
 """
 
-    return f"""
+    return f"""{common_block}
     {series_guide_block}다음 원본 텍스트를 기반으로 애니메이션 콘티를 제작해 주세요.
     전체 클립의 수는 **정확히 {exact_clip_count}개**여야 합니다. 이 숫자는 절대적인 요구사항입니다 — 누적 시간에 관계없이 반드시 {exact_clip_count}개의 클립을 생성해야 합니다. 적게 생성하는 것은 허용되지 않습니다.
     {"각 씬의 클립 수는 아래 **[스토리 각색 결과]** 블록에 명시된 estimatedClipCount를 반드시 따라야 합니다. 임의로 클립 수를 조정하지 마십시오." if adapted_mode else "각 '씬'에 포함될 클립의 수는 서사의 흐름에 따라 유동적으로 결정되어야 합니다."}
@@ -248,8 +306,7 @@ def _render_free_form(
     {attention_guidance}
     {derived_cut_rules}
 
-    **[CRITICAL: 캐릭터 묘사 규칙]**
-    - **명확한 캐릭터 지칭 (Vague terms 금지)**: 'two people', 'two characters', 'the baby', 'a man' 등 얼버무리는 표현을 절대 사용하지 마십시오. 갓난아기라도 반드시 각 캐릭터의 고유 ID(예: [LEON_BABY], [ELISA_PRESENT])를 사용하여 누구의 샷인지 명확히 밝히십시오.
+    **[CRITICAL: 캐릭터 묘사 규칙]**{vague_reference_line}
     - **다중 캐릭터 위치 지정**: 클립에 두 명 이상의 캐릭터(ID)가 등장할 경우, 모든 이미지 프롬프트에 반드시 각 캐릭터의 상대적인 위치(왼쪽/오른쪽)를 명시하십시오. (예: "[CHARACTER_ID] is on the left side, and [CHARACTER_ID2] is right side next to [CHARACTER_ID]"). 이는 이미지 생성 시 캐릭터의 위치가 뒤바뀌는 것을 방지하기 위함입니다.
     - **캐릭터 자세 및 위치 명시**: 기본적으로 캐릭터들은 서 있는(standing) 상태로 간주합니다. 단, 스토리 정황상 캐릭터가 앉아있거나(sitting), 누워있는(lying down) 등 자세에 변수가 생기는 경우, 정확히 어디에 앉아있는지, 어디에 누워있는지 매번 구체적으로 명시하십시오. (예: "[ELISA_PRESENT] is sitting on a velvet sofa", "[LEON_BABY] is lying down in a wooden crib").
 
@@ -260,7 +317,7 @@ def _render_free_form(
     **[CRITICAL: 감정 곡선 연속성 규칙]** 시퀀스 전체의 감정 흐름을 하나의 곡선으로 설계하십시오. 인접한 클립 간 emotionIntensity 값이 급격히 점프(예: 2 → 9)하는 것은 금지합니다. 감정이 상승하거나 하강할 때는 중간 클립들을 거쳐 단계적으로 변화시켜, 부드러운 감정 곡선을 형성하십시오. 단, 명확한 반전(plot twist)이나 충격적 사건이 발생하는 지점은 의도적인 급변화로 허용됩니다.
 
     6. **dialogue**: 한국어 대사. 규칙: {sound_condition}
-    **[CRITICAL: 절대 창작 금지]**: 대사(dialogue)는 반드시 원본 텍스트(Source Text)에서 토씨 하나 틀리지 않고 그대로 발췌해야 합니다. AI가 임의로 대사를 지어내거나, 원문을 수정, 요약, 재해석해서는 절대 안 됩니다. 원본 텍스트에 캐릭터의 대사가 있는 경우에만 이 필드를 채우십시오.
+    **[CRITICAL: 절대 창작 금지]**{no_invention_body}
       {dialogue_rules}
 
     6-1. **speaker**: {_SPEAKER_RULE}
@@ -371,6 +428,8 @@ def _render_trailer(
     camera_feedback_block: str = "",
     character_appearances_block: str = "",
     original_dialogue_lines: list[str] | None = None,
+    common_rules: bool = False,
+    character_ref_format: CharacterRefFormat | None = None,
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -386,9 +445,16 @@ def _render_trailer(
     image_prompt_qa = job.image_prompt_qa or ""
 
     expression_dictionary_block = format_expression_dictionary_block()
-    original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines)
+    expression_rule = _expression_rule_block(common_rules)
+    original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines, common_rules)
+    dialogue_rules = _dialogue_rules(split_exchanges=True, common_rules=common_rules)
+    common_block = _common_block("storyboard", common_rules, character_ref_format)
+    vague_reference_line = (
+        "" if common_rules else
+        "\n    - 'two people', 'two characters', 'a man' 등 모호한 표현 금지 — 반드시 고유 캐릭터 ID 사용."
+    )
 
-    return f"""
+    return f"""{common_block}
     다음 원본 텍스트를 기반으로 **트레일러 콘티**를 제작해 주세요.
     이 콘티는 원본 스토리의 시간 순서를 따르지 않습니다. 아래 트레일러 스크립트의 극적 구조를 따릅니다.
 
@@ -484,7 +550,7 @@ def _render_trailer(
     4-3. **imagePromptB**: 행동(attentionAction) 타입 — 첫 단어는 카메라 거리+각도, 반드시 화각(°)을 괄호로 병기 (예: "Eye-level Full Shot (47°)", "Low angle Side Close Up (18°)").
     4-4. **imagePromptC**: 감정(attentionExpression) 타입 — 얼굴/눈/동공 극단적 클로즈업, 배경 단색 처리.
 
-    {EXPRESSION_ENFORCEMENT_RULE}
+    {expression_rule}
 
     {character_appearances_block}
 
@@ -494,8 +560,7 @@ def _render_trailer(
 
     {f'이미지 가이드 패키지가 제공된 경우, 위 4-2~4-5 프롬프트는 아래 패키지의 스타일·구조·패턴을 분석하여 동일한 유형으로 작성하십시오.' if image_prompt_qa else ''}
 
-    **[CRITICAL: 캐릭터 묘사 규칙]**
-    - 'two people', 'two characters', 'a man' 등 모호한 표현 금지 — 반드시 고유 캐릭터 ID 사용.
+    **[CRITICAL: 캐릭터 묘사 규칙]**{vague_reference_line}
     - 두 명 이상 등장 시 각 캐릭터의 상대적 위치(왼쪽/오른쪽) 명시.
     - 기본 자세는 standing. 앉거나 누울 경우 구체적 위치 명시.
 
@@ -505,7 +570,7 @@ def _render_trailer(
     **[CRITICAL: 감정 곡선 연속성 규칙]** 시퀀스 전체의 감정 흐름을 하나의 곡선으로 설계하십시오. 인접한 클립 간 emotionIntensity 값이 급격히 점프(예: 2 → 9)하는 것은 금지합니다. 감정이 상승하거나 하강할 때는 중간 클립들을 거쳐 단계적으로 변화시켜, 부드러운 감정 곡선을 형성하십시오. 단, 명확한 반전(plot twist)이나 충격적 사건이 발생하는 지점은 의도적인 급변화로 허용됩니다.
 
     6. **dialogue**: 한국어 대사. 반드시 원본 텍스트에서 토씨 하나 틀리지 않고 발췌. 규칙: {sound_condition}
-      {_dialogue_rules(split_exchanges=True)}
+      {dialogue_rules}
 
     6-1. **speaker**: {_SPEAKER_RULE}
 
@@ -595,6 +660,8 @@ def _render_slot(
     character_appearances_block: str = "",
     two_stage_derive: bool = False,
     original_dialogue_lines: list[str] | None = None,
+    common_rules: bool = False,
+    character_ref_format: CharacterRefFormat | None = None,
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -605,7 +672,14 @@ def _render_slot(
     image_prompt_qa = job.image_prompt_qa or ""
 
     expression_dictionary_block = format_expression_dictionary_block()
-    original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines)
+    expression_rule = _expression_rule_block(common_rules)
+    original_dialogue_section = _build_original_dialogue_section(original_dialogue_lines, common_rules)
+    dialogue_rules = _dialogue_rules(split_exchanges=True, common_rules=common_rules)
+    common_block = _common_block("storyboard", common_rules, character_ref_format)
+    vague_reference_line = (
+        "" if common_rules else
+        "\n    - 'two people', 'a man' 등 모호한 표현 금지 — 반드시 고유 캐릭터 ID 사용."
+    )
 
     # Two-stage split (#613): Stage 1 (creative) skips backgroundIdA-D angle rule
     # (3-a/b/c/d) and A-D cut-typing rules (4-2..4-5) — Stage 2 derive prompt fills
@@ -620,7 +694,7 @@ def _render_slot(
     4-3. **imagePromptB**: 행동(attentionAction) 타입 — 첫 단어는 카메라 거리+각도, 반드시 화각(°)을 괄호로 병기 (예: "Eye-level Full Shot (47°)", "Low angle Side Close Up (18°)").
     4-4. **imagePromptC**: 감정(attentionExpression) 타입 — 얼굴/눈/동공 극단적 클로즈업, 배경 단색 처리.
 
-    {EXPRESSION_ENFORCEMENT_RULE}
+    {expression_rule}
 
     {character_appearances_block}
 
@@ -631,7 +705,7 @@ def _render_slot(
     {f'이미지 가이드 패키지 패턴을 따르십시오. {image_prompt_qa}' if image_prompt_qa else ''}
 """
 
-    return f"""
+    return f"""{common_block}
     원본 텍스트에서 템플릿 슬롯 {slot_index + 1}/{total_slots}에 해당하는 **단 1개의 클립(shot)**을 생성하세요.
 
     {template_block}
@@ -667,8 +741,7 @@ def _render_slot(
     - **attentionMood**: 분위기 유형 — 장면 전체의 감정적 톤·분위기를 한 단어나 짧은 구로
     {slot_derived_cut_rules}
 
-    **[CRITICAL: 캐릭터 묘사 규칙]**
-    - 'two people', 'a man' 등 모호한 표현 금지 — 반드시 고유 캐릭터 ID 사용.
+    **[CRITICAL: 캐릭터 묘사 규칙]**{vague_reference_line}
     - 두 명 이상 등장 시 각 캐릭터의 상대적 위치(왼쪽/오른쪽) 명시.
 
     (참고: 최종 Seedance 영상 프롬프트(카메라·모션·샷 크기)는 이후 DirectionAnalysis 단계에서 imagePrompt를 근거로 작성합니다. 이 단계에서는 video/camera 프롬프트를 작성하지 마십시오.)
@@ -677,7 +750,7 @@ def _render_slot(
     **[CRITICAL: 감정 곡선 연속성 규칙]** 시퀀스 전체의 감정 흐름을 하나의 곡선으로 설계하십시오. 인접한 클립 간 emotionIntensity 값이 급격히 점프(예: 2 → 9)하는 것은 금지합니다. 감정이 상승하거나 하강할 때는 중간 클립들을 거쳐 단계적으로 변화시켜, 부드러운 감정 곡선을 형성하십시오. 단, 명확한 반전(plot twist)이나 충격적 사건이 발생하는 지점은 의도적인 급변화로 허용됩니다.
 
     9. **dialogue**: 한국어 대사. 반드시 원본 텍스트에서 발췌. 규칙: {sound_condition}
-      {_dialogue_rules(split_exchanges=True)}
+      {dialogue_rules}
     9-1. **speaker**: {_SPEAKER_RULE}
     10. **dialogueEn**: dialogue의 영어 번역
     11. **narration/narrationEn**: 대사 없는 클립의 나레이션 (원본 발췌)
@@ -702,7 +775,7 @@ def _render_slot(
 
 ACTIVE_STORYBOARD_FREE_FORM_PROMPT = PromptTemplate(
     id="storyboard_free_form",
-    version="v6",
+    version="v11",
     model=MODEL_NAME,
     # Clip-level (V2) mode splices these handler-built blocks into the prompt as finished
     # strings, so the render source alone never reflected their text (#938).
@@ -710,6 +783,8 @@ ACTIVE_STORYBOARD_FREE_FORM_PROMPT = PromptTemplate(
         inspect.getsource(build_clip_spec_block),
         inspect.getsource(build_translation_mode_instructions),
         inspect.getsource(build_direction_pattern_block),
+        # The rebalance feedback is appended to a regeneration prompt, so its wording reaches the model (#969).
+        inspect.getsource(build_camera_rebalance_feedback),
         DIRECTION_PATTERN_TAGGING_INSTRUCTION,
         inspect.getsource(_build_original_dialogue_section),
         inspect.getsource(_dialogue_rules),
@@ -718,6 +793,14 @@ ACTIVE_STORYBOARD_FREE_FORM_PROMPT = PromptTemplate(
         _DIALOGUE_ID_RULES,
         _SPEAKER_RULE,
         _ORIGINAL_DIALOGUE_RULE,
+        _ORIGINAL_DIALOGUE_RULE_COMMON,
+        # Gate-ON text is built from these at call time (#977).
+        COMMON_RULES_HASH_EXTRA,
+        EXPRESSION_DICTIONARY_LEAD_IN,
+        inspect.getsource(_common_block),
+        # #978: the format slot texts reach the prompt through _common_block.
+        CHARACTER_REF_FORMAT_HASH_EXTRA,
+        inspect.getsource(_expression_rule_block),
         # Rendered from data at call time, so the render source never carried its text (#919).
         EXPRESSION_ENFORCEMENT_RULE,
         format_expression_dictionary_block(),
@@ -727,7 +810,7 @@ ACTIVE_STORYBOARD_FREE_FORM_PROMPT = PromptTemplate(
 
 ACTIVE_STORYBOARD_TRAILER_PROMPT = PromptTemplate(
     id="storyboard_trailer",
-    version="v5",
+    version="v7",
     model=MODEL_NAME,
     _hash_extra=(
         inspect.getsource(_build_original_dialogue_section),
@@ -737,6 +820,14 @@ ACTIVE_STORYBOARD_TRAILER_PROMPT = PromptTemplate(
         _DIALOGUE_ID_RULES,
         _SPEAKER_RULE,
         _ORIGINAL_DIALOGUE_RULE,
+        _ORIGINAL_DIALOGUE_RULE_COMMON,
+        # Gate-ON text is built from these at call time (#977).
+        COMMON_RULES_HASH_EXTRA,
+        EXPRESSION_DICTIONARY_LEAD_IN,
+        inspect.getsource(_common_block),
+        # #978: the format slot texts reach the prompt through _common_block.
+        CHARACTER_REF_FORMAT_HASH_EXTRA,
+        inspect.getsource(_expression_rule_block),
         # Rendered from data at call time, so the render source never carried its text (#919).
         EXPRESSION_ENFORCEMENT_RULE,
         format_expression_dictionary_block(),
@@ -746,7 +837,7 @@ ACTIVE_STORYBOARD_TRAILER_PROMPT = PromptTemplate(
 
 ACTIVE_STORYBOARD_SLOT_PROMPT = PromptTemplate(
     id="storyboard_slot",
-    version="v4",
+    version="v6",
     model=MODEL_NAME,
     _hash_extra=(
         inspect.getsource(_build_original_dialogue_section),
@@ -756,6 +847,14 @@ ACTIVE_STORYBOARD_SLOT_PROMPT = PromptTemplate(
         _DIALOGUE_ID_RULES,
         _SPEAKER_RULE,
         _ORIGINAL_DIALOGUE_RULE,
+        _ORIGINAL_DIALOGUE_RULE_COMMON,
+        # Gate-ON text is built from these at call time (#977).
+        COMMON_RULES_HASH_EXTRA,
+        EXPRESSION_DICTIONARY_LEAD_IN,
+        inspect.getsource(_common_block),
+        # #978: the format slot texts reach the prompt through _common_block.
+        CHARACTER_REF_FORMAT_HASH_EXTRA,
+        inspect.getsource(_expression_rule_block),
         # Rendered from data at call time, so the render source never carried its text (#919).
         EXPRESSION_ENFORCEMENT_RULE,
         format_expression_dictionary_block(),
@@ -766,4 +865,4 @@ ACTIVE_STORYBOARD_SLOT_PROMPT = PromptTemplate(
 # Overall storyboard prompt-engine identifier, stamped onto every storyboard job at
 # creation time (#281). Bump this whenever the prompt set changes meaningfully, so the
 # QA harness (#280) can group/compare metrics across engine versions (e.g. Set A vs Set B).
-STORYBOARD_PROMPT_ENGINE_VERSION = "v8"
+STORYBOARD_PROMPT_ENGINE_VERSION = "v9"

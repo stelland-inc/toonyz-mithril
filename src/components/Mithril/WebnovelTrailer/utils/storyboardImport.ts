@@ -3,6 +3,29 @@ import type { WebnovelTrailerFrame } from '../types';
 import { detectApiForPrompt, stripBgmFromPrompt } from './apiSelector';
 
 /**
+ * Attach each frame's directionAnalysis from ITS OWN part's storyboard clips.
+ * Scene/clip indices restart at 0 in every part, so the match must be made inside one
+ * part's clips — the legacy global `scenes/scene_N/clips` path only holds the last
+ * generated part and would hand part N's analysis to every other part.
+ */
+export function attachDirectionAnalysis(
+  frames: WebnovelTrailerFrame[],
+  scenes: SceneDocument[],
+  clipsByScenePosition: ClipDocument[][],
+): void {
+  const byCoords = new Map<string, ClipDocument>();
+  scenes.forEach((scene, i) => {
+    (clipsByScenePosition[i] ?? []).forEach((clip) => {
+      byCoords.set(`${scene.sceneIndex}_${clip.clipIndex}`, clip);
+    });
+  });
+  frames.forEach((frame) => {
+    const da = byCoords.get(`${frame.sceneIndex}_${frame.clipIndex}`)?.directionAnalysis;
+    if (da) frame.directionAnalysis = da;
+  });
+}
+
+/**
  * Build WebnovelTrailerFrame[] directly from persisted Storyboard scenes/clips,
  * mirroring the field mapping applyMapping() produces for CSV rows.
  * Lets a trailer part be started without an external CSV import.
@@ -72,10 +95,6 @@ export function buildFramesFromStoryboardClips(
         imagePromptB:      imagePromptB || undefined,
         imagePromptC:      imagePromptC || undefined,
         imagePromptD:      imagePromptD || undefined,
-        videoPromptA:      videoPromptA || undefined,
-        videoPromptB:      videoPromptB || undefined,
-        videoPromptC:      videoPromptC || undefined,
-        videoPromptD:      videoPromptD || undefined,
         backgroundIdA:     clip.backgroundIdA || clip.backgroundId || undefined,
         backgroundIdB:     clip.backgroundIdB || undefined,
         backgroundIdC:     clip.backgroundIdC || undefined,
@@ -94,6 +113,7 @@ export function buildFramesFromStoryboardClips(
         sfxKo:             clip.sfx || undefined,
         bgmKo:             clip.bgm || undefined,
         bgmEn:             clip.bgmEn || undefined,
+        // videoPromptA-D stay unset: they are DA's output, and a copy here would outrank later DA runs (#959).
         directionAnalysis: clip.directionAnalysis,
       };
 

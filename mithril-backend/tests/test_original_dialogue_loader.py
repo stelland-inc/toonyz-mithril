@@ -94,6 +94,33 @@ async def test_recovers_original_wording(monkeypatch):
     ]
 
 
+@pytest.mark.asyncio
+async def test_pre_read_doc_skips_the_firestore_read(monkeypatch):
+    # #970: the Story Adaptation handler reads the doc once for the original and the glossary.
+    _wire(monkeypatch, RuntimeError("must not be read"))
+    doc = {"originalFullText": _ORIGINAL}
+    assert await h.load_original_text("p1", "[T]", doc) == _ORIGINAL
+    assert await h.load_original_dialogue_lines("p1", _TAGGED, "[T]", doc) == [
+        "“윤태섭이는 이수완 씨가 아니었어도, 누구라도 그렇게 했을 거야.”"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_pre_read_empty_doc_is_not_read_again(monkeypatch):
+    _wire(monkeypatch, {"originalFullText": _ORIGINAL})
+    assert await h.load_original_text("p1", "[T]", {}) == ""
+
+
+@pytest.mark.asyncio
+async def test_load_id_converter_doc(monkeypatch):
+    _wire(monkeypatch, {"glossary": []})
+    assert await h.load_id_converter_doc("p1", "[T]") == {"glossary": []}
+    _wire(monkeypatch, None)
+    assert await h.load_id_converter_doc("p1", "[T]") == {}
+    _wire(monkeypatch, RuntimeError("firestore down"))
+    assert await h.load_id_converter_doc("p1", "[T]") is None
+
+
 def test_recover_reuses_a_loaded_original_without_io():
     # #938: multi-prompt jobs load the original once and recover per slot / batch.
     assert h.recover_original_lines(_ORIGINAL, _TAGGED, "[T]") == [

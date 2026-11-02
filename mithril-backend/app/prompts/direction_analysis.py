@@ -11,66 +11,56 @@ that intent into Seedance camera/shot direction.
 import inspect
 import json
 
-from app.core.camera_choreography import CAMERA_TECHNIQUES
+from app.core.camera_choreography import OUTPUT_CAMERA_TECHNIQUES
 from app.core import direction_beats
 from app.core.direction_beats import clip_avoid_rules, clip_seconds
 from app.core.production_grammar import resolve
+from app.core.reference_binding import clip_roster, is_withheld_reveal
 from app.prompts.base import PromptTemplate
+from app.models.job import CharacterRefFormat
+from app.prompts.common_rules import (
+    CHARACTER_REF_FORMAT_HASH_EXTRA,
+    COMMON_RULES_HASH_EXTRA,
+    AGE_WORDS_EN,
+    AGE_WORDS_KO,
+    AGE_WORDS_LINE,
+    FILLER_WORDS_EN,
+    FILLER_WORDS_KO,
+    STILLNESS_EN_EXCEPTION_NOTE,
+    STILLNESS_KO_EXCEPTION_NOTE,
+    STILLNESS_WORDS_EN,
+    STILLNESS_WORDS_KO,
+    STILLNESS_WORDS_LINE,
+    character_slot_for,
+    render_common_rules,
+)
 from app.services.datasets.direction_type import DIRECTION_TYPES, resolve_direction_type
 
 MODEL_NAME = "gemini-2.5-pro"
 
 # ============================================================================
-# Age-Blind Labeling / Antislop Banlist — single source of truth for both the
-# Layer 1 (Story Master) / Layer 2 (Video Master) prompt reminders below and
-# the Gate 6 QA linter (app.core.direction_analysis_qa, #659). Do not
-# redefine these lists elsewhere.
+# Age-Blind Labeling / Antislop Banlist — the lists live in app.prompts.common_rules
+# (#977); these names re-export them with the same contents and order for the
+# Layer 1 / Layer 2 prompt reminders below and the Gate 6 QA linter
+# (app.core.direction_analysis_qa, #659). Do not redefine them here.
 # ============================================================================
 
-AGE_BLIND_EN: list[str] = [
-    "teenager", "teen", "young", "youth", "minor", "child", "boy", "girl",
-    "adolescent", "juvenile", "underage", "youthful", "young-looking", "childlike",
-]
-AGE_BLIND_KO: list[str] = [
-    "10대", "청소년", "어린", "미성년", "소년", "소녀", "아이", "어린이",
-    "어린아이", "유년", "어려 보이는", "아이 같은",
-]
+AGE_BLIND_EN: list[str] = AGE_WORDS_EN
+AGE_BLIND_KO: list[str] = AGE_WORDS_KO
 
 # Entries may carry a clarifying "(...)" annotation (e.g. "cinematic (as filler)");
 # the annotation is prompt-facing prose, not part of the matched term.
-ANTISLOP_EN: list[str] = [
-    "ethereal", "haunting", "mesmerizing", "surreal", "breathtaking", "stunning",
-    "majestic", "epic", "transcendent", "luminous", "enchanting", "captivating",
-    "vibrant", "dreamlike", "cinematic (as filler)", "beautiful", "gorgeous",
-    "incredible", "amazing", "magical", "mystical", "otherworldly", "still shot",
-    "static shot", "motionless", "frozen frame",
-]
-ANTISLOP_EN_EXCEPTION_NOTE = (
-    '(단, "camera holds fixed while [micro-action]" 형태의 의도적 정지 표현은 예외)'
-)
-ANTISLOP_KO: list[str] = [
-    "황홀한", "몽환적인", "신비로운", "눈부신", "장엄한", "환상적인", "매혹적인",
-    "숨막히는", "경이로운", "황홀하다", "눈부시다", "아름답다 (감탄 형용사)",
-    "전율하는", "경외로운", "정지 화면", "가만히", "고정된 장면",
-]
-ANTISLOP_KO_EXCEPTION_NOTE = (
-    '(단독 사용 시 — "카메라는 고정된 채 [미세 동작]"처럼 micro 동작과 함께 '
-    "쓰이는 의도적 정지 표현은 예외)"
-)
+ANTISLOP_EN: list[str] = FILLER_WORDS_EN + STILLNESS_WORDS_EN
+ANTISLOP_EN_EXCEPTION_NOTE = STILLNESS_EN_EXCEPTION_NOTE
+ANTISLOP_KO: list[str] = FILLER_WORDS_KO + STILLNESS_WORDS_KO
+ANTISLOP_KO_EXCEPTION_NOTE = STILLNESS_KO_EXCEPTION_NOTE
 
 # Terms that get a pass when the "camera holds fixed while [micro-action]"
 # exception phrase is present nearby (stillness-only terms).
-ANTISLOP_STILLNESS_TERMS_EN: frozenset[str] = frozenset(
-    {"still shot", "static shot", "motionless", "frozen frame"}
-)
-ANTISLOP_STILLNESS_TERMS_KO: frozenset[str] = frozenset(
-    {"정지 화면", "가만히", "고정된 장면"}
-)
+ANTISLOP_STILLNESS_TERMS_EN: frozenset[str] = frozenset(STILLNESS_WORDS_EN)
+ANTISLOP_STILLNESS_TERMS_KO: frozenset[str] = frozenset(STILLNESS_WORDS_KO)
 
-_AGE_BLIND_LINE = (
-    f"EN banned words: {', '.join(AGE_BLIND_EN)}\n"
-    f"KO banned words: {', '.join(AGE_BLIND_KO)}"
-)
+_AGE_BLIND_LINE = AGE_WORDS_LINE
 _ANTISLOP_LINE = (
     f"EN banned: {', '.join(ANTISLOP_EN)} {ANTISLOP_EN_EXCEPTION_NOTE}\n"
     f"KO banned: {', '.join(ANTISLOP_KO)} {ANTISLOP_KO_EXCEPTION_NOTE}"
@@ -114,7 +104,7 @@ STORY_ANALYSIS_SCHEMA = {
     },
 }
 
-STORY_MASTER_SYSTEM_PROMPT = f"""당신은 스토리 각색 및 씬 분석 전문가입니다.
+_STORY_HEAD = f"""당신은 스토리 각색 및 씬 분석 전문가입니다.
 
 ## 씬 아키타입 분류 기준
 - Action: pursuit (쫓기/도주), duel (교차 우위), impact (단일 충돌)
@@ -150,16 +140,16 @@ STORY_MASTER_SYSTEM_PROMPT = f"""당신은 스토리 각색 및 씬 분석 전�
 - attention role 레이블 (attention_device — 소품 강조 / attention_action — 동작 강조 / attention_expression — 감정 강조 / attention_mood — 분위기 강조 등)
 - 해당 variant에서 벌어지는 physical story-intent (관찰 가능한 물리적 행동/사건, 카메라 용어 없이)
 
-**절대 금지**: 샷 크기(ECU/CU/MS/LS/WS), 카메라 모드(handheld/push-in/tracking 등) 언급 금지.
+**절대 금지**: 샷 크기(ECU/CU/MS/LS/WS), 카메라 모드(push-in/tracking 등) 언급 금지.
 순수 스토리/피사체 층위 서술만 작성하세요.
 
 **예시 (같은 장면, 4개 variant)**:
 - attention_a: attention_device — 손가락이 전화기를 쥐고 정지한다, 손목 힘줄이 긴장한다.
 - attention_b: attention_action — 여자가 전화기를 귀에 댄다, 미세하게 몸이 흔들린다.
 - attention_c: attention_expression — 눈이 부드럽게 응시하고 동공이 안정된다, 입술 끝이 미세하게 올라간다.
-- attention_d: attention_mood — 공간 전체의 분위기, 빛의 방향이 인물을 감싼다.
+- attention_d: attention_mood — 공간 전체의 분위기, 빛의 방향이 인물을 감싼다."""
 
-## 표현 규칙
+_STORY_EXPRESSION_AGE = f"""## 표현 규칙
 - 마이크로 표정 = 물리 묘사 ("턱을 악물다" O, "화난 표정" X)
 - 캐릭터 이름 사용 금지 — 외형·역할로 대체 ("the man in uniform", "the woman gripping the lightbulb")
 
@@ -167,14 +157,14 @@ STORY_MASTER_SYSTEM_PROMPT = f"""당신은 스토리 각색 및 씬 분석 전�
 
 {_AGE_BLIND_LINE}
 
-대신 역할·복장·행동으로 묘사하세요: "the figure in the school uniform", "the person gripping the desk", "교복 차림의 인물", "책상을 쥔 손"
+대신 역할·복장·행동으로 묘사하세요: "the figure in the school uniform", "the person gripping the desk", "교복 차림의 인물", "책상을 쥔 손\""""
 
-## 각색 스타일 시드 (adaptation_style_seed) — [강제 상속, 재해석 금지]
+_STORY_SEED_PATTERN = f"""## 각색 스타일 시드 (adaptation_style_seed) — [강제 상속, 재해석 금지]
 클립 데이터에 `adaptation_style_seed`가 포함된 경우, 해당 씬의 StoryAdaptation(stage 05) 연출 계획이 확정되어 제공된 것입니다.
 이는 참고점이 아니라 **상속해야 할 결정**입니다. stage 05의 결정이 우선하며, imagePrompt 기반으로 임의 변경하지 마세요.
 
 - `scene_archetype`: 시드의 `directionArchetype`를 **그대로 사용**하세요. imagePrompt를 근거로 다른 아키타입으로 재분류하지 마세요 (stage 05 결정 우선).
-- `style_mood`: 시드의 `directionStyleMood`를 **톤 그대로 상속**하세요. imagePrompt의 실제 시각 내용에 맞는 디테일(조명·색감 뉘앙스)만 덧붙이고, **톤 자체는 바꾸지 마세요.** 시드의 질감·조명·기법 용어를 유지하세요 (예: "anamorphic lens flares", "handheld urgency").
+- `style_mood`: 시드의 `directionStyleMood`를 **톤 그대로 상속**하세요. imagePrompt의 실제 시각 내용에 맞는 디테일(조명·색감 뉘앙스)만 덧붙이고, **톤 자체는 바꾸지 마세요.** 시드의 질감·조명·기법 용어를 유지하세요 (예: "anamorphic lens flares", "locked-off stillness").
 - `attention_X`: 시드의 `cinematicApproach`에 명시된 샷 시퀀스(Visual Hook → 핵심 액션 → 클리프행어/전환)를 **순서 그대로** 스토리적 사건으로 반영하세요. 카메라 용어는 사용하지 마세요 (Layer 2에서 처리).
 
 **재해석은 예외적으로만** 허용됩니다: imagePrompt가 시드의 방향과 **명백히 모순**될 때만, 그리고 그 경우 `seed_override_reason` 필드에 사유를 명시하세요. 사유 없는 임의 재해석은 금지입니다.
@@ -201,18 +191,38 @@ STORY_MASTER_SYSTEM_PROMPT = f"""당신은 스토리 각색 및 씬 분석 전�
 - `scene_archetype`은 시드의 `directionArchetype`를 그대로 유지하세요 — 재분류하지 마세요 (stage 05 결정 우선).
 - `constraint_notes`에 추가: "mirror opening shot composition exactly".
 
-**patternBeat 없는 클립**: 위 제약 없이 imagePrompt에서 독립적으로 추론하세요 (기존 동작 유지).
+**patternBeat 없는 클립**: 위 제약 없이 imagePrompt에서 독립적으로 추론하세요 (기존 동작 유지)."""
 
-## Antislop Banlist
+_STORY_ANTISLOP = f"""## Antislop Banlist
 
 아래 단어/표현은 EN·KO 출력 어디에도 사용 금지입니다.
 
-{_ANTISLOP_LINE}
+{_ANTISLOP_LINE}"""
 
-## Style & Mood 필수
+_STORY_TAIL = f"""## Style & Mood 필수
 `style_mood`는 videoPrompt에는 더 이상 포함되지 않고 Firestore 메타데이터로만 저장됩니다 (#666) — 다른 소비자를 위해 여전히 채워야 하지만, 과도하게 공들여 확장하지 마세요. 절대 비워두거나 "dark and moody" 같은 generic 표현으로 처리 금지. (1) 톤/감정 레지스터, (2) 광질, (3) 초점 특성을 포함해 한 문장으로 간결하게 채우세요. 예: "텅스텐 온기가 서늘한 청백으로 녹아드는 전환, 손에 얕은 심도"
 
 각 클립에 대해 story_analysis를 작성하세요."""
+
+STORY_MASTER_SYSTEM_PROMPT = "\n\n".join(
+    (
+        _STORY_HEAD,
+        _STORY_EXPRESSION_AGE,
+        _STORY_SEED_PATTERN,
+        _STORY_ANTISLOP,
+        _STORY_TAIL,
+    )
+)
+
+
+def _story_master_system_prompt(common_rules: bool = False) -> str:
+    """OFF: today's prompt. ON (#977): the common block first, and without the 표현 규칙 /
+    Age-Blind / Antislop sections it replaces (rules 3, 5, 6, 7)."""
+    if not common_rules:
+        return STORY_MASTER_SYSTEM_PROMPT
+    return "\n\n".join(
+        (render_common_rules("da_story"), _STORY_HEAD, _STORY_SEED_PATTERN, _STORY_TAIL)
+    )
 
 
 # ============================================================================
@@ -290,7 +300,7 @@ VIDEO_DIRECTION_SCHEMA = {
                     # clips, and a clip whose beats fail validation keeps the legacy prompt.
                     "beats": BEATS_ARRAY_SCHEMA,
                     "camera_move": {"type": "STRING"},
-                    "camera_technique": {"type": "STRING", "enum": list(CAMERA_TECHNIQUES)},
+                    "camera_technique": {"type": "STRING", "enum": list(OUTPUT_CAMERA_TECHNIQUES)},
                     "avoid": {"type": "ARRAY", "items": {"type": "STRING"}},
                 },
                 "required": ["archetype_category", "scene_archetype", "style_mood", "narrative_action", "dynamic_description_a", "dynamic_description_b", "dynamic_description_c", "dynamic_description_d", "static_description", "lighting_notes", "negative_constraints"],
@@ -300,7 +310,7 @@ VIDEO_DIRECTION_SCHEMA = {
     },
 }
 
-VIDEO_MASTER_SYSTEM_PROMPT = f"""당신은 시네마틱 연출 전문가입니다 (Seedance 2.0 엔진 어댑터).
+_VIDEO_HEAD = f"""당신은 시네마틱 연출 전문가입니다 (Seedance 2.0 엔진 어댑터).
 
 Layer 1(Story Master)에서 각 클립의 `archetype_category`, `scene_archetype`, `style_mood`,
 `attention_a`–`attention_d`(스토리 의도)를 이미 확정했습니다.
@@ -308,7 +318,7 @@ Layer 1(Story Master)에서 각 클립의 `archetype_category`, `scene_archetype
 
 ## 각색 스타일 시드 (adaptation_style_seed) — [강제 상속, 재해석 금지]
 클립에 `adaptation_style_seed`가 포함된 경우, StoryAdaptation(stage 05) 연출 계획이 확정된 것입니다. 참고점이 아니라 상속 대상입니다.
-- `dynamic_description_X`: 시드의 `cinematicApproach`에 명시된 샷 시퀀스(Visual Hook → 핵심 액션 → 클리프행어/전환)를 **순서 그대로** 따르되, 각 비트를 해당 variant의 imagePrompt 내용에 맞는 구체적인 샷 크기(ECU 8-18° / CU 18-29° / MS 29-47° / LS 47-84° / WS 84-107°, 화각까지 병기)·카메라 모드(handheld/push-in/tracking/fixed 등)로 변환하세요.
+- `dynamic_description_X`: 시드의 `cinematicApproach`에 명시된 샷 시퀀스(Visual Hook → 핵심 액션 → 클리프행어/전환)를 **순서 그대로** 따르되, 각 비트를 해당 variant의 imagePrompt 내용에 맞는 구체적인 샷 크기(ECU 8-18° / CU 18-29° / MS 29-47° / LS 47-84° / WS 84-107°, 화각까지 병기)·카메라 모드(push-in/tracking/fixed 등)로 변환하세요.
 - `style_mood`: 시드의 `directionStyleMood` 톤을 유지하세요. 톤을 바꾸지 마세요.
 - **재해석은 예외적으로만** 허용됩니다: imagePrompt가 시드의 방향과 **명백히 모순**될 때만, 그리고 그 경우 `seed_override_reason` 필드에 사유를 명시하세요. 사유 없는 임의 재해석은 금지입니다.
 시드가 없는 클립은 `attention_X`와 imagePrompt만으로 추론하세요 (기존 동작 유지).
@@ -326,11 +336,13 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
 (기존 동작 유지) — 존재하지 않는 서사를 지어내지 마세요.
 
 `attention_X`의 physical story-intent에 따라 카메라 연출을 결정하세요:
-- 폭발·충격·전투 자세 → 공격적 핸드헬드, 빠른 줌, 충격 직후 스로우모션 전환
+- 폭발·충격·전투 자세 → 충격 직후 빠른 푸시인·스로우모션 전환, 흔들림 없이
 - 감정 클로즈업·눈물·응시 → 미세한 푸시인, 호흡하듯 느리고 안정적인 이동
 - 긴장된 대치·정적 장면 → 절제된 저속 크리프, 인물 간 시선 교차 강조
 - 공간 이동·도주·추격 → 피사체 추종 트래킹, 속도감 강조
 - 분위기·환경 강조 → 느린 환경 패닝, 디테일 점진적 공개
+
+흔들리는 카메라(핸드헬드)는 모든 타입에서 금지입니다 (v1.1). 감정 정점 클립에서는 whip pan·빠른 줌 같은 빠른 카메라 움직임도 쓰지 마세요.
 
 샷 타입 레이블(attention_device/action/expression/mood)을 카메라 결정의 유일한 근거로 사용하지 마세요.
 반드시 `attention_X`의 physical story-intent 내용에서 연출을 추론하세요.
@@ -347,13 +359,13 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
 에너지 총량에 상한을 겁니다.
 
 - `movementSpeedConstraint`가 static 계열(정지·최소 동작)을 지시하면: clip_narrative가 이동·동작을 암시하더라도
-  카메라를 고정하거나 진폭을 최소로 유지하세요 — **tracking, handheld 추종, large 진폭 샷을 추가하지 마세요.**
+  카메라를 고정하거나 진폭을 최소로 유지하세요 — **tracking 추종, large 진폭 샷을 추가하지 마세요.**
   이 경우 §하드 룰(같은 클립 내 최소 1개 샷 moderate 이상)과 상충하는 것처럼 보일 수 있으나, 상충이 아닙니다:
   moderate 진폭을 요구하는 attention_action variant는 그 "moderate"를 **진폭 상한 안에서 가장 절제된 형태**
   (예: 고개·상체의 작은 움직임, fixed 카메라 위에서의 인물 자세 변화)로 표현하세요 — 즉 하드 룰을 충족시키기
-  위한 구실로 tracking/handheld/large 동작을 끌어오지 마세요.
+  위한 구실로 tracking/large 동작을 끌어오지 마세요.
 - `movementSpeedConstraint`가 fast/erratic 계열(급박·불규칙)을 지시하면: 진폭·속도를 크게 끌어올리세요 —
-  tracking, handheld, large 진폭, 급격한 컷 전환을 적극적으로 사용하세요.
+  tracking, large 진폭, 급격한 컷 전환을 적극적으로 사용하세요.
 - `movementSpeedConstraint`가 moderate 계열(느린 걸음 등 절제된 이동)을 지시하면: 진폭은 최대 moderate까지만
   허용하고, 신중하고 절제된 속도감을 유지하세요.
 - **클립에 `movementSpeedConstraint`가 없는 경우**: 기존 방식대로 attention_X와 clip_narrative만으로 진폭·속도를
@@ -361,7 +373,7 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
 
 각 `dynamic_description_X`는 2–3개의 순차적 샷을 현재형으로 묘사하세요. 각 샷은 반드시 다음 3요소를 모두 포함해야 합니다:
 - **샷 크기**: ECU(8-18°) / CU(18-29°) / MS(29-47°) / LS(47-84°) / WS(84-107°) 중 하나 — 화각(°)까지 함께 표기
-- **카메라 모드**: handheld / slow push-in / tracking / fixed / slow pull-out / pan / orbit 중 하나
+- **카메라 모드**: slow push-in / tracking / fixed / slow pull-out / pan / orbit 중 하나
 - **모션 진폭**: micro(눈꺼풀·손가락 등 미세동작) / moderate(고개·상체 움직임) / large(전신 이동·격렬한 동작) 중 하나 — 반드시 명시
 
 **[하드 룰] 같은 클립 안에서 모든 샷이 micro인 것을 금지합니다.** 최소 1개 샷은 moderate 이상이어야 합니다.
@@ -380,7 +392,7 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
 
 **예시 (같은 장면, 4개 variant — 모션 진폭 포함):**
 - dynamic_description_a (attention_device — 소품 ECU, micro): ECU fixed, micro — 손가락이 전화기를 쥔다, 정지. CU slow push-in, micro — 손목의 힘줄이 긴장.
-- dynamic_description_b (attention_action — 동작 MS, **moderate 이상 필수**): MS handheld, moderate — 여자가 몸을 돌려 전화기를 귀에 댄다. LS tracking, large — 그녀가 방을 가로질러 창가로 걸어간다.
+- dynamic_description_b (attention_action — 동작 MS, **moderate 이상 필수**): MS tracking, moderate — 여자가 몸을 돌려 전화기를 귀에 댄다. LS tracking, large — 그녀가 방을 가로질러 창가로 걸어간다.
 - dynamic_description_c (attention_expression — 감정 CU, micro): CU slow push-in, micro — 눈이 부드럽게 응시, 동공 안정. ECU fixed, micro — 입술 끝이 미세하게 올라간다.
 - dynamic_description_d (attention_mood — 분위기 WS, moderate): WS pan, moderate — 공간 전체를 훑으며 분위기 확립. MS fixed, micro — 빛의 방향이 인물을 감싼다.
 
@@ -410,7 +422,7 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
 
 ## 컷 규칙 (Cut Rules — Seedance 2.0)
 
-**Double Contrast**: 모든 컷은 샷 크기(ECU 8-18° / CU 18-29° / MS 29-47° / LS 47-84° / WS 84-107°, 화각까지 병기)와 카메라 모드(handheld/push-in/tracking/fixed 등) 둘 다 변경해야 합니다. 샷 크기만 바꾸거나 카메라 모드만 바꾸는 컷은 금지입니다.
+**Double Contrast**: 모든 컷은 샷 크기(ECU 8-18° / CU 18-29° / MS 29-47° / LS 47-84° / WS 84-107°, 화각까지 병기)와 카메라 모드(push-in/tracking/fixed 등) 둘 다 변경해야 합니다. 샷 크기만 바꾸거나 카메라 모드만 바꾸는 컷은 금지입니다.
 
 **Re-anchoring after 180°**: 180° 교차 컷(axis crossing) 이후 다음 컷은 반드시 공간 축(spatial axis)을 재확립하는 샷으로 시작해야 합니다.
 
@@ -446,9 +458,9 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
 - 전투·액션 씬 추가: "every object maintains visible contact and weight with its surface; physically accurate motion with correct weight and momentum"
 - 다수 인물 씬 추가: "exactly the correct limb count per character, single coherent body; each character rendered as a distinct, clearly separated figure"
 - 입력에 `constraint_notes`(Layer 1에서 전달)가 있으면 반드시 그대로 병합하여 포함하세요.
-예시: "smooth, continuous motion throughout; anatomically correct limbs with natural joint angles; every object maintains visible contact and weight with its surface; physically accurate motion with correct weight and momentum"
+예시: "smooth, continuous motion throughout; anatomically correct limbs with natural joint angles; every object maintains visible contact and weight with its surface; physically accurate motion with correct weight and momentum\""""
 
-## 표현 규칙
+_VIDEO_EXPRESSION_AGE_ANTISLOP = f"""## 표현 규칙
 - 마이크로 표정 = 물리 묘사 ("턱을 악물다" O, "화난 표정" X)
 - 캐릭터 이름 사용 금지 — 외형·역할로 대체 ("the man in uniform", "the woman gripping the lightbulb")
 
@@ -462,13 +474,55 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
 
 아래 단어/표현은 EN·KO 출력 어디에도 사용 금지입니다.
 
-{_ANTISLOP_LINE}
+{_ANTISLOP_LINE}"""
 
-## 기본값 (Defaults)
+_VIDEO_TAIL = f"""## 기본값 (Defaults)
 
 **In-medias-res**: 소스 텍스트에 "~으로 시작한다", "~으로 끝난다", "starts with", "ends with" 같은 명시적 지시가 없는 한, 모든 클립은 행동 중간(in medias res)에서 시작하세요. 설정 와이드 샷으로 여는 것을 기본으로 삼지 마세요.
 
 각 클립에 대해 video_direction을 작성하세요. archetype_category/scene_archetype/style_mood는 입력값을 그대로 반환하세요."""
+
+VIDEO_MASTER_SYSTEM_PROMPT = "\n\n".join(
+    (
+        _VIDEO_HEAD,
+        _VIDEO_EXPRESSION_AGE_ANTISLOP,
+        _VIDEO_TAIL,
+    )
+)
+
+_NARRATIVE_ACTION_BACKREF = """- 위 Age-Blind Labeling / Antislop Banlist / HARD RULES(대사·SFX·BGM 내용 금지, 줄거리 요약·재서술 금지,
+  캐릭터 이름 사용 금지)를 `narrative_action`에도 그대로 적용하세요."""
+_NARRATIVE_ACTION_BACKREF_COMMON = """- 공통 규칙(3·5·6번 포함)과 HARD RULES(대사·SFX·BGM 내용 금지, 줄거리 요약·재서술 금지)를
+  `narrative_action`에도 그대로 적용하세요."""
+
+# Rule 6 bans filler adjectives only; the stillness words are a video-direction rule, so the
+# Layer 2 prompt keeps them here with their "holds fixed while [micro-action]" exception.
+_VIDEO_STILLNESS_LINE = (
+    "## 정지 표현\n\n"
+    "아래 정지 표현은 출력 어디에도 쓰지 마세요.\n"
+    f"{STILLNESS_WORDS_LINE}"
+)
+
+assert _NARRATIVE_ACTION_BACKREF in _VIDEO_HEAD
+_VIDEO_HEAD_COMMON = _VIDEO_HEAD.replace(_NARRATIVE_ACTION_BACKREF, _NARRATIVE_ACTION_BACKREF_COMMON)
+
+
+def _video_master_system_prompt(
+    common_rules: bool = False, character_ref_format: CharacterRefFormat | None = None
+) -> str:
+    """OFF: today's prompt. ON (#977): the common block first, and without the 표현 규칙 /
+    Age-Blind / Antislop sections it replaces; a one-line stillness reminder stays.
+    `character_ref_format` (#978) swaps rule 3's slot and only counts with the block ON."""
+    if not common_rules:
+        return VIDEO_MASTER_SYSTEM_PROMPT
+    return "\n\n".join(
+        (
+            render_common_rules("da_video", character_slot_for("da_video", character_ref_format)),
+            _VIDEO_HEAD_COMMON,
+            _VIDEO_STILLNESS_LINE,
+            _VIDEO_TAIL,
+        )
+    )
 
 
 def _build_style_seed(adapted: dict) -> dict:
@@ -536,6 +590,34 @@ def build_clip_narrative_lookup(
             if narrative_beat:
                 entry["narrative_beat"] = narrative_beat
             lookup[(scene_idx, clip_idx)] = entry
+    return lookup
+
+
+def build_roster_lookup(
+    adapted_scenes_by_index: dict[int, dict] | None,
+    storyboard_clip_counts: dict[int, int] | None = None,
+) -> dict[tuple[int, int], dict]:
+    """Build (scene_index, clip_index) -> {"characters": [C_ IDs], "focus": C_ ID} from the
+    adapted clips' `charactersFeatured` / `focusCharacter` (#965, epic #962).
+
+    Same per-scene ordinal join and clip-count guard as `build_clip_narrative_lookup`. A clip
+    with no usable glossary ID is absent, so it writes no placeholder.
+    """
+    lookup: dict[tuple[int, int], dict] = {}
+    if not adapted_scenes_by_index:
+        return lookup
+    for scene_idx, scene in adapted_scenes_by_index.items():
+        if not isinstance(scene, dict):
+            continue
+        adapted_clips = scene.get("clips") or []
+        if storyboard_clip_counts is not None:
+            sb_count = storyboard_clip_counts.get(scene_idx)
+            if sb_count is not None and sb_count != len(adapted_clips):
+                continue
+        for clip_idx, clip in enumerate(adapted_clips):
+            roster = clip_roster(clip) if isinstance(clip, dict) else None
+            if roster:
+                lookup[(scene_idx, clip_idx)] = roster
     return lookup
 
 
@@ -622,7 +704,52 @@ beats / camera_move / camera_technique / avoid를 작성하지 마세요 (멀티
 규칙을 빼거나 합치거나 새로 추가하지 마세요. `cuts`, camera shake, flickering light는 시스템이 항상 추가하므로 쓰지 마세요.
 
 `dynamic_description_X`는 beats가 있어도 기존 규칙대로 작성하세요 (보관용 — 영상 프롬프트에는 beats 형식이 쓰입니다)."""
-BEATS_RULE_TEXT = BEATS_RULE_TEXT.replace("{camera_techniques}", ", ".join(CAMERA_TECHNIQUES))
+BEATS_RULE_TEXT = BEATS_RULE_TEXT.replace("{camera_techniques}", ", ".join(OUTPUT_CAMERA_TECHNIQUES))
+_BEATS_BACKREF = "Age-Blind Labeling / Antislop Banlist / HARD RULES(대사·SFX·BGM 내용 금지, 캐릭터 이름 금지, 줄거리 요약 금지)를 그대로 적용하세요."
+_BEATS_BACKREF_COMMON = "공통 규칙과 HARD RULES(대사·SFX·BGM 내용 금지, 줄거리 요약 금지)를 그대로 적용하세요. 인물 표기는 공통 규칙 3번의 beats 규칙을 따르세요."
+assert _BEATS_BACKREF in BEATS_RULE_TEXT
+BEATS_RULE_TEXT_COMMON = BEATS_RULE_TEXT.replace(_BEATS_BACKREF, _BEATS_BACKREF_COMMON)
+
+
+# #965: only appended when at least one clip carries a roster, so a project without glossary IDs
+# sees the v3 prompt body. `{ID}` is resolved to "from Image N" (or stripped) at submit (#963).
+ROSTER_RULE_TEXT = """## 등장인물 로스터 (character_roster) — `{C_…}` 자리표시자 (#965)
+
+클립 데이터에 `character_roster`(그 클립에 등장하는 캐릭터 글로서리 ID 목록)가 있으면, 각 `beats[].action`에서
+그 인물이 행동할 때마다 **외형·역할 묘사 바로 뒤에** 중괄호로 ID를 붙이세요: `the woman in the grey coat {C_HANGYEOUL_PRESENT} turns toward the door`.
+- ID는 `character_roster`에 있는 것만, 철자 그대로 쓰세요. 로스터에 없는 ID를 만들지 마세요.
+- `focus_character`가 있으면 그 인물이 클립의 주인공입니다. 묘사는 여전히 외형·역할로 하고 이름은 쓰지 마세요.
+- 자리표시자는 이름이 아닙니다 — 시스템이 영상 모델에 보내기 전에 이미지 번호로 바꾸거나 지웁니다. 캐릭터 이름 금지,
+  Age-Blind Labeling, Antislop Banlist는 그대로 적용됩니다.
+- `character_roster`가 없는 클립은 자리표시자를 쓰지 마세요 (기존 방식대로 외형·역할만).
+- 얼굴·정체를 일부러 숨기는 비트(`without_face`, `without_identity`, `suppressed` 등 withheld-reveal)에는 자리표시자를
+  쓰지 마세요 — 숨겨야 할 얼굴을 이미지에 묶으면 비트와 모순됩니다.
+- `narrative_action`, `static_description`, `dynamic_description_X`에는 자리표시자를 쓰지 마세요. `beats`에만 씁니다."""
+_ROSTER_BACKREF = """캐릭터 이름 금지,
+  Age-Blind Labeling, Antislop Banlist는 그대로 적용됩니다."""
+_ROSTER_BACKREF_COMMON = """캐릭터 이름 금지와
+  공통 규칙 5·6번은 그대로 적용됩니다."""
+assert _ROSTER_BACKREF in ROSTER_RULE_TEXT
+ROSTER_RULE_TEXT_COMMON = ROSTER_RULE_TEXT.replace(_ROSTER_BACKREF, _ROSTER_BACKREF_COMMON)
+
+# #978 ID only: the subject of a beat is the placeholder alone. Each swap is asserted so an
+# edit to the lines above can't silently leave the appearance wording in this sibling.
+_ROSTER_ID_ONLY_SWAPS = (
+    (
+        "각 `beats[].action`에서\n그 인물이 행동할 때마다 **외형·역할 묘사 바로 뒤에** 중괄호로 ID를 붙이세요: "
+        "`the woman in the grey coat {C_HANGYEOUL_PRESENT} turns toward the door`.",
+        "각 `beats[].action`에서\n그 인물이 행동할 때마다 **외형·역할 묘사 없이** 중괄호 ID만 주어로 쓰세요: "
+        "`{C_HANGYEOUL_PRESENT} turns toward the door`.",
+    ),
+    (
+        "묘사는 여전히 외형·역할로 하고 이름은 쓰지 마세요.",
+        "그 인물도 외형 묘사 없이 ID만 쓰고 이름은 쓰지 마세요.",
+    ),
+)
+ROSTER_RULE_TEXT_COMMON_ID_ONLY = ROSTER_RULE_TEXT_COMMON
+for _old, _new in _ROSTER_ID_ONLY_SWAPS:
+    assert _old in ROSTER_RULE_TEXT_COMMON_ID_ONLY
+    ROSTER_RULE_TEXT_COMMON_ID_ONLY = ROSTER_RULE_TEXT_COMMON_ID_ONLY.replace(_old, _new)
 
 
 def _fmt_rules(rules: list[str]) -> str:
@@ -779,10 +906,11 @@ def _build_story_prompt(
     clips: list[dict],
     adapted_scenes_by_index: dict[int, dict] | None = None,
     clip_narrative_lookup: dict[tuple[int, int], dict] | None = None,
+    common_rules: bool = False,
 ) -> str:
     entries = _build_entries(clips, adapted_scenes_by_index, clip_narrative_lookup)
     clips_json = json.dumps(entries, ensure_ascii=False, indent=2)
-    return f"""{STORY_MASTER_SYSTEM_PROMPT}
+    return f"""{_story_master_system_prompt(common_rules)}
 
 분석할 클립 목록 (JSON):
 {clips_json}
@@ -807,6 +935,9 @@ def _build_video_prompt_input(
     movement_speed_lookup: dict[tuple[int, int], dict] | None = None,
     shot_count_lookup: dict[tuple[int, int], int] | None = None,
     direction_type_lookup: dict[int, dict] | None = None,
+    roster_lookup: dict[tuple[int, int], dict] | None = None,
+    common_rules: bool = False,
+    character_ref_format: CharacterRefFormat | None = None,
 ) -> str:
     story_by_key = index_story_results(story_results)
 
@@ -851,6 +982,14 @@ def _build_video_prompt_input(
                 entry["avoid_rules"] = clip_avoid_rules(
                     type_entry["direction_type"], type_entry["work_direction_type"]
                 )
+        # #965: who is in the clip, so beats can carry `{C_ID}` placeholders. Left out of
+        # withheld-reveal beats — binding a face the shot hides contradicts the beat.
+        if roster_lookup and not is_withheld_reveal(c.get("patternBeat")):
+            roster = roster_lookup.get((scene_idx, clip_idx))
+            if roster:
+                entry["character_roster"] = roster["characters"]
+                if roster.get("focus"):
+                    entry["focus_character"] = roster["focus"]
         seconds = clip_seconds(c)
         if seconds:
             entry["clip_seconds"] = seconds
@@ -876,7 +1015,13 @@ def _build_video_prompt_input(
         {e["direction_type"] for e in type_entries},
         {e["work_direction_type"] for e in type_entries},
     )
-    beats_section = f"\n{BEATS_RULE_TEXT}\n" + (f"\n{type_section}\n" if type_section else "")
+    beats_text = BEATS_RULE_TEXT_COMMON if common_rules else BEATS_RULE_TEXT
+    roster_text = ROSTER_RULE_TEXT_COMMON if common_rules else ROSTER_RULE_TEXT
+    if common_rules and character_ref_format == CharacterRefFormat.ID_ONLY:
+        roster_text = ROSTER_RULE_TEXT_COMMON_ID_ONLY
+    beats_section = f"\n{beats_text}\n" + (f"\n{type_section}\n" if type_section else "")
+    if any("character_roster" in e for e in entries):
+        beats_section += f"\n{roster_text}\n"
 
     scenes_section = ""
     if adapted_scenes_by_index:
@@ -898,7 +1043,7 @@ def _build_video_prompt_input(
                 f"{scripts_json}\n"
             )
 
-    return f"""{VIDEO_MASTER_SYSTEM_PROMPT}{rag_section}
+    return f"""{_video_master_system_prompt(common_rules, character_ref_format)}{rag_section}
 {multi_shot_section}{beats_section}{scenes_section}
 분석할 클립 목록 (JSON, story_analysis는 Layer 1 결과):
 {entries_json}
@@ -911,8 +1056,10 @@ def _build_video_prompt_input(
 # can read `.version` instead of hardcoding a literal string. Versions match today's inline
 # literals exactly — no version is changing.
 ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT = PromptTemplate(
-    id="direction_analysis_story", version="v2", model=MODEL_NAME, _render=_build_story_prompt,
-    _hash_extra=(STORY_MASTER_SYSTEM_PROMPT,),
+    id="direction_analysis_story", version="v4", model=MODEL_NAME, _render=_build_story_prompt,
+    _hash_extra=(
+        STORY_MASTER_SYSTEM_PROMPT, inspect.getsource(_story_master_system_prompt), COMMON_RULES_HASH_EXTRA,
+    ),
 )
 def _direction_type_hash_extra() -> tuple[str, ...]:
     """What shapes the injected rule text outside `_build_video_prompt_input`: the section
@@ -928,6 +1075,14 @@ def _direction_type_hash_extra() -> tuple[str, ...]:
 
 
 ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT = PromptTemplate(
-    id="direction_analysis_video", version="v3", model=MODEL_NAME, _render=_build_video_prompt_input,
-    _hash_extra=(VIDEO_MASTER_SYSTEM_PROMPT, MULTI_SHOT_RULE_TEXT, BEATS_RULE_TEXT, *_direction_type_hash_extra()),
+    id="direction_analysis_video", version="v7", model=MODEL_NAME, _render=_build_video_prompt_input,
+    _hash_extra=(
+        VIDEO_MASTER_SYSTEM_PROMPT, MULTI_SHOT_RULE_TEXT, BEATS_RULE_TEXT, ROSTER_RULE_TEXT,
+        BEATS_RULE_TEXT_COMMON, ROSTER_RULE_TEXT_COMMON, ROSTER_RULE_TEXT_COMMON_ID_ONLY,
+        _VIDEO_HEAD_COMMON, _VIDEO_STILLNESS_LINE,
+        inspect.getsource(_video_master_system_prompt), COMMON_RULES_HASH_EXTRA,
+        CHARACTER_REF_FORMAT_HASH_EXTRA,
+        json.dumps(VIDEO_DIRECTION_SCHEMA, sort_keys=True),
+        *_direction_type_hash_extra(),
+    ),
 )

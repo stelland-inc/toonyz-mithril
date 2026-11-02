@@ -597,12 +597,13 @@
       "evidence": "“뭐, 뭐야?! 머리 왜 이래?!” 한국의 대중목욕탕 같은 넓은 목욕실에서 씻던 중 달라진 외모를 뒤늦게 발견했다. 얼굴은 현실과 똑같은데 머리는 상아색이고 눈동자는 아몬드색이다! ... 모노클을 착용하자마자 시야에 모니터로 보았던 게임 화면 같은 글자와 정보 등이 주르륵 떴다.",
       "adaptation_action": "visualize",
       "target_format": "90s",
-      "format_role": "reveal",
+      "format_role": "escalation",
       "adaptation_priority": "high",
       "spoiler_level": "medium",
       "ai_confidence": 5,
       "labeler_status": "ai_draft",
-      "pd_decision": "pending"
+      "pd_decision": "pending",
+      "review_note": "Relabeled for Gate 0 schema: format_role reveal->escalation"
     },
     {
       "scene_id": "IP_001_EP_005_SC_003",

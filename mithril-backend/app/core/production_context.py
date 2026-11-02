@@ -70,11 +70,17 @@ def effective_environment(clip: dict, scene: dict) -> dict:
     }
 
 
-def effective_camera_movement(clip: dict, scene: dict) -> str | None:
+def effective_camera_movement(clip: dict, scene: dict, honor_plan: bool = False) -> str | None:
     """Resolve EFFECTIVE camera movement (#686/#690, EVS scene-tier promotion): clip's own
     `cameraMovement` if present, else the scene's `movement`. Same #643 inherit pattern as
-    `effective_environment`."""
-    return clip.get("cameraMovement") or scene.get("movement")
+    `effective_environment`.
+
+    `honor_plan` (#969): the Pass A placeholder `static` on a clip Pass B did not plan is not a
+    declared move, so the scene's `movement` applies. Same rule as `select_shot_and_camera`."""
+    own = clip.get("cameraMovement")
+    if honor_plan and own == "static" and clip.get("shotPlanSource") != "pass_b":
+        own = None
+    return own or scene.get("movement")
 
 
 def effective_transition_out(clip: dict, scene: dict) -> str | None:
@@ -101,8 +107,12 @@ def build_production_context(
     scene: dict,
     global_ctx: dict | None = None,
     series_guide: dict | None = None,
+    honor_plan: bool = False,
 ) -> dict:
     """Compose the production-context view for ONE clip. Pure; reads canonical fields only.
+
+    `honor_plan` (#969, STORY_ADAPTATION_SHOT_PLAN_ENABLED) is passed to
+    `effective_camera_movement`, so `cameraFocus.cameraMovement` agrees with the `Shot:` hint.
 
     `global_ctx` is the frozen global tier {genre, techLevel, visualTheme} (a narrow slice
     of the StoryAdaptationDocument, not the whole doc). Missing keys degrade to None — the
@@ -148,7 +158,7 @@ def build_production_context(
         "visualHints": {
             "cameraFocus": {
                 "shotType": clip.get("shotType"),
-                "cameraMovement": effective_camera_movement(clip, scene),
+                "cameraMovement": effective_camera_movement(clip, scene, honor_plan=honor_plan),
             },
             "lightingStyle": clip.get("lightingStyle"),
         },

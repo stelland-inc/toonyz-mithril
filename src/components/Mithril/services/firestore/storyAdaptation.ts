@@ -14,6 +14,31 @@ import { db } from '@/lib/firestore';
 import { StoryAdaptationDocument, AdaptedScene, AdaptedClip } from './types';
 import { getStorySplitsDocument } from './storySplitter';
 
+/**
+ * The exact text a Story Adaptation job ran on, or null when it cannot be read.
+ *
+ * Every submit (and every "Generate all parts" chain link) uploads its part text to the
+ * videos bucket and records the key on the job doc as `story_adaptation_text_s3_key`.
+ * Read back through the S3 proxy, so a saved part can be regenerated when the
+ * StorySplitter text is not loaded.
+ */
+export async function getAdaptationSourceText(jobId: string): Promise<string | null> {
+  const snapshot = await getDoc(doc(db, 'job_queue', jobId));
+  const key = snapshot.exists()
+    ? (snapshot.data().story_adaptation_text_s3_key as string | undefined)
+    : undefined;
+  const cdnHost = (process.env.NEXT_PUBLIC_VIDEOS_CLOUDFRONT ?? '')
+    .replace(/^https?:\/\//, '')
+    .replace(/\/+$/, '');
+  if (!key || !cdnHost) return null;
+
+  const url = `https://${cdnHost}/${key}`;
+  const response = await fetch(`/api/mithril/s3/proxy?url=${encodeURIComponent(url)}`);
+  if (!response.ok) return null;
+  const text = await response.text();
+  return text.trim() ? text : null;
+}
+
 export type { AdaptedScene };
 
 const getRef = (projectId: string) =>
@@ -249,6 +274,16 @@ function resolveHookCheck(
   return prev.hookCheck === undefined ? {} : { hookCheck: prev.hookCheck };
 }
 
+/** #970: the place context follows the same rule as `resolveHookCheck`. The scene badges and the
+ *  part-header note read it, so a director edit must not drop it. */
+function resolvePlaceContext(
+  jobId: string | undefined,
+  prev: StoryAdaptationDocument | null
+): Pick<StoryAdaptationDocument, 'placeContext'> {
+  if (jobId === undefined || !prev || prev.jobId !== jobId) return {};
+  return prev.placeContext === undefined ? {} : { placeContext: prev.placeContext };
+}
+
 type SplitProvenance = Pick<
   StoryAdaptationDocument,
   'sourceSplitJobId' | 'sourceSplitGeneratedAt'
@@ -455,6 +490,7 @@ export async function saveStoryAdaptation(
   const actionLint = resolveActionLint(data.jobId, prev);
   const orderLint = resolveOrderLint(data.jobId, prev);
   const hookCheck = resolveHookCheck(data.jobId, prev);
+  const placeContext = resolvePlaceContext(data.jobId, prev);
   const splitProvenance = await resolveSplitProvenance(projectId, data.jobId, prev, data);
   const llmProvenance = resolveLlmProvenance(data.jobId, prev, data);
 
@@ -471,6 +507,7 @@ export async function saveStoryAdaptation(
     ...(data.actionLint === undefined ? stripUndefined(actionLint) : {}),
     ...(data.orderLint === undefined ? stripUndefined(orderLint) : {}),
     ...(data.hookCheck === undefined ? stripUndefined(hookCheck) : {}),
+    ...(data.placeContext === undefined ? stripUndefined(placeContext) : {}),
     // After the caller's own fields: `resolveSplitProvenance` has already given a
     // caller-supplied value precedence, so this is the resolved answer, not a default.
     ...stripUndefined(splitProvenance),
@@ -509,6 +546,16 @@ export interface CaseSceneCount {
   reviewed: boolean;
 }
 
+export interface ListAdaptationOptions {
+  /** Count parts made by `copyProject` too (#978). Off by default: a copy carries the source's
+   *  approval and frozen original, so counting it would score the same case twice. */
+  includeCopies?: boolean;
+}
+
+function isSkippedCopy(data: StoryAdaptationDocument, options: ListAdaptationOptions): boolean {
+  return Boolean(data.copiedFromProjectId) && !options.includeCopies;
+}
+
 /**
  * Every case's frozen-original scene count, cross-project — the denominator side of the
  * first-pass rate (#762). Pure Firestore read; the rate itself is computed in
@@ -530,7 +577,7 @@ export interface CaseSceneCount {
  * check below every storyboard part would land in `excludedCases` and the report would
  * print a fabricated "not yet imported" count.
  */
-export async function listAdaptationSceneCounts(): Promise<{
+export async function listAdaptationSceneCounts(options: ListAdaptationOptions = {}): Promise<{
   cases: CaseSceneCount[];
   excludedCases: number;
 }> {
@@ -544,6 +591,7 @@ export async function listAdaptationSceneCounts(): Promise<{
 
   const consume = (docSnapshot: (typeof partsSnapshot)['docs'][number]) => {
     const data = docSnapshot.data() as StoryAdaptationDocument;
+    if (isSkippedCopy(data, options)) return;
     if (!Array.isArray(data.originalScenes)) {
       excludedCases += 1;
       return;
@@ -694,7 +742,9 @@ export interface AdaptationDocSummary {
  * documented there — `parts` is also used by `storyboard.ts`'s `savePartMeta`, and those
  * docs would otherwise be audited as adaptation docs missing a draft.
  */
-export async function listAdaptationDocSummaries(): Promise<AdaptationDocSummary[]> {
+export async function listAdaptationDocSummaries(
+  options: ListAdaptationOptions = {}
+): Promise<AdaptationDocSummary[]> {
   const [partsSnapshot, legacySnapshot] = await Promise.all([
     getDocs(collectionGroup(db, 'parts')),
     getDocs(collectionGroup(db, 'storyAdaptation')),
@@ -705,6 +755,7 @@ export async function listAdaptationDocSummaries(): Promise<AdaptationDocSummary
   const consume =
     (isLegacyRoot: boolean) => (docSnapshot: (typeof partsSnapshot)['docs'][number]) => {
       const data = docSnapshot.data() as StoryAdaptationDocument;
+      if (isSkippedCopy(data, options)) return;
       const partIndex = data.partIndex ?? Number(docSnapshot.id.replace('part_', ''));
       summaries.push({
         projectId: data.projectId,

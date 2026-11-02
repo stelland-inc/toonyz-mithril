@@ -4,7 +4,9 @@ from datetime import datetime
 from enum import Enum
 from typing import Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.models.reference_roles import validate_reference_roles
 
 
 def _to_camel(value: str) -> str:
@@ -81,6 +83,29 @@ class ErrorCode(str, Enum):
     CANCELLED = "cancelled"
 
 
+class CharacterRefFormat(str, Enum):
+    """How prompts refer to characters (#978). The absence of a value is the default format."""
+
+    ID_ONLY = "id_only"
+    ID_APPEARANCE = "id_appearance"
+
+
+class PromptSource(BaseModel):
+    """Where a video job's prompt text came from (#987). Client-written provenance for tracing:
+    the worker never reads it, and it never gates or prices a job."""
+
+    kind: Literal[
+        "direction_analysis", "manual", "csv", "override_unknown", "provider_field", "storyboard_fallback"
+    ]
+    format: Literal["beat", "legacy", "multi_shot"] | None = None  # kind == direction_analysis
+    da_prompt_version: str | None = None  # directionAnalysis.videoPromptVersion; None on docs from before #987
+    da_job_id: str | None = None  # directionAnalysis.jobId
+    translated_from_ko: bool = False  # manual edit committed in Korean (#803)
+    visual_style_id: str | None = None  # selectedVisualStyleId, when set
+    project_style: bool = False  # the project style line was added instead
+    movement_style_id: str | None = None  # selectedStyleId, when it added movement tokens
+
+
 class JobError(BaseModel):
     """Error information for failed jobs."""
 
@@ -103,6 +128,13 @@ class JobSubmitRequest(BaseModel):
     # Extra reference images (character sheets, uploads). Only providers that accept several
     # references (Seedance) use them; the rest keep using image_url alone.
     reference_image_urls: list[str] = Field(default_factory=list, max_length=9)
+    # Glossary ID per reference image (`C_X` for a character sheet, None for uploads),
+    # same length and order as reference_image_urls, or empty (#963).
+    reference_ids: list[str | None] = Field(default_factory=list, max_length=9)
+    # The format the clip's Direction Analysis was made with (#978), sent by the browser. Only
+    # `id_only` changes the video prompt; an unknown value is Default, never a rejected submit.
+    character_ref_format: CharacterRefFormat | None = None
+    prompt_source: PromptSource | None = None  # Where `prompt` came from (#987); tracing only
     duration: int = Field(ge=4, le=240)
     aspect_ratio: Literal["16:9", "9:16"]
     api_key: str | None = None  # Custom API key (optional)
@@ -130,6 +162,10 @@ class JobSubmitRequest(BaseModel):
     # Currently null across historical data; stamped when the caller has it.
     origin_clip_uid: str | None = None
     origin_scene_uid: str | None = None
+    # Hash of the direction-analysis text the PD saw when the hard-scene badge was shown (#971).
+    # `prompt` carries a style suffix and PD edits, so hashing it matched the DA text for 1 clip
+    # in 28 in the probe; the caller stamps the hash it looked the assessment up by.
+    hard_scene_text_hash: str | None = None
 
     # Seedance re-voicing (#799). The caller sends the same (dialogue, voiceId,
     # hash) triple it would send to the audio-embed job; the worker only acts on
@@ -138,6 +174,20 @@ class JobSubmitRequest(BaseModel):
     revoice_dialogue: str | None = None
     revoice_voice_id: str | None = None
     revoice_dialogue_hash: str | None = None
+
+    @field_validator("character_ref_format", mode="before")
+    @classmethod
+    def _unknown_format_is_default(cls, value: object) -> object:
+        try:
+            return CharacterRefFormat(value) if value is not None else None
+        except ValueError:
+            return None
+
+    @model_validator(mode="after")
+    def _reference_ids_match_urls(self) -> "JobSubmitRequest":
+        if self.reference_ids and len(self.reference_ids) != len(self.reference_image_urls):
+            raise ValueError("reference_ids must be empty or the same length as reference_image_urls")
+        return self
 
 
 class JobSubmitResponse(BaseModel):
@@ -183,6 +233,10 @@ class JobDocument(BaseModel):
     image_url: str | None = None  # Video: source image for video generation
     image_end_url: str | None = None  # Video: optional end frame
     video_reference_image_urls: list[str] = []  # Video: extra reference images (multi-reference providers)
+    video_reference_ids: list[str | None] = []  # Video: glossary ID per reference image, parallel to the URLs (#963)
+    character_ref_format: CharacterRefFormat | None = None  # Video: format of the clip's Direction Analysis (#978)
+    prompt_source: PromptSource | None = None  # Video: where `prompt` came from (#987); None = job made before it
+    resolved_prompt: str | None = None  # Video: prompt as sent, `{ID}` placeholders resolved; `prompt` keeps the placeholder form
     duration: int | None = None  # Video only
     aspect_ratio: str
     api_key_hash: str | None = None  # Hashed for audit
@@ -195,6 +249,12 @@ class JobDocument(BaseModel):
     # One short label per reference_urls entry ("Character: ...", "Item: ...", "Background: ..."), so the model
     # knows which image shows what. Same length and order as reference_urls, or empty.
     reference_labels: list[str] = []
+    # What each reference is, parallel to reference_urls: sheet | background | master | ref_frame |
+    # prior_frame | upload. Empty = a client that predates roles (#967).
+    reference_roles: list[str] = []
+    # Written by the worker after the fetch stage: True where reference_urls[i] was downloaded.
+    # A failed fetch does not fail the job, so this is the only record of what the model saw (#967).
+    reference_loaded: list[bool] = []
 
     # Background-specific fields (for type=BACKGROUND)
     bg_id: str | None = None  # Background ID
@@ -366,6 +426,7 @@ class JobDocument(BaseModel):
     origin_variant: str | None = None
     origin_clip_uid: str | None = None
     origin_scene_uid: str | None = None
+    hard_scene_text_hash: str | None = None  # see JobSubmitRequest (#971)
 
     # Video Assemble-specific fields (for type=VIDEO_ASSEMBLE)
     restyle_job_ids: list[str] = []          # IDs of child video_restyle jobs
@@ -448,6 +509,7 @@ class JobDocument(BaseModel):
     prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
     storyboard_result: dict | None = None  # {scenes: [...], voicePrompts: [...]}
     qa_report: dict | None = None  # Non-blocking sequence-QA harness report (#280)
+    direction_analysis_skipped_reason: str | None = None  # Set when the storyboard job did not chain DA (#956)
     prompt_engine_version: str | None = None  # Storyboard prompt-engine version, for A/B QA grouping (#281)
     character_appearances: dict[str, str] | None = None  # characterId → appearance string (#291)
 
@@ -523,9 +585,15 @@ class ImageJobSubmitRequest(BaseModel):
     style_prompt: str | None = None
     reference_urls: list[str] = []  # Pre-uploaded S3 URLs for reference images
     reference_labels: list[str] = []  # What each reference shows (same order as reference_urls)
+    reference_roles: list[str] = []  # Role of each reference (same order), or empty (#967)
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
     api_key: str | None = None  # Custom API key (optional)
     correlation_id: str | None = None  # End-to-end correlation ID for tracing
+
+    @model_validator(mode="after")
+    def _check_reference_roles(self) -> "ImageJobSubmitRequest":
+        validate_reference_roles(self.reference_roles, self.reference_urls)
+        return self
 
 
 class ImageJobStatusResponse(BaseModel):
@@ -1508,6 +1576,8 @@ class AdaptedClip(CamelCompatModel):
     # Cinematics
     shot_type: str
     camera_movement: str
+    # #969: "pass_b" when Pass B planned shot_type / camera_movement; absent = Pass A placeholder.
+    shot_plan_source: str | None = None
     transition_out: str
     # Visual direction
     color_palette: list[str] = []
@@ -1569,6 +1639,10 @@ class AdaptedScene(CamelCompatModel):
     source_excerpt: str | None = None
     compression_note: str | None = None
     source_segment_id: str | None = None
+    # #970: the location ID this scene is set in, and where it came from ("text" | "carried" |
+    # "outside" | "none"). Only written when story_adaptation_place_continuity_enabled is on.
+    place_id: str | None = None
+    place_source: str | None = None
     clips: list[AdaptedClip] = []
 
 

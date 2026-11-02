@@ -25,6 +25,7 @@ from app.models.job import (
     AudioExportJobSubmitRequest,
     BgJobSubmitRequest,
     CharacterLabelingJobSubmitRequest,
+    CharacterRefFormat,
     IdConverterBatchJobSubmitRequest,
     IdConverterGlossaryJobSubmitRequest,
     ImageJobSubmitRequest,
@@ -244,6 +245,9 @@ class JobQueueService:
             image_url=request.image_url,
             image_end_url=request.image_end_url,
             video_reference_image_urls=request.reference_image_urls,
+            video_reference_ids=request.reference_ids,
+            character_ref_format=request.character_ref_format,
+            prompt_source=request.prompt_source,
             duration=request.duration,
             aspect_ratio=request.aspect_ratio,
             api_key_hash=hash_api_key(request.api_key),
@@ -263,6 +267,7 @@ class JobQueueService:
             origin_variant=request.origin_variant,
             origin_clip_uid=request.origin_clip_uid,
             origin_scene_uid=request.origin_scene_uid,
+            hard_scene_text_hash=request.hard_scene_text_hash,
             # #799 re-voice inputs. Persisted unconditionally; the worker decides
             # whether to act on them based on the seedance_revoice_enabled gate,
             # so flipping the gate does not require resubmitting clips.
@@ -308,6 +313,7 @@ class JobQueueService:
             style_prompt=request.style_prompt,
             reference_urls=request.reference_urls,
             reference_labels=request.reference_labels,
+            reference_roles=request.reference_roles,
             aspect_ratio=request.aspect_ratio,
             api_key_hash=hash_api_key(request.api_key),
             status=JobStatus.PENDING,
@@ -2461,6 +2467,28 @@ class JobQueueService:
         genre = ((snap.to_dict() or {}).get("genreHint") if snap.exists else None) or ""
         return genre.strip() or fallback
 
+    async def get_character_ref_format(self, project_id: str) -> CharacterRefFormat | None:
+        """The project's character reference format (#978): `characterRefFormat` in
+        `projects/{id}/settings/pipeline`. None (the default format) for a missing doc or
+        field, a value outside the allowlist, or a failed read.
+        """
+        try:
+            snap = await (
+                self.db.collection("projects").document(project_id)
+                .collection("settings").document("pipeline").get()
+            )
+        except Exception:
+            logger.warning(f"Failed to read pipeline settings for project {project_id}", exc_info=True)
+            return None
+        raw = (snap.to_dict() or {}).get("characterRefFormat") if snap.exists else None
+        if raw in (None, ""):
+            return None
+        try:
+            return CharacterRefFormat(raw)
+        except ValueError:
+            logger.warning(f"Unknown characterRefFormat {raw!r} for project {project_id}; using default")
+            return None
+
     async def get_production_template(self, genre: str) -> "ProductionTemplate | None":
         """
         Load and validate the production template for a genre from Firestore.
@@ -3945,65 +3973,15 @@ class StoryboardService:
                 # #807: stage-05 scene identity, attached to the result by the storyboard
                 # handler. Same write-only-when-present rule as the clip uids below.
                 **({"sceneUid": scene["sceneUid"]} if scene.get("sceneUid") else {}),
+                # #978: the character reference format this scene's prompts were built with.
+                **({"characterRefFormat": scene["characterRefFormat"]} if scene.get("characterRefFormat") else {}),
             }
             await self._scene_ref(project_id, scene_index).set(scene_data)
 
             # Save clips for this scene
             clips = scene.get("clips", [])
             for clip_index, clip in enumerate(clips):
-                clip_data = {
-                    "clipIndex": clip_index,
-                    # #807: stage-05 identity, attached to the result by the storyboard
-                    # handler. Absent on legacy runs and on any scene the handler's
-                    # clip-count guard skipped, so it is written only when present.
-                    **({"clipUid": clip["clipUid"]} if clip.get("clipUid") else {}),
-                    **({"sceneUid": clip["sceneUid"]} if clip.get("sceneUid") else {}),
-                    # #809: generation provenance — which provider/model/params produced
-                    # this clip. Stamped on the result by the storyboard handler; written
-                    # only when present so a legacy or non-storyboard writer leaves the
-                    # field missing rather than claiming an unknown producer.
-                    **{k: clip[k] for k in GENERATION_PROVENANCE_KEYS if clip.get(k)},
-                    "story": clip.get("story", ""),
-                    "imagePrompt": clip.get("imagePrompt", ""),
-                    "attentionDevice": clip.get("attentionDevice", ""),
-                    "imagePromptA": clip.get("imagePromptA", ""),
-                    "attentionAction": clip.get("attentionAction", ""),
-                    "imagePromptB": clip.get("imagePromptB", ""),
-                    "attentionExpression": clip.get("attentionExpression", ""),
-                    "imagePromptC": clip.get("imagePromptC", ""),
-                    "attentionMood": clip.get("attentionMood", ""),
-                    "imagePromptD": clip.get("imagePromptD", ""),
-                    "videoPrompt": clip.get("videoPrompt", ""),
-                    "soraVideoPrompt": clip.get("soraVideoPrompt", ""),
-                    "veoVideoPrompt": clip.get("veoVideoPrompt", ""),
-                    "videoPromptA": clip.get("videoPromptA", ""),
-                    "videoPromptB": clip.get("videoPromptB", ""),
-                    "videoPromptC": clip.get("videoPromptC", ""),
-                    "videoPromptD": clip.get("videoPromptD", ""),
-                    "backgroundPrompt": clip.get("backgroundPrompt", ""),
-                    "backgroundId": clip.get("backgroundId", ""),
-                    "backgroundIdA": clip.get("backgroundIdA", ""),
-                    "backgroundIdB": clip.get("backgroundIdB", ""),
-                    "backgroundIdC": clip.get("backgroundIdC", ""),
-                    "backgroundIdD": clip.get("backgroundIdD", ""),
-                    "dialogue": clip.get("dialogue", ""),
-                    "dialogueEn": clip.get("dialogueEn", ""),
-                    # #938: written only when present, like the uids above.
-                    **({"speaker": clip["speaker"]} if clip.get("speaker") else {}),
-                    **({"glossaryIdLeaks": clip["glossaryIdLeaks"]} if clip.get("glossaryIdLeaks") else {}),
-                    "narration": clip.get("narration", ""),
-                    "narrationEn": clip.get("narrationEn", ""),
-                    "sfx": clip.get("sfx", ""),
-                    "sfxEn": clip.get("sfxEn", ""),
-                    "bgm": clip.get("bgm", ""),
-                    "bgmEn": clip.get("bgmEn", ""),
-                    "length": clip.get("length", ""),
-                    "accumulatedTime": clip.get("accumulatedTime", ""),
-                    "trailerScriptKo": clip.get("trailerScriptKo", ""),
-                    "trailerScriptEn": clip.get("trailerScriptEn", ""),
-                    "imageRef": "",  # Empty until image is generated
-                    "selectedBgId": None,  # User selection
-                }
+                clip_data = self._build_clip_data(clip_index, clip)
                 # Debug: log attention field presence on first clip of first scene
                 if scene_index == 0 and clip_index == 0:
                     logger.debug(
@@ -4024,6 +4002,147 @@ class StoryboardService:
             logger.debug(f"Saved scene {scene_index} with {len(clips)} clips for project {project_id}")
 
         logger.info(f"Saved complete storyboard for project {project_id}: {len(scenes)} scenes")
+
+    @staticmethod
+    def _build_clip_data(clip_index: int, clip: dict) -> dict:
+        """Build the clip document payload shared by the flat and per-part paths."""
+        return {
+            "clipIndex": clip_index,
+            # #807: stage-05 identity, attached to the result by the storyboard
+            # handler. Absent on legacy runs and on any scene the handler's
+            # clip-count guard skipped, so it is written only when present.
+            **({"clipUid": clip["clipUid"]} if clip.get("clipUid") else {}),
+            **({"sceneUid": clip["sceneUid"]} if clip.get("sceneUid") else {}),
+            # #809: generation provenance — which provider/model/params produced
+            # this clip. Stamped on the result by the storyboard handler; written
+            # only when present so a legacy or non-storyboard writer leaves the
+            # field missing rather than claiming an unknown producer.
+            **{k: clip[k] for k in GENERATION_PROVENANCE_KEYS if clip.get(k)},
+            "story": clip.get("story", ""),
+            "imagePrompt": clip.get("imagePrompt", ""),
+            "attentionDevice": clip.get("attentionDevice", ""),
+            "imagePromptA": clip.get("imagePromptA", ""),
+            "attentionAction": clip.get("attentionAction", ""),
+            "imagePromptB": clip.get("imagePromptB", ""),
+            "attentionExpression": clip.get("attentionExpression", ""),
+            "imagePromptC": clip.get("imagePromptC", ""),
+            "attentionMood": clip.get("attentionMood", ""),
+            "imagePromptD": clip.get("imagePromptD", ""),
+            "videoPrompt": clip.get("videoPrompt", ""),
+            "soraVideoPrompt": clip.get("soraVideoPrompt", ""),
+            "veoVideoPrompt": clip.get("veoVideoPrompt", ""),
+            "videoPromptA": clip.get("videoPromptA", ""),
+            "videoPromptB": clip.get("videoPromptB", ""),
+            "videoPromptC": clip.get("videoPromptC", ""),
+            "videoPromptD": clip.get("videoPromptD", ""),
+            "backgroundPrompt": clip.get("backgroundPrompt", ""),
+            "backgroundId": clip.get("backgroundId", ""),
+            "backgroundIdA": clip.get("backgroundIdA", ""),
+            "backgroundIdB": clip.get("backgroundIdB", ""),
+            "backgroundIdC": clip.get("backgroundIdC", ""),
+            "backgroundIdD": clip.get("backgroundIdD", ""),
+            "dialogue": clip.get("dialogue", ""),
+            "dialogueEn": clip.get("dialogueEn", ""),
+            # #938: written only when present, like the uids above.
+            **({"speaker": clip["speaker"]} if clip.get("speaker") else {}),
+            **({"glossaryIdLeaks": clip["glossaryIdLeaks"]} if clip.get("glossaryIdLeaks") else {}),
+            "narration": clip.get("narration", ""),
+            "narrationEn": clip.get("narrationEn", ""),
+            "sfx": clip.get("sfx", ""),
+            "sfxEn": clip.get("sfxEn", ""),
+            "bgm": clip.get("bgm", ""),
+            "bgmEn": clip.get("bgmEn", ""),
+            "length": clip.get("length", ""),
+            "accumulatedTime": clip.get("accumulatedTime", ""),
+            "trailerScriptKo": clip.get("trailerScriptKo", ""),
+            "trailerScriptEn": clip.get("trailerScriptEn", ""),
+            "imageRef": "",  # Empty until image is generated
+            "selectedBgId": None,  # User selection
+        }
+
+    def _part_ref(self, project_id: str, part_index: int) -> DocumentReference:
+        """Get document reference for the per-part root (storyboard/data/parts/part_{N})."""
+        return (
+            self._storyboard_ref(project_id)
+            .collection("parts")
+            .document(f"part_{part_index}")
+        )
+
+    async def _clear_part(self, project_id: str, part_index: int) -> None:
+        """Delete a part's scenes, clips, meta and voice prompts.
+
+        Mirrors the frontend's `clearStoryboardPart`. Without it a regenerate that
+        yields fewer clips than before would leave the old trailing clips behind.
+        """
+        part_ref = self._part_ref(project_id, part_index)
+        for scene_doc in await part_ref.collection("scenes").get():
+            for clip_doc in await scene_doc.reference.collection("clips").get():
+                await clip_doc.reference.delete()
+            await scene_doc.reference.delete()
+        await part_ref.collection("meta").document("data").delete()
+        await part_ref.collection("voicePrompts").document("data").delete()
+
+    async def save_storyboard_part(
+        self,
+        project_id: str,
+        part_index: int,
+        scenes: list[dict],
+        voice_prompts: list[dict],
+        character_id_summary: list[dict] | None = None,
+        genre: str | None = None,
+        llm_provider: str | None = None,
+        llm_model: str | None = None,
+    ) -> None:
+        """Write a storyboard to the per-part path (storyboard/data/parts/part_{N}/...).
+
+        Direction Analysis reads this path and is chained the moment the storyboard
+        job completes, so the backend owns this write (#956). The frontend used to
+        write it after seeing the completed job, which left DA reading the previous
+        storyboard.
+        """
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._clear_part(project_id, part_index)
+
+        part_ref = self._part_ref(project_id, part_index)
+        # Firestore needs the parent part doc to exist for its subcollections.
+        await part_ref.set({"partIndex": part_index}, merge=True)
+
+        meta: dict[str, Any] = {"partIndex": part_index, "generatedAt": SERVER_TIMESTAMP}
+        if character_id_summary is not None:
+            meta["characterIdSummary"] = character_id_summary
+        if genre is not None:
+            meta["genre"] = genre
+        if llm_provider is not None:
+            meta["llmProvider"] = llm_provider
+        if llm_model is not None:
+            meta["llmModel"] = llm_model
+        await part_ref.collection("meta").document("data").set(meta, merge=True)
+        await part_ref.collection("voicePrompts").document("data").set({"prompts": voice_prompts})
+
+        for scene_index, scene in enumerate(scenes):
+            scene_data = {
+                "sceneIndex": scene_index,
+                "partIndex": part_index,
+                "sceneTitle": scene.get("sceneTitle", ""),
+                **({"sceneUid": scene["sceneUid"]} if scene.get("sceneUid") else {}),
+                # #978: the character reference format this scene's prompts were built with.
+                **({"characterRefFormat": scene["characterRefFormat"]} if scene.get("characterRefFormat") else {}),
+            }
+            await part_ref.collection("scenes").document(f"scene_{scene_index}").set(scene_data)
+
+            for clip_index, clip in enumerate(scene.get("clips", [])):
+                clip_data = self._build_clip_data(clip_index, clip)
+                clip_data["partIndex"] = part_index
+                # Fields the frontend writes to the per-part path that the flat path omits.
+                for key in ("imagePromptEnd", "pixAiPrompt", "patternBeat", "patternBeatIndex", "directionRuleIds"):
+                    if clip.get(key) is not None:
+                        clip_data[key] = clip[key]
+                await self._part_clip_ref(project_id, part_index, scene_index, clip_index).set(clip_data)
+
+        logger.info(
+            f"Saved per-part storyboard for project {project_id} part {part_index}: {len(scenes)} scenes"
+        )
 
     async def update_storyboard_job_id(
         self,
@@ -4066,7 +4185,8 @@ class StoryboardService:
         storage path used by the frontend. Falls back to the flat path
         (storyboard/data/scenes/...) when part_index is None.
 
-        Returns a flat list of clip dicts, each with __scene_index and __clip_index injected.
+        Returns a flat list of clip dicts, each with __scene_index and __clip_index injected,
+        plus __scene_char_ref_format (#978): the scene's `characterRefFormat` stamp, if any.
         """
         if part_index is not None:
             scenes_ref = (
@@ -4099,6 +4219,7 @@ class StoryboardService:
                 clip_data["__scene_index"] = scene_index
                 clip_data["__clip_index"] = clip_data.get("clipIndex", int(clip_doc.id.replace("clip_", "")))
                 clip_data["__doc_path"] = clip_doc.reference.path
+                clip_data["__scene_char_ref_format"] = scene_data.get("characterRefFormat")
                 clips.append(clip_data)
 
         clips.sort(key=lambda c: (c["__scene_index"], c["__clip_index"]))
@@ -4133,6 +4254,54 @@ class StoryboardService:
         await self._clip_ref(project_id, scene_index, clip_index).update(update_payload)
         if part_index is not None:
             await self._part_clip_ref(project_id, part_index, scene_index, clip_index).set(update_payload, merge=True)
+
+    async def update_clip_hard_scene(
+        self,
+        project_id: str,
+        scene_index: int,
+        clip_index: int,
+        hard_scene: dict,
+        part_index: int | None = None,
+    ) -> str:
+        """Write `directionAnalysis.hardScene` only if it still describes the clip's current text (#971).
+
+        Direction Analysis can run again while the tagger is working, and that replaces the whole
+        `directionAnalysis` object. So the clip is re-read inside a transaction and the write is
+        dropped unless its effective texts hash to exactly the `byText` keys being written; the new
+        DA run has its own tagging pass. Only the nested field is written, never the whole clip.
+
+        The per-part path is authoritative when `part_index` is given, and the flat path is then
+        mirrored under the same check (as `update_clip_direction_analysis` does), so a flat clip that
+        belongs to another part is left alone.
+
+        Returns "written", "stale" (hashes differ), or "skipped" (no clip or no Direction Analysis).
+        """
+        from app.core.hard_scene import effective_texts
+
+        wanted = set(hard_scene.get("byText") or {})
+
+        async def _write_if_current(ref: DocumentReference) -> str:
+            transaction = self.db.transaction()
+
+            @firestore.async_transactional
+            async def _txn(transaction: firestore.AsyncTransaction) -> str:
+                snapshot = await ref.get(transaction=transaction)
+                da = (snapshot.to_dict() or {}).get("directionAnalysis") if snapshot.exists else None
+                if not isinstance(da, dict) or not da:
+                    return "skipped"
+                if set(effective_texts(da)) != wanted:
+                    return "stale"
+                transaction.update(ref, {"directionAnalysis.hardScene": hard_scene})
+                return "written"
+
+            return await _txn(transaction)
+
+        if part_index is None:
+            return await _write_if_current(self._clip_ref(project_id, scene_index, clip_index))
+        outcome = await _write_if_current(self._part_clip_ref(project_id, part_index, scene_index, clip_index))
+        if outcome == "written":
+            await _write_if_current(self._clip_ref(project_id, scene_index, clip_index))
+        return outcome
 
 
 class I2VScriptService:

@@ -14,7 +14,11 @@ import anyio
 from app.config import get_settings
 from app.core.direction_analysis import build_direction_analysis_result, check_attention_action_motion, check_narrative_action_emitted
 from app.core.direction_analysis_qa import build_direction_analysis_qa_report
+from app.core.character_ref_format import char_ref_meta, inherit_from_clips, stamp_direction_analysis
+from app.core.final_shot import attach_final_shot
+from app.core.video_prompt import stamp_video_prompts
 from app.core.direction_beats import check_avoid_translated, clip_avoid_rules, clip_seconds
+from app.core.reference_binding import placeholders_outside_beats, unknown_placeholder_ids
 from app.core.qa_reroll import select_reroll_targets
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
@@ -29,6 +33,7 @@ from app.prompts.direction_analysis import (
     build_clip_narrative_lookup,
     build_direction_type_lookup,
     build_movement_speed_lookup,
+    build_roster_lookup,
     build_shot_count_lookup,
     index_story_results,
 )
@@ -102,6 +107,21 @@ def _log_pattern_beat_constraints(clips: list[dict], story_results: list[dict]) 
         "[DIRECTION-ANALYSIS] L1 beat summary: %d/%d beat-tagged clips produced constraint_notes",
         notes_seen, len(beats),
     )
+
+
+async def _dispatch_hard_scene_tagging(job_id: str, completed: int) -> None:
+    """Hard-scene tagging (#971): warn-only, a separate task. Called after this job is COMPLETED.
+
+    Never raises: an exception here would reach the retry loop's `except` and fail a job that
+    has already completed.
+    """
+    try:
+        if settings.hard_scene_tagging_enabled and completed:
+            from app.workers.tasks import run_hard_scene_tagging_job
+            await run_hard_scene_tagging_job.kiq(job_id)
+            logger.info(f"[DIRECTION-ANALYSIS] {job_id} - Dispatched hard-scene tagging task")
+    except Exception as exc:
+        logger.warning(f"[DIRECTION-ANALYSIS] {job_id} - Failed to dispatch hard-scene tagging task: {exc}")
 
 
 async def process_direction_analysis(
@@ -230,6 +250,9 @@ async def process_direction_analysis(
     )
     clip_by_key = {(c["__scene_index"], c["__clip_index"]): c for c in clips}
 
+    # Character roster per clip (#965, epic #962). Same clipIndex-mismatch guard as above.
+    roster_lookup = build_roster_lookup(adapted_scenes_by_index or None, storyboard_clip_counts)
+
     state_machine = JobStateMachine(job_id, job.status)
     state_machine.transition_to(JobStatus.GENERATING)
     await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
@@ -255,7 +278,20 @@ async def process_direction_analysis(
             )
         )
 
-    story_prompt = _build_story_prompt(clips, adapted_scenes_by_index or None, clip_narrative_lookup)
+    common_rules = settings.common_prompt_rules_enabled  # #977: read once per job, both passes and every retry
+    # #978: the format comes from the scene stamps Storyboard wrote, not the live setting, so a
+    # change to the setting mid-run can't mix formats. The slot sits in the job-wide system prompt,
+    # so stamps that disagree fall back to Default.
+    character_ref_format, stamps_mixed = inherit_from_clips(clips)
+    if stamps_mixed:
+        logger.warning(
+            f"[DIRECTION-ANALYSIS] {job_id} - storyboard scenes carry different characterRefFormat "
+            f"stamps; using Default"
+        )
+    char_ref_job_meta = char_ref_meta(character_ref_format, common_rules)
+    story_prompt = _build_story_prompt(
+        clips, adapted_scenes_by_index or None, clip_narrative_lookup, common_rules=common_rules
+    )
 
     max_retries = 3
     for attempt in range(max_retries):
@@ -277,7 +313,7 @@ async def process_direction_analysis(
                 api_key=api_key,
                 temperature=1.0,
                 max_retries=1,
-                meta={"stage": "direction_analysis_story", "prompt_version": ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT.version},
+                meta={"stage": "direction_analysis_story", "prompt_version": ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT.version, "common_rules": common_rules},
             )
             await get_credits_service().record_credit(
                 user_id=job.user_id, project_id=job.project_id, job_id=job_id,
@@ -322,6 +358,9 @@ async def process_direction_analysis(
                     movement_speed_lookup=movement_speed_lookup,
                     shot_count_lookup=shot_count_lookup,
                     direction_type_lookup=direction_type_lookup,
+                    roster_lookup=roster_lookup,
+                    common_rules=common_rules,
+                    character_ref_format=character_ref_format,
                 )
                 batch_results, _u_video = await provider.generate_structured(
                     da_model,
@@ -331,7 +370,7 @@ async def process_direction_analysis(
                     temperature=1.0,
                     max_retries=1,
                     max_output_tokens=_VIDEO_MASTER_MAX_OUTPUT_TOKENS,
-                    meta={"stage": "direction_analysis_video", "prompt_version": ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT.version},
+                    meta={"stage": "direction_analysis_video", "prompt_version": ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT.version, "common_rules": common_rules, **char_ref_job_meta},
                 )
                 results.extend(batch_results)
                 await get_credits_service().record_credit(
@@ -376,6 +415,25 @@ async def process_direction_analysis(
                 if motion_warning:
                     logger.warning(f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} motion-amplitude QA: {motion_warning}")
 
+                # #965 warn-only: a placeholder ID outside the clip's roster resolves to no image
+                # and is stripped at submit, silently losing the binding.
+                roster = roster_lookup.get((scene_index, clip_index))
+                unknown_ids = unknown_placeholder_ids(
+                    [str(b.get("action") or "") for b in da.get("beats") or [] if isinstance(b, dict)],
+                    roster["characters"] if roster else [],
+                )
+                if unknown_ids:
+                    logger.warning(
+                        f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} placeholder QA: "
+                        f"IDs not in the roster: {unknown_ids}"
+                    )
+                misplaced = placeholders_outside_beats(da)
+                if misplaced:
+                    logger.warning(
+                        f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} placeholder QA: "
+                        f"placeholders outside beats: {misplaced}"
+                    )
+
                 # #633 QA: clip has clip_narrative but model didn't emit narrative_action.
                 # Non-fatal — logs only, never blocks write-back.
                 narrative_warning = check_narrative_action_emitted(
@@ -401,11 +459,20 @@ async def process_direction_analysis(
                     direction_type_borrowed=bool(type_entry.get("borrowed")),
                     beat_timestamps=settings.direction_beat_timestamps_enabled,
                 )
+                if settings.direction_final_shot_enabled:
+                    attach_final_shot(built, clip_by_key.get((scene_index, clip_index)))
+                # #987: the one assembler renders the doc; the trailer reads it back from the doc.
+                prompts = stamp_video_prompts(
+                    built["doc"], version=ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT.version, job_id=job_id
+                )
                 qa_built_docs.append({
                     **built["doc"],
                     "clipSeconds": clip_seconds(clip_by_key.get((scene_index, clip_index)) or {}),
                     # #924: core-tier clips are the peak (fast-move rule) and sit out the variety cap.
                     "sceneTier": (adapted_scenes_by_index.get(scene_index) or {}).get("sceneTier"),
+                    # #969: for the shot variety / approach agreement checks.
+                    "sceneIndex": scene_index,
+                    "cinematicApproach": (adapted_scenes_by_index.get(scene_index) or {}).get("cinematicApproach"),
                 })
                 if built["doc"]["beats"] and type_entry:
                     avoid_warning = check_avoid_translated(
@@ -416,7 +483,7 @@ async def process_direction_analysis(
                         logger.warning(f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} {avoid_warning}")
                 logger.info(
                     f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} "
-                    f"video_prompt_a={built['video_prompt_a']!r}"
+                    f"video_prompt_a={prompts['A']!r}"
                 )
 
                 try:
@@ -424,11 +491,11 @@ async def process_direction_analysis(
                         job.project_id,
                         scene_index,
                         clip_index,
-                        built["doc"],
-                        video_prompt_a=built["video_prompt_a"],
-                        video_prompt_b=built["video_prompt_b"],
-                        video_prompt_c=built["video_prompt_c"],
-                        video_prompt_d=built["video_prompt_d"],
+                        stamp_direction_analysis(built["doc"], character_ref_format, common_rules),
+                        video_prompt_a=prompts["A"],
+                        video_prompt_b=prompts["B"],
+                        video_prompt_c=prompts["C"],
+                        video_prompt_d=prompts["D"],
                         part_index=part_index,
                     )
                     completed += 1
@@ -473,6 +540,9 @@ async def process_direction_analysis(
             state_machine.transition_to(JobStatus.COMPLETED)
             await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED, qa_report=qa_report)
             logger.info(f"[DIRECTION-ANALYSIS] Job {job_id} completed: {completed}/{len(clips)} clips updated")
+
+            await _dispatch_hard_scene_tagging(job_id, completed)
+
             return {"job_id": job_id, "status": "completed", "clips_updated": completed}
 
         except Exception as exc:

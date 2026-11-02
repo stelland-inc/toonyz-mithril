@@ -73,7 +73,6 @@ const PENDING_MIGRATION: ReadonlySet<string> = new Set([]);
 const BYPASSING_ROUTES: ReadonlySet<string> = new Set([
   'datasets/evaluate/route.ts',
   'datasets/repair/route.ts',
-  'generate_prop_sheet/detect/route.ts',
   'generate_prop_sheet/generate-image/route.ts',
   // prompt already migrated (mangaGenerateStoryboardV1) but the call still
   // bypasses the wrapper, so no promptVersion reaches the logger

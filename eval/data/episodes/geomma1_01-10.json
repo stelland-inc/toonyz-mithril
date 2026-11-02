@@ -2,7 +2,7 @@
   "project_id": "IP_001",
   "title": "geomma1_01-10",
   "media_type": "webnovel",
-  "genre": "martial arts",
+  "genre": "action",
   "scenes": [
     {
       "scene_id": "IP_001_EP_001_SC_001",
@@ -822,12 +822,13 @@
       "evidence": "“사돈이라고 전하면 돼.” ... “아! 작은할아버지다!” ... “이명리라 합니다. 동도들이 천패도(天敗刀)라 부르지요.” ... “내 길잡이들이로구나.”",
       "adaptation_action": "keep",
       "target_format": "180s",
-      "format_role": "reveal",
+      "format_role": "escalation",
       "adaptation_priority": "high",
       "spoiler_level": "minor",
       "ai_confidence": 5,
       "labeler_status": "ai_draft",
-      "pd_decision": "pending"
+      "pd_decision": "pending",
+      "review_note": "Relabeled for Gate 0 schema: format_role reveal->escalation"
     },
     {
       "scene_id": "IP_001_EP_001_SC_034",

@@ -50,3 +50,60 @@ describe('ScriptTable hook editing (#945)', () => {
     expect(onChangeHookType).toHaveBeenCalledWith(0, 'opening_hook');
   });
 });
+
+describe('ScriptTable place (#970)', () => {
+  const placeContext = {
+    carriedPlaceId: 'L_SUWAN_YARD',
+    carriedFromPart: 0,
+    partPlaceIds: ['L_TAESEOB_HOUSE'],
+    placeNames: { L_SUWAN_YARD: 'Suwan yard', L_TAESEOB_HOUSE: 'Taeseob house' },
+  };
+  const placed = [
+    { sceneUid: 'a', sceneTitle: 'Text', hookType: 'escalation', placeId: 'L_TAESEOB_HOUSE', placeSource: 'text', clips: [] },
+    { sceneUid: 'b', sceneTitle: 'Carried', hookType: 'escalation', placeId: 'L_SUWAN_YARD', placeSource: 'carried', clips: [] },
+    { sceneUid: 'c', sceneTitle: 'Outside', hookType: 'escalation', placeId: 'L_GALLERY', placeSource: 'outside', clips: [] },
+    { sceneUid: 'd', sceneTitle: 'None', hookType: 'escalation', placeId: null, placeSource: 'none', clips: [] },
+  ] as unknown as AdaptedScene[];
+  const props = { ...base, scenes: placed, placeContext };
+
+  it('badges only the scenes whose place is outside the source or missing', () => {
+    render(<ScriptTable {...props} />);
+    expect(screen.getAllByText('story_adaptation_place_outside')).toHaveLength(1);
+    expect(screen.getAllByText('story_adaptation_place_none')).toHaveLength(1);
+  });
+
+  it('shows nothing on an old draft with no place data', () => {
+    render(<ScriptTable {...base} placeContext={placeContext} onUpdateScene={vi.fn()} />);
+    expect(screen.queryByText('story_adaptation_place_outside')).toBeNull();
+    expect(screen.queryByText('story_adaptation_place_none')).toBeNull();
+    expect(screen.queryByLabelText('story_adaptation_place_label')).toBeNull();
+  });
+
+  it('shows nothing without a place context', () => {
+    render(<ScriptTable {...base} scenes={placed} onUpdateScene={vi.fn()} />);
+    expect(screen.queryByText('story_adaptation_place_outside')).toBeNull();
+    expect(screen.queryByLabelText('story_adaptation_place_label')).toBeNull();
+  });
+
+  it('has no select without the edit callback', () => {
+    render(<ScriptTable {...props} />);
+    expect(screen.queryByLabelText('story_adaptation_place_label')).toBeNull();
+  });
+
+  it('saves a pick through the scene patch, and the badge goes once the scene carries it', () => {
+    const onUpdateScene = vi.fn();
+    const { rerender } = render(<ScriptTable {...props} onUpdateScene={onUpdateScene} />);
+
+    fireEvent.change(screen.getAllByLabelText('story_adaptation_place_label')[2], {
+      target: { value: 'L_SUWAN_YARD' },
+    });
+    expect(onUpdateScene).toHaveBeenCalledWith(2, { placeId: 'L_SUWAN_YARD', placeSource: 'carried' });
+
+    const fixed = placed.map((s, i) =>
+      i === 2 ? { ...s, placeId: 'L_SUWAN_YARD', placeSource: 'carried' } : s,
+    ) as AdaptedScene[];
+    rerender(<ScriptTable {...props} scenes={fixed} onUpdateScene={onUpdateScene} />);
+    expect(screen.queryByText('story_adaptation_place_outside')).toBeNull();
+    expect(screen.getAllByText('story_adaptation_place_none')).toHaveLength(1);
+  });
+});

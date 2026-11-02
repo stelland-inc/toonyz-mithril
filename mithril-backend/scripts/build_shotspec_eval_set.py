@@ -209,6 +209,7 @@ _find_adapted = find_adapted_clip
 
 async def _build_pair(job: dict, out_dir: Path, frame_count: int) -> dict | None:
     """One job -> one manifest entry plus its frames on disk, or None if unjoinable."""
+    from app.config import get_settings
     from app.core.shot_spec import build_shot_spec
     from app.services.firestore import get_storyboard_service
 
@@ -274,7 +275,8 @@ async def _build_pair(job: dict, out_dir: Path, frame_count: int) -> dict | None
         return None
 
     # Emitted for comparison only — see the note above. `spec.action` and the rest of the
-    # non-scored context fields still come from here.
+    # non-scored context fields still come from here. `honor_plan` is the shot-plan flag of the
+    # env being read (#969), so the enums are the hint the storyboard actually saw.
     spec = build_shot_spec(
         clip,
         adapted_clip=adapted_clip,
@@ -282,6 +284,7 @@ async def _build_pair(job: dict, out_dir: Path, frame_count: int) -> dict | None
         clip_index=clip_index,
         clip_count=clip_count,
         variant=variant,
+        honor_plan=get_settings().story_adaptation_shot_plan_enabled,
     )
 
     with tempfile.TemporaryDirectory() as tmpdir:

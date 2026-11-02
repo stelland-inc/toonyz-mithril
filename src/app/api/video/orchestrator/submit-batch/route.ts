@@ -15,6 +15,8 @@ interface JobRequest {
   providerId: "sora" | "veo3" | "seedance" | "grok_i2v" | "grok_imagine_i2v" | "wan_i2v" | "wan22_i2v";
   prompt: string;
   imageUrl?: string;
+  // Character reference format of the clip's Direction Analysis (#978).
+  characterRefFormat?: "id_only" | "id_appearance";
   duration: number;
   aspectRatio: "16:9" | "9:16";
   apiKey?: string;
@@ -28,6 +30,7 @@ interface JobRequest {
   originVariant?: "a" | "b" | "c" | "d";
   originClipUid?: string;
   originSceneUid?: string;
+  hardSceneTextHash?: string;
 }
 
 interface BatchSubmitRequest {
@@ -57,6 +60,7 @@ export async function POST(request: NextRequest) {
       provider_id: job.providerId,
       prompt: job.prompt,
       image_url: job.imageUrl,
+      character_ref_format: job.characterRefFormat ?? null,
       duration: job.duration,
       aspect_ratio: job.aspectRatio,
       api_key: job.apiKey,
@@ -68,6 +72,7 @@ export async function POST(request: NextRequest) {
       origin_variant: job.originVariant ?? null,
       origin_clip_uid: job.originClipUid ?? null,
       origin_scene_uid: job.originSceneUid ?? null,
+      hard_scene_text_hash: job.hardSceneTextHash ?? null,
     }));
 
     // Forward to orchestrator backend

@@ -188,6 +188,8 @@ export async function saveProp(
   // Add character metadata (Easy Mode fields)
   if (input.age !== undefined) data.age = input.age;
   if (input.gender !== undefined) data.gender = input.gender;
+  if (input.genderSource !== undefined) data.genderSource = input.genderSource;
+  if (input.genderEvidence !== undefined) data.genderEvidence = input.genderEvidence;
   if (input.hairColor !== undefined) data.hairColor = input.hairColor;
   if (input.hairStyle !== undefined) data.hairStyle = input.hairStyle;
   if (input.eyeColor !== undefined) data.eyeColor = input.eyeColor;

@@ -21,7 +21,7 @@ interface SubmitBatchJobParams {
   glossary: Array<{
     name: string;
     type: string;
-    variants: Array<{ id: string; description: string; tags?: string[]; ageCategory?: string }>;
+    variants: Array<{ id: string; description: string; tags?: string[]; ageCategory?: string; gender?: 'female' | 'male' | 'unknown'; genderEvidence?: string }>;
   }>;
   /** Legacy inline chunks. Omit to have the backend chunk source.txt from S3 (#895). */
   chunks?: Array<{ originalIndex: number; originalText: string }>;

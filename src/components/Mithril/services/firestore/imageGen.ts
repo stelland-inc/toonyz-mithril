@@ -178,6 +178,7 @@ export async function saveImageGenFrame(
     ...(input.sceneUid !== undefined && { sceneUid: input.sceneUid }),
     ...(input.frameRole !== undefined && { frameRole: input.frameRole }),
     ...(input.variant !== undefined && { variant: input.variant }),
+    ...(input.references !== undefined && { references: input.references }),
   }, { merge: true });
 }
 
@@ -217,6 +218,7 @@ export async function saveImageGenFrames(
       ...(input.sceneUid !== undefined && { sceneUid: input.sceneUid }),
       ...(input.frameRole !== undefined && { frameRole: input.frameRole }),
       ...(input.variant !== undefined && { variant: input.variant }),
+      ...(input.references !== undefined && { references: input.references }),
     }, { merge: true });
   }
 

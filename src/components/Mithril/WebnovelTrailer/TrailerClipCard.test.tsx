@@ -282,3 +282,23 @@ describe('TrailerClipCard generate gating', () => {
     expect(allButton.disabled).toBe(true);
   });
 });
+
+describe('TrailerClipCard hard-scene badge (#971)', () => {
+  it('shows no badge without a hard-scene state (gate OFF)', () => {
+    renderCard();
+    expect(screen.queryByText(translate('hard_scene_state_priority', 'ko'))).toBeNull();
+    expect(screen.queryByText(translate('hard_scene_state_unassessed', 'ko'))).toBeNull();
+  });
+
+  it('keeps Generate enabled at level 2 and leaves the prompt alone', () => {
+    const { onGenerate, onUpdatePrompt, onCommitPrompt } = renderCard({
+      hardScene: { state: 'assessed', level: 2, codes: ['A2'], evidence: [{ code: 'A2', quote: 'grabs his wrist and pulls' }] },
+    });
+    expect(screen.getByText(translate('hard_scene_state_priority', 'ko'))).toBeTruthy();
+    expect(generateButton().disabled).toBe(false);
+    fireEvent.click(generateButton());
+    expect(onGenerate).toHaveBeenCalledWith('clip-1', 'A');
+    expect(onUpdatePrompt).not.toHaveBeenCalled();
+    expect(onCommitPrompt).not.toHaveBeenCalled();
+  });
+});

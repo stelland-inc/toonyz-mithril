@@ -18,11 +18,6 @@ import {
   saveVoicePrompts,
   saveScene,
   saveClip,
-  clearStoryboardPart,
-  savePartMeta,
-  savePartVoicePrompts,
-  savePartScene,
-  savePartClip,
 } from "../services/firestore";
 import { buildD1, buildD2 } from "../services/datasets/transform";
 import { evaluateD1Semantics } from "../services/datasets/evaluate";
@@ -158,85 +153,11 @@ export function useStoryboardSubscription({
         if (!isInitialSnapshot) {
           (async () => {
             try {
-              // Save to per-part path (primary storage)
-              await clearStoryboardPart(currentProjectId, partIdx);
-              await savePartMeta(currentProjectId, partIdx, {
-                partIndex: partIdx,
-                characterIdSummary: normalizedCharacterIdSummary,
-                genre: normalizedGenre,
-                // #865: the per-part doc is the primary storage, so the LLM provenance
-                // has to land here — the project-level `storyboard/data` doc the backend
-                // stamps is shared by every part and describes only the last generation.
-                llmProvider: update.llmProvider,
-                llmModel: update.llmModel,
-              });
-              await savePartVoicePrompts(currentProjectId, partIdx, normalizedVoicePrompts);
+              // The per-part path (primary storage) is written by the backend before the
+              // job completes (#956): Direction Analysis is chained at completion and reads
+              // it, so a clear-and-rewrite here would race that read.
 
-              for (let sceneIndex = 0; sceneIndex < normalizedScenes.length; sceneIndex++) {
-                const scene = normalizedScenes[sceneIndex];
-                await savePartScene(currentProjectId, partIdx, sceneIndex, {
-                  sceneTitle: scene.sceneTitle,
-                  sceneUid: scene.sceneUid,
-                });
-
-                for (let clipIndex = 0; clipIndex < scene.clips.length; clipIndex++) {
-                  const clip = scene.clips[clipIndex];
-                  await savePartClip(currentProjectId, partIdx, sceneIndex, clipIndex, {
-                    clipUid: clip.clipUid,
-                    sceneUid: clip.sceneUid ?? scene.sceneUid,
-                    // #809: re-passed on every write — both clip writers are setDoc
-                    // without merge, so an omitted field erases the producer identity.
-                    provider: clip.provider,
-                    providerModelVersion: clip.providerModelVersion,
-                    generationParams: clip.generationParams,
-                    story: clip.story || "",
-                    attentionDevice: clip.attentionDevice || "",
-                    attentionAction: clip.attentionAction || "",
-                    attentionExpression: clip.attentionExpression || "",
-                    attentionMood: clip.attentionMood || "",
-                    imagePromptA: clip.imagePromptA || "",
-                    imagePromptB: clip.imagePromptB || "",
-                    imagePromptC: clip.imagePromptC || "",
-                    imagePromptD: clip.imagePromptD || "",
-                    imagePrompt: clip.imagePrompt || "",
-                    imagePromptEnd: clip.imagePromptEnd || "",
-                    videoPrompt: clip.videoPrompt || "",
-                    videoPromptA: clip.videoPromptA || "",
-                    videoPromptB: clip.videoPromptB || "",
-                    videoPromptC: clip.videoPromptC || "",
-                    videoPromptD: clip.videoPromptD || "",
-                    soraVideoPrompt: clip.soraVideoPrompt || "",
-                    veoVideoPrompt: clip.veoVideoPrompt || "",
-                    pixAiPrompt: clip.pixAiPrompt || "",
-                    backgroundPrompt: clip.backgroundPrompt || "",
-                    backgroundId: clip.backgroundId || "",
-                    backgroundIdA: clip.backgroundIdA || "",
-                    backgroundIdB: clip.backgroundIdB || "",
-                    backgroundIdC: clip.backgroundIdC || "",
-                    backgroundIdD: clip.backgroundIdD || "",
-                    dialogue: clip.dialogue || "",
-                    dialogueEn: clip.dialogueEn || "",
-                    // #938: setDoc without merge — an omitted field erases it.
-                    speaker: clip.speaker,
-                    glossaryIdLeaks: clip.glossaryIdLeaks,
-                    narration: clip.narration || "",
-                    narrationEn: clip.narrationEn || "",
-                    sfx: clip.sfx || "",
-                    sfxEn: clip.sfxEn || "",
-                    bgm: clip.bgm || "",
-                    bgmEn: clip.bgmEn || "",
-                    length: clip.length || "",
-                    accumulatedTime: clip.accumulatedTime || "",
-                    trailerScriptKo: clip.trailerScriptKo || "",
-                    trailerScriptEn: clip.trailerScriptEn || "",
-                    patternBeat: clip.patternBeat ?? null,
-                    patternBeatIndex: clip.patternBeatIndex ?? null,
-                    directionRuleIds: clip.directionRuleIds ?? null,
-                  });
-                }
-              }
-
-              // Also save to flat path (for backwards compat with ImageGenerator reads)
+              // Flat path (for backwards compat with ImageGenerator reads)
               await clearStoryboard(currentProjectId);
               await saveStoryboardMeta(
                 currentProjectId,

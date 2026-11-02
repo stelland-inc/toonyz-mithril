@@ -572,12 +572,13 @@
       "evidence": "그것은 교미 중의 뱀처럼 징그러웠고 한편으로는 독을 품은 양귀비처럼 농염했다. 처음 보는 광경에 어안이 벙벙했던 나는 슬슬 뒷걸음질하다가 정신없이 내달렸다. 내가 돌아올 때까지 부디 모든 것이 끝나 있기를 바라면서.",
       "adaptation_action": "visualize",
       "target_format": "180s",
-      "format_role": "reveal",
+      "format_role": "escalation",
       "adaptation_priority": "high",
       "spoiler_level": "major",
       "ai_confidence": 5,
       "labeler_status": "ai_draft",
-      "pd_decision": "pending"
+      "pd_decision": "pending",
+      "review_note": "Relabeled for Gate 0 schema: format_role reveal->escalation"
     },
     {
       "scene_id": "IP_001_EP_005_SC_003",

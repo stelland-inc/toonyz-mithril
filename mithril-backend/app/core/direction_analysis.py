@@ -5,23 +5,7 @@ app.workers.handlers.direction_analysis_generation.
 """
 
 from app.core.camera_choreography import CAMERA_TECHNIQUES
-from app.core.direction_beats import build_avoid, build_beat_prompt, normalize_beats
-
-
-# #666: start frame already encodes setting/style/mood — restating them in
-# videoPrompt wastes conditioning. Lighting is the one dimension that can
-# legitimately change mid-clip, so it's kept only when the notes describe a
-# shift away from the start frame rather than a static restatement of it.
-_LIGHTING_TRANSITION_MARKERS = (
-    "shift", "transition", "fade", "melt", "turn to", "turns to", "turning to",
-    "cross-fade", "crossfade", "warms to", "cools to", "brightens", "dims to",
-    "flickers on", "kicks in", "cuts to",
-)
-
-
-def _lighting_departs_start_frame(lighting_notes: str) -> bool:
-    lowered = lighting_notes.lower()
-    return any(marker in lowered for marker in _LIGHTING_TRANSITION_MARKERS)
+from app.core.direction_beats import build_avoid, normalize_beats
 
 
 def _clamp_shots(shots: object) -> list[dict] | None:
@@ -38,27 +22,12 @@ def _clamp_shots(shots: object) -> list[dict] | None:
     return valid if len(valid) >= 2 else None
 
 
-def _build_video_prompt(
-    dynamic: str,
-    lighting_notes: str,
-    negative_constraints: str,
-    narrative_action: str = "",
-    shots: list[dict] | None = None,
-) -> str:
-    if shots:
-        parts = [
-            f"Shot {i}: {(s.get('action') or '').strip()}, camera {(s.get('camera') or '').strip()}."
-            for i, s in enumerate(shots, start=1)
-        ]
-    elif narrative_action:
-        parts = [f"Action: {narrative_action}", f"Camera: {dynamic}"]
-    else:
-        parts = [f"Dynamic Description: {dynamic}"]
-    if lighting_notes and _lighting_departs_start_frame(lighting_notes):
-        parts.append(f"Lighting: {lighting_notes}")
-    if negative_constraints:
-        parts.append(f"Avoid: {negative_constraints}")
-    return " ".join(parts).strip()
+def _shot_fields(shot: dict) -> dict:
+    """The stored shape of one shot: `shot_index` dropped, list order is the order (#988)."""
+    return {
+        "action": (shot.get("action") or "").strip(),
+        "camera": (shot.get("camera") or "").strip(),
+    }
 
 
 def build_direction_analysis_result(
@@ -70,11 +39,15 @@ def build_direction_analysis_result(
     beat_timestamps: bool = False,
 ) -> dict:
     """Convert a single `video_direction` item (LAYER 2 Gemini output) into the
-    camelCase Firestore doc + the four per-variant video prompts.
+    camelCase Firestore doc: `{"doc": ..., "shots_a": ...}`.
 
-    A clip with usable `beats` (#923) gets PD's beat-format prompt — one shared prompt for all
-    four variants, since the beats are the clip's single truth. Multi-shot clips and clips
-    whose beats don't survive `normalize_beats` keep the legacy per-variant prompts.
+    The video prompts are not built here: `video_prompt.assemble_video_prompts(doc)` renders
+    them from the stored doc, so the live path and the backfill share one assembler (#987).
+    `shots_a` is the clamped multi-shot array, kept only as `final_shot`'s legacy input. The
+    clamped shots of all four variants are also stored on the doc as `shotsA-D` (#988).
+
+    A clip with usable `beats` (#923) gets the beat fields. Multi-shot clips and clips whose
+    beats don't survive `normalize_beats` get them cleared.
     """
     style_mood = da.get("style_mood", "")
     narrative_action = da.get("narrative_action", "")
@@ -85,11 +58,9 @@ def build_direction_analysis_result(
     static_description = da.get("static_description", "")
     lighting_notes = da.get("lighting_notes", "")
     negative_constraints = da.get("negative_constraints", "")
-    shots_a = _clamp_shots(da.get("shots_a"))
-    shots_b = _clamp_shots(da.get("shots_b"))
-    shots_c = _clamp_shots(da.get("shots_c"))
-    shots_d = _clamp_shots(da.get("shots_d"))
-    is_multi_shot = any((shots_a, shots_b, shots_c, shots_d))
+    shots = {v: _clamp_shots(da.get(f"shots_{v.lower()}")) or [] for v in "ABCD"}
+    shots_a = shots["A"] or None
+    is_multi_shot = any(shots.values())
     # Multi-shot clips are excluded from the beat format: "Avoid: cuts" contradicts them (#923).
     beats = [] if is_multi_shot else normalize_beats(da.get("beats"), clip_seconds)
 
@@ -104,6 +75,9 @@ def build_direction_analysis_result(
         "staticDescription": static_description,
         "lightingNotes": lighting_notes,
         "negativeConstraints": negative_constraints,
+        # `[]` on every clip: the per-part write is a merge, so a clip that was multi-shot on an
+        # earlier run must have its shots overwritten (#988).
+        **{f"shots{v}": [_shot_fields(s) for s in shots[v]] for v in "ABCD"},
     }
     if narrative_action:
         direction_analysis_doc["narrativeAction"] = narrative_action
@@ -125,35 +99,12 @@ def build_direction_analysis_result(
         # "" rather than absent: the merge write would otherwise keep an earlier run's value.
         technique = da.get("camera_technique")
         direction_analysis_doc["cameraTechnique"] = technique if technique in CAMERA_TECHNIQUES else ""
-        is_dialogue = da.get("archetype_category") == "dialogue"
-        beat_prompt = build_beat_prompt(
-            setting=static_description,
-            beats=beats,
-            camera=camera_move,
-            light=lighting_notes,
-            style=style_mood,
-            avoid=avoid,
-            timestamps=beat_timestamps,
-            audio=(da.get("audio_notes") or "") if is_dialogue else "",
-        )
-        return {
-            "doc": direction_analysis_doc,
-            "video_prompt_a": beat_prompt,
-            "video_prompt_b": beat_prompt,
-            "video_prompt_c": beat_prompt,
-            "video_prompt_d": beat_prompt,
-        }
+        return {"doc": direction_analysis_doc, "shots_a": shots_a}
 
     # Explicit empty values: the per-part write is a `set(..., merge=True)`, which deep-merges
     # maps, so a legacy-format regeneration must overwrite the beat fields of an earlier run.
     direction_analysis_doc.update(beats=[], beatTimestamps=False, cameraMove="", cameraTechnique="", avoid=[])
-    return {
-        "doc": direction_analysis_doc,
-        "video_prompt_a": _build_video_prompt(dynamic_desc_a, lighting_notes, negative_constraints, narrative_action, shots_a),
-        "video_prompt_b": _build_video_prompt(dynamic_desc_b, lighting_notes, negative_constraints, narrative_action, shots_b),
-        "video_prompt_c": _build_video_prompt(dynamic_desc_c, lighting_notes, negative_constraints, narrative_action, shots_c),
-        "video_prompt_d": _build_video_prompt(dynamic_desc_d, lighting_notes, negative_constraints, narrative_action, shots_d),
-    }
+    return {"doc": direction_analysis_doc, "shots_a": shots_a}
 
 
 def check_narrative_action_emitted(narrative_entry: dict | None, video_direction: dict) -> str | None:

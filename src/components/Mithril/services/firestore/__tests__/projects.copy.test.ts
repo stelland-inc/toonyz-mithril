@@ -1,0 +1,128 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+
+const mockAddDoc = vi.fn();
+const mockGetDoc = vi.fn();
+const mockGetDocs = vi.fn();
+const mockSetDoc = vi.fn();
+
+vi.mock('firebase/firestore', () => ({
+  collection: vi.fn((_db: unknown, ...segments: string[]) => ({ path: segments.join('/') })),
+  doc: vi.fn((_db: unknown, ...segments: string[]) => ({ path: segments.join('/') })),
+  addDoc: (...args: unknown[]) => mockAddDoc(...args),
+  getDoc: (...args: unknown[]) => mockGetDoc(...args),
+  getDocs: (...args: unknown[]) => mockGetDocs(...args),
+  setDoc: (...args: unknown[]) => mockSetDoc(...args),
+  updateDoc: vi.fn(),
+  deleteDoc: vi.fn(),
+  arrayUnion: vi.fn(),
+  query: vi.fn(() => ({})),
+  orderBy: vi.fn(() => ({})),
+  where: vi.fn(() => ({})),
+  Timestamp: { now: () => ({ seconds: 0, nanoseconds: 0 }) },
+}));
+
+vi.mock('@/lib/firestore', () => ({ db: {} }));
+vi.mock('../../s3/types', () => ({ getProjectPrefix: (id: string) => `projects/${id}/` }));
+
+import { copyProject } from '../projects';
+
+const SOURCE = 'src-proj';
+const DEST = 'dest-proj';
+const ADAPTATION_ROOT = `projects/${SOURCE}/storyAdaptation/data`;
+const ADAPTATION_PARTS = `${ADAPTATION_ROOT}/parts`;
+const ADMIN = { id: 'u1', role: 'admin' } as const;
+
+const reviewedAt = { seconds: 10, nanoseconds: 0, toDate: () => new Date(10_000) };
+
+const partData = {
+  projectId: SOURCE,
+  partIndex: 0,
+  jobId: 'job-1',
+  reviewedJobId: 'job-1',
+  originalJobId: 'job-1',
+  reviewedAt,
+  reviewedBy: { id: 'u1', name: 'PD' },
+  adaptedScenes: [{ imageUrl: `https://cdn/projects/${SOURCE}/a.png` }],
+};
+
+function writtenTo(path: string) {
+  return mockSetDoc.mock.calls.find(([ref]) => ref.path === path)?.[1];
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockAddDoc.mockResolvedValue({ id: DEST });
+  mockGetDocs.mockImplementation(async (ref: { path: string }) => ({
+    docs: ref.path === ADAPTATION_PARTS ? [{ id: 'part_0', data: () => partData }] : [],
+  }));
+  mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+    if (ref.path === `projects/${SOURCE}`) {
+      return {
+        exists: () => true,
+        id: SOURCE,
+        data: () => ({ name: 'Source', projectType: 'text-to-video', ownerId: 'u1' }),
+      };
+    }
+    if (ref.path === `projects/${DEST}`) {
+      return { exists: () => true, id: DEST, data: () => ({ name: 'Copy', ownerId: 'u1' }) };
+    }
+    if (ref.path === ADAPTATION_ROOT) {
+      return { exists: () => true, data: () => ({ projectId: SOURCE, jobId: 'job-0' }) };
+    }
+    return { exists: () => false, data: () => ({}) };
+  });
+});
+
+describe('copyProject Story Adaptation (#978)', () => {
+  it('stamps copiedFromProjectId on the project root', async () => {
+    await copyProject(SOURCE, 'Copy', ADMIN);
+
+    expect(mockAddDoc.mock.calls[0][1].copiedFromProjectId).toBe(SOURCE);
+  });
+
+  it('copies a part with approval kept and the copy stamped', async () => {
+    await copyProject(SOURCE, 'Copy', ADMIN);
+
+    const copied = writtenTo(`projects/${DEST}/storyAdaptation/data/parts/part_0`);
+    expect(copied).toMatchObject({
+      projectId: DEST,
+      copiedFromProjectId: SOURCE,
+      jobId: 'job-1',
+      reviewedJobId: 'job-1',
+      originalJobId: 'job-1',
+      reviewedBy: { id: 'u1', name: 'PD' },
+    });
+    expect(copied.reviewedAt).toBe(reviewedAt);
+  });
+
+  it('rewrites the S3 prefix inside the copied part', async () => {
+    await copyProject(SOURCE, 'Copy', ADMIN);
+
+    const copied = writtenTo(`projects/${DEST}/storyAdaptation/data/parts/part_0`);
+    expect(copied.adaptedScenes[0].imageUrl).toBe(`https://cdn/projects/${DEST}/a.png`);
+  });
+
+  it('copies and stamps the legacy single storyAdaptation/data doc', async () => {
+    await copyProject(SOURCE, 'Copy', ADMIN);
+
+    expect(writtenTo(`projects/${DEST}/storyAdaptation/data`)).toMatchObject({
+      projectId: DEST,
+      copiedFromProjectId: SOURCE,
+      jobId: 'job-0',
+    });
+  });
+
+  it('still resets job ids on other stages', async () => {
+    mockGetDoc.mockImplementation(async (ref: { path: string }) =>
+      ref.path === `projects/${SOURCE}` || ref.path === `projects/${DEST}`
+        ? { exists: () => true, id: ref.path.split('/')[1], data: () => ({ ownerId: 'u1' }) }
+        : ref.path === `projects/${SOURCE}/storyboard/data`
+          ? { exists: () => true, data: () => ({ jobId: 'job-9', title: 't' }) }
+          : { exists: () => false, data: () => ({}) }
+    );
+
+    await copyProject(SOURCE, 'Copy', ADMIN);
+
+    expect(writtenTo(`projects/${DEST}/storyboard/data`)).toEqual({ title: 't' });
+  });
+});

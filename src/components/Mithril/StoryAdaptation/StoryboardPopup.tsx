@@ -16,12 +16,13 @@ import {
 import { Button } from "@/components/shadcnUI/Button";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
-import type { AdaptedClip, AdaptedScene } from "../services/firestore/types";
+import type { AdaptedClip, AdaptedScene, FinalShot } from "../services/firestore/types";
 import { shotTypeLabel, cameraMovementLabel, transitionLabel } from "./utils/cinematicLabels";
 import { GlossaryIdWarning } from "../shared/GlossaryIdWarning";
 import {
   changedSceneIndices,
   computeStoryboardTotals,
+  finalShotsByClipUid,
   formatSeconds,
   sceneMatchesQuery,
   sceneSeconds,
@@ -30,9 +31,11 @@ import {
   buildFullStoryboardText,
   buildStoryboardFileName,
   buildStoryboardSections,
+  type FinalShotTexts,
   type FullStoryboardLabels,
   type StoryboardTextFormat,
 } from "./utils/fullStoryboardText";
+import { formatFinalShot } from "./utils/finalShotText";
 
 interface StoryboardPopupProps {
   open: boolean;
@@ -49,6 +52,11 @@ interface StoryboardPopupProps {
   projectName?: string;
   /** 1-based part number, used for the download filename. */
   partNumber: number;
+  /**
+   * The same part's storyboard scenes (#969). Their clips carry the final shot Direction Analysis
+   * saved, joined to the adapted clips by `clipUid`. Absent before a storyboard exists.
+   */
+  storyboardScenes?: Array<{ clips: Array<{ clipUid?: string; directionAnalysis?: { finalShot?: FinalShot | null } }> }>;
 }
 
 const fieldCls =
@@ -116,7 +124,7 @@ function clipWhere(clip: AdaptedClip, scene: AdaptedScene): string | undefined {
   return [place, clip.timeOfDay ?? scene.environment?.timeOfDay].filter(Boolean).join(" · ") || undefined;
 }
 
-export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClose, onGoToVideoScript, projectName, partNumber }: StoryboardPopupProps) {
+export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClose, onGoToVideoScript, projectName, partNumber, storyboardScenes }: StoryboardPopupProps) {
   const { t, language } = useLanguage();
   const { currentProjectId } = useProject();
   const reading = usePromptReadingTranslation(currentProjectId);
@@ -196,6 +204,7 @@ export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClos
       emotionalBeat: t("story_adaptation_clip_emotional_beat"),
       characterEmotions: t("story_adaptation_clip_character_emotions"),
       shot: t("story_adaptation_popup_shot"),
+      finalShot: t("story_adaptation_export_final_shot"),
       camera: t("story_adaptation_popup_camera"),
       cameraSpeed: t("story_adaptation_popup_f_camera_speed"),
       background: t("story_adaptation_clip_background_context"),
@@ -208,9 +217,18 @@ export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClos
     }),
     [t]
   );
+  const finalShots = useMemo(() => finalShotsByClipUid(storyboardScenes), [storyboardScenes]);
+  const finalShotTexts = useMemo(() => {
+    const out: FinalShotTexts = {};
+    for (const [uid, finalShot] of Object.entries(finalShots)) {
+      const text = formatFinalShot(finalShot, labelLang, t);
+      if (text) out[uid] = { shot: text.shot ?? "", camera: text.camera ?? undefined };
+    }
+    return out;
+  }, [finalShots, labelLang, t]);
   const fullSections = useMemo(
-    () => (view === "full" ? buildStoryboardSections(draft, labels) : []),
-    [view, draft, labels]
+    () => (view === "full" ? buildStoryboardSections(draft, labels, finalShotTexts) : []),
+    [view, draft, labels, finalShotTexts]
   );
 
   /** Downloads the CURRENT DRAFT shown in the popup (labelled in the file when unsaved). */
@@ -220,6 +238,7 @@ export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClos
       labels,
       title: projectName ? `${projectName} - ${t("story_adaptation_popup_title")} (Part ${partNumber})` : undefined,
       note: dirty ? t("story_adaptation_popup_note_draft") : t("story_adaptation_popup_note_saved"),
+      finalShots: finalShotTexts,
     });
     const mime = format === "md" ? "text/markdown" : "text/plain";
     const blob = new Blob([text], { type: `${mime};charset=utf-8;` });
@@ -463,6 +482,8 @@ export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClos
                   {(current.clips ?? []).map((clip, clipIndex) => {
                     const detailKey = selected * 1000 + clipIndex;
                     const detailsOpen = !!openDetails[detailKey];
+                    const finalShot = clip.clipUid ? finalShotTexts[clip.clipUid] : undefined;
+                    const planned = clip.shotPlanSource === "pass_b";
                     const where = clipWhere(clip, current);
                     return (
                       <li key={clipIndex} className="relative rounded-lg border border-gray-800 bg-gray-950/60 p-3">
@@ -559,16 +580,31 @@ export function StoryboardPopup({ open, scenes, onSave, readOnly = false, onClos
 
                         {detailsOpen && (
                           <div className="mt-2 grid grid-cols-1 gap-2 border-t border-dashed border-gray-700 pt-2 sm:grid-cols-2">
-                            {/* medium / static / cut on every clip is the pass-A placeholder, not a decision:
-                                the real shot sizes live in the scene's shot plan. Show the chips only when a
-                                clip carries something else. */}
-                            {!(clip.shotType === "medium" && clip.cameraMovement === "static" && clip.transitionOut === "cut") && (
-                              <div className="sm:col-span-2 flex flex-wrap gap-1.5 text-[11px] text-gray-400">
-                                <Chip>{t("story_adaptation_popup_shot")}: {shotTypeLabel(clip.shotType, labelLang)}</Chip>
-                                <Chip>{t("story_adaptation_popup_camera")}: {cameraMovementLabel(clip.cameraMovement, labelLang)}</Chip>
+                            {/* medium / static / cut on every clip is the pass-A placeholder, not a decision.
+                                The shot and camera chips come from a split clip's declared shot or from the
+                                final shot Direction Analysis saved (#969); otherwise one line says when the
+                                shot gets set. The transition chip keeps its old rule. */}
+                            <div className="sm:col-span-2 flex flex-wrap gap-1.5 text-[11px] text-gray-400">
+                              {clip.clipSplit && (
+                                <>
+                                  <Chip>{t("story_adaptation_popup_shot")}: {shotTypeLabel(clip.shotType, labelLang)}</Chip>
+                                  <Chip>{t("story_adaptation_popup_camera")}: {cameraMovementLabel(clip.cameraMovement, labelLang)}</Chip>
+                                </>
+                              )}
+                              {finalShot?.shot && <Chip>{t("direction_final_shot")}: {finalShot.shot}</Chip>}
+                              {finalShot?.camera && <Chip>{t("direction_final_camera")}: {finalShot.camera}</Chip>}
+                              {/* Pass B's plan is an input, not the truth: shown only until Direction Analysis
+                                  saves a final shot, and labelled as planned (#969). */}
+                              {planned && !finalShot && (
+                                <Chip>
+                                  {t("direction_planned_shot")}: {shotTypeLabel(clip.shotType, labelLang)} / {cameraMovementLabel(clip.cameraMovement, labelLang)}
+                                </Chip>
+                              )}
+                              {!clip.clipSplit && !planned && !finalShot && <span>{t("direction_final_shot_after_da")}</span>}
+                              {!(clip.shotType === "medium" && clip.cameraMovement === "static" && clip.transitionOut === "cut") && (
                                 <Chip>{t("story_adaptation_popup_transition")}: {transitionLabel(clip.transitionOut, labelLang)}</Chip>
-                              </div>
-                            )}
+                              )}
+                            </div>
                             <div>
                               <label className={labelCls}>{t("story_adaptation_clip_background_context")}</label>
                               <EditableText

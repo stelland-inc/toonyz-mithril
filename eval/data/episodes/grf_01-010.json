@@ -2,7 +2,7 @@
   "project_id": "IP_001",
   "title": "grf_01-010",
   "media_type": "webnovel",
-  "genre": "martial arts",
+  "genre": "action",
   "scenes": [
     {
       "scene_id": "IP_001_EP_001_SC_001",
@@ -347,12 +347,13 @@
       "evidence": "“맞네. 폐하께오서 얼마 전에 나서셨던 북방 친정 때 보았던 사람일세. 그는 북평결사군 소속이었지.” “명칭은 거하지만, 사실 일종의 자살 특공대 같은 부대였다.” “이십여 년간 퍼부은 인적 자원은 이백만이 넘어간다. 그들 중 살아남은 이들의 수는 일 할의 반조차도 채우지 못했지만.” “그때 황제를 호위해 친정에 참가했던 금의위도 커다란 피해를 입었다. 두 개 위, 일만 일천이백이 나가서 겨우 서른둘만이 살아 돌아왔다.”",
       "adaptation_action": "visualize",
       "target_format": "180s",
-      "format_role": "reveal",
+      "format_role": "cliffhanger",
       "adaptation_priority": "high",
       "spoiler_level": "medium",
       "ai_confidence": 5,
       "labeler_status": "ai_draft",
-      "pd_decision": "pending"
+      "pd_decision": "pending",
+      "review_note": "Relabeled for Gate 0 schema: format_role reveal->cliffhanger"
     },
     {
       "scene_id": "IP_001_EP_001_SC_015",

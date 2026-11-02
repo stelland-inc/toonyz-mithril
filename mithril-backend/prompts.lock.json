@@ -4,12 +4,12 @@
     "version": "v2"
   },
   "direction_analysis_story": {
-    "hash": "bc3c9edc9a1d",
-    "version": "v2"
+    "hash": "8fa8fa5cdc32",
+    "version": "v4"
   },
   "direction_analysis_video": {
-    "hash": "0abefcbcbaf9",
-    "version": "v3"
+    "hash": "1378eb816899",
+    "version": "v7"
   },
   "episode_batch_summary": {
     "hash": "c980a4abc1b4",
@@ -39,6 +39,10 @@
     "hash": "8f20c28a8d03",
     "version": "v1"
   },
+  "hard_scene_tagging": {
+    "hash": "3686116c76bd",
+    "version": "v1"
+  },
   "i2v_action_script": {
     "hash": "1036e8732f7c",
     "version": "v1"
@@ -55,12 +59,28 @@
     "hash": "1a8d8d53fc59",
     "version": "v1"
   },
+  "id_converter_chunk_tag_only_places": {
+    "hash": "d1bb07f9a074",
+    "version": "v1"
+  },
   "id_converter_glossary": {
     "hash": "64339093ae0a",
     "version": "v1"
   },
+  "id_converter_glossary_source_facts": {
+    "hash": "b145abbfd311",
+    "version": "v2"
+  },
+  "id_converter_glossary_source_facts_places": {
+    "hash": "570e8542c42b",
+    "version": "v1"
+  },
   "image_generation": {
     "hash": "805e691df303",
+    "version": "v1"
+  },
+  "image_reference_roles": {
+    "hash": "b75941851cfc",
     "version": "v1"
   },
   "panel_background": {
@@ -96,16 +116,20 @@
     "version": "v1"
   },
   "story_adaptation": {
-    "hash": "1a84e517d4e6",
-    "version": "v18"
+    "hash": "a69e3eb87d02",
+    "version": "v23"
   },
   "story_adaptation_action_script": {
-    "hash": "9aa2237c9288",
-    "version": "v2"
+    "hash": "8e1fba763b16",
+    "version": "v3"
   },
   "story_adaptation_direction": {
-    "hash": "80cb2a52e19a",
-    "version": "v1"
+    "hash": "3b944761ef43",
+    "version": "v2"
+  },
+  "story_adaptation_direction_shot_plan": {
+    "hash": "dff7e804a7b4",
+    "version": "v2"
   },
   "story_adaptation_emotion_progression": {
     "hash": "72a096f882e2",
@@ -116,8 +140,8 @@
     "version": "v2"
   },
   "story_adaptation_reasoning": {
-    "hash": "266fe95ecba6",
-    "version": "v1"
+    "hash": "0ff7249d30e6",
+    "version": "v2"
   },
   "story_splitter_candidates": {
     "hash": "1f805de5f83b",
@@ -128,8 +152,8 @@
     "version": "v1"
   },
   "storyboard_derive": {
-    "hash": "18ab4450c495",
-    "version": "v2"
+    "hash": "097551520061",
+    "version": "v4"
   },
   "storyboard_editor_generate": {
     "hash": "44f135d9362b",
@@ -140,16 +164,16 @@
     "version": "v1"
   },
   "storyboard_free_form": {
-    "hash": "9990b3583cd1",
-    "version": "v6"
+    "hash": "0ff833dc81a3",
+    "version": "v11"
   },
   "storyboard_slot": {
-    "hash": "a6bc85a9a23f",
-    "version": "v4"
+    "hash": "92783e032b94",
+    "version": "v6"
   },
   "storyboard_trailer": {
-    "hash": "a8fca01078da",
-    "version": "v5"
+    "hash": "40eb8a35327c",
+    "version": "v7"
   },
   "webtoon_bubble_detect": {
     "hash": "df26eb2b8402",

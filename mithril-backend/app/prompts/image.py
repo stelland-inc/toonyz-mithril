@@ -17,3 +17,46 @@ ACTIVE_IMAGE_PROMPT = PromptTemplate(
     model=MODEL_NAME,
     _render=_render_image,
 )
+
+
+# Role-aware wording for scene-frame references (#967). The legend is written once and each
+# reference carries only its role tag, so the added text stays short however many references
+# there are (Gemini 400s on long image prompts, NFR4). Fixed text (header + closing) is held
+# under REFERENCE_ROLES_FIXED_MAX_CHARS by a test.
+REFERENCE_ROLES_FIXED_MAX_CHARS = 300
+
+REFERENCE_ROLES_HEADER = (
+    "REFERENCE IMAGES — each is named below. A sheet shows how a character or item looks: "
+    "keep its face, hair, outfit, colors. A background shows the setting. An earlier frame is "
+    "identity only: ignore its pose, framing, background, lighting."
+)
+REFERENCE_ROLES_CLOSING = "Draw the scene from the prompt above."
+
+# Allowlisted role -> the word the legend above uses for it.
+REFERENCE_ROLE_TAGS: dict[str, str] = {
+    "sheet": "sheet",
+    "master": "sheet",
+    "upload": "sheet",
+    "background": "background",
+    "ref_frame": "earlier frame",
+    "prior_frame": "earlier frame",
+}
+
+
+def _render_reference_roles(part: str, index: int = 0, label: str = "", role: str = "") -> str:
+    if part == "header":
+        return REFERENCE_ROLES_HEADER
+    if part == "closing":
+        return REFERENCE_ROLES_CLOSING
+    if part == "intro":
+        return f"Reference {index + 1} — {label or 'reference'} ({REFERENCE_ROLE_TAGS[role]}):"
+    raise ValueError(f"unknown reference-roles part: {part}")
+
+
+ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT = PromptTemplate(
+    id="image_reference_roles",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_reference_roles,
+    _hash_extra=(REFERENCE_ROLES_HEADER, REFERENCE_ROLES_CLOSING, repr(sorted(REFERENCE_ROLE_TAGS.items()))),
+)

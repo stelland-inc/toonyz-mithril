@@ -402,8 +402,6 @@ storysplitter_part,파트,,Part
 storysplitter_episode,회차,,Episode
 storysplitter_chars,자,,chars
 storysplitter_episode_mode_note,AI가 원고를 읽고 회차 수를 직접 정합니다. 작은 사건이 마무리되며 클리프행어가 걸리는 지점에서 나뉘며 긴 원고는 자동으로 나누어 읽습니다.,,The AI reads the manuscript and decides the episode count itself. Episodes end where a small event resolves and a cliffhanger lands; long manuscripts are read in batches automatically.
-storysplitter_series_id,시리즈 ID (선택),,Series ID (optional)
-storysplitter_series_id_placeholder,예: my-webnovel-s1,,e.g. my-webnovel-s1
 storysplitter_series_id_hint,연재 중인 시리즈의 회차 번호를 이어서 매깁니다. 비워두면 1회차부터 시작합니다.,,Continues episode numbering for an ongoing series. Leave empty to start at episode 1.
 storysplitter_error,오류:,,Error:
 storyboard_title,AI 애니메이션 스토리보드 생성기,,AI Animation Storyboard Generator
@@ -821,7 +819,7 @@ project_type_text_to_video_nsfw_3d_bg_desc,3D 애니메 배경 스튜디오를 �
 project_type_manga_to_video,망가 → 비디오,,Manga to Video
 project_type_manga_to_video_desc,망가 패널을 분할하고 대본을 만들어 영상으로 변환합니다.,,Split manga panels and write a script to generate a video.
 project_type_manga_to_video_nsfw,망가 → 비디오 (NSFW),,Manga to Video (NSFW)
-project_type_manga_to_video_nsfw_desc,망가 패널을 분할하고 대본을 만들어 영상으로 변환합니다 (NSFW).,,Split manga panels and write a script to generate a video (NSFW).
+project_type_manga_to_video_nsfw_desc,망가 패널을 분할하고 대본을 만들어 ���상으로 변환합니다 (NSFW).,,Split manga panels and write a script to generate a video (NSFW).
 project_type_webtoon_to_video,웹툰 → 비디오,,Webtoon to Video
 project_type_webtoon_to_video_desc,웹툰 패널에서 스토리보드를 만들고 영상으로 변환합니다.,,Build a storyboard from webtoon panels and generate a video.
 project_type_webtoon_to_video_nsfw,웹툰 → 비디오 (NSFW),,Webtoon to Video (NSFW)
@@ -845,7 +843,6 @@ id_converter_target_duration,목표 시간,,Target Duration
 id_converter_genre,장르,,Genre
 id_converter_genre_auto,자동 감지,,Auto-detect
 id_converter_episode_count,몇 화,,Episodes
-id_converter_series_id,시리즈 ID (선택 사항),,Series ID (optional)
 id_converter_custom_instruction,맞춤형 지침 (선택 사항),,Custom Instruction (optional)
 id_converter_next_blocked,스토리 준비가 끝나면 다음 단계로 진행할 수 있습니다,,You can continue to the next stage once the story is ready
 id_converter_video_config_required,영상 구성에서 목표 시간·장르·몇 화를 선택해주세요,,Please select target duration/genre/episode count in Video Configuration
@@ -1206,17 +1203,6 @@ imagegen_aspect_square,정사각 (1:1),,Square (1:1)
 imagegen_script_button,스크립트,,Script
 imagegen_script_button_empty,이 화의 스크립트가 아직 없어요,,No script for this part yet
 charlabel_back,뒤로,,Back
-charlabel_series_id,시리즈 ID,,Series ID
-charlabel_link_to_project,프로젝트에 연결,,Link to Project
-charlabel_link_tooltip,이 시리즈 ID를 프로젝트에 저장해 프롬프트 조립 단계에서 마스터 캐릭터를 사용하도록 합니다,,Persist this Series ID onto the project so prompt-assembly stages use its master characters
-charlabel_linked_to_series,연결된 시리즈:,,Linked to series:
-charlabel_series_not_created,(아직 생성되지 않은 시리즈),,(series not created yet)
-charlabel_not_linked,프로젝트 시리즈에 연결되지 않음,,Not linked to a project series
-charlabel_link_cleared,이 프로젝트의 시리즈 연결을 해제했습니다.,,Cleared the series link for this project.
-charlabel_linked_prefix,시리즈 ,,Linked to series 
-charlabel_linked_suffix,에 연결되었습니다.,,.
-charlabel_linked_new_series,연결되었습니다. 새 시리즈 — 마스터 캐릭터가 아직 없습니다.,,Linked. New series — no master characters yet.
-charlabel_link_failed,시리즈 연결에 실패했습니다,,Failed to link series
 charlabel_episode,에피소드,,Episode
 charlabel_run,실행,,Run
 charlabel_cancel,취소,,Cancel
@@ -1644,6 +1630,8 @@ propdesigner_remove_custom_template,커스텀 템플릿 제거,,Remove custom te
 propdesigner_role_prefix,역할: ,,Role: 
 propdesigner_age_prefix,나이: ,,Age: 
 propdesigner_gender_prefix,성별: ,,Gender: 
+propdesigner_gender_from_source,원문 기준,,from source
+propdesigner_gender_evidence,"원문: ""{quote}""",,"Source: ""{quote}"""
 propdesigner_personality_prefix,성격: ,,Personality: 
 propdesigner_character,캐릭터,,Character
 propdesigner_no_design_sheet,아직 디자인 시트가 없습니다,,No design sheet yet
@@ -1889,6 +1877,7 @@ story_adaptation_part,파트,,Part
 story_adaptation_preview,미리보기,,Preview
 story_adaptation_chars,자,,chars
 story_adaptation_source_missing,"이 파트의 원문이 지금은 불러와 있지 않습니다. 파트를 전환해 저장된 각색을 검토하거나, .txt 파일을 가져와 다시 생성할 수 있습니다.",,"Source text for this saved part is not loaded right now. You can still switch parts and review the saved adaptation below, or import a .txt file to regenerate it."
+story_adaptation_source_from_last_run,"이 파트를 마지막으로 각색할 때 사용한 원문을 불러왔습니다.",,"Loaded the source text this part's last adaptation used."
 story_adaptation_no_parts_hint,위에서 .txt 파일을 가져와 시작하세요.,,Import a .txt file above to get started.
 story_adaptation_conditions,생성 조건,,Generation Conditions
 story_adaptation_source_text,원문,,Source Text
@@ -2551,7 +2540,10 @@ sbv_prompts_show,프롬프트 보기,,Show prompts,,,,,,
 sbv_prompts_hide,프롬프트 접기,,Hide prompts,,,,,,
 sbv_easy_hint,"컷마다 내용을 보고, 제작용 프롬프트는 ""프롬프트 보기""에서 확인합니다.",,"Read each cut here; open ""Show prompts"" for the production prompts.",,,,,,
 sbv_edit_locked_generating,스토리보드를 생성하는 동안에는 수정할 수 없습니다.,,Editing is locked while the storyboard is generating.,,,,,,
-sbv_edit_locked_da,연출 분석이 이 영상 프롬프트를 덮어쓰므로 완료될 때까지 수정할 수 없습니다.,,Direction analysis will overwrite video prompts; editing is locked until it finishes.,,,,,,
+sbv_video_edit_on_trailer,"영상 프롬프트는 트레일러 단계에서 수정합니다. 여기서는 읽기 전용입니다.",,"Video prompts are edited on the trailer stage. They are read-only here.",,,,,,
+sbv_video_none,아직 영상 프롬프트가 없습니다.,,No video prompt yet.,,,,,,
+sbv_video_src_da,연출 분석,,Direction Analysis,,,,,,
+sbv_video_src_trailer,트레일러 단계에서 수정됨,,Edited on trailer stage,,,,,,
 sbv_edit_save_failed,프롬프트를 저장하지 못했습니다. 다시 시도해 주세요.,,Could not save the prompt. Please try again.,,,,,,
 sbv_edit_frame_has_image,"이 프레임은 이미 이미지가 있어 이미지 생성 단계의 프롬프트는 바뀌지 않았습니다. 다시 생성하려면 이미지 생성 단계에서 프롬프트도 수정하세요.",,"This frame already has an image, so its Image Generation prompt was not changed. To regenerate it with this text, edit the prompt in Image Generation too.",,,,,,
 sbv_edit_frame_sync_failed,이미지 생성 프레임에 프롬프트를 반영하지 못했습니다.,,Could not update the Image Generation frame prompt.,,,,,,
@@ -2665,6 +2657,13 @@ imagegen_zip_downloading,압축하는 중...,,Zipping...,,,,,,
 imagegen_zip_done,이미지 {count}장을 ZIP으로 내려받았습니다.,,{count} images downloaded as a ZIP.,,,,,,
 imagegen_zip_none,내려받을 이미지가 아직 없습니다.,,There are no images to download yet.,,,,,,
 imagegen_zip_failed,ZIP 파일을 만들지 못했습니다. 다시 시도해 주세요.,,Could not create the ZIP. Please try again.,,,,,,
+imagegen_refs_title,참조 이미지 ({n}),,References ({n}),,,,,,
+imagegen_refs_role_sheet,캐릭터 시트,,Character sheet,,,,,,
+imagegen_refs_role_background,배경,,Background,,,,,,
+imagegen_refs_role_prior_frame,이전 프레임 {label},,Earlier frame {label},,,,,,
+imagegen_refs_not_loaded,불러오지 못함,,Not loaded,,,,,,
+imagegen_refs_missing_sheet,{name}의 시트가 없습니다. 소품 디자이너에서 추가하세요.,,No sheet for {name}. Add one in Prop Designer.,,,,,,
+imagegen_refs_none,이 이미지에는 참조 이미지가 사용되지 않았습니다.,,No references were sent with this image.,,,,,,
 mithril_quickstart_story_title,원문을 알려 주세요,,Share your story,,,,,,
 mithril_quickstart_story_body,웹소설 원문을 붙여넣거나 .txt 파일을 올려 주세요.,,Paste your webnovel text or upload a .txt file.,,,,,,
 mithril_quickstart_story_placeholder,여기에 원문을 붙여넣으세요...,,Paste your story here...,,,,,,
@@ -2722,3 +2721,85 @@ story_adaptation_seam_label,{from}화 → {to}화,,Part {from} → {to}
 story_adaptation_seam_tail,{part}화의 끝부분 약 {percent}%가 각색되지 않았습니다,,the ending of part {part} is not adapted (about {percent}%)
 story_adaptation_seam_head,{part}화의 시작 부분 약 {percent}%가 각색되지 않았습니다,,the opening of part {part} is not adapted (about {percent}%)
 story_adaptation_seam_overlap,이웃한 화의 원문을 가져온 씬 {count}개,,{count} scene(s) quote the neighbouring part
+story_adaptation_place_outside,원작에 없는 장소,,Place not in source
+story_adaptation_place_outside_title,이 씬은 {place}에서 일어나는 것으로 되어 있지만 이 화에 나오지 않고 이전 화에서 이어진 장소도 아닙니다. 승인하기 전에 장소를 확인하세요,,"This scene is set in {place}, which this part doesn't name and didn't carry over from the previous part. Check the place before approving"
+story_adaptation_place_none,장소 없음,,No place set
+story_adaptation_place_none_title,원작에 이 씬의 장소가 나오지 않습니다. 장소를 고르지 않으면 스토리보드가 임의로 정합니다,,"The source names no place for this scene. Choose one, or the storyboard will make one up"
+story_adaptation_place_label,장소,,Place
+story_adaptation_place_unset,지정 안 함,,Not set
+story_adaptation_place_option_carried,{place} (이전 화에서 이어짐),,{place} (carried from the previous part)
+story_adaptation_place_carried_note,{to}화는 {from}화의 마지막 장소인 {place}에서 이어집니다. 원문이 다른 장소를 말하기 전까지입니다,,"Part {to} continues in {place}, the last place in Part {from}, until the text names another place"
+direction_final_shot,최종 샷,,Final shot
+direction_final_shot_then,{a} → {b},,"{a}, then {b}"
+direction_final_camera,카메라,,Camera
+direction_final_shot_from_start_frame,시작 프레임 기준,,from the start frame
+direction_final_shot_from_video_prompt,영상 프롬프트 기준,,from the video prompt
+direction_final_shot_not_decided,아직 정해지지 않음. 연출 분석 후 결정됩니다.,,Not decided yet. Direction Analysis sets it.
+direction_final_shot_after_da,샷 크기는 연출 분석 후 정해집니다.,,Shot sizes are set after Direction Analysis.
+direction_planned_shot,계획 샷,,Planned shot
+direction_archive_description_note,이전 초안이며 영상 모델에는 전달되지 않습니다.,,"Earlier draft, not sent to the video model."
+story_adaptation_export_final_shot,최종 샷,,Final shot
+hard_scene_state_priority,우선 검토,,Priority review
+hard_scene_state_caution,주의,,Caution
+hard_scene_state_clear,위험 없음,,No risk found
+hard_scene_state_unassessed,미평가,,Not assessed
+hard_scene_code_a2,힘으로 접촉이 시작됨,,Contact starts with force
+hard_scene_code_a1,접촉이 천천히 시작됨,,Contact starts slowly
+hard_scene_code_b,소품의 상태나 소유자가 바뀜,,A prop changes state or owner
+hard_scene_code_c,인물이 자세나 시선을 유지해야 함,,Characters must hold a position or eyeline
+hard_scene_code_d,클립 안에서 장소가 바뀜,,Location changes inside the clip
+hard_scene_code_e,무언가 생기거나 사라지거나 크기가 변함,,"Something forms, vanishes or changes size"
+hard_scene_code_f,정밀한 손동작,,Precise hand movement
+hard_scene_rewrite_hint,생성하기 전에 이 프롬프트를 직접 고쳐 쓰는 것을 고려하세요.,,Consider rewriting this prompt by hand before you generate.
+hard_scene_clear_note,이 프롬프트에서 알려진 위험은 발견되지 않았습니다. 잘 생성된다는 뜻은 아닙니다.,,No listed risk was found in this prompt. That doesn't mean it will render well.
+hard_scene_stale_note,확인 이후 이 프롬프트가 수정되어 새 텍스트는 확인되지 않았습니다.,,"This prompt was edited after the check, so the new text hasn't been checked."
+hard_scene_none_note,이 클립은 아직 확인되지 않았습니다. 확인은 방향 분석 후에 실행됩니다.,,This clip hasn't been checked yet. Checks run after Direction Analysis.
+hard_scene_reason_no_text,방향 분석이 이 클립에서 실행되지 않았습니다. 실행하면 확인할 수 있습니다.,,Direction Analysis hasn't run for this clip. Run it to get a check.
+hard_scene_reason_failed,확인이 완료되지 않았습니다. 다음에 방향 분석을 실행할 때 다시 확인합니다.,,The check didn't complete. It runs again the next time Direction Analysis runs.
+hard_scene_reason_blocked,검사기가 이 프롬프트 읽기를 거부했습니다. 이 클립은 직접 검토하세요.,,The checker declined to read this prompt. Review this clip yourself.
+hard_scene_reason_unsure,검사기가 확신하지 못했습니다. 이 클립은 직접 검토하세요.,,The checker wasn't sure. Review this clip yourself.
+hard_scene_advisory,참고용입니다. 먼저 볼 곳을 알려줄 뿐 생성을 막지 않습니다.,,Advisory only. It shows where to look first and doesn't block generation.
+hard_scene_badge_label,생성 위험 확인,,Generation risk check
+hard_scene_summary_label,생성 위험 확인 요약,,Generation risk check summary
+hard_scene_summary_empty,아직 확인된 클립이 없습니다. 확인은 방향 분석 후에 실행됩니다.,,No clips checked yet. Checks run after Direction Analysis.
+hard_scene_show_all,전체 보기,,Show all
+hard_scene_filter_empty,이 단계에 해당하는 클립이 없습니다.,,No clips in this state.
+story_adaptation_char_ref_format,캐릭터 표기 방식,,Character reference format
+story_adaptation_char_ref_format_default,기본값,,Default
+story_adaptation_char_ref_format_id_only,ID만,,ID only
+story_adaptation_char_ref_format_id_appearance,ID + 외형,,ID + appearance
+story_adaptation_char_ref_format_made_with,생성 방식,,Made with
+story_adaptation_char_ref_format_mismatch_note,이 설정은 다음 스토리보드 생성부터 적용됩니다. 지금 스토리보드에는 적용되지 않았으니 다시 생성하세요.,,"This setting applies on the next storyboard generation. The current storyboard was made with another format, so regenerate it."
+video_gen_char_ref_made_with,캐릭터 표기,,Character reference
+series_section_title,시리즈,,Series
+series_section_hint,같은 작품의 회차는 한 시리즈로 묶어야 장소와 캐릭터가 이어집니다.,,Group the episodes of one work in a series so locations and characters carry over.
+series_placeholder_choose,시리즈를 선택하세요,,Choose a series
+series_placeholder_loading,시리즈 불러오는 중…,,Loading series…
+series_placeholder_none,시리즈 없음,,No series
+series_option_standalone,단독 작품 (시리즈 없음),,Standalone (no series)
+series_option_new,새 시리즈,,New series
+series_required_hint,시리즈 또는 단독 작품을 선택해야 시작할 수 있습니다.,,Choose a series or Standalone to continue.
+series_new_name_placeholder,시리즈 이름,,Series name
+series_new_ip_placeholder,IP 코드 (선택),,IP code (optional)
+series_create_button,시리즈 만들기,,Create series
+series_name_required,시리즈 이름을 입력해 주세요.,,Series name is required.
+series_create_failed,시리즈를 만들지 못했습니다.,,Failed to create series.
+series_duplicate_notice,같은 이름의 시리즈가 이미 있습니다.,,A series with this name already exists.
+series_use_existing,기존 시리즈 사용,,Use existing series
+series_legacy_value,현재 값 (이전 방식으로 설정됨),,Current value (set the old way)
+series_continues_from,이어지는 회차,,Continues from
+series_predecessor,이전 회차,,Predecessor episode
+series_predecessor_loading,회차 불러오는 중…,,Loading episodes…
+series_predecessor_empty,이 시리즈에 다른 회차가 아직 없습니다,,No other episodes in this series yet
+series_predecessor_none,없음,,None
+series_continuity,연속성,,Continuity
+series_continuity_continues,이어서,,Continues
+series_continuity_recap,요약,,Recap
+series_change_confirm,이 프로젝트는 이미 ID 변환을 마쳤습니다. 시리즈를 바꾸거나 해제해도 기존 변환 결과는 그대로 유지됩니다. 계속할까요?,,This project already has an ID conversion. Changing or clearing the series keeps the existing conversion as is. Continue?
+series_change_confirm_ok,계속,,Continue
+series_save_failed,프로젝트를 저장하지 못했습니다. 다시 시도해 주세요.,,Failed to save the project. Please try again.
+series_note_label,시리즈,,Series
+series_note_change,프로젝트 설정에서 변경,,change in Project Settings
+series_note_none,시리즈 없음,,No series
+charlabel_series_required,이 프로젝트에 시리즈가 없습니다. 프로젝트 설정에서 시리즈를 선택해야 실행할 수 있습니다.,,This project has no series. Choose one in Project Settings to run.
+charlabel_series_mismatch,이 검토 파일은 이 프로젝트의 시리즈와 다른 시리즈의 것입니다.,,This review file belongs to a different series than this project.

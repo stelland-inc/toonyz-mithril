@@ -131,6 +131,7 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
           ragReferences: update.result.ragReferences,
           ragSkipped: update.result.ragSkipped,
           coverage: update.result.coverage,
+          placeContext: update.result.placeContext,
           jobId: update.jobId,
           llmProvider: update.result.llmProvider,
           llmModel: update.result.llmModel,

@@ -144,6 +144,58 @@ def evaluate_dialogue_tag_leak_qa(source_text: str) -> QARubricItem:
 
 
 # ============================================================================
+# 4. Location owner (#970, gated by id_converter_place_tags_enabled)
+# ============================================================================
+
+_OWNER_RE = re.compile(r"^(\S+?)의\s+(.+)$")
+# A name that is the whole building, not a room or yard inside it.
+_BUILDING_LEVEL = frozenset({"집", "저택", "본가", "아파트", "사무실"})
+
+
+def evaluate_location_owner_qa(glossary: list[dict]) -> QARubricItem:
+    """When two characters' places appear, each LOCATION name must say whose it is, and no
+    owner may have only the whole building while another owner has rooms.
+
+    Both shapes make the tagger reach for the wrong owner's place: a bare 주방 fits either
+    home, and a home with no kitchen entry leaves Taeseob's kitchen to the nearest ID,
+    Suwan's. Heuristic on Korean names; reported, never repaired (#684).
+    """
+    owners: dict[str, list[bool]] = {}  # owner -> [is_room_level, ...]
+    unowned: list[str] = []
+    for entity in glossary:
+        if entity.get("type") != "LOCATION":
+            continue
+        name = str(entity.get("name") or "").strip()
+        match = _OWNER_RE.match(name)
+        if not match:
+            unowned.append(name)
+            continue
+        owners.setdefault(match.group(1), []).append(match.group(2).strip() not in _BUILDING_LEVEL)
+
+    if len(owners) < 2:
+        return QARubricItem(
+            item="location_owner",
+            label="Location names say whose place they are (when two owners appear)",
+            status="not_applicable",
+            metrics={"owner_count": len(owners)},
+            detail="fewer than two owners in the LOCATION entities",
+        )
+
+    anyone_has_rooms = any(any(rooms) for rooms in owners.values())
+    building_only = sorted(o for o, rooms in owners.items() if not any(rooms)) if anyone_has_rooms else []
+    violations = [{"kind": "unowned_location", "entity_name": n} for n in unowned]
+    violations += [{"kind": "owner_has_building_only", "owner": o} for o in building_only]
+
+    return QARubricItem(
+        item="location_owner",
+        label="Location names say whose place they are (when two owners appear)",
+        status="fail" if violations else "pass",
+        metrics={"owner_count": len(owners), "violations": violations, "violation_count": len(violations)},
+        detail=f"{len(violations)} location-owner warning(s) found",
+    )
+
+
+# ============================================================================
 # Repair-in-code: safe deterministic tag-prefix fix (#658)
 # ============================================================================
 
@@ -199,6 +251,7 @@ def build_id_converter_qa_report(
     glossary: list[dict],
     source_text: str = "",
     repaired: list[dict] | None = None,
+    location_owner_qa: bool = False,
 ) -> dict:
     """Run all QA evaluators over a completed glossary result and assemble the report.
 
@@ -211,6 +264,8 @@ def build_id_converter_qa_report(
         evaluate_protagonist_qa(glossary),
         evaluate_dialogue_tag_leak_qa(source_text),
     ]
+    if location_owner_qa:  # gated so the report is unchanged with the #970 gate OFF
+        items.append(evaluate_location_owner_qa(glossary))
 
     overall_pass = all(item.status in ("pass", "not_applicable") for item in items)
 

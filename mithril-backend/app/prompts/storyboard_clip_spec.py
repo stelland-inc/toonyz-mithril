@@ -72,9 +72,13 @@ def build_clip_spec_block(
     adapted_scenes: list[dict],
     global_ctx: dict | None = None,
     series_guide: dict | None = None,
+    honor_shot_plan: bool = False,
 ) -> str:
     """
     Build a CLIP SPECIFICATIONS block for V2 (clip-level) adapted scenes.
+
+    `honor_shot_plan` (#969, STORY_ADAPTATION_SHOT_PLAN_ENABLED): the `Shot:` hint follows Pass B's
+    planned shot and camera move (see shot_camera.select_shot_and_camera).
 
     Each AdaptedClip dict uses camelCase keys (serialized from the CamelCompatModel):
       action, dialogue, emotionalBeat, charactersFeatured, characterEmotions,
@@ -110,7 +114,9 @@ def build_clip_spec_block(
         # already emit as their own canonical lines above/below, so only this one is
         # surfaced here.
         if clips:
-            _scene_ctx = build_production_context(clips[0], scene, global_ctx, series_guide)
+            _scene_ctx = build_production_context(
+                clips[0], scene, global_ctx, series_guide, honor_plan=honor_shot_plan
+            )
             lines.append(f"  Pacing: {_scene_ctx['sceneFlow']['pacing']}")
 
         # Indented to the scene body's level (same as `Pacing:` above) so the block reads
@@ -132,7 +138,7 @@ def build_clip_spec_block(
             logger.debug(
                 "[STORYBOARD] production_context scene=%s clip=%s: %s",
                 scene_idx, clip_idx,
-                build_production_context(clip, scene, global_ctx, series_guide),
+                build_production_context(clip, scene, global_ctx, series_guide, honor_plan=honor_shot_plan),
             )
 
             action = clip.get("action") or ""
@@ -143,7 +149,9 @@ def build_clip_spec_block(
             # deterministically, from the scene's directionArchetype (Pass B) + clip position/
             # duration, falling back to a #687-declared clip.shotType / #690-declared
             # scene.movement when present (see shot_camera.py).
-            shot_type, camera_movement = select_shot_and_camera(clip, scene, clip_idx - 1, len(clips))
+            shot_type, camera_movement = select_shot_and_camera(
+                clip, scene, clip_idx - 1, len(clips), honor_plan=honor_shot_plan
+            )
             lines.append(f"    Shot: {shot_type} / {camera_movement}")
 
             focus_character = clip.get("focusCharacter") or ""
@@ -234,6 +242,6 @@ Rules:
   - `slow_burn`: lingering holds, slow sustained camera moves, minimal cutting energy, patient framing.
   - `steady`: balanced, even camera motion; neither rushed nor languid.
   - `fast_paced`: kinetic camera, quick punches of motion, urgent push-ins/whip movement, high cutting energy.
-  - `climax_explosive`: peak intensity — snap zooms, violent handheld, hardest motion contrast; the visual climax of the sequence.
+  - `climax_explosive`: peak intensity — hard push-ins and fast tracking, no camera shake, hardest motion contrast; the visual climax of the sequence.
 - Every clip in the spec must produce exactly one output clip. Do not merge or split clips.
 """

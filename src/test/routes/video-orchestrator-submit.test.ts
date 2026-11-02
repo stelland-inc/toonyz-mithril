@@ -99,6 +99,7 @@ describe('POST /api/video/orchestrator/submit', () => {
       originClipUid: 'clip-uid-abc',
       originSceneUid: 'scene-uid-xyz',
       originVariant: 'b',
+      hardSceneTextHash: 'abc123',
     })
 
     const [, init] = vi.mocked(fetch).mock.calls[0] as [string, RequestInit]
@@ -108,6 +109,7 @@ describe('POST /api/video/orchestrator/submit', () => {
     expect(forwarded.origin_part_index).toBe(1)
     expect(forwarded.origin_clip_index).toBe(3)
     expect(forwarded.origin_variant).toBe('b')
+    expect(forwarded.hard_scene_text_hash).toBe('abc123')
   })
 
   it('nulls provenance a CSV-imported frame cannot supply rather than omitting it', async () => {
@@ -124,6 +126,57 @@ describe('POST /api/video/orchestrator/submit', () => {
     // missing key is what made pre-#867 job docs unjoinable in the first place.
     expect(forwarded).toHaveProperty('origin_clip_uid', null)
     expect(forwarded).toHaveProperty('origin_scene_uid', null)
+    expect(forwarded).toHaveProperty('hard_scene_text_hash', null)
+  })
+
+  it('forwards the character reference format of the clip and nulls it when absent (#978)', async () => {
+    mockFetch([{
+      status: 200,
+      body: { job_id: 'job-vid', status: 'pending', created_at: '2026-01-03T00:00:00Z' },
+    }, {
+      status: 200,
+      body: { job_id: 'job-vid-2', status: 'pending', created_at: '2026-01-03T00:00:00Z' },
+    }])
+
+    await invokeRoute(POST, 'POST', { ...VALID_BODY, characterRefFormat: 'id_only' })
+    await invokeRoute(POST, 'POST', VALID_BODY)
+
+    const bodies = vi.mocked(fetch).mock.calls.map(
+      ([, init]) => JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>,
+    )
+    expect(bodies[0].character_ref_format).toBe('id_only')
+    expect(bodies[1]).toHaveProperty('character_ref_format', null)
+  })
+
+  it('maps promptSource to prompt_source, and sends null when absent (#987)', async () => {
+    mockFetch([{
+      status: 200,
+      body: { job_id: 'job-vid', status: 'pending', created_at: '2026-01-03T00:00:00Z' },
+    }, {
+      status: 200,
+      body: { job_id: 'job-vid-2', status: 'pending', created_at: '2026-01-03T00:00:00Z' },
+    }])
+
+    await invokeRoute(POST, 'POST', {
+      ...VALID_BODY,
+      promptSource: { kind: 'direction_analysis', format: 'beat', daPromptVersion: 'v7', daJobId: 'da-1', movementStyleId: 'dolly' },
+    })
+    await invokeRoute(POST, 'POST', VALID_BODY)
+
+    const bodies = vi.mocked(fetch).mock.calls.map(
+      ([, init]) => JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>,
+    )
+    expect(bodies[0].prompt_source).toEqual({
+      kind: 'direction_analysis',
+      format: 'beat',
+      da_prompt_version: 'v7',
+      da_job_id: 'da-1',
+      translated_from_ko: false,
+      visual_style_id: null,
+      project_style: false,
+      movement_style_id: 'dolly',
+    })
+    expect(bodies[1]).toHaveProperty('prompt_source', null)
   })
 
   it('handles backend error response', async () => {

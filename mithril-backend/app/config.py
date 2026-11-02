@@ -91,6 +91,17 @@ class Settings(BaseSettings):
     # fused translate+tag behavior; existing converted chunks are unaffected either way
     # (#882 "What does not migrate" — the gate changes new conversions only).
     id_converter_tag_only_enabled: bool = True
+    # #968: glossary source-facts prompt (per-variant gender from source cues with a
+    # verbatim quote, lasting-look-only descriptions, `_PRESENT` for the present-day
+    # variant). Default OFF. Applies only to a project's FIRST conversion; a project that
+    # already has a glossary keeps the v1 prompt so its IDs and props don't change.
+    id_converter_glossary_source_facts_enabled: bool = False
+    # #970: place tags. The chunk tagger uses a location ID only for the exact place the text
+    # names (owner's broader location when the room has no entry, never another character's
+    # place), and the glossary adds an owner-qualified LOCATION granularity rule. The glossary
+    # half also needs id_converter_glossary_source_facts_enabled and, like it, runs on a
+    # project's FIRST conversion only. Adds a warn-only location-owner QA item. Default OFF.
+    id_converter_place_tags_enabled: bool = False
     # #898: tag chunks in parallel (tag-only output makes chunk i-1's ORIGINAL tail
     # equivalent context), then re-run any chunk whose entity variant flips across a
     # boundary. OFF = the sequential loop, unchanged. Only applies to the S3 path with
@@ -161,6 +172,11 @@ class Settings(BaseSettings):
     # the handler; see app/core/lighting_panels.py + memory project_night_panel_fix. Default OFF.
     lighting_panel_fix_enabled: bool = False
 
+    # Scene-frame reference roles (#967). On: a gemini image request that carries `reference_roles`
+    # names each reference by role and tells the model earlier frames are identity-only. Off
+    # (default): the request is byte-identical to before.
+    image_reference_roles_enabled: bool = False
+
     # Character-sheet head-crop repair pass (#PropDesigner). The one-shot sheet prompt already
     # asks for neck-down body panels; this is a second image-to-image pass for when it disobeys.
     # Measured 4/11 -> 11/11 panels headless between prompt v1 and v2 (scripts/probe_sheet_headcrop_edit.py).
@@ -188,6 +204,13 @@ class Settings(BaseSettings):
     # prompt block to the touchiest stage, so it stays behind this flag until the A/B
     # probe (scripts/probe_story_adaptation_ab.py) shows no adaptation-quality regression.
     story_adaptation_open_question_fields_enabled: bool = False
+
+    # #970: each scene carries a `place_id` (a location ID from the part's text or the place the
+    # previous part ended in), and the prompt tells the model to stay in the carried place until
+    # the text names another. Default OFF: adds one prompt section and one schema property to the
+    # touchiest stage, so the rendered prompt and schema are byte-identical to the prior version
+    # until flipped. `placeContext` itself is written whatever this says.
+    story_adaptation_place_continuity_enabled: bool = False
 
     # Camera choreography regen gate (storyboard cameraTechnique distribution).
     # Enforces a balanced camera-technique distribution across a clip sequence by
@@ -220,6 +243,26 @@ class Settings(BaseSettings):
     # until #918 reports go; flipping it applies to newly analysed clips only.
     direction_beat_timestamps_enabled: bool = False
 
+    # #969: write `directionAnalysis.finalShot` on every analysed clip — the opening/closing
+    # shot and main move read from the text that reaches the models (core/final_shot.py),
+    # instead of the Pass A `medium`/`static` placeholder. Default OFF: with it off the saved
+    # doc is byte-identical to before.
+    direction_final_shot_enabled: bool = False
+
+    # #969: Story Adaptation Pass B plans a shot size and camera move per clip, consistent with
+    # its own `cinematicApproach` (sibling template `story_adaptation_direction_shot_plan`). The
+    # storyboard `Shot:` hint then follows the plan, and the Pass A placeholder `static` stops
+    # masking `scene.movement`. Default OFF: with it off the Pass B prompt, schema, saved docs
+    # and storyboard hint are byte-identical to before.
+    story_adaptation_shot_plan_enabled: bool = False
+
+    # #969: a scene with no goal and no pattern from the model and no scenePurpose takes its
+    # directionGoal from hookType (opening_hook/reveal -> shock, escalation/cliffhanger/climax ->
+    # tension, resolution -> emotion), and the family default fills the pattern. scenePurpose stays
+    # null. Default OFF: with it off those scenes keep a null goal and pattern as before. The table
+    # is pending PD review (spec Q2).
+    direction_goal_hook_fallback_enabled: bool = False
+
     # Seedance dialogue re-voicing (#799): instead of muxing the ElevenLabs track
     # onto a finished silent clip, hand that track to Seedance as a
     # `reference_audio` input with generate_audio=True, so the clip is generated
@@ -233,6 +276,22 @@ class Settings(BaseSettings):
     # only benefit this path was supposed to buy. app/core/dialogue_mux.py
     # remains the default and the fallback.
     seedance_revoice_enabled: bool = False
+
+    # Seedance reference binding (#962/#963). On = `{C_X}` placeholders in a video
+    # prompt resolve to "from Image N" from the final reference order at submit.
+    # Off = placeholders are stripped and the prompt equals today's text.
+    seedance_reference_binding_enabled: bool = False
+
+    # Hard-scene tagging (#971) — warn-only generation-risk flags on a finished Direction
+    # Analysis clip. Default OFF: nothing dispatches, no clip doc changes. Policy
+    # `0.1-m1` reports code D as "not checked" (a clip has no location path); `0.1`
+    # is the PM doc's strict rule. Disabled codes are dropped after validation.
+    hard_scene_tagging_enabled: bool = False
+    hard_scene_llm_provider: str = "gemini"
+    hard_scene_llm_model: str = "gemini-2.5-flash"
+    hard_scene_max_clips_per_call: int = 10
+    hard_scene_policy_version: str = "0.1-m1"
+    hard_scene_disabled_codes_csv: str = ""
 
     # Live eval
     live_eval_enabled: bool = False
@@ -496,6 +555,12 @@ class Settings(BaseSettings):
     # only the loader with no caller, so this gate has no observable effect yet
     # until the injection issue (3/5) reads it.
     character_canon_enabled: bool = False
+
+    # Common required rules (#977): one rules block in front of Story Adaptation, Storyboard
+    # and Direction Analysis prompts, with each stage's own copies of those rules left out.
+    # Default OFF; OFF renders every in-scope prompt byte-identical to before. Read once at
+    # the start of each job and recorded as `common_rules` in the job's LLM meta.
+    common_prompt_rules_enabled: bool = False
 
     # Character consistency (CC-001..CC-012, AnimeAdapter spec 2026-09-23). Research
     # work that runs only in the isolated sandbox deploy (`sandbox/`, own Firebase

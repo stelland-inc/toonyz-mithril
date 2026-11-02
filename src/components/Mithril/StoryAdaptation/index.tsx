@@ -28,12 +28,13 @@ import { StoryboardPopup } from "./StoryboardPopup";
 import { ReadingContext, ReadingText } from "./components/ReadingText";
 import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { useMithrilAuth } from "../auth/MithrilAuthContext";
+import { CharRefFormatControl } from "./CharRefFormatControl";
 import {
   captureAdaptationPair,
   listUnlabeledAdaptationPairs,
   setAdaptationPairReason,
 } from "../services/firestore/adaptationPairs";
-import { markAdaptationReviewed } from "../services/firestore/storyAdaptation";
+import { getAdaptationSourceText, markAdaptationReviewed } from "../services/firestore/storyAdaptation";
 import { remapValidationAfterDelete, remapOpenSceneAfterDelete } from "./utils/sceneDelete";
 import { resolveCompletedJob } from "./utils/jobReplay";
 import { scenesTouchingFirstSlot } from "./utils/hookLabels";
@@ -42,6 +43,7 @@ import { useLanguage } from "../../../contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import { AdaptationCoverageNotice } from "./components/AdaptationCoverageNotice";
 import { PartSeamSummary } from "./components/PartSeamSummary";
+import { CarriedPlaceNote } from "./components/CarriedPlaceNote";
 import { ALL_STYLE_IDS, resolveStyle } from "@/lib/ai/directing-style";
 import { useDirectingStyle } from "../hooks/useDirectingStyle";
 import { getClipCountLimits, getClipCountOptions, resolveClipCount } from "../config/clipCount";
@@ -107,7 +109,7 @@ export default function StoryAdaptation() {
 
   const { currentProjectId, currentProject } = useProject();
   const reading = usePromptReadingTranslation(currentProjectId);
-  const { user } = useMithrilAuth();
+  const { user, isAdmin } = useMithrilAuth();
   const { toast } = useToast();
   const { t } = useLanguage();
 
@@ -188,6 +190,32 @@ export default function StoryAdaptation() {
   const { isGenerating, error, result } = storyAdaptation;
 
   const latestJobId = storyAdaptation.parts[selectedPartIndex]?.jobId ?? null;
+
+  // The split text is often absent here (StorySplitter is a tool stage, and its text sits
+  // in S3 behind a splitter job this session may not be able to read). A saved part still
+  // has the exact text its last adaptation ran on, so preview and regenerate fall back to it.
+  // Keyed by job id; "" records a miss so a failed lookup is not retried on every render.
+  const [savedSourceTexts, setSavedSourceTexts] = useState<Record<string, string>>({});
+  const splitSourceText = splitParts[selectedPartIndex] ?? "";
+  const savedSourceJobId = splitSourceText.trim() ? null : latestJobId;
+  useEffect(() => {
+    if (!savedSourceJobId || savedSourceTexts[savedSourceJobId] !== undefined) return;
+    let cancelled = false;
+    getAdaptationSourceText(savedSourceJobId)
+      .catch((err) => {
+        console.warn("[StoryAdaptation] Failed to load saved source text:", err);
+        return null;
+      })
+      .then((text) => {
+        if (!cancelled) setSavedSourceTexts((prev) => ({ ...prev, [savedSourceJobId]: text ?? "" }));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [savedSourceJobId, savedSourceTexts]);
+  const savedSourceText = savedSourceJobId ? savedSourceTexts[savedSourceJobId] ?? "" : "";
+  const usingSavedSource = !splitSourceText.trim() && Boolean(savedSourceText.trim());
+  const selectedSourceText = usingSavedSource ? savedSourceText : splitSourceText;
   const { schemaScore } = useEvalScores(latestJobId);
 
   useEffect(() => {
@@ -283,6 +311,7 @@ export default function StoryAdaptation() {
         actionLint: update.result.actionLint,
         orderLint: update.result.orderLint,
         hookCheck: update.result.hookCheck,
+        placeContext: update.result.placeContext,
         llmProvider: update.result.llmProvider,
         llmModel: update.result.llmModel,
         jobId: update.jobId,
@@ -362,6 +391,7 @@ export default function StoryAdaptation() {
       actionLint: withUpdate.result.actionLint,
       orderLint: withUpdate.result.orderLint,
       hookCheck: withUpdate.result.hookCheck,
+      placeContext: withUpdate.result.placeContext,
       llmProvider: withUpdate.result.llmProvider,
       llmModel: withUpdate.result.llmModel,
       jobId: comparisonRun.withId,
@@ -380,7 +410,7 @@ export default function StoryAdaptation() {
   }, [comparisonRun]);
 
   const handleCompare = useCallback(async () => {
-    const sourceText = splitParts[selectedPartIndex];
+    const sourceText = selectedSourceText;
     if (!sourceText?.trim()) {
       toast({
         title: t("story_adaptation_no_source_title"),
@@ -412,7 +442,7 @@ export default function StoryAdaptation() {
       });
     }
   }, [
-    splitParts,
+    selectedSourceText,
     selectedPartIndex,
     currentProjectId,
     targetDuration,
@@ -436,7 +466,7 @@ export default function StoryAdaptation() {
     comparisonActive && !(isTerminalStatus(withStatus) && isTerminalStatus(skipStatus));
 
   const handleGenerate = useCallback(async () => {
-    const sourceText = splitParts[selectedPartIndex];
+    const sourceText = selectedSourceText;
 
     if (!sourceText?.trim()) {
       toast({
@@ -492,6 +522,7 @@ export default function StoryAdaptation() {
   }, [
     latestJobId,
     splitParts,
+    selectedSourceText,
     selectedPartIndex,
     currentProjectId,
     targetDuration,
@@ -925,7 +956,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
       : savedPartIndices.length > 0
         ? savedPartIndices
         : splitParts.map((_, index) => index);
-  const hasSourceText = Boolean(splitParts[selectedPartIndex]?.trim());
+  const hasSourceText = Boolean(selectedSourceText.trim());
 
   // #736: unlabeled pairs for this project, loaded once per project. A read failure is
   // not worth surfacing — the prompt is optional and the corrections are already stored.
@@ -1023,7 +1054,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
     // MithrilContext's empty-sourceText guard. Chapter text is only a safe stand-in
     // when no parts loaded at all; with parts present, a missing index is a real
     // mismatch and must not silently take the whole chapter.
-    let sourceText = splitParts[selectedPartIndex];
+    let sourceText = selectedSourceText;
     if (!sourceText?.trim() && splitParts.length === 0 && currentProjectId) {
       try {
         const chapter = await getChapter(currentProjectId);
@@ -1140,6 +1171,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
   }, [
     resultForPart,
     splitParts,
+    selectedSourceText,
     selectedPartIndex,
     currentProjectId,
     currentProject,
@@ -1263,14 +1295,19 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                         {t("story_adaptation_preview")}
                       </span>
                       <span className="text-xs text-gray-500 dark:text-gray-400">
-                        {(splitParts[selectedPartIndex]?.length ?? 0).toLocaleString()}{" "}
+                        {selectedSourceText.length.toLocaleString()}{" "}
                         {t("story_adaptation_chars")}
                       </span>
                     </div>
+                    {usingSavedSource && (
+                      <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
+                        {t("story_adaptation_source_from_last_run")}
+                      </p>
+                    )}
                     <div className="max-h-24 overflow-y-auto scrollbar-hide">
                       <pre className="text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
-                        {splitParts[selectedPartIndex]?.slice(0, 300)}
-                        {(splitParts[selectedPartIndex]?.length ?? 0) > 300 && "..."}
+                        {selectedSourceText.slice(0, 300)}
+                        {selectedSourceText.length > 300 && "..."}
                       </pre>
                     </div>
                   </div>
@@ -1462,7 +1499,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
               <Button
                 className="h-auto gap-2 rounded-full bg-[#619CD1] px-10 py-2.5 text-sm font-semibold hover:bg-[#4A84BA] disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={handleGenerate}
-                disabled={splitParts.length === 0}
+                disabled={!hasSourceText}
               >
                 <Sparkles className="h-4 w-4" />
                 {resultForPart
@@ -1620,7 +1657,8 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
             adaptedScenes={resultForPart.adaptedScenes}
             originalScenes={resultForPart.originalScenes}
           />
-          <PartSeamSummary parts={storyAdaptation.parts} />
+          <PartSeamSummary parts={storyAdaptation.parts} partIndex={selectedPartIndex} />
+          <CarriedPlaceNote placeContext={resultForPart.placeContext} partIndex={selectedPartIndex} />
 
           {resultForPart.adaptationNotes && (
             <p className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700 dark:bg-gray-800 dark:text-gray-300">
@@ -1681,6 +1719,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
               hasStoryboard={storyboardScenesForPart.length > 0}
               orderLint={resultForPart.orderLint}
               hookCheck={resultForPart.hookCheck}
+              placeContext={resultForPart.placeContext}
               onChangeHookType={handleChangeHookType}
               onUpdateScene={handleUpdateScene}
               hintSceneUids={hintSceneUids}
@@ -1713,6 +1752,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
             directionValidation={resultForPart.directionValidation}
             orderLint={resultForPart.orderLint}
             hookCheck={resultForPart.hookCheck}
+            placeContext={resultForPart.placeContext}
             onChangeHookType={handleChangeHookType}
             hintSceneUids={hintSceneUids}
             onDismissHint={handleDismissHint}
@@ -1729,6 +1769,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
             onClose={() => setStoryboardPopupOpen(false)}
             projectName={currentProject?.name}
             partNumber={(resultForPart.partIndex ?? selectedPartIndex) + 1}
+            storyboardScenes={storyboardScenesForPart}
             onGoToVideoScript={
               videoScriptStageId !== undefined ? () => setCurrentStage(videoScriptStageId) : undefined
             }
@@ -1738,6 +1779,15 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
 
       {/* The storyboard is generated automatically once the plan is approved (handleApprovePlan) and says
           nothing about it unless it fails, in which case 다시 시도 is offered below. */}
+      {/* #978 — admin-only character reference format switch (temporary A/B). */}
+      <CharRefFormatControl
+        isAdmin={isAdmin}
+        value={pipelineSettings.characterRefFormat}
+        madeWith={storyboardScenesForPart[0]?.characterRefFormat}
+        hasStoryboard={storyboardScenesForPart.length > 0}
+        disabled={isGenerating || storyboardGenerator.isGenerating}
+        onChange={(next) => setPipelineSettings({ characterRefFormat: next })}
+      />
       <div className="flex items-center justify-center gap-3">
         {/* #733 / #902 — approving the plan is the storyboard trigger: read the script, approve,
             and the storyboard job starts. Editing a scene keeps the approval; regenerating the

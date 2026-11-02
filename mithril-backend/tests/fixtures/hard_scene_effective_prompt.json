@@ -1,0 +1,194 @@
+{
+  "cases": [
+    {
+      "name": "beat_timestamps_dialogue",
+      "variant": "A",
+      "da": {
+        "staticDescription": "A rain-soaked rooftop at night.,",
+        "beats": [
+          {
+            "t": 0,
+            "action": "Mina turns toward Joon. "
+          },
+          {
+            "t": 2.5,
+            "action": "Joon catches her wrist."
+          }
+        ],
+        "beatTimestamps": true,
+        "cameraMove": "slow push-in",
+        "lightingNotes": "neon glow",
+        "styleMood": "noir",
+        "archetypeCategory": "dialogue",
+        "audioNotes": "rain, low voices",
+        "avoid": [
+          "cuts",
+          "lens flare"
+        ]
+      },
+      "text": "A rain-soaked rooftop at night, one continuous shot.\n[0s] Mina turns toward Joon.\n[2.5s] Joon catches her wrist.\nCamera: slow push-in\nLight: neon glow\nStyle: noir\nAudio: rain, low voices\nAvoid: cuts, lens flare",
+      "normalized": "A rain-soaked rooftop at night, one continuous shot.\n[0s] Mina turns toward Joon.\n[2.5s] Joon catches her wrist.\nCamera: slow push-in\nLight: neon glow\nStyle: noir\nAudio: rain, low voices\nAvoid: cuts, lens flare",
+      "hash": "83b1eb13c6cc946d4fb42bd5df667d838fcb4863a05189a99a013a95fb354012",
+      "segments": [
+        [
+          0,
+          113
+        ]
+      ]
+    },
+    {
+      "name": "beat_plain_default_avoid",
+      "variant": "C",
+      "da": {
+        "staticDescription": "",
+        "beats": [
+          {
+            "t": 0,
+            "action": "She opens the door."
+          },
+          {
+            "t": 3,
+            "action": "He hands her the letter."
+          }
+        ],
+        "styleMood": "  "
+      },
+      "text": "One continuous shot.\nShe opens the door.\nHe hands her the letter.\nAvoid: cuts, camera shake, flickering light",
+      "normalized": "One continuous shot.\nShe opens the door.\nHe hands her the letter.\nAvoid: cuts, camera shake, flickering light",
+      "hash": "57fd49fde702ad0ca0402e89a9b9ead2f204ffe6927fa0eda590c6b0cc34fef3",
+      "segments": [
+        [
+          0,
+          66
+        ]
+      ]
+    },
+    {
+      "name": "legacy_narrative_variant_own_dynamic",
+      "variant": "B",
+      "da": {
+        "narrativeAction": "Mina shoves Joon back.",
+        "dynamicDescriptionA": "pan left",
+        "dynamicDescriptionB": " tilt up ",
+        "dynamicDescriptionC": "",
+        "dynamicDescriptionD": "hold",
+        "staticDescription": "A narrow alley",
+        "styleMood": "gritty"
+      },
+      "text": "Action: Mina shoves Joon back. Camera: tilt up Setting: A narrow alley Style & Mood: gritty",
+      "normalized": "Action: Mina shoves Joon back. Camera: tilt up Setting: A narrow alley Style & Mood: gritty",
+      "hash": "07f078d7baf4fc9617efcf14ff45ae6b138fbe7c9c5628a6f5d722c955375f12",
+      "segments": [
+        [
+          8,
+          30
+        ],
+        [
+          56,
+          70
+        ]
+      ]
+    },
+    {
+      "name": "legacy_narrative_variant_falls_back_to_merged",
+      "variant": "C",
+      "da": {
+        "narrativeAction": "Mina shoves Joon back.",
+        "dynamicDescriptionA": "pan left",
+        "dynamicDescriptionB": "tilt up",
+        "dynamicDescriptionC": "",
+        "dynamicDescriptionD": "hold",
+        "staticDescription": "A narrow alley",
+        "styleMood": "gritty",
+        "archetypeCategory": "dialogue",
+        "audioNotes": "gasp"
+      },
+      "text": "Action: Mina shoves Joon back. Camera: pan left tilt up hold Setting: A narrow alley Style & Mood: gritty Audio: gasp",
+      "normalized": "Action: Mina shoves Joon back. Camera: pan left tilt up hold Setting: A narrow alley Style & Mood: gritty Audio: gasp",
+      "hash": "7da50546cbf7cc52bf95ee2e55e88078d7be7e6dcb8926d03de3fbe4e5ccd37f",
+      "segments": [
+        [
+          8,
+          30
+        ],
+        [
+          70,
+          84
+        ]
+      ]
+    },
+    {
+      "name": "legacy_plain_missing_style",
+      "variant": "D",
+      "da": {
+        "dynamicDescriptionD": "slow dolly",
+        "staticDescription": "A quiet kitchen"
+      },
+      "text": "Style & Mood: undefined Dynamic Description: slow dolly Static Description: A quiet kitchen",
+      "normalized": "Style & Mood: undefined Dynamic Description: slow dolly Static Description: A quiet kitchen",
+      "hash": "ff5efe1b3e7eada4a79c1a45d0944408a55faa5a44ab874d53838773c83a1a79",
+      "segments": [
+        [
+          45,
+          55
+        ],
+        [
+          76,
+          91
+        ]
+      ]
+    },
+    {
+      "name": "crlf_in_setting",
+      "variant": "A",
+      "da": {
+        "staticDescription": "A hall\r\nwith pillars",
+        "beats": [
+          {
+            "t": 0,
+            "action": "Mina walks in."
+          },
+          {
+            "t": 2,
+            "action": "Joon stands up."
+          }
+        ]
+      },
+      "text": "A hall\r\nwith pillars, one continuous shot.\nMina walks in.\nJoon stands up.\nAvoid: cuts, camera shake, flickering light",
+      "normalized": "A hall\nwith pillars, one continuous shot.\nMina walks in.\nJoon stands up.\nAvoid: cuts, camera shake, flickering light",
+      "hash": "271fd0705d47e647a15e9a13f22c9054e14811a518568db37f2dde442b4030ac",
+      "segments": [
+        [
+          0,
+          73
+        ]
+      ]
+    },
+    {
+      "name": "nfd_korean_setting",
+      "variant": "A",
+      "da": {
+        "staticDescription": "\u1112\u1161\u11ab\u1100\u1161\u11bc \u1103\u1161\u1105\u1175 \u110b\u1171",
+        "beats": [
+          {
+            "t": 0,
+            "action": "\ubbfc\uc544\uac00 \ub4a4\ub3cc\uc544\ubcf8\ub2e4."
+          },
+          {
+            "t": 2,
+            "action": "\uc900\uc774 \uc190\uc744 \uc7a1\ub294\ub2e4."
+          }
+        ]
+      },
+      "text": "\u1112\u1161\u11ab\u1100\u1161\u11bc \u1103\u1161\u1105\u1175 \u110b\u1171, one continuous shot.\n\ubbfc\uc544\uac00 \ub4a4\ub3cc\uc544\ubcf8\ub2e4.\n\uc900\uc774 \uc190\uc744 \uc7a1\ub294\ub2e4.\nAvoid: cuts, camera shake, flickering light",
+      "normalized": "\ud55c\uac15 \ub2e4\ub9ac \uc704, one continuous shot.\n\ubbfc\uc544\uac00 \ub4a4\ub3cc\uc544\ubcf8\ub2e4.\n\uc900\uc774 \uc190\uc744 \uc7a1\ub294\ub2e4.\nAvoid: cuts, camera shake, flickering light",
+      "hash": "b107e1305745c7fd3b7b248fb39a6f5e0bfd1823e80f5b435c7e745489ef489a",
+      "segments": [
+        [
+          0,
+          52
+        ]
+      ]
+    }
+  ]
+}
