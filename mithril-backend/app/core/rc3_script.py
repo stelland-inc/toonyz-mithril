@@ -6,6 +6,7 @@ No provider, Firestore, S3 or credit calls. The RC3 package under
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 from typing import Any
@@ -132,3 +133,120 @@ def render_views(script: dict[str, Any], story_pack: dict[str, Any]) -> dict[str
         "screenplay": contracts.render_screenplay(script, names),
         "scriptDigest": contracts.digest(script),
     }
+
+
+# --------------------------------------------------------------------------- PD edits (#995)
+
+
+class Rc3ScriptEditError(Exception):
+    """A PD edit the core refuses. ``code`` is the stable machine-readable reason."""
+
+    def __init__(self, code: str, message: str = "") -> None:
+        super().__init__(message or code)
+        self.code = code
+
+
+def _find_beat(script: dict[str, Any], beat_id: str) -> dict[str, Any]:
+    for scene in script.get("scenes") or []:
+        for beat in scene.get("beats") or []:
+            if beat.get("beat_id") == beat_id:
+                return beat
+    raise Rc3ScriptEditError("beat_not_found", beat_id)
+
+
+def _speaker_of(beat: dict[str, Any]) -> str | None:
+    refs = beat.get("actor_refs") or []
+    return refs[0] if len(refs) == 1 else None
+
+
+def apply_beat_edit(
+    script: dict[str, Any],
+    beat_id: str,
+    text: str | None,
+    speaker: str | None,
+    entity_ids: list[str],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Change one beat's ``text`` and/or dialogue speaker on a copy of ``script`` (D2, D9).
+
+    Returns ``(new_script, records)``; one record per field that really changed
+    (``kind/beatId/field/before/after``). Nothing else in the script is touched.
+    Raises ``Rc3ScriptEditError``: ``beat_not_found``, ``empty_text``,
+    ``speaker_not_editable``, ``speaker_unknown``, ``nothing_to_change``.
+    """
+    new_script = copy.deepcopy(script)
+    beat = _find_beat(new_script, beat_id)
+    records: list[dict[str, Any]] = []
+
+    if text is not None:
+        if not text.strip():
+            raise Rc3ScriptEditError("empty_text")
+        if text != beat.get("text"):
+            records.append(
+                {"kind": "edit", "beatId": beat_id, "field": "text",
+                 "before": beat.get("text"), "after": text}
+            )
+            beat["text"] = text
+
+    if speaker is not None:
+        if beat.get("kind") != "dialogue":
+            raise Rc3ScriptEditError("speaker_not_editable", beat_id)
+        if speaker not in entity_ids:
+            raise Rc3ScriptEditError("speaker_unknown", speaker)
+        if _speaker_of(beat) != speaker:
+            records.append(
+                {"kind": "edit", "beatId": beat_id, "field": "speaker",
+                 "before": _speaker_of(beat), "after": speaker}
+            )
+            beat["actor_refs"] = [speaker]
+
+    if not records:
+        raise Rc3ScriptEditError("nothing_to_change")
+    return new_script, records
+
+
+def _require_model(model_script: dict[str, Any] | None) -> dict[str, Any]:
+    if not model_script:
+        raise Rc3ScriptEditError("no_model_script")
+    return model_script
+
+
+def reset_beat(
+    script: dict[str, Any], model_script: dict[str, Any] | None, beat_id: str
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Restore one beat's ``text`` and ``actor_refs`` from the model's script."""
+    model = _require_model(model_script)
+    new_script = copy.deepcopy(script)
+    beat = _find_beat(new_script, beat_id)
+    original = _find_beat(model, beat_id)
+    if beat.get("text") == original.get("text") and beat.get("actor_refs") == original.get("actor_refs"):
+        raise Rc3ScriptEditError("nothing_to_change")
+    beat["text"] = original.get("text")
+    beat["actor_refs"] = copy.deepcopy(original.get("actor_refs"))
+    return new_script, [
+        {"kind": "reset_beat", "beatId": beat_id, "field": None, "before": None, "after": None}
+    ]
+
+
+def reset_all(
+    script: dict[str, Any], model_script: dict[str, Any] | None
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Replace the whole script with the model's."""
+    model = _require_model(model_script)
+    if script == model:
+        raise Rc3ScriptEditError("nothing_to_change")
+    return copy.deepcopy(model), [
+        {"kind": "reset_all", "beatId": None, "field": None, "before": None, "after": None}
+    ]
+
+
+def direction_is_current(run: dict[str, Any], direction: dict[str, Any]) -> bool:
+    """D5: a direction is current while its pinned digest equals the run's script digest.
+
+    Fails open when either digest is missing (a legacy direction or a run without views):
+    only a real mismatch is stale.
+    """
+    run_digest = (run.get("views") or {}).get("scriptDigest")
+    pinned = direction.get("scriptDigest")
+    if not run_digest or not pinned:
+        return True
+    return pinned == run_digest

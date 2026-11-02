@@ -61,7 +61,7 @@ async def submit_rc3_storyboard_job(
     except Rc3StoryboardRefused as refused:
         code = (
             status.HTTP_409_CONFLICT
-            if refused.reason == "direction_not_approved"
+            if refused.reason in ("direction_not_approved", "script_changed")
             else status.HTTP_404_NOT_FOUND
         )
         raise HTTPException(status_code=code, detail=str(refused)) from refused

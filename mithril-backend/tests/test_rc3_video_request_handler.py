@@ -69,7 +69,10 @@ class FakeRuns:
             "script": SCRIPT,
             "model": {"provider": "gemini", "model": "gemini-test-pro"},
         }
-        self.direction = {"direction": DIRECTION, "assets": [], "directionDigest": "dd"}
+        self.run["views"] = {"scriptDigest": "d0"}
+        self.direction = {
+            "direction": DIRECTION, "assets": [], "directionDigest": "dd", "scriptDigest": "d0",
+        }
         self.storyboard = {"storyboard": STORYBOARD, "storyboardDigest": "sd"}
         self.frames = [
             {
@@ -241,3 +244,16 @@ async def test_uses_the_runs_model_and_records_it(env):
     call = env.provider.calls[0]
     assert call["model"] == "claude-test" and "schema_format" not in call
     assert env.runs.doc["model"] == {"provider": "anthropic", "model": "claude-test"}
+
+
+@pytest.mark.asyncio
+async def test_script_edited_mid_job_fails_closed_and_stores_no_generation(env):
+    env.runs.run["views"] = {"scriptDigest": "d1"}
+
+    result = await _process(env, [generation_reply()])
+
+    assert result["status"] == "failed"
+    doc = env.runs.doc
+    assert doc["status"] == "failed" and "script_changed" in doc["error"]["message"]
+    assert "generation" not in doc
+    assert env.queue.failures[0][0] == "invalid_request"

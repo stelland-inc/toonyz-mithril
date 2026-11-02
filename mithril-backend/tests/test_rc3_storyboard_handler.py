@@ -115,7 +115,8 @@ class FakeRuns:
             "script": SCRIPT,
             "model": {"provider": "gemini", "model": "gemini-test-pro"},
         }
-        self.direction = _direction_doc()
+        self.direction = {**_direction_doc(), "scriptDigest": "d0"}
+        self.run["views"] = {"scriptDigest": "d0"}
         self.doc = {
             "status": "running",
             "providerProfile": rc3_storyboard.image_provider_profile("16:9"),
@@ -325,3 +326,16 @@ async def test_missing_gemini_key_fails(env, monkeypatch):
 
     assert result["status"] == "failed"
     assert "Gemini API key" in env.queue.failures[0][1]
+
+
+@pytest.mark.asyncio
+async def test_script_edited_mid_job_fails_closed_and_queues_no_frames(env):
+    env.runs.run["views"] = {"scriptDigest": "d1"}
+
+    result = await _process(env, [frames_reply()])
+
+    assert result["status"] == "failed"
+    assert env.runs.doc["status"] == "failed" and "script_changed" in env.runs.doc["error"]["message"]
+    assert "storyboard" not in env.runs.doc and "storyboardDigest" not in env.runs.doc
+    assert env.queue.frame_requests == [] and env.enqueued == []
+    assert env.queue.failures[0][0] == "invalid_request"

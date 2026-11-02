@@ -95,6 +95,7 @@ async def test_frame_submit_creates_and_queues(monkeypatch, tasks):
     "reason, code",
     [
         ("direction_not_approved", 409),
+        ("script_changed", 409),
         ("direction_not_found", 404),
         ("run_not_found", 404),
     ],
@@ -116,6 +117,7 @@ async def test_storyboard_refusal_maps_to_http_and_queues_nothing(
     "reason, code",
     [
         ("storyboard_not_ready", 409),
+        ("script_changed", 409),
         ("frame_drawing", 409),
         ("storyboard_not_found", 404),
         ("shot_not_found", 404),
@@ -352,3 +354,46 @@ async def test_backend_never_writes_a_storyboard_or_frame_approval():
         await service.update_storyboard("p", "r", "d", "s", {"approval": {"approvedBy": "x"}})
     with pytest.raises(ValueError):
         await service.upsert_frame("p", "r", "d", "s", "SH1", {"approval": {"approvedBy": "x"}})
+
+
+# --- #995: a direction made from an edited-away script is refused ---------------------------
+
+
+def _stale(runs):
+    """The run's script moved on (digest ``new``); the direction still pins ``old``."""
+    runs.run["views"] = {"scriptDigest": "new"}
+    runs.direction["scriptDigest"] = "old"
+    return runs
+
+
+@pytest.mark.asyncio
+async def test_storyboard_create_refuses_a_direction_from_an_older_script(monkeypatch):
+    runs = _stale(_FakeRuns(direction=_direction_doc()))
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_storyboard_job(REQUEST, "u1")
+
+    assert exc.value.reason == "script_changed"
+    assert ref.docs == [] and runs.created == []
+
+
+@pytest.mark.asyncio
+async def test_frame_create_refuses_a_direction_from_an_older_script(monkeypatch):
+    runs = _stale(_FakeRuns(direction=_direction_doc(), storyboard=_storyboard_doc()))
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_frame_job(FRAME_REQUEST, "u1")
+
+    assert exc.value.reason == "script_changed"
+    assert ref.docs == [] and runs.frames == []
+
+
+@pytest.mark.asyncio
+async def test_a_current_or_unpinned_direction_still_creates(monkeypatch):
+    runs = _FakeRuns(direction=_direction_doc(scriptDigest="d0"))
+    runs.run["views"] = {"scriptDigest": "d0"}
+    service, ref = _service(monkeypatch, runs)
+    await service.create_rc3_storyboard_job(REQUEST, "u1")
+    assert len(ref.docs) == 1

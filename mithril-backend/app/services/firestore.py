@@ -187,12 +187,36 @@ class Rc3StoryboardRefused(Exception):
     ``shot_not_found`` (route: 404), or ``direction_not_approved``, ``storyboard_not_ready``
     or ``frame_drawing`` (route: 409). Video jobs (#983) add ``storyboard_not_approved``,
     ``budget_unset``, ``plan_not_found`` (404) and ``plan_not_ready``, ``clip_generating``
-    (409). ``shot_not_found`` also covers a shot outside the plan.
+    (409). ``shot_not_found`` also covers a shot outside the plan. All four creators also
+    refuse ``script_changed`` (route: 409) when the direction was made from a script that a
+    PD edit has since replaced (#995).
     """
 
     def __init__(self, reason: str, message: str):
         self.reason = reason
         super().__init__(message)
+
+
+class Rc3ScriptEditRefused(Exception):
+    """Raised when a PD script edit cannot be written (#995).
+
+    ``reason`` is ``run_not_found`` (route: 404), ``script_changed`` or ``run_not_editable``
+    (409), or ``edit_limit`` (422).
+    """
+
+    def __init__(self, reason: str, message: str):
+        self.reason = reason
+        super().__init__(message)
+
+
+def _refuse_stale_direction(run: dict, direction: dict) -> None:
+    """#995 D5/D6: a direction made from an older script must not feed a downstream job."""
+    from app.core import rc3_script
+
+    if not rc3_script.direction_is_current(run, direction):
+        raise Rc3StoryboardRefused(
+            "script_changed", "The script changed after this direction was made"
+        )
 
 
 class DuplicateGpuEvalJob(Exception):
@@ -2178,6 +2202,7 @@ class JobQueueService:
             raise Rc3StoryboardRefused(
                 "direction_not_approved", "The direction is not approved (or changed since)"
             )
+        _refuse_stale_direction(run, direction)
 
         image_settings = rc3_storyboard.resolve_image_settings(
             await runs.get_image_gen_settings(request.project_id),
@@ -2236,6 +2261,7 @@ class JobQueueService:
             raise Rc3StoryboardRefused(
                 "direction_not_found", f"RC3 direction {request.direction_id} not found"
             )
+        _refuse_stale_direction(run, direction)
         storyboard = await runs.get_storyboard(*args, request.storyboard_id)
         if not storyboard:
             raise Rc3StoryboardRefused(
@@ -2311,6 +2337,7 @@ class JobQueueService:
             raise Rc3StoryboardRefused(
                 "direction_not_found", f"RC3 direction {request.direction_id} not found"
             )
+        _refuse_stale_direction(run, direction)
         storyboard = await runs.get_storyboard(*args, request.storyboard_id)
         if not storyboard:
             raise Rc3StoryboardRefused(
@@ -2388,6 +2415,13 @@ class JobQueueService:
 
         runs = get_rc3_run_service()
         args = (request.project_id, request.run_id, request.direction_id)
+        run = await runs.get_run(request.project_id, request.run_id)
+        direction = await runs.get_direction(*args)
+        if not run or not direction:
+            raise Rc3StoryboardRefused(
+                "direction_not_found", f"RC3 direction {request.direction_id} not found"
+            )
+        _refuse_stale_direction(run, direction)
         storyboard = await runs.get_storyboard(*args, request.storyboard_id)
         if not storyboard:
             raise Rc3StoryboardRefused(
@@ -5050,6 +5084,71 @@ class Rc3RunService:
     async def get_run(self, project_id: str, run_id: str) -> dict | None:
         snapshot = await self._doc_ref(project_id, run_id).get()
         return snapshot.to_dict() if snapshot.exists else None
+
+    MAX_SCRIPT_EDITS = 500
+
+    async def apply_script_edit(
+        self,
+        project_id: str,
+        run_id: str,
+        base_digest: str,
+        new_script: dict,
+        views: dict,
+        records: list[dict],
+        editor: dict,
+        reason: str | None,
+    ) -> int:
+        """Write one accepted PD edit atomically (#995 D3, D4, D8).
+
+        Re-reads the run inside the transaction: refuses unless it is ``ready`` and its
+        ``views.scriptDigest`` still equals ``base_digest``. Sets ``modelScript`` once (the
+        script as it stood before the first edit), replaces ``script``/``views``, clears
+        ``checkErrors``, and appends one ``edits`` record per entry in ``records``. Never
+        touches ``approval``: it stops matching the new digest by itself. Returns the number
+        of records appended.
+        """
+        doc_ref = self._doc_ref(project_id, run_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> int:
+            snapshot = await doc_ref.get(transaction=transaction)
+            if not snapshot.exists:
+                raise Rc3ScriptEditRefused("run_not_found", f"RC3 run {run_id} not found")
+            run = snapshot.to_dict() or {}
+            if run.get("status") != "ready":
+                raise Rc3ScriptEditRefused("run_not_editable", "Only a ready run can be edited")
+            if (run.get("views") or {}).get("scriptDigest") != base_digest:
+                raise Rc3ScriptEditRefused("script_changed", "The script changed since it was loaded")
+            if len(run.get("edits") or []) + len(records) > self.MAX_SCRIPT_EDITS:
+                raise Rc3ScriptEditRefused("edit_limit", "Too many edits on this run")
+
+            now = datetime.now(timezone.utc)
+            new_digest = views["scriptDigest"]
+            stamped = [
+                {
+                    **record,
+                    "reason": reason,
+                    "baseDigest": base_digest,
+                    "newDigest": new_digest,
+                    "by": {"id": editor["id"], "name": editor["name"]},
+                    "at": now,
+                }
+                for record in records
+            ]
+            fields: dict[str, Any] = {
+                "script": new_script,
+                "views": views,
+                "checkErrors": [],
+                "edited": True,
+                "edits": firestore.ArrayUnion(stamped),
+            }
+            if not run.get("modelScript"):
+                fields["modelScript"] = run.get("script")
+            transaction.update(doc_ref, fields)
+            return len(stamped)
+
+        return await _txn(transaction)
 
     def _direction_ref(
         self, project_id: str, run_id: str, direction_id: str

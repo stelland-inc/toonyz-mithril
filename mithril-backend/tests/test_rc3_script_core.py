@@ -176,3 +176,120 @@ def test_dialogue_edit_changes_both_views_and_digest(script):
     assert "살려줘!" in after["story"] and "살려줘!" in after["screenplay"]
     assert "도와줘!" not in after["story"] and "도와줘!" not in after["screenplay"]
     assert after["scriptDigest"] != before["scriptDigest"]
+
+
+# --------------------------------------------------------------------------- #995 PD edits
+
+ENTITY_IDS = ["P1", "P2"]
+
+
+def _beat(script, beat_id):
+    return next(b for s in script["scenes"] for b in s["beats"] if b["beat_id"] == beat_id)
+
+
+def test_text_edit_changes_only_that_beat(script):
+    original = copy.deepcopy(script)
+    new, records = core.apply_beat_edit(script, "B2", "살려줘!", None, ENTITY_IDS)
+    assert script == original  # input untouched
+    assert _beat(new, "B2")["text"] == "살려줘!"
+    for other in ("B1", "B3"):
+        assert _beat(new, other) == _beat(original, other)
+    assert records == [
+        {"kind": "edit", "beatId": "B2", "field": "text", "before": "도와줘!", "after": "살려줘!"}
+    ]
+
+
+def test_dialogue_speaker_sets_exactly_one_actor(script):
+    new, records = core.apply_beat_edit(script, "B2", None, "P2", ENTITY_IDS)
+    assert _beat(new, "B2")["actor_refs"] == ["P2"]
+    assert _beat(new, "B2")["delivery"] == "spoken"
+    assert [r["field"] for r in records] == ["speaker"]
+    assert records[0]["before"] == "P1" and records[0]["after"] == "P2"
+
+
+def test_text_and_speaker_give_two_records(script):
+    _, records = core.apply_beat_edit(script, "B2", "살려줘!", "P2", ENTITY_IDS)
+    assert [r["field"] for r in records] == ["text", "speaker"]
+
+
+def test_speaker_on_action_or_reaction_refused(script):
+    for beat_id in ("B1", "B3"):
+        with pytest.raises(core.Rc3ScriptEditError) as err:
+            core.apply_beat_edit(script, beat_id, None, "P2", ENTITY_IDS)
+        assert err.value.code == "speaker_not_editable"
+
+
+def test_unknown_speaker_refused(script):
+    with pytest.raises(core.Rc3ScriptEditError) as err:
+        core.apply_beat_edit(script, "B2", None, "GHOST", ENTITY_IDS)
+    assert err.value.code == "speaker_unknown"
+
+
+@pytest.mark.parametrize("text", ["", "   ", "\n\t "])
+def test_blank_text_refused(script, text):
+    with pytest.raises(core.Rc3ScriptEditError) as err:
+        core.apply_beat_edit(script, "B2", text, None, ENTITY_IDS)
+    assert err.value.code == "empty_text"
+
+
+def test_no_change_refused(script):
+    for text, speaker in (("도와줘!", None), (None, "P1"), ("도와줘!", "P1")):
+        with pytest.raises(core.Rc3ScriptEditError) as err:
+            core.apply_beat_edit(script, "B2", text, speaker, ENTITY_IDS)
+        assert err.value.code == "nothing_to_change"
+
+
+def test_unknown_beat_refused(script):
+    with pytest.raises(core.Rc3ScriptEditError) as err:
+        core.apply_beat_edit(script, "B99", "x", None, ENTITY_IDS)
+    assert err.value.code == "beat_not_found"
+
+
+def test_reset_beat_restores_model_values(script):
+    edited, _ = core.apply_beat_edit(script, "B2", "살려줘!", "P2", ENTITY_IDS)
+    edited, _ = core.apply_beat_edit(edited, "B1", "다른 문장.", None, ENTITY_IDS)
+    restored, records = core.reset_beat(edited, script, "B2")
+    assert _beat(restored, "B2") == _beat(script, "B2")
+    assert _beat(restored, "B1")["text"] == "다른 문장."  # other beat keeps its edit
+    assert records[0]["kind"] == "reset_beat" and records[0]["beatId"] == "B2"
+
+
+def test_reset_all_restores_model_script(script):
+    edited, _ = core.apply_beat_edit(script, "B2", "살려줘!", None, ENTITY_IDS)
+    restored, records = core.reset_all(edited, script)
+    assert restored == script and restored is not script
+    assert records[0]["kind"] == "reset_all" and records[0]["beatId"] is None
+
+
+def test_reset_needs_model_script_and_a_difference(script):
+    for call in (
+        lambda: core.reset_beat(script, None, "B2"),
+        lambda: core.reset_all(script, None),
+    ):
+        with pytest.raises(core.Rc3ScriptEditError) as err:
+            call()
+        assert err.value.code == "no_model_script"
+    for call in (
+        lambda: core.reset_beat(script, copy.deepcopy(script), "B2"),
+        lambda: core.reset_all(script, copy.deepcopy(script)),
+    ):
+        with pytest.raises(core.Rc3ScriptEditError) as err:
+            call()
+        assert err.value.code == "nothing_to_change"
+
+
+def test_edited_script_passes_checks_and_moves_digest(script):
+    new, _ = core.apply_beat_edit(script, "B2", "살려줘!", None, ENTITY_IDS)
+    assert core.validate("adaptation", {"status": "ready", "payload": new, "issues": []}) == []
+    assert (
+        core.render_views(new, STORY_PACK)["scriptDigest"]
+        != core.render_views(script, STORY_PACK)["scriptDigest"]
+    )
+
+
+def test_direction_is_current_match_mismatch_missing():
+    run = {"views": {"scriptDigest": "d1"}}
+    assert core.direction_is_current(run, {"scriptDigest": "d1"}) is True
+    assert core.direction_is_current(run, {"scriptDigest": "d0"}) is False
+    assert core.direction_is_current(run, {}) is True  # legacy direction, no pin
+    assert core.direction_is_current({}, {"scriptDigest": "d1"}) is True  # no views yet

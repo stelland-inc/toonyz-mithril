@@ -78,6 +78,24 @@ class CallRecorder:
         await self.update({"calls": self.calls})
 
 
+SCRIPT_CHANGED = "script_changed"
+SCRIPT_CHANGED_MESSAGE = (
+    "script_changed: the script was edited while this job ran, so its output was not saved"
+)
+
+
+async def script_changed_since(
+    runs: Any, project_id: str, run_id: str, direction_doc: dict[str, Any]
+) -> bool:
+    """#995 D7: True when a PD edit moved the run's script digest past the direction's.
+
+    Re-reads the run, so call it just before the final write. Fails open (False) when the
+    run or either digest is missing: only a real mismatch fails a paid job.
+    """
+    run = await runs.get_run(project_id, run_id)
+    return not rc3_script.direction_is_current(run or {}, direction_doc)
+
+
 async def call_stage(
     recorder: CallRecorder,
     *,

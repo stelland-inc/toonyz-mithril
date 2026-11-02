@@ -10,14 +10,23 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.core import rc3_script
 from app.models.job import (
     JobError,
     JobSubmitResponse,
     JobType,
+    Rc3ScriptEditRequest,
+    Rc3ScriptEditResponse,
     Rc3ScriptJobStatusResponse,
     Rc3ScriptJobSubmitRequest,
 )
-from app.services.firestore import get_job_queue_service
+from app.prompts.rc3 import contracts
+from app.services.firestore import (
+    Rc3ScriptEditRefused,
+    get_job_queue_service,
+    get_rc3_run_service,
+)
+from app.services.s3 import download_text_object
 from app.workers.tasks import process_rc3_script_job
 
 logger = logging.getLogger(__name__)
@@ -74,6 +83,102 @@ async def submit_rc3_script_job(
         job_id=job.id,
         status=job.status,
         created_at=job.created_at,
+    )
+
+
+_EDIT_STATUS = {
+    "run_not_found": status.HTTP_404_NOT_FOUND,
+    "beat_not_found": status.HTTP_404_NOT_FOUND,
+    "script_changed": status.HTTP_409_CONFLICT,
+    "run_not_editable": status.HTTP_409_CONFLICT,
+}
+
+
+def _edit_error(code: str, message: str = "", errors: list[str] | None = None) -> HTTPException:
+    """422 unless the code has its own status. ``detail`` is ``{code, message, errors}``."""
+    return HTTPException(
+        status_code=_EDIT_STATUS.get(code, 422),
+        detail={"code": code, "message": message or code, "errors": errors or []},
+    )
+
+
+@router.post("/edit", response_model=Rc3ScriptEditResponse)
+async def edit_rc3_script(
+    request: Rc3ScriptEditRequest,
+    user: AuthenticatedUser,
+) -> Rc3ScriptEditResponse:
+    """Edit one beat's text/speaker, or reset to the model's script (#995).
+
+    Synchronous and checked: the change is applied to a copy, run through the schema and
+    ``check_script``, and written only if both pass. No job, credits or model call.
+    """
+    service = get_rc3_run_service()
+    run = await service.get_run(request.project_id, request.run_id)
+    if run is None:
+        raise _edit_error("run_not_found", f"RC3 run {request.run_id} not found")
+    if run.get("status") != "ready":
+        raise _edit_error("run_not_editable", "Only a ready run can be edited")
+    if (run.get("views") or {}).get("scriptDigest") != request.base_digest:
+        raise _edit_error("script_changed", "The script changed since it was loaded")
+
+    script = run.get("script") or {}
+    story_pack = run.get("storyPack") or {}
+    entity_ids = [e["entity_id"] for e in story_pack.get("entities", [])]
+    model_script = run.get("modelScript")
+
+    try:
+        if request.reset == "all":
+            new_script, records = rc3_script.reset_all(script, model_script)
+        elif request.reset == "beat":
+            if not request.beat_id:
+                raise _edit_error("beat_not_found", "reset=beat needs beat_id")
+            new_script, records = rc3_script.reset_beat(script, model_script, request.beat_id)
+        else:
+            if not request.beat_id:
+                raise _edit_error("beat_not_found", "beat_id is required")
+            new_script, records = rc3_script.apply_beat_edit(
+                script, request.beat_id, request.text, request.speaker, entity_ids
+            )
+    except rc3_script.Rc3ScriptEditError as exc:
+        raise _edit_error(exc.code, str(exc))
+
+    s3_key = (run.get("source") or {}).get("s3Key")
+    try:
+        text = await download_text_object(s3_key) if s3_key else ""
+    except Exception as exc:
+        logger.error(f"[RC3-SCRIPT-API] Source read failed for run {request.run_id}: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={"code": "source_text_unavailable", "message": "Could not read the source text", "errors": []},
+        )
+    paragraphs = rc3_script.split_paragraphs(text)
+
+    errors = rc3_script.validate("adaptation", contracts.wrap(new_script))
+    if not errors:
+        errors = rc3_script.run_check_script(new_script, paragraphs, story_pack)
+    if errors:
+        raise _edit_error("check_failed", "The edit fails the script checks", errors)
+
+    views = rc3_script.render_views(new_script, story_pack)
+    try:
+        appended = await service.apply_script_edit(
+            request.project_id,
+            request.run_id,
+            request.base_digest,
+            new_script,
+            views,
+            records,
+            request.editor.model_dump(),
+            request.reason,
+        )
+    except Rc3ScriptEditRefused as exc:
+        raise _edit_error(exc.reason, str(exc))
+
+    logger.info(
+        f"[RC3-SCRIPT-API] Edit on run {request.run_id} by {user.uid}: {appended} record(s)"
+    )
+    return Rc3ScriptEditResponse(
+        script_digest=views["scriptDigest"], views=views, edits_appended=appended
     )
 
 

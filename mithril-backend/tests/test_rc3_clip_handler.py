@@ -97,7 +97,9 @@ class FakeRuns:
             }
             for s in SHOTS
         ]
+        self.run = {"views": {"scriptDigest": "d0"}}
         self.direction = {
+            "scriptDigest": "d0",
             "assetSources": {
                 "CHAR:P1": {"name": "P1", "imageRef": "https://cdn/p1.png"},
                 "BG:L1": {"name": "Alley", "imageRef": "https://cdn/l1.png"},
@@ -115,6 +117,9 @@ class FakeRuns:
             s: {"shotId": s, "order": i, "status": "queued"} for i, s in enumerate(SHOTS)
         }
         self.writes = []
+
+    async def get_run(self, *args):
+        return self.run
 
     async def get_direction(self, *args):
         return self.direction
@@ -390,3 +395,20 @@ async def test_cancelled_redo_leaves_the_running_chains_queued_shots_alone(env):
     assert env.runs.clips["SH1"]["error"]["code"] == "CANCELLED"
     assert env.runs.clips["SH2"]["status"] == "queued"
     assert env.runs.clips["SH3"]["status"] == "queued"
+
+
+@pytest.mark.asyncio
+async def test_script_edited_mid_job_fails_the_clip_and_stops_the_chain(env):
+    env.runs.run["views"] = {"scriptDigest": "d1"}
+    env.job.rc3_chain = True
+
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    clip = env.runs.clips["SH1"]
+    assert clip["status"] == "failed" and clip["error"]["code"] == "script_changed"
+    assert "videoKey" not in clip and "videoUrl" not in clip
+    assert env.enqueued == []
+    # the queued shots of the chain fail visibly instead of being started
+    assert {c["status"] for s, c in env.runs.clips.items() if s != "SH1"} == {"failed"}
+    assert env.queue.failures[0][0] == "invalid_request"

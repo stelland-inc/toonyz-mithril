@@ -60,7 +60,8 @@ class FakeQueue:
 
 class FakeRuns:
     def __init__(self):
-        self.direction = {"assetSources": _sources()}
+        self.run = {"views": {"scriptDigest": "d0"}}
+        self.direction = {"assetSources": _sources(), "scriptDigest": "d0"}
         self.storyboard = {
             "status": "ready",
             "storyboard": {
@@ -77,6 +78,9 @@ class FakeRuns:
         }
         self.frame = {"order": 0, "status": "queued", "missing": [], "approval": {"imageKey": "x"}}
         self.writes = []
+
+    async def get_run(self, *ids):
+        return self.run
 
     async def get_direction(self, *ids):
         return self.direction
@@ -262,3 +266,17 @@ async def test_missing_gemini_key_fails(env, monkeypatch):
 
     assert result["status"] == "failed"
     assert "Gemini API key" in env.queue.failures[0][1]
+
+
+@pytest.mark.asyncio
+async def test_script_edited_mid_job_fails_the_frame_and_keeps_the_old_image(env):
+    env.runs.run["views"] = {"scriptDigest": "d1"}  # a PD edit landed while the image drew
+    env.runs.frame.update({"imageKey": "old/key.png", "status": "done"})
+
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "failed"
+    frame = env.runs.frame
+    assert frame["status"] == "failed" and "script_changed" in frame["error"]
+    assert frame["imageKey"] == "old/key.png"  # no new image recorded
+    assert env.queue.failures and env.queue.statuses == [JobStatus.GENERATING]

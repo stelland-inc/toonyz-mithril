@@ -1753,6 +1753,37 @@ class Rc3ScriptJobStatusResponse(BaseModel):
     completed_at: datetime | None = None
 
 
+class Rc3Editor(BaseModel):
+    """Who made a script edit. The frontend proxy fills it from the session (#995 D10)."""
+
+    id: str
+    name: str
+
+
+class Rc3ScriptEditRequest(BaseModel):
+    """Edit one beat's text/speaker, or reset to the model's script (#995 D2).
+
+    ``beat_id`` + ``text``/``speaker`` edits; ``reset="beat"`` needs ``beat_id``;
+    ``reset="all"`` needs none. ``base_digest`` is the optimistic lock (D3).
+    """
+
+    project_id: str
+    run_id: str
+    base_digest: str
+    beat_id: str | None = None
+    text: str | None = None
+    speaker: str | None = None
+    reason: str | None = None
+    reset: Literal["beat", "all"] | None = None
+    editor: Rc3Editor
+
+
+class Rc3ScriptEditResponse(BaseModel):
+    script_digest: str
+    views: dict
+    edits_appended: int
+
+
 class Rc3DirectionJobSubmitRequest(BaseModel):
     """Request model for submitting an RC3 direction (03) job (#981)."""
 

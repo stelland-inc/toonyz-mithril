@@ -70,6 +70,7 @@ async def test_submit_creates_and_queues(monkeypatch, task):
     [
         ("storyboard_not_approved", 409),
         ("budget_unset", 409),
+        ("script_changed", 409),
         ("storyboard_not_found", 404),
         ("direction_not_found", 404),
     ],
@@ -267,6 +268,7 @@ async def test_clip_submit_creates_and_queues(monkeypatch, clip_task):
     "reason, code",
     [
         ("plan_not_ready", 409),
+        ("script_changed", 409),
         ("storyboard_not_approved", 409),
         ("clip_generating", 409),
         ("plan_not_found", 404),
@@ -394,3 +396,46 @@ async def test_redo_queues_only_its_own_shot(monkeypatch):
     )
 
     assert [s for s, _ in runs.upserts] == ["SH1"] and job.rc3_chain is False
+
+
+# --- #995: a direction made from an edited-away script is refused ---------------------------
+
+
+def _stale(runs):
+    runs.run["views"] = {"scriptDigest": "new"}
+    runs.direction["scriptDigest"] = "old"
+    return runs
+
+
+@pytest.mark.asyncio
+async def test_video_request_create_refuses_a_direction_from_an_older_script(monkeypatch):
+    runs = _stale(_FakeRuns())
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_video_request_job(REQUEST, "u1")
+
+    assert exc.value.reason == "script_changed" and ref.docs == [] and runs.created == []
+
+
+@pytest.mark.asyncio
+async def test_clip_create_refuses_a_direction_from_an_older_script(monkeypatch):
+    runs = _stale(_ClipRuns())
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_clip_job(CLIP_REQUEST, "u1")
+
+    assert exc.value.reason == "script_changed" and ref.docs == [] and runs.upserts == []
+
+
+@pytest.mark.asyncio
+async def test_clip_create_needs_the_direction(monkeypatch):
+    runs = _ClipRuns()
+    runs.direction = None
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_clip_job(CLIP_REQUEST, "u1")
+
+    assert exc.value.reason == "direction_not_found"

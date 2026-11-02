@@ -24,9 +24,11 @@ from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.workers.handlers.rc3_calls import (
     SUPPORTED_PROVIDERS,
+    SCRIPT_CHANGED_MESSAGE,
     CallRecorder,
     RunStoppedError,
     call_stage,
+    script_changed_since,
 )
 
 logger = logging.getLogger(__name__)
@@ -118,6 +120,9 @@ async def process_rc3_storyboard(job_id: str) -> dict:
     except RunStoppedError as stop:
         await job_queue_service.fail_job(job_id, "provider_error", str(stop), retryable=False)
         return {"job_id": job_id, "status": "failed", "error": str(stop)}
+
+    if await script_changed_since(runs, project_id, run_id, direction_doc):
+        return await fail("invalid_request", SCRIPT_CHANGED_MESSAGE)
 
     issues = reply["issues"]
     if reply["payload"] is None:

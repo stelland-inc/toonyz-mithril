@@ -35,6 +35,11 @@ from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
 from app.services.credits import get_seedance_token_cost
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.services.s3 import upload_json_object, upload_video
+from app.workers.handlers.rc3_calls import (
+    SCRIPT_CHANGED,
+    SCRIPT_CHANGED_MESSAGE,
+    script_changed_since,
+)
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -98,6 +103,7 @@ async def process_rc3_clip(job_id: str) -> dict:
             STORYBOARD_CHANGED,
             COST_UNKNOWN,
             CANCELLED,
+            SCRIPT_CHANGED,
         ):
             await _fail_queued(ids, plan_id, stop.code, message)
     except Exception as exc:
@@ -117,6 +123,7 @@ def _job_error_code(code: str) -> str:
         BUDGET_REACHED,
         STORYBOARD_CHANGED,
         COST_UNKNOWN,
+        SCRIPT_CHANGED,
     ) else "provider_error"
 
 
@@ -283,6 +290,9 @@ async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_cli
     video = await provider.download_video(task.job_id, api_key)
     video_key = f"{prefix}.mp4"
     video_url = await upload_video(video, video_key)
+
+    if await script_changed_since(runs, project_id, run_id, direction_doc):
+        raise ClipStopped(SCRIPT_CHANGED, SCRIPT_CHANGED_MESSAGE, chain=False)
 
     history = list(previous.get("history") or [])
     if previous.get("videoKey") and previous["videoKey"] != video_key:
