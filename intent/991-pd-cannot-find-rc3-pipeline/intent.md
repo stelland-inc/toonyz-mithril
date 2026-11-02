@@ -3,7 +3,7 @@
 - **Author:** Rafi Ramadhan
 - **Issue:** #991 (child 5 of epic #979)
 - **Type:** improvement
-- **Status:** draft
+- **Status:** accepted
 - **Date:** 2026-11-02
 
 ## Problem
@@ -79,8 +79,9 @@ text-to-video stepper is unchanged. No baseline: today no PD can reach RC3 witho
 link.
 
 Precondition, measured first: one paid sandbox run through today's admin page
-(#980 step 11, #981 step 9, #982 step 9, #983 step 11) produces silent clips. If it fails,
-the jobs are fixed before any stepper work.
+(#980 step 11, #981 step 9, #982 step 9, #983 step 11) produces silent clips. It runs in
+parallel with this change's design and code (Rafi, 2026-11-02); if it fails, the jobs are
+fixed before the stepper reaches the PD.
 
 Waiting A work, parked while sandbox runs RC3 (invalidated if RC3 wins):
 #967 re-audit (due 2026-11-04; run it first or park it), #969 child 7, #971 child 5,
@@ -92,6 +93,7 @@ Answered 2026-11-02 (Rafi): admin gate drops on sandbox; one stepper step per RC
 approved script; both types get the identical RC3 stepper (webnovel-trailer's own
 `WebnovelTrailer*` screens are not used for RC3 projects); the paid end-to-end run
 (#980 step 11 through #983 step 11) happens first, on today's admin page, before the stepper
-is built.
+is built. Revised 2026-11-02: the run goes in parallel; it gates the PD getting the
+stepper, not the design or code.
 
 None open.

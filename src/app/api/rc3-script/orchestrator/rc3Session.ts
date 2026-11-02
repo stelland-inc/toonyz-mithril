@@ -5,11 +5,11 @@ import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 type Session = NonNullable<Awaited<ReturnType<typeof getCurrentSession>>>;
 
 /**
- * RC3 test lane (#980) is admin-only: 401 without a session, 403 for any other role.
- * The backend only sees `X-Internal-Secret` plus the user id, so this is the one place
- * the role is enforced. With the RC3 kill-switch off (#991) every route 404s first.
+ * RC3 proxies (#980, #991 D8): kill-switch off 404s first, then 401 without a session. Any role
+ * passes: the kill-switch is the environment gate (prod leaves it unset). The backend only sees
+ * `X-Internal-Secret` plus the user id.
  */
-export async function requireAdminSession(): Promise<
+export async function requireRc3Session(): Promise<
   { session: Session } | { response: NextResponse }
 > {
   if (!isRc3Enabled()) {
@@ -19,11 +19,6 @@ export async function requireAdminSession(): Promise<
   if (!session) {
     return {
       response: NextResponse.json({ error: "Authentication required" }, { status: 401 }),
-    };
-  }
-  if (session.role !== "admin") {
-    return {
-      response: NextResponse.json({ error: "Admin access required" }, { status: 403 }),
     };
   }
   return { session };

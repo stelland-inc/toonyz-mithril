@@ -826,6 +826,10 @@ project_type_webtoon_to_video_nsfw,웹툰 → 비디오 (NSFW),,Webtoon to Video
 project_type_webtoon_to_video_nsfw_desc,웹툰 패널에서 스토리보드를 만들고 영상으로 변환합니다 (NSFW).,,Build a storyboard from webtoon panels and generate a video (NSFW).
 project_type_webnovel_trailer,웹소설 트레일러,,Webnovel Trailer
 project_type_webnovel_trailer_desc,웹소설로 짧은 홍보 트레일러 영상을 만듭니다.,,Create a short promotional trailer video from a webnovel.
+project_type_text_to_video_rc3,웹소설 → 비디오 (RC3),,Text to Video (RC3)
+project_type_text_to_video_rc3_desc,RC3 대본·시트·연출로 웹소설을 영상으로 변환합니다.,,"Turn webnovel text into a video with the RC3 script, sheets and direction."
+project_type_webnovel_trailer_rc3,웹소설 트레일러 (RC3),,Webnovel Trailer (RC3)
+project_type_webnovel_trailer_rc3_desc,RC3 대본·시트·연출로 트레일러를 만듭니다.,,"Create a trailer with the RC3 script, sheets and direction."
 project_type_webnovel_trailer_nsfw,웹소설 트레일러 (NSFW),,Webnovel Trailer (NSFW)
 project_type_webnovel_trailer_nsfw_desc,웹소설로 짧은 홍보 트레일러 영상을 만듭니다 (NSFW).,,Create a short promotional trailer video from a webnovel (NSFW).
 project_type_video_to_video,비디오 → 비디오,,Video to Video
@@ -2777,7 +2781,6 @@ story_adaptation_rc3_link,RC3 스크립트 (관리자),,RC3 Script (admin)
 story_adaptation_rc3_link_hint,같은 원문으로 RC3 프롬프트를 실행해 결과를 비교합니다,,Run the RC3 prompts on the same source text and compare the result
 rc3_script_title,RC3 스크립트,,RC3 Script
 rc3_script_back,각색으로 돌아가기,,Back to Story Adaptation
-rc3_script_admin_only,이 페이지는 관리자만 사용할 수 있습니다.,,This page is available to admins only.
 rc3_script_disabled,이 환경에서는 RC3를 사용할 수 없습니다.,,RC3 is not enabled in this environment.
 rc3_script_source,원문,,Source
 rc3_script_source_part,{n}번째 파트,,Part {n}
@@ -2969,3 +2972,38 @@ series_note_change,프로젝트 설정에서 변경,,change in Project Settings
 series_note_none,시리즈 없음,,No series
 charlabel_series_required,이 프로젝트에 시리즈가 없습니다. 프로젝트 설정에서 시리즈를 선택해야 실행할 수 있습니다.,,This project has no series. Choose one in Project Settings to run.
 charlabel_series_mismatch,이 검토 파일은 이 프로젝트의 시리즈와 다른 시리즈의 것입니다.,,This review file belongs to a different series than this project.
+mithril_stage_rc3_script_step,대본,,Script
+mithril_stage_rc3_script_step_desc,원작 한 파트에서 RC3 대본을 만들고 승인합니다.,,Build and approve the RC3 script from one source part.
+mithril_stage_rc3_sheets,시트,,Sheets
+mithril_stage_rc3_sheets_desc,승인된 대본의 캐릭터·배경 시트를 만들고 그립니다.,,Create and draw the character and background sheets the approved script needs.
+mithril_stage_rc3_direction,연출,,Direction
+mithril_stage_rc3_direction_desc,승인된 대본으로 샷별 연출을 만들고 승인합니다.,,Build and approve the shot direction from the approved script.
+mithril_stage_rc3_storyboard,스토리보드,,Storyboard
+mithril_stage_rc3_storyboard_desc,승인된 연출로 샷별 첫 프레임을 그리고 승인합니다.,,Draw and approve the first frame of each shot from the approved direction.
+mithril_stage_rc3_video,영상,,Video
+mithril_stage_rc3_video_desc,승인된 스토리보드로 샷별 영상 클립을 만듭니다.,,Generate one video clip per shot from the approved storyboard.
+rc3_direction_step_title,연출,,Direction
+rc3_storyboard_step_title,스토리보드,,Storyboard
+rc3_video_step_title,영상,,Video
+rc3_step_pick_run,대본,,Script
+rc3_step_pick_direction,연출,,Direction
+rc3_step_pick_storyboard,스토리보드,,Storyboard
+rc3_step_approve_script_first,먼저 대본을 승인하세요.,,Approve a script first.
+rc3_step_approve_direction_first,먼저 연출을 승인하세요.,,Approve a direction first.
+rc3_step_approve_storyboard_first,먼저 스토리보드의 모든 프레임을 승인하세요.,,Approve every storyboard frame first.
+rc3_step_go_approve,승인하러 가기,,Go approve it
+rc3_sheets_title,시트,,Sheets
+rc3_sheets_intro,연출은 시작하는 시점의 시트를 그대로 가져갑니다. 시트를 바꾸면 연출을 다시 실행하세요. 시트가 없어도 연출은 진행됩니다.,,Direction takes the sheets as they are when it starts. If you change a sheet later, run direction again. Direction still runs without sheets.
+rc3_sheets_create,항목 만들기,,Create entries
+rc3_sheets_creating,만드는 중…,,Creating…
+rc3_sheets_draw,그리기,,Draw
+rc3_sheets_redraw,다시 그리기,,Redraw
+rc3_sheets_drawing,그리는 중…,,Drawing…
+rc3_sheets_characters,캐릭터,,Characters
+rc3_sheets_backgrounds,배경,,Backgrounds
+rc3_sheets_drawn_count,{total}개 중 {drawn}개 그림,,{drawn} of {total} drawn
+rc3_sheets_no_entry,항목 없음,,No entry yet
+rc3_sheets_drawn,그림,,Drawn
+rc3_sheets_not_drawn,아직 안 그림,,Not drawn yet
+rc3_sheets_empty,이 대본에는 캐릭터나 장소가 없습니다.,,This script names no characters or places.
+rc3_sheets_failed,실패,,Failed

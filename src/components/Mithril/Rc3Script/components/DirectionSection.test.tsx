@@ -326,6 +326,24 @@ describe('DirectionSection', () => {
     expect(screen.getByTestId('storyboard-section').textContent).toBe('p1:dir-12345678');
   });
 
+  it('shows no storyboard section when nested is false, even if approved (#991 D5)', () => {
+    showDirections([
+      direction({
+        approval: {
+          directionDigest: 'dd',
+          approvedBy: { id: 'u1', name: 'PD Kim' },
+          approvedAt: { toDate: () => new Date() } as never,
+        },
+      }),
+    ]);
+    render(
+      <LanguageProvider>
+        <DirectionSection projectId="p1" run={run} approver={null} nested={false} />
+      </LanguageProvider>
+    );
+    expect(screen.queryByTestId('storyboard-section')).toBeNull();
+  });
+
   it('a stale direction approval shows no storyboard section', () => {
     showDirections([
       direction({

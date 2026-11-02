@@ -41,6 +41,11 @@ import WebnovelTrailerTimelineReview from "./WebnovelTrailerTimelineReview";
 import WebnovelStoryboardGenerator from "./WebnovelStoryboardGenerator";
 import StoryAdaptation from "./StoryAdaptation";
 import Rc3Script from "./Rc3Script";
+import Rc3ScriptStep from "./Rc3Script/steps/Rc3ScriptStep";
+import Rc3SheetsStep from "./Rc3Script/steps/Rc3SheetsStep";
+import Rc3DirectionStep from "./Rc3Script/steps/Rc3DirectionStep";
+import Rc3StoryboardStep from "./Rc3Script/steps/Rc3StoryboardStep";
+import Rc3VideoStep from "./Rc3Script/steps/Rc3VideoStep";
 import VideoScript from "./VideoScript";
 import DirectionAnalysis from "./DirectionAnalysis";
 import WebnovelTrailerBgSheetGenerator from "./WebnovelTrailerBgSheetGenerator";
@@ -90,6 +95,11 @@ const STAGE_COMPONENTS: Record<string, ComponentType> = {
   'StoryAdaptation': StoryAdaptation,
   'VideoScript': VideoScript,
   'Rc3Script': Rc3Script,
+  'Rc3ScriptStep': Rc3ScriptStep,
+  'Rc3SheetsStep': Rc3SheetsStep,
+  'Rc3DirectionStep': Rc3DirectionStep,
+  'Rc3StoryboardStep': Rc3StoryboardStep,
+  'Rc3VideoStep': Rc3VideoStep,
   'DirectionAnalysis': DirectionAnalysis,
   'WebnovelTrailerBgSheetGenerator': WebnovelTrailerBgSheetGenerator,
   'WebnovelTrailerImageGenerator': WebnovelTrailerImageGeneratorWrapper,

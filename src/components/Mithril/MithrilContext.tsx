@@ -10,6 +10,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, getModeStages, isPipelineStage, getStageConfig, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
 import { isMockPipelineEnabled, mockDelay, MOCK_CHARACTER_NAMES, MOCK_IMAGE_URL } from "./Studio/mockPipeline";
 import { useUiMode } from "./hooks/useUiMode";
+import { useRc3Selection, type Rc3Selection } from "./hooks/useRc3Selection";
 
 
 // Story Adaptation Firestore service
@@ -272,6 +273,10 @@ interface MithrilContextProps {
   // Current project ID
   currentProjectId: string | null;
 
+  // RC3 steps (#991 D6): the approved run / direction / storyboard the user picked; reset on project change
+  rc3Selection: Rc3Selection;
+  setRc3Selection: (patch: Partial<Rc3Selection>) => void;
+
   // Project type
   projectType: ProjectType;
   totalStages: number;
@@ -492,6 +497,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   // waiting on a Firestore round-trip. Reset on project switch; hydrated (and
   // re-hydrated on every snapshot, union-only so it never loses an optimistic
   // add) from currentProject.visitedStages.
+  const { rc3Selection, setRc3Selection } = useRc3Selection(currentProjectId);
   const visitedStagesRef = useRef<Set<number>>(new Set());
   useEffect(() => {
     visitedStagesRef.current = new Set();
@@ -2803,6 +2809,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         isLoading,
         // Current project ID
         currentProjectId,
+        rc3Selection,
+        setRc3Selection,
         // Project type
         projectType,
         totalStages,

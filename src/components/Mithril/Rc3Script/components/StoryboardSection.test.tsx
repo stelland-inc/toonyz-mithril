@@ -223,6 +223,16 @@ describe('StoryboardSection', () => {
     expect(screen.getByText('2.5s')).toBeTruthy();
   });
 
+  it('renders no Video section when nested is false (#991 D5)', () => {
+    show([storyboard()], [frame('SH1', 0)]);
+    render(
+      <LanguageProvider>
+        <StoryboardSection projectId="p1" run={run} direction={direction} approver={null} nested={false} />
+      </LanguageProvider>
+    );
+    expect(screen.queryByTestId('video-section-stub')).toBeNull();
+  });
+
   it('renders the Video section under a ready storyboard with its frames, and not otherwise', () => {
     show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
     renderSection();

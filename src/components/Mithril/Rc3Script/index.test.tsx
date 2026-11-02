@@ -66,12 +66,11 @@ describe('Rc3Script page', () => {
     expect(mockSubscribeRuns).not.toHaveBeenCalled();
   });
 
-  it('shows only the admin notice to a non-admin and never subscribes to runs', () => {
+  it('shows the page to a non-admin when the kill-switch is on (#991 D8)', () => {
     mockAuth.mockReturnValue({ user: { id: 'u2', displayName: 'U', email: 'u@x.y' }, isAdmin: false });
     renderPage();
-    expect(screen.getByText(t('rc3_script_admin_only'))).toBeTruthy();
-    expect(screen.queryByText(t('rc3_script_run'))).toBeNull();
-    expect(mockSubscribeRuns).not.toHaveBeenCalled();
+    expect(screen.getByText(t('rc3_script_run'))).toBeTruthy();
+    expect(mockSubscribeRuns).toHaveBeenCalled();
   });
 
   it('submits the selected part with the brief for an admin', async () => {

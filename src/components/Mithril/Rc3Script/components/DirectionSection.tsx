@@ -176,9 +176,11 @@ interface DirectionDetailProps {
   run: Rc3Run;
   approver: { id: string; name: string } | null;
   onApprove: (direction: Rc3Direction) => Promise<void>;
+  /** #991 D5: false when a stepper step hosts this section alone, so it renders no child section. */
+  nested?: boolean;
 }
 
-function DirectionDetail({ projectId, direction, run, approver, onApprove }: DirectionDetailProps) {
+function DirectionDetail({ projectId, direction, run, approver, onApprove, nested = true }: DirectionDetailProps) {
   const { t } = useLanguage();
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
@@ -283,7 +285,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove }: Dir
         </>
       )}
 
-      {approved && <StoryboardSection projectId={projectId} run={run} direction={direction} approver={approver} />}
+      {nested && approved && <StoryboardSection projectId={projectId} run={run} direction={direction} approver={approver} />}
 
       {direction.calls.length > 0 && (
         <section className="space-y-1">
@@ -321,6 +323,8 @@ interface DirectionSectionProps {
   run: Rc3Run;
   /** The session user, written as the approver; null disables approving. */
   approver: { id: string; name: string } | null;
+  /** #991 D5: false when a stepper step hosts this section alone, so it renders no child section. */
+  nested?: boolean;
 }
 
 /**
@@ -328,7 +332,7 @@ interface DirectionSectionProps {
  * shows the selected one's shots with the sheets the server linked. The PD approves a `ready`
  * direction here; the approval is written by this page, never by the backend.
  */
-export function DirectionSection({ projectId, run, approver }: DirectionSectionProps) {
+export function DirectionSection({ projectId, run, approver, nested = true }: DirectionSectionProps) {
   const { t } = useLanguage();
   const [directions, setDirections] = useState<Rc3Direction[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -430,6 +434,7 @@ export function DirectionSection({ projectId, run, approver }: DirectionSectionP
               run={run}
               approver={approver}
               onApprove={handleApprove}
+              nested={nested}
             />
           )}
         </>

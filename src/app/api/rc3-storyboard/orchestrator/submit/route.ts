@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { correlationHeaders } from "@/lib/observability/correlation";
-import { requireAdminSession } from "../../../rc3-script/orchestrator/adminSession";
+import { requireRc3Session } from "../../../rc3-script/orchestrator/rc3Session";
 
 import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
@@ -17,9 +17,9 @@ interface Rc3StoryboardSubmitRequest {
 
 export async function POST(request: NextRequest) {
   try {
-    const admin = await requireAdminSession();
-    if ("response" in admin) return admin.response;
-    const { session } = admin;
+    const gate = await requireRc3Session();
+    if ("response" in gate) return gate.response;
+    const { session } = gate;
 
     const body: Rc3StoryboardSubmitRequest = await request.json();
 

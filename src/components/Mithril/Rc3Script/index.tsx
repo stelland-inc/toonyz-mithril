@@ -30,12 +30,12 @@ const FIELD_CLASS =
  * synopsis + screenplay, and lets the PD approve the script. Additive: nothing here reads or
  * writes Story Adaptation data.
  */
-export default function Rc3Script() {
+export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) {
   const { storySplitter, isStageSkipped, projectType, previousStage, setCurrentStage } = useMithril();
   const { currentProjectId } = useProject();
-  const { user, isAdmin } = useMithrilAuth();
+  const { user } = useMithrilAuth();
   // #991: the kill-switch gates every load and subscription, not just the render.
-  const rc3Allowed = isAdmin && isRc3Enabled();
+  const rc3Allowed = isRc3Enabled();
   const { t } = useLanguage();
 
   const [splitParts, setSplitParts] = useState<string[]>([]);
@@ -136,12 +136,6 @@ export default function Rc3Script() {
   if (!isRc3Enabled()) {
     return (
       <div className="p-6 text-sm text-gray-600 dark:text-gray-400">{t("rc3_script_disabled")}</div>
-    );
-  }
-
-  if (!isAdmin) {
-    return (
-      <div className="p-6 text-sm text-gray-600 dark:text-gray-400">{t("rc3_script_admin_only")}</div>
     );
   }
 
@@ -276,6 +270,7 @@ export default function Rc3Script() {
                 run={selectedRun}
                 onApprove={handleApprove}
                 projectId={currentProjectId}
+                nested={nested}
                 approver={user ? { id: user.id, name: user.displayName || user.email } : null}
               />
             )}
