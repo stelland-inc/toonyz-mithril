@@ -247,12 +247,13 @@
       "evidence": "희미하게 느껴지던 움직임은 금세 끊어졌지만 한 가지 사실만은 확실해졌다. 아기가 아직 살아 있다. 새까만 머리카락 사이로 돋아난 두 개의 검은 뿔뿐만 아니라 한쪽 팔엔 손목부터 팔뚝까지 검은색의 단단한 표피가 자라나 있었다. 너도 나처럼.",
       "adaptation_action": "visualize",
       "target_format": "90s",
-      "format_role": "reveal",
+      "format_role": "escalation",
       "adaptation_priority": "high",
       "spoiler_level": "medium",
       "ai_confidence": 4,
       "labeler_status": "ai_draft",
-      "pd_decision": "pending"
+      "pd_decision": "pending",
+      "review_note": "Relabeled for Gate 0 schema: format_role reveal->escalation"
     },
     {
       "scene_id": "IP_001_EP_002_SC_002",
@@ -322,12 +323,13 @@
       "evidence": "나를 바라보는 보라색 눈동자와 눈이 마주쳤다. 언제 눈을 떴을까, 아기의 눈동자가 나를 향하고 있었다. 아기를 놓치기라도 할까, 몸에 힘이 바짝 들어갔다.",
       "adaptation_action": "visualize",
       "target_format": "90s",
-      "format_role": "reveal",
+      "format_role": "escalation",
       "adaptation_priority": "high",
       "spoiler_level": "minor",
       "ai_confidence": 5,
       "labeler_status": "ai_draft",
-      "pd_decision": "pending"
+      "pd_decision": "pending",
+      "review_note": "Relabeled for Gate 0 schema: format_role reveal->escalation"
     },
     {
       "scene_id": "IP_001_EP_005_SC_002",

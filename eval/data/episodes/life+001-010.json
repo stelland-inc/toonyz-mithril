@@ -2,7 +2,7 @@
   "project_id": "IP_001",
   "title": "life+001-010",
   "media_type": "webnovel",
-  "genre": "romance fantasy",
+  "genre": "romance",
   "scenes": [
     {
       "scene_id": "IP_001_EP_001_SC_001",
@@ -1297,12 +1297,13 @@
       "evidence": "엘리사는 저를 안고 있는 상대의 머리카락이 바람에 흐트러져서 제 얼굴 위로 드리우는 걸 빤히 응시했다. 엘리사의 숙적 중 하나로, 황제의 첫 번째 검. 그 이름에 걸맞은 강자이자 그보다 더 고결한 심장을 지녔던 이. 과거의 그. '로한.'",
       "adaptation_action": "keep",
       "target_format": "30s",
-      "format_role": "reveal",
+      "format_role": "escalation",
       "adaptation_priority": "high",
       "spoiler_level": "minor",
       "ai_confidence": 4,
       "labeler_status": "ai_draft",
-      "pd_decision": "pending"
+      "pd_decision": "pending",
+      "review_note": "Relabeled for Gate 0 schema: format_role reveal->escalation"
     },
     {
       "scene_id": "IP_001_EP_001_SC_053",
@@ -1945,14 +1946,15 @@
       "viewer_question": "여자아이는 누구이며 어디로 가는가? 레온은 왜 그 아이를 따라가는가? 레온의 실종과 어떻게 연결되는가?",
       "must_keep_element": "레온이 꼬치를 아이들에게 나누어 주는 행동, 여자아이가 흙 묻은 꼬치를 소중히 들고 가는 모습, 레온이 여자아이를 따라가는 행동",
       "evidence": "레온은 아이들에게 너무 다가가지 않았다. 누군가에겐 자신들이 단순히 거기 서 있다는 것만으로도 피해를 주거나 목숨을 위협받게 할 수 있다. 그러다 여자아이가 저를 툭 치고 가는 아이가 실수로 떨어트린 꼬치 하나를 집어 든다. 눈이 동그래진 레온이 저도 모르게 몇 발자국 걸어서 다가갔다.",
-      "adaptation_action": "reorder",
+      "adaptation_action": "keep",
       "target_format": "90s",
       "format_role": "ending_hook",
       "adaptation_priority": "high",
       "spoiler_level": "medium",
       "ai_confidence": 4,
       "labeler_status": "ai_draft",
-      "pd_decision": "pending"
+      "pd_decision": "pending",
+      "review_note": "Relabeled for Gate 0 schema: adaptation_action reorder->keep (scene content kept, only moved)"
     },
     {
       "scene_id": "IP_001_EP_001_SC_079",

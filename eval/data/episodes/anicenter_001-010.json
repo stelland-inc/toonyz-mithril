@@ -2,7 +2,7 @@
   "project_id": "IP_001",
   "title": "anicenter_001-010",
   "media_type": "webnovel",
-  "genre": "romance fantasy",
+  "genre": "romance",
   "scenes": [
     {
       "scene_id": "IP_001_EP_001_SC_001",
@@ -547,12 +547,13 @@
       "evidence": "그리고 내 예상대로 문이 열리고. “엇, 어, 어!! 공작님!!” “저… 초면에 죄송한데 누구세요?” 멍하니 날 보던 하녀가 와앙 눈물을 터뜨렸다. “아가사 공, 공작님! 저 엠마잖아요!” 아가사 루시 슈타디온! 어머니를 잃은 악녀 아가사. 심지어 아버지마저 잃게 된다. “엠마… 나 아무래도 성공한 거 같아.”",
       "adaptation_action": "visualize",
       "target_format": "90s",
-      "format_role": "reveal",
+      "format_role": "escalation",
       "adaptation_priority": "high",
       "spoiler_level": "medium",
       "ai_confidence": 5,
       "labeler_status": "ai_draft",
-      "pd_decision": "pending"
+      "pd_decision": "pending",
+      "review_note": "Relabeled for Gate 0 schema: format_role reveal->escalation"
     },
     {
       "scene_id": "IP_001_EP_003_SC_003",
@@ -897,12 +898,13 @@
       "evidence": "나엘의 어깨에 올라탄 남청색의 아기 늑대가 금색 눈동자를 깜빡였다. 겉은 깜찍한 강아지로 보일지는 몰라도 그 본질은 늑대였다. '나도 모르겠어. 정신을 차려 보니 이곳이었다는 것만 기억날 뿐.' '아가사가 정말로 변한 걸까?'",
       "adaptation_action": "keep",
       "target_format": "180s",
-      "format_role": "reveal",
+      "format_role": "cliffhanger",
       "adaptation_priority": "high",
       "spoiler_level": "medium",
       "ai_confidence": 5,
       "labeler_status": "ai_draft",
-      "pd_decision": "pending"
+      "pd_decision": "pending",
+      "review_note": "Relabeled for Gate 0 schema: format_role reveal->cliffhanger"
     }
   ]
 }
