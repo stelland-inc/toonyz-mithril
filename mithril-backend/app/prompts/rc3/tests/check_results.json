@@ -1,0 +1,381 @@
+{
+  "version": "RC3",
+  "scope": "Local synthetic contract tests only; NOT live LLM, MITHRIL, provider, semantic accuracy or video quality verification",
+  "total": 93,
+  "passed": 93,
+  "failed": 0,
+  "results": [
+    {
+      "case": "valid canonical script",
+      "passed": true
+    },
+    {
+      "case": "duplicate beat",
+      "passed": true
+    },
+    {
+      "case": "unknown location",
+      "passed": true
+    },
+    {
+      "case": "unknown actor",
+      "passed": true
+    },
+    {
+      "case": "missing speaker",
+      "passed": true
+    },
+    {
+      "case": "visual dialogue",
+      "passed": true
+    },
+    {
+      "case": "spoken action",
+      "passed": true
+    },
+    {
+      "case": "voiceover disabled",
+      "passed": true
+    },
+    {
+      "case": "unknown source",
+      "passed": true
+    },
+    {
+      "case": "unknown event",
+      "passed": true
+    },
+    {
+      "case": "missing mandatory event",
+      "passed": true
+    },
+    {
+      "case": "locked text mismatch",
+      "passed": true
+    },
+    {
+      "case": "second independently authored synopsis rejected",
+      "passed": true
+    },
+    {
+      "case": "story and screenplay use canonical dialogue",
+      "passed": true
+    },
+    {
+      "case": "both views update after dialogue edit",
+      "passed": true
+    },
+    {
+      "case": "fractional estimate accepted",
+      "passed": true
+    },
+    {
+      "case": "invalid payload type rejected",
+      "passed": true
+    },
+    {
+      "case": "blocked no payload accepted",
+      "passed": true
+    },
+    {
+      "case": "blocked cannot carry payload",
+      "passed": true
+    },
+    {
+      "case": "ready is not review approval",
+      "passed": true
+    },
+    {
+      "case": "valid direction",
+      "passed": true
+    },
+    {
+      "case": "missing primary beat",
+      "passed": true
+    },
+    {
+      "case": "dialogue before causal action rejected",
+      "passed": true
+    },
+    {
+      "case": "duplicate primary beat",
+      "passed": true
+    },
+    {
+      "case": "wrong shot scene",
+      "passed": true
+    },
+    {
+      "case": "unknown asset",
+      "passed": true
+    },
+    {
+      "case": "acting wrong actor",
+      "passed": true
+    },
+    {
+      "case": "duplicate acting instruction",
+      "passed": true
+    },
+    {
+      "case": "whole story carried into direction job context",
+      "passed": true
+    },
+    {
+      "case": "ordered beats carried to generation context",
+      "passed": true
+    },
+    {
+      "case": "text policy carried forward",
+      "passed": true
+    },
+    {
+      "case": "bound complete review record accepted",
+      "passed": true
+    },
+    {
+      "case": "unknown meaning review blocks",
+      "passed": true
+    },
+    {
+      "case": "missing causal review blocks",
+      "passed": true
+    },
+    {
+      "case": "open issue blocks",
+      "passed": true
+    },
+    {
+      "case": "no evidence blocks",
+      "passed": true
+    },
+    {
+      "case": "content edit invalidates prior semantic review",
+      "passed": true
+    },
+    {
+      "case": "semantic contradiction is NOT claimed detected by schema",
+      "passed": true
+    },
+    {
+      "case": "semantic contradiction cannot proceed without fresh PD review",
+      "passed": true
+    },
+    {
+      "case": "no preset baseline",
+      "passed": true
+    },
+    {
+      "case": "allowed test candidate",
+      "passed": true
+    },
+    {
+      "case": "preset off blocks selection",
+      "passed": true
+    },
+    {
+      "case": "unverified production blocked",
+      "passed": true
+    },
+    {
+      "case": "two camera presets conflict",
+      "passed": true
+    },
+    {
+      "case": "not allowlisted blocked",
+      "passed": true
+    },
+    {
+      "case": "wrong actor preset scope",
+      "passed": true
+    },
+    {
+      "case": "external voice measured before generation",
+      "passed": true
+    },
+    {
+      "case": "external missing measurement blocked",
+      "passed": true
+    },
+    {
+      "case": "external speech too long blocked",
+      "passed": true
+    },
+    {
+      "case": "native plan needs no future measured audio",
+      "passed": true
+    },
+    {
+      "case": "native still needs actual provider support",
+      "passed": true
+    },
+    {
+      "case": "silent with dialogue blocked",
+      "passed": true
+    },
+    {
+      "case": "final edit timeline not required before generation",
+      "passed": true
+    },
+    {
+      "case": "stale generation plan",
+      "passed": true
+    },
+    {
+      "case": "missing job reference",
+      "passed": true
+    },
+    {
+      "case": "unsupported duration",
+      "passed": true
+    },
+    {
+      "case": "missing job shot",
+      "passed": true
+    },
+    {
+      "case": "reference limit",
+      "passed": true
+    },
+    {
+      "case": "delivered example cannot trigger paid call",
+      "passed": true
+    },
+    {
+      "case": "valid final timeline",
+      "passed": true
+    },
+    {
+      "case": "final gap",
+      "passed": true
+    },
+    {
+      "case": "final wrong length",
+      "passed": true
+    },
+    {
+      "case": "speech cutoff",
+      "passed": true
+    },
+    {
+      "case": "final missing speech",
+      "passed": true
+    },
+    {
+      "case": "unapproved text",
+      "passed": true
+    },
+    {
+      "case": "native final still requires measured audio",
+      "passed": true
+    },
+    {
+      "case": "too short generated footage blocks full target",
+      "passed": true
+    },
+    {
+      "case": "unmeasured source footage blocked",
+      "passed": true
+    },
+    {
+      "case": "trim beyond real footage",
+      "passed": true
+    },
+    {
+      "case": "unplanned speed change",
+      "passed": true
+    },
+    {
+      "case": "dependent voice plan video edit invalidated",
+      "passed": true
+    },
+    {
+      "case": "unrelated completed clip preserved",
+      "passed": true
+    },
+    {
+      "case": "generation response matches planned jobs",
+      "passed": true
+    },
+    {
+      "case": "model invented job rejected",
+      "passed": true
+    },
+    {
+      "case": "readable story resolves actor names",
+      "passed": true
+    },
+    {
+      "case": "script approval cannot substitute media approval",
+      "passed": true
+    },
+    {
+      "case": "schema valid adaptation.schema.json",
+      "passed": true
+    },
+    {
+      "case": "schema valid assets.schema.json",
+      "passed": true
+    },
+    {
+      "case": "schema valid direction.schema.json",
+      "passed": true
+    },
+    {
+      "case": "schema valid generation.schema.json",
+      "passed": true
+    },
+    {
+      "case": "schema valid review.schema.json",
+      "passed": true
+    },
+    {
+      "case": "schema valid story.schema.json",
+      "passed": true
+    },
+    {
+      "case": "schema valid storyboard.schema.json",
+      "passed": true
+    },
+    {
+      "case": "nonempty prompt 00_common.txt",
+      "passed": true
+    },
+    {
+      "case": "nonempty prompt 01_story_understanding.txt",
+      "passed": true
+    },
+    {
+      "case": "nonempty prompt 02_adaptation_script.txt",
+      "passed": true
+    },
+    {
+      "case": "nonempty prompt 03_direction.txt",
+      "passed": true
+    },
+    {
+      "case": "nonempty prompt 04_assets.txt",
+      "passed": true
+    },
+    {
+      "case": "nonempty prompt 05_storyboard.txt",
+      "passed": true
+    },
+    {
+      "case": "nonempty prompt 06_video_request.txt",
+      "passed": true
+    },
+    {
+      "case": "nonempty prompt 07_semantic_review.txt",
+      "passed": true
+    },
+    {
+      "case": "nonempty prompt 08_media_review.txt",
+      "passed": true
+    },
+    {
+      "case": "no obsolete input names in adaptation prompt",
+      "passed": true
+    }
+  ]
+}

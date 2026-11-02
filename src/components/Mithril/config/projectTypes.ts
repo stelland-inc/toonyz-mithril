@@ -84,6 +84,8 @@ const TEXT_TO_VIDEO_STAGES: StageDefinition[] = [
   { id: 37, key: 'character-labeling', labelKey: 'mithril_stage_character_labeling', component: 'CharacterLabeling', visibility: 'tool' },
   { id: 35, key: 'story-adaptation', labelKey: 'mithril_stage_story_adaptation', component: 'StoryAdaptation' },
   { id: 38, key: 'video-script', labelKey: 'mithril_stage_video_script', component: 'VideoScript', visibility: 'tool' },
+  // RC3 test lane (#979/#980): admin-only, reached from the Story Adaptation page. Not in the stepper.
+  { id: 40, key: 'rc3-script', labelKey: 'mithril_stage_rc3_script', component: 'Rc3Script', visibility: 'tool' },
   { id: 4, key: 'storyboard', labelKey: 'mithril_stage4', component: 'WebnovelStoryboardGenerator', visibility: 'tool' },
   { id: 36, key: 'direction-analysis', labelKey: 'mithril_stage_direction_analysis', component: 'DirectionAnalysis', visibility: 'tool' },
   { id: 5, key: 'prop-designer', labelKey: 'mithril_stage5_prop', component: 'PropDesigner' },
@@ -413,6 +415,7 @@ const STAGE_DESCRIPTION_KEYS: Record<string, string> = {
   mithril_stage_character_labeling: 'mithril_stage_character_labeling_desc',
   mithril_stage_story_adaptation: 'mithril_stage_story_adaptation_desc',
   mithril_stage_video_script: 'mithril_stage_video_script_desc',
+  mithril_stage_rc3_script: 'mithril_stage_rc3_script_desc',
   mithril_stage4: 'mithril_stage4_desc',
   mithril_stage_direction_analysis: 'mithril_stage_direction_analysis_desc',
   mithril_stage5_prop: 'mithril_stage5_prop_desc',

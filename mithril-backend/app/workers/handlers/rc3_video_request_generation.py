@@ -1,0 +1,176 @@
+"""RC3 video request (06) handler (#983).
+
+Orchestration only; the pure logic is `app/core/rc3_video.py` and the prompt is
+`app/prompts/rc3_templates.py`. One job builds the generation plan on the PD-approved
+storyboard, checks it (a plan with errors stops here, before any LLM call), runs 06 with the
+run's own model, checks the reply against the plan, and writes the plan doc
+`projects/{projectId}/rc3Runs/{runId}/directions/{directionId}/storyboards/{storyboardId}/videoPlans/{jobId}`.
+
+Clips are not started here: the admin presses Generate on a `ready` plan (D8).
+No credit calls: this is an internal admin test lane.
+Every call's request and reply goes to S3 under
+`rc3/{projectId}/{runId}/video/{jobId}/`; the doc holds the payloads and the S3 keys only.
+"""
+
+import logging
+from typing import Any
+
+from app.config import get_settings
+from app.core import rc3_video
+from app.core.state_machine import JobStateMachine
+from app.models.job import JobStatus
+from app.observability import bind_job_context
+from app.prompts.rc3 import contracts
+from app.prompts.rc3_templates import ACTIVE_RC3_VIDEO_REQUEST_PROMPT
+from app.providers.llm import get_llm_provider
+from app.services.firestore import get_job_queue_service, get_rc3_run_service
+from app.workers.handlers.rc3_calls import (
+    SUPPORTED_PROVIDERS,
+    CallRecorder,
+    RunStoppedError,
+    call_stage,
+)
+
+logger = logging.getLogger(__name__)
+settings = get_settings()
+
+
+async def process_rc3_video_request(job_id: str) -> dict:
+    """Run RC3 06 for one job and write the plan doc."""
+    job_queue_service = get_job_queue_service()
+
+    job = await job_queue_service.get_job(job_id)
+    if not job:
+        logger.error(f"[RC3-VIDEO] Job {job_id} not found in Firestore")
+        return {"job_id": job_id, "status": "error", "error": "Job not found"}
+
+    bind_job_context(job)
+    runs = get_rc3_run_service()
+    project_id = job.project_id
+    run_id = job.rc3_run_id or ""
+    direction_id = job.rc3_direction_id or ""
+    storyboard_id = job.rc3_storyboard_id or ""
+    ids = (project_id, run_id, direction_id, storyboard_id)
+
+    async def update_plan(fields: dict[str, Any]) -> None:
+        await runs.update_video_plan(*ids, job_id, fields)
+
+    recorder = CallRecorder(f"rc3/{project_id}/{run_id}/video/{job_id}", update_plan)
+
+    async def fail(code: str, message: str, plan_fields: dict[str, Any] | None = None) -> dict:
+        await update_plan(
+            {**(plan_fields or {}), "status": "failed", "error": {"stage": None, "message": message}}
+        )
+        await job_queue_service.fail_job(job_id, code, message, retryable=False)
+        return {"job_id": job_id, "status": "failed", "error": message}
+
+    run = await runs.get_run(project_id, run_id) if run_id else None
+    direction_doc = await runs.get_direction(project_id, run_id, direction_id) if run else None
+    storyboard_doc = (
+        await runs.get_storyboard(project_id, run_id, direction_id, storyboard_id)
+        if direction_doc
+        else None
+    )
+    plan_doc = await runs.get_video_plan(*ids, job_id) if storyboard_doc else None
+    if not run or not direction_doc or not storyboard_doc or not plan_doc:
+        return await fail("invalid_request", "RC3 run, direction, storyboard or plan document not found")
+    if not direction_doc.get("direction") or not run.get("script"):
+        return await fail("invalid_request", "The direction has no shots to film")
+
+    # The submit route checked this; the PD may have redrawn a frame since it was queued.
+    frames = await runs.list_frames(project_id, run_id, direction_id, storyboard_id)
+    if not rc3_video.storyboard_approved(storyboard_doc, frames):
+        return await fail("invalid_request", "The storyboard is no longer fully approved")
+
+    model_info = run.get("model") or {}
+    provider_id = model_info.get("provider")
+    model = model_info.get("model")
+    if not provider_id or not model:
+        return await fail("invalid_request", "The run does not record the model that wrote it")
+    if provider_id not in SUPPORTED_PROVIDERS:
+        return await fail(
+            "invalid_request",
+            f"RC3 video request supports gemini and anthropic only; the run used {provider_id!r}",
+        )
+    api_key = settings.gemini_api_key or ""
+    if not api_key:
+        return await fail("invalid_request", "No Gemini API key configured")
+
+    script = run["script"]
+    direction = direction_doc["direction"]
+    brief = rc3_video.brief_overlay(run.get("brief"), plan_doc.get("budgetUsd") or 0)
+    plan = rc3_video.build_plan(script, direction, rc3_video.shot_lengths(script, direction))
+    plan_errors, waived = rc3_video.plan_errors(
+        plan,
+        brief,
+        script,
+        direction,
+        plan_doc.get("aspectRatio") or rc3_video.DEFAULT_ASPECT,
+        plan_doc.get("frameAspectRatio"),
+    )
+    total_sec = sum(j["request_duration_sec"] for j in plan["jobs"])
+    await update_plan(
+        {
+            "plan": plan,
+            "brief": brief,
+            "planChecks": plan_errors,
+            "waived": waived,
+            "totalSec": total_sec,
+            "targetSec": brief.get("target_duration_sec"),
+        }
+    )
+    if plan_errors:
+        return await fail(
+            "invalid_request",
+            "The plan failed its checks: " + ", ".join(plan_errors),
+        )
+
+    state_machine = JobStateMachine(job_id, job.status)
+    state_machine.transition_to(JobStatus.GENERATING)
+    await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
+
+    await update_plan({"model": {"provider": provider_id, "model": model}})
+
+    try:
+        reply = await call_stage(
+            recorder,
+            provider=get_llm_provider(provider_id),
+            provider_id=provider_id,
+            model=model,
+            api_key=api_key,
+            template=ACTIVE_RC3_VIDEO_REQUEST_PROMPT,
+            stage="rc3_video_request",
+            schema_name="generation",
+            file_name="06_video_request.json",
+            payload=rc3_video.video_payload(
+                run, direction_doc, storyboard_doc["storyboard"], brief, plan
+            ),
+        )
+    except RunStoppedError as stop:
+        await job_queue_service.fail_job(job_id, "provider_error", str(stop), retryable=False)
+        return {"job_id": job_id, "status": "failed", "error": str(stop)}
+
+    issues = reply["issues"]
+    if reply["status"] != "ready":
+        await update_plan(
+            {"status": reply["status"], "generation": reply["payload"], "issues": issues}
+        )
+        await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
+        return {"job_id": job_id, "status": "completed", "plan_status": reply["status"]}
+
+    reply_errors = contracts.check_generation_response(reply, plan)
+    if reply_errors:
+        await update_plan(
+            {
+                "status": "failed",
+                "generation": reply["payload"],
+                "issues": issues,
+                "error": {"stage": "06", "message": "Reply does not match the plan: " + ", ".join(reply_errors)},
+            }
+        )
+        await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
+        return {"job_id": job_id, "status": "completed", "plan_status": "failed", "reply_errors": reply_errors}
+
+    await update_plan({"status": "ready", "generation": reply["payload"], "issues": issues})
+    await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
+    return {"job_id": job_id, "status": "completed", "plan_status": "ready"}

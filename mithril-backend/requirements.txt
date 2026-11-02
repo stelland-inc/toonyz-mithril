@@ -76,3 +76,5 @@ scenedetect[opencv]>=0.6.0
 
 # Error monitoring (API + worker)
 sentry-sdk[fastapi]>=2.0.0
+# RC3 reference checks (#980)
+jsonschema==4.26.0

@@ -1,0 +1,392 @@
+"""#983 step 6 — RC3 clip handler: budget → Seedance submit → poll → upload → clip doc → chain."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from app.models.job import JobStatus
+from app.models.provider import VideoStatusResult, VideoSubmitResult
+from app.workers.handlers import rc3_clip_generation as handler
+
+SHOTS = ["SH1", "SH2", "SH3"]
+PLAN = {
+    "jobs": [
+        {
+            "job_id": f"VJ-{s}",
+            "shot_ids": [s],
+            "request_duration_sec": 8,
+            "reference_ids": ["CHAR:P1", "BG:L1"],
+        }
+        for s in SHOTS
+    ]
+}
+GENERATION = {
+    "jobs": [
+        {"job_id": f"VJ-{s}", "shot_ids": [s], "provider_prompt": f"Prompt {s}."} for s in SHOTS
+    ]
+}
+PREFIX = "rc3/proj-1/run-1/video/plan-1/clips"
+
+
+class FakeSeedance:
+    instances = []
+    statuses = None
+    tokens = 1_000_000
+
+    def __init__(self):
+        self.submits = []
+        self.polls = 0
+        FakeSeedance.instances.append(self)
+
+    def get_constraints(self):
+        return SimpleNamespace(polling=SimpleNamespace(interval_ms=0, max_attempts=3))
+
+    async def submit_job(self, request, api_key):
+        self.submits.append((request, api_key))
+        return VideoSubmitResult(job_id=f"task-{len(FakeSeedance.instances)}")
+
+    async def check_status(self, job_id, api_key):
+        self.polls += 1
+        wanted = (FakeSeedance.statuses or ["completed"])[min(self.polls - 1, len(FakeSeedance.statuses or [1]) - 1)]
+        if wanted == "failed":
+            return VideoStatusResult(job_id=job_id, status="failed", error="moderation")
+        if wanted == "completed":
+            return VideoStatusResult(job_id=job_id, status="completed", total_tokens=FakeSeedance.tokens)
+        return VideoStatusResult(job_id=job_id, status="running")
+
+    async def download_video(self, job_id, api_key):
+        return b"mp4"
+
+
+class FakeQueue:
+    def __init__(self, job):
+        self.jobs = {job.id: job}
+        self.statuses = []
+        self.failures = []
+        self.created = []
+        self.refuse = None
+
+    async def get_job(self, job_id):
+        return self.jobs.get(job_id)
+
+    async def update_job_status(self, job_id, status, **kwargs):
+        self.statuses.append(status)
+
+    async def fail_job(self, job_id, code, message, retryable=False):
+        self.failures.append((code, message))
+
+    async def create_rc3_clip_job(self, request, user_id):
+        if self.refuse:
+            raise self.refuse
+        self.created.append(request)
+        job = make_job(f"clip-{request.shot_id}", request.shot_id, chain=request.chain)
+        self.jobs[job.id] = job
+        return job
+
+
+class FakeRuns:
+    def __init__(self):
+        self.storyboard = {"storyboardDigest": "sd", "storyboard": {"frames": [{"shot_id": s} for s in SHOTS]}}
+        self.frames = [
+            {
+                "shotId": s,
+                "status": "done",
+                "imageKey": f"k-{s}",
+                "imageUrl": f"https://cdn/{s}.png",
+                "approval": {"imageKey": f"k-{s}", "storyboardDigest": "sd"},
+            }
+            for s in SHOTS
+        ]
+        self.direction = {
+            "assetSources": {
+                "CHAR:P1": {"name": "P1", "imageRef": "https://cdn/p1.png"},
+                "BG:L1": {"name": "Alley", "imageRef": "https://cdn/l1.png"},
+            }
+        }
+        self.plan = {
+            "status": "ready",
+            "plan": PLAN,
+            "generation": GENERATION,
+            "budgetUsd": 10.0,
+            "aspectRatio": "16:9",
+            "storyboardDigest": "sd",
+        }
+        self.clips = {
+            s: {"shotId": s, "order": i, "status": "queued"} for i, s in enumerate(SHOTS)
+        }
+        self.writes = []
+
+    async def get_direction(self, *args):
+        return self.direction
+
+    async def get_storyboard(self, *args):
+        return self.storyboard
+
+    async def get_video_plan(self, *args):
+        return self.plan
+
+    async def list_frames(self, *args):
+        return self.frames
+
+    async def list_clips(self, *args):
+        return sorted(self.clips.values(), key=lambda c: c["order"])
+
+    async def upsert_clip(self, project_id, run_id, direction_id, storyboard_id, plan_id, shot_id, fields):
+        assert "approval" not in fields
+        self.writes.append((shot_id, fields))
+        self.clips.setdefault(shot_id, {"shotId": shot_id, "order": 0}).update(fields)
+
+
+def make_job(job_id="clip-SH1", shot="SH1", chain=False):
+    return SimpleNamespace(
+        id=job_id,
+        project_id="proj-1",
+        rc3_run_id="run-1",
+        rc3_direction_id="dir-1",
+        rc3_storyboard_id="sb-1",
+        rc3_plan_id="plan-1",
+        rc3_shot_id=shot,
+        rc3_chain=chain,
+        user_id="u1",
+        status=JobStatus.PENDING,
+        cancellation_requested=False,
+    )
+
+
+@pytest.fixture
+def env(monkeypatch):
+    FakeSeedance.instances = []
+    FakeSeedance.statuses = None
+    FakeSeedance.tokens = 1_000_000
+    job = make_job()
+    queue = FakeQueue(job)
+    runs = FakeRuns()
+    state = SimpleNamespace(job=job, queue=queue, runs=runs, json={}, videos={}, enqueued=[])
+
+    async def upload_json(key, payload, **_):
+        state.json[key] = payload
+
+    async def upload_video(data, key, content_type="video/mp4"):
+        state.videos[key] = data
+        return f"https://cdn/{key}"
+
+    async def enqueue(job_id):
+        state.enqueued.append(job_id)
+
+    monkeypatch.setattr(handler, "get_job_queue_service", lambda: queue)
+    monkeypatch.setattr(handler, "get_rc3_run_service", lambda: runs)
+    monkeypatch.setattr(handler, "SeedanceProvider", FakeSeedance)
+    monkeypatch.setattr(handler, "upload_json_object", upload_json)
+    monkeypatch.setattr(handler, "upload_video", upload_video)
+    monkeypatch.setattr(handler, "enqueue_clip", enqueue)
+    monkeypatch.setattr(handler, "bind_job_context", lambda job: None)
+    monkeypatch.setattr(handler.settings, "ark_api_key", "ark")
+    return state
+
+
+@pytest.mark.asyncio
+async def test_done_writes_clip_fields_cost_and_exact_silent_submit(env):
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "completed"
+    clip = env.runs.clips["SH1"]
+    assert clip["status"] == "done"
+    assert clip["providerPrompt"] == "Prompt SH1." and clip["durationSec"] == 8
+    assert clip["startImage"] == {"imageKey": "k-SH1", "imageUrl": "https://cdn/SH1.png"}
+    assert [r["assetId"] for r in clip["references"]] == ["CHAR:P1", "BG:L1"]
+    assert clip["frameImageKey"] == "k-SH1" and clip["storyboardDigest"] == "sd"
+    assert clip["generateAudio"] is False and clip["seedanceTaskId"] == "task-1"
+    assert clip["videoKey"] == f"{PREFIX}/SH1/clip-SH1.mp4"
+    assert clip["videoUrl"] == "https://cdn/" + clip["videoKey"]
+    assert clip["totalTokens"] == 1_000_000 and clip["costUsd"] > 0
+    assert clip["history"] == []
+
+    request, key = FakeSeedance.instances[0].submits[0]
+    assert key == "ark"
+    assert request.generate_audio is False
+    assert request.reference_audio_url is None and request.send_reference_audio is False
+    assert request.model_override is None
+    assert request.image_url == "https://cdn/SH1.png"
+    assert request.reference_image_urls == ["https://cdn/p1.png", "https://cdn/l1.png"]
+    assert request.prompt == "Prompt SH1."
+    assert env.json[f"{PREFIX}/SH1/clip-SH1.json"]["submit"]["generate_audio"] is False
+    assert env.queue.statuses[-1] == JobStatus.COMPLETED
+
+
+@pytest.mark.asyncio
+async def test_it_writes_no_credit_or_a_clip_docs(env, monkeypatch):
+    # The handler imports only the pure cost function; nothing here can charge or write A's docs.
+    assert not hasattr(handler, "get_credits_service")
+    assert not hasattr(handler, "get_credit_cost")
+    await handler.process_rc3_clip("clip-SH1")
+
+
+@pytest.mark.asyncio
+async def test_redo_pushes_the_old_clip_and_its_cost_to_history(env):
+    env.runs.clips["SH1"].update(
+        {
+            "status": "done",
+            "videoKey": "old.mp4",
+            "videoUrl": "https://cdn/old.mp4",
+            "seedanceTaskId": "old-task",
+            "costUsd": 0.5,
+            "drawnAt": "t0",
+        }
+    )
+    await handler.process_rc3_clip("clip-SH1")
+
+    clip = env.runs.clips["SH1"]
+    assert clip["history"] == [
+        {
+            "videoKey": "old.mp4",
+            "videoUrl": "https://cdn/old.mp4",
+            "taskId": "old-task",
+            "costUsd": 0.5,
+            "drawnAt": "t0",
+        }
+    ]
+    assert clip["videoKey"].endswith("clip-SH1.mp4")
+
+
+@pytest.mark.asyncio
+async def test_budget_reached_stops_the_chain_and_fails_the_queued_shots(env):
+    env.job.rc3_chain = True
+    env.runs.clips["SH1"].update({"status": "failed", "costUsd": 6.0, "history": [{"costUsd": 4.0}]})
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    assert FakeSeedance.instances == []
+    for shot in ("SH1", "SH2", "SH3"):
+        assert env.runs.clips[shot]["status"] == "failed"
+        assert env.runs.clips[shot]["error"]["code"] == "BUDGET_REACHED"
+    assert env.queue.created == [] and env.enqueued == []
+
+
+@pytest.mark.asyncio
+async def test_redo_that_hits_the_cap_leaves_the_running_chains_queued_shots_alone(env):
+    env.runs.clips["SH1"].update({"status": "done", "costUsd": 11.0})
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed" and FakeSeedance.instances == []
+    assert env.runs.clips["SH1"]["error"]["code"] == "BUDGET_REACHED"
+    assert env.runs.clips["SH2"]["status"] == "queued"
+    assert env.runs.clips["SH3"]["status"] == "queued"
+
+
+@pytest.mark.asyncio
+async def test_missing_token_usage_marks_the_clip_and_the_next_chained_job_stops(env):
+    env.job.rc3_chain = True
+    FakeSeedance.tokens = None
+    await handler.process_rc3_clip("clip-SH1")
+
+    clip = env.runs.clips["SH1"]
+    assert clip["status"] == "done" and clip["costUsd"] is None and clip["costUnknown"] is True
+    assert env.enqueued == ["clip-SH2"]
+
+    # The chained job for SH2 refuses to submit: the cap cannot be enforced.
+    next_job = env.queue.jobs["clip-SH2"]
+    FakeSeedance.instances.clear()
+    result = await handler.process_rc3_clip(next_job.id)
+    assert result["status"] == "failed" and FakeSeedance.instances == []
+    for shot in ("SH2", "SH3"):
+        assert env.runs.clips[shot]["status"] == "failed"
+        assert env.runs.clips[shot]["error"]["code"] == "COST_UNKNOWN"
+    assert env.queue.failures[-1][0] == "invalid_request"
+
+
+@pytest.mark.asyncio
+async def test_a_redo_is_not_blocked_by_an_unknown_cost(env):
+    env.runs.clips["SH1"].update({"status": "done", "costUsd": None})
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "completed"
+    assert env.runs.clips["SH1"]["costUnknown"] is False
+
+
+@pytest.mark.asyncio
+async def test_failure_still_starts_the_next_shot_when_chained(env):
+    env.job.rc3_chain = True
+    FakeSeedance.statuses = ["failed"]
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    clip = env.runs.clips["SH1"]
+    assert clip["status"] == "failed" and clip["error"]["message"] == "moderation"
+    assert [r.shot_id for r in env.queue.created] == ["SH2"]
+    assert env.queue.created[0].chain is True
+    assert env.enqueued == ["clip-SH2"]
+
+
+@pytest.mark.asyncio
+async def test_success_starts_the_next_queued_shot_and_the_last_one_ends_the_chain(env):
+    env.job.rc3_chain = True
+    await handler.process_rc3_clip("clip-SH1")
+    assert env.enqueued == ["clip-SH2"]
+
+    env.runs.clips["SH2"]["status"] = "done"
+    env.runs.clips["SH3"]["status"] = "done"
+    env.enqueued.clear()
+    await handler.process_rc3_clip("clip-SH1")
+    assert env.enqueued == []
+
+
+@pytest.mark.asyncio
+async def test_not_chained_starts_nothing_else(env):
+    await handler.process_rc3_clip("clip-SH1")
+    assert env.enqueued == [] and env.queue.created == []
+
+
+@pytest.mark.asyncio
+async def test_chain_that_cannot_continue_fails_the_queued_shots_visibly(env):
+    env.job.rc3_chain = True
+    env.queue.refuse = RuntimeError("storyboard changed")
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert env.runs.clips["SH2"]["status"] == "failed"
+    assert env.runs.clips["SH2"]["error"]["code"] == "STORYBOARD_CHANGED"
+    assert env.enqueued == []
+
+
+@pytest.mark.asyncio
+async def test_unapproved_storyboard_fails_before_any_submit(env):
+    env.runs.frames[0]["approval"]["imageKey"] = "stale"
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed" and FakeSeedance.instances == []
+    assert env.runs.clips["SH1"]["error"]["code"] == "STORYBOARD_CHANGED"
+
+
+@pytest.mark.asyncio
+async def test_poll_timeout_fails_the_clip(env):
+    FakeSeedance.statuses = ["running"]
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    assert env.runs.clips["SH1"]["error"]["message"] == "Polling timed out"
+    assert env.runs.clips["SH1"].get("videoKey") is None
+
+
+@pytest.mark.asyncio
+async def test_cancelled_before_start_fails_without_chaining(env):
+    env.job.cancellation_requested = True
+    env.job.rc3_chain = True
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed" and FakeSeedance.instances == []
+    assert env.runs.clips["SH1"]["error"]["code"] == "CANCELLED"
+    assert env.enqueued == []
+    # The chain ends visibly: the shots still queued are failed with the same code.
+    for shot in ("SH2", "SH3"):
+        assert env.runs.clips[shot]["status"] == "failed"
+        assert env.runs.clips[shot]["error"]["code"] == "CANCELLED"
+
+
+@pytest.mark.asyncio
+async def test_cancelled_redo_leaves_the_running_chains_queued_shots_alone(env):
+    env.job.cancellation_requested = True
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    assert env.runs.clips["SH1"]["error"]["code"] == "CANCELLED"
+    assert env.runs.clips["SH2"]["status"] == "queued"
+    assert env.runs.clips["SH3"]["status"] == "queued"

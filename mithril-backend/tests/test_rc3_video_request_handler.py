@@ -1,0 +1,243 @@
+"""#983 step 4 — RC3 video request handler: plan → plan check → 06 → reply check → plan doc."""
+
+import copy
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from app.models.job import JobStatus
+from app.prompts.rc3 import contracts
+from app.providers.llm.base import Usage
+from app.workers.handlers import rc3_calls
+from app.workers.handlers import rc3_video_request_generation as handler
+
+TESTS = contracts.ROOT / "tests"
+SCRIPT = json.loads((TESTS / "script_fixture.json").read_text(encoding="utf-8"))
+DIRECTION = json.loads((TESTS / "direction_fixture.json").read_text(encoding="utf-8"))
+BRIEF = json.loads((contracts.ROOT / "data" / "brief.example.json").read_text(encoding="utf-8"))
+ISSUE = {"code": "C", "path": "p", "message": "m", "repair_owner": "o"}
+PREFIX = "rc3/proj-1/run-1/video/plan-1/06_video_request.json"
+STORYBOARD = {"frames": [{"shot_id": "SH1"}]}
+
+
+def generation_reply(status="ready", job_id="VJ-SH1", shot_ids=("SH1",)):
+    if status == "blocked":
+        return {"status": "blocked", "payload": None, "issues": [ISSUE]}
+    return {
+        "status": status,
+        "payload": {
+            "jobs": [{"job_id": job_id, "shot_ids": list(shot_ids), "provider_prompt": "A prompt."}]
+        },
+        "issues": [ISSUE] if status == "review" else [],
+    }
+
+
+class FakeProvider:
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    async def generate_structured(self, model, prompt, response_schema, **kwargs):
+        self.calls.append({"model": model, "prompt": prompt, "schema": response_schema, **kwargs})
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return copy.deepcopy(reply), Usage(10, 20, 30)
+
+
+class FakeQueue:
+    def __init__(self, job):
+        self.job = job
+        self.statuses = []
+        self.failures = []
+
+    async def get_job(self, job_id):
+        return self.job
+
+    async def update_job_status(self, job_id, status, **kwargs):
+        self.statuses.append(status)
+
+    async def fail_job(self, job_id, code, message, retryable=False):
+        self.failures.append((code, message))
+
+
+class FakeRuns:
+    def __init__(self):
+        self.run = {
+            "brief": {**BRIEF, "target_duration_sec": 5},
+            "script": SCRIPT,
+            "model": {"provider": "gemini", "model": "gemini-test-pro"},
+        }
+        self.direction = {"direction": DIRECTION, "assets": [], "directionDigest": "dd"}
+        self.storyboard = {"storyboard": STORYBOARD, "storyboardDigest": "sd"}
+        self.frames = [
+            {
+                "shotId": "SH1",
+                "status": "done",
+                "imageKey": "k1",
+                "approval": {"imageKey": "k1", "storyboardDigest": "sd"},
+            }
+        ]
+        self.doc = {"status": "running", "budgetUsd": 20, "aspectRatio": "16:9", "frameAspectRatio": "16:9"}
+        self.writes = []
+
+    async def get_run(self, project_id, run_id):
+        return self.run
+
+    async def get_direction(self, project_id, run_id, direction_id):
+        return self.direction
+
+    async def get_storyboard(self, project_id, run_id, direction_id, storyboard_id):
+        return self.storyboard
+
+    async def list_frames(self, project_id, run_id, direction_id, storyboard_id):
+        return self.frames
+
+    async def get_video_plan(self, project_id, run_id, direction_id, storyboard_id, plan_id):
+        return self.doc
+
+    async def update_video_plan(
+        self, project_id, run_id, direction_id, storyboard_id, plan_id, fields
+    ):
+        assert "approval" not in fields
+        self.writes.append(fields)
+        self.doc.update(fields)
+
+
+@pytest.fixture
+def env(monkeypatch):
+    uploads = {}
+
+    async def fake_upload(key, payload, **_):
+        uploads[key] = payload
+
+    job = SimpleNamespace(
+        id="plan-1",
+        project_id="proj-1",
+        rc3_run_id="run-1",
+        rc3_direction_id="dir-1",
+        rc3_storyboard_id="sb-1",
+        user_id="u1",
+        status=JobStatus.PENDING,
+        cancellation_requested=False,
+    )
+    queue = FakeQueue(job)
+    runs = FakeRuns()
+    state = SimpleNamespace(job=job, queue=queue, runs=runs, uploads=uploads, provider=None)
+
+    monkeypatch.setattr(handler, "get_job_queue_service", lambda: queue)
+    monkeypatch.setattr(handler, "get_rc3_run_service", lambda: runs)
+    monkeypatch.setattr(rc3_calls, "upload_json_object", fake_upload)
+    monkeypatch.setattr(handler, "bind_job_context", lambda job: None)
+    monkeypatch.setattr(handler, "get_llm_provider", lambda provider_id: state.provider)
+    monkeypatch.setattr(handler.settings, "gemini_api_key", "key")
+    return state
+
+
+async def _process(env, replies):
+    env.provider = FakeProvider(replies)
+    return await handler.process_rc3_video_request("plan-1")
+
+
+@pytest.mark.asyncio
+async def test_ready_writes_plan_checks_brief_overlay_and_generation(env):
+    result = await _process(env, [generation_reply()])
+
+    assert result["plan_status"] == "ready"
+    doc = env.runs.doc
+    assert doc["status"] == "ready" and doc["planChecks"] == []
+    assert doc["waived"] == ["AUDIO_MEASUREMENT_MISSING"]
+    assert doc["plan"]["jobs"][0]["job_id"] == "VJ-SH1"
+    assert (doc["totalSec"], doc["targetSec"]) == (8, 5)
+    assert doc["brief"]["limits"]["budget"] == 20
+    assert env.runs.run["brief"]["limits"]["budget"] is None  # stored brief unchanged
+    assert doc["generation"]["jobs"][0]["provider_prompt"] == "A prompt."
+    assert env.queue.statuses == [JobStatus.GENERATING, JobStatus.COMPLETED]
+
+
+@pytest.mark.asyncio
+async def test_payload_sent_to_06_has_exactly_the_seven_inputs(env):
+    await _process(env, [generation_reply()])
+
+    sent = env.uploads[PREFIX]["request"]["user"]
+    assert sorted(sent) == sorted(
+        ["script", "direction", "storyboard", "assets", "brief", "job_context", "generation_plan"]
+    )
+    assert sent["storyboard"] == STORYBOARD
+    assert sent["brief"]["provider_profile"]["model_id"] == "dreamina-seedance-2-0-fast-260128"
+
+
+@pytest.mark.asyncio
+async def test_plan_error_stops_before_any_llm_call(env):
+    env.runs.doc["frameAspectRatio"] = "9:16"
+    result = await _process(env, [])
+
+    assert result["status"] == "failed"
+    assert env.provider.calls == []
+    doc = env.runs.doc
+    assert doc["status"] == "failed" and doc["planChecks"] == ["ASPECT_MISMATCH"]
+    assert doc["plan"] is not None
+    assert env.queue.failures[0][0] == "invalid_request"
+    assert env.uploads == {}
+
+
+@pytest.mark.asyncio
+async def test_unapproved_storyboard_fails_before_any_call(env):
+    env.runs.frames[0]["approval"]["imageKey"] = "old"
+    result = await _process(env, [])
+
+    assert result["status"] == "failed" and env.provider.calls == []
+    assert "approved" in env.runs.doc["error"]["message"]
+
+
+@pytest.mark.asyncio
+async def test_schema_failure_marks_failed_and_keeps_raw_reply(env):
+    bad = generation_reply()
+    del bad["payload"]["jobs"][0]["provider_prompt"]
+    result = await _process(env, [bad])
+
+    assert result["status"] == "failed"
+    assert env.runs.doc["status"] == "failed"
+    assert env.runs.doc["error"]["stage"] == "rc3_video_request"
+    assert env.uploads[PREFIX]["error"]
+    assert env.queue.failures[0][0] == "provider_error"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        generation_reply(job_id="VJ-OTHER"),
+        generation_reply(shot_ids=("SH9",)),
+    ],
+)
+@pytest.mark.asyncio
+async def test_id_mismatch_marks_plan_failed_with_the_reply(env, reply):
+    result = await _process(env, [reply])
+
+    assert result["plan_status"] == "failed"
+    doc = env.runs.doc
+    assert doc["status"] == "failed" and "GENERATION_JOB_MISMATCH" in doc["error"]["message"]
+    assert doc["generation"] is not None
+
+
+@pytest.mark.asyncio
+async def test_review_and_blocked_keep_their_issues(env):
+    result = await _process(env, [generation_reply("review")])
+    assert result["plan_status"] == "review"
+    assert env.runs.doc["status"] == "review" and env.runs.doc["issues"] == [ISSUE]
+
+    env.runs.doc["issues"] = []
+    result = await _process(env, [generation_reply("blocked")])
+    assert env.runs.doc["status"] == "blocked" and env.runs.doc["issues"] == [ISSUE]
+    assert env.runs.doc["generation"] is None
+
+
+@pytest.mark.asyncio
+async def test_uses_the_runs_model_and_records_it(env):
+    env.runs.run["model"] = {"provider": "anthropic", "model": "claude-test"}
+    await _process(env, [generation_reply()])
+
+    call = env.provider.calls[0]
+    assert call["model"] == "claude-test" and "schema_format" not in call
+    assert env.runs.doc["model"] == {"provider": "anthropic", "model": "claude-test"}

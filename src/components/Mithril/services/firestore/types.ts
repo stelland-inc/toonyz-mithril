@@ -2898,3 +2898,352 @@ export interface JudgeReportRollup {
   verdicts_scanned: number;
   gates: JudgeReportGateRollup[];
 }
+
+// ============================================
+// RC3 test lane (#979 / #980)
+// ============================================
+
+export type Rc3RunStatus = 'running' | 'blocked' | 'failed' | 'ready';
+
+/** An issue from an RC3 reply (`issues[]` in story/adaptation schemas). */
+export interface Rc3Issue {
+  code: string;
+  path: string;
+  message: string;
+  repair_owner: string;
+}
+
+export interface Rc3Call {
+  stage: 'rc3_story_understanding' | 'rc3_adaptation_script';
+  /** Request + reply JSON in S3; read through the S3 proxy. */
+  s3Key: string;
+  promptVersion: string;
+  usage: { inputTokens: number; outputTokens: number; totalTokens: number } | null;
+  latencyMs: number;
+  status: 'ok' | 'failed';
+}
+
+export interface Rc3Views {
+  story: string;
+  screenplay: string;
+  /** Digest of the script the views were rendered from. */
+  scriptDigest: string;
+}
+
+export interface Rc3Approval {
+  /** The script digest the approver saw. */
+  scriptDigest: string;
+  approvedBy: { id: string; name: string };
+  approvedAt: Timestamp;
+}
+
+// --- Direction (#981) ---
+
+/** The 03 call recorded on a direction; same shape as a run's calls. */
+export type Rc3DirectionCall = Omit<Rc3Call, 'stage'> & { stage: 'rc3_direction' };
+
+export type Rc3DirectionStatus = 'running' | 'blocked' | 'review' | 'failed' | 'ready';
+
+/** One RC3 asset (`assets.schema.json`), built from the project's sheets. */
+export interface Rc3Asset {
+  asset_id: string;
+  entity_ref: string;
+  state_ref: string;
+  kind: 'character' | 'prop' | 'background';
+  description: string;
+  design_origin: 'source' | 'test_design';
+  source_refs: string[];
+}
+
+/** Where an asset's sheet lives, for the thumbnail and for the next child. */
+export interface Rc3AssetSource {
+  sheetType: 'prop' | 'background';
+  docId: string;
+  name: string;
+  imageRef: string;
+}
+
+export interface Rc3Acting {
+  actor_ref: string;
+  beat_id: string;
+  instruction: string;
+}
+
+/** One shot of the 03 payload (`direction.schema.json`); `asset_ids` are server-linked. */
+export interface Rc3Shot {
+  shot_id: string;
+  scene_id: string;
+  primary_beat_ids: string[];
+  purpose: string;
+  entry_state: string;
+  exit_state: string;
+  camera_movement: string;
+  focus: string;
+  composition: string;
+  acting: Rc3Acting[];
+  audio_intent: string;
+  asset_ids: string[];
+}
+
+export interface Rc3DirectionApproval {
+  /** The direction digest the approver saw. */
+  directionDigest: string;
+  approvedBy: { id: string; name: string };
+  approvedAt: Timestamp;
+}
+
+/**
+ * One RC3 03 run: `projects/{projectId}/rc3Runs/{runId}/directions/{directionId}`
+ * (directionId = backend job id). Written by the backend except `approval`.
+ */
+export interface Rc3Direction {
+  id: string;
+  runId: string;
+  status: Rc3DirectionStatus;
+  /** The approved script's digest at submit. */
+  scriptDigest: string;
+  model: { provider: 'gemini' | 'anthropic'; model: string } | null;
+  assets: Rc3Asset[];
+  assetSources: Record<string, Rc3AssetSource>;
+  /** Backgrounds that lost to another background for the same place. */
+  unused: { docId: string; name: string; locationId: string }[];
+  /** Backgrounds with an image but no `matchedLocationId`. */
+  unlinked: { docId: string; name: string }[];
+  missing: { characters: string[]; locations: string[] };
+  direction: { shots: Rc3Shot[] } | null;
+  issues: Rc3Issue[];
+  checkErrors: string[];
+  directionDigest: string | null;
+  approval: Rc3DirectionApproval | null;
+  calls: Rc3DirectionCall[];
+  error: { stage: string | null; message: string } | null;
+  jobId: string;
+  createdBy: string;
+  createdAt: Timestamp | null;
+}
+
+// --- Storyboard (#982) ---
+
+/** The 05 call recorded on a storyboard; same shape as a run's calls. */
+export type Rc3StoryboardCall = Omit<Rc3Call, 'stage'> & { stage: 'rc3_storyboard' };
+
+export type Rc3StoryboardStatus = 'running' | 'blocked' | 'review' | 'failed' | 'ready';
+
+/** Where the image style / aspect used for the frames came from (D7). */
+export interface Rc3ImageSettings {
+  stylePrompt: string;
+  stylePromptSource: 'imageGen' | 'brief';
+  aspectRatio: string;
+  aspectSource: 'imageGen' | 'project' | 'default';
+}
+
+/** One frame of the 05 payload (`storyboard.schema.json`). */
+export interface Rc3StoryboardFrame {
+  shot_id: string;
+  asset_ids: string[];
+  start_state: string;
+  visual_instruction: string;
+}
+
+/**
+ * One RC3 05 run: `projects/{projectId}/rc3Runs/{runId}/directions/{directionId}/storyboards/{storyboardId}`
+ * (storyboardId = backend job id). Written by the backend; the page never writes it.
+ */
+export interface Rc3Storyboard {
+  id: string;
+  runId: string;
+  directionId: string;
+  status: Rc3StoryboardStatus;
+  /** The approved direction's digest at submit. */
+  directionDigest: string;
+  model: { provider: 'gemini' | 'anthropic'; model: string } | null;
+  providerProfile: Record<string, unknown> | null;
+  imageSettings: Rc3ImageSettings | null;
+  storyboard: { frames: Rc3StoryboardFrame[] } | null;
+  issues: Rc3Issue[];
+  checkErrors: string[];
+  storyboardDigest: string | null;
+  calls: Rc3StoryboardCall[];
+  error: { stage: string | null; message: string } | null;
+  jobId: string;
+  createdBy: string;
+  createdAt: Timestamp | null;
+}
+
+export type Rc3FrameStatus = 'queued' | 'drawing' | 'done' | 'failed';
+
+/** A sheet image sent with the frame's prompt. */
+export interface Rc3FrameReference {
+  assetId: string;
+  name: string;
+  role: string;
+  imageRef: string;
+}
+
+export interface Rc3FrameApproval {
+  /** The image the approver saw. */
+  imageKey: string;
+  /** The storyboard digest the frame belonged to. */
+  storyboardDigest: string;
+  approvedBy: { id: string; name: string };
+  approvedAt: Timestamp;
+}
+
+/**
+ * One shot's first frame: `.../storyboards/{storyboardId}/frames/{shotId}`. Written by the
+ * backend except `approval`, which only the page writes.
+ */
+export interface Rc3Frame {
+  /** The shot id (doc id). */
+  id: string;
+  shotId: string;
+  /** Index of the shot in the direction. */
+  order: number;
+  status: Rc3FrameStatus;
+  /** Entity IDs in the shot's beats with no sheet. */
+  missing: string[];
+  prompt: string;
+  stylePrompt: string;
+  aspectRatio: string;
+  references: Rc3FrameReference[];
+  imageKey: string | null;
+  imageUrl: string | null;
+  drawnAt: string | null;
+  history: { imageKey: string; imageUrl: string | null; drawnAt: string | null }[];
+  costUsd: number | null;
+  latencyMs: number | null;
+  approval: Rc3FrameApproval | null;
+  jobId: string | null;
+  error: string | null;
+}
+
+// --- Video (#983): .../storyboards/{storyboardId}/videoPlans/{planId}[/clips/{shotId}] ---
+
+export type Rc3VideoPlanStatus = 'running' | 'blocked' | 'review' | 'failed' | 'ready';
+
+export type Rc3VideoCall = Omit<Rc3Call, 'stage'> & { stage: 'rc3_video_request' };
+
+/** One shot's job in the server-built generation plan (`generation_plan.jobs[]`). */
+export interface Rc3VideoPlanJob {
+  job_id: string;
+  shot_ids: string[];
+  request_duration_sec: number;
+  reference_ids: string[];
+}
+
+export interface Rc3VideoGenerationJob {
+  job_id: string;
+  shot_ids: string[];
+  provider_prompt: string;
+}
+
+/**
+ * One RC3 06 run: `.../storyboards/{storyboardId}/videoPlans/{planId}` (planId = backend job id).
+ * Written by the backend; the page never writes it.
+ */
+export interface Rc3VideoPlan {
+  id: string;
+  runId: string;
+  directionId: string;
+  storyboardId: string;
+  status: Rc3VideoPlanStatus;
+  model: { provider: 'gemini' | 'anthropic'; model: string } | null;
+  /** The admin's hard cost cap, USD. */
+  budgetUsd: number;
+  aspectRatio: string;
+  frameAspectRatio: string | null;
+  /** Pinned: a different storyboard digest makes the plan stale. */
+  storyboardDigest: string | null;
+  directionDigest: string | null;
+  plan: { script_hash: string; direction_hash: string; jobs: Rc3VideoPlanJob[] } | null;
+  /** The brief copy with the video profile and cap overlaid; the stored brief is unchanged. */
+  brief: Record<string, unknown> | null;
+  /** `check_plan` result after the waiver, plus ASPECT_MISMATCH. */
+  planChecks: string[];
+  waived: string[];
+  totalSec: number | null;
+  targetSec: number | null;
+  generation: { jobs: Rc3VideoGenerationJob[] } | null;
+  issues: Rc3Issue[];
+  calls: Rc3VideoCall[];
+  error: { stage: string | null; message: string } | null;
+  jobId: string;
+  createdBy: string;
+  createdAt: Timestamp | null;
+}
+
+export type Rc3ClipStatus = 'queued' | 'submitting' | 'generating' | 'done' | 'failed';
+
+export interface Rc3ClipReference {
+  assetId: string;
+  name: string;
+  imageRef: string;
+}
+
+/**
+ * One shot's silent clip: `.../videoPlans/{planId}/clips/{shotId}`. Written by the backend.
+ */
+export interface Rc3Clip {
+  /** The shot id (doc id). */
+  id: string;
+  shotId: string;
+  /** Index of the shot in the plan. */
+  order: number;
+  /** The plan's `job_id` for the shot. */
+  jobKey: string;
+  status: Rc3ClipStatus;
+  providerPrompt: string;
+  durationSec: number | null;
+  aspectRatio: string;
+  model: string | null;
+  generateAudio: boolean;
+  startImage: { imageKey: string | null; imageUrl: string | null } | null;
+  references: Rc3ClipReference[];
+  /** Asset IDs with no sheet image, left out of the request. */
+  skipped: string[];
+  /** The frame and storyboard this clip was made from (staleness pin). */
+  frameImageKey: string | null;
+  storyboardDigest: string | null;
+  seedanceTaskId: string | null;
+  submitKey: string | null;
+  videoKey: string | null;
+  videoUrl: string | null;
+  drawnAt: string | null;
+  history: {
+    videoKey: string;
+    videoUrl: string | null;
+    taskId: string | null;
+    costUsd: number | null;
+    drawnAt: string | null;
+  }[];
+  jobId: string | null;
+  costUsd: number | null;
+  totalTokens: number | null;
+  latencyMs: number | null;
+  error: string | { code?: string; message: string } | null;
+}
+
+/**
+ * One RC3 01 -> 02 run: `projects/{projectId}/rc3Runs/{runId}` (runId = backend job id).
+ * Written by the backend except `approval`, which only the page writes. `storyPack` and
+ * `script` are the package schemas' payloads; the page treats them as opaque JSON.
+ */
+export interface Rc3Run {
+  id: string;
+  status: Rc3RunStatus;
+  source: { partIndex: number | null; textDigest: string; paragraphCount: number | null; s3Key?: string };
+  brief: Record<string, unknown>;
+  model: { provider: 'gemini' | 'anthropic'; model: string } | null;
+  storyPack: Record<string, unknown> | null;
+  storyIssues: Rc3Issue[];
+  script: Record<string, unknown> | null;
+  scriptIssues: Rc3Issue[];
+  checkErrors: string[];
+  views: Rc3Views | null;
+  approval: Rc3Approval | null;
+  calls: Rc3Call[];
+  error: { stage: string | null; message: string } | null;
+  jobId: string;
+  createdBy: string;
+  createdAt: Timestamp | null;
+}

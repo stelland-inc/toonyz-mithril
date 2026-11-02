@@ -1,0 +1,178 @@
+"""#980 step 2 — RC3 script core: paragraphs, contract, schema strip, checks, views."""
+
+import copy
+import json
+from pathlib import Path
+
+import pytest
+
+from app.core import rc3_script as core
+from app.prompts.rc3 import contracts
+
+FIXTURE = (
+    Path(__file__).resolve().parent.parent
+    / "app" / "prompts" / "rc3" / "tests" / "script_fixture.json"
+)
+
+PARAGRAPHS = [{"id": "P0001", "text": "그녀는 소리쳤다."}]
+STORY_PACK = {
+    "entities": [
+        {"entity_id": "P1", "source_refs": ["P0001"], "facts": "f", "display_name": "나린"}
+    ],
+    "locations": [{"location_id": "L1", "source_refs": ["P0001"], "facts": "f"}],
+    "events": [
+        {
+            "event_id": e,
+            "source_refs": ["P0001"],
+            "cause": "c",
+            "result": "r",
+            "knowledge_state": "k",
+        }
+        for e in ("E1", "E2", "E3")
+    ],
+    "unknowns": [],
+}
+
+
+@pytest.fixture
+def script():
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    for scene in data["scenes"]:
+        for beat in scene["beats"]:
+            beat["source_refs"] = ["P0001"]
+    return data
+
+
+def test_split_paragraphs_ids_and_blank_line_boundaries():
+    text = "첫 문단\n두번째 줄\n\n\n둘째 문단\r\n \r\n셋째"
+    assert core.split_paragraphs(text) == [
+        {"id": "P0001", "text": "첫 문단\n두번째 줄"},
+        {"id": "P0002", "text": "둘째 문단"},
+        {"id": "P0003", "text": "셋째"},
+    ]
+
+
+def test_split_paragraphs_empty():
+    assert core.split_paragraphs("  \n\n ") == []
+    assert core.split_paragraphs("") == []
+
+
+def test_glossary_flattened_per_variant():
+    glossary = [
+        {
+            "name": "엘리사",
+            "type": "CHARACTER",
+            "variants": [
+                {"id": "ELISA_BEFORE_30", "description": "젊은 시절"},
+                {"id": "ELISA_AFTER_30"},
+            ],
+        },
+        {"name": "성", "type": "LOCATION", "variants": [{"id": "CASTLE", "description": "d"}]},
+        {"name": "빈", "type": "ITEM", "variants": []},
+        "junk",
+    ]
+    bundle = core.build_source_bundle(PARAGRAPHS, glossary)
+    assert bundle["paragraphs"] == PARAGRAPHS
+    assert [g["id"] for g in bundle["glossary"]] == [
+        "ELISA_BEFORE_30", "ELISA_AFTER_30", "CASTLE",
+    ]
+    assert bundle["glossary"][0] == {
+        "id": "ELISA_BEFORE_30", "type": "CHARACTER", "name": "엘리사", "description": "젊은 시절",
+    }
+    assert bundle["glossary"][1]["description"] == ""
+
+
+def test_editorial_contract_ids_and_empty_policies():
+    contract = core.build_editorial_contract(PARAGRAPHS, STORY_PACK)
+    assert contract["source_ids"] == ["P0001"]
+    assert contract["entity_ids"] == ["P1"]
+    assert contract["location_ids"] == ["L1"]
+    assert contract["event_ids"] == ["E1", "E2", "E3"]
+    for key in ("required_events", "locked_dialogue", "allowed_disclosures"):
+        assert contract[key] == []
+    assert contract["reorder_policy"] is None and contract["design_policy"] is None
+
+
+def test_gemini_schema_strips_conditionals_without_touching_the_file():
+    before = json.dumps(
+        json.loads(
+            (contracts.ROOT / "schemas" / "adaptation.schema.json").read_text(encoding="utf-8")
+        ),
+        sort_keys=True,
+    )
+    stripped = core.gemini_schema("adaptation")
+    assert "allOf" not in stripped and "$schema" not in stripped
+    assert "$defs" in stripped and "properties" in stripped
+    again = json.dumps(
+        json.loads(
+            (contracts.ROOT / "schemas" / "adaptation.schema.json").read_text(encoding="utf-8")
+        ),
+        sort_keys=True,
+    )
+    assert before == again
+    assert "allOf" not in core.gemini_schema("story")
+
+
+def test_validate_accepts_ready_and_rejects_conditional_violations(script):
+    ready = {"status": "ready", "payload": script, "issues": []}
+    assert core.validate("adaptation", ready) == []
+    # Rules that only the full schema's allOf enforces (the stripped copy cannot).
+    blocked_with_payload = {"status": "blocked", "payload": script, "issues": []}
+    assert core.validate("adaptation", blocked_with_payload)
+    ready_with_issue = dict(
+        ready,
+        issues=[{"code": "c", "path": "p", "message": "m", "repair_owner": "o"}],
+    )
+    assert core.validate("adaptation", ready_with_issue)
+    assert core.validate("adaptation", {"status": "ready", "payload": None, "issues": []})
+
+
+def test_validate_story_stage():
+    reply = {"status": "ready", "payload": STORY_PACK, "issues": []}
+    assert core.validate("story", reply) == []
+    bad = copy.deepcopy(reply)
+    del bad["payload"]["unknowns"]
+    assert core.validate("story", bad)
+
+
+def test_check_script_clean(script):
+    assert core.run_check_script(script, PARAGRAPHS, STORY_PACK) == []
+
+
+def test_check_script_reports_unknown_actor_and_source(script):
+    script["scenes"][0]["beats"][0]["actor_refs"] = ["GHOST"]
+    script["scenes"][0]["beats"][1]["source_refs"] = ["P0099"]
+    errors = core.run_check_script(script, PARAGRAPHS, STORY_PACK)
+    assert "UNKNOWN_ACTOR" in errors
+    assert "UNKNOWN_SOURCE" in errors
+
+
+def test_check_script_reports_unknown_location_and_event(script):
+    script["scenes"][0]["location_ref"] = "L9"
+    script["scenes"][0]["beats"][2]["event_refs"] = ["E9"]
+    errors = core.run_check_script(script, PARAGRAPHS, STORY_PACK)
+    assert "UNKNOWN_LOCATION" in errors
+    assert "UNKNOWN_EVENT" in errors
+
+
+def test_voiceover_not_allowed(script):
+    script["scenes"][0]["beats"][1]["delivery"] = "voiceover"
+    assert "VOICEOVER_DISABLED" in core.run_check_script(script, PARAGRAPHS, STORY_PACK)
+
+
+def test_render_views_use_display_names_and_digest(script):
+    views = core.render_views(script, STORY_PACK)
+    assert set(views) == {"story", "screenplay", "scriptDigest"}
+    assert "나린: “도와줘!”" in views["story"]
+    assert "나린" in views["screenplay"]
+    assert views["scriptDigest"] == contracts.digest(script)
+
+
+def test_dialogue_edit_changes_both_views_and_digest(script):
+    before = core.render_views(script, STORY_PACK)
+    edited = copy.deepcopy(script)
+    edited["scenes"][0]["beats"][1]["text"] = "살려줘!"
+    after = core.render_views(edited, STORY_PACK)
+    assert "살려줘!" in after["story"] and "살려줘!" in after["screenplay"]
+    assert "도와줘!" not in after["story"] and "도와줘!" not in after["screenplay"]
+    assert after["scriptDigest"] != before["scriptDigest"]

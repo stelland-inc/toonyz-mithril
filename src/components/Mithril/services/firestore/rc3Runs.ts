@@ -1,0 +1,574 @@
+import {
+  collection,
+  doc,
+  onSnapshot,
+  orderBy,
+  query,
+  setDoc,
+  Timestamp,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { db } from '@/lib/firestore';
+import type { Rc3Clip, Rc3Direction, Rc3Frame, Rc3Run, Rc3Storyboard, Rc3VideoPlan } from './types';
+
+/**
+ * RC3 test-lane runs (#980): `projects/{projectId}/rc3Runs/{runId}`.
+ *
+ * The backend writes everything except `approval`. Nothing outside the RC3 Script page
+ * reads this collection, and `copyProject` does not copy it.
+ */
+function getRunsCollection(projectId: string) {
+  return collection(db, 'projects', projectId, 'rc3Runs');
+}
+
+/** Fill the arrays a half-written (still `running`) run doc may not have yet. */
+export function toRc3Run(id: string, data: Partial<Rc3Run>): Rc3Run {
+  return {
+    status: 'running',
+    source: { partIndex: null, textDigest: '', paragraphCount: null },
+    brief: {},
+    model: null,
+    storyPack: null,
+    storyIssues: [],
+    script: null,
+    scriptIssues: [],
+    checkErrors: [],
+    views: null,
+    approval: null,
+    calls: [],
+    error: null,
+    jobId: id,
+    createdBy: '',
+    createdAt: null,
+    ...data,
+    id,
+  };
+}
+
+/** Newest first; a run whose server timestamp has not landed yet sorts first. */
+export function sortRc3Runs(runs: Rc3Run[]): Rc3Run[] {
+  const seconds = (run: Rc3Run) => run.createdAt?.seconds ?? Number.POSITIVE_INFINITY;
+  return [...runs].sort((a, b) => seconds(b) - seconds(a));
+}
+
+export function subscribeToRc3Runs(
+  projectId: string,
+  callback: (runs: Rc3Run[]) => void
+): Unsubscribe {
+  return onSnapshot(getRunsCollection(projectId), (snapshot) => {
+    callback(
+      sortRc3Runs(
+        snapshot.docs.map((docSnapshot) => toRc3Run(docSnapshot.id, docSnapshot.data() as Partial<Rc3Run>))
+      )
+    );
+  });
+}
+
+/**
+ * True only while the approval still matches the script on the run. A run whose script was
+ * replaced after approval (never done by the page today) would not count.
+ */
+export function isRc3ScriptApproved(run: Rc3Run): boolean {
+  return Boolean(
+    run.approval && run.views && run.approval.scriptDigest === run.views.scriptDigest
+  );
+}
+
+/**
+ * Record the PD's approval of a run's script (#980 R8).
+ *
+ * `merge: true` and the one `approval` key, like `markAdaptationReviewed`: it must never
+ * rewrite the script it signs off. `scriptDigest` pins the approval to the script the PD
+ * was shown (`run.views.scriptDigest`); the approver comes from the session user, never
+ * from the run or the model.
+ */
+export async function markRc3ScriptApproved(
+  projectId: string,
+  runId: string,
+  scriptDigest: string,
+  approver: { id: string; name: string }
+): Promise<void> {
+  await setDoc(
+    doc(db, 'projects', projectId, 'rc3Runs', runId),
+    {
+      approval: {
+        scriptDigest,
+        approvedBy: approver,
+        approvedAt: Timestamp.now(),
+      },
+    },
+    { merge: true }
+  );
+}
+
+// --- Direction (#981): projects/{projectId}/rc3Runs/{runId}/directions/{directionId} ---
+
+function getDirectionsCollection(projectId: string, runId: string) {
+  return collection(db, 'projects', projectId, 'rc3Runs', runId, 'directions');
+}
+
+/** Fill the fields a half-written (still `running`) direction doc may not have yet. */
+export function toRc3Direction(
+  id: string,
+  runId: string,
+  data: Partial<Rc3Direction>
+): Rc3Direction {
+  return {
+    status: 'running',
+    scriptDigest: '',
+    model: null,
+    assets: [],
+    assetSources: {},
+    unused: [],
+    unlinked: [],
+    missing: { characters: [], locations: [] },
+    direction: null,
+    issues: [],
+    checkErrors: [],
+    directionDigest: null,
+    approval: null,
+    calls: [],
+    error: null,
+    jobId: id,
+    createdBy: '',
+    createdAt: null,
+    ...data,
+    id,
+    runId,
+  };
+}
+
+/** Newest first, same rule as runs. */
+export function sortRc3Directions(directions: Rc3Direction[]): Rc3Direction[] {
+  const seconds = (d: Rc3Direction) => d.createdAt?.seconds ?? Number.POSITIVE_INFINITY;
+  return [...directions].sort((a, b) => seconds(b) - seconds(a));
+}
+
+export function subscribeToRc3Directions(
+  projectId: string,
+  runId: string,
+  callback: (directions: Rc3Direction[]) => void
+): Unsubscribe {
+  return onSnapshot(getDirectionsCollection(projectId, runId), (snapshot) => {
+    callback(
+      sortRc3Directions(
+        snapshot.docs.map((docSnapshot) =>
+          toRc3Direction(docSnapshot.id, runId, docSnapshot.data() as Partial<Rc3Direction>)
+        )
+      )
+    );
+  });
+}
+
+/** True only while the approval still matches the direction the page shows. */
+export function isRc3DirectionApproved(direction: Rc3Direction): boolean {
+  return Boolean(
+    direction.approval &&
+      direction.directionDigest &&
+      direction.approval.directionDigest === direction.directionDigest
+  );
+}
+
+/**
+ * Record the PD's approval of a direction (#981 R9). Same `merge: true`, one-key pattern as
+ * `markRc3ScriptApproved`; `directionDigest` pins it to the shots the PD was shown.
+ */
+export async function markRc3DirectionApproved(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  directionDigest: string,
+  approver: { id: string; name: string }
+): Promise<void> {
+  await setDoc(
+    doc(db, 'projects', projectId, 'rc3Runs', runId, 'directions', directionId),
+    {
+      approval: {
+        directionDigest,
+        approvedBy: approver,
+        approvedAt: Timestamp.now(),
+      },
+    },
+    { merge: true }
+  );
+}
+
+// --- Storyboard (#982): .../directions/{directionId}/storyboards/{storyboardId} ---
+
+function getStoryboardsCollection(projectId: string, runId: string, directionId: string) {
+  return collection(db, 'projects', projectId, 'rc3Runs', runId, 'directions', directionId, 'storyboards');
+}
+
+function getFramesCollection(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string
+) {
+  return collection(
+    db,
+    'projects',
+    projectId,
+    'rc3Runs',
+    runId,
+    'directions',
+    directionId,
+    'storyboards',
+    storyboardId,
+    'frames'
+  );
+}
+
+/** Fill the fields a half-written (still `running`) storyboard doc may not have yet. */
+export function toRc3Storyboard(
+  id: string,
+  runId: string,
+  directionId: string,
+  data: Partial<Rc3Storyboard>
+): Rc3Storyboard {
+  return {
+    status: 'running',
+    directionDigest: '',
+    model: null,
+    providerProfile: null,
+    imageSettings: null,
+    storyboard: null,
+    issues: [],
+    checkErrors: [],
+    storyboardDigest: null,
+    calls: [],
+    error: null,
+    jobId: id,
+    createdBy: '',
+    createdAt: null,
+    ...data,
+    id,
+    runId,
+    directionId,
+  };
+}
+
+/** Fill the fields a frame doc may not have yet (it is created `queued` with few fields). */
+export function toRc3Frame(shotId: string, data: Partial<Rc3Frame>): Rc3Frame {
+  return {
+    order: 0,
+    status: 'queued',
+    missing: [],
+    prompt: '',
+    stylePrompt: '',
+    aspectRatio: '',
+    references: [],
+    imageKey: null,
+    imageUrl: null,
+    drawnAt: null,
+    history: [],
+    costUsd: null,
+    latencyMs: null,
+    approval: null,
+    jobId: null,
+    error: null,
+    ...data,
+    id: shotId,
+    shotId,
+  };
+}
+
+/** Newest first, same rule as runs and directions. */
+export function sortRc3Storyboards(storyboards: Rc3Storyboard[]): Rc3Storyboard[] {
+  const seconds = (s: Rc3Storyboard) => s.createdAt?.seconds ?? Number.POSITIVE_INFINITY;
+  return [...storyboards].sort((a, b) => seconds(b) - seconds(a));
+}
+
+export function subscribeToRc3Storyboards(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  callback: (storyboards: Rc3Storyboard[]) => void
+): Unsubscribe {
+  return onSnapshot(getStoryboardsCollection(projectId, runId, directionId), (snapshot) => {
+    callback(
+      sortRc3Storyboards(
+        snapshot.docs.map((docSnapshot) =>
+          toRc3Storyboard(docSnapshot.id, runId, directionId, docSnapshot.data() as Partial<Rc3Storyboard>)
+        )
+      )
+    );
+  });
+}
+
+/** Frames of one storyboard in shot order (the doc field `order`). */
+export function subscribeToRc3Frames(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  callback: (frames: Rc3Frame[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(getFramesCollection(projectId, runId, directionId, storyboardId), orderBy('order')),
+    (snapshot) => {
+      callback(
+        snapshot.docs.map((docSnapshot) =>
+          toRc3Frame(docSnapshot.id, docSnapshot.data() as Partial<Rc3Frame>)
+        )
+      );
+    }
+  );
+}
+
+/**
+ * True only while the frame is drawn, and the approval still names the image on the frame
+ * and the storyboard the page shows. A finished redraw writes a new `imageKey`; until then
+ * (queued, drawing, failed) the old image is not the shot's current result, so it stops counting.
+ */
+export function isRc3FrameApproved(frame: Rc3Frame, storyboard: Rc3Storyboard): boolean {
+  return Boolean(
+    frame.status === 'done' &&
+      frame.approval &&
+      frame.imageKey &&
+      storyboard.storyboardDigest &&
+      frame.approval.imageKey === frame.imageKey &&
+      frame.approval.storyboardDigest === storyboard.storyboardDigest
+  );
+}
+
+/** The storyboard is approved when every shot it names has a frame doc and each one is approved. */
+export function isRc3StoryboardApproved(storyboard: Rc3Storyboard, frames: Rc3Frame[]): boolean {
+  const shotIds = (storyboard.storyboard?.frames ?? []).map((f) => f.shot_id);
+  if (shotIds.length === 0) return false;
+  return shotIds.every((shotId) => {
+    const frame = frames.find((f) => f.shotId === shotId);
+    return frame !== undefined && isRc3FrameApproved(frame, storyboard);
+  });
+}
+
+/**
+ * Record the PD's approval of one shot's frame (#982 R10). `merge: true` and the one
+ * `approval` key, like the script and direction approvals: it must never rewrite the frame
+ * it signs off. `imageKey` and `storyboardDigest` pin it to what the PD was shown.
+ */
+export async function markRc3FrameApproved(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  shotId: string,
+  imageKey: string,
+  storyboardDigest: string,
+  approver: { id: string; name: string }
+): Promise<void> {
+  await setDoc(
+    doc(
+      db,
+      'projects',
+      projectId,
+      'rc3Runs',
+      runId,
+      'directions',
+      directionId,
+      'storyboards',
+      storyboardId,
+      'frames',
+      shotId
+    ),
+    {
+      approval: {
+        imageKey,
+        storyboardDigest,
+        approvedBy: approver,
+        approvedAt: Timestamp.now(),
+      },
+    },
+    { merge: true }
+  );
+}
+
+// --- Video (#983): .../storyboards/{storyboardId}/videoPlans/{planId}[/clips/{shotId}] ---
+
+function getVideoPlansCollection(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string
+) {
+  return collection(
+    db,
+    'projects',
+    projectId,
+    'rc3Runs',
+    runId,
+    'directions',
+    directionId,
+    'storyboards',
+    storyboardId,
+    'videoPlans'
+  );
+}
+
+function getClipsCollection(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string
+) {
+  return collection(
+    db,
+    'projects',
+    projectId,
+    'rc3Runs',
+    runId,
+    'directions',
+    directionId,
+    'storyboards',
+    storyboardId,
+    'videoPlans',
+    planId,
+    'clips'
+  );
+}
+
+/** Fill the fields a half-written (still `running`) plan doc may not have yet. */
+export function toRc3VideoPlan(
+  id: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  data: Partial<Rc3VideoPlan>
+): Rc3VideoPlan {
+  return {
+    status: 'running',
+    model: null,
+    budgetUsd: 0,
+    aspectRatio: '',
+    frameAspectRatio: null,
+    storyboardDigest: null,
+    directionDigest: null,
+    plan: null,
+    brief: null,
+    planChecks: [],
+    waived: [],
+    totalSec: null,
+    targetSec: null,
+    generation: null,
+    issues: [],
+    calls: [],
+    error: null,
+    jobId: id,
+    createdBy: '',
+    createdAt: null,
+    ...data,
+    id,
+    runId,
+    directionId,
+    storyboardId,
+  };
+}
+
+/** Fill the fields a clip doc may not have yet (it is created `queued` with few fields). */
+export function toRc3Clip(shotId: string, data: Partial<Rc3Clip>): Rc3Clip {
+  return {
+    order: 0,
+    jobKey: '',
+    status: 'queued',
+    providerPrompt: '',
+    durationSec: null,
+    aspectRatio: '',
+    model: null,
+    generateAudio: false,
+    startImage: null,
+    references: [],
+    skipped: [],
+    frameImageKey: null,
+    storyboardDigest: null,
+    seedanceTaskId: null,
+    submitKey: null,
+    videoKey: null,
+    videoUrl: null,
+    drawnAt: null,
+    history: [],
+    jobId: null,
+    costUsd: null,
+    totalTokens: null,
+    latencyMs: null,
+    error: null,
+    ...data,
+    id: shotId,
+    shotId,
+  };
+}
+
+/** Newest first, same rule as runs, directions and storyboards. */
+export function sortRc3VideoPlans(plans: Rc3VideoPlan[]): Rc3VideoPlan[] {
+  const seconds = (p: Rc3VideoPlan) => p.createdAt?.seconds ?? Number.POSITIVE_INFINITY;
+  return [...plans].sort((a, b) => seconds(b) - seconds(a));
+}
+
+export function subscribeToRc3VideoPlans(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  callback: (plans: Rc3VideoPlan[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    getVideoPlansCollection(projectId, runId, directionId, storyboardId),
+    (snapshot) => {
+      callback(
+        sortRc3VideoPlans(
+          snapshot.docs.map((docSnapshot) =>
+            toRc3VideoPlan(
+              docSnapshot.id,
+              runId,
+              directionId,
+              storyboardId,
+              docSnapshot.data() as Partial<Rc3VideoPlan>
+            )
+          )
+        )
+      );
+    }
+  );
+}
+
+/** Clips of one plan in shot order (the doc field `order`). */
+export function subscribeToRc3Clips(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  callback: (clips: Rc3Clip[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(getClipsCollection(projectId, runId, directionId, storyboardId, planId), orderBy('order')),
+    (snapshot) => {
+      callback(
+        snapshot.docs.map((docSnapshot) =>
+          toRc3Clip(docSnapshot.id, docSnapshot.data() as Partial<Rc3Clip>)
+        )
+      );
+    }
+  );
+}
+
+/** A plan made on a different storyboard digest is stale: shown, never rebuilt on its own (D9). */
+export function isRc3VideoPlanCurrent(plan: Rc3VideoPlan, storyboard: Rc3Storyboard): boolean {
+  return Boolean(
+    plan.storyboardDigest &&
+      storyboard.storyboardDigest &&
+      plan.storyboardDigest === storyboard.storyboardDigest
+  );
+}
+
+/**
+ * A clip counts only while its pinned frame and storyboard are still the approved ones (D9):
+ * a redraw or a new 05 run makes it stale. Mirrors the backend's `clip_is_current`.
+ */
+export function isRc3ClipCurrent(clip: Rc3Clip, frame: Rc3Frame, storyboard: Rc3Storyboard): boolean {
+  return Boolean(
+    isRc3FrameApproved(frame, storyboard) &&
+      clip.frameImageKey === frame.imageKey &&
+      clip.storyboardDigest === storyboard.storyboardDigest
+  );
+}

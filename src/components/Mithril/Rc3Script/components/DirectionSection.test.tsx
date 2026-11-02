@@ -1,0 +1,342 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { LanguageProvider } from '@/contexts/LanguageContext';
+import { translate } from '@/lib/i18n';
+import type { Rc3Direction, Rc3Run } from '../../services/firestore/types';
+
+const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
+
+const mockSubscribe = vi.fn();
+const mockMarkApproved = vi.fn();
+const mockSubmitJob = vi.fn();
+const mockCancelJob = vi.fn();
+
+vi.mock('../../services/firestore/rc3Runs', () => ({
+  subscribeToRc3Directions: (...args: unknown[]) => mockSubscribe(...args),
+  markRc3DirectionApproved: (...args: unknown[]) => mockMarkApproved(...args),
+  isRc3DirectionApproved: (d: Rc3Direction) =>
+    Boolean(d.approval && d.directionDigest && d.approval.directionDigest === d.directionDigest),
+}));
+vi.mock('../hooks/useRc3DirectionOrchestrator', () => ({
+  useRc3DirectionOrchestrator: () => ({
+    submitJob: mockSubmitJob,
+    cancelJob: mockCancelJob,
+    pendingCompletedUpdates: [],
+    clearPendingUpdates: vi.fn(),
+  }),
+}));
+
+vi.mock('./StoryboardSection', () => ({
+  StoryboardSection: (props: { projectId: string; direction: Rc3Direction; approver: unknown }) => (
+    <div data-testid="storyboard-section">{`${props.projectId}:${props.direction.id}`}</div>
+  ),
+}));
+
+import { DirectionSection } from './DirectionSection';
+
+const run = {
+  id: 'run-1',
+  script: {
+    scenes: [
+      {
+        scene_id: 'SC1',
+        location_ref: 'L1',
+        beats: [
+          { beat_id: 'B1', text: 'FIRST BEAT TEXT' },
+          { beat_id: 'B2', text: 'SECOND BEAT TEXT' },
+        ],
+      },
+    ],
+  },
+} as unknown as Rc3Run;
+
+const shot = {
+  shot_id: 'SH1',
+  scene_id: 'SC1',
+  primary_beat_ids: ['B1', 'B2'],
+  purpose: 'PURPOSE TEXT',
+  entry_state: 'ENTRY',
+  exit_state: 'EXIT',
+  camera_movement: 'locked',
+  focus: 'FOCUS TEXT',
+  composition: 'COMPOSITION TEXT',
+  acting: [{ actor_ref: 'P1', beat_id: 'B2', instruction: 'ACTING TEXT' }],
+  audio_intent: 'AUDIO TEXT',
+  asset_ids: ['CHAR:P1', 'BG:L1'],
+};
+
+const direction = (extra: Partial<Rc3Direction> = {}) =>
+  ({
+    id: 'dir-12345678',
+    runId: 'run-1',
+    status: 'ready',
+    scriptDigest: 'sd',
+    model: { provider: 'gemini', model: 'm1' },
+    assets: [],
+    assetSources: {
+      'CHAR:P1': { sheetType: 'prop', docId: 'd1', name: 'Narin', imageRef: 'https://cdn/p1.png' },
+      'BG:L1': { sheetType: 'background', docId: 'b1', name: 'Alley', imageRef: 'https://cdn/a.png' },
+    },
+    unused: [],
+    unlinked: [],
+    missing: { characters: [], locations: [] },
+    direction: { shots: [shot] },
+    issues: [],
+    checkErrors: [],
+    directionDigest: 'dd',
+    approval: null,
+    calls: [],
+    error: null,
+    jobId: 'dir-12345678',
+    createdBy: 'u1',
+    createdAt: null,
+    ...extra,
+  }) as Rc3Direction;
+
+const showDirections = (directions: Rc3Direction[]) =>
+  mockSubscribe.mockImplementation((_p: string, _r: string, cb: (d: Rc3Direction[]) => void) => {
+    cb(directions);
+    return () => {};
+  });
+
+const renderSection = (approver: { id: string; name: string } | null = { id: 'u1', name: 'PD Kim' }) =>
+  render(
+    <LanguageProvider>
+      <DirectionSection projectId="p1" run={run} approver={approver} />
+    </LanguageProvider>
+  );
+
+beforeEach(() => {
+  mockSubscribe.mockReset();
+  mockMarkApproved.mockReset().mockResolvedValue(undefined);
+  mockSubmitJob.mockReset();
+  mockCancelJob.mockReset();
+  showDirections([]);
+});
+afterEach(cleanup);
+
+describe('DirectionSection', () => {
+  it('subscribes to the directions of the run and shows the empty state with a Run button', () => {
+    renderSection();
+    expect(mockSubscribe).toHaveBeenCalledWith('p1', 'run-1', expect.any(Function));
+    expect(screen.getByText(t('rc3_direction_none'))).toBeTruthy();
+    expect((screen.getByText(t('rc3_direction_run')).closest('button') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('Run submits a direction job and selects the new one', async () => {
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'dir-new' });
+    renderSection();
+
+    fireEvent.click(screen.getByText(t('rc3_direction_run')));
+
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+  });
+
+  it('shows the submit error from the proxy', async () => {
+    mockSubmitJob.mockResolvedValue({ success: false, error: 'script not approved' });
+    renderSection();
+
+    fireEvent.click(screen.getByText(t('rc3_direction_run')));
+
+    await waitFor(() => expect(screen.getByText('script not approved')).toBeTruthy());
+  });
+
+  it('renders each shot with its beats, fields, acting and linked sheet names', () => {
+    showDirections([direction()]);
+    renderSection();
+
+    const card = screen.getByTestId('shot-SH1');
+    expect(card.textContent).toContain('FIRST BEAT TEXT');
+    expect(card.textContent).toContain('SECOND BEAT TEXT');
+    expect(card.textContent).toContain('PURPOSE TEXT');
+    expect(card.textContent).toContain('ENTRY → EXIT');
+    expect(card.textContent).toContain('locked');
+    expect(card.textContent).toContain('FOCUS TEXT');
+    expect(card.textContent).toContain('COMPOSITION TEXT');
+    expect(card.textContent).toContain('ACTING TEXT');
+    expect(card.textContent).toContain('AUDIO TEXT');
+    expect(card.textContent).toContain('Narin');
+    expect(card.textContent).toContain('Alley');
+    expect(card.querySelectorAll('img')).toHaveLength(2);
+    expect(screen.getByText(t('rc3_direction_check_clean'))).toBeTruthy();
+  });
+
+  it('shows a shot with no linked assets as such', () => {
+    showDirections([direction({ direction: { shots: [{ ...shot, asset_ids: [] }] } })]);
+    renderSection();
+    expect(screen.getByText(t('rc3_direction_shot_no_assets'))).toBeTruthy();
+  });
+
+  it('lists check errors instead of the clean line', () => {
+    showDirections([direction({ checkErrors: ['BEAT_COVERAGE_OR_ORDER'] })]);
+    renderSection();
+    expect(screen.getByText('BEAT_COVERAGE_OR_ORDER')).toBeTruthy();
+    expect(screen.queryByText(t('rc3_direction_check_clean'))).toBeNull();
+  });
+
+  it('lists script entities with no sheet, unused and unlinked backgrounds', () => {
+    showDirections([
+      direction({
+        missing: { characters: ['P9'], locations: ['L7'] },
+        unused: [{ docId: 'b2', name: 'Old Alley', locationId: 'L1' }],
+        unlinked: [{ docId: 'b3', name: 'Roof' }],
+      }),
+    ]);
+    renderSection();
+
+    expect(screen.getByText('P9')).toBeTruthy();
+    expect(screen.getByText('L7')).toBeTruthy();
+    expect(screen.getByText('Old Alley')).toBeTruthy();
+    expect(screen.getByText('Roof')).toBeTruthy();
+  });
+
+  it('Approve writes the direction digest with the session user', async () => {
+    showDirections([direction()]);
+    renderSection();
+
+    fireEvent.click(screen.getByText(t('rc3_direction_approve')));
+
+    await waitFor(() => expect(mockMarkApproved).toHaveBeenCalledTimes(1));
+    expect(mockMarkApproved).toHaveBeenCalledWith('p1', 'run-1', 'dir-12345678', 'dd', {
+      id: 'u1',
+      name: 'PD Kim',
+    });
+  });
+
+  it('shows the approve error and keeps the button when saving fails', async () => {
+    mockMarkApproved.mockRejectedValue(new Error('denied'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    showDirections([direction()]);
+    renderSection();
+
+    fireEvent.click(screen.getByText(t('rc3_direction_approve')));
+
+    await waitFor(() => expect(screen.getByText(t('rc3_direction_approve_failed'))).toBeTruthy());
+    expect(screen.getByText(t('rc3_direction_approve'))).toBeTruthy();
+  });
+
+  it('hides Approve and shows the approver once approved', () => {
+    showDirections([
+      direction({
+        approval: {
+          directionDigest: 'dd',
+          approvedBy: { id: 'u1', name: 'PD Kim' },
+          approvedAt: { toDate: () => new Date('2026-10-29T10:00:00Z') } as never,
+        },
+      }),
+    ]);
+    renderSection();
+
+    expect(screen.queryByText(t('rc3_direction_approve'))).toBeNull();
+    expect(screen.getByText(/PD Kim/)).toBeTruthy();
+  });
+
+  it('a stale approval does not count: Approve shows again', () => {
+    showDirections([
+      direction({
+        approval: {
+          directionDigest: 'old',
+          approvedBy: { id: 'u1', name: 'PD Kim' },
+          approvedAt: { toDate: () => new Date() } as never,
+        },
+      }),
+    ]);
+    renderSection();
+    expect(screen.getByText(t('rc3_direction_approve'))).toBeTruthy();
+  });
+
+  it('a review direction shows its issues and shots but offers no Approve', () => {
+    showDirections([direction({ status: 'review', issues: [{ code: 'C', path: 'p', message: 'MSG', repair_owner: 'o' }] })]);
+    renderSection();
+    expect(screen.queryByText(t('rc3_direction_approve'))).toBeNull();
+    expect(screen.getByText('MSG')).toBeTruthy();
+    expect(screen.getByTestId('shot-SH1')).toBeTruthy();
+  });
+
+  it('a blocked direction shows its issues and no shots', () => {
+    showDirections([
+      direction({
+        status: 'blocked',
+        direction: null,
+        issues: [{ code: 'C', path: 'p', message: 'BLOCKED MSG', repair_owner: 'o' }],
+      }),
+    ]);
+    renderSection();
+    expect(screen.getByText('BLOCKED MSG')).toBeTruthy();
+    expect(screen.queryByTestId('shot-SH1')).toBeNull();
+    expect(screen.queryByText(t('rc3_direction_approve'))).toBeNull();
+  });
+
+  it('a failed direction shows the error and never shots', () => {
+    showDirections([
+      direction({ status: 'failed', direction: null, error: { stage: 'rc3_direction', message: 'schema broke' } }),
+    ]);
+    renderSection();
+    expect(screen.getByText(/schema broke/)).toBeTruthy();
+    expect(screen.queryByTestId('shot-SH1')).toBeNull();
+    expect(screen.queryByText(t('rc3_direction_approve'))).toBeNull();
+  });
+
+  it('disables Run and offers Cancel while a direction is running', () => {
+    showDirections([direction({ status: 'running', direction: null })]);
+    renderSection();
+
+    expect((screen.getByText(t('rc3_direction_run')).closest('button') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText(t('rc3_direction_cancel')));
+    expect(mockCancelJob).toHaveBeenCalledWith('dir-12345678');
+  });
+
+  it('lists the raw 03 call with its prompt version and latency', () => {
+    showDirections([
+      direction({
+        calls: [
+          {
+            stage: 'rc3_direction',
+            s3Key: 'rc3/p/r/direction/d/03_direction.json',
+            promptVersion: 'v1',
+            usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 },
+            latencyMs: 1500,
+            status: 'ok',
+          },
+        ],
+      }),
+    ]);
+    renderSection();
+    expect(screen.getByText(t('rc3_direction_call'))).toBeTruthy();
+    expect(screen.getByText('1.5s')).toBeTruthy();
+  });
+
+  it('shows the storyboard section only under an approved direction, scoped to that direction', () => {
+    showDirections([direction()]);
+    const unapproved = renderSection();
+    expect(screen.queryByTestId('storyboard-section')).toBeNull();
+    unapproved.unmount();
+
+    showDirections([
+      direction({
+        approval: {
+          directionDigest: 'dd',
+          approvedBy: { id: 'u1', name: 'PD Kim' },
+          approvedAt: { toDate: () => new Date() } as never,
+        },
+      }),
+    ]);
+    renderSection();
+    expect(screen.getByTestId('storyboard-section').textContent).toBe('p1:dir-12345678');
+  });
+
+  it('a stale direction approval shows no storyboard section', () => {
+    showDirections([
+      direction({
+        approval: {
+          directionDigest: 'old',
+          approvedBy: { id: 'u1', name: 'PD Kim' },
+          approvedAt: { toDate: () => new Date() } as never,
+        },
+      }),
+    ]);
+    renderSection();
+    expect(screen.queryByTestId('storyboard-section')).toBeNull();
+  });
+});

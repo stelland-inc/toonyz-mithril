@@ -2771,6 +2771,172 @@ story_adaptation_char_ref_format_id_appearance,ID + 외형,,ID + appearance
 story_adaptation_char_ref_format_made_with,생성 방식,,Made with
 story_adaptation_char_ref_format_mismatch_note,이 설정은 다음 스토리보드 생성부터 적용됩니다. 지금 스토리보드에는 적용되지 않았으니 다시 생성하세요.,,"This setting applies on the next storyboard generation. The current storyboard was made with another format, so regenerate it."
 video_gen_char_ref_made_with,캐릭터 표기,,Character reference
+mithril_stage_rc3_script,RC3 스크립트,,RC3 Script
+mithril_stage_rc3_script_desc,RC3 프롬프트 01·02로 원작 이해와 각색 대본을 만들어 비교합니다.,,Build story understanding and the adaptation script with RC3 prompts 01 and 02 to compare.
+story_adaptation_rc3_link,RC3 스크립트 (관리자),,RC3 Script (admin)
+story_adaptation_rc3_link_hint,같은 원문으로 RC3 프롬프트를 실행해 결과를 비교합니다,,Run the RC3 prompts on the same source text and compare the result
+rc3_script_title,RC3 스크립트,,RC3 Script
+rc3_script_back,각색으로 돌아가기,,Back to Story Adaptation
+rc3_script_admin_only,이 페이지는 관리자만 사용할 수 있습니다.,,This page is available to admins only.
+rc3_script_disabled,이 환경에서는 RC3를 사용할 수 없습니다.,,RC3 is not enabled in this environment.
+rc3_script_source,원문,,Source
+rc3_script_source_part,{n}번째 파트,,Part {n}
+rc3_script_no_source,사용할 원문이 없습니다. 먼저 스토리 분할이나 원문 업로드를 완료하세요.,,There is no source text. Finish the story split or the text upload first.
+rc3_script_purpose,목적,,Purpose
+rc3_script_target_duration,목표 길이(초),,Target length (seconds)
+rc3_script_style,화풍,,Style
+rc3_script_conditions,제작 조건,,Production conditions
+rc3_script_conditions_hint,"반드시 지킬 사건, 숨길 정보, 넣지 말아야 할 내용을 문장으로 적습니다.",,"Write the events to keep, what stays hidden, and what must not be added, as plain sentences."
+rc3_script_provider,모델 제공자,,Model provider
+rc3_script_provider_default,프로젝트 설정 따르기,,Follow project setting
+rc3_script_run,실행,,Run
+rc3_script_running,실행 중…,,Running…
+rc3_script_cancel,취소,,Cancel
+rc3_script_runs,실행 기록,,Runs
+rc3_script_no_runs,아직 실행 기록이 없습니다.,,No runs yet.
+rc3_script_status_running,실행 중,,Running
+rc3_script_status_blocked,중단됨,,Blocked
+rc3_script_status_failed,실패,,Failed
+rc3_script_status_ready,준비됨,,Ready
+rc3_script_model,모델,,Model
+rc3_script_error,오류,,Error
+rc3_script_job_failed,작업이 실패했습니다,,The job failed
+rc3_script_story_issues,원작 이해(01) 문제,,Story understanding (01) issues
+rc3_script_script_issues,각색 대본(02) 문제,,Adaptation script (02) issues
+rc3_script_check_errors,대본 검사 오류,,Script check errors
+rc3_script_check_clean,대본 검사 오류 없음,,Script check: no errors
+rc3_script_view_story,줄거리,,Synopsis
+rc3_script_view_screenplay,대본 화면,,Screenplay
+rc3_script_approve,이 대본 승인,,Approve this script
+rc3_script_approve_failed,승인을 저장하지 못했습니다,,Could not save the approval
+rc3_script_approved_by,{name} 승인 · {time},,Approved by {name} · {time}
+rc3_script_calls,원본 호출 기록,,Raw calls
+rc3_script_call_story,01 원작 이해,,01 Story understanding
+rc3_script_call_script,02 각색 대본,,02 Adaptation script
+rc3_script_call_open,열기,,Open
+rc3_script_call_failed,실패,,failed
+rc3_direction_title,연출(03),,Direction (03)
+rc3_direction_run,연출 실행,,Run direction
+rc3_direction_running,실행 중…,,Running…
+rc3_direction_cancel,취소,,Cancel
+rc3_direction_list,연출 기록,,Directions
+rc3_direction_none,아직 연출 기록이 없습니다.,,No directions yet.
+rc3_direction_status_running,실행 중,,Running
+rc3_direction_status_blocked,중단됨,,Blocked
+rc3_direction_status_review,검토 필요,,Needs review
+rc3_direction_status_failed,실패,,Failed
+rc3_direction_status_ready,준비됨,,Ready
+rc3_direction_issues,연출(03) 문제,,Direction (03) issues
+rc3_direction_check_errors,연출 검사 오류,,Direction check errors
+rc3_direction_check_clean,연출 검사 오류 없음,,Direction check: no errors
+rc3_direction_missing,시트가 없는 항목,,Without a sheet
+rc3_direction_missing_characters,인물,,Characters
+rc3_direction_missing_locations,장소,,Places
+rc3_direction_unused,쓰지 않은 배경 시트,,Unused background sheets
+rc3_direction_unlinked,장소와 연결되지 않은 배경,,Backgrounds not linked to a place
+rc3_direction_shots,샷,,Shots
+rc3_direction_shot_scene,장면,,Scene
+rc3_direction_shot_beats,담당 비트,,Beats covered
+rc3_direction_shot_purpose,목적,,Purpose
+rc3_direction_shot_states,시작 상태 → 끝 상태,,Entry state → exit state
+rc3_direction_shot_camera,카메라,,Camera
+rc3_direction_shot_focus,초점,,Focus
+rc3_direction_shot_composition,구도,,Composition
+rc3_direction_shot_acting,연기,,Acting
+rc3_direction_shot_audio,소리 의도,,Audio intent
+rc3_direction_shot_assets,연결된 시트,,Linked sheets
+rc3_direction_shot_no_assets,연결된 시트 없음,,No linked sheets
+rc3_direction_approve,이 연출 승인,,Approve this direction
+rc3_direction_approve_failed,승인을 저장하지 못했습니다,,Could not save the approval
+rc3_direction_approved_by,{name} 승인 · {time},,Approved by {name} · {time}
+rc3_direction_call,03 연출,,03 Direction
+rc3_storyboard_title,스토리보드(05),,Storyboard (05)
+rc3_storyboard_run,스토리보드 실행,,Run storyboard
+rc3_storyboard_running,실행 중…,,Running…
+rc3_storyboard_cancel,취소,,Cancel
+rc3_storyboard_list,스토리보드 기록,,Storyboards
+rc3_storyboard_none,아직 스토리보드 기록이 없습니다.,,No storyboards yet.
+rc3_storyboard_status_running,실행 중,,Running
+rc3_storyboard_status_blocked,중단됨,,Blocked
+rc3_storyboard_status_review,검토 필요,,Needs review
+rc3_storyboard_status_failed,실패,,Failed
+rc3_storyboard_status_ready,준비됨,,Ready
+rc3_storyboard_issues,스토리보드(05) 문제,,Storyboard (05) issues
+rc3_storyboard_check_errors,프레임 검사 오류,,Frame check errors
+rc3_storyboard_check_clean,프레임 검사 오류 없음,,Frame check: no errors
+rc3_storyboard_image_settings,이미지 설정,,Image settings
+rc3_storyboard_style,스타일,,Style
+rc3_storyboard_aspect,화면 비율,,Aspect ratio
+rc3_storyboard_source_imageGen,이미지 생성 단계 설정,,Image stage setting
+rc3_storyboard_source_brief,브리프,,Brief
+rc3_storyboard_source_project,프로젝트 설정,,Project setting
+rc3_storyboard_source_default,기본값,,Default
+rc3_storyboard_frames,첫 프레임,,First frames
+rc3_storyboard_frame_status_queued,대기 중,,Queued
+rc3_storyboard_frame_status_drawing,그리는 중,,Drawing
+rc3_storyboard_frame_status_done,완료,,Done
+rc3_storyboard_frame_status_failed,실패,,Failed
+rc3_storyboard_frame_beats,담당 비트,,Beats covered
+rc3_storyboard_frame_start_state,시작 상태,,Start state
+rc3_storyboard_frame_instruction,시각 지시,,Visual instruction
+rc3_storyboard_frame_sheets,사용한 시트,,Sheets used
+rc3_storyboard_frame_no_sheets,사용한 시트 없음,,No sheets used
+rc3_storyboard_frame_no_sheet,시트 없음: {id},,no sheet: {id}
+rc3_storyboard_redraw,다시 그리기,,Redraw
+rc3_storyboard_frame_approve,이 프레임 승인,,Approve this frame
+rc3_storyboard_frame_approved_by,{name} 승인 · {time},,Approved by {name} · {time}
+rc3_storyboard_approve_failed,승인을 저장하지 못했습니다,,Could not save the approval
+rc3_storyboard_approved,스토리보드 승인됨,,Storyboard approved
+rc3_storyboard_call,05 스토리보드,,05 Storyboard
+rc3_video_title,영상(06·클립),,Video (06 + clips)
+rc3_video_cap_label,비용 상한(USD),,Cost cap (USD)
+rc3_video_cap_required,비용 상한을 0보다 크게 입력하세요,,Enter a cost cap above 0
+rc3_video_build,영상 계획 만들기,,Build plan
+rc3_video_building,계획 만드는 중…,,Building…
+rc3_video_cancel,취소,,Cancel
+rc3_video_none,아직 영상 계획이 없습니다,,No video plans yet
+rc3_video_list,영상 계획 목록,,Video plans
+rc3_video_status_running,실행 중,,Running
+rc3_video_status_blocked,차단됨,,Blocked
+rc3_video_status_review,검토 필요,,Needs review
+rc3_video_status_failed,실패,,Failed
+rc3_video_status_ready,준비됨,,Ready
+rc3_video_plan_stale,스토리보드가 바뀐 오래된 계획,,Stale plan: the storyboard changed
+rc3_video_cap,상한,,Cap
+rc3_video_spent,사용,,Spent
+rc3_video_aspect,화면비,,Aspect
+rc3_video_total,총 길이,,Total length
+rc3_video_target,목표,,target
+rc3_video_checks,계획 검사 오류,,Plan check errors
+rc3_video_checks_clean,계획 검사를 통과했습니다,,The plan passed its checks
+rc3_video_waived,면제됨,,Waived
+rc3_video_waived_note,외부 음성 길이는 이 테스트에서 측정하지 않습니다,,External audio length is not measured in this test
+rc3_video_issues,영상 요청 이슈,,Video request issues
+rc3_video_generate,클립 생성,,Generate clips
+rc3_video_generating,생성 중…,,Generating…
+rc3_video_stop,중지,,Stop
+rc3_video_stop_failed,중지하지 못했습니다,,Could not stop the clip
+rc3_video_redo,다시 만들기,,Redo
+rc3_video_play_all,순서대로 재생,,Play in order
+rc3_video_play_close,재생 닫기,,Close player
+rc3_video_now_playing,재생 중,,Playing
+rc3_video_play_none,재생할 최신 클립이 없습니다,,No current clips to play
+rc3_video_shots,샷,,Shots
+rc3_video_clip_queued,대기 중,,Queued
+rc3_video_clip_submitting,제출 중,,Submitting
+rc3_video_clip_generating,생성 중,,Generating
+rc3_video_clip_done,완료,,Done
+rc3_video_clip_failed,실패,,Failed
+rc3_video_length,길이,,Length
+rc3_video_beats,비트,,Beats
+rc3_video_frame,첫 프레임,,First frame
+rc3_video_refs,참조 시트,,Reference sheets
+rc3_video_no_sheet,시트 없음: {id},,No sheet: {id}
+rc3_video_cost,비용,,Cost
+rc3_video_clip_stale,오래된 클립: 프레임이나 스토리보드가 바뀌었습니다,,Stale clip: the frame or storyboard changed
+rc3_video_history,이전 클립 {n}개,,{n} earlier clips
+rc3_video_call,06 영상 요청,,06 Video request
+rc3_video_submit_open,Seedance 요청,,Seedance request
 series_section_title,시리즈,,Series
 series_section_hint,같은 작품의 회차는 한 시리즈로 묶어야 장소와 캐릭터가 이어집니다.,,Group the episodes of one work in a series so locations and characters carry over.
 series_placeholder_choose,시리즈를 선택하세요,,Choose a series

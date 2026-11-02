@@ -1519,6 +1519,124 @@ async def process_audio_embed_job(job_id: str, api_key: str | None = None) -> di
 
 
 # ============================================================================
+# RC3 Script Tasks (#980)
+# ============================================================================
+
+@broker.task
+@isolate_job_scope
+async def process_rc3_script_job(job_id: str) -> dict:
+    """RC3 task: story understanding (01) then adaptation script (02) on one source text."""
+    from app.workers.handlers.rc3_script_generation import process_rc3_script
+
+    logger.info(f"[RC3-SCRIPT-TASK] Starting RC3 script job {job_id}")
+
+    try:
+        result = await process_rc3_script(job_id)
+        logger.info(f"[RC3-SCRIPT-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[RC3-SCRIPT-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+# ============================================================================
+# RC3 Direction Tasks (#981)
+# ============================================================================
+
+@broker.task
+@isolate_job_scope
+async def process_rc3_direction_job(job_id: str) -> dict:
+    """RC3 task: direction (03) on a run's approved script."""
+    from app.workers.handlers.rc3_direction_generation import process_rc3_direction
+
+    logger.info(f"[RC3-DIRECTION-TASK] Starting RC3 direction job {job_id}")
+
+    try:
+        result = await process_rc3_direction(job_id)
+        logger.info(f"[RC3-DIRECTION-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[RC3-DIRECTION-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+# ============================================================================
+# RC3 Storyboard Tasks (#982)
+# ============================================================================
+
+@broker.task
+@isolate_job_scope
+async def process_rc3_storyboard_job(job_id: str) -> dict:
+    """RC3 task: storyboard (05) on an approved direction, then one frame job per shot."""
+    from app.workers.handlers.rc3_storyboard_generation import process_rc3_storyboard
+
+    logger.info(f"[RC3-STORYBOARD-TASK] Starting RC3 storyboard job {job_id}")
+
+    try:
+        result = await process_rc3_storyboard(job_id)
+        logger.info(f"[RC3-STORYBOARD-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[RC3-STORYBOARD-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+@broker.task
+@isolate_job_scope
+async def process_rc3_frame_job(job_id: str) -> dict:
+    """RC3 task: draw one shot's first frame."""
+    from app.workers.handlers.rc3_frame_generation import process_rc3_frame
+
+    logger.info(f"[RC3-FRAME-TASK] Starting RC3 frame job {job_id}")
+
+    try:
+        result = await process_rc3_frame(job_id)
+        logger.info(f"[RC3-FRAME-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[RC3-FRAME-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+# ============================================================================
+# RC3 Video Tasks (#983)
+# ============================================================================
+
+@broker.task
+@isolate_job_scope
+async def process_rc3_video_request_job(job_id: str) -> dict:
+    """RC3 task: build the generation plan on an approved storyboard, then run 06."""
+    from app.workers.handlers.rc3_video_request_generation import process_rc3_video_request
+
+    logger.info(f"[RC3-VIDEO-TASK] Starting RC3 video request job {job_id}")
+
+    try:
+        result = await process_rc3_video_request(job_id)
+        logger.info(f"[RC3-VIDEO-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[RC3-VIDEO-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+@broker.task
+@isolate_job_scope
+async def process_rc3_clip_job(job_id: str) -> dict:
+    """RC3 task: generate one shot's silent Seedance clip, then chain to the next queued shot."""
+    from app.workers.handlers.rc3_clip_generation import process_rc3_clip
+
+    logger.info(f"[RC3-CLIP-TASK] Starting RC3 clip job {job_id}")
+
+    try:
+        result = await process_rc3_clip(job_id)
+        logger.info(f"[RC3-CLIP-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[RC3-CLIP-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+# ============================================================================
 # Story Adaptation Tasks
 # ============================================================================
 

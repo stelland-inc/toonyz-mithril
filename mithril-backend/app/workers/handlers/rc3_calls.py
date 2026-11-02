@@ -1,0 +1,160 @@
+"""Shared RC3 structured-call helper (#980, #981).
+
+One call against a package schema, recorded to S3 and onto a Firestore doc. The doc is the run
+(`rc3Runs/{runId}`, RC3 01/02) or a direction (`rc3Runs/{runId}/directions/{id}`, RC3 03); the
+recorder only needs an `update` callable and an S3 prefix, so both handlers share one copy of the
+schema / provider-fallback switch.
+"""
+
+import json
+import logging
+import time
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from app.core import rc3_script
+from app.core.llm_stage_selection import resolve_max_output_tokens
+from app.services.s3 import upload_json_object
+
+logger = logging.getLogger(__name__)
+
+SUPPORTED_PROVIDERS = ("gemini", "anthropic")
+# Output ceiling asked for on every call; clamped per model by resolve_max_output_tokens.
+MAX_OUTPUT_TOKENS = 65536
+# Gemini only: send the package schema through `response_json_schema`. Fallback if the
+# provider rejects it is JSON mode with the schema in the prompt (plan step 5).
+GEMINI_SCHEMA_FORMAT = "json_schema"
+
+
+def _thinking_budget_for(model: str) -> int | None:
+    """Gemini pro models reject thinking_budget=0; same rule Story Adaptation applies."""
+    return None if "pro" in model.lower() else 0
+
+
+class RunStoppedError(Exception):
+    """End the job early; the failure is already recorded on the doc."""
+
+
+class CallRecorder:
+    """Accumulates a doc's `calls` list and writes it after every call."""
+
+    def __init__(
+        self,
+        s3_prefix: str,
+        update: Callable[[dict[str, Any]], Awaitable[None]],
+    ) -> None:
+        self.s3_prefix = s3_prefix
+        self.update = update
+        self.calls: list[dict[str, Any]] = []
+
+    async def record_call(
+        self,
+        *,
+        stage: str,
+        file_name: str,
+        prompt_version: str,
+        request: dict[str, Any],
+        reply: Any,
+        usage: dict[str, int] | None,
+        latency_ms: int,
+        status: str,
+        error: str | None,
+    ) -> None:
+        s3_key = f"{self.s3_prefix}/{file_name}"
+        await upload_json_object(
+            s3_key,
+            {"stage": stage, "request": request, "response": reply, "error": error},
+        )
+        self.calls.append(
+            {
+                "stage": stage,
+                "s3Key": s3_key,
+                "promptVersion": prompt_version,
+                "usage": usage,
+                "latencyMs": latency_ms,
+                "status": status,
+            }
+        )
+        await self.update({"calls": self.calls})
+
+
+async def call_stage(
+    recorder: CallRecorder,
+    *,
+    provider: Any,
+    provider_id: str,
+    model: str,
+    api_key: str,
+    template: Any,
+    stage: str,
+    schema_name: str,
+    file_name: str,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """One structured call. Returns the full-schema-valid reply, else records and raises RunStoppedError.
+
+    Records the call (request, reply, usage, latency) in every outcome.
+    """
+    system_text = template.render()
+    user_text = json.dumps(payload, ensure_ascii=False)
+    if provider_id == "gemini":
+        schema = rc3_script.gemini_schema(schema_name)
+        extra: dict[str, Any] = {"schema_format": GEMINI_SCHEMA_FORMAT}
+    else:
+        schema = rc3_script.full_schema(schema_name)
+        extra = {}
+    request = {
+        "provider": provider_id,
+        "model": model,
+        "system": system_text,
+        "user": payload,
+        "schema": schema,
+    }
+
+    started = time.monotonic()
+    reply: Any = None
+    usage: dict[str, int] | None = None
+    error: str | None = None
+    try:
+        reply, raw_usage = await provider.generate_structured(
+            model,
+            user_text,
+            schema,
+            api_key=api_key,
+            system_instruction=system_text,
+            max_output_tokens=resolve_max_output_tokens(model, MAX_OUTPUT_TOKENS),
+            thinking_budget=_thinking_budget_for(model),
+            meta={"stage": stage, "prompt_version": template.version},
+            **extra,
+        )
+        usage = {
+            "inputTokens": raw_usage.input_tokens,
+            "outputTokens": raw_usage.output_tokens,
+            "totalTokens": raw_usage.total_tokens,
+        }
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+        logger.exception(f"[RC3] {stage} provider call failed")
+
+    latency_ms = int((time.monotonic() - started) * 1000)
+
+    if error is None:
+        schema_errors = rc3_script.validate(schema_name, reply)
+        if schema_errors:
+            error = "Reply does not match the schema: " + ", ".join(schema_errors[:10])
+
+    await recorder.record_call(
+        stage=stage,
+        file_name=file_name,
+        prompt_version=template.version,
+        request=request,
+        reply=reply,
+        usage=usage,
+        latency_ms=latency_ms,
+        status="failed" if error else "ok",
+        error=error,
+    )
+    if error:
+        await recorder.update({"status": "failed", "error": {"stage": stage, "message": error}})
+        raise RunStoppedError(error)
+    return reply
