@@ -32,6 +32,8 @@ Frontend
 | `src/components/Mithril/config/projectTypes.ts` | `RC3_STAGES`, two types (`deprecated: true`), `isRc3ProjectType`, `toRc3ProjectType` | D1, D4 |
 | `src/components/Mithril/services/firestore/projects.ts` | `createProject` maps type via `toRc3ProjectType` when `isRc3Enabled()` | D2 |
 | `src/components/Mithril/CreateProjectPage.tsx` | flag ON: trailer behaves like Novel to Video (no inline text form); RC3 project → `/mithril?project=` (never `/mithril/quickstart`, never `QuickstartIngest`) | D3 |
+| `src/components/Mithril/Studio/QuickstartGate.tsx` (new) + `src/app/mithril/quickstart/page.tsx` | RC3 project on `/mithril/quickstart` → `/mithril?project=`; `QuickstartIngest` never mounts | D3 |
+| `src/lib/rc3/stagedText.ts` (new) + `src/components/Mithril/IdConverter.tsx` | RC3 stage 1 takes the homepage's staged story once (fresh project only) via the normal upload path | D3 |
 | `src/components/Mithril/ProjectListPage.tsx` | `TYPE_CATEGORY_MAP` entries for the two types | D1 |
 | `public/translations.csv` + `src/lib/i18n/translations.generated.ts` | type labels, step labels/descriptions, sheets step, picker copy | D11 |
 | `intent/991-.../spec.md` | D7: drop `partIndex` (`saveBackground` has no such field; one entry per location, so ranking is moot) | D7 |
@@ -76,7 +78,7 @@ Bottom-up. `npx tsc --noEmit` after every step; each step is one commit on `rc3-
 ## Proof
 - D1/D4: `config/projectTypes.test.ts` additions.
 - D2: `services/firestore/projects.test.ts` (new or extended).
-- D3: `CreateProjectPage.test.tsx` RC3 routing.
+- D3: `CreateProjectPage.rc3.test.tsx` RC3 routing; `Studio/QuickstartGate.test.tsx`; `src/lib/rc3/stagedText.test.ts`.
 - D5: section tests with `nested={false}`; existing RC3 tests unchanged and green.
 - D6: `selection.test.ts`, context test, picker tests.
 - D7: `sheets.test.ts`, `useRc3Sheets.test.ts`, `Rc3SheetsStep.test.tsx`.
@@ -88,5 +90,4 @@ Bottom-up. `npx tsc --noEmit` after every step; each step is one commit on `rc3-
 
 ## Out of scope
 From the intent: prod rollout, credits, audio, assembly, NSFW / anime-bg, image- and video-to-video,
-deleting A, migrating projects. Deferred: carrying the trailer's inline story text into RC3
-stage 1; persisting the step selection across reloads; character variants (one row per ID).
+deleting A, migrating projects. Deferred: persisting the step selection across reloads; character variants (one row per ID).

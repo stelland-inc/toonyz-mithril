@@ -37,6 +37,8 @@ import { Button } from "@/components/shadcnUI/Button";
 import { Card } from "@/components/shadcnUI/Card";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
+import { isRc3ProjectType } from "./config/projectTypes";
+import { takeStagedQuickstartText } from "@/lib/rc3/stagedText";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
@@ -1083,6 +1085,24 @@ export default function IdConverter() {
    * one-part splits) missing, which starves every stage that reads getChapter().
    * Runs once per project; a no-op read when the artifacts are already correct.
    */
+  /**
+   * #991: an RC3 project never opens A's quick-start, so the story the homepage staged for it
+   * is taken here instead, once, and only on a fresh project (nothing uploaded yet). It goes
+   * through the normal upload path as a .txt file.
+   */
+  const stagedTextProjectRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (isInitialLoading || !currentProjectId) return;
+    if (!isRc3ProjectType(currentProject?.projectType)) return;
+    if (stagedTextProjectRef.current === currentProjectId) return;
+    stagedTextProjectRef.current = currentProjectId;
+    if (state.currentStep !== "upload" || state.fileName) return;
+    const staged = takeStagedQuickstartText(currentProjectId);
+    if (!staged) return;
+    const name = staged.fileName.endsWith(".txt") ? staged.fileName : `${staged.fileName}.txt`;
+    void processFile(new File([staged.text], name, { type: "text/plain" }));
+  }, [isInitialLoading, currentProjectId, currentProject?.projectType, state.currentStep, state.fileName, processFile]);
+
   const reconciledProjectRef = useRef<string | null>(null);
   useEffect(() => {
     if (isInitialLoading || !currentProjectId) return;

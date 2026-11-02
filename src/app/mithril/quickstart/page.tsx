@@ -1,6 +1,7 @@
 import { MithrilAuthGate } from '@/components/Mithril/auth';
 import MithrilProjectLoader from '@/components/Mithril/MithrilProjectLoader';
 import QuickstartIngest from '@/components/Mithril/Studio/QuickstartIngest';
+import QuickstartGate from '@/components/Mithril/Studio/QuickstartGate';
 import { Suspense } from 'react';
 
 interface MithrilQuickstartPageProps {
@@ -16,7 +17,10 @@ const MithrilQuickstartPage = ({ searchParams }: MithrilQuickstartPageProps) => 
     <MithrilAuthGate>
       <Suspense fallback={<div className="p-8">Loading...</div>}>
         <MithrilProjectLoader projectId={params.project}>
-          <QuickstartIngest />
+          {/* #991: RC3 projects have no auto chain; the gate sends them to the stepper. */}
+          <QuickstartGate>
+            <QuickstartIngest />
+          </QuickstartGate>
         </MithrilProjectLoader>
       </Suspense>
     </MithrilAuthGate>
