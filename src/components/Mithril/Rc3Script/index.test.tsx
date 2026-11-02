@@ -28,6 +28,7 @@ vi.mock('../services/firestore/rc3Runs', () => ({
   subscribeToRc3Runs: (...args: unknown[]) => mockSubscribeRuns(...args),
   markRc3ScriptApproved: vi.fn(),
   isRc3ScriptApproved: () => false,
+  isRc3ScriptApprovedEarlier: () => false,
 }));
 vi.mock('./hooks/useRc3ScriptOrchestrator', () => ({
   useRc3ScriptOrchestrator: () => ({

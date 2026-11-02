@@ -11,6 +11,9 @@ vi.mock('./DirectionSection', () => ({
     <div data-testid="direction-section">{projectId}/{run.id}</div>
   ),
 }));
+vi.mock('./ScriptBeatEditor', () => ({
+  ScriptBeatEditor: ({ run }: { run: { id: string } }) => <div data-testid="beat-editor">{run.id}</div>,
+}));
 import type { Rc3Run } from '../../services/firestore/types';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
@@ -165,5 +168,52 @@ describe('RunDetail', () => {
     expect(screen.getByText(t('rc3_script_call_story'))).toBeTruthy();
     expect(screen.getByText(t('rc3_script_call_script'))).toBeTruthy();
     expect(screen.getByText(t('rc3_script_call_failed'))).toBeTruthy();
+  });
+});
+
+describe('RunDetail editing (#995)', () => {
+  const withScript = (extra: Partial<Rc3Run> = {}) => readyRun({ script: { scenes: [] }, ...extra });
+  const renderWithProject = (run: Rc3Run) =>
+    render(
+      <LanguageProvider>
+        <RunDetail run={run} onApprove={vi.fn()} projectId="p1" />
+      </LanguageProvider>
+    );
+
+  it('shows the edit tab on a ready run and opens the beat editor', () => {
+    renderWithProject(withScript());
+    expect(screen.queryByTestId('beat-editor')).toBeNull();
+    fireEvent.click(screen.getByText(t('rc3_script_edit_tab')));
+    expect(screen.getByTestId('beat-editor')).toBeTruthy();
+  });
+
+  it('hides the edit tab on a run that is not ready', () => {
+    renderWithProject(withScript({ status: 'blocked' }));
+    expect(screen.queryByText(t('rc3_script_edit_tab'))).toBeNull();
+  });
+
+  it('hides the edit tab without a project', () => {
+    renderDetail(withScript());
+    expect(screen.queryByText(t('rc3_script_edit_tab'))).toBeNull();
+  });
+
+  it('asks for approval again when an earlier version was approved', () => {
+    renderWithProject(
+      withScript({
+        approval: {
+          scriptDigest: 'old',
+          approvedBy: { id: 'u1', name: 'PD Kim' },
+          approvedAt: { toDate: () => new Date() } as never,
+        },
+      })
+    );
+    expect(screen.getByText(t('rc3_script_edit_approve_again'))).toBeTruthy();
+    expect(screen.getByText(t('rc3_script_approve'))).toBeTruthy();
+    expect(screen.queryByTestId('direction-section')).toBeNull();
+  });
+
+  it('shows no approve-again notice on a never-approved run', () => {
+    renderWithProject(withScript());
+    expect(screen.queryByText(t('rc3_script_edit_approve_again'))).toBeNull();
   });
 });

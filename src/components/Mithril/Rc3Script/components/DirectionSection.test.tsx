@@ -15,6 +15,8 @@ const mockCancelJob = vi.fn();
 vi.mock('../../services/firestore/rc3Runs', () => ({
   subscribeToRc3Directions: (...args: unknown[]) => mockSubscribe(...args),
   markRc3DirectionApproved: (...args: unknown[]) => mockMarkApproved(...args),
+  isRc3DirectionCurrent: (d: Rc3Direction, r: Rc3Run) =>
+    !r.views?.scriptDigest || !d.scriptDigest || d.scriptDigest === r.views.scriptDigest,
   isRc3DirectionApproved: (d: Rc3Direction) =>
     Boolean(d.approval && d.directionDigest && d.approval.directionDigest === d.directionDigest),
 }));
@@ -356,5 +358,46 @@ describe('DirectionSection', () => {
     ]);
     renderSection();
     expect(screen.queryByTestId('storyboard-section')).toBeNull();
+  });
+
+  describe('stale direction (#995 D5)', () => {
+    const staleRun = { ...run, views: { story: '', screenplay: '', scriptDigest: 'new' } } as unknown as Rc3Run;
+    const renderStale = () =>
+      render(
+        <LanguageProvider>
+          <DirectionSection projectId="p1" run={staleRun} approver={{ id: 'u1', name: 'PD Kim' }} />
+        </LanguageProvider>
+      );
+    const approval = {
+      directionDigest: 'dd',
+      approvedBy: { id: 'u1', name: 'PD Kim' },
+      approvedAt: { toDate: () => new Date() } as never,
+    };
+
+    it('labels a direction made on an older script and offers no Approve', () => {
+      showDirections([direction({ scriptDigest: 'sd' })]);
+      renderStale();
+      expect(screen.getAllByText(t('rc3_script_edit_direction_stale')).length).toBeGreaterThan(0);
+      expect(screen.queryByText(t('rc3_direction_approve'))).toBeNull();
+    });
+
+    it('shows no storyboard section under a stale approved direction', () => {
+      showDirections([direction({ scriptDigest: 'sd', approval })]);
+      renderStale();
+      expect(screen.queryByTestId('storyboard-section')).toBeNull();
+    });
+
+    it('still offers Run, so the PD can make a direction on the new script', () => {
+      showDirections([direction({ scriptDigest: 'sd' })]);
+      renderStale();
+      expect((screen.getByText(t('rc3_direction_run')).closest('button') as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('a direction on the current script has no label and keeps Approve', () => {
+      showDirections([direction({ scriptDigest: 'new' })]);
+      renderStale();
+      expect(screen.queryByText(t('rc3_script_edit_direction_stale'))).toBeNull();
+      expect(screen.getByText(t('rc3_direction_approve'))).toBeTruthy();
+    });
   });
 });

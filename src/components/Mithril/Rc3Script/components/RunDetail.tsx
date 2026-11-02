@@ -6,10 +6,11 @@ import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
-import { isRc3ScriptApproved } from "../../services/firestore/rc3Runs";
+import { isRc3ScriptApproved, isRc3ScriptApprovedEarlier } from "../../services/firestore/rc3Runs";
 import type { Rc3Call, Rc3Issue, Rc3Run, Rc3RunStatus } from "../../services/firestore/types";
 import { rc3CallUrl } from "../utils/brief";
 import { DirectionSection } from "./DirectionSection";
+import { ScriptBeatEditor } from "./ScriptBeatEditor";
 
 const STATUS_KEYS: Record<Rc3RunStatus, TranslationKey> = {
   running: "rc3_script_status_running",
@@ -66,11 +67,15 @@ interface RunDetailProps {
 
 export function RunDetail({ run, onApprove, projectId = null, approver = null, nested = true }: RunDetailProps) {
   const { t } = useLanguage();
-  const [view, setView] = useState<"story" | "screenplay">("story");
+  const [view, setView] = useState<"story" | "screenplay" | "edit">("story");
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
 
   const approved = isRc3ScriptApproved(run);
+  const approvedEarlier = isRc3ScriptApprovedEarlier(run);
+  // Editing needs a ready run (#995 D8); a run that left ready also drops the tab.
+  const canEdit = run.status === "ready" && Boolean(projectId) && run.script !== null;
+  const activeView = view === "edit" && !canEdit ? "story" : view;
   const canApprove = run.status === "ready" && run.views !== null && !approved;
 
   const handleApprove = async () => {
@@ -129,20 +134,30 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
 
           <div className="space-y-2">
             <div className="flex gap-2">
-              {(["story", "screenplay"] as const).map((tab) => (
+              {(canEdit ? (["story", "screenplay", "edit"] as const) : (["story", "screenplay"] as const)).map((tab) => (
                 <Button
                   key={tab}
-                  variant={view === tab ? "default" : "outline"}
+                  variant={activeView === tab ? "default" : "outline"}
                   className="h-auto px-3 py-1 text-sm"
                   onClick={() => setView(tab)}
                 >
-                  {t(tab === "story" ? "rc3_script_view_story" : "rc3_script_view_screenplay")}
+                  {t(
+                    tab === "story"
+                      ? "rc3_script_view_story"
+                      : tab === "screenplay"
+                        ? "rc3_script_view_screenplay"
+                        : "rc3_script_edit_tab"
+                  )}
                 </Button>
               ))}
             </div>
-            <pre className="max-h-[28rem] overflow-auto whitespace-pre-wrap rounded bg-gray-50 p-3 text-sm text-gray-800 dark:bg-gray-900 dark:text-gray-200">
-              {view === "story" ? run.views.story : run.views.screenplay}
-            </pre>
+            {activeView === "edit" && projectId ? (
+              <ScriptBeatEditor run={run} projectId={projectId} />
+            ) : (
+              <pre className="max-h-[28rem] overflow-auto whitespace-pre-wrap rounded bg-gray-50 p-3 text-sm text-gray-800 dark:bg-gray-900 dark:text-gray-200">
+                {activeView === "story" ? run.views.story : run.views.screenplay}
+              </pre>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -161,6 +176,11 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
                   {t("rc3_script_approve")}
                 </Button>
               )
+            )}
+            {approvedEarlier && (
+              <span role="status" className="text-sm font-medium text-amber-700 dark:text-amber-300">
+                {t("rc3_script_edit_approve_again")}
+              </span>
             )}
             {approveError && <span className="text-sm text-red-600 dark:text-red-400">{approveError}</span>}
           </div>

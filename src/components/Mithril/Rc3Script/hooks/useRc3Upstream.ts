@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import {
   isRc3DirectionApproved,
+  isRc3DirectionCurrent,
   isRc3ScriptApproved,
   isRc3StoryboardApproved,
   subscribeToRc3Directions,
@@ -71,8 +72,15 @@ export function useRc3Upstream(
   }, [live, depth, projectId, runId]);
 
   const { options: directions, selected: direction } = useMemo(
-    () => pickApproved(allDirections, isRc3DirectionApproved, selection.directionId),
-    [allDirections, selection.directionId]
+    // #995 D5: approved AND made on the run's current script, so a stale direction drops out
+    // of the stepper pickers. The direction step's own section still lists and labels it.
+    () =>
+      pickApproved(
+        allDirections,
+        (d) => isRc3DirectionApproved(d) && (run === null || isRc3DirectionCurrent(d, run)),
+        selection.directionId
+      ),
+    [allDirections, run, selection.directionId]
   );
   const directionId = direction?.id ?? null;
 

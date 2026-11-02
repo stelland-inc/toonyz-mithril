@@ -13,6 +13,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 import { POST as submit } from "./submit/route";
 import { GET as status } from "./status/route";
 import { POST as cancel } from "./cancel/route";
+import { POST as edit } from "./edit/route";
 
 const ADMIN = { userId: "u1", email: "a@b.c", role: "admin" };
 const USER = { userId: "u2", email: "x@y.z", role: "user" };
@@ -47,6 +48,7 @@ describe("RC3 script proxies: session gate", () => {
       () => status(new NextRequest("http://localhost/s?jobId=j1", { method: "GET" })),
     ],
     ["cancel", () => cancel(post("/c", { jobId: "j1" }))],
+    ["edit", () => edit(post("/e", { projectId: "p", runId: "r", baseDigest: "d", beatId: "B1", text: "t" }))],
   ];
 
   it.each(calls)("%s returns 404 when the RC3 kill-switch is off, before any session check", async (_name, call) => {
@@ -132,5 +134,62 @@ describe("RC3 script proxies: admin forwards", () => {
       previousStatus: "generating",
     });
     expect(mockFetch.mock.calls[0][0]).toContain("/api/v1/rc3-script-jobs/j1/cancel");
+  });
+
+  it("edit takes the editor from the session even when the client sends one", async () => {
+    mockGetCurrentSession.mockResolvedValue({ ...ADMIN, displayName: "PD Kim" });
+    backendReturns({ script_digest: "d2", views: { story: "s" }, edits_appended: 2 });
+
+    const response = await edit(
+      post("/e", {
+        projectId: "p1",
+        runId: "r1",
+        baseDigest: "d1",
+        beatId: "B1",
+        text: "new",
+        speaker: "C1",
+        reason: "typo",
+        editor: { id: "evil", name: "Mallory" },
+      })
+    );
+
+    expect(await response.json()).toEqual({ scriptDigest: "d2", views: { story: "s" }, editsAppended: 2 });
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toContain("/api/v1/rc3-script-jobs/edit");
+    expect(init.headers["X-User-Id"]).toBe("u1");
+    expect(JSON.parse(init.body)).toEqual({
+      project_id: "p1",
+      run_id: "r1",
+      base_digest: "d1",
+      beat_id: "B1",
+      text: "new",
+      speaker: "C1",
+      reason: "typo",
+      editor: { id: "u1", name: "PD Kim" },
+    });
+  });
+
+  it("edit requires projectId, runId and baseDigest", async () => {
+    mockGetCurrentSession.mockResolvedValue(ADMIN);
+    expect((await edit(post("/e", { projectId: "p", runId: "r" }))).status).toBe(400);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("edit passes the backend error code and check codes through with its status", async () => {
+    mockGetCurrentSession.mockResolvedValue(ADMIN);
+    backendReturns(
+      { detail: { code: "check_failed", message: "Script failed its checks", errors: ["DIALOGUE_SPEAKER_COUNT"] } },
+      false,
+      422
+    );
+
+    const response = await edit(post("/e", { projectId: "p", runId: "r", baseDigest: "d", beatId: "B1", text: "t" }));
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({
+      error: "Script failed its checks",
+      code: "check_failed",
+      errors: ["DIALOGUE_SPEAKER_COUNT"],
+    });
   });
 });

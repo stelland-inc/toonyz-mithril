@@ -2937,6 +2937,25 @@ export interface Rc3Approval {
   approvedAt: Timestamp;
 }
 
+/**
+ * One PD edit to a script beat (#995). The backend appends one record per changed field
+ * (text, speaker) or reset, so a text+speaker save is two records.
+ */
+export interface Rc3ScriptEdit {
+  kind: 'edit' | 'reset_beat' | 'reset_all';
+  /** Null for `reset_all`. */
+  beatId: string | null;
+  /** `text` or `speaker` on an edit; null on a reset. */
+  field: 'text' | 'speaker' | null;
+  before: string | null;
+  after: string | null;
+  reason?: string | null;
+  baseDigest: string;
+  newDigest: string;
+  by: { id: string; name: string };
+  at: Timestamp | null;
+}
+
 // --- Direction (#981) ---
 
 /** The 03 call recorded on a direction; same shape as a run's calls. */
@@ -3241,6 +3260,12 @@ export interface Rc3Run {
   checkErrors: string[];
   views: Rc3Views | null;
   approval: Rc3Approval | null;
+  /** The script as the model wrote it. Set by the backend on the first PD edit only (#995). */
+  modelScript?: Record<string, unknown> | null;
+  /** True once the PD has edited the script. */
+  edited?: boolean;
+  /** Edit log, oldest first. */
+  edits?: Rc3ScriptEdit[];
   calls: Rc3Call[];
   error: { stage: string | null; message: string } | null;
   jobId: string;

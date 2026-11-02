@@ -17,6 +17,8 @@ vi.mock('@/lib/firestore', () => ({ db: {} }));
 import {
   isRc3ClipCurrent,
   isRc3DirectionApproved,
+  isRc3DirectionCurrent,
+  isRc3ScriptApprovedEarlier,
   isRc3FrameApproved,
   isRc3StoryboardApproved,
   isRc3VideoPlanCurrent,
@@ -98,6 +100,54 @@ describe('isRc3ScriptApproved', () => {
   it('is false with no approval or no views', () => {
     expect(isRc3ScriptApproved(toRc3Run('r', { views }))).toBe(false);
     expect(isRc3ScriptApproved(toRc3Run('r', { approval }))).toBe(false);
+  });
+});
+
+describe('script edit fields (#995)', () => {
+  it('an old run without the new fields loads with safe defaults', () => {
+    const run = toRc3Run('r1', { status: 'ready' });
+    expect(run.modelScript).toBeNull();
+    expect(run.edited).toBe(false);
+    expect(run.edits).toEqual([]);
+  });
+
+  it('keeps stored edit fields over defaults', () => {
+    const run = toRc3Run('r1', { edited: true, modelScript: { scenes: [] } });
+    expect(run.edited).toBe(true);
+    expect(run.modelScript).toEqual({ scenes: [] });
+  });
+});
+
+describe('isRc3ScriptApprovedEarlier', () => {
+  const approval = {
+    scriptDigest: 'd1',
+    approvedBy: { id: 'u', name: 'n' },
+    approvedAt: ts(1) as never,
+  };
+  const views = (scriptDigest: string) => ({ story: 's', screenplay: 'p', scriptDigest });
+
+  it('is true when an approval exists but the digest moved', () => {
+    expect(isRc3ScriptApprovedEarlier(toRc3Run('r', { views: views('d2'), approval }))).toBe(true);
+  });
+
+  it('is false while the approval matches, with no approval, or with no views', () => {
+    expect(isRc3ScriptApprovedEarlier(toRc3Run('r', { views: views('d1'), approval }))).toBe(false);
+    expect(isRc3ScriptApprovedEarlier(toRc3Run('r', { views: views('d2') }))).toBe(false);
+    expect(isRc3ScriptApprovedEarlier(toRc3Run('r', { approval }))).toBe(false);
+  });
+});
+
+describe('isRc3DirectionCurrent', () => {
+  const run = toRc3Run('r', { views: { story: 's', screenplay: 'p', scriptDigest: 'd1' } });
+
+  it('is true on a matching digest and false on a mismatch', () => {
+    expect(isRc3DirectionCurrent(toRc3Direction('d', 'r', { scriptDigest: 'd1' }), run)).toBe(true);
+    expect(isRc3DirectionCurrent(toRc3Direction('d', 'r', { scriptDigest: 'old' }), run)).toBe(false);
+  });
+
+  it('fails open when either digest is missing', () => {
+    expect(isRc3DirectionCurrent(toRc3Direction('d', 'r', { scriptDigest: '' }), run)).toBe(true);
+    expect(isRc3DirectionCurrent(toRc3Direction('d', 'r', { scriptDigest: 'old' }), toRc3Run('r', {}))).toBe(true);
   });
 });
 

@@ -8,6 +8,7 @@ import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import {
   isRc3DirectionApproved,
+  isRc3DirectionCurrent,
   markRc3DirectionApproved,
   subscribeToRc3Directions,
 } from "../../services/firestore/rc3Runs";
@@ -186,7 +187,9 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, neste
   const [approveError, setApproveError] = useState<string | null>(null);
 
   const approved = isRc3DirectionApproved(direction);
-  const canApprove = direction.status === "ready" && direction.direction !== null && !approved;
+  // #995 D5: a direction made on an older script digest is stale: it can be read, not used.
+  const current = isRc3DirectionCurrent(direction, run);
+  const canApprove = direction.status === "ready" && direction.direction !== null && !approved && current;
   const beatTexts = beatTextById(run.script);
 
   const handleApprove = async () => {
@@ -214,6 +217,11 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, neste
         {direction.model && (
           <span className="text-sm text-gray-600 dark:text-gray-400">
             {t("rc3_script_model")}: <span className="font-mono">{direction.model.provider} / {direction.model.model}</span>
+          </span>
+        )}
+        {!current && (
+          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+            {t("rc3_script_edit_direction_stale")}
           </span>
         )}
       </div>
@@ -285,7 +293,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, neste
         </>
       )}
 
-      {nested && approved && <StoryboardSection projectId={projectId} run={run} direction={direction} approver={approver} />}
+      {nested && approved && current && <StoryboardSection projectId={projectId} run={run} direction={direction} approver={approver} />}
 
       {direction.calls.length > 0 && (
         <section className="space-y-1">
@@ -423,6 +431,11 @@ export function DirectionSection({ projectId, run, approver, nested = true }: Di
                 onClick={() => setSelectedId(direction.id)}
               >
                 {direction.id.slice(0, 8)}
+                {!isRc3DirectionCurrent(direction, run) && (
+                  <span className="ml-1 text-amber-600 dark:text-amber-400" title={t("rc3_script_edit_direction_stale")}>
+                    ⚠
+                  </span>
+                )}
               </Button>
             ))}
           </div>

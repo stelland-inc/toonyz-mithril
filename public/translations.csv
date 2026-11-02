@@ -3007,3 +3007,47 @@ rc3_sheets_drawn,그림,,Drawn
 rc3_sheets_not_drawn,아직 안 그림,,Not drawn yet
 rc3_sheets_empty,이 대본에는 캐릭터나 장소가 없습니다.,,This script names no characters or places.
 rc3_sheets_failed,실패,,Failed
+rc3_script_edit_tab,대본 수정,,Edit beats
+rc3_script_edit_intro,"줄 단위로 문장과 화자를 고칠 수 있습니다. 수정하면 승인이 풀리고, 이전 연출·콘티는 낡은 것으로 표시됩니다.",,"Fix a beat's text or speaker line by line. An edit clears the approval, and earlier directions and storyboards are marked stale."
+rc3_script_edit_scene,장면 {n},,Scene {n}
+rc3_script_edit_kind_dialogue,대사,,Dialogue
+rc3_script_edit_kind_action,행동,,Action
+rc3_script_edit_kind_reaction,반응,,Reaction
+rc3_script_edit_text,문장,,Text
+rc3_script_edit_speaker,화자,,Speaker
+rc3_script_edit_reason,수정 이유 (선택),,Reason (optional)
+rc3_script_edit_button,수정,,Edit
+rc3_script_edit_save,저장,,Save
+rc3_script_edit_saving,저장 중…,,Saving…
+rc3_script_edit_cancel,취소,,Cancel
+rc3_script_edit_badge,수정됨,,Edited
+rc3_script_edit_original,원래 모델 문장 보기,,Show the model's original
+rc3_script_edit_original_text,원래 문장: {text},,Original text: {text}
+rc3_script_edit_original_speaker,원래 화자: {name},,Original speaker: {name}
+rc3_script_edit_reset_beat,이 줄 되돌리기,,Reset this beat
+rc3_script_edit_reset_all,전체 되돌리기,,Reset the whole script
+rc3_script_edit_reset_all_confirm,모든 수정을 버리고 모델이 쓴 대본으로 되돌릴까요?,,Discard every edit and go back to the script the model wrote?
+rc3_script_edit_reset_all_yes,되돌리기,,Reset
+rc3_script_edit_conflict,다른 곳에서 대본이 바뀌었습니다. 최신 대본을 확인한 뒤 다시 수정하세요.,,The script changed elsewhere. Check the latest script and edit again.
+rc3_script_edit_log,수정 기록,,Edit log
+rc3_script_edit_log_empty,수정 기록이 없습니다.,,No edits yet.
+rc3_script_edit_log_text,{name}: {beat} 문장 수정,,{name} changed the text of {beat}
+rc3_script_edit_log_speaker,{name}: {beat} 화자 수정,,{name} changed the speaker of {beat}
+rc3_script_edit_log_reset_beat,{name}: {beat} 되돌림,,{name} reset {beat}
+rc3_script_edit_log_reset_all,{name}: 전체 되돌림,,{name} reset the whole script
+rc3_script_edit_log_reason,이유: {reason},,Reason: {reason}
+rc3_script_edit_approve_again,이전 버전을 승인했습니다. 수정된 대본을 다시 승인하세요.,,An earlier version was approved. Approve the edited script again.
+rc3_script_edit_direction_stale,낡음 · 대본이 바뀜,,"Stale, script changed"
+rc3_script_edit_error_empty_text,문장을 비워 둘 수 없습니다.,,The text cannot be empty.
+rc3_script_edit_error_speaker_unknown,등록되지 않은 화자입니다.,,That speaker is not in the story pack.
+rc3_script_edit_error_speaker_not_editable,대사 줄만 화자를 바꿀 수 있습니다.,,Only dialogue beats have a speaker.
+rc3_script_edit_error_nothing_to_change,바뀐 내용이 없습니다.,,Nothing changed.
+rc3_script_edit_error_check_failed,수정한 대본이 검사를 통과하지 못했습니다. 저장되지 않았습니다.,,The edited script failed its checks and was not saved.
+rc3_script_edit_error_script_changed,대본이 이미 바뀌었습니다.,,The script has already changed.
+rc3_script_edit_error_run_not_editable,준비된 실행만 수정할 수 있습니다.,,Only a ready run can be edited.
+rc3_script_edit_error_run_not_found,실행을 찾을 수 없습니다.,,The run was not found.
+rc3_script_edit_error_beat_not_found,해당 줄을 찾을 수 없습니다.,,The beat was not found.
+rc3_script_edit_error_no_model_script,되돌릴 모델 원본이 없습니다.,,There is no model script to reset to.
+rc3_script_edit_error_edit_limit,수정 횟수 한도에 도달했습니다.,,The edit limit for this run is reached.
+rc3_script_edit_error_network_error,네트워크 오류입니다. 다시 시도하세요.,,Network error. Try again.
+rc3_script_edit_error_edit_failed,수정하지 못했습니다.,,Could not save the edit.

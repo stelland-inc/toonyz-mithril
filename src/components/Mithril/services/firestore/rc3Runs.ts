@@ -35,6 +35,9 @@ export function toRc3Run(id: string, data: Partial<Rc3Run>): Rc3Run {
     checkErrors: [],
     views: null,
     approval: null,
+    modelScript: null,
+    edited: false,
+    edits: [],
     calls: [],
     error: null,
     jobId: id,
@@ -72,6 +75,14 @@ export function isRc3ScriptApproved(run: Rc3Run): boolean {
   return Boolean(
     run.approval && run.views && run.approval.scriptDigest === run.views.scriptDigest
   );
+}
+
+/**
+ * True when the PD approved an earlier version of the script and a later edit moved the
+ * digest, so the page must ask for approval again (#995 O4). False with no approval at all.
+ */
+export function isRc3ScriptApprovedEarlier(run: Rc3Run): boolean {
+  return Boolean(run.approval && run.views && run.approval.scriptDigest !== run.views.scriptDigest);
 }
 
 /**
@@ -158,6 +169,18 @@ export function subscribeToRc3Directions(
       )
     );
   });
+}
+
+/**
+ * A direction is current while the digest it was made on equals the run's script digest
+ * (#995 D5). Mirrors the backend `direction_is_current`: fails open when either digest is
+ * missing, so only a real mismatch is stale.
+ */
+export function isRc3DirectionCurrent(direction: Rc3Direction, run: Rc3Run): boolean {
+  const runDigest = run.views?.scriptDigest;
+  const pinned = direction.scriptDigest;
+  if (!runDigest || !pinned) return true;
+  return pinned === runDigest;
 }
 
 /** True only while the approval still matches the direction the page shows. */
