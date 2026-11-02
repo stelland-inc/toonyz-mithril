@@ -2770,6 +2770,7 @@ export const TRANSLATIONS = {
   rc3_script_title: { ko: "RC3 스크립트", en: "RC3 Script" },
   rc3_script_back: { ko: "각색으로 돌아가기", en: "Back to Story Adaptation" },
   rc3_script_admin_only: { ko: "이 페이지는 관리자만 사용할 수 있습니다.", en: "This page is available to admins only." },
+  rc3_script_disabled: { ko: "이 환경에서는 RC3를 사용할 수 없습니다.", en: "RC3 is not enabled in this environment." },
   rc3_script_source: { ko: "원문", en: "Source" },
   rc3_script_source_part: { ko: "{n}번째 파트", en: "Part {n}" },
   rc3_script_no_source: { ko: "사용할 원문이 없습니다. 먼저 스토리 분할이나 원문 업로드를 완료하세요.", en: "There is no source text. Finish the story split or the text upload first." },

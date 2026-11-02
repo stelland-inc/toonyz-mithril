@@ -33,6 +33,7 @@ function backendReturns(data: unknown, ok = true, statusCode = 200) {
 }
 
 beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_RC3_ENABLED", "true");
   mockGetCurrentSession.mockReset();
   mockFetch.mockReset();
   vi.stubGlobal("fetch", mockFetch);
@@ -47,6 +48,14 @@ describe("RC3 script proxies: admin gate", () => {
     ],
     ["cancel", () => cancel(post("/c", { jobId: "j1" }))],
   ];
+
+  it.each(calls)("%s returns 404 when the RC3 kill-switch is off, before any session check", async (_name, call) => {
+    vi.stubEnv("NEXT_PUBLIC_RC3_ENABLED", "");
+    mockGetCurrentSession.mockResolvedValue(ADMIN);
+    expect((await call()).status).toBe(404);
+    expect(mockGetCurrentSession).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
 
   it.each(calls)("%s returns 401 without a session", async (_name, call) => {
     mockGetCurrentSession.mockResolvedValue(null);

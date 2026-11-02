@@ -71,6 +71,7 @@ import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import { AdaptationOverview } from "./components/AdaptationOverview";
 import { StoryboardViewer } from "./StoryboardViewerPopup";
+import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 
 /** Seedance grid floor — mirrors SEEDANCE_DURATIONS[0] in mithril-backend/app/core/clip_duration.py. */
 const MIN_CLIP_SECONDS = 5;
@@ -1600,7 +1601,7 @@ ${t("story_adaptation_delete_scene_confirm")}`)) {
                   {t("story_adaptation_video_script")}
                 </Button>
               )}
-              {isAdmin && rc3ScriptStageId !== undefined && (
+              {isAdmin && isRc3Enabled() && rc3ScriptStageId !== undefined && (
                 <Button
                   variant="outline"
                   onClick={() => setCurrentStage(rc3ScriptStageId)}

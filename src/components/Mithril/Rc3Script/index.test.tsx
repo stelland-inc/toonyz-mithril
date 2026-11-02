@@ -48,6 +48,7 @@ const renderPage = () =>
   );
 
 beforeEach(() => {
+  vi.stubEnv('NEXT_PUBLIC_RC3_ENABLED', 'true');
   mockAuth.mockReturnValue({ user: { id: 'u1', displayName: 'PD', email: 'pd@x.y' }, isAdmin: true });
   mockSubscribeRuns.mockReturnValue(() => {});
   mockSubmitJob.mockReset();
@@ -57,6 +58,14 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Rc3Script page', () => {
+  it('shows only the disabled notice when the RC3 kill-switch is off, even to an admin', () => {
+    vi.stubEnv('NEXT_PUBLIC_RC3_ENABLED', '');
+    renderPage();
+    expect(screen.getByText(t('rc3_script_disabled'))).toBeTruthy();
+    expect(screen.queryByText(t('rc3_script_run'))).toBeNull();
+    expect(mockSubscribeRuns).not.toHaveBeenCalled();
+  });
+
   it('shows only the admin notice to a non-admin and never subscribes to runs', () => {
     mockAuth.mockReturnValue({ user: { id: 'u2', displayName: 'U', email: 'u@x.y' }, isAdmin: false });
     renderPage();

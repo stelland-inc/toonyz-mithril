@@ -17,6 +17,7 @@ import { getStageIdByKey } from "../config/projectTypes";
 import { useRc3ScriptOrchestrator, type Rc3ScriptJobUpdate } from "./hooks/useRc3ScriptOrchestrator";
 import { RunDetail } from "./components/RunDetail";
 import { buildBrief, DEFAULT_BRIEF_FORM, type Rc3BriefForm } from "./utils/brief";
+import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 
 type ProviderChoice = "" | "gemini" | "anthropic";
 
@@ -33,6 +34,8 @@ export default function Rc3Script() {
   const { storySplitter, isStageSkipped, projectType, previousStage, setCurrentStage } = useMithril();
   const { currentProjectId } = useProject();
   const { user, isAdmin } = useMithrilAuth();
+  // #991: the kill-switch gates every load and subscription, not just the render.
+  const rc3Allowed = isAdmin && isRc3Enabled();
   const { t } = useLanguage();
 
   const [splitParts, setSplitParts] = useState<string[]>([]);
@@ -51,7 +54,7 @@ export default function Rc3Script() {
   // Same source as Story Adaptation: the Story Splitter parts, or the chapter when the
   // splitter is skipped.
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!rc3Allowed) return;
     const loadParts = async () => {
       if (isStageSkipped(2)) {
         if (!currentProjectId) {
@@ -71,15 +74,15 @@ export default function Rc3Script() {
       setSplitParts(parts && parts.length > 0 ? parts.map((part) => part.text) : []);
     };
     loadParts();
-  }, [isAdmin, storySplitter.result, isStageSkipped, currentProjectId]);
+  }, [rc3Allowed, storySplitter.result, isStageSkipped, currentProjectId]);
 
   useEffect(() => {
-    if (!isAdmin || !currentProjectId) {
+    if (!rc3Allowed || !currentProjectId) {
       setRuns([]);
       return;
     }
     return subscribeToRc3Runs(currentProjectId, setRuns);
-  }, [isAdmin, currentProjectId]);
+  }, [rc3Allowed, currentProjectId]);
 
   const handleJobUpdate = useCallback((update: Rc3ScriptJobUpdate) => {
     if (update.status === "failed" || update.status === "cancelled") {
@@ -90,7 +93,7 @@ export default function Rc3Script() {
   const { submitJob, cancelJob, pendingCompletedUpdates, clearPendingUpdates } = useRc3ScriptOrchestrator({
     projectId: currentProjectId,
     onJobUpdate: handleJobUpdate,
-    enabled: isAdmin,
+    enabled: rc3Allowed,
   });
 
   // Jobs that finished while this page was closed: apply once, then clear.
@@ -129,6 +132,12 @@ export default function Rc3Script() {
       name: user.displayName || user.email,
     });
   };
+
+  if (!isRc3Enabled()) {
+    return (
+      <div className="p-6 text-sm text-gray-600 dark:text-gray-400">{t("rc3_script_disabled")}</div>
+    );
+  }
 
   if (!isAdmin) {
     return (

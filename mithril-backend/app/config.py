@@ -236,6 +236,11 @@ class Settings(BaseSettings):
     # Default OFF, no behavior change until flipped.
     clip_splitting_enabled: bool = False
 
+    # RC3 test lane kill-switch (#991): every /rc3-*-jobs route returns 404 unless ON.
+    # ON in sandbox only; prod stays OFF so a sandbox -> prod promotion exposes nothing.
+    # Default OFF, no behavior change until flipped.
+    rc3_enabled: bool = False
+
     # Direction Analysis beat timestamps (#923, gated by the #918 probe). Beats are always
     # emitted; this only decides whether the video prompt renders `[Ns]` before each beat
     # (on) or plain ordered sentences (off). Stamped onto the DA doc as `beatTimestamps`,

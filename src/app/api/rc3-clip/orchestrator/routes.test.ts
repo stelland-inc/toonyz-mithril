@@ -43,6 +43,7 @@ function backendReturns(data: unknown, ok = true, statusCode = 200) {
 }
 
 beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_RC3_ENABLED", "true");
   mockGetCurrentSession.mockReset();
   mockFetch.mockReset();
   vi.stubGlobal("fetch", mockFetch);
