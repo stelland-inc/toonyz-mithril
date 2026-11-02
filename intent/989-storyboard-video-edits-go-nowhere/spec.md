@@ -270,8 +270,13 @@ the trailer stage, under the same rules.
      with the trailer badge;
    - no render is needed. The tab text is `getEffectivePromptSource`'s output, which is the base
      of the sent prompt by construction (§1 item 3). A job already rendered from that clip
-     confirms it: its `prompt_source.kind` matches the badge, and its `prompt` ends with the tab
-     text.
+     confirms it: its `prompt` contains the tab text, and on a job from after #987 its
+     `prompt_source.kind` matches the badge. "Contains", not "ends with": the project style line
+     is appended after the base prompt (`withProjectStyleLine`, `Studio/styleConfig.ts:500-503`).
+   - Result 2026-11-02: passed on sandbox `YDOhPWnut06Xcff9sxkk` part 0 (Clip 3-1 A untouched;
+     Clips 1-1, 2-2, 4-1 A trailer-edited; job `0ded6cb4` contains the tab text). No sandbox video
+     job carries `prompt_source` yet (all 59 predate #987), so the `kind` half was not checked
+     against a job; the badge mapping is unit-tested for all six kinds.
 
 ---
 

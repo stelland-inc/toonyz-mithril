@@ -64,9 +64,11 @@ Bottom-up. `npx tsc --noEmit` after each frontend step. One commit per child.
     - the video tab offers no input and shows only A-D;
     - an untouched clip shows the DA badge and the same text as its trailer card;
     - edit one variant on the trailer stage, reopen the tab: that variant shows the trailer badge and text;
-    - a job already rendered from that clip: `prompt_source.kind` matches the badge, and `prompt` ends with the tab text.
+    - a job already rendered from that clip: `prompt` contains the tab text (the project style line is appended after it, so not "ends with"); on a post-#987 job, `prompt_source.kind` matches the badge.
 
     Done when: all four hold. Record the result in the issue.
+
+    Result 2026-11-02: all four passed on sandbox `YDOhPWnut06Xcff9sxkk` part 0. The `kind` half was not checked against a job: no sandbox video job has `prompt_source` yet.
 
 ## Risks
 | Risk | Why it matters | Mitigation |
