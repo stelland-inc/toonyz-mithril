@@ -412,3 +412,18 @@ async def test_script_edited_mid_job_fails_the_clip_and_stops_the_chain(env):
     # the queued shots of the chain fail visibly instead of being started
     assert {c["status"] for s, c in env.runs.clips.items() if s != "SH1"} == {"failed"}
     assert env.queue.failures[0][0] == "invalid_request"
+
+
+@pytest.mark.asyncio
+async def test_direction_edited_mid_job_fails_the_clip_and_stops_the_chain(env):
+    env.runs.direction["directionDigest"] = "edited"
+    env.runs.storyboard["directionDigest"] = "dd"
+    env.job.rc3_chain = True
+
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    clip = env.runs.clips["SH1"]
+    assert clip["status"] == "failed" and clip["error"]["code"] == "direction_changed"
+    assert "videoKey" not in clip and "videoUrl" not in clip
+    assert env.enqueued == []

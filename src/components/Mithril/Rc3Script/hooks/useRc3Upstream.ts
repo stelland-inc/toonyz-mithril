@@ -7,6 +7,7 @@ import {
   isRc3DirectionCurrent,
   isRc3ScriptApproved,
   isRc3StoryboardApproved,
+  isRc3StoryboardCurrent,
   subscribeToRc3Directions,
   subscribeToRc3Frames,
   subscribeToRc3Runs,
@@ -119,10 +120,10 @@ export function useRc3Upstream(
     () =>
       pickApproved(
         allStoryboards,
-        (s) => isRc3StoryboardApproved(s, framesById[s.id] ?? []),
+        (s) => isRc3StoryboardApproved(s, framesById[s.id] ?? []) && (!direction || isRc3StoryboardCurrent(s, direction)),
         selection.storyboardId
       ),
-    [allStoryboards, framesById, selection.storyboardId]
+    [allStoryboards, framesById, selection.storyboardId, direction]
   );
 
   return {

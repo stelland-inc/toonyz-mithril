@@ -185,3 +185,176 @@ def direction_payload(run: dict[str, Any]) -> dict[str, Any]:
 
 def direction_digest(direction: dict[str, Any]) -> str:
     return contracts.digest(direction)
+
+
+# --------------------------------------------------------------------------- PD edits (#996)
+
+SHOT_TEXT_FIELDS = (
+    "purpose",
+    "entry_state",
+    "exit_state",
+    "camera_movement",
+    "focus",
+    "composition",
+    "audio_intent",
+)
+_EDITABLE_FIELDS = {*SHOT_TEXT_FIELDS, "acting", "asset_ids"}
+
+
+class Rc3DirectionEditError(Exception):
+    """A PD edit the core refuses. ``code`` is the stable machine-readable reason."""
+
+    def __init__(self, code: str, message: str = "") -> None:
+        super().__init__(message or code)
+        self.code = code
+
+
+def _find_shot(direction: dict[str, Any], shot_id: str) -> dict[str, Any]:
+    for shot in direction.get("shots") or []:
+        if shot.get("shot_id") == shot_id:
+            return shot
+    raise Rc3DirectionEditError("shot_not_found", shot_id)
+
+
+def _acting_key(entry: dict[str, Any]) -> str:
+    return f"{entry.get('beat_id')}|{entry.get('actor_ref')}"
+
+
+def _record(
+    shot_id: str | None, field: str | None, before: Any, after: Any, acting_key: str | None = None
+) -> dict:
+    return {
+        "kind": "edit",
+        "shotId": shot_id,
+        "field": field,
+        "actingKey": acting_key,
+        "before": before,
+        "after": after,
+    }
+
+
+def apply_shot_edit(
+    direction: dict[str, Any],
+    shot_id: str,
+    fields: dict[str, Any],
+    asset_ids_allowed: list[str],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Change one shot's editable fields on a copy of ``direction`` (D2-D4, D11).
+
+    ``fields`` holds any of the seven text fields, ``acting`` (same entries, same order,
+    only ``instruction`` changed) and ``asset_ids`` (unique, a subset of
+    ``asset_ids_allowed``, PD order). Returns ``(new_direction, records)``, one record per
+    text field, per changed ``acting`` entry, and one for ``asset_ids`` if it changed.
+    Never re-links assets (D11). Raises ``Rc3DirectionEditError``: ``shot_not_found``,
+    ``unknown_field``, ``empty_text``, ``acting_locked``, ``asset_unknown``,
+    ``nothing_to_change``.
+    """
+    unknown = sorted(set(fields) - _EDITABLE_FIELDS)
+    if unknown:
+        raise Rc3DirectionEditError("unknown_field", ", ".join(unknown))
+
+    new_direction = copy.deepcopy(direction)
+    shot = _find_shot(new_direction, shot_id)
+    records: list[dict[str, Any]] = []
+
+    for name in SHOT_TEXT_FIELDS:
+        if name not in fields:
+            continue
+        value = fields[name]
+        if not isinstance(value, str) or not value.strip():
+            raise Rc3DirectionEditError("empty_text", name)
+        if value != shot.get(name):
+            records.append(_record(shot_id, name, shot.get(name), value))
+            shot[name] = value
+
+    if "acting" in fields:
+        incoming = fields["acting"]
+        current = shot.get("acting") or []
+        if not isinstance(incoming, list) or len(incoming) != len(current):
+            raise Rc3DirectionEditError("acting_locked", "entries cannot be added or removed")
+        for entry, new in zip(current, incoming):
+            if not isinstance(new, dict) or set(new) - {"beat_id", "actor_ref", "instruction"}:
+                raise Rc3DirectionEditError("acting_locked", "only instruction can change")
+            if (
+                new.get("beat_id") != entry.get("beat_id")
+                or new.get("actor_ref") != entry.get("actor_ref")
+            ):
+                raise Rc3DirectionEditError("acting_locked", "entries cannot be reordered")
+            instruction = new.get("instruction")
+            if not isinstance(instruction, str) or not instruction.strip():
+                raise Rc3DirectionEditError("empty_text", "acting")
+            if instruction != entry.get("instruction"):
+                records.append(
+                    _record(
+                        shot_id, "acting", entry.get("instruction"), instruction,
+                        acting_key=_acting_key(entry),
+                    )
+                )
+                entry["instruction"] = instruction
+
+    if "asset_ids" in fields:
+        ids = fields["asset_ids"]
+        if (
+            not isinstance(ids, list)
+            or len(set(ids)) != len(ids)
+            or any(i not in asset_ids_allowed for i in ids)
+        ):
+            raise Rc3DirectionEditError("asset_unknown")
+        before = list(shot.get("asset_ids") or [])
+        if ids != before:
+            records.append(_record(shot_id, "asset_ids", before, list(ids)))
+            shot["asset_ids"] = list(ids)
+
+    if not records:
+        raise Rc3DirectionEditError("nothing_to_change")
+    return new_direction, records
+
+
+def _require_model(model_direction: dict[str, Any] | None) -> dict[str, Any]:
+    if not model_direction:
+        raise Rc3DirectionEditError("no_model_direction")
+    return model_direction
+
+
+def reset_shot(
+    direction: dict[str, Any], model_direction: dict[str, Any] | None, shot_id: str
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Restore one shot's editable fields from the model copy."""
+    model = _require_model(model_direction)
+    new_direction = copy.deepcopy(direction)
+    shot = _find_shot(new_direction, shot_id)
+    original = _find_shot(model, shot_id)
+    if shot == original:
+        raise Rc3DirectionEditError("nothing_to_change")
+    for name in (*SHOT_TEXT_FIELDS, "acting", "asset_ids"):
+        if name in original:
+            shot[name] = copy.deepcopy(original[name])
+    return new_direction, [
+        {"kind": "reset_shot", "shotId": shot_id, "field": None, "actingKey": None,
+         "before": None, "after": None}
+    ]
+
+
+def reset_all(
+    direction: dict[str, Any], model_direction: dict[str, Any] | None
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Replace the whole direction with the model copy."""
+    model = _require_model(model_direction)
+    if direction == model:
+        raise Rc3DirectionEditError("nothing_to_change")
+    return copy.deepcopy(model), [
+        {"kind": "reset_all", "shotId": None, "field": None, "actingKey": None,
+         "before": None, "after": None}
+    ]
+
+
+def storyboard_is_current(direction: dict[str, Any], storyboard: dict[str, Any]) -> bool:
+    """D7: a storyboard is current while it pins the direction's digest.
+
+    Fails open when either digest is missing, like ``direction_is_current``.
+    """
+    current = direction.get("directionDigest")
+    pinned = storyboard.get("directionDigest")
+    if not current or not pinned:
+        return True
+    return pinned == current

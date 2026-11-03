@@ -175,3 +175,128 @@ def test_direction_payload_requires_script():
 
 def test_digest_matches_package():
     assert core.direction_digest(DIRECTION) == contracts.digest(DIRECTION)
+
+
+# --------------------------------------------------------------------------- PD edits (#996)
+
+ALLOWED = ["A1", "A2", "A3"]
+
+
+def edit(fields, direction=None):
+    return core.apply_shot_edit(direction or DIRECTION, "SH1", fields, ALLOWED)
+
+
+def code_of(fields, direction=None, allowed=None):
+    with pytest.raises(core.Rc3DirectionEditError) as exc:
+        core.apply_shot_edit(direction or DIRECTION, "SH1", fields, allowed or ALLOWED)
+    return exc.value.code
+
+
+@pytest.mark.parametrize("name", core.SHOT_TEXT_FIELDS)
+def test_text_field_changes_only_that_field(name):
+    new, records = edit({name: "changed"})
+    before = DIRECTION["shots"][0]
+    after = new["shots"][0]
+    assert after[name] == "changed"
+    assert {k: v for k, v in after.items() if k != name} == {
+        k: v for k, v in before.items() if k != name
+    }
+    assert records == [
+        {"kind": "edit", "shotId": "SH1", "field": name, "actingKey": None,
+         "before": before[name], "after": "changed"}
+    ]
+    assert DIRECTION["shots"][0][name] == before[name]  # input untouched
+
+
+def test_acting_instruction_change_one_record_with_key():
+    entry = DIRECTION["shots"][0]["acting"][0]
+    new, records = edit({"acting": [{**entry, "instruction": "숨을 고른다"}]})
+    assert new["shots"][0]["acting"][0]["instruction"] == "숨을 고른다"
+    assert len(records) == 1
+    assert records[0]["field"] == "acting"
+    assert records[0]["actingKey"] == "B3|P1"
+    assert records[0]["before"] == entry["instruction"]
+
+
+def test_acting_added_removed_or_repointed_is_locked():
+    entry = DIRECTION["shots"][0]["acting"][0]
+    assert code_of({"acting": [entry, entry]}) == "acting_locked"
+    assert code_of({"acting": []}) == "acting_locked"
+    assert code_of({"acting": [{**entry, "actor_ref": "P2"}]}) == "acting_locked"
+    assert code_of({"acting": [{**entry, "beat_id": "B1"}]}) == "acting_locked"
+
+
+def test_acting_reordered_is_locked():
+    d = copy.deepcopy(DIRECTION)
+    first = d["shots"][0]["acting"][0]
+    second = {**first, "beat_id": "B2", "instruction": "둘째"}
+    d["shots"][0]["acting"] = [first, second]
+    assert code_of({"acting": [second, first]}, d) == "acting_locked"
+
+
+def test_asset_ids_override_keeps_pd_order_and_allows_empty():
+    new, records = edit({"asset_ids": ["A3", "A1"]})
+    assert new["shots"][0]["asset_ids"] == ["A3", "A1"]
+    assert records[0]["field"] == "asset_ids"
+    assert records[0]["before"] == ["A1"]
+    assert records[0]["after"] == ["A3", "A1"]
+    new, _ = edit({"asset_ids": []})
+    assert new["shots"][0]["asset_ids"] == []
+
+
+def test_asset_ids_duplicate_or_unknown():
+    assert code_of({"asset_ids": ["A1", "A1"]}) == "asset_unknown"
+    assert code_of({"asset_ids": ["NOPE"]}) == "asset_unknown"
+
+
+def test_blank_text_or_instruction_is_empty_text():
+    assert code_of({"purpose": "   "}) == "empty_text"
+    entry = DIRECTION["shots"][0]["acting"][0]
+    assert code_of({"acting": [{**entry, "instruction": " "}]}) == "empty_text"
+
+
+def test_locked_and_unknown_fields_are_unknown_field():
+    for name in ("shot_id", "scene_id", "primary_beat_ids", "bogus"):
+        assert code_of({name: "x"}) == "unknown_field"
+
+
+def test_no_change_and_missing_shot():
+    assert code_of({"purpose": DIRECTION["shots"][0]["purpose"]}) == "nothing_to_change"
+    with pytest.raises(core.Rc3DirectionEditError) as exc:
+        core.apply_shot_edit(DIRECTION, "SH9", {"purpose": "x"}, ALLOWED)
+    assert exc.value.code == "shot_not_found"
+
+
+def test_override_survives_later_text_edit():
+    once, _ = edit({"asset_ids": ["A3"]})
+    twice, _ = edit({"purpose": "새 목적"}, once)
+    assert twice["shots"][0]["asset_ids"] == ["A3"]
+
+
+def test_reset_shot_and_all_restore_model():
+    edited, _ = edit({"purpose": "x", "asset_ids": ["A3"]})
+    restored, records = core.reset_shot(edited, DIRECTION, "SH1")
+    assert restored == DIRECTION
+    assert records[0]["kind"] == "reset_shot" and records[0]["shotId"] == "SH1"
+    restored, records = core.reset_all(edited, DIRECTION)
+    assert restored == DIRECTION
+    assert records[0]["kind"] == "reset_all" and records[0]["shotId"] is None
+
+
+def test_reset_without_model_or_change():
+    with pytest.raises(core.Rc3DirectionEditError) as exc:
+        core.reset_shot(DIRECTION, None, "SH1")
+    assert exc.value.code == "no_model_direction"
+    with pytest.raises(core.Rc3DirectionEditError) as exc:
+        core.reset_all(DIRECTION, None)
+    assert exc.value.code == "no_model_direction"
+    with pytest.raises(core.Rc3DirectionEditError) as exc:
+        core.reset_all(DIRECTION, DIRECTION)
+    assert exc.value.code == "nothing_to_change"
+
+
+def test_storyboard_is_current_match_mismatch_missing():
+    assert core.storyboard_is_current({"directionDigest": "a"}, {"directionDigest": "a"})
+    assert not core.storyboard_is_current({"directionDigest": "a"}, {"directionDigest": "b"})
+    assert core.storyboard_is_current({}, {"directionDigest": "b"})
+    assert core.storyboard_is_current({"directionDigest": "a"}, {})

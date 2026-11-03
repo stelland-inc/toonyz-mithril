@@ -9,6 +9,7 @@ import type { TranslationKey } from "@/lib/i18n";
 import {
   isRc3FrameApproved,
   isRc3StoryboardApproved,
+  isRc3StoryboardCurrent,
   markRc3FrameApproved,
   subscribeToRc3Frames,
   subscribeToRc3Storyboards,
@@ -99,6 +100,8 @@ interface FrameCardProps {
   beatTexts: Record<string, string>;
   approver: { id: string; name: string } | null;
   redrawing: boolean;
+  /** #996 D7: the storyboard was made from an older direction; frames can be read, not changed. */
+  stale: boolean;
   onRedraw: (shotId: string) => void;
   onApprove: (frame: Rc3Frame) => Promise<void>;
 }
@@ -111,6 +114,7 @@ function FrameCard({
   beatTexts,
   approver,
   redrawing,
+  stale,
   onRedraw,
   onApprove,
 }: FrameCardProps) {
@@ -123,7 +127,7 @@ function FrameCard({
   const status: Rc3FrameStatus = frame?.status ?? "queued";
   const busy = status === "drawing" || (status === "queued" && Boolean(frame?.jobId));
   const approved = frame ? isRc3FrameApproved(frame, storyboard) : false;
-  const canApprove = Boolean(frame && frame.status === "done" && frame.imageKey && !approved && approver);
+  const canApprove = Boolean(frame && frame.status === "done" && frame.imageKey && !approved && approver && !stale);
 
   const handleApprove = async () => {
     if (!frame) return;
@@ -221,15 +225,17 @@ function FrameCard({
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <Button
-          variant="outline"
-          className="h-auto gap-2 px-3 py-1.5 text-sm"
-          onClick={() => onRedraw(shotId)}
-          disabled={busy || redrawing}
-        >
-          <RefreshCw className="h-4 w-4" />
-          {t("rc3_storyboard_redraw")}
-        </Button>
+        {!stale && (
+          <Button
+            variant="outline"
+            className="h-auto gap-2 px-3 py-1.5 text-sm"
+            onClick={() => onRedraw(shotId)}
+            disabled={busy || redrawing}
+          >
+            <RefreshCw className="h-4 w-4" />
+            {t("rc3_storyboard_redraw")}
+          </Button>
+        )}
         {approved && frame?.approval ? (
           <span className="inline-flex items-center gap-2 text-sm font-medium text-green-700 dark:text-green-300">
             <CheckCircle className="h-4 w-4" />
@@ -318,7 +324,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
 
   const beatTexts = beatTextById(run.script);
   const showGrid = storyboard.status === "ready" && storyboard.checkErrors.length === 0 && storyboard.storyboard !== null;
-  const allApproved = showGrid && isRc3StoryboardApproved(storyboard, frames);
+  const stale = !isRc3StoryboardCurrent(storyboard, direction);
+  const allApproved = showGrid && !stale && isRc3StoryboardApproved(storyboard, frames);
   const settings = storyboard.imageSettings;
 
   return (
@@ -331,6 +338,11 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
         {storyboard.model && (
           <span className="text-sm text-gray-600 dark:text-gray-400">
             {t("rc3_script_model")}: <span className="font-mono">{storyboard.model.provider} / {storyboard.model.model}</span>
+          </span>
+        )}
+        {stale && (
+          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+            {t("rc3_direction_edit_storyboard_stale")}
           </span>
         )}
         {allApproved && (
@@ -380,6 +392,12 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
           <p className="text-sm text-green-700 dark:text-green-300">{t("rc3_storyboard_check_clean")}</p>
         ))}
 
+      {stale && (
+        <p role="note" className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+          {t("rc3_direction_edit_storyboard_stale_note")}
+        </p>
+      )}
+
       {frameError && <p className="text-sm text-red-600 dark:text-red-400">{frameError}</p>}
 
       {showGrid && storyboard.storyboard && (
@@ -396,6 +414,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                 beatTexts={beatTexts}
                 approver={approver}
                 redrawing={submittingShot === storyboardFrame.shot_id}
+                stale={stale}
                 onRedraw={handleRedraw}
                 onApprove={handleApprove}
               />
@@ -404,7 +423,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
         </section>
       )}
 
-      {nested && showGrid && (
+      {nested && showGrid && !stale && (
         <VideoSection
           projectId={projectId}
           run={run}

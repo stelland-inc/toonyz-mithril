@@ -138,6 +138,9 @@ export function toRc3Direction(
     checkErrors: [],
     directionDigest: null,
     approval: null,
+    modelDirection: null,
+    edited: false,
+    edits: [],
     calls: [],
     error: null,
     jobId: id,
@@ -190,6 +193,22 @@ export function isRc3DirectionApproved(direction: Rc3Direction): boolean {
       direction.directionDigest &&
       direction.approval.directionDigest === direction.directionDigest
   );
+}
+
+/** True when the PD approved an earlier version of the direction, before an edit (#996 O5). */
+export function isRc3DirectionApprovedEarlier(direction: Rc3Direction): boolean {
+  return Boolean(direction.approval) && !isRc3DirectionApproved(direction);
+}
+
+/**
+ * A storyboard is current while it pins the direction's digest (#996 D7). Mirrors the
+ * backend `storyboard_is_current`: fails open when either digest is missing.
+ */
+export function isRc3StoryboardCurrent(storyboard: Rc3Storyboard, direction: Rc3Direction): boolean {
+  const current = direction.directionDigest;
+  const pinned = storyboard.directionDigest;
+  if (!current || !pinned) return true;
+  return pinned === current;
 }
 
 /**

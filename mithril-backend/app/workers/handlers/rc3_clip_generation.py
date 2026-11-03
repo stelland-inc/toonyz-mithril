@@ -36,8 +36,11 @@ from app.services.credits import get_seedance_token_cost
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.services.s3 import upload_json_object, upload_video
 from app.workers.handlers.rc3_calls import (
+    DIRECTION_CHANGED,
+    DIRECTION_CHANGED_MESSAGE,
     SCRIPT_CHANGED,
     SCRIPT_CHANGED_MESSAGE,
+    direction_changed_since,
     script_changed_since,
 )
 
@@ -104,6 +107,7 @@ async def process_rc3_clip(job_id: str) -> dict:
             COST_UNKNOWN,
             CANCELLED,
             SCRIPT_CHANGED,
+            DIRECTION_CHANGED,
         ):
             await _fail_queued(ids, plan_id, stop.code, message)
     except Exception as exc:
@@ -124,6 +128,7 @@ def _job_error_code(code: str) -> str:
         STORYBOARD_CHANGED,
         COST_UNKNOWN,
         SCRIPT_CHANGED,
+        DIRECTION_CHANGED,
     ) else "provider_error"
 
 
@@ -293,6 +298,10 @@ async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_cli
 
     if await script_changed_since(runs, project_id, run_id, direction_doc):
         raise ClipStopped(SCRIPT_CHANGED, SCRIPT_CHANGED_MESSAGE, chain=False)
+    if await direction_changed_since(
+        runs, project_id, run_id, direction_id, storyboard_doc.get("directionDigest")
+    ):
+        raise ClipStopped(DIRECTION_CHANGED, DIRECTION_CHANGED_MESSAGE, chain=False)
 
     history = list(previous.get("history") or [])
     if previous.get("videoKey") and previous["videoKey"] != video_key:

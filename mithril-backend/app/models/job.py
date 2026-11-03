@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from enum import Enum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -1781,6 +1781,30 @@ class Rc3ScriptEditRequest(BaseModel):
 class Rc3ScriptEditResponse(BaseModel):
     script_digest: str
     views: dict
+    edits_appended: int
+
+
+class Rc3DirectionEditRequest(BaseModel):
+    """Edit one direction shot's fields/assets, or reset to the model's direction (#996 D2).
+
+    ``fields`` may hold the seven text fields, ``acting`` and ``asset_ids``; the core
+    refuses any other key with ``unknown_field``. ``reset="shot"`` needs ``shot_id``;
+    ``reset="all"`` needs none. ``base_digest`` is the optimistic lock.
+    """
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    base_digest: str
+    shot_id: str | None = None
+    fields: dict[str, Any] | None = None
+    reason: str | None = None
+    reset: Literal["shot", "all"] | None = None
+    editor: Rc3Editor
+
+
+class Rc3DirectionEditResponse(BaseModel):
+    direction_digest: str
     edits_appended: int
 
 

@@ -11,14 +11,23 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.core import rc3_direction
 from app.models.job import (
     JobError,
     JobSubmitResponse,
     JobType,
+    Rc3DirectionEditRequest,
+    Rc3DirectionEditResponse,
     Rc3DirectionJobStatusResponse,
     Rc3DirectionJobSubmitRequest,
 )
-from app.services.firestore import Rc3DirectionRefused, get_job_queue_service
+from app.prompts.rc3 import contracts
+from app.services.firestore import (
+    Rc3DirectionEditRefused,
+    Rc3DirectionRefused,
+    get_job_queue_service,
+    get_rc3_run_service,
+)
 from app.workers.tasks import process_rc3_direction_job
 
 logger = logging.getLogger(__name__)
@@ -75,6 +84,104 @@ async def submit_rc3_direction_job(
         status=job.status,
         created_at=job.created_at,
     )
+
+
+_EDIT_STATUS = {
+    "direction_not_found": status.HTTP_404_NOT_FOUND,
+    "shot_not_found": status.HTTP_404_NOT_FOUND,
+    "direction_changed": status.HTTP_409_CONFLICT,
+    "direction_not_editable": status.HTTP_409_CONFLICT,
+    "script_changed": status.HTTP_409_CONFLICT,
+    "direction_busy": status.HTTP_409_CONFLICT,
+}
+
+
+def _edit_error(code: str, message: str = "", errors: list[str] | None = None) -> HTTPException:
+    """422 unless the code has its own status. ``detail`` is ``{code, message, errors}``."""
+    return HTTPException(
+        status_code=_EDIT_STATUS.get(code, 422),
+        detail={"code": code, "message": message or code, "errors": errors or []},
+    )
+
+
+@router.post("/edit", response_model=Rc3DirectionEditResponse)
+async def edit_rc3_direction(
+    request: Rc3DirectionEditRequest,
+    user: AuthenticatedUser,
+) -> Rc3DirectionEditResponse:
+    """Edit one shot's fields/assets, or reset to the model's direction (#996).
+
+    Synchronous and checked: the change is applied to a copy, run through the schema and
+    ``check_direction``, and written only if both pass. No job, credits, model call or S3 read.
+    """
+    from app.core import rc3_script
+
+    service = get_rc3_run_service()
+    args = (request.project_id, request.run_id, request.direction_id)
+    run = await service.get_run(request.project_id, request.run_id)
+    doc = await service.get_direction(*args)
+    if run is None or doc is None:
+        raise _edit_error("direction_not_found", f"RC3 direction {request.direction_id} not found")
+    if doc.get("directionDigest") != request.base_digest:
+        raise _edit_error("direction_changed", "The direction changed since it was loaded")
+    if doc.get("status") != "ready" or not doc.get("direction") or doc.get("checkErrors"):
+        raise _edit_error("direction_not_editable", "Only a ready, clean direction can be edited")
+    if not rc3_script.direction_is_current(run, doc):
+        raise _edit_error("script_changed", "The script changed after this direction was made")
+    storyboards = await service.list_storyboards(*args)
+    if any(sb.get("status") == "running" for sb in storyboards):
+        raise _edit_error("direction_busy", "A storyboard is being made from this direction")
+
+    direction = doc["direction"]
+    assets = doc.get("assets") or []
+    try:
+        if request.reset == "all":
+            new_direction, records = rc3_direction.reset_all(
+                direction, doc.get("modelDirection")
+            )
+        elif request.reset == "shot":
+            if not request.shot_id:
+                raise _edit_error("shot_not_found", "reset=shot needs shot_id")
+            new_direction, records = rc3_direction.reset_shot(
+                direction, doc.get("modelDirection"), request.shot_id
+            )
+        else:
+            if not request.shot_id:
+                raise _edit_error("shot_not_found", "shot_id is required")
+            new_direction, records = rc3_direction.apply_shot_edit(
+                direction,
+                request.shot_id,
+                request.fields or {},
+                [a["asset_id"] for a in assets],
+            )
+    except rc3_direction.Rc3DirectionEditError as exc:
+        raise _edit_error(exc.code, str(exc))
+
+    errors = rc3_script.validate("direction", contracts.wrap(new_direction))
+    if not errors:
+        errors = rc3_direction.run_check_direction(new_direction, run.get("script") or {}, assets)
+    if errors:
+        raise _edit_error("check_failed", "The edit fails the direction checks", errors)
+
+    new_digest = rc3_direction.direction_digest(new_direction)
+    try:
+        appended = await service.apply_direction_edit(
+            *args,
+            request.base_digest,
+            new_direction,
+            new_digest,
+            records,
+            request.editor.model_dump(),
+            request.reason,
+        )
+    except Rc3DirectionEditRefused as exc:
+        raise _edit_error(exc.reason, str(exc))
+
+    logger.info(
+        f"[RC3-DIRECTION-API] Edit on direction {request.direction_id} by {user.uid}: "
+        f"{appended} record(s)"
+    )
+    return Rc3DirectionEditResponse(direction_digest=new_digest, edits_appended=appended)
 
 
 @router.get("/{job_id}/status", response_model=Rc3DirectionJobStatusResponse)

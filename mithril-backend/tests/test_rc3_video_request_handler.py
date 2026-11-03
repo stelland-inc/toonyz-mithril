@@ -257,3 +257,17 @@ async def test_script_edited_mid_job_fails_closed_and_stores_no_generation(env):
     assert doc["status"] == "failed" and "script_changed" in doc["error"]["message"]
     assert "generation" not in doc
     assert env.queue.failures[0][0] == "invalid_request"
+
+
+@pytest.mark.asyncio
+async def test_direction_edited_mid_job_fails_closed_and_stores_no_generation(env):
+    env.runs.direction["directionDigest"] = "edited"
+    env.runs.storyboard["directionDigest"] = "dd"
+
+    result = await _process(env, [generation_reply()])
+
+    assert result["status"] == "failed"
+    doc = env.runs.doc
+    assert doc["status"] == "failed" and "direction_changed" in doc["error"]["message"]
+    assert "generation" not in doc
+    assert env.queue.failures[0][0] == "invalid_request"

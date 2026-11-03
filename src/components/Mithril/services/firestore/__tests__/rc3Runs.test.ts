@@ -17,6 +17,8 @@ vi.mock('@/lib/firestore', () => ({ db: {} }));
 import {
   isRc3ClipCurrent,
   isRc3DirectionApproved,
+  isRc3DirectionApprovedEarlier,
+  isRc3StoryboardCurrent,
   isRc3DirectionCurrent,
   isRc3ScriptApprovedEarlier,
   isRc3FrameApproved,
@@ -475,5 +477,40 @@ describe('video plans and clips (#983)', () => {
     expect(isRc3VideoPlanCurrent(plan, storyboard)).toBe(true);
     expect(isRc3VideoPlanCurrent({ ...plan, storyboardDigest: 'old' }, storyboard)).toBe(false);
     expect(isRc3VideoPlanCurrent({ ...plan, storyboardDigest: null }, storyboard)).toBe(false);
+  });
+});
+
+describe('direction edit fields and storyboard currency (#996)', () => {
+  const approval = {
+    directionDigest: 'd1',
+    approvedBy: { id: 'u', name: 'n' },
+    approvedAt: ts(1) as never,
+  };
+
+  it('toRc3Direction defaults the edit fields so an old direction loads', () => {
+    const direction = toRc3Direction('d', 'r', {});
+    expect(direction.modelDirection).toBeNull();
+    expect(direction.edited).toBe(false);
+    expect(direction.edits).toEqual([]);
+  });
+
+  it('isRc3DirectionApprovedEarlier is true only when an approval no longer matches', () => {
+    expect(
+      isRc3DirectionApprovedEarlier(toRc3Direction('d', 'r', { directionDigest: 'd2', approval }))
+    ).toBe(true);
+    expect(
+      isRc3DirectionApprovedEarlier(toRc3Direction('d', 'r', { directionDigest: 'd1', approval }))
+    ).toBe(false);
+    expect(isRc3DirectionApprovedEarlier(toRc3Direction('d', 'r', { directionDigest: 'd2' }))).toBe(false);
+  });
+
+  it('isRc3StoryboardCurrent: match, mismatch, and missing digests fail open', () => {
+    const direction = (directionDigest: string | null) => toRc3Direction('d', 'r', { directionDigest });
+    const storyboard = (directionDigest: string | undefined) =>
+      ({ directionDigest }) as unknown as Rc3Storyboard;
+    expect(isRc3StoryboardCurrent(storyboard('a'), direction('a'))).toBe(true);
+    expect(isRc3StoryboardCurrent(storyboard('a'), direction('b'))).toBe(false);
+    expect(isRc3StoryboardCurrent(storyboard('a'), direction(null))).toBe(true);
+    expect(isRc3StoryboardCurrent(storyboard(undefined), direction('b'))).toBe(true);
   });
 });

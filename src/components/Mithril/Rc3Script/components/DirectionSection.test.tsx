@@ -8,12 +8,16 @@ import type { Rc3Direction, Rc3Run } from '../../services/firestore/types';
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 
 const mockSubscribe = vi.fn();
+const mockSubscribeStoryboards = vi.fn();
 const mockMarkApproved = vi.fn();
 const mockSubmitJob = vi.fn();
 const mockCancelJob = vi.fn();
 
 vi.mock('../../services/firestore/rc3Runs', () => ({
   subscribeToRc3Directions: (...args: unknown[]) => mockSubscribe(...args),
+  subscribeToRc3Storyboards: (...args: unknown[]) => mockSubscribeStoryboards(...args),
+  isRc3DirectionApprovedEarlier: (d: Rc3Direction) =>
+    Boolean(d.approval && !(d.directionDigest && d.approval.directionDigest === d.directionDigest)),
   markRc3DirectionApproved: (...args: unknown[]) => mockMarkApproved(...args),
   isRc3DirectionCurrent: (d: Rc3Direction, r: Rc3Run) =>
     !r.views?.scriptDigest || !d.scriptDigest || d.scriptDigest === r.views.scriptDigest,
@@ -111,6 +115,7 @@ const renderSection = (approver: { id: string; name: string } | null = { id: 'u1
 
 beforeEach(() => {
   mockSubscribe.mockReset();
+  mockSubscribeStoryboards.mockReset().mockImplementation(() => () => {});
   mockMarkApproved.mockReset().mockResolvedValue(undefined);
   mockSubmitJob.mockReset();
   mockCancelJob.mockReset();

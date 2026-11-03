@@ -118,6 +118,7 @@ async def test_storyboard_refusal_maps_to_http_and_queues_nothing(
     [
         ("storyboard_not_ready", 409),
         ("script_changed", 409),
+        ("direction_changed", 409),
         ("frame_drawing", 409),
         ("storyboard_not_found", 404),
         ("shot_not_found", 404),
@@ -397,3 +398,20 @@ async def test_a_current_or_unpinned_direction_still_creates(monkeypatch):
     service, ref = _service(monkeypatch, runs)
     await service.create_rc3_storyboard_job(REQUEST, "u1")
     assert len(ref.docs) == 1
+
+
+# --------------------------------------------------------------------------- #996 D8
+
+
+@pytest.mark.asyncio
+async def test_frame_create_refuses_a_storyboard_from_an_older_direction(monkeypatch):
+    runs = _FakeRuns(
+        direction=_direction_doc(), storyboard=_storyboard_doc(directionDigest="old")
+    )
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_frame_job(FRAME_REQUEST, "u1")
+
+    assert exc.value.reason == "direction_changed"
+    assert ref.docs == [] and runs.frames == []

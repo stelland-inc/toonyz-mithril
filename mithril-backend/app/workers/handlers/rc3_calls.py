@@ -96,6 +96,27 @@ async def script_changed_since(
     return not rc3_script.direction_is_current(run or {}, direction_doc)
 
 
+DIRECTION_CHANGED = "direction_changed"
+DIRECTION_CHANGED_MESSAGE = (
+    "direction_changed: the direction was edited while this job ran, so its output was not saved"
+)
+
+
+async def direction_changed_since(
+    runs: Any, project_id: str, run_id: str, direction_id: str, pinned_digest: str | None
+) -> bool:
+    """#996 D9: True when a PD edit moved the direction's digest past the one the job pinned.
+
+    Re-reads the direction, so call it just before the final write. Fails open (False) when
+    the direction or either digest is missing: only a real mismatch fails a paid job.
+    """
+    direction = await runs.get_direction(project_id, run_id, direction_id)
+    current = (direction or {}).get("directionDigest")
+    if not current or not pinned_digest:
+        return False
+    return current != pinned_digest
+
+
 async def call_stage(
     recorder: CallRecorder,
     *,

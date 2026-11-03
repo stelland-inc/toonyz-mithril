@@ -8,9 +8,11 @@ import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import {
   isRc3DirectionApproved,
+  isRc3DirectionApprovedEarlier,
   isRc3DirectionCurrent,
   markRc3DirectionApproved,
   subscribeToRc3Directions,
+  subscribeToRc3Storyboards,
 } from "../../services/firestore/rc3Runs";
 import type {
   Rc3Direction,
@@ -18,11 +20,20 @@ import type {
   Rc3Issue,
   Rc3Run,
   Rc3Shot,
+  Rc3Storyboard,
 } from "../../services/firestore/types";
+import { useRc3DirectionEdit } from "../hooks/useRc3DirectionEdit";
+import {
+  DirectionEditErrors,
+  DirectionEditLog,
+  DirectionOriginal,
+  DirectionShotEditor,
+  type Rc3DirectionEditApi,
+} from "./DirectionShotEditor";
 import { useRc3DirectionOrchestrator, type Rc3DirectionJobUpdate } from "../hooks/useRc3DirectionOrchestrator";
 import { rc3CallUrl } from "../utils/brief";
 import { StoryboardSection } from "./StoryboardSection";
-import { beatTextById, sheetImageUrl } from "../utils/direction";
+import { beatTextById, isRc3DirectionEditable, isRc3ShotEdited, sheetImageUrl } from "../utils/direction";
 
 const STATUS_KEYS: Record<Rc3DirectionStatus, TranslationKey> = {
   running: "rc3_direction_status_running",
@@ -77,12 +88,17 @@ function ShotCard({
   shot,
   direction,
   beatTexts,
+  edit,
 }: {
   shot: Rc3Shot;
   direction: Rc3Direction;
   beatTexts: Record<string, string>;
+  /** Null when the direction cannot be edited (#996 D1): the card is read-only. */
+  edit: Rc3DirectionEditApi | null;
 }) {
   const { t } = useLanguage();
+  const [editing, setEditing] = useState(false);
+  const edited = isRc3ShotEdited(direction, shot.shot_id);
   const field = (labelKey: TranslationKey, value: string) => (
     <div>
       <dt className="text-xs font-bold text-gray-500 dark:text-gray-400">{t(labelKey)}</dt>
@@ -97,6 +113,11 @@ function ShotCard({
         <span className="text-xs text-gray-500 dark:text-gray-400">
           {t("rc3_direction_shot_scene")}: <span className="font-mono">{shot.scene_id}</span>
         </span>
+        {edited && (
+          <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+            {t("rc3_direction_edit_badge")}
+          </span>
+        )}
       </div>
 
       <div>
@@ -114,54 +135,89 @@ function ShotCard({
         )}
       </div>
 
-      <dl className="grid gap-2 sm:grid-cols-2">
-        {field("rc3_direction_shot_purpose", shot.purpose)}
-        {field("rc3_direction_shot_states", `${shot.entry_state} → ${shot.exit_state}`)}
-        {field("rc3_direction_shot_camera", shot.camera_movement)}
-        {field("rc3_direction_shot_focus", shot.focus)}
-        {field("rc3_direction_shot_composition", shot.composition)}
-        {field("rc3_direction_shot_audio", shot.audio_intent)}
-      </dl>
+      {edit && editing ? (
+        <DirectionShotEditor shot={shot} direction={direction} edit={edit} onClose={() => setEditing(false)} />
+      ) : (
+        <>
+          <dl className="grid gap-2 sm:grid-cols-2">
+            {field("rc3_direction_shot_purpose", shot.purpose)}
+            {field("rc3_direction_shot_states", `${shot.entry_state} → ${shot.exit_state}`)}
+            {field("rc3_direction_shot_camera", shot.camera_movement)}
+            {field("rc3_direction_shot_focus", shot.focus)}
+            {field("rc3_direction_shot_composition", shot.composition)}
+            {field("rc3_direction_shot_audio", shot.audio_intent)}
+          </dl>
 
-      {shot.acting.length > 0 && (
-        <div>
-          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_direction_shot_acting")}</div>
-          <ul className="text-sm text-gray-800 dark:text-gray-200">
-            {shot.acting.map((acting) => (
-              <li key={`${acting.actor_ref}-${acting.beat_id}`}>
-                <span className="font-mono text-xs text-gray-500">
-                  {acting.actor_ref} · {acting.beat_id}
-                </span>{" "}
-                {acting.instruction}
-              </li>
-            ))}
-          </ul>
+          {shot.acting.length > 0 && (
+            <div>
+              <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_direction_shot_acting")}</div>
+              <ul className="text-sm text-gray-800 dark:text-gray-200">
+                {shot.acting.map((acting) => (
+                  <li key={`${acting.actor_ref}-${acting.beat_id}`}>
+                    <span className="font-mono text-xs text-gray-500">
+                      {acting.actor_ref} · {acting.beat_id}
+                    </span>{" "}
+                    {acting.instruction}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div>
+            <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_direction_shot_assets")}</div>
+            {shot.asset_ids.length === 0 ? (
+              <div className="text-sm text-gray-400">{t("rc3_direction_shot_no_assets")}</div>
+            ) : (
+              <ul className="flex flex-wrap gap-3">
+                {shot.asset_ids.map((assetId) => {
+                  const source = direction.assetSources[assetId];
+                  const url = sheetImageUrl(source?.imageRef);
+                  return (
+                    <li key={assetId} className="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+                      {url && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={url} alt={source?.name ?? assetId} loading="lazy" className="h-12 w-12 rounded object-cover" />
+                      )}
+                      <span>{source?.name ?? assetId}</span>
+                      <span className="font-mono text-xs text-gray-500">{assetId}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
+
+      {edit && !editing && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            className="h-auto px-2 py-0.5 text-xs"
+            onClick={() => {
+              edit.clearError();
+              setEditing(true);
+            }}
+            disabled={edit.pending}
+          >
+            {t("rc3_direction_edit_button")}
+          </Button>
+          {edited && (
+            <Button
+              variant="outline"
+              className="h-auto px-2 py-0.5 text-xs"
+              onClick={() => edit.reset(shot.shot_id)}
+              disabled={edit.pending}
+            >
+              {t("rc3_direction_edit_reset_shot")}
+            </Button>
+          )}
         </div>
       )}
 
-      <div>
-        <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_direction_shot_assets")}</div>
-        {shot.asset_ids.length === 0 ? (
-          <div className="text-sm text-gray-400">{t("rc3_direction_shot_no_assets")}</div>
-        ) : (
-          <ul className="flex flex-wrap gap-3">
-            {shot.asset_ids.map((assetId) => {
-              const source = direction.assetSources[assetId];
-              const url = sheetImageUrl(source?.imageRef);
-              return (
-                <li key={assetId} className="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
-                  {url && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={url} alt={source?.name ?? assetId} loading="lazy" className="h-12 w-12 rounded object-cover" />
-                  )}
-                  <span>{source?.name ?? assetId}</span>
-                  <span className="font-mono text-xs text-gray-500">{assetId}</span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
+      {edited && <DirectionOriginal direction={direction} shotId={shot.shot_id} />}
+      {edit && <DirectionEditErrors edit={edit} shotId={shot.shot_id} />}
     </li>
   );
 }
@@ -185,8 +241,24 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, neste
   const { t } = useLanguage();
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
+  const [storyboards, setStoryboards] = useState<Rc3Storyboard[]>([]);
+  const [confirmingReset, setConfirmingReset] = useState(false);
+
+  useEffect(() => {
+    setStoryboards([]);
+    return subscribeToRc3Storyboards(projectId, run.id, direction.id, setStoryboards);
+  }, [projectId, run.id, direction.id]);
+
+  const editApi = useRc3DirectionEdit({
+    projectId,
+    runId: run.id,
+    directionId: direction.id,
+    baseDigest: direction.directionDigest,
+  });
+  const editable = isRc3DirectionEditable(direction, run, storyboards);
 
   const approved = isRc3DirectionApproved(direction);
+  const approvedEarlier = isRc3DirectionApprovedEarlier(direction);
   // #995 D5: a direction made on an older script digest is stale: it can be read, not used.
   const current = isRc3DirectionCurrent(direction, run);
   const canApprove = direction.status === "ready" && direction.direction !== null && !approved && current;
@@ -264,14 +336,63 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, neste
 
           <section className="space-y-2">
             <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_direction_shots")}</h5>
+            {editable && <p className="text-sm text-gray-600 dark:text-gray-400">{t("rc3_direction_edit_intro")}</p>}
+            {editable && editApi.conflict && (
+              <div role="alert" className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+                {t("rc3_direction_edit_conflict")}
+              </div>
+            )}
             <ul className="space-y-3">
               {direction.direction.shots.map((shot) => (
-                <ShotCard key={shot.shot_id} shot={shot} direction={direction} beatTexts={beatTexts} />
+                <ShotCard key={shot.shot_id} shot={shot} direction={direction} beatTexts={beatTexts} edit={editable ? editApi : null} />
               ))}
             </ul>
           </section>
 
+          {editable && direction.edited && (
+            <div className="flex flex-wrap items-center gap-2">
+              {confirmingReset ? (
+                <>
+                  <span className="text-sm text-gray-700 dark:text-gray-300">{t("rc3_direction_edit_reset_all_confirm")}</span>
+                  <Button
+                    className="h-auto px-3 py-1 text-sm"
+                    onClick={async () => {
+                      const result = await editApi.reset();
+                      if (result.success) setConfirmingReset(false);
+                    }}
+                    disabled={editApi.pending}
+                  >
+                    {t("rc3_direction_edit_reset_all_yes")}
+                  </Button>
+                  <Button variant="outline" className="h-auto px-3 py-1 text-sm" onClick={() => setConfirmingReset(false)}>
+                    {t("rc3_direction_edit_cancel")}
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  variant="outline"
+                  className="h-auto px-3 py-1 text-sm"
+                  onClick={() => {
+                    editApi.clearError();
+                    setConfirmingReset(true);
+                  }}
+                  disabled={editApi.pending}
+                >
+                  {t("rc3_direction_edit_reset_all")}
+                </Button>
+              )}
+              <DirectionEditErrors edit={editApi} shotId={null} />
+            </div>
+          )}
+
+          {(direction.edits?.length ?? 0) > 0 && <DirectionEditLog edits={direction.edits ?? []} />}
+
           <div className="flex flex-wrap items-center gap-3">
+            {approvedEarlier && (
+              <span className="text-sm font-medium text-amber-700 dark:text-amber-300">
+                {t("rc3_direction_edit_approve_again")}
+              </span>
+            )}
             {approved && direction.approval ? (
               <span className="inline-flex items-center gap-2 text-sm font-medium text-green-700 dark:text-green-300">
                 <CheckCircle className="h-4 w-4" />

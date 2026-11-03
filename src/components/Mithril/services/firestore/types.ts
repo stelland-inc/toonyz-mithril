@@ -3011,6 +3011,36 @@ export interface Rc3DirectionApproval {
   approvedAt: Timestamp;
 }
 
+export type Rc3ShotTextField =
+  | 'purpose'
+  | 'entry_state'
+  | 'exit_state'
+  | 'camera_movement'
+  | 'focus'
+  | 'composition'
+  | 'audio_intent';
+
+/**
+ * One PD edit to a direction shot (#996). One record per changed text field, per changed
+ * `acting` entry and for `asset_ids`; a reset is one record.
+ */
+export interface Rc3DirectionEdit {
+  kind: 'edit' | 'reset_shot' | 'reset_all';
+  /** Null for `reset_all`. */
+  shotId: string | null;
+  /** Null on a reset. */
+  field: Rc3ShotTextField | 'acting' | 'asset_ids' | null;
+  /** For `acting`: the `beat_id|actor_ref` key of the entry. */
+  actingKey: string | null;
+  before: string | string[] | null;
+  after: string | string[] | null;
+  reason?: string | null;
+  baseDigest: string;
+  newDigest: string;
+  by: { id: string; name: string };
+  at: Timestamp | null;
+}
+
 /**
  * One RC3 03 run: `projects/{projectId}/rc3Runs/{runId}/directions/{directionId}`
  * (directionId = backend job id). Written by the backend except `approval`.
@@ -3034,6 +3064,10 @@ export interface Rc3Direction {
   checkErrors: string[];
   directionDigest: string | null;
   approval: Rc3DirectionApproval | null;
+  /** The linked 03 output before the first PD edit, frozen (#996 D6). Null until edited. */
+  modelDirection?: { shots: Rc3Shot[] } | null;
+  edited?: boolean;
+  edits?: Rc3DirectionEdit[];
   calls: Rc3DirectionCall[];
   error: { stage: string | null; message: string } | null;
   jobId: string;

@@ -339,3 +339,19 @@ async def test_script_edited_mid_job_fails_closed_and_queues_no_frames(env):
     assert "storyboard" not in env.runs.doc and "storyboardDigest" not in env.runs.doc
     assert env.queue.frame_requests == [] and env.enqueued == []
     assert env.queue.failures[0][0] == "invalid_request"
+
+
+@pytest.mark.asyncio
+async def test_direction_edited_mid_job_fails_closed_and_queues_no_frames(env):
+    env.runs.direction["directionDigest"] = "edited"
+    env.runs.doc["directionDigest"] = "dd"  # pinned at submit
+
+    result = await _process(env, [frames_reply()])
+
+    assert result["status"] == "failed"
+    assert (
+        env.runs.doc["status"] == "failed"
+        and "direction_changed" in env.runs.doc["error"]["message"]
+    )
+    assert "storyboard" not in env.runs.doc and "storyboardDigest" not in env.runs.doc
+    assert env.queue.frame_requests == [] and env.enqueued == []

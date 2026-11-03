@@ -2,11 +2,13 @@
 import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { toRc3Direction, toRc3Run } from '../../services/firestore/rc3Runs';
-import type { Rc3Direction, Rc3Run } from '../../services/firestore/types';
+import { toRc3Direction, toRc3Frame, toRc3Run, toRc3Storyboard } from '../../services/firestore/rc3Runs';
+import type { Rc3Direction, Rc3Frame, Rc3Run, Rc3Storyboard } from '../../services/firestore/types';
 
 let runs: Rc3Run[] = [];
 let directions: Rc3Direction[] = [];
+let storyboards: Rc3Storyboard[] = [];
+let framesByStoryboard: Record<string, Rc3Frame[]> = {};
 
 vi.mock('../../services/firestore/rc3Runs', async () => {
   const actual = await vi.importActual<typeof import('../../services/firestore/rc3Runs')>(
@@ -22,8 +24,14 @@ vi.mock('../../services/firestore/rc3Runs', async () => {
       cb(directions);
       return () => {};
     },
-    subscribeToRc3Storyboards: () => () => {},
-    subscribeToRc3Frames: () => () => {},
+    subscribeToRc3Storyboards: (_p: string, _r: string, _d: string, cb: (s: Rc3Storyboard[]) => void) => {
+      cb(storyboards);
+      return () => {};
+    },
+    subscribeToRc3Frames: (_p: string, _r: string, _d: string, sb: string, cb: (f: Rc3Frame[]) => void) => {
+      cb(framesByStoryboard[sb] ?? []);
+      return () => {};
+    },
   };
 });
 
@@ -51,6 +59,8 @@ const approvedDirection = (id: string, scriptDigest: string, createdAt: number) 
 beforeEach(() => {
   runs = [approvedRun('d2')];
   directions = [];
+  storyboards = [];
+  framesByStoryboard = {};
 });
 afterEach(cleanup);
 
@@ -131,5 +141,47 @@ describe('useRc3Upstream part default', () => {
     expect(result.current.runTags['p1-old']).toEqual({ part: 1, seq: 1 });
     expect(result.current.runTags['p1-new']).toEqual({ part: 1, seq: 2 });
     expect(result.current.runTags['p2-new']).toEqual({ part: 2, seq: 1 });
+  });
+});
+
+describe('useRc3Upstream storyboards (#996 D7)', () => {
+  const approvedStoryboard = (id: string, directionDigest: string) => {
+    const storyboard = toRc3Storyboard(id, 'r1', 'dir', {
+      status: 'ready',
+      directionDigest,
+      storyboardDigest: `sd-${id}`,
+      storyboard: { frames: [{ shot_id: 'SH1' }] } as never,
+      createdAt: ts(1),
+    });
+    framesByStoryboard[id] = [
+      toRc3Frame('SH1', {
+        status: 'done',
+        imageKey: 'k1',
+        approval: { imageKey: 'k1', storyboardDigest: `sd-${id}`, approvedBy: { id: 'u', name: 'n' }, approvedAt: ts(1) },
+      } as never),
+    ];
+    return storyboard;
+  };
+
+  beforeEach(() => {
+    directions = [approvedDirection('dir', 'd2', 1)];
+  });
+
+  it('drops an approved storyboard made on an older direction digest from the pickers', () => {
+    storyboards = [approvedStoryboard('old', 'dd-before-edit')];
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 3, selection));
+
+    expect(result.current.storyboards).toEqual([]);
+    expect(result.current.storyboard).toBeNull();
+  });
+
+  it('keeps an approved storyboard that pins the current direction digest', () => {
+    storyboards = [approvedStoryboard('old', 'dd-before-edit'), approvedStoryboard('fresh', 'dd-dir')];
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 3, selection));
+
+    expect(result.current.storyboards.map((s) => s.id)).toEqual(['fresh']);
+    expect(result.current.storyboard?.id).toBe('fresh');
   });
 });

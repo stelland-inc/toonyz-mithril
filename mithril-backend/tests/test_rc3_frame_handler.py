@@ -280,3 +280,17 @@ async def test_script_edited_mid_job_fails_the_frame_and_keeps_the_old_image(env
     assert frame["status"] == "failed" and "script_changed" in frame["error"]
     assert frame["imageKey"] == "old/key.png"  # no new image recorded
     assert env.queue.failures and env.queue.statuses == [JobStatus.GENERATING]
+
+
+@pytest.mark.asyncio
+async def test_direction_edited_mid_job_fails_the_frame_and_keeps_the_old_image(env):
+    env.runs.direction["directionDigest"] = "new"  # a PD direction edit landed mid-draw
+    env.runs.storyboard["directionDigest"] = "old"
+    env.runs.frame.update({"imageKey": "old/key.png", "status": "done"})
+
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "failed"
+    frame = env.runs.frame
+    assert frame["status"] == "failed" and "direction_changed" in frame["error"]
+    assert frame["imageKey"] == "old/key.png"

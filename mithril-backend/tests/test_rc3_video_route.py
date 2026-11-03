@@ -71,6 +71,7 @@ async def test_submit_creates_and_queues(monkeypatch, task):
         ("storyboard_not_approved", 409),
         ("budget_unset", 409),
         ("script_changed", 409),
+        ("direction_changed", 409),
         ("storyboard_not_found", 404),
         ("direction_not_found", 404),
     ],
@@ -178,7 +179,7 @@ def _service(monkeypatch, runs):
         (_FakeRuns(frames=[_frame(key="k1", digest="old")]), "storyboard_not_approved"),
         (
             _FakeRuns(direction={"direction": DIRECTION, "directionDigest": "changed"}),
-            "storyboard_not_approved",
+            "direction_changed",
         ),
     ],
 )
@@ -269,6 +270,7 @@ async def test_clip_submit_creates_and_queues(monkeypatch, clip_task):
     [
         ("plan_not_ready", 409),
         ("script_changed", 409),
+        ("direction_changed", 409),
         ("storyboard_not_approved", 409),
         ("clip_generating", 409),
         ("plan_not_found", 404),
@@ -439,3 +441,18 @@ async def test_clip_create_needs_the_direction(monkeypatch):
         await service.create_rc3_clip_job(CLIP_REQUEST, "u1")
 
     assert exc.value.reason == "direction_not_found"
+
+
+# --------------------------------------------------------------------------- #996 D8
+
+
+@pytest.mark.asyncio
+async def test_clip_create_refuses_a_storyboard_from_an_older_direction(monkeypatch):
+    runs = _ClipRuns()
+    runs.storyboard["directionDigest"] = "old"  # the direction was edited since (now "dd")
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_clip_job(CLIP_REQUEST, "u1")
+
+    assert exc.value.reason == "direction_changed" and ref.docs == [] and runs.upserts == []

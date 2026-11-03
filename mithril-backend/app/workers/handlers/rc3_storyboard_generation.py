@@ -24,10 +24,12 @@ from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.workers.handlers.rc3_calls import (
     SUPPORTED_PROVIDERS,
+    DIRECTION_CHANGED_MESSAGE,
     SCRIPT_CHANGED_MESSAGE,
     CallRecorder,
     RunStoppedError,
     call_stage,
+    direction_changed_since,
     script_changed_since,
 )
 
@@ -123,6 +125,10 @@ async def process_rc3_storyboard(job_id: str) -> dict:
 
     if await script_changed_since(runs, project_id, run_id, direction_doc):
         return await fail("invalid_request", SCRIPT_CHANGED_MESSAGE)
+    if await direction_changed_since(
+        runs, project_id, run_id, direction_id, storyboard_doc.get("directionDigest")
+    ):
+        return await fail("invalid_request", DIRECTION_CHANGED_MESSAGE)
 
     issues = reply["issues"]
     if reply["payload"] is None:

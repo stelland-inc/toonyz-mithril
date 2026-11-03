@@ -3050,3 +3050,50 @@ rc3_script_edit_error_no_model_script,되돌릴 모델 원본이 없습니다.,,
 rc3_script_edit_error_edit_limit,수정 횟수 한도에 도달했습니다.,,The edit limit for this run is reached.
 rc3_script_edit_error_network_error,네트워크 오류입니다. 다시 시도하세요.,,Network error. Try again.
 rc3_script_edit_error_edit_failed,수정하지 못했습니다.,,Could not save the edit.
+rc3_direction_edit_intro,"샷 단위로 문구, 연기 지시, 사용할 시트를 고칠 수 있습니다. 수정하면 승인이 풀리고, 이전 스토리보드는 낡은 것으로 표시됩니다.",,"Fix a shot's wording, acting instructions and sheets. Editing clears the approval and marks earlier storyboards stale."
+rc3_direction_edit_button,수정,,Edit
+rc3_direction_edit_save,저장,,Save
+rc3_direction_edit_saving,저장 중…,,Saving…
+rc3_direction_edit_cancel,취소,,Cancel
+rc3_direction_edit_reason,수정 이유 (선택),,Reason (optional)
+rc3_direction_edit_badge,수정됨,,Edited
+rc3_direction_edit_original,원래 모델 연출 보기,,Show the model's original
+rc3_direction_edit_original_value,{label}: {text},,{label}: {text}
+rc3_direction_edit_entry_state,시작 상태,,Entry state
+rc3_direction_edit_exit_state,끝 상태,,Exit state
+rc3_direction_edit_acting_for,{actor} · {beat},,{actor} · {beat}
+rc3_direction_edit_assets_auto,자동,,auto
+rc3_direction_edit_assets_use_auto,자동 연결로 되돌리기,,Use auto-link
+rc3_direction_edit_assets_original_ids,자동 연결: {ids},,Auto-linked: {ids}
+rc3_direction_edit_reset_shot,이 샷 되돌리기,,Reset this shot
+rc3_direction_edit_reset_all,전체 되돌리기,,Reset the whole direction
+rc3_direction_edit_reset_all_confirm,모든 수정을 버리고 모델이 만든 연출로 되돌릴까요?,,Discard every edit and go back to the direction the model made?
+rc3_direction_edit_reset_all_yes,되돌리기,,Reset
+rc3_direction_edit_conflict,다른 곳에서 연출이 바뀌었습니다. 최신 연출을 확인한 뒤 다시 수정하세요.,,The direction changed elsewhere. Check the latest direction and edit again.
+rc3_direction_edit_log,수정 기록,,Edit log
+rc3_direction_edit_log_empty,수정 기록이 없습니다.,,No edits yet.
+rc3_direction_edit_log_field,{name}: {shot} {field} 수정,,{name} changed {field} of {shot}
+rc3_direction_edit_log_acting,{name}: {shot} 연기 지시 수정 ({key}),,{name} changed an acting instruction of {shot} ({key})
+rc3_direction_edit_log_assets,{name}: {shot} 시트 수정,,{name} changed the sheets of {shot}
+rc3_direction_edit_log_reset_shot,{name}: {shot} 되돌림,,{name} reset {shot}
+rc3_direction_edit_log_reset_all,{name}: 전체 되돌림,,{name} reset the whole direction
+rc3_direction_edit_log_reason,이유: {reason},,Reason: {reason}
+rc3_direction_edit_approve_again,이전 버전을 승인했습니다. 수정된 연출을 다시 승인하세요.,,An earlier version was approved. Approve the edited direction again.
+rc3_direction_edit_storyboard_stale,낡음 · 연출이 바뀜,,"Stale, direction changed"
+rc3_direction_edit_storyboard_stale_note,이 스토리보드는 수정 전 연출로 만들어졌습니다. 프레임 그리기와 영상 만들기는 새 스토리보드에서 하세요.,,This storyboard was made from the direction before the edit. Draw frames and make video from a new storyboard.
+rc3_direction_edit_error_empty_text,문구를 비워 둘 수 없습니다.,,The text cannot be empty.
+rc3_direction_edit_error_acting_locked,연기 항목은 지시 문구만 바꿀 수 있습니다.,,"Only an acting instruction can change, not who or which beat."
+rc3_direction_edit_error_asset_unknown,연결할 수 없는 시트입니다.,,That sheet cannot be linked.
+rc3_direction_edit_error_unknown_field,수정할 수 없는 항목입니다.,,That field cannot be edited.
+rc3_direction_edit_error_nothing_to_change,바뀐 내용이 없습니다.,,Nothing changed.
+rc3_direction_edit_error_no_model_direction,되돌릴 모델 원본이 없습니다.,,There is no model direction to reset to.
+rc3_direction_edit_error_check_failed,수정한 연출이 검사를 통과하지 못했습니다. 저장되지 않았습니다.,,The edited direction failed its checks and was not saved.
+rc3_direction_edit_error_direction_changed,연출이 이미 바뀌었습니다.,,The direction has already changed.
+rc3_direction_edit_error_script_changed,이 연출은 이전 대본으로 만들어져 수정할 수 없습니다.,,This direction was made from an older script and cannot be edited.
+rc3_direction_edit_error_direction_not_editable,준비되고 검사를 통과한 연출만 수정할 수 있습니다.,,Only a ready direction that passed its checks can be edited.
+rc3_direction_edit_error_direction_busy,스토리보드를 만드는 중에는 수정할 수 없습니다.,,Cannot edit while a storyboard is being made.
+rc3_direction_edit_error_direction_not_found,연출을 찾을 수 없습니다.,,The direction was not found.
+rc3_direction_edit_error_shot_not_found,해당 샷을 찾을 수 없습니다.,,The shot was not found.
+rc3_direction_edit_error_edit_limit,수정 횟수 한도에 도달했습니다.,,The edit limit for this direction is reached.
+rc3_direction_edit_error_network_error,네트워크 오류입니다. 다시 시도하세요.,,Network error. Try again.
+rc3_direction_edit_error_edit_failed,수정하지 못했습니다.,,Could not save the edit.

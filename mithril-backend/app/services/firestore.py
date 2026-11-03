@@ -189,7 +189,8 @@ class Rc3StoryboardRefused(Exception):
     ``budget_unset``, ``plan_not_found`` (404) and ``plan_not_ready``, ``clip_generating``
     (409). ``shot_not_found`` also covers a shot outside the plan. All four creators also
     refuse ``script_changed`` (route: 409) when the direction was made from a script that a
-    PD edit has since replaced (#995).
+    PD edit has since replaced (#995). The frame, video-request and clip creators refuse
+    ``direction_changed`` (409) when the storyboard pins an older direction digest (#996).
     """
 
     def __init__(self, reason: str, message: str):
@@ -207,6 +208,28 @@ class Rc3ScriptEditRefused(Exception):
     def __init__(self, reason: str, message: str):
         self.reason = reason
         super().__init__(message)
+
+
+class Rc3DirectionEditRefused(Exception):
+    """Raised when a PD direction edit cannot be written (#996).
+
+    ``reason`` is ``direction_not_found`` (route: 404), ``direction_changed``,
+    ``direction_not_editable`` or ``script_changed`` (409), or ``edit_limit`` (422).
+    """
+
+    def __init__(self, reason: str, message: str):
+        self.reason = reason
+        super().__init__(message)
+
+
+def _refuse_stale_storyboard(direction: dict, storyboard: dict) -> None:
+    """#996 D7/D8: a storyboard made from an older direction must not feed a downstream job."""
+    from app.core import rc3_direction
+
+    if not rc3_direction.storyboard_is_current(direction, storyboard):
+        raise Rc3StoryboardRefused(
+            "direction_changed", "The direction changed after this storyboard was made"
+        )
 
 
 def _refuse_stale_direction(run: dict, direction: dict) -> None:
@@ -2267,6 +2290,7 @@ class JobQueueService:
             raise Rc3StoryboardRefused(
                 "storyboard_not_found", f"RC3 storyboard {request.storyboard_id} not found"
             )
+        _refuse_stale_storyboard(direction, storyboard)
         if (
             storyboard.get("status") != "ready"
             or storyboard.get("checkErrors")
@@ -2343,14 +2367,12 @@ class JobQueueService:
             raise Rc3StoryboardRefused(
                 "storyboard_not_found", f"RC3 storyboard {request.storyboard_id} not found"
             )
+        _refuse_stale_storyboard(direction, storyboard)
         budget = request.budget_usd
         if not math.isfinite(budget) or budget <= 0:
             raise Rc3StoryboardRefused("budget_unset", "The cost cap must be a positive number")
         frames = await runs.list_frames(*args, request.storyboard_id)
-        if (
-            storyboard.get("directionDigest") != direction.get("directionDigest")
-            or not rc3_video.storyboard_approved(storyboard, frames)
-        ):
+        if not rc3_video.storyboard_approved(storyboard, frames):
             raise Rc3StoryboardRefused(
                 "storyboard_not_approved", "Every frame must be approved before a video plan"
             )
@@ -2427,6 +2449,7 @@ class JobQueueService:
             raise Rc3StoryboardRefused(
                 "storyboard_not_found", f"RC3 storyboard {request.storyboard_id} not found"
             )
+        _refuse_stale_storyboard(direction, storyboard)
         plan_doc = await runs.get_video_plan(*args, request.storyboard_id, request.plan_id)
         if not plan_doc:
             raise Rc3StoryboardRefused("plan_not_found", f"RC3 video plan {request.plan_id} not found")
@@ -5149,6 +5172,96 @@ class Rc3RunService:
             return len(stamped)
 
         return await _txn(transaction)
+
+    MAX_DIRECTION_EDITS = 500
+
+    async def apply_direction_edit(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        base_digest: str,
+        new_direction: dict,
+        new_digest: str,
+        records: list[dict],
+        editor: dict,
+        reason: str | None,
+    ) -> int:
+        """Write one accepted PD direction edit atomically (#996 D1, D6).
+
+        Re-reads the run and direction inside the transaction: refuses unless the direction
+        is ``ready``, clean, current against the run's script, and its ``directionDigest``
+        still equals ``base_digest``. Sets ``modelDirection`` once, replaces
+        ``direction``/``directionDigest``, clears ``checkErrors`` and appends one ``edits``
+        record per entry in ``records``. Never touches ``approval``. Returns the number of
+        records appended.
+        """
+        from app.core import rc3_script
+
+        run_ref = self._doc_ref(project_id, run_id)
+        doc_ref = self._direction_ref(project_id, run_id, direction_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> int:
+            snapshot = await doc_ref.get(transaction=transaction)
+            if not snapshot.exists:
+                raise Rc3DirectionEditRefused(
+                    "direction_not_found", f"RC3 direction {direction_id} not found"
+                )
+            doc = snapshot.to_dict() or {}
+            if doc.get("directionDigest") != base_digest:
+                raise Rc3DirectionEditRefused(
+                    "direction_changed", "The direction changed since it was loaded"
+                )
+            if (
+                doc.get("status") != "ready"
+                or not doc.get("direction")
+                or doc.get("checkErrors")
+            ):
+                raise Rc3DirectionEditRefused(
+                    "direction_not_editable", "Only a ready, clean direction can be edited"
+                )
+            run_snapshot = await run_ref.get(transaction=transaction)
+            run = (run_snapshot.to_dict() or {}) if run_snapshot.exists else {}
+            if not rc3_script.direction_is_current(run, doc):
+                raise Rc3DirectionEditRefused(
+                    "script_changed", "The script changed after this direction was made"
+                )
+            if len(doc.get("edits") or []) + len(records) > self.MAX_DIRECTION_EDITS:
+                raise Rc3DirectionEditRefused("edit_limit", "Too many edits on this direction")
+
+            now = datetime.now(timezone.utc)
+            stamped = [
+                {
+                    **record,
+                    "reason": reason,
+                    "baseDigest": base_digest,
+                    "newDigest": new_digest,
+                    "by": {"id": editor["id"], "name": editor["name"]},
+                    "at": now,
+                }
+                for record in records
+            ]
+            fields: dict[str, Any] = {
+                "direction": new_direction,
+                "directionDigest": new_digest,
+                "checkErrors": [],
+                "edited": True,
+                "edits": firestore.ArrayUnion(stamped),
+            }
+            if not doc.get("modelDirection"):
+                fields["modelDirection"] = doc.get("direction")
+            transaction.update(doc_ref, fields)
+            return len(stamped)
+
+        return await _txn(transaction)
+
+    async def list_storyboards(
+        self, project_id: str, run_id: str, direction_id: str
+    ) -> list[dict]:
+        ref = self._direction_ref(project_id, run_id, direction_id).collection("storyboards")
+        return [{**(doc.to_dict() or {}), "id": doc.id} async for doc in ref.stream()]
 
     def _direction_ref(
         self, project_id: str, run_id: str, direction_id: str

@@ -70,6 +70,7 @@ const run = {
 const direction = {
   id: 'dir-1',
   runId: 'run-1',
+  directionDigest: 'dd',
   assetSources: {
     'CHAR:P1': { sheetType: 'prop', docId: 'd1', name: 'Narin', imageRef: 'https://cdn/p1.png' },
   },
@@ -329,6 +330,30 @@ describe('StoryboardSection', () => {
 
     expect(screen.getAllByText(t('rc3_storyboard_frame_approve'))).toHaveLength(1);
     expect(screen.queryByText(t('rc3_storyboard_approved'))).toBeNull();
+  });
+
+  it('labels a storyboard made on an older direction and hides draw, approve and the video section (#996 D7)', () => {
+    show(
+      [storyboard({ directionDigest: 'before-edit' })],
+      [frame('SH1', 0, { approval: approvalFor('key-SH1') }), frame('SH2', 1)]
+    );
+    renderSection();
+
+    expect(screen.getByText(t('rc3_direction_edit_storyboard_stale'))).toBeTruthy();
+    expect(screen.getByText(t('rc3_direction_edit_storyboard_stale_note'))).toBeTruthy();
+    expect(screen.queryByText(t('rc3_storyboard_redraw'))).toBeNull();
+    expect(screen.queryByText(t('rc3_storyboard_frame_approve'))).toBeNull();
+    expect(screen.queryByTestId('video-section-stub')).toBeNull();
+    expect(screen.queryByText(t('rc3_storyboard_approved'))).toBeNull();
+    // The frames themselves stay readable.
+    expect(screen.getByTestId('frame-SH1')).toBeTruthy();
+  });
+
+  it('a storyboard that pins the current direction digest has no stale label', () => {
+    show([storyboard()], [frame('SH1', 0)]);
+    renderSection();
+    expect(screen.queryByText(t('rc3_direction_edit_storyboard_stale'))).toBeNull();
+    expect(screen.getAllByText(t('rc3_storyboard_redraw')).length).toBeGreaterThan(0);
   });
 
   it('does not offer Approve without a session user', () => {
