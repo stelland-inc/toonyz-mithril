@@ -58,6 +58,15 @@ def glossary_entries(glossary: Any) -> list[dict[str, str]]:
     return entries
 
 
+def glossary_item_ids(glossary: Any) -> list[str]:
+    """Glossary ``ITEM`` variant IDs in glossary order, de-duplicated (#999 R4)."""
+    ids: list[str] = []
+    for entry in glossary_entries(glossary):
+        if entry["type"].upper() == "ITEM" and entry["id"] not in ids:
+            ids.append(entry["id"])
+    return ids
+
+
 def item_refs_by_paragraph(
     paragraphs: list[dict[str, str]], glossary: Any
 ) -> dict[str, list[str]]:
@@ -68,10 +77,7 @@ def item_refs_by_paragraph(
     ``[A-Za-z0-9_]`` on either side. Longer IDs are tried first, so ``I_SWORD_BROKEN`` is never
     also read as ``I_SWORD``. Paragraphs that tag no item are left out.
     """
-    ids = sorted(
-        {e["id"] for e in glossary_entries(glossary) if e["type"].upper() == "ITEM"},
-        key=lambda i: (-len(i), i),
-    )
+    ids = sorted(glossary_item_ids(glossary), key=lambda i: (-len(i), i))
     if not ids:
         return {}
     pattern = re.compile(

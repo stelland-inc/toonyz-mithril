@@ -163,8 +163,26 @@ class _FakeJobRef:
         self.docs.append(doc)
 
 
-def _service(monkeypatch, run):
+class _FakeIdConverter:
+    def __init__(self, glossary=None, fail=False):
+        self.glossary = glossary
+        self.fail = fail
+
+    async def get_data(self, project_id):
+        if self.fail:
+            raise RuntimeError("firestore down")
+        return {"glossary": self.glossary} if self.glossary is not None else None
+
+
+def _glossary(*item_ids):
+    return [{"name": "items", "type": "ITEM", "variants": [{"id": i} for i in item_ids]}]
+
+
+def _service(monkeypatch, run, glossary=None, glossary_fails=False):
     runs = _FakeRuns(run)
+    monkeypatch.setattr(
+        fs, "get_id_converter_service", lambda: _FakeIdConverter(glossary, glossary_fails)
+    )
     ref = _FakeJobRef()
     service = JobQueueService.__new__(JobQueueService)  # no Firestore client needed
     service._job_ref = lambda job_id: ref
@@ -208,7 +226,7 @@ async def test_create_snapshots_assets_and_missing_on_a_running_direction(monkey
     assert [a["asset_id"] for a in data["assets"]] == ["CHAR:P1"]
     assert data["missing"] == {"characters": [], "locations": ["L1"]}
     assert ref.docs[0]["rc3_run_id"] == "r"
-    # #999: a run without sourceItemRefs never reads object props
+    # #999: a glossary with no items never reads object props
     assert getattr(runs, "object_reads", 0) == 0
 
 
@@ -230,7 +248,7 @@ async def test_create_snapshots_item_assets_and_missing_items(monkeypatch):
         script=script,
         sourceItemRefs={"P0001": ["I_ORB"], "P0002": ["I_SWORD"], "P0099": ["I_CROWN"]},
     )
-    service, runs, ref = _service(monkeypatch, run)
+    service, runs, ref = _service(monkeypatch, run, _glossary("I_ORB", "I_SWORD", "I_CROWN"))
 
     await service.create_rc3_direction_job(REQUEST, "u1")
 
@@ -238,6 +256,33 @@ async def test_create_snapshots_item_assets_and_missing_items(monkeypatch):
     assert [a["asset_id"] for a in data["assets"]] == ["CHAR:P1", "ITEM:I_ORB"]
     assert data["assetSources"]["ITEM:I_ORB"]["docId"] == "o1"
     assert data["missing"] == {"characters": [], "locations": ["L1"], "items": ["I_SWORD"]}
+
+
+@pytest.mark.asyncio
+async def test_create_offers_a_drawn_glossary_item_no_beat_reaches(monkeypatch):
+    # I_ORB is drawn and in the glossary but no paragraph tags it (no sourceItemRefs at all);
+    # "Demon Sword" is a drawn object prop whose name is not a glossary ID.
+    service, runs, ref = _service(monkeypatch, _approved_run(), _glossary("I_ORB"))
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+
+    data = runs.created[0][3]
+    assert [a["asset_id"] for a in data["assets"]] == ["CHAR:P1", "ITEM:I_ORB"]
+    assert "ITEM:Demon Sword" not in data["assetSources"]
+    assert data["missing"] == {"characters": [], "locations": ["L1"]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("glossary, fails", [(None, False), (_glossary(), False), (None, True)])
+async def test_create_without_glossary_items_reads_no_object_props(monkeypatch, glossary, fails):
+    service, runs, ref = _service(monkeypatch, _approved_run(), glossary, fails)
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+
+    data = runs.created[0][3]
+    assert [a["asset_id"] for a in data["assets"]] == ["CHAR:P1"]
+    assert getattr(runs, "object_reads", 0) == 0
+    assert len(runs.created) == 1  # a failed glossary read is fail-open, not a refusal
 
 
 # --- Rc3RunService -----------------------------------------------------------------------

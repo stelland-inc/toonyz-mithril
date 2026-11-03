@@ -301,6 +301,43 @@ def test_linked_items_reach_the_video_plan_and_clip_request():
     assert request["skipped"] == []
 
 
+def test_hand_linked_unreached_item_reaches_the_video_plan_and_clip_request():
+    """R11: an item no beat reaches is in the snapshot, the PD adds it, 06 and the clip use it."""
+    from app.core import rc3_video
+
+    script = _item_script()
+    built = core.build_assets(
+        [prop("c1", "P1"), item("o1", "I_ORB"), item("o5", "I_CAKE")],
+        [bg("b1", "Alley", "L1")],
+        items=["I_ORB", "I_CAKE"],
+    )
+    linked = core.link_asset_ids(DIRECTION, script, built["assets"], ITEM_REFS)
+    shot = linked["shots"][0]
+    assert "ITEM:I_CAKE" in [a["asset_id"] for a in built["assets"]]
+    assert "ITEM:I_CAKE" not in shot["asset_ids"]  # tag-only rule: nothing links it by itself
+
+    allowed = [a["asset_id"] for a in built["assets"]]
+    edited, records = core.apply_shot_edit(
+        linked,
+        shot["shot_id"],
+        {"asset_ids": [*shot["asset_ids"][:-1], "ITEM:I_CAKE", shot["asset_ids"][-1]]},
+        allowed,
+    )
+    assert [r["field"] for r in records] == ["asset_ids"]
+    assert edited["shots"][0]["asset_ids"] == [
+        "CHAR:P1", "ITEM:I_ORB", "ITEM:I_CAKE", "BG:L1",
+    ]
+
+    plan = rc3_video.build_plan(script, edited, rc3_video.shot_lengths(script, edited))
+    job = plan["jobs"][0]
+    assert job["reference_ids"] == ["CHAR:P1", "ITEM:I_ORB", "ITEM:I_CAKE", "BG:L1"]
+
+    frame = {"imageKey": "k", "imageUrl": "https://cdn/k.png"}
+    request = rc3_video.clip_request(job, frame, built["assetSources"], "Prompt.")
+    assert "https://cdn/o5.png" in [r["imageRef"] for r in request["references"]]
+    assert request["skipped"] == []
+
+
 def test_direction_payload_has_exactly_the_five_inputs():
     run = {
         "brief": {"tone": "x"},

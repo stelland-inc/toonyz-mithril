@@ -89,6 +89,15 @@ ITEM_GLOSSARY = [
 ]
 
 
+def test_glossary_item_ids_order_dedupe_and_types():
+    glossary = ITEM_GLOSSARY + [
+        {"name": "검2", "type": "ITEM", "variants": [{"id": "I_SWORD"}, {"id": "I_CAKE"}]},
+    ]
+    assert core.glossary_item_ids(glossary) == ["I_SWORD", "I_SWORD_BROKEN", "I_ORB", "I_CAKE"]
+    assert core.glossary_item_ids(None) == []
+    assert core.glossary_item_ids([g for g in ITEM_GLOSSARY if g["type"] == "CHARACTER"]) == []
+
+
 def test_item_refs_match_tags_followed_by_particles():
     paragraphs = [
         {"id": "P0001", "text": "C_SUA_PRESENT는 I_ORB를 들고 I_SWORD로 베었다. I_ORB가 빛났다."},

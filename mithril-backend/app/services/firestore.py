@@ -2130,12 +2130,23 @@ class JobQueueService:
                 "script_not_approved", "The run's script is not approved (or changed since)"
             )
 
-        from app.core import rc3_direction
+        from app.core import rc3_direction, rc3_script
 
-        # #999: items come only from the run's stored paragraph match; a run made before it
-        # has none, and then the snapshot and missing list are exactly as before.
+        # #999 D11: the snapshot offers every drawn glossary item, so the PD can hand-add an
+        # item no beat reaches. The glossary read is fail-open: an error or no doc means no
+        # items (the snapshot is then exactly as before), never a refused direction.
+        # ``missing`` still follows the run's stored paragraph match only (D8).
         item_refs = run.get("sourceItemRefs")
-        items = rc3_direction.script_items(run["script"], item_refs)
+        items: list[str] = []
+        try:
+            glossary_doc = await get_id_converter_service().get_data(request.project_id)
+            items = rc3_script.glossary_item_ids((glossary_doc or {}).get("glossary"))
+        except Exception:
+            logger.warning(
+                f"RC3 direction: could not read the glossary for project "
+                f"{request.project_id}; snapshot has no items",
+                exc_info=True,
+            )
         props = await runs.list_character_props(request.project_id)
         if items:
             props = props + await runs.list_object_props(request.project_id)
