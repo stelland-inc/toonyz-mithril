@@ -1,8 +1,8 @@
 """RC3 direction (03): pure logic (#981).
 
 No provider, Firestore, S3 or credit calls. Builds the RC3 asset list from the project's
-character props and backgrounds, fills each shot's ``asset_ids`` from it, and runs the
-package's ``check_direction``. The package under ``app/prompts/rc3`` is used as delivered.
+character props, item props (#999) and backgrounds, fills each shot's ``asset_ids`` from it,
+and runs the package's ``check_direction``. The package under ``app/prompts/rc3`` is used as delivered.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from typing import Any
 from app.prompts.rc3 import contracts
 
 CHARACTER_PREFIX = "CHAR:"
+ITEM_PREFIX = "ITEM:"
 BACKGROUND_PREFIX = "BG:"
 # Provisional until the PD answers which sheets count as source designs (spec §5.2).
 DESIGN_ORIGIN = "test_design"
@@ -41,13 +42,52 @@ def _asset(asset_id: str, entity_ref: str, kind: str, description: str) -> dict[
     }
 
 
-def build_assets(props: list[dict[str, Any]], backgrounds: list[dict[str, Any]]) -> dict[str, Any]:
+def beat_items(
+    script: dict[str, Any], item_refs: dict[str, list[str]] | None
+) -> dict[str, list[str]]:
+    """Items each beat reaches through its ``source_refs`` paragraphs (#999 D3).
+
+    ``item_refs`` is the run's ``sourceItemRefs`` (paragraph id → item IDs). Order: the
+    beat's ``source_refs`` order, then each paragraph's order; no repeats. Beats with no item
+    are left out.
+    """
+    out: dict[str, list[str]] = {}
+    if not item_refs:
+        return out
+    for beat in contracts.beats(script):
+        items: list[str] = []
+        for paragraph_id in beat.get("source_refs") or []:
+            for item in item_refs.get(paragraph_id) or []:
+                if item not in items:
+                    items.append(item)
+        if items:
+            out[beat["beat_id"]] = items
+    return out
+
+
+def script_items(script: dict[str, Any], item_refs: dict[str, list[str]] | None) -> list[str]:
+    """Every item the script's beats reach, first-seen order (#999 D3, D8)."""
+    items: list[str] = []
+    for found in beat_items(script, item_refs).values():
+        items.extend(i for i in found if i not in items)
+    return items
+
+
+def build_assets(
+    props: list[dict[str, Any]],
+    backgrounds: list[dict[str, Any]],
+    items: list[str] | tuple[str, ...] = (),
+) -> dict[str, Any]:
     """RC3 assets from sheets (spec §5.2).
 
     Props and backgrounds are Firestore dicts carrying their doc ``id``. Returns
     ``{assets, assetSources, unused, unlinked}``: ``unused`` are backgrounds that lost to
     another background for the same place, ``unlinked`` have an image but no
     ``matchedLocationId`` (never guessed from ``name``).
+
+    ``items`` are the item IDs the script reaches (#999 D4). An object prop whose ``name`` is
+    one of them and that has a sheet image becomes an ``ITEM:`` asset of kind ``prop``; other
+    object props are ignored. Empty ``items`` gives exactly the pre-#999 result.
     """
     assets: list[dict[str, Any]] = []
     sources: dict[str, dict[str, Any]] = {}
@@ -61,6 +101,23 @@ def build_assets(props: list[dict[str, Any]], backgrounds: list[dict[str, Any]])
         if asset_id in sources:
             continue
         assets.append(_asset(asset_id, name, "character", _text(prop.get("description"))))
+        sources[asset_id] = {
+            "sheetType": "prop",
+            "docId": str(prop.get("id") or ""),
+            "name": name,
+            "imageRef": image,
+        }
+
+    wanted = set(items)
+    for prop in sorted(props, key=lambda p: (_text(p.get("name")), str(p.get("id") or ""))):
+        name = _text(prop.get("name"))
+        image = _text(prop.get("designSheetImageRef"))
+        if prop.get("category") != "object" or name not in wanted or not image:
+            continue
+        asset_id = ITEM_PREFIX + name
+        if asset_id in sources:
+            continue
+        assets.append(_asset(asset_id, name, "prop", _text(prop.get("description"))))
         sources[asset_id] = {
             "sheetType": "prop",
             "docId": str(prop.get("id") or ""),
@@ -118,14 +175,20 @@ def _asset_index(assets: list[dict[str, Any]], kind: str) -> dict[str, str]:
 
 
 def link_asset_ids(
-    direction: dict[str, Any], script: dict[str, Any], assets: list[dict[str, Any]]
+    direction: dict[str, Any],
+    script: dict[str, Any],
+    assets: list[dict[str, Any]],
+    item_refs: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     """Copy of ``direction`` with every shot's ``asset_ids`` rebuilt from the sheets (D5).
 
-    Order: actors of the shot's beats, then ``acting`` actors, then the scene's background;
+    Order: actors of the shot's beats, then ``acting`` actors, then the items its
+    ``primary_beat_ids`` reach (#999 D5, needs ``item_refs``), then the scene's background;
     de-duplicated. Refs with no asset are skipped. The model's own ids are dropped.
     """
     characters = _asset_index(assets, "character")
+    props = _asset_index(assets, "prop")
+    items_by_beat = beat_items(script, item_refs)
     backgrounds = _asset_index(assets, "background")
     beats = {b["beat_id"]: b for b in contracts.beats(script)}
     locations = {s["scene_id"]: s.get("location_ref") for s in script.get("scenes", [])}
@@ -141,6 +204,11 @@ def link_asset_ids(
             asset_id = characters.get(ref)
             if asset_id and asset_id not in ids:
                 ids.append(asset_id)
+        for beat_id in shot.get("primary_beat_ids", []):
+            for item in items_by_beat.get(beat_id, []):
+                asset_id = props.get(item)
+                if asset_id and asset_id not in ids:
+                    ids.append(asset_id)
         background = backgrounds.get(locations.get(shot.get("scene_id")) or "")
         if background and background not in ids:
             ids.append(background)
@@ -148,8 +216,16 @@ def link_asset_ids(
     return linked
 
 
-def missing_entities(script: dict[str, Any], assets: list[dict[str, Any]]) -> dict[str, list[str]]:
-    """Script actors and places with no sheet, in order of first appearance (R7)."""
+def missing_entities(
+    script: dict[str, Any],
+    assets: list[dict[str, Any]],
+    item_refs: dict[str, list[str]] | None = None,
+) -> dict[str, list[str]]:
+    """Script actors and places with no sheet, in order of first appearance (R7).
+
+    With ``item_refs`` (the run's ``sourceItemRefs``, #999 D8) also ``items``: the items the
+    script's beats reach with no item sheet. Without it the result has no ``items`` key.
+    """
     characters = _asset_index(assets, "character")
     backgrounds = _asset_index(assets, "background")
     missing_characters: list[str] = []
@@ -162,7 +238,14 @@ def missing_entities(script: dict[str, Any], assets: list[dict[str, Any]]) -> di
             for ref in beat.get("actor_refs", []):
                 if ref not in characters and ref not in missing_characters:
                     missing_characters.append(ref)
-    return {"characters": missing_characters, "locations": missing_locations}
+    missing: dict[str, list[str]] = {
+        "characters": missing_characters,
+        "locations": missing_locations,
+    }
+    if item_refs is not None:
+        props = _asset_index(assets, "prop")
+        missing["items"] = [i for i in script_items(script, item_refs) if i not in props]
+    return missing
 
 
 def run_check_direction(

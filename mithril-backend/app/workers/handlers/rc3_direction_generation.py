@@ -112,7 +112,9 @@ async def process_rc3_direction(job_id: str) -> dict:
         return {"job_id": job_id, "status": "completed", "direction_status": reply["status"]}
 
     assets = direction_doc.get("assets") or []
-    direction = rc3_direction.link_asset_ids(reply["payload"], run["script"], assets)
+    direction = rc3_direction.link_asset_ids(
+        reply["payload"], run["script"], assets, run.get("sourceItemRefs")
+    )
     check_errors = rc3_direction.run_check_direction(direction, run["script"], assets)
     await update_direction(
         {

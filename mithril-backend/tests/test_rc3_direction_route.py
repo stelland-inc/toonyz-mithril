@@ -131,6 +131,23 @@ class _FakeRuns:
             }
         ]
 
+    async def list_object_props(self, project_id):
+        self.object_reads = getattr(self, "object_reads", 0) + 1
+        return [
+            {
+                "id": "o1",
+                "name": "I_ORB",
+                "category": "object",
+                "designSheetImageRef": "https://cdn/orb.png",
+            },
+            {
+                "id": "o2",
+                "name": "Demon Sword",
+                "category": "object",
+                "designSheetImageRef": "https://cdn/sword.png",
+            },
+        ]
+
     async def list_backgrounds(self, project_id):
         return []
 
@@ -191,6 +208,36 @@ async def test_create_snapshots_assets_and_missing_on_a_running_direction(monkey
     assert [a["asset_id"] for a in data["assets"]] == ["CHAR:P1"]
     assert data["missing"] == {"characters": [], "locations": ["L1"]}
     assert ref.docs[0]["rc3_run_id"] == "r"
+    # #999: a run without sourceItemRefs never reads object props
+    assert getattr(runs, "object_reads", 0) == 0
+
+
+@pytest.mark.asyncio
+async def test_create_snapshots_item_assets_and_missing_items(monkeypatch):
+    script = {
+        "scenes": [
+            {
+                "scene_id": "SC1",
+                "location_ref": "L1",
+                "beats": [
+                    {"beat_id": "B1", "actor_refs": ["P1"], "source_refs": ["P0001"]},
+                    {"beat_id": "B2", "actor_refs": [], "source_refs": ["P0002"]},
+                ],
+            }
+        ]
+    }
+    run = _approved_run(
+        script=script,
+        sourceItemRefs={"P0001": ["I_ORB"], "P0002": ["I_SWORD"], "P0099": ["I_CROWN"]},
+    )
+    service, runs, ref = _service(monkeypatch, run)
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+
+    data = runs.created[0][3]
+    assert [a["asset_id"] for a in data["assets"]] == ["CHAR:P1", "ITEM:I_ORB"]
+    assert data["assetSources"]["ITEM:I_ORB"]["docId"] == "o1"
+    assert data["missing"] == {"characters": [], "locations": ["L1"], "items": ["I_SWORD"]}
 
 
 # --- Rc3RunService -----------------------------------------------------------------------

@@ -82,6 +82,41 @@ def test_glossary_flattened_per_variant():
     assert bundle["glossary"][1]["description"] == ""
 
 
+ITEM_GLOSSARY = [
+    {"name": "수아", "type": "CHARACTER", "variants": [{"id": "C_SUA_PRESENT"}]},
+    {"name": "검", "type": "ITEM", "variants": [{"id": "I_SWORD"}, {"id": "I_SWORD_BROKEN"}]},
+    {"name": "보주", "type": "item", "variants": [{"id": "I_ORB"}]},
+]
+
+
+def test_item_refs_match_tags_followed_by_particles():
+    paragraphs = [
+        {"id": "P0001", "text": "C_SUA_PRESENT는 I_ORB를 들고 I_SWORD로 베었다. I_ORB가 빛났다."},
+        {"id": "P0002", "text": "C_SUA_PRESENT가 걸었다."},
+        {"id": "P0003", "text": "I_SWORD_BROKEN이 바닥에 떨어졌다."},
+    ]
+    assert core.item_refs_by_paragraph(paragraphs, ITEM_GLOSSARY) == {
+        "P0001": ["I_ORB", "I_SWORD"],
+        "P0003": ["I_SWORD_BROKEN"],
+    }
+
+
+def test_item_refs_ignore_ids_inside_longer_tokens():
+    paragraphs = [
+        {"id": "P0001", "text": "XI_SWORD 와 I_SWORD_X 그리고 I_SWORD2 는 다른 토큰이다."},
+        {"id": "P0002", "text": "(I_SWORD) I_SWORD."},
+    ]
+    assert core.item_refs_by_paragraph(paragraphs, ITEM_GLOSSARY) == {"P0002": ["I_SWORD"]}
+
+
+def test_item_refs_empty_without_items():
+    no_items = [g for g in ITEM_GLOSSARY if g["type"] == "CHARACTER"]
+    paragraphs = [{"id": "P0001", "text": "C_SUA_PRESENT는 I_SWORD를 쥐었다."}]
+    assert core.item_refs_by_paragraph(paragraphs, no_items) == {}
+    assert core.item_refs_by_paragraph(paragraphs, None) == {}
+    assert core.item_refs_by_paragraph([], ITEM_GLOSSARY) == {}
+
+
 def test_editorial_contract_ids_and_empty_policies():
     contract = core.build_editorial_contract(PARAGRAPHS, STORY_PACK)
     assert contract["source_ids"] == ["P0001"]

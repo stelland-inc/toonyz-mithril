@@ -2132,11 +2132,19 @@ class JobQueueService:
 
         from app.core import rc3_direction
 
+        # #999: items come only from the run's stored paragraph match; a run made before it
+        # has none, and then the snapshot and missing list are exactly as before.
+        item_refs = run.get("sourceItemRefs")
+        items = rc3_direction.script_items(run["script"], item_refs)
+        props = await runs.list_character_props(request.project_id)
+        if items:
+            props = props + await runs.list_object_props(request.project_id)
         built = rc3_direction.build_assets(
-            await runs.list_character_props(request.project_id),
+            props,
             await runs.list_backgrounds(request.project_id),
+            items,
         )
-        missing = rc3_direction.missing_entities(run["script"], built["assets"])
+        missing = rc3_direction.missing_entities(run["script"], built["assets"], item_refs)
 
         job_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
@@ -5700,6 +5708,19 @@ class Rc3RunService:
             .document("settings")
             .collection("props")
             .where("category", "==", "character")
+        )
+        return [{**(doc.to_dict() or {}), "id": doc.id} async for doc in ref.stream()]
+
+    async def list_object_props(self, project_id: str) -> list[dict]:
+        """Object props (``category == "object"``, item sheets, #999), each with its doc ``id``.
+        Read only."""
+        ref = (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("propDesigner")
+            .document("settings")
+            .collection("props")
+            .where("category", "==", "object")
         )
         return [{**(doc.to_dict() or {}), "id": doc.id} async for doc in ref.stream()]
 

@@ -58,6 +58,36 @@ def glossary_entries(glossary: Any) -> list[dict[str, str]]:
     return entries
 
 
+def item_refs_by_paragraph(
+    paragraphs: list[dict[str, str]], glossary: Any
+) -> dict[str, list[str]]:
+    """Glossary ``ITEM`` variant IDs each paragraph tags, in first-occurrence order (#999 D1/D2).
+
+    IdConverter writes bare IDs inline, usually followed straight by a Korean particle
+    (``I_SWORD를``), so word boundaries don't work. An ID counts only where it is not touching
+    ``[A-Za-z0-9_]`` on either side. Longer IDs are tried first, so ``I_SWORD_BROKEN`` is never
+    also read as ``I_SWORD``. Paragraphs that tag no item are left out.
+    """
+    ids = sorted(
+        {e["id"] for e in glossary_entries(glossary) if e["type"].upper() == "ITEM"},
+        key=lambda i: (-len(i), i),
+    )
+    if not ids:
+        return {}
+    pattern = re.compile(
+        r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(i) for i in ids) + r")(?![A-Za-z0-9_])"
+    )
+    refs: dict[str, list[str]] = {}
+    for paragraph in paragraphs:
+        found: list[str] = []
+        for match in pattern.finditer(paragraph.get("text") or ""):
+            if match.group(1) not in found:
+                found.append(match.group(1))
+        if found:
+            refs[paragraph["id"]] = found
+    return refs
+
+
 def build_source_bundle(
     paragraphs: list[dict[str, str]], glossary: Any
 ) -> dict[str, Any]:

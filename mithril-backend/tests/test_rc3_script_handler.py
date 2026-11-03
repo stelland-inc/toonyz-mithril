@@ -181,6 +181,34 @@ async def test_ready_path(env):
 
 
 @pytest.mark.asyncio
+async def test_no_items_in_glossary_stores_empty_source_item_refs(env):
+    await _run(env, [story_reply(), script_reply()])
+
+    assert env.runs.doc["sourceItemRefs"] == {}
+
+
+@pytest.mark.asyncio
+async def test_source_item_refs_stored_per_paragraph_even_when_blocked(env, monkeypatch):
+    async def glossary_with_item(project_id, prefix):
+        return {
+            "glossary": [
+                {"name": "나린", "type": "CHARACTER", "variants": [{"id": "NARIN"}]},
+                {"name": "검", "type": "ITEM", "variants": [{"id": "I_SWORD"}]},
+            ]
+        }
+
+    async def tagged_source(key, **_):
+        return "NARIN은 소리쳤다.\n\nI_SWORD를 줘!"
+
+    monkeypatch.setattr(handler, "load_id_converter_doc", glossary_with_item)
+    monkeypatch.setattr(handler, "download_text_object", tagged_source)
+    await _run(env, [story_reply("blocked")])
+
+    assert env.runs.doc["status"] == "blocked"
+    assert env.runs.doc["sourceItemRefs"] == {"P0002": ["I_SWORD"]}
+
+
+@pytest.mark.asyncio
 async def test_calls_recorded_with_s3_keys_for_01_and_02(env):
     await _run(env, [story_reply(), script_reply()])
 

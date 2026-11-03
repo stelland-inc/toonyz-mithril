@@ -155,6 +155,152 @@ def test_missing_entities_all_missing_without_assets():
     assert core.missing_entities(SCRIPT, []) == {"characters": ["P1"], "locations": ["L1"]}
 
 
+# --------------------------------------------------------------------------- items (#999)
+
+
+def _item_script():
+    """Fixture script with B2 on SRC2 and B3 on SRC3 + SRC1, so beats reach different items."""
+    script = copy.deepcopy(SCRIPT)
+    beats = script["scenes"][0]["beats"]
+    beats[1]["source_refs"] = ["SRC2"]
+    beats[2]["source_refs"] = ["SRC3", "SRC1"]
+    return script
+
+
+ITEM_REFS = {"SRC1": ["I_ORB"], "SRC3": ["I_SWORD", "I_ORB"]}
+
+
+def item(doc_id, name, **fields):
+    return prop(doc_id, name, category="object", **fields)
+
+
+def test_beat_items_follow_source_refs_then_paragraph_order():
+    assert core.beat_items(_item_script(), ITEM_REFS) == {
+        "B1": ["I_ORB"],
+        "B3": ["I_SWORD", "I_ORB"],
+    }
+    assert core.script_items(_item_script(), ITEM_REFS) == ["I_ORB", "I_SWORD"]
+    assert core.beat_items(SCRIPT, None) == {}
+    assert core.beat_items(SCRIPT, {}) == {}
+
+
+def test_item_assets_only_for_script_items_with_a_sheet():
+    built = core.build_assets(
+        [
+            prop("c1", "P1"),
+            item("o1", "I_ORB"),
+            item("o2", "I_SWORD", designSheetImageRef=""),
+            item("o3", "Demon Sword"),
+            item("o4", "I_CROWN"),
+            prop("c2", "I_ORB"),  # a character prop never becomes an item
+        ],
+        [bg("b1", "Alley", "L1")],
+        items=["I_ORB", "I_SWORD"],
+    )
+    ids = [a["asset_id"] for a in built["assets"]]
+    assert ids == ["CHAR:I_ORB", "CHAR:P1", "ITEM:I_ORB", "BG:L1"]
+    orb = next(a for a in built["assets"] if a["asset_id"] == "ITEM:I_ORB")
+    assert orb["kind"] == "prop"
+    assert orb["entity_ref"] == orb["state_ref"] == "I_ORB"
+    assert built["assetSources"]["ITEM:I_ORB"] == {
+        "sheetType": "prop",
+        "docId": "o1",
+        "name": "I_ORB",
+        "imageRef": "https://cdn/o1.png",
+    }
+    assert contracts.schema_errors("assets", contracts.wrap({"assets": built["assets"]})) == []
+
+
+def test_build_assets_without_items_matches_pre_999():
+    props = [prop("c1", "P1"), item("o1", "I_ORB")]
+    backgrounds = [bg("b1", "Alley", "L1")]
+    assert core.build_assets(props, backgrounds) == core.build_assets(
+        [prop("c1", "P1")], backgrounds
+    )
+
+
+def test_link_order_characters_then_items_then_background():
+    script = _item_script()
+    assets = core.build_assets(
+        [prop("c1", "P1"), item("o1", "I_ORB"), item("o2", "I_SWORD")],
+        [bg("b1", "Alley", "L1")],
+        items=["I_ORB", "I_SWORD"],
+    )["assets"]
+    linked = core.link_asset_ids(DIRECTION, script, assets, ITEM_REFS)
+    assert linked["shots"][0]["asset_ids"] == ["CHAR:P1", "ITEM:I_ORB", "ITEM:I_SWORD", "BG:L1"]
+    assert core.run_check_direction(linked, script, assets) == []
+
+
+def test_link_without_item_refs_unchanged_and_undrawn_item_skipped():
+    script = _item_script()
+    assets = core.build_assets(
+        [prop("c1", "P1"), item("o1", "I_ORB")], [bg("b1", "Alley", "L1")], items=["I_ORB"]
+    )["assets"]
+    assert core.link_asset_ids(DIRECTION, script, assets)["shots"][0]["asset_ids"] == [
+        "CHAR:P1",
+        "BG:L1",
+    ]
+    linked = core.link_asset_ids(DIRECTION, script, assets, ITEM_REFS)
+    assert linked["shots"][0]["asset_ids"] == ["CHAR:P1", "ITEM:I_ORB", "BG:L1"]
+
+
+def test_auxiliary_shot_gets_no_items():
+    direction = copy.deepcopy(DIRECTION)
+    direction["shots"].append(
+        {
+            **direction["shots"][0],
+            "shot_id": "SH2",
+            "primary_beat_ids": [],
+            "acting": [{"actor_ref": "P1", "beat_id": "B3", "instruction": "z"}],
+        }
+    )
+    assets = core.build_assets(
+        [prop("c1", "P1"), item("o1", "I_ORB")], [bg("b", "Alley", "L1")], items=["I_ORB"]
+    )["assets"]
+    linked = core.link_asset_ids(direction, _item_script(), assets, ITEM_REFS)
+    assert linked["shots"][1]["asset_ids"] == ["CHAR:P1", "BG:L1"]
+
+
+def test_missing_items_only_with_item_refs():
+    assets = core.build_assets(
+        [prop("c1", "P1"), item("o1", "I_ORB")], [bg("b1", "Alley", "L1")], items=["I_ORB"]
+    )["assets"]
+    assert core.missing_entities(_item_script(), assets, ITEM_REFS) == {
+        "characters": [],
+        "locations": [],
+        "items": ["I_SWORD"],
+    }
+    assert core.missing_entities(_item_script(), assets) == {"characters": [], "locations": []}
+    assert core.missing_entities(SCRIPT, assets, {}) == {
+        "characters": [],
+        "locations": [],
+        "items": [],
+    }
+
+
+def test_linked_items_reach_the_video_plan_and_clip_request():
+    """R6: no video code changes; the plan copies shot asset_ids, the clip request sends sheets."""
+    from app.core import rc3_video
+
+    script = _item_script()
+    built = core.build_assets(
+        [prop("c1", "P1"), item("o1", "I_ORB")], [bg("b1", "Alley", "L1")], items=["I_ORB"]
+    )
+    linked = core.link_asset_ids(DIRECTION, script, built["assets"], ITEM_REFS)
+    plan = rc3_video.build_plan(script, linked, rc3_video.shot_lengths(script, linked))
+    job = plan["jobs"][0]
+    assert job["reference_ids"] == ["CHAR:P1", "ITEM:I_ORB", "BG:L1"]
+
+    frame = {"imageKey": "k", "imageUrl": "https://cdn/k.png"}
+    request = rc3_video.clip_request(job, frame, built["assetSources"], "Prompt.")
+    assert [r["imageRef"] for r in request["references"]] == [
+        "https://cdn/c1.png",
+        "https://cdn/o1.png",
+        "https://cdn/bg.png",
+    ]
+    assert request["skipped"] == []
+
+
 def test_direction_payload_has_exactly_the_five_inputs():
     run = {
         "brief": {"tone": "x"},

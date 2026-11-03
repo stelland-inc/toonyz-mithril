@@ -102,6 +102,9 @@ async def process_rc3_script(job_id: str) -> dict:
             "model": {"provider": provider_id, "model": model},
             "source.s3Key": job.rc3_text_s3_key,
             "source.paragraphCount": len(paragraphs),
+            # #999: which glossary items each paragraph tags, so the sheets step and the
+            # direction job never re-split the text.
+            "sourceItemRefs": rc3_script.item_refs_by_paragraph(paragraphs, glossary),
         }
     )
 

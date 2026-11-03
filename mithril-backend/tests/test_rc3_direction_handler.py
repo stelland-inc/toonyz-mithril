@@ -154,6 +154,33 @@ async def test_ready_links_checks_and_digests(env):
 
 
 @pytest.mark.asyncio
+async def test_ready_links_items_between_characters_and_background(env):
+    env.runs.run["sourceItemRefs"] = {"SRC1": ["I_ORB"]}
+    env.runs.doc["assets"] = core.build_assets(
+        [
+            {"id": "d1", "name": "P1", "category": "character", "designSheetImageRef": "https://cdn/p1.png"},
+            {"id": "o1", "name": "I_ORB", "category": "object", "designSheetImageRef": "https://cdn/o.png"},
+        ],
+        [
+            {
+                "id": "b1",
+                "name": "Alley",
+                "matchedLocationId": "L1",
+                "partIndex": 0,
+                "angles": [{"angle": "front", "imageRef": "https://cdn/a.png"}],
+            }
+        ],
+        ["I_ORB"],
+    )["assets"]
+
+    await _process(env, [direction_reply()])
+
+    doc = env.runs.doc
+    assert doc["direction"]["shots"][0]["asset_ids"] == ["CHAR:P1", "ITEM:I_ORB", "BG:L1"]
+    assert doc["checkErrors"] == []
+
+
+@pytest.mark.asyncio
 async def test_models_own_asset_ids_replaced_and_check_runs_with_snapshot_ids(env):
     env.runs.doc["assets"] = []  # no sheets: nothing can link
     await _process(env, [direction_reply()])
