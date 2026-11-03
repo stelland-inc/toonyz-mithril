@@ -38,12 +38,37 @@ describe('scriptRefs', () => {
     expect(scriptRefs(script)).toEqual({
       characters: ['C_MINA', 'C_JUN', 'C_SORA'],
       locations: ['L_CAFE', 'L_ROOF'],
+      items: [],
     });
   });
 
+  it('lists items the beats reach through their source paragraphs, once, in beat order', () => {
+    const withRefs = {
+      scenes: [
+        {
+          location_ref: 'L_CAFE',
+          beats: [
+            { beat_id: 'B1', actor_refs: [], source_refs: ['P2', 'P1'] },
+            { beat_id: 'B2', actor_refs: [], source_refs: ['P1', 'P9'] },
+          ],
+        },
+      ],
+    };
+    const refs = { P1: ['I_SWORD'], P2: ['I_ORB', 'I_SWORD'], P7: ['I_CROWN'] };
+    expect(scriptRefs(withRefs, refs).items).toEqual(['I_ORB', 'I_SWORD']);
+  });
+
+  it('gives no items without sourceItemRefs', () => {
+    expect(scriptRefs({ scenes: [{ beats: [{ source_refs: ['P1'] }] }] }).items).toEqual([]);
+  });
+
   it('tolerates a missing or malformed script', () => {
-    expect(scriptRefs(null)).toEqual({ characters: [], locations: [] });
-    expect(scriptRefs({ scenes: [{ beats: 'x' }, null] } as never)).toEqual({ characters: [], locations: [] });
+    expect(scriptRefs(null)).toEqual({ characters: [], locations: [], items: [] });
+    expect(scriptRefs({ scenes: [{ beats: 'x' }, null] } as never)).toEqual({
+      characters: [],
+      locations: [],
+      items: [],
+    });
   });
 });
 
@@ -85,5 +110,47 @@ describe('buildRc3SheetRows', () => {
       L_CAFE: ['b2', 'https://cdn/cafe.png'],
       L_ROOF: [null, null], // never matched by name
     });
+  });
+});
+
+describe('buildRc3SheetRows items', () => {
+  const itemScript = { scenes: [{ location_ref: 'L_CAFE', beats: [{ actor_refs: [], source_refs: ['P1'] }] }] };
+  const itemGlossary = [
+    { name: 'Moon Sword', type: 'ITEM', variants: [{ id: 'I_SWORD', description: 'A pale blade.', tags: [] }] },
+  ] as unknown as IdConverterEntity[];
+  const args = {
+    script: itemScript,
+    storyPack: null,
+    glossary: itemGlossary,
+    backgrounds: [],
+    sourceItemRefs: { P1: ['I_SWORD'] },
+  };
+
+  it('adds an item row after characters and places, labelled from the glossary', () => {
+    const rows = buildRc3SheetRows({ ...args, props: [] });
+    expect(rows.map((r) => [r.kind, r.id, r.label, r.description, r.docId])).toEqual([
+      ['background', 'L_CAFE', 'L_CAFE', '', null],
+      ['item', 'I_SWORD', 'Moon Sword', 'A pale blade.', null],
+    ]);
+  });
+
+  it('reuses an object prop by name, preferring a drawn one; ignores unrelated object props', () => {
+    const rows = buildRc3SheetRows({
+      ...args,
+      props: [
+        prop({ id: 'p2', name: 'I_SWORD', category: 'object', designSheetImageRef: 'https://cdn/sword.png' }),
+        prop({ id: 'p1', name: 'I_SWORD', category: 'object' }),
+        prop({ id: 'p3', name: 'I_OTHER', category: 'object' }),
+        prop({ id: 'p4', name: 'I_SWORD', category: 'character' }),
+      ],
+    });
+    const item = rows.filter((r) => r.kind === 'item');
+    expect(item).toHaveLength(1);
+    expect([item[0].docId, item[0].imageRef]).toEqual(['p2', 'https://cdn/sword.png']);
+  });
+
+  it('has no item rows without sourceItemRefs', () => {
+    const rows = buildRc3SheetRows({ ...args, sourceItemRefs: undefined, props: [] });
+    expect(rows.some((r) => r.kind === 'item')).toBe(false);
   });
 });

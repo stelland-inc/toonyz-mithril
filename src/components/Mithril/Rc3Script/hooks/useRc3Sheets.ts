@@ -6,7 +6,7 @@ import { useProject } from '@/contexts/ProjectContext';
 import { findPersonAssoc, stripPersonAssoc } from '@/lib/ai/personExclusion';
 import type { PromptProvenance } from '@/lib/ai/prompts/provenance';
 import { useMithril } from '../../MithrilContext';
-import { getCharacterDesignSheetPrompt } from '../../PropDesigner/types';
+import { getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt } from '../../PropDesigner/types';
 import { recordPromptProvenance } from '../../services/firestore';
 import {
   getBackgrounds,
@@ -78,6 +78,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
 
   const script = run?.script ?? null;
   const storyPack = run?.storyPack ?? null;
+  const sourceItemRefs = run?.sourceItemRefs;
 
   const load = useCallback(async (): Promise<Rc3SheetRow[]> => {
     if (!projectId || !script) return [];
@@ -92,8 +93,9 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       glossary: converter?.glossary ?? null,
       props,
       backgrounds,
+      sourceItemRefs,
     });
-  }, [projectId, script, storyPack]);
+  }, [projectId, script, storyPack, sourceItemRefs]);
 
   const refresh = useCallback(async () => {
     if (!projectId || !script) {
@@ -128,10 +130,10 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       const fresh = await load();
       for (const row of fresh) {
         if (row.docId) continue;
-        if (row.kind === 'character') {
+        if (row.kind === 'character' || row.kind === 'item') {
           await saveProp(projectId, {
             name: row.id,
-            category: 'character',
+            category: row.kind === 'item' ? 'object' : 'character',
             description: row.description,
             descriptionKo: '',
             appearingClips: [],
@@ -178,11 +180,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
 
   const drawCharacter = async (pid: string, row: Rc3SheetRow, docId: string) => {
     const style = stylePrompt();
-    const base = getCharacterDesignSheetPrompt(
-      { name: row.label, description: row.description },
-      DEFAULT_GENRE,
-      style
-    );
+    const sheetPrompt = row.kind === 'item' ? getObjectDesignSheetPrompt : getCharacterDesignSheetPrompt;
+    const base = sheetPrompt({ name: row.label, description: row.description }, DEFAULT_GENRE, style);
     const prompt = style ? `${base} Style: ${style}` : base;
     const res = await fetch('/api/generate_prop_sheet/generate-image', {
       method: 'POST',
@@ -245,7 +244,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       drawingRef.current.add(key);
       setState(key, { status: 'generating' });
       try {
-        if (row.kind === 'character') await drawCharacter(projectId, row, row.docId);
+        if (row.kind === 'character' || row.kind === 'item') await drawCharacter(projectId, row, row.docId);
         else await drawBackground(projectId, row, row.docId);
         setState(key, { status: 'idle' });
       } catch (err) {

@@ -211,6 +211,17 @@ describe('DirectionSection', () => {
     });
   });
 
+  it('lists items with no sheet, and renders a direction without missing.items as before', () => {
+    showDirections([direction({ missing: { characters: [], locations: [], items: ['I_ORB'] } })]);
+    renderSection();
+    expect(screen.getByText('I_ORB')).toBeTruthy();
+    cleanup();
+
+    showDirections([direction({ missing: { characters: [], locations: [] } })]);
+    renderSection();
+    expect(screen.queryByText('I_ORB')).toBeNull();
+  });
+
   it('shows the approve error and keeps the button when saving fails', async () => {
     mockMarkApproved.mockRejectedValue(new Error('denied'));
     vi.spyOn(console, 'error').mockImplementation(() => {});

@@ -12,9 +12,10 @@ import type { Rc3SheetRow } from '../utils/sheets';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
 import { useRc3Step } from './useRc3Step';
 
-const GROUPS: Array<{ kind: Rc3SheetRow['kind']; titleKey: 'rc3_sheets_characters' | 'rc3_sheets_backgrounds' }> = [
+const GROUPS: Array<{ kind: Rc3SheetRow['kind']; titleKey: 'rc3_sheets_characters' | 'rc3_sheets_backgrounds' | 'rc3_sheets_items' }> = [
   { kind: 'character', titleKey: 'rc3_sheets_characters' },
   { kind: 'background', titleKey: 'rc3_sheets_backgrounds' },
+  { kind: 'item', titleKey: 'rc3_sheets_items' },
 ];
 
 /** RC3 stepper step: character and background sheets for one approved script (#991 D7). */

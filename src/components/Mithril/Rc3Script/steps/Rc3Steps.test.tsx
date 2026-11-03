@@ -28,6 +28,7 @@ vi.mock('../hooks/useRc3Sheets', () => ({
     rows: [
       { kind: 'character', id: 'C_MINA', label: 'Mina', description: '', docId: 'p1', imageRef: null },
       { kind: 'background', id: 'L_CAFE', label: 'Cafe', description: '', docId: null, imageRef: null },
+      { kind: 'item', id: 'I_SWORD', label: 'Moon Sword', description: '', docId: 'p2', imageRef: null },
     ],
     loading: false,
     creating: false,
@@ -123,9 +124,11 @@ describe('RC3 stepper steps', () => {
     expect(screen.getByText('Mina')).toBeTruthy();
     expect(screen.getByText('Cafe')).toBeTruthy();
     expect(screen.getByText(t('rc3_sheets_no_entry'))).toBeTruthy();
-    expect(screen.getByText(interpolate(t('rc3_sheets_drawn_count'), { drawn: 0, total: 2 }))).toBeTruthy();
+    expect(screen.getByText(interpolate(t('rc3_sheets_drawn_count'), { drawn: 0, total: 3 }))).toBeTruthy();
     const draws = screen.getAllByText(t('rc3_sheets_draw')).map((el) => el.closest('button') as HTMLButtonElement);
-    expect(draws.map((b) => b.disabled)).toEqual([false, true]);
+    expect(draws.map((b) => b.disabled)).toEqual([false, true, false]);
+    expect(screen.getByText(t('rc3_sheets_items'))).toBeTruthy();
+    expect(screen.getByText('Moon Sword')).toBeTruthy();
   });
 
   it('every step shows the disabled note when the kill-switch is off', () => {

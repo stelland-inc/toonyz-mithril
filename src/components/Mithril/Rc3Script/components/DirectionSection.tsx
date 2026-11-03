@@ -277,7 +277,8 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, neste
     }
   };
 
-  const hasMissing = direction.missing.characters.length > 0 || direction.missing.locations.length > 0;
+  const hasMissing = direction.missing.characters.length > 0 || direction.missing.locations.length > 0 ||
+    (direction.missing.items ?? []).length > 0;
 
   return (
     <div className="space-y-4 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
@@ -312,6 +313,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, neste
           <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_direction_missing")}</h5>
           <IdList title={t("rc3_direction_missing_characters")} ids={direction.missing.characters} />
           <IdList title={t("rc3_direction_missing_locations")} ids={direction.missing.locations} />
+          <IdList title={t("rc3_direction_missing_items")} ids={direction.missing.items ?? []} />
         </section>
       )}
       <IdList title={t("rc3_direction_unused")} ids={direction.unused.map((bg) => bg.name || bg.docId)} />

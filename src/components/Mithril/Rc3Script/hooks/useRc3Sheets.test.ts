@@ -51,6 +51,12 @@ const run = {
   },
 } as unknown as Rc3Run;
 
+const itemRun = {
+  ...run,
+  script: { scenes: [{ location_ref: 'L_CAFE', beats: [{ actor_refs: ['C_MINA'], source_refs: ['P1'] }] }] },
+  sourceItemRefs: { P1: ['I_SWORD'] },
+} as unknown as Rc3Run;
+
 const prop = (extra: Partial<PropDocument> = {}) =>
   ({ id: 'p1', name: 'C_MINA', category: 'character', designSheetImageRef: '', ...extra }) as PropDocument;
 const bg = (extra: Partial<BackgroundDocument> = {}) =>
@@ -95,6 +101,27 @@ describe('useRc3Sheets', () => {
       description: 'Small corner cafe.',
     });
     expect(m.saveBackground.mock.calls[0][1]).not.toHaveProperty('partIndex');
+  });
+
+  it('creates an object prop for an item row and draws it with the object prompt', async () => {
+    m.getIdConverter.mockResolvedValue({
+      glossary: [{ name: 'Moon Sword', type: 'ITEM', variants: [{ id: 'I_SWORD', description: 'A pale blade.', tags: [] }] }],
+    });
+    fetchMock.mockResolvedValueOnce(ok({ imageBase64: 'AAA' }));
+    const hook = renderHook(() => useRc3Sheets('proj1', itemRun));
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+    await act(() => hook.result.current.createEntries());
+    expect(m.saveProp.mock.calls.map((c) => c[1])).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: 'I_SWORD', category: 'object', description: 'A pale blade.' })])
+    );
+
+    m.getProps.mockResolvedValue([prop({ id: 'p9', name: 'I_SWORD', category: 'object' })]);
+    await act(() => hook.result.current.refresh());
+    const row = hook.result.current.rows.find((r) => r.kind === 'item')!;
+    await act(() => hook.result.current.draw(row));
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.prompt).toContain('product sheet of Moon Sword');
+    expect(m.uploadPropDesignSheetImage).toHaveBeenCalledWith('proj1', 'p9', 'AAA');
   });
 
   it('reuses existing entries and never duplicates', async () => {

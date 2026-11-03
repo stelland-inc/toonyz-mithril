@@ -15,7 +15,7 @@ import type {
  * duplicates them.
  */
 
-export type Rc3SheetKind = 'character' | 'background';
+export type Rc3SheetKind = 'character' | 'background' | 'item';
 
 export interface Rc3SheetRow {
   kind: Rc3SheetKind;
@@ -70,8 +70,12 @@ function storyPackIndex(
 }
 
 /** Script actors (beat `actor_refs`) and places (scene `location_ref`), first-seen order, no repeats. */
-export function scriptRefs(script: Rc3Run['script']): { characters: string[]; locations: string[] } {
+export function scriptRefs(
+  script: Rc3Run['script'],
+  sourceItemRefs?: Rc3Run['sourceItemRefs']
+): { characters: string[]; locations: string[]; items: string[] } {
   const characters: string[] = [];
+  const items: string[] = [];
   const locations: string[] = [];
   const scenes = Array.isArray(script?.scenes) ? (script.scenes as unknown[]) : [];
   for (const scene of scenes as Array<Record<string, unknown>>) {
@@ -86,7 +90,20 @@ export function scriptRefs(script: Rc3Run['script']): { characters: string[]; lo
       }
     }
   }
-  return { characters, locations };
+  // Items come from the paragraphs the beats cite (D3); a beat with no refs adds none.
+  const paragraphs = new Map<string, string[]>(Object.entries(sourceItemRefs ?? {}));
+  for (const scene of scenes as Array<Record<string, unknown>>) {
+    const beats = Array.isArray(scene?.beats) ? (scene.beats as Array<Record<string, unknown>>) : [];
+    for (const beat of beats) {
+      const refs = Array.isArray(beat?.source_refs) ? (beat.source_refs as unknown[]) : [];
+      for (const ref of refs) {
+        for (const id of paragraphs.get(text(ref)) ?? []) {
+          if (text(id) && !items.includes(id)) items.push(id);
+        }
+      }
+    }
+  }
+  return { characters, locations, items };
 }
 
 function firstAngleImage(background: BackgroundDocument): string | null {
@@ -103,8 +120,9 @@ export function buildRc3SheetRows(args: {
   glossary: IdConverterEntity[] | null | undefined;
   props: PropDocument[];
   backgrounds: BackgroundDocument[];
+  sourceItemRefs?: Rc3Run['sourceItemRefs'];
 }): Rc3SheetRow[] {
-  const { characters, locations } = scriptRefs(args.script);
+  const { characters, locations, items } = scriptRefs(args.script, args.sourceItemRefs);
   const glossary = glossaryIndex(args.glossary);
   const entities = storyPackIndex(args.storyPack, 'entities', 'entity_id');
   const places = storyPackIndex(args.storyPack, 'locations', 'location_id');
@@ -139,6 +157,21 @@ export function buildRc3SheetRows(args: {
       description: glossary.get(id)?.description || places.get(id)?.facts || '',
       docId: background?.id ?? null,
       imageRef: background ? firstAngleImage(background) : null,
+    });
+  }
+  for (const id of items) {
+    // Object props keyed by name, like characters; the drawn one wins.
+    const matches = args.props
+      .filter((p) => p.category === 'object' && text(p.name) === id)
+      .sort((a, b) => a.id.localeCompare(b.id));
+    const prop = matches.find((p) => text(p.designSheetImageRef) !== '') ?? matches[0];
+    rows.push({
+      kind: 'item',
+      id,
+      label: glossary.get(id)?.name || id,
+      description: glossary.get(id)?.description || '',
+      docId: prop?.id ?? null,
+      imageRef: text(prop?.designSheetImageRef) || null,
     });
   }
   return rows;

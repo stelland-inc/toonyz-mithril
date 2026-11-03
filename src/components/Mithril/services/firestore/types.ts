@@ -3058,7 +3058,7 @@ export interface Rc3Direction {
   unused: { docId: string; name: string; locationId: string }[];
   /** Backgrounds with an image but no `matchedLocationId`. */
   unlinked: { docId: string; name: string }[];
-  missing: { characters: string[]; locations: string[] };
+  missing: { characters: string[]; locations: string[]; items?: string[] };
   direction: { shots: Rc3Shot[] } | null;
   issues: Rc3Issue[];
   checkErrors: string[];
@@ -3333,6 +3333,8 @@ export interface Rc3Run {
   storyPack: Record<string, unknown> | null;
   storyIssues: Rc3Issue[];
   script: Record<string, unknown> | null;
+  /** Item IDs (`I_…`) each source paragraph tags, by paragraph id. Absent on runs before #999. */
+  sourceItemRefs?: Record<string, string[]>;
   scriptIssues: Rc3Issue[];
   checkErrors: string[];
   views: Rc3Views | null;
