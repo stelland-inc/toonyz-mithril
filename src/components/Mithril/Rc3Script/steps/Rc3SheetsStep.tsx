@@ -92,11 +92,6 @@ export default function Rc3SheetsStep() {
                         <div className="min-w-0 flex-1">
                           <div className="text-sm font-bold text-gray-900 dark:text-gray-100">
                             {row.label} <span className="font-mono text-xs font-normal text-gray-500">{row.id}</span>
-                            {row.kind === 'item' && row.reached === false && (
-                              <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-normal text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
-                                {t('rc3_sheets_item_not_in_script')}
-                              </span>
-                            )}
                           </div>
                           <div className="text-xs text-gray-600 dark:text-gray-400">
                             {!row.docId

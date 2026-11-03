@@ -130,9 +130,8 @@ describe('RC3 stepper steps', () => {
     expect(draws.map((b) => b.disabled)).toEqual([false, true, false, true]);
     expect(screen.getByText(t('rc3_sheets_items'))).toBeTruthy();
     expect(screen.getByText('Moon Sword')).toBeTruthy();
-    // only the unreached item carries the badge
+    // an item no paragraph tags is listed like any other, with no badge
     expect(screen.getByText('Homemade Cake')).toBeTruthy();
-    expect(screen.getAllByText(t('rc3_sheets_item_not_in_script'))).toHaveLength(1);
   });
 
   it('every step shows the disabled note when the kill-switch is off', () => {
