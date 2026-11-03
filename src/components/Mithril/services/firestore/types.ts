@@ -3098,6 +3098,25 @@ export interface Rc3StoryboardFrame {
   visual_instruction: string;
 }
 
+/** The two frame text fields the PD may edit (#997 D2). */
+export type Rc3FrameTextField = 'start_state' | 'visual_instruction';
+
+/** One PD edit to a storyboard frame (#997). One record per changed field; a reset is one record. */
+export interface Rc3StoryboardEdit {
+  kind: 'edit' | 'reset_shot' | 'reset_all';
+  /** Null for `reset_all`. */
+  shotId: string | null;
+  /** Null on a reset. */
+  field: Rc3FrameTextField | null;
+  before: string | null;
+  after: string | null;
+  reason: string | null;
+  baseDigest: string;
+  newDigest: string;
+  by: { id: string; name: string };
+  at: Timestamp | null;
+}
+
 /**
  * One RC3 05 run: `projects/{projectId}/rc3Runs/{runId}/directions/{directionId}/storyboards/{storyboardId}`
  * (storyboardId = backend job id). Written by the backend; the page never writes it.
@@ -3116,6 +3135,10 @@ export interface Rc3Storyboard {
   issues: Rc3Issue[];
   checkErrors: string[];
   storyboardDigest: string | null;
+  /** The 05 output before the first PD edit, frozen (#997 D5). Null until edited. */
+  modelStoryboard?: { frames: Rc3StoryboardFrame[] } | null;
+  edited?: boolean;
+  edits?: Rc3StoryboardEdit[];
   calls: Rc3StoryboardCall[];
   error: { stage: string | null; message: string } | null;
   jobId: string;

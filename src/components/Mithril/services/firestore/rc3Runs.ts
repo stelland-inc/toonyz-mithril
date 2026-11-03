@@ -9,7 +9,15 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { Rc3Clip, Rc3Direction, Rc3Frame, Rc3Run, Rc3Storyboard, Rc3VideoPlan } from './types';
+import type {
+  Rc3Clip,
+  Rc3Direction,
+  Rc3Frame,
+  Rc3Run,
+  Rc3Storyboard,
+  Rc3StoryboardFrame,
+  Rc3VideoPlan,
+} from './types';
 
 /**
  * RC3 test-lane runs (#980): `projects/{projectId}/rc3Runs/{runId}`.
@@ -278,6 +286,9 @@ export function toRc3Storyboard(
     issues: [],
     checkErrors: [],
     storyboardDigest: null,
+    modelStoryboard: null,
+    edited: false,
+    edits: [],
     calls: [],
     error: null,
     jobId: id,
@@ -359,18 +370,37 @@ export function subscribeToRc3Frames(
 }
 
 /**
- * True only while the frame is drawn, and the approval still names the image on the frame
- * and the storyboard the page shows. A finished redraw writes a new `imageKey`; until then
- * (queued, drawing, failed) the old image is not the shot's current result, so it stops counting.
+ * The text a frame image is drawn from: `start_state`, a blank line, `visual_instruction`.
+ * Mirrors the backend `frame_prompt` (#997 D3); the two sides share a fixture.
+ */
+export function rc3FramePrompt(frame: Pick<Rc3StoryboardFrame, 'start_state' | 'visual_instruction'>): string {
+  return `${frame.start_state}\n\n${frame.visual_instruction}`;
+}
+
+/**
+ * True when the frame is drawn and its image came from the frame's current text (#997 D4):
+ * the recorded `prompt` equals the prompt of the storyboard's frame for this shot. A frame
+ * the storyboard no longer names, or a done frame with no `prompt`, is not current (fail closed).
+ */
+export function isRc3FrameImageCurrent(frame: Rc3Frame, storyboard: Rc3Storyboard): boolean {
+  if (frame.status !== 'done') return false;
+  const current = storyboard.storyboard?.frames.find((f) => f.shot_id === frame.shotId);
+  return Boolean(current && frame.prompt && frame.prompt === rc3FramePrompt(current));
+}
+
+/**
+ * True only while the frame is drawn, the approval names the image on the frame, and that
+ * image was drawn from the frame's current text (#997 D3). A finished redraw writes a new
+ * `imageKey`; until then (queued, drawing, failed) the old image is not the shot's current
+ * result, so it stops counting. The approval's `storyboardDigest` is kept for the record
+ * but not compared: another frame's edit must not clear this one.
  */
 export function isRc3FrameApproved(frame: Rc3Frame, storyboard: Rc3Storyboard): boolean {
   return Boolean(
-    frame.status === 'done' &&
-      frame.approval &&
+    frame.approval &&
       frame.imageKey &&
-      storyboard.storyboardDigest &&
       frame.approval.imageKey === frame.imageKey &&
-      frame.approval.storyboardDigest === storyboard.storyboardDigest
+      isRc3FrameImageCurrent(frame, storyboard)
   );
 }
 

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 const mockSetDoc = vi.fn();
@@ -22,6 +24,8 @@ import {
   isRc3DirectionCurrent,
   isRc3ScriptApprovedEarlier,
   isRc3FrameApproved,
+  isRc3FrameImageCurrent,
+  rc3FramePrompt,
   isRc3StoryboardApproved,
   isRc3VideoPlanCurrent,
   markRc3FrameApproved,
@@ -283,6 +287,9 @@ describe('toRc3Storyboard / toRc3Frame', () => {
     expect(storyboard.status).toBe('running');
     expect(storyboard.storyboard).toBeNull();
     expect(storyboard.checkErrors).toEqual([]);
+    expect(storyboard.modelStoryboard).toBeNull();
+    expect(storyboard.edited).toBe(false);
+    expect(storyboard.edits).toEqual([]);
     expect(storyboard.id).toBe('s1');
     expect(storyboard.runId).toBe('r1');
     expect(storyboard.directionId).toBe('d1');
@@ -353,8 +360,15 @@ describe('frame and storyboard approval', () => {
     approvedBy: { id: 'u', name: 'n' },
     approvedAt: ts(1) as never,
   });
+  // The frames are drawn from the storyboard's text: "s\n\nv".
   const frame = (shotId: string, imageKey: string | null, approved: Rc3Frame['approval']): Rc3Frame =>
-    toRc3Frame(shotId, { status: 'done', imageKey, approval: approved });
+    toRc3Frame(shotId, { status: 'done', imageKey, approval: approved, prompt: 's\n\nv' });
+  const withText = (shotId: string, start_state: string): Rc3Storyboard => ({
+    ...storyboard,
+    storyboard: {
+      frames: (storyboard.storyboard?.frames ?? []).map((f) => (f.shot_id === shotId ? { ...f, start_state } : f)),
+    },
+  });
 
   beforeEach(() => mockSetDoc.mockReset());
 
@@ -373,14 +387,66 @@ describe('frame and storyboard approval', () => {
     expect(options).toEqual({ merge: true });
   });
 
-  it('a frame is approved only while the approval names its current image and the storyboard digest', () => {
+  it('a frame is approved only while the approval names its current image and the image matches the text', () => {
     expect(isRc3FrameApproved(frame('A', 'k1', approval('k1')), storyboard)).toBe(true);
     // Redraw: new image key, old approval no longer counts.
     expect(isRc3FrameApproved(frame('A', 'k2', approval('k1')), storyboard)).toBe(false);
-    // Storyboard changed after approval.
-    expect(isRc3FrameApproved(frame('A', 'k1', approval('k1', 'old')), storyboard)).toBe(false);
     expect(isRc3FrameApproved(frame('A', 'k1', null), storyboard)).toBe(false);
     expect(isRc3FrameApproved(frame('A', null, approval('k1')), storyboard)).toBe(false);
+  });
+
+  it('the approval digest is recorded but no longer compared (#997 D3)', () => {
+    expect(isRc3FrameApproved(frame('A', 'k1', approval('k1', 'old')), storyboard)).toBe(true);
+  });
+
+  it('rc3FramePrompt joins start state and instruction with a blank line, matching the backend fixture', () => {
+    expect(
+      rc3FramePrompt({ start_state: 'Anna stands at the door.', visual_instruction: 'Wide, slow push-in.' })
+    ).toBe('Anna stands at the door.\n\nWide, slow push-in.');
+  });
+
+  it('rc3FramePrompt matches every case in the shared Python fixture', () => {
+    const raw = readFileSync(
+      path.join(process.cwd(), 'mithril-backend', 'tests', 'fixtures', 'rc3_frame_prompt_cases.json'),
+      'utf8'
+    );
+    const fixture = JSON.parse(raw) as {
+      cases: { name: string; frame: { start_state: string; visual_instruction: string }; prompt: string }[];
+    };
+    expect(fixture.cases.length).toBeGreaterThan(0);
+    for (const c of fixture.cases) {
+      expect(rc3FramePrompt(c.frame), c.name).toBe(c.prompt);
+    }
+  });
+
+  it('editing frame A clears A and keeps B; editing A back restores A', () => {
+    const a = frame('A', 'k1', approval('k1'));
+    const b = frame('B', 'k2', approval('k2'));
+    const edited = withText('A', 'changed');
+    expect(isRc3FrameApproved(a, edited)).toBe(false);
+    expect(isRc3FrameImageCurrent(a, edited)).toBe(false);
+    expect(isRc3FrameApproved(b, edited)).toBe(true);
+    expect(isRc3StoryboardApproved(edited, [a, b])).toBe(false);
+    expect(isRc3FrameApproved(a, withText('A', 's'))).toBe(true);
+  });
+
+  it('a redraw from the new text with a new image key does not revive the old approval', () => {
+    const edited = withText('A', 'changed');
+    const redrawn = toRc3Frame('A', {
+      status: 'done',
+      imageKey: 'k9',
+      prompt: 'changed\n\nv',
+      approval: approval('k1'),
+    });
+    expect(isRc3FrameImageCurrent(redrawn, edited)).toBe(true);
+    expect(isRc3FrameApproved(redrawn, edited)).toBe(false);
+    expect(isRc3FrameApproved({ ...redrawn, approval: approval('k9') }, edited)).toBe(true);
+  });
+
+  it('a done frame with no prompt, or a shot the storyboard does not name, is not current (fail closed)', () => {
+    expect(isRc3FrameImageCurrent(toRc3Frame('A', { status: 'done', imageKey: 'k1' }), storyboard)).toBe(false);
+    expect(isRc3FrameImageCurrent({ ...frame('Z', 'k1', approval('k1')) }, storyboard)).toBe(false);
+    expect(isRc3FrameImageCurrent(toRc3Frame('A', { status: 'drawing', prompt: 's\n\nv' }), storyboard)).toBe(false);
   });
 
   it('an approved frame stops counting while it is redrawn or after the redraw failed', () => {
@@ -403,11 +469,16 @@ describe('frame and storyboard approval', () => {
 });
 
 describe('video plans and clips (#983)', () => {
-  const storyboard = toRc3Storyboard('s1', 'r1', 'd1', { storyboardDigest: 'sd1', status: 'ready' });
+  const storyboard = toRc3Storyboard('s1', 'r1', 'd1', {
+    storyboardDigest: 'sd1',
+    status: 'ready',
+    storyboard: { frames: [{ shot_id: 'SH1', asset_ids: [], start_state: 's', visual_instruction: 'v' }] },
+  });
   const frame = (key: string, imageKey: string, status: Rc3Frame['status'] = 'done') =>
     toRc3Frame('SH1', {
       status,
       imageKey,
+      prompt: 's\n\nv',
       approval: { imageKey: key, storyboardDigest: 'sd1', approvedBy: { id: 'u', name: 'n' }, approvedAt: ts(1) as never },
     });
 

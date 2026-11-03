@@ -96,6 +96,7 @@ const frame = (shotId: string, order: number, approved = true) =>
     status: 'done',
     imageKey: `key-${shotId}`,
     imageUrl: `https://cdn/${shotId}.png`,
+    prompt: 's\n\nv',
     approval: approved ? approval(`key-${shotId}`) : null,
   });
 
@@ -289,6 +290,32 @@ describe('VideoSection', () => {
     renderSection();
     expect(screen.getByTestId('plan-stale')).toBeTruthy();
     expect((screen.getByText(t('rc3_video_generate')).closest('button') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('a frame text edit makes the plan and its clips stale, and Generate stays off (#997 D9)', () => {
+    // The PD edited SH1 (new storyboard digest), redrew it from the new text and approved it again.
+    const edited: Rc3Storyboard = {
+      ...storyboard,
+      storyboardDigest: 'sd2',
+      storyboard: {
+        frames: [
+          { shot_id: 'SH1', asset_ids: [], start_state: 'edited', visual_instruction: 'v' },
+          { shot_id: 'SH2', asset_ids: [], start_state: 's', visual_instruction: 'v' },
+        ],
+      },
+    };
+    const redrawn = [
+      { ...frame('SH1', 0), imageKey: 'key-new', prompt: 'edited\n\nv', approval: approval('key-new') },
+      frame('SH2', 1),
+    ];
+    show([plan()], [clip('SH1'), clip('SH2')]);
+    renderSection(redrawn, edited);
+
+    expect(screen.getByTestId('plan-stale')).toBeTruthy();
+    expect((screen.getByText(t('rc3_video_generate')).closest('button') as HTMLButtonElement).disabled).toBe(true);
+    // Both clips pinned the old storyboard digest.
+    expect(screen.getByTestId('clip-stale-SH1')).toBeTruthy();
+    expect(screen.getByTestId('clip-stale-SH2')).toBeTruthy();
   });
 
   it('offers Stop only while a clip is in flight and cancels that clip job', async () => {

@@ -8,11 +8,13 @@ import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import {
   isRc3FrameApproved,
+  isRc3FrameImageCurrent,
   isRc3StoryboardApproved,
   isRc3StoryboardCurrent,
   markRc3FrameApproved,
   subscribeToRc3Frames,
   subscribeToRc3Storyboards,
+  subscribeToRc3VideoPlans,
 } from "../../services/firestore/rc3Runs";
 import type {
   Rc3Direction,
@@ -24,7 +26,17 @@ import type {
   Rc3Storyboard,
   Rc3StoryboardFrame,
   Rc3StoryboardStatus,
+  Rc3VideoPlan,
 } from "../../services/firestore/types";
+import { useRc3StoryboardEdit } from "../hooks/useRc3StoryboardEdit";
+import { frameDiffersFromModel, isRc3StoryboardEditable } from "../utils/storyboard";
+import {
+  StoryboardEditErrors,
+  StoryboardEditLog,
+  StoryboardFrameEditor,
+  StoryboardFrameOriginal,
+  type Rc3StoryboardEditApi,
+} from "./StoryboardFrameEditor";
 import { useRc3FrameOrchestrator, type Rc3FrameJobUpdate } from "../hooks/useRc3FrameOrchestrator";
 import {
   useRc3StoryboardOrchestrator,
@@ -102,6 +114,8 @@ interface FrameCardProps {
   redrawing: boolean;
   /** #996 D7: the storyboard was made from an older direction; frames can be read, not changed. */
   stale: boolean;
+  /** #997: the edit API when the PD may edit frame text (D1, D7), else null. */
+  edit: Rc3StoryboardEditApi | null;
   onRedraw: (shotId: string) => void;
   onApprove: (frame: Rc3Frame) => Promise<void>;
 }
@@ -115,19 +129,27 @@ function FrameCard({
   approver,
   redrawing,
   stale,
+  edit,
   onRedraw,
   onApprove,
 }: FrameCardProps) {
   const { t } = useLanguage();
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
 
   const shotId = storyboardFrame.shot_id;
   const shot = direction.direction?.shots.find((s) => s.shot_id === shotId);
   const status: Rc3FrameStatus = frame?.status ?? "queued";
   const busy = status === "drawing" || (status === "queued" && Boolean(frame?.jobId));
   const approved = frame ? isRc3FrameApproved(frame, storyboard) : false;
-  const canApprove = Boolean(frame && frame.status === "done" && frame.imageKey && !approved && approver && !stale);
+  // #997 D4: a done image drawn from text that has since changed cannot be approved, only redrawn.
+  const olderText = Boolean(frame && frame.status === "done" && frame.imageKey && !isRc3FrameImageCurrent(frame, storyboard));
+  const approvedEarlier = Boolean(frame?.approval) && !approved && frame?.status === "done";
+  const edited = frameDiffersFromModel(storyboard, shotId);
+  const canApprove = Boolean(
+    frame && frame.status === "done" && frame.imageKey && !approved && !olderText && approver && !stale
+  );
 
   const handleApprove = async () => {
     if (!frame) return;
@@ -149,6 +171,11 @@ function FrameCard({
         <span className="font-mono text-sm font-bold">{shotId}</span>
         <span className="text-xs text-gray-500 dark:text-gray-400">{t(FRAME_STATUS_KEYS[status])}</span>
         {busy && <Loader2 className="h-3 w-3 animate-spin" />}
+        {edited && (
+          <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+            {t("rc3_storyboard_edit_badge")}
+          </span>
+        )}
       </div>
 
       {frame?.imageUrl && status !== "failed" ? (
@@ -180,16 +207,20 @@ function FrameCard({
         </div>
       )}
 
-      <dl className="space-y-2">
-        <div>
-          <dt className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_storyboard_frame_start_state")}</dt>
-          <dd className="text-sm text-gray-800 dark:text-gray-200">{storyboardFrame.start_state}</dd>
-        </div>
-        <div>
-          <dt className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_storyboard_frame_instruction")}</dt>
-          <dd className="text-sm text-gray-800 dark:text-gray-200">{storyboardFrame.visual_instruction}</dd>
-        </div>
-      </dl>
+      {edit && editing ? (
+        <StoryboardFrameEditor frame={storyboardFrame} edit={edit} onClose={() => setEditing(false)} />
+      ) : (
+        <dl className="space-y-2">
+          <div>
+            <dt className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_storyboard_frame_start_state")}</dt>
+            <dd className="text-sm text-gray-800 dark:text-gray-200">{storyboardFrame.start_state}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_storyboard_frame_instruction")}</dt>
+            <dd className="text-sm text-gray-800 dark:text-gray-200">{storyboardFrame.visual_instruction}</dd>
+          </div>
+        </dl>
+      )}
 
       <div>
         <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_storyboard_frame_sheets")}</div>
@@ -254,6 +285,42 @@ function FrameCard({
         )}
         {approveError && <span className="text-sm text-red-600 dark:text-red-400">{approveError}</span>}
       </div>
+
+      {olderText && (
+        <p className="text-sm font-medium text-amber-700 dark:text-amber-300">{t("rc3_storyboard_edit_older_text")}</p>
+      )}
+      {approvedEarlier && (
+        <p className="text-sm font-medium text-amber-700 dark:text-amber-300">{t("rc3_storyboard_edit_approved_earlier")}</p>
+      )}
+
+      {edit && !editing && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            className="h-auto px-2 py-0.5 text-xs"
+            onClick={() => {
+              edit.clearError();
+              setEditing(true);
+            }}
+            disabled={edit.pending}
+          >
+            {t("rc3_storyboard_edit_button")}
+          </Button>
+          {edited && (
+            <Button
+              variant="outline"
+              className="h-auto px-2 py-0.5 text-xs"
+              onClick={() => edit.reset(shotId)}
+              disabled={edit.pending}
+            >
+              {t("rc3_storyboard_edit_reset_frame")}
+            </Button>
+          )}
+        </div>
+      )}
+
+      {edited && <StoryboardFrameOriginal storyboard={storyboard} shotId={shotId} />}
+      {edit && <StoryboardEditErrors edit={edit} shotId={shotId} />}
     </li>
   );
 }
@@ -273,11 +340,28 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   const [frames, setFrames] = useState<Rc3Frame[]>([]);
   const [submittingShot, setSubmittingShot] = useState<string | null>(null);
   const [frameError, setFrameError] = useState<string | null>(null);
+  const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
+  const [confirmingReset, setConfirmingReset] = useState(false);
 
   useEffect(() => {
     setFrames([]);
     return subscribeToRc3Frames(projectId, run.id, direction.id, storyboard.id, setFrames);
   }, [projectId, run.id, direction.id, storyboard.id]);
+
+  // #997 D7: a running video plan blocks frame edits, so the page needs to see the plans.
+  useEffect(() => {
+    setPlans([]);
+    return subscribeToRc3VideoPlans(projectId, run.id, direction.id, storyboard.id, setPlans);
+  }, [projectId, run.id, direction.id, storyboard.id]);
+
+  const editApi = useRc3StoryboardEdit({
+    projectId,
+    runId: run.id,
+    directionId: direction.id,
+    storyboardId: storyboard.id,
+    baseDigest: storyboard.storyboardDigest,
+  });
+  const editable = isRc3StoryboardEditable(storyboard, direction, run, plans);
 
   const handleJobUpdate = useCallback((update: Rc3FrameJobUpdate) => {
     if (update.status === "failed" || update.status === "cancelled") {
@@ -403,6 +487,12 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
       {showGrid && storyboard.storyboard && (
         <section className="space-y-2">
           <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_storyboard_frames")}</h5>
+          {editable && <p className="text-sm text-gray-600 dark:text-gray-400">{t("rc3_storyboard_edit_intro")}</p>}
+          {editable && editApi.conflict && (
+            <div role="alert" className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+              {t("rc3_storyboard_edit_conflict")}
+            </div>
+          )}
           <ul className="grid gap-3 md:grid-cols-2">
             {storyboard.storyboard.frames.map((storyboardFrame) => (
               <FrameCard
@@ -415,11 +505,50 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                 approver={approver}
                 redrawing={submittingShot === storyboardFrame.shot_id}
                 stale={stale}
+                edit={editable ? editApi : null}
                 onRedraw={handleRedraw}
                 onApprove={handleApprove}
               />
             ))}
           </ul>
+
+          {editable && storyboard.edited && (
+            <div className="flex flex-wrap items-center gap-2">
+              {confirmingReset ? (
+                <>
+                  <span className="text-sm text-gray-700 dark:text-gray-300">{t("rc3_storyboard_edit_reset_all_confirm")}</span>
+                  <Button
+                    className="h-auto px-3 py-1 text-sm"
+                    onClick={async () => {
+                      const result = await editApi.reset();
+                      if (result.success) setConfirmingReset(false);
+                    }}
+                    disabled={editApi.pending}
+                  >
+                    {t("rc3_storyboard_edit_reset_all_yes")}
+                  </Button>
+                  <Button variant="outline" className="h-auto px-3 py-1 text-sm" onClick={() => setConfirmingReset(false)}>
+                    {t("rc3_storyboard_edit_cancel")}
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  variant="outline"
+                  className="h-auto px-3 py-1 text-sm"
+                  onClick={() => {
+                    editApi.clearError();
+                    setConfirmingReset(true);
+                  }}
+                  disabled={editApi.pending}
+                >
+                  {t("rc3_storyboard_edit_reset_all")}
+                </Button>
+              )}
+              <StoryboardEditErrors edit={editApi} shotId={null} />
+            </div>
+          )}
+
+          {(storyboard.edits?.length ?? 0) > 0 && <StoryboardEditLog edits={storyboard.edits ?? []} />}
         </section>
       )}
 

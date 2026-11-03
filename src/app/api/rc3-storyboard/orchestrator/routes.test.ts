@@ -13,6 +13,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 import { POST as submit } from "./submit/route";
 import { GET as status } from "./status/route";
 import { POST as cancel } from "./cancel/route";
+import { POST as edit } from "./edit/route";
 
 const ADMIN = { userId: "u1", email: "a@b.c", role: "admin" };
 const USER = { userId: "u2", email: "x@y.z", role: "user" };
@@ -44,6 +45,7 @@ describe("RC3 storyboard proxies: session gate", () => {
     ["submit", () => submit(post("/s", { projectId: "p", runId: "r", directionId: "d" }))],
     ["status", () => status(new NextRequest("http://localhost/s?jobId=j1", { method: "GET" }))],
     ["cancel", () => cancel(post("/c", { jobId: "j1" }))],
+    ["edit", () => edit(post("/e", { projectId: "p", runId: "r", directionId: "d", storyboardId: "s", baseDigest: "x" }))],
   ];
 
   it.each(calls)("%s returns 401 without a session", async (_name, call) => {
@@ -119,5 +121,76 @@ describe("RC3 storyboard proxies: admin forwards", () => {
       previousStatus: "generating",
     });
     expect(mockFetch.mock.calls[0][0]).toContain("/api/v1/rc3-storyboard-jobs/j1/cancel");
+  });
+
+  it("edit takes the editor from the session even when the client sends one", async () => {
+    mockGetCurrentSession.mockResolvedValue({ ...ADMIN, displayName: "PD Kim" });
+    backendReturns({ storyboard_digest: "s2", edits_appended: 1 });
+
+    const response = await edit(
+      post("/e", {
+        projectId: "p1",
+        runId: "r1",
+        directionId: "dir1",
+        storyboardId: "sb1",
+        baseDigest: "s1",
+        shotId: "SH1",
+        fields: { start_state: "new" },
+        reason: "typo",
+        editor: { id: "evil", name: "Mallory" },
+      })
+    );
+
+    expect(await response.json()).toEqual({ storyboardDigest: "s2", editsAppended: 1 });
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toContain("/api/v1/rc3-storyboard-jobs/edit");
+    expect(init.headers["X-User-Id"]).toBe("u1");
+    expect(JSON.parse(init.body)).toEqual({
+      project_id: "p1",
+      run_id: "r1",
+      direction_id: "dir1",
+      storyboard_id: "sb1",
+      base_digest: "s1",
+      shot_id: "SH1",
+      fields: { start_state: "new" },
+      reason: "typo",
+      editor: { id: "u1", name: "PD Kim" },
+    });
+  });
+
+  it("edit requires projectId, runId, directionId, storyboardId and baseDigest", async () => {
+    expect((await edit(post("/e", { projectId: "p", runId: "r", directionId: "d", baseDigest: "x" }))).status).toBe(400);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("edit passes the backend error code and check codes through with its status", async () => {
+    backendReturns(
+      { detail: { code: "check_failed", message: "Storyboard failed its checks", errors: ["SCHEMA_INVALID"] } },
+      false,
+      422
+    );
+
+    const response = await edit(
+      post("/e", { projectId: "p", runId: "r", directionId: "d", storyboardId: "s", baseDigest: "x", shotId: "SH1" })
+    );
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({
+      error: "Storyboard failed its checks",
+      code: "check_failed",
+      errors: ["SCHEMA_INVALID"],
+    });
+  });
+});
+
+describe("RC3 storyboard edit proxy: kill-switch", () => {
+  it("returns 404 when the RC3 kill-switch is off, before any session check", async () => {
+    vi.stubEnv("NEXT_PUBLIC_RC3_ENABLED", "");
+    mockGetCurrentSession.mockResolvedValue(ADMIN);
+    const response = await edit(
+      post("/e", { projectId: "p", runId: "r", directionId: "d", storyboardId: "s", baseDigest: "x" })
+    );
+    expect(response.status).toBe(404);
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 });

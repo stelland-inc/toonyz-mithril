@@ -3097,3 +3097,40 @@ rc3_direction_edit_error_shot_not_found,해당 샷을 찾을 수 없습니다.,,
 rc3_direction_edit_error_edit_limit,수정 횟수 한도에 도달했습니다.,,The edit limit for this direction is reached.
 rc3_direction_edit_error_network_error,네트워크 오류입니다. 다시 시도하세요.,,Network error. Try again.
 rc3_direction_edit_error_edit_failed,수정하지 못했습니다.,,Could not save the edit.
+rc3_storyboard_edit_intro,"프레임 단위로 시작 상태와 시각 지시를 고칠 수 있습니다. 고친 프레임은 승인이 풀리고 다시 그려야 하며, 영상 계획은 낡은 것으로 표시됩니다.",,"Fix a frame's start state and visual instruction. An edited frame loses its approval and must be redrawn, and any video plan is marked stale."
+rc3_storyboard_edit_button,수정,,Edit
+rc3_storyboard_edit_save,저장,,Save
+rc3_storyboard_edit_saving,저장 중…,,Saving…
+rc3_storyboard_edit_cancel,취소,,Cancel
+rc3_storyboard_edit_reason,수정 이유 (선택),,Reason (optional)
+rc3_storyboard_edit_badge,수정됨,,Edited
+rc3_storyboard_edit_original,원래 모델 문구 보기,,Show the model's original
+rc3_storyboard_edit_original_value,{label}: {text},,{label}: {text}
+rc3_storyboard_edit_reset_frame,이 프레임 되돌리기,,Reset this frame
+rc3_storyboard_edit_reset_all,전체 되돌리기,,Reset the whole storyboard
+rc3_storyboard_edit_reset_all_confirm,모든 수정을 버리고 모델이 만든 스토리보드로 되돌릴까요?,,Discard every edit and go back to the storyboard the model made?
+rc3_storyboard_edit_reset_all_yes,되돌리기,,Reset
+rc3_storyboard_edit_conflict,다른 곳에서 스토리보드가 바뀌었습니다. 최신 내용을 확인한 뒤 다시 수정하세요.,,The storyboard changed elsewhere. Check the latest version and edit again.
+rc3_storyboard_edit_log,수정 기록,,Edit log
+rc3_storyboard_edit_log_empty,수정 기록이 없습니다.,,No edits yet.
+rc3_storyboard_edit_log_field,{name}: {shot} {field} 수정,,{name} changed {field} of {shot}
+rc3_storyboard_edit_log_reset_shot,{name}: {shot} 되돌림,,{name} reset {shot}
+rc3_storyboard_edit_log_reset_all,{name}: 전체 되돌림,,{name} reset the whole storyboard
+rc3_storyboard_edit_log_reason,이유: {reason},,Reason: {reason}
+rc3_storyboard_edit_older_text,이전 문구로 그린 이미지입니다. 다시 그려 주세요.,,Drawn from older text. Redraw it.
+rc3_storyboard_edit_approved_earlier,이전 버전을 승인했습니다. 다시 그린 뒤 승인하세요.,,An earlier version was approved. Redraw and approve again.
+rc3_storyboard_edit_error_empty_text,문구를 비워 둘 수 없습니다.,,The text cannot be empty.
+rc3_storyboard_edit_error_unknown_field,수정할 수 없는 항목입니다.,,That field cannot be edited.
+rc3_storyboard_edit_error_nothing_to_change,바뀐 내용이 없습니다.,,Nothing changed.
+rc3_storyboard_edit_error_no_model_storyboard,되돌릴 모델 원본이 없습니다.,,There is no model storyboard to reset to.
+rc3_storyboard_edit_error_check_failed,수정한 스토리보드가 검사를 통과하지 못했습니다. 저장되지 않았습니다.,,The edited storyboard failed its checks and was not saved.
+rc3_storyboard_edit_error_storyboard_changed,스토리보드가 이미 바뀌었습니다.,,The storyboard has already changed.
+rc3_storyboard_edit_error_direction_changed,이 스토리보드는 이전 연출로 만들어져 수정할 수 없습니다.,,This storyboard was made from an older direction and cannot be edited.
+rc3_storyboard_edit_error_script_changed,이 스토리보드는 이전 대본으로 만들어져 수정할 수 없습니다.,,This storyboard was made from an older script and cannot be edited.
+rc3_storyboard_edit_error_storyboard_not_editable,준비되고 검사를 통과한 스토리보드만 수정할 수 있습니다.,,Only a ready storyboard that passed its checks can be edited.
+rc3_storyboard_edit_error_storyboard_busy,영상 계획을 만드는 중에는 수정할 수 없습니다.,,Cannot edit while a video plan is being made.
+rc3_storyboard_edit_error_storyboard_not_found,스토리보드를 찾을 수 없습니다.,,The storyboard was not found.
+rc3_storyboard_edit_error_shot_not_found,해당 프레임을 찾을 수 없습니다.,,The frame was not found.
+rc3_storyboard_edit_error_edit_limit,수정 횟수 한도에 도달했습니다.,,The edit limit for this storyboard is reached.
+rc3_storyboard_edit_error_network_error,네트워크 오류입니다. 다시 시도하세요.,,Network error. Try again.
+rc3_storyboard_edit_error_edit_failed,수정하지 못했습니다.,,Could not save the edit.

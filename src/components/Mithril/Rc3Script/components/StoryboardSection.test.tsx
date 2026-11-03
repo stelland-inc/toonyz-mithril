@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { translate } from '@/lib/i18n';
 import type { Rc3Direction, Rc3Frame, Rc3Run, Rc3Storyboard } from '../../services/firestore/types';
@@ -9,6 +9,14 @@ const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 
 const mockSubscribeStoryboards = vi.fn();
 const mockSubscribeFrames = vi.fn();
+const mockSubscribePlans = vi.fn();
+const mockEditSave = vi.fn();
+const mockEditReset = vi.fn();
+const mockEditErrors: { codes: string[]; shotId: string | null; conflict: boolean } = {
+  codes: [],
+  shotId: null,
+  conflict: false,
+};
 const mockMarkFrameApproved = vi.fn();
 const mockSubmitStoryboard = vi.fn();
 const mockCancelStoryboard = vi.fn();
@@ -22,6 +30,7 @@ vi.mock('../../services/firestore/rc3Runs', async () => {
     ...actual,
     subscribeToRc3Storyboards: (...args: unknown[]) => mockSubscribeStoryboards(...args),
     subscribeToRc3Frames: (...args: unknown[]) => mockSubscribeFrames(...args),
+    subscribeToRc3VideoPlans: (...args: unknown[]) => mockSubscribePlans(...args),
     markRc3FrameApproved: (...args: unknown[]) => mockMarkFrameApproved(...args),
   };
 });
@@ -39,6 +48,18 @@ vi.mock('../hooks/useRc3FrameOrchestrator', () => ({
     cancelJob: vi.fn(),
     pendingCompletedUpdates: [],
     clearPendingUpdates: vi.fn(),
+  }),
+}));
+
+vi.mock('../hooks/useRc3StoryboardEdit', () => ({
+  useRc3StoryboardEdit: () => ({
+    save: mockEditSave,
+    reset: mockEditReset,
+    pending: false,
+    errorCodes: mockEditErrors.codes,
+    errorShotId: mockEditErrors.shotId,
+    conflict: mockEditErrors.conflict,
+    clearError: vi.fn(),
   }),
 }));
 
@@ -117,6 +138,7 @@ const frame = (shotId: string, order: number, extra: Partial<Rc3Frame> = {}) =>
     status: 'done',
     imageKey: `key-${shotId}`,
     imageUrl: `https://cdn/${shotId}.png`,
+    prompt: shotId === 'SH1' ? 'START ONE\n\nINSTRUCTION ONE' : 'START TWO\n\nINSTRUCTION TWO',
     ...extra,
   });
 
@@ -155,6 +177,17 @@ beforeEach(() => {
   mockCancelStoryboard.mockReset();
   mockSubmitFrame.mockReset().mockResolvedValue({ success: true, jobId: 'fj' });
   emitFrames = null;
+  mockEditSave.mockReset().mockResolvedValue({ success: true, storyboardDigest: 'sd2' });
+  mockEditReset.mockReset().mockResolvedValue({ success: true, storyboardDigest: 'sd3' });
+  mockEditErrors.codes = [];
+  mockEditErrors.shotId = null;
+  mockEditErrors.conflict = false;
+  mockSubscribePlans
+    .mockReset()
+    .mockImplementation((_p: string, _r: string, _d: string, _s: string, cb: (plans: unknown[]) => void) => {
+      cb([]);
+      return () => {};
+    });
   show([]);
 });
 afterEach(cleanup);
@@ -369,6 +402,163 @@ describe('StoryboardSection', () => {
     expect((screen.getByText(t('rc3_storyboard_run')).closest('button') as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByText(t('rc3_storyboard_cancel')));
     expect(mockCancelStoryboard).toHaveBeenCalledWith('sb-12345678');
+  });
+});
+
+describe('StoryboardSection frame editing (#997)', () => {
+  const editable = (extra: Partial<Rc3Storyboard> = {}) =>
+    storyboard({ providerProfile: { reference_limit: 3 }, ...extra });
+  const editButtonOf = (shotId: string) =>
+    within(screen.getByTestId(`frame-${shotId}`)).queryByText(t('rc3_storyboard_edit_button'));
+
+  it('offers Edit on each frame of an editable storyboard and hides it otherwise', () => {
+    show([editable()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+    expect(editButtonOf('SH1')).toBeTruthy();
+    expect(editButtonOf('SH2')).toBeTruthy();
+
+    cleanup();
+    // No provider profile: the backend would refuse, so the page offers nothing.
+    show([storyboard()], [frame('SH1', 0)]);
+    renderSection();
+    expect(editButtonOf('SH1')).toBeNull();
+
+    cleanup();
+    show([editable({ directionDigest: 'before-edit' })], [frame('SH1', 0)]);
+    renderSection();
+    expect(editButtonOf('SH1')).toBeNull();
+
+    cleanup();
+    show([editable({ checkErrors: ['REFERENCE_LIMIT'] })], [frame('SH1', 0)]);
+    renderSection();
+    expect(screen.queryByTestId('frame-SH1')).toBeNull();
+  });
+
+  it('hides Edit while a video plan is running (D7)', () => {
+    mockSubscribePlans.mockImplementation(
+      (_p: string, _r: string, _d: string, _s: string, cb: (plans: unknown[]) => void) => {
+        cb([{ id: 'plan', status: 'running' }]);
+        return () => {};
+      }
+    );
+    show([editable()], [frame('SH1', 0)]);
+    renderSection();
+    expect(editButtonOf('SH1')).toBeNull();
+  });
+
+  it('save sends only the changed field with the reason; the editor has no shot id or sheet inputs', async () => {
+    show([editable()], [frame('SH1', 0)]);
+    renderSection();
+
+    fireEvent.click(editButtonOf('SH1') as HTMLElement);
+    expect(screen.getAllByRole('textbox')).toHaveLength(3); // two texts + reason
+    fireEvent.change(screen.getByLabelText(t('rc3_storyboard_frame_start_state')), { target: { value: 'NEW START' } });
+    fireEvent.change(screen.getByLabelText(t('rc3_storyboard_edit_reason')), { target: { value: 'typo' } });
+    fireEvent.click(screen.getByText(t('rc3_storyboard_edit_save')));
+
+    await waitFor(() => expect(mockEditSave).toHaveBeenCalledTimes(1));
+    expect(mockEditSave).toHaveBeenCalledWith('SH1', { start_state: 'NEW START' }, 'typo');
+    await waitFor(() => expect(screen.queryByText(t('rc3_storyboard_edit_save'))).toBeNull());
+  });
+
+  it('shows the check codes under the frame and the conflict notice', () => {
+    mockEditErrors.codes = ['empty_text', 'SOME_CHECK_CODE'];
+    mockEditErrors.shotId = 'SH1';
+    mockEditErrors.conflict = true;
+    show([editable()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+
+    const card = screen.getByTestId('frame-SH1');
+    expect(within(card).getByText(t('rc3_storyboard_edit_error_empty_text'))).toBeTruthy();
+    expect(within(card).getByText('SOME_CHECK_CODE')).toBeTruthy();
+    expect(within(screen.getByTestId('frame-SH2')).queryByRole('alert')).toBeNull();
+    expect(screen.getByText(t('rc3_storyboard_edit_conflict'))).toBeTruthy();
+  });
+
+  it('shows the edited badge, original and reset only for a frame that differs from the model copy', () => {
+    show(
+      [
+        editable({
+          edited: true,
+          modelStoryboard: {
+            frames: [
+              { shot_id: 'SH1', asset_ids: ['CHAR:P1'], start_state: 'ORIGINAL START', visual_instruction: 'INSTRUCTION ONE' },
+              { shot_id: 'SH2', asset_ids: [], start_state: 'START TWO', visual_instruction: 'INSTRUCTION TWO' },
+            ],
+          },
+        }),
+      ],
+      [frame('SH1', 0), frame('SH2', 1)]
+    );
+    renderSection();
+
+    const one = screen.getByTestId('frame-SH1');
+    expect(within(one).getByText(t('rc3_storyboard_edit_badge'))).toBeTruthy();
+    expect(within(one).getByText(t('rc3_storyboard_edit_original'))).toBeTruthy();
+    expect(within(one).getByText(/ORIGINAL START/)).toBeTruthy();
+    fireEvent.click(within(one).getByText(t('rc3_storyboard_edit_reset_frame')));
+    expect(mockEditReset).toHaveBeenCalledWith('SH1');
+
+    const two = screen.getByTestId('frame-SH2');
+    expect(within(two).queryByText(t('rc3_storyboard_edit_badge'))).toBeNull();
+    expect(within(two).queryByText(t('rc3_storyboard_edit_original'))).toBeNull();
+    expect(within(two).queryByText(t('rc3_storyboard_edit_reset_frame'))).toBeNull();
+  });
+
+  it('Reset whole storyboard needs a confirm, and the edit log is shown newest first', () => {
+    show(
+      [
+        editable({
+          edited: true,
+          edits: [
+            { kind: 'edit', shotId: 'SH1', field: 'start_state', before: 'a', after: 'b', reason: 'first', baseDigest: 'x', newDigest: 'y', by: { id: 'u1', name: 'PD Kim' }, at: null },
+            { kind: 'reset_shot', shotId: 'SH2', field: null, before: null, after: null, reason: null, baseDigest: 'y', newDigest: 'z', by: { id: 'u1', name: 'PD Lee' }, at: null },
+          ],
+        }),
+      ],
+      [frame('SH1', 0)]
+    );
+    renderSection();
+
+    fireEvent.click(screen.getByText(t('rc3_storyboard_edit_reset_all')));
+    expect(mockEditReset).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText(t('rc3_storyboard_edit_reset_all_yes')));
+    expect(mockEditReset).toHaveBeenCalledWith();
+
+    const items = screen.getByText(t('rc3_storyboard_edit_log')).parentElement?.querySelectorAll('li') ?? [];
+    expect(items).toHaveLength(2);
+    expect(items[0].textContent).toContain('PD Lee');
+    expect(items[1].textContent).toContain('first');
+  });
+
+  it('a done frame drawn from older text hides Approve and keeps Redraw', () => {
+    show([editable()], [frame('SH1', 0, { prompt: 'OLD START\n\nINSTRUCTION ONE' }), frame('SH2', 1)]);
+    renderSection();
+
+    const one = screen.getByTestId('frame-SH1');
+    expect(within(one).getByText(t('rc3_storyboard_edit_older_text'))).toBeTruthy();
+    expect(within(one).queryByText(t('rc3_storyboard_frame_approve'))).toBeNull();
+    expect(within(one).getByText(t('rc3_storyboard_redraw'))).toBeTruthy();
+    const two = screen.getByTestId('frame-SH2');
+    expect(within(two).getByText(t('rc3_storyboard_frame_approve'))).toBeTruthy();
+    expect(within(two).queryByText(t('rc3_storyboard_edit_older_text'))).toBeNull();
+  });
+
+  it('shows "approved an earlier version" when the approval no longer counts, and keeps the other frame approved', () => {
+    show(
+      [editable()],
+      [
+        frame('SH1', 0, { prompt: 'OLD START\n\nINSTRUCTION ONE', approval: approvalFor('key-SH1') }),
+        frame('SH2', 1, { approval: approvalFor('key-SH2') }),
+      ]
+    );
+    renderSection();
+
+    expect(within(screen.getByTestId('frame-SH1')).getByText(t('rc3_storyboard_edit_approved_earlier'))).toBeTruthy();
+    const two = screen.getByTestId('frame-SH2');
+    expect(within(two).queryByText(t('rc3_storyboard_edit_approved_earlier'))).toBeNull();
+    expect(within(two).getByText(/PD Kim/)).toBeTruthy();
+    expect(screen.queryByText(t('rc3_storyboard_approved'))).toBeNull();
   });
 });
 

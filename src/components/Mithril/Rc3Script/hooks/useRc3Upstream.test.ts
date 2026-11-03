@@ -145,18 +145,21 @@ describe('useRc3Upstream part default', () => {
 });
 
 describe('useRc3Upstream storyboards (#996 D7)', () => {
-  const approvedStoryboard = (id: string, directionDigest: string) => {
+  const approvedStoryboard = (id: string, directionDigest: string, startState = 's') => {
     const storyboard = toRc3Storyboard(id, 'r1', 'dir', {
       status: 'ready',
       directionDigest,
       storyboardDigest: `sd-${id}`,
-      storyboard: { frames: [{ shot_id: 'SH1' }] } as never,
+      storyboard: {
+        frames: [{ shot_id: 'SH1', asset_ids: [], start_state: startState, visual_instruction: 'v' }],
+      },
       createdAt: ts(1),
     });
     framesByStoryboard[id] = [
       toRc3Frame('SH1', {
         status: 'done',
         imageKey: 'k1',
+        prompt: 's\n\nv',
         approval: { imageKey: 'k1', storyboardDigest: `sd-${id}`, approvedBy: { id: 'u', name: 'n' }, approvedAt: ts(1) },
       } as never),
     ];
@@ -183,5 +186,27 @@ describe('useRc3Upstream storyboards (#996 D7)', () => {
 
     expect(result.current.storyboards.map((s) => s.id)).toEqual(['fresh']);
     expect(result.current.storyboard?.id).toBe('fresh');
+  });
+
+  it('drops a storyboard whose frame text was edited until that frame is redrawn and approved again (#997 D9)', () => {
+    // The frame was drawn from "s" and approved; the PD then edited the start state.
+    storyboards = [approvedStoryboard('edited', 'dd-dir', 'edited start')];
+
+    const first = renderHook(() => useRc3Upstream('p1', true, 3, selection));
+    expect(first.result.current.storyboards).toEqual([]);
+    expect(first.result.current.storyboard).toBeNull();
+    first.unmount();
+
+    // Redrawn from the new text and approved on the new image.
+    framesByStoryboard['edited'] = [
+      toRc3Frame('SH1', {
+        status: 'done',
+        imageKey: 'k2',
+        prompt: 'edited start\n\nv',
+        approval: { imageKey: 'k2', storyboardDigest: 'sd-edited', approvedBy: { id: 'u', name: 'n' }, approvedAt: ts(1) },
+      } as never),
+    ];
+    const second = renderHook(() => useRc3Upstream('p1', true, 3, selection));
+    expect(second.result.current.storyboards.map((s) => s.id)).toEqual(['edited']);
   });
 });
