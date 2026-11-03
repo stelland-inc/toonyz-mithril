@@ -40,8 +40,10 @@ from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
     SCRIPT_CHANGED,
     SCRIPT_CHANGED_MESSAGE,
+    STORYBOARD_CHANGED_MESSAGE,
     direction_changed_since,
     script_changed_since,
+    storyboard_changed_since,
 )
 
 logger = logging.getLogger(__name__)
@@ -302,6 +304,10 @@ async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_cli
         runs, project_id, run_id, direction_id, storyboard_doc.get("directionDigest")
     ):
         raise ClipStopped(DIRECTION_CHANGED, DIRECTION_CHANGED_MESSAGE, chain=False)
+    if await storyboard_changed_since(
+        runs, project_id, run_id, direction_id, ids[3], plan_doc.get("storyboardDigest")
+    ):
+        raise ClipStopped(STORYBOARD_CHANGED, STORYBOARD_CHANGED_MESSAGE, chain=False)
 
     history = list(previous.get("history") or [])
     if previous.get("videoKey") and previous["videoKey"] != video_key:

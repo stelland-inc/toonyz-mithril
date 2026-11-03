@@ -18,7 +18,7 @@ DIRECTION = json.loads((TESTS / "direction_fixture.json").read_text(encoding="ut
 BRIEF = json.loads((contracts.ROOT / "data" / "brief.example.json").read_text(encoding="utf-8"))
 ISSUE = {"code": "C", "path": "p", "message": "m", "repair_owner": "o"}
 PREFIX = "rc3/proj-1/run-1/video/plan-1/06_video_request.json"
-STORYBOARD = {"frames": [{"shot_id": "SH1"}]}
+STORYBOARD = {"frames": [{"shot_id": "SH1", "start_state": "S", "visual_instruction": "V"}]}
 
 
 def generation_reply(status="ready", job_id="VJ-SH1", shot_ids=("SH1",)):
@@ -79,6 +79,7 @@ class FakeRuns:
                 "shotId": "SH1",
                 "status": "done",
                 "imageKey": "k1",
+                "prompt": "S\n\nV",
                 "approval": {"imageKey": "k1", "storyboardDigest": "sd"},
             }
         ]
@@ -285,3 +286,22 @@ async def test_direction_edited_mid_job_fails_closed_and_stores_no_generation(en
     assert doc["status"] == "failed" and "direction_changed" in doc["error"]["message"]
     assert "generation" not in doc
     assert env.queue.failures[0][0] == "invalid_request"
+
+
+@pytest.mark.asyncio
+async def test_storyboard_edited_mid_job_fails_closed_and_stores_no_generation(env):
+    env.runs.doc["storyboardDigest"] = "pinned-at-submit"  # the storyboard is now at "sd"
+
+    result = await _process(env, [generation_reply()])
+
+    assert result["status"] == "failed"
+    doc = env.runs.doc
+    assert doc["status"] == "failed" and "storyboard_changed" in doc["error"]["message"]
+    assert "generation" not in doc
+    assert env.queue.failures[0][0] == "invalid_request"
+
+
+@pytest.mark.asyncio
+async def test_matching_or_missing_storyboard_pin_does_not_fail_the_plan(env):
+    env.runs.doc["storyboardDigest"] = "sd"
+    assert (await _process(env, [generation_reply()]))["plan_status"] == "ready"

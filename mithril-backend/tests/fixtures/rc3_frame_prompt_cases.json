@@ -1,0 +1,25 @@
+{
+  "description": "RC3 frame prompt parity (#997 D3). prompt = start_state + two newlines + visual_instruction, byte for byte, no trimming. Shared by the Python and TypeScript tests.",
+  "cases": [
+    {
+      "name": "plain",
+      "frame": { "start_state": "Start.", "visual_instruction": "Draw it." },
+      "prompt": "Start.\n\nDraw it."
+    },
+    {
+      "name": "no trimming of surrounding whitespace",
+      "frame": { "start_state": "  Start. \n", "visual_instruction": "\tDraw it.  " },
+      "prompt": "  Start. \n\n\n\tDraw it.  "
+    },
+    {
+      "name": "inner newlines kept",
+      "frame": { "start_state": "Line one.\nLine two.", "visual_instruction": "A.\n\nB." },
+      "prompt": "Line one.\nLine two.\n\nA.\n\nB."
+    },
+    {
+      "name": "korean and punctuation",
+      "frame": { "start_state": "비 오는 골목, 그녀가 서 있다.", "visual_instruction": "\"와이드 샷\" — 천천히 \\ 줌인." },
+      "prompt": "비 오는 골목, 그녀가 서 있다.\n\n\"와이드 샷\" — 천천히 \\ 줌인."
+    }
+  ]
+}

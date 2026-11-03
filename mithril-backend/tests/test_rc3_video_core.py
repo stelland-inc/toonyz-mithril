@@ -167,18 +167,19 @@ def test_payload_has_exactly_the_seven_inputs():
     assert payload["job_context"]["script_hash"] == contracts.digest(SCRIPT)
 
 
-def frame(shot, key="k1", digest="d1", status="done"):
+def frame(shot, key="k1", digest="d1", status="done", prompt=None):
     return {
         "shotId": shot,
         "status": status,
         "imageKey": key,
+        "prompt": prompt or f"S-{shot}\n\nV-{shot}",
         "imageUrl": f"https://cdn/{key}.png",
         "approval": {"imageKey": key, "storyboardDigest": digest},
     }
 
 
 def storyboard(shots=("A", "B"), digest="d1"):
-    return {"storyboardDigest": digest, "storyboard": {"frames": [{"shot_id": s} for s in shots]}}
+    return {"storyboardDigest": digest, "storyboard": {"frames": [{"shot_id": s, "start_state": f"S-{s}", "visual_instruction": f"V-{s}"} for s in shots]}}
 
 
 def test_storyboard_approved_needs_every_shot_approved():
@@ -186,7 +187,8 @@ def test_storyboard_approved_needs_every_shot_approved():
     assert not core.storyboard_approved(storyboard(), [frame("A")])
     assert not core.storyboard_approved(storyboard(), [frame("A"), dict(frame("B"), imageKey="k9")])
     assert not core.storyboard_approved(storyboard(), [frame("A"), frame("B", status="drawing")])
-    assert not core.storyboard_approved(storyboard(), [frame("A"), frame("B", digest="old")])
+    # D3: the approval's recorded storyboard digest is no longer compared
+    assert core.storyboard_approved(storyboard(), [frame("A"), frame("B", digest="old")])
     assert not core.storyboard_approved(storyboard(shots=()), [])
 
 
@@ -244,3 +246,67 @@ def test_cost_unknown_for_a_done_clip_or_history_entry_without_cost():
     assert not core.cost_unknown([{"status": "done", "costUsd": 0.0}])
     assert not core.cost_unknown([{"status": "failed", "costUsd": None}, {"status": "queued"}])
     assert not core.cost_unknown([])
+
+
+# --------------------------------------------------------------------------- #997 approval rule
+
+
+def _edit_text(board, shot, **fields):
+    board = copy.deepcopy(board)
+    next(f for f in board["storyboard"]["frames"] if f["shot_id"] == shot).update(fields)
+    return board
+
+
+def test_edit_clears_only_the_edited_frame_and_editing_back_restores_it():
+    board = storyboard()
+    frames = [frame("A"), frame("B")]
+    assert core.frame_approved(frames[0], board) and core.frame_approved(frames[1], board)
+
+    edited = _edit_text(board, "A", start_state="changed")
+    edited["storyboardDigest"] = "d2"  # the digest moves; approvals do not pin it any more
+    assert not core.frame_approved(frames[0], edited)
+    assert core.frame_approved(frames[1], edited)
+    assert not core.storyboard_approved(edited, frames)
+
+    restored = _edit_text(edited, "A", start_state="S-A")
+    assert core.frame_approved(frames[0], restored)
+    assert core.storyboard_approved(restored, frames)
+
+
+def test_stale_prompt_means_not_current_and_not_approved():
+    board = storyboard()
+    stale = frame("A", prompt="old text")
+    assert not core.frame_image_current(stale, board)
+    assert not core.frame_approved(stale, board)
+    assert core.frame_image_current(frame("A"), board)
+
+
+def test_done_frame_without_prompt_is_not_approved_fail_closed():
+    board = storyboard()
+    bare = frame("A")
+    del bare["prompt"]
+    assert not core.frame_image_current(bare, board)
+    assert not core.frame_approved(bare, board)
+    assert not core.frame_image_current(frame("A", status="drawing"), board)
+    assert not core.frame_image_current(frame("Z"), board)  # shot not in the storyboard
+
+
+def test_redraw_with_new_image_key_does_not_inherit_the_old_approval():
+    board = storyboard()
+    redrawn = frame("A")
+    redrawn["imageKey"] = "k2"  # approval still names k1
+    assert core.frame_image_current(redrawn, board)
+    assert not core.frame_approved(redrawn, board)
+
+
+def test_clip_is_current_follows_the_new_rule():
+    clip = {"frameImageKey": "k1", "storyboardDigest": "d1"}
+    board = storyboard()
+    assert core.clip_is_current(clip, frame("A"), board)
+    edited = _edit_text(board, "A", visual_instruction="changed")
+    assert not core.clip_is_current(clip, frame("A"), edited)
+    other = _edit_text(board, "B", visual_instruction="changed")
+    other["storyboardDigest"] = "d2"
+    # frame A is still approved, but the clip pinned the old storyboard digest
+    assert core.frame_approved(frame("A"), other)
+    assert not core.clip_is_current(clip, frame("A"), other)

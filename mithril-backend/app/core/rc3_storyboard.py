@@ -7,6 +7,7 @@ an image request. The package under ``app/prompts/rc3`` is used as delivered.
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from app.core.rc3_direction import _text
@@ -108,6 +109,11 @@ def check_frames(
     return errors
 
 
+def frame_prompt(frame: dict[str, Any]) -> str:
+    """The image prompt for a frame: start state, a blank line, the visual instruction (D3)."""
+    return f"{frame['start_state']}\n\n{frame['visual_instruction']}"
+
+
 def frame_request(frame: dict[str, Any], asset_sources: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """Image prompt and references for one frame (D7, R12).
 
@@ -157,3 +163,93 @@ def missing_for_shot(
 
 def storyboard_digest(storyboard: dict[str, Any]) -> str:
     return contracts.digest(storyboard)
+
+
+# --------------------------------------------------------------------------- PD edits (#997)
+
+FRAME_TEXT_FIELDS = ("start_state", "visual_instruction")
+
+
+class Rc3StoryboardEditError(Exception):
+    """A PD edit the core refuses. ``code`` is the stable machine-readable reason."""
+
+    def __init__(self, code: str, message: str = "") -> None:
+        super().__init__(message or code)
+        self.code = code
+
+
+def _find_frame(storyboard: dict[str, Any], shot_id: str) -> dict[str, Any]:
+    for frame in storyboard.get("frames") or []:
+        if frame.get("shot_id") == shot_id:
+            return frame
+    raise Rc3StoryboardEditError("shot_not_found", shot_id)
+
+
+def apply_frame_edit(
+    storyboard: dict[str, Any], shot_id: str, fields: dict[str, Any]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Change one frame's text on a copy of ``storyboard`` (D2).
+
+    ``fields`` holds ``start_state`` and/or ``visual_instruction``; any other key is
+    ``unknown_field``. Returns ``(new_storyboard, records)``, one record per changed field.
+    Raises ``Rc3StoryboardEditError``: ``unknown_field``, ``shot_not_found``, ``empty_text``,
+    ``nothing_to_change``.
+    """
+    unknown = sorted(set(fields) - set(FRAME_TEXT_FIELDS))
+    if unknown:
+        raise Rc3StoryboardEditError("unknown_field", ", ".join(unknown))
+
+    new_storyboard = copy.deepcopy(storyboard)
+    frame = _find_frame(new_storyboard, shot_id)
+    records: list[dict[str, Any]] = []
+    for name in FRAME_TEXT_FIELDS:
+        if name not in fields:
+            continue
+        value = fields[name]
+        if not isinstance(value, str) or not value.strip():
+            raise Rc3StoryboardEditError("empty_text", name)
+        if value != frame.get(name):
+            records.append(
+                {"kind": "edit", "shotId": shot_id, "field": name,
+                 "before": frame.get(name), "after": value}
+            )
+            frame[name] = value
+    if not records:
+        raise Rc3StoryboardEditError("nothing_to_change")
+    return new_storyboard, records
+
+
+def _require_model(model_storyboard: dict[str, Any] | None) -> dict[str, Any]:
+    if not model_storyboard:
+        raise Rc3StoryboardEditError("no_model_storyboard")
+    return model_storyboard
+
+
+def reset_frame(
+    storyboard: dict[str, Any], model_storyboard: dict[str, Any] | None, shot_id: str
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Restore one frame's text from the model copy."""
+    model = _require_model(model_storyboard)
+    new_storyboard = copy.deepcopy(storyboard)
+    frame = _find_frame(new_storyboard, shot_id)
+    original = _find_frame(model, shot_id)
+    if all(frame.get(n) == original.get(n) for n in FRAME_TEXT_FIELDS):
+        raise Rc3StoryboardEditError("nothing_to_change")
+    for name in FRAME_TEXT_FIELDS:
+        if name in original:
+            frame[name] = original[name]
+    return new_storyboard, [
+        {"kind": "reset_shot", "shotId": shot_id, "field": None, "before": None, "after": None}
+    ]
+
+
+def reset_storyboard(
+    storyboard: dict[str, Any], model_storyboard: dict[str, Any] | None
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Replace the whole storyboard with the model copy."""
+    model = _require_model(model_storyboard)
+    if storyboard == model:
+        raise Rc3StoryboardEditError("nothing_to_change")
+    return copy.deepcopy(model), [
+        {"kind": "reset_all", "shotId": None, "field": None, "before": None, "after": None}
+    ]

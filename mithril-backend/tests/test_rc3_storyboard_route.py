@@ -415,3 +415,375 @@ async def test_frame_create_refuses_a_storyboard_from_an_older_direction(monkeyp
 
     assert exc.value.reason == "direction_changed"
     assert ref.docs == [] and runs.frames == []
+
+
+
+# --------------------------------------------------------------------------- #997 edit
+
+import copy  # noqa: E402
+
+from app.core import rc3_storyboard as sb_core  # noqa: E402
+from app.models.job import Rc3StoryboardEditRequest  # noqa: E402
+from app.services.firestore import Rc3StoryboardEditRefused  # noqa: E402
+
+EDITOR = {"id": "u1", "name": "PD"}
+E_STORYBOARD = {
+    "frames": [
+        {
+            "shot_id": shot["shot_id"],
+            "asset_ids": list(shot.get("asset_ids") or []),
+            "start_state": f"Start {shot['shot_id']}.",
+            "visual_instruction": f"Draw {shot['shot_id']}.",
+        }
+        for shot in DIRECTION["shots"]
+    ]
+}
+FIRST = E_STORYBOARD["frames"][0]["shot_id"]
+
+
+class _EditService:
+    def __init__(self):
+        self.run = {"script": SCRIPT, "views": {"scriptDigest": "s0"}}
+        self.direction = {"direction": copy.deepcopy(DIRECTION), "scriptDigest": "s0", "directionDigest": "dd"}
+        self.doc = {
+            "status": "ready",
+            "storyboard": copy.deepcopy(E_STORYBOARD),
+            "storyboardDigest": sb_core.storyboard_digest(E_STORYBOARD),
+            "directionDigest": "dd",
+            "checkErrors": [],
+            "providerProfile": {"reference_limit": 10},
+        }
+        self.plans = []
+        self.calls = []
+        self.refuse = None
+
+    async def get_run(self, project_id, run_id):
+        return self.run
+
+    async def get_direction(self, *ids):
+        return self.direction
+
+    async def get_storyboard(self, *ids):
+        return self.doc
+
+    async def list_video_plans(self, *ids):
+        return self.plans
+
+    async def apply_storyboard_edit(self, *args):
+        if self.refuse:
+            raise Rc3StoryboardEditRefused(self.refuse, self.refuse)
+        self.calls.append(args)
+        return len(args[5])
+
+
+@pytest.fixture
+def edit_env(monkeypatch):
+    service = _EditService()
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
+    return service
+
+
+def _edit_request(service, **overrides):
+    fields = dict(
+        project_id="p", run_id="r", direction_id="d", storyboard_id="s", editor=EDITOR,
+        base_digest=(service.doc or {}).get("storyboardDigest", "x"), shot_id=FIRST,
+        fields={"start_state": "New start."},
+    )
+    fields.update(overrides)
+    return Rc3StoryboardEditRequest(**fields)
+
+
+async def _refusal(service, **overrides):
+    with pytest.raises(HTTPException) as exc:
+        await route.edit_rc3_storyboard(_edit_request(service, **overrides), USER)
+    return exc.value
+
+
+@pytest.mark.asyncio
+async def test_edit_accepted_returns_new_digest_and_passes_the_new_storyboard(edit_env):
+    old = edit_env.doc["storyboardDigest"]
+    response = await route.edit_rc3_storyboard(_edit_request(edit_env), USER)
+
+    assert response.edits_appended == 1 and response.storyboard_digest != old
+    (args,) = edit_env.calls
+    assert args[3:5] == ("s", old)
+    assert args[5]["frames"][0]["start_state"] == "New start."
+    assert args[6] == response.storyboard_digest == sb_core.storyboard_digest(args[5])
+    assert args[8] == EDITOR and args[9] is None
+    assert [r["field"] for r in args[7]] == ["start_state"]
+
+
+@pytest.mark.asyncio
+async def test_edit_while_a_frame_is_drawing_is_allowed(edit_env):
+    edit_env.doc["frames"] = [{"shotId": FIRST, "status": "drawing"}]  # not read by the route
+    response = await route.edit_rc3_storyboard(_edit_request(edit_env), USER)
+    assert response.edits_appended == 1
+
+
+@pytest.mark.asyncio
+async def test_edit_empty_text_is_422_and_writes_nothing(edit_env):
+    for fields in ({"start_state": ""}, {"visual_instruction": "   "}):
+        exc = await _refusal(edit_env, fields=fields)
+        assert exc.status_code == 422 and exc.detail["code"] == "empty_text"
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_edit_failing_the_schema_check_is_422_check_failed_and_writes_nothing(edit_env, monkeypatch):
+    monkeypatch.setattr(route.rc3_storyboard, "apply_frame_edit", lambda *a: (
+        {"frames": [{**E_STORYBOARD["frames"][0], "start_state": ""}]},
+        [{"kind": "edit", "shotId": FIRST, "field": "start_state", "before": "a", "after": ""}],
+    ))
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 422 and exc.detail["code"] == "check_failed"
+    assert any(e.startswith("SCHEMA:") for e in exc.detail["errors"])
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_edit_failing_check_frames_is_422_check_failed(edit_env, monkeypatch):
+    monkeypatch.setattr(route.rc3_storyboard, "check_frames", lambda *a: ["REFERENCE_LIMIT"])
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 422 and exc.detail["errors"] == ["REFERENCE_LIMIT"]
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_edit_unknown_field_shot_and_nothing_to_change(edit_env):
+    for name in ("shot_id", "asset_ids", "other"):
+        exc = await _refusal(edit_env, fields={name: "x"})
+        assert exc.status_code == 422 and exc.detail["code"] == "unknown_field"
+    exc = await _refusal(edit_env, shot_id="SH9")
+    assert exc.status_code == 404 and exc.detail["code"] == "shot_not_found"
+    exc = await _refusal(edit_env, fields={"start_state": E_STORYBOARD["frames"][0]["start_state"]})
+    assert exc.status_code == 422 and exc.detail["code"] == "nothing_to_change"
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_edit_stale_digest_is_409_storyboard_changed(edit_env):
+    exc = await _refusal(edit_env, base_digest="other")
+    assert exc.status_code == 409 and exc.detail["code"] == "storyboard_changed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [{"status": "review"}, {"status": "failed"}, {"checkErrors": ["REFERENCE_LIMIT"]}, {"storyboard": None},
+     {"providerProfile": None}, {"providerProfile": {}}],
+)
+async def test_edit_not_ready_failing_or_without_profile_is_not_editable(edit_env, change):
+    edit_env.doc.update(change)
+    exc = await _refusal(edit_env, base_digest=edit_env.doc["storyboardDigest"])
+    assert exc.status_code == 409 and exc.detail["code"] == "storyboard_not_editable"
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_edit_stale_direction_or_storyboard_is_409(edit_env):
+    edit_env.run["views"] = {"scriptDigest": "s1"}
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 409 and exc.detail["code"] == "script_changed"
+    edit_env.run["views"] = {"scriptDigest": "s0"}
+    edit_env.direction["directionDigest"] = "dd2"
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 409 and exc.detail["code"] == "direction_changed"
+
+
+@pytest.mark.asyncio
+async def test_edit_blocked_while_a_video_plan_runs(edit_env):
+    edit_env.plans = [{"id": "p1", "status": "running"}]
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 409 and exc.detail["code"] == "storyboard_busy"
+    edit_env.plans = [{"id": "p1", "status": "ready"}, {"id": "p2", "status": "failed"}]
+    await route.edit_rc3_storyboard(_edit_request(edit_env), USER)
+    assert len(edit_env.calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reason, code",
+    [("storyboard_changed", 409), ("edit_limit", 409), ("script_changed", 409),
+     ("direction_changed", 409), ("storyboard_not_found", 404)],
+)
+async def test_edit_service_refusal_maps_to_http(edit_env, reason, code):
+    edit_env.refuse = reason
+    exc = await _refusal(edit_env)
+    assert exc.status_code == code and exc.detail["code"] == reason
+
+
+@pytest.mark.asyncio
+async def test_edit_missing_storyboard_is_404(edit_env):
+    edit_env.doc = None
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 404 and exc.detail["code"] == "storyboard_not_found"
+
+
+@pytest.mark.asyncio
+async def test_reset_before_any_edit_is_422_no_model_storyboard(edit_env):
+    exc = await _refusal(edit_env, reset="all", shot_id=None, fields=None)
+    assert exc.status_code == 422 and exc.detail["code"] == "no_model_storyboard"
+    exc = await _refusal(edit_env, reset="shot", fields=None)
+    assert exc.detail["code"] == "no_model_storyboard"
+    exc = await _refusal(edit_env, reset="shot", shot_id=None, fields=None)
+    assert exc.status_code == 404 and exc.detail["code"] == "shot_not_found"
+
+
+@pytest.mark.asyncio
+async def test_reset_all_and_shot_restore_the_model_storyboard(edit_env):
+    edited = copy.deepcopy(E_STORYBOARD)
+    edited["frames"][0]["start_state"] = "changed"
+    edit_env.doc["storyboard"] = edited
+    edit_env.doc["storyboardDigest"] = sb_core.storyboard_digest(edited)
+    edit_env.doc["modelStoryboard"] = copy.deepcopy(E_STORYBOARD)
+
+    response = await route.edit_rc3_storyboard(_edit_request(edit_env, reset="all", shot_id=None, fields=None), USER)
+    assert response.storyboard_digest == sb_core.storyboard_digest(E_STORYBOARD)
+    assert edit_env.calls[-1][7][0]["kind"] == "reset_all"
+
+    await route.edit_rc3_storyboard(_edit_request(edit_env, reset="shot", fields=None), USER)
+    assert edit_env.calls[-1][5] == E_STORYBOARD and edit_env.calls[-1][7][0]["kind"] == "reset_shot"
+
+
+# --- service transaction (fake Firestore) ---
+
+
+class _Snap:
+    def __init__(self, data):
+        self.exists = data is not None
+        self._data = data
+
+    def to_dict(self):
+        return copy.deepcopy(self._data)
+
+
+class _Ref:
+    def __init__(self, name, data):
+        self.name = name
+        self.data = data
+
+    async def get(self, transaction=None):
+        return _Snap(self.data)
+
+
+class _Txn:
+    def __init__(self):
+        self.updates = []
+
+    def update(self, ref, fields):
+        self.updates.append((ref.name, fields))
+
+
+def _txn_service(monkeypatch, env):
+    refs = {
+        "run": _Ref("run", env.run),
+        "direction": _Ref("direction", env.direction),
+        "storyboard": _Ref("storyboard", env.doc),
+    }
+    txn = _Txn()
+    service = Rc3RunService.__new__(Rc3RunService)
+    service.db = SimpleNamespace(transaction=lambda: txn)
+    service._doc_ref = lambda *a: refs["run"]
+    service._direction_ref = lambda *a: refs["direction"]
+    service._storyboard_ref = lambda *a: refs["storyboard"]
+    monkeypatch.setattr(fs.firestore, "async_transactional", lambda fn: (lambda t: fn(t)))
+    return service, txn
+
+
+async def _apply(service, env, **overrides):
+    new, records = sb_core.apply_frame_edit(env.doc["storyboard"], FIRST, {"start_state": "New start."})
+    args = dict(
+        base_digest=env.doc["storyboardDigest"], new_storyboard=new,
+        new_digest=sb_core.storyboard_digest(new), records=records, editor=EDITOR, reason="typo",
+    )
+    args.update(overrides)
+    return await service.apply_storyboard_edit(
+        "p", "r", "d", "s", args["base_digest"], args["new_storyboard"], args["new_digest"],
+        args["records"], args["editor"], args["reason"],
+    )
+
+
+@pytest.mark.asyncio
+async def test_service_writes_storyboard_digest_log_and_model_copy_once_never_approval(monkeypatch):
+    env = _EditService()
+    env.doc["approval"] = {"storyboardDigest": "x"}
+    service, txn = _txn_service(monkeypatch, env)
+
+    assert await _apply(service, env) == 1
+
+    (name, fields), = txn.updates
+    assert name == "storyboard"
+    assert fields["storyboard"]["frames"][0]["start_state"] == "New start."
+    assert fields["storyboardDigest"] != env.doc["storyboardDigest"]
+    assert fields["checkErrors"] == [] and fields["edited"] is True
+    assert fields["modelStoryboard"] == E_STORYBOARD
+    assert "approval" not in fields and "frames" not in fields
+    (record,) = fields["edits"].values
+    assert record["field"] == "start_state" and record["reason"] == "typo"
+    assert record["by"] == EDITOR and record["baseDigest"] == env.doc["storyboardDigest"]
+
+    env.doc["modelStoryboard"] = {"frames": ["keep"]}
+    txn.updates.clear()
+    await _apply(service, env)
+    assert "modelStoryboard" not in txn.updates[0][1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "setup, reason",
+    [
+        (lambda e: e.doc.update(storyboardDigest="moved"), "storyboard_changed"),
+        (lambda e: e.doc.update(status="review"), "storyboard_not_editable"),
+        (lambda e: e.doc.update(status="failed"), "storyboard_not_editable"),
+        (lambda e: e.doc.update(checkErrors=["REFERENCE_LIMIT"]), "storyboard_not_editable"),
+        (lambda e: e.run.update(views={"scriptDigest": "s1"}), "script_changed"),
+        (lambda e: e.direction.update(directionDigest="dd2"), "direction_changed"),
+        (lambda e: e.doc.update(edits=[{}] * 500), "edit_limit"),
+    ],
+)
+async def test_service_refusals_write_nothing(monkeypatch, setup, reason):
+    env = _EditService()
+    base = env.doc["storyboardDigest"]
+    service, txn = _txn_service(monkeypatch, env)
+    setup(env)
+
+    with pytest.raises(Rc3StoryboardEditRefused) as exc:
+        await _apply(service, env, base_digest=base)
+
+    assert exc.value.reason == reason and txn.updates == []
+
+
+@pytest.mark.asyncio
+async def test_service_501st_record_is_edit_limit_and_500th_is_allowed(monkeypatch):
+    env = _EditService()
+    env.doc["edits"] = [{}] * 499
+    service, txn = _txn_service(monkeypatch, env)
+    assert await _apply(service, env) == 1
+    env.doc["edits"] = [{}] * 500
+    with pytest.raises(Rc3StoryboardEditRefused) as exc:
+        await _apply(service, env)
+    assert exc.value.reason == "edit_limit"
+
+
+@pytest.mark.asyncio
+async def test_service_missing_storyboard_is_not_found(monkeypatch):
+    env = _EditService()
+    service, _ = _txn_service(monkeypatch, env)
+    service._storyboard_ref = lambda *a: _Ref("storyboard", None)
+    with pytest.raises(Rc3StoryboardEditRefused) as exc:
+        await _apply(service, env)
+    assert exc.value.reason == "storyboard_not_found"
+
+
+@pytest.mark.asyncio
+async def test_list_video_plans_reads_the_plans_collection():
+    class _Coll:
+        async def stream(self):
+            for doc_id, data in (("a", {"status": "ready"}), ("b", {"status": "running"})):
+                yield SimpleNamespace(id=doc_id, to_dict=lambda d=data: d)
+
+    service = Rc3RunService.__new__(Rc3RunService)
+    service._storyboard_ref = lambda *a: SimpleNamespace(collection=lambda name: _Coll() if name == "videoPlans" else None)
+
+    plans = await service.list_video_plans("p", "r", "d", "s")
+    assert plans == [{"status": "ready", "id": "a"}, {"status": "running", "id": "b"}]

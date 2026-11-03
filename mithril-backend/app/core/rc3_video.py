@@ -14,6 +14,7 @@ from typing import Any
 
 from app.core.clip_duration import snap_to_grid
 from app.core.rc3_direction import _text
+from app.core.rc3_storyboard import frame_prompt
 from app.prompts.rc3 import contracts
 
 VIDEO_MODEL_ID = "dreamina-seedance-2-0-fast-260128"
@@ -168,17 +169,40 @@ def video_payload(
     }
 
 
+def _storyboard_frame(storyboard_doc: dict[str, Any], shot_id: Any) -> dict[str, Any] | None:
+    for frame in (storyboard_doc.get("storyboard") or {}).get("frames") or []:
+        if frame.get("shot_id") == shot_id:
+            return frame
+    return None
+
+
+def frame_image_current(frame: dict[str, Any], storyboard_doc: dict[str, Any]) -> bool:
+    """D4: the frame is done and its image was drawn from the storyboard's current text.
+
+    Fails closed: a done frame with no recorded ``prompt`` is not current.
+    """
+    source = _storyboard_frame(storyboard_doc, frame.get("shotId"))
+    prompt = frame.get("prompt")
+    if frame.get("status") != "done" or source is None or not prompt:
+        return False
+    try:
+        return prompt == frame_prompt(source)
+    except KeyError:
+        return False
+
+
 def frame_approved(frame: dict[str, Any], storyboard_doc: dict[str, Any]) -> bool:
-    """Mirror of the frontend's ``isRc3FrameApproved``."""
+    """Mirror of the frontend's ``isRc3FrameApproved`` (#997 D3).
+
+    The approval pins the image; the image must be drawn from the frame's current text. The
+    approval's ``storyboardDigest`` is recorded but no longer compared.
+    """
     approval = frame.get("approval") or {}
-    digest = storyboard_doc.get("storyboardDigest")
     return bool(
-        frame.get("status") == "done"
-        and approval
+        approval
         and frame.get("imageKey")
-        and digest
         and approval.get("imageKey") == frame.get("imageKey")
-        and approval.get("storyboardDigest") == digest
+        and frame_image_current(frame, storyboard_doc)
     )
 
 

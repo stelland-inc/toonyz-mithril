@@ -1808,6 +1808,31 @@ class Rc3DirectionEditResponse(BaseModel):
     edits_appended: int
 
 
+class Rc3StoryboardEditRequest(BaseModel):
+    """Edit one frame's text, or reset to the model's storyboard (#997 D2).
+
+    ``fields`` may hold ``start_state`` and ``visual_instruction``; the core refuses any
+    other key with ``unknown_field``. ``reset="shot"`` needs ``shot_id``; ``reset="all"``
+    needs none. ``base_digest`` is the optimistic lock.
+    """
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    base_digest: str
+    shot_id: str | None = None
+    fields: dict[str, Any] | None = None
+    reason: str | None = None
+    reset: Literal["shot", "all"] | None = None
+    editor: Rc3Editor
+
+
+class Rc3StoryboardEditResponse(BaseModel):
+    storyboard_digest: str
+    edits_appended: int
+
+
 class Rc3DirectionJobSubmitRequest(BaseModel):
     """Request model for submitting an RC3 direction (03) job (#981)."""
 

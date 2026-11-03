@@ -10,14 +10,23 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.core import rc3_storyboard
 from app.models.job import (
     JobError,
     JobSubmitResponse,
     JobType,
+    Rc3StoryboardEditRequest,
+    Rc3StoryboardEditResponse,
     Rc3StoryboardJobStatusResponse,
     Rc3StoryboardJobSubmitRequest,
 )
-from app.services.firestore import Rc3StoryboardRefused, get_job_queue_service
+from app.prompts.rc3 import contracts
+from app.services.firestore import (
+    Rc3StoryboardEditRefused,
+    Rc3StoryboardRefused,
+    get_job_queue_service,
+    get_rc3_run_service,
+)
 from app.workers.tasks import process_rc3_storyboard_job
 
 logger = logging.getLogger(__name__)
@@ -74,6 +83,120 @@ async def submit_rc3_storyboard_job(
         status=job.status,
         created_at=job.created_at,
     )
+
+
+_EDIT_STATUS = {
+    "storyboard_not_found": status.HTTP_404_NOT_FOUND,
+    "shot_not_found": status.HTTP_404_NOT_FOUND,
+    "storyboard_changed": status.HTTP_409_CONFLICT,
+    "storyboard_not_editable": status.HTTP_409_CONFLICT,
+    "script_changed": status.HTTP_409_CONFLICT,
+    "direction_changed": status.HTTP_409_CONFLICT,
+    "storyboard_busy": status.HTTP_409_CONFLICT,
+    "edit_limit": status.HTTP_409_CONFLICT,
+}
+
+
+def _edit_error(code: str, message: str = "", errors: list[str] | None = None) -> HTTPException:
+    """422 unless the code has its own status. ``detail`` is ``{code, message, errors}``."""
+    return HTTPException(
+        status_code=_EDIT_STATUS.get(code, 422),
+        detail={"code": code, "message": message or code, "errors": errors or []},
+    )
+
+
+@router.post("/edit", response_model=Rc3StoryboardEditResponse)
+async def edit_rc3_storyboard(
+    request: Rc3StoryboardEditRequest,
+    user: AuthenticatedUser,
+) -> Rc3StoryboardEditResponse:
+    """Edit one frame's text, or reset to the model's storyboard (#997).
+
+    Synchronous and checked: the change is applied to a copy, run through the schema and
+    ``check_frames``, and written only if both pass. No job, credits, model call or S3 read.
+    """
+    from app.core import rc3_direction, rc3_script
+
+    service = get_rc3_run_service()
+    args = (request.project_id, request.run_id, request.direction_id)
+    run = await service.get_run(request.project_id, request.run_id)
+    direction = await service.get_direction(*args)
+    doc = await service.get_storyboard(*args, request.storyboard_id)
+    if run is None or direction is None or doc is None:
+        raise _edit_error(
+            "storyboard_not_found", f"RC3 storyboard {request.storyboard_id} not found"
+        )
+    if doc.get("storyboardDigest") != request.base_digest:
+        raise _edit_error("storyboard_changed", "The storyboard changed since it was loaded")
+    profile = doc.get("providerProfile") or {}
+    if (
+        doc.get("status") != "ready"
+        or not doc.get("storyboard")
+        or doc.get("checkErrors")
+        or not isinstance(profile.get("reference_limit"), int)
+    ):
+        raise _edit_error(
+            "storyboard_not_editable", "Only a ready, clean storyboard can be edited"
+        )
+    if not rc3_script.direction_is_current(run, direction):
+        raise _edit_error("script_changed", "The script changed after this direction was made")
+    if not rc3_direction.storyboard_is_current(direction, doc):
+        raise _edit_error(
+            "direction_changed", "The direction changed after this storyboard was made"
+        )
+    plans = await service.list_video_plans(*args, request.storyboard_id)
+    if any(plan.get("status") == "running" for plan in plans):
+        raise _edit_error("storyboard_busy", "A video plan is being made from this storyboard")
+
+    storyboard = doc["storyboard"]
+    try:
+        if request.reset == "all":
+            new_storyboard, records = rc3_storyboard.reset_storyboard(
+                storyboard, doc.get("modelStoryboard")
+            )
+        elif request.reset == "shot":
+            if not request.shot_id:
+                raise _edit_error("shot_not_found", "reset=shot needs shot_id")
+            new_storyboard, records = rc3_storyboard.reset_frame(
+                storyboard, doc.get("modelStoryboard"), request.shot_id
+            )
+        else:
+            if not request.shot_id:
+                raise _edit_error("shot_not_found", "shot_id is required")
+            new_storyboard, records = rc3_storyboard.apply_frame_edit(
+                storyboard, request.shot_id, request.fields or {}
+            )
+    except rc3_storyboard.Rc3StoryboardEditError as exc:
+        raise _edit_error(exc.code, str(exc))
+
+    errors = rc3_script.validate("storyboard", contracts.wrap(new_storyboard))
+    if not errors:
+        errors = rc3_storyboard.check_frames(
+            new_storyboard, direction.get("direction") or {}, profile["reference_limit"]
+        )
+    if errors:
+        raise _edit_error("check_failed", "The edit fails the storyboard checks", errors)
+
+    new_digest = rc3_storyboard.storyboard_digest(new_storyboard)
+    try:
+        appended = await service.apply_storyboard_edit(
+            *args,
+            request.storyboard_id,
+            request.base_digest,
+            new_storyboard,
+            new_digest,
+            records,
+            request.editor.model_dump(),
+            request.reason,
+        )
+    except Rc3StoryboardEditRefused as exc:
+        raise _edit_error(exc.reason, str(exc))
+
+    logger.info(
+        f"[RC3-STORYBOARD-API] Edit on storyboard {request.storyboard_id} by {user.uid}: "
+        f"{appended} record(s)"
+    )
+    return Rc3StoryboardEditResponse(storyboard_digest=new_digest, edits_appended=appended)
 
 
 @router.get("/{job_id}/status", response_model=Rc3StoryboardJobStatusResponse)

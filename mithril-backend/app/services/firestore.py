@@ -222,6 +222,19 @@ class Rc3DirectionEditRefused(Exception):
         super().__init__(message)
 
 
+class Rc3StoryboardEditRefused(Exception):
+    """Raised when a PD storyboard edit cannot be written (#997).
+
+    ``reason`` is ``storyboard_not_found`` (route: 404), ``storyboard_changed``,
+    ``storyboard_not_editable``, ``script_changed`` or ``direction_changed`` (409), or
+    ``edit_limit`` (409).
+    """
+
+    def __init__(self, reason: str, message: str):
+        self.reason = reason
+        super().__init__(message)
+
+
 def _refuse_stale_storyboard(direction: dict, storyboard: dict) -> None:
     """#996 D7/D8: a storyboard made from an older direction must not feed a downstream job."""
     from app.core import rc3_direction
@@ -5368,6 +5381,106 @@ class Rc3RunService:
         )
         frames = [{**(doc.to_dict() or {}), "shotId": doc.id} async for doc in ref.stream()]
         return sorted(frames, key=lambda f: f.get("order", 0))
+
+    MAX_STORYBOARD_EDITS = 500
+
+    async def apply_storyboard_edit(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        base_digest: str,
+        new_storyboard: dict,
+        new_digest: str,
+        records: list[dict],
+        editor: dict,
+        reason: str | None,
+    ) -> int:
+        """Write one accepted PD storyboard edit atomically (#997 D1, D5).
+
+        Re-reads the run, direction and storyboard inside the transaction: refuses unless the
+        storyboard is ``ready``, clean, current against the direction and script, and its
+        ``storyboardDigest`` still equals ``base_digest``. Sets ``modelStoryboard`` once,
+        replaces ``storyboard``/``storyboardDigest``, clears ``checkErrors`` and appends one
+        ``edits`` record per entry in ``records``. Never touches ``approval`` or any frame doc.
+        Returns the number of records appended.
+        """
+        from app.core import rc3_direction, rc3_script
+
+        run_ref = self._doc_ref(project_id, run_id)
+        direction_ref = self._direction_ref(project_id, run_id, direction_id)
+        doc_ref = self._storyboard_ref(project_id, run_id, direction_id, storyboard_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> int:
+            snapshot = await doc_ref.get(transaction=transaction)
+            if not snapshot.exists:
+                raise Rc3StoryboardEditRefused(
+                    "storyboard_not_found", f"RC3 storyboard {storyboard_id} not found"
+                )
+            doc = snapshot.to_dict() or {}
+            if doc.get("storyboardDigest") != base_digest:
+                raise Rc3StoryboardEditRefused(
+                    "storyboard_changed", "The storyboard changed since it was loaded"
+                )
+            if (
+                doc.get("status") != "ready"
+                or not doc.get("storyboard")
+                or doc.get("checkErrors")
+            ):
+                raise Rc3StoryboardEditRefused(
+                    "storyboard_not_editable", "Only a ready, clean storyboard can be edited"
+                )
+            run_snapshot = await run_ref.get(transaction=transaction)
+            run = (run_snapshot.to_dict() or {}) if run_snapshot.exists else {}
+            direction_snapshot = await direction_ref.get(transaction=transaction)
+            direction = (direction_snapshot.to_dict() or {}) if direction_snapshot.exists else {}
+            if not rc3_script.direction_is_current(run, direction):
+                raise Rc3StoryboardEditRefused(
+                    "script_changed", "The script changed after this direction was made"
+                )
+            if not rc3_direction.storyboard_is_current(direction, doc):
+                raise Rc3StoryboardEditRefused(
+                    "direction_changed", "The direction changed after this storyboard was made"
+                )
+            if len(doc.get("edits") or []) + len(records) > self.MAX_STORYBOARD_EDITS:
+                raise Rc3StoryboardEditRefused("edit_limit", "Too many edits on this storyboard")
+
+            now = datetime.now(timezone.utc)
+            stamped = [
+                {
+                    **record,
+                    "reason": reason,
+                    "baseDigest": base_digest,
+                    "newDigest": new_digest,
+                    "by": {"id": editor["id"], "name": editor["name"]},
+                    "at": now,
+                }
+                for record in records
+            ]
+            fields: dict[str, Any] = {
+                "storyboard": new_storyboard,
+                "storyboardDigest": new_digest,
+                "checkErrors": [],
+                "edited": True,
+                "edits": firestore.ArrayUnion(stamped),
+            }
+            if not doc.get("modelStoryboard"):
+                fields["modelStoryboard"] = doc.get("storyboard")
+            transaction.update(doc_ref, fields)
+            return len(stamped)
+
+        return await _txn(transaction)
+
+    async def list_video_plans(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str
+    ) -> list[dict]:
+        ref = self._storyboard_ref(project_id, run_id, direction_id, storyboard_id).collection(
+            "videoPlans"
+        )
+        return [{**(doc.to_dict() or {}), "id": doc.id} async for doc in ref.stream()]
 
     def _video_plan_ref(
         self, project_id: str, run_id: str, direction_id: str, storyboard_id: str, plan_id: str

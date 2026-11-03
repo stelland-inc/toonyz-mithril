@@ -150,3 +150,84 @@ def test_payload_validates_against_storyboard_schema():
 
 def test_digest_matches_package():
     assert core.storyboard_digest(STORYBOARD) == contracts.digest(STORYBOARD)
+
+
+# --------------------------------------------------------------------------- #997 edits
+
+from pathlib import Path  # noqa: E402
+
+import pytest  # noqa: E402
+
+FRAME_PROMPT_CASES = json.loads(
+    (Path(__file__).parent / "fixtures" / "rc3_frame_prompt_cases.json").read_text(
+        encoding="utf-8"
+    )
+)["cases"]
+MODEL = {"frames": [FRAME, {**FRAME, "shot_id": "SH2", "start_state": "Two.", "visual_instruction": "Draw two."}]}
+
+
+@pytest.mark.parametrize("case", FRAME_PROMPT_CASES, ids=lambda c: c["name"])
+def test_frame_prompt_matches_shared_fixture_and_frame_request(case):
+    assert core.frame_prompt(case["frame"]) == case["prompt"]
+    assert core.frame_request(case["frame"], {})["prompt"] == case["prompt"]
+
+
+def _code(call):
+    with pytest.raises(core.Rc3StoryboardEditError) as exc:
+        call()
+    return exc.value.code
+
+
+def test_edit_changes_only_the_named_field_on_that_frame():
+    new, records = core.apply_frame_edit(MODEL, "SH1", {"start_state": "New start."})
+    assert new["frames"][0]["start_state"] == "New start."
+    assert new["frames"][0]["visual_instruction"] == "Draw it."
+    assert new["frames"][1] == MODEL["frames"][1]
+    assert MODEL["frames"][0]["start_state"] == "Start."  # input untouched
+    assert records == [
+        {"kind": "edit", "shotId": "SH1", "field": "start_state", "before": "Start.", "after": "New start."}
+    ]
+
+    new, records = core.apply_frame_edit(MODEL, "SH2", {"visual_instruction": "Other."})
+    assert new["frames"][1]["visual_instruction"] == "Other." and new["frames"][1]["start_state"] == "Two."
+    assert [r["field"] for r in records] == ["visual_instruction"]
+
+
+def test_edit_both_fields_gives_one_record_each_and_skips_unchanged_ones():
+    new, records = core.apply_frame_edit(
+        MODEL, "SH1", {"start_state": "A", "visual_instruction": "B"}
+    )
+    assert (new["frames"][0]["start_state"], new["frames"][0]["visual_instruction"]) == ("A", "B")
+    assert [r["field"] for r in records] == ["start_state", "visual_instruction"]
+    _, records = core.apply_frame_edit(MODEL, "SH1", {"start_state": "A2", "visual_instruction": "Draw it."})
+    assert [r["field"] for r in records] == ["start_state"]
+
+
+def test_edit_refusals():
+    assert _code(lambda: core.apply_frame_edit(MODEL, "SH1", {"start_state": "   "})) == "empty_text"
+    assert _code(lambda: core.apply_frame_edit(MODEL, "SH1", {"visual_instruction": ""})) == "empty_text"
+    assert _code(lambda: core.apply_frame_edit(MODEL, "SH1", {"start_state": 5})) == "empty_text"
+    for key in ("shot_id", "asset_ids", "other"):
+        assert _code(lambda: core.apply_frame_edit(MODEL, "SH1", {key: "x"})) == "unknown_field"
+    assert _code(lambda: core.apply_frame_edit(MODEL, "SH9", {"start_state": "x"})) == "shot_not_found"
+    assert _code(lambda: core.apply_frame_edit(MODEL, "SH1", {"start_state": "Start."})) == "nothing_to_change"
+    assert _code(lambda: core.apply_frame_edit(MODEL, "SH1", {})) == "nothing_to_change"
+
+
+def test_resets_restore_the_model_copy_and_need_one():
+    edited, _ = core.apply_frame_edit(MODEL, "SH1", {"start_state": "A", "visual_instruction": "B"})
+    edited, _ = core.apply_frame_edit(edited, "SH2", {"start_state": "C"})
+
+    one, records = core.reset_frame(edited, MODEL, "SH1")
+    assert one["frames"][0] == MODEL["frames"][0] and one["frames"][1]["start_state"] == "C"
+    assert records[0]["kind"] == "reset_shot" and records[0]["shotId"] == "SH1"
+
+    everything, records = core.reset_storyboard(edited, MODEL)
+    assert everything == MODEL and everything is not MODEL
+    assert records[0]["kind"] == "reset_all" and records[0]["shotId"] is None
+
+    assert _code(lambda: core.reset_frame(MODEL, MODEL, "SH1")) == "nothing_to_change"
+    assert _code(lambda: core.reset_storyboard(MODEL, MODEL)) == "nothing_to_change"
+    assert _code(lambda: core.reset_frame(edited, None, "SH1")) == "no_model_storyboard"
+    assert _code(lambda: core.reset_storyboard(edited, None)) == "no_model_storyboard"
+    assert _code(lambda: core.reset_frame(edited, MODEL, "SH9")) == "shot_not_found"

@@ -86,12 +86,13 @@ class FakeQueue:
 
 class FakeRuns:
     def __init__(self):
-        self.storyboard = {"storyboardDigest": "sd", "storyboard": {"frames": [{"shot_id": s} for s in SHOTS]}}
+        self.storyboard = {"storyboardDigest": "sd", "storyboard": {"frames": [{"shot_id": s, "start_state": "S", "visual_instruction": "V"} for s in SHOTS]}}
         self.frames = [
             {
                 "shotId": s,
                 "status": "done",
                 "imageKey": f"k-{s}",
+                "prompt": "S\n\nV",
                 "imageUrl": f"https://cdn/{s}.png",
                 "approval": {"imageKey": f"k-{s}", "storyboardDigest": "sd"},
             }
@@ -425,5 +426,19 @@ async def test_direction_edited_mid_job_fails_the_clip_and_stops_the_chain(env):
     assert result["status"] == "failed"
     clip = env.runs.clips["SH1"]
     assert clip["status"] == "failed" and clip["error"]["code"] == "direction_changed"
+    assert "videoKey" not in clip and "videoUrl" not in clip
+    assert env.enqueued == []
+
+
+@pytest.mark.asyncio
+async def test_storyboard_edited_mid_job_fails_the_clip_and_stops_the_chain(env):
+    env.runs.plan["storyboardDigest"] = "pinned-at-submit"  # the storyboard is now at "sd"
+    env.job.rc3_chain = True
+
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    clip = env.runs.clips["SH1"]
+    assert clip["status"] == "failed" and "storyboard was edited" in clip["error"]["message"]
     assert "videoKey" not in clip and "videoUrl" not in clip
     assert env.enqueued == []

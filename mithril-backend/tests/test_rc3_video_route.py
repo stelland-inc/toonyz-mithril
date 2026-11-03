@@ -104,11 +104,12 @@ async def test_status_rejects_other_users_and_other_job_types(monkeypatch):
 # --- service guards ---------------------------------------------------------------------
 
 
-def _frame(shot="SH1", key="k1", digest="sd"):
+def _frame(shot="SH1", key="k1", digest="sd", prompt="S\n\nV"):
     return {
         "shotId": shot,
         "status": "done",
         "imageKey": key,
+        "prompt": prompt,
         "approval": {"imageKey": key, "storyboardDigest": digest},
     }
 
@@ -121,7 +122,7 @@ class _FakeRuns:
             {
                 "storyboardDigest": "sd",
                 "directionDigest": "dd",
-                "storyboard": {"frames": [{"shot_id": "SH1"}]},
+                "storyboard": {"frames": [{"shot_id": "SH1", "start_state": "S", "visual_instruction": "V"}]},
                 "imageSettings": {"aspectRatio": "9:16"},
             }
             if storyboard is None
@@ -176,7 +177,7 @@ def _service(monkeypatch, runs):
     [
         (_FakeRuns(run=False), "direction_not_found"),
         (_FakeRuns(frames=[]), "storyboard_not_approved"),
-        (_FakeRuns(frames=[_frame(key="k1", digest="old")]), "storyboard_not_approved"),
+        (_FakeRuns(frames=[_frame(key="k1", prompt="drawn from older text")]), "storyboard_not_approved"),
         (
             _FakeRuns(direction={"direction": DIRECTION, "directionDigest": "changed"}),
             "direction_changed",
@@ -337,9 +338,9 @@ class _ClipRuns(_FakeRuns):
     [
         (_ClipRuns(plan=None), "plan_not_found"),
         (_ClipRuns(plan={"status": "failed", "plan": {"jobs": []}}), "plan_not_ready"),
-        (_ClipRuns(frames=[_frame(digest="old")]), "storyboard_not_approved"),
+        (_ClipRuns(frames=[_frame(prompt="drawn from older text")]), "storyboard_not_approved"),
         (
-            _ClipRuns(storyboard={"storyboardDigest": "new", "storyboard": {"frames": [{"shot_id": "SH1"}]}}),
+            _ClipRuns(storyboard={"storyboardDigest": "new", "storyboard": {"frames": [{"shot_id": "SH1", "start_state": "S", "visual_instruction": "V"}]}}),
             "storyboard_not_approved",
         ),
         (_ClipRuns(clips=[{"shotId": "SH1", "status": "generating"}]), "clip_generating"),
