@@ -103,7 +103,12 @@ async def process_rc3_video_request(job_id: str) -> dict:
     script = run["script"]
     direction = direction_doc["direction"]
     brief = rc3_video.brief_overlay(run.get("brief"), plan_doc.get("budgetUsd") or 0)
-    plan = rc3_video.build_plan(script, direction, rc3_video.shot_lengths(script, direction))
+    lengths, lengths_filled = rc3_video.fill_to_target(
+        rc3_video.shot_lengths(script, direction),
+        rc3_video.shot_shares(script, direction),
+        brief.get("target_duration_sec"),
+    )
+    plan = rc3_video.build_plan(script, direction, lengths)
     plan_errors, waived = rc3_video.plan_errors(
         plan,
         brief,
@@ -121,6 +126,8 @@ async def process_rc3_video_request(job_id: str) -> dict:
             "waived": waived,
             "totalSec": total_sec,
             "targetSec": brief.get("target_duration_sec"),
+            # Shots lengthened to reach the target, with their snapped length before (D3).
+            "lengthsFilled": lengths_filled,
         }
     )
     if plan_errors:

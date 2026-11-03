@@ -153,10 +153,24 @@ async def test_ready_writes_plan_checks_brief_overlay_and_generation(env):
     assert doc["waived"] == ["AUDIO_MEASUREMENT_MISSING"]
     assert doc["plan"]["jobs"][0]["job_id"] == "VJ-SH1"
     assert (doc["totalSec"], doc["targetSec"]) == (8, 5)
+    assert doc["lengthsFilled"] == {}
     assert doc["brief"]["limits"]["budget"] == 20
     assert env.runs.run["brief"]["limits"]["budget"] is None  # stored brief unchanged
     assert doc["generation"]["jobs"][0]["provider_prompt"] == "A prompt."
     assert env.queue.statuses == [JobStatus.GENERATING, JobStatus.COMPLETED]
+
+
+@pytest.mark.asyncio
+async def test_short_plan_is_filled_to_the_target_instead_of_failing(env):
+    env.runs.run["brief"] = {**env.runs.run["brief"], "target_duration_sec": 10}
+    result = await _process(env, [generation_reply()])
+
+    assert result["plan_status"] == "ready"
+    doc = env.runs.doc
+    assert doc["planChecks"] == []
+    assert (doc["totalSec"], doc["targetSec"]) == (10, 10)
+    assert doc["lengthsFilled"] == {"SH1": 8}
+    assert doc["plan"]["jobs"][0]["request_duration_sec"] == 10
 
 
 @pytest.mark.asyncio

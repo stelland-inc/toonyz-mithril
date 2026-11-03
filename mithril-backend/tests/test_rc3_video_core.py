@@ -56,6 +56,55 @@ def test_tie_breaks_toward_the_shorter_length():
     assert core.shot_lengths(script, direction) == {"S0": 10}
 
 
+def test_fill_leaves_a_plan_that_already_reaches_the_target():
+    assert core.fill_to_target({"S0": 8, "S1": 5}, {"S0": 8, "S1": 5}, 13) == ({"S0": 8, "S1": 5}, {})
+
+
+def test_fill_lengthens_the_shot_furthest_below_its_share_first():
+    # S1 asked for 7 s and got 5; S0 asked for 9 s and got 8.
+    lengths, filled = core.fill_to_target({"S0": 8, "S1": 5}, {"S0": 9, "S1": 7}, 16)
+    assert lengths == {"S0": 8, "S1": 8}
+    assert filled == {"S1": 5}
+
+
+def test_fill_steps_along_the_grid_and_ties_go_to_the_earlier_shot():
+    lengths, filled = core.fill_to_target({"S0": 5, "S1": 5}, {"S0": 5, "S1": 5}, 18)
+    assert lengths == {"S0": 10, "S1": 8}
+    assert filled == {"S0": 5, "S1": 5}
+
+
+def test_fill_fixes_the_10s_cap_shortfall():
+    script, direction = with_estimate(30, 2)  # 15 s per shot, capped at 10
+    lengths = core.shot_lengths(script, direction)
+    assert sum(lengths.values()) == 20
+    filled, _ = core.fill_to_target(lengths, core.shot_shares(script, direction), 20)
+    assert filled == lengths
+
+
+def test_fill_stops_when_every_shot_is_at_the_longest_length():
+    lengths, filled = core.fill_to_target({"S0": 8, "S1": 10}, {"S0": 15, "S1": 15}, 60)
+    assert lengths == {"S0": 10, "S1": 10}
+    assert filled == {"S0": 8}
+
+
+def test_fill_ignores_a_missing_or_bad_target():
+    for target in (None, "60", 0, -5, float("nan")):
+        assert core.fill_to_target({"S0": 5}, {"S0": 5}, target) == ({"S0": 5}, {})
+
+
+def test_filled_plan_passes_the_duration_check():
+    script, direction = with_estimate(12, 3)  # 4 s each, snapped to 5 -> 15 s
+    brief = {**overlay(), "target_duration_sec": 30}
+    short = core.build_plan(script, direction, core.shot_lengths(script, direction))
+    assert "GENERATED_DURATION_INSUFFICIENT" in contracts.check_plan(short, brief, script, direction, {})
+    lengths, _ = core.fill_to_target(
+        core.shot_lengths(script, direction), core.shot_shares(script, direction), 30
+    )
+    assert sum(lengths.values()) >= 30
+    full = core.build_plan(script, direction, lengths)
+    assert "GENERATED_DURATION_INSUFFICIENT" not in contracts.check_plan(full, brief, script, direction, {})
+
+
 def test_overlay_adds_profile_and_cap_and_leaves_stored_brief_alone():
     before = copy.deepcopy(BRIEF)
     result = overlay(12.5)

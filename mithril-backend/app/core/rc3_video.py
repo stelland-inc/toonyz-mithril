@@ -9,6 +9,7 @@ payload, and turns a plan job plus its approved frame into a clip request. The p
 from __future__ import annotations
 
 import copy
+import math
 from typing import Any
 
 from app.core.clip_duration import snap_to_grid
@@ -50,19 +51,51 @@ def brief_overlay(brief: dict[str, Any] | None, budget_usd: float) -> dict[str, 
     return overlay
 
 
-def shot_lengths(script: dict[str, Any], direction: dict[str, Any]) -> dict[str, int]:
-    """``request_duration_sec`` per shot: the scene's estimate split equally, snapped (D3)."""
+def shot_shares(script: dict[str, Any], direction: dict[str, Any]) -> dict[str, float]:
+    """Seconds each shot asks for: its scene's estimate split equally (0 = no estimate)."""
     shots = direction.get("shots") or []
     count: dict[str, int] = {}
     for shot in shots:
         count[shot.get("scene_id")] = count.get(shot.get("scene_id"), 0) + 1
     estimate = {s.get("scene_id"): s.get("estimated_duration_sec") for s in script.get("scenes", [])}
-    lengths: dict[str, int] = {}
+    shares: dict[str, float] = {}
     for shot in shots:
         scene_id = shot.get("scene_id")
-        share = estimate.get(scene_id, 0) / count[scene_id] if estimate.get(scene_id) else 0
-        lengths[shot["shot_id"]] = snap_to_grid(share)
-    return lengths
+        shares[shot["shot_id"]] = estimate.get(scene_id, 0) / count[scene_id] if estimate.get(scene_id) else 0
+    return shares
+
+
+def shot_lengths(script: dict[str, Any], direction: dict[str, Any]) -> dict[str, int]:
+    """``request_duration_sec`` per shot: the scene's estimate split equally, snapped (D3)."""
+    return {shot_id: snap_to_grid(share) for shot_id, share in shot_shares(script, direction).items()}
+
+
+def fill_to_target(
+    lengths: dict[str, int], shares: dict[str, float], target: object
+) -> tuple[dict[str, int], dict[str, int]]:
+    """Lengthen shots one grid step at a time until the total reaches the brief's target (D3).
+
+    Snapping caps a shot at 10 s and rounds to the nearest length, so the total can fall short of
+    ``target_duration_sec`` and fail ``GENERATED_DURATION_INSUFFICIENT`` before anything is filmed.
+    Each step goes to the shot furthest below its share (ties: earlier shot). Stops when every
+    shot is at the longest length; the check then still fails, and the plan needs more shots.
+
+    Returns ``(lengths, filled)``: the new lengths, and the original length of each shot changed.
+    """
+    lengths = dict(lengths)
+    filled: dict[str, int] = {}
+    if type(target) not in (int, float) or not math.isfinite(target) or target <= 0:  # type: ignore[arg-type]
+        return lengths, filled
+    order = list(lengths)
+    longest = max(REQUEST_DURATIONS_SEC)
+    while sum(lengths.values()) < target:
+        open_shots = [shot_id for shot_id in order if lengths[shot_id] < longest]
+        if not open_shots:
+            break
+        pick = max(open_shots, key=lambda sid: (shares.get(sid, 0) - lengths[sid], -order.index(sid)))
+        filled.setdefault(pick, lengths[pick])
+        lengths[pick] = min(g for g in REQUEST_DURATIONS_SEC if g > lengths[pick])
+    return lengths, filled
 
 
 def build_plan(
