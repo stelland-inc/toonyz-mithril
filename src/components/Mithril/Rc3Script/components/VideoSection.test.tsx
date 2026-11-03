@@ -13,6 +13,27 @@ const mockSubmitPlan = vi.fn();
 const mockCancelPlan = vi.fn();
 const mockSubmitClip = vi.fn();
 const mockCancelClip = vi.fn();
+const mockPromptEdit = vi.fn();
+const mockHookOptions = vi.fn();
+
+const editApi = (extra: Record<string, unknown> = {}) => ({
+  save: mockPromptEdit,
+  reset: vi.fn().mockResolvedValue({ success: true, promptRevision: 2 }),
+  pending: false,
+  errorCodes: [] as string[],
+  errorShotId: null as string | null,
+  conflict: false,
+  clearError: vi.fn(),
+  ...extra,
+});
+let currentEditApi = editApi();
+
+vi.mock('../hooks/useRc3PromptEdit', () => ({
+  useRc3PromptEdit: (options: unknown) => {
+    mockHookOptions(options);
+    return currentEditApi;
+  },
+}));
 
 vi.mock('../../services/firestore/rc3Runs', async () => {
   const actual = await vi.importActual<typeof import('../../services/firestore/rc3Runs')>(
@@ -107,6 +128,15 @@ const jobs = [
   { job_id: 'VJ-SH2', shot_ids: ['SH2'], request_duration_sec: 5, reference_ids: [] },
 ];
 
+/** Each shot's prompt matches what `clip()` records as sent, so clips start out current. */
+const promptJobs = (prompts: Record<string, string> = {}) => ({
+  jobs: jobs.map((j) => ({
+    job_id: j.job_id,
+    shot_ids: j.shot_ids,
+    provider_prompt: prompts[j.shot_ids[0]] ?? `PROMPT ${j.shot_ids[0]}`,
+  })),
+});
+
 const plan = (extra: Partial<Rc3VideoPlan> = {}) =>
   toRc3VideoPlan('plan-12345678', 'run-1', 'dir-1', 'sb-1', {
     status: 'ready',
@@ -120,7 +150,7 @@ const plan = (extra: Partial<Rc3VideoPlan> = {}) =>
     waived: ['AUDIO_MEASUREMENT_MISSING'],
     totalSec: 13,
     targetSec: 60,
-    generation: { jobs: jobs.map((j) => ({ job_id: j.job_id, shot_ids: j.shot_ids, provider_prompt: 'P' })) },
+    generation: promptJobs(),
     ...extra,
   });
 
@@ -166,6 +196,9 @@ beforeEach(() => {
   mockCancelPlan.mockReset();
   mockSubmitClip.mockReset().mockResolvedValue({ success: true, jobId: 'cj' });
   mockCancelClip.mockReset().mockResolvedValue({ success: true });
+  mockPromptEdit.mockReset().mockResolvedValue({ success: true, promptRevision: 1 });
+  mockHookOptions.mockReset();
+  currentEditApi = editApi();
   show([]);
 });
 afterEach(cleanup);
@@ -420,5 +453,163 @@ describe('VideoSection', () => {
     expect(screen.getByText(t('rc3_video_call'))).toBeTruthy();
     expect(screen.getByText(t('rc3_script_call_open')).closest('a')?.getAttribute('href') ?? '').toContain('06_video_request.json');
     vi.unstubAllEnvs();
+  });
+});
+
+describe('VideoSection clip prompts (#998)', () => {
+  const edited = (extra: Partial<Rc3VideoPlan> = {}) =>
+    plan({
+      generation: promptJobs({ SH1: 'EDITED SH1' }),
+      modelGeneration: promptJobs(),
+      edited: true,
+      promptRevision: 3,
+      ...extra,
+    });
+  const row = (shot: string) => screen.getByTestId(`clip-${shot}`);
+  const button = (scope: HTMLElement, key: Parameters<typeof t>[0]) =>
+    within(scope).getByText(t(key)).closest('button') as HTMLButtonElement;
+
+  it('shows each shot prompt before any clip exists', () => {
+    show([plan()]);
+    renderSection();
+
+    expect(screen.getByTestId('prompt-SH1').textContent).toBe('PROMPT SH1');
+    expect(screen.getByTestId('prompt-SH2').textContent).toBe('PROMPT SH2');
+    expect(screen.queryByTestId('prompt-sent-SH1')).toBeNull();
+  });
+
+  it('shows "Sent with" only when the clip was sent a different prompt', () => {
+    show([edited()], [clip('SH1'), clip('SH2')]);
+    renderSection();
+
+    expect(screen.getByTestId('prompt-SH1').textContent).toBe('EDITED SH1');
+    expect(screen.getByTestId('prompt-sent-SH1').textContent).toContain('PROMPT SH1');
+    expect(screen.queryByTestId('prompt-sent-SH2')).toBeNull();
+  });
+
+  it('opens the editor from the row, sends the prompt and reason, and closes on success', async () => {
+    show([plan({ promptRevision: 3 })]);
+    renderSection();
+    expect(mockHookOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ planId: 'plan-12345678', baseRevision: 3, storyboardId: 'sb-1' })
+    );
+
+    fireEvent.click(button(row('SH1'), 'rc3_video_prompt_edit'));
+    fireEvent.change(screen.getByLabelText(t('rc3_video_prompt_label')), { target: { value: 'New text' } });
+    fireEvent.change(screen.getByLabelText(t('rc3_video_prompt_reason')), { target: { value: 'tone' } });
+    fireEvent.click(screen.getByText(t('rc3_video_prompt_save')));
+
+    await waitFor(() => expect(mockPromptEdit).toHaveBeenCalledWith('SH1', 'New text', 'tone'));
+    await waitFor(() => expect(screen.queryByLabelText(t('rc3_video_prompt_label'))).toBeNull());
+  });
+
+  it('keeps length, references and shot id read-only: only the prompt has an input', () => {
+    show([plan()]);
+    renderSection();
+    fireEvent.click(button(row('SH1'), 'rc3_video_prompt_edit'));
+
+    expect(row('SH1').querySelectorAll('textarea')).toHaveLength(1);
+    expect(row('SH1').textContent).toContain('8s');
+    expect(row('SH1').textContent).toContain('Narin');
+  });
+
+  it('shows the error codes on the shot they belong to, and a notice on a conflict', () => {
+    currentEditApi = editApi({ errorCodes: ['empty_text'], errorShotId: 'SH2', conflict: true });
+    show([plan()]);
+    renderSection();
+
+    expect(within(row('SH2')).getByText(t('rc3_video_prompt_error_empty_text'))).toBeTruthy();
+    expect(within(row('SH1')).queryByText(t('rc3_video_prompt_error_empty_text'))).toBeNull();
+    expect(screen.getByText(t('rc3_video_prompt_conflict'))).toBeTruthy();
+  });
+
+  it('shows the edited badge, the original and Reset prompt only on the shot that differs', () => {
+    show([edited()]);
+    renderSection();
+
+    expect(screen.getByTestId('prompt-edited-SH1')).toBeTruthy();
+    expect(screen.queryByTestId('prompt-edited-SH2')).toBeNull();
+    expect(within(row('SH1')).getByText(t('rc3_video_prompt_original'))).toBeTruthy();
+    expect(within(row('SH1')).getByText('PROMPT SH1')).toBeTruthy();
+    expect(within(row('SH2')).queryByText(t('rc3_video_prompt_original'))).toBeNull();
+    expect(within(row('SH2')).queryByText(t('rc3_video_prompt_reset_shot'))).toBeNull();
+
+    fireEvent.click(button(row('SH1'), 'rc3_video_prompt_reset_shot'));
+    expect(currentEditApi.reset).toHaveBeenCalledWith('SH1');
+  });
+
+  it('Reset all prompts needs a confirm, and Cancel backs out', async () => {
+    show([edited()]);
+    renderSection();
+
+    fireEvent.click(screen.getByText(t('rc3_video_prompt_reset_all')));
+    expect(currentEditApi.reset).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText(t('rc3_video_prompt_cancel')));
+    expect(screen.getByText(t('rc3_video_prompt_reset_all'))).toBeTruthy();
+
+    fireEvent.click(screen.getByText(t('rc3_video_prompt_reset_all')));
+    fireEvent.click(screen.getByText(t('rc3_video_prompt_reset_all_yes')));
+    await waitFor(() => expect(currentEditApi.reset).toHaveBeenCalledWith());
+  });
+
+  it('lists the edit log, newest first', () => {
+    const at = null;
+    const by = { id: 'u1', name: 'PD Kim' };
+    show([
+      edited({
+        edits: [
+          { kind: 'edit', shotId: 'SH1', jobId: 'VJ-SH1', before: 'a', after: 'b', reason: null, baseRevision: 0, newRevision: 1, by, at },
+          { kind: 'reset_shot', shotId: 'SH2', jobId: 'VJ-SH2', before: 'a', after: 'b', reason: 'oops', baseRevision: 1, newRevision: 2, by, at },
+        ],
+      }),
+    ]);
+    renderSection();
+
+    const items = screen.getByText(t('rc3_video_prompt_log')).parentElement?.querySelectorAll('li') ?? [];
+    expect(items[0].textContent).toContain(interpolate(t('rc3_video_prompt_log_reset_shot'), { name: 'PD Kim', shot: 'SH2' }));
+    expect(items[0].textContent).toContain('oops');
+    expect(items[1].textContent).toContain(interpolate(t('rc3_video_prompt_log_edit'), { name: 'PD Kim', shot: 'SH1' }));
+  });
+
+  it('has no editor on a non-ready plan, a stale plan, or while a clip is queued, submitting or generating', () => {
+    for (const [pl, clips] of [
+      [plan({ status: 'review' }), []],
+      [plan({ storyboardDigest: 'old' }), []],
+      [plan(), [clip('SH1', { status: 'queued', videoUrl: null })]],
+      [plan(), [clip('SH1', { status: 'submitting', videoUrl: null })]],
+      [plan(), [clip('SH1', { status: 'generating', videoUrl: null })]],
+    ] as Array<[Rc3VideoPlan, Rc3Clip[]]>) {
+      cleanup();
+      show([pl], clips);
+      renderSection();
+      expect(screen.queryByText(t('rc3_video_prompt_edit'))).toBeNull();
+      expect(screen.queryByText(t('rc3_video_prompt_reset_all'))).toBeNull();
+    }
+    // The prompt itself is still readable.
+    expect(screen.getByTestId('prompt-SH1')).toBeTruthy();
+  });
+
+  it('marks a clip made from an older prompt, keeps Redo on, and skips it in play-all', async () => {
+    show([edited()], [clip('SH1'), clip('SH2')]);
+    renderSection();
+
+    expect(screen.getByTestId('clip-older-prompt-SH1').textContent).toBe(t('rc3_video_prompt_older'));
+    expect(screen.queryByTestId('clip-older-prompt-SH2')).toBeNull();
+    // Only the prompt changed: the frame / storyboard label stays off.
+    expect(screen.queryByTestId('clip-stale-SH1')).toBeNull();
+    expect(button(row('SH1'), 'rc3_video_redo').disabled).toBe(false);
+
+    fireEvent.click(screen.getByText(t('rc3_video_play_all')));
+    expect(screen.getByTestId('video-now-playing').textContent).toBe('SH2');
+    fireEvent.click(button(row('SH1'), 'rc3_video_redo'));
+    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH1', false));
+  });
+
+  it('Generate does not resend a done clip that went stale (D8)', async () => {
+    show([edited()], [clip('SH1'), clip('SH2', { status: 'failed', videoUrl: null })]);
+    renderSection();
+
+    fireEvent.click(screen.getByText(t('rc3_video_generate')));
+    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true));
   });
 });

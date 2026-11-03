@@ -13,6 +13,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 import { POST as submit } from "./submit/route";
 import { GET as status } from "./status/route";
 import { POST as cancel } from "./cancel/route";
+import { POST as edit } from "./edit/route";
 
 const ADMIN = { userId: "u1", email: "a@b.c", role: "admin" };
 const USER = { userId: "u2", email: "x@y.z", role: "user" };
@@ -123,5 +124,89 @@ describe("RC3 video request proxies: admin forwards", () => {
     const response = await cancel(post("/c", { jobId: "j1" }));
     expect(await response.json()).toMatchObject({ jobId: "j1", previousStatus: "generating" });
     expect(mockFetch.mock.calls[0][0]).toContain("/api/v1/rc3-video-request-jobs/j1/cancel");
+  });
+});
+
+const EDIT_BODY = {
+  projectId: "p1",
+  runId: "r1",
+  directionId: "dir1",
+  storyboardId: "sb1",
+  planId: "plan1",
+  baseRevision: 0,
+  shotId: "SH1",
+  prompt: "New prompt.",
+};
+
+describe("RC3 video prompt edit proxy (#998)", () => {
+  it("returns 401 without a session and forwards a non-admin session", async () => {
+    mockGetCurrentSession.mockResolvedValue(null);
+    expect((await edit(post("/e", EDIT_BODY))).status).toBe(401);
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    mockGetCurrentSession.mockResolvedValue(USER);
+    backendReturns({ prompt_revision: 1, edits_appended: 1 });
+    expect((await edit(post("/e", EDIT_BODY))).status).toBe(200);
+    expect(mockFetch).toHaveBeenCalled();
+  });
+
+  it("returns 404 when the RC3 kill-switch is off, before any session check", async () => {
+    vi.stubEnv("NEXT_PUBLIC_RC3_ENABLED", "");
+    mockGetCurrentSession.mockResolvedValue(ADMIN);
+    expect((await edit(post("/e", EDIT_BODY))).status).toBe(404);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("takes the editor from the session even when the client sends one", async () => {
+    mockGetCurrentSession.mockResolvedValue({ ...ADMIN, displayName: "PD Kim" });
+    backendReturns({ prompt_revision: 1, edits_appended: 1 });
+
+    const response = await edit(
+      post("/e", { ...EDIT_BODY, reason: "tone", editor: { id: "evil", name: "Mallory" } })
+    );
+
+    expect(await response.json()).toEqual({ promptRevision: 1, editsAppended: 1 });
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toContain("/api/v1/rc3-video-request-jobs/edit");
+    expect(init.headers["X-User-Id"]).toBe("u1");
+    expect(JSON.parse(init.body)).toEqual({
+      project_id: "p1",
+      run_id: "r1",
+      direction_id: "dir1",
+      storyboard_id: "sb1",
+      plan_id: "plan1",
+      base_revision: 0,
+      shot_id: "SH1",
+      prompt: "New prompt.",
+      reason: "tone",
+      editor: { id: "u1", name: "PD Kim" },
+    });
+  });
+
+  it("requires the ids and a numeric baseRevision (0 is allowed)", async () => {
+    mockGetCurrentSession.mockResolvedValue(ADMIN);
+    expect((await edit(post("/e", { ...EDIT_BODY, planId: undefined }))).status).toBe(400);
+    expect((await edit(post("/e", { ...EDIT_BODY, baseRevision: undefined }))).status).toBe(400);
+    expect(mockFetch).not.toHaveBeenCalled();
+    backendReturns({ prompt_revision: 1, edits_appended: 1 });
+    expect((await edit(post("/e", EDIT_BODY))).status).toBe(200);
+  });
+
+  it("passes the backend error code and check codes through with its status", async () => {
+    mockGetCurrentSession.mockResolvedValue(ADMIN);
+    backendReturns(
+      { detail: { code: "check_failed", message: "Fails the video plan checks", errors: ["SCHEMA_INVALID"] } },
+      false,
+      422
+    );
+
+    const response = await edit(post("/e", EDIT_BODY));
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({
+      error: "Fails the video plan checks",
+      code: "check_failed",
+      errors: ["SCHEMA_INVALID"],
+    });
   });
 });

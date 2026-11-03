@@ -8,8 +8,11 @@ import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import {
   isRc3ClipCurrent,
+  isRc3ClipPromptCurrent,
+  isRc3FrameApproved,
   isRc3StoryboardApproved,
   isRc3VideoPlanCurrent,
+  rc3CurrentPrompt,
   subscribeToRc3Clips,
   subscribeToRc3VideoPlans,
 } from "../../services/firestore/rc3Runs";
@@ -29,8 +32,17 @@ import {
   useRc3VideoRequestOrchestrator,
   type Rc3VideoRequestJobUpdate,
 } from "../hooks/useRc3VideoRequestOrchestrator";
+import { useRc3PromptEdit } from "../hooks/useRc3PromptEdit";
 import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, sheetImageUrl } from "../utils/direction";
+import { isRc3PlanPromptEditable, promptDiffersFromModel } from "../utils/video";
+import {
+  ClipPromptEditor,
+  ClipPromptOriginal,
+  PromptEditErrors,
+  PromptEditLog,
+  type Rc3PromptEditApi,
+} from "./ClipPromptEditor";
 
 const STATUS_KEYS: Record<Rc3VideoPlanStatus, TranslationKey> = {
   running: "rc3_video_status_running",
@@ -98,9 +110,12 @@ interface ShotRowProps {
   frame: Rc3Frame | undefined;
   storyboard: Rc3Storyboard;
   direction: Rc3Direction;
+  plan: Rc3VideoPlan;
   beatTexts: Record<string, string>;
   canRedo: boolean;
   onRedo: (shotId: string) => void;
+  /** #998: the edit API when the PD may edit prompts (D1, D6), else null. */
+  edit: Rc3PromptEditApi | null;
 }
 
 function ShotRow({
@@ -111,15 +126,31 @@ function ShotRow({
   frame,
   storyboard,
   direction,
+  plan,
   beatTexts,
   canRedo,
   onRedo,
+  edit,
 }: ShotRowProps) {
   const { t } = useLanguage();
+  const [editing, setEditing] = useState(false);
   const shot = direction.direction?.shots.find((s) => s.shot_id === shotId);
   const status: Rc3ClipStatus = clip?.status ?? "queued";
   const busy = IN_FLIGHT.includes(status);
-  const stale = Boolean(clip?.videoUrl && frame && !isRc3ClipCurrent(clip, frame, storyboard));
+  const currentPrompt = rc3CurrentPrompt(plan, shotId);
+  const edited = promptDiffersFromModel(plan, shotId);
+  // A clip made from an older prompt gets its own label; the frame / storyboard label stays for
+  // the other reasons (#998 D3).
+  const olderPrompt = Boolean(clip?.videoUrl && !isRc3ClipPromptCurrent(clip, plan));
+  const stale = Boolean(
+    clip?.videoUrl &&
+      frame &&
+      !(
+        isRc3FrameApproved(frame, storyboard) &&
+        clip.frameImageKey === frame.imageKey &&
+        clip.storyboardDigest === storyboard.storyboardDigest
+      )
+  );
   const error = clipErrorText(clip);
   const skipped = clip?.skipped ?? [];
   const submitUrl = clip?.submitKey ? rc3CallUrl(clip.submitKey) : null;
@@ -139,6 +170,14 @@ function ShotRow({
             data-testid={`clip-stale-${shotId}`}
           >
             {t("rc3_video_clip_stale")}
+          </span>
+        )}
+        {olderPrompt && (
+          <span
+            className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+            data-testid={`clip-older-prompt-${shotId}`}
+          >
+            {t("rc3_video_prompt_older")}
           </span>
         )}
         {clip?.costUsd != null && (
@@ -213,11 +252,68 @@ function ShotRow({
         </div>
       )}
 
-      {clip?.providerPrompt && (
-        <p className="whitespace-pre-wrap rounded bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:bg-gray-800 dark:text-gray-200">
-          {clip.providerPrompt}
-        </p>
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_video_prompt_label")}</span>
+          {edited && (
+            <span
+              className="rounded bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-800 dark:bg-blue-900/40 dark:text-blue-300"
+              data-testid={`prompt-edited-${shotId}`}
+            >
+              {t("rc3_video_prompt_badge")}
+            </span>
+          )}
+        </div>
+        {edit && editing && currentPrompt !== null ? (
+          <ClipPromptEditor shotId={shotId} prompt={currentPrompt} edit={edit} onClose={() => setEditing(false)} />
+        ) : currentPrompt !== null ? (
+          <p
+            className="whitespace-pre-wrap rounded bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:bg-gray-800 dark:text-gray-200"
+            data-testid={`prompt-${shotId}`}
+          >
+            {currentPrompt}
+          </p>
+        ) : (
+          <p className="text-sm text-gray-400">{t("rc3_video_prompt_none")}</p>
+        )}
+      </div>
+
+      {clip?.providerPrompt && clip.providerPrompt !== currentPrompt && (
+        <div className="space-y-1" data-testid={`prompt-sent-${shotId}`}>
+          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_video_prompt_sent_with")}</div>
+          <p className="whitespace-pre-wrap rounded bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:bg-gray-800 dark:text-gray-200">
+            {clip.providerPrompt}
+          </p>
+        </div>
       )}
+
+      {edit && !editing && currentPrompt !== null && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            className="h-auto px-3 py-1 text-sm"
+            onClick={() => {
+              edit.clearError();
+              setEditing(true);
+            }}
+            disabled={edit.pending}
+          >
+            {t("rc3_video_prompt_edit")}
+          </Button>
+          {edited && (
+            <Button
+              variant="outline"
+              className="h-auto px-3 py-1 text-sm"
+              onClick={() => edit.reset(shotId)}
+              disabled={edit.pending}
+            >
+              {t("rc3_video_prompt_reset_shot")}
+            </Button>
+          )}
+        </div>
+      )}
+      {edited && <ClipPromptOriginal plan={plan} shotId={shotId} />}
+      {edit && <PromptEditErrors edit={edit} shotId={shotId} />}
 
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="outline" className="h-auto gap-2 px-3 py-1.5 text-sm" onClick={() => onRedo(shotId)} disabled={!canRedo || busy}>
@@ -255,7 +351,17 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
   const [stopping, setStopping] = useState(false);
   const [playlist, setPlaylist] = useState<Rc3Clip[] | null>(null);
   const [playIndex, setPlayIndex] = useState(0);
+  const [confirmingReset, setConfirmingReset] = useState(false);
   const playerRef = useRef<HTMLVideoElement | null>(null);
+
+  const editApi = useRc3PromptEdit({
+    projectId,
+    runId: run.id,
+    directionId: direction.id,
+    storyboardId: storyboard.id,
+    planId: plan.id,
+    baseRevision: plan.promptRevision ?? 0,
+  });
 
   useEffect(() => {
     setClips([]);
@@ -289,6 +395,8 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
   const clipByShot = new Map(clips.map((clip) => [clip.shotId, clip]));
   const current = isRc3VideoPlanCurrent(plan, storyboard);
   const anyInFlight = clips.some((clip) => IN_FLIGHT.includes(clip.status));
+  // #998 D1, D6: the page mirrors the backend; a queued clip also blocks an edit.
+  const editable = isRc3PlanPromptEditable(plan, storyboard, direction, run, clips);
   const canGenerate = plan.status === "ready" && current && approved && !submitting && !anyInFlight;
   const nextShot = shotIds.find((id) => clipByShot.get(id)?.status !== "done") ?? shotIds[0];
   const spent = spentUsd(clips);
@@ -334,7 +442,7 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
       .map((id) => {
         const clip = clipByShot.get(id);
         const frame = frames.find((f) => f.shotId === id);
-        return clip && clip.status === "done" && clip.videoUrl && frame && isRc3ClipCurrent(clip, frame, storyboard)
+        return clip && clip.status === "done" && clip.videoUrl && frame && isRc3ClipCurrent(clip, frame, storyboard, plan)
           ? clip
           : null;
       })
@@ -493,6 +601,12 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
       {jobs.length > 0 && (
         <section className="space-y-2">
           <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_video_shots")}</h5>
+          {editable && <p className="text-sm text-gray-600 dark:text-gray-400">{t("rc3_video_prompt_intro")}</p>}
+          {editable && editApi.conflict && (
+            <p className="text-sm font-medium text-amber-700 dark:text-amber-300" role="alert">
+              {t("rc3_video_prompt_conflict")}
+            </p>
+          )}
           <ul className="grid gap-3 md:grid-cols-2">
             {jobs.map((job) => {
               const shotId = job.shot_ids[0];
@@ -506,13 +620,51 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
                   frame={frames.find((f) => f.shotId === shotId)}
                   storyboard={storyboard}
                   direction={direction}
+                  plan={plan}
                   beatTexts={beatTexts}
                   canRedo={plan.status === "ready" && current && approved && !submitting}
                   onRedo={handleRedo}
+                  edit={editable ? editApi : null}
                 />
               );
             })}
           </ul>
+          {editable && plan.edited && (
+            <div className="flex flex-wrap items-center gap-2">
+              {confirmingReset ? (
+                <>
+                  <span className="text-sm text-gray-700 dark:text-gray-300">{t("rc3_video_prompt_reset_all_confirm")}</span>
+                  <Button
+                    className="h-auto px-3 py-1 text-sm"
+                    onClick={async () => {
+                      const result = await editApi.reset();
+                      if (result.success) setConfirmingReset(false);
+                    }}
+                    disabled={editApi.pending}
+                  >
+                    {t("rc3_video_prompt_reset_all_yes")}
+                  </Button>
+                  <Button variant="outline" className="h-auto px-3 py-1 text-sm" onClick={() => setConfirmingReset(false)}>
+                    {t("rc3_video_prompt_cancel")}
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  variant="outline"
+                  className="h-auto px-3 py-1 text-sm"
+                  onClick={() => {
+                    editApi.clearError();
+                    setConfirmingReset(true);
+                  }}
+                  disabled={editApi.pending}
+                >
+                  {t("rc3_video_prompt_reset_all")}
+                </Button>
+              )}
+              <PromptEditErrors edit={editApi} shotId={null} />
+            </div>
+          )}
+          {(plan.edits?.length ?? 0) > 0 && <PromptEditLog edits={plan.edits ?? []} />}
         </section>
       )}
 

@@ -3134,3 +3134,41 @@ rc3_storyboard_edit_error_shot_not_found,해당 프레임을 찾을 수 없습�
 rc3_storyboard_edit_error_edit_limit,수정 횟수 한도에 도달했습니다.,,The edit limit for this storyboard is reached.
 rc3_storyboard_edit_error_network_error,네트워크 오류입니다. 다시 시도하세요.,,Network error. Try again.
 rc3_storyboard_edit_error_edit_failed,수정하지 못했습니다.,,Could not save the edit.
+rc3_video_prompt_label,영상 프롬프트,,Video prompt
+rc3_video_prompt_sent_with,전송된 프롬프트,,Sent with
+rc3_video_prompt_none,아직 영상 프롬프트가 없습니다.,,No video prompt yet.
+rc3_video_prompt_intro,"샷마다 영상 프롬프트를 고칠 수 있습니다. 고친 샷의 기존 클립은 낡은 것으로 표시되며 다시 만들어야 합니다. 클립을 만드는 중에는 고칠 수 없습니다.",,"Fix a shot's video prompt. A shot's existing clip is marked stale and must be redone. Prompts cannot be edited while a clip is being made."
+rc3_video_prompt_edit,프롬프트 수정,,Edit prompt
+rc3_video_prompt_save,저장,,Save
+rc3_video_prompt_saving,저장 중…,,Saving…
+rc3_video_prompt_cancel,취소,,Cancel
+rc3_video_prompt_reason,수정 이유 (선택),,Reason (optional)
+rc3_video_prompt_badge,수정됨,,Edited
+rc3_video_prompt_original,원래 모델 프롬프트 보기,,Show the model's original
+rc3_video_prompt_reset_shot,이 프롬프트 되돌리기,,Reset this prompt
+rc3_video_prompt_reset_all,전체 프롬프트 되돌리기,,Reset all prompts
+rc3_video_prompt_reset_all_confirm,모든 프롬프트 수정을 버리고 모델이 만든 프롬프트로 되돌릴까요?,,Discard every prompt edit and go back to the prompts the model made?
+rc3_video_prompt_reset_all_yes,되돌리기,,Reset
+rc3_video_prompt_conflict,다른 곳에서 프롬프트가 바뀌었습니다. 최신 내용을 확인한 뒤 다시 수정하세요.,,The prompts changed elsewhere. Check the latest version and edit again.
+rc3_video_prompt_older,이전 프롬프트로 만든 클립입니다. 다시 만들어 주세요.,,Made from an older prompt. Redo it.
+rc3_video_prompt_log,프롬프트 수정 기록,,Prompt edit log
+rc3_video_prompt_log_empty,수정 기록이 없습니다.,,No edits yet.
+rc3_video_prompt_log_edit,{name}: {shot} 프롬프트 수정,,{name} edited the prompt of {shot}
+rc3_video_prompt_log_reset_shot,{name}: {shot} 프롬프트 되돌림,,{name} reset the prompt of {shot}
+rc3_video_prompt_log_reset_all,{name}: {shot} 프롬프트 전체 되돌림,,{name} reset the prompt of {shot} (reset all)
+rc3_video_prompt_log_reason,이유: {reason},,Reason: {reason}
+rc3_video_prompt_error_empty_text,프롬프트를 비워 둘 수 없습니다.,,The prompt cannot be empty.
+rc3_video_prompt_error_nothing_to_change,바뀐 내용이 없습니다.,,Nothing changed.
+rc3_video_prompt_error_no_model_generation,되돌릴 모델 원본이 없습니다.,,There is no model prompt to reset to.
+rc3_video_prompt_error_check_failed,수정한 프롬프트가 검사를 통과하지 못했습니다. 저장되지 않았습니다.,,The edited prompt failed its checks and was not saved.
+rc3_video_prompt_error_plan_changed,프롬프트가 이미 바뀌었습니다.,,The prompts have already changed.
+rc3_video_prompt_error_storyboard_changed,이 영상 계획은 이전 스토리보드로 만들어져 수정할 수 없습니다.,,This video plan was made from an older storyboard and cannot be edited.
+rc3_video_prompt_error_direction_changed,이 영상 계획은 이전 연출로 만들어져 수정할 수 없습니다.,,This video plan was made from an older direction and cannot be edited.
+rc3_video_prompt_error_script_changed,이 영상 계획은 이전 대본으로 만들어져 수정할 수 없습니다.,,This video plan was made from an older script and cannot be edited.
+rc3_video_prompt_error_plan_not_editable,준비된 영상 계획만 수정할 수 있습니다.,,Only a ready video plan can be edited.
+rc3_video_prompt_error_plan_busy,클립을 만드는 중에는 수정할 수 없습니다.,,Cannot edit while a clip is being made.
+rc3_video_prompt_error_plan_not_found,영상 계획을 찾을 수 없습니다.,,The video plan was not found.
+rc3_video_prompt_error_shot_not_found,해당 샷을 찾을 수 없습니다.,,The shot was not found.
+rc3_video_prompt_error_edit_limit,수정 횟수 한도에 도달했습니다.,,The edit limit for this plan is reached.
+rc3_video_prompt_error_network_error,네트워크 오류입니다. 다시 시도하세요.,,Network error. Try again.
+rc3_video_prompt_error_edit_failed,수정하지 못했습니다.,,Could not save the edit.

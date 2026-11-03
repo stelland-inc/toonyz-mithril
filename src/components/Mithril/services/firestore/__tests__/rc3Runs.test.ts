@@ -18,6 +18,8 @@ vi.mock('@/lib/firestore', () => ({ db: {} }));
 
 import {
   isRc3ClipCurrent,
+  isRc3ClipPromptCurrent,
+  rc3CurrentPrompt,
   isRc3DirectionApproved,
   isRc3DirectionApprovedEarlier,
   isRc3StoryboardCurrent,
@@ -530,17 +532,78 @@ describe('video plans and clips (#983)', () => {
     expect(callback.mock.calls[0][0][0]).toMatchObject({ id: 'SH1', shotId: 'SH1', status: 'done' });
   });
 
+  const videoPlan = (prompts: Record<string, string> = { SH1: 'P-SH1', SH2: 'P-SH2' }) =>
+    toRc3VideoPlan('p1', 'r1', 'd1', 's1', {
+      status: 'ready',
+      storyboardDigest: 'sd1',
+      plan: {
+        script_hash: 'h',
+        direction_hash: 'h',
+        jobs: Object.keys(prompts).map((s) => ({
+          job_id: `J-${s}`,
+          shot_ids: [s],
+          request_duration_sec: 5,
+          reference_ids: [],
+        })),
+      },
+      generation: {
+        jobs: Object.entries(prompts).map(([s, p]) => ({
+          job_id: `J-${s}`,
+          shot_ids: [s],
+          provider_prompt: p,
+        })),
+      },
+    });
+  const doneClip = (shot = 'SH1') =>
+    toRc3Clip(shot, {
+      status: 'done',
+      frameImageKey: 'k1',
+      storyboardDigest: 'sd1',
+      providerPrompt: `P-${shot}`,
+    });
+
   it('a clip is current only while its pinned frame and storyboard are the approved ones', () => {
-    const clip = toRc3Clip('SH1', { status: 'done', frameImageKey: 'k1', storyboardDigest: 'sd1' });
-    expect(isRc3ClipCurrent(clip, frame('k1', 'k1'), storyboard)).toBe(true);
+    const clip = doneClip();
+    const plan = videoPlan();
+    expect(isRc3ClipCurrent(clip, frame('k1', 'k1'), storyboard, plan)).toBe(true);
     // Frame redrawn: new image key.
-    expect(isRc3ClipCurrent(clip, frame('k2', 'k2'), storyboard)).toBe(false);
+    expect(isRc3ClipCurrent(clip, frame('k2', 'k2'), storyboard, plan)).toBe(false);
     // Redraw in progress or approval lost.
-    expect(isRc3ClipCurrent(clip, frame('k1', 'k1', 'drawing'), storyboard)).toBe(false);
-    expect(isRc3ClipCurrent(clip, frame('old', 'k1'), storyboard)).toBe(false);
+    expect(isRc3ClipCurrent(clip, frame('k1', 'k1', 'drawing'), storyboard, plan)).toBe(false);
+    expect(isRc3ClipCurrent(clip, frame('old', 'k1'), storyboard, plan)).toBe(false);
     // New 05 run: different storyboard digest.
     const other = toRc3Storyboard('s2', 'r1', 'd1', { storyboardDigest: 'sd2', status: 'ready' });
-    expect(isRc3ClipCurrent(clip, frame('k1', 'k1'), other)).toBe(false);
+    expect(isRc3ClipCurrent(clip, frame('k1', 'k1'), other, plan)).toBe(false);
+  });
+
+  it('an old plan doc loads with promptRevision 0 and no edit fields (#998 O9)', () => {
+    const plan = toRc3VideoPlan('p1', 'r1', 'd1', 's1', {});
+    expect(plan.promptRevision).toBe(0);
+    expect(plan.modelGeneration).toBeUndefined();
+    expect(plan.edits).toBeUndefined();
+  });
+
+  it('rc3CurrentPrompt reads the shot generation job, or null (#998 D3)', () => {
+    const plan = videoPlan();
+    expect(rc3CurrentPrompt(plan, 'SH2')).toBe('P-SH2');
+    expect(rc3CurrentPrompt(plan, 'SH9')).toBeNull();
+    expect(rc3CurrentPrompt({ ...plan, generation: null }, 'SH1')).toBeNull();
+    expect(rc3CurrentPrompt({ ...plan, plan: null }, 'SH1')).toBeNull();
+  });
+
+  it('editing a prompt stales only that shot and editing it back restores it (#998 D3)', () => {
+    const board = storyboard;
+    const edited = videoPlan({ SH1: 'changed', SH2: 'P-SH2' });
+    expect(isRc3ClipCurrent(doneClip('SH1'), frame('k1', 'k1'), board, edited)).toBe(false);
+    expect(isRc3ClipPromptCurrent(doneClip('SH1'), edited)).toBe(false);
+    expect(isRc3ClipCurrent(doneClip('SH2'), frame('k1', 'k1'), board, edited)).toBe(true);
+    expect(isRc3ClipCurrent(doneClip('SH1'), frame('k1', 'k1'), board, videoPlan())).toBe(true);
+  });
+
+  it('a clip with no recorded prompt is not current (#998 D3)', () => {
+    const bare = { ...doneClip(), providerPrompt: '' };
+    expect(isRc3ClipPromptCurrent(bare, videoPlan())).toBe(false);
+    expect(isRc3ClipCurrent(bare, frame('k1', 'k1'), storyboard, videoPlan())).toBe(false);
   });
 
   it('a plan is current only on the storyboard digest it was made on', () => {

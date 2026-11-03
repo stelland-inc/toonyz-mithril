@@ -3213,6 +3213,20 @@ export interface Rc3VideoGenerationJob {
   provider_prompt: string;
 }
 
+/** One PD edit to a shot's video prompt (#998). One record per changed shot. */
+export interface Rc3PromptEdit {
+  kind: 'edit' | 'reset_shot' | 'reset_all';
+  shotId: string;
+  jobId: string;
+  before: string;
+  after: string;
+  reason: string | null;
+  baseRevision: number;
+  newRevision: number;
+  by: { id: string; name: string };
+  at: Timestamp | null;
+}
+
 /**
  * One RC3 06 run: `.../storyboards/{storyboardId}/videoPlans/{planId}` (planId = backend job id).
  * Written by the backend; the page never writes it.
@@ -3240,6 +3254,12 @@ export interface Rc3VideoPlan {
   totalSec: number | null;
   targetSec: number | null;
   generation: { jobs: Rc3VideoGenerationJob[] } | null;
+  /** Optimistic lock for prompt edits (#998 D4). Missing on old docs; loads as 0. */
+  promptRevision?: number;
+  /** The 06 output before the first PD edit, frozen (#998 D5). Null until edited. */
+  modelGeneration?: { jobs: Rc3VideoGenerationJob[] } | null;
+  edited?: boolean;
+  edits?: Rc3PromptEdit[];
   issues: Rc3Issue[];
   calls: Rc3VideoCall[];
   error: { stage: string | null; message: string } | null;

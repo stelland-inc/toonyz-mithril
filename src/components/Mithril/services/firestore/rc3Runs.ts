@@ -523,6 +523,7 @@ export function toRc3VideoPlan(
     totalSec: null,
     targetSec: null,
     generation: null,
+    promptRevision: 0,
     issues: [],
     calls: [],
     error: null,
@@ -634,13 +635,40 @@ export function isRc3VideoPlanCurrent(plan: Rc3VideoPlan, storyboard: Rc3Storybo
 }
 
 /**
- * A clip counts only while its pinned frame and storyboard are still the approved ones (D9):
- * a redraw or a new 05 run makes it stale. Mirrors the backend's `clip_is_current`.
+ * The `provider_prompt` the plan holds for a shot now (#998 D3), or null. The shot's job is the
+ * plan job whose first shot is `shotId`; its prompt is the `generation` job with the same id.
+ * Mirrors the backend's `current_prompt`.
  */
-export function isRc3ClipCurrent(clip: Rc3Clip, frame: Rc3Frame, storyboard: Rc3Storyboard): boolean {
+export function rc3CurrentPrompt(plan: Rc3VideoPlan, shotId: string): string | null {
+  const planJob = plan.plan?.jobs.find((j) => j.shot_ids[0] === shotId);
+  if (!planJob) return null;
+  const job = plan.generation?.jobs.find((j) => j.job_id === planJob.job_id);
+  return job?.provider_prompt ?? null;
+}
+
+/**
+ * The clip was sent with the shot's current prompt (#998 D3). Fails closed: a clip with no
+ * recorded `providerPrompt` is not current.
+ */
+export function isRc3ClipPromptCurrent(clip: Rc3Clip, plan: Rc3VideoPlan): boolean {
+  return Boolean(clip.providerPrompt && clip.providerPrompt === rc3CurrentPrompt(plan, clip.shotId));
+}
+
+/**
+ * A clip counts only while its pinned frame, storyboard and prompt are still the current ones
+ * (D9, #998 D3): a redraw, a new 05 run or a prompt edit makes it stale. Mirrors the backend's
+ * `clip_is_current`.
+ */
+export function isRc3ClipCurrent(
+  clip: Rc3Clip,
+  frame: Rc3Frame,
+  storyboard: Rc3Storyboard,
+  plan: Rc3VideoPlan
+): boolean {
   return Boolean(
     isRc3FrameApproved(frame, storyboard) &&
       clip.frameImageKey === frame.imageKey &&
-      clip.storyboardDigest === storyboard.storyboardDigest
+      clip.storyboardDigest === storyboard.storyboardDigest &&
+      isRc3ClipPromptCurrent(clip, plan)
   );
 }
