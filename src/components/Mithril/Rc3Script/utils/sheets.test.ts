@@ -132,6 +132,29 @@ describe('buildRc3SheetRows items', () => {
       ['background', 'L_CAFE', 'L_CAFE', '', null],
       ['item', 'I_SWORD', 'Moon Sword', 'A pale blade.', null],
     ]);
+    expect(rows.find((r) => r.kind === 'item')?.reached).toBe(true);
+  });
+
+  it('lists reached items first, then the other glossary items in glossary order, marked unreached', () => {
+    const glossaryAll = [
+      { name: 'Cake', type: 'ITEM', variants: [{ id: 'I_CAKE', description: 'A homemade cake.', tags: [] }] },
+      { name: 'Mina', type: 'CHARACTER', variants: [{ id: 'C_MINA', description: 'x', tags: [] }] },
+      ...itemGlossary,
+      { name: 'Orb', type: 'item', variants: [{ id: 'I_ORB', tags: [] }, { id: 'I_CAKE', tags: [] }] },
+    ] as unknown as IdConverterEntity[];
+    const rows = buildRc3SheetRows({ ...args, glossary: glossaryAll, props: [] });
+    expect(rows.filter((r) => r.kind === 'item').map((r) => [r.id, r.reached])).toEqual([
+      ['I_SWORD', true],
+      ['I_CAKE', false],
+      ['I_ORB', false],
+    ]);
+    expect(rows.some((r) => r.id === 'C_MINA')).toBe(false); // non-item glossary types are ignored
+  });
+
+  it('still gives a reached ID the glossary lacks a row, labelled by its ID', () => {
+    const rows = buildRc3SheetRows({ ...args, glossary: [], props: [] });
+    const item = rows.filter((r) => r.kind === 'item');
+    expect(item.map((r) => [r.id, r.label, r.reached])).toEqual([['I_SWORD', 'I_SWORD', true]]);
   });
 
   it('reuses an object prop by name, preferring a drawn one; ignores unrelated object props', () => {
@@ -149,8 +172,15 @@ describe('buildRc3SheetRows items', () => {
     expect([item[0].docId, item[0].imageRef]).toEqual(['p2', 'https://cdn/sword.png']);
   });
 
-  it('has no item rows without sourceItemRefs', () => {
+  it('without sourceItemRefs every glossary item is a row, all unreached', () => {
     const rows = buildRc3SheetRows({ ...args, sourceItemRefs: undefined, props: [] });
+    expect(rows.filter((r) => r.kind === 'item').map((r) => [r.id, r.reached])).toEqual([
+      ['I_SWORD', false],
+    ]);
+  });
+
+  it('has no item rows when the glossary has no items and nothing is reached', () => {
+    const rows = buildRc3SheetRows({ ...args, glossary: [], sourceItemRefs: undefined, props: [] });
     expect(rows.some((r) => r.kind === 'item')).toBe(false);
   });
 });

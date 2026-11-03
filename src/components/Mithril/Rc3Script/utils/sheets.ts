@@ -29,6 +29,11 @@ export interface Rc3SheetRow {
   docId: string | null;
   /** Sheet image already drawn (prop `designSheetImageRef` / first background angle image). */
   imageRef: string | null;
+  /**
+   * Item rows only (#999 D11): whether a script paragraph tags the item. `false` = a glossary
+   * item no beat reaches, which the PD can still draw and add to a shot by hand.
+   */
+  reached?: boolean;
 }
 
 interface GlossaryHit {
@@ -51,6 +56,19 @@ function glossaryIndex(glossary: IdConverterEntity[] | null | undefined): Map<st
     }
   }
   return index;
+}
+
+/** Glossary `ITEM` variant IDs in glossary order, no repeats (mirrors backend `glossary_item_ids`). */
+function glossaryItemIds(glossary: IdConverterEntity[] | null | undefined): string[] {
+  const ids: string[] = [];
+  for (const entity of glossary ?? []) {
+    if (text(entity?.type).toUpperCase() !== 'ITEM') continue;
+    for (const variant of entity?.variants ?? []) {
+      const id = text(variant?.id);
+      if (id && !ids.includes(id)) ids.push(id);
+    }
+  }
+  return ids;
 }
 
 function storyPackIndex(
@@ -159,7 +177,11 @@ export function buildRc3SheetRows(args: {
       imageRef: background ? firstAngleImage(background) : null,
     });
   }
-  for (const id of items) {
+  // Reached items first (script order), then every other glossary item (D11). A reached ID the
+  // glossary lacks still gets a row.
+  const reached = new Set(items);
+  const itemIds = [...items, ...glossaryItemIds(args.glossary).filter((id) => !reached.has(id))];
+  for (const id of itemIds) {
     // Object props keyed by name, like characters; the drawn one wins.
     const matches = args.props
       .filter((p) => p.category === 'object' && text(p.name) === id)
@@ -172,6 +194,7 @@ export function buildRc3SheetRows(args: {
       description: glossary.get(id)?.description || '',
       docId: prop?.id ?? null,
       imageRef: text(prop?.designSheetImageRef) || null,
+      reached: reached.has(id),
     });
   }
   return rows;
