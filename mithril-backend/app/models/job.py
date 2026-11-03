@@ -1926,6 +1926,31 @@ class Rc3VideoRequestJobSubmitRequest(BaseModel):
     budget_usd: float  # Hard cap on the plan's recorded clip cost
 
 
+class Rc3PromptEditRequest(BaseModel):
+    """Edit one shot's video prompt, or reset to the model's (#998 D2).
+
+    ``shot_id`` + ``prompt`` edits; ``reset="shot"`` needs ``shot_id``; ``reset="all"`` needs
+    none. ``base_revision`` is the optimistic lock on the plan's ``promptRevision`` (D4).
+    """
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    base_revision: int
+    shot_id: str | None = None
+    prompt: str | None = None
+    reason: str | None = None
+    reset: Literal["shot", "all"] | None = None
+    editor: Rc3Editor
+
+
+class Rc3PromptEditResponse(BaseModel):
+    prompt_revision: int
+    edits_appended: int
+
+
 class Rc3VideoRequestJobStatusResponse(BaseModel):
     """Response model for RC3 video request (06) job status queries.
 

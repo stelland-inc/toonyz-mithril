@@ -3,6 +3,8 @@
 import copy
 import json
 
+import pytest
+
 from app.core import rc3_direction
 from app.core import rc3_video as core
 from app.prompts.rc3 import contracts
@@ -209,12 +211,13 @@ def test_clip_request_orders_references_and_lists_skipped_sheets():
 
 
 def test_clip_is_stale_after_frame_or_storyboard_change():
-    clip = {"frameImageKey": "k1", "storyboardDigest": "d1"}
+    clip = a_clip("A")
     board = storyboard()
-    assert core.clip_is_current(clip, frame("A"), board)
-    assert not core.clip_is_current(clip, frame("A", key="k2"), board)
-    assert not core.clip_is_current(clip, frame("A"), storyboard(digest="d2"))
-    assert not core.clip_is_current(clip, dict(frame("A"), approval=None), board)
+    pd = plan_doc()
+    assert core.clip_is_current(clip, frame("A"), board, pd)
+    assert not core.clip_is_current(clip, frame("A", key="k2"), board, pd)
+    assert not core.clip_is_current(clip, frame("A"), storyboard(digest="d2"), pd)
+    assert not core.clip_is_current(clip, dict(frame("A"), approval=None), board, pd)
 
 
 def test_next_queued_shot_follows_plan_order_and_skips_other_states():
@@ -300,13 +303,117 @@ def test_redraw_with_new_image_key_does_not_inherit_the_old_approval():
 
 
 def test_clip_is_current_follows_the_new_rule():
-    clip = {"frameImageKey": "k1", "storyboardDigest": "d1"}
+    clip = a_clip("A")
     board = storyboard()
-    assert core.clip_is_current(clip, frame("A"), board)
+    pd = plan_doc()
+    assert core.clip_is_current(clip, frame("A"), board, pd)
     edited = _edit_text(board, "A", visual_instruction="changed")
-    assert not core.clip_is_current(clip, frame("A"), edited)
+    assert not core.clip_is_current(clip, frame("A"), edited, pd)
     other = _edit_text(board, "B", visual_instruction="changed")
     other["storyboardDigest"] = "d2"
     # frame A is still approved, but the clip pinned the old storyboard digest
     assert core.frame_approved(frame("A"), other)
-    assert not core.clip_is_current(clip, frame("A"), other)
+    assert not core.clip_is_current(clip, frame("A"), other, pd)
+
+
+# --------------------------------------------------------------------------- #998 prompt edits
+
+
+def plan_doc(shots=("A", "B")):
+    jobs = [{"job_id": f"J-{s}", "shot_ids": [s]} for s in shots]
+    gen = [{"job_id": f"J-{s}", "shot_ids": [s], "provider_prompt": f"P-{s}"} for s in shots]
+    return {"plan": {"jobs": jobs}, "generation": {"jobs": gen}}
+
+
+def a_clip(shot):
+    return {
+        "shotId": shot,
+        "frameImageKey": "k1",
+        "storyboardDigest": "d1",
+        "providerPrompt": f"P-{shot}",
+    }
+
+
+def _prompts(generation):
+    return {j["shot_ids"][0]: j["provider_prompt"] for j in generation["jobs"]}
+
+
+def test_current_prompt_reads_the_shots_generation_job():
+    pd = plan_doc()
+    assert core.current_prompt(pd, "B") == "P-B"
+    assert core.current_prompt(pd, "Z") is None
+    assert core.current_prompt({"plan": pd["plan"], "generation": None}, "A") is None
+
+
+def test_prompt_edit_changes_only_that_shots_prompt():
+    pd = plan_doc()
+    before = copy.deepcopy(pd["generation"])
+    new, records = core.apply_prompt_edit(pd["generation"], pd["plan"], "B", "new B")
+    assert pd["generation"] == before  # input untouched
+    assert _prompts(new) == {"A": "P-A", "B": "new B"}
+    assert [(j["job_id"], j["shot_ids"]) for j in new["jobs"]] == [("J-A", ["A"]), ("J-B", ["B"])]
+    assert records == [
+        {"kind": "edit", "shotId": "B", "jobId": "J-B", "before": "P-B", "after": "new B"}
+    ]
+
+
+def test_prompt_edit_refusals():
+    pd = plan_doc()
+    for bad in ("", "   \n", None):
+        with pytest.raises(core.Rc3PromptEditError) as exc:
+            core.apply_prompt_edit(pd["generation"], pd["plan"], "A", bad)
+        assert exc.value.code == "empty_text"
+    with pytest.raises(core.Rc3PromptEditError) as exc:
+        core.apply_prompt_edit(pd["generation"], pd["plan"], "Z", "x")
+    assert exc.value.code == "shot_not_found"
+    with pytest.raises(core.Rc3PromptEditError) as exc:
+        core.apply_prompt_edit(pd["generation"], pd["plan"], "A", "P-A")
+    assert exc.value.code == "nothing_to_change"
+
+
+def test_resets_restore_the_model_copy():
+    pd = plan_doc()
+    model = copy.deepcopy(pd["generation"])
+    edited, _ = core.apply_prompt_edit(pd["generation"], pd["plan"], "A", "a2")
+    edited, _ = core.apply_prompt_edit(edited, pd["plan"], "B", "b2")
+
+    one, records = core.reset_prompt(edited, model, pd["plan"], "A")
+    assert _prompts(one) == {"A": "P-A", "B": "b2"}
+    assert records[0]["kind"] == "reset_shot" and records[0]["shotId"] == "A"
+
+    everything, records = core.reset_prompts(edited, model)
+    assert everything == model
+    assert sorted(r["shotId"] for r in records) == ["A", "B"]
+    assert {r["kind"] for r in records} == {"reset_all"}
+
+    with pytest.raises(core.Rc3PromptEditError) as exc:
+        core.reset_prompts(model, model)
+    assert exc.value.code == "nothing_to_change"
+    for call in (
+        lambda: core.reset_prompt(edited, None, pd["plan"], "A"),
+        lambda: core.reset_prompts(edited, None),
+    ):
+        with pytest.raises(core.Rc3PromptEditError) as exc:
+            call()
+        assert exc.value.code == "no_model_generation"
+
+
+def test_editing_a_prompt_stales_only_that_shots_clip_and_editing_back_restores_it():
+    board = storyboard()
+    pd = plan_doc()
+    a, b = a_clip("A"), a_clip("B")
+    assert core.clip_is_current(a, frame("A"), board, pd)
+
+    gen, _ = core.apply_prompt_edit(pd["generation"], pd["plan"], "A", "A2")
+    edited = dict(pd, generation=gen)
+    assert not core.clip_is_current(a, frame("A"), board, edited)
+    assert core.clip_is_current(b, frame("B"), board, edited)
+
+    gen, _ = core.apply_prompt_edit(gen, pd["plan"], "A", "P-A")
+    assert core.clip_is_current(a, frame("A"), board, dict(pd, generation=gen))
+
+
+def test_clip_without_a_recorded_prompt_is_not_current():
+    clip = a_clip("A")
+    del clip["providerPrompt"]
+    assert not core.clip_is_current(clip, frame("A"), storyboard(), plan_doc())

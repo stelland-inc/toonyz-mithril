@@ -255,6 +255,27 @@ async def test_redo_pushes_the_old_clip_and_its_cost_to_history(env):
 
 
 @pytest.mark.asyncio
+async def test_redo_after_a_prompt_edit_sends_and_records_the_edited_prompt(env):
+    """#998 O4/D7: the handler reads the prompt from the plan when it starts."""
+    env.runs.clips["SH1"].update(
+        {"status": "done", "videoKey": "old.mp4", "providerPrompt": "Prompt SH1.", "costUsd": 0.5}
+    )
+    env.runs.plan = dict(env.runs.plan, generation={
+        "jobs": [
+            dict(job, provider_prompt="Edited prompt.") if job["shot_ids"] == ["SH1"] else job
+            for job in GENERATION["jobs"]
+        ]
+    })
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    request, _ = FakeSeedance.instances[0].submits[0]
+    assert request.prompt == "Edited prompt."
+    assert env.runs.clips["SH1"]["providerPrompt"] == "Edited prompt."
+    assert env.runs.clips["SH1"]["status"] == "done"
+
+
+@pytest.mark.asyncio
 async def test_budget_reached_stops_the_chain_and_fails_the_queued_shots(env):
     env.job.rc3_chain = True
     env.runs.clips["SH1"].update({"status": "failed", "costUsd": 6.0, "history": [{"costUsd": 4.0}]})

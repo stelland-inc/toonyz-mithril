@@ -222,6 +222,18 @@ class Rc3DirectionEditRefused(Exception):
         super().__init__(message)
 
 
+class Rc3PromptEditRefused(Exception):
+    """Raised when a PD video prompt edit cannot be written (#998).
+
+    ``reason`` is ``plan_not_found`` (route: 404), ``plan_changed``, ``plan_not_editable`` or
+    ``edit_limit`` (409).
+    """
+
+    def __init__(self, reason: str, message: str):
+        self.reason = reason
+        super().__init__(message)
+
+
 class Rc3StoryboardEditRefused(Exception):
     """Raised when a PD storyboard edit cannot be written (#997).
 
@@ -5471,6 +5483,73 @@ class Rc3RunService:
                 fields["modelStoryboard"] = doc.get("storyboard")
             transaction.update(doc_ref, fields)
             return len(stamped)
+
+        return await _txn(transaction)
+
+    MAX_PROMPT_EDITS = 500
+
+    async def apply_prompt_edit(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        base_revision: int,
+        new_generation: dict,
+        records: list[dict],
+        editor: dict,
+        reason: str | None,
+    ) -> int:
+        """Write one accepted PD video prompt edit atomically (#998 D1, D4, D5, D9).
+
+        Re-reads the plan inside the transaction: refuses unless it is ``ready`` with a plan and
+        a generation, and its ``promptRevision`` (missing = 0) still equals ``base_revision``.
+        Sets ``modelGeneration`` once, replaces ``generation``, bumps ``promptRevision`` by 1,
+        tags ``edited`` and appends one ``edits`` record per entry in ``records``. Never touches
+        a clip doc. Returns the new revision.
+        """
+        doc_ref = self._video_plan_ref(project_id, run_id, direction_id, storyboard_id, plan_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> int:
+            snapshot = await doc_ref.get(transaction=transaction)
+            if not snapshot.exists:
+                raise Rc3PromptEditRefused("plan_not_found", f"RC3 video plan {plan_id} not found")
+            doc = snapshot.to_dict() or {}
+            revision = doc.get("promptRevision") or 0
+            if revision != base_revision:
+                raise Rc3PromptEditRefused("plan_changed", "The prompts changed since they were loaded")
+            if doc.get("status") != "ready" or not doc.get("plan") or not doc.get("generation"):
+                raise Rc3PromptEditRefused(
+                    "plan_not_editable", "Only a ready video plan can be edited"
+                )
+            if len(doc.get("edits") or []) + len(records) > self.MAX_PROMPT_EDITS:
+                raise Rc3PromptEditRefused("edit_limit", "Too many edits on this plan")
+
+            now = datetime.now(timezone.utc)
+            stamped = [
+                {
+                    **record,
+                    "reason": reason,
+                    "baseRevision": revision,
+                    "newRevision": revision + 1,
+                    "by": {"id": editor["id"], "name": editor["name"]},
+                    "at": now,
+                }
+                for record in records
+            ]
+            fields: dict[str, Any] = {
+                "generation": new_generation,
+                "promptRevision": revision + 1,
+                "edited": True,
+                "edits": firestore.ArrayUnion(stamped),
+            }
+            if not doc.get("modelGeneration"):
+                fields["modelGeneration"] = doc.get("generation")
+            transaction.update(doc_ref, fields)
+            return revision + 1
 
         return await _txn(transaction)
 

@@ -457,3 +457,331 @@ async def test_clip_create_refuses_a_storyboard_from_an_older_direction(monkeypa
         await service.create_rc3_clip_job(CLIP_REQUEST, "u1")
 
     assert exc.value.reason == "direction_changed" and ref.docs == [] and runs.upserts == []
+
+
+# --------------------------------------------------------------------------- #998 prompt edit
+
+import copy  # noqa: E402
+
+from app.models.job import Rc3PromptEditRequest  # noqa: E402
+from app.services.firestore import Rc3PromptEditRefused, Rc3RunService  # noqa: E402
+
+EDITOR = {"id": "u1", "name": "PD"}
+SHOTS = ("SH1", "SH2")
+
+
+def _plan_doc(**overrides):
+    doc = {
+        "status": "ready",
+        "storyboardDigest": "sd",
+        "plan": {"jobs": [{"job_id": f"VJ-{s}", "shot_ids": [s]} for s in SHOTS]},
+        "generation": {
+            "jobs": [
+                {"job_id": f"VJ-{s}", "shot_ids": [s], "provider_prompt": f"Prompt {s}."}
+                for s in SHOTS
+            ]
+        },
+    }
+    doc.update(overrides)
+    return doc
+
+
+class _EditService:
+    def __init__(self):
+        self.run = {"views": {"scriptDigest": "s0"}}
+        self.direction = {"scriptDigest": "s0", "directionDigest": "dd"}
+        self.storyboard = {"storyboardDigest": "sd", "directionDigest": "dd"}
+        self.plan = _plan_doc()
+        self.clips = []
+        self.calls = []
+        self.refuse = None
+
+    async def get_run(self, project_id, run_id):
+        return self.run
+
+    async def get_direction(self, *ids):
+        return self.direction
+
+    async def get_storyboard(self, *ids):
+        return self.storyboard
+
+    async def get_video_plan(self, *ids):
+        return self.plan
+
+    async def list_clips(self, *ids):
+        return self.clips
+
+    async def apply_prompt_edit(self, *args):
+        if self.refuse:
+            raise Rc3PromptEditRefused(self.refuse, self.refuse)
+        self.calls.append(args)
+        return args[5] + 1
+
+
+@pytest.fixture
+def edit_env(monkeypatch):
+    service = _EditService()
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
+    return service
+
+
+def _edit_request(**overrides):
+    fields = dict(
+        project_id="p", run_id="r", direction_id="d", storyboard_id="s", plan_id="plan",
+        editor=EDITOR, base_revision=0, shot_id="SH1", prompt="New prompt.",
+    )
+    fields.update(overrides)
+    return Rc3PromptEditRequest(**fields)
+
+
+async def _refusal(**overrides):
+    with pytest.raises(HTTPException) as exc:
+        await route.edit_rc3_video_prompt(_edit_request(**overrides), USER)
+    return exc.value
+
+
+@pytest.mark.asyncio
+async def test_edit_accepted_returns_the_new_revision_and_passes_the_new_generation(edit_env):
+    response = await route.edit_rc3_video_prompt(_edit_request(reason="tone"), USER)
+
+    assert response.prompt_revision == 1 and response.edits_appended == 1
+    (args,) = edit_env.calls
+    assert args[3:6] == ("s", "plan", 0)
+    assert [j["provider_prompt"] for j in args[6]["jobs"]] == ["New prompt.", "Prompt SH2."]
+    assert args[7][0]["kind"] == "edit" and args[8] == EDITOR and args[9] == "tone"
+
+
+@pytest.mark.asyncio
+async def test_edit_stale_revision_is_409_plan_changed(edit_env):
+    edit_env.plan["promptRevision"] = 3
+    exc = await _refusal(base_revision=2)
+    assert exc.status_code == 409 and exc.detail["code"] == "plan_changed"
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [{"status": s} for s in ("review", "blocked", "failed", "running")]
+    + [{"generation": None}, {"plan": None}],
+)
+async def test_edit_not_ready_plan_is_409_not_editable(edit_env, change):
+    edit_env.plan.update(change)
+    exc = await _refusal()
+    assert exc.status_code == 409 and exc.detail["code"] == "plan_not_editable"
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_edit_stale_storyboard_direction_or_script_is_409(edit_env):
+    edit_env.plan["storyboardDigest"] = "old"
+    exc = await _refusal()
+    assert exc.status_code == 409 and exc.detail["code"] == "storyboard_changed"
+    edit_env.plan["storyboardDigest"] = "sd"
+
+    edit_env.storyboard["directionDigest"] = "older"
+    exc = await _refusal()
+    assert exc.status_code == 409 and exc.detail["code"] == "direction_changed"
+    edit_env.storyboard["directionDigest"] = "dd"
+
+    edit_env.run["views"] = {"scriptDigest": "s1"}
+    exc = await _refusal()
+    assert exc.status_code == 409 and exc.detail["code"] == "script_changed"
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["queued", "submitting", "generating"])
+async def test_edit_blocked_while_a_clip_is_in_flight(edit_env, state):
+    edit_env.clips = [{"shotId": "SH2", "status": state}]
+    exc = await _refusal()
+    assert exc.status_code == 409 and exc.detail["code"] == "plan_busy"
+    assert edit_env.calls == []
+
+    edit_env.clips = [{"shotId": "SH2", "status": "done"}, {"shotId": "SH1", "status": "failed"}]
+    await route.edit_rc3_video_prompt(_edit_request(), USER)
+    assert len(edit_env.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_edit_empty_unknown_shot_and_unchanged_are_refused_and_write_nothing(edit_env):
+    exc = await _refusal(prompt="   ")
+    assert exc.status_code == 422 and exc.detail["code"] == "empty_text"
+    exc = await _refusal(shot_id="SH9")
+    assert exc.status_code == 404 and exc.detail["code"] == "shot_not_found"
+    exc = await _refusal(prompt="Prompt SH1.")
+    assert exc.status_code == 422 and exc.detail["code"] == "nothing_to_change"
+    exc = await _refusal(shot_id=None)
+    assert exc.status_code == 404 and exc.detail["code"] == "shot_not_found"
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_edit_failing_the_reply_check_is_422_check_failed_and_writes_nothing(
+    edit_env, monkeypatch
+):
+    malformed = {"jobs": [{"job_id": "VJ-SH1", "shot_ids": ["SH1"], "provider_prompt": ""}]}
+    monkeypatch.setattr(route.rc3_video, "apply_prompt_edit", lambda *a: (malformed, [{}]))
+    exc = await _refusal()
+    assert exc.status_code == 422 and exc.detail["code"] == "check_failed"
+    assert exc.detail["errors"]
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_edit_missing_plan_is_404(edit_env):
+    edit_env.plan = None
+    exc = await _refusal()
+    assert exc.status_code == 404 and exc.detail["code"] == "plan_not_found"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reason, code",
+    [("plan_changed", 409), ("plan_not_editable", 409), ("edit_limit", 409), ("plan_not_found", 404)],
+)
+async def test_edit_service_refusal_maps_to_http(edit_env, reason, code):
+    edit_env.refuse = reason
+    exc = await _refusal()
+    assert exc.status_code == code and exc.detail["code"] == reason
+
+
+@pytest.mark.asyncio
+async def test_reset_before_any_edit_is_422_no_model_generation(edit_env):
+    exc = await _refusal(reset="all", shot_id=None, prompt=None)
+    assert exc.status_code == 422 and exc.detail["code"] == "no_model_generation"
+    exc = await _refusal(reset="shot", prompt=None)
+    assert exc.detail["code"] == "no_model_generation"
+    exc = await _refusal(reset="shot", shot_id=None, prompt=None)
+    assert exc.status_code == 404 and exc.detail["code"] == "shot_not_found"
+
+
+@pytest.mark.asyncio
+async def test_reset_all_and_shot_restore_the_model_generation(edit_env):
+    model = copy.deepcopy(edit_env.plan["generation"])
+    edited = copy.deepcopy(model)
+    edited["jobs"][0]["provider_prompt"] = "changed"
+    edit_env.plan.update(generation=edited, modelGeneration=model, promptRevision=4)
+
+    response = await route.edit_rc3_video_prompt(
+        _edit_request(reset="all", shot_id=None, prompt=None, base_revision=4), USER
+    )
+    assert response.prompt_revision == 5
+    assert edit_env.calls[-1][6] == model and edit_env.calls[-1][7][0]["kind"] == "reset_all"
+
+    await route.edit_rc3_video_prompt(
+        _edit_request(reset="shot", prompt=None, base_revision=4), USER
+    )
+    assert edit_env.calls[-1][6] == model and edit_env.calls[-1][7][0]["kind"] == "reset_shot"
+
+
+# --- service transaction (fake Firestore) ---
+
+
+class _Snap:
+    def __init__(self, data):
+        self.exists = data is not None
+        self._data = data
+
+    def to_dict(self):
+        return copy.deepcopy(self._data)
+
+
+class _Ref:
+    def __init__(self, data):
+        self.data = data
+
+    async def get(self, transaction=None):
+        return _Snap(self.data)
+
+
+class _Txn:
+    def __init__(self):
+        self.updates = []
+
+    def update(self, ref, fields):
+        self.updates.append(fields)
+
+
+def _txn_service(monkeypatch, plan):
+    txn = _Txn()
+    service = Rc3RunService.__new__(Rc3RunService)
+    service.db = SimpleNamespace(transaction=lambda: txn)
+    service._video_plan_ref = lambda *a: _Ref(plan)
+    monkeypatch.setattr(fs.firestore, "async_transactional", lambda fn: (lambda t: fn(t)))
+    return service, txn
+
+
+_RECORD = {"kind": "edit", "shotId": "SH1", "jobId": "VJ-SH1", "before": "a", "after": "b"}
+
+
+async def _apply(service, plan, base=0):
+    new = copy.deepcopy(plan["generation"] or _plan_doc()["generation"])
+    new["jobs"][0]["provider_prompt"] = "New prompt."
+    return await service.apply_prompt_edit(
+        "p", "r", "d", "s", "plan", base, new, [_RECORD], EDITOR, "typo"
+    )
+
+
+@pytest.mark.asyncio
+async def test_service_sets_model_copy_once_and_revision_goes_0_1_2(monkeypatch):
+    plan = _plan_doc()  # no promptRevision field at all
+    original = copy.deepcopy(plan["generation"])
+    service, txn = _txn_service(monkeypatch, plan)
+
+    assert await _apply(service, plan, base=0) == 1
+    (fields,) = txn.updates
+    assert fields["promptRevision"] == 1 and fields["edited"] is True
+    assert fields["generation"]["jobs"][0]["provider_prompt"] == "New prompt."
+    assert fields["modelGeneration"] == original
+    (record,) = fields["edits"].values
+    assert record["reason"] == "typo" and record["by"] == EDITOR
+    assert (record["baseRevision"], record["newRevision"]) == (0, 1)
+    assert not any(k in fields for k in ("approval", "clips", "plan", "status"))
+
+    plan.update(promptRevision=1, modelGeneration={"jobs": ["keep"]})
+    txn.updates.clear()
+    assert await _apply(service, plan, base=1) == 2
+    assert "modelGeneration" not in txn.updates[0] and txn.updates[0]["promptRevision"] == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change, reason",
+    [
+        ({"promptRevision": 5}, "plan_changed"),
+        ({"status": "review"}, "plan_not_editable"),
+        ({"status": "running"}, "plan_not_editable"),
+        ({"generation": None}, "plan_not_editable"),
+        ({"edits": [{}] * 500}, "edit_limit"),
+    ],
+)
+async def test_service_refusals_write_nothing(monkeypatch, change, reason):
+    plan = _plan_doc(**change)
+    service, txn = _txn_service(monkeypatch, plan)
+
+    with pytest.raises(Rc3PromptEditRefused) as exc:
+        await _apply(service, plan)
+
+    assert exc.value.reason == reason and txn.updates == []
+
+
+@pytest.mark.asyncio
+async def test_service_501st_record_is_edit_limit_and_500th_is_allowed(monkeypatch):
+    plan = _plan_doc(edits=[{}] * 499)
+    service, txn = _txn_service(monkeypatch, plan)
+    assert await _apply(service, plan) == 1
+    plan["edits"] = [{}] * 500
+    with pytest.raises(Rc3PromptEditRefused) as exc:
+        await _apply(service, plan)
+    assert exc.value.reason == "edit_limit"
+
+
+@pytest.mark.asyncio
+async def test_service_missing_plan_is_not_found(monkeypatch):
+    plan = _plan_doc()
+    service, _ = _txn_service(monkeypatch, plan)
+    service._video_plan_ref = lambda *a: _Ref(None)
+    with pytest.raises(Rc3PromptEditRefused) as exc:
+        await _apply(service, plan)
+    assert exc.value.reason == "plan_not_found"

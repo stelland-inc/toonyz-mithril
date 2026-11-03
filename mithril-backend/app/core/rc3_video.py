@@ -248,15 +248,143 @@ def clip_request(
     }
 
 
+def current_prompt(plan_doc: dict[str, Any], shot_id: Any) -> str | None:
+    """The ``provider_prompt`` the plan holds for ``shot_id`` now (#998 D3), or ``None``.
+
+    The shot's job is the plan job whose first shot is ``shot_id``; its prompt is the
+    ``generation`` job with the same ``job_id``.
+    """
+    plan_job = next(
+        (j for j in (plan_doc.get("plan") or {}).get("jobs") or [] if j["shot_ids"][0] == shot_id),
+        None,
+    )
+    if plan_job is None:
+        return None
+    for job in (plan_doc.get("generation") or {}).get("jobs") or []:
+        if job.get("job_id") == plan_job["job_id"]:
+            return job.get("provider_prompt")
+    return None
+
+
 def clip_is_current(
-    clip: dict[str, Any], frame: dict[str, Any], storyboard_doc: dict[str, Any]
+    clip: dict[str, Any],
+    frame: dict[str, Any],
+    storyboard_doc: dict[str, Any],
+    plan_doc: dict[str, Any],
 ) -> bool:
-    """A clip counts only while its pinned frame and storyboard are still the approved ones (D9)."""
+    """A clip counts only while its pinned frame, storyboard and prompt are still current (D9, #998 D3).
+
+    Fails closed: a clip with no recorded ``providerPrompt`` is not current.
+    """
+    recorded = clip.get("providerPrompt")
     return bool(
         frame_approved(frame, storyboard_doc)
         and clip.get("frameImageKey") == frame.get("imageKey")
         and clip.get("storyboardDigest") == storyboard_doc.get("storyboardDigest")
+        and recorded
+        and recorded == current_prompt(plan_doc, clip.get("shotId"))
     )
+
+
+# --------------------------------------------------------------------------- PD edits (#998)
+
+
+class Rc3PromptEditError(Exception):
+    """A PD prompt edit the core refuses. ``code`` is the stable machine-readable reason."""
+
+    def __init__(self, code: str, message: str = "") -> None:
+        super().__init__(message or code)
+        self.code = code
+
+
+def _generation_job(
+    generation: dict[str, Any], plan: dict[str, Any], shot_id: str
+) -> dict[str, Any]:
+    plan_job = next((j for j in plan.get("jobs") or [] if j["shot_ids"][0] == shot_id), None)
+    if plan_job is None:
+        raise Rc3PromptEditError("shot_not_found", shot_id)
+    for job in generation.get("jobs") or []:
+        if job.get("job_id") == plan_job["job_id"]:
+            return job
+    raise Rc3PromptEditError("shot_not_found", shot_id)
+
+
+def _record(kind: str, shot_id: str, job_id: str, before: str, after: str) -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "shotId": shot_id,
+        "jobId": job_id,
+        "before": before,
+        "after": after,
+    }
+
+
+def apply_prompt_edit(
+    generation: dict[str, Any], plan: dict[str, Any], shot_id: str, prompt: Any
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Change one shot's ``provider_prompt`` on a copy of ``generation`` (#998 D2).
+
+    Only the prompt text changes; job IDs, shot IDs and order stay. Raises
+    ``Rc3PromptEditError``: ``shot_not_found``, ``empty_text``, ``nothing_to_change``.
+    """
+    new_generation = copy.deepcopy(generation)
+    job = _generation_job(new_generation, plan, shot_id)
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise Rc3PromptEditError("empty_text", "provider_prompt")
+    before = job.get("provider_prompt")
+    if prompt == before:
+        raise Rc3PromptEditError("nothing_to_change")
+    job["provider_prompt"] = prompt
+    return new_generation, [_record("edit", shot_id, job["job_id"], before, prompt)]
+
+
+def _require_model(model_generation: dict[str, Any] | None) -> dict[str, Any]:
+    if not model_generation:
+        raise Rc3PromptEditError("no_model_generation")
+    return model_generation
+
+
+def reset_prompt(
+    generation: dict[str, Any],
+    model_generation: dict[str, Any] | None,
+    plan: dict[str, Any],
+    shot_id: str,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Restore one shot's prompt from the model copy."""
+    model = _require_model(model_generation)
+    new_generation = copy.deepcopy(generation)
+    job = _generation_job(new_generation, plan, shot_id)
+    original = _generation_job(model, plan, shot_id)
+    before = job.get("provider_prompt")
+    after = original.get("provider_prompt")
+    if before == after:
+        raise Rc3PromptEditError("nothing_to_change")
+    job["provider_prompt"] = after
+    return new_generation, [_record("reset_shot", shot_id, job["job_id"], before, after)]
+
+
+def reset_prompts(
+    generation: dict[str, Any],
+    model_generation: dict[str, Any] | None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Restore every edited prompt from the model copy; one record per shot changed."""
+    model = _require_model(model_generation)
+    new_generation = copy.deepcopy(generation)
+    originals = {j.get("job_id"): j.get("provider_prompt") for j in model.get("jobs") or []}
+    records: list[dict[str, Any]] = []
+    for job in new_generation.get("jobs") or []:
+        job_id = job.get("job_id")
+        if job_id not in originals or job.get("provider_prompt") == originals[job_id]:
+            continue
+        records.append(
+            _record(
+                "reset_all", job["shot_ids"][0], job_id, job.get("provider_prompt"), originals[job_id]
+            )
+        )
+        job["provider_prompt"] = originals[job_id]
+    if not records:
+        raise Rc3PromptEditError("nothing_to_change")
+    return new_generation, records
 
 
 def next_queued_shot(plan: dict[str, Any], clips: list[dict[str, Any]]) -> str | None:

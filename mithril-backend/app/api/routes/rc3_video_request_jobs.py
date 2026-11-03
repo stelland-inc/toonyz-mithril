@@ -9,14 +9,23 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.core import rc3_video
 from app.models.job import (
     JobError,
     JobSubmitResponse,
     JobType,
+    Rc3PromptEditRequest,
+    Rc3PromptEditResponse,
     Rc3VideoRequestJobStatusResponse,
     Rc3VideoRequestJobSubmitRequest,
 )
-from app.services.firestore import Rc3StoryboardRefused, get_job_queue_service
+from app.prompts.rc3 import contracts
+from app.services.firestore import (
+    Rc3PromptEditRefused,
+    Rc3StoryboardRefused,
+    get_job_queue_service,
+    get_rc3_run_service,
+)
 from app.workers.tasks import process_rc3_video_request_job
 
 logger = logging.getLogger(__name__)
@@ -78,6 +87,116 @@ async def submit_rc3_video_request_job(
         status=job.status,
         created_at=job.created_at,
     )
+
+
+_EDIT_STATUS = {
+    "plan_not_found": status.HTTP_404_NOT_FOUND,
+    "shot_not_found": status.HTTP_404_NOT_FOUND,
+    "plan_changed": status.HTTP_409_CONFLICT,
+    "plan_not_editable": status.HTTP_409_CONFLICT,
+    "storyboard_changed": status.HTTP_409_CONFLICT,
+    "direction_changed": status.HTTP_409_CONFLICT,
+    "script_changed": status.HTTP_409_CONFLICT,
+    "plan_busy": status.HTTP_409_CONFLICT,
+    "edit_limit": status.HTTP_409_CONFLICT,
+}
+
+_IN_FLIGHT = ("queued", "submitting", "generating")
+
+
+def _edit_error(code: str, message: str = "", errors: list[str] | None = None) -> HTTPException:
+    """422 unless the code has its own status. ``detail`` is ``{code, message, errors}``."""
+    return HTTPException(
+        status_code=_EDIT_STATUS.get(code, 422),
+        detail={"code": code, "message": message or code, "errors": errors or []},
+    )
+
+
+@router.post("/edit", response_model=Rc3PromptEditResponse)
+async def edit_rc3_video_prompt(
+    request: Rc3PromptEditRequest,
+    user: AuthenticatedUser,
+) -> Rc3PromptEditResponse:
+    """Edit one shot's video prompt, or reset to the model's (#998).
+
+    Synchronous and checked: the change is applied to a copy of ``generation``, run through
+    06's reply check, and written only if it passes. No job, credits, model call or S3 read.
+    """
+    from app.core import rc3_direction, rc3_script
+
+    service = get_rc3_run_service()
+    args = (request.project_id, request.run_id, request.direction_id)
+    run = await service.get_run(request.project_id, request.run_id)
+    direction = await service.get_direction(*args)
+    storyboard = await service.get_storyboard(*args, request.storyboard_id)
+    plan_doc = await service.get_video_plan(*args, request.storyboard_id, request.plan_id)
+    if plan_doc is None or run is None or direction is None or storyboard is None:
+        raise _edit_error("plan_not_found", f"RC3 video plan {request.plan_id} not found")
+    if (plan_doc.get("promptRevision") or 0) != request.base_revision:
+        raise _edit_error("plan_changed", "The prompts changed since they were loaded")
+    if (
+        plan_doc.get("status") != "ready"
+        or not plan_doc.get("plan")
+        or not plan_doc.get("generation")
+    ):
+        raise _edit_error("plan_not_editable", "Only a ready video plan can be edited")
+    if plan_doc.get("storyboardDigest") != storyboard.get("storyboardDigest"):
+        raise _edit_error("storyboard_changed", "The storyboard changed after this plan was made")
+    if not rc3_script.direction_is_current(run, direction):
+        raise _edit_error("script_changed", "The script changed after this direction was made")
+    if not rc3_direction.storyboard_is_current(direction, storyboard):
+        raise _edit_error(
+            "direction_changed", "The direction changed after this storyboard was made"
+        )
+    clips = await service.list_clips(*args, request.storyboard_id, request.plan_id)
+    if any(clip.get("status") in _IN_FLIGHT for clip in clips):
+        raise _edit_error("plan_busy", "A clip of this plan is being made")
+
+    generation = plan_doc["generation"]
+    plan = plan_doc["plan"]
+    try:
+        if request.reset == "all":
+            new_generation, records = rc3_video.reset_prompts(
+                generation, plan_doc.get("modelGeneration")
+            )
+        elif request.reset == "shot":
+            if not request.shot_id:
+                raise _edit_error("shot_not_found", "reset=shot needs shot_id")
+            new_generation, records = rc3_video.reset_prompt(
+                generation, plan_doc.get("modelGeneration"), plan, request.shot_id
+            )
+        else:
+            if not request.shot_id:
+                raise _edit_error("shot_not_found", "shot_id is required")
+            new_generation, records = rc3_video.apply_prompt_edit(
+                generation, plan, request.shot_id, request.prompt
+            )
+    except rc3_video.Rc3PromptEditError as exc:
+        raise _edit_error(exc.code, str(exc))
+
+    errors = contracts.check_generation_response(contracts.wrap(new_generation), plan)
+    if errors:
+        raise _edit_error("check_failed", "The edit fails the video plan checks", errors)
+
+    try:
+        new_revision = await service.apply_prompt_edit(
+            *args,
+            request.storyboard_id,
+            request.plan_id,
+            request.base_revision,
+            new_generation,
+            records,
+            request.editor.model_dump(),
+            request.reason,
+        )
+    except Rc3PromptEditRefused as exc:
+        raise _edit_error(exc.reason, str(exc))
+
+    logger.info(
+        f"[RC3-VIDEO-API] Prompt edit on plan {request.plan_id} by {user.uid}: "
+        f"{len(records)} record(s)"
+    )
+    return Rc3PromptEditResponse(prompt_revision=new_revision, edits_appended=len(records))
 
 
 @router.get("/{job_id}/status", response_model=Rc3VideoRequestJobStatusResponse)
