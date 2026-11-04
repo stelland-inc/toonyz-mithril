@@ -205,7 +205,14 @@ function ShotRow({
       <div className="flex flex-wrap gap-4">
         {frame?.imageUrl && (
           <div>
-            <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_video_frame")}</div>
+            <div className="text-xs font-bold text-gray-500 dark:text-gray-400">
+              {t("rc3_video_frame")}
+              {clip?.imageBinding && (
+                <span className="ml-1 font-mono font-normal">
+                  ({interpolate(t("rc3_video_binding_image_n"), { n: "1" })})
+                </span>
+              )}
+            </div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={frame.imageUrl} alt={shotId} loading="lazy" className="h-40 rounded object-contain" />
           </div>
@@ -219,8 +226,17 @@ function ShotRow({
               {referenceIds.map((assetId) => {
                 const source = direction.assetSources[assetId];
                 const url = sheetImageUrl(source?.imageRef);
+                const imageNumber = clip?.imageRoster?.find((r) => r.assetId === assetId)?.n;
                 return (
                   <li key={assetId} className="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+                    {imageNumber !== undefined && (
+                      <span
+                        className="rounded bg-gray-200 px-1.5 py-0.5 font-mono text-xs text-gray-700 dark:bg-gray-700 dark:text-gray-200"
+                        data-testid={`image-number-${shotId}-${assetId}`}
+                      >
+                        {interpolate(t("rc3_video_binding_image_n"), { n: String(imageNumber) })}
+                      </span>
+                    )}
                     {url && (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={url} alt={source?.name ?? assetId} loading="lazy" className="h-20 w-20 rounded object-cover" />
@@ -285,6 +301,30 @@ function ShotRow({
             {clip.providerPrompt}
           </p>
         </div>
+      )}
+
+      {clip?.imageBinding && clip.sentPrompt && clip.sentPrompt !== clip.providerPrompt && (
+        <details className="space-y-1 text-sm" data-testid={`binding-${shotId}`}>
+          <summary className="cursor-pointer text-xs font-bold text-gray-500 dark:text-gray-400">
+            {t("rc3_video_binding_title")}
+          </summary>
+          <ul className="list-disc pl-5 text-gray-800 dark:text-gray-200">
+            {(clip.imageRoster ?? []).map((r) => (
+              <li key={r.n}>
+                {interpolate(t("rc3_video_binding_image_n"), { n: String(r.n) })}:{" "}
+                {r.role === "start" ? t("rc3_video_frame") : (r.name ?? t("rc3_video_binding_unnamed"))}
+              </li>
+            ))}
+          </ul>
+          <p className="whitespace-pre-wrap rounded bg-gray-50 px-3 py-2 text-gray-800 dark:bg-gray-800 dark:text-gray-200">
+            {clip.sentPrompt}
+          </p>
+          {(clip.unboundTags ?? []).length > 0 && (
+            <p className="text-xs text-gray-500 dark:text-gray-400" data-testid={`binding-removed-${shotId}`}>
+              {interpolate(t("rc3_video_binding_removed"), { tags: (clip.unboundTags ?? []).join(", ") })}
+            </p>
+          )}
+        </details>
       )}
 
       {edit && !editing && currentPrompt !== null && (

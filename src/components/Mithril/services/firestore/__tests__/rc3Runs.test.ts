@@ -601,6 +601,20 @@ describe('video plans and clips (#983)', () => {
     expect(isRc3ClipCurrent(doneClip('SH1'), frame('k1', 'k1'), board, videoPlan())).toBe(true);
   });
 
+  it('an old clip doc loads with sentPrompt = providerPrompt and no roster (#1005 D9)', () => {
+    const old = toRc3Clip('SH1', { providerPrompt: 'P' });
+    expect(old.sentPrompt).toBe('P');
+    expect(old.imageRoster).toEqual([]);
+    expect(old.unboundTags).toEqual([]);
+    expect(old.imageBinding).toBeUndefined();
+  });
+
+  it('a bound clip stays current: sentPrompt is not part of the clip-current rule (#1005 D10)', () => {
+    const bound = { ...doneClip('SH1'), sentPrompt: 'Image 1 is the opening frame.\n\nP-SH1', imageBinding: true };
+    expect(isRc3ClipPromptCurrent(bound, videoPlan())).toBe(true);
+    expect(isRc3ClipCurrent(bound, frame('k1', 'k1'), storyboard, videoPlan())).toBe(true);
+  });
+
   it('a clip with no recorded prompt is not current (#998 D3)', () => {
     const bare = { ...doneClip(), providerPrompt: '' };
     expect(isRc3ClipPromptCurrent(bare, videoPlan())).toBe(false);

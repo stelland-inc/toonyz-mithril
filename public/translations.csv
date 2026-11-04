@@ -3161,6 +3161,10 @@ rc3_storyboard_edit_error_network_error,네트워크 오류입니다. 다시 시
 rc3_storyboard_edit_error_edit_failed,수정하지 못했습니다.,,Could not save the edit.
 rc3_video_prompt_label,영상 프롬프트,,Video prompt
 rc3_video_prompt_sent_with,전송된 프롬프트,,Sent with
+rc3_video_binding_title,Seedance로 보낸 텍스트,,Sent to Seedance
+rc3_video_binding_image_n,이미지 {n},,Image {n}
+rc3_video_binding_unnamed,이름 없는 시트,,Unnamed sheet
+rc3_video_binding_removed,"이미지가 없어 제거된 태그: {tags}",,"Tags removed (no image sent): {tags}"
 rc3_video_prompt_none,아직 영상 프롬프트가 없습니다.,,No video prompt yet.
 rc3_video_prompt_intro,"샷마다 영상 프롬프트를 고칠 수 있습니다. 고친 샷의 기존 클립은 낡은 것으로 표시되며 다시 만들어야 합니다. 클립을 만드는 중에는 고칠 수 없습니다.",,"Fix a shot's video prompt. A shot's existing clip is marked stale and must be redone. Prompts cannot be edited while a clip is being made."
 rc3_video_prompt_edit,프롬프트 수정,,Edit prompt

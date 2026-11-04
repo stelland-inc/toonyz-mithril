@@ -3303,6 +3303,15 @@ export interface Rc3ClipReference {
   imageRef: string;
 }
 
+/** One line of the roster put before a clip's prompt (#1005). `n` is the Seedance "Image N". */
+export interface Rc3ClipRosterEntry {
+  n: number;
+  role: 'start' | 'sheet';
+  assetId: string | null;
+  name: string | null;
+  kind: 'character' | 'item' | 'background' | null;
+}
+
 /**
  * One shot's silent clip: `.../videoPlans/{planId}/clips/{shotId}`. Written by the backend.
  */
@@ -3315,7 +3324,15 @@ export interface Rc3Clip {
   /** The plan's `job_id` for the shot. */
   jobKey: string;
   status: Rc3ClipStatus;
+  /** The model's prompt, as the plan held it. Never rewritten; the clip-current rule compares it. */
   providerPrompt: string;
+  /** The exact text sent to Seedance: roster + rewritten tags (#1005). Missing on older clips. */
+  sentPrompt?: string;
+  imageRoster?: Rc3ClipRosterEntry[];
+  /** Asset tags found in the prompt and removed because no image was sent for them. */
+  unboundTags?: string[];
+  /** True on clips made after image binding shipped. */
+  imageBinding?: boolean;
   durationSec: number | null;
   aspectRatio: string;
   model: string | null;
