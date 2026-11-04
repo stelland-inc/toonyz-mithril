@@ -65,21 +65,33 @@ def test_payload_has_exactly_the_five_inputs_and_brief_unchanged():
 
 
 def test_clean_frames_pass():
-    assert core.check_frames(STORYBOARD, LINKED, 10) == []
+    assert core.check_frames(STORYBOARD, LINKED, 10, BUILT["assets"]) == []
 
 
 def test_missing_shot_and_reorder_and_duplicate_are_coverage_errors():
     direction = copy.deepcopy(LINKED)
     direction["shots"].append({**direction["shots"][0], "shot_id": "SH2"})
-    assert core.check_frames(STORYBOARD, direction, 10) == [core.FRAME_COVERAGE_OR_ORDER]
+    assert core.check_frames(STORYBOARD, direction, 10, BUILT["assets"]) == [core.FRAME_COVERAGE_OR_ORDER]
     swapped = {"frames": [{**FRAME, "shot_id": "SH2"}, FRAME]}
-    assert core.check_frames(swapped, direction, 10) == [core.FRAME_COVERAGE_OR_ORDER]
-    assert core.check_frames({"frames": [FRAME, FRAME]}, LINKED, 10) == [core.FRAME_COVERAGE_OR_ORDER]
+    assert core.check_frames(swapped, direction, 10, BUILT["assets"]) == [core.FRAME_COVERAGE_OR_ORDER]
+    assert core.check_frames({"frames": [FRAME, FRAME]}, LINKED, 10, BUILT["assets"]) == [core.FRAME_COVERAGE_OR_ORDER]
 
 
 def test_asset_outside_shot_is_flagged():
     frame = {**FRAME, "asset_ids": ["CHAR:P1", "CHAR:EXTRA"]}
-    assert core.check_frames({"frames": [frame]}, LINKED, 10) == [core.FRAME_ASSET_NOT_IN_SHOT]
+    assert core.check_frames({"frames": [frame]}, LINKED, 10, BUILT["assets"]) == [core.FRAME_ASSET_NOT_IN_SHOT]
+
+
+def test_asset_in_direction_but_not_in_shot_passes():
+    # #1004: 05 may draw a character the composition shows although the shot list does not link it
+    direction = copy.deepcopy(LINKED)
+    direction["shots"][0]["asset_ids"] = ["BG:L1"]
+    assert "CHAR:P1" in {a["asset_id"] for a in BUILT["assets"]}
+    assert core.check_frames(STORYBOARD, direction, 10, BUILT["assets"]) == []
+
+
+def test_direction_without_assets_flags_every_id():
+    assert core.check_frames(STORYBOARD, LINKED, 10, []) == [core.FRAME_ASSET_NOT_IN_SHOT]
 
 
 def test_more_references_than_limit():
@@ -87,7 +99,8 @@ def test_more_references_than_limit():
     ids = [f"A{i}" for i in range(11)]
     direction["shots"][0]["asset_ids"] = ids
     frame = {**FRAME, "asset_ids": ids}
-    assert core.check_frames({"frames": [frame]}, direction, 10) == [core.REFERENCE_LIMIT]
+    assets = [{"asset_id": i} for i in ids]
+    assert core.check_frames({"frames": [frame]}, direction, 10, assets) == [core.REFERENCE_LIMIT]
 
 
 def test_prompt_is_start_state_blank_line_visual_instruction_only():

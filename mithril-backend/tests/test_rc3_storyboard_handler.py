@@ -206,6 +206,16 @@ async def test_ready_clean_stores_digest_and_queues_one_frame_per_shot(env):
 
 
 @pytest.mark.asyncio
+async def test_sheet_in_direction_but_not_in_shot_is_clean_and_queued(env):
+    # #1004: shot SH1 links P1 and L1 only; 05 also names a sheet the direction holds
+    env.runs.direction["assets"] = env.runs.direction["assets"] + [{"asset_id": "CHAR:C_EXTRA"}]
+    await _process(env, [frames_reply(asset_ids=["CHAR:P1", "BG:L1", "CHAR:C_EXTRA"])])
+
+    assert env.runs.doc["checkErrors"] == []
+    assert [r.shot_id for r, _ in env.queue.frame_requests] == ["SH1"]
+
+
+@pytest.mark.asyncio
 async def test_check_error_is_stored_and_nothing_is_queued(env):
     await _process(env, [frames_reply(asset_ids=["CHAR:P1", "CHAR:EXTRA"])])
 

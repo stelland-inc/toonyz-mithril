@@ -444,7 +444,14 @@ FIRST = E_STORYBOARD["frames"][0]["shot_id"]
 class _EditService:
     def __init__(self):
         self.run = {"script": SCRIPT, "views": {"scriptDigest": "s0"}}
-        self.direction = {"direction": copy.deepcopy(DIRECTION), "scriptDigest": "s0", "directionDigest": "dd"}
+        self.direction = {
+            "direction": copy.deepcopy(DIRECTION),
+            "assets": [
+                {"asset_id": i} for frame in E_STORYBOARD["frames"] for i in frame["asset_ids"]
+            ],
+            "scriptDigest": "s0",
+            "directionDigest": "dd",
+        }
         self.doc = {
             "status": "ready",
             "storyboard": copy.deepcopy(E_STORYBOARD),
@@ -511,6 +518,15 @@ async def test_edit_accepted_returns_new_digest_and_passes_the_new_storyboard(ed
     assert args[6] == response.storyboard_digest == sb_core.storyboard_digest(args[5])
     assert args[8] == EDITOR and args[9] is None
     assert [r["field"] for r in args[7]] == ["start_state"]
+
+
+@pytest.mark.asyncio
+async def test_edit_passes_a_frame_sheet_the_direction_holds_but_the_shot_does_not_link(edit_env):
+    # #1004: the frame names an asset in the direction's assets that its shot's asset_ids lack
+    edit_env.direction["assets"].append({"asset_id": "CHAR:C_EXTRA"})
+    edit_env.doc["storyboard"]["frames"][0]["asset_ids"].append("CHAR:C_EXTRA")
+    response = await route.edit_rc3_storyboard(_edit_request(edit_env), USER)
+    assert response.edits_appended == 1
 
 
 @pytest.mark.asyncio

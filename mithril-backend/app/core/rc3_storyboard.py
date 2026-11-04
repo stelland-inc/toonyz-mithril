@@ -19,7 +19,7 @@ DEFAULT_ASPECT = "16:9"
 EVIDENCE_REF = "providers/image/gemini.py GEMINI_IMAGE_CONSTRAINTS"
 
 FRAME_COVERAGE_OR_ORDER = "FRAME_COVERAGE_OR_ORDER"
-FRAME_ASSET_NOT_IN_SHOT = "FRAME_ASSET_NOT_IN_SHOT"
+FRAME_ASSET_NOT_IN_SHOT = "FRAME_ASSET_NOT_IN_SHOT"  # code kept; means "not in the direction's assets" (#1004)
 REFERENCE_LIMIT = "REFERENCE_LIMIT"
 
 _ROLE_BY_SHEET_TYPE = {"prop": "sheet", "background": "background"}
@@ -84,11 +84,17 @@ def resolve_image_settings(
 
 
 def check_frames(
-    storyboard: dict[str, Any], direction: dict[str, Any], limit: int
+    storyboard: dict[str, Any], direction: dict[str, Any], limit: int, assets: list[dict[str, Any]]
 ) -> list[str]:
-    """Error codes for 05's frames against the approved direction (D6), first seen first."""
+    """Error codes for 05's frames against the approved direction (D6), first seen first.
+
+    A frame may name any sheet the direction holds in ``assets`` (#1004): shot lists link acting
+    characters only, while 05 draws everyone the composition puts in frame. An id outside
+    ``assets`` is invented. A direction with no assets flags every id (fails closed).
+    """
     frames = storyboard.get("frames") or []
     shots = direction.get("shots") or []
+    allowed = {a.get("asset_id") for a in assets or []}
     errors: list[str] = []
 
     def add(code: str) -> None:
@@ -102,7 +108,7 @@ def check_frames(
     for frame in frames:
         shot = by_shot.get(frame.get("shot_id"))
         ids = frame.get("asset_ids") or []
-        if shot is not None and any(i not in (shot.get("asset_ids") or []) for i in ids):
+        if shot is not None and any(i not in allowed for i in ids):
             add(FRAME_ASSET_NOT_IN_SHOT)
         if len(ids) > limit:
             add(REFERENCE_LIMIT)

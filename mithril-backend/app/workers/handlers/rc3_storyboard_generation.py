@@ -138,7 +138,10 @@ async def process_rc3_storyboard(job_id: str) -> dict:
 
     storyboard = reply["payload"]
     check_errors = rc3_storyboard.check_frames(
-        storyboard, direction_doc["direction"], int(profile.get("reference_limit") or 0)
+        storyboard,
+        direction_doc["direction"],
+        int(profile.get("reference_limit") or 0),
+        direction_doc.get("assets") or [],
     )
     await update_storyboard(
         {

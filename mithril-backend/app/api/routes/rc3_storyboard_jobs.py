@@ -178,7 +178,10 @@ async def edit_rc3_storyboard(
     errors = rc3_script.validate("storyboard", contracts.wrap(new_storyboard))
     if not errors:
         errors = rc3_storyboard.check_frames(
-            new_storyboard, direction.get("direction") or {}, profile["reference_limit"]
+            new_storyboard,
+            direction.get("direction") or {},
+            profile["reference_limit"],
+            direction.get("assets") or [],
         )
     if errors:
         raise _edit_error("check_failed", "The edit fails the storyboard checks", errors)
