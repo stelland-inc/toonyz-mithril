@@ -643,6 +643,9 @@ export function toRc3Clip(shotId: string, data: Partial<Rc3Clip>): Rc3Clip {
     latencyMs: null,
     error: null,
     ...data,
+    sentPrompt: data.sentPrompt ?? data.providerPrompt ?? '',
+    imageRoster: data.imageRoster ?? [],
+    unboundTags: data.unboundTags ?? [],
     id: shotId,
     shotId,
   };

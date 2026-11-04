@@ -1,0 +1,188 @@
+"""RC3 clip image binding (#1005): name the reference images a clip sends.
+
+Seedance numbers reference images by position. An RC3 clip sends the start frame and the shot's
+sheets, but prompt 06's text never says which "Image N" is whom, and some plans leak raw
+`(CHAR:...)` asset IDs. At submit this module builds a roster in front of the prompt and rewrites
+the tags in the text to `(Image N)`, or removes them. `providerPrompt` is never changed; the
+caller stores the bound text as `sentPrompt`.
+
+Pure logic: no provider, Firestore or S3 calls. Numbers come from `ordered_references`, the
+function the Seedance provider uses to lay out the payload, so text and payload cannot disagree.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, NamedTuple
+
+from app.core.reference_binding import _number_by_id, ordered_references, remove_matches
+
+CHARACTER_PREFIX = "CHAR:"
+ITEM_PREFIX = "ITEM:"
+BACKGROUND_PREFIX = "BG:"
+
+# `(CHAR:C_ELISA_PRESENT)`, `CHAR:C_ELISA_PRESENT`, `(ITEM:I_SWORD)`, `(BG:Hall)`.
+# Groups: optional "(", the tag, optional ")".
+_TAG = re.compile(r"(\()?((?:CHAR|ITEM|BG):[^\s(),.;]+)(\))?")
+_ID_TAIL = re.compile(r"[A-Za-z0-9_]")
+
+_CUE_MAX = 40
+_CUE_SPLIT = re.compile(r"[,.;，。]")
+
+_KIND_EN = {"character": "character sheet", "item": "item sheet", "background": "background"}
+_KIND_EN_ARTICLE = {"character": "a character sheet", "item": "an item sheet", "background": "a background"}
+
+
+class AssetName(NamedTuple):
+    """What the roster says about one sheet. `name` is None when no readable name exists."""
+
+    name: str | None
+    kind: str  # "character" | "item" | "background"
+    cue: str | None = None  # glossary variant description, first clause (D6)
+
+
+def _text(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def asset_kind(asset_id: str) -> str:
+    if asset_id.startswith(ITEM_PREFIX):
+        return "item"
+    if asset_id.startswith(BACKGROUND_PREFIX):
+        return "background"
+    return "character"
+
+
+def _entity_ref(asset_id: str) -> str:
+    for prefix in (CHARACTER_PREFIX, ITEM_PREFIX, BACKGROUND_PREFIX):
+        if asset_id.startswith(prefix):
+            return asset_id[len(prefix) :]
+    return asset_id
+
+
+def _first_clause(description: str) -> str | None:
+    clause = _CUE_SPLIT.split(description, maxsplit=1)[0].strip()
+    return clause[:_CUE_MAX].strip() or None
+
+
+def asset_names(
+    asset_ids: list[str],
+    asset_sources: dict[str, dict[str, Any]],
+    glossary: Any,
+    story_pack: dict[str, Any] | None,
+) -> dict[str, AssetName]:
+    """Readable name and kind per asset ID (D5, D6). Never returns an ID as a name.
+
+    Characters and items: the glossary entity `name` that owns the variant, else the story
+    pack's `display_name`, else no name. Backgrounds: the sheet's `assetSources[id].name`.
+    """
+    variants: dict[str, tuple[str, str]] = {}
+    for entity in glossary or []:
+        if not isinstance(entity, dict):
+            continue
+        entity_name = _text(entity.get("name"))
+        for variant in entity.get("variants") or []:
+            if isinstance(variant, dict) and variant.get("id") and str(variant["id"]) not in variants:
+                variants[str(variant["id"])] = (entity_name, _text(variant.get("description")))
+    pack_names = {
+        _text(e.get("entity_id")): _text(e.get("display_name"))
+        for e in (story_pack or {}).get("entities", [])
+        if isinstance(e, dict)
+    }
+
+    out: dict[str, AssetName] = {}
+    for asset_id in asset_ids:
+        kind = asset_kind(asset_id)
+        if kind == "background":
+            name = _text((asset_sources.get(asset_id) or {}).get("name"))
+            out[asset_id] = AssetName(name if name and name != asset_id else None, kind)
+            continue
+        ref = _entity_ref(asset_id)
+        glossary_name, description = variants.get(ref, ("", ""))
+        name = glossary_name or pack_names.get(ref, "")
+        out[asset_id] = AssetName(name or None, kind, _first_clause(description) if description else None)
+    return out
+
+
+def _roster_line(n: int, entry: AssetName | None, kind: str, cue: str | None) -> str:
+    name = entry.name if entry else None
+    if not name:
+        return f"Image {n}: {_KIND_EN_ARTICLE[kind]}."
+    shown = f"{name}, {cue}" if cue else name
+    return f"Image {n}: {shown} ({_KIND_EN[kind]})."
+
+
+def _rewrite_tags(prompt: str, numbers: dict[str, int]) -> tuple[str, list[str]]:
+    """Known tags become `Image N` (parentheses kept); the rest are removed and listed."""
+    by_length = sorted(numbers, key=len, reverse=True)
+
+    def repl(match: re.Match) -> str:
+        open_paren, token, close_paren = match.group(1) or "", match.group(2), match.group(3) or ""
+        number = numbers.get(token)
+        tail = ""
+        if number is None:
+            # a particle may touch the ID (`CHAR:C_X를`); take the longest known ID that is a prefix
+            for known in by_length:
+                if token.startswith(known) and not _ID_TAIL.match(token[len(known) :] or " "):
+                    number, tail = numbers[known], token[len(known) :]
+                    break
+        if number is None:
+            return match.group(0)
+        return f"{open_paren}Image {number}{tail}{close_paren}"
+
+    rewritten = _TAG.sub(repl, prompt)
+    unbound: list[str] = []
+    for match in _TAG.finditer(rewritten):
+        if match.group(2) not in unbound:
+            unbound.append(match.group(2))
+    return (remove_matches(rewritten, _TAG) if unbound else rewritten), unbound
+
+
+def bind_clip_prompt(
+    prompt: str,
+    request: dict[str, Any],
+    names: dict[str, AssetName],
+) -> dict[str, Any]:
+    """Roster plus rewritten tags for one clip (D2-D7). Roster wording is English (D4; probe waived).
+
+    `request` is `rc3_video.clip_request`'s result. Returns `{sent_prompt, roster, unbound_tags}`;
+    `roster` items are `{n, role, assetId, name, kind}` with `n` the image's position in the
+    payload, 1-based.
+    """
+    ordered = ordered_references(
+        (request.get("startImage") or {}).get("imageUrl"),
+        None,
+        [r["imageRef"] for r in request.get("references") or []],
+        [r["assetId"] for r in request.get("references") or []],
+    )
+
+    sheet_entries = [(ref, names.get(ref.id)) for ref in ordered if ref.role != "start" and ref.id]
+    seen: dict[str, int] = {}
+    for _, entry in sheet_entries:
+        if entry and entry.name:
+            seen[entry.name] = seen.get(entry.name, 0) + 1
+
+    roster: list[dict[str, Any]] = []
+    lines: list[str] = []
+    for n, ref in enumerate(ordered, start=1):
+        if ref.role == "start":
+            roster.append({"n": n, "role": "start", "assetId": None, "name": None, "kind": None})
+            lines.append(f"Image {n} is the opening frame.")
+            continue
+        entry = names.get(ref.id) if ref.id else None
+        kind = entry.kind if entry else (asset_kind(ref.id) if ref.id else "character")
+        duplicate = bool(entry and entry.name and seen.get(entry.name, 0) > 1)
+        lines.append(_roster_line(n, entry, kind, entry.cue if duplicate and entry else None))
+        roster.append(
+            {
+                "n": n,
+                "role": "sheet",
+                "assetId": ref.id,
+                "name": entry.name if entry else None,
+                "kind": kind,
+            }
+        )
+
+    body, unbound = _rewrite_tags(prompt, _number_by_id(ordered))
+    sent = "\n".join(lines) + "\n\n" + body if lines else body
+    return {"sent_prompt": sent, "roster": roster, "unbound_tags": unbound}

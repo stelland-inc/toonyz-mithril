@@ -612,4 +612,35 @@ describe('VideoSection clip prompts (#998)', () => {
     fireEvent.click(screen.getByText(t('rc3_video_generate')));
     await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true));
   });
+
+  it('shows the sent text, roster and removed tags only for a bound clip whose text differs (#1005)', () => {
+    const bound = clip('SH1', {
+      imageBinding: true,
+      sentPrompt: 'Image 1 is the opening frame.\n\nPROMPT SH1',
+      imageRoster: [{ n: 1, role: 'start', assetId: null, name: null, kind: null }],
+      unboundTags: ['ITEM:I_GONE'],
+    });
+    show([plan()], [bound, clip('SH2')]);
+    renderSection();
+
+    const panel = screen.getByTestId('binding-SH1');
+    expect(panel.textContent).toContain('Image 1 is the opening frame.');
+    expect(screen.getByTestId('binding-removed-SH1').textContent).toContain('ITEM:I_GONE');
+    expect(screen.queryByTestId('binding-SH2')).toBeNull();
+  });
+
+  it('puts the image number on each reference thumbnail from the roster', () => {
+    const bound = clip('SH1', {
+      imageBinding: true,
+      sentPrompt: 'x',
+      imageRoster: [
+        { n: 1, role: 'start', assetId: null, name: null, kind: null },
+        { n: 2, role: 'sheet', assetId: 'CHAR:P1', name: 'P1', kind: 'character' },
+      ],
+    });
+    show([plan()], [bound]);
+    renderSection();
+
+    expect(screen.getByTestId('image-number-SH1-CHAR:P1').textContent).toBe(t('rc3_video_binding_image_n').replace('{n}', '2'));
+  });
 });

@@ -26,14 +26,18 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_video
+from app.core import rc3_binding, rc3_video
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
 from app.models.provider import VideoSubmitRequest
 from app.observability import bind_job_context
 from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
 from app.services.credits import get_seedance_token_cost
-from app.services.firestore import get_job_queue_service, get_rc3_run_service
+from app.services.firestore import (
+    get_id_converter_service,
+    get_job_queue_service,
+    get_rc3_run_service,
+)
 from app.services.s3 import upload_json_object, upload_video
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED,
@@ -174,6 +178,32 @@ async def _start_next(job: Any, ids: tuple, plan_id: str) -> None:
         await _fail_queued(ids, plan_id, STORYBOARD_CHANGED, f"The chain stopped: {exc}")
 
 
+async def _bind_prompt(
+    project_id: str, run_id: str, request: dict[str, Any], direction_doc: dict[str, Any], runs: Any
+) -> dict[str, Any]:
+    """Roster and rewritten tags for the outgoing prompt (#1005). `providerPrompt` is untouched.
+
+    The glossary read is fail-open: an error or no doc means no glossary names, so sheets are
+    named from the story pack or by kind. Never an asset ID.
+    """
+    glossary = None
+    try:
+        glossary_doc = await get_id_converter_service().get_data(project_id)
+        glossary = (glossary_doc or {}).get("glossary")
+    except Exception:
+        logger.warning(
+            f"[RC3-CLIP] could not read the glossary for project {project_id}; "
+            "roster names fall back to the story pack",
+            exc_info=True,
+        )
+    run = await runs.get_run(project_id, run_id) or {}
+    asset_ids = [r["assetId"] for r in request["references"]]
+    names = rc3_binding.asset_names(
+        asset_ids, direction_doc.get("assetSources") or {}, glossary, run.get("storyPack")
+    )
+    return rc3_binding.bind_clip_prompt(request["providerPrompt"], request, names)
+
+
 async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_clip: Any) -> dict:
     job_queue_service = get_job_queue_service()
     runs = get_rc3_run_service()
@@ -232,6 +262,7 @@ async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_cli
     request = rc3_video.clip_request(
         plan_job, frame, direction_doc.get("assetSources") or {}, reply_job["provider_prompt"]
     )
+    bound = await _bind_prompt(project_id, run_id, request, direction_doc, runs)
     aspect = plan_doc.get("aspectRatio") or rc3_video.DEFAULT_ASPECT
     api_key = settings.ark_api_key
     if not api_key:
@@ -242,7 +273,7 @@ async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_cli
     await job_queue_service.update_job_status(job.id, JobStatus.GENERATING)
 
     submit = VideoSubmitRequest(
-        prompt=request["providerPrompt"],
+        prompt=bound["sent_prompt"],
         image_url=request["startImage"]["imageUrl"],
         reference_image_urls=[r["imageRef"] for r in request["references"]],
         duration=request["durationSec"],
@@ -267,6 +298,10 @@ async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_cli
             "submitKey": f"{prefix}.json",
             "error": None,
             **request,
+            "sentPrompt": bound["sent_prompt"],
+            "imageRoster": bound["roster"],
+            "unboundTags": bound["unbound_tags"],
+            "imageBinding": True,
         }
     )
 

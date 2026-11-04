@@ -163,15 +163,15 @@ def _number_by_id(ordered: list[OrderedReference]) -> dict[str, int]:
     return numbers
 
 
-def _remove(prompt: str) -> str:
-    """Remove every placeholder together with the spacing around it.
+def remove_matches(prompt: str, pattern: re.Pattern) -> str:
+    """Remove every match of `pattern` together with the spacing around it.
 
     Whitespace on both sides is consumed; one space is put back only when the
-    placeholder sat between two words ("a {C_A} b" -> "a b").
+    match sat between two words ("a {C_A} b" -> "a b").
     """
     out: list[str] = []
     cursor = 0
-    for match in _PLACEHOLDER.finditer(prompt):
+    for match in pattern.finditer(prompt):
         start, end = match.start(), match.end()
         while start > cursor and prompt[start - 1] in " \t":
             start -= 1
@@ -186,6 +186,11 @@ def _remove(prompt: str) -> str:
         cursor = end
     out.append(prompt[cursor:])
     return "".join(out)
+
+
+def _remove(prompt: str) -> str:
+    """Remove every `{ID}` placeholder together with the spacing around it."""
+    return remove_matches(prompt, _PLACEHOLDER)
 
 
 def resolve_placeholders(

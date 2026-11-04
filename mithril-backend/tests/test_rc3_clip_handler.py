@@ -159,6 +159,17 @@ def make_job(job_id="clip-SH1", shot="SH1", chain=False):
     )
 
 
+class FakeIdConverter:
+    def __init__(self, glossary=None, fail=False):
+        self.glossary = glossary
+        self.fail = fail
+
+    async def get_data(self, project_id):
+        if self.fail:
+            raise RuntimeError("firestore down")
+        return {"glossary": self.glossary} if self.glossary is not None else None
+
+
 @pytest.fixture
 def env(monkeypatch):
     FakeSeedance.instances = []
@@ -167,7 +178,10 @@ def env(monkeypatch):
     job = make_job()
     queue = FakeQueue(job)
     runs = FakeRuns()
-    state = SimpleNamespace(job=job, queue=queue, runs=runs, json={}, videos={}, enqueued=[])
+    converter = FakeIdConverter([{"type": "CHARACTER", "name": "Elisa", "variants": [{"id": "P1"}]}])
+    state = SimpleNamespace(
+        job=job, queue=queue, runs=runs, json={}, videos={}, enqueued=[], converter=converter
+    )
 
     async def upload_json(key, payload, **_):
         state.json[key] = payload
@@ -181,6 +195,7 @@ def env(monkeypatch):
 
     monkeypatch.setattr(handler, "get_job_queue_service", lambda: queue)
     monkeypatch.setattr(handler, "get_rc3_run_service", lambda: runs)
+    monkeypatch.setattr(handler, "get_id_converter_service", lambda: state.converter)
     monkeypatch.setattr(handler, "SeedanceProvider", FakeSeedance)
     monkeypatch.setattr(handler, "upload_json_object", upload_json)
     monkeypatch.setattr(handler, "upload_video", upload_video)
@@ -214,7 +229,15 @@ async def test_done_writes_clip_fields_cost_and_exact_silent_submit(env):
     assert request.model_override is None
     assert request.image_url == "https://cdn/SH1.png"
     assert request.reference_image_urls == ["https://cdn/p1.png", "https://cdn/l1.png"]
-    assert request.prompt == "Prompt SH1."
+    assert request.prompt == (
+        "Image 1 is the opening frame.\n"
+        "Image 2: Elisa (character sheet).\n"
+        "Image 3: Alley (background).\n\n"
+        "Prompt SH1."
+    )
+    assert clip["sentPrompt"] == request.prompt and clip["imageBinding"] is True
+    assert [(r["n"], r["role"]) for r in clip["imageRoster"]] == [(1, "start"), (2, "sheet"), (3, "sheet")]
+    assert clip["unboundTags"] == []
     assert env.json[f"{PREFIX}/SH1/clip-SH1.json"]["submit"]["generate_audio"] is False
     assert env.queue.statuses[-1] == JobStatus.COMPLETED
 
@@ -270,8 +293,9 @@ async def test_redo_after_a_prompt_edit_sends_and_records_the_edited_prompt(env)
     await handler.process_rc3_clip("clip-SH1")
 
     request, _ = FakeSeedance.instances[0].submits[0]
-    assert request.prompt == "Edited prompt."
+    assert request.prompt.endswith("\n\nEdited prompt.")
     assert env.runs.clips["SH1"]["providerPrompt"] == "Edited prompt."
+    assert env.runs.clips["SH1"]["sentPrompt"] == request.prompt
     assert env.runs.clips["SH1"]["status"] == "done"
 
 
@@ -463,3 +487,37 @@ async def test_storyboard_edited_mid_job_fails_the_clip_and_stops_the_chain(env)
     assert clip["status"] == "failed" and "storyboard was edited" in clip["error"]["message"]
     assert "videoKey" not in clip and "videoUrl" not in clip
     assert env.enqueued == []
+
+
+def _with_prompt(env, text):
+    env.runs.plan = dict(env.runs.plan, generation={
+        "jobs": [
+            dict(job, provider_prompt=text) if job["shot_ids"] == ["SH1"] else job
+            for job in GENERATION["jobs"]
+        ]
+    })
+
+
+@pytest.mark.asyncio
+async def test_tags_in_the_prompt_are_rewritten_and_provider_prompt_is_kept(env):
+    text = "(CHAR:P1) walks past (ITEM:I_GONE) in (BG:L1)."
+    _with_prompt(env, text)
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    request, _ = FakeSeedance.instances[0].submits[0]
+    assert request.prompt.endswith("(Image 2) walks past in (Image 3).")
+    clip = env.runs.clips["SH1"]
+    assert clip["providerPrompt"] == text
+    assert clip["unboundTags"] == ["ITEM:I_GONE"]
+
+
+@pytest.mark.asyncio
+async def test_glossary_read_failure_still_submits_with_generic_names(env):
+    env.converter.fail = True
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    request, _ = FakeSeedance.instances[0].submits[0]
+    assert "Image 2: a character sheet." in request.prompt
+    assert env.runs.clips["SH1"]["status"] == "done"
