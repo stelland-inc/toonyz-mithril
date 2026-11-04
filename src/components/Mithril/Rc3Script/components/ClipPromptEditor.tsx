@@ -28,6 +28,7 @@ export const ERROR_KEYS: Record<string, TranslationKey> = {
   storyboard_changed: "rc3_video_prompt_error_storyboard_changed",
   direction_changed: "rc3_video_prompt_error_direction_changed",
   script_changed: "rc3_video_prompt_error_script_changed",
+  sheets_changed: "rc3_video_prompt_error_sheets_changed",
   plan_not_editable: "rc3_video_prompt_error_plan_not_editable",
   plan_busy: "rc3_video_prompt_error_plan_busy",
   plan_not_found: "rc3_video_prompt_error_plan_not_found",

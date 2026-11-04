@@ -18,6 +18,23 @@ const storyboard = (extra: Parameters<typeof toRc3Storyboard>[3] = {}) =>
   });
 
 describe('isRc3StoryboardEditable (#997 D1, D7)', () => {
+  it('is false once a sheet the direction pinned changed (#1000)', () => {
+    const pinned = toRc3Direction('d1', 'r1', {
+      scriptDigest: 'sc1',
+      directionDigest: 'dd1',
+      assetSources: { 'CHAR:A': { sheetType: 'prop', docId: 'p1', name: 'A', imageRef: 'x' } },
+      sheetPin: { 'CHAR:A': { description: 'tall', drawnAt: null } },
+    });
+    const docs = (description: string, loaded = true) => ({
+      props: [{ id: 'p1', description }],
+      backgrounds: [],
+      loaded,
+    });
+    expect(isRc3StoryboardEditable(storyboard(), pinned, run, [], docs('short') as never)).toBe(false);
+    expect(isRc3StoryboardEditable(storyboard(), pinned, run, [], docs('tall') as never)).toBe(true);
+    expect(isRc3StoryboardEditable(storyboard(), pinned, run, [], docs('short', false) as never)).toBe(true);
+  });
+
   it('is true for a ready, clean, current storyboard with no running plan', () => {
     expect(isRc3StoryboardEditable(storyboard(), direction, run, [])).toBe(true);
     const done = toRc3VideoPlan('p1', 'r1', 'd1', 's1', { status: 'ready' });

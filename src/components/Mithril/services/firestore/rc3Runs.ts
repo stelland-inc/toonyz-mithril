@@ -10,6 +10,8 @@ import {
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
 import type {
+  BackgroundDocument,
+  PropDocument,
   Rc3Clip,
   Rc3Direction,
   Rc3Frame,
@@ -192,6 +194,81 @@ export function isRc3DirectionCurrent(direction: Rc3Direction, run: Rc3Run): boo
   const pinned = direction.scriptDigest;
   if (!runDigest || !pinned) return true;
   return pinned === runDigest;
+}
+
+function sheetStamp(value: unknown): number | null {
+  return typeof value === 'number' ? value : null;
+}
+
+/**
+ * Asset ids whose sheet changed since `direction` read it (#1000 D9). Empty = current.
+ * Mirrors the backend `direction_sheets_current` and is held to the same fixture
+ * (`mithril-backend/tests/fixtures/rc3_sheet_pin_cases.json`).
+ *
+ * No `sheetPin` (a direction made before #1000) is current. A pinned sheet changed when its
+ * doc is gone, its trimmed description differs, or its draw stamp differs (`null` vs a number
+ * counts). Prompt and reference edits are not pinned, so they never show up here.
+ */
+export function rc3DirectionSheetChanges(
+  direction: Pick<Rc3Direction, 'assetSources' | 'sheetPin'>,
+  props: Pick<PropDocument, 'id' | 'description' | 'sheetDrawnAt'>[],
+  backgrounds: Pick<BackgroundDocument, 'id' | 'description' | 'angles'>[]
+): string[] {
+  const pin = direction.sheetPin;
+  if (!pin) return [];
+  const propsById = new Map(props.map((p) => [p.id, p]));
+  const backgroundsById = new Map(backgrounds.map((b) => [b.id, b]));
+
+  const changed: string[] = [];
+  for (const [assetId, pinned] of Object.entries(pin)) {
+    const source = direction.assetSources?.[assetId];
+    let description: string;
+    let drawnAt: number | null;
+    if (source?.sheetType === 'prop') {
+      const prop = propsById.get(source.docId);
+      if (!prop) {
+        changed.push(assetId);
+        continue;
+      }
+      description = typeof prop.description === 'string' ? prop.description : '';
+      drawnAt = sheetStamp(prop.sheetDrawnAt);
+    } else if (source?.sheetType === 'background') {
+      const background = backgroundsById.get(source.docId);
+      if (!background) {
+        changed.push(assetId);
+        continue;
+      }
+      description = typeof background.description === 'string' ? background.description : '';
+      const medium = (background.angles ?? []).find((a) => a.angle === 'medium');
+      drawnAt = sheetStamp(medium?.sheetDrawnAt);
+    } else {
+      changed.push(assetId);
+      continue;
+    }
+    if (description.trim() !== (pinned.description ?? '').trim() || drawnAt !== sheetStamp(pinned.drawnAt)) {
+      changed.push(assetId);
+    }
+  }
+  return changed;
+}
+
+/** The prop and background docs a gate compares a direction's `sheetPin` against (#1000 D10). */
+export interface Rc3SheetDocsLike {
+  props: Pick<PropDocument, 'id' | 'description' | 'sheetDrawnAt'>[];
+  backgrounds: Pick<BackgroundDocument, 'id' | 'description' | 'angles'>[];
+  loaded: boolean;
+}
+
+/**
+ * True unless the docs are loaded and a sheet the direction pinned changed. Fails open when no
+ * docs are given or they are still loading, so a direction never flickers stale (#1000 D10).
+ */
+export function isRc3DirectionSheetsCurrent(
+  direction: Pick<Rc3Direction, 'assetSources' | 'sheetPin'>,
+  sheetDocs?: Rc3SheetDocsLike
+): boolean {
+  if (!sheetDocs || !sheetDocs.loaded) return true;
+  return rc3DirectionSheetChanges(direction, sheetDocs.props, sheetDocs.backgrounds).length === 0;
 }
 
 /** True only while the approval still matches the direction the page shows. */

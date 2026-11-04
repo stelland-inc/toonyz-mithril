@@ -1,7 +1,9 @@
 import {
   isRc3DirectionCurrent,
+  isRc3DirectionSheetsCurrent,
   isRc3StoryboardCurrent,
   isRc3VideoPlanCurrent,
+  type Rc3SheetDocsLike,
 } from '../../services/firestore/rc3Runs';
 import type {
   Rc3Clip,
@@ -23,7 +25,8 @@ export function isRc3PlanPromptEditable(
   storyboard: Rc3Storyboard,
   direction: Rc3Direction,
   run: Rc3Run,
-  clips: Rc3Clip[]
+  clips: Rc3Clip[],
+  sheetDocs?: Rc3SheetDocsLike
 ): boolean {
   return (
     plan.status === 'ready' &&
@@ -31,6 +34,7 @@ export function isRc3PlanPromptEditable(
     plan.generation !== null &&
     isRc3VideoPlanCurrent(plan, storyboard) &&
     isRc3DirectionCurrent(direction, run) &&
+    isRc3DirectionSheetsCurrent(direction, sheetDocs) &&
     isRc3StoryboardCurrent(storyboard, direction) &&
     !clips.some((clip) => IN_FLIGHT.includes(clip.status))
   );

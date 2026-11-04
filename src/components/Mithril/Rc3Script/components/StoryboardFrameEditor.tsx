@@ -42,6 +42,7 @@ export const ERROR_KEYS: Record<string, TranslationKey> = {
   storyboard_changed: "rc3_storyboard_edit_error_storyboard_changed",
   direction_changed: "rc3_storyboard_edit_error_direction_changed",
   script_changed: "rc3_storyboard_edit_error_script_changed",
+  sheets_changed: "rc3_storyboard_edit_error_sheets_changed",
   storyboard_not_editable: "rc3_storyboard_edit_error_storyboard_not_editable",
   storyboard_busy: "rc3_storyboard_edit_error_storyboard_busy",
   storyboard_not_found: "rc3_storyboard_edit_error_storyboard_not_found",

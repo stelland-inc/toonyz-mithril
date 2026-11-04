@@ -24,6 +24,7 @@ import {
   isRc3DirectionApprovedEarlier,
   isRc3StoryboardCurrent,
   isRc3DirectionCurrent,
+  rc3DirectionSheetChanges,
   isRc3ScriptApprovedEarlier,
   isRc3FrameApproved,
   isRc3FrameImageCurrent,
@@ -646,5 +647,33 @@ describe('direction edit fields and storyboard currency (#996)', () => {
     expect(isRc3StoryboardCurrent(storyboard('a'), direction('b'))).toBe(false);
     expect(isRc3StoryboardCurrent(storyboard('a'), direction(null))).toBe(true);
     expect(isRc3StoryboardCurrent(storyboard(undefined), direction('b'))).toBe(true);
+  });
+});
+
+
+// --- #1000: sheet pin, held to the backend's fixture ---
+
+describe('rc3DirectionSheetChanges', () => {
+  const fixture = JSON.parse(
+    readFileSync(
+      path.join(process.cwd(), 'mithril-backend/tests/fixtures/rc3_sheet_pin_cases.json'),
+      'utf-8'
+    )
+  ) as {
+    cases: {
+      name: string;
+      direction: Parameters<typeof rc3DirectionSheetChanges>[0];
+      props: Parameters<typeof rc3DirectionSheetChanges>[1];
+      backgrounds: Parameters<typeof rc3DirectionSheetChanges>[2];
+      expected: string[];
+    }[];
+  };
+
+  it('loads the shared cases', () => {
+    expect(fixture.cases.length).toBeGreaterThanOrEqual(14);
+  });
+
+  it.each(fixture.cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+    expect(rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds)).toEqual(c.expected);
   });
 });

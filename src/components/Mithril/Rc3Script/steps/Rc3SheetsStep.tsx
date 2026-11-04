@@ -8,6 +8,7 @@ import { formatRc3RunTag } from '../utils/runLabel';
 import { interpolate } from '@/lib/i18n';
 import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
+import { SheetEditArea } from '../components/SheetEditArea';
 import type { Rc3SheetRow } from '../utils/sheets';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
 import { useRc3Step } from './useRc3Step';
@@ -105,6 +106,24 @@ export default function Rc3SheetsStep() {
                               {t('rc3_sheets_failed')}: {state.error}
                             </div>
                           )}
+                          {state?.status === 'failed' && state.personSentences && state.personSentences.length > 0 && (
+                            <div className="mt-1 space-y-1 text-xs text-gray-700 dark:text-gray-300">
+                              <div>{t('rc3_sheets_person_found')}</div>
+                              <ul className="list-disc pl-5">
+                                {state.personSentences.map((sentence) => (
+                                  <li key={sentence}>{sentence}</li>
+                                ))}
+                              </ul>
+                              <Button
+                                variant="outline"
+                                className="h-auto px-3 py-1 text-xs"
+                                disabled={generating}
+                                onClick={() => void sheets.removeAndDraw(row)}
+                              >
+                                {t('rc3_sheets_person_remove_draw')}
+                              </Button>
+                            </div>
+                          )}
                         </div>
                         <Button
                           variant="outline"
@@ -119,6 +138,7 @@ export default function Rc3SheetsStep() {
                               ? t('rc3_sheets_redraw')
                               : t('rc3_sheets_draw')}
                         </Button>
+                        <SheetEditArea row={row} actions={sheets} busy={generating} />
                       </li>
                     );
                   })}

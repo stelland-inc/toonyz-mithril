@@ -180,16 +180,22 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadIma
         break;
       }
       case "prop": {
-        const { propId, propSubtype } = body;
+        const { propId, propSubtype, referenceId } = body;
         if (!propId) {
           return NextResponse.json(
             { success: false, s3Key: "", url: "", error: "propId is required for prop images" },
             { status: 400 }
           );
         }
+        if (referenceId !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(referenceId)) {
+          return NextResponse.json(
+            { success: false, s3Key: "", url: "", error: "referenceId must be 1-64 letters, digits, - or _" },
+            { status: 400 }
+          );
+        }
         switch (propSubtype) {
           case "reference":
-            s3Key = getPropReferenceImageKey(projectId, propId);
+            s3Key = getPropReferenceImageKey(projectId, propId, referenceId);
             break;
           case "designsheet":
           default:
@@ -348,7 +354,11 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadIma
         // browser and CloudFront revalidate (a cheap 304 when unchanged); the
         // card's `?t=` buster alone doesn't help behind a CloudFront policy that
         // ignores query strings (sandbox), nor where the bare URL is used.
-        ...(imageType === "imagegen" && { CacheControl: "no-cache" }),
+        // prop design sheets and background angles overwrite fixed keys the
+        // same way (RC3 sheet redraws, #1000), so they revalidate too.
+        ...((imageType === "imagegen" || imageType === "prop" || imageType === "background") && {
+          CacheControl: "no-cache",
+        }),
       })
     );
 

@@ -1,4 +1,9 @@
-import { isRc3DirectionCurrent, isRc3StoryboardCurrent } from '../../services/firestore/rc3Runs';
+import {
+  isRc3DirectionCurrent,
+  isRc3DirectionSheetsCurrent,
+  isRc3StoryboardCurrent,
+  type Rc3SheetDocsLike,
+} from '../../services/firestore/rc3Runs';
 import type {
   Rc3Direction,
   Rc3Run,
@@ -15,7 +20,8 @@ export function isRc3StoryboardEditable(
   storyboard: Rc3Storyboard,
   direction: Rc3Direction,
   run: Rc3Run,
-  plans: Rc3VideoPlan[]
+  plans: Rc3VideoPlan[],
+  sheetDocs?: Rc3SheetDocsLike
 ): boolean {
   return (
     storyboard.status === 'ready' &&
@@ -25,6 +31,7 @@ export function isRc3StoryboardEditable(
     typeof (storyboard.providerProfile as unknown as Record<string, unknown>).reference_limit === 'number' &&
     storyboard.checkErrors.length === 0 &&
     isRc3DirectionCurrent(direction, run) &&
+    isRc3DirectionSheetsCurrent(direction, sheetDocs) &&
     isRc3StoryboardCurrent(storyboard, direction) &&
     !plans.some((plan) => plan.status === 'running')
   );

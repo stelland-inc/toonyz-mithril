@@ -47,6 +47,16 @@ describe('autoLinkedAssetIds', () => {
   });
 });
 
+const sheetPin = {
+  assetSources: { 'CHAR:A': { sheetType: 'prop', docId: 'p1', name: 'A', imageRef: 'x' } },
+  sheetPin: { 'CHAR:A': { description: 'tall', drawnAt: null } },
+} as const;
+const sheetDocs = (description: string, loaded = true) => ({
+  props: [{ id: 'p1', description }],
+  backgrounds: [],
+  loaded,
+});
+
 describe('isRc3DirectionEditable', () => {
   it('is true for a ready, clean, current direction with no running storyboard', () => {
     expect(isRc3DirectionEditable(direction(), run(), [storyboard('ready')])).toBe(true);
@@ -59,6 +69,14 @@ describe('isRc3DirectionEditable', () => {
     ['failing checks', direction({ checkErrors: ['SCHEMA:x'] })],
   ])('is false when %s', (_name, d) => {
     expect(isRc3DirectionEditable(d, run(), [])).toBe(false);
+  });
+
+  it('is false once a pinned sheet changed, and open while sheet docs are absent or loading (#1000)', () => {
+    const pinned = direction(sheetPin as unknown as Partial<Rc3Direction>);
+    expect(isRc3DirectionEditable(pinned, run(), [], sheetDocs('short') as never)).toBe(false);
+    expect(isRc3DirectionEditable(pinned, run(), [], sheetDocs('tall') as never)).toBe(true);
+    expect(isRc3DirectionEditable(pinned, run(), [], sheetDocs('short', false) as never)).toBe(true);
+    expect(isRc3DirectionEditable(pinned, run(), [])).toBe(true);
   });
 
   it('is false when stale against the script, or a storyboard is running', () => {

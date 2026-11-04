@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findPersonAssoc, stripPersonAssoc } from "../personExclusion";
+import { findPersonAssoc, personAssocSentences, stripPersonAssoc } from "../personExclusion";
 
 describe("personExclusion", () => {
   it("flags an affirmative person reference", () => {
@@ -27,5 +27,34 @@ describe("personExclusion", () => {
 
   it("returns the original text when nothing would remain", () => {
     expect(stripPersonAssoc("A man stands there.")).toBe("A man stands there.");
+  });
+});
+
+describe("personAssocSentences", () => {
+  it("returns the sentences that name a person", () => {
+    expect(
+      personAssocSentences("A stone courtyard at dusk. A man stands by the well. Moss covers the walls.")
+    ).toEqual(["A man stands by the well."]);
+  });
+
+  it("returns every offending sentence, split on newlines and semicolons too", () => {
+    expect(personAssocSentences("A hall; a woman waits.\nA hand on the rail. Dust.")).toEqual([
+      "a woman waits.",
+      "A hand on the rail.",
+    ]);
+  });
+
+  it("ignores negated wording", () => {
+    expect(personAssocSentences("An empty hall. No people, no characters.")).toEqual([]);
+  });
+
+  it("is empty for a benign prompt", () => {
+    expect(personAssocSentences("A quiet body of water reflects the moon.")).toEqual([]);
+  });
+
+  it("agrees with stripPersonAssoc: removing the listed sentences leaves a clean prompt", () => {
+    const text = "Rooftops at night. A figure watches. Rain falls.";
+    const stripped = stripPersonAssoc(text);
+    for (const s of personAssocSentences(text)) expect(stripped).not.toContain(s);
   });
 });

@@ -10,7 +10,10 @@ import {
   isRc3DirectionApproved,
   isRc3DirectionApprovedEarlier,
   isRc3DirectionCurrent,
+  isRc3DirectionSheetsCurrent,
   markRc3DirectionApproved,
+  rc3DirectionSheetChanges,
+  type Rc3SheetDocsLike,
   subscribeToRc3Directions,
   subscribeToRc3Storyboards,
 } from "../../services/firestore/rc3Runs";
@@ -23,6 +26,7 @@ import type {
   Rc3Storyboard,
 } from "../../services/firestore/types";
 import { useRc3DirectionEdit } from "../hooks/useRc3DirectionEdit";
+import { useRc3SheetDocs } from "../hooks/useRc3SheetDocs";
 import {
   DirectionEditErrors,
   DirectionEditLog,
@@ -233,11 +237,13 @@ interface DirectionDetailProps {
   run: Rc3Run;
   approver: { id: string; name: string } | null;
   onApprove: (direction: Rc3Direction) => Promise<void>;
+  /** #1000: live prop and background docs; the direction is stale once a sheet it pinned changes. */
+  sheetDocs: Rc3SheetDocsLike;
   /** #991 D5: false when a stepper step hosts this section alone, so it renders no child section. */
   nested?: boolean;
 }
 
-function DirectionDetail({ projectId, direction, run, approver, onApprove, nested = true }: DirectionDetailProps) {
+function DirectionDetail({ projectId, direction, run, approver, onApprove, sheetDocs, nested = true }: DirectionDetailProps) {
   const { t } = useLanguage();
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
@@ -255,12 +261,17 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, neste
     directionId: direction.id,
     baseDigest: direction.directionDigest,
   });
-  const editable = isRc3DirectionEditable(direction, run, storyboards);
+  const editable = isRc3DirectionEditable(direction, run, storyboards, sheetDocs);
 
   const approved = isRc3DirectionApproved(direction);
   const approvedEarlier = isRc3DirectionApprovedEarlier(direction);
   // #995 D5: a direction made on an older script digest is stale: it can be read, not used.
-  const current = isRc3DirectionCurrent(direction, run);
+  const scriptCurrent = isRc3DirectionCurrent(direction, run);
+  // #1000 D10: the same treatment when a sheet the direction used was redrawn or re-described.
+  const changedSheets = sheetDocs.loaded
+    ? rc3DirectionSheetChanges(direction, sheetDocs.props, sheetDocs.backgrounds)
+    : [];
+  const current = scriptCurrent && changedSheets.length === 0;
   const canApprove = direction.status === "ready" && direction.direction !== null && !approved && current;
   const beatTexts = beatTextById(run.script);
 
@@ -292,9 +303,19 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, neste
             {t("rc3_script_model")}: <span className="font-mono">{direction.model.provider} / {direction.model.model}</span>
           </span>
         )}
-        {!current && (
+        {!scriptCurrent && (
           <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
             {t("rc3_script_edit_direction_stale")}
+          </span>
+        )}
+        {changedSheets.length > 0 && (
+          <span
+            role="status"
+            className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
+          >
+            {interpolate(t("rc3_direction_sheets_changed"), {
+              labels: changedSheets.map((id) => direction.assetSources[id]?.name ?? id).join(", "),
+            })}
           </span>
         )}
       </div>
@@ -496,6 +517,8 @@ export function DirectionSection({ projectId, run, approver, nested = true }: Di
     clearPendingUpdates();
   }, [pendingCompletedUpdates, handleJobUpdate, clearPendingUpdates]);
 
+  const sheetDocs = useRc3SheetDocs(projectId);
+
   const selected = directions.find((direction) => direction.id === selectedId) ?? directions[0] ?? null;
   const running = selected?.status === "running";
   const canRun = !submitting && !directions.some((direction) => direction.status === "running");
@@ -559,6 +582,11 @@ export function DirectionSection({ projectId, run, approver, nested = true }: Di
                     ⚠
                   </span>
                 )}
+                {isRc3DirectionCurrent(direction, run) && !isRc3DirectionSheetsCurrent(direction, sheetDocs) && (
+                  <span className="ml-1 text-amber-600 dark:text-amber-400" title={t("rc3_direction_sheets_changed_short")}>
+                    ⚠
+                  </span>
+                )}
               </Button>
             ))}
           </div>
@@ -570,6 +598,7 @@ export function DirectionSection({ projectId, run, approver, nested = true }: Di
               run={run}
               approver={approver}
               onApprove={handleApprove}
+              sheetDocs={sheetDocs}
               nested={nested}
             />
           )}

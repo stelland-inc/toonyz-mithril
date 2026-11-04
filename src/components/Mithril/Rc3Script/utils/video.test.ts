@@ -40,6 +40,22 @@ const plan = (extra: Parameters<typeof toRc3VideoPlan>[4] = {}) =>
   });
 
 describe('isRc3PlanPromptEditable (#998 D1, D6)', () => {
+  it('is false once a sheet the direction pinned changed (#1000)', () => {
+    const pinned = {
+      ...direction,
+      assetSources: { 'CHAR:A': { sheetType: 'prop', docId: 'p1', name: 'A', imageRef: 'x' } },
+      sheetPin: { 'CHAR:A': { description: 'tall', drawnAt: null } },
+    } as typeof direction;
+    const docs = (description: string, loaded = true) => ({
+      props: [{ id: 'p1', description }],
+      backgrounds: [],
+      loaded,
+    });
+    expect(isRc3PlanPromptEditable(plan(), storyboard, pinned, run, [], docs('short') as never)).toBe(false);
+    expect(isRc3PlanPromptEditable(plan(), storyboard, pinned, run, [], docs('tall') as never)).toBe(true);
+    expect(isRc3PlanPromptEditable(plan(), storyboard, pinned, run, [], docs('short', false) as never)).toBe(true);
+  });
+
   it('is true for a ready, current plan with no clip in flight', () => {
     expect(isRc3PlanPromptEditable(plan(), storyboard, direction, run, [])).toBe(true);
     const clips = [toRc3Clip('SH1', { status: 'done' }), toRc3Clip('SH2', { status: 'failed' })];

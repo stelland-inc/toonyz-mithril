@@ -50,6 +50,7 @@ export const ERROR_KEYS: Record<string, TranslationKey> = {
   check_failed: "rc3_direction_edit_error_check_failed",
   direction_changed: "rc3_direction_edit_error_direction_changed",
   script_changed: "rc3_direction_edit_error_script_changed",
+  sheets_changed: "rc3_direction_edit_error_sheets_changed",
   direction_not_editable: "rc3_direction_edit_error_direction_not_editable",
   direction_busy: "rc3_direction_edit_error_direction_busy",
   direction_not_found: "rc3_direction_edit_error_direction_not_found",

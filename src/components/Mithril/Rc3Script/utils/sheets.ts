@@ -23,8 +23,29 @@ export interface Rc3SheetRow {
   id: string;
   /** Human label: glossary entity name, else story-pack display name, else the ID. */
   label: string;
-  /** Prompt text: glossary variant description, else story-pack `facts`, else "". */
+  /**
+   * Description the direction job reads (#1000 D1): the doc's own text when it has one, else the
+   * glossary variant description, else story-pack `facts`, else "".
+   */
   description: string;
+  /**
+   * The glossary / `facts` text, only when it differs from `description` (D1: shown as
+   * "original"). null when there is nothing to show. Never written back to the glossary.
+   */
+  glossaryDescription: string | null;
+  /** Stored sheet prompt (prop `designSheetPrompt` / `medium` angle `prompt`), or null. */
+  prompt: string | null;
+  /** Korean the PD typed for `prompt`, for redisplay (#803). */
+  promptSourceKo: string | null;
+  /**
+   * Description the prompt edit was made against (D3). Present = the PD edited the prompt;
+   * absent = the stored prompt is just the last default that was sent.
+   */
+  promptBasis: string | null;
+  /** Uploaded reference images (characters and items only; backgrounds always `[]`). */
+  referenceImageRefs: string[];
+  /** Epoch ms of the last RC3 draw (D7), or null. */
+  sheetDrawnAt: number | null;
   /** Existing prop / background doc id, or null when the entry is not created yet. */
   docId: string | null;
   /** Sheet image already drawn (prop `designSheetImageRef` / first background angle image). */
@@ -43,6 +64,31 @@ interface GlossaryHit {
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+/** Doc text wins when non-empty (D1); the fallback is shown as "original" only when different. */
+function pickDescription(
+  docText: unknown,
+  fallback: string
+): { description: string; glossaryDescription: string | null } {
+  const own = text(docText);
+  if (!own) return { description: fallback, glossaryDescription: null };
+  return { description: own, glossaryDescription: fallback && fallback !== own ? fallback : null };
+}
+
+function mediumAngle(background: BackgroundDocument) {
+  return (background.angles ?? []).find((a) => a?.angle === 'medium');
+}
+
+function propSheetFields(prop: PropDocument | undefined) {
+  return {
+    prompt: text(prop?.designSheetPrompt) || null,
+    promptSourceKo: text(prop?.designSheetPromptSourceKo) || null,
+    // '' is how a prop doc clears the basis (updateProp drops undefined), so it reads as unedited.
+    promptBasis: text(prop?.designSheetPromptBasis) || null,
+    referenceImageRefs: (prop?.referenceImageRefs ?? []).filter((u) => text(u) !== ''),
+    sheetDrawnAt: typeof prop?.sheetDrawnAt === 'number' ? prop.sheetDrawnAt : null,
+  };
 }
 
 function glossaryIndex(glossary: IdConverterEntity[] | null | undefined): Map<string, GlossaryHit> {
@@ -157,9 +203,10 @@ export function buildRc3SheetRows(args: {
       kind: 'character',
       id,
       label: glossary.get(id)?.name || entities.get(id)?.name || id,
-      description: glossary.get(id)?.description || entities.get(id)?.facts || '',
+      ...pickDescription(prop?.description, glossary.get(id)?.description || entities.get(id)?.facts || ''),
       docId: prop?.id ?? null,
       imageRef: text(prop?.designSheetImageRef) || null,
+      ...propSheetFields(prop),
     });
   }
   for (const id of locations) {
@@ -168,13 +215,19 @@ export function buildRc3SheetRows(args: {
       .sort((a, b) => a.id.localeCompare(b.id));
     // Prefer one that is already drawn, so a drawn sheet is never shown as missing.
     const background = matches.find((b) => firstAngleImage(b) !== null) ?? matches[0];
+    const medium = background ? mediumAngle(background) : undefined;
     rows.push({
       kind: 'background',
       id,
       label: glossary.get(id)?.name || id,
-      description: glossary.get(id)?.description || places.get(id)?.facts || '',
+      ...pickDescription(background?.description, glossary.get(id)?.description || places.get(id)?.facts || ''),
       docId: background?.id ?? null,
       imageRef: background ? firstAngleImage(background) : null,
+      prompt: text(medium?.prompt) || null,
+      promptSourceKo: text(medium?.promptSourceKo) || null,
+      promptBasis: text(medium?.promptBasis) || null,
+      referenceImageRefs: [],
+      sheetDrawnAt: typeof medium?.sheetDrawnAt === 'number' ? medium.sheetDrawnAt : null,
     });
   }
   // Reached items first (script order), then every other glossary item (D11). A reached ID the
@@ -191,9 +244,10 @@ export function buildRc3SheetRows(args: {
       kind: 'item',
       id,
       label: glossary.get(id)?.name || id,
-      description: glossary.get(id)?.description || '',
+      ...pickDescription(prop?.description, glossary.get(id)?.description || ''),
       docId: prop?.id ?? null,
       imageRef: text(prop?.designSheetImageRef) || null,
+      ...propSheetFields(prop),
       reached: reached.has(id),
     });
   }

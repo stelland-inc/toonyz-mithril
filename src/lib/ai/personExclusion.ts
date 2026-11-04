@@ -88,8 +88,22 @@ export function assertNoPersonAssoc(promptText: string): void {
  * left, or when it was already clean (callers compare to decide whether to retry).
  */
 export function stripPersonAssoc(promptText: string): string {
-  const parts = promptText.split(/(?<=[.!?;])\s+|\n+/);
-  const kept = parts.filter((part) => findPersonAssoc(part) === null);
+  const kept = splitSentences(promptText).filter((part) => findPersonAssoc(part) === null);
   const result = kept.join(" ").trim();
   return result.length > 0 ? result : promptText;
+}
+
+function splitSentences(promptText: string): string[] {
+  return promptText.split(/(?<=[.!?;])\s+|\n+/);
+}
+
+/**
+ * The sentences/clauses of a prompt that mention a person — the same split
+ * `stripPersonAssoc` drops. Lets the UI show the PD exactly what to remove
+ * (#1000). Empty when the prompt is clean.
+ */
+export function personAssocSentences(promptText: string): string[] {
+  return splitSentences(promptText)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && findPersonAssoc(part) !== null);
 }

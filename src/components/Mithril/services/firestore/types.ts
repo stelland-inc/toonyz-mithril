@@ -1164,6 +1164,15 @@ export interface BackgroundAngleImage {
   imageRef: string; // S3 URL
   prompt: string; // Canonical English — submitted to the provider as-is (#803)
   promptSourceKo?: string; // Korean the director typed, for redisplay only
+  /**
+   * RC3 sheets step (#1000): the description this prompt was edited against.
+   * Present = the PD edited the prompt; ≠ the current description = the prompt
+   * is older than the description. Absent = default prompt. Read only on the
+   * `medium` angle.
+   */
+  promptBasis?: string;
+  /** Epoch ms of the last RC3 draw of this angle (#1000). `medium` angle only. */
+  sheetDrawnAt?: number;
 }
 
 export interface BackgroundReferenceAnalysis {
@@ -1246,6 +1255,14 @@ export interface PropDocument {
    * prompt as director-authored, which suppresses the identity-sheet rebuild.
    */
   designSheetPromptSourceKo?: string;
+  /**
+   * RC3 sheets step (#1000): the description `designSheetPrompt` was edited
+   * against. Present = PD-edited prompt; ≠ `description` = prompt older than
+   * the description. Absent = default prompt.
+   */
+  designSheetPromptBasis?: string;
+  /** Epoch ms of the last RC3 draw of this sheet (#1000). */
+  sheetDrawnAt?: number;
   designSheetImageRef: string; // S3 URL
   headlessSheetImageRef?: string; // S3 URL — head-cropped variant from the opt-in backend pass
   referenceImageRef?: string; // S3 URL (legacy single reference)
@@ -1362,6 +1379,10 @@ export interface UpdatePropInput {
   csvDescription?: string;
   appearingClips?: string[];
   contextPrompts?: PropContextDocument[];
+  /** See `PropDocument.designSheetPromptBasis` (#1000). Write `''` to clear: `updateProp` merges and drops `undefined`. */
+  designSheetPromptBasis?: string;
+  /** Epoch ms of the last RC3 draw (#1000). */
+  sheetDrawnAt?: number;
   designSheetPrompt?: string;
   /**
    * The Korean the director typed, when `designSheetPrompt` is a translation of
@@ -3063,6 +3084,12 @@ export interface Rc3Direction {
   issues: Rc3Issue[];
   checkErrors: string[];
   directionDigest: string | null;
+  /**
+   * What each sheet looked like when this direction read it (#1000 D8), keyed by
+   * asset id. A pinned sheet that later changes makes the direction stale. Absent
+   * on directions made before #1000: they read as current.
+   */
+  sheetPin?: Record<string, { description: string; drawnAt: number | null }>;
   approval: Rc3DirectionApproval | null;
   /** The linked 03 output before the first PD edit, frozen (#996 D6). Null until edited. */
   modelDirection?: { shots: Rc3Shot[] } | null;

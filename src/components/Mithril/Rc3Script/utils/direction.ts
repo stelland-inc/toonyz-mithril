@@ -1,4 +1,8 @@
-import { isRc3DirectionCurrent } from '../../services/firestore/rc3Runs';
+import {
+  isRc3DirectionCurrent,
+  isRc3DirectionSheetsCurrent,
+  type Rc3SheetDocsLike,
+} from '../../services/firestore/rc3Runs';
 import type { Rc3Direction, Rc3Run, Rc3Storyboard } from '../../services/firestore/types';
 
 /**
@@ -45,12 +49,14 @@ export function isRc3ShotEdited(direction: Rc3Direction, shotId: string): boolea
 
 /**
  * Whether the PD may edit this direction (#996 D1, D10). Mirrors the backend route: ready,
- * clean, current against the script, and no storyboard run in progress on it.
+ * clean, current against the script, and no storyboard run in progress on it. With `sheetDocs`
+ * (#1000), also current against the sheets it pinned.
  */
 export function isRc3DirectionEditable(
   direction: Rc3Direction,
   run: Rc3Run,
-  storyboards: Rc3Storyboard[]
+  storyboards: Rc3Storyboard[],
+  sheetDocs?: Rc3SheetDocsLike
 ): boolean {
   return (
     direction.status === 'ready' &&
@@ -58,6 +64,7 @@ export function isRc3DirectionEditable(
     Boolean(direction.directionDigest) &&
     direction.checkErrors.length === 0 &&
     isRc3DirectionCurrent(direction, run) &&
+    isRc3DirectionSheetsCurrent(direction, sheetDocs) &&
     !storyboards.some((storyboard) => storyboard.status === 'running')
   );
 }

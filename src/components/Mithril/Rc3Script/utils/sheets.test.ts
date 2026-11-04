@@ -184,3 +184,81 @@ describe('buildRc3SheetRows items', () => {
     expect(rows.some((r) => r.kind === 'item')).toBe(false);
   });
 });
+
+describe('buildRc3SheetRows doc text (#1000 D1)', () => {
+  const run = (props: PropDocument[], backgrounds: BackgroundDocument[] = []) =>
+    buildRc3SheetRows({ script, storyPack, glossary, props, backgrounds });
+  const mina = (rows: ReturnType<typeof run>) => rows.find((r) => r.id === 'C_MINA')!;
+
+  it('shows the doc description and keeps the differing glossary text as original', () => {
+    const row = mina(run([prop({ id: 'p1', name: 'C_MINA', description: 'Mina, 17, dyed red hair.' })]));
+    expect(row.description).toBe('Mina, 17, dyed red hair.');
+    expect(row.glossaryDescription).toBe('Mina, 17, short hair.');
+  });
+
+  it('has no original when the doc text equals the glossary text', () => {
+    const row = mina(run([prop({ id: 'p1', name: 'C_MINA', description: 'Mina, 17, short hair.' })]));
+    expect(row.glossaryDescription).toBeNull();
+  });
+
+  it('falls back to the glossary when the doc has no description', () => {
+    const row = mina(run([prop({ id: 'p1', name: 'C_MINA', description: '  ' })]));
+    expect([row.description, row.glossaryDescription]).toEqual(['Mina, 17, short hair.', null]);
+  });
+
+  it('uses the glossary when there is no doc', () => {
+    const row = mina(run([]));
+    expect([row.description, row.glossaryDescription, row.prompt, row.referenceImageRefs]).toEqual([
+      'Mina, 17, short hair.',
+      null,
+      null,
+      [],
+    ]);
+  });
+
+  it('reads the background description and the medium angle prompt fields', () => {
+    const rows = run([], [
+      bg({
+        id: 'b1',
+        matchedLocationId: 'L_CAFE',
+        description: 'Rainy cafe.',
+        angles: [
+          { angle: 'wide', imageRef: '', prompt: 'wide' },
+          { angle: 'medium', imageRef: '', prompt: 'a cafe', promptSourceKo: 'ko', promptBasis: 'Rainy cafe.', sheetDrawnAt: 5 },
+        ] as unknown as BackgroundDocument['angles'],
+      }),
+    ]);
+    const cafe = rows.find((r) => r.id === 'L_CAFE')!;
+    expect(cafe.description).toBe('Rainy cafe.');
+    expect(cafe.glossaryDescription).toBe('Small corner cafe.');
+    expect([cafe.prompt, cafe.promptSourceKo, cafe.promptBasis, cafe.sheetDrawnAt, cafe.referenceImageRefs]).toEqual([
+      'a cafe',
+      'ko',
+      'Rainy cafe.',
+      5,
+      [],
+    ]);
+  });
+
+  it('reads prop prompt, basis, references and stamp; basis is null when unedited', () => {
+    const row = mina(
+      run([
+        prop({
+          id: 'p1',
+          name: 'C_MINA',
+          designSheetPrompt: 'sheet',
+          designSheetPromptBasis: 'old',
+          referenceImageRefs: ['https://cdn/r1.webp'],
+          sheetDrawnAt: 9,
+        }),
+      ])
+    );
+    expect([row.prompt, row.promptBasis, row.referenceImageRefs, row.sheetDrawnAt]).toEqual([
+      'sheet',
+      'old',
+      ['https://cdn/r1.webp'],
+      9,
+    ]);
+    expect(mina(run([prop({ id: 'p1', name: 'C_MINA', designSheetPrompt: 'x' })])).promptBasis).toBeNull();
+  });
+});

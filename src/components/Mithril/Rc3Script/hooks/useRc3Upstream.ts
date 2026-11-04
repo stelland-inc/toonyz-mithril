@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   isRc3DirectionApproved,
   isRc3DirectionCurrent,
+  isRc3DirectionSheetsCurrent,
   isRc3ScriptApproved,
   isRc3StoryboardApproved,
   isRc3StoryboardCurrent,
@@ -22,6 +23,7 @@ import type {
 import type { Rc3Selection } from '../../hooks/useRc3Selection';
 import { pickApproved } from '../utils/selection';
 import { rc3RunTags, type Rc3RunTag } from '../utils/runLabel';
+import { useRc3SheetDocs } from './useRc3SheetDocs';
 
 /**
  * What an RC3 stepper step can work on (#991 D6): the approved items of each earlier level,
@@ -54,6 +56,8 @@ export function useRc3Upstream(
   const [framesById, setFramesById] = useState<Record<string, Rc3Frame[]>>({});
 
   const live = enabled && projectId !== null;
+  // #1000 D10: directions need the sheet docs only from depth 2 up (the pickers that list them).
+  const sheetDocs = useRc3SheetDocs(projectId, live && depth >= 2);
 
   useEffect(() => {
     if (!live) {
@@ -85,13 +89,17 @@ export function useRc3Upstream(
   const { options: directions, selected: direction } = useMemo(
     // #995 D5: approved AND made on the run's current script, so a stale direction drops out
     // of the stepper pickers. The direction step's own section still lists and labels it.
+    // #1000 D10: likewise one whose pinned sheets changed (open while the docs load).
     () =>
       pickApproved(
         allDirections,
-        (d) => isRc3DirectionApproved(d) && (run === null || isRc3DirectionCurrent(d, run)),
+        (d) =>
+          isRc3DirectionApproved(d) &&
+          (run === null || isRc3DirectionCurrent(d, run)) &&
+          isRc3DirectionSheetsCurrent(d, sheetDocs),
         selection.directionId
       ),
-    [allDirections, run, selection.directionId]
+    [allDirections, run, selection.directionId, sheetDocs]
   );
   const directionId = direction?.id ?? null;
 

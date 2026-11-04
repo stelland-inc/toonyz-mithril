@@ -3008,6 +3008,23 @@ rc3_sheets_drawn,그림,,Drawn
 rc3_sheets_not_drawn,아직 안 그림,,Not drawn yet
 rc3_sheets_empty,"이 대본에는 캐릭터, 장소, 아이템이 없습니다.",,"This script names no characters, places or items."
 rc3_sheets_failed,실패,,Failed
+rc3_sheets_edit,편집,,Edit
+rc3_sheets_edit_close,접기,,Close
+rc3_sheets_description,설명,,Description
+rc3_sheets_description_hint,연출이 이 설명을 그대로 읽습니다.,,Direction reads this text as written.
+rc3_sheets_original,원본(용어집),,Original (glossary)
+rc3_sheets_prompt,그림 프롬프트,,Image prompt
+rc3_sheets_prompt_edited,직접 고친 프롬프트,,Edited prompt
+rc3_sheets_prompt_hint,다음에 그릴 때 이 프롬프트를 그대로 보냅니다. 한국어로 써도 영어로 저장됩니다.,,The next draw sends this prompt as written. Korean is saved as English.
+rc3_sheets_prompt_older,이 프롬프트는 설명을 바꾸기 전에 쓴 것입니다.,,This prompt was written before the description changed.
+rc3_sheets_prompt_rebuild,설명으로 다시 만들기,,Rebuild from description
+rc3_sheets_references,참고 이미지,,Reference images
+rc3_sheets_references_count,{n} / {max},,{n} / {max}
+rc3_sheets_references_hint,올린 이미지를 보고 시트를 그립니다.,,The sheet is drawn from these images.
+rc3_sheets_references_add,이미지 올리기,,Upload images
+rc3_sheets_references_remove,삭제,,Remove
+rc3_sheets_person_found,사람이 언급된 문장:,,Sentences that mention a person:
+rc3_sheets_person_remove_draw,제거하고 그리기,,Remove and draw
 rc3_script_edit_tab,대본 수정,,Edit beats
 rc3_script_edit_intro,"줄 단위로 문장과 화자를 고칠 수 있습니다. 수정하면 승인이 풀리고, 이전 연출·콘티는 낡은 것으로 표시됩니다.",,"Fix a beat's text or speaker line by line. An edit clears the approval, and earlier directions and storyboards are marked stale."
 rc3_script_edit_scene,장면 {n},,Scene {n}
@@ -3039,6 +3056,11 @@ rc3_script_edit_log_reset_all,{name}: 전체 되돌림,,{name} reset the whole s
 rc3_script_edit_log_reason,이유: {reason},,Reason: {reason}
 rc3_script_edit_approve_again,이전 버전을 승인했습니다. 수정된 대본을 다시 승인하세요.,,An earlier version was approved. Approve the edited script again.
 rc3_script_edit_direction_stale,낡음 · 대본이 바뀜,,"Stale, script changed"
+rc3_direction_sheets_changed,이 연출을 만든 뒤 시트가 바뀌었습니다: {labels},,Sheets changed since this direction was made: {labels}
+rc3_direction_sheets_changed_short,시트가 바뀜,,Sheets changed
+rc3_direction_edit_error_sheets_changed,이 연출을 만든 뒤 시트가 바뀌어 수정할 수 없습니다. 연출을 다시 실행하세요.,,A sheet changed after this direction was made and it cannot be edited. Run direction again.
+rc3_storyboard_edit_error_sheets_changed,연출을 만든 뒤 시트가 바뀌어 수정할 수 없습니다. 연출을 다시 실행하세요.,,A sheet changed after the direction was made and this cannot be edited. Run direction again.
+rc3_video_prompt_error_sheets_changed,연출을 만든 뒤 시트가 바뀌어 수정할 수 없습니다. 연출을 다시 실행하세요.,,A sheet changed after the direction was made and this cannot be edited. Run direction again.
 rc3_script_edit_error_empty_text,문장을 비워 둘 수 없습니다.,,The text cannot be empty.
 rc3_script_edit_error_speaker_unknown,등록되지 않은 화자입니다.,,That speaker is not in the story pack.
 rc3_script_edit_error_speaker_not_editable,대사 줄만 화자를 바꿀 수 있습니다.,,Only dialogue beats have a speaker.

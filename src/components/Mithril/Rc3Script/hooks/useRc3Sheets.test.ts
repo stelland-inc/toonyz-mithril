@@ -15,7 +15,13 @@ const m = vi.hoisted(() => ({
   getIdConverter: vi.fn(),
   uploadPropDesignSheetImage: vi.fn(),
   uploadBackgroundImage: vi.fn(),
+  uploadPropReferenceImage: vi.fn(),
   recordPromptProvenance: vi.fn(),
+  updateProp: vi.fn(),
+  updatePropDesignSheetPrompt: vi.fn(),
+  updateBackground: vi.fn(),
+  updateBackgroundAnglePrompts: vi.fn(),
+  translate: vi.fn(),
 }));
 
 vi.mock('@/contexts/ProjectContext', () => ({
@@ -26,18 +32,24 @@ vi.mock('../../services/firestore/propDesigner', () => ({
   getProps: m.getProps,
   saveProp: m.saveProp,
   updatePropDesignSheetImage: m.updatePropDesignSheetImage,
+  updateProp: m.updateProp,
+  updatePropDesignSheetPrompt: m.updatePropDesignSheetPrompt,
 }));
+vi.mock('../../hooks/useTranslateOnSave', () => ({ useTranslateOnSave: () => ({ save: m.translate }) }));
 vi.mock('../../services/firestore/bgSheet', () => ({
   getBackgrounds: m.getBackgrounds,
   saveBackground: m.saveBackground,
   updateBackgroundAngleImage: m.updateBackgroundAngleImage,
   updateBackgroundReferenceData: m.updateBackgroundReferenceData,
+  updateBackground: m.updateBackground,
+  updateBackgroundAnglePrompts: m.updateBackgroundAnglePrompts,
 }));
 vi.mock('../../services/firestore/idConverter', () => ({ getIdConverter: m.getIdConverter }));
 vi.mock('../../services/firestore', () => ({ recordPromptProvenance: m.recordPromptProvenance }));
 vi.mock('../../services/s3', () => ({
   uploadPropDesignSheetImage: m.uploadPropDesignSheetImage,
   uploadBackgroundImage: m.uploadBackgroundImage,
+  uploadPropReferenceImage: m.uploadPropReferenceImage,
 }));
 
 import { useRc3Sheets } from './useRc3Sheets';
@@ -77,6 +89,9 @@ beforeEach(() => {
   m.saveBackground.mockResolvedValue('b1');
   m.uploadPropDesignSheetImage.mockResolvedValue('https://cdn/prop.webp');
   m.uploadBackgroundImage.mockResolvedValue('https://cdn/bg.webp');
+  let n = 0;
+  m.uploadPropReferenceImage.mockImplementation(async () => `https://cdn/ref-${++n}.webp`);
+  m.translate.mockImplementation(async (value: string) => ({ finalValue: value, sourceKo: null, translated: false }));
 });
 afterEach(() => {
   cleanup();
@@ -150,6 +165,26 @@ describe('useRc3Sheets', () => {
     expect(result.current.rows.find((r) => r.kind === 'character')!.imageRef).toBe('https://cdn/prop.webp');
   });
 
+  it('sends exactly defaultPrompt(row) for a character, an item and a background', async () => {
+    m.getIdConverter.mockResolvedValue({
+      glossary: [{ name: 'Moon Sword', type: 'ITEM', variants: [{ id: 'I_SWORD', description: 'A pale blade.', tags: [] }] }],
+    });
+    m.getProps.mockResolvedValue([prop(), prop({ id: 'p9', name: 'I_SWORD', category: 'object' })]);
+    m.getBackgrounds.mockResolvedValue([bg()]);
+    fetchMock.mockResolvedValue(ok({ imageBase64: 'AAA' }));
+    const hook = renderHook(() => useRc3Sheets('proj1', itemRun));
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+    for (const kind of ['character', 'item', 'background'] as const) {
+      const row = hook.result.current.rows.find((r) => r.kind === kind)!;
+      const expected = hook.result.current.defaultPrompt(row);
+      fetchMock.mockClear();
+      await act(() => hook.result.current.draw(row));
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+      expect(body.prompt).toBe(expected);
+    }
+    expect(hook.result.current.defaultPrompt(hook.result.current.rows[0])).toContain('webtoon style');
+  });
+
   it('draws a background sheet and stores angle + reference', async () => {
     m.getBackgrounds.mockResolvedValue([bg()]);
     fetchMock.mockResolvedValueOnce(ok({ imageBase64: 'BBB' }));
@@ -164,7 +199,11 @@ describe('useRc3Sheets', () => {
       'medium',
       'https://cdn/bg.webp',
       expect.any(String),
-      'L_CAFE'
+      'L_CAFE',
+      undefined,
+      undefined,
+      undefined,
+      { sheetDrawnAt: expect.any(Number) }
     );
     expect(m.updateBackgroundReferenceData).toHaveBeenCalledWith(
       'proj1',
@@ -204,5 +243,305 @@ describe('useRc3Sheets', () => {
     await act(() => result.current.draw(result.current.rows[0]));
     expect(fetchMock).not.toHaveBeenCalled();
     expect(result.current.states['character:C_MINA'].status).toBe('failed');
+  });
+});
+
+describe('useRc3Sheets editing (#1000)', () => {
+  const rowOf = (hook: Awaited<ReturnType<typeof mount>>, kind: 'character' | 'background') =>
+    hook.result.current.rows.find((r) => r.kind === kind)!;
+
+  it('saves a prop description verbatim, with no translation, and shows it', async () => {
+    m.getProps.mockResolvedValue([prop()]);
+    const hook = await mount();
+    await act(() => hook.result.current.saveDescription(rowOf(hook, 'character'), '  붉은 머리 소녀  '));
+    expect(m.updateProp).toHaveBeenCalledWith('proj1', 'p1', { description: '  붉은 머리 소녀  ' });
+    expect(m.translate).not.toHaveBeenCalled();
+    expect(rowOf(hook, 'character').description).toBe('  붉은 머리 소녀  ');
+  });
+
+  it('saves a background description to the background doc', async () => {
+    m.getBackgrounds.mockResolvedValue([bg()]);
+    const hook = await mount();
+    await act(() => hook.result.current.saveDescription(rowOf(hook, 'background'), 'Rainy cafe.'));
+    expect(m.updateBackground).toHaveBeenCalledWith('proj1', 'b1', { description: 'Rainy cafe.' });
+  });
+
+  it('refuses to edit a row with no entry yet', async () => {
+    const hook = await mount();
+    await act(() => hook.result.current.saveDescription(rowOf(hook, 'character'), 'x'));
+    await act(() => hook.result.current.savePrompt(rowOf(hook, 'character'), 'x'));
+    expect(m.updateProp).not.toHaveBeenCalled();
+    expect(m.updatePropDesignSheetPrompt).not.toHaveBeenCalled();
+  });
+
+  it('saves an edited prop prompt with its Korean source and the description basis', async () => {
+    m.getProps.mockResolvedValue([prop({ description: 'Red hair.' })]);
+    m.translate.mockResolvedValue({ finalValue: 'A girl in red.', sourceKo: '빨간 옷 소녀', translated: true });
+    const hook = await mount();
+    await act(() => hook.result.current.savePrompt(rowOf(hook, 'character'), '빨간 옷 소녀'));
+    expect(m.translate).toHaveBeenCalledWith('빨간 옷 소녀', 'image', 'proj1');
+    expect(m.updatePropDesignSheetPrompt).toHaveBeenCalledWith('proj1', 'p1', 'A girl in red.', '빨간 옷 소녀');
+    expect(m.updateProp).toHaveBeenCalledWith('proj1', 'p1', { designSheetPromptBasis: 'Red hair.' });
+    const row = rowOf(hook, 'character');
+    expect([row.prompt, row.promptSourceKo, row.promptBasis]).toEqual(['A girl in red.', '빨간 옷 소녀', 'Red hair.']);
+  });
+
+  it('saves an edited background prompt on the medium angle', async () => {
+    m.getBackgrounds.mockResolvedValue([bg({ description: 'Rainy cafe.' })]);
+    const hook = await mount();
+    await act(() => hook.result.current.savePrompt(rowOf(hook, 'background'), 'A rainy cafe.'));
+    expect(m.updateBackgroundAnglePrompts).toHaveBeenCalledWith('proj1', 'b1', [
+      { angle: 'medium', prompt: 'A rainy cafe.', promptSourceKo: null, promptBasis: 'Rainy cafe.' },
+    ]);
+  });
+
+  it('keeps an edited prompt when the description is edited afterwards, flagged older', async () => {
+    m.getProps.mockResolvedValue([prop({ description: 'Red hair.', designSheetPrompt: 'mine', designSheetPromptBasis: 'Red hair.' })]);
+    const hook = await mount();
+    await act(() => hook.result.current.saveDescription(rowOf(hook, 'character'), 'Blue hair.'));
+    expect(m.updateProp).toHaveBeenCalledTimes(1);
+    expect(m.updateProp.mock.calls[0][2]).toEqual({ description: 'Blue hair.' });
+    const row = rowOf(hook, 'character');
+    expect([row.prompt, row.promptBasis, row.description]).toEqual(['mine', 'Red hair.', 'Blue hair.']);
+  });
+
+  it('rebuild clears the basis and the Korean source', async () => {
+    m.getProps.mockResolvedValue([prop({ designSheetPrompt: 'mine', designSheetPromptBasis: 'x', designSheetPromptSourceKo: 'ko' })]);
+    m.getBackgrounds.mockResolvedValue([
+      bg({ angles: [{ angle: 'medium', imageRef: '', prompt: 'bgmine', promptBasis: 'x', promptSourceKo: 'ko' }] as BackgroundDocument['angles'] }),
+    ]);
+    const hook = await mount();
+    await act(() => hook.result.current.rebuildPrompt(rowOf(hook, 'character')));
+    expect(m.updateProp).toHaveBeenCalledWith('proj1', 'p1', { designSheetPromptBasis: '', designSheetPromptSourceKo: '' });
+    expect(rowOf(hook, 'character').promptBasis).toBeNull();
+    await act(() => hook.result.current.rebuildPrompt(rowOf(hook, 'background')));
+    expect(m.updateBackgroundAnglePrompts).toHaveBeenCalledWith('proj1', 'b1', [
+      { angle: 'medium', prompt: 'bgmine', promptSourceKo: null, promptBasis: null },
+    ]);
+  });
+
+  it('treats a blank prompt save as a rebuild', async () => {
+    m.getProps.mockResolvedValue([prop({ designSheetPromptBasis: 'x' })]);
+    const hook = await mount();
+    await act(() => hook.result.current.savePrompt(rowOf(hook, 'character'), '   '));
+    expect(m.updatePropDesignSheetPrompt).not.toHaveBeenCalled();
+    expect(m.updateProp).toHaveBeenCalledWith('proj1', 'p1', { designSheetPromptBasis: '', designSheetPromptSourceKo: '' });
+  });
+
+  it('marks the row failed when a write throws', async () => {
+    m.getProps.mockResolvedValue([prop()]);
+    m.updateProp.mockRejectedValueOnce(new Error('denied'));
+    const hook = await mount();
+    await act(() => hook.result.current.saveDescription(rowOf(hook, 'character'), 'x'));
+    expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'denied' });
+  });
+});
+
+describe('useRc3Sheets references (#1000)', () => {
+  const png = (name = 'a.png') => new File([new Uint8Array([1, 2, 3])], name, { type: 'image/png' });
+  const charRow = (hook: Awaited<ReturnType<typeof mount>>) =>
+    hook.result.current.rows.find((r) => r.kind === 'character')!;
+
+  it('uploads each file under its own id and appends the URLs to the prop', async () => {
+    m.getProps.mockResolvedValue([prop({ referenceImageRefs: ['https://cdn/old.webp'] })]);
+    const hook = await mount();
+    await act(() => hook.result.current.addReferences(charRow(hook), [png('a.png'), png('b.png')]));
+    expect(m.uploadPropReferenceImage).toHaveBeenCalledTimes(2);
+    const [pid, docId, b64, mime, refId] = m.uploadPropReferenceImage.mock.calls[0];
+    expect([pid, docId, b64, mime]).toEqual(['proj1', 'p1', 'AQID', 'image/png']);
+    expect(refId).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+    expect(refId).not.toBe(m.uploadPropReferenceImage.mock.calls[1][4]);
+    expect(m.updateProp).toHaveBeenCalledWith('proj1', 'p1', {
+      referenceImageRefs: ['https://cdn/old.webp', 'https://cdn/ref-1.webp', 'https://cdn/ref-2.webp'],
+    });
+    expect(charRow(hook).referenceImageRefs).toHaveLength(3);
+  });
+
+  it('rejects a batch that would pass 4 and uploads nothing', async () => {
+    m.getProps.mockResolvedValue([prop({ referenceImageRefs: ['a', 'b', 'c'] })]);
+    const hook = await mount();
+    await act(() => hook.result.current.addReferences(charRow(hook), [png(), png()]));
+    expect(m.uploadPropReferenceImage).not.toHaveBeenCalled();
+    expect(m.updateProp).not.toHaveBeenCalled();
+    expect(hook.result.current.states['character:C_MINA'].status).toBe('failed');
+  });
+
+  it('accepts the fourth reference', async () => {
+    m.getProps.mockResolvedValue([prop({ referenceImageRefs: ['a', 'b', 'c'] })]);
+    const hook = await mount();
+    await act(() => hook.result.current.addReferences(charRow(hook), [png()]));
+    expect(charRow(hook).referenceImageRefs).toHaveLength(4);
+  });
+
+  it('ignores files that are not images', async () => {
+    m.getProps.mockResolvedValue([prop()]);
+    const hook = await mount();
+    const txt = new File(['x'], 'a.txt', { type: 'text/plain' });
+    await act(() => hook.result.current.addReferences(charRow(hook), [txt]));
+    expect(m.uploadPropReferenceImage).not.toHaveBeenCalled();
+  });
+
+  it('removes a reference from the prop, leaving the others', async () => {
+    m.getProps.mockResolvedValue([prop({ referenceImageRefs: ['a', 'b'] })]);
+    const hook = await mount();
+    await act(() => hook.result.current.removeReference(charRow(hook), 'a'));
+    expect(m.updateProp).toHaveBeenCalledWith('proj1', 'p1', { referenceImageRefs: ['b'] });
+    expect(charRow(hook).referenceImageRefs).toEqual(['b']);
+  });
+
+  it('refuses a background row', async () => {
+    m.getBackgrounds.mockResolvedValue([bg()]);
+    const hook = await mount();
+    const row = hook.result.current.rows.find((r) => r.kind === 'background')!;
+    await act(() => hook.result.current.addReferences(row, [png()]));
+    await act(() => hook.result.current.removeReference(row, 'a'));
+    expect(m.uploadPropReferenceImage).not.toHaveBeenCalled();
+    expect(m.updateProp).not.toHaveBeenCalled();
+  });
+
+  it('marks the row failed and writes nothing when an upload throws', async () => {
+    m.getProps.mockResolvedValue([prop()]);
+    m.uploadPropReferenceImage.mockRejectedValueOnce(new Error('s3 down'));
+    const hook = await mount();
+    await act(() => hook.result.current.addReferences(charRow(hook), [png()]));
+    expect(m.updateProp).not.toHaveBeenCalled();
+    expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 's3 down' });
+  });
+});
+
+describe('useRc3Sheets drawing (#1000)', () => {
+  const bodyOf = (call = 0) => JSON.parse(fetchMock.mock.calls[call][1].body as string);
+  const rowOf = (hook: Awaited<ReturnType<typeof mount>>, kind: 'character' | 'background') =>
+    hook.result.current.rows.find((r) => r.kind === kind)!;
+
+  it('sends the stored prompt when the row was edited, and the default when not', async () => {
+    m.getProps.mockResolvedValue([prop({ designSheetPrompt: 'My own prompt', designSheetPromptBasis: 'x' })]);
+    fetchMock.mockResolvedValue(ok({ imageBase64: 'AAA' }));
+    const hook = await mount();
+    await act(() => hook.result.current.draw(rowOf(hook, 'character')));
+    expect(bodyOf().prompt).toBe('My own prompt');
+    expect(m.updatePropDesignSheetImage).toHaveBeenCalledWith('proj1', 'p1', 'https://cdn/prop.webp', 'My own prompt');
+
+    m.getProps.mockResolvedValue([prop({ designSheetPrompt: 'old default' })]);
+    await act(() => hook.result.current.refresh());
+    fetchMock.mockClear();
+    const row = rowOf(hook, 'character');
+    await act(() => hook.result.current.draw(row));
+    expect(bodyOf().prompt).toBe(hook.result.current.defaultPrompt(row));
+  });
+
+  it('sends references as data URLs fetched through the image proxy, and none when there are none', async () => {
+    m.getProps.mockResolvedValue([prop({ referenceImageRefs: ['https://cdn/r1.webp?t=5'] })]);
+    fetchMock
+      .mockResolvedValueOnce(ok({ base64: 'REF1', contentType: 'image/png' }))
+      .mockResolvedValueOnce(ok({ imageBase64: 'AAA' }));
+    const hook = await mount();
+    await act(() => hook.result.current.draw(rowOf(hook, 'character')));
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/image-proxy?url=' + encodeURIComponent('https://cdn/r1.webp'));
+    expect(bodyOf(1).referenceImages).toEqual(['data:image/png;base64,REF1']);
+
+    m.getProps.mockResolvedValue([prop()]);
+    await act(() => hook.result.current.refresh());
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(ok({ imageBase64: 'AAA' }));
+    await act(() => hook.result.current.draw(rowOf(hook, 'character')));
+    expect(bodyOf()).not.toHaveProperty('referenceImages');
+  });
+
+  it('fails the draw, sending nothing, when a reference cannot be loaded', async () => {
+    m.getProps.mockResolvedValue([prop({ referenceImageRefs: ['https://cdn/r1.webp'] })]);
+    fetchMock.mockResolvedValueOnce(fail(404, 'gone'));
+    const hook = await mount();
+    await act(() => hook.result.current.draw(rowOf(hook, 'character')));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'gone' });
+  });
+
+  it('stamps sheetDrawnAt on the prop after a character draw', async () => {
+    m.getProps.mockResolvedValue([prop()]);
+    fetchMock.mockResolvedValueOnce(ok({ imageBase64: 'AAA' }));
+    const hook = await mount();
+    await act(() => hook.result.current.draw(rowOf(hook, 'character')));
+    expect(m.updateProp).toHaveBeenCalledWith('proj1', 'p1', { sheetDrawnAt: expect.any(Number) });
+    expect(rowOf(hook, 'character').sheetDrawnAt).toEqual(expect.any(Number));
+  });
+
+  it('stamps the medium angle after a background draw', async () => {
+    m.getBackgrounds.mockResolvedValue([bg()]);
+    fetchMock.mockResolvedValueOnce(ok({ imageBase64: 'BBB' }));
+    const hook = await mount();
+    await act(() => hook.result.current.draw(rowOf(hook, 'background')));
+    expect(m.updateBackgroundAngleImage.mock.calls[0][9]).toEqual({ sheetDrawnAt: expect.any(Number) });
+  });
+
+  it('waits for a prompt save in flight, then sends the saved prompt', async () => {
+    m.getProps.mockResolvedValue([prop({ description: 'Red hair.' })]);
+    let release: () => void = () => {};
+    m.updatePropDesignSheetPrompt.mockImplementation(() => new Promise<void>((r) => (release = r)));
+    fetchMock.mockResolvedValue(ok({ imageBase64: 'AAA' }));
+    const hook = await mount();
+    const stale = rowOf(hook, 'character');
+    let saving: Promise<void> = Promise.resolve();
+    let drawing: Promise<void> = Promise.resolve();
+    await act(async () => {
+      saving = hook.result.current.savePrompt(stale, 'Fresh prompt');
+      drawing = hook.result.current.draw(stale);
+      await Promise.resolve();
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await act(async () => {
+      release();
+      await saving;
+      await drawing;
+    });
+    expect(bodyOf().prompt).toBe('Fresh prompt');
+  });
+
+  describe('background person guard', () => {
+    const editedBg = (promptText: string) =>
+      bg({
+        description: 'Cafe.',
+        angles: [{ angle: 'medium', imageRef: '', prompt: promptText, promptBasis: 'Cafe.' }] as BackgroundDocument['angles'],
+      });
+
+    it('sends an edited prompt as stored when it has no person', async () => {
+      m.getBackgrounds.mockResolvedValue([editedBg('An empty rainy cafe.')]);
+      fetchMock.mockResolvedValueOnce(ok({ imageBase64: 'BBB' }));
+      const hook = await mount();
+      await act(() => hook.result.current.draw(rowOf(hook, 'background')));
+      expect(bodyOf().prompt).toBe('An empty rainy cafe.');
+      expect(m.updateBackgroundAngleImage.mock.calls[0][4]).toBe('An empty rainy cafe.');
+    });
+
+    it('sends nothing for an edited prompt that mentions a person, and lists the sentences', async () => {
+      m.getBackgrounds.mockResolvedValue([editedBg('A cafe. A man sits at the counter.')]);
+      const hook = await mount();
+      await act(() => hook.result.current.draw(rowOf(hook, 'background')));
+      expect(fetchMock).not.toHaveBeenCalled();
+      const state = hook.result.current.states['background:L_CAFE'];
+      expect(state.status).toBe('failed');
+      expect(state.error).toContain('"man"');
+      expect(state.personSentences).toEqual(['A man sits at the counter.']);
+    });
+
+    it('never retries a 400 on an edited prompt', async () => {
+      m.getBackgrounds.mockResolvedValue([editedBg('A quiet cafe.')]);
+      fetchMock.mockResolvedValueOnce(fail(400, 'blocked'));
+      const hook = await mount();
+      await act(() => hook.result.current.draw(rowOf(hook, 'background')));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(hook.result.current.states['background:L_CAFE'].error).toBe('blocked');
+    });
+
+    it('removeAndDraw saves the stripped text as the edit, then draws it', async () => {
+      m.getBackgrounds.mockResolvedValue([editedBg('A cafe. A man sits at the counter.')]);
+      fetchMock.mockResolvedValueOnce(ok({ imageBase64: 'BBB' }));
+      const hook = await mount();
+      await act(() => hook.result.current.removeAndDraw(rowOf(hook, 'background')));
+      expect(m.updateBackgroundAnglePrompts).toHaveBeenCalledWith('proj1', 'b1', [
+        { angle: 'medium', prompt: 'A cafe.', promptSourceKo: null, promptBasis: 'Cafe.' },
+      ]);
+      expect(bodyOf().prompt).toBe('A cafe.');
+    });
   });
 });

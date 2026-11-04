@@ -13,7 +13,13 @@ const mockMarkApproved = vi.fn();
 const mockSubmitJob = vi.fn();
 const mockCancelJob = vi.fn();
 
-vi.mock('../../services/firestore/rc3Runs', () => ({
+vi.mock('../../services/firestore/rc3Runs', async () => {
+  const actual = await vi.importActual<typeof import('../../services/firestore/rc3Runs')>(
+    '../../services/firestore/rc3Runs'
+  );
+  return {
+  rc3DirectionSheetChanges: actual.rc3DirectionSheetChanges,
+  isRc3DirectionSheetsCurrent: actual.isRc3DirectionSheetsCurrent,
   subscribeToRc3Directions: (...args: unknown[]) => mockSubscribe(...args),
   subscribeToRc3Storyboards: (...args: unknown[]) => mockSubscribeStoryboards(...args),
   isRc3DirectionApprovedEarlier: (d: Rc3Direction) =>
@@ -23,7 +29,14 @@ vi.mock('../../services/firestore/rc3Runs', () => ({
     !r.views?.scriptDigest || !d.scriptDigest || d.scriptDigest === r.views.scriptDigest,
   isRc3DirectionApproved: (d: Rc3Direction) =>
     Boolean(d.approval && d.directionDigest && d.approval.directionDigest === d.directionDigest),
-}));
+  };
+});
+let sheetDocs: {
+  props: unknown[];
+  backgrounds: unknown[];
+  loaded: boolean;
+} = { props: [], backgrounds: [], loaded: false };
+vi.mock('../hooks/useRc3SheetDocs', () => ({ useRc3SheetDocs: () => sheetDocs }));
 vi.mock('../hooks/useRc3DirectionOrchestrator', () => ({
   useRc3DirectionOrchestrator: () => ({
     submitJob: mockSubmitJob,
@@ -119,6 +132,7 @@ beforeEach(() => {
   mockMarkApproved.mockReset().mockResolvedValue(undefined);
   mockSubmitJob.mockReset();
   mockCancelJob.mockReset();
+  sheetDocs = { props: [], backgrounds: [], loaded: false };
   showDirections([]);
 });
 afterEach(cleanup);
@@ -414,6 +428,65 @@ describe('DirectionSection', () => {
       renderStale();
       expect(screen.queryByText(t('rc3_script_edit_direction_stale'))).toBeNull();
       expect(screen.getByText(t('rc3_direction_approve'))).toBeTruthy();
+    });
+  });
+  describe('sheets changed (#1000 D10)', () => {
+    const approval = {
+      directionDigest: 'dd',
+      approvedBy: { id: 'u1', name: 'PD Kim' },
+      approvedAt: { toDate: () => new Date() } as never,
+    };
+    const pinned = {
+      sheetPin: {
+        'CHAR:P1': { description: 'tall', drawnAt: null },
+        'BG:L1': { description: 'alley', drawnAt: null },
+      },
+    };
+    const docs = (description: string, loaded = true) => ({
+      props: [{ id: 'd1', description }],
+      backgrounds: [{ id: 'b1', description: 'alley', angles: [] }],
+      loaded,
+    });
+
+    it('labels the changed sheets by name and offers no Approve', () => {
+      sheetDocs = docs('short');
+      showDirections([direction(pinned)]);
+      renderSection();
+      expect(
+        screen.getByText(t('rc3_direction_sheets_changed').replace('{labels}', 'Narin'))
+      ).toBeTruthy();
+      expect(screen.queryByText(t('rc3_direction_approve'))).toBeNull();
+    });
+
+    it('shows no storyboard section under an approved direction with a changed sheet', () => {
+      sheetDocs = docs('short');
+      showDirections([direction({ ...pinned, approval })]);
+      renderSection();
+      expect(screen.queryByTestId('storyboard-section')).toBeNull();
+    });
+
+    it('unchanged sheets show no label and keep Approve', () => {
+      sheetDocs = docs(' tall ');
+      showDirections([direction(pinned)]);
+      renderSection();
+      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.getByText(t('rc3_direction_approve'))).toBeTruthy();
+    });
+
+    it('stays open while the docs are still loading', () => {
+      sheetDocs = docs('short', false);
+      showDirections([direction({ ...pinned, approval })]);
+      renderSection();
+      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.getByTestId('storyboard-section')).toBeTruthy();
+    });
+
+    it('a direction without a pin reads as current', () => {
+      sheetDocs = docs('short');
+      showDirections([direction({ approval })]);
+      renderSection();
+      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.getByTestId('storyboard-section')).toBeTruthy();
     });
   });
 });

@@ -9,6 +9,12 @@ let runs: Rc3Run[] = [];
 let directions: Rc3Direction[] = [];
 let storyboards: Rc3Storyboard[] = [];
 let framesByStoryboard: Record<string, Rc3Frame[]> = {};
+let sheetDocs: { props: unknown[]; backgrounds: unknown[]; loaded: boolean } = {
+  props: [],
+  backgrounds: [],
+  loaded: false,
+};
+vi.mock('./useRc3SheetDocs', () => ({ useRc3SheetDocs: () => sheetDocs }));
 
 vi.mock('../../services/firestore/rc3Runs', async () => {
   const actual = await vi.importActual<typeof import('../../services/firestore/rc3Runs')>(
@@ -61,6 +67,7 @@ beforeEach(() => {
   directions = [];
   storyboards = [];
   framesByStoryboard = {};
+  sheetDocs = { props: [], backgrounds: [], loaded: false };
 });
 afterEach(cleanup);
 
@@ -100,6 +107,48 @@ describe('useRc3Upstream directions (#995 D5)', () => {
     const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
 
     expect(result.current.directions.map((d) => d.id)).toEqual(['legacy']);
+  });
+});
+
+describe('useRc3Upstream directions, sheets (#1000 D10)', () => {
+  const pinned = (id: string, createdAt: number) =>
+    toRc3Direction(id, 'r1', {
+      ...approvedDirection(id, 'd2', createdAt),
+      assetSources: { 'CHAR:A': { sheetType: 'prop', docId: 'p1', name: 'A', imageRef: 'x' } },
+      sheetPin: { 'CHAR:A': { description: 'tall', drawnAt: null } },
+    });
+  const docs = (description: string, loaded = true) => ({
+    props: [{ id: 'p1', description }],
+    backgrounds: [],
+    loaded,
+  });
+
+  it('drops an approved direction whose pinned sheet changed from the pickers', () => {
+    directions = [pinned('redrawn', 5), approvedDirection('unpinned', 'd2', 1)];
+    sheetDocs = docs('short');
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+
+    expect(result.current.directions.map((d) => d.id)).toEqual(['unpinned']);
+    expect(result.current.direction?.id).toBe('unpinned');
+  });
+
+  it('keeps it while the sheet docs are still loading', () => {
+    directions = [pinned('redrawn', 5)];
+    sheetDocs = docs('short', false);
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+
+    expect(result.current.directions.map((d) => d.id)).toEqual(['redrawn']);
+  });
+
+  it('keeps it while the pinned sheet is unchanged', () => {
+    directions = [pinned('same', 5)];
+    sheetDocs = docs('tall');
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+
+    expect(result.current.directions.map((d) => d.id)).toEqual(['same']);
   });
 });
 

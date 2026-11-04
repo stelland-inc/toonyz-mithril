@@ -11,7 +11,13 @@ const mockSubscribe = vi.fn();
 const mockSubscribeStoryboards = vi.fn();
 const fetchMock = vi.fn();
 
-vi.mock('../../services/firestore/rc3Runs', () => ({
+vi.mock('../../services/firestore/rc3Runs', async () => {
+  const actual = await vi.importActual<typeof import('../../services/firestore/rc3Runs')>(
+    '../../services/firestore/rc3Runs'
+  );
+  return {
+  rc3DirectionSheetChanges: actual.rc3DirectionSheetChanges,
+  isRc3DirectionSheetsCurrent: actual.isRc3DirectionSheetsCurrent,
   subscribeToRc3Directions: (...args: unknown[]) => mockSubscribe(...args),
   subscribeToRc3Storyboards: (...args: unknown[]) => mockSubscribeStoryboards(...args),
   markRc3DirectionApproved: vi.fn(),
@@ -21,6 +27,10 @@ vi.mock('../../services/firestore/rc3Runs', () => ({
     Boolean(d.approval && d.directionDigest && d.approval.directionDigest === d.directionDigest),
   isRc3DirectionApprovedEarlier: (d: Rc3Direction) =>
     Boolean(d.approval && !(d.directionDigest && d.approval.directionDigest === d.directionDigest)),
+  };
+});
+vi.mock('../hooks/useRc3SheetDocs', () => ({
+  useRc3SheetDocs: () => ({ props: [], backgrounds: [], loaded: false }),
 }));
 vi.mock('../hooks/useRc3DirectionOrchestrator', () => ({
   useRc3DirectionOrchestrator: () => ({

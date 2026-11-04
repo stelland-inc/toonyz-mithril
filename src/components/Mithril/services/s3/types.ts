@@ -52,6 +52,8 @@ export interface UploadImageRequest {
   // For prop images
   propId?: string;
   propSubtype?: 'designsheet' | 'reference';
+  // Per-reference key for propSubtype 'reference' (letters, digits, - and _ only)
+  referenceId?: string;
   // For i2v (Image-to-Video) images
   i2vSubtype?: I2VImageSubtype; // page, panel, storyboard-frame, storyboard-frame-end, storyboard-asset
   pageIndex?: number;
@@ -316,8 +318,15 @@ export function getPropDesignSheetKey(projectId: string, propId: string): string
 /**
  * Get S3 key for prop reference image (uploaded by user)
  */
-export function getPropReferenceImageKey(projectId: string, propId: string): string {
-  return `${S3_BASE_PATH}/${projectId}/props/${propId}/reference.webp`;
+export function getPropReferenceImageKey(
+  projectId: string,
+  propId: string,
+  referenceId?: string
+): string {
+  // One reference per prop is the legacy shape; a referenceId (#1000) lets a
+  // sheet hold several, each at its own key.
+  const file = referenceId ? `reference-${referenceId}.webp` : 'reference.webp';
+  return `${S3_BASE_PATH}/${projectId}/props/${propId}/${file}`;
 }
 
 /**
