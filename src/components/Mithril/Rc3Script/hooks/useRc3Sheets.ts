@@ -32,14 +32,12 @@ import {
   updatePropDesignSheetPrompt,
 } from '../../services/firestore/propDesigner';
 import type { Rc3Run } from '../../services/firestore/types';
-import {
-  uploadBackgroundImage,
-  uploadPropDesignSheetImage,
-  uploadPropReferenceImage,
-} from '../../services/s3';
+import { uploadBackgroundImage, uploadPropReferenceImage } from '../../services/s3';
 import { getProjectStylePrompt } from '../../Studio/styleConfig';
 import { buildBgImagePrompt, buildBgNegativePrompt } from '../../Studio/hooks/useGuidedPropBgDesign';
+import { subscribeToProjectPropDesignJobs, type JobQueueDocument } from '../../services/firestore/jobQueue';
 import { buildRc3SheetRows, type Rc3SheetRow } from '../utils/sheets';
+import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from '../utils/sheetJobs';
 
 /**
  * RC3 sheets step (#991 D7). Creates the prop / background entries the approved script names,
@@ -48,7 +46,6 @@ import { buildRc3SheetRows, type Rc3SheetRow } from '../utils/sheets';
  */
 
 const BG_ANGLE = 'medium';
-const DEFAULT_GENRE = 'Modern';
 /** Uploaded references per character / item row (#1000 D6). */
 export const MAX_REFERENCES = 4;
 
@@ -69,6 +66,8 @@ export type Rc3SheetStatus = 'idle' | 'generating' | 'failed';
 export interface Rc3SheetState {
   status: Rc3SheetStatus;
   error?: string;
+  /** The job failed on `style_drift` (#1001): the step shows its own message. */
+  styleDrift?: boolean;
   /** Background prompt sentences that mention a person (D11); the row offers "Remove and draw". */
   personSentences?: string[];
 }
@@ -117,7 +116,7 @@ function message(err: unknown, fallback: string): string {
 
 export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseRc3Sheets {
   const { currentProject } = useProject();
-  const { customApiKey } = useMithril();
+  const { customApiKey, pipelineSettings } = useMithril();
 
   const [rows, setRows] = useState<Rc3SheetRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -402,8 +401,12 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const defaultPrompt = (row: Rc3SheetRow): string => {
     const style = stylePrompt();
     if (row.kind === 'background') return buildBgImagePrompt(style, row.description || row.label);
-    const sheetPrompt = row.kind === 'item' ? getObjectDesignSheetPrompt : getCharacterDesignSheetPrompt;
-    const base = sheetPrompt({ name: row.label, description: row.description }, DEFAULT_GENRE, style);
+    const genre = rc3GenreLabel(pipelineSettings?.genreHint);
+    const prop = { name: row.label, description: row.description };
+    // The object template already has its own `Style:` slot (#1001 D8).
+    if (row.kind === 'item') return getObjectDesignSheetPrompt(prop, genre, style);
+    // Uploaded references travel as identity anchors, so the box shows the anchor sentence (D2).
+    const base = getCharacterDesignSheetPrompt(prop, genre, style, row.referenceImageRefs.length > 0);
     return style ? `${base} Style: ${style}` : base;
   };
 
@@ -417,42 +420,30 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     return { prompt: defaultPrompt(row), edited: false };
   };
 
-  /** Reference images as data URLs, fetched same-origin: CloudFront sends no CORS headers (fact 5). */
-  const referenceData = async (urls: string[]): Promise<string[]> => {
-    const out: string[] = [];
-    for (const url of urls) {
-      const res = await fetch(`/api/image-proxy?url=${encodeURIComponent(url.split('?')[0])}`);
-      const data = (await res.json()) as { error?: string; base64?: string; contentType?: string };
-      if (!res.ok || !data.base64) {
-        throw new Error(data?.error || 'Could not load a reference image.');
-      }
-      out.push(`data:${data.contentType || 'image/png'};base64,${data.base64}`);
-    }
-    return out;
-  };
-
-  const drawCharacter = async (pid: string, row: Rc3SheetRow, docId: string) => {
+  /**
+   * Submit the Prop Designer job (#1001 D1-D3). The worker adds the layout page and style anchors
+   * and writes `image_url` on the job doc; the subscription below lands it on the prop.
+   */
+  const submitSheetJob = async (pid: string, row: Rc3SheetRow, docId: string) => {
     const { prompt } = promptToSend(row);
-    const referenceImages = await referenceData(row.referenceImageRefs);
-    const res = await fetch('/api/generate_prop_sheet/generate-image', {
+    const refs = row.referenceImageRefs;
+    const res = await fetch('/api/prop-design/orchestrator/submit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        projectId: pid,
+        propId: docId,
+        propName: row.label,
+        category: row.kind === 'item' ? 'object' : 'character',
         prompt,
         aspectRatio: '16:9',
-        customApiKey: customApiKey || undefined,
-        ...(referenceImages.length > 0 && { referenceImages }),
+        apiKey: customApiKey || undefined,
+        // Character references are the PD's picture of who this is: identity anchors, not pose guides (D2).
+        ...(refs.length > 0 && (row.kind === 'item' ? { referenceUrls: refs } : { identityAnchorImages: refs })),
       }),
     });
-    const data = (await res.json()) as { error?: string; imageBase64?: string };
-    if (!res.ok) throw new Error(data?.error || 'Character sheet generation failed.');
-    if (!data.imageBase64) throw new Error('No image was generated.');
-    const url = await uploadPropDesignSheetImage(pid, docId, data.imageBase64);
-    await updatePropDesignSheetImage(pid, docId, url, prompt);
-    // D7: the URL never changes on a redraw, so the stamp is what tells direction it moved.
-    const drawnAt = Date.now();
-    await updateProp(pid, docId, { sheetDrawnAt: drawnAt });
-    patchRow(row, { imageRef: url, prompt, sheetDrawnAt: drawnAt });
+    const data = (await res.json()) as { error?: string };
+    if (!res.ok) throw new Error(data?.error || 'Sheet generation failed.');
   };
 
   const drawBackground = async (pid: string, row: Rc3SheetRow, docId: string) => {
@@ -515,6 +506,64 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     patchRow(row, { imageRef: url, prompt: used, sheetDrawnAt: drawnAt });
   };
 
+  // Prop Designer jobs of this project (#1001 D4/D5). Rows and jobs load independently, so the
+  // snapshot is held and only acted on once rows exist (the initial-snapshot race); the applied-job
+  // set and the job's own `completed_at` stamp keep a replay from writing twice (jobs-lost-on-navigation).
+  const [jobs, setJobs] = useState<JobQueueDocument[]>([]);
+  const processedJobIdsRef = useRef(new Set<string>());
+  const seenJobStateRef = useRef(new Map<string, string>());
+
+  useEffect(() => {
+    processedJobIdsRef.current = new Set();
+    seenJobStateRef.current = new Map();
+    setJobs([]);
+    if (!projectId) return;
+    return subscribeToProjectPropDesignJobs(projectId, (next) => {
+      if (aliveRef.current) setJobs(next);
+    });
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!projectId || loading || jobs.length === 0) return;
+    const sheetRows = rows.filter(
+      (r): r is Rc3SheetRow & { docId: string } => r.kind !== 'background' && Boolean(r.docId)
+    );
+    const latest = latestJobByProp(jobs, sheetRows.map((r) => r.docId));
+    for (const row of sheetRows) {
+      const job = latest.get(row.docId);
+      if (!job) continue;
+      const key = rowKey(row);
+      const seen = `${job.id}:${job.status}`;
+      const changed = seenJobStateRef.current.get(key) !== seen;
+      seenJobStateRef.current.set(key, seen);
+
+      if (job.status === 'completed') {
+        if (processedJobIdsRef.current.has(job.id)) continue;
+        processedJobIdsRef.current.add(job.id);
+        if (!shouldApplyCompletion(job, row)) {
+          if (changed) setState(key, { status: 'idle' });
+          continue;
+        }
+        const url = job.image_url as string;
+        const drawnAt = Date.parse(job.completed_at as string);
+        void (async () => {
+          try {
+            await updatePropDesignSheetImage(projectId, row.docId, url, job.prompt);
+            // D7 (#1000): the URL never changes on a redraw, so the stamp is what tells direction it moved.
+            await updateProp(projectId, row.docId, { sheetDrawnAt: drawnAt });
+            patchRow(row, { imageRef: url, prompt: job.prompt, sheetDrawnAt: drawnAt });
+            setState(key, { status: 'idle' });
+          } catch (err) {
+            processedJobIdsRef.current.delete(job.id);
+            setState(key, { status: 'failed', error: message(err, 'Could not save the sheet.') });
+          }
+        })();
+      } else if (changed) {
+        setState(key, sheetJobState(job));
+      }
+    }
+  }, [jobs, rows, loading, projectId, patchRow, setState]);
+
   const draw = useCallback(
     async (rowAtClick: Rc3SheetRow) => {
       const key = rowKey(rowAtClick);
@@ -530,8 +579,12 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         await Promise.allSettled([...pendingRef.current]);
         const row = latestRow(rowAtClick);
         const docId = row.docId ?? rowAtClick.docId;
-        if (row.kind === 'character' || row.kind === 'item') await drawCharacter(projectId, row, docId);
-        else await drawBackground(projectId, row, docId);
+        if (row.kind === 'character' || row.kind === 'item') {
+          // Stays "drawing" until the job's own snapshot says otherwise (survives a reload).
+          await submitSheetJob(projectId, row, docId);
+          return;
+        }
+        await drawBackground(projectId, row, docId);
         setState(key, { status: 'idle' });
       } catch (err) {
         setState(key, {

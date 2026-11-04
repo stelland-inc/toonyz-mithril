@@ -3007,6 +3007,7 @@ rc3_sheets_no_entry,항목 없음,,No entry yet
 rc3_sheets_drawn,그림,,Drawn
 rc3_sheets_not_drawn,아직 안 그림,,Not drawn yet
 rc3_sheets_empty,"이 대본에는 캐릭터, 장소, 아이템이 없습니다.",,"This script names no characters, places or items."
+rc3_sheets_style_drift,그림이 프로젝트 스타일과 맞지 않아 여러 번 다시 그렸지만 통과하지 못했습니다. 다시 그리기를 눌러 주세요.,,"The sheet did not match the project style after several tries. Press Redraw to try again."
 rc3_sheets_failed,실패,,Failed
 rc3_sheets_edit,편집,,Edit
 rc3_sheets_edit_close,접기,,Close

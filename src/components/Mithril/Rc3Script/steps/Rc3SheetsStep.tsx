@@ -134,7 +134,7 @@ export default function Rc3SheetsStep() {
                           </div>
                           {state?.status === 'failed' && (
                             <div className="text-xs text-red-600 dark:text-red-400">
-                              {t('rc3_sheets_failed')}: {state.error}
+                              {t('rc3_sheets_failed')}: {state.styleDrift ? t('rc3_sheets_style_drift') : state.error}
                             </div>
                           )}
                           {state?.status === 'failed' && state.personSentences && state.personSentences.length > 0 && (

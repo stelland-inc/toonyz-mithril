@@ -2999,6 +2999,7 @@ export const TRANSLATIONS = {
   rc3_sheets_drawn: { ko: "그림", en: "Drawn" },
   rc3_sheets_not_drawn: { ko: "아직 안 그림", en: "Not drawn yet" },
   rc3_sheets_empty: { ko: "이 대본에는 캐릭터, 장소, 아이템이 없습니다.", en: "This script names no characters, places or items." },
+  rc3_sheets_style_drift: { ko: "그림이 프로젝트 스타일과 맞지 않아 여러 번 다시 그렸지만 통과하지 못했습니다. 다시 그리기를 눌러 주세요.", en: "The sheet did not match the project style after several tries. Press Redraw to try again." },
   rc3_sheets_failed: { ko: "실패", en: "Failed" },
   rc3_sheets_edit: { ko: "편집", en: "Edit" },
   rc3_sheets_edit_close: { ko: "접기", en: "Close" },

@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+
+import type { JobQueueDocument } from '../../services/firestore/jobQueue';
+import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from './sheetJobs';
+
+const job = (extra: Partial<JobQueueDocument> = {}) =>
+  ({ id: 'j1', prop_id: 'p1', status: 'completed', created_at: '2026-11-04T10:00:00Z', ...extra }) as JobQueueDocument;
+
+describe('latestJobByProp', () => {
+  it('keeps the newest job per prop, so a style retry supersedes its parent', () => {
+    const jobs = [
+      job({ id: 'a', created_at: '2026-11-04T10:00:00Z', status: 'failed' }),
+      job({ id: 'b', created_at: '2026-11-04T10:05:00Z', status: 'generating' }),
+    ];
+    expect(latestJobByProp(jobs, ['p1']).get('p1')?.id).toBe('b');
+  });
+
+  it('ignores props that are not RC3 rows and jobs with no prop', () => {
+    const jobs = [job({ id: 'x', prop_id: 'other' }), job({ id: 'y', prop_id: undefined })];
+    expect(latestJobByProp(jobs, ['p1']).size).toBe(0);
+  });
+});
+
+describe('shouldApplyCompletion', () => {
+  const done = job({ image_url: 'https://cdn/s.webp', completed_at: '2026-11-04T10:10:00Z' });
+  const at = Date.parse('2026-11-04T10:10:00Z');
+
+  it('applies a newer completion, and one for a never-drawn prop', () => {
+    expect(shouldApplyCompletion(done, { sheetDrawnAt: at - 1 })).toBe(true);
+    expect(shouldApplyCompletion(done, { sheetDrawnAt: null })).toBe(true);
+  });
+
+  it('skips an equal or older completion: a replay never re-stamps', () => {
+    expect(shouldApplyCompletion(done, { sheetDrawnAt: at })).toBe(false);
+    expect(shouldApplyCompletion(done, { sheetDrawnAt: at + 1 })).toBe(false);
+  });
+
+  it('skips a missing prop, a missing image, a bad timestamp and a non-completed job', () => {
+    expect(shouldApplyCompletion(done, null)).toBe(false);
+    expect(shouldApplyCompletion({ ...done, image_url: undefined }, { sheetDrawnAt: null })).toBe(false);
+    expect(shouldApplyCompletion({ ...done, completed_at: undefined }, { sheetDrawnAt: null })).toBe(false);
+    expect(shouldApplyCompletion({ ...done, status: 'failed' }, { sheetDrawnAt: null })).toBe(false);
+  });
+});
+
+describe('sheetJobState', () => {
+  it.each(['pending', 'submitted', 'polling', 'preparing', 'generating', 'uploading'] as const)(
+    '%s is drawing',
+    (status) => {
+      expect(sheetJobState(job({ status }))).toEqual({ status: 'generating' });
+    }
+  );
+
+  it('completed and cancelled are idle', () => {
+    expect(sheetJobState(job({ status: 'completed' }))).toEqual({ status: 'idle' });
+    expect(sheetJobState(job({ status: 'cancelled' }))).toEqual({ status: 'idle' });
+  });
+
+  it('failed carries the message, and flags a style drift', () => {
+    expect(sheetJobState(job({ status: 'failed', error_message: 'boom' }))).toEqual({
+      status: 'failed',
+      error: 'boom',
+    });
+    expect(sheetJobState(job({ status: 'failed', error_code: 'style_drift', error_message: 'x' }))).toMatchObject({
+      status: 'failed',
+      styleDrift: true,
+    });
+  });
+});
+
+describe('rc3GenreLabel', () => {
+  it('gives the English label of a known genre, including old spellings', () => {
+    expect(rc3GenreLabel('romance_fantasy')).toBe('Romance Fantasy');
+    expect(rc3GenreLabel('Romance Fantasy')).toBe('Romance Fantasy');
+  });
+
+  it('falls back to Modern when unset or unknown', () => {
+    expect(rc3GenreLabel(undefined)).toBe('Modern');
+    expect(rc3GenreLabel('')).toBe('Modern');
+    expect(rc3GenreLabel('Fantasy')).toBe('Modern');
+  });
+});
