@@ -787,3 +787,104 @@ async def test_list_video_plans_reads_the_plans_collection():
 
     plans = await service.list_video_plans("p", "r", "d", "s")
     assert plans == [{"status": "ready", "id": "a"}, {"status": "running", "id": "b"}]
+
+
+# --- #1000: a direction whose pinned sheets changed is refused (sheets_changed) ------------
+
+SHEET_PIN = {
+    "assetSources": {"CHAR:A": {"sheetType": "prop", "docId": "p1"}},
+    "sheetPin": {"CHAR:A": {"description": "tall", "drawnAt": None}},
+}
+
+
+def _sheet_docs(target, description="short"):
+    """Give a fake run service the three sheet lists; ``short`` differs from the pinned ``tall``."""
+
+    async def characters(project_id):
+        return [{"id": "p1", "description": description}]
+
+    async def empty(project_id):
+        return []
+
+    target.list_character_props = characters
+    target.list_object_props = empty
+    target.list_backgrounds = empty
+    return target
+
+
+@pytest.mark.asyncio
+async def test_storyboard_create_refuses_a_direction_with_a_changed_sheet(monkeypatch):
+    runs = _sheet_docs(_FakeRuns(direction=_direction_doc(**SHEET_PIN)))
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_storyboard_job(REQUEST, "u1")
+
+    assert exc.value.reason == "sheets_changed" and "CHAR:A" in str(exc.value)
+    assert ref.docs == [] and runs.created == []
+
+
+@pytest.mark.asyncio
+async def test_frame_create_refuses_a_direction_with_a_changed_sheet(monkeypatch):
+    runs = _sheet_docs(
+        _FakeRuns(direction=_direction_doc(**SHEET_PIN), storyboard=_storyboard_doc())
+    )
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_frame_job(FRAME_REQUEST, "u1")
+
+    assert exc.value.reason == "sheets_changed" and ref.docs == [] and runs.frames == []
+
+
+@pytest.mark.asyncio
+async def test_a_pinned_direction_with_unchanged_sheets_still_creates(monkeypatch):
+    runs = _sheet_docs(_FakeRuns(direction=_direction_doc(**SHEET_PIN)), description=" tall ")
+    service, ref = _service(monkeypatch, runs)
+    await service.create_rc3_storyboard_job(REQUEST, "u1")
+    assert len(ref.docs) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_direction_without_a_pin_reads_no_sheets(monkeypatch):
+    runs = _FakeRuns(direction=_direction_doc())  # no list_* methods: any read would raise
+    service, ref = _service(monkeypatch, runs)
+    await service.create_rc3_storyboard_job(REQUEST, "u1")
+    assert len(ref.docs) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("module, name", [(route, "storyboard"), (frame_route, "frame")])
+async def test_submit_maps_sheets_changed_to_409(monkeypatch, tasks, module, name):
+    queue = _RouteQueue(refuse=Rc3StoryboardRefused("sheets_changed", "nope"))
+    monkeypatch.setattr(module, "get_job_queue_service", lambda: queue)
+    call = route.submit_rc3_storyboard_job if name == "storyboard" else frame_route.submit_rc3_frame_job
+    request = REQUEST if name == "storyboard" else FRAME_REQUEST
+
+    with pytest.raises(HTTPException) as exc:
+        await call(request, USER)
+
+    assert exc.value.status_code == 409 and getattr(tasks, name).queued == []
+
+
+@pytest.mark.asyncio
+async def test_edit_with_a_changed_sheet_is_409_sheets_changed(edit_env):
+    edit_env.direction.update(SHEET_PIN)
+    _sheet_docs(edit_env)
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 409 and exc.detail["code"] == "sheets_changed"
+    assert "CHAR:A" in exc.detail["message"] and edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_service_edit_with_a_changed_sheet_writes_nothing(monkeypatch):
+    env = _EditService()
+    env.direction.update(SHEET_PIN)
+    base = env.doc["storyboardDigest"]
+    service, txn = _txn_service(monkeypatch, env)
+    _sheet_docs(service)
+
+    with pytest.raises(Rc3StoryboardEditRefused) as exc:
+        await _apply(service, env, base_digest=base)
+
+    assert exc.value.reason == "sheets_changed" and txn.updates == []

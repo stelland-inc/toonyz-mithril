@@ -65,6 +65,7 @@ async def submit_rc3_frame_job(
                 "storyboard_not_ready",
                 "frame_drawing",
                 "script_changed",
+                "sheets_changed",
                 "direction_changed",
             )
             else status.HTTP_404_NOT_FOUND

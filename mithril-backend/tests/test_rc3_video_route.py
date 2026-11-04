@@ -785,3 +785,81 @@ async def test_service_missing_plan_is_not_found(monkeypatch):
     with pytest.raises(Rc3PromptEditRefused) as exc:
         await _apply(service, plan)
     assert exc.value.reason == "plan_not_found"
+
+
+# --- #1000: a direction whose pinned sheets changed is refused (sheets_changed) ------------
+
+SHEET_PIN = {
+    "assetSources": {"CHAR:A": {"sheetType": "prop", "docId": "p1"}},
+    "sheetPin": {"CHAR:A": {"description": "tall", "drawnAt": None}},
+}
+
+
+def _sheet_docs(target, description="short"):
+    """Give a fake run service the three sheet lists; ``short`` differs from the pinned ``tall``."""
+
+    async def characters(project_id):
+        return [{"id": "p1", "description": description}]
+
+    async def empty(project_id):
+        return []
+
+    target.list_character_props = characters
+    target.list_object_props = empty
+    target.list_backgrounds = empty
+    return target
+
+
+@pytest.mark.asyncio
+async def test_video_request_create_refuses_a_direction_with_a_changed_sheet(monkeypatch):
+    runs = _sheet_docs(_FakeRuns())
+    runs.direction.update(SHEET_PIN)
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_video_request_job(REQUEST, "u1")
+
+    assert exc.value.reason == "sheets_changed" and ref.docs == [] and runs.created == []
+
+
+@pytest.mark.asyncio
+async def test_clip_create_refuses_a_direction_with_a_changed_sheet(monkeypatch):
+    runs = _sheet_docs(_ClipRuns())
+    runs.direction.update(SHEET_PIN)
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_clip_job(CLIP_REQUEST, "u1")
+
+    assert exc.value.reason == "sheets_changed" and ref.docs == [] and runs.upserts == []
+
+
+@pytest.mark.asyncio
+async def test_clip_create_with_unchanged_sheets_still_queues(monkeypatch):
+    runs = _sheet_docs(_ClipRuns(), description="tall")
+    runs.direction.update(SHEET_PIN)
+    service, ref = _service(monkeypatch, runs)
+    await service.create_rc3_clip_job(CLIP_REQUEST, "u1")
+    assert len(ref.docs) == 1
+
+
+@pytest.mark.asyncio
+async def test_clip_and_video_submit_map_sheets_changed_to_409(monkeypatch, task, clip_task):
+    refusal = Rc3StoryboardRefused("sheets_changed", "nope")
+    monkeypatch.setattr(route, "get_job_queue_service", lambda: _RouteQueue(refuse=refusal))
+    monkeypatch.setattr(clip_route, "get_job_queue_service", lambda: _ClipRouteQueue(refuse=refusal))
+    with pytest.raises(HTTPException) as exc:
+        await route.submit_rc3_video_request_job(REQUEST, USER)
+    assert exc.value.status_code == 409
+    with pytest.raises(HTTPException) as exc:
+        await clip_route.submit_rc3_clip_job(CLIP_REQUEST, USER)
+    assert exc.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_edit_with_a_changed_sheet_is_409_sheets_changed(edit_env):
+    edit_env.direction.update(SHEET_PIN)
+    _sheet_docs(edit_env)
+    exc = await _refusal()
+    assert exc.status_code == 409 and exc.detail["code"] == "sheets_changed"
+    assert edit_env.calls == []

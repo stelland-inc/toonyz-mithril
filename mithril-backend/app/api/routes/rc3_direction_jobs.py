@@ -23,10 +23,12 @@ from app.models.job import (
 )
 from app.prompts.rc3 import contracts
 from app.services.firestore import (
+    changed_sheets,
     Rc3DirectionEditRefused,
     Rc3DirectionRefused,
     get_job_queue_service,
     get_rc3_run_service,
+    sheets_changed_message,
 )
 from app.workers.tasks import process_rc3_direction_job
 
@@ -92,6 +94,7 @@ _EDIT_STATUS = {
     "direction_changed": status.HTTP_409_CONFLICT,
     "direction_not_editable": status.HTTP_409_CONFLICT,
     "script_changed": status.HTTP_409_CONFLICT,
+    "sheets_changed": status.HTTP_409_CONFLICT,
     "direction_busy": status.HTTP_409_CONFLICT,
 }
 
@@ -128,6 +131,9 @@ async def edit_rc3_direction(
         raise _edit_error("direction_not_editable", "Only a ready, clean direction can be edited")
     if not rc3_script.direction_is_current(run, doc):
         raise _edit_error("script_changed", "The script changed after this direction was made")
+    changed = await changed_sheets(service, request.project_id, doc)
+    if changed:
+        raise _edit_error("sheets_changed", sheets_changed_message(changed))
     storyboards = await service.list_storyboards(*args)
     if any(sb.get("status") == "running" for sb in storyboards):
         raise _edit_error("direction_busy", "A storyboard is being made from this direction")

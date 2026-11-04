@@ -2,6 +2,7 @@
 
 import copy
 import json
+from pathlib import Path
 
 import pytest
 
@@ -483,3 +484,61 @@ def test_storyboard_is_current_match_mismatch_missing():
     assert not core.storyboard_is_current({"directionDigest": "a"}, {"directionDigest": "b"})
     assert core.storyboard_is_current({}, {"directionDigest": "b"})
     assert core.storyboard_is_current({"directionDigest": "a"}, {})
+
+
+# --- #1000: sheet pin and sheet currency -------------------------------------------------
+
+SHEET_PIN_CASES = json.loads(
+    (Path(__file__).parent / "fixtures" / "rc3_sheet_pin_cases.json").read_text(encoding="utf-8")
+)["cases"]
+
+
+def test_build_assets_pins_raw_description_and_stamp_for_every_source():
+    built = core.build_assets(
+        [
+            prop("d1", "C_ELISA", description="  tall, silver hair \n", sheetDrawnAt=1700),
+            prop("d2", "I_ORB", category="object", description=""),
+        ],
+        [
+            {
+                **bg("b1", "Hall", "L_HALL"),
+                "angles": [
+                    {"angle": "Front View", "imageRef": "https://cdn/f.png", "sheetDrawnAt": 5},
+                    {"angle": "medium", "imageRef": "https://cdn/m.png", "sheetDrawnAt": 1800},
+                ],
+            }
+        ],
+        items=["I_ORB"],
+    )
+    assert set(built["sheetPin"]) == set(built["assetSources"])
+    # Raw text, not _asset's trimmed / entity_ref fallback.
+    assert built["sheetPin"]["CHAR:C_ELISA"] == {"description": "  tall, silver hair \n", "drawnAt": 1700}
+    assert built["sheetPin"]["ITEM:I_ORB"] == {"description": "", "drawnAt": None}
+    assert built["sheetPin"]["BG:L_HALL"] == {"description": "Hall desc", "drawnAt": 1800}
+
+
+def test_build_assets_background_without_medium_angle_pins_null_stamp():
+    built = core.build_assets([], [bg("b1", "Hall", "L_HALL")])
+    assert built["sheetPin"]["BG:L_HALL"]["drawnAt"] is None
+
+
+def test_build_assets_keeps_pre_1000_keys_unchanged():
+    built = core.build_assets([prop("d1", "P1")], [bg("b1", "Alley", "L1")])
+    assert {"assets", "assetSources", "unused", "unlinked"} <= set(built)
+    assert set(built["assetSources"]["CHAR:P1"]) == {"sheetType", "docId", "name", "imageRef"}
+
+
+@pytest.mark.parametrize("case", SHEET_PIN_CASES, ids=[c["name"] for c in SHEET_PIN_CASES])
+def test_direction_sheets_current_shared_cases(case):
+    changed = core.direction_sheets_current(case["direction"], case["props"], case["backgrounds"])
+    assert changed == case["expected"]
+
+
+def test_pin_from_build_assets_reads_current_against_the_same_docs():
+    props = [prop("d1", "C_ELISA", sheetDrawnAt=10)]
+    backgrounds = [bg("b1", "Hall", "L_HALL")]
+    built = core.build_assets(props, backgrounds)
+    direction = {"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]}
+    assert core.direction_sheets_current(direction, props, backgrounds) == []
+    props[0]["sheetDrawnAt"] = 11
+    assert core.direction_sheets_current(direction, props, backgrounds) == ["CHAR:C_ELISA"]

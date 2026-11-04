@@ -22,10 +22,12 @@ from app.models.job import (
 )
 from app.prompts.rc3 import contracts
 from app.services.firestore import (
+    changed_sheets,
     Rc3StoryboardEditRefused,
     Rc3StoryboardRefused,
     get_job_queue_service,
     get_rc3_run_service,
+    sheets_changed_message,
 )
 from app.workers.tasks import process_rc3_storyboard_job
 
@@ -70,7 +72,7 @@ async def submit_rc3_storyboard_job(
     except Rc3StoryboardRefused as refused:
         code = (
             status.HTTP_409_CONFLICT
-            if refused.reason in ("direction_not_approved", "script_changed")
+            if refused.reason in ("direction_not_approved", "script_changed", "sheets_changed")
             else status.HTTP_404_NOT_FOUND
         )
         raise HTTPException(status_code=code, detail=str(refused)) from refused
@@ -91,6 +93,7 @@ _EDIT_STATUS = {
     "storyboard_changed": status.HTTP_409_CONFLICT,
     "storyboard_not_editable": status.HTTP_409_CONFLICT,
     "script_changed": status.HTTP_409_CONFLICT,
+    "sheets_changed": status.HTTP_409_CONFLICT,
     "direction_changed": status.HTTP_409_CONFLICT,
     "storyboard_busy": status.HTTP_409_CONFLICT,
     "edit_limit": status.HTTP_409_CONFLICT,
@@ -140,6 +143,9 @@ async def edit_rc3_storyboard(
         )
     if not rc3_script.direction_is_current(run, direction):
         raise _edit_error("script_changed", "The script changed after this direction was made")
+    changed = await changed_sheets(service, request.project_id, direction)
+    if changed:
+        raise _edit_error("sheets_changed", sheets_changed_message(changed))
     if not rc3_direction.storyboard_is_current(direction, doc):
         raise _edit_error(
             "direction_changed", "The direction changed after this storyboard was made"

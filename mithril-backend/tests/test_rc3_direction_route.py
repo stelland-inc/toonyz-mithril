@@ -612,3 +612,64 @@ async def test_service_missing_direction_and_501st_record(dir_service):
     with pytest.raises(Rc3DirectionEditRefused) as exc:
         await _apply(dir_service)
     assert exc.value.reason == "direction_not_found"
+
+
+# --- #1000: a direction whose pinned sheets changed is refused (sheets_changed) ------------
+
+SHEET_PIN = {
+    "assetSources": {"CHAR:A": {"sheetType": "prop", "docId": "p1"}},
+    "sheetPin": {"CHAR:A": {"description": "tall", "drawnAt": None}},
+}
+
+
+def _sheet_docs(target, description="short"):
+    """Give a fake run service the three sheet lists; ``short`` differs from the pinned ``tall``."""
+
+    async def characters(project_id):
+        return [{"id": "p1", "description": description}]
+
+    async def empty(project_id):
+        return []
+
+    target.list_character_props = characters
+    target.list_object_props = empty
+    target.list_backgrounds = empty
+    return target
+
+
+@pytest.mark.asyncio
+async def test_create_pins_the_raw_description_and_stamp_of_every_sheet_it_used(monkeypatch):
+    service, runs, _ = _service(monkeypatch, _approved_run())
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+
+    data = runs.created[0][3]
+    assert set(data["sheetPin"]) == set(data["assetSources"]) == {"CHAR:P1"}
+    assert data["sheetPin"]["CHAR:P1"] == {"description": "", "drawnAt": None}
+
+
+@pytest.mark.asyncio
+async def test_edit_with_a_changed_sheet_is_409_sheets_changed(edit_env):
+    edit_env.doc.update(SHEET_PIN)
+    _sheet_docs(edit_env)
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 409 and exc.detail["code"] == "sheets_changed"
+    assert "CHAR:A" in exc.detail["message"] and edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_edit_with_unchanged_sheets_is_accepted(edit_env):
+    edit_env.doc.update(SHEET_PIN)
+    _sheet_docs(edit_env, description="tall")
+    await route.edit_rc3_direction(_edit_request(edit_env), USER)
+    assert len(edit_env.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_service_edit_with_a_changed_sheet_writes_nothing(dir_service):
+    dir_service.ref.data.update(SHEET_PIN)
+    _sheet_docs(dir_service)
+    before = copy.deepcopy(dir_service.ref.data)
+    with pytest.raises(Rc3DirectionEditRefused) as exc:
+        await _apply(dir_service)
+    assert exc.value.reason == "sheets_changed" and dir_service.ref.data == before

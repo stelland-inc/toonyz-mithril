@@ -65,6 +65,7 @@ async def submit_rc3_clip_job(
                 "plan_not_ready",
                 "clip_generating",
                 "script_changed",
+                "sheets_changed",
                 "direction_changed",
             )
             else status.HTTP_404_NOT_FOUND

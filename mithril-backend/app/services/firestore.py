@@ -190,7 +190,8 @@ class Rc3StoryboardRefused(Exception):
     (409). ``shot_not_found`` also covers a shot outside the plan. All four creators also
     refuse ``script_changed`` (route: 409) when the direction was made from a script that a
     PD edit has since replaced (#995). The frame, video-request and clip creators refuse
-    ``direction_changed`` (409) when the storyboard pins an older direction digest (#996).
+    ``direction_changed`` (409) when the storyboard pins an older direction digest (#996). All four also refuse
+    ``sheets_changed`` (409) when a sheet the direction pinned was redrawn or re-described (#1000).
     """
 
     def __init__(self, reason: str, message: str):
@@ -214,7 +215,8 @@ class Rc3DirectionEditRefused(Exception):
     """Raised when a PD direction edit cannot be written (#996).
 
     ``reason`` is ``direction_not_found`` (route: 404), ``direction_changed``,
-    ``direction_not_editable`` or ``script_changed`` (409), or ``edit_limit`` (422).
+    ``direction_not_editable``, ``script_changed`` or ``sheets_changed`` (409), or ``edit_limit``
+    (422).
     """
 
     def __init__(self, reason: str, message: str):
@@ -238,7 +240,8 @@ class Rc3StoryboardEditRefused(Exception):
     """Raised when a PD storyboard edit cannot be written (#997).
 
     ``reason`` is ``storyboard_not_found`` (route: 404), ``storyboard_changed``,
-    ``storyboard_not_editable``, ``script_changed`` or ``direction_changed`` (409), or
+    ``storyboard_not_editable``, ``script_changed``, ``sheets_changed`` or ``direction_changed``
+    (409), or
     ``edit_limit`` (409).
     """
 
@@ -265,6 +268,33 @@ def _refuse_stale_direction(run: dict, direction: dict) -> None:
         raise Rc3StoryboardRefused(
             "script_changed", "The script changed after this direction was made"
         )
+
+
+async def changed_sheets(runs: Any, project_id: str, direction: dict) -> list[str]:
+    """#1000 D9: asset ids whose sheet changed since ``direction`` read it. Empty = current.
+
+    A direction with no ``sheetPin`` (made before #1000) is current and costs no reads.
+    ``runs`` is the run service; its character, object and background lists are read once.
+    """
+    if not direction.get("sheetPin"):
+        return []
+    from app.core import rc3_direction
+
+    props = await runs.list_character_props(project_id) + await runs.list_object_props(project_id)
+    backgrounds = await runs.list_backgrounds(project_id)
+    return rc3_direction.direction_sheets_current(direction, props, backgrounds)
+
+
+def sheets_changed_message(changed: list[str]) -> str:
+    return f"A sheet changed after this direction was made: {', '.join(changed)}"
+
+
+async def _refuse_stale_sheets(runs: Any, project_id: str, direction: dict) -> None:
+    """#1000 D10: a direction whose pinned sheets were redrawn or re-described must not feed a
+    downstream job."""
+    changed = await changed_sheets(runs, project_id, direction)
+    if changed:
+        raise Rc3StoryboardRefused("sheets_changed", sheets_changed_message(changed))
 
 
 class DuplicateGpuEvalJob(Exception):
@@ -2189,6 +2219,7 @@ class JobQueueService:
                 "model": run.get("model"),
                 "assets": built["assets"],
                 "assetSources": built["assetSources"],
+                "sheetPin": built["sheetPin"],
                 "unused": built["unused"],
                 "unlinked": built["unlinked"],
                 "missing": missing,
@@ -2270,6 +2301,7 @@ class JobQueueService:
                 "direction_not_approved", "The direction is not approved (or changed since)"
             )
         _refuse_stale_direction(run, direction)
+        await _refuse_stale_sheets(runs, request.project_id, direction)
 
         image_settings = rc3_storyboard.resolve_image_settings(
             await runs.get_image_gen_settings(request.project_id),
@@ -2329,6 +2361,7 @@ class JobQueueService:
                 "direction_not_found", f"RC3 direction {request.direction_id} not found"
             )
         _refuse_stale_direction(run, direction)
+        await _refuse_stale_sheets(runs, request.project_id, direction)
         storyboard = await runs.get_storyboard(*args, request.storyboard_id)
         if not storyboard:
             raise Rc3StoryboardRefused(
@@ -2406,6 +2439,7 @@ class JobQueueService:
                 "direction_not_found", f"RC3 direction {request.direction_id} not found"
             )
         _refuse_stale_direction(run, direction)
+        await _refuse_stale_sheets(runs, request.project_id, direction)
         storyboard = await runs.get_storyboard(*args, request.storyboard_id)
         if not storyboard:
             raise Rc3StoryboardRefused(
@@ -2488,6 +2522,7 @@ class JobQueueService:
                 "direction_not_found", f"RC3 direction {request.direction_id} not found"
             )
         _refuse_stale_direction(run, direction)
+        await _refuse_stale_sheets(runs, request.project_id, direction)
         storyboard = await runs.get_storyboard(*args, request.storyboard_id)
         if not storyboard:
             raise Rc3StoryboardRefused(
@@ -5272,6 +5307,9 @@ class Rc3RunService:
                 raise Rc3DirectionEditRefused(
                     "script_changed", "The script changed after this direction was made"
                 )
+            changed = await changed_sheets(self, project_id, doc)
+            if changed:
+                raise Rc3DirectionEditRefused("sheets_changed", sheets_changed_message(changed))
             if len(doc.get("edits") or []) + len(records) > self.MAX_DIRECTION_EDITS:
                 raise Rc3DirectionEditRefused("edit_limit", "Too many edits on this direction")
 
@@ -5472,6 +5510,9 @@ class Rc3RunService:
                 raise Rc3StoryboardEditRefused(
                     "script_changed", "The script changed after this direction was made"
                 )
+            changed = await changed_sheets(self, project_id, direction)
+            if changed:
+                raise Rc3StoryboardEditRefused("sheets_changed", sheets_changed_message(changed))
             if not rc3_direction.storyboard_is_current(direction, doc):
                 raise Rc3StoryboardEditRefused(
                     "direction_changed", "The direction changed after this storyboard was made"

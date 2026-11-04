@@ -81,7 +81,8 @@ def build_assets(
     """RC3 assets from sheets (spec §5.2).
 
     Props and backgrounds are Firestore dicts carrying their doc ``id``. Returns
-    ``{assets, assetSources, unused, unlinked}``: ``unused`` are backgrounds that lost to
+    ``{assets, assetSources, unused, unlinked, sheetPin}``: ``sheetPin`` is what the direction
+    pins about each sheet it used (#1000 D8); ``unused`` are backgrounds that lost to
     another background for the same place, ``unlinked`` have an image but no
     ``matchedLocationId`` (never guessed from ``name``).
 
@@ -167,7 +168,86 @@ def build_assets(
             for other in ranked[1:]
         )
 
-    return {"assets": assets, "assetSources": sources, "unused": unused, "unlinked": unlinked}
+    pin: dict[str, dict[str, Any]] = {}
+    docs: dict[tuple[str, str], dict[str, Any]] = {}
+    for prop in props:
+        docs.setdefault(("prop", str(prop.get("id") or "")), prop)
+    for background in backgrounds:
+        docs.setdefault(("background", str(background.get("id") or "")), background)
+    for asset_id, source in sources.items():
+        doc = docs.get((source["sheetType"], source["docId"]))
+        if doc is not None:
+            pin[asset_id] = _sheet_state(source["sheetType"], doc)
+
+    return {
+        "assets": assets,
+        "assetSources": sources,
+        "unused": unused,
+        "unlinked": unlinked,
+        "sheetPin": pin,
+    }
+
+
+def _stamp(value: Any) -> int | float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return value
+
+
+def _sheet_state(sheet_type: str, doc: dict[str, Any]) -> dict[str, Any]:
+    """What a direction pins about one sheet (#1000 D8): the raw description and the RC3 draw
+    stamp. Backgrounds keep the stamp on their ``medium`` angle."""
+    raw = doc.get("description")
+    if sheet_type == "background":
+        medium = next(
+            (
+                a
+                for a in doc.get("angles") or []
+                if isinstance(a, dict) and a.get("angle") == "medium"
+            ),
+            None,
+        )
+        drawn_at = _stamp(medium.get("sheetDrawnAt")) if medium else None
+    else:
+        drawn_at = _stamp(doc.get("sheetDrawnAt"))
+    return {"description": raw if isinstance(raw, str) else "", "drawnAt": drawn_at}
+
+
+def direction_sheets_current(
+    direction: dict[str, Any],
+    props: list[dict[str, Any]],
+    backgrounds: list[dict[str, Any]],
+) -> list[str]:
+    """Asset ids whose sheet changed since the direction read it (#1000 D9). Empty = current.
+
+    No ``sheetPin`` (a direction made before #1000) is current. A pinned sheet changed when its
+    doc is gone, its trimmed description differs, or its draw stamp differs (``None`` vs a number
+    counts). Prompt and reference edits are not pinned, so they never show up here.
+    """
+    pin = direction.get("sheetPin")
+    if not isinstance(pin, dict) or not pin:
+        return []
+    sources = direction.get("assetSources") or {}
+    docs: dict[tuple[str, str], dict[str, Any]] = {}
+    for prop in props:
+        docs.setdefault(("prop", str(prop.get("id") or "")), prop)
+    for background in backgrounds:
+        docs.setdefault(("background", str(background.get("id") or "")), background)
+
+    changed: list[str] = []
+    for asset_id, pinned in pin.items():
+        source = sources.get(asset_id) or {}
+        sheet_type = source.get("sheetType") or ""
+        doc = docs.get((sheet_type, str(source.get("docId") or "")))
+        if doc is None:
+            changed.append(asset_id)
+            continue
+        now = _sheet_state(sheet_type, doc)
+        if _text(now["description"]) != _text(pinned.get("description")) or now[
+            "drawnAt"
+        ] != _stamp(pinned.get("drawnAt")):
+            changed.append(asset_id)
+    return changed
 
 
 def _asset_index(assets: list[dict[str, Any]], kind: str) -> dict[str, str]:
