@@ -34,7 +34,7 @@ export default function Rc3SheetsStep() {
   const drawn = sheets.rows.filter((row) => row.imageRef).length;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4 p-4">
+    <div className="w-full space-y-4">
       <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{t('rc3_sheets_title')}</h2>
       <Rc3UpstreamPicker
         labelKey="rc3_step_pick_run"
