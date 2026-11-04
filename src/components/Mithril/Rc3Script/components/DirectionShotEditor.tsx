@@ -180,7 +180,7 @@ export function DirectionShotEditor({ shot, direction, edit, onClose }: Directio
                   />
                   {url && (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={url} alt="" loading="lazy" className="h-10 w-10 rounded object-cover" />
+                    <img src={url} alt="" loading="lazy" className="h-20 w-20 rounded object-cover" />
                   )}
                   <span>{name}</span>
                   <span className="font-mono text-xs text-gray-500">{asset.asset_id}</span>

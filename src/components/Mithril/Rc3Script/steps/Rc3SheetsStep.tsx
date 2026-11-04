@@ -1,6 +1,6 @@
 'use client';
 
-import { Loader2 } from 'lucide-react';
+import { ImageIcon, Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/shadcnUI/Button';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -77,29 +77,60 @@ export default function Rc3SheetsStep() {
             return (
               <section key={kind} className="space-y-2">
                 <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">{t(titleKey)}</h3>
-                <ul className="space-y-2">
+                <ul className="space-y-3">
                   {rows.map((row) => {
                     const state = sheets.states[rowKey(row)];
                     const generating = state?.status === 'generating';
                     return (
                       <li
                         key={rowKey(row)}
-                        className="flex flex-wrap items-center gap-3 rounded-md border border-gray-200 p-3 dark:border-gray-700"
+                        className="flex flex-col items-start gap-4 rounded-lg border border-gray-200 bg-white p-3 shadow-sm md:flex-row dark:border-gray-700 dark:bg-gray-800"
                       >
-                        {row.imageRef && (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={row.imageRef} alt={row.label} className="h-16 w-28 rounded object-cover" />
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm font-bold text-gray-900 dark:text-gray-100">
-                            {row.label} <span className="font-mono text-xs font-normal text-gray-500">{row.id}</span>
+                        {/* Left column: the sheet, like a Prop Designer card */}
+                        <div className="w-full shrink-0 md:w-2/5">
+                          <div className="relative flex aspect-[16/9] w-full items-center justify-center overflow-hidden rounded border border-gray-200 bg-gray-100 dark:border-gray-900 dark:bg-black/60">
+                            {generating ? (
+                              <div className="flex flex-col items-center gap-2 text-gray-500">
+                                <Loader2 className="h-10 w-10 animate-spin" />
+                                <span className="text-sm">{t('rc3_sheets_drawing')}</span>
+                              </div>
+                            ) : row.imageRef ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={row.imageRef} alt={row.label} className="block h-full w-full object-contain" />
+                            ) : (
+                              <ImageIcon className="h-10 w-10 text-gray-400 dark:text-gray-700" strokeWidth={1} />
+                            )}
                           </div>
-                          <div className="text-xs text-gray-600 dark:text-gray-400">
-                            {!row.docId
-                              ? t('rc3_sheets_no_entry')
-                              : row.imageRef
-                                ? t('rc3_sheets_drawn')
-                                : t('rc3_sheets_not_drawn')}
+                        </div>
+
+                        {/* Right column: name, status, draw action, text and references */}
+                        <div className="flex w-full min-w-0 flex-1 flex-col gap-2">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-sm font-bold text-gray-900 dark:text-gray-100">
+                                {row.label} <span className="font-mono text-xs font-normal text-gray-500">{row.id}</span>
+                              </div>
+                              <div className="text-xs text-gray-600 dark:text-gray-400">
+                                {!row.docId
+                                  ? t('rc3_sheets_no_entry')
+                                  : row.imageRef
+                                    ? t('rc3_sheets_drawn')
+                                    : t('rc3_sheets_not_drawn')}
+                              </div>
+                            </div>
+                            <Button
+                              variant="outline"
+                              className="h-auto gap-2 px-3 py-1.5 text-xs"
+                              disabled={!row.docId || generating}
+                              onClick={() => void sheets.draw(row)}
+                            >
+                              {generating && <Loader2 className="h-3 w-3 animate-spin" />}
+                              {generating
+                                ? t('rc3_sheets_drawing')
+                                : row.imageRef
+                                  ? t('rc3_sheets_redraw')
+                                  : t('rc3_sheets_draw')}
+                            </Button>
                           </div>
                           {state?.status === 'failed' && (
                             <div className="text-xs text-red-600 dark:text-red-400">
@@ -107,7 +138,7 @@ export default function Rc3SheetsStep() {
                             </div>
                           )}
                           {state?.status === 'failed' && state.personSentences && state.personSentences.length > 0 && (
-                            <div className="mt-1 space-y-1 text-xs text-gray-700 dark:text-gray-300">
+                            <div className="space-y-1 text-xs text-gray-700 dark:text-gray-300">
                               <div>{t('rc3_sheets_person_found')}</div>
                               <ul className="list-disc pl-5">
                                 {state.personSentences.map((sentence) => (
@@ -124,21 +155,8 @@ export default function Rc3SheetsStep() {
                               </Button>
                             </div>
                           )}
+                          <SheetEditArea row={row} actions={sheets} busy={generating} />
                         </div>
-                        <Button
-                          variant="outline"
-                          className="h-auto gap-2 px-3 py-1.5 text-xs"
-                          disabled={!row.docId || generating}
-                          onClick={() => void sheets.draw(row)}
-                        >
-                          {generating && <Loader2 className="h-3 w-3 animate-spin" />}
-                          {generating
-                            ? t('rc3_sheets_drawing')
-                            : row.imageRef
-                              ? t('rc3_sheets_redraw')
-                              : t('rc3_sheets_draw')}
-                        </Button>
-                        <SheetEditArea row={row} actions={sheets} busy={generating} />
                       </li>
                     );
                   })}

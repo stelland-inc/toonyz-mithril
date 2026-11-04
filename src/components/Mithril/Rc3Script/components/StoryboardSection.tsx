@@ -235,7 +235,7 @@ function FrameCard({
                 <li key={assetId} className="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
                   {url && (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={url} alt={source?.name ?? assetId} loading="lazy" className="h-12 w-12 rounded object-cover" />
+                    <img src={url} alt={source?.name ?? assetId} loading="lazy" className="h-24 w-24 rounded object-cover" />
                   )}
                   <span>{source?.name ?? assetId}</span>
                   <span className="font-mono text-xs text-gray-500">{assetId}</span>

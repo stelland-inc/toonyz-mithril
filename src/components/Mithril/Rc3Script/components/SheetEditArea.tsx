@@ -123,7 +123,7 @@ export function SheetEditArea({ row, actions, busy }: Props) {
                 {row.referenceImageRefs.map((url) => (
                   <li key={url} className="relative">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={url} alt="" className="h-16 w-16 rounded object-cover" />
+                    <img src={url} alt="" className="h-24 w-24 rounded object-cover" />
                     <button
                       type="button"
                       aria-label={t('rc3_sheets_references_remove')}

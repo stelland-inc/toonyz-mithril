@@ -18,7 +18,7 @@ export default function Rc3StoryboardStep() {
     return <div className="p-6 text-sm text-gray-600 dark:text-gray-400">{t('rc3_script_disabled')}</div>;
   }
   return (
-    <div className="w-full space-y-4">
+    <div className="mx-auto w-full max-w-6xl space-y-4">
       <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{t('rc3_storyboard_step_title')}</h2>
       <Rc3UpstreamPicker
         labelKey="rc3_step_pick_run"

@@ -207,7 +207,7 @@ function ShotRow({
           <div>
             <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_video_frame")}</div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={frame.imageUrl} alt={shotId} loading="lazy" className="h-20 rounded object-contain" />
+            <img src={frame.imageUrl} alt={shotId} loading="lazy" className="h-40 rounded object-contain" />
           </div>
         )}
         <div>
@@ -223,7 +223,7 @@ function ShotRow({
                   <li key={assetId} className="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
                     {url && (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={url} alt={source?.name ?? assetId} loading="lazy" className="h-10 w-10 rounded object-cover" />
+                      <img src={url} alt={source?.name ?? assetId} loading="lazy" className="h-20 w-20 rounded object-cover" />
                     )}
                     <span>{source?.name ?? assetId}</span>
                     {skipped.includes(assetId) && (
