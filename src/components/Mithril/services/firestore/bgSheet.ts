@@ -5,12 +5,14 @@ import {
   deleteDoc,
   collection,
   getDocs,
+  onSnapshot,
   updateDoc,
   writeBatch,
   runTransaction,
   Timestamp,
   UpdateData,
   DocumentData,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
 import {
@@ -79,6 +81,26 @@ export async function getBackgrounds(projectId: string): Promise<BackgroundDocum
     id: doc.id,
     ...doc.data(),
   })) as BackgroundDocument[];
+}
+
+/**
+ * Live, read-only view of a project's backgrounds (#1000): the RC3 pages compare these to a
+ * direction's `sheetPin`. Calls `onError` and leaves the last list in place if the listener dies.
+ */
+export function subscribeToBackgrounds(
+  projectId: string,
+  callback: (backgrounds: BackgroundDocument[]) => void,
+  onError?: (error: Error) => void
+): Unsubscribe {
+  return onSnapshot(
+    getBackgroundsCollection(projectId),
+    (snapshot) => {
+      callback(
+        snapshot.docs.map((d) => ({ id: d.id, ...d.data() })) as BackgroundDocument[]
+      );
+    },
+    onError
+  );
 }
 
 /**
@@ -238,7 +260,8 @@ export async function updateBackgroundAngleImage(
   bgName?: string,
   bgDescription?: string,
   matchedLocationId?: string | null,
-  glossaryVersion?: number
+  glossaryVersion?: number,
+  extra?: { sheetDrawnAt?: number }
 ): Promise<void> {
   const docRef = getBackgroundRef(projectId, bgId);
 
@@ -253,11 +276,20 @@ export async function updateBackgroundAngleImage(
 
     // Find and update or add the angle
     const existingIndex = angles.findIndex((a) => a.angle === angle);
+    const previous = existingIndex >= 0 ? angles[existingIndex] : undefined;
     const newAngle: BackgroundAngleImage = {
       angle: angle as BackgroundAngleImage['angle'],
       imageRef,
       prompt,
     };
+    // #1000: an RC3 prompt edit (basis, Korean source) and the draw stamp live on this entry
+    // and must survive a redraw. The Korean source only describes the prompt it was typed for.
+    if (previous?.promptBasis !== undefined) newAngle.promptBasis = previous.promptBasis;
+    if (previous?.promptSourceKo !== undefined && previous.prompt === prompt) {
+      newAngle.promptSourceKo = previous.promptSourceKo;
+    }
+    const drawnAt = extra?.sheetDrawnAt ?? previous?.sheetDrawnAt;
+    if (drawnAt !== undefined) newAngle.sheetDrawnAt = drawnAt;
 
     if (existingIndex >= 0) {
       angles[existingIndex] = newAngle;
@@ -298,7 +330,13 @@ export async function updateBackgroundAngleImage(
 export async function updateBackgroundAnglePrompts(
   projectId: string,
   bgId: string,
-  entries: Array<{ angle: string; prompt: string; promptSourceKo?: string | null }>,
+  entries: Array<{
+    angle: string;
+    prompt: string;
+    promptSourceKo?: string | null;
+    /** #1000: description the edit was made against. `null` clears it; `undefined` leaves it. */
+    promptBasis?: string | null;
+  }>,
   bgName?: string,
   bgDescription?: string,
   matchedLocationId?: string | null,
@@ -317,17 +355,27 @@ export async function updateBackgroundAnglePrompts(
       angles = data.angles || [];
     }
 
-    for (const { angle, prompt, promptSourceKo } of entries) {
+    for (const { angle, prompt, promptSourceKo, promptBasis } of entries) {
       const existingIndex = angles.findIndex((a) => a.angle === angle);
       // `undefined` is not writable to Firestore, and an explicit `null` has to
       // clear a source left by an earlier translated edit.
       const sourcePatch =
         promptSourceKo === undefined ? {} : { promptSourceKo: promptSourceKo ?? '' };
+      const basisPatch =
+        promptBasis === undefined || promptBasis === null ? {} : { promptBasis };
       if (existingIndex >= 0) {
         // Spread rather than replace — the generated imageRef must survive a prompt edit
-        angles[existingIndex] = { ...angles[existingIndex], prompt, ...sourcePatch };
+        const next: BackgroundAngleImage = {
+          ...angles[existingIndex],
+          prompt,
+          ...sourcePatch,
+          ...basisPatch,
+        };
+        // Firestore rejects undefined, so a cleared basis is dropped from the entry.
+        if (promptBasis === null) delete next.promptBasis;
+        angles[existingIndex] = next;
       } else {
-        angles.push({ angle, imageRef: '', prompt, ...sourcePatch });
+        angles.push({ angle, imageRef: '', prompt, ...sourcePatch, ...basisPatch });
       }
     }
 

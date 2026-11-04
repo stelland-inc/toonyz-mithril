@@ -1,0 +1,59 @@
+import {
+  isRc3DirectionCurrent,
+  isRc3DirectionSheetsCurrent,
+  isRc3StoryboardCurrent,
+  isRc3VideoPlanCurrent,
+  type Rc3SheetDocsLike,
+} from '../../services/firestore/rc3Runs';
+import type {
+  Rc3Clip,
+  Rc3Direction,
+  Rc3Run,
+  Rc3Storyboard,
+  Rc3VideoPlan,
+} from '../../services/firestore/types';
+
+const IN_FLIGHT = ['queued', 'submitting', 'generating'];
+
+/**
+ * Whether the PD may edit this plan's clip prompts (#998 D1, D6). Mirrors the backend route:
+ * a ready plan with a plan and a generation, current against the storyboard, the direction and
+ * the script, and no clip queued, submitting or generating.
+ */
+export function isRc3PlanPromptEditable(
+  plan: Rc3VideoPlan,
+  storyboard: Rc3Storyboard,
+  direction: Rc3Direction,
+  run: Rc3Run,
+  clips: Rc3Clip[],
+  sheetDocs?: Rc3SheetDocsLike
+): boolean {
+  return (
+    plan.status === 'ready' &&
+    plan.plan !== null &&
+    plan.generation !== null &&
+    isRc3VideoPlanCurrent(plan, storyboard) &&
+    isRc3DirectionCurrent(direction, run) &&
+    isRc3DirectionSheetsCurrent(direction, sheetDocs) &&
+    isRc3StoryboardCurrent(storyboard, direction) &&
+    !clips.some((clip) => IN_FLIGHT.includes(clip.status))
+  );
+}
+
+function promptIn(generation: Rc3VideoPlan['generation'], plan: Rc3VideoPlan, shotId: string): string | null {
+  const planJob = plan.plan?.jobs.find((j) => j.shot_ids[0] === shotId);
+  if (!planJob) return null;
+  return generation?.jobs.find((j) => j.job_id === planJob.job_id)?.provider_prompt ?? null;
+}
+
+/** The shot's prompt before any PD edit (#998 D5), or null when the plan was never edited. */
+export function modelPrompt(plan: Rc3VideoPlan, shotId: string): string | null {
+  return plan.modelGeneration ? promptIn(plan.modelGeneration, plan, shotId) : null;
+}
+
+/** True when the shot's prompt differs from the frozen model copy (#998 O7). False before any edit. */
+export function promptDiffersFromModel(plan: Rc3VideoPlan, shotId: string): boolean {
+  const model = modelPrompt(plan, shotId);
+  const live = promptIn(plan.generation, plan, shotId);
+  return model !== null && live !== null && model !== live;
+}

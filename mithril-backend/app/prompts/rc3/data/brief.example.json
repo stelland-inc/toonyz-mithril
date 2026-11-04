@@ -1,0 +1,32 @@
+{
+  "package_version": "RC3",
+  "purpose": "series_regular",
+  "target_duration_sec": 60,
+  "fps": 24,
+  "dialogue_language": "ko",
+  "allow_voiceover": false,
+  "style": "2D 한국 웹툰풍",
+  "audio_mode": "external",
+  "execution_route": "single_shot_first_frame",
+  "resolution": "720p",
+  "allow_upscale": false,
+  "preset_mode": "off",
+  "allowed_test_preset_ids": [],
+  "text_policy": {
+    "overlays": [],
+    "scene_text": []
+  },
+  "limits": {
+    "budget": null,
+    "max_retries": 1
+  },
+  "provider_profile": {
+    "verified": false,
+    "model_id": null,
+    "audio_modes": [],
+    "resolutions": [],
+    "request_durations_sec": [],
+    "reference_limit": null,
+    "evidence_ref": null
+  }
+}

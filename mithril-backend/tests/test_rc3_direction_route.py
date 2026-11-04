@@ -1,0 +1,675 @@
+"""#981 step 4 — RC3 direction route, submit guards and direction service guards."""
+
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+
+from app.api.routes import rc3_direction_jobs as route
+from app.models.job import JobStatus, JobType, Rc3DirectionJobSubmitRequest
+from app.services import firestore as fs
+from app.services.firestore import (
+    JobQueueService,
+    Rc3DirectionRefused,
+    Rc3RunService,
+)
+
+USER = SimpleNamespace(uid="u1")
+REQUEST = Rc3DirectionJobSubmitRequest(project_id="p", run_id="r")
+
+
+class _RouteQueue:
+    def __init__(self, job=None, refuse=None):
+        self.created = []
+        self.job = job
+        self.refuse = refuse
+
+    async def create_rc3_direction_job(self, request, user_id):
+        if self.refuse:
+            raise self.refuse
+        self.created.append((request, user_id))
+        return SimpleNamespace(id="job-1", status=JobStatus.PENDING, created_at=datetime.now(UTC))
+
+    async def get_job(self, job_id):
+        return self.job
+
+
+class _Task:
+    def __init__(self):
+        self.queued = []
+
+    async def kiq(self, job_id):
+        self.queued.append(job_id)
+
+
+@pytest.fixture
+def task(monkeypatch):
+    t = _Task()
+    monkeypatch.setattr(route, "process_rc3_direction_job", t)
+    return t
+
+
+@pytest.mark.asyncio
+async def test_submit_creates_and_queues(monkeypatch, task):
+    queue = _RouteQueue()
+    monkeypatch.setattr(route, "get_job_queue_service", lambda: queue)
+
+    response = await route.submit_rc3_direction_job(REQUEST, USER)
+
+    assert response.job_id == "job-1"
+    assert queue.created[0][1] == "u1"
+    assert task.queued == ["job-1"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason, code", [("script_not_approved", 409), ("run_not_found", 404)])
+async def test_submit_refusal_maps_to_http_and_queues_nothing(monkeypatch, task, reason, code):
+    queue = _RouteQueue(refuse=Rc3DirectionRefused(reason, "nope"))
+    monkeypatch.setattr(route, "get_job_queue_service", lambda: queue)
+
+    with pytest.raises(HTTPException) as exc:
+        await route.submit_rc3_direction_job(REQUEST, USER)
+
+    assert exc.value.status_code == code
+    assert task.queued == []
+
+
+@pytest.mark.asyncio
+async def test_status_rejects_other_users_and_other_job_types(monkeypatch):
+    other_user = SimpleNamespace(type=JobType.RC3_DIRECTION, user_id="someone-else")
+    monkeypatch.setattr(route, "get_job_queue_service", lambda: _RouteQueue(other_user))
+    with pytest.raises(HTTPException) as exc:
+        await route.get_rc3_direction_job_status("j", USER)
+    assert exc.value.status_code == 403
+
+    wrong_type = SimpleNamespace(type=JobType.RC3_SCRIPT, user_id="u1")
+    monkeypatch.setattr(route, "get_job_queue_service", lambda: _RouteQueue(wrong_type))
+    with pytest.raises(HTTPException) as exc:
+        await route.get_rc3_direction_job_status("j", USER)
+    assert exc.value.status_code == 400
+
+
+# --- JobQueueService.create_rc3_direction_job -------------------------------------------
+
+SCRIPT = {
+    "scenes": [
+        {
+            "scene_id": "SC1",
+            "location_ref": "L1",
+            "beats": [{"beat_id": "B1", "actor_refs": ["P1"]}],
+        }
+    ]
+}
+
+
+def _approved_run(**overrides):
+    run = {
+        "script": SCRIPT,
+        "views": {"scriptDigest": "sd"},
+        "approval": {"scriptDigest": "sd", "approvedBy": "x"},
+        "model": {"provider": "gemini", "model": "m"},
+    }
+    return {**run, **overrides}
+
+
+class _FakeRuns:
+    def __init__(self, run):
+        self.run = run
+        self.created = []
+
+    async def get_run(self, project_id, run_id):
+        return self.run
+
+    async def list_character_props(self, project_id):
+        return [
+            {
+                "id": "d1",
+                "name": "P1",
+                "category": "character",
+                "designSheetImageRef": "https://cdn/p1.png",
+            }
+        ]
+
+    async def list_object_props(self, project_id):
+        self.object_reads = getattr(self, "object_reads", 0) + 1
+        return [
+            {
+                "id": "o1",
+                "name": "I_ORB",
+                "category": "object",
+                "designSheetImageRef": "https://cdn/orb.png",
+            },
+            {
+                "id": "o2",
+                "name": "Demon Sword",
+                "category": "object",
+                "designSheetImageRef": "https://cdn/sword.png",
+            },
+        ]
+
+    async def list_backgrounds(self, project_id):
+        return []
+
+    async def create_direction(self, project_id, run_id, direction_id, data):
+        self.created.append((project_id, run_id, direction_id, data))
+
+
+class _FakeJobRef:
+    def __init__(self):
+        self.docs = []
+
+    async def set(self, doc):
+        self.docs.append(doc)
+
+
+class _FakeIdConverter:
+    def __init__(self, glossary=None, fail=False):
+        self.glossary = glossary
+        self.fail = fail
+
+    async def get_data(self, project_id):
+        if self.fail:
+            raise RuntimeError("firestore down")
+        return {"glossary": self.glossary} if self.glossary is not None else None
+
+
+def _glossary(*item_ids):
+    return [{"name": "items", "type": "ITEM", "variants": [{"id": i} for i in item_ids]}]
+
+
+def _service(monkeypatch, run, glossary=None, glossary_fails=False):
+    runs = _FakeRuns(run)
+    monkeypatch.setattr(
+        fs, "get_id_converter_service", lambda: _FakeIdConverter(glossary, glossary_fails)
+    )
+    ref = _FakeJobRef()
+    service = JobQueueService.__new__(JobQueueService)  # no Firestore client needed
+    service._job_ref = lambda job_id: ref
+    monkeypatch.setattr(fs, "get_rc3_run_service", lambda: runs)
+    return service, runs, ref
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "run, reason",
+    [
+        (None, "run_not_found"),
+        (_approved_run(approval=None), "script_not_approved"),
+        (_approved_run(approval={"scriptDigest": "old"}), "script_not_approved"),
+        (_approved_run(script=None), "script_not_approved"),
+        (_approved_run(views={}), "script_not_approved"),
+    ],
+)
+async def test_create_refuses_unapproved_or_stale_script(monkeypatch, run, reason):
+    service, runs, ref = _service(monkeypatch, run)
+
+    with pytest.raises(Rc3DirectionRefused) as exc:
+        await service.create_rc3_direction_job(REQUEST, "u1")
+
+    assert exc.value.reason == reason
+    assert ref.docs == [] and runs.created == []
+
+
+@pytest.mark.asyncio
+async def test_create_snapshots_assets_and_missing_on_a_running_direction(monkeypatch):
+    service, runs, ref = _service(monkeypatch, _approved_run())
+
+    job = await service.create_rc3_direction_job(REQUEST, "u1")
+
+    assert job.type == JobType.RC3_DIRECTION and job.rc3_run_id == "r"
+    project_id, run_id, direction_id, data = runs.created[0]
+    assert (project_id, run_id, direction_id) == ("p", "r", job.id)
+    assert data["status"] == "running" and data["approval"] is None
+    assert data["scriptDigest"] == "sd"
+    assert data["model"] == {"provider": "gemini", "model": "m"}
+    assert [a["asset_id"] for a in data["assets"]] == ["CHAR:P1"]
+    assert data["missing"] == {"characters": [], "locations": ["L1"]}
+    assert ref.docs[0]["rc3_run_id"] == "r"
+    # #999: a glossary with no items never reads object props
+    assert getattr(runs, "object_reads", 0) == 0
+
+
+@pytest.mark.asyncio
+async def test_create_snapshots_item_assets_and_missing_items(monkeypatch):
+    script = {
+        "scenes": [
+            {
+                "scene_id": "SC1",
+                "location_ref": "L1",
+                "beats": [
+                    {"beat_id": "B1", "actor_refs": ["P1"], "source_refs": ["P0001"]},
+                    {"beat_id": "B2", "actor_refs": [], "source_refs": ["P0002"]},
+                ],
+            }
+        ]
+    }
+    run = _approved_run(
+        script=script,
+        sourceItemRefs={"P0001": ["I_ORB"], "P0002": ["I_SWORD"], "P0099": ["I_CROWN"]},
+    )
+    service, runs, ref = _service(monkeypatch, run, _glossary("I_ORB", "I_SWORD", "I_CROWN"))
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+
+    data = runs.created[0][3]
+    assert [a["asset_id"] for a in data["assets"]] == ["CHAR:P1", "ITEM:I_ORB"]
+    assert data["assetSources"]["ITEM:I_ORB"]["docId"] == "o1"
+    assert data["missing"] == {"characters": [], "locations": ["L1"], "items": ["I_SWORD"]}
+
+
+@pytest.mark.asyncio
+async def test_create_offers_a_drawn_glossary_item_no_beat_reaches(monkeypatch):
+    # I_ORB is drawn and in the glossary but no paragraph tags it (no sourceItemRefs at all);
+    # "Demon Sword" is a drawn object prop whose name is not a glossary ID.
+    service, runs, ref = _service(monkeypatch, _approved_run(), _glossary("I_ORB"))
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+
+    data = runs.created[0][3]
+    assert [a["asset_id"] for a in data["assets"]] == ["CHAR:P1", "ITEM:I_ORB"]
+    assert "ITEM:Demon Sword" not in data["assetSources"]
+    assert data["missing"] == {"characters": [], "locations": ["L1"]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("glossary, fails", [(None, False), (_glossary(), False), (None, True)])
+async def test_create_without_glossary_items_reads_no_object_props(monkeypatch, glossary, fails):
+    service, runs, ref = _service(monkeypatch, _approved_run(), glossary, fails)
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+
+    data = runs.created[0][3]
+    assert [a["asset_id"] for a in data["assets"]] == ["CHAR:P1"]
+    assert getattr(runs, "object_reads", 0) == 0
+    assert len(runs.created) == 1  # a failed glossary read is fail-open, not a refusal
+
+
+# --- Rc3RunService -----------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_backend_never_writes_a_direction_approval():
+    service = Rc3RunService.__new__(Rc3RunService)  # no Firestore client needed
+    with pytest.raises(ValueError):
+        await service.update_direction("p", "r", "d", {"approval": {"approvedBy": "x"}})
+
+
+# --------------------------------------------------------------------------- #996 edit
+
+import copy  # noqa: E402
+import json  # noqa: E402
+
+from app.core import rc3_direction as direction_core  # noqa: E402
+from app.models.job import Rc3DirectionEditRequest  # noqa: E402
+from app.prompts.rc3 import contracts  # noqa: E402
+from app.services.firestore import Rc3DirectionEditRefused  # noqa: E402
+
+_TESTS = contracts.ROOT / "tests"
+E_SCRIPT = json.loads((_TESTS / "script_fixture.json").read_text(encoding="utf-8"))
+E_DIRECTION = json.loads((_TESTS / "direction_fixture.json").read_text(encoding="utf-8"))
+E_ASSETS = [{"asset_id": a} for a in ("A1", "A2", "A3")]
+EDITOR = {"id": "u1", "name": "PD"}
+
+
+class _EditService:
+    def __init__(self):
+        self.run = {"script": E_SCRIPT, "views": {"scriptDigest": "s0"}}
+        self.doc = {
+            "status": "ready",
+            "direction": copy.deepcopy(E_DIRECTION),
+            "directionDigest": direction_core.direction_digest(E_DIRECTION),
+            "scriptDigest": "s0",
+            "checkErrors": [],
+            "assets": E_ASSETS,
+        }
+        self.storyboards = []
+        self.calls = []
+        self.refuse = None
+
+    async def get_run(self, project_id, run_id):
+        return self.run
+
+    async def get_direction(self, *ids):
+        return self.doc
+
+    async def list_storyboards(self, *ids):
+        return self.storyboards
+
+    async def apply_direction_edit(self, *args):
+        if self.refuse:
+            raise Rc3DirectionEditRefused(self.refuse, self.refuse)
+        self.calls.append(args)
+        return len(args[6])
+
+
+@pytest.fixture
+def edit_env(monkeypatch):
+    service = _EditService()
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
+    return service
+
+
+def _edit_request(service, **overrides):
+    fields = dict(
+        project_id="p", run_id="r", direction_id="d", editor=EDITOR,
+        base_digest=(service.doc or {}).get("directionDigest", "x"), shot_id="SH1",
+        fields={"purpose": "new purpose"},
+    )
+    fields.update(overrides)
+    return Rc3DirectionEditRequest(**fields)
+
+
+async def _refusal(service, **overrides):
+    with pytest.raises(HTTPException) as exc:
+        await route.edit_rc3_direction(_edit_request(service, **overrides), USER)
+    return exc.value
+
+
+@pytest.mark.asyncio
+async def test_edit_accepted_returns_new_digest(edit_env):
+    old = edit_env.doc["directionDigest"]
+    response = await route.edit_rc3_direction(_edit_request(edit_env), USER)
+
+    assert response.edits_appended == 1 and response.direction_digest != old
+    (args,) = edit_env.calls
+    assert args[3] == old  # base digest
+    assert args[4]["shots"][0]["purpose"] == "new purpose"
+    assert args[5] == response.direction_digest
+    assert args[7] == EDITOR
+
+
+@pytest.mark.asyncio
+async def test_edit_asset_override_accepted_and_empty_text_is_422(edit_env):
+    response = await route.edit_rc3_direction(
+        _edit_request(edit_env, fields={"asset_ids": ["A3", "A2"]}), USER
+    )
+    assert edit_env.calls[0][4]["shots"][0]["asset_ids"] == ["A3", "A2"]
+    assert response.edits_appended == 1
+
+    exc = await _refusal(edit_env, fields={"purpose": "  "})
+    assert exc.status_code == 422 and exc.detail["code"] == "empty_text"
+
+
+@pytest.mark.asyncio
+async def test_edit_failing_the_package_check_is_422_and_writes_nothing(edit_env, monkeypatch):
+    monkeypatch.setattr(
+        route.rc3_direction, "run_check_direction", lambda d, s, a: ["UNKNOWN_ASSET"]
+    )
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 422
+    assert exc.detail["code"] == "check_failed" and exc.detail["errors"] == ["UNKNOWN_ASSET"]
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_edit_unknown_asset_is_422_asset_unknown(edit_env):
+    exc = await _refusal(edit_env, fields={"asset_ids": ["NOPE"]})
+    assert exc.status_code == 422 and exc.detail["code"] == "asset_unknown"
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_edit_unknown_field_and_missing_shot(edit_env):
+    for name in ("shot_id", "scene_id", "primary_beat_ids"):
+        exc = await _refusal(edit_env, fields={name: "x"})
+        assert exc.status_code == 422 and exc.detail["code"] == "unknown_field"
+    exc = await _refusal(edit_env, shot_id="SH9")
+    assert exc.status_code == 404 and exc.detail["code"] == "shot_not_found"
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_edit_stale_digest_is_409(edit_env):
+    exc = await _refusal(edit_env, base_digest="other")
+    assert exc.status_code == 409 and exc.detail["code"] == "direction_changed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change", [{"status": "review"}, {"status": "failed"}, {"checkErrors": ["SCHEMA:x"]}]
+)
+async def test_edit_non_ready_or_failing_direction_is_not_editable(edit_env, change):
+    edit_env.doc.update(change)
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 409 and exc.detail["code"] == "direction_not_editable"
+
+
+@pytest.mark.asyncio
+async def test_edit_direction_from_older_script_is_script_changed(edit_env):
+    edit_env.run["views"] = {"scriptDigest": "s1"}
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 409 and exc.detail["code"] == "script_changed"
+
+
+@pytest.mark.asyncio
+async def test_edit_blocked_while_a_storyboard_runs(edit_env):
+    edit_env.storyboards = [{"id": "sb1", "status": "running"}]
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 409 and exc.detail["code"] == "direction_busy"
+    edit_env.storyboards = [{"id": "sb1", "status": "ready"}]
+    await route.edit_rc3_direction(_edit_request(edit_env), USER)
+
+
+@pytest.mark.asyncio
+async def test_edit_lost_race_in_transaction_is_409(edit_env):
+    edit_env.refuse = "direction_changed"
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 409 and exc.detail["code"] == "direction_changed"
+
+
+@pytest.mark.asyncio
+async def test_edit_missing_direction_is_404(edit_env):
+    edit_env.doc = None
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 404 and exc.detail["code"] == "direction_not_found"
+
+
+@pytest.mark.asyncio
+async def test_reset_before_any_edit_is_422_no_model_direction(edit_env):
+    exc = await _refusal(edit_env, reset="all", shot_id=None, fields=None)
+    assert exc.status_code == 422 and exc.detail["code"] == "no_model_direction"
+    exc = await _refusal(edit_env, reset="shot")
+    assert exc.status_code == 422 and exc.detail["code"] == "no_model_direction"
+
+
+@pytest.mark.asyncio
+async def test_reset_all_restores_model_direction(edit_env):
+    edited = copy.deepcopy(E_DIRECTION)
+    edited["shots"][0]["purpose"] = "changed"
+    edit_env.doc["direction"] = edited
+    edit_env.doc["directionDigest"] = direction_core.direction_digest(edited)
+    edit_env.doc["modelDirection"] = copy.deepcopy(E_DIRECTION)
+
+    await route.edit_rc3_direction(
+        _edit_request(edit_env, reset="all", shot_id=None, fields=None), USER
+    )
+
+    assert edit_env.calls[0][4] == E_DIRECTION
+
+
+# --------------------------------------------------------------------------- #996 service
+
+
+class _Snap:
+    def __init__(self, data):
+        self._data = data
+        self.exists = data is not None
+
+    def to_dict(self):
+        return self._data
+
+
+class _Ref:
+    def __init__(self, data):
+        self.data = data
+
+    async def get(self, transaction=None):
+        assert transaction is not None, "must read inside the transaction"
+        return _Snap(self.data)
+
+
+class _Txn:
+    def __init__(self, ref):
+        self.ref = ref
+
+    def update(self, ref, fields):
+        for key, value in fields.items():
+            if isinstance(value, fs.firestore.ArrayUnion):
+                self.ref.data[key] = list(self.ref.data.get(key) or []) + list(value.values)
+            else:
+                self.ref.data[key] = value
+
+
+@pytest.fixture
+def dir_service(monkeypatch):
+    monkeypatch.setattr(fs.firestore, "async_transactional", lambda fn: fn)
+    svc = Rc3RunService.__new__(Rc3RunService)
+    ref = _Ref(
+        {
+            "status": "ready",
+            "direction": {"v": "old"},
+            "directionDigest": "d0",
+            "scriptDigest": "s0",
+            "checkErrors": [],
+            "approval": {"directionDigest": "d0", "approvedBy": "x"},
+        }
+    )
+    run_ref = _Ref({"views": {"scriptDigest": "s0"}})
+    svc.db = type("Db", (), {"transaction": lambda self: _Txn(ref)})()
+    monkeypatch.setattr(svc, "_direction_ref", lambda p, r, d: ref)
+    monkeypatch.setattr(svc, "_doc_ref", lambda p, r: run_ref)
+    svc.ref = ref
+    svc.run_ref = run_ref
+    return svc
+
+
+def _records(*fields):
+    return [
+        {"kind": "edit", "shotId": "SH1", "field": f, "actingKey": None, "before": "a", "after": "b"}
+        for f in fields
+    ]
+
+
+async def _apply(svc, base="d0", new="d1", records=None, reason=None):
+    return await svc.apply_direction_edit(
+        "p", "r", "d", base, {"v": new}, new, records or _records("purpose"), EDITOR, reason
+    )
+
+
+@pytest.mark.asyncio
+async def test_service_writes_direction_digest_records_and_keeps_approval(dir_service):
+    approval = dict(dir_service.ref.data["approval"])
+    assert await _apply(dir_service, reason="typo") == 1
+
+    data = dir_service.ref.data
+    assert data["direction"] == {"v": "d1"} and data["directionDigest"] == "d1"
+    assert data["checkErrors"] == [] and data["edited"] is True
+    assert data["approval"] == approval
+    (record,) = data["edits"]
+    assert record["baseDigest"] == "d0" and record["newDigest"] == "d1"
+    assert record["reason"] == "typo" and record["by"] == EDITOR and record["at"]
+
+
+@pytest.mark.asyncio
+async def test_service_model_direction_set_once(dir_service):
+    await _apply(dir_service, "d0", "d1", _records("purpose", "focus"))
+    assert dir_service.ref.data["modelDirection"] == {"v": "old"}
+    assert len(dir_service.ref.data["edits"]) == 2
+    await _apply(dir_service, "d1", "d2")
+    assert dir_service.ref.data["modelDirection"] == {"v": "old"}
+
+
+@pytest.mark.asyncio
+async def test_service_refusals_write_nothing(dir_service):
+    before = copy.deepcopy(dir_service.ref.data)
+    with pytest.raises(Rc3DirectionEditRefused) as exc:
+        await _apply(dir_service, base="other")
+    assert exc.value.reason == "direction_changed"
+
+    for change in ({"status": "review"}, {"status": "failed"}, {"checkErrors": ["x"]}):
+        dir_service.ref.data = {**before, **change}
+        with pytest.raises(Rc3DirectionEditRefused) as exc:
+            await _apply(dir_service)
+        assert exc.value.reason == "direction_not_editable"
+
+    dir_service.ref.data = copy.deepcopy(before)
+    dir_service.run_ref.data = {"views": {"scriptDigest": "s9"}}
+    with pytest.raises(Rc3DirectionEditRefused) as exc:
+        await _apply(dir_service)
+    assert exc.value.reason == "script_changed"
+    assert "edits" not in dir_service.ref.data
+
+
+@pytest.mark.asyncio
+async def test_service_missing_direction_and_501st_record(dir_service):
+    dir_service.ref.data["edits"] = [{}] * Rc3RunService.MAX_DIRECTION_EDITS
+    with pytest.raises(Rc3DirectionEditRefused) as exc:
+        await _apply(dir_service)
+    assert exc.value.reason == "edit_limit"
+
+    dir_service.ref.data = None
+    with pytest.raises(Rc3DirectionEditRefused) as exc:
+        await _apply(dir_service)
+    assert exc.value.reason == "direction_not_found"
+
+
+# --- #1000: a direction whose pinned sheets changed is refused (sheets_changed) ------------
+
+SHEET_PIN = {
+    "assetSources": {"CHAR:A": {"sheetType": "prop", "docId": "p1"}},
+    "sheetPin": {"CHAR:A": {"description": "tall", "drawnAt": None}},
+}
+
+
+def _sheet_docs(target, description="short"):
+    """Give a fake run service the three sheet lists; ``short`` differs from the pinned ``tall``."""
+
+    async def characters(project_id):
+        return [{"id": "p1", "description": description}]
+
+    async def empty(project_id):
+        return []
+
+    target.list_character_props = characters
+    target.list_object_props = empty
+    target.list_backgrounds = empty
+    return target
+
+
+@pytest.mark.asyncio
+async def test_create_pins_the_raw_description_and_stamp_of_every_sheet_it_used(monkeypatch):
+    service, runs, _ = _service(monkeypatch, _approved_run())
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+
+    data = runs.created[0][3]
+    assert set(data["sheetPin"]) == set(data["assetSources"]) == {"CHAR:P1"}
+    assert data["sheetPin"]["CHAR:P1"] == {"description": "", "drawnAt": None}
+
+
+@pytest.mark.asyncio
+async def test_edit_with_a_changed_sheet_is_409_sheets_changed(edit_env):
+    edit_env.doc.update(SHEET_PIN)
+    _sheet_docs(edit_env)
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 409 and exc.detail["code"] == "sheets_changed"
+    assert "CHAR:A" in exc.detail["message"] and edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_edit_with_unchanged_sheets_is_accepted(edit_env):
+    edit_env.doc.update(SHEET_PIN)
+    _sheet_docs(edit_env, description="tall")
+    await route.edit_rc3_direction(_edit_request(edit_env), USER)
+    assert len(edit_env.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_service_edit_with_a_changed_sheet_writes_nothing(dir_service):
+    dir_service.ref.data.update(SHEET_PIN)
+    _sheet_docs(dir_service)
+    before = copy.deepcopy(dir_service.ref.data)
+    with pytest.raises(Rc3DirectionEditRefused) as exc:
+        await _apply(dir_service)
+    assert exc.value.reason == "sheets_changed" and dir_service.ref.data == before

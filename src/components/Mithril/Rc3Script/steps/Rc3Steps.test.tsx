@@ -1,0 +1,251 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { LanguageProvider } from '@/contexts/LanguageContext';
+import { interpolate, translate } from '@/lib/i18n';
+import type { Rc3Direction, Rc3Run, Rc3Storyboard } from '../../services/firestore/types';
+
+const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
+
+const upstream = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
+const enabled = vi.hoisted(() => ({ value: true }));
+const sheetsMock = vi.hoisted(() => ({
+  states: {} as Record<string, unknown>,
+  removeAndDraw: vi.fn(),
+  saveDescription: vi.fn(),
+  savePrompt: vi.fn(),
+  rebuildPrompt: vi.fn(),
+  addReferences: vi.fn(),
+  removeReference: vi.fn(),
+}));
+
+vi.mock('./useRc3Step', () => ({
+  useRc3Step: () => ({
+    projectId: 'proj1',
+    enabled: enabled.value,
+    approver: { id: 'u1', name: 'PD' },
+    stageIdOf: (key: string) => ({ 'rc3-script': 40, 'rc3-direction': 42, 'rc3-storyboard': 43 })[key],
+    goToStage: vi.fn(),
+    rc3Selection: { partIndex: null, runId: null, directionId: null, storyboardId: null },
+    setRc3Selection: vi.fn(),
+  }),
+}));
+vi.mock('../hooks/useRc3Upstream', () => ({ useRc3Upstream: () => upstream.value }));
+const sheetRow = {
+  description: 'a description',
+  glossaryDescription: null,
+  prompt: null,
+  promptSourceKo: null,
+  promptBasis: null,
+  referenceImageRefs: [] as string[],
+  sheetDrawnAt: null,
+  imageRef: null,
+};
+
+vi.mock('../hooks/useRc3Sheets', () => ({
+  MAX_REFERENCES: 4,
+  rowKey: (r: { kind: string; id: string }) => `${r.kind}:${r.id}`,
+  useRc3Sheets: () => ({
+    rows: [
+      { ...sheetRow, kind: 'character', id: 'C_MINA', label: 'Mina', docId: 'p1', referenceImageRefs: ['https://cdn/r1.webp'] },
+      { ...sheetRow, kind: 'background', id: 'L_CAFE', label: 'Cafe', docId: null },
+      { ...sheetRow, kind: 'item', id: 'I_SWORD', label: 'Moon Sword', docId: 'p2', reached: true },
+      { ...sheetRow, kind: 'item', id: 'I_CAKE', label: 'Homemade Cake', docId: null, reached: false },
+    ],
+    loading: false,
+    creating: false,
+    error: null,
+    styleText: 'webtoon style',
+    refresh: vi.fn(),
+    createEntries: vi.fn(),
+    draw: vi.fn(),
+    defaultPrompt: () => 'default prompt',
+    ...sheetsMock,
+  }),
+}));
+vi.mock('../hooks/useRc3StyleProfile', () => ({
+  useRc3StyleProfile: () => ({ profile: null, save: vi.fn() }),
+}));
+vi.mock('../components/DirectionSection', () => ({
+  DirectionSection: (p: { nested?: boolean }) => <div data-testid="direction" data-nested={String(p.nested)} />,
+}));
+vi.mock('../components/StoryboardSection', () => ({
+  StoryboardSection: (p: { nested?: boolean }) => <div data-testid="storyboard" data-nested={String(p.nested)} />,
+}));
+vi.mock('../components/VideoSection', () => ({ VideoSection: () => <div data-testid="video" /> }));
+
+import Rc3DirectionStep from './Rc3DirectionStep';
+import Rc3SheetsStep from './Rc3SheetsStep';
+import Rc3StoryboardStep from './Rc3StoryboardStep';
+import Rc3VideoStep from './Rc3VideoStep';
+
+const run = { id: 'run00001' } as Rc3Run;
+const direction = { id: 'dir00001' } as Rc3Direction;
+const storyboard = { id: 'sb000001' } as Rc3Storyboard;
+const empty = { runs: [], run: null, runTags: {}, directions: [], direction: null, storyboards: [], storyboard: null, frames: [] };
+
+const wrap = (node: React.ReactNode) => render(<LanguageProvider>{node}</LanguageProvider>);
+
+beforeEach(() => {
+  enabled.value = true;
+  upstream.value = empty;
+});
+afterEach(cleanup);
+
+describe('RC3 stepper steps', () => {
+  it('direction step: nothing approved shows the script prompt, no section', () => {
+    wrap(<Rc3DirectionStep />);
+    expect(screen.getByText(t('rc3_step_approve_script_first'))).toBeTruthy();
+    expect(screen.queryByTestId('direction')).toBeNull();
+  });
+
+  it('direction step: one approved run hosts the section un-nested', () => {
+    upstream.value = { ...empty, runs: [run], run };
+    wrap(<Rc3DirectionStep />);
+    expect(screen.getByTestId('direction').getAttribute('data-nested')).toBe('false');
+  });
+
+  it('storyboard step: run but no approved direction asks for a direction', () => {
+    upstream.value = { ...empty, runs: [run], run };
+    wrap(<Rc3StoryboardStep />);
+    expect(screen.getByText(t('rc3_step_approve_direction_first'))).toBeTruthy();
+    expect(screen.queryByTestId('storyboard')).toBeNull();
+  });
+
+  it('storyboard step: approved direction hosts the section un-nested', () => {
+    upstream.value = { ...empty, runs: [run], run, directions: [direction], direction };
+    wrap(<Rc3StoryboardStep />);
+    expect(screen.getByTestId('storyboard').getAttribute('data-nested')).toBe('false');
+  });
+
+  it('video step: no approved storyboard asks for one', () => {
+    upstream.value = { ...empty, runs: [run], run, directions: [direction], direction };
+    wrap(<Rc3VideoStep />);
+    expect(screen.getByText(t('rc3_step_approve_storyboard_first'))).toBeTruthy();
+    expect(screen.queryByTestId('video')).toBeNull();
+  });
+
+  it('video step: approved storyboard shows the video section', () => {
+    upstream.value = {
+      ...empty,
+      runs: [run],
+      run,
+      directions: [direction],
+      direction,
+      storyboards: [storyboard],
+      storyboard,
+    };
+    wrap(<Rc3VideoStep />);
+    expect(screen.getByTestId('video')).toBeTruthy();
+  });
+
+  it('sheets step: nothing approved shows the script prompt only', () => {
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByText(t('rc3_step_approve_script_first'))).toBeTruthy();
+    expect(screen.queryByText(t('rc3_sheets_create'))).toBeNull();
+    expect(screen.queryByText(t('propdesigner_style_profile'))).toBeNull();
+  });
+
+  it('sheets step: shows the style profile panel once a run is picked (#1002)', () => {
+    upstream.value = { ...empty, runs: [run], run };
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByText(t('propdesigner_style_profile'))).toBeTruthy();
+  });
+
+  it('sheets step: lists rows and the drawn count, and enables Draw only with an entry', () => {
+    upstream.value = { ...empty, runs: [run], run };
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByText('Mina')).toBeTruthy();
+    expect(screen.getByText('Cafe')).toBeTruthy();
+    expect(screen.getAllByText(t('rc3_sheets_no_entry'))).toHaveLength(2);
+    expect(screen.getByText(interpolate(t('rc3_sheets_drawn_count'), { drawn: 0, total: 4 }))).toBeTruthy();
+    const draws = screen.getAllByText(t('rc3_sheets_draw')).map((el) => el.closest('button') as HTMLButtonElement);
+    expect(draws.map((b) => b.disabled)).toEqual([false, true, false, true]);
+    expect(screen.getByText(t('rc3_sheets_items'))).toBeTruthy();
+    expect(screen.getByText('Moon Sword')).toBeTruthy();
+    // an item no paragraph tags is listed like any other, with no badge
+    expect(screen.getByText('Homemade Cake')).toBeTruthy();
+  });
+
+  describe('sheets step edit area', () => {
+    const open = (n: number) => fireEvent.click(screen.getAllByText(t('rc3_sheets_edit'))[n]);
+
+    beforeEach(() => {
+      upstream.value = { ...empty, runs: [run], run };
+      sheetsMock.states = {};
+      vi.clearAllMocks();
+    });
+
+    it('offers references on character and item rows but not on a background row', () => {
+      wrap(<Rc3SheetsStep />);
+      open(0); // character
+      expect(screen.getByText(t('rc3_sheets_references'))).toBeTruthy();
+      fireEvent.click(screen.getByText(t('rc3_sheets_edit_close')));
+      expect(screen.queryByText(t('rc3_sheets_references'))).toBeNull();
+      open(1); // background
+      expect(screen.getByLabelText(t('rc3_sheets_description'))).toBeTruthy();
+      expect(screen.getByLabelText(t('rc3_sheets_prompt'))).toBeTruthy();
+      expect(screen.queryByText(t('rc3_sheets_references'))).toBeNull();
+      fireEvent.click(screen.getByText(t('rc3_sheets_edit_close')));
+      open(2); // item
+      expect(screen.getByText(t('rc3_sheets_references'))).toBeTruthy();
+    });
+
+    it('shows the default prompt, saves a description on blur, and only when it changed', () => {
+      wrap(<Rc3SheetsStep />);
+      open(0);
+      const prompt = screen.getByLabelText(t('rc3_sheets_prompt')) as HTMLTextAreaElement;
+      expect(prompt.value).toBe('default prompt');
+      const description = screen.getByLabelText(t('rc3_sheets_description')) as HTMLTextAreaElement;
+      fireEvent.blur(description);
+      expect(sheetsMock.saveDescription).not.toHaveBeenCalled();
+      fireEvent.change(description, { target: { value: 'new text' } });
+      fireEvent.blur(description);
+      expect(sheetsMock.saveDescription).toHaveBeenCalledWith(expect.objectContaining({ id: 'C_MINA' }), 'new text');
+      fireEvent.change(prompt, { target: { value: 'my prompt' } });
+      fireEvent.blur(prompt);
+      expect(sheetsMock.savePrompt).toHaveBeenCalledWith(expect.objectContaining({ id: 'C_MINA' }), 'my prompt');
+    });
+
+    it('lists a character reference with its count and removes it', () => {
+      wrap(<Rc3SheetsStep />);
+      open(0);
+      expect(screen.getByText(interpolate(t('rc3_sheets_references_count'), { n: 1, max: 4 }))).toBeTruthy();
+      fireEvent.click(screen.getByLabelText(t('rc3_sheets_references_remove')));
+      expect(sheetsMock.removeReference).toHaveBeenCalledWith(expect.objectContaining({ id: 'C_MINA' }), 'https://cdn/r1.webp');
+    });
+
+    it('uploads chosen files through addReferences', () => {
+      wrap(<Rc3SheetsStep />);
+      open(0);
+      const file = new File(['x'], 'a.png', { type: 'image/png' });
+      fireEvent.change(screen.getByTestId('rc3-ref-input-C_MINA'), { target: { files: [file] } });
+      expect(sheetsMock.addReferences).toHaveBeenCalledWith(expect.objectContaining({ id: 'C_MINA' }), [file]);
+    });
+
+    it('disables editing for a row with no entry yet', () => {
+      wrap(<Rc3SheetsStep />);
+      open(1);
+      expect((screen.getByLabelText(t('rc3_sheets_description')) as HTMLTextAreaElement).disabled).toBe(true);
+    });
+
+    it('shows the person sentences with Remove and draw', () => {
+      sheetsMock.states = {
+        'background:L_CAFE': { status: 'failed', error: 'has a person', personSentences: ['A man sits there.'] },
+      };
+      wrap(<Rc3SheetsStep />);
+      expect(screen.getByText('A man sits there.')).toBeTruthy();
+      fireEvent.click(screen.getByText(t('rc3_sheets_person_remove_draw')));
+      expect(sheetsMock.removeAndDraw).toHaveBeenCalledWith(expect.objectContaining({ id: 'L_CAFE' }));
+    });
+  });
+
+  it('every step shows the disabled note when the kill-switch is off', () => {
+    enabled.value = false;
+    for (const Step of [Rc3SheetsStep, Rc3DirectionStep, Rc3StoryboardStep, Rc3VideoStep]) {
+      const { unmount } = wrap(<Step />);
+      expect(screen.getByText(t('rc3_script_disabled'))).toBeTruthy();
+      unmount();
+    }
+  });
+});

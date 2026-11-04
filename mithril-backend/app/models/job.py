@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from enum import Enum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -48,6 +48,12 @@ class JobType(str, Enum):
     MODELSLAB_STYLE_CONVERTER = "modelslab_style_converter"
     VIDEO_INPAINT = "video_inpaint"
     STORY_ADAPTATION = "story_adaptation"
+    RC3_SCRIPT = "rc3_script"
+    RC3_DIRECTION = "rc3_direction"
+    RC3_STORYBOARD = "rc3_storyboard"
+    RC3_FRAME = "rc3_frame"
+    RC3_VIDEO_REQUEST = "rc3_video_request"
+    RC3_CLIP = "rc3_clip"
     DIRECTION_ANALYSIS = "direction_analysis"
     VIDEO_SPLITTER = "video_splitter"
     VIDEO_RESTYLE = "video_restyle"
@@ -477,6 +483,22 @@ class JobDocument(BaseModel):
     # one completes, carrying the tail — so the run survives the user leaving the page.
     story_adaptation_chain: list[dict] = []
     chained_from_job_id: str | None = None  # Previous job in a "generate all parts" run
+
+    # RC3 script-specific fields (for type=RC3_SCRIPT, #980). The run doc id is the job id.
+    rc3_text_s3_key: str | None = None  # S3 key of the uploaded source text
+    rc3_brief: dict | None = None  # RC3 brief as entered
+    # RC3 direction-specific fields (for type=RC3_DIRECTION, #981). The direction doc id is the job id.
+    rc3_run_id: str | None = None  # Run whose approved script this direction is for
+    # RC3 storyboard / frame fields (for type=RC3_STORYBOARD / RC3_FRAME, #982). The storyboard doc id is the
+    # RC3_STORYBOARD job id; a frame job names the storyboard it draws for and the shot.
+    rc3_direction_id: str | None = None  # Approved direction the storyboard is for
+    rc3_storyboard_id: str | None = None
+    rc3_shot_id: str | None = None
+    # RC3 video fields (for type=RC3_VIDEO_REQUEST / RC3_CLIP, #983). The video plan doc id is the
+    # RC3_VIDEO_REQUEST job id; a clip job names the plan and the shot; rc3_chain starts the next
+    # queued shot when the job ends.
+    rc3_plan_id: str | None = None
+    rc3_chain: bool = False
 
     # Direction Analysis-specific fields (for type=DIRECTION_ANALYSIS)
     direction_analysis_clips_count: int | None = None
@@ -1697,6 +1719,289 @@ class StoryAdaptationJobStatusResponse(BaseModel):
     status: JobStatus
     progress: float = 0.0
     result: StoryAdaptationResult | None = None
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class Rc3ScriptJobSubmitRequest(BaseModel):
+    """Request model for submitting an RC3 story-understanding + script job (#980)."""
+
+    project_id: str
+    part_index: int | None = None  # Story Splitter part the text came from, if any
+    text: str  # Source text
+    brief: dict  # RC3 brief (data/brief.example.json shape)
+    # Same override Story Adaptation takes; "openai" is refused by the handler.
+    llm_provider: Literal["gemini", "openai", "anthropic"] | None = None
+
+
+class Rc3ScriptJobStatusResponse(BaseModel):
+    """Response model for RC3 script job status queries.
+
+    The result is the run doc `projects/{projectId}/rc3Runs/{jobId}`, read by the
+    frontend through Firestore; the job only reports progress.
+    """
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    run_id: str
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class Rc3Editor(BaseModel):
+    """Who made a script edit. The frontend proxy fills it from the session (#995 D10)."""
+
+    id: str
+    name: str
+
+
+class Rc3ScriptEditRequest(BaseModel):
+    """Edit one beat's text/speaker, or reset to the model's script (#995 D2).
+
+    ``beat_id`` + ``text``/``speaker`` edits; ``reset="beat"`` needs ``beat_id``;
+    ``reset="all"`` needs none. ``base_digest`` is the optimistic lock (D3).
+    """
+
+    project_id: str
+    run_id: str
+    base_digest: str
+    beat_id: str | None = None
+    text: str | None = None
+    speaker: str | None = None
+    reason: str | None = None
+    reset: Literal["beat", "all"] | None = None
+    editor: Rc3Editor
+
+
+class Rc3ScriptEditResponse(BaseModel):
+    script_digest: str
+    views: dict
+    edits_appended: int
+
+
+class Rc3DirectionEditRequest(BaseModel):
+    """Edit one direction shot's fields/assets, or reset to the model's direction (#996 D2).
+
+    ``fields`` may hold the seven text fields, ``acting`` and ``asset_ids``; the core
+    refuses any other key with ``unknown_field``. ``reset="shot"`` needs ``shot_id``;
+    ``reset="all"`` needs none. ``base_digest`` is the optimistic lock.
+    """
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    base_digest: str
+    shot_id: str | None = None
+    fields: dict[str, Any] | None = None
+    reason: str | None = None
+    reset: Literal["shot", "all"] | None = None
+    editor: Rc3Editor
+
+
+class Rc3DirectionEditResponse(BaseModel):
+    direction_digest: str
+    edits_appended: int
+
+
+class Rc3StoryboardEditRequest(BaseModel):
+    """Edit one frame's text, or reset to the model's storyboard (#997 D2).
+
+    ``fields`` may hold ``start_state`` and ``visual_instruction``; the core refuses any
+    other key with ``unknown_field``. ``reset="shot"`` needs ``shot_id``; ``reset="all"``
+    needs none. ``base_digest`` is the optimistic lock.
+    """
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    base_digest: str
+    shot_id: str | None = None
+    fields: dict[str, Any] | None = None
+    reason: str | None = None
+    reset: Literal["shot", "all"] | None = None
+    editor: Rc3Editor
+
+
+class Rc3StoryboardEditResponse(BaseModel):
+    storyboard_digest: str
+    edits_appended: int
+
+
+class Rc3DirectionJobSubmitRequest(BaseModel):
+    """Request model for submitting an RC3 direction (03) job (#981)."""
+
+    project_id: str
+    run_id: str  # RC3 run whose script the PD approved
+
+
+class Rc3DirectionJobStatusResponse(BaseModel):
+    """Response model for RC3 direction job status queries.
+
+    The result is the direction doc
+    `projects/{projectId}/rc3Runs/{runId}/directions/{jobId}`, read by the frontend
+    through Firestore; the job only reports progress.
+    """
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    run_id: str
+    direction_id: str
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class Rc3StoryboardJobSubmitRequest(BaseModel):
+    """Request model for submitting an RC3 storyboard (05) job (#982)."""
+
+    project_id: str
+    run_id: str
+    direction_id: str  # Direction the PD approved
+
+
+class Rc3StoryboardJobStatusResponse(BaseModel):
+    """Response model for RC3 storyboard job status queries.
+
+    The result is the storyboard doc
+    `projects/{projectId}/rc3Runs/{runId}/directions/{directionId}/storyboards/{jobId}`,
+    read by the frontend through Firestore; the job only reports progress.
+    """
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class Rc3FrameJobSubmitRequest(BaseModel):
+    """Request model for drawing (or redrawing) one RC3 shot's first frame (#982)."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    shot_id: str
+
+
+class Rc3FrameJobStatusResponse(BaseModel):
+    """Response model for RC3 frame job status queries.
+
+    The result is the frame doc `.../storyboards/{storyboardId}/frames/{shotId}`.
+    """
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    shot_id: str
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class Rc3VideoRequestJobSubmitRequest(BaseModel):
+    """Request model for building an RC3 generation plan and running 06 on it (#983)."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str  # Storyboard whose frames the PD approved
+    budget_usd: float  # Hard cap on the plan's recorded clip cost
+
+
+class Rc3PromptEditRequest(BaseModel):
+    """Edit one shot's video prompt, or reset to the model's (#998 D2).
+
+    ``shot_id`` + ``prompt`` edits; ``reset="shot"`` needs ``shot_id``; ``reset="all"`` needs
+    none. ``base_revision`` is the optimistic lock on the plan's ``promptRevision`` (D4).
+    """
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    base_revision: int
+    shot_id: str | None = None
+    prompt: str | None = None
+    reason: str | None = None
+    reset: Literal["shot", "all"] | None = None
+    editor: Rc3Editor
+
+
+class Rc3PromptEditResponse(BaseModel):
+    prompt_revision: int
+    edits_appended: int
+
+
+class Rc3VideoRequestJobStatusResponse(BaseModel):
+    """Response model for RC3 video request (06) job status queries.
+
+    The result is the plan doc
+    `.../storyboards/{storyboardId}/videoPlans/{jobId}`, read by the frontend through Firestore.
+    """
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class Rc3ClipJobSubmitRequest(BaseModel):
+    """Request model for generating (or redoing) one RC3 shot's silent clip (#983).
+
+    ``chain`` queues every not-yet-done shot of the plan from ``shot_id`` on and makes each
+    clip job start the next queued shot when it ends (Generate); without it only this shot runs
+    (Redo).
+    """
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    shot_id: str
+    chain: bool = False
+
+
+class Rc3ClipJobStatusResponse(BaseModel):
+    """Response model for RC3 clip job status queries.
+
+    The result is the clip doc `.../videoPlans/{planId}/clips/{shotId}`.
+    """
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    shot_id: str
     error: JobError | None = None
     created_at: datetime
     updated_at: datetime

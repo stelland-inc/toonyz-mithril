@@ -13,7 +13,8 @@ import { updateProject } from './services/firestore/projects';
 import { useMithrilAuth } from './auth/MithrilAuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import type { TranslationKey } from '@/lib/i18n';
-import { ProjectType, isTextToVideoType } from './config/projectTypes';
+import { ProjectType, isRc3ProjectType, isTextToVideoType } from './config/projectTypes';
+import { isRc3Enabled } from '@/lib/rc3/rc3Enabled';
 import ContinuitySection, { type ContinuityValue } from './ContinuitySection';
 import { ASPECT_RATIOS } from './VideoGenerator/types';
 import type { AspectRatio } from './VideoGenerator/providers/types';
@@ -197,8 +198,10 @@ function CreateProjectPageContent() {
   const packOptions = GUIDED_STYLE_ORDER.filter((id) => GUIDED_STYLES[id].pack);
   // Novel to Video asks only for the variant and the project name here; the story text and the
   // video settings are collected in the pipeline's first stage. Trailer still collects them inline.
+  // With the RC3 kill-switch ON (#991) the Trailer behaves like Novel to Video too: its project is
+  // an RC3 project, so nothing here would be read and the story is entered in stage 1.
   const showFullSettings = Boolean(
-    selectedType && isTextToVideoType(selectedType) && selectedCategory !== 'novel-to-video'
+    selectedType && isTextToVideoType(selectedType) && selectedCategory !== 'novel-to-video' && !isRc3Enabled()
   );
   // Only Trailer skips straight to the auto-ingest quickstart flow (the
   // character-sheet/video-gen choice screen) — that bridge (QuickstartIngest)
@@ -298,6 +301,12 @@ function CreateProjectPageContent() {
       );
       const newProject = await getProject(projectId);
       if (!newProject) return;
+
+      // RC3 project (#991): open stage 1 like Novel to Video. Never A's quickstart or QuickstartIngest.
+      if (isRc3ProjectType(newProject.projectType)) {
+        router.push('/mithril?project=' + projectId);
+        return;
+      }
 
       if (!showFullSettings) {
         // Novel to Video: the wizard only took the variant and name, so the next screen asks for the story text

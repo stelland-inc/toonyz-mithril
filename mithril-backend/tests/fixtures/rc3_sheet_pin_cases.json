@@ -1,0 +1,176 @@
+{
+  "_comment": "Shared by pytest (test_rc3_direction_core.py) and vitest (rc3Runs). Each case: a direction (assetSources + sheetPin), the current props and backgrounds, and the asset ids expected to read as changed. Keep both sides on this file (#1000 D9).",
+  "cases": [
+    {
+      "name": "no pin reads as current (direction made before #1000)",
+      "direction": {
+        "assetSources": { "CHAR:A": { "sheetType": "prop", "docId": "p1" } }
+      },
+      "props": [{ "id": "p1", "description": "anything", "sheetDrawnAt": 5 }],
+      "backgrounds": [],
+      "expected": []
+    },
+    {
+      "name": "empty pin reads as current",
+      "direction": {
+        "assetSources": { "CHAR:A": { "sheetType": "prop", "docId": "p1" } },
+        "sheetPin": {}
+      },
+      "props": [{ "id": "p1", "description": "anything" }],
+      "backgrounds": [],
+      "expected": []
+    },
+    {
+      "name": "same description and stamp is current",
+      "direction": {
+        "assetSources": { "CHAR:A": { "sheetType": "prop", "docId": "p1" } },
+        "sheetPin": { "CHAR:A": { "description": "tall", "drawnAt": 100 } }
+      },
+      "props": [{ "id": "p1", "description": "tall", "sheetDrawnAt": 100 }],
+      "backgrounds": [],
+      "expected": []
+    },
+    {
+      "name": "description changed",
+      "direction": {
+        "assetSources": { "CHAR:A": { "sheetType": "prop", "docId": "p1" } },
+        "sheetPin": { "CHAR:A": { "description": "tall", "drawnAt": 100 } }
+      },
+      "props": [{ "id": "p1", "description": "short", "sheetDrawnAt": 100 }],
+      "backgrounds": [],
+      "expected": ["CHAR:A"]
+    },
+    {
+      "name": "whitespace-only description change is current",
+      "direction": {
+        "assetSources": { "CHAR:A": { "sheetType": "prop", "docId": "p1" } },
+        "sheetPin": { "CHAR:A": { "description": "tall", "drawnAt": 100 } }
+      },
+      "props": [{ "id": "p1", "description": "  tall \n", "sheetDrawnAt": 100 }],
+      "backgrounds": [],
+      "expected": []
+    },
+    {
+      "name": "stamp changed (redraw)",
+      "direction": {
+        "assetSources": { "CHAR:A": { "sheetType": "prop", "docId": "p1" } },
+        "sheetPin": { "CHAR:A": { "description": "tall", "drawnAt": 100 } }
+      },
+      "props": [{ "id": "p1", "description": "tall", "sheetDrawnAt": 200 }],
+      "backgrounds": [],
+      "expected": ["CHAR:A"]
+    },
+    {
+      "name": "null stamp then a number (first RC3 draw)",
+      "direction": {
+        "assetSources": { "CHAR:A": { "sheetType": "prop", "docId": "p1" } },
+        "sheetPin": { "CHAR:A": { "description": "tall", "drawnAt": null } }
+      },
+      "props": [{ "id": "p1", "description": "tall", "sheetDrawnAt": 200 }],
+      "backgrounds": [],
+      "expected": ["CHAR:A"]
+    },
+    {
+      "name": "null stamp stays null when the doc has no stamp",
+      "direction": {
+        "assetSources": { "CHAR:A": { "sheetType": "prop", "docId": "p1" } },
+        "sheetPin": { "CHAR:A": { "description": "tall", "drawnAt": null } }
+      },
+      "props": [{ "id": "p1", "description": "tall" }],
+      "backgrounds": [],
+      "expected": []
+    },
+    {
+      "name": "doc deleted",
+      "direction": {
+        "assetSources": { "CHAR:A": { "sheetType": "prop", "docId": "p1" } },
+        "sheetPin": { "CHAR:A": { "description": "tall", "drawnAt": null } }
+      },
+      "props": [],
+      "backgrounds": [],
+      "expected": ["CHAR:A"]
+    },
+    {
+      "name": "prompt and reference edits alone are current",
+      "direction": {
+        "assetSources": { "CHAR:A": { "sheetType": "prop", "docId": "p1" } },
+        "sheetPin": { "CHAR:A": { "description": "tall", "drawnAt": 100 } }
+      },
+      "props": [
+        {
+          "id": "p1",
+          "description": "tall",
+          "sheetDrawnAt": 100,
+          "designSheetPrompt": "a new prompt",
+          "designSheetPromptBasis": "tall",
+          "referenceImageRefs": ["https://cdn/ref.png"]
+        }
+      ],
+      "backgrounds": [],
+      "expected": []
+    },
+    {
+      "name": "background medium angle stamp changed",
+      "direction": {
+        "assetSources": { "BG:L1": { "sheetType": "background", "docId": "b1" } },
+        "sheetPin": { "BG:L1": { "description": "alley", "drawnAt": 100 } }
+      },
+      "props": [],
+      "backgrounds": [
+        {
+          "id": "b1",
+          "description": "alley",
+          "angles": [{ "angle": "medium", "imageRef": "https://cdn/b.png", "sheetDrawnAt": 300 }]
+        }
+      ],
+      "expected": ["BG:L1"]
+    },
+    {
+      "name": "background stamp on a non-medium angle is ignored",
+      "direction": {
+        "assetSources": { "BG:L1": { "sheetType": "background", "docId": "b1" } },
+        "sheetPin": { "BG:L1": { "description": "alley", "drawnAt": null } }
+      },
+      "props": [],
+      "backgrounds": [
+        {
+          "id": "b1",
+          "description": "alley",
+          "angles": [{ "angle": "wide", "imageRef": "https://cdn/b.png", "sheetDrawnAt": 300 }]
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "background description changed",
+      "direction": {
+        "assetSources": { "BG:L1": { "sheetType": "background", "docId": "b1" } },
+        "sheetPin": { "BG:L1": { "description": "alley", "drawnAt": null } }
+      },
+      "props": [],
+      "backgrounds": [{ "id": "b1", "description": "rooftop", "angles": [] }],
+      "expected": ["BG:L1"]
+    },
+    {
+      "name": "only the changed sheets are listed, in pin order",
+      "direction": {
+        "assetSources": {
+          "CHAR:A": { "sheetType": "prop", "docId": "p1" },
+          "ITEM:I_ORB": { "sheetType": "prop", "docId": "p2" },
+          "BG:L1": { "sheetType": "background", "docId": "b1" }
+        },
+        "sheetPin": {
+          "CHAR:A": { "description": "tall", "drawnAt": 100 },
+          "ITEM:I_ORB": { "description": "glowing", "drawnAt": null },
+          "BG:L1": { "description": "alley", "drawnAt": null }
+        }
+      },
+      "props": [
+        { "id": "p1", "description": "tall", "sheetDrawnAt": 100 },
+        { "id": "p2", "description": "dull", "sheetDrawnAt": 7 }
+      ],
+      "backgrounds": [{ "id": "b1", "description": "alley", "angles": [] }],
+      "expected": ["ITEM:I_ORB"]
+    }
+  ]
+}

@@ -111,6 +111,26 @@
     "hash": "6b5c12d1e1b0",
     "version": "v1"
   },
+  "rc3_adaptation_script": {
+    "hash": "0e182342a6f2",
+    "version": "v1"
+  },
+  "rc3_direction": {
+    "hash": "990f320f077a",
+    "version": "v1"
+  },
+  "rc3_story_understanding": {
+    "hash": "29eb11c330cf",
+    "version": "v1"
+  },
+  "rc3_storyboard": {
+    "hash": "cbafcb79259c",
+    "version": "v1"
+  },
+  "rc3_video_request": {
+    "hash": "8bb359206ae4",
+    "version": "v1"
+  },
   "series_video_guide": {
     "hash": "1ab180192cae",
     "version": "v1"

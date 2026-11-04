@@ -1,0 +1,264 @@
+import { describe, expect, it } from 'vitest';
+import type { BackgroundDocument, IdConverterEntity, PropDocument } from '../../services/firestore/types';
+import { buildRc3SheetRows, scriptRefs } from './sheets';
+
+const script = {
+  scenes: [
+    {
+      scene_id: 'S1',
+      location_ref: 'L_CAFE',
+      beats: [
+        { beat_id: 'B1', actor_refs: ['C_MINA', 'C_JUN'] },
+        { beat_id: 'B2', actor_refs: ['C_MINA'] },
+      ],
+    },
+    { scene_id: 'S2', location_ref: 'L_ROOF', beats: [{ beat_id: 'B3', actor_refs: ['C_SORA', 'C_JUN'] }] },
+    { scene_id: 'S3', location_ref: 'L_CAFE', beats: [{ beat_id: 'B4', actor_refs: [] }] },
+  ],
+};
+
+const storyPack = {
+  entities: [
+    { entity_id: 'C_SORA', display_name: 'Sora', facts: 'A quiet senior.' },
+    { entity_id: 'C_MINA', display_name: 'Mina (pack)', facts: 'pack facts' },
+  ],
+  locations: [{ location_id: 'L_ROOF', facts: 'Windy school roof.' }],
+};
+
+const glossary = [
+  { name: 'Mina', type: 'CHARACTER', variants: [{ id: 'C_MINA', description: 'Mina, 17, short hair.', tags: [] }] },
+  { name: 'Cafe', type: 'LOCATION', variants: [{ id: 'L_CAFE', description: 'Small corner cafe.', tags: [] }] },
+] as unknown as IdConverterEntity[];
+
+const prop = (over: Partial<PropDocument>) => ({ category: 'character', designSheetImageRef: '', ...over }) as PropDocument;
+const bg = (over: Partial<BackgroundDocument>) => ({ name: 'bg', description: '', angles: [], ...over }) as BackgroundDocument;
+
+describe('scriptRefs', () => {
+  it('lists actors and places once, in first-seen order', () => {
+    expect(scriptRefs(script)).toEqual({
+      characters: ['C_MINA', 'C_JUN', 'C_SORA'],
+      locations: ['L_CAFE', 'L_ROOF'],
+      items: [],
+    });
+  });
+
+  it('lists items the beats reach through their source paragraphs, once, in beat order', () => {
+    const withRefs = {
+      scenes: [
+        {
+          location_ref: 'L_CAFE',
+          beats: [
+            { beat_id: 'B1', actor_refs: [], source_refs: ['P2', 'P1'] },
+            { beat_id: 'B2', actor_refs: [], source_refs: ['P1', 'P9'] },
+          ],
+        },
+      ],
+    };
+    const refs = { P1: ['I_SWORD'], P2: ['I_ORB', 'I_SWORD'], P7: ['I_CROWN'] };
+    expect(scriptRefs(withRefs, refs).items).toEqual(['I_ORB', 'I_SWORD']);
+  });
+
+  it('gives no items without sourceItemRefs', () => {
+    expect(scriptRefs({ scenes: [{ beats: [{ source_refs: ['P1'] }] }] }).items).toEqual([]);
+  });
+
+  it('tolerates a missing or malformed script', () => {
+    expect(scriptRefs(null)).toEqual({ characters: [], locations: [], items: [] });
+    expect(scriptRefs({ scenes: [{ beats: 'x' }, null] } as never)).toEqual({
+      characters: [],
+      locations: [],
+      items: [],
+    });
+  });
+});
+
+describe('buildRc3SheetRows', () => {
+  it('takes labels and descriptions from the glossary, then the story pack, then the ID', () => {
+    const rows = buildRc3SheetRows({ script, storyPack, glossary, props: [], backgrounds: [] });
+    expect(rows.map((r) => [r.kind, r.id, r.label, r.description])).toEqual([
+      ['character', 'C_MINA', 'Mina', 'Mina, 17, short hair.'],
+      ['character', 'C_JUN', 'C_JUN', ''],
+      ['character', 'C_SORA', 'Sora', 'A quiet senior.'],
+      ['background', 'L_CAFE', 'Cafe', 'Small corner cafe.'],
+      ['background', 'L_ROOF', 'L_ROOF', 'Windy school roof.'],
+    ]);
+    expect(rows.every((r) => r.docId === null && r.imageRef === null)).toBe(true);
+  });
+
+  it('reuses existing entries by name / matchedLocationId, preferring a drawn one', () => {
+    const rows = buildRc3SheetRows({
+      script,
+      storyPack,
+      glossary,
+      props: [
+        prop({ id: 'p2', name: 'C_MINA', designSheetImageRef: 'https://cdn/mina.png' }),
+        prop({ id: 'p1', name: 'C_MINA' }),
+        prop({ id: 'p3', name: 'C_JUN', category: 'object' }),
+        prop({ id: 'p4', name: 'C_SORA' }),
+      ],
+      backgrounds: [
+        bg({ id: 'b1', matchedLocationId: 'L_CAFE' }),
+        bg({ id: 'b2', matchedLocationId: 'L_CAFE', angles: [{ angle: 'medium', imageRef: 'https://cdn/cafe.png', prompt: '' }] }),
+        bg({ id: 'b3', name: 'L_ROOF', matchedLocationId: null }),
+      ],
+    });
+    const byId = Object.fromEntries(rows.map((r) => [r.id, [r.docId, r.imageRef]]));
+    expect(byId).toEqual({
+      C_MINA: ['p2', 'https://cdn/mina.png'],
+      C_JUN: [null, null], // an object prop never counts as a character sheet
+      C_SORA: ['p4', null],
+      L_CAFE: ['b2', 'https://cdn/cafe.png'],
+      L_ROOF: [null, null], // never matched by name
+    });
+  });
+});
+
+describe('buildRc3SheetRows items', () => {
+  const itemScript = { scenes: [{ location_ref: 'L_CAFE', beats: [{ actor_refs: [], source_refs: ['P1'] }] }] };
+  const itemGlossary = [
+    { name: 'Moon Sword', type: 'ITEM', variants: [{ id: 'I_SWORD', description: 'A pale blade.', tags: [] }] },
+  ] as unknown as IdConverterEntity[];
+  const args = {
+    script: itemScript,
+    storyPack: null,
+    glossary: itemGlossary,
+    backgrounds: [],
+    sourceItemRefs: { P1: ['I_SWORD'] },
+  };
+
+  it('adds an item row after characters and places, labelled from the glossary', () => {
+    const rows = buildRc3SheetRows({ ...args, props: [] });
+    expect(rows.map((r) => [r.kind, r.id, r.label, r.description, r.docId])).toEqual([
+      ['background', 'L_CAFE', 'L_CAFE', '', null],
+      ['item', 'I_SWORD', 'Moon Sword', 'A pale blade.', null],
+    ]);
+    expect(rows.find((r) => r.kind === 'item')?.reached).toBe(true);
+  });
+
+  it('lists reached items first, then the other glossary items in glossary order, marked unreached', () => {
+    const glossaryAll = [
+      { name: 'Cake', type: 'ITEM', variants: [{ id: 'I_CAKE', description: 'A homemade cake.', tags: [] }] },
+      { name: 'Mina', type: 'CHARACTER', variants: [{ id: 'C_MINA', description: 'x', tags: [] }] },
+      ...itemGlossary,
+      { name: 'Orb', type: 'item', variants: [{ id: 'I_ORB', tags: [] }, { id: 'I_CAKE', tags: [] }] },
+    ] as unknown as IdConverterEntity[];
+    const rows = buildRc3SheetRows({ ...args, glossary: glossaryAll, props: [] });
+    expect(rows.filter((r) => r.kind === 'item').map((r) => [r.id, r.reached])).toEqual([
+      ['I_SWORD', true],
+      ['I_CAKE', false],
+      ['I_ORB', false],
+    ]);
+    expect(rows.some((r) => r.id === 'C_MINA')).toBe(false); // non-item glossary types are ignored
+  });
+
+  it('still gives a reached ID the glossary lacks a row, labelled by its ID', () => {
+    const rows = buildRc3SheetRows({ ...args, glossary: [], props: [] });
+    const item = rows.filter((r) => r.kind === 'item');
+    expect(item.map((r) => [r.id, r.label, r.reached])).toEqual([['I_SWORD', 'I_SWORD', true]]);
+  });
+
+  it('reuses an object prop by name, preferring a drawn one; ignores unrelated object props', () => {
+    const rows = buildRc3SheetRows({
+      ...args,
+      props: [
+        prop({ id: 'p2', name: 'I_SWORD', category: 'object', designSheetImageRef: 'https://cdn/sword.png' }),
+        prop({ id: 'p1', name: 'I_SWORD', category: 'object' }),
+        prop({ id: 'p3', name: 'I_OTHER', category: 'object' }),
+        prop({ id: 'p4', name: 'I_SWORD', category: 'character' }),
+      ],
+    });
+    const item = rows.filter((r) => r.kind === 'item');
+    expect(item).toHaveLength(1);
+    expect([item[0].docId, item[0].imageRef]).toEqual(['p2', 'https://cdn/sword.png']);
+  });
+
+  it('without sourceItemRefs every glossary item is a row, all unreached', () => {
+    const rows = buildRc3SheetRows({ ...args, sourceItemRefs: undefined, props: [] });
+    expect(rows.filter((r) => r.kind === 'item').map((r) => [r.id, r.reached])).toEqual([
+      ['I_SWORD', false],
+    ]);
+  });
+
+  it('has no item rows when the glossary has no items and nothing is reached', () => {
+    const rows = buildRc3SheetRows({ ...args, glossary: [], sourceItemRefs: undefined, props: [] });
+    expect(rows.some((r) => r.kind === 'item')).toBe(false);
+  });
+});
+
+describe('buildRc3SheetRows doc text (#1000 D1)', () => {
+  const run = (props: PropDocument[], backgrounds: BackgroundDocument[] = []) =>
+    buildRc3SheetRows({ script, storyPack, glossary, props, backgrounds });
+  const mina = (rows: ReturnType<typeof run>) => rows.find((r) => r.id === 'C_MINA')!;
+
+  it('shows the doc description and keeps the differing glossary text as original', () => {
+    const row = mina(run([prop({ id: 'p1', name: 'C_MINA', description: 'Mina, 17, dyed red hair.' })]));
+    expect(row.description).toBe('Mina, 17, dyed red hair.');
+    expect(row.glossaryDescription).toBe('Mina, 17, short hair.');
+  });
+
+  it('has no original when the doc text equals the glossary text', () => {
+    const row = mina(run([prop({ id: 'p1', name: 'C_MINA', description: 'Mina, 17, short hair.' })]));
+    expect(row.glossaryDescription).toBeNull();
+  });
+
+  it('falls back to the glossary when the doc has no description', () => {
+    const row = mina(run([prop({ id: 'p1', name: 'C_MINA', description: '  ' })]));
+    expect([row.description, row.glossaryDescription]).toEqual(['Mina, 17, short hair.', null]);
+  });
+
+  it('uses the glossary when there is no doc', () => {
+    const row = mina(run([]));
+    expect([row.description, row.glossaryDescription, row.prompt, row.referenceImageRefs]).toEqual([
+      'Mina, 17, short hair.',
+      null,
+      null,
+      [],
+    ]);
+  });
+
+  it('reads the background description and the medium angle prompt fields', () => {
+    const rows = run([], [
+      bg({
+        id: 'b1',
+        matchedLocationId: 'L_CAFE',
+        description: 'Rainy cafe.',
+        angles: [
+          { angle: 'wide', imageRef: '', prompt: 'wide' },
+          { angle: 'medium', imageRef: '', prompt: 'a cafe', promptSourceKo: 'ko', promptBasis: 'Rainy cafe.', sheetDrawnAt: 5 },
+        ] as unknown as BackgroundDocument['angles'],
+      }),
+    ]);
+    const cafe = rows.find((r) => r.id === 'L_CAFE')!;
+    expect(cafe.description).toBe('Rainy cafe.');
+    expect(cafe.glossaryDescription).toBe('Small corner cafe.');
+    expect([cafe.prompt, cafe.promptSourceKo, cafe.promptBasis, cafe.sheetDrawnAt, cafe.referenceImageRefs]).toEqual([
+      'a cafe',
+      'ko',
+      'Rainy cafe.',
+      5,
+      [],
+    ]);
+  });
+
+  it('reads prop prompt, basis, references and stamp; basis is null when unedited', () => {
+    const row = mina(
+      run([
+        prop({
+          id: 'p1',
+          name: 'C_MINA',
+          designSheetPrompt: 'sheet',
+          designSheetPromptBasis: 'old',
+          referenceImageRefs: ['https://cdn/r1.webp'],
+          sheetDrawnAt: 9,
+        }),
+      ])
+    );
+    expect([row.prompt, row.promptBasis, row.referenceImageRefs, row.sheetDrawnAt]).toEqual([
+      'sheet',
+      'old',
+      ['https://cdn/r1.webp'],
+      9,
+    ]);
+    expect(mina(run([prop({ id: 'p1', name: 'C_MINA', designSheetPrompt: 'x' })])).promptBasis).toBeNull();
+  });
+});

@@ -1,0 +1,219 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { LanguageProvider } from '@/contexts/LanguageContext';
+import { translate } from '@/lib/i18n';
+import { RunDetail } from './RunDetail';
+import { toRc3Run } from '../../services/firestore/rc3Runs';
+
+vi.mock('./DirectionSection', () => ({
+  DirectionSection: ({ projectId, run }: { projectId: string; run: { id: string } }) => (
+    <div data-testid="direction-section">{projectId}/{run.id}</div>
+  ),
+}));
+vi.mock('./ScriptBeatEditor', () => ({
+  ScriptBeatEditor: ({ run }: { run: { id: string } }) => <div data-testid="beat-editor">{run.id}</div>,
+}));
+import type { Rc3Run } from '../../services/firestore/types';
+
+const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
+
+const views = { story: 'SYNOPSIS TEXT', screenplay: 'SCREENPLAY TEXT', scriptDigest: 'd1' };
+const readyRun = (extra: Partial<Rc3Run> = {}) =>
+  toRc3Run('run-1', { status: 'ready', views, model: { provider: 'gemini', model: 'm1' }, ...extra });
+
+const renderDetail = (run: Rc3Run, onApprove = vi.fn().mockResolvedValue(undefined)) => {
+  render(
+    <LanguageProvider>
+      <RunDetail run={run} onApprove={onApprove} />
+    </LanguageProvider>
+  );
+  return onApprove;
+};
+
+afterEach(cleanup);
+
+describe('RunDetail', () => {
+  it('shows the synopsis first and the screenplay on the other tab', () => {
+    renderDetail(readyRun());
+    expect(screen.getByText('SYNOPSIS TEXT')).toBeTruthy();
+    fireEvent.click(screen.getByText(t('rc3_script_view_screenplay')));
+    expect(screen.getByText('SCREENPLAY TEXT')).toBeTruthy();
+    expect(screen.queryByText('SYNOPSIS TEXT')).toBeNull();
+  });
+
+  it('approve calls onApprove with the run', async () => {
+    const onApprove = renderDetail(readyRun());
+    fireEvent.click(screen.getByText(t('rc3_script_approve')));
+    await waitFor(() => expect(onApprove).toHaveBeenCalledTimes(1));
+    expect(onApprove.mock.calls[0][0].id).toBe('run-1');
+  });
+
+  it('hides the button and shows the approver once approved', () => {
+    renderDetail(
+      readyRun({
+        approval: {
+          scriptDigest: 'd1',
+          approvedBy: { id: 'u1', name: 'PD Kim' },
+          approvedAt: { toDate: () => new Date('2026-10-29T10:00:00Z') } as never,
+        },
+      })
+    );
+    expect(screen.queryByText(t('rc3_script_approve'))).toBeNull();
+    expect(screen.getByText(/PD Kim/)).toBeTruthy();
+  });
+
+  it('shows the direction section for an approved run, but not when nested is false (#991 D5)', () => {
+    const approved = readyRun({
+      approval: {
+        scriptDigest: 'd1',
+        approvedBy: { id: 'u1', name: 'PD Kim' },
+        approvedAt: { toDate: () => new Date() } as never,
+      },
+    });
+    const ui = (nested?: boolean) => (
+      <LanguageProvider>
+        <RunDetail run={approved} onApprove={vi.fn()} projectId="p1" nested={nested} />
+      </LanguageProvider>
+    );
+    const first = render(ui());
+    expect(screen.getByTestId('direction-section')).toBeTruthy();
+    first.unmount();
+    render(ui(false));
+    expect(screen.queryByTestId('direction-section')).toBeNull();
+  });
+
+  it('offers approval again when the stored approval is for a different script', () => {
+    renderDetail(
+      readyRun({
+        approval: {
+          scriptDigest: 'old',
+          approvedBy: { id: 'u1', name: 'PD Kim' },
+          approvedAt: { toDate: () => new Date() } as never,
+        },
+      })
+    );
+    expect(screen.getByText(t('rc3_script_approve'))).toBeTruthy();
+  });
+
+  it('shows an error and keeps the button when saving the approval fails', async () => {
+    const onApprove = vi.fn().mockRejectedValue(new Error('denied'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderDetail(readyRun(), onApprove);
+    fireEvent.click(screen.getByText(t('rc3_script_approve')));
+    await waitFor(() => expect(screen.getByText(t('rc3_script_approve_failed'))).toBeTruthy());
+    expect(screen.getByText(t('rc3_script_approve'))).toBeTruthy();
+  });
+
+  it('never offers approval for a run that is not ready or has no views', () => {
+    renderDetail(toRc3Run('r', { status: 'blocked', storyIssues: [{ code: 'MISSING', path: 'source', message: 'no source', repair_owner: 'input' }] }));
+    expect(screen.queryByText(t('rc3_script_approve'))).toBeNull();
+    expect(screen.getByText('MISSING')).toBeTruthy();
+  });
+
+  it('shows check errors instead of the clean note, and a failed run error', () => {
+    renderDetail(readyRun({ checkErrors: ['UNKNOWN_ACTOR'] }));
+    expect(screen.getByText('UNKNOWN_ACTOR')).toBeTruthy();
+    expect(screen.queryByText(t('rc3_script_check_clean'))).toBeNull();
+    cleanup();
+
+    renderDetail(toRc3Run('r', { status: 'failed', error: { stage: 'rc3_adaptation_script', message: 'schema broke' } }));
+    expect(screen.getByText(/schema broke/)).toBeTruthy();
+    expect(screen.queryByText(t('rc3_script_view_story'))).toBeNull();
+  });
+
+  describe('Direction section (#981)', () => {
+    const approval = {
+      scriptDigest: 'd1',
+      approvedBy: { id: 'u1', name: 'PD Kim' },
+      approvedAt: { toDate: () => new Date('2026-10-29T10:00:00Z') } as never,
+    };
+    const renderWithProject = (run: Rc3Run) =>
+      render(
+        <LanguageProvider>
+          <RunDetail run={run} onApprove={vi.fn()} projectId="p1" approver={{ id: 'u1', name: 'PD Kim' }} />
+        </LanguageProvider>
+      );
+
+    it('shows no Direction section while the script is not approved', () => {
+      renderWithProject(readyRun());
+      expect(screen.queryByTestId('direction-section')).toBeNull();
+    });
+
+    it('shows no Direction section when the approval is for a different script', () => {
+      renderWithProject(readyRun({ approval: { ...approval, scriptDigest: 'old' } }));
+      expect(screen.queryByTestId('direction-section')).toBeNull();
+    });
+
+    it('shows the Direction section for the approved run once the project is known', () => {
+      renderWithProject(readyRun({ approval }));
+      expect(screen.getByTestId('direction-section').textContent).toBe('p1/run-1');
+    });
+
+    it('shows no Direction section without a project id', () => {
+      renderDetail(readyRun({ approval }));
+      expect(screen.queryByTestId('direction-section')).toBeNull();
+    });
+  });
+
+  it('lists calls with their stage and prompt version', () => {
+    renderDetail(
+      readyRun({
+        calls: [
+          { stage: 'rc3_story_understanding', s3Key: 'rc3/p/r/01.json', promptVersion: 'v1', usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 }, latencyMs: 1500, status: 'ok' },
+          { stage: 'rc3_adaptation_script', s3Key: 'rc3/p/r/02.json', promptVersion: 'v1', usage: null, latencyMs: 900, status: 'failed' },
+        ],
+      })
+    );
+    expect(screen.getByText(t('rc3_script_call_story'))).toBeTruthy();
+    expect(screen.getByText(t('rc3_script_call_script'))).toBeTruthy();
+    expect(screen.getByText(t('rc3_script_call_failed'))).toBeTruthy();
+  });
+});
+
+describe('RunDetail editing (#995)', () => {
+  const withScript = (extra: Partial<Rc3Run> = {}) => readyRun({ script: { scenes: [] }, ...extra });
+  const renderWithProject = (run: Rc3Run) =>
+    render(
+      <LanguageProvider>
+        <RunDetail run={run} onApprove={vi.fn()} projectId="p1" />
+      </LanguageProvider>
+    );
+
+  it('shows the edit tab on a ready run and opens the beat editor', () => {
+    renderWithProject(withScript());
+    expect(screen.queryByTestId('beat-editor')).toBeNull();
+    fireEvent.click(screen.getByText(t('rc3_script_edit_tab')));
+    expect(screen.getByTestId('beat-editor')).toBeTruthy();
+  });
+
+  it('hides the edit tab on a run that is not ready', () => {
+    renderWithProject(withScript({ status: 'blocked' }));
+    expect(screen.queryByText(t('rc3_script_edit_tab'))).toBeNull();
+  });
+
+  it('hides the edit tab without a project', () => {
+    renderDetail(withScript());
+    expect(screen.queryByText(t('rc3_script_edit_tab'))).toBeNull();
+  });
+
+  it('asks for approval again when an earlier version was approved', () => {
+    renderWithProject(
+      withScript({
+        approval: {
+          scriptDigest: 'old',
+          approvedBy: { id: 'u1', name: 'PD Kim' },
+          approvedAt: { toDate: () => new Date() } as never,
+        },
+      })
+    );
+    expect(screen.getByText(t('rc3_script_edit_approve_again'))).toBeTruthy();
+    expect(screen.getByText(t('rc3_script_approve'))).toBeTruthy();
+    expect(screen.queryByTestId('direction-section')).toBeNull();
+  });
+
+  it('shows no approve-again notice on a never-approved run', () => {
+    renderWithProject(withScript());
+    expect(screen.queryByText(t('rc3_script_edit_approve_again'))).toBeNull();
+  });
+});

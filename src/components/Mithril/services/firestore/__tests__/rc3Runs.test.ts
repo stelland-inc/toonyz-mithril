@@ -1,0 +1,679 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+
+const mockSetDoc = vi.fn();
+const mockOnSnapshot = vi.fn();
+
+vi.mock('firebase/firestore', () => ({
+  collection: vi.fn((_db: unknown, ...path: string[]) => ({ path: path.join('/') })),
+  doc: vi.fn((_db: unknown, ...path: string[]) => ({ path: path.join('/') })),
+  onSnapshot: (...args: unknown[]) => mockOnSnapshot(...args),
+  orderBy: vi.fn((field: string) => ({ orderBy: field })),
+  query: vi.fn((ref: { path: string }, ...constraints: unknown[]) => ({ ...ref, constraints })),
+  setDoc: (...args: unknown[]) => mockSetDoc(...args),
+  Timestamp: { now: vi.fn(() => ({ seconds: 1000, marker: 'now' })) },
+}));
+vi.mock('@/lib/firestore', () => ({ db: {} }));
+
+import {
+  isRc3ClipCurrent,
+  isRc3ClipPromptCurrent,
+  rc3CurrentPrompt,
+  isRc3DirectionApproved,
+  isRc3DirectionApprovedEarlier,
+  isRc3StoryboardCurrent,
+  isRc3DirectionCurrent,
+  rc3DirectionSheetChanges,
+  isRc3ScriptApprovedEarlier,
+  isRc3FrameApproved,
+  isRc3FrameImageCurrent,
+  rc3FramePrompt,
+  isRc3StoryboardApproved,
+  isRc3VideoPlanCurrent,
+  markRc3FrameApproved,
+  sortRc3Storyboards,
+  subscribeToRc3Clips,
+  subscribeToRc3Frames,
+  subscribeToRc3Storyboards,
+  subscribeToRc3VideoPlans,
+  toRc3Clip,
+  toRc3Frame,
+  toRc3Storyboard,
+  toRc3VideoPlan,
+  isRc3ScriptApproved,
+  markRc3DirectionApproved,
+  markRc3ScriptApproved,
+  sortRc3Directions,
+  sortRc3Runs,
+  subscribeToRc3Directions,
+  subscribeToRc3Runs,
+  toRc3Direction,
+  toRc3Run,
+} from '../rc3Runs';
+import type { Rc3Direction, Rc3Frame, Rc3Run, Rc3Storyboard } from '../types';
+
+const ts = (seconds: number) => ({ seconds }) as unknown as Rc3Run['createdAt'];
+
+describe('markRc3ScriptApproved', () => {
+  beforeEach(() => mockSetDoc.mockReset());
+
+  it('stores digest, approver and time on the run, merging only the approval key', async () => {
+    await markRc3ScriptApproved('p1', 'run1', 'abc', { id: 'u1', name: 'PD' });
+
+    expect(mockSetDoc).toHaveBeenCalledTimes(1);
+    const [ref, data, options] = mockSetDoc.mock.calls[0];
+    expect(ref).toEqual({ path: 'projects/p1/rc3Runs/run1' });
+    expect(Object.keys(data)).toEqual(['approval']);
+    expect(data.approval).toEqual({
+      scriptDigest: 'abc',
+      approvedBy: { id: 'u1', name: 'PD' },
+      approvedAt: { seconds: 1000, marker: 'now' },
+    });
+    expect(options).toEqual({ merge: true });
+  });
+});
+
+describe('toRc3Run', () => {
+  it('a new run has no approval and empty lists', () => {
+    const run = toRc3Run('r1', { status: 'running' });
+    expect(run.approval).toBeNull();
+    expect(run.calls).toEqual([]);
+    expect(run.checkErrors).toEqual([]);
+    expect(run.views).toBeNull();
+    expect(run.id).toBe('r1');
+  });
+
+  it('keeps stored fields over defaults', () => {
+    const run = toRc3Run('r1', { status: 'ready', checkErrors: ['UNKNOWN_ACTOR'] });
+    expect(run.status).toBe('ready');
+    expect(run.checkErrors).toEqual(['UNKNOWN_ACTOR']);
+  });
+});
+
+describe('isRc3ScriptApproved', () => {
+  const views = { story: 's', screenplay: 'p', scriptDigest: 'd1' };
+  const approval = {
+    scriptDigest: 'd1',
+    approvedBy: { id: 'u', name: 'n' },
+    approvedAt: ts(1) as never,
+  };
+
+  it('is true only when the approval digest matches the views digest', () => {
+    expect(isRc3ScriptApproved(toRc3Run('r', { views, approval }))).toBe(true);
+    expect(
+      isRc3ScriptApproved(toRc3Run('r', { views, approval: { ...approval, scriptDigest: 'old' } }))
+    ).toBe(false);
+  });
+
+  it('is false with no approval or no views', () => {
+    expect(isRc3ScriptApproved(toRc3Run('r', { views }))).toBe(false);
+    expect(isRc3ScriptApproved(toRc3Run('r', { approval }))).toBe(false);
+  });
+});
+
+describe('script edit fields (#995)', () => {
+  it('an old run without the new fields loads with safe defaults', () => {
+    const run = toRc3Run('r1', { status: 'ready' });
+    expect(run.modelScript).toBeNull();
+    expect(run.edited).toBe(false);
+    expect(run.edits).toEqual([]);
+  });
+
+  it('keeps stored edit fields over defaults', () => {
+    const run = toRc3Run('r1', { edited: true, modelScript: { scenes: [] } });
+    expect(run.edited).toBe(true);
+    expect(run.modelScript).toEqual({ scenes: [] });
+  });
+});
+
+describe('isRc3ScriptApprovedEarlier', () => {
+  const approval = {
+    scriptDigest: 'd1',
+    approvedBy: { id: 'u', name: 'n' },
+    approvedAt: ts(1) as never,
+  };
+  const views = (scriptDigest: string) => ({ story: 's', screenplay: 'p', scriptDigest });
+
+  it('is true when an approval exists but the digest moved', () => {
+    expect(isRc3ScriptApprovedEarlier(toRc3Run('r', { views: views('d2'), approval }))).toBe(true);
+  });
+
+  it('is false while the approval matches, with no approval, or with no views', () => {
+    expect(isRc3ScriptApprovedEarlier(toRc3Run('r', { views: views('d1'), approval }))).toBe(false);
+    expect(isRc3ScriptApprovedEarlier(toRc3Run('r', { views: views('d2') }))).toBe(false);
+    expect(isRc3ScriptApprovedEarlier(toRc3Run('r', { approval }))).toBe(false);
+  });
+});
+
+describe('isRc3DirectionCurrent', () => {
+  const run = toRc3Run('r', { views: { story: 's', screenplay: 'p', scriptDigest: 'd1' } });
+
+  it('is true on a matching digest and false on a mismatch', () => {
+    expect(isRc3DirectionCurrent(toRc3Direction('d', 'r', { scriptDigest: 'd1' }), run)).toBe(true);
+    expect(isRc3DirectionCurrent(toRc3Direction('d', 'r', { scriptDigest: 'old' }), run)).toBe(false);
+  });
+
+  it('fails open when either digest is missing', () => {
+    expect(isRc3DirectionCurrent(toRc3Direction('d', 'r', { scriptDigest: '' }), run)).toBe(true);
+    expect(isRc3DirectionCurrent(toRc3Direction('d', 'r', { scriptDigest: 'old' }), toRc3Run('r', {}))).toBe(true);
+  });
+});
+
+describe('sortRc3Runs / subscribeToRc3Runs', () => {
+  it('sorts newest first, pending server timestamp first', () => {
+    const runs = [
+      toRc3Run('old', { createdAt: ts(1) }),
+      toRc3Run('pending', { createdAt: null }),
+      toRc3Run('new', { createdAt: ts(5) }),
+    ];
+    expect(sortRc3Runs(runs).map((r) => r.id)).toEqual(['pending', 'new', 'old']);
+  });
+
+  it('maps snapshot docs to runs and returns the unsubscribe', () => {
+    const unsubscribe = vi.fn();
+    mockOnSnapshot.mockImplementation((_ref: unknown, next: (s: unknown) => void) => {
+      next({
+        docs: [
+          { id: 'a', data: () => ({ status: 'ready', createdAt: ts(1) }) },
+          { id: 'b', data: () => ({ status: 'running', createdAt: ts(2) }) },
+        ],
+      });
+      return unsubscribe;
+    });
+    const callback = vi.fn();
+
+    const result = subscribeToRc3Runs('p1', callback);
+
+    expect(result).toBe(unsubscribe);
+    expect(callback.mock.calls[0][0].map((r: Rc3Run) => r.id)).toEqual(['b', 'a']);
+  });
+});
+
+describe('markRc3DirectionApproved', () => {
+  beforeEach(() => mockSetDoc.mockReset());
+
+  it('stores digest, approver and time on the direction, merging only the approval key', async () => {
+    await markRc3DirectionApproved('p1', 'run1', 'dir1', 'dd', { id: 'u1', name: 'PD' });
+
+    expect(mockSetDoc).toHaveBeenCalledTimes(1);
+    const [ref, data, options] = mockSetDoc.mock.calls[0];
+    expect(ref).toEqual({ path: 'projects/p1/rc3Runs/run1/directions/dir1' });
+    expect(Object.keys(data)).toEqual(['approval']);
+    expect(data.approval).toEqual({
+      directionDigest: 'dd',
+      approvedBy: { id: 'u1', name: 'PD' },
+      approvedAt: { seconds: 1000, marker: 'now' },
+    });
+    expect(options).toEqual({ merge: true });
+  });
+});
+
+describe('toRc3Direction', () => {
+  it('a new direction starts unapproved with empty lists and carries its run id', () => {
+    const direction = toRc3Direction('d1', 'r1', { status: 'running' });
+    expect(direction.approval).toBeNull();
+    expect(direction.direction).toBeNull();
+    expect(direction.assets).toEqual([]);
+    expect(direction.missing).toEqual({ characters: [], locations: [] });
+    expect(direction.id).toBe('d1');
+    expect(direction.runId).toBe('r1');
+  });
+
+  it('keeps stored fields over defaults', () => {
+    const direction = toRc3Direction('d1', 'r1', { status: 'ready', checkErrors: ['UNKNOWN_ASSET'] });
+    expect(direction.status).toBe('ready');
+    expect(direction.checkErrors).toEqual(['UNKNOWN_ASSET']);
+  });
+});
+
+describe('isRc3DirectionApproved', () => {
+  const approval = {
+    directionDigest: 'dd1',
+    approvedBy: { id: 'u', name: 'n' },
+    approvedAt: ts(1) as never,
+  };
+
+  it('is true only when the approval digest matches the direction digest', () => {
+    expect(
+      isRc3DirectionApproved(toRc3Direction('d', 'r', { directionDigest: 'dd1', approval }))
+    ).toBe(true);
+    expect(
+      isRc3DirectionApproved(
+        toRc3Direction('d', 'r', { directionDigest: 'dd1', approval: { ...approval, directionDigest: 'old' } })
+      )
+    ).toBe(false);
+  });
+
+  it('is false with no approval or no digest', () => {
+    expect(isRc3DirectionApproved(toRc3Direction('d', 'r', { directionDigest: 'dd1' }))).toBe(false);
+    expect(isRc3DirectionApproved(toRc3Direction('d', 'r', { approval }))).toBe(false);
+  });
+});
+
+describe('sortRc3Directions / subscribeToRc3Directions', () => {
+  it('sorts newest first, pending server timestamp first', () => {
+    const directions = [
+      toRc3Direction('old', 'r', { createdAt: ts(1) }),
+      toRc3Direction('pending', 'r', { createdAt: null }),
+      toRc3Direction('new', 'r', { createdAt: ts(5) }),
+    ];
+    expect(sortRc3Directions(directions).map((d) => d.id)).toEqual(['pending', 'new', 'old']);
+  });
+
+  it('subscribes to the directions subcollection of the run and maps docs', () => {
+    const unsubscribe = vi.fn();
+    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+      expect(ref).toEqual({ path: 'projects/p1/rc3Runs/r1/directions' });
+      next({
+        docs: [
+          { id: 'a', data: () => ({ status: 'ready', createdAt: ts(1) }) },
+          { id: 'b', data: () => ({ status: 'running', createdAt: ts(2) }) },
+        ],
+      });
+      return unsubscribe;
+    });
+    const callback = vi.fn();
+
+    const result = subscribeToRc3Directions('p1', 'r1', callback);
+
+    expect(result).toBe(unsubscribe);
+    const mapped = callback.mock.calls[0][0] as Rc3Direction[];
+    expect(mapped.map((d) => d.id)).toEqual(['b', 'a']);
+    expect(mapped.every((d) => d.runId === 'r1')).toBe(true);
+  });
+});
+
+describe('toRc3Storyboard / toRc3Frame', () => {
+  it('a new storyboard is running with empty lists and carries its ids', () => {
+    const storyboard = toRc3Storyboard('s1', 'r1', 'd1', {});
+    expect(storyboard.status).toBe('running');
+    expect(storyboard.storyboard).toBeNull();
+    expect(storyboard.checkErrors).toEqual([]);
+    expect(storyboard.modelStoryboard).toBeNull();
+    expect(storyboard.edited).toBe(false);
+    expect(storyboard.edits).toEqual([]);
+    expect(storyboard.id).toBe('s1');
+    expect(storyboard.runId).toBe('r1');
+    expect(storyboard.directionId).toBe('d1');
+  });
+
+  it('a queued frame has no image and no approval; the doc id is the shot id', () => {
+    const frame = toRc3Frame('SH1', { order: 2 });
+    expect(frame).toMatchObject({ id: 'SH1', shotId: 'SH1', order: 2, status: 'queued', imageKey: null, approval: null });
+    expect(frame.references).toEqual([]);
+    expect(frame.missing).toEqual([]);
+  });
+});
+
+describe('subscribeToRc3Storyboards / subscribeToRc3Frames', () => {
+  it('sorts storyboards newest first', () => {
+    const list = [
+      toRc3Storyboard('old', 'r', 'd', { createdAt: ts(1) }),
+      toRc3Storyboard('new', 'r', 'd', { createdAt: ts(5) }),
+    ];
+    expect(sortRc3Storyboards(list).map((s) => s.id)).toEqual(['new', 'old']);
+  });
+
+  it('subscribes to the storyboards subcollection of the direction', () => {
+    const unsubscribe = vi.fn();
+    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+      expect(ref).toEqual({ path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards' });
+      next({
+        docs: [
+          { id: 'a', data: () => ({ status: 'ready', createdAt: ts(1) }) },
+          { id: 'b', data: () => ({ status: 'running', createdAt: ts(2) }) },
+        ],
+      });
+      return unsubscribe;
+    });
+    const callback = vi.fn();
+
+    expect(subscribeToRc3Storyboards('p1', 'r1', 'd1', callback)).toBe(unsubscribe);
+    expect(callback.mock.calls[0][0].map((s: Rc3Storyboard) => s.id)).toEqual(['b', 'a']);
+    expect(callback.mock.calls[0][0][0].directionId).toBe('d1');
+  });
+
+  it('subscribes to the frames of one storyboard ordered by order', () => {
+    const unsubscribe = vi.fn();
+    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+      expect(ref).toEqual({
+        path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/frames',
+        constraints: [{ orderBy: 'order' }],
+      });
+      next({ docs: [{ id: 'SH1', data: () => ({ order: 0, status: 'done' }) }] });
+      return unsubscribe;
+    });
+    const callback = vi.fn();
+
+    expect(subscribeToRc3Frames('p1', 'r1', 'd1', 's1', callback)).toBe(unsubscribe);
+    expect(callback.mock.calls[0][0][0]).toMatchObject({ id: 'SH1', shotId: 'SH1', status: 'done' });
+  });
+});
+
+describe('frame and storyboard approval', () => {
+  const storyboard = toRc3Storyboard('s1', 'r1', 'd1', {
+    storyboardDigest: 'sd1',
+    status: 'ready',
+    storyboard: { frames: ['A', 'B'].map((shot_id) => ({ shot_id, asset_ids: [], start_state: 's', visual_instruction: 'v' })) },
+  });
+  const approval = (imageKey: string, storyboardDigest = 'sd1') => ({
+    imageKey,
+    storyboardDigest,
+    approvedBy: { id: 'u', name: 'n' },
+    approvedAt: ts(1) as never,
+  });
+  // The frames are drawn from the storyboard's text: "s\n\nv".
+  const frame = (shotId: string, imageKey: string | null, approved: Rc3Frame['approval']): Rc3Frame =>
+    toRc3Frame(shotId, { status: 'done', imageKey, approval: approved, prompt: 's\n\nv' });
+  const withText = (shotId: string, start_state: string): Rc3Storyboard => ({
+    ...storyboard,
+    storyboard: {
+      frames: (storyboard.storyboard?.frames ?? []).map((f) => (f.shot_id === shotId ? { ...f, start_state } : f)),
+    },
+  });
+
+  beforeEach(() => mockSetDoc.mockReset());
+
+  it('markRc3FrameApproved stores image key, digest, approver and time, merging only approval', async () => {
+    await markRc3FrameApproved('p1', 'r1', 'd1', 's1', 'SH1', 'k1', 'sd1', { id: 'u1', name: 'PD' });
+
+    const [ref, data, options] = mockSetDoc.mock.calls[0];
+    expect(ref).toEqual({ path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/frames/SH1' });
+    expect(Object.keys(data)).toEqual(['approval']);
+    expect(data.approval).toEqual({
+      imageKey: 'k1',
+      storyboardDigest: 'sd1',
+      approvedBy: { id: 'u1', name: 'PD' },
+      approvedAt: { seconds: 1000, marker: 'now' },
+    });
+    expect(options).toEqual({ merge: true });
+  });
+
+  it('a frame is approved only while the approval names its current image and the image matches the text', () => {
+    expect(isRc3FrameApproved(frame('A', 'k1', approval('k1')), storyboard)).toBe(true);
+    // Redraw: new image key, old approval no longer counts.
+    expect(isRc3FrameApproved(frame('A', 'k2', approval('k1')), storyboard)).toBe(false);
+    expect(isRc3FrameApproved(frame('A', 'k1', null), storyboard)).toBe(false);
+    expect(isRc3FrameApproved(frame('A', null, approval('k1')), storyboard)).toBe(false);
+  });
+
+  it('the approval digest is recorded but no longer compared (#997 D3)', () => {
+    expect(isRc3FrameApproved(frame('A', 'k1', approval('k1', 'old')), storyboard)).toBe(true);
+  });
+
+  it('rc3FramePrompt joins start state and instruction with a blank line, matching the backend fixture', () => {
+    expect(
+      rc3FramePrompt({ start_state: 'Anna stands at the door.', visual_instruction: 'Wide, slow push-in.' })
+    ).toBe('Anna stands at the door.\n\nWide, slow push-in.');
+  });
+
+  it('rc3FramePrompt matches every case in the shared Python fixture', () => {
+    const raw = readFileSync(
+      path.join(process.cwd(), 'mithril-backend', 'tests', 'fixtures', 'rc3_frame_prompt_cases.json'),
+      'utf8'
+    );
+    const fixture = JSON.parse(raw) as {
+      cases: { name: string; frame: { start_state: string; visual_instruction: string }; prompt: string }[];
+    };
+    expect(fixture.cases.length).toBeGreaterThan(0);
+    for (const c of fixture.cases) {
+      expect(rc3FramePrompt(c.frame), c.name).toBe(c.prompt);
+    }
+  });
+
+  it('editing frame A clears A and keeps B; editing A back restores A', () => {
+    const a = frame('A', 'k1', approval('k1'));
+    const b = frame('B', 'k2', approval('k2'));
+    const edited = withText('A', 'changed');
+    expect(isRc3FrameApproved(a, edited)).toBe(false);
+    expect(isRc3FrameImageCurrent(a, edited)).toBe(false);
+    expect(isRc3FrameApproved(b, edited)).toBe(true);
+    expect(isRc3StoryboardApproved(edited, [a, b])).toBe(false);
+    expect(isRc3FrameApproved(a, withText('A', 's'))).toBe(true);
+  });
+
+  it('a redraw from the new text with a new image key does not revive the old approval', () => {
+    const edited = withText('A', 'changed');
+    const redrawn = toRc3Frame('A', {
+      status: 'done',
+      imageKey: 'k9',
+      prompt: 'changed\n\nv',
+      approval: approval('k1'),
+    });
+    expect(isRc3FrameImageCurrent(redrawn, edited)).toBe(true);
+    expect(isRc3FrameApproved(redrawn, edited)).toBe(false);
+    expect(isRc3FrameApproved({ ...redrawn, approval: approval('k9') }, edited)).toBe(true);
+  });
+
+  it('a done frame with no prompt, or a shot the storyboard does not name, is not current (fail closed)', () => {
+    expect(isRc3FrameImageCurrent(toRc3Frame('A', { status: 'done', imageKey: 'k1' }), storyboard)).toBe(false);
+    expect(isRc3FrameImageCurrent({ ...frame('Z', 'k1', approval('k1')) }, storyboard)).toBe(false);
+    expect(isRc3FrameImageCurrent(toRc3Frame('A', { status: 'drawing', prompt: 's\n\nv' }), storyboard)).toBe(false);
+  });
+
+  it('an approved frame stops counting while it is redrawn or after the redraw failed', () => {
+    for (const status of ['queued', 'drawing', 'failed'] as const) {
+      const redrawing = toRc3Frame('A', { status, imageKey: 'k1', approval: approval('k1') });
+      expect(isRc3FrameApproved(redrawing, storyboard)).toBe(false);
+    }
+  });
+
+  it('a storyboard is approved only when it has frames and every one is approved', () => {
+    const a = frame('A', 'k1', approval('k1'));
+    const b = frame('B', 'k2', approval('k2'));
+    expect(isRc3StoryboardApproved(storyboard, [a, b])).toBe(true);
+    expect(isRc3StoryboardApproved(storyboard, [a, frame('B', 'k3', approval('k2'))])).toBe(false);
+    expect(isRc3StoryboardApproved(storyboard, [a, frame('B', 'k2', null)])).toBe(false);
+    expect(isRc3StoryboardApproved(storyboard, [])).toBe(false);
+    // A shot with no frame doc is not approved.
+    expect(isRc3StoryboardApproved(storyboard, [a])).toBe(false);
+  });
+});
+
+describe('video plans and clips (#983)', () => {
+  const storyboard = toRc3Storyboard('s1', 'r1', 'd1', {
+    storyboardDigest: 'sd1',
+    status: 'ready',
+    storyboard: { frames: [{ shot_id: 'SH1', asset_ids: [], start_state: 's', visual_instruction: 'v' }] },
+  });
+  const frame = (key: string, imageKey: string, status: Rc3Frame['status'] = 'done') =>
+    toRc3Frame('SH1', {
+      status,
+      imageKey,
+      prompt: 's\n\nv',
+      approval: { imageKey: key, storyboardDigest: 'sd1', approvedBy: { id: 'u', name: 'n' }, approvedAt: ts(1) as never },
+    });
+
+  it('a new plan is running with empty lists and carries its ids; a new clip is queued', () => {
+    expect(toRc3VideoPlan('p1', 'r1', 'd1', 's1', {})).toMatchObject({
+      id: 'p1',
+      runId: 'r1',
+      directionId: 'd1',
+      storyboardId: 's1',
+      status: 'running',
+      planChecks: [],
+      waived: [],
+      generation: null,
+    });
+    expect(toRc3Clip('SH1', {})).toMatchObject({ id: 'SH1', shotId: 'SH1', status: 'queued', videoUrl: null });
+  });
+
+  it('subscribes to the plans of a storyboard, newest first', () => {
+    const unsubscribe = vi.fn();
+    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+      expect(ref).toEqual({ path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/videoPlans' });
+      next({
+        docs: [
+          { id: 'a', data: () => ({ createdAt: ts(1) }) },
+          { id: 'b', data: () => ({ createdAt: ts(2) }) },
+        ],
+      });
+      return unsubscribe;
+    });
+    const callback = vi.fn();
+
+    expect(subscribeToRc3VideoPlans('p1', 'r1', 'd1', 's1', callback)).toBe(unsubscribe);
+    expect(callback.mock.calls[0][0].map((p: { id: string }) => p.id)).toEqual(['b', 'a']);
+  });
+
+  it('subscribes to the clips of one plan ordered by order', () => {
+    const unsubscribe = vi.fn();
+    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+      expect(ref).toEqual({
+        path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/videoPlans/plan1/clips',
+        constraints: [{ orderBy: 'order' }],
+      });
+      next({ docs: [{ id: 'SH1', data: () => ({ order: 0, status: 'done' }) }] });
+      return unsubscribe;
+    });
+    const callback = vi.fn();
+
+    expect(subscribeToRc3Clips('p1', 'r1', 'd1', 's1', 'plan1', callback)).toBe(unsubscribe);
+    expect(callback.mock.calls[0][0][0]).toMatchObject({ id: 'SH1', shotId: 'SH1', status: 'done' });
+  });
+
+  const videoPlan = (prompts: Record<string, string> = { SH1: 'P-SH1', SH2: 'P-SH2' }) =>
+    toRc3VideoPlan('p1', 'r1', 'd1', 's1', {
+      status: 'ready',
+      storyboardDigest: 'sd1',
+      plan: {
+        script_hash: 'h',
+        direction_hash: 'h',
+        jobs: Object.keys(prompts).map((s) => ({
+          job_id: `J-${s}`,
+          shot_ids: [s],
+          request_duration_sec: 5,
+          reference_ids: [],
+        })),
+      },
+      generation: {
+        jobs: Object.entries(prompts).map(([s, p]) => ({
+          job_id: `J-${s}`,
+          shot_ids: [s],
+          provider_prompt: p,
+        })),
+      },
+    });
+  const doneClip = (shot = 'SH1') =>
+    toRc3Clip(shot, {
+      status: 'done',
+      frameImageKey: 'k1',
+      storyboardDigest: 'sd1',
+      providerPrompt: `P-${shot}`,
+    });
+
+  it('a clip is current only while its pinned frame and storyboard are the approved ones', () => {
+    const clip = doneClip();
+    const plan = videoPlan();
+    expect(isRc3ClipCurrent(clip, frame('k1', 'k1'), storyboard, plan)).toBe(true);
+    // Frame redrawn: new image key.
+    expect(isRc3ClipCurrent(clip, frame('k2', 'k2'), storyboard, plan)).toBe(false);
+    // Redraw in progress or approval lost.
+    expect(isRc3ClipCurrent(clip, frame('k1', 'k1', 'drawing'), storyboard, plan)).toBe(false);
+    expect(isRc3ClipCurrent(clip, frame('old', 'k1'), storyboard, plan)).toBe(false);
+    // New 05 run: different storyboard digest.
+    const other = toRc3Storyboard('s2', 'r1', 'd1', { storyboardDigest: 'sd2', status: 'ready' });
+    expect(isRc3ClipCurrent(clip, frame('k1', 'k1'), other, plan)).toBe(false);
+  });
+
+  it('an old plan doc loads with promptRevision 0 and no edit fields (#998 O9)', () => {
+    const plan = toRc3VideoPlan('p1', 'r1', 'd1', 's1', {});
+    expect(plan.promptRevision).toBe(0);
+    expect(plan.modelGeneration).toBeUndefined();
+    expect(plan.edits).toBeUndefined();
+  });
+
+  it('rc3CurrentPrompt reads the shot generation job, or null (#998 D3)', () => {
+    const plan = videoPlan();
+    expect(rc3CurrentPrompt(plan, 'SH2')).toBe('P-SH2');
+    expect(rc3CurrentPrompt(plan, 'SH9')).toBeNull();
+    expect(rc3CurrentPrompt({ ...plan, generation: null }, 'SH1')).toBeNull();
+    expect(rc3CurrentPrompt({ ...plan, plan: null }, 'SH1')).toBeNull();
+  });
+
+  it('editing a prompt stales only that shot and editing it back restores it (#998 D3)', () => {
+    const board = storyboard;
+    const edited = videoPlan({ SH1: 'changed', SH2: 'P-SH2' });
+    expect(isRc3ClipCurrent(doneClip('SH1'), frame('k1', 'k1'), board, edited)).toBe(false);
+    expect(isRc3ClipPromptCurrent(doneClip('SH1'), edited)).toBe(false);
+    expect(isRc3ClipCurrent(doneClip('SH2'), frame('k1', 'k1'), board, edited)).toBe(true);
+    expect(isRc3ClipCurrent(doneClip('SH1'), frame('k1', 'k1'), board, videoPlan())).toBe(true);
+  });
+
+  it('a clip with no recorded prompt is not current (#998 D3)', () => {
+    const bare = { ...doneClip(), providerPrompt: '' };
+    expect(isRc3ClipPromptCurrent(bare, videoPlan())).toBe(false);
+    expect(isRc3ClipCurrent(bare, frame('k1', 'k1'), storyboard, videoPlan())).toBe(false);
+  });
+
+  it('a plan is current only on the storyboard digest it was made on', () => {
+    const plan = toRc3VideoPlan('p1', 'r1', 'd1', 's1', { storyboardDigest: 'sd1' });
+    expect(isRc3VideoPlanCurrent(plan, storyboard)).toBe(true);
+    expect(isRc3VideoPlanCurrent({ ...plan, storyboardDigest: 'old' }, storyboard)).toBe(false);
+    expect(isRc3VideoPlanCurrent({ ...plan, storyboardDigest: null }, storyboard)).toBe(false);
+  });
+});
+
+describe('direction edit fields and storyboard currency (#996)', () => {
+  const approval = {
+    directionDigest: 'd1',
+    approvedBy: { id: 'u', name: 'n' },
+    approvedAt: ts(1) as never,
+  };
+
+  it('toRc3Direction defaults the edit fields so an old direction loads', () => {
+    const direction = toRc3Direction('d', 'r', {});
+    expect(direction.modelDirection).toBeNull();
+    expect(direction.edited).toBe(false);
+    expect(direction.edits).toEqual([]);
+  });
+
+  it('isRc3DirectionApprovedEarlier is true only when an approval no longer matches', () => {
+    expect(
+      isRc3DirectionApprovedEarlier(toRc3Direction('d', 'r', { directionDigest: 'd2', approval }))
+    ).toBe(true);
+    expect(
+      isRc3DirectionApprovedEarlier(toRc3Direction('d', 'r', { directionDigest: 'd1', approval }))
+    ).toBe(false);
+    expect(isRc3DirectionApprovedEarlier(toRc3Direction('d', 'r', { directionDigest: 'd2' }))).toBe(false);
+  });
+
+  it('isRc3StoryboardCurrent: match, mismatch, and missing digests fail open', () => {
+    const direction = (directionDigest: string | null) => toRc3Direction('d', 'r', { directionDigest });
+    const storyboard = (directionDigest: string | undefined) =>
+      ({ directionDigest }) as unknown as Rc3Storyboard;
+    expect(isRc3StoryboardCurrent(storyboard('a'), direction('a'))).toBe(true);
+    expect(isRc3StoryboardCurrent(storyboard('a'), direction('b'))).toBe(false);
+    expect(isRc3StoryboardCurrent(storyboard('a'), direction(null))).toBe(true);
+    expect(isRc3StoryboardCurrent(storyboard(undefined), direction('b'))).toBe(true);
+  });
+});
+
+
+// --- #1000: sheet pin, held to the backend's fixture ---
+
+describe('rc3DirectionSheetChanges', () => {
+  const fixture = JSON.parse(
+    readFileSync(
+      path.join(process.cwd(), 'mithril-backend/tests/fixtures/rc3_sheet_pin_cases.json'),
+      'utf-8'
+    )
+  ) as {
+    cases: {
+      name: string;
+      direction: Parameters<typeof rc3DirectionSheetChanges>[0];
+      props: Parameters<typeof rc3DirectionSheetChanges>[1];
+      backgrounds: Parameters<typeof rc3DirectionSheetChanges>[2];
+      expected: string[];
+    }[];
+  };
+
+  it('loads the shared cases', () => {
+    expect(fixture.cases.length).toBeGreaterThanOrEqual(14);
+  });
+
+  it.each(fixture.cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+    expect(rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds)).toEqual(c.expected);
+  });
+});

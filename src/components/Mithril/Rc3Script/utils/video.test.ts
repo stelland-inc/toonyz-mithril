@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  toRc3Clip,
+  toRc3Direction,
+  toRc3Run,
+  toRc3Storyboard,
+  toRc3VideoPlan,
+} from '../../services/firestore/rc3Runs';
+import { isRc3PlanPromptEditable, modelPrompt, promptDiffersFromModel } from './video';
+
+const run = toRc3Run('r1', { views: { story: '', screenplay: '', scriptDigest: 'sc1' } });
+const direction = toRc3Direction('d1', 'r1', { scriptDigest: 'sc1', directionDigest: 'dd1' });
+const storyboard = toRc3Storyboard('s1', 'r1', 'd1', {
+  status: 'ready',
+  directionDigest: 'dd1',
+  storyboardDigest: 'sd1',
+});
+
+const jobs = (prompts: Record<string, string>) => ({
+  jobs: Object.entries(prompts).map(([s, p]) => ({ job_id: `J-${s}`, shot_ids: [s], provider_prompt: p })),
+});
+
+const plan = (extra: Parameters<typeof toRc3VideoPlan>[4] = {}) =>
+  toRc3VideoPlan('p1', 'r1', 'd1', 's1', {
+    status: 'ready',
+    storyboardDigest: 'sd1',
+    plan: {
+      script_hash: 'h',
+      direction_hash: 'h',
+      jobs: ['SH1', 'SH2'].map((s) => ({
+        job_id: `J-${s}`,
+        shot_ids: [s],
+        request_duration_sec: 5,
+        reference_ids: [],
+      })),
+    },
+    generation: jobs({ SH1: 'P1', SH2: 'P2' }),
+    ...extra,
+  });
+
+describe('isRc3PlanPromptEditable (#998 D1, D6)', () => {
+  it('is false once a sheet the direction pinned changed (#1000)', () => {
+    const pinned = {
+      ...direction,
+      assetSources: { 'CHAR:A': { sheetType: 'prop', docId: 'p1', name: 'A', imageRef: 'x' } },
+      sheetPin: { 'CHAR:A': { description: 'tall', drawnAt: null } },
+    } as typeof direction;
+    const docs = (description: string, loaded = true) => ({
+      props: [{ id: 'p1', description }],
+      backgrounds: [],
+      loaded,
+    });
+    expect(isRc3PlanPromptEditable(plan(), storyboard, pinned, run, [], docs('short') as never)).toBe(false);
+    expect(isRc3PlanPromptEditable(plan(), storyboard, pinned, run, [], docs('tall') as never)).toBe(true);
+    expect(isRc3PlanPromptEditable(plan(), storyboard, pinned, run, [], docs('short', false) as never)).toBe(true);
+  });
+
+  it('is true for a ready, current plan with no clip in flight', () => {
+    expect(isRc3PlanPromptEditable(plan(), storyboard, direction, run, [])).toBe(true);
+    const clips = [toRc3Clip('SH1', { status: 'done' }), toRc3Clip('SH2', { status: 'failed' })];
+    expect(isRc3PlanPromptEditable(plan(), storyboard, direction, run, clips)).toBe(true);
+  });
+
+  it('is false for a plan that is not ready or has no plan or generation', () => {
+    for (const extra of [
+      { status: 'review' as const },
+      { status: 'blocked' as const },
+      { status: 'failed' as const },
+      { status: 'running' as const },
+      { generation: null },
+      { plan: null },
+    ]) {
+      expect(isRc3PlanPromptEditable(plan(extra), storyboard, direction, run, [])).toBe(false);
+    }
+  });
+
+  it('is false when the plan, the storyboard or the direction is stale', () => {
+    expect(isRc3PlanPromptEditable(plan({ storyboardDigest: 'old' }), storyboard, direction, run, [])).toBe(false);
+    const old = toRc3Storyboard('s1', 'r1', 'd1', { ...storyboard, directionDigest: 'old' });
+    expect(isRc3PlanPromptEditable(plan(), old, direction, run, [])).toBe(false);
+    expect(isRc3PlanPromptEditable(plan(), storyboard, { ...direction, scriptDigest: 'old' }, run, [])).toBe(false);
+  });
+
+  it('is false while a clip is queued, submitting or generating', () => {
+    for (const status of ['queued', 'submitting', 'generating'] as const) {
+      const clips = [toRc3Clip('SH2', { status })];
+      expect(isRc3PlanPromptEditable(plan(), storyboard, direction, run, clips)).toBe(false);
+    }
+  });
+});
+
+describe('promptDiffersFromModel (#998 O7)', () => {
+  it('is false before any edit and when the prompt matches the model copy', () => {
+    expect(promptDiffersFromModel(plan(), 'SH1')).toBe(false);
+    expect(promptDiffersFromModel(plan({ modelGeneration: jobs({ SH1: 'P1', SH2: 'P2' }) }), 'SH1')).toBe(false);
+  });
+
+  it('is true only for the shot that differs, and false for an unknown shot', () => {
+    const edited = plan({
+      generation: jobs({ SH1: 'changed', SH2: 'P2' }),
+      modelGeneration: jobs({ SH1: 'P1', SH2: 'P2' }),
+    });
+    expect(promptDiffersFromModel(edited, 'SH1')).toBe(true);
+    expect(promptDiffersFromModel(edited, 'SH2')).toBe(false);
+    expect(promptDiffersFromModel(edited, 'SH9')).toBe(false);
+    expect(modelPrompt(edited, 'SH1')).toBe('P1');
+    expect(modelPrompt(plan(), 'SH1')).toBeNull();
+  });
+});

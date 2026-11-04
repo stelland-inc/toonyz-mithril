@@ -187,3 +187,12 @@ def require_internal_secret(
     s = get_settings()
     if not s.internal_service_secret or x_internal_secret != s.internal_service_secret:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized")
+
+
+def require_rc3_enabled() -> None:
+    """RC3 kill-switch (#991): hide every RC3 route (404) unless `rc3_enabled` is ON.
+
+    Reads settings per request so tests and a restarted container see the current value.
+    """
+    if not get_settings().rc3_enabled:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")

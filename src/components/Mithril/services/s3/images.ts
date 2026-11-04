@@ -751,13 +751,15 @@ export async function uploadPropReferenceImage(
   projectId: string,
   propId: string,
   base64: string,
-  mimeType = 'image/webp'
+  mimeType = 'image/webp',
+  referenceId?: string
 ): Promise<string> {
   const request: UploadImageRequest = {
     projectId,
     imageType: 'prop',
     propId,
     propSubtype: 'reference',
+    ...(referenceId && { referenceId }),
     base64,
     mimeType,
   };

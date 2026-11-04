@@ -1,0 +1,307 @@
+"use client";
+
+import { useState } from "react";
+import { Loader2 } from "lucide-react";
+import { Button } from "@/components/shadcnUI/Button";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { interpolate } from "@/lib/i18n";
+import type { TranslationKey } from "@/lib/i18n";
+import type {
+  Rc3Acting,
+  Rc3Direction,
+  Rc3DirectionEdit,
+  Rc3Shot,
+  Rc3ShotTextField,
+} from "../../services/firestore/types";
+import type { Rc3DirectionEditFields, useRc3DirectionEdit } from "../hooks/useRc3DirectionEdit";
+import { autoLinkedAssetIds, sheetImageUrl } from "../utils/direction";
+
+/**
+ * Shot editor for a ready, current RC3 direction (#996). One shot at a time: the seven text
+ * fields, one textarea per acting instruction (actor and beat stay read-only), and the shot's
+ * sheets. The backend checks every save; a failed check shows its codes on the shot and
+ * nothing is written. The direction subscription brings the saved shot back.
+ */
+
+export type Rc3DirectionEditApi = ReturnType<typeof useRc3DirectionEdit>;
+
+export const TEXT_FIELDS: Array<{ field: Rc3ShotTextField; label: TranslationKey }> = [
+  { field: "purpose", label: "rc3_direction_shot_purpose" },
+  { field: "entry_state", label: "rc3_direction_edit_entry_state" },
+  { field: "exit_state", label: "rc3_direction_edit_exit_state" },
+  { field: "camera_movement", label: "rc3_direction_shot_camera" },
+  { field: "focus", label: "rc3_direction_shot_focus" },
+  { field: "composition", label: "rc3_direction_shot_composition" },
+  { field: "audio_intent", label: "rc3_direction_shot_audio" },
+];
+
+const FIELD_LABELS = Object.fromEntries(TEXT_FIELDS.map((f) => [f.field, f.label])) as Record<
+  Rc3ShotTextField,
+  TranslationKey
+>;
+
+export const ERROR_KEYS: Record<string, TranslationKey> = {
+  empty_text: "rc3_direction_edit_error_empty_text",
+  acting_locked: "rc3_direction_edit_error_acting_locked",
+  asset_unknown: "rc3_direction_edit_error_asset_unknown",
+  unknown_field: "rc3_direction_edit_error_unknown_field",
+  nothing_to_change: "rc3_direction_edit_error_nothing_to_change",
+  no_model_direction: "rc3_direction_edit_error_no_model_direction",
+  check_failed: "rc3_direction_edit_error_check_failed",
+  direction_changed: "rc3_direction_edit_error_direction_changed",
+  script_changed: "rc3_direction_edit_error_script_changed",
+  sheets_changed: "rc3_direction_edit_error_sheets_changed",
+  direction_not_editable: "rc3_direction_edit_error_direction_not_editable",
+  direction_busy: "rc3_direction_edit_error_direction_busy",
+  direction_not_found: "rc3_direction_edit_error_direction_not_found",
+  shot_not_found: "rc3_direction_edit_error_shot_not_found",
+  edit_limit: "rc3_direction_edit_error_edit_limit",
+  network_error: "rc3_direction_edit_error_network_error",
+  edit_failed: "rc3_direction_edit_error_edit_failed",
+};
+
+/** The codes of a failed save, shown under the shot they belong to (null = whole direction). */
+export function DirectionEditErrors({ edit, shotId }: { edit: Rc3DirectionEditApi; shotId: string | null }) {
+  const { t } = useLanguage();
+  if (edit.errorShotId !== shotId || edit.errorCodes.length === 0) return null;
+  return (
+    <ul className="flex flex-wrap gap-2" role="alert">
+      {edit.errorCodes.map((code) => (
+        <li key={code} className="rounded bg-red-100 px-2 py-0.5 text-xs text-red-700 dark:bg-red-900/40 dark:text-red-300">
+          {ERROR_KEYS[code] ? t(ERROR_KEYS[code]) : <span className="font-mono">{code}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+interface DirectionShotEditorProps {
+  shot: Rc3Shot;
+  direction: Rc3Direction;
+  edit: Rc3DirectionEditApi;
+  onClose: () => void;
+}
+
+export function DirectionShotEditor({ shot, direction, edit, onClose }: DirectionShotEditorProps) {
+  const { t } = useLanguage();
+  const [text, setText] = useState<Record<Rc3ShotTextField, string>>(
+    () => Object.fromEntries(TEXT_FIELDS.map(({ field }) => [field, shot[field]])) as Record<Rc3ShotTextField, string>
+  );
+  const [instructions, setInstructions] = useState<string[]>(() => shot.acting.map((a) => a.instruction));
+  const [assetIds, setAssetIds] = useState<string[]>(shot.asset_ids);
+  const [reason, setReason] = useState("");
+
+  const auto = autoLinkedAssetIds(direction, shot.shot_id);
+  // Checked sheets first, in the PD's order; the rest follow in the snapshot's order.
+  const assets = direction.assets;
+  const ordered = [
+    ...assetIds.flatMap((id) => assets.filter((a) => a.asset_id === id)),
+    ...assets.filter((a) => !assetIds.includes(a.asset_id)),
+  ];
+
+  const toggleAsset = (assetId: string) =>
+    setAssetIds((ids) => (ids.includes(assetId) ? ids.filter((id) => id !== assetId) : [...ids, assetId]));
+
+  const handleSave = async () => {
+    const fields: Rc3DirectionEditFields = {};
+    for (const { field } of TEXT_FIELDS) if (text[field] !== shot[field]) fields[field] = text[field];
+    if (instructions.some((instruction, i) => instruction !== shot.acting[i].instruction)) {
+      fields.acting = shot.acting.map(
+        (entry, i): Rc3Acting => ({ beat_id: entry.beat_id, actor_ref: entry.actor_ref, instruction: instructions[i] })
+      );
+    }
+    if (JSON.stringify(assetIds) !== JSON.stringify(shot.asset_ids)) fields.asset_ids = assetIds;
+    if (Object.keys(fields).length === 0) {
+      onClose();
+      return;
+    }
+    const result = await edit.save(shot.shot_id, fields, reason.trim() || undefined);
+    if (result.success) onClose();
+  };
+
+  const area = "mt-1 w-full rounded border border-gray-300 p-2 text-sm font-normal dark:border-gray-600 dark:bg-gray-900";
+
+  return (
+    <div className="space-y-3">
+      {TEXT_FIELDS.map(({ field, label }) => (
+        <label key={field} className="block text-xs font-bold text-gray-600 dark:text-gray-400">
+          {t(label)}
+          <textarea
+            aria-label={t(label)}
+            className={area}
+            rows={2}
+            value={text[field]}
+            onChange={(e) => setText((prev) => ({ ...prev, [field]: e.target.value }))}
+          />
+        </label>
+      ))}
+
+      {shot.acting.length > 0 && (
+        <div className="space-y-2">
+          <div className="text-xs font-bold text-gray-600 dark:text-gray-400">{t("rc3_direction_shot_acting")}</div>
+          {shot.acting.map((entry, i) => {
+            const label = interpolate(t("rc3_direction_edit_acting_for"), {
+              actor: entry.actor_ref,
+              beat: entry.beat_id,
+            });
+            return (
+              <label key={`${entry.beat_id}|${entry.actor_ref}`} className="block text-xs text-gray-500 dark:text-gray-400">
+                <span className="font-mono">{label}</span>
+                <textarea
+                  aria-label={label}
+                  className={area}
+                  rows={2}
+                  value={instructions[i]}
+                  onChange={(e) =>
+                    setInstructions((prev) => prev.map((value, j) => (j === i ? e.target.value : value)))
+                  }
+                />
+              </label>
+            );
+          })}
+        </div>
+      )}
+
+      <fieldset className="space-y-1">
+        <legend className="text-xs font-bold text-gray-600 dark:text-gray-400">{t("rc3_direction_shot_assets")}</legend>
+        <ul className="space-y-1">
+          {ordered.map((asset) => {
+            const source = direction.assetSources[asset.asset_id];
+            const url = sheetImageUrl(source?.imageRef);
+            const name = source?.name ?? asset.entity_ref;
+            return (
+              <li key={asset.asset_id}>
+                <label className="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+                  <input
+                    type="checkbox"
+                    aria-label={name}
+                    checked={assetIds.includes(asset.asset_id)}
+                    onChange={() => toggleAsset(asset.asset_id)}
+                  />
+                  {url && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={url} alt="" loading="lazy" className="h-20 w-20 rounded object-cover" />
+                  )}
+                  <span>{name}</span>
+                  <span className="font-mono text-xs text-gray-500">{asset.asset_id}</span>
+                  <span className="text-xs text-gray-500">{asset.kind}</span>
+                  {auto.includes(asset.asset_id) && (
+                    <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+                      {t("rc3_direction_edit_assets_auto")}
+                    </span>
+                  )}
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+        <Button variant="outline" className="h-auto px-2 py-0.5 text-xs" onClick={() => setAssetIds(auto)}>
+          {t("rc3_direction_edit_assets_use_auto")}
+        </Button>
+      </fieldset>
+
+      <label className="block text-xs font-bold text-gray-600 dark:text-gray-400">
+        {t("rc3_direction_edit_reason")}
+        <input
+          aria-label={t("rc3_direction_edit_reason")}
+          className="mt-1 w-full rounded border border-gray-300 p-1 text-sm font-normal dark:border-gray-600 dark:bg-gray-900"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+        />
+      </label>
+
+      <div className="flex gap-2">
+        <Button className="h-auto gap-2 px-3 py-1 text-sm" onClick={handleSave} disabled={edit.pending}>
+          {edit.pending && <Loader2 className="h-3 w-3 animate-spin" />}
+          {edit.pending ? t("rc3_direction_edit_saving") : t("rc3_direction_edit_save")}
+        </Button>
+        <Button
+          variant="outline"
+          className="h-auto px-3 py-1 text-sm"
+          onClick={() => {
+            edit.clearError();
+            onClose();
+          }}
+          disabled={edit.pending}
+        >
+          {t("rc3_direction_edit_cancel")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** What the model first wrote for a shot, for the fields that differ now. */
+export function DirectionOriginal({ direction, shotId }: { direction: Rc3Direction; shotId: string }) {
+  const { t } = useLanguage();
+  const model = direction.modelDirection?.shots.find((s) => s.shot_id === shotId);
+  const live = direction.direction?.shots.find((s) => s.shot_id === shotId);
+  if (!model || !live) return null;
+
+  const lines: string[] = [];
+  for (const { field } of TEXT_FIELDS) {
+    if (model[field] !== live[field]) {
+      lines.push(interpolate(t("rc3_direction_edit_original_value"), { label: t(FIELD_LABELS[field]), text: model[field] }));
+    }
+  }
+  model.acting.forEach((entry, i) => {
+    if (entry.instruction !== live.acting[i]?.instruction) {
+      lines.push(
+        interpolate(t("rc3_direction_edit_original_value"), {
+          label: interpolate(t("rc3_direction_edit_acting_for"), { actor: entry.actor_ref, beat: entry.beat_id }),
+          text: entry.instruction,
+        })
+      );
+    }
+  });
+  if (JSON.stringify(model.asset_ids) !== JSON.stringify(live.asset_ids)) {
+    lines.push(interpolate(t("rc3_direction_edit_assets_original_ids"), { ids: model.asset_ids.join(", ") || "-" }));
+  }
+  if (lines.length === 0) return null;
+
+  return (
+    <details className="text-xs text-gray-600 dark:text-gray-400">
+      <summary className="cursor-pointer">{t("rc3_direction_edit_original")}</summary>
+      {lines.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </details>
+  );
+}
+
+function logLine(t: (key: TranslationKey) => string, edit: Rc3DirectionEdit): string {
+  const name = edit.by?.name ?? "";
+  const shot = edit.shotId ?? "";
+  if (edit.kind === "reset_all") return interpolate(t("rc3_direction_edit_log_reset_all"), { name });
+  if (edit.kind === "reset_shot") return interpolate(t("rc3_direction_edit_log_reset_shot"), { name, shot });
+  if (edit.field === "acting") {
+    return interpolate(t("rc3_direction_edit_log_acting"), { name, shot, key: edit.actingKey ?? "" });
+  }
+  if (edit.field === "asset_ids") return interpolate(t("rc3_direction_edit_log_assets"), { name, shot });
+  const field = edit.field ? t(FIELD_LABELS[edit.field]) : "";
+  return interpolate(t("rc3_direction_edit_log_field"), { name, shot, field });
+}
+
+/** Append-only edit log, newest first. */
+export function DirectionEditLog({ edits }: { edits: Rc3DirectionEdit[] }) {
+  const { t } = useLanguage();
+  return (
+    <section className="space-y-1">
+      <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_direction_edit_log")}</h5>
+      {edits.length === 0 ? (
+        <p className="text-sm text-gray-500 dark:text-gray-400">{t("rc3_direction_edit_log_empty")}</p>
+      ) : (
+        <ul className="space-y-1 text-sm text-gray-700 dark:text-gray-300">
+          {[...edits].reverse().map((edit, index) => (
+            <li key={`${edit.newDigest}-${index}`}>
+              {logLine(t, edit)}
+              {edit.reason ? (
+                <span className="text-gray-500"> · {interpolate(t("rc3_direction_edit_log_reason"), { reason: edit.reason })}</span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

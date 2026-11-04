@@ -1,0 +1,419 @@
+"""RC3 video core (#983): lengths, brief overlay, plan, plan check, payload, approval, clips."""
+
+import copy
+import json
+
+import pytest
+
+from app.core import rc3_direction
+from app.core import rc3_video as core
+from app.prompts.rc3 import contracts
+
+TESTS = contracts.ROOT / "tests"
+SCRIPT = json.loads((TESTS / "script_fixture.json").read_text(encoding="utf-8"))
+DIRECTION = json.loads((TESTS / "direction_fixture.json").read_text(encoding="utf-8"))
+BRIEF = json.loads((contracts.ROOT / "data" / "brief.example.json").read_text(encoding="utf-8"))
+
+
+def lengths():
+    return core.shot_lengths(SCRIPT, DIRECTION)
+
+
+def plan():
+    return core.build_plan(SCRIPT, DIRECTION, lengths())
+
+
+def overlay(budget=20.0):
+    return core.brief_overlay(BRIEF, budget)
+
+
+def with_estimate(seconds, shot_count):
+    script = copy.deepcopy(SCRIPT)
+    script["scenes"] = script["scenes"][:1]
+    script["scenes"][0]["estimated_duration_sec"] = seconds
+    direction = {"shots": [dict(DIRECTION["shots"][0], shot_id=f"S{i}") for i in range(shot_count)]}
+    for shot in direction["shots"]:
+        shot["scene_id"] = script["scenes"][0]["scene_id"]
+    return script, direction
+
+
+def test_one_shot_scene_takes_the_whole_estimate_snapped():
+    script, direction = with_estimate(9, 1)
+    assert core.shot_lengths(script, direction) == {"S0": 8}
+
+
+def test_scene_estimate_is_split_equally_then_snapped():
+    script, direction = with_estimate(20, 2)
+    assert core.shot_lengths(script, direction) == {"S0": 10, "S1": 10}
+    script, direction = with_estimate(12, 3)
+    assert set(core.shot_lengths(script, direction).values()) == {5}
+
+
+def test_tie_breaks_toward_the_shorter_length():
+    script, direction = with_estimate(13, 2)  # 6.5 is as near 5 as 8
+    assert set(core.shot_lengths(script, direction).values()) == {5}
+    script, direction = with_estimate(9, 2)  # 4.5
+    assert set(core.shot_lengths(script, direction).values()) == {5}
+    script, direction = with_estimate(13, 1)
+    assert core.shot_lengths(script, direction) == {"S0": 10}
+
+
+def test_fill_leaves_a_plan_that_already_reaches_the_target():
+    assert core.fill_to_target({"S0": 8, "S1": 5}, {"S0": 8, "S1": 5}, 13) == ({"S0": 8, "S1": 5}, {})
+
+
+def test_fill_lengthens_the_shot_furthest_below_its_share_first():
+    # S1 asked for 7 s and got 5; S0 asked for 9 s and got 8.
+    lengths, filled = core.fill_to_target({"S0": 8, "S1": 5}, {"S0": 9, "S1": 7}, 16)
+    assert lengths == {"S0": 8, "S1": 8}
+    assert filled == {"S1": 5}
+
+
+def test_fill_steps_along_the_grid_and_ties_go_to_the_earlier_shot():
+    lengths, filled = core.fill_to_target({"S0": 5, "S1": 5}, {"S0": 5, "S1": 5}, 18)
+    assert lengths == {"S0": 10, "S1": 8}
+    assert filled == {"S0": 5, "S1": 5}
+
+
+def test_fill_fixes_the_10s_cap_shortfall():
+    script, direction = with_estimate(30, 2)  # 15 s per shot, capped at 10
+    lengths = core.shot_lengths(script, direction)
+    assert sum(lengths.values()) == 20
+    filled, _ = core.fill_to_target(lengths, core.shot_shares(script, direction), 20)
+    assert filled == lengths
+
+
+def test_fill_stops_when_every_shot_is_at_the_longest_length():
+    lengths, filled = core.fill_to_target({"S0": 8, "S1": 10}, {"S0": 15, "S1": 15}, 60)
+    assert lengths == {"S0": 10, "S1": 10}
+    assert filled == {"S0": 8}
+
+
+def test_fill_ignores_a_missing_or_bad_target():
+    for target in (None, "60", 0, -5, float("nan")):
+        assert core.fill_to_target({"S0": 5}, {"S0": 5}, target) == ({"S0": 5}, {})
+
+
+def test_filled_plan_passes_the_duration_check():
+    script, direction = with_estimate(12, 3)  # 4 s each, snapped to 5 -> 15 s
+    brief = {**overlay(), "target_duration_sec": 30}
+    short = core.build_plan(script, direction, core.shot_lengths(script, direction))
+    assert "GENERATED_DURATION_INSUFFICIENT" in contracts.check_plan(short, brief, script, direction, {})
+    lengths, _ = core.fill_to_target(
+        core.shot_lengths(script, direction), core.shot_shares(script, direction), 30
+    )
+    assert sum(lengths.values()) >= 30
+    full = core.build_plan(script, direction, lengths)
+    assert "GENERATED_DURATION_INSUFFICIENT" not in contracts.check_plan(full, brief, script, direction, {})
+
+
+def test_overlay_adds_profile_and_cap_and_leaves_stored_brief_alone():
+    before = copy.deepcopy(BRIEF)
+    result = overlay(12.5)
+    assert BRIEF == before
+    assert result["limits"]["budget"] == 12.5
+    assert result["limits"]["max_retries"] == BRIEF["limits"]["max_retries"]
+    assert result["provider_profile"]["verified"] is True
+    assert result["provider_profile"]["request_durations_sec"] == [5, 8, 10]
+    assert result["provider_profile"]["reference_limit"] == 8
+
+
+def test_plan_has_one_job_per_shot_in_order_with_asset_ids_as_references():
+    built = plan()
+    shots = DIRECTION["shots"]
+    assert [j["shot_ids"] for j in built["jobs"]] == [[s["shot_id"]] for s in shots]
+    assert [j["reference_ids"] for j in built["jobs"]] == [s["asset_ids"] for s in shots]
+    assert built["script_hash"] == contracts.digest(SCRIPT)
+    assert built["direction_hash"] == contracts.digest(DIRECTION)
+    assert len({j["job_id"] for j in built["jobs"]}) == len(built["jobs"])
+
+
+def test_plan_check_removes_only_the_audio_measurement_code():
+    errors, waived = core.plan_errors(plan(), overlay(), SCRIPT, DIRECTION, "16:9", "16:9")
+    raw = contracts.check_plan(plan(), overlay(), SCRIPT, DIRECTION, {})
+    assert "AUDIO_MEASUREMENT_MISSING" not in errors
+    assert errors == [c for c in raw if c != "AUDIO_MEASUREMENT_MISSING"]
+    assert waived == (["AUDIO_MEASUREMENT_MISSING"] if "AUDIO_MEASUREMENT_MISSING" in raw else [])
+
+
+def test_unset_cap_is_still_an_error():
+    errors, _ = core.plan_errors(plan(), overlay(0), SCRIPT, DIRECTION, "16:9", None)
+    assert "BUDGET_UNSET" in errors
+
+
+def test_aspect_mismatch_for_unsupported_or_different_frame_aspect():
+    errors, _ = core.plan_errors(plan(), overlay(), SCRIPT, DIRECTION, "1:1", "1:1")
+    assert "ASPECT_MISMATCH" in errors
+    errors, _ = core.plan_errors(plan(), overlay(), SCRIPT, DIRECTION, "16:9", "9:16")
+    assert "ASPECT_MISMATCH" in errors
+    errors, _ = core.plan_errors(plan(), overlay(), SCRIPT, DIRECTION, "9:16", "9:16")
+    assert "ASPECT_MISMATCH" not in errors
+
+
+def test_aspect_comes_from_video_doc_then_project_then_default():
+    assert core.resolve_aspect({"aspectRatio": "9:16"}, {"aspectRatio": "16:9"}) == "9:16"
+    assert core.resolve_aspect({}, {"aspectRatio": "9:16"}) == "9:16"
+    assert core.resolve_aspect(None, None) == "16:9"
+
+
+def test_payload_has_exactly_the_seven_inputs():
+    built = plan()
+    run = {"script": SCRIPT, "brief": BRIEF}
+    doc = {"direction": DIRECTION, "assets": []}
+    payload = core.video_payload(run, doc, {"frames": []}, overlay(), built)
+    assert sorted(payload) == sorted(
+        ["script", "direction", "storyboard", "assets", "brief", "job_context", "generation_plan"]
+    )
+    assert payload["generation_plan"] is built
+    assert payload["brief"]["limits"]["budget"] == 20.0
+    assert payload["job_context"]["script_hash"] == contracts.digest(SCRIPT)
+
+
+def frame(shot, key="k1", digest="d1", status="done", prompt=None):
+    return {
+        "shotId": shot,
+        "status": status,
+        "imageKey": key,
+        "prompt": prompt or f"S-{shot}\n\nV-{shot}",
+        "imageUrl": f"https://cdn/{key}.png",
+        "approval": {"imageKey": key, "storyboardDigest": digest},
+    }
+
+
+def storyboard(shots=("A", "B"), digest="d1"):
+    return {"storyboardDigest": digest, "storyboard": {"frames": [{"shot_id": s, "start_state": f"S-{s}", "visual_instruction": f"V-{s}"} for s in shots]}}
+
+
+def test_storyboard_approved_needs_every_shot_approved():
+    assert core.storyboard_approved(storyboard(), [frame("A"), frame("B")])
+    assert not core.storyboard_approved(storyboard(), [frame("A")])
+    assert not core.storyboard_approved(storyboard(), [frame("A"), dict(frame("B"), imageKey="k9")])
+    assert not core.storyboard_approved(storyboard(), [frame("A"), frame("B", status="drawing")])
+    # D3: the approval's recorded storyboard digest is no longer compared
+    assert core.storyboard_approved(storyboard(), [frame("A"), frame("B", digest="old")])
+    assert not core.storyboard_approved(storyboard(shots=()), [])
+
+
+def test_clip_request_orders_references_and_lists_skipped_sheets():
+    job = {"request_duration_sec": 8, "reference_ids": ["CHAR:P1", "BG:L1", "CHAR:P2"]}
+    sources = {
+        "CHAR:P1": {"name": "P1", "imageRef": "https://cdn/p1.png"},
+        "CHAR:P2": {"name": "P2", "imageRef": ""},
+        "BG:L1": {"imageRef": "https://cdn/l1.png"},
+    }
+    request = core.clip_request(job, frame("A"), sources, "Prompt.")
+    assert request["providerPrompt"] == "Prompt."
+    assert request["durationSec"] == 8
+    assert request["startImage"] == {"imageKey": "k1", "imageUrl": "https://cdn/k1.png"}
+    assert [r["assetId"] for r in request["references"]] == ["CHAR:P1", "BG:L1"]
+    assert request["references"][1]["name"] == "BG:L1"
+    assert request["skipped"] == ["CHAR:P2"]
+
+
+def test_clip_is_stale_after_frame_or_storyboard_change():
+    clip = a_clip("A")
+    board = storyboard()
+    pd = plan_doc()
+    assert core.clip_is_current(clip, frame("A"), board, pd)
+    assert not core.clip_is_current(clip, frame("A", key="k2"), board, pd)
+    assert not core.clip_is_current(clip, frame("A"), storyboard(digest="d2"), pd)
+    assert not core.clip_is_current(clip, dict(frame("A"), approval=None), board, pd)
+
+
+def test_next_queued_shot_follows_plan_order_and_skips_other_states():
+    built = {"jobs": [{"shot_ids": [s]} for s in ("A", "B", "C")]}
+    clips = [
+        {"shotId": "A", "status": "done"},
+        {"shotId": "B", "status": "failed"},
+        {"shotId": "C", "status": "queued"},
+    ]
+    assert core.next_queued_shot(built, clips) == "C"
+    assert core.next_queued_shot(built, clips[:2]) is None
+    clips[1]["status"] = "queued"
+    assert core.next_queued_shot(built, clips) == "B"
+
+
+def test_spent_counts_history():
+    clips = [
+        {"costUsd": 0.6, "history": [{"costUsd": 0.5}, {}]},
+        {"costUsd": None},
+        {"costUsd": 1.0},
+    ]
+    assert core.spent_usd(clips) == 2.1
+    assert core.spent_usd([]) == 0
+
+
+def test_cost_unknown_for_a_done_clip_or_history_entry_without_cost():
+    assert core.cost_unknown([{"status": "done", "costUsd": None}])
+    assert core.cost_unknown([{"status": "done", "costUsd": 1.0, "history": [{"videoKey": "k", "costUsd": None}]}])
+    assert not core.cost_unknown([{"status": "done", "costUsd": 0.0}])
+    assert not core.cost_unknown([{"status": "failed", "costUsd": None}, {"status": "queued"}])
+    assert not core.cost_unknown([])
+
+
+# --------------------------------------------------------------------------- #997 approval rule
+
+
+def _edit_text(board, shot, **fields):
+    board = copy.deepcopy(board)
+    next(f for f in board["storyboard"]["frames"] if f["shot_id"] == shot).update(fields)
+    return board
+
+
+def test_edit_clears_only_the_edited_frame_and_editing_back_restores_it():
+    board = storyboard()
+    frames = [frame("A"), frame("B")]
+    assert core.frame_approved(frames[0], board) and core.frame_approved(frames[1], board)
+
+    edited = _edit_text(board, "A", start_state="changed")
+    edited["storyboardDigest"] = "d2"  # the digest moves; approvals do not pin it any more
+    assert not core.frame_approved(frames[0], edited)
+    assert core.frame_approved(frames[1], edited)
+    assert not core.storyboard_approved(edited, frames)
+
+    restored = _edit_text(edited, "A", start_state="S-A")
+    assert core.frame_approved(frames[0], restored)
+    assert core.storyboard_approved(restored, frames)
+
+
+def test_stale_prompt_means_not_current_and_not_approved():
+    board = storyboard()
+    stale = frame("A", prompt="old text")
+    assert not core.frame_image_current(stale, board)
+    assert not core.frame_approved(stale, board)
+    assert core.frame_image_current(frame("A"), board)
+
+
+def test_done_frame_without_prompt_is_not_approved_fail_closed():
+    board = storyboard()
+    bare = frame("A")
+    del bare["prompt"]
+    assert not core.frame_image_current(bare, board)
+    assert not core.frame_approved(bare, board)
+    assert not core.frame_image_current(frame("A", status="drawing"), board)
+    assert not core.frame_image_current(frame("Z"), board)  # shot not in the storyboard
+
+
+def test_redraw_with_new_image_key_does_not_inherit_the_old_approval():
+    board = storyboard()
+    redrawn = frame("A")
+    redrawn["imageKey"] = "k2"  # approval still names k1
+    assert core.frame_image_current(redrawn, board)
+    assert not core.frame_approved(redrawn, board)
+
+
+def test_clip_is_current_follows_the_new_rule():
+    clip = a_clip("A")
+    board = storyboard()
+    pd = plan_doc()
+    assert core.clip_is_current(clip, frame("A"), board, pd)
+    edited = _edit_text(board, "A", visual_instruction="changed")
+    assert not core.clip_is_current(clip, frame("A"), edited, pd)
+    other = _edit_text(board, "B", visual_instruction="changed")
+    other["storyboardDigest"] = "d2"
+    # frame A is still approved, but the clip pinned the old storyboard digest
+    assert core.frame_approved(frame("A"), other)
+    assert not core.clip_is_current(clip, frame("A"), other, pd)
+
+
+# --------------------------------------------------------------------------- #998 prompt edits
+
+
+def plan_doc(shots=("A", "B")):
+    jobs = [{"job_id": f"J-{s}", "shot_ids": [s]} for s in shots]
+    gen = [{"job_id": f"J-{s}", "shot_ids": [s], "provider_prompt": f"P-{s}"} for s in shots]
+    return {"plan": {"jobs": jobs}, "generation": {"jobs": gen}}
+
+
+def a_clip(shot):
+    return {
+        "shotId": shot,
+        "frameImageKey": "k1",
+        "storyboardDigest": "d1",
+        "providerPrompt": f"P-{shot}",
+    }
+
+
+def _prompts(generation):
+    return {j["shot_ids"][0]: j["provider_prompt"] for j in generation["jobs"]}
+
+
+def test_current_prompt_reads_the_shots_generation_job():
+    pd = plan_doc()
+    assert core.current_prompt(pd, "B") == "P-B"
+    assert core.current_prompt(pd, "Z") is None
+    assert core.current_prompt({"plan": pd["plan"], "generation": None}, "A") is None
+
+
+def test_prompt_edit_changes_only_that_shots_prompt():
+    pd = plan_doc()
+    before = copy.deepcopy(pd["generation"])
+    new, records = core.apply_prompt_edit(pd["generation"], pd["plan"], "B", "new B")
+    assert pd["generation"] == before  # input untouched
+    assert _prompts(new) == {"A": "P-A", "B": "new B"}
+    assert [(j["job_id"], j["shot_ids"]) for j in new["jobs"]] == [("J-A", ["A"]), ("J-B", ["B"])]
+    assert records == [
+        {"kind": "edit", "shotId": "B", "jobId": "J-B", "before": "P-B", "after": "new B"}
+    ]
+
+
+def test_prompt_edit_refusals():
+    pd = plan_doc()
+    for bad in ("", "   \n", None):
+        with pytest.raises(core.Rc3PromptEditError) as exc:
+            core.apply_prompt_edit(pd["generation"], pd["plan"], "A", bad)
+        assert exc.value.code == "empty_text"
+    with pytest.raises(core.Rc3PromptEditError) as exc:
+        core.apply_prompt_edit(pd["generation"], pd["plan"], "Z", "x")
+    assert exc.value.code == "shot_not_found"
+    with pytest.raises(core.Rc3PromptEditError) as exc:
+        core.apply_prompt_edit(pd["generation"], pd["plan"], "A", "P-A")
+    assert exc.value.code == "nothing_to_change"
+
+
+def test_resets_restore_the_model_copy():
+    pd = plan_doc()
+    model = copy.deepcopy(pd["generation"])
+    edited, _ = core.apply_prompt_edit(pd["generation"], pd["plan"], "A", "a2")
+    edited, _ = core.apply_prompt_edit(edited, pd["plan"], "B", "b2")
+
+    one, records = core.reset_prompt(edited, model, pd["plan"], "A")
+    assert _prompts(one) == {"A": "P-A", "B": "b2"}
+    assert records[0]["kind"] == "reset_shot" and records[0]["shotId"] == "A"
+
+    everything, records = core.reset_prompts(edited, model)
+    assert everything == model
+    assert sorted(r["shotId"] for r in records) == ["A", "B"]
+    assert {r["kind"] for r in records} == {"reset_all"}
+
+    with pytest.raises(core.Rc3PromptEditError) as exc:
+        core.reset_prompts(model, model)
+    assert exc.value.code == "nothing_to_change"
+    for call in (
+        lambda: core.reset_prompt(edited, None, pd["plan"], "A"),
+        lambda: core.reset_prompts(edited, None),
+    ):
+        with pytest.raises(core.Rc3PromptEditError) as exc:
+            call()
+        assert exc.value.code == "no_model_generation"
+
+
+def test_editing_a_prompt_stales_only_that_shots_clip_and_editing_back_restores_it():
+    board = storyboard()
+    pd = plan_doc()
+    a, b = a_clip("A"), a_clip("B")
+    assert core.clip_is_current(a, frame("A"), board, pd)
+
+    gen, _ = core.apply_prompt_edit(pd["generation"], pd["plan"], "A", "A2")
+    edited = dict(pd, generation=gen)
+    assert not core.clip_is_current(a, frame("A"), board, edited)
+    assert core.clip_is_current(b, frame("B"), board, edited)
+
+    gen, _ = core.apply_prompt_edit(gen, pd["plan"], "A", "P-A")
+    assert core.clip_is_current(a, frame("A"), board, dict(pd, generation=gen))
+
+
+def test_clip_without_a_recorded_prompt_is_not_current():
+    clip = a_clip("A")
+    del clip["providerPrompt"]
+    assert not core.clip_is_current(clip, frame("A"), storyboard(), plan_doc())

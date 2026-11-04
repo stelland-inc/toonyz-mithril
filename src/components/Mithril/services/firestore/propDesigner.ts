@@ -5,8 +5,10 @@ import {
   deleteDoc,
   collection,
   getDocs,
+  onSnapshot,
   writeBatch,
   Timestamp,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
 import {
@@ -124,6 +126,25 @@ export async function getProps(projectId: string): Promise<PropDocument[]> {
     id: doc.id,
     ...doc.data(),
   })) as PropDocument[];
+}
+
+/**
+ * Live, read-only view of a project's props, characters and objects alike (#1000): the RC3
+ * pages compare these to a direction's `sheetPin`. Calls `onError` and leaves the last list in
+ * place if the listener dies.
+ */
+export function subscribeToProps(
+  projectId: string,
+  callback: (props: PropDocument[]) => void,
+  onError?: (error: Error) => void
+): Unsubscribe {
+  return onSnapshot(
+    getPropsCollection(projectId),
+    (snapshot) => {
+      callback(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })) as PropDocument[]);
+    },
+    onError
+  );
 }
 
 /**

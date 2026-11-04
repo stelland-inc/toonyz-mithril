@@ -1,0 +1,544 @@
+"""RC3 direction core (#981): asset list, linking, missing list, check_direction."""
+
+import copy
+import json
+from pathlib import Path
+
+import pytest
+
+from app.core import rc3_direction as core
+from app.prompts.rc3 import contracts
+
+TESTS = contracts.ROOT / "tests"
+SCRIPT = json.loads((TESTS / "script_fixture.json").read_text(encoding="utf-8"))
+DIRECTION = json.loads((TESTS / "direction_fixture.json").read_text(encoding="utf-8"))
+
+
+def prop(doc_id, name, **fields):
+    base = {
+        "id": doc_id,
+        "name": name,
+        "category": "character",
+        "description": f"{name} sheet",
+        "designSheetImageRef": f"https://cdn/{doc_id}.png",
+    }
+    return {**base, **fields}
+
+
+def bg(doc_id, name, place, part=0, image="https://cdn/bg.png"):
+    return {
+        "id": doc_id,
+        "name": name,
+        "description": f"{name} desc",
+        "partIndex": part,
+        "matchedLocationId": place,
+        "angles": [{"angle": "Front View", "imageRef": image}] if image else [],
+    }
+
+
+def test_character_and_variant_assets_object_and_imageless_skipped():
+    built = core.build_assets(
+        [
+            prop("d1", "C_ELISA"),
+            prop("d2", "C_ELISA_YOUNG", isVariant=True),
+            prop("d3", "I_SWORD", category="object"),
+            prop("d4", "C_NOIMAGE", designSheetImageRef=""),
+        ],
+        [],
+    )
+    assert [a["asset_id"] for a in built["assets"]] == ["CHAR:C_ELISA", "CHAR:C_ELISA_YOUNG"]
+    young = built["assets"][1]
+    assert young["entity_ref"] == young["state_ref"] == "C_ELISA_YOUNG"
+    assert young["kind"] == "character"
+    assert young["design_origin"] == "test_design"
+    assert built["assetSources"]["CHAR:C_ELISA"] == {
+        "sheetType": "prop",
+        "docId": "d1",
+        "name": "C_ELISA",
+        "imageRef": "https://cdn/d1.png",
+    }
+
+
+def test_duplicate_place_picks_lowest_part_then_name_others_unused():
+    built = core.build_assets(
+        [],
+        [
+            bg("b3", "Hall B", "L_HALL", part=1),
+            bg("b2", "Hall Z", "L_HALL", part=0),
+            bg("b1", "Hall A", "L_HALL", part=0),
+        ],
+    )
+    assert [a["asset_id"] for a in built["assets"]] == ["BG:L_HALL"]
+    assert built["assetSources"]["BG:L_HALL"]["docId"] == "b1"
+    assert [u["docId"] for u in built["unused"]] == ["b2", "b3"]
+    assert built["unused"][0]["locationId"] == "L_HALL"
+
+
+def test_background_without_place_unlinked_and_imageless_ignored():
+    built = core.build_assets(
+        [],
+        [bg("b1", "Roof", None), bg("b2", "Gate", "L_GATE", image="")],
+    )
+    assert built["assets"] == []
+    assert built["unlinked"] == [{"docId": "b1", "name": "Roof"}]
+
+
+def test_assets_validate_against_assets_schema():
+    built = core.build_assets([prop("d1", "P1")], [bg("b1", "Alley", "L1")])
+    assert contracts.schema_errors("assets", contracts.wrap({"assets": built["assets"]})) == []
+
+
+def test_fixture_passes_check_direction_after_linking():
+    assets = core.build_assets([prop("d1", "P1")], [bg("b1", "Alley", "L1")])["assets"]
+    linked = core.link_asset_ids(DIRECTION, SCRIPT, assets)
+    assert linked["shots"][0]["asset_ids"] == ["CHAR:P1", "BG:L1"]
+    assert core.run_check_direction(linked, SCRIPT, assets) == []
+    # the input is untouched
+    assert DIRECTION["shots"][0]["asset_ids"] == ["A1"]
+
+
+def test_unknown_model_asset_replaced_but_unknown_asset_still_fails_without_link():
+    assets = core.build_assets([prop("d1", "P1")], [bg("b1", "Alley", "L1")])["assets"]
+    assert "UNKNOWN_ASSET" in core.run_check_direction(DIRECTION, SCRIPT, assets)
+
+
+def test_link_skips_refs_without_asset():
+    assets = core.build_assets([], [bg("b1", "Alley", "L1")])["assets"]
+    linked = core.link_asset_ids(DIRECTION, SCRIPT, assets)
+    assert linked["shots"][0]["asset_ids"] == ["BG:L1"]
+
+
+def test_link_order_beat_actors_then_acting_then_background_deduplicated():
+    script = copy.deepcopy(SCRIPT)
+    script["scenes"][0]["beats"][0]["actor_refs"] = ["P2", "P1"]
+    direction = copy.deepcopy(DIRECTION)
+    direction["shots"][0]["acting"] = [
+        {"actor_ref": "P3", "beat_id": "B3", "instruction": "x"},
+        {"actor_ref": "P1", "beat_id": "B3", "instruction": "y"},
+    ]
+    assets = core.build_assets(
+        [prop("1", "P1"), prop("2", "P2"), prop("3", "P3")], [bg("b", "Alley", "L1")]
+    )["assets"]
+    ids = core.link_asset_ids(direction, script, assets)["shots"][0]["asset_ids"]
+    assert ids == ["CHAR:P2", "CHAR:P1", "CHAR:P3", "BG:L1"]
+
+
+def test_auxiliary_shot_gets_acting_and_background():
+    direction = copy.deepcopy(DIRECTION)
+    direction["shots"].append(
+        {
+            **direction["shots"][0],
+            "shot_id": "SH2",
+            "primary_beat_ids": [],
+            "acting": [{"actor_ref": "P1", "beat_id": "B3", "instruction": "z"}],
+        }
+    )
+    assets = core.build_assets([prop("1", "P1")], [bg("b", "Alley", "L1")])["assets"]
+    linked = core.link_asset_ids(direction, SCRIPT, assets)
+    assert linked["shots"][1]["asset_ids"] == ["CHAR:P1", "BG:L1"]
+
+
+def test_missing_entities_in_first_appearance_order():
+    script = copy.deepcopy(SCRIPT)
+    script["scenes"][0]["beats"][1]["actor_refs"] = ["P9"]
+    script["scenes"].append(
+        {**script["scenes"][0], "scene_id": "SC2", "location_ref": "L2", "beats": []}
+    )
+    assets = core.build_assets([prop("1", "P1")], [bg("b", "Alley", "L1")])["assets"]
+    assert core.missing_entities(script, assets) == {
+        "characters": ["P9"],
+        "locations": ["L2"],
+    }
+    assert core.missing_entities(SCRIPT, assets) == {"characters": [], "locations": []}
+
+
+def test_missing_entities_all_missing_without_assets():
+    assert core.missing_entities(SCRIPT, []) == {"characters": ["P1"], "locations": ["L1"]}
+
+
+# --------------------------------------------------------------------------- items (#999)
+
+
+def _item_script():
+    """Fixture script with B2 on SRC2 and B3 on SRC3 + SRC1, so beats reach different items."""
+    script = copy.deepcopy(SCRIPT)
+    beats = script["scenes"][0]["beats"]
+    beats[1]["source_refs"] = ["SRC2"]
+    beats[2]["source_refs"] = ["SRC3", "SRC1"]
+    return script
+
+
+ITEM_REFS = {"SRC1": ["I_ORB"], "SRC3": ["I_SWORD", "I_ORB"]}
+
+
+def item(doc_id, name, **fields):
+    return prop(doc_id, name, category="object", **fields)
+
+
+def test_beat_items_follow_source_refs_then_paragraph_order():
+    assert core.beat_items(_item_script(), ITEM_REFS) == {
+        "B1": ["I_ORB"],
+        "B3": ["I_SWORD", "I_ORB"],
+    }
+    assert core.script_items(_item_script(), ITEM_REFS) == ["I_ORB", "I_SWORD"]
+    assert core.beat_items(SCRIPT, None) == {}
+    assert core.beat_items(SCRIPT, {}) == {}
+
+
+def test_item_assets_only_for_script_items_with_a_sheet():
+    built = core.build_assets(
+        [
+            prop("c1", "P1"),
+            item("o1", "I_ORB"),
+            item("o2", "I_SWORD", designSheetImageRef=""),
+            item("o3", "Demon Sword"),
+            item("o4", "I_CROWN"),
+            prop("c2", "I_ORB"),  # a character prop never becomes an item
+        ],
+        [bg("b1", "Alley", "L1")],
+        items=["I_ORB", "I_SWORD"],
+    )
+    ids = [a["asset_id"] for a in built["assets"]]
+    assert ids == ["CHAR:I_ORB", "CHAR:P1", "ITEM:I_ORB", "BG:L1"]
+    orb = next(a for a in built["assets"] if a["asset_id"] == "ITEM:I_ORB")
+    assert orb["kind"] == "prop"
+    assert orb["entity_ref"] == orb["state_ref"] == "I_ORB"
+    assert built["assetSources"]["ITEM:I_ORB"] == {
+        "sheetType": "prop",
+        "docId": "o1",
+        "name": "I_ORB",
+        "imageRef": "https://cdn/o1.png",
+    }
+    assert contracts.schema_errors("assets", contracts.wrap({"assets": built["assets"]})) == []
+
+
+def test_build_assets_without_items_matches_pre_999():
+    props = [prop("c1", "P1"), item("o1", "I_ORB")]
+    backgrounds = [bg("b1", "Alley", "L1")]
+    assert core.build_assets(props, backgrounds) == core.build_assets(
+        [prop("c1", "P1")], backgrounds
+    )
+
+
+def test_link_order_characters_then_items_then_background():
+    script = _item_script()
+    assets = core.build_assets(
+        [prop("c1", "P1"), item("o1", "I_ORB"), item("o2", "I_SWORD")],
+        [bg("b1", "Alley", "L1")],
+        items=["I_ORB", "I_SWORD"],
+    )["assets"]
+    linked = core.link_asset_ids(DIRECTION, script, assets, ITEM_REFS)
+    assert linked["shots"][0]["asset_ids"] == ["CHAR:P1", "ITEM:I_ORB", "ITEM:I_SWORD", "BG:L1"]
+    assert core.run_check_direction(linked, script, assets) == []
+
+
+def test_link_without_item_refs_unchanged_and_undrawn_item_skipped():
+    script = _item_script()
+    assets = core.build_assets(
+        [prop("c1", "P1"), item("o1", "I_ORB")], [bg("b1", "Alley", "L1")], items=["I_ORB"]
+    )["assets"]
+    assert core.link_asset_ids(DIRECTION, script, assets)["shots"][0]["asset_ids"] == [
+        "CHAR:P1",
+        "BG:L1",
+    ]
+    linked = core.link_asset_ids(DIRECTION, script, assets, ITEM_REFS)
+    assert linked["shots"][0]["asset_ids"] == ["CHAR:P1", "ITEM:I_ORB", "BG:L1"]
+
+
+def test_auxiliary_shot_gets_no_items():
+    direction = copy.deepcopy(DIRECTION)
+    direction["shots"].append(
+        {
+            **direction["shots"][0],
+            "shot_id": "SH2",
+            "primary_beat_ids": [],
+            "acting": [{"actor_ref": "P1", "beat_id": "B3", "instruction": "z"}],
+        }
+    )
+    assets = core.build_assets(
+        [prop("c1", "P1"), item("o1", "I_ORB")], [bg("b", "Alley", "L1")], items=["I_ORB"]
+    )["assets"]
+    linked = core.link_asset_ids(direction, _item_script(), assets, ITEM_REFS)
+    assert linked["shots"][1]["asset_ids"] == ["CHAR:P1", "BG:L1"]
+
+
+def test_missing_items_only_with_item_refs():
+    assets = core.build_assets(
+        [prop("c1", "P1"), item("o1", "I_ORB")], [bg("b1", "Alley", "L1")], items=["I_ORB"]
+    )["assets"]
+    assert core.missing_entities(_item_script(), assets, ITEM_REFS) == {
+        "characters": [],
+        "locations": [],
+        "items": ["I_SWORD"],
+    }
+    assert core.missing_entities(_item_script(), assets) == {"characters": [], "locations": []}
+    assert core.missing_entities(SCRIPT, assets, {}) == {
+        "characters": [],
+        "locations": [],
+        "items": [],
+    }
+
+
+def test_linked_items_reach_the_video_plan_and_clip_request():
+    """R6: no video code changes; the plan copies shot asset_ids, the clip request sends sheets."""
+    from app.core import rc3_video
+
+    script = _item_script()
+    built = core.build_assets(
+        [prop("c1", "P1"), item("o1", "I_ORB")], [bg("b1", "Alley", "L1")], items=["I_ORB"]
+    )
+    linked = core.link_asset_ids(DIRECTION, script, built["assets"], ITEM_REFS)
+    plan = rc3_video.build_plan(script, linked, rc3_video.shot_lengths(script, linked))
+    job = plan["jobs"][0]
+    assert job["reference_ids"] == ["CHAR:P1", "ITEM:I_ORB", "BG:L1"]
+
+    frame = {"imageKey": "k", "imageUrl": "https://cdn/k.png"}
+    request = rc3_video.clip_request(job, frame, built["assetSources"], "Prompt.")
+    assert [r["imageRef"] for r in request["references"]] == [
+        "https://cdn/c1.png",
+        "https://cdn/o1.png",
+        "https://cdn/bg.png",
+    ]
+    assert request["skipped"] == []
+
+
+def test_hand_linked_unreached_item_reaches_the_video_plan_and_clip_request():
+    """R11: an item no beat reaches is in the snapshot, the PD adds it, 06 and the clip use it."""
+    from app.core import rc3_video
+
+    script = _item_script()
+    built = core.build_assets(
+        [prop("c1", "P1"), item("o1", "I_ORB"), item("o5", "I_CAKE")],
+        [bg("b1", "Alley", "L1")],
+        items=["I_ORB", "I_CAKE"],
+    )
+    linked = core.link_asset_ids(DIRECTION, script, built["assets"], ITEM_REFS)
+    shot = linked["shots"][0]
+    assert "ITEM:I_CAKE" in [a["asset_id"] for a in built["assets"]]
+    assert "ITEM:I_CAKE" not in shot["asset_ids"]  # tag-only rule: nothing links it by itself
+
+    allowed = [a["asset_id"] for a in built["assets"]]
+    edited, records = core.apply_shot_edit(
+        linked,
+        shot["shot_id"],
+        {"asset_ids": [*shot["asset_ids"][:-1], "ITEM:I_CAKE", shot["asset_ids"][-1]]},
+        allowed,
+    )
+    assert [r["field"] for r in records] == ["asset_ids"]
+    assert edited["shots"][0]["asset_ids"] == [
+        "CHAR:P1", "ITEM:I_ORB", "ITEM:I_CAKE", "BG:L1",
+    ]
+
+    plan = rc3_video.build_plan(script, edited, rc3_video.shot_lengths(script, edited))
+    job = plan["jobs"][0]
+    assert job["reference_ids"] == ["CHAR:P1", "ITEM:I_ORB", "ITEM:I_CAKE", "BG:L1"]
+
+    frame = {"imageKey": "k", "imageUrl": "https://cdn/k.png"}
+    request = rc3_video.clip_request(job, frame, built["assetSources"], "Prompt.")
+    assert "https://cdn/o5.png" in [r["imageRef"] for r in request["references"]]
+    assert request["skipped"] == []
+
+
+def test_direction_payload_has_exactly_the_five_inputs():
+    run = {
+        "brief": {"tone": "x"},
+        "script": SCRIPT,
+        "views": {"story": "story text", "screenplay": "s", "scriptDigest": "d"},
+        "storyPack": {"entities": []},
+    }
+    payload = core.direction_payload(run)
+    assert set(payload) == {"brief", "script", "story_view", "StoryPack", "preset_candidates"}
+    assert payload["preset_candidates"] == []
+    assert payload["story_view"] == "story text"
+
+
+def test_direction_payload_requires_script():
+    with pytest.raises(KeyError):
+        core.direction_payload({"views": {"story": "s"}, "storyPack": {}})
+
+
+def test_digest_matches_package():
+    assert core.direction_digest(DIRECTION) == contracts.digest(DIRECTION)
+
+
+# --------------------------------------------------------------------------- PD edits (#996)
+
+ALLOWED = ["A1", "A2", "A3"]
+
+
+def edit(fields, direction=None):
+    return core.apply_shot_edit(direction or DIRECTION, "SH1", fields, ALLOWED)
+
+
+def code_of(fields, direction=None, allowed=None):
+    with pytest.raises(core.Rc3DirectionEditError) as exc:
+        core.apply_shot_edit(direction or DIRECTION, "SH1", fields, allowed or ALLOWED)
+    return exc.value.code
+
+
+@pytest.mark.parametrize("name", core.SHOT_TEXT_FIELDS)
+def test_text_field_changes_only_that_field(name):
+    new, records = edit({name: "changed"})
+    before = DIRECTION["shots"][0]
+    after = new["shots"][0]
+    assert after[name] == "changed"
+    assert {k: v for k, v in after.items() if k != name} == {
+        k: v for k, v in before.items() if k != name
+    }
+    assert records == [
+        {"kind": "edit", "shotId": "SH1", "field": name, "actingKey": None,
+         "before": before[name], "after": "changed"}
+    ]
+    assert DIRECTION["shots"][0][name] == before[name]  # input untouched
+
+
+def test_acting_instruction_change_one_record_with_key():
+    entry = DIRECTION["shots"][0]["acting"][0]
+    new, records = edit({"acting": [{**entry, "instruction": "숨을 고른다"}]})
+    assert new["shots"][0]["acting"][0]["instruction"] == "숨을 고른다"
+    assert len(records) == 1
+    assert records[0]["field"] == "acting"
+    assert records[0]["actingKey"] == "B3|P1"
+    assert records[0]["before"] == entry["instruction"]
+
+
+def test_acting_added_removed_or_repointed_is_locked():
+    entry = DIRECTION["shots"][0]["acting"][0]
+    assert code_of({"acting": [entry, entry]}) == "acting_locked"
+    assert code_of({"acting": []}) == "acting_locked"
+    assert code_of({"acting": [{**entry, "actor_ref": "P2"}]}) == "acting_locked"
+    assert code_of({"acting": [{**entry, "beat_id": "B1"}]}) == "acting_locked"
+
+
+def test_acting_reordered_is_locked():
+    d = copy.deepcopy(DIRECTION)
+    first = d["shots"][0]["acting"][0]
+    second = {**first, "beat_id": "B2", "instruction": "둘째"}
+    d["shots"][0]["acting"] = [first, second]
+    assert code_of({"acting": [second, first]}, d) == "acting_locked"
+
+
+def test_asset_ids_override_keeps_pd_order_and_allows_empty():
+    new, records = edit({"asset_ids": ["A3", "A1"]})
+    assert new["shots"][0]["asset_ids"] == ["A3", "A1"]
+    assert records[0]["field"] == "asset_ids"
+    assert records[0]["before"] == ["A1"]
+    assert records[0]["after"] == ["A3", "A1"]
+    new, _ = edit({"asset_ids": []})
+    assert new["shots"][0]["asset_ids"] == []
+
+
+def test_asset_ids_duplicate_or_unknown():
+    assert code_of({"asset_ids": ["A1", "A1"]}) == "asset_unknown"
+    assert code_of({"asset_ids": ["NOPE"]}) == "asset_unknown"
+
+
+def test_blank_text_or_instruction_is_empty_text():
+    assert code_of({"purpose": "   "}) == "empty_text"
+    entry = DIRECTION["shots"][0]["acting"][0]
+    assert code_of({"acting": [{**entry, "instruction": " "}]}) == "empty_text"
+
+
+def test_locked_and_unknown_fields_are_unknown_field():
+    for name in ("shot_id", "scene_id", "primary_beat_ids", "bogus"):
+        assert code_of({name: "x"}) == "unknown_field"
+
+
+def test_no_change_and_missing_shot():
+    assert code_of({"purpose": DIRECTION["shots"][0]["purpose"]}) == "nothing_to_change"
+    with pytest.raises(core.Rc3DirectionEditError) as exc:
+        core.apply_shot_edit(DIRECTION, "SH9", {"purpose": "x"}, ALLOWED)
+    assert exc.value.code == "shot_not_found"
+
+
+def test_override_survives_later_text_edit():
+    once, _ = edit({"asset_ids": ["A3"]})
+    twice, _ = edit({"purpose": "새 목적"}, once)
+    assert twice["shots"][0]["asset_ids"] == ["A3"]
+
+
+def test_reset_shot_and_all_restore_model():
+    edited, _ = edit({"purpose": "x", "asset_ids": ["A3"]})
+    restored, records = core.reset_shot(edited, DIRECTION, "SH1")
+    assert restored == DIRECTION
+    assert records[0]["kind"] == "reset_shot" and records[0]["shotId"] == "SH1"
+    restored, records = core.reset_all(edited, DIRECTION)
+    assert restored == DIRECTION
+    assert records[0]["kind"] == "reset_all" and records[0]["shotId"] is None
+
+
+def test_reset_without_model_or_change():
+    with pytest.raises(core.Rc3DirectionEditError) as exc:
+        core.reset_shot(DIRECTION, None, "SH1")
+    assert exc.value.code == "no_model_direction"
+    with pytest.raises(core.Rc3DirectionEditError) as exc:
+        core.reset_all(DIRECTION, None)
+    assert exc.value.code == "no_model_direction"
+    with pytest.raises(core.Rc3DirectionEditError) as exc:
+        core.reset_all(DIRECTION, DIRECTION)
+    assert exc.value.code == "nothing_to_change"
+
+
+def test_storyboard_is_current_match_mismatch_missing():
+    assert core.storyboard_is_current({"directionDigest": "a"}, {"directionDigest": "a"})
+    assert not core.storyboard_is_current({"directionDigest": "a"}, {"directionDigest": "b"})
+    assert core.storyboard_is_current({}, {"directionDigest": "b"})
+    assert core.storyboard_is_current({"directionDigest": "a"}, {})
+
+
+# --- #1000: sheet pin and sheet currency -------------------------------------------------
+
+SHEET_PIN_CASES = json.loads(
+    (Path(__file__).parent / "fixtures" / "rc3_sheet_pin_cases.json").read_text(encoding="utf-8")
+)["cases"]
+
+
+def test_build_assets_pins_raw_description_and_stamp_for_every_source():
+    built = core.build_assets(
+        [
+            prop("d1", "C_ELISA", description="  tall, silver hair \n", sheetDrawnAt=1700),
+            prop("d2", "I_ORB", category="object", description=""),
+        ],
+        [
+            {
+                **bg("b1", "Hall", "L_HALL"),
+                "angles": [
+                    {"angle": "Front View", "imageRef": "https://cdn/f.png", "sheetDrawnAt": 5},
+                    {"angle": "medium", "imageRef": "https://cdn/m.png", "sheetDrawnAt": 1800},
+                ],
+            }
+        ],
+        items=["I_ORB"],
+    )
+    assert set(built["sheetPin"]) == set(built["assetSources"])
+    # Raw text, not _asset's trimmed / entity_ref fallback.
+    assert built["sheetPin"]["CHAR:C_ELISA"] == {"description": "  tall, silver hair \n", "drawnAt": 1700}
+    assert built["sheetPin"]["ITEM:I_ORB"] == {"description": "", "drawnAt": None}
+    assert built["sheetPin"]["BG:L_HALL"] == {"description": "Hall desc", "drawnAt": 1800}
+
+
+def test_build_assets_background_without_medium_angle_pins_null_stamp():
+    built = core.build_assets([], [bg("b1", "Hall", "L_HALL")])
+    assert built["sheetPin"]["BG:L_HALL"]["drawnAt"] is None
+
+
+def test_build_assets_keeps_pre_1000_keys_unchanged():
+    built = core.build_assets([prop("d1", "P1")], [bg("b1", "Alley", "L1")])
+    assert {"assets", "assetSources", "unused", "unlinked"} <= set(built)
+    assert set(built["assetSources"]["CHAR:P1"]) == {"sheetType", "docId", "name", "imageRef"}
+
+
+@pytest.mark.parametrize("case", SHEET_PIN_CASES, ids=[c["name"] for c in SHEET_PIN_CASES])
+def test_direction_sheets_current_shared_cases(case):
+    changed = core.direction_sheets_current(case["direction"], case["props"], case["backgrounds"])
+    assert changed == case["expected"]
+
+
+def test_pin_from_build_assets_reads_current_against_the_same_docs():
+    props = [prop("d1", "C_ELISA", sheetDrawnAt=10)]
+    backgrounds = [bg("b1", "Hall", "L_HALL")]
+    built = core.build_assets(props, backgrounds)
+    direction = {"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]}
+    assert core.direction_sheets_current(direction, props, backgrounds) == []
+    props[0]["sheetDrawnAt"] = 11
+    assert core.direction_sheets_current(direction, props, backgrounds) == ["CHAR:C_ELISA"]

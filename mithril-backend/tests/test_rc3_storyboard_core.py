@@ -1,0 +1,246 @@
+"""RC3 storyboard core (#982): payload, frame check, image request, settings, missing sheets."""
+
+import copy
+import json
+
+from app.core import rc3_direction
+from app.core import rc3_storyboard as core
+from app.prompts.rc3 import contracts
+
+TESTS = contracts.ROOT / "tests"
+SCRIPT = json.loads((TESTS / "script_fixture.json").read_text(encoding="utf-8"))
+DIRECTION = json.loads((TESTS / "direction_fixture.json").read_text(encoding="utf-8"))
+
+
+def prop(doc_id, name):
+    return {
+        "id": doc_id,
+        "name": name,
+        "category": "character",
+        "description": f"{name} sheet",
+        "designSheetImageRef": f"https://cdn/{doc_id}.png",
+    }
+
+
+def bg(doc_id, name, place):
+    return {
+        "id": doc_id,
+        "name": name,
+        "description": "",
+        "partIndex": 0,
+        "matchedLocationId": place,
+        "angles": [{"angle": "Front View", "imageRef": f"https://cdn/{doc_id}.png"}],
+    }
+
+
+BUILT = rc3_direction.build_assets([prop("d1", "P1")], [bg("b1", "Alley", "L1")])
+LINKED = rc3_direction.link_asset_ids(DIRECTION, SCRIPT, BUILT["assets"])
+FRAME = {
+    "shot_id": "SH1",
+    "asset_ids": ["CHAR:P1", "BG:L1"],
+    "start_state": "Start.",
+    "visual_instruction": "Draw it.",
+}
+STORYBOARD = {"frames": [FRAME]}
+
+
+def test_profile_is_verified_image_model_with_reference_limit():
+    profile = core.image_provider_profile("9:16")
+    assert profile["verified"] is True
+    assert profile["reference_limit"] == 10
+    assert profile["aspect_ratio"] == "9:16"
+    assert profile["model_id"] == "gemini-3-pro-image-preview"
+
+
+def test_payload_has_exactly_the_five_inputs_and_brief_unchanged():
+    brief = {"style": "s", "provider_profile": {"verified": False}}
+    run = {"script": SCRIPT, "brief": brief}
+    doc = {"direction": LINKED, "assets": BUILT["assets"]}
+    profile = core.image_provider_profile("16:9")
+    payload = core.storyboard_payload(run, doc, profile)
+    assert set(payload) == {"script", "direction", "assets", "brief", "provider_profile"}
+    assert payload["brief"] == {"style": "s", "provider_profile": {"verified": False}}
+    assert payload["provider_profile"] is profile
+    assert payload["direction"] is LINKED
+
+
+def test_clean_frames_pass():
+    assert core.check_frames(STORYBOARD, LINKED, 10, BUILT["assets"]) == []
+
+
+def test_missing_shot_and_reorder_and_duplicate_are_coverage_errors():
+    direction = copy.deepcopy(LINKED)
+    direction["shots"].append({**direction["shots"][0], "shot_id": "SH2"})
+    assert core.check_frames(STORYBOARD, direction, 10, BUILT["assets"]) == [core.FRAME_COVERAGE_OR_ORDER]
+    swapped = {"frames": [{**FRAME, "shot_id": "SH2"}, FRAME]}
+    assert core.check_frames(swapped, direction, 10, BUILT["assets"]) == [core.FRAME_COVERAGE_OR_ORDER]
+    assert core.check_frames({"frames": [FRAME, FRAME]}, LINKED, 10, BUILT["assets"]) == [core.FRAME_COVERAGE_OR_ORDER]
+
+
+def test_asset_outside_shot_is_flagged():
+    frame = {**FRAME, "asset_ids": ["CHAR:P1", "CHAR:EXTRA"]}
+    assert core.check_frames({"frames": [frame]}, LINKED, 10, BUILT["assets"]) == [core.FRAME_ASSET_NOT_IN_SHOT]
+
+
+def test_asset_in_direction_but_not_in_shot_passes():
+    # #1004: 05 may draw a character the composition shows although the shot list does not link it
+    direction = copy.deepcopy(LINKED)
+    direction["shots"][0]["asset_ids"] = ["BG:L1"]
+    assert "CHAR:P1" in {a["asset_id"] for a in BUILT["assets"]}
+    assert core.check_frames(STORYBOARD, direction, 10, BUILT["assets"]) == []
+
+
+def test_direction_without_assets_flags_every_id():
+    assert core.check_frames(STORYBOARD, LINKED, 10, []) == [core.FRAME_ASSET_NOT_IN_SHOT]
+
+
+def test_more_references_than_limit():
+    direction = copy.deepcopy(LINKED)
+    ids = [f"A{i}" for i in range(11)]
+    direction["shots"][0]["asset_ids"] = ids
+    frame = {**FRAME, "asset_ids": ids}
+    assets = [{"asset_id": i} for i in ids]
+    assert core.check_frames({"frames": [frame]}, direction, 10, assets) == [core.REFERENCE_LIMIT]
+
+
+def test_prompt_is_start_state_blank_line_visual_instruction_only():
+    request = core.frame_request(FRAME, BUILT["assetSources"])
+    assert request["prompt"] == "Start.\n\nDraw it."
+
+
+def test_references_in_asset_id_order_with_name_and_role():
+    request = core.frame_request(FRAME, BUILT["assetSources"])
+    assert request["references"] == [
+        {"assetId": "CHAR:P1", "name": "P1", "role": "sheet", "imageRef": "https://cdn/d1.png"},
+        {"assetId": "BG:L1", "name": "Alley", "role": "background", "imageRef": "https://cdn/b1.png"},
+    ]
+    reversed_frame = {**FRAME, "asset_ids": ["BG:L1", "CHAR:P1"]}
+    ids = [r["assetId"] for r in core.frame_request(reversed_frame, BUILT["assetSources"])["references"]]
+    assert ids == ["BG:L1", "CHAR:P1"]
+
+
+def test_asset_without_source_image_is_skipped():
+    sources = {"CHAR:P1": {"sheetType": "prop", "name": "P1", "imageRef": ""}}
+    assert core.frame_request(FRAME, sources)["references"] == []
+
+
+def test_settings_prefer_image_gen_then_fall_back_with_source():
+    assert core.resolve_image_settings(
+        {"stylePrompt": " ink ", "aspectRatio": "9:16"}, {"aspectRatio": "1:1"}, {"style": "brief"}
+    ) == {
+        "stylePrompt": "ink",
+        "stylePromptSource": "imageGen",
+        "aspectRatio": "9:16",
+        "aspectSource": "imageGen",
+    }
+    assert core.resolve_image_settings({}, {"aspectRatio": "1:1"}, {"style": "brief"}) == {
+        "stylePrompt": "brief",
+        "stylePromptSource": "brief",
+        "aspectRatio": "1:1",
+        "aspectSource": "project",
+    }
+    fallback = core.resolve_image_settings(None, None, {"style": "brief"})
+    assert (fallback["aspectRatio"], fallback["aspectSource"]) == ("16:9", "default")
+
+
+def test_unsupported_aspect_is_ignored():
+    settings = core.resolve_image_settings({"aspectRatio": "4:3"}, {"aspectRatio": "9:16"}, {})
+    assert (settings["aspectRatio"], settings["aspectSource"]) == ("9:16", "project")
+
+
+def test_missing_for_shot_lists_actor_and_place_without_sheet():
+    shot = LINKED["shots"][0]
+    assert core.missing_for_shot(shot, SCRIPT, BUILT["assets"]) == []
+    assert core.missing_for_shot(shot, SCRIPT, []) == ["P1", "L1"]
+    only_place = rc3_direction.build_assets([], [bg("b1", "Alley", "L1")])["assets"]
+    assert core.missing_for_shot(shot, SCRIPT, only_place) == ["P1"]
+
+
+def test_payload_validates_against_storyboard_schema():
+    reply = contracts.wrap(STORYBOARD)
+    assert contracts.schema_errors("storyboard", reply) == []
+
+
+def test_digest_matches_package():
+    assert core.storyboard_digest(STORYBOARD) == contracts.digest(STORYBOARD)
+
+
+# --------------------------------------------------------------------------- #997 edits
+
+from pathlib import Path  # noqa: E402
+
+import pytest  # noqa: E402
+
+FRAME_PROMPT_CASES = json.loads(
+    (Path(__file__).parent / "fixtures" / "rc3_frame_prompt_cases.json").read_text(
+        encoding="utf-8"
+    )
+)["cases"]
+MODEL = {"frames": [FRAME, {**FRAME, "shot_id": "SH2", "start_state": "Two.", "visual_instruction": "Draw two."}]}
+
+
+@pytest.mark.parametrize("case", FRAME_PROMPT_CASES, ids=lambda c: c["name"])
+def test_frame_prompt_matches_shared_fixture_and_frame_request(case):
+    assert core.frame_prompt(case["frame"]) == case["prompt"]
+    assert core.frame_request(case["frame"], {})["prompt"] == case["prompt"]
+
+
+def _code(call):
+    with pytest.raises(core.Rc3StoryboardEditError) as exc:
+        call()
+    return exc.value.code
+
+
+def test_edit_changes_only_the_named_field_on_that_frame():
+    new, records = core.apply_frame_edit(MODEL, "SH1", {"start_state": "New start."})
+    assert new["frames"][0]["start_state"] == "New start."
+    assert new["frames"][0]["visual_instruction"] == "Draw it."
+    assert new["frames"][1] == MODEL["frames"][1]
+    assert MODEL["frames"][0]["start_state"] == "Start."  # input untouched
+    assert records == [
+        {"kind": "edit", "shotId": "SH1", "field": "start_state", "before": "Start.", "after": "New start."}
+    ]
+
+    new, records = core.apply_frame_edit(MODEL, "SH2", {"visual_instruction": "Other."})
+    assert new["frames"][1]["visual_instruction"] == "Other." and new["frames"][1]["start_state"] == "Two."
+    assert [r["field"] for r in records] == ["visual_instruction"]
+
+
+def test_edit_both_fields_gives_one_record_each_and_skips_unchanged_ones():
+    new, records = core.apply_frame_edit(
+        MODEL, "SH1", {"start_state": "A", "visual_instruction": "B"}
+    )
+    assert (new["frames"][0]["start_state"], new["frames"][0]["visual_instruction"]) == ("A", "B")
+    assert [r["field"] for r in records] == ["start_state", "visual_instruction"]
+    _, records = core.apply_frame_edit(MODEL, "SH1", {"start_state": "A2", "visual_instruction": "Draw it."})
+    assert [r["field"] for r in records] == ["start_state"]
+
+
+def test_edit_refusals():
+    assert _code(lambda: core.apply_frame_edit(MODEL, "SH1", {"start_state": "   "})) == "empty_text"
+    assert _code(lambda: core.apply_frame_edit(MODEL, "SH1", {"visual_instruction": ""})) == "empty_text"
+    assert _code(lambda: core.apply_frame_edit(MODEL, "SH1", {"start_state": 5})) == "empty_text"
+    for key in ("shot_id", "asset_ids", "other"):
+        assert _code(lambda: core.apply_frame_edit(MODEL, "SH1", {key: "x"})) == "unknown_field"
+    assert _code(lambda: core.apply_frame_edit(MODEL, "SH9", {"start_state": "x"})) == "shot_not_found"
+    assert _code(lambda: core.apply_frame_edit(MODEL, "SH1", {"start_state": "Start."})) == "nothing_to_change"
+    assert _code(lambda: core.apply_frame_edit(MODEL, "SH1", {})) == "nothing_to_change"
+
+
+def test_resets_restore_the_model_copy_and_need_one():
+    edited, _ = core.apply_frame_edit(MODEL, "SH1", {"start_state": "A", "visual_instruction": "B"})
+    edited, _ = core.apply_frame_edit(edited, "SH2", {"start_state": "C"})
+
+    one, records = core.reset_frame(edited, MODEL, "SH1")
+    assert one["frames"][0] == MODEL["frames"][0] and one["frames"][1]["start_state"] == "C"
+    assert records[0]["kind"] == "reset_shot" and records[0]["shotId"] == "SH1"
+
+    everything, records = core.reset_storyboard(edited, MODEL)
+    assert everything == MODEL and everything is not MODEL
+    assert records[0]["kind"] == "reset_all" and records[0]["shotId"] is None
+
+    assert _code(lambda: core.reset_frame(MODEL, MODEL, "SH1")) == "nothing_to_change"
+    assert _code(lambda: core.reset_storyboard(MODEL, MODEL)) == "nothing_to_change"
+    assert _code(lambda: core.reset_frame(edited, None, "SH1")) == "no_model_storyboard"
+    assert _code(lambda: core.reset_storyboard(edited, None)) == "no_model_storyboard"
+    assert _code(lambda: core.reset_frame(edited, MODEL, "SH9")) == "shot_not_found"

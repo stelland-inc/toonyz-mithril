@@ -1,0 +1,233 @@
+"""RC3 story-understanding + script job API endpoints (#980).
+
+Additive test lane: nothing here touches Story Adaptation, Storyboard or Direction
+Analysis. The result is the run doc `projects/{projectId}/rc3Runs/{jobId}`, which the
+frontend reads through Firestore.
+"""
+
+import logging
+
+from fastapi import APIRouter, HTTPException, status
+
+from app.api.deps import AuthenticatedUser
+from app.core import rc3_script
+from app.models.job import (
+    JobError,
+    JobSubmitResponse,
+    JobType,
+    Rc3ScriptEditRequest,
+    Rc3ScriptEditResponse,
+    Rc3ScriptJobStatusResponse,
+    Rc3ScriptJobSubmitRequest,
+)
+from app.prompts.rc3 import contracts
+from app.services.firestore import (
+    Rc3ScriptEditRefused,
+    get_job_queue_service,
+    get_rc3_run_service,
+)
+from app.services.s3 import download_text_object
+from app.workers.tasks import process_rc3_script_job
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/rc3-script-jobs", tags=["rc3-script-jobs"])
+
+
+async def _get_owned_job(job_id: str, user: AuthenticatedUser):
+    job = await get_job_queue_service().get_job(job_id)
+    if not job:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Job {job_id} not found",
+        )
+    if job.type != JobType.RC3_SCRIPT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Job {job_id} is not an RC3 script job",
+        )
+    if job.user_id != user.uid:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have access to this job",
+        )
+    return job
+
+
+@router.post("/submit", response_model=JobSubmitResponse)
+async def submit_rc3_script_job(
+    request: Rc3ScriptJobSubmitRequest,
+    user: AuthenticatedUser,
+) -> JobSubmitResponse:
+    """Submit an RC3 story-understanding (01) + adaptation-script (02) job."""
+    if request.llm_provider == "openai":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="RC3 script supports the gemini and anthropic providers only",
+        )
+    if not request.text.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No source text provided",
+        )
+    logger.info(
+        f"[RC3-SCRIPT-API] Received job for project: {request.project_id}, "
+        f"user: {user.uid}, text length: {len(request.text)} chars"
+    )
+
+    job = await get_job_queue_service().create_rc3_script_job(request, user.uid)
+    await process_rc3_script_job.kiq(job.id)
+    logger.info(f"[RC3-SCRIPT-API] Job {job.id} queued")
+
+    return JobSubmitResponse(
+        job_id=job.id,
+        status=job.status,
+        created_at=job.created_at,
+    )
+
+
+_EDIT_STATUS = {
+    "run_not_found": status.HTTP_404_NOT_FOUND,
+    "beat_not_found": status.HTTP_404_NOT_FOUND,
+    "script_changed": status.HTTP_409_CONFLICT,
+    "run_not_editable": status.HTTP_409_CONFLICT,
+}
+
+
+def _edit_error(code: str, message: str = "", errors: list[str] | None = None) -> HTTPException:
+    """422 unless the code has its own status. ``detail`` is ``{code, message, errors}``."""
+    return HTTPException(
+        status_code=_EDIT_STATUS.get(code, 422),
+        detail={"code": code, "message": message or code, "errors": errors or []},
+    )
+
+
+@router.post("/edit", response_model=Rc3ScriptEditResponse)
+async def edit_rc3_script(
+    request: Rc3ScriptEditRequest,
+    user: AuthenticatedUser,
+) -> Rc3ScriptEditResponse:
+    """Edit one beat's text/speaker, or reset to the model's script (#995).
+
+    Synchronous and checked: the change is applied to a copy, run through the schema and
+    ``check_script``, and written only if both pass. No job, credits or model call.
+    """
+    service = get_rc3_run_service()
+    run = await service.get_run(request.project_id, request.run_id)
+    if run is None:
+        raise _edit_error("run_not_found", f"RC3 run {request.run_id} not found")
+    if run.get("status") != "ready":
+        raise _edit_error("run_not_editable", "Only a ready run can be edited")
+    if (run.get("views") or {}).get("scriptDigest") != request.base_digest:
+        raise _edit_error("script_changed", "The script changed since it was loaded")
+
+    script = run.get("script") or {}
+    story_pack = run.get("storyPack") or {}
+    entity_ids = [e["entity_id"] for e in story_pack.get("entities", [])]
+    model_script = run.get("modelScript")
+
+    try:
+        if request.reset == "all":
+            new_script, records = rc3_script.reset_all(script, model_script)
+        elif request.reset == "beat":
+            if not request.beat_id:
+                raise _edit_error("beat_not_found", "reset=beat needs beat_id")
+            new_script, records = rc3_script.reset_beat(script, model_script, request.beat_id)
+        else:
+            if not request.beat_id:
+                raise _edit_error("beat_not_found", "beat_id is required")
+            new_script, records = rc3_script.apply_beat_edit(
+                script, request.beat_id, request.text, request.speaker, entity_ids
+            )
+    except rc3_script.Rc3ScriptEditError as exc:
+        raise _edit_error(exc.code, str(exc))
+
+    s3_key = (run.get("source") or {}).get("s3Key")
+    try:
+        text = await download_text_object(s3_key) if s3_key else ""
+    except Exception as exc:
+        logger.error(f"[RC3-SCRIPT-API] Source read failed for run {request.run_id}: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={"code": "source_text_unavailable", "message": "Could not read the source text", "errors": []},
+        )
+    paragraphs = rc3_script.split_paragraphs(text)
+
+    errors = rc3_script.validate("adaptation", contracts.wrap(new_script))
+    if not errors:
+        errors = rc3_script.run_check_script(new_script, paragraphs, story_pack)
+    if errors:
+        raise _edit_error("check_failed", "The edit fails the script checks", errors)
+
+    views = rc3_script.render_views(new_script, story_pack)
+    try:
+        appended = await service.apply_script_edit(
+            request.project_id,
+            request.run_id,
+            request.base_digest,
+            new_script,
+            views,
+            records,
+            request.editor.model_dump(),
+            request.reason,
+        )
+    except Rc3ScriptEditRefused as exc:
+        raise _edit_error(exc.reason, str(exc))
+
+    logger.info(
+        f"[RC3-SCRIPT-API] Edit on run {request.run_id} by {user.uid}: {appended} record(s)"
+    )
+    return Rc3ScriptEditResponse(
+        script_digest=views["scriptDigest"], views=views, edits_appended=appended
+    )
+
+
+@router.get("/{job_id}/status", response_model=Rc3ScriptJobStatusResponse)
+async def get_rc3_script_job_status(
+    job_id: str,
+    user: AuthenticatedUser,
+) -> Rc3ScriptJobStatusResponse:
+    """Get the current status of an RC3 script job."""
+    job = await _get_owned_job(job_id, user)
+
+    error = None
+    if job.error_code:
+        error = JobError(
+            code=job.error_code,
+            message=job.error_message or "Unknown error",
+            retryable=job.error_retryable or False,
+        )
+
+    return Rc3ScriptJobStatusResponse(
+        job_id=job.id,
+        status=job.status,
+        progress=job.progress,
+        run_id=job.id,
+        error=error,
+        created_at=job.created_at,
+        updated_at=job.updated_at,
+        completed_at=job.completed_at,
+    )
+
+
+@router.post("/{job_id}/cancel")
+async def cancel_rc3_script_job(
+    job_id: str,
+    user: AuthenticatedUser,
+) -> dict:
+    """Request cancellation of an RC3 script job."""
+    job = await _get_owned_job(job_id, user)
+
+    cancelled = await get_job_queue_service().mark_cancellation_requested(job_id)
+    if not cancelled:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Job {job_id} cannot be cancelled (status: {job.status.value})",
+        )
+
+    logger.info(f"Cancellation requested for RC3 script job {job_id} by user {user.uid}")
+    return {
+        "job_id": job_id,
+        "message": "Cancellation requested",
+        "previous_status": job.status.value,
+    }

@@ -1,0 +1,3 @@
+# RC3 package (#979) is kept byte-for-byte as delivered so SHA256SUMS.txt stays
+# checkable. No CRLF conversion on Windows checkouts.
+* -text

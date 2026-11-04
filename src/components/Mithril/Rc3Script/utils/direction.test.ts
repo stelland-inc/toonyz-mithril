@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { autoLinkedAssetIds, isRc3DirectionEditable } from './direction';
+import type { Rc3Direction, Rc3Run, Rc3Shot, Rc3Storyboard } from '../../services/firestore/types';
+
+const shot = (assetIds: string[]): Rc3Shot => ({
+  shot_id: 'SH1',
+  scene_id: 'SC1',
+  primary_beat_ids: ['B1'],
+  purpose: 'p',
+  entry_state: 'e',
+  exit_state: 'x',
+  camera_movement: 'locked',
+  focus: 'f',
+  composition: 'c',
+  acting: [],
+  audio_intent: 'a',
+  asset_ids: assetIds,
+});
+
+const direction = (overrides: Partial<Rc3Direction> = {}) =>
+  ({
+    id: 'd',
+    status: 'ready',
+    direction: { shots: [shot(['A1', 'A2'])] },
+    directionDigest: 'dd',
+    checkErrors: [],
+    scriptDigest: 's0',
+    ...overrides,
+  }) as unknown as Rc3Direction;
+
+const run = (scriptDigest = 's0') => ({ views: { scriptDigest } }) as unknown as Rc3Run;
+const storyboard = (status: string) => ({ status }) as unknown as Rc3Storyboard;
+
+describe('autoLinkedAssetIds', () => {
+  it('reads the frozen model copy when the direction was edited', () => {
+    const d = direction({
+      direction: { shots: [shot(['A3'])] },
+      modelDirection: { shots: [shot(['A1', 'A2'])] },
+    });
+    expect(autoLinkedAssetIds(d, 'SH1')).toEqual(['A1', 'A2']);
+  });
+
+  it('falls back to the live direction, and to empty for an unknown shot', () => {
+    expect(autoLinkedAssetIds(direction(), 'SH1')).toEqual(['A1', 'A2']);
+    expect(autoLinkedAssetIds(direction(), 'SH9')).toEqual([]);
+    expect(autoLinkedAssetIds(direction({ direction: null }), 'SH1')).toEqual([]);
+  });
+});
+
+const sheetPin = {
+  assetSources: { 'CHAR:A': { sheetType: 'prop', docId: 'p1', name: 'A', imageRef: 'x' } },
+  sheetPin: { 'CHAR:A': { description: 'tall', drawnAt: null } },
+} as const;
+const sheetDocs = (description: string, loaded = true) => ({
+  props: [{ id: 'p1', description }],
+  backgrounds: [],
+  loaded,
+});
+
+describe('isRc3DirectionEditable', () => {
+  it('is true for a ready, clean, current direction with no running storyboard', () => {
+    expect(isRc3DirectionEditable(direction(), run(), [storyboard('ready')])).toBe(true);
+  });
+
+  it.each([
+    ['not ready', direction({ status: 'review' })],
+    ['failed', direction({ status: 'failed' })],
+    ['no direction', direction({ direction: null })],
+    ['failing checks', direction({ checkErrors: ['SCHEMA:x'] })],
+  ])('is false when %s', (_name, d) => {
+    expect(isRc3DirectionEditable(d, run(), [])).toBe(false);
+  });
+
+  it('is false once a pinned sheet changed, and open while sheet docs are absent or loading (#1000)', () => {
+    const pinned = direction(sheetPin as unknown as Partial<Rc3Direction>);
+    expect(isRc3DirectionEditable(pinned, run(), [], sheetDocs('short') as never)).toBe(false);
+    expect(isRc3DirectionEditable(pinned, run(), [], sheetDocs('tall') as never)).toBe(true);
+    expect(isRc3DirectionEditable(pinned, run(), [], sheetDocs('short', false) as never)).toBe(true);
+    expect(isRc3DirectionEditable(pinned, run(), [])).toBe(true);
+  });
+
+  it('is false when stale against the script, or a storyboard is running', () => {
+    expect(isRc3DirectionEditable(direction(), run('s1'), [])).toBe(false);
+    expect(isRc3DirectionEditable(direction(), run(), [storyboard('running')])).toBe(false);
+  });
+});

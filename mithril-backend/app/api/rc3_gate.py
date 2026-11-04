@@ -1,0 +1,28 @@
+"""RC3 test lane router registration behind the `rc3_enabled` kill-switch (#991)."""
+
+from fastapi import Depends, FastAPI
+
+from app.api.deps import require_rc3_enabled
+from app.api.routes import (
+    rc3_clip_jobs,
+    rc3_direction_jobs,
+    rc3_frame_jobs,
+    rc3_script_jobs,
+    rc3_storyboard_jobs,
+    rc3_video_request_jobs,
+)
+
+RC3_ROUTERS = (
+    rc3_script_jobs.router,
+    rc3_direction_jobs.router,
+    rc3_storyboard_jobs.router,
+    rc3_frame_jobs.router,
+    rc3_video_request_jobs.router,
+    rc3_clip_jobs.router,
+)
+
+
+def include_rc3_routers(app: FastAPI) -> None:
+    """Mount every RC3 router; each request 404s unless `rc3_enabled` is ON."""
+    for router in RC3_ROUTERS:
+        app.include_router(router, prefix="/api/v1", dependencies=[Depends(require_rc3_enabled)])

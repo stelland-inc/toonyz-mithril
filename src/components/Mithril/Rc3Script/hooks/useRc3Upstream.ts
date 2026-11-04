@@ -1,0 +1,147 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+
+import {
+  isRc3DirectionApproved,
+  isRc3DirectionCurrent,
+  isRc3DirectionSheetsCurrent,
+  isRc3ScriptApproved,
+  isRc3StoryboardApproved,
+  isRc3StoryboardCurrent,
+  subscribeToRc3Directions,
+  subscribeToRc3Frames,
+  subscribeToRc3Runs,
+  subscribeToRc3Storyboards,
+} from '../../services/firestore/rc3Runs';
+import type {
+  Rc3Direction,
+  Rc3Frame,
+  Rc3Run,
+  Rc3Storyboard,
+} from '../../services/firestore/types';
+import type { Rc3Selection } from '../../hooks/useRc3Selection';
+import { pickApproved } from '../utils/selection';
+import { rc3RunTags, type Rc3RunTag } from '../utils/runLabel';
+import { useRc3SheetDocs } from './useRc3SheetDocs';
+
+/**
+ * What an RC3 stepper step can work on (#991 D6): the approved items of each earlier level,
+ * and the one in use (the user's pick while still approved, else the newest approved).
+ * `depth` limits subscriptions to what the step needs: 1 = runs, 2 = + directions,
+ * 3 = + storyboards and their frames.
+ */
+export interface Rc3Upstream {
+  runs: Rc3Run[];
+  run: Rc3Run | null;
+  /** Part + per-part number for every run, approved or not (stable labels). */
+  runTags: Record<string, Rc3RunTag>;
+  directions: Rc3Direction[];
+  direction: Rc3Direction | null;
+  storyboards: Rc3Storyboard[];
+  storyboard: Rc3Storyboard | null;
+  /** Frames of `storyboard`; empty until one is selected. */
+  frames: Rc3Frame[];
+}
+
+export function useRc3Upstream(
+  projectId: string | null,
+  enabled: boolean,
+  depth: 1 | 2 | 3,
+  selection: Rc3Selection
+): Rc3Upstream {
+  const [allRuns, setAllRuns] = useState<Rc3Run[]>([]);
+  const [allDirections, setAllDirections] = useState<Rc3Direction[]>([]);
+  const [allStoryboards, setAllStoryboards] = useState<Rc3Storyboard[]>([]);
+  const [framesById, setFramesById] = useState<Record<string, Rc3Frame[]>>({});
+
+  const live = enabled && projectId !== null;
+  // #1000 D10: directions need the sheet docs only from depth 2 up (the pickers that list them).
+  const sheetDocs = useRc3SheetDocs(projectId, live && depth >= 2);
+
+  useEffect(() => {
+    if (!live) {
+      setAllRuns([]);
+      return;
+    }
+    return subscribeToRc3Runs(projectId, setAllRuns);
+  }, [live, projectId]);
+
+  const { options: runs, selected: run } = useMemo(
+    () =>
+      pickApproved(
+        allRuns,
+        isRc3ScriptApproved,
+        selection.runId,
+        selection.partIndex === null ? undefined : (r) => r.source?.partIndex === selection.partIndex
+      ),
+    [allRuns, selection.runId, selection.partIndex]
+  );
+  const runTags = useMemo(() => rc3RunTags(allRuns), [allRuns]);
+  const runId = run?.id ?? null;
+
+  useEffect(() => {
+    setAllDirections([]);
+    if (!live || depth < 2 || !runId) return;
+    return subscribeToRc3Directions(projectId, runId, setAllDirections);
+  }, [live, depth, projectId, runId]);
+
+  const { options: directions, selected: direction } = useMemo(
+    // #995 D5: approved AND made on the run's current script, so a stale direction drops out
+    // of the stepper pickers. The direction step's own section still lists and labels it.
+    // #1000 D10: likewise one whose pinned sheets changed (open while the docs load).
+    () =>
+      pickApproved(
+        allDirections,
+        (d) =>
+          isRc3DirectionApproved(d) &&
+          (run === null || isRc3DirectionCurrent(d, run)) &&
+          isRc3DirectionSheetsCurrent(d, sheetDocs),
+        selection.directionId
+      ),
+    [allDirections, run, selection.directionId, sheetDocs]
+  );
+  const directionId = direction?.id ?? null;
+
+  useEffect(() => {
+    setAllStoryboards([]);
+    if (!live || depth < 3 || !runId || !directionId) return;
+    return subscribeToRc3Storyboards(projectId, runId, directionId, setAllStoryboards);
+  }, [live, depth, projectId, runId, directionId]);
+
+  // A storyboard counts as approved only with its frames, so every storyboard's frames are read.
+  const storyboardKey = allStoryboards.map((s) => s.id).join('|');
+  useEffect(() => {
+    setFramesById({});
+    if (!live || depth < 3 || !runId || !directionId) return;
+    const stops = allStoryboards.map((storyboard) =>
+      subscribeToRc3Frames(projectId, runId, directionId, storyboard.id, (frames) =>
+        setFramesById((prev) => ({ ...prev, [storyboard.id]: frames }))
+      )
+    );
+    return () => stops.forEach((stop) => stop());
+    // allStoryboards is represented by storyboardKey.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live, depth, projectId, runId, directionId, storyboardKey]);
+
+  const { options: storyboards, selected: storyboard } = useMemo(
+    () =>
+      pickApproved(
+        allStoryboards,
+        (s) => isRc3StoryboardApproved(s, framesById[s.id] ?? []) && (!direction || isRc3StoryboardCurrent(s, direction)),
+        selection.storyboardId
+      ),
+    [allStoryboards, framesById, selection.storyboardId, direction]
+  );
+
+  return {
+    runs,
+    run,
+    runTags,
+    directions,
+    direction,
+    storyboards,
+    storyboard,
+    frames: storyboard ? framesById[storyboard.id] ?? [] : [],
+  };
+}

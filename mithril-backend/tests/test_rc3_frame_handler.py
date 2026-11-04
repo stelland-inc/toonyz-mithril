@@ -1,0 +1,296 @@
+"""#982 step 4 — RC3 frame handler: references → Gemini image → S3 → frame doc."""
+
+import io
+from types import SimpleNamespace
+
+import pytest
+from PIL import Image
+
+from app.core import rc3_direction
+from app.models.job import JobStatus
+from app.workers.handlers import rc3_frame_generation as handler
+
+KEY = "rc3/proj-1/run-1/storyboard/sb-1/frames/SH1/frame-1.png"
+
+
+def _png(width=16, height=9):
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), (10, 20, 30)).save(out, format="PNG")
+    return out.getvalue()
+
+
+def _sources():
+    return rc3_direction.build_assets(
+        [
+            {
+                "id": "d1",
+                "name": "P1",
+                "category": "character",
+                "description": "hero",
+                "designSheetImageRef": "https://cdn/p1.png",
+            }
+        ],
+        [
+            {
+                "id": "b1",
+                "name": "Alley",
+                "matchedLocationId": "L1",
+                "partIndex": 0,
+                "angles": [{"angle": "front", "imageRef": "https://cdn/a.png"}],
+            }
+        ],
+    )["assetSources"]
+
+
+class FakeQueue:
+    def __init__(self, job):
+        self.job = job
+        self.statuses = []
+        self.failures = []
+
+    async def get_job(self, job_id):
+        return self.job
+
+    async def update_job_status(self, job_id, status, **kwargs):
+        self.statuses.append(status)
+
+    async def fail_job(self, job_id, code, message, retryable=False):
+        self.failures.append((code, message))
+
+
+class FakeRuns:
+    def __init__(self):
+        self.run = {"views": {"scriptDigest": "d0"}}
+        self.direction = {"assetSources": _sources(), "scriptDigest": "d0"}
+        self.storyboard = {
+            "status": "ready",
+            "storyboard": {
+                "frames": [
+                    {
+                        "shot_id": "SH1",
+                        "asset_ids": ["CHAR:P1", "BG:L1"],
+                        "start_state": "Start.",
+                        "visual_instruction": "Draw it.",
+                    }
+                ]
+            },
+            "imageSettings": {"stylePrompt": "ink", "aspectRatio": "16:9"},
+        }
+        self.frame = {"order": 0, "status": "queued", "missing": [], "approval": {"imageKey": "x"}}
+        self.writes = []
+
+    async def get_run(self, *ids):
+        return self.run
+
+    async def get_direction(self, *ids):
+        return self.direction
+
+    async def get_storyboard(self, *ids):
+        return self.storyboard
+
+    async def get_frame(self, *ids):
+        return self.frame
+
+    async def upsert_frame(self, project_id, run_id, direction_id, storyboard_id, shot_id, fields):
+        assert "approval" not in fields
+        self.writes.append(fields)
+        self.frame.update(fields)
+
+
+class FakeImageProvider:
+    def __init__(self):
+        self.requests = []
+        self.error = None
+
+    def validate_request(self, request):
+        return None
+
+    async def generate_image(self, request, api_key):
+        self.requests.append((request, api_key))
+        if self.error:
+            raise self.error
+        return _png()
+
+
+@pytest.fixture
+def env(monkeypatch):
+    uploads = {}
+    downloads = []
+
+    async def fake_upload(image_bytes, key, content_type="image/png"):
+        uploads[key] = image_bytes
+        return f"https://cdn/{key}"
+
+    state = SimpleNamespace(downloads=downloads, fail_download=None)
+
+    async def fake_download(url):
+        downloads.append(url)
+        if state.fail_download and state.fail_download in url:
+            raise RuntimeError("404")
+        return _png()
+
+    job = SimpleNamespace(
+        id="frame-1",
+        project_id="proj-1",
+        rc3_run_id="run-1",
+        rc3_direction_id="dir-1",
+        rc3_storyboard_id="sb-1",
+        rc3_shot_id="SH1",
+        user_id="u1",
+        status=JobStatus.PENDING,
+    )
+    state.job, state.queue, state.runs = job, FakeQueue(job), FakeRuns()
+    state.provider, state.uploads = FakeImageProvider(), uploads
+
+    monkeypatch.setattr(handler, "get_job_queue_service", lambda: state.queue)
+    monkeypatch.setattr(handler, "get_rc3_run_service", lambda: state.runs)
+    monkeypatch.setattr(handler, "gemini_image_provider", state.provider)
+    monkeypatch.setattr(handler, "download_image", fake_download)
+    monkeypatch.setattr(handler, "upload_image", fake_upload)
+    monkeypatch.setattr(handler, "bind_job_context", lambda job: None)
+    monkeypatch.setattr(handler.settings, "gemini_api_key", "key")
+    return state
+
+
+@pytest.mark.asyncio
+async def test_draw_records_prompt_references_image_cost_and_latency(env):
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "completed"
+    frame = env.runs.frame
+    assert frame["status"] == "done" and frame["error"] is None
+    assert frame["imageKey"] == KEY and frame["imageUrl"] == f"https://cdn/{KEY}"
+    assert frame["prompt"] == "Start.\n\nDraw it."
+    assert (frame["stylePrompt"], frame["aspectRatio"]) == ("ink", "16:9")
+    assert [r["assetId"] for r in frame["references"]] == ["CHAR:P1", "BG:L1"]
+    assert frame["costUsd"] == pytest.approx(0.039) and frame["latencyMs"] >= 0
+    assert frame["history"] == []
+    assert KEY in env.uploads
+    assert env.queue.statuses == [JobStatus.GENERATING, JobStatus.COMPLETED]
+
+
+@pytest.mark.asyncio
+async def test_image_request_has_references_labels_roles_and_exact_prompt(env):
+    await handler.process_rc3_frame("frame-1")
+
+    request, api_key = env.provider.requests[0]
+    assert api_key == "key"
+    assert request.prompt == "Start.\n\nDraw it." and request.style_prompt == "ink"
+    assert len(request.reference_images) == 2
+    assert request.reference_labels == ["P1", "Alley"]
+    assert request.reference_roles == ["sheet", "background"]
+    assert request.aspect_ratio == "16:9"
+    assert env.downloads == ["https://cdn/p1.png", "https://cdn/a.png"]
+
+
+@pytest.mark.asyncio
+async def test_redraw_pushes_old_image_to_history_and_writes_new_key(env):
+    env.runs.frame.update(
+        {
+            "status": "done",
+            "imageKey": "old/key.png",
+            "imageUrl": "https://cdn/old/key.png",
+            "drawnAt": "2026-10-29T00:00:00+00:00",
+            "history": [{"imageKey": "older.png"}],
+        }
+    )
+
+    await handler.process_rc3_frame("frame-1")
+
+    frame = env.runs.frame
+    assert frame["imageKey"] == KEY
+    assert frame["history"] == [
+        {"imageKey": "older.png"},
+        {
+            "imageKey": "old/key.png",
+            "imageUrl": "https://cdn/old/key.png",
+            "drawnAt": "2026-10-29T00:00:00+00:00",
+        },
+    ]
+    # the page-written approval is untouched (pinned to the old imageKey)
+    assert frame["approval"] == {"imageKey": "x"}
+
+
+@pytest.mark.asyncio
+async def test_reference_fetch_failure_fails_frame_naming_the_asset(env):
+    env.fail_download = "a.png"
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "failed"
+    assert env.runs.frame["status"] == "failed"
+    assert "BG:L1" in env.runs.frame["error"]
+    assert env.provider.requests == [] and env.uploads == {}
+    assert env.queue.failures[0][0] == "provider_error"
+
+
+@pytest.mark.asyncio
+async def test_shot_without_sheet_is_drawn_without_it(env):
+    env.runs.direction = {"assetSources": {}}
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "completed"
+    assert env.runs.frame["references"] == []
+    assert env.provider.requests[0][0].reference_images == []
+    assert env.downloads == []
+
+
+@pytest.mark.asyncio
+async def test_provider_error_marks_failed_with_prompt_length_and_keeps_old_image(env):
+    env.runs.frame.update({"imageKey": "old/key.png", "status": "done"})
+    env.provider.error = RuntimeError("400 invalid")
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "failed"
+    frame = env.runs.frame
+    assert frame["status"] == "failed" and "400 invalid" in frame["error"]
+    assert "prompt length 16" in frame["error"]
+    assert frame["imageKey"] == "old/key.png"
+    assert env.uploads == {}
+
+
+@pytest.mark.asyncio
+async def test_unknown_shot_and_missing_docs_fail(env):
+    env.job.rc3_shot_id = "NOPE"
+    assert (await handler.process_rc3_frame("frame-1"))["status"] == "failed"
+
+    env.job.rc3_shot_id = "SH1"
+    env.runs.storyboard = None
+    assert (await handler.process_rc3_frame("frame-1"))["status"] == "failed"
+    assert env.provider.requests == []
+
+
+@pytest.mark.asyncio
+async def test_missing_gemini_key_fails(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "gemini_api_key", "")
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "failed"
+    assert "Gemini API key" in env.queue.failures[0][1]
+
+
+@pytest.mark.asyncio
+async def test_script_edited_mid_job_fails_the_frame_and_keeps_the_old_image(env):
+    env.runs.run["views"] = {"scriptDigest": "d1"}  # a PD edit landed while the image drew
+    env.runs.frame.update({"imageKey": "old/key.png", "status": "done"})
+
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "failed"
+    frame = env.runs.frame
+    assert frame["status"] == "failed" and "script_changed" in frame["error"]
+    assert frame["imageKey"] == "old/key.png"  # no new image recorded
+    assert env.queue.failures and env.queue.statuses == [JobStatus.GENERATING]
+
+
+@pytest.mark.asyncio
+async def test_direction_edited_mid_job_fails_the_frame_and_keeps_the_old_image(env):
+    env.runs.direction["directionDigest"] = "new"  # a PD direction edit landed mid-draw
+    env.runs.storyboard["directionDigest"] = "old"
+    env.runs.frame.update({"imageKey": "old/key.png", "status": "done"})
+
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "failed"
+    frame = env.runs.frame
+    assert frame["status"] == "failed" and "direction_changed" in frame["error"]
+    assert frame["imageKey"] == "old/key.png"

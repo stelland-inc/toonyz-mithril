@@ -1,0 +1,523 @@
+"""RC3 direction (03): pure logic (#981).
+
+No provider, Firestore, S3 or credit calls. Builds the RC3 asset list from the project's
+character props, item props (#999) and backgrounds, fills each shot's ``asset_ids`` from it,
+and runs the package's ``check_direction``. The package under ``app/prompts/rc3`` is used as delivered.
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+from app.prompts.rc3 import contracts
+
+CHARACTER_PREFIX = "CHAR:"
+ITEM_PREFIX = "ITEM:"
+BACKGROUND_PREFIX = "BG:"
+# Provisional until the PD answers which sheets count as source designs (spec §5.2).
+DESIGN_ORIGIN = "test_design"
+
+
+def _text(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _first_angle_image(background: dict[str, Any]) -> str:
+    for angle in background.get("angles") or []:
+        if isinstance(angle, dict) and _text(angle.get("imageRef")):
+            return angle["imageRef"]
+    return ""
+
+
+def _asset(asset_id: str, entity_ref: str, kind: str, description: str) -> dict[str, Any]:
+    return {
+        "asset_id": asset_id,
+        "entity_ref": entity_ref,
+        "state_ref": entity_ref,
+        "kind": kind,
+        "description": description or entity_ref,
+        "design_origin": DESIGN_ORIGIN,
+        "source_refs": [],
+    }
+
+
+def beat_items(
+    script: dict[str, Any], item_refs: dict[str, list[str]] | None
+) -> dict[str, list[str]]:
+    """Items each beat reaches through its ``source_refs`` paragraphs (#999 D3).
+
+    ``item_refs`` is the run's ``sourceItemRefs`` (paragraph id → item IDs). Order: the
+    beat's ``source_refs`` order, then each paragraph's order; no repeats. Beats with no item
+    are left out.
+    """
+    out: dict[str, list[str]] = {}
+    if not item_refs:
+        return out
+    for beat in contracts.beats(script):
+        items: list[str] = []
+        for paragraph_id in beat.get("source_refs") or []:
+            for item in item_refs.get(paragraph_id) or []:
+                if item not in items:
+                    items.append(item)
+        if items:
+            out[beat["beat_id"]] = items
+    return out
+
+
+def script_items(script: dict[str, Any], item_refs: dict[str, list[str]] | None) -> list[str]:
+    """Every item the script's beats reach, first-seen order (#999 D3, D8)."""
+    items: list[str] = []
+    for found in beat_items(script, item_refs).values():
+        items.extend(i for i in found if i not in items)
+    return items
+
+
+def build_assets(
+    props: list[dict[str, Any]],
+    backgrounds: list[dict[str, Any]],
+    items: list[str] | tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """RC3 assets from sheets (spec §5.2).
+
+    Props and backgrounds are Firestore dicts carrying their doc ``id``. Returns
+    ``{assets, assetSources, unused, unlinked, sheetPin}``: ``sheetPin`` is what the direction
+    pins about each sheet it used (#1000 D8); ``unused`` are backgrounds that lost to
+    another background for the same place, ``unlinked`` have an image but no
+    ``matchedLocationId`` (never guessed from ``name``).
+
+    ``items`` are the item IDs the script reaches (#999 D4). An object prop whose ``name`` is
+    one of them and that has a sheet image becomes an ``ITEM:`` asset of kind ``prop``; other
+    object props are ignored. Empty ``items`` gives exactly the pre-#999 result.
+    """
+    assets: list[dict[str, Any]] = []
+    sources: dict[str, dict[str, Any]] = {}
+
+    for prop in sorted(props, key=lambda p: (_text(p.get("name")), str(p.get("id") or ""))):
+        name = _text(prop.get("name"))
+        image = _text(prop.get("designSheetImageRef"))
+        if prop.get("category") != "character" or not name or not image:
+            continue
+        asset_id = CHARACTER_PREFIX + name
+        if asset_id in sources:
+            continue
+        assets.append(_asset(asset_id, name, "character", _text(prop.get("description"))))
+        sources[asset_id] = {
+            "sheetType": "prop",
+            "docId": str(prop.get("id") or ""),
+            "name": name,
+            "imageRef": image,
+        }
+
+    wanted = set(items)
+    for prop in sorted(props, key=lambda p: (_text(p.get("name")), str(p.get("id") or ""))):
+        name = _text(prop.get("name"))
+        image = _text(prop.get("designSheetImageRef"))
+        if prop.get("category") != "object" or name not in wanted or not image:
+            continue
+        asset_id = ITEM_PREFIX + name
+        if asset_id in sources:
+            continue
+        assets.append(_asset(asset_id, name, "prop", _text(prop.get("description"))))
+        sources[asset_id] = {
+            "sheetType": "prop",
+            "docId": str(prop.get("id") or ""),
+            "name": name,
+            "imageRef": image,
+        }
+
+    by_place: dict[str, list[dict[str, Any]]] = {}
+    unlinked: list[dict[str, str]] = []
+    for background in backgrounds:
+        image = _first_angle_image(background)
+        if not image:
+            continue
+        place = _text(background.get("matchedLocationId"))
+        if not place:
+            unlinked.append(
+                {"docId": str(background.get("id") or ""), "name": _text(background.get("name"))}
+            )
+            continue
+        by_place.setdefault(place, []).append(background)
+
+    unused: list[dict[str, str]] = []
+    for place in sorted(by_place):
+        ranked = sorted(
+            by_place[place],
+            key=lambda b: (
+                b["partIndex"] if isinstance(b.get("partIndex"), int) else 10**9,
+                _text(b.get("name")),
+                str(b.get("id") or ""),
+            ),
+        )
+        chosen = ranked[0]
+        asset_id = BACKGROUND_PREFIX + place
+        assets.append(_asset(asset_id, place, "background", _text(chosen.get("description"))))
+        sources[asset_id] = {
+            "sheetType": "background",
+            "docId": str(chosen.get("id") or ""),
+            "name": _text(chosen.get("name")),
+            "imageRef": _first_angle_image(chosen),
+        }
+        unused.extend(
+            {
+                "docId": str(other.get("id") or ""),
+                "name": _text(other.get("name")),
+                "locationId": place,
+            }
+            for other in ranked[1:]
+        )
+
+    pin: dict[str, dict[str, Any]] = {}
+    docs: dict[tuple[str, str], dict[str, Any]] = {}
+    for prop in props:
+        docs.setdefault(("prop", str(prop.get("id") or "")), prop)
+    for background in backgrounds:
+        docs.setdefault(("background", str(background.get("id") or "")), background)
+    for asset_id, source in sources.items():
+        doc = docs.get((source["sheetType"], source["docId"]))
+        if doc is not None:
+            pin[asset_id] = _sheet_state(source["sheetType"], doc)
+
+    return {
+        "assets": assets,
+        "assetSources": sources,
+        "unused": unused,
+        "unlinked": unlinked,
+        "sheetPin": pin,
+    }
+
+
+def _stamp(value: Any) -> int | float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return value
+
+
+def _sheet_state(sheet_type: str, doc: dict[str, Any]) -> dict[str, Any]:
+    """What a direction pins about one sheet (#1000 D8): the raw description and the RC3 draw
+    stamp. Backgrounds keep the stamp on their ``medium`` angle."""
+    raw = doc.get("description")
+    if sheet_type == "background":
+        medium = next(
+            (
+                a
+                for a in doc.get("angles") or []
+                if isinstance(a, dict) and a.get("angle") == "medium"
+            ),
+            None,
+        )
+        drawn_at = _stamp(medium.get("sheetDrawnAt")) if medium else None
+    else:
+        drawn_at = _stamp(doc.get("sheetDrawnAt"))
+    return {"description": raw if isinstance(raw, str) else "", "drawnAt": drawn_at}
+
+
+def direction_sheets_current(
+    direction: dict[str, Any],
+    props: list[dict[str, Any]],
+    backgrounds: list[dict[str, Any]],
+) -> list[str]:
+    """Asset ids whose sheet changed since the direction read it (#1000 D9). Empty = current.
+
+    No ``sheetPin`` (a direction made before #1000) is current. A pinned sheet changed when its
+    doc is gone, its trimmed description differs, or its draw stamp differs (``None`` vs a number
+    counts). Prompt and reference edits are not pinned, so they never show up here.
+    """
+    pin = direction.get("sheetPin")
+    if not isinstance(pin, dict) or not pin:
+        return []
+    sources = direction.get("assetSources") or {}
+    docs: dict[tuple[str, str], dict[str, Any]] = {}
+    for prop in props:
+        docs.setdefault(("prop", str(prop.get("id") or "")), prop)
+    for background in backgrounds:
+        docs.setdefault(("background", str(background.get("id") or "")), background)
+
+    changed: list[str] = []
+    for asset_id, pinned in pin.items():
+        source = sources.get(asset_id) or {}
+        sheet_type = source.get("sheetType") or ""
+        doc = docs.get((sheet_type, str(source.get("docId") or "")))
+        if doc is None:
+            changed.append(asset_id)
+            continue
+        now = _sheet_state(sheet_type, doc)
+        if _text(now["description"]) != _text(pinned.get("description")) or now[
+            "drawnAt"
+        ] != _stamp(pinned.get("drawnAt")):
+            changed.append(asset_id)
+    return changed
+
+
+def _asset_index(assets: list[dict[str, Any]], kind: str) -> dict[str, str]:
+    return {a["entity_ref"]: a["asset_id"] for a in assets if a.get("kind") == kind}
+
+
+def link_asset_ids(
+    direction: dict[str, Any],
+    script: dict[str, Any],
+    assets: list[dict[str, Any]],
+    item_refs: dict[str, list[str]] | None = None,
+) -> dict[str, Any]:
+    """Copy of ``direction`` with every shot's ``asset_ids`` rebuilt from the sheets (D5).
+
+    Order: actors of the shot's beats, then ``acting`` actors, then the items its
+    ``primary_beat_ids`` reach (#999 D5, needs ``item_refs``), then the scene's background;
+    de-duplicated. Refs with no asset are skipped. The model's own ids are dropped.
+    """
+    characters = _asset_index(assets, "character")
+    props = _asset_index(assets, "prop")
+    items_by_beat = beat_items(script, item_refs)
+    backgrounds = _asset_index(assets, "background")
+    beats = {b["beat_id"]: b for b in contracts.beats(script)}
+    locations = {s["scene_id"]: s.get("location_ref") for s in script.get("scenes", [])}
+
+    linked = copy.deepcopy(direction)
+    for shot in linked.get("shots", []):
+        refs: list[str] = []
+        for beat_id in shot.get("primary_beat_ids", []):
+            refs.extend((beats.get(beat_id) or {}).get("actor_refs", []))
+        refs.extend(a["actor_ref"] for a in shot.get("acting", []))
+        ids: list[str] = []
+        for ref in refs:
+            asset_id = characters.get(ref)
+            if asset_id and asset_id not in ids:
+                ids.append(asset_id)
+        for beat_id in shot.get("primary_beat_ids", []):
+            for item in items_by_beat.get(beat_id, []):
+                asset_id = props.get(item)
+                if asset_id and asset_id not in ids:
+                    ids.append(asset_id)
+        background = backgrounds.get(locations.get(shot.get("scene_id")) or "")
+        if background and background not in ids:
+            ids.append(background)
+        shot["asset_ids"] = ids
+    return linked
+
+
+def missing_entities(
+    script: dict[str, Any],
+    assets: list[dict[str, Any]],
+    item_refs: dict[str, list[str]] | None = None,
+) -> dict[str, list[str]]:
+    """Script actors and places with no sheet, in order of first appearance (R7).
+
+    With ``item_refs`` (the run's ``sourceItemRefs``, #999 D8) also ``items``: the items the
+    script's beats reach with no item sheet. Without it the result has no ``items`` key.
+    """
+    characters = _asset_index(assets, "character")
+    backgrounds = _asset_index(assets, "background")
+    missing_characters: list[str] = []
+    missing_locations: list[str] = []
+    for scene in script.get("scenes", []):
+        place = scene.get("location_ref")
+        if place and place not in backgrounds and place not in missing_locations:
+            missing_locations.append(place)
+        for beat in scene.get("beats", []):
+            for ref in beat.get("actor_refs", []):
+                if ref not in characters and ref not in missing_characters:
+                    missing_characters.append(ref)
+    missing: dict[str, list[str]] = {
+        "characters": missing_characters,
+        "locations": missing_locations,
+    }
+    if item_refs is not None:
+        props = _asset_index(assets, "prop")
+        missing["items"] = [i for i in script_items(script, item_refs) if i not in props]
+    return missing
+
+
+def run_check_direction(
+    direction: dict[str, Any], script: dict[str, Any], assets: list[dict[str, Any]]
+) -> list[str]:
+    """``check_direction`` against the snapshot's asset IDs (R6)."""
+    return contracts.check_direction(direction, script, [a["asset_id"] for a in assets])
+
+
+def direction_payload(run: dict[str, Any]) -> dict[str, Any]:
+    """Prompt 03 user payload: exactly the five RC3 inputs (R4); presets are off."""
+    return {
+        "brief": run.get("brief") or {},
+        "script": run["script"],
+        "story_view": (run.get("views") or {})["story"],
+        "StoryPack": run["storyPack"],
+        "preset_candidates": [],
+    }
+
+
+def direction_digest(direction: dict[str, Any]) -> str:
+    return contracts.digest(direction)
+
+
+# --------------------------------------------------------------------------- PD edits (#996)
+
+SHOT_TEXT_FIELDS = (
+    "purpose",
+    "entry_state",
+    "exit_state",
+    "camera_movement",
+    "focus",
+    "composition",
+    "audio_intent",
+)
+_EDITABLE_FIELDS = {*SHOT_TEXT_FIELDS, "acting", "asset_ids"}
+
+
+class Rc3DirectionEditError(Exception):
+    """A PD edit the core refuses. ``code`` is the stable machine-readable reason."""
+
+    def __init__(self, code: str, message: str = "") -> None:
+        super().__init__(message or code)
+        self.code = code
+
+
+def _find_shot(direction: dict[str, Any], shot_id: str) -> dict[str, Any]:
+    for shot in direction.get("shots") or []:
+        if shot.get("shot_id") == shot_id:
+            return shot
+    raise Rc3DirectionEditError("shot_not_found", shot_id)
+
+
+def _acting_key(entry: dict[str, Any]) -> str:
+    return f"{entry.get('beat_id')}|{entry.get('actor_ref')}"
+
+
+def _record(
+    shot_id: str | None, field: str | None, before: Any, after: Any, acting_key: str | None = None
+) -> dict:
+    return {
+        "kind": "edit",
+        "shotId": shot_id,
+        "field": field,
+        "actingKey": acting_key,
+        "before": before,
+        "after": after,
+    }
+
+
+def apply_shot_edit(
+    direction: dict[str, Any],
+    shot_id: str,
+    fields: dict[str, Any],
+    asset_ids_allowed: list[str],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Change one shot's editable fields on a copy of ``direction`` (D2-D4, D11).
+
+    ``fields`` holds any of the seven text fields, ``acting`` (same entries, same order,
+    only ``instruction`` changed) and ``asset_ids`` (unique, a subset of
+    ``asset_ids_allowed``, PD order). Returns ``(new_direction, records)``, one record per
+    text field, per changed ``acting`` entry, and one for ``asset_ids`` if it changed.
+    Never re-links assets (D11). Raises ``Rc3DirectionEditError``: ``shot_not_found``,
+    ``unknown_field``, ``empty_text``, ``acting_locked``, ``asset_unknown``,
+    ``nothing_to_change``.
+    """
+    unknown = sorted(set(fields) - _EDITABLE_FIELDS)
+    if unknown:
+        raise Rc3DirectionEditError("unknown_field", ", ".join(unknown))
+
+    new_direction = copy.deepcopy(direction)
+    shot = _find_shot(new_direction, shot_id)
+    records: list[dict[str, Any]] = []
+
+    for name in SHOT_TEXT_FIELDS:
+        if name not in fields:
+            continue
+        value = fields[name]
+        if not isinstance(value, str) or not value.strip():
+            raise Rc3DirectionEditError("empty_text", name)
+        if value != shot.get(name):
+            records.append(_record(shot_id, name, shot.get(name), value))
+            shot[name] = value
+
+    if "acting" in fields:
+        incoming = fields["acting"]
+        current = shot.get("acting") or []
+        if not isinstance(incoming, list) or len(incoming) != len(current):
+            raise Rc3DirectionEditError("acting_locked", "entries cannot be added or removed")
+        for entry, new in zip(current, incoming):
+            if not isinstance(new, dict) or set(new) - {"beat_id", "actor_ref", "instruction"}:
+                raise Rc3DirectionEditError("acting_locked", "only instruction can change")
+            if (
+                new.get("beat_id") != entry.get("beat_id")
+                or new.get("actor_ref") != entry.get("actor_ref")
+            ):
+                raise Rc3DirectionEditError("acting_locked", "entries cannot be reordered")
+            instruction = new.get("instruction")
+            if not isinstance(instruction, str) or not instruction.strip():
+                raise Rc3DirectionEditError("empty_text", "acting")
+            if instruction != entry.get("instruction"):
+                records.append(
+                    _record(
+                        shot_id, "acting", entry.get("instruction"), instruction,
+                        acting_key=_acting_key(entry),
+                    )
+                )
+                entry["instruction"] = instruction
+
+    if "asset_ids" in fields:
+        ids = fields["asset_ids"]
+        if (
+            not isinstance(ids, list)
+            or len(set(ids)) != len(ids)
+            or any(i not in asset_ids_allowed for i in ids)
+        ):
+            raise Rc3DirectionEditError("asset_unknown")
+        before = list(shot.get("asset_ids") or [])
+        if ids != before:
+            records.append(_record(shot_id, "asset_ids", before, list(ids)))
+            shot["asset_ids"] = list(ids)
+
+    if not records:
+        raise Rc3DirectionEditError("nothing_to_change")
+    return new_direction, records
+
+
+def _require_model(model_direction: dict[str, Any] | None) -> dict[str, Any]:
+    if not model_direction:
+        raise Rc3DirectionEditError("no_model_direction")
+    return model_direction
+
+
+def reset_shot(
+    direction: dict[str, Any], model_direction: dict[str, Any] | None, shot_id: str
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Restore one shot's editable fields from the model copy."""
+    model = _require_model(model_direction)
+    new_direction = copy.deepcopy(direction)
+    shot = _find_shot(new_direction, shot_id)
+    original = _find_shot(model, shot_id)
+    if shot == original:
+        raise Rc3DirectionEditError("nothing_to_change")
+    for name in (*SHOT_TEXT_FIELDS, "acting", "asset_ids"):
+        if name in original:
+            shot[name] = copy.deepcopy(original[name])
+    return new_direction, [
+        {"kind": "reset_shot", "shotId": shot_id, "field": None, "actingKey": None,
+         "before": None, "after": None}
+    ]
+
+
+def reset_all(
+    direction: dict[str, Any], model_direction: dict[str, Any] | None
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Replace the whole direction with the model copy."""
+    model = _require_model(model_direction)
+    if direction == model:
+        raise Rc3DirectionEditError("nothing_to_change")
+    return copy.deepcopy(model), [
+        {"kind": "reset_all", "shotId": None, "field": None, "actingKey": None,
+         "before": None, "after": None}
+    ]
+
+
+def storyboard_is_current(direction: dict[str, Any], storyboard: dict[str, Any]) -> bool:
+    """D7: a storyboard is current while it pins the direction's digest.
+
+    Fails open when either digest is missing, like ``direction_is_current``.
+    """
+    current = direction.get("directionDigest")
+    pinned = storyboard.get("directionDigest")
+    if not current or not pinned:
+        return True
+    return pinned == current

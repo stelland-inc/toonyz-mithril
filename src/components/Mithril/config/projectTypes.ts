@@ -14,6 +14,8 @@ export type ProjectType =
   | 'webtoon-to-video-nsfw'
   | 'webnovel-trailer'
   | 'webnovel-trailer-nsfw'
+  | 'text-to-video-rc3'            // RC3 stepper (#991) — created only when the RC3 kill-switch is ON
+  | 'webnovel-trailer-rc3'         // RC3 stepper (#991)
   | 'manga-to-webtoon'
   | 'manga-to-webtoon-nsfw'
   | 'video-to-video'
@@ -84,6 +86,8 @@ const TEXT_TO_VIDEO_STAGES: StageDefinition[] = [
   { id: 37, key: 'character-labeling', labelKey: 'mithril_stage_character_labeling', component: 'CharacterLabeling', visibility: 'tool' },
   { id: 35, key: 'story-adaptation', labelKey: 'mithril_stage_story_adaptation', component: 'StoryAdaptation' },
   { id: 38, key: 'video-script', labelKey: 'mithril_stage_video_script', component: 'VideoScript', visibility: 'tool' },
+  // RC3 test lane (#979/#980): admin-only, reached from the Story Adaptation page. Not in the stepper.
+  { id: 40, key: 'rc3-script', labelKey: 'mithril_stage_rc3_script', component: 'Rc3Script', visibility: 'tool' },
   { id: 4, key: 'storyboard', labelKey: 'mithril_stage4', component: 'WebnovelStoryboardGenerator', visibility: 'tool' },
   { id: 36, key: 'direction-analysis', labelKey: 'mithril_stage_direction_analysis', component: 'DirectionAnalysis', visibility: 'tool' },
   { id: 5, key: 'prop-designer', labelKey: 'mithril_stage5_prop', component: 'PropDesigner' },
@@ -219,6 +223,20 @@ const IP_TO_VIDEO_STAGES: StageDefinition[] = [
   { id: 2, key: 'ip-video-gen', labelKey: 'mithril_ip_stage1', component: 'IpVideoGenerator' },
 ];
 
+// RC3 stepper (#991): source -> script -> sheets -> direction -> storyboard -> video.
+// Sheets come before direction because the direction job snapshots the sheets when it is
+// submitted. Both RC3 types share this list. Source stays A's IdConverter + splitter (RC3 01
+// needs the glossary and the split parts).
+const RC3_STAGES: StageDefinition[] = [
+  { id: 1, key: 'id-converter', labelKey: 'mithril_stage_id_converter', component: 'IdConverter' },
+  { id: 2, key: 'story-splitter', labelKey: 'mithril_stage2', component: 'StorySplitter', visibility: 'tool' },
+  { id: 40, key: 'rc3-script', labelKey: 'mithril_stage_rc3_script_step', component: 'Rc3ScriptStep' },
+  { id: 41, key: 'rc3-sheets', labelKey: 'mithril_stage_rc3_sheets', component: 'Rc3SheetsStep' },
+  { id: 42, key: 'rc3-direction', labelKey: 'mithril_stage_rc3_direction', component: 'Rc3DirectionStep' },
+  { id: 43, key: 'rc3-storyboard', labelKey: 'mithril_stage_rc3_storyboard', component: 'Rc3StoryboardStep' },
+  { id: 44, key: 'rc3-video', labelKey: 'mithril_stage_rc3_video', component: 'Rc3VideoStep' },
+];
+
 // Stage configurations for Webnovel Trailer pipeline
 const WEBNOVEL_TRAILER_STAGES: StageDefinition[] = [
   { id: 1, key: 'id-converter',    labelKey: 'mithril_stage_id_converter',      component: 'IdConverter' },
@@ -330,6 +348,28 @@ export const PROJECT_TYPE_CONFIGS: Record<ProjectType, ProjectTypeConfig> = {
     pipeline: 'text-to-video',
     isNsfw: true,
   },
+  // RC3 types: never in the creation picker (deprecated). `createProject` maps to them
+  // when the RC3 kill-switch is ON (see `toRc3ProjectType`).
+  'text-to-video-rc3': {
+    type: 'text-to-video-rc3',
+    labelKey: 'project_type_text_to_video_rc3',
+    descriptionKey: 'project_type_text_to_video_rc3_desc',
+    icon: 'FileText',
+    stages: RC3_STAGES,
+    pipeline: 'text-to-video',
+    isNsfw: false,
+    deprecated: true,
+  },
+  'webnovel-trailer-rc3': {
+    type: 'webnovel-trailer-rc3',
+    labelKey: 'project_type_webnovel_trailer_rc3',
+    descriptionKey: 'project_type_webnovel_trailer_rc3_desc',
+    icon: 'BookText',
+    stages: RC3_STAGES,
+    pipeline: 'text-to-video',
+    isNsfw: false,
+    deprecated: true,
+  },
   'manga-to-webtoon': {
     type: 'manga-to-webtoon',
     labelKey: 'project_type_manga_to_webtoon',
@@ -413,6 +453,12 @@ const STAGE_DESCRIPTION_KEYS: Record<string, string> = {
   mithril_stage_character_labeling: 'mithril_stage_character_labeling_desc',
   mithril_stage_story_adaptation: 'mithril_stage_story_adaptation_desc',
   mithril_stage_video_script: 'mithril_stage_video_script_desc',
+  mithril_stage_rc3_script: 'mithril_stage_rc3_script_desc',
+  mithril_stage_rc3_script_step: 'mithril_stage_rc3_script_step_desc',
+  mithril_stage_rc3_sheets: 'mithril_stage_rc3_sheets_desc',
+  mithril_stage_rc3_direction: 'mithril_stage_rc3_direction_desc',
+  mithril_stage_rc3_storyboard: 'mithril_stage_rc3_storyboard_desc',
+  mithril_stage_rc3_video: 'mithril_stage_rc3_video_desc',
   mithril_stage4: 'mithril_stage4_desc',
   mithril_stage_direction_analysis: 'mithril_stage_direction_analysis_desc',
   mithril_stage5_prop: 'mithril_stage5_prop_desc',
@@ -634,6 +680,28 @@ export function isTextToVideoType(type: ProjectType): boolean {
  */
 export function isTrailerProjectType(type: ProjectType | null | undefined): boolean {
   return type === 'webnovel-trailer' || type === 'webnovel-trailer-nsfw';
+}
+
+/** True for the two RC3 stepper types (#991). */
+export function isRc3ProjectType(type: ProjectType | null | undefined): boolean {
+  return type === 'text-to-video-rc3' || type === 'webnovel-trailer-rc3';
+}
+
+/**
+ * Map a creation type to its RC3 twin (#991 D2). `text-to-video` and `webnovel-trailer`
+ * become RC3 types; every other type passes through. Callers gate this on `isRc3Enabled()`.
+ */
+export function toRc3ProjectType(type: ProjectType): ProjectType {
+  if (type === 'text-to-video') return 'text-to-video-rc3';
+  if (type === 'webnovel-trailer') return 'webnovel-trailer-rc3';
+  return type;
+}
+
+/** Inverse of `toRc3ProjectType`: the type the picker/series knows. Non-RC3 types pass through. */
+export function fromRc3ProjectType(type: ProjectType): ProjectType {
+  if (type === 'text-to-video-rc3') return 'text-to-video';
+  if (type === 'webnovel-trailer-rc3') return 'webnovel-trailer';
+  return type;
 }
 
 /**

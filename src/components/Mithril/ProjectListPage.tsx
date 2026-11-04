@@ -35,6 +35,8 @@ export const TYPE_CATEGORY_MAP: Partial<Record<ProjectType, TypeCategory>> = {
   'text-to-video-nsfw': 'novel-to-video',
   'text-to-video-anime-bg': 'novel-to-video',
   'text-to-video-nsfw-anime-bg': 'novel-to-video',
+  'text-to-video-rc3': 'novel-to-video',
+  'webnovel-trailer-rc3': 'webnovel-trailer',
   'manga-to-video': 'manga-to-video',
   'manga-to-video-nsfw': 'manga-to-video',
   'image-to-video': 'manga-to-video',

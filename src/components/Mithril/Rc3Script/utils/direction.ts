@@ -1,0 +1,70 @@
+import {
+  isRc3DirectionCurrent,
+  isRc3DirectionSheetsCurrent,
+  type Rc3SheetDocsLike,
+} from '../../services/firestore/rc3Runs';
+import type { Rc3Direction, Rc3Run, Rc3Storyboard } from '../../services/firestore/types';
+
+/**
+ * Beat id -> beat text, read from the run's script. `script` is the package payload the page
+ * otherwise treats as opaque JSON; only `scenes[].beats[].{beat_id,text}` is read here, and
+ * anything that does not have that shape is skipped.
+ */
+export function beatTextById(script: Rc3Run['script']): Record<string, string> {
+  const texts: Record<string, string> = {};
+  const scenes = Array.isArray(script?.scenes) ? (script.scenes as unknown[]) : [];
+  for (const scene of scenes) {
+    const beats = (scene as { beats?: unknown })?.beats;
+    if (!Array.isArray(beats)) continue;
+    for (const beat of beats as Array<{ beat_id?: unknown; text?: unknown }>) {
+      if (typeof beat?.beat_id === 'string' && typeof beat.text === 'string') {
+        texts[beat.beat_id] = beat.text;
+      }
+    }
+  }
+  return texts;
+}
+
+/** Link to a sheet image: the stored S3/CloudFront URL, served as is. */
+export function sheetImageUrl(imageRef: string | undefined): string | null {
+  return imageRef && /^https?:\/\//.test(imageRef) ? imageRef : null;
+}
+
+/**
+ * The asset ids the auto-linker chose for a shot (#996 D5). That list is frozen in
+ * `modelDirection` before the first edit, so it is read from there when it exists.
+ */
+export function autoLinkedAssetIds(direction: Rc3Direction, shotId: string): string[] {
+  const source = direction.modelDirection ?? direction.direction;
+  return source?.shots.find((shot) => shot.shot_id === shotId)?.asset_ids ?? [];
+}
+
+/** True when the shot differs from the frozen model copy (#996 O7). False before any edit. */
+export function isRc3ShotEdited(direction: Rc3Direction, shotId: string): boolean {
+  const model = direction.modelDirection?.shots.find((shot) => shot.shot_id === shotId);
+  const live = direction.direction?.shots.find((shot) => shot.shot_id === shotId);
+  if (!model || !live) return false;
+  return JSON.stringify(model) !== JSON.stringify(live);
+}
+
+/**
+ * Whether the PD may edit this direction (#996 D1, D10). Mirrors the backend route: ready,
+ * clean, current against the script, and no storyboard run in progress on it. With `sheetDocs`
+ * (#1000), also current against the sheets it pinned.
+ */
+export function isRc3DirectionEditable(
+  direction: Rc3Direction,
+  run: Rc3Run,
+  storyboards: Rc3Storyboard[],
+  sheetDocs?: Rc3SheetDocsLike
+): boolean {
+  return (
+    direction.status === 'ready' &&
+    direction.direction !== null &&
+    Boolean(direction.directionDigest) &&
+    direction.checkErrors.length === 0 &&
+    isRc3DirectionCurrent(direction, run) &&
+    isRc3DirectionSheetsCurrent(direction, sheetDocs) &&
+    !storyboards.some((storyboard) => storyboard.status === 'running')
+  );
+}

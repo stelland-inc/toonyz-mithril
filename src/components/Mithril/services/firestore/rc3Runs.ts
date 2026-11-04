@@ -1,0 +1,751 @@
+import {
+  collection,
+  doc,
+  onSnapshot,
+  orderBy,
+  query,
+  setDoc,
+  Timestamp,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { db } from '@/lib/firestore';
+import type {
+  BackgroundDocument,
+  PropDocument,
+  Rc3Clip,
+  Rc3Direction,
+  Rc3Frame,
+  Rc3Run,
+  Rc3Storyboard,
+  Rc3StoryboardFrame,
+  Rc3VideoPlan,
+} from './types';
+
+/**
+ * RC3 test-lane runs (#980): `projects/{projectId}/rc3Runs/{runId}`.
+ *
+ * The backend writes everything except `approval`. Nothing outside the RC3 Script page
+ * reads this collection, and `copyProject` does not copy it.
+ */
+function getRunsCollection(projectId: string) {
+  return collection(db, 'projects', projectId, 'rc3Runs');
+}
+
+/** Fill the arrays a half-written (still `running`) run doc may not have yet. */
+export function toRc3Run(id: string, data: Partial<Rc3Run>): Rc3Run {
+  return {
+    status: 'running',
+    source: { partIndex: null, textDigest: '', paragraphCount: null },
+    brief: {},
+    model: null,
+    storyPack: null,
+    storyIssues: [],
+    script: null,
+    scriptIssues: [],
+    checkErrors: [],
+    views: null,
+    approval: null,
+    modelScript: null,
+    edited: false,
+    edits: [],
+    calls: [],
+    error: null,
+    jobId: id,
+    createdBy: '',
+    createdAt: null,
+    ...data,
+    id,
+  };
+}
+
+/** Newest first; a run whose server timestamp has not landed yet sorts first. */
+export function sortRc3Runs(runs: Rc3Run[]): Rc3Run[] {
+  const seconds = (run: Rc3Run) => run.createdAt?.seconds ?? Number.POSITIVE_INFINITY;
+  return [...runs].sort((a, b) => seconds(b) - seconds(a));
+}
+
+export function subscribeToRc3Runs(
+  projectId: string,
+  callback: (runs: Rc3Run[]) => void
+): Unsubscribe {
+  return onSnapshot(getRunsCollection(projectId), (snapshot) => {
+    callback(
+      sortRc3Runs(
+        snapshot.docs.map((docSnapshot) => toRc3Run(docSnapshot.id, docSnapshot.data() as Partial<Rc3Run>))
+      )
+    );
+  });
+}
+
+/**
+ * True only while the approval still matches the script on the run. A run whose script was
+ * replaced after approval (never done by the page today) would not count.
+ */
+export function isRc3ScriptApproved(run: Rc3Run): boolean {
+  return Boolean(
+    run.approval && run.views && run.approval.scriptDigest === run.views.scriptDigest
+  );
+}
+
+/**
+ * True when the PD approved an earlier version of the script and a later edit moved the
+ * digest, so the page must ask for approval again (#995 O4). False with no approval at all.
+ */
+export function isRc3ScriptApprovedEarlier(run: Rc3Run): boolean {
+  return Boolean(run.approval && run.views && run.approval.scriptDigest !== run.views.scriptDigest);
+}
+
+/**
+ * Record the PD's approval of a run's script (#980 R8).
+ *
+ * `merge: true` and the one `approval` key, like `markAdaptationReviewed`: it must never
+ * rewrite the script it signs off. `scriptDigest` pins the approval to the script the PD
+ * was shown (`run.views.scriptDigest`); the approver comes from the session user, never
+ * from the run or the model.
+ */
+export async function markRc3ScriptApproved(
+  projectId: string,
+  runId: string,
+  scriptDigest: string,
+  approver: { id: string; name: string }
+): Promise<void> {
+  await setDoc(
+    doc(db, 'projects', projectId, 'rc3Runs', runId),
+    {
+      approval: {
+        scriptDigest,
+        approvedBy: approver,
+        approvedAt: Timestamp.now(),
+      },
+    },
+    { merge: true }
+  );
+}
+
+// --- Direction (#981): projects/{projectId}/rc3Runs/{runId}/directions/{directionId} ---
+
+function getDirectionsCollection(projectId: string, runId: string) {
+  return collection(db, 'projects', projectId, 'rc3Runs', runId, 'directions');
+}
+
+/** Fill the fields a half-written (still `running`) direction doc may not have yet. */
+export function toRc3Direction(
+  id: string,
+  runId: string,
+  data: Partial<Rc3Direction>
+): Rc3Direction {
+  return {
+    status: 'running',
+    scriptDigest: '',
+    model: null,
+    assets: [],
+    assetSources: {},
+    unused: [],
+    unlinked: [],
+    missing: { characters: [], locations: [] },
+    direction: null,
+    issues: [],
+    checkErrors: [],
+    directionDigest: null,
+    approval: null,
+    modelDirection: null,
+    edited: false,
+    edits: [],
+    calls: [],
+    error: null,
+    jobId: id,
+    createdBy: '',
+    createdAt: null,
+    ...data,
+    id,
+    runId,
+  };
+}
+
+/** Newest first, same rule as runs. */
+export function sortRc3Directions(directions: Rc3Direction[]): Rc3Direction[] {
+  const seconds = (d: Rc3Direction) => d.createdAt?.seconds ?? Number.POSITIVE_INFINITY;
+  return [...directions].sort((a, b) => seconds(b) - seconds(a));
+}
+
+export function subscribeToRc3Directions(
+  projectId: string,
+  runId: string,
+  callback: (directions: Rc3Direction[]) => void
+): Unsubscribe {
+  return onSnapshot(getDirectionsCollection(projectId, runId), (snapshot) => {
+    callback(
+      sortRc3Directions(
+        snapshot.docs.map((docSnapshot) =>
+          toRc3Direction(docSnapshot.id, runId, docSnapshot.data() as Partial<Rc3Direction>)
+        )
+      )
+    );
+  });
+}
+
+/**
+ * A direction is current while the digest it was made on equals the run's script digest
+ * (#995 D5). Mirrors the backend `direction_is_current`: fails open when either digest is
+ * missing, so only a real mismatch is stale.
+ */
+export function isRc3DirectionCurrent(direction: Rc3Direction, run: Rc3Run): boolean {
+  const runDigest = run.views?.scriptDigest;
+  const pinned = direction.scriptDigest;
+  if (!runDigest || !pinned) return true;
+  return pinned === runDigest;
+}
+
+function sheetStamp(value: unknown): number | null {
+  return typeof value === 'number' ? value : null;
+}
+
+/**
+ * Asset ids whose sheet changed since `direction` read it (#1000 D9). Empty = current.
+ * Mirrors the backend `direction_sheets_current` and is held to the same fixture
+ * (`mithril-backend/tests/fixtures/rc3_sheet_pin_cases.json`).
+ *
+ * No `sheetPin` (a direction made before #1000) is current. A pinned sheet changed when its
+ * doc is gone, its trimmed description differs, or its draw stamp differs (`null` vs a number
+ * counts). Prompt and reference edits are not pinned, so they never show up here.
+ */
+export function rc3DirectionSheetChanges(
+  direction: Pick<Rc3Direction, 'assetSources' | 'sheetPin'>,
+  props: Pick<PropDocument, 'id' | 'description' | 'sheetDrawnAt'>[],
+  backgrounds: Pick<BackgroundDocument, 'id' | 'description' | 'angles'>[]
+): string[] {
+  const pin = direction.sheetPin;
+  if (!pin) return [];
+  const propsById = new Map(props.map((p) => [p.id, p]));
+  const backgroundsById = new Map(backgrounds.map((b) => [b.id, b]));
+
+  const changed: string[] = [];
+  for (const [assetId, pinned] of Object.entries(pin)) {
+    const source = direction.assetSources?.[assetId];
+    let description: string;
+    let drawnAt: number | null;
+    if (source?.sheetType === 'prop') {
+      const prop = propsById.get(source.docId);
+      if (!prop) {
+        changed.push(assetId);
+        continue;
+      }
+      description = typeof prop.description === 'string' ? prop.description : '';
+      drawnAt = sheetStamp(prop.sheetDrawnAt);
+    } else if (source?.sheetType === 'background') {
+      const background = backgroundsById.get(source.docId);
+      if (!background) {
+        changed.push(assetId);
+        continue;
+      }
+      description = typeof background.description === 'string' ? background.description : '';
+      const medium = (background.angles ?? []).find((a) => a.angle === 'medium');
+      drawnAt = sheetStamp(medium?.sheetDrawnAt);
+    } else {
+      changed.push(assetId);
+      continue;
+    }
+    if (description.trim() !== (pinned.description ?? '').trim() || drawnAt !== sheetStamp(pinned.drawnAt)) {
+      changed.push(assetId);
+    }
+  }
+  return changed;
+}
+
+/** The prop and background docs a gate compares a direction's `sheetPin` against (#1000 D10). */
+export interface Rc3SheetDocsLike {
+  props: Pick<PropDocument, 'id' | 'description' | 'sheetDrawnAt'>[];
+  backgrounds: Pick<BackgroundDocument, 'id' | 'description' | 'angles'>[];
+  loaded: boolean;
+}
+
+/**
+ * True unless the docs are loaded and a sheet the direction pinned changed. Fails open when no
+ * docs are given or they are still loading, so a direction never flickers stale (#1000 D10).
+ */
+export function isRc3DirectionSheetsCurrent(
+  direction: Pick<Rc3Direction, 'assetSources' | 'sheetPin'>,
+  sheetDocs?: Rc3SheetDocsLike
+): boolean {
+  if (!sheetDocs || !sheetDocs.loaded) return true;
+  return rc3DirectionSheetChanges(direction, sheetDocs.props, sheetDocs.backgrounds).length === 0;
+}
+
+/** True only while the approval still matches the direction the page shows. */
+export function isRc3DirectionApproved(direction: Rc3Direction): boolean {
+  return Boolean(
+    direction.approval &&
+      direction.directionDigest &&
+      direction.approval.directionDigest === direction.directionDigest
+  );
+}
+
+/** True when the PD approved an earlier version of the direction, before an edit (#996 O5). */
+export function isRc3DirectionApprovedEarlier(direction: Rc3Direction): boolean {
+  return Boolean(direction.approval) && !isRc3DirectionApproved(direction);
+}
+
+/**
+ * A storyboard is current while it pins the direction's digest (#996 D7). Mirrors the
+ * backend `storyboard_is_current`: fails open when either digest is missing.
+ */
+export function isRc3StoryboardCurrent(storyboard: Rc3Storyboard, direction: Rc3Direction): boolean {
+  const current = direction.directionDigest;
+  const pinned = storyboard.directionDigest;
+  if (!current || !pinned) return true;
+  return pinned === current;
+}
+
+/**
+ * Record the PD's approval of a direction (#981 R9). Same `merge: true`, one-key pattern as
+ * `markRc3ScriptApproved`; `directionDigest` pins it to the shots the PD was shown.
+ */
+export async function markRc3DirectionApproved(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  directionDigest: string,
+  approver: { id: string; name: string }
+): Promise<void> {
+  await setDoc(
+    doc(db, 'projects', projectId, 'rc3Runs', runId, 'directions', directionId),
+    {
+      approval: {
+        directionDigest,
+        approvedBy: approver,
+        approvedAt: Timestamp.now(),
+      },
+    },
+    { merge: true }
+  );
+}
+
+// --- Storyboard (#982): .../directions/{directionId}/storyboards/{storyboardId} ---
+
+function getStoryboardsCollection(projectId: string, runId: string, directionId: string) {
+  return collection(db, 'projects', projectId, 'rc3Runs', runId, 'directions', directionId, 'storyboards');
+}
+
+function getFramesCollection(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string
+) {
+  return collection(
+    db,
+    'projects',
+    projectId,
+    'rc3Runs',
+    runId,
+    'directions',
+    directionId,
+    'storyboards',
+    storyboardId,
+    'frames'
+  );
+}
+
+/** Fill the fields a half-written (still `running`) storyboard doc may not have yet. */
+export function toRc3Storyboard(
+  id: string,
+  runId: string,
+  directionId: string,
+  data: Partial<Rc3Storyboard>
+): Rc3Storyboard {
+  return {
+    status: 'running',
+    directionDigest: '',
+    model: null,
+    providerProfile: null,
+    imageSettings: null,
+    storyboard: null,
+    issues: [],
+    checkErrors: [],
+    storyboardDigest: null,
+    modelStoryboard: null,
+    edited: false,
+    edits: [],
+    calls: [],
+    error: null,
+    jobId: id,
+    createdBy: '',
+    createdAt: null,
+    ...data,
+    id,
+    runId,
+    directionId,
+  };
+}
+
+/** Fill the fields a frame doc may not have yet (it is created `queued` with few fields). */
+export function toRc3Frame(shotId: string, data: Partial<Rc3Frame>): Rc3Frame {
+  return {
+    order: 0,
+    status: 'queued',
+    missing: [],
+    prompt: '',
+    stylePrompt: '',
+    aspectRatio: '',
+    references: [],
+    imageKey: null,
+    imageUrl: null,
+    drawnAt: null,
+    history: [],
+    costUsd: null,
+    latencyMs: null,
+    approval: null,
+    jobId: null,
+    error: null,
+    ...data,
+    id: shotId,
+    shotId,
+  };
+}
+
+/** Newest first, same rule as runs and directions. */
+export function sortRc3Storyboards(storyboards: Rc3Storyboard[]): Rc3Storyboard[] {
+  const seconds = (s: Rc3Storyboard) => s.createdAt?.seconds ?? Number.POSITIVE_INFINITY;
+  return [...storyboards].sort((a, b) => seconds(b) - seconds(a));
+}
+
+export function subscribeToRc3Storyboards(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  callback: (storyboards: Rc3Storyboard[]) => void
+): Unsubscribe {
+  return onSnapshot(getStoryboardsCollection(projectId, runId, directionId), (snapshot) => {
+    callback(
+      sortRc3Storyboards(
+        snapshot.docs.map((docSnapshot) =>
+          toRc3Storyboard(docSnapshot.id, runId, directionId, docSnapshot.data() as Partial<Rc3Storyboard>)
+        )
+      )
+    );
+  });
+}
+
+/** Frames of one storyboard in shot order (the doc field `order`). */
+export function subscribeToRc3Frames(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  callback: (frames: Rc3Frame[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(getFramesCollection(projectId, runId, directionId, storyboardId), orderBy('order')),
+    (snapshot) => {
+      callback(
+        snapshot.docs.map((docSnapshot) =>
+          toRc3Frame(docSnapshot.id, docSnapshot.data() as Partial<Rc3Frame>)
+        )
+      );
+    }
+  );
+}
+
+/**
+ * The text a frame image is drawn from: `start_state`, a blank line, `visual_instruction`.
+ * Mirrors the backend `frame_prompt` (#997 D3); the two sides share a fixture.
+ */
+export function rc3FramePrompt(frame: Pick<Rc3StoryboardFrame, 'start_state' | 'visual_instruction'>): string {
+  return `${frame.start_state}\n\n${frame.visual_instruction}`;
+}
+
+/**
+ * True when the frame is drawn and its image came from the frame's current text (#997 D4):
+ * the recorded `prompt` equals the prompt of the storyboard's frame for this shot. A frame
+ * the storyboard no longer names, or a done frame with no `prompt`, is not current (fail closed).
+ */
+export function isRc3FrameImageCurrent(frame: Rc3Frame, storyboard: Rc3Storyboard): boolean {
+  if (frame.status !== 'done') return false;
+  const current = storyboard.storyboard?.frames.find((f) => f.shot_id === frame.shotId);
+  return Boolean(current && frame.prompt && frame.prompt === rc3FramePrompt(current));
+}
+
+/**
+ * True only while the frame is drawn, the approval names the image on the frame, and that
+ * image was drawn from the frame's current text (#997 D3). A finished redraw writes a new
+ * `imageKey`; until then (queued, drawing, failed) the old image is not the shot's current
+ * result, so it stops counting. The approval's `storyboardDigest` is kept for the record
+ * but not compared: another frame's edit must not clear this one.
+ */
+export function isRc3FrameApproved(frame: Rc3Frame, storyboard: Rc3Storyboard): boolean {
+  return Boolean(
+    frame.approval &&
+      frame.imageKey &&
+      frame.approval.imageKey === frame.imageKey &&
+      isRc3FrameImageCurrent(frame, storyboard)
+  );
+}
+
+/** The storyboard is approved when every shot it names has a frame doc and each one is approved. */
+export function isRc3StoryboardApproved(storyboard: Rc3Storyboard, frames: Rc3Frame[]): boolean {
+  const shotIds = (storyboard.storyboard?.frames ?? []).map((f) => f.shot_id);
+  if (shotIds.length === 0) return false;
+  return shotIds.every((shotId) => {
+    const frame = frames.find((f) => f.shotId === shotId);
+    return frame !== undefined && isRc3FrameApproved(frame, storyboard);
+  });
+}
+
+/**
+ * Record the PD's approval of one shot's frame (#982 R10). `merge: true` and the one
+ * `approval` key, like the script and direction approvals: it must never rewrite the frame
+ * it signs off. `imageKey` and `storyboardDigest` pin it to what the PD was shown.
+ */
+export async function markRc3FrameApproved(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  shotId: string,
+  imageKey: string,
+  storyboardDigest: string,
+  approver: { id: string; name: string }
+): Promise<void> {
+  await setDoc(
+    doc(
+      db,
+      'projects',
+      projectId,
+      'rc3Runs',
+      runId,
+      'directions',
+      directionId,
+      'storyboards',
+      storyboardId,
+      'frames',
+      shotId
+    ),
+    {
+      approval: {
+        imageKey,
+        storyboardDigest,
+        approvedBy: approver,
+        approvedAt: Timestamp.now(),
+      },
+    },
+    { merge: true }
+  );
+}
+
+// --- Video (#983): .../storyboards/{storyboardId}/videoPlans/{planId}[/clips/{shotId}] ---
+
+function getVideoPlansCollection(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string
+) {
+  return collection(
+    db,
+    'projects',
+    projectId,
+    'rc3Runs',
+    runId,
+    'directions',
+    directionId,
+    'storyboards',
+    storyboardId,
+    'videoPlans'
+  );
+}
+
+function getClipsCollection(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string
+) {
+  return collection(
+    db,
+    'projects',
+    projectId,
+    'rc3Runs',
+    runId,
+    'directions',
+    directionId,
+    'storyboards',
+    storyboardId,
+    'videoPlans',
+    planId,
+    'clips'
+  );
+}
+
+/** Fill the fields a half-written (still `running`) plan doc may not have yet. */
+export function toRc3VideoPlan(
+  id: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  data: Partial<Rc3VideoPlan>
+): Rc3VideoPlan {
+  return {
+    status: 'running',
+    model: null,
+    budgetUsd: 0,
+    aspectRatio: '',
+    frameAspectRatio: null,
+    storyboardDigest: null,
+    directionDigest: null,
+    plan: null,
+    brief: null,
+    planChecks: [],
+    waived: [],
+    totalSec: null,
+    targetSec: null,
+    generation: null,
+    promptRevision: 0,
+    issues: [],
+    calls: [],
+    error: null,
+    jobId: id,
+    createdBy: '',
+    createdAt: null,
+    ...data,
+    id,
+    runId,
+    directionId,
+    storyboardId,
+  };
+}
+
+/** Fill the fields a clip doc may not have yet (it is created `queued` with few fields). */
+export function toRc3Clip(shotId: string, data: Partial<Rc3Clip>): Rc3Clip {
+  return {
+    order: 0,
+    jobKey: '',
+    status: 'queued',
+    providerPrompt: '',
+    durationSec: null,
+    aspectRatio: '',
+    model: null,
+    generateAudio: false,
+    startImage: null,
+    references: [],
+    skipped: [],
+    frameImageKey: null,
+    storyboardDigest: null,
+    seedanceTaskId: null,
+    submitKey: null,
+    videoKey: null,
+    videoUrl: null,
+    drawnAt: null,
+    history: [],
+    jobId: null,
+    costUsd: null,
+    totalTokens: null,
+    latencyMs: null,
+    error: null,
+    ...data,
+    id: shotId,
+    shotId,
+  };
+}
+
+/** Newest first, same rule as runs, directions and storyboards. */
+export function sortRc3VideoPlans(plans: Rc3VideoPlan[]): Rc3VideoPlan[] {
+  const seconds = (p: Rc3VideoPlan) => p.createdAt?.seconds ?? Number.POSITIVE_INFINITY;
+  return [...plans].sort((a, b) => seconds(b) - seconds(a));
+}
+
+export function subscribeToRc3VideoPlans(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  callback: (plans: Rc3VideoPlan[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    getVideoPlansCollection(projectId, runId, directionId, storyboardId),
+    (snapshot) => {
+      callback(
+        sortRc3VideoPlans(
+          snapshot.docs.map((docSnapshot) =>
+            toRc3VideoPlan(
+              docSnapshot.id,
+              runId,
+              directionId,
+              storyboardId,
+              docSnapshot.data() as Partial<Rc3VideoPlan>
+            )
+          )
+        )
+      );
+    }
+  );
+}
+
+/** Clips of one plan in shot order (the doc field `order`). */
+export function subscribeToRc3Clips(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  callback: (clips: Rc3Clip[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(getClipsCollection(projectId, runId, directionId, storyboardId, planId), orderBy('order')),
+    (snapshot) => {
+      callback(
+        snapshot.docs.map((docSnapshot) =>
+          toRc3Clip(docSnapshot.id, docSnapshot.data() as Partial<Rc3Clip>)
+        )
+      );
+    }
+  );
+}
+
+/** A plan made on a different storyboard digest is stale: shown, never rebuilt on its own (D9). */
+export function isRc3VideoPlanCurrent(plan: Rc3VideoPlan, storyboard: Rc3Storyboard): boolean {
+  return Boolean(
+    plan.storyboardDigest &&
+      storyboard.storyboardDigest &&
+      plan.storyboardDigest === storyboard.storyboardDigest
+  );
+}
+
+/**
+ * The `provider_prompt` the plan holds for a shot now (#998 D3), or null. The shot's job is the
+ * plan job whose first shot is `shotId`; its prompt is the `generation` job with the same id.
+ * Mirrors the backend's `current_prompt`.
+ */
+export function rc3CurrentPrompt(plan: Rc3VideoPlan, shotId: string): string | null {
+  const planJob = plan.plan?.jobs.find((j) => j.shot_ids[0] === shotId);
+  if (!planJob) return null;
+  const job = plan.generation?.jobs.find((j) => j.job_id === planJob.job_id);
+  return job?.provider_prompt ?? null;
+}
+
+/**
+ * The clip was sent with the shot's current prompt (#998 D3). Fails closed: a clip with no
+ * recorded `providerPrompt` is not current.
+ */
+export function isRc3ClipPromptCurrent(clip: Rc3Clip, plan: Rc3VideoPlan): boolean {
+  return Boolean(clip.providerPrompt && clip.providerPrompt === rc3CurrentPrompt(plan, clip.shotId));
+}
+
+/**
+ * A clip counts only while its pinned frame, storyboard and prompt are still the current ones
+ * (D9, #998 D3): a redraw, a new 05 run or a prompt edit makes it stale. Mirrors the backend's
+ * `clip_is_current`.
+ */
+export function isRc3ClipCurrent(
+  clip: Rc3Clip,
+  frame: Rc3Frame,
+  storyboard: Rc3Storyboard,
+  plan: Rc3VideoPlan
+): boolean {
+  return Boolean(
+    isRc3FrameApproved(frame, storyboard) &&
+      clip.frameImageKey === frame.imageKey &&
+      clip.storyboardDigest === storyboard.storyboardDigest &&
+      isRc3ClipPromptCurrent(clip, plan)
+  );
+}

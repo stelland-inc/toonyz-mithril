@@ -1,0 +1,420 @@
+"""RC3 video (06 + Seedance clips): pure logic (#983).
+
+No provider, Firestore, S3 or credit calls. Builds the server-owned generation plan, checks it
+with the package's ``check_plan`` (minus the one waived audio code), builds prompt 06's
+payload, and turns a plan job plus its approved frame into a clip request. The package under
+``app/prompts/rc3`` is used as delivered.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+from typing import Any
+
+from app.core.clip_duration import snap_to_grid
+from app.core.rc3_direction import _text
+from app.core.rc3_storyboard import frame_prompt
+from app.prompts.rc3 import contracts
+
+VIDEO_MODEL_ID = "dreamina-seedance-2-0-fast-260128"
+EVIDENCE_REF = "providers/seedance.py SEEDANCE_CONSTRAINTS"
+REQUEST_DURATIONS_SEC = [5, 8, 10]
+REFERENCE_LIMIT = 8
+SUPPORTED_ASPECTS = ("16:9", "9:16")
+DEFAULT_ASPECT = "16:9"
+WAIVED = ("AUDIO_MEASUREMENT_MISSING",)
+
+ASPECT_MISMATCH = "ASPECT_MISMATCH"
+
+
+def seedance_profile() -> dict[str, Any]:
+    """The video model's profile sent to 06 and checked by ``check_plan`` (D2)."""
+    return {
+        "verified": True,
+        "model_id": VIDEO_MODEL_ID,
+        "audio_modes": ["external"],
+        "resolutions": ["720p"],
+        "request_durations_sec": list(REQUEST_DURATIONS_SEC),
+        "reference_limit": REFERENCE_LIMIT,
+        "evidence_ref": EVIDENCE_REF,
+    }
+
+
+def brief_overlay(brief: dict[str, Any] | None, budget_usd: float) -> dict[str, Any]:
+    """A copy of the run's brief with the video profile and the admin's cap (D2).
+
+    The stored brief is never changed; the copy is what the plan saves and 06 reads.
+    """
+    overlay = copy.deepcopy(brief or {})
+    overlay["provider_profile"] = seedance_profile()
+    overlay["limits"] = {**(overlay.get("limits") or {}), "budget": budget_usd}
+    return overlay
+
+
+def shot_shares(script: dict[str, Any], direction: dict[str, Any]) -> dict[str, float]:
+    """Seconds each shot asks for: its scene's estimate split equally (0 = no estimate)."""
+    shots = direction.get("shots") or []
+    count: dict[str, int] = {}
+    for shot in shots:
+        count[shot.get("scene_id")] = count.get(shot.get("scene_id"), 0) + 1
+    estimate = {s.get("scene_id"): s.get("estimated_duration_sec") for s in script.get("scenes", [])}
+    shares: dict[str, float] = {}
+    for shot in shots:
+        scene_id = shot.get("scene_id")
+        shares[shot["shot_id"]] = estimate.get(scene_id, 0) / count[scene_id] if estimate.get(scene_id) else 0
+    return shares
+
+
+def shot_lengths(script: dict[str, Any], direction: dict[str, Any]) -> dict[str, int]:
+    """``request_duration_sec`` per shot: the scene's estimate split equally, snapped (D3)."""
+    return {shot_id: snap_to_grid(share) for shot_id, share in shot_shares(script, direction).items()}
+
+
+def fill_to_target(
+    lengths: dict[str, int], shares: dict[str, float], target: object
+) -> tuple[dict[str, int], dict[str, int]]:
+    """Lengthen shots one grid step at a time until the total reaches the brief's target (D3).
+
+    Snapping caps a shot at 10 s and rounds to the nearest length, so the total can fall short of
+    ``target_duration_sec`` and fail ``GENERATED_DURATION_INSUFFICIENT`` before anything is filmed.
+    Each step goes to the shot furthest below its share (ties: earlier shot). Stops when every
+    shot is at the longest length; the check then still fails, and the plan needs more shots.
+
+    Returns ``(lengths, filled)``: the new lengths, and the original length of each shot changed.
+    """
+    lengths = dict(lengths)
+    filled: dict[str, int] = {}
+    if type(target) not in (int, float) or not math.isfinite(target) or target <= 0:  # type: ignore[arg-type]
+        return lengths, filled
+    order = list(lengths)
+    longest = max(REQUEST_DURATIONS_SEC)
+    while sum(lengths.values()) < target:
+        open_shots = [shot_id for shot_id in order if lengths[shot_id] < longest]
+        if not open_shots:
+            break
+        pick = max(open_shots, key=lambda sid: (shares.get(sid, 0) - lengths[sid], -order.index(sid)))
+        filled.setdefault(pick, lengths[pick])
+        lengths[pick] = min(g for g in REQUEST_DURATIONS_SEC if g > lengths[pick])
+    return lengths, filled
+
+
+def build_plan(
+    script: dict[str, Any], direction: dict[str, Any], lengths: dict[str, int]
+) -> dict[str, Any]:
+    """One job per shot, in direction order, with ``reference_ids = asset_ids`` (D3, D4)."""
+    return {
+        "script_hash": contracts.digest(script),
+        "direction_hash": contracts.digest(direction),
+        "jobs": [
+            {
+                "job_id": f"VJ-{shot['shot_id']}",
+                "shot_ids": [shot["shot_id"]],
+                "request_duration_sec": lengths[shot["shot_id"]],
+                "reference_ids": list(shot.get("asset_ids") or []),
+            }
+            for shot in direction.get("shots") or []
+        ],
+    }
+
+
+def plan_errors(
+    plan: dict[str, Any],
+    brief: dict[str, Any],
+    script: dict[str, Any],
+    direction: dict[str, Any],
+    aspect: str,
+    frame_aspect: str | None,
+) -> tuple[list[str], list[str]]:
+    """``(errors, waived)``: ``check_plan`` minus the waived audio code, plus ``ASPECT_MISMATCH``.
+
+    ``waived`` lists only the codes that were actually removed (D6). The aspect must be one
+    Seedance supports and match the frames' (D10).
+    """
+    found = contracts.check_plan(plan, brief, script, direction, {})
+    waived = [code for code in WAIVED if code in found]
+    errors = [code for code in found if code not in WAIVED]
+    if aspect not in SUPPORTED_ASPECTS or (frame_aspect and frame_aspect != aspect):
+        errors.append(ASPECT_MISMATCH)
+    return errors, waived
+
+
+def resolve_aspect(video_doc: dict[str, Any] | None, project: dict[str, Any] | None) -> str:
+    """The plan's aspect: ``storyboard/video``, else the project's, else 16:9 (D10)."""
+    for source in (video_doc, project):
+        value = _text((source or {}).get("aspectRatio"))
+        if value:
+            return value
+    return DEFAULT_ASPECT
+
+
+def video_payload(
+    run: dict[str, Any],
+    direction_doc: dict[str, Any],
+    storyboard: dict[str, Any],
+    brief: dict[str, Any],
+    plan: dict[str, Any],
+) -> dict[str, Any]:
+    """Prompt 06 user payload: exactly the seven inputs (R4)."""
+    shot_ids = [sid for job in plan["jobs"] for sid in job["shot_ids"]]
+    direction = direction_doc["direction"]
+    return {
+        "script": run["script"],
+        "direction": direction,
+        "storyboard": storyboard,
+        "assets": direction_doc["assets"],
+        "brief": brief,
+        "job_context": contracts.make_context(run["script"], direction, shot_ids, brief),
+        "generation_plan": plan,
+    }
+
+
+def _storyboard_frame(storyboard_doc: dict[str, Any], shot_id: Any) -> dict[str, Any] | None:
+    for frame in (storyboard_doc.get("storyboard") or {}).get("frames") or []:
+        if frame.get("shot_id") == shot_id:
+            return frame
+    return None
+
+
+def frame_image_current(frame: dict[str, Any], storyboard_doc: dict[str, Any]) -> bool:
+    """D4: the frame is done and its image was drawn from the storyboard's current text.
+
+    Fails closed: a done frame with no recorded ``prompt`` is not current.
+    """
+    source = _storyboard_frame(storyboard_doc, frame.get("shotId"))
+    prompt = frame.get("prompt")
+    if frame.get("status") != "done" or source is None or not prompt:
+        return False
+    try:
+        return prompt == frame_prompt(source)
+    except KeyError:
+        return False
+
+
+def frame_approved(frame: dict[str, Any], storyboard_doc: dict[str, Any]) -> bool:
+    """Mirror of the frontend's ``isRc3FrameApproved`` (#997 D3).
+
+    The approval pins the image; the image must be drawn from the frame's current text. The
+    approval's ``storyboardDigest`` is recorded but no longer compared.
+    """
+    approval = frame.get("approval") or {}
+    return bool(
+        approval
+        and frame.get("imageKey")
+        and approval.get("imageKey") == frame.get("imageKey")
+        and frame_image_current(frame, storyboard_doc)
+    )
+
+
+def storyboard_approved(storyboard_doc: dict[str, Any], frames: list[dict[str, Any]]) -> bool:
+    """Every shot the storyboard names has an approved frame (mirror of the frontend rule)."""
+    shot_ids = [f.get("shot_id") for f in (storyboard_doc.get("storyboard") or {}).get("frames") or []]
+    if not shot_ids:
+        return False
+    by_shot = {f.get("shotId"): f for f in frames}
+    return all(
+        sid in by_shot and frame_approved(by_shot[sid], storyboard_doc) for sid in shot_ids
+    )
+
+
+def clip_request(
+    plan_job: dict[str, Any],
+    frame: dict[str, Any],
+    asset_sources: dict[str, dict[str, Any]],
+    prompt: str,
+) -> dict[str, Any]:
+    """Start image, references and prompt for one clip (D4, D5).
+
+    The frame is reference slot 1; the sheets follow in ``reference_ids`` order. A sheet with
+    no source image is skipped and listed in ``skipped``. The prompt is sent as written.
+    """
+    references = []
+    skipped = []
+    for asset_id in plan_job.get("reference_ids") or []:
+        source = asset_sources.get(asset_id) or {}
+        image = _text(source.get("imageRef"))
+        if not image:
+            skipped.append(asset_id)
+            continue
+        references.append(
+            {"assetId": asset_id, "name": _text(source.get("name")) or asset_id, "imageRef": image}
+        )
+    return {
+        "providerPrompt": prompt,
+        "durationSec": plan_job["request_duration_sec"],
+        "startImage": {"imageKey": frame.get("imageKey"), "imageUrl": frame.get("imageUrl")},
+        "references": references,
+        "skipped": skipped,
+    }
+
+
+def current_prompt(plan_doc: dict[str, Any], shot_id: Any) -> str | None:
+    """The ``provider_prompt`` the plan holds for ``shot_id`` now (#998 D3), or ``None``.
+
+    The shot's job is the plan job whose first shot is ``shot_id``; its prompt is the
+    ``generation`` job with the same ``job_id``.
+    """
+    plan_job = next(
+        (j for j in (plan_doc.get("plan") or {}).get("jobs") or [] if j["shot_ids"][0] == shot_id),
+        None,
+    )
+    if plan_job is None:
+        return None
+    for job in (plan_doc.get("generation") or {}).get("jobs") or []:
+        if job.get("job_id") == plan_job["job_id"]:
+            return job.get("provider_prompt")
+    return None
+
+
+def clip_is_current(
+    clip: dict[str, Any],
+    frame: dict[str, Any],
+    storyboard_doc: dict[str, Any],
+    plan_doc: dict[str, Any],
+) -> bool:
+    """A clip counts only while its pinned frame, storyboard and prompt are still current (D9, #998 D3).
+
+    Fails closed: a clip with no recorded ``providerPrompt`` is not current.
+    """
+    recorded = clip.get("providerPrompt")
+    return bool(
+        frame_approved(frame, storyboard_doc)
+        and clip.get("frameImageKey") == frame.get("imageKey")
+        and clip.get("storyboardDigest") == storyboard_doc.get("storyboardDigest")
+        and recorded
+        and recorded == current_prompt(plan_doc, clip.get("shotId"))
+    )
+
+
+# --------------------------------------------------------------------------- PD edits (#998)
+
+
+class Rc3PromptEditError(Exception):
+    """A PD prompt edit the core refuses. ``code`` is the stable machine-readable reason."""
+
+    def __init__(self, code: str, message: str = "") -> None:
+        super().__init__(message or code)
+        self.code = code
+
+
+def _generation_job(
+    generation: dict[str, Any], plan: dict[str, Any], shot_id: str
+) -> dict[str, Any]:
+    plan_job = next((j for j in plan.get("jobs") or [] if j["shot_ids"][0] == shot_id), None)
+    if plan_job is None:
+        raise Rc3PromptEditError("shot_not_found", shot_id)
+    for job in generation.get("jobs") or []:
+        if job.get("job_id") == plan_job["job_id"]:
+            return job
+    raise Rc3PromptEditError("shot_not_found", shot_id)
+
+
+def _record(kind: str, shot_id: str, job_id: str, before: str, after: str) -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "shotId": shot_id,
+        "jobId": job_id,
+        "before": before,
+        "after": after,
+    }
+
+
+def apply_prompt_edit(
+    generation: dict[str, Any], plan: dict[str, Any], shot_id: str, prompt: Any
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Change one shot's ``provider_prompt`` on a copy of ``generation`` (#998 D2).
+
+    Only the prompt text changes; job IDs, shot IDs and order stay. Raises
+    ``Rc3PromptEditError``: ``shot_not_found``, ``empty_text``, ``nothing_to_change``.
+    """
+    new_generation = copy.deepcopy(generation)
+    job = _generation_job(new_generation, plan, shot_id)
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise Rc3PromptEditError("empty_text", "provider_prompt")
+    before = job.get("provider_prompt")
+    if prompt == before:
+        raise Rc3PromptEditError("nothing_to_change")
+    job["provider_prompt"] = prompt
+    return new_generation, [_record("edit", shot_id, job["job_id"], before, prompt)]
+
+
+def _require_model(model_generation: dict[str, Any] | None) -> dict[str, Any]:
+    if not model_generation:
+        raise Rc3PromptEditError("no_model_generation")
+    return model_generation
+
+
+def reset_prompt(
+    generation: dict[str, Any],
+    model_generation: dict[str, Any] | None,
+    plan: dict[str, Any],
+    shot_id: str,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Restore one shot's prompt from the model copy."""
+    model = _require_model(model_generation)
+    new_generation = copy.deepcopy(generation)
+    job = _generation_job(new_generation, plan, shot_id)
+    original = _generation_job(model, plan, shot_id)
+    before = job.get("provider_prompt")
+    after = original.get("provider_prompt")
+    if before == after:
+        raise Rc3PromptEditError("nothing_to_change")
+    job["provider_prompt"] = after
+    return new_generation, [_record("reset_shot", shot_id, job["job_id"], before, after)]
+
+
+def reset_prompts(
+    generation: dict[str, Any],
+    model_generation: dict[str, Any] | None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Restore every edited prompt from the model copy; one record per shot changed."""
+    model = _require_model(model_generation)
+    new_generation = copy.deepcopy(generation)
+    originals = {j.get("job_id"): j.get("provider_prompt") for j in model.get("jobs") or []}
+    records: list[dict[str, Any]] = []
+    for job in new_generation.get("jobs") or []:
+        job_id = job.get("job_id")
+        if job_id not in originals or job.get("provider_prompt") == originals[job_id]:
+            continue
+        records.append(
+            _record(
+                "reset_all", job["shot_ids"][0], job_id, job.get("provider_prompt"), originals[job_id]
+            )
+        )
+        job["provider_prompt"] = originals[job_id]
+    if not records:
+        raise Rc3PromptEditError("nothing_to_change")
+    return new_generation, records
+
+
+def next_queued_shot(plan: dict[str, Any], clips: list[dict[str, Any]]) -> str | None:
+    """The first shot, in plan order, whose clip is still ``queued`` (the chain's next step)."""
+    status = {c.get("shotId"): c.get("status") for c in clips}
+    for job in plan.get("jobs") or []:
+        shot_id = job["shot_ids"][0]
+        if status.get(shot_id) == "queued":
+            return shot_id
+    return None
+
+
+def spent_usd(clips: list[dict[str, Any]]) -> float:
+    """Recorded cost of the plan's clips, redo history included (D8)."""
+    total = 0.0
+    for clip in clips:
+        total += clip.get("costUsd") or 0
+        total += sum(h.get("costUsd") or 0 for h in clip.get("history") or [])
+    return total
+
+
+def cost_unknown(clips: list[dict[str, Any]]) -> bool:
+    """True when a finished clip, or a redo's earlier clip, has no recorded cost (D8).
+
+    Seedance reports cost only through token usage; without it ``spent_usd`` counts the clip as
+    free, so a chain must not go on trusting the cap.
+    """
+    for clip in clips:
+        if clip.get("status") == "done" and clip.get("costUsd") is None:
+            return True
+        if any(h.get("videoKey") and h.get("costUsd") is None for h in clip.get("history") or []):
+            return True
+    return False

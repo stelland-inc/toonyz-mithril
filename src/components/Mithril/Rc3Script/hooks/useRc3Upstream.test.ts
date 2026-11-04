@@ -1,0 +1,261 @@
+// @vitest-environment jsdom
+import { cleanup, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { toRc3Direction, toRc3Frame, toRc3Run, toRc3Storyboard } from '../../services/firestore/rc3Runs';
+import type { Rc3Direction, Rc3Frame, Rc3Run, Rc3Storyboard } from '../../services/firestore/types';
+
+let runs: Rc3Run[] = [];
+let directions: Rc3Direction[] = [];
+let storyboards: Rc3Storyboard[] = [];
+let framesByStoryboard: Record<string, Rc3Frame[]> = {};
+let sheetDocs: { props: unknown[]; backgrounds: unknown[]; loaded: boolean } = {
+  props: [],
+  backgrounds: [],
+  loaded: false,
+};
+vi.mock('./useRc3SheetDocs', () => ({ useRc3SheetDocs: () => sheetDocs }));
+
+vi.mock('../../services/firestore/rc3Runs', async () => {
+  const actual = await vi.importActual<typeof import('../../services/firestore/rc3Runs')>(
+    '../../services/firestore/rc3Runs'
+  );
+  return {
+    ...actual,
+    subscribeToRc3Runs: (_p: string, cb: (r: Rc3Run[]) => void) => {
+      cb(runs);
+      return () => {};
+    },
+    subscribeToRc3Directions: (_p: string, _r: string, cb: (d: Rc3Direction[]) => void) => {
+      cb(directions);
+      return () => {};
+    },
+    subscribeToRc3Storyboards: (_p: string, _r: string, _d: string, cb: (s: Rc3Storyboard[]) => void) => {
+      cb(storyboards);
+      return () => {};
+    },
+    subscribeToRc3Frames: (_p: string, _r: string, _d: string, sb: string, cb: (f: Rc3Frame[]) => void) => {
+      cb(framesByStoryboard[sb] ?? []);
+      return () => {};
+    },
+  };
+});
+
+import { useRc3Upstream } from './useRc3Upstream';
+
+const ts = (seconds: number) => ({ seconds }) as never;
+const selection = { partIndex: null, runId: null, directionId: null, storyboardId: null };
+
+const approvedRun = (scriptDigest: string) =>
+  toRc3Run('r1', {
+    status: 'ready',
+    views: { story: '', screenplay: '', scriptDigest },
+    approval: { scriptDigest, approvedBy: { id: 'u', name: 'n' }, approvedAt: ts(1) },
+  });
+
+const approvedDirection = (id: string, scriptDigest: string, createdAt: number) =>
+  toRc3Direction(id, 'r1', {
+    status: 'ready',
+    scriptDigest,
+    directionDigest: `dd-${id}`,
+    createdAt: ts(createdAt),
+    approval: { directionDigest: `dd-${id}`, approvedBy: { id: 'u', name: 'n' }, approvedAt: ts(1) },
+  });
+
+beforeEach(() => {
+  runs = [approvedRun('d2')];
+  directions = [];
+  storyboards = [];
+  framesByStoryboard = {};
+  sheetDocs = { props: [], backgrounds: [], loaded: false };
+});
+afterEach(cleanup);
+
+describe('useRc3Upstream directions (#995 D5)', () => {
+  it('drops an approved direction made on an older script from the pickers', () => {
+    directions = [approvedDirection('stale', 'd1', 5), approvedDirection('fresh', 'd2', 1)];
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+
+    expect(result.current.directions.map((d) => d.id)).toEqual(['fresh']);
+    // Stale one is newer, but the current one is chosen.
+    expect(result.current.direction?.id).toBe('fresh');
+  });
+
+  it('has no direction while only stale ones exist', () => {
+    directions = [approvedDirection('stale', 'd1', 5)];
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+
+    expect(result.current.directions).toEqual([]);
+    expect(result.current.direction).toBeNull();
+  });
+
+  it('ignores a stale direction even when the user had picked it', () => {
+    directions = [approvedDirection('stale', 'd1', 5), approvedDirection('fresh', 'd2', 1)];
+
+    const { result } = renderHook(() =>
+      useRc3Upstream('p1', true, 2, { ...selection, directionId: 'stale' })
+    );
+
+    expect(result.current.direction?.id).toBe('fresh');
+  });
+
+  it('keeps a legacy direction with no pinned digest', () => {
+    directions = [approvedDirection('legacy', '', 1)];
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+
+    expect(result.current.directions.map((d) => d.id)).toEqual(['legacy']);
+  });
+});
+
+describe('useRc3Upstream directions, sheets (#1000 D10)', () => {
+  const pinned = (id: string, createdAt: number) =>
+    toRc3Direction(id, 'r1', {
+      ...approvedDirection(id, 'd2', createdAt),
+      assetSources: { 'CHAR:A': { sheetType: 'prop', docId: 'p1', name: 'A', imageRef: 'x' } },
+      sheetPin: { 'CHAR:A': { description: 'tall', drawnAt: null } },
+    });
+  const docs = (description: string, loaded = true) => ({
+    props: [{ id: 'p1', description }],
+    backgrounds: [],
+    loaded,
+  });
+
+  it('drops an approved direction whose pinned sheet changed from the pickers', () => {
+    directions = [pinned('redrawn', 5), approvedDirection('unpinned', 'd2', 1)];
+    sheetDocs = docs('short');
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+
+    expect(result.current.directions.map((d) => d.id)).toEqual(['unpinned']);
+    expect(result.current.direction?.id).toBe('unpinned');
+  });
+
+  it('keeps it while the sheet docs are still loading', () => {
+    directions = [pinned('redrawn', 5)];
+    sheetDocs = docs('short', false);
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+
+    expect(result.current.directions.map((d) => d.id)).toEqual(['redrawn']);
+  });
+
+  it('keeps it while the pinned sheet is unchanged', () => {
+    directions = [pinned('same', 5)];
+    sheetDocs = docs('tall');
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+
+    expect(result.current.directions.map((d) => d.id)).toEqual(['same']);
+  });
+});
+
+describe('useRc3Upstream part default', () => {
+  const partRun = (id: string, partIndex: number, createdAt: number) =>
+    toRc3Run(id, {
+      status: 'ready',
+      source: { partIndex, textDigest: '', paragraphCount: null },
+      views: { story: '', screenplay: '', scriptDigest: 'd' },
+      createdAt: ts(createdAt),
+      approval: { scriptDigest: 'd', approvedBy: { id: 'u', name: 'n' }, approvedAt: ts(1) },
+    });
+
+  beforeEach(() => {
+    // newest first
+    runs = [partRun('p2-new', 1, 3), partRun('p1-new', 0, 2), partRun('p1-old', 0, 1)];
+  });
+
+  it('defaults to the newest approved run of the picked part', () => {
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 1, { ...selection, partIndex: 0 }));
+    expect(result.current.run?.id).toBe('p1-new');
+    expect(result.current.runs.map((r) => r.id)).toEqual(['p2-new', 'p1-new', 'p1-old']);
+  });
+
+  it('falls back to the newest approved run of any part', () => {
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 1, { ...selection, partIndex: 4 }));
+    expect(result.current.run?.id).toBe('p2-new');
+  });
+
+  it('keeps the user pick from another part', () => {
+    const { result } = renderHook(() =>
+      useRc3Upstream('p1', true, 1, { ...selection, partIndex: 0, runId: 'p2-new' })
+    );
+    expect(result.current.run?.id).toBe('p2-new');
+  });
+
+  it('labels runs by part, oldest first', () => {
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 1, selection));
+    expect(result.current.runTags['p1-old']).toEqual({ part: 1, seq: 1 });
+    expect(result.current.runTags['p1-new']).toEqual({ part: 1, seq: 2 });
+    expect(result.current.runTags['p2-new']).toEqual({ part: 2, seq: 1 });
+  });
+});
+
+describe('useRc3Upstream storyboards (#996 D7)', () => {
+  const approvedStoryboard = (id: string, directionDigest: string, startState = 's') => {
+    const storyboard = toRc3Storyboard(id, 'r1', 'dir', {
+      status: 'ready',
+      directionDigest,
+      storyboardDigest: `sd-${id}`,
+      storyboard: {
+        frames: [{ shot_id: 'SH1', asset_ids: [], start_state: startState, visual_instruction: 'v' }],
+      },
+      createdAt: ts(1),
+    });
+    framesByStoryboard[id] = [
+      toRc3Frame('SH1', {
+        status: 'done',
+        imageKey: 'k1',
+        prompt: 's\n\nv',
+        approval: { imageKey: 'k1', storyboardDigest: `sd-${id}`, approvedBy: { id: 'u', name: 'n' }, approvedAt: ts(1) },
+      } as never),
+    ];
+    return storyboard;
+  };
+
+  beforeEach(() => {
+    directions = [approvedDirection('dir', 'd2', 1)];
+  });
+
+  it('drops an approved storyboard made on an older direction digest from the pickers', () => {
+    storyboards = [approvedStoryboard('old', 'dd-before-edit')];
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 3, selection));
+
+    expect(result.current.storyboards).toEqual([]);
+    expect(result.current.storyboard).toBeNull();
+  });
+
+  it('keeps an approved storyboard that pins the current direction digest', () => {
+    storyboards = [approvedStoryboard('old', 'dd-before-edit'), approvedStoryboard('fresh', 'dd-dir')];
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 3, selection));
+
+    expect(result.current.storyboards.map((s) => s.id)).toEqual(['fresh']);
+    expect(result.current.storyboard?.id).toBe('fresh');
+  });
+
+  it('drops a storyboard whose frame text was edited until that frame is redrawn and approved again (#997 D9)', () => {
+    // The frame was drawn from "s" and approved; the PD then edited the start state.
+    storyboards = [approvedStoryboard('edited', 'dd-dir', 'edited start')];
+
+    const first = renderHook(() => useRc3Upstream('p1', true, 3, selection));
+    expect(first.result.current.storyboards).toEqual([]);
+    expect(first.result.current.storyboard).toBeNull();
+    first.unmount();
+
+    // Redrawn from the new text and approved on the new image.
+    framesByStoryboard['edited'] = [
+      toRc3Frame('SH1', {
+        status: 'done',
+        imageKey: 'k2',
+        prompt: 'edited start\n\nv',
+        approval: { imageKey: 'k2', storyboardDigest: 'sd-edited', approvedBy: { id: 'u', name: 'n' }, approvedAt: ts(1) },
+      } as never),
+    ];
+    const second = renderHook(() => useRc3Upstream('p1', true, 3, selection));
+    expect(second.result.current.storyboards.map((s) => s.id)).toEqual(['edited']);
+  });
+});
