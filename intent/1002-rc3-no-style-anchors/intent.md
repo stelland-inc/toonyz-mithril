@@ -70,6 +70,7 @@ On sandbox, in an RC3 project:
   the direction's `assetSources`). Measure frame drift before changing anything there.
 - Backgrounds. They are drawn by `/api/generate_bg_sheet/generate-image`, which takes no anchors.
 - Setting anchors at project creation or in the script step.
+- Picking anchors from sheets or frames already drawn in the project.
 - Marking sheets stale or auto-redrawing them when anchors change.
 - Dropping style text when anchors are sent.
 - The worker's negative-reference step reads `job.provider_id` (default WaveSpeed) while the
@@ -86,10 +87,16 @@ No baseline: no RC3 project has anchors. Proof is pass/fail:
   document, version bumped. Change them through Prop Designer and see the change in RC3.
 - Clear the anchors and draw again: the draw works as before #1002.
 
+## Decisions (2026-11-04)
+
+- **`styleProfile.styleKeyword` on an RC3 save:** write the RC3 style text, the same value the
+  sheets step sends as `Style:` (project style, else the brief). The copy then says what RC3 draws
+  with. Rafi.
+- **Anchor source:** upload from disk only, through the existing `StyleProfilePanel` (max 4). No
+  picking from drawn sheets: an anchor-less AI draw would become the style reference, and sheets are
+  labelled layout pages. Revisit as a later child if the PD asks, once this shows whether anchors
+  move sheet style. Rafi; PD may still push back.
+
 ## Open questions
 
-- What should an RC3 save write to `styleProfile.styleKeyword`: the RC3 style text, or whatever is
-  already there? Nothing reads the field today, so it only matters for consistency. Rafi, in the
-  spec.
-- Where does the PD get anchor images for an RC3 project: upload from disk only, or pick from
-  sheets already drawn in `rc3-sheets`? PD.
+None.
