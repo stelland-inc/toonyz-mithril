@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { JobQueueDocument } from '../../services/firestore/jobQueue';
-import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from './sheetJobs';
+import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState, submittedPrompt } from './sheetJobs';
 
 const job = (extra: Partial<JobQueueDocument> = {}) =>
   ({ id: 'j1', prop_id: 'p1', status: 'completed', created_at: '2026-11-04T10:00:00Z', ...extra }) as JobQueueDocument;
@@ -18,6 +18,31 @@ describe('latestJobByProp', () => {
   it('ignores props that are not RC3 rows and jobs with no prop', () => {
     const jobs = [job({ id: 'x', prop_id: 'other' }), job({ id: 'y', prop_id: undefined })];
     expect(latestJobByProp(jobs, ['p1']).size).toBe(0);
+  });
+});
+
+describe('submittedPrompt (#1002)', () => {
+  const attempt = (n: number, prompt: string) => ({
+    attempt_number: n,
+    prompt,
+    output_url: `u${n}`,
+    style_score: 0,
+    style_pass: false,
+    drift_description: '',
+  });
+
+  it('is the job prompt when there were no style attempts', () => {
+    expect(submittedPrompt(job({ prompt: 'orig' }))).toBe('orig');
+    expect(submittedPrompt(job({ prompt: 'orig', style_attempts: [] }))).toBe('orig');
+  });
+
+  it('is the first attempt prompt once a retry rewrote the job prompt', () => {
+    const retried = job({
+      prompt: 'orig\n\nSTYLE CORRECTION: flatter',
+      style_attempts: [attempt(1, 'orig'), attempt(2, 'orig\n\nSTYLE CORRECTION: flatter')],
+    });
+    expect(submittedPrompt(retried)).toBe('orig');
+    expect(submittedPrompt(job({ prompt: 'x\n\nSTYLE CORRECTION: y', style_attempts: [attempt(1, 'x')] }))).toBe('x');
   });
 });
 

@@ -62,6 +62,14 @@ export function sheetJobState(job: JobQueueDocument): Rc3SheetState {
   }
 }
 
+/**
+ * The prompt the PD's draw started from. A style retry rewrites `job.prompt` with `STYLE
+ * CORRECTION` text, so the first recorded attempt is the original (#1002).
+ */
+export function submittedPrompt(job: JobQueueDocument): string {
+  return job.style_attempts?.[0]?.prompt ?? job.prompt;
+}
+
 /** English label of the work genre for the sheet prompt, or `Modern` when unset / unknown. */
 export function rc3GenreLabel(genreHint: string | null | undefined): string {
   const id = toWorkGenreId(genreHint);

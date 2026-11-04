@@ -553,6 +553,36 @@ describe('useRc3Sheets drawing (#1000)', () => {
       expect(m.updateProp).toHaveBeenCalledWith('proj1', 'p1', { sheetDrawnAt: completedAt });
     });
 
+    it('stores the submitted prompt, not the STYLE CORRECTION rewrite, after a style retry (#1002)', async () => {
+      m.getProps.mockResolvedValue([prop()]);
+      const hook = await mount();
+      await act(async () =>
+        emitJobs([
+          jobDoc({
+            prompt: 'orig\n\nSTYLE CORRECTION: flatter',
+            style_attempts: [
+              {
+                attempt_number: 1,
+                prompt: 'orig',
+                output_url: 'https://cdn/a1.webp',
+                style_score: 0,
+                style_pass: false,
+                drift_description: '',
+              },
+            ],
+          }),
+        ])
+      );
+      await waitFor(() => expect(m.updatePropDesignSheetImage).toHaveBeenCalledTimes(1));
+      expect(m.updatePropDesignSheetImage.mock.calls[0][3]).toBe('orig');
+      await waitFor(() => expect(hook.result.current.rows[0].prompt).toBe('orig'));
+    });
+
+    it('exposes the style text a draw uses: the run brief when the project has none (#1002)', async () => {
+      const { result } = await mount();
+      expect(result.current.styleText).toBe('webtoon style');
+    });
+
     it('skips a job already applied on an earlier visit: no re-stamp, no write', async () => {
       m.getProps.mockResolvedValue([prop({ sheetDrawnAt: completedAt })]);
       const hook = await mount();

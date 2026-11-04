@@ -55,12 +55,16 @@ vi.mock('../hooks/useRc3Sheets', () => ({
     loading: false,
     creating: false,
     error: null,
+    styleText: 'webtoon style',
     refresh: vi.fn(),
     createEntries: vi.fn(),
     draw: vi.fn(),
     defaultPrompt: () => 'default prompt',
     ...sheetsMock,
   }),
+}));
+vi.mock('../hooks/useRc3StyleProfile', () => ({
+  useRc3StyleProfile: () => ({ profile: null, save: vi.fn() }),
 }));
 vi.mock('../components/DirectionSection', () => ({
   DirectionSection: (p: { nested?: boolean }) => <div data-testid="direction" data-nested={String(p.nested)} />,
@@ -139,6 +143,13 @@ describe('RC3 stepper steps', () => {
     wrap(<Rc3SheetsStep />);
     expect(screen.getByText(t('rc3_step_approve_script_first'))).toBeTruthy();
     expect(screen.queryByText(t('rc3_sheets_create'))).toBeNull();
+    expect(screen.queryByText(t('propdesigner_style_profile'))).toBeNull();
+  });
+
+  it('sheets step: shows the style profile panel once a run is picked (#1002)', () => {
+    upstream.value = { ...empty, runs: [run], run };
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByText(t('propdesigner_style_profile'))).toBeTruthy();
   });
 
   it('sheets step: lists rows and the drawn count, and enables Draw only with an entry', () => {

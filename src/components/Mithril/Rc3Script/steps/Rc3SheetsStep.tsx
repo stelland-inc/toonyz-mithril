@@ -7,7 +7,9 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { interpolate } from '@/lib/i18n';
 import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
+import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
+import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
 import { SheetEditArea } from '../components/SheetEditArea';
 import type { Rc3SheetRow } from '../utils/sheets';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
@@ -25,6 +27,7 @@ export default function Rc3SheetsStep() {
   const step = useRc3Step();
   const up = useRc3Upstream(step.projectId, step.enabled, 1, step.rc3Selection);
   const sheets = useRc3Sheets(step.enabled ? step.projectId : null, up.run);
+  const style = useRc3StyleProfile(step.enabled ? step.projectId : null);
 
   if (!step.enabled) {
     return <div className="p-6 text-sm text-gray-600 dark:text-gray-400">{t('rc3_script_disabled')}</div>;
@@ -51,6 +54,13 @@ export default function Rc3SheetsStep() {
 
       {up.run && (
         <>
+          {step.projectId && (
+            <StyleProfilePanel
+              projectId={step.projectId}
+              profile={style.profile}
+              onSave={(anchors, rules) => style.save(anchors, rules, sheets.styleText)}
+            />
+          )}
           <p className="text-sm text-gray-600 dark:text-gray-400">{t('rc3_sheets_intro')}</p>
           <div className="flex flex-wrap items-center gap-3">
             <Button

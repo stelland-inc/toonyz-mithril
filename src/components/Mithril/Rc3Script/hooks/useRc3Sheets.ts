@@ -37,7 +37,7 @@ import { getProjectStylePrompt } from '../../Studio/styleConfig';
 import { buildBgImagePrompt, buildBgNegativePrompt } from '../../Studio/hooks/useGuidedPropBgDesign';
 import { subscribeToProjectPropDesignJobs, type JobQueueDocument } from '../../services/firestore/jobQueue';
 import { buildRc3SheetRows, type Rc3SheetRow } from '../utils/sheets';
-import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from '../utils/sheetJobs';
+import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState, submittedPrompt } from '../utils/sheetJobs';
 
 /**
  * RC3 sheets step (#991 D7). Creates the prop / background entries the approved script names,
@@ -79,6 +79,8 @@ export interface UseRc3Sheets {
   error: string | null;
   /** Per-row draw state, keyed by `rowKey(row)`. */
   states: Record<string, Rc3SheetState>;
+  /** The style text a draw uses today: the project's, else the run brief's. Saved as `styleKeyword` (#1002). */
+  styleText: string;
   refresh: () => Promise<void>;
   createEntries: () => Promise<void>;
   draw: (row: Rc3SheetRow) => Promise<void>;
@@ -548,10 +550,10 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         const drawnAt = Date.parse(job.completed_at as string);
         void (async () => {
           try {
-            await updatePropDesignSheetImage(projectId, row.docId, url, job.prompt);
+            await updatePropDesignSheetImage(projectId, row.docId, url, submittedPrompt(job));
             // D7 (#1000): the URL never changes on a redraw, so the stamp is what tells direction it moved.
             await updateProp(projectId, row.docId, { sheetDrawnAt: drawnAt });
-            patchRow(row, { imageRef: url, prompt: job.prompt, sheetDrawnAt: drawnAt });
+            patchRow(row, { imageRef: url, prompt: submittedPrompt(job), sheetDrawnAt: drawnAt });
             setState(key, { status: 'idle' });
           } catch (err) {
             processedJobIdsRef.current.delete(job.id);
@@ -614,5 +616,5 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     [savePrompt, draw]
   );
 
-  return { rows, loading, creating, error, states, refresh, createEntries, draw, defaultPrompt, saveDescription, savePrompt, rebuildPrompt, addReferences, removeReference, removeAndDraw };
+  return { rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt, saveDescription, savePrompt, rebuildPrompt, addReferences, removeReference, removeAndDraw };
 }
