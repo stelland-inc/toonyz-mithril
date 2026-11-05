@@ -3202,3 +3202,7 @@ rc3_video_prompt_error_shot_not_found,해당 샷을 찾을 수 없습니다.,,Th
 rc3_video_prompt_error_edit_limit,수정 횟수 한도에 도달했습니다.,,The edit limit for this plan is reached.
 rc3_video_prompt_error_network_error,네트워크 오류입니다. 다시 시도하세요.,,Network error. Try again.
 rc3_video_prompt_error_edit_failed,수정하지 못했습니다.,,Could not save the edit.
+rc3_language_show_original,원문(영어) 보기,,Show original (English)
+rc3_language_flag,프롬프트에 한국어 포함 ({percent}%),,Korean in prompt ({percent}%)
+rc3_language_flag_hint,이미지·영상 모델로 보낸 텍스트에 한국어가 섞여 있습니다. 경고일 뿐 생성은 막지 않습니다.,,The text sent to the image or video model contains Korean. This is a warning only; nothing was blocked.
+rc3_language_reading,한국어로 읽기,,Korean reading

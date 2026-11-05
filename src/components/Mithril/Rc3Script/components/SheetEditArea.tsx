@@ -7,7 +7,9 @@ import { Button } from '@/components/shadcnUI/Button';
 import { Textarea } from '@/components/shadcnUI/Textarea';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate } from '@/lib/i18n';
+import type { PromptReadingTranslation } from '../../hooks/usePromptReadingTranslation';
 import { MAX_REFERENCES, type UseRc3Sheets } from '../hooks/useRc3Sheets';
+import { Rc3ReadingText } from './Rc3Reading';
 import type { Rc3SheetRow } from '../utils/sheets';
 
 type SheetActions = Pick<
@@ -20,6 +22,9 @@ interface Props {
   actions: SheetActions;
   /** A draw or another edit is running on this row. */
   busy?: boolean;
+  /** #1010 D8: the step's reading layer and its "show original" toggle. Absent: no reading. */
+  reading?: PromptReadingTranslation;
+  showOriginal?: boolean;
 }
 
 /**
@@ -27,7 +32,7 @@ interface Props {
  * next draw sends, and (characters and items) reference images. Every box saves on blur and
  * is keyed by what it shows, so it picks up a saved or rebuilt value without a draft state.
  */
-export function SheetEditArea({ row, actions, busy }: Props) {
+export function SheetEditArea({ row, actions, busy, reading, showOriginal = false }: Props) {
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -95,6 +100,19 @@ export function SheetEditArea({ row, actions, busy }: Props) {
               />
             </label>
             <p className="text-xs text-gray-500 dark:text-gray-400">{t('rc3_sheets_prompt_hint')}</p>
+            {reading?.active && !edited && !showOriginal && shownPrompt.trim() && (
+              <div className="space-y-1 rounded bg-gray-50 px-2 py-1 dark:bg-gray-800">
+                <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t('rc3_language_reading')}</div>
+                <Rc3ReadingText
+                  text={shownPrompt}
+                  kind="image"
+                  reading={reading}
+                  showOriginal={showOriginal}
+                  className="whitespace-pre-wrap text-xs text-gray-800 dark:text-gray-200"
+                  testId={`sheet-reading-${row.id}`}
+                />
+              </div>
+            )}
             {older && (
               <p className="text-xs text-amber-700 dark:text-amber-400">{t('rc3_sheets_prompt_older')}</p>
             )}

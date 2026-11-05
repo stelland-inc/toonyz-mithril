@@ -69,21 +69,25 @@ export function StoryboardEditErrors({ edit, shotId }: { edit: Rc3StoryboardEdit
 
 interface StoryboardFrameEditorProps {
   frame: Rc3StoryboardFrame;
+  /** The PD's Korean originals for this frame (#1010 D6). The editor opens on them. */
+  sourceKo?: { start_state?: string; visual_instruction?: string };
   edit: Rc3StoryboardEditApi;
   onClose: () => void;
 }
 
-export function StoryboardFrameEditor({ frame, edit, onClose }: StoryboardFrameEditorProps) {
+export function StoryboardFrameEditor({ frame, sourceKo, edit, onClose }: StoryboardFrameEditorProps) {
   const { t } = useLanguage();
-  const [text, setText] = useState<Record<Rc3FrameTextField, string>>({
-    start_state: frame.start_state,
-    visual_instruction: frame.visual_instruction,
+  // Open on what the PD wrote (Korean) if they edited in Korean, else on the stored text.
+  const [initial] = useState<Record<Rc3FrameTextField, string>>({
+    start_state: sourceKo?.start_state ?? frame.start_state,
+    visual_instruction: sourceKo?.visual_instruction ?? frame.visual_instruction,
   });
+  const [text, setText] = useState<Record<Rc3FrameTextField, string>>(initial);
   const [reason, setReason] = useState("");
 
   const handleSave = async () => {
     const fields: Rc3StoryboardEditFields = {};
-    for (const { field } of FRAME_TEXT_FIELDS) if (text[field] !== frame[field]) fields[field] = text[field];
+    for (const { field } of FRAME_TEXT_FIELDS) if (text[field] !== initial[field]) fields[field] = text[field];
     if (Object.keys(fields).length === 0) {
       onClose();
       return;

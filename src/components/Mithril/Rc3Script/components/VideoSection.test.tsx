@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
+import { FakeIntersectionObserver, installFakeIntersectionObserver } from './fakeIntersectionObserver';
 import type { Rc3Clip, Rc3Direction, Rc3Frame, Rc3Run, Rc3Storyboard, Rc3VideoPlan } from '../../services/firestore/types';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
@@ -190,6 +191,7 @@ const renderSection = (frames: Rc3Frame[] = approvedFrames, sb: Rc3Storyboard = 
   );
 
 beforeEach(() => {
+  installFakeIntersectionObserver();
   mockSubscribePlans.mockReset();
   mockSubscribeClips.mockReset();
   mockSubmitPlan.mockReset().mockResolvedValue({ success: true, jobId: 'new-plan' });
@@ -644,3 +646,103 @@ describe('VideoSection clip prompts (#998)', () => {
     expect(screen.getByTestId('image-number-SH1-CHAR:P1').textContent).toBe(t('rc3_video_binding_image_n').replace('{n}', '2'));
   });
 });
+
+/* eslint-disable mithril/no-raw-hangul -- Korean fixtures standing in for PD input and model output, not UI copy */
+describe('VideoSection: language (#1010 D5, D8, D9)', () => {
+  const fetchMock = vi.fn();
+  const row = (shot: string) => screen.getByTestId(`clip-${shot}`);
+  const textOf = (id: string) => screen.getByTestId(id).textContent;
+
+  beforeEach(() => {
+    fetchMock.mockReset().mockImplementation(async (_url: string, init: { body: string }) => {
+      const { texts } = JSON.parse(init.body) as { texts: string[] };
+      return {
+        ok: true,
+        json: async () => ({
+          results: texts.map((text) => ({
+            text: text === 'PROMPT SH1' ? '프롬프트 읽기' : text,
+            cached: false,
+            translated: text === 'PROMPT SH1',
+          })),
+        }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  it('in Korean the English prompt reads in Korean, and Show original brings back what is sent', async () => {
+    show([plan()]);
+    renderSection();
+    expect(textOf('prompt-SH1')).toBe('PROMPT SH1');
+
+    act(() => FakeIntersectionObserver.fireAll());
+
+    await waitFor(() => expect(textOf('prompt-SH1')).toBe('프롬프트 읽기'));
+    fireEvent.click(screen.getByTestId('rc3-show-original'));
+    expect(textOf('prompt-SH1')).toBe('PROMPT SH1');
+  });
+
+  it('the Korean the PD wrote (promptSourceKo) is the reading and costs no translation call', async () => {
+    show([plan({ promptSourceKo: { SH1: '내가 쓴 프롬프트' } })]);
+    renderSection();
+
+    expect(textOf('prompt-SH1')).toBe('내가 쓴 프롬프트');
+    act(() => FakeIntersectionObserver.fireAll());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const sent = fetchMock.mock.calls.flatMap((c) => JSON.parse(c[1].body).texts as string[]);
+    expect(sent).not.toContain('PROMPT SH1');
+  });
+
+  it('the editor opens on the Korean the PD wrote when there is one, else on the stored prompt', () => {
+    show([plan({ promptSourceKo: { SH1: '내가 쓴 프롬프트' } })]);
+    renderSection();
+
+    fireEvent.click(within(row('SH1')).getByText(t('rc3_video_prompt_edit')));
+    expect((screen.getByLabelText(t('rc3_video_prompt_label')) as HTMLTextAreaElement).value).toBe('내가 쓴 프롬프트');
+
+    cleanup();
+    show([plan()]);
+    renderSection();
+    fireEvent.click(within(row('SH2')).getByText(t('rc3_video_prompt_edit')));
+    expect((screen.getByLabelText(t('rc3_video_prompt_label')) as HTMLTextAreaElement).value).toBe('PROMPT SH2');
+  });
+
+  it('reads the text sent to Seedance too, and the toggle shows it as sent', async () => {
+    const bound = clip('SH1', {
+      imageBinding: true,
+      sentPrompt: 'PROMPT SH1',
+      providerPrompt: 'PROMPT SH1 older',
+    });
+    // sentPrompt differs from providerPrompt, so the binding panel is drawn.
+    show([plan()], [bound, clip('SH2')]);
+    renderSection();
+    expect(textOf('sent-prompt-SH1')).toBe('PROMPT SH1');
+
+    act(() => FakeIntersectionObserver.fireAll());
+
+    await waitFor(() => expect(textOf('sent-prompt-SH1')).toBe('프롬프트 읽기'));
+    fireEvent.click(screen.getByTestId('rc3-show-original'));
+    expect(textOf('sent-prompt-SH1')).toBe('PROMPT SH1');
+  });
+
+  it('shows the flagged badge on a clip whose sent text had Korean, and nothing on old clips', () => {
+    show(
+      [plan()],
+      [
+        clip('SH1', { providerTextCheck: { hangulShare: 0.22, flagged: true } }),
+        clip('SH2'),
+      ]
+    );
+    renderSection();
+
+    expect(textOf('lang-flag-SH1')).toBe(interpolate(t('rc3_language_flag'), { percent: '22' }));
+    expect(screen.queryByTestId('lang-flag-SH2')).toBeNull();
+  });
+
+  it('an old plan with a Korean provider prompt shows it unchanged', () => {
+    show([plan({ generation: promptJobs({ SH1: '병실에서 기사가 검을 든다' }) })]);
+    renderSection();
+    expect(textOf('prompt-SH1')).toBe('병실에서 기사가 검을 든다');
+  });
+});
+/* eslint-enable mithril/no-raw-hangul */

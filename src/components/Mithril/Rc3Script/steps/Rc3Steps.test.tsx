@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
+import { FakeIntersectionObserver, installFakeIntersectionObserver } from '../components/fakeIntersectionObserver';
 import type { Rc3Direction, Rc3Run, Rc3Storyboard } from '../../services/firestore/types';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
@@ -87,6 +88,7 @@ const empty = { runs: [], run: null, runTags: {}, directions: [], direction: nul
 const wrap = (node: React.ReactNode) => render(<LanguageProvider>{node}</LanguageProvider>);
 
 beforeEach(() => {
+  installFakeIntersectionObserver();
   enabled.value = true;
   upstream.value = empty;
 });
@@ -249,3 +251,53 @@ describe('RC3 stepper steps', () => {
     }
   });
 });
+
+/* eslint-disable mithril/no-raw-hangul -- Korean fixtures standing in for PD input and model output, not UI copy */
+describe('sheets step: reading layer (#1010 D8)', () => {
+  const open = (n: number) => fireEvent.click(screen.getAllByText(t('rc3_sheets_edit'))[n]);
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    upstream.value = { ...empty, runs: [run], run };
+    sheetsMock.states = {};
+    vi.clearAllMocks();
+    fetchMock.mockReset().mockImplementation(async (_url: string, init: { body: string }) => {
+      const { texts } = JSON.parse(init.body) as { texts: string[] };
+      return {
+        ok: true,
+        json: async () => ({
+          results: texts.map((text) => ({
+            text: text === 'default prompt' ? '기본 프롬프트' : text,
+            cached: false,
+            translated: text === 'default prompt',
+          })),
+        }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  it('reads the English default prompt in Korean under the box, leaving the box itself as sent', async () => {
+    wrap(<Rc3SheetsStep />);
+    open(0);
+    const prompt = screen.getByLabelText(t('rc3_sheets_prompt')) as HTMLTextAreaElement;
+    expect(prompt.value).toBe('default prompt');
+
+    act(() => FakeIntersectionObserver.fireAll());
+
+    await waitFor(() => expect(screen.getByTestId('sheet-reading-C_MINA').textContent).toBe('기본 프롬프트'));
+    expect(prompt.value).toBe('default prompt');
+    expect(screen.getByText(t('rc3_language_reading'))).toBeTruthy();
+  });
+
+  it('Show original hides the reading', async () => {
+    wrap(<Rc3SheetsStep />);
+    open(0);
+    expect(screen.getByTestId('sheet-reading-C_MINA')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('rc3-show-original'));
+
+    expect(screen.queryByTestId('sheet-reading-C_MINA')).toBeNull();
+  });
+});
+/* eslint-enable mithril/no-raw-hangul */

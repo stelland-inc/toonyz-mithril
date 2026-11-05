@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
-import { translate } from '@/lib/i18n';
+import { interpolate, translate } from '@/lib/i18n';
+import { FakeIntersectionObserver, installFakeIntersectionObserver } from './fakeIntersectionObserver';
 import type { Rc3Direction, Rc3Frame, Rc3Run, Rc3Storyboard } from '../../services/firestore/types';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
@@ -170,6 +171,7 @@ const renderSection = (approver: { id: string; name: string } | null = { id: 'u1
   );
 
 beforeEach(() => {
+  installFakeIntersectionObserver();
   mockSubscribeStoryboards.mockReset();
   mockSubscribeFrames.mockReset();
   mockMarkFrameApproved.mockReset().mockResolvedValue(undefined);
@@ -568,3 +570,139 @@ function emitFramesNow(frames: Rc3Frame[]) {
   // Wrapped in act through RTL's own flush: fireEvent-free state update.
   return act(() => push(frames));
 }
+
+/* eslint-disable mithril/no-raw-hangul -- Korean fixtures standing in for PD input and model output, not UI copy */
+describe('StoryboardSection: language (#1010 D5, D8, D9)', () => {
+  const editable = (extra: Partial<Rc3Storyboard> = {}) =>
+    storyboard({ providerProfile: { reference_limit: 3 }, ...extra });
+  const fetchMock = vi.fn();
+
+  const readings: Record<string, string> = {
+    'START ONE': '읽기 시작 하나',
+    'INSTRUCTION ONE': '읽기 지시 하나',
+  };
+
+  beforeEach(() => {
+    fetchMock.mockReset().mockImplementation(async (_url: string, init: { body: string }) => {
+      const { texts } = JSON.parse(init.body) as { texts: string[] };
+      return {
+        ok: true,
+        json: async () => ({
+          results: texts.map((text) => ({ text: readings[text] ?? text, cached: false, translated: text in readings })),
+        }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  const textOf = (id: string) => screen.getByTestId(id).textContent;
+
+  it('in Korean the English start state and instruction read in Korean, with the English one click away', async () => {
+    show([editable()], [frame('SH1', 0)]);
+    renderSection();
+    expect(textOf('start-state-SH1')).toBe('START ONE');
+
+    act(() => FakeIntersectionObserver.fireAll());
+
+    await waitFor(() => expect(textOf('start-state-SH1')).toBe('읽기 시작 하나'));
+    expect(textOf('visual-instruction-SH1')).toBe('읽기 지시 하나');
+
+    // "Show original" brings back the English that is sent.
+    fireEvent.click(screen.getByTestId('rc3-show-original'));
+    expect(textOf('start-state-SH1')).toBe('START ONE');
+    expect(textOf('visual-instruction-SH1')).toBe('INSTRUCTION ONE');
+  });
+
+  it("the PD's own Korean (textSourceKo) is the reading and needs no translation call", async () => {
+    show(
+      [editable({ textSourceKo: { SH1: { start_state: '내가 쓴 시작' } } })],
+      [frame('SH1', 0)]
+    );
+    renderSection();
+
+    expect(textOf('start-state-SH1')).toBe('내가 쓴 시작');
+    act(() => FakeIntersectionObserver.fireAll());
+    await waitFor(() => expect(textOf('visual-instruction-SH1')).toBe('읽기 지시 하나'));
+    const sent = fetchMock.mock.calls.flatMap((c) => JSON.parse(c[1].body).texts as string[]);
+    expect(sent).not.toContain('START ONE');
+  });
+
+  it('the editor opens on the Korean the PD wrote when there is one, else on the stored text', () => {
+    show(
+      [editable({ textSourceKo: { SH1: { start_state: '내가 쓴 시작' } } })],
+      [frame('SH1', 0)]
+    );
+    renderSection();
+
+    fireEvent.click(within(screen.getByTestId('frame-SH1')).getByText(t('rc3_storyboard_edit_button')));
+
+    const start = screen.getByLabelText(t('rc3_storyboard_frame_start_state')) as HTMLTextAreaElement;
+    const instruction = screen.getByLabelText(t('rc3_storyboard_frame_instruction')) as HTMLTextAreaElement;
+    expect(start.value).toBe('내가 쓴 시작');
+    expect(instruction.value).toBe('INSTRUCTION ONE');
+  });
+
+  it('saving an unchanged Korean editor sends nothing; changing one field sends only that field', async () => {
+    show([editable({ textSourceKo: { SH1: { start_state: '내가 쓴 시작' } } })], [frame('SH1', 0)]);
+    renderSection();
+    fireEvent.click(within(screen.getByTestId('frame-SH1')).getByText(t('rc3_storyboard_edit_button')));
+
+    fireEvent.click(screen.getByText(t('rc3_storyboard_edit_save')));
+    expect(mockEditSave).not.toHaveBeenCalled();
+
+    fireEvent.click(within(screen.getByTestId('frame-SH1')).getByText(t('rc3_storyboard_edit_button')));
+    fireEvent.change(screen.getByLabelText(t('rc3_storyboard_frame_instruction')), { target: { value: '새 지시' } });
+    fireEvent.click(screen.getByText(t('rc3_storyboard_edit_save')));
+    await waitFor(() => expect(mockEditSave).toHaveBeenCalledWith('SH1', { visual_instruction: '새 지시' }, undefined));
+  });
+
+  it('shows the flagged badge on a frame whose drawn prompt had Korean, and nothing on old frames', () => {
+    show(
+      [editable()],
+      [frame('SH1', 0, { providerTextCheck: { hangulShare: 0.87, flagged: true } }), frame('SH2', 1)]
+    );
+    renderSection();
+
+    expect(screen.getByTestId('lang-flag-SH1').textContent).toBe(
+      interpolate(t('rc3_language_flag'), { percent: '87' })
+    );
+    expect(screen.queryByTestId('lang-flag-SH2')).toBeNull();
+  });
+
+  it('a check that is not flagged shows no badge', () => {
+    show([editable()], [frame('SH1', 0, { providerTextCheck: { hangulShare: 0.01, flagged: false } })]);
+    renderSection();
+    expect(screen.queryByTestId('lang-flag-SH1')).toBeNull();
+  });
+
+  it('an old storyboard with Korean already in its English fields shows it unchanged', () => {
+    show(
+      [
+        storyboard({
+          storyboard: {
+            frames: [{ shot_id: 'SH1', asset_ids: [], start_state: '병실에 기사가 서 있다', visual_instruction: '클로즈업' }],
+          },
+        }),
+      ],
+      [frame('SH1', 0)]
+    );
+    renderSection();
+    expect(textOf('start-state-SH1')).toBe('병실에 기사가 서 있다');
+    expect(textOf('visual-instruction-SH1')).toBe('클로즈업');
+  });
+
+  it('in English the stored text shows even when a Korean reading copy exists, with no toggle', async () => {
+    localStorage.setItem('language_override', 'en');
+    try {
+      show([editable({ textSourceKo: { SH1: { start_state: '내가 쓴 시작' } } })], [frame('SH1', 0)]);
+      renderSection();
+
+      await waitFor(() => expect(screen.queryByTestId('rc3-show-original')).toBeNull());
+      expect(textOf('start-state-SH1')).toBe('START ONE');
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      localStorage.removeItem('language_override');
+    }
+  });
+});
+/* eslint-enable mithril/no-raw-hangul */
