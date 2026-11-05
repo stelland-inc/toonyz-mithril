@@ -5,6 +5,7 @@ The prompt text is the RC3 package's, used as delivered: the system instruction 
 decoded as UTF-8 so a Windows checkout cannot change the rendered text or the hash
 (`app/prompts/rc3/.gitattributes` keeps them byte-for-byte).
 
+The language block (`rc3_language.py`, #1010) is appended last and is part of the hash.
 The `.txt` contents go into `_hash_extra`: `inspect.getsource(_render)` alone would not
 notice an edit to a package file.
 """
@@ -12,6 +13,14 @@ notice an edit to a package file.
 from pathlib import Path
 
 from app.prompts.base import PromptTemplate
+from app.prompts.rc3_language import (
+    ADAPTATION,
+    DIRECTION,
+    STORY,
+    STORYBOARD,
+    VIDEO_REQUEST,
+    language_lines,
+)
 from app.prompts.story_adaptation import MODEL_NAME
 
 _PROMPTS_DIR = Path(__file__).resolve().parent / "rc3" / "prompts"
@@ -29,62 +38,63 @@ STORYBOARD_TEXT = _read("05_storyboard.txt")
 VIDEO_REQUEST_TEXT = _read("06_video_request.txt")
 
 
-def _system_text(stage_text: str) -> str:
-    return COMMON_TEXT + "\n\n" + stage_text
+def _system_text(stage_text: str, stage: str) -> str:
+    """Package text as delivered, then Mithril's language block last (#1010)."""
+    return COMMON_TEXT + "\n\n" + stage_text + "\n\n" + language_lines(stage)
 
 
 def _render_story_understanding() -> str:
-    return _system_text(STORY_UNDERSTANDING_TEXT)
+    return _system_text(STORY_UNDERSTANDING_TEXT, STORY)
 
 
 def _render_adaptation_script() -> str:
-    return _system_text(ADAPTATION_SCRIPT_TEXT)
+    return _system_text(ADAPTATION_SCRIPT_TEXT, ADAPTATION)
 
 
 def _render_direction() -> str:
-    return _system_text(DIRECTION_TEXT)
+    return _system_text(DIRECTION_TEXT, DIRECTION)
 
 
 def _render_storyboard() -> str:
-    return _system_text(STORYBOARD_TEXT)
+    return _system_text(STORYBOARD_TEXT, STORYBOARD)
 
 
 def _render_video_request() -> str:
-    return _system_text(VIDEO_REQUEST_TEXT)
+    return _system_text(VIDEO_REQUEST_TEXT, VIDEO_REQUEST)
 
 
 ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT = PromptTemplate(
     id="rc3_story_understanding",
-    version="v1",
+    version="v2",
     model=MODEL_NAME,
     _render=_render_story_understanding,
-    _hash_extra=(COMMON_TEXT, STORY_UNDERSTANDING_TEXT),
+    _hash_extra=(COMMON_TEXT, STORY_UNDERSTANDING_TEXT, language_lines(STORY)),
 )
 ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT = PromptTemplate(
     id="rc3_adaptation_script",
-    version="v1",
+    version="v2",
     model=MODEL_NAME,
     _render=_render_adaptation_script,
-    _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT),
+    _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION)),
 )
 ACTIVE_RC3_DIRECTION_PROMPT = PromptTemplate(
     id="rc3_direction",
-    version="v1",
+    version="v2",
     model=MODEL_NAME,
     _render=_render_direction,
-    _hash_extra=(COMMON_TEXT, DIRECTION_TEXT),
+    _hash_extra=(COMMON_TEXT, DIRECTION_TEXT, language_lines(DIRECTION)),
 )
 ACTIVE_RC3_STORYBOARD_PROMPT = PromptTemplate(
     id="rc3_storyboard",
-    version="v1",
+    version="v2",
     model=MODEL_NAME,
     _render=_render_storyboard,
-    _hash_extra=(COMMON_TEXT, STORYBOARD_TEXT),
+    _hash_extra=(COMMON_TEXT, STORYBOARD_TEXT, language_lines(STORYBOARD)),
 )
 ACTIVE_RC3_VIDEO_REQUEST_PROMPT = PromptTemplate(
     id="rc3_video_request",
-    version="v1",
+    version="v2",
     model=MODEL_NAME,
     _render=_render_video_request,
-    _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT),
+    _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT, language_lines(VIDEO_REQUEST)),
 )
