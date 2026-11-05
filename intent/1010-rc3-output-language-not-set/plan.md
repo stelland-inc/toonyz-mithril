@@ -110,6 +110,7 @@ go-ahead.
 - **Step 1 done (2026-11-05).** `app/core/rc3_language.py` + `tests/test_rc3_language_core.py`, 10 tests green. Uncommitted.
 - **O1 closed (2026-11-05).** No A/B constraint: RC3 is going ahead, so v2 applies to every run. The per-run block choice (spec §8) is not needed.
 - **Step 3 done (2026-11-05).** `app/prompts/rc3_language.py` (per-stage block, whole-value English for `start_state` / `visual_instruction` / `provider_prompt`), `_system_text(stage_text, stage)` appends it last, all 5 templates v2 with the block in `_hash_extra`, `prompts.lock.json` relocked (5 RC3 entries only). `test_rc3_templates.py` extended; handler tests that pinned `"v1"` moved to `"v2"`. 756 RC3/prompt tests green, `scripts.prompts check` OK. Uncommitted.
+- **Step 4 done (2026-11-05).** Frame handler writes `providerTextCheck` beside `prompt` (names excluded: the frame's reference names). Clip handler writes it beside `sentPrompt` (names excluded: roster names). Warn-only, never blocks. 5 new handler tests; 761 RC3/prompt tests green. Uncommitted. Note: the clip check runs on the roster-prefixed `sentPrompt`, so its English roster lines dilute the share (a fully Korean prompt gave 0.22), which stays well above `FLAG_SHARE`.
 - **Step 2 done (2026-11-05).** `scripts/audit_rc3_language.py`, run on sandbox (`toonyz-mithril-sandbox`): 8 runs, 6 directions, 9 storyboards, 6 video plans, all `v1`. Names are not excluded in the audit, only quoted spans.
 
   Provider-bound fields (Hangul share of letters):

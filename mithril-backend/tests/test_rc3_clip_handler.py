@@ -521,3 +521,32 @@ async def test_glossary_read_failure_still_submits_with_generic_names(env):
     request, _ = FakeSeedance.instances[0].submits[0]
     assert "Image 2: a character sheet." in request.prompt
     assert env.runs.clips["SH1"]["status"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_clip_records_provider_text_check_on_the_sent_prompt(env):
+    await handler.process_rc3_clip("clip-SH1")
+
+    clip = env.runs.clips["SH1"]
+    assert clip["providerTextCheck"] == {"hangulShare": 0.0, "flagged": False}
+
+
+@pytest.mark.asyncio
+async def test_clip_with_korean_prompt_is_flagged_but_still_submitted(env):
+    _with_prompt(env, "2D 한국 웹툰풍. 병실에서 기사가 검을 든다.")
+
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "completed"  # warn-only: never blocks
+    check = env.runs.clips["SH1"]["providerTextCheck"]
+    assert check["flagged"] is True and check["hangulShare"] > 0.05
+    request, _ = FakeSeedance.instances[0].submits[0]
+    assert "병실" in request.prompt  # the text is sent unchanged
+
+
+@pytest.mark.asyncio
+async def test_clip_check_is_not_flagged_for_an_english_prompt_with_roster_names(env):
+    _with_prompt(env, "Elisa turns to face the door.")
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert env.runs.clips["SH1"]["providerTextCheck"]["flagged"] is False
