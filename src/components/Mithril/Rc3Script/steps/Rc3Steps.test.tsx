@@ -300,4 +300,73 @@ describe('sheets step: reading layer (#1010 D8)', () => {
     expect(screen.queryByTestId('sheet-reading-C_MINA')).toBeNull();
   });
 });
+
+describe('sheets step: edited prompts and the Korean check (#1010 D5, D8)', () => {
+  const sheets = sheetsMock as unknown as Record<string, unknown>;
+  const mina = (extra: Record<string, unknown> = {}) => ({
+    ...sheetRow, kind: 'character', id: 'C_MINA', label: 'Mina', docId: 'p1', ...extra,
+  });
+  const open = () => fireEvent.click(screen.getAllByText(t('rc3_sheets_edit'))[0]);
+
+  beforeEach(() => {
+    upstream.value = { ...empty, runs: [run], run };
+    sheetsMock.states = {};
+    vi.clearAllMocks();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ results: [] }) })));
+  });
+  afterEach(() => {
+    delete sheets.rows;
+    delete sheets.defaultPrompt;
+  });
+
+  it('a prompt the PD saved in English still gets a Korean reading under the box', () => {
+    sheets.rows = [mina({ prompt: 'Edited English prompt.', promptBasis: 'a description', promptSourceKo: null })];
+    wrap(<Rc3SheetsStep />);
+    open();
+
+    expect((screen.getByLabelText(t('rc3_sheets_prompt')) as HTMLTextAreaElement).value).toBe('Edited English prompt.');
+    expect(screen.getByTestId('sheet-reading-C_MINA')).toBeTruthy();
+  });
+
+  it('a prompt saved with the Korean the PD wrote shows that Korean in the box and no extra reading', () => {
+    sheets.rows = [
+      mina({ prompt: 'English version.', promptBasis: 'a description', promptSourceKo: '내가 쓴 프롬프트' }),
+    ];
+    wrap(<Rc3SheetsStep />);
+    open();
+
+    expect((screen.getByLabelText(t('rc3_sheets_prompt')) as HTMLTextAreaElement).value).toBe('내가 쓴 프롬프트');
+    expect(screen.queryByTestId('sheet-reading-C_MINA')).toBeNull();
+  });
+
+  it('flags a row whose next-draw prompt carries Korean, in the header and by the prompt box', () => {
+    sheets.rows = [mina()];
+    sheets.defaultPrompt = () => 'Character sheet. 은빛 머리카락과 푸른 눈을 가진 소녀.';
+    wrap(<Rc3SheetsStep />);
+
+    expect(screen.getByTestId('row-lang-flag-C_MINA').textContent).toMatch(/\d+%/);
+    open();
+    expect(screen.getByTestId('sheet-lang-flag-C_MINA')).toBeTruthy();
+  });
+
+  it('flags a prompt the PD saved with Korean because the translation failed', () => {
+    sheets.rows = [mina({ prompt: '은빛 머리카락의 소녀', promptBasis: 'a description', promptSourceKo: null })];
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByTestId('row-lang-flag-C_MINA')).toBeTruthy();
+  });
+
+  it('shows no flag for an English prompt, or for Korean that is only the row name or quoted text', () => {
+    sheets.rows = [mina({ label: '엘리사 오베른', id: 'C_ELISA' })];
+    sheets.defaultPrompt = () => 'Reference sheet for 엘리사 오베른. The sign reads "출입금지".';
+    wrap(<Rc3SheetsStep />);
+    expect(screen.queryByTestId('row-lang-flag-C_ELISA')).toBeNull();
+  });
+
+  it('shows no flag on a row with no entry yet', () => {
+    sheets.rows = [mina({ docId: null })];
+    sheets.defaultPrompt = () => '은빛 머리카락';
+    wrap(<Rc3SheetsStep />);
+    expect(screen.queryByTestId('row-lang-flag-C_MINA')).toBeNull();
+  });
+});
 /* eslint-enable mithril/no-raw-hangul */

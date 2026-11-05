@@ -9,7 +9,8 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate } from '@/lib/i18n';
 import type { PromptReadingTranslation } from '../../hooks/usePromptReadingTranslation';
 import { MAX_REFERENCES, type UseRc3Sheets } from '../hooks/useRc3Sheets';
-import { Rc3ReadingText } from './Rc3Reading';
+import { sheetPromptCheck } from '../utils/language';
+import { Rc3LanguageFlag, Rc3ReadingText } from './Rc3Reading';
 import type { Rc3SheetRow } from '../utils/sheets';
 
 type SheetActions = Pick<
@@ -42,6 +43,9 @@ export function SheetEditArea({ row, actions, busy, reading, showOriginal = fals
   const older = edited && row.promptBasis !== row.description;
   // An edited prompt is shown as the PD typed it (Korean if they wrote Korean); else the default.
   const shownPrompt = edited ? (row.promptSourceKo ?? row.prompt ?? '') : actions.defaultPrompt(row);
+  // The box shows English unless the PD's own Korean is stored for an edit (#1010 D8).
+  const boxIsEnglish = !edited || !row.promptSourceKo;
+  const promptCheck = sheetPromptCheck(row, actions.defaultPrompt);
   const canHaveReferences = row.kind !== 'background';
   const refCount = row.referenceImageRefs.length;
 
@@ -100,7 +104,8 @@ export function SheetEditArea({ row, actions, busy, reading, showOriginal = fals
               />
             </label>
             <p className="text-xs text-gray-500 dark:text-gray-400">{t('rc3_sheets_prompt_hint')}</p>
-            {reading?.active && !edited && !showOriginal && shownPrompt.trim() && (
+            <Rc3LanguageFlag check={promptCheck} testId={`sheet-lang-flag-${row.id}`} hintKey="rc3_language_flag_sheet_hint" />
+            {reading?.active && boxIsEnglish && !showOriginal && shownPrompt.trim() && (
               <div className="space-y-1 rounded bg-gray-50 px-2 py-1 dark:bg-gray-800">
                 <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t('rc3_language_reading')}</div>
                 <Rc3ReadingText

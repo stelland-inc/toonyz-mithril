@@ -12,7 +12,8 @@ import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
 import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
-import { Rc3ShowOriginalToggle } from '../components/Rc3Reading';
+import { Rc3LanguageFlag, Rc3ShowOriginalToggle } from '../components/Rc3Reading';
+import { sheetPromptCheck } from '../utils/language';
 import { SheetEditArea } from '../components/SheetEditArea';
 import type { Rc3SheetRow } from '../utils/sheets';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
@@ -123,8 +124,15 @@ export default function Rc3SheetsStep() {
                         <div className="flex w-full min-w-0 flex-1 flex-col gap-2">
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <div className="text-sm font-bold text-gray-900 dark:text-gray-100">
-                                {row.label} <span className="font-mono text-xs font-normal text-gray-500">{row.id}</span>
+                              <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-gray-900 dark:text-gray-100">
+                                <span>
+                                  {row.label} <span className="font-mono text-xs font-normal text-gray-500">{row.id}</span>
+                                </span>
+                                <Rc3LanguageFlag
+                                  check={sheetPromptCheck(row, sheets.defaultPrompt)}
+                                  testId={`row-lang-flag-${row.id}`}
+                                  hintKey="rc3_language_flag_sheet_hint"
+                                />
                               </div>
                               <div className="text-xs text-gray-600 dark:text-gray-400">
                                 {!row.docId

@@ -3206,3 +3206,4 @@ rc3_language_show_original,원문(영어) 보기,,Show original (English)
 rc3_language_flag,프롬프트에 한국어 포함 ({percent}%),,Korean in prompt ({percent}%)
 rc3_language_flag_hint,이미지·영상 모델로 보낸 텍스트에 한국어가 섞여 있습니다. 경고일 뿐 생성은 막지 않습니다.,,The text sent to the image or video model contains Korean. This is a warning only; nothing was blocked.
 rc3_language_reading,한국어로 읽기,,Korean reading
+rc3_language_flag_sheet_hint,다음 그림에 쓸 프롬프트에 한국어가 섞여 있습니다. 경고일 뿐 생성은 막지 않습니다.,,The prompt the next draw sends contains Korean. This is a warning only; nothing is blocked.

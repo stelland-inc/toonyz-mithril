@@ -91,14 +91,23 @@ export function Rc3ShowOriginalToggle({
 }
 
 /** Muted warning: Korean reached (or will reach) a provider. Missing check on old docs: nothing. */
-export function Rc3LanguageFlag({ check, testId }: { check: Rc3ProviderTextCheck | undefined; testId?: string }) {
+export function Rc3LanguageFlag({
+  check,
+  testId,
+  hintKey = "rc3_language_flag_hint",
+}: {
+  check: Rc3ProviderTextCheck | undefined;
+  testId?: string;
+  /** The tooltip: a sheet's check is of the prompt the next draw sends, not of what was sent. */
+  hintKey?: "rc3_language_flag_hint" | "rc3_language_flag_sheet_hint";
+}) {
   const { t } = useLanguage();
   if (!check?.flagged) return null;
   const percent = String(Math.round(check.hangulShare * 100));
   return (
     <span
       className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
-      title={t("rc3_language_flag_hint")}
+      title={t(hintKey)}
       data-testid={testId}
     >
       {interpolate(t("rc3_language_flag"), { percent })}

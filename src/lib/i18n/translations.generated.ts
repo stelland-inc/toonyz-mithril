@@ -3198,6 +3198,7 @@ export const TRANSLATIONS = {
   rc3_language_flag: { ko: "프롬프트에 한국어 포함 ({percent}%)", en: "Korean in prompt ({percent}%)" },
   rc3_language_flag_hint: { ko: "이미지·영상 모델로 보낸 텍스트에 한국어가 섞여 있습니다. 경고일 뿐 생성은 막지 않습니다.", en: "The text sent to the image or video model contains Korean. This is a warning only; nothing was blocked." },
   rc3_language_reading: { ko: "한국어로 읽기", en: "Korean reading" },
+  rc3_language_flag_sheet_hint: { ko: "다음 그림에 쓸 프롬프트에 한국어가 섞여 있습니다. 경고일 뿐 생성은 막지 않습니다.", en: "The prompt the next draw sends contains Korean. This is a warning only; nothing is blocked." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
