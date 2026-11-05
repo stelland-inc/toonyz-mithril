@@ -476,10 +476,11 @@ class _EditService:
     async def list_video_plans(self, *ids):
         return self.plans
 
-    async def apply_storyboard_edit(self, *args):
+    async def apply_storyboard_edit(self, *args, **kwargs):
         if self.refuse:
             raise Rc3StoryboardEditRefused(self.refuse, self.refuse)
         self.calls.append(args)
+        self.kwargs = kwargs
         return len(args[5])
 
 
@@ -712,10 +713,11 @@ async def _apply(service, env, **overrides):
         base_digest=env.doc["storyboardDigest"], new_storyboard=new,
         new_digest=sb_core.storyboard_digest(new), records=records, editor=EDITOR, reason="typo",
     )
+    source_ko_change = overrides.pop("source_ko_change", None)
     args.update(overrides)
     return await service.apply_storyboard_edit(
         "p", "r", "d", "s", args["base_digest"], args["new_storyboard"], args["new_digest"],
-        args["records"], args["editor"], args["reason"],
+        args["records"], args["editor"], args["reason"], source_ko_change=source_ko_change,
     )
 
 
@@ -904,3 +906,77 @@ async def test_service_edit_with_a_changed_sheet_writes_nothing(monkeypatch):
         await _apply(service, env, base_digest=base)
 
     assert exc.value.reason == "sheets_changed" and txn.updates == []
+
+
+# --- sourceKo reading copies (#1010 D6) ---
+
+
+@pytest.mark.asyncio
+async def test_edit_forwards_source_ko_and_digest_is_unchanged_by_it(edit_env):
+    plain = await route.edit_rc3_storyboard(_edit_request(edit_env), USER)
+    with_ko = await route.edit_rc3_storyboard(
+        _edit_request(edit_env, source_ko={"start_state": "새 시작."}), USER
+    )
+
+    # The Korean copy is not part of the digested storyboard.
+    assert plain.storyboard_digest == with_ko.storyboard_digest
+    assert edit_env.kwargs["source_ko_change"] == {
+        "reset": None, "shot_id": FIRST, "fields": {"start_state": "New start."},
+        "source_ko": {"start_state": "새 시작."},
+    }
+
+
+@pytest.mark.asyncio
+async def test_request_without_source_ko_still_passes(edit_env):
+    response = await route.edit_rc3_storyboard(_edit_request(edit_env), USER)
+    assert response.edits_appended == 1
+    assert edit_env.kwargs["source_ko_change"]["source_ko"] is None
+
+
+@pytest.mark.asyncio
+async def test_source_ko_for_a_field_not_edited_or_with_reset_is_refused(edit_env):
+    exc = await _refusal(edit_env, source_ko={"visual_instruction": "x"})
+    assert exc.status_code == 422 and exc.detail["code"] == "invalid_source_ko"
+    exc = await _refusal(edit_env, reset="shot", fields=None, source_ko={"start_state": "x"})
+    assert exc.detail["code"] == "invalid_source_ko"
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_service_stores_and_clears_text_source_ko(monkeypatch):
+    env = _EditService()
+    service, txn = _txn_service(monkeypatch, env)
+
+    change = {
+        "reset": None, "shot_id": FIRST, "fields": {"start_state": "New start."},
+        "source_ko": {"start_state": "새 시작."},
+    }
+    await _apply(service, env, source_ko_change=change)
+    assert txn.updates[0][1]["textSourceKo"] == {FIRST: {"start_state": "새 시작."}}
+
+    # An English edit of the same field drops its stale Korean copy; the other field stays.
+    env.doc["textSourceKo"] = {FIRST: {"start_state": "옛것", "visual_instruction": "유지"}}
+    txn.updates.clear()
+    await _apply(service, env, source_ko_change=dict(change, source_ko=None))
+    assert txn.updates[0][1]["textSourceKo"] == {FIRST: {"visual_instruction": "유지"}}
+
+    # Reset of the only remaining shot, or of all, deletes the field.
+    txn.updates.clear()
+    reset_shot = {"reset": "shot", "shot_id": FIRST, "fields": None, "source_ko": None}
+    await _apply(service, env, source_ko_change=reset_shot)
+    assert txn.updates[0][1]["textSourceKo"] == fs.firestore.DELETE_FIELD
+    env.doc["textSourceKo"] = {FIRST: {"start_state": "a"}, "OTHER": {"start_state": "b"}}
+    txn.updates.clear()
+    reset_all = {"reset": "all", "shot_id": None, "fields": None, "source_ko": None}
+    await _apply(service, env, source_ko_change=reset_all)
+    assert txn.updates[0][1]["textSourceKo"] == fs.firestore.DELETE_FIELD
+
+
+@pytest.mark.asyncio
+async def test_service_leaves_text_source_ko_alone_without_a_change(monkeypatch):
+    env = _EditService()
+    env.doc["textSourceKo"] = {FIRST: {"start_state": "유지"}}
+    service, txn = _txn_service(monkeypatch, env)
+
+    await _apply(service, env)
+    assert "textSourceKo" not in txn.updates[0][1]

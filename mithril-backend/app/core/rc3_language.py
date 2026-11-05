@@ -57,3 +57,61 @@ def provider_text_check(text: str, names: Iterable[str] = ()) -> dict[str, Any]:
     """The `providerTextCheck` value stored beside a sent prompt."""
     share = hangul_share(text, names)
     return {"hangulShare": round(share, 4), "flagged": share > FLAG_SHARE}
+
+
+# --------------------------------------------------------------------------- sourceKo (#1010 D6)
+#
+# A PD who edits an English field in Korean has the text translated on save (#803). The English
+# goes into the canonical field; the Korean original is kept as a reading copy beside it:
+#   storyboard doc  textSourceKo   {shotId: {field: korean}}
+#   video plan doc  promptSourceKo {shotId: korean}
+# Both sit outside the digested payload, so a reading copy never marks a shot stale (#994).
+# Each helper returns the whole next map, or None when the field should be deleted.
+
+
+def next_text_source_ko(
+    current: dict[str, Any] | None,
+    *,
+    reset: str | None,
+    shot_id: str | None,
+    fields: dict[str, Any] | None,
+    source_ko: dict[str, str | None] | None,
+) -> dict[str, dict[str, str]] | None:
+    if reset == "all":
+        return None
+    nxt = {s: dict(f) for s, f in (current or {}).items() if isinstance(f, dict)}
+    if reset == "shot":
+        nxt.pop(shot_id or "", None)
+    elif shot_id:
+        entry = nxt.get(shot_id, {})
+        for name in fields or {}:
+            korean = (source_ko or {}).get(name)
+            if isinstance(korean, str) and korean.strip():
+                entry[name] = korean
+            else:
+                entry.pop(name, None)  # edited in English: the old reading copy is stale
+        if entry:
+            nxt[shot_id] = entry
+        else:
+            nxt.pop(shot_id, None)
+    return {s: f for s, f in nxt.items() if f} or None
+
+
+def next_prompt_source_ko(
+    current: dict[str, Any] | None,
+    *,
+    reset: str | None,
+    shot_id: str | None,
+    source_ko: str | None,
+) -> dict[str, str] | None:
+    if reset == "all":
+        return None
+    nxt = {s: v for s, v in (current or {}).items() if isinstance(v, str)}
+    if reset == "shot":
+        nxt.pop(shot_id or "", None)
+    elif shot_id:
+        if isinstance(source_ko, str) and source_ko.strip():
+            nxt[shot_id] = source_ko
+        else:
+            nxt.pop(shot_id, None)
+    return nxt or None

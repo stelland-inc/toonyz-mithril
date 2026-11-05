@@ -511,10 +511,11 @@ class _EditService:
     async def list_clips(self, *ids):
         return self.clips
 
-    async def apply_prompt_edit(self, *args):
+    async def apply_prompt_edit(self, *args, **kwargs):
         if self.refuse:
             raise Rc3PromptEditRefused(self.refuse, self.refuse)
         self.calls.append(args)
+        self.kwargs = kwargs
         return args[5] + 1
 
 
@@ -715,11 +716,12 @@ def _txn_service(monkeypatch, plan):
 _RECORD = {"kind": "edit", "shotId": "SH1", "jobId": "VJ-SH1", "before": "a", "after": "b"}
 
 
-async def _apply(service, plan, base=0):
+async def _apply(service, plan, base=0, source_ko_change=None):
     new = copy.deepcopy(plan["generation"] or _plan_doc()["generation"])
     new["jobs"][0]["provider_prompt"] = "New prompt."
     return await service.apply_prompt_edit(
-        "p", "r", "d", "s", "plan", base, new, [_RECORD], EDITOR, "typo"
+        "p", "r", "d", "s", "plan", base, new, [_RECORD], EDITOR, "typo",
+        source_ko_change=source_ko_change,
     )
 
 
@@ -863,3 +865,60 @@ async def test_edit_with_a_changed_sheet_is_409_sheets_changed(edit_env):
     exc = await _refusal()
     assert exc.status_code == 409 and exc.detail["code"] == "sheets_changed"
     assert edit_env.calls == []
+
+
+# --- sourceKo reading copies (#1010 D6) ---
+
+
+@pytest.mark.asyncio
+async def test_edit_forwards_source_ko_and_revision_logic_is_unchanged(edit_env):
+    response = await route.edit_rc3_video_prompt(_edit_request(source_ko="새 프롬프트."), USER)
+
+    assert response.prompt_revision == 1  # +1 as before; the copy adds no revision
+    assert edit_env.kwargs["source_ko_change"] == {
+        "reset": None, "shot_id": "SH1", "source_ko": "새 프롬프트.",
+    }
+
+
+@pytest.mark.asyncio
+async def test_request_without_source_ko_still_passes(edit_env):
+    await route.edit_rc3_video_prompt(_edit_request(), USER)
+    assert edit_env.kwargs["source_ko_change"]["source_ko"] is None
+
+
+@pytest.mark.asyncio
+async def test_source_ko_with_a_reset_is_refused(edit_env):
+    exc = await _refusal(reset="shot", prompt=None, source_ko="x")
+    assert exc.status_code == 422 and exc.detail["code"] == "invalid_source_ko"
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_service_stores_and_clears_prompt_source_ko(monkeypatch):
+    plan = _plan_doc()
+    service, txn = _txn_service(monkeypatch, plan)
+
+    set_ko = {"reset": None, "shot_id": "SH1", "source_ko": "한국어"}
+    await _apply(service, plan, source_ko_change=set_ko)
+    assert txn.updates[0]["promptSourceKo"] == {"SH1": "한국어"}
+    assert txn.updates[0]["promptRevision"] == 1
+
+    plan["promptSourceKo"] = {"SH1": "옛것", "SH2": "유지"}
+    txn.updates.clear()
+    await _apply(service, plan, source_ko_change=dict(set_ko, source_ko=None))
+    assert txn.updates[0]["promptSourceKo"] == {"SH2": "유지"}
+
+    txn.updates.clear()
+    reset_all = {"reset": "all", "shot_id": None, "source_ko": None}
+    await _apply(service, plan, source_ko_change=reset_all)
+    assert txn.updates[0]["promptSourceKo"] == fs.firestore.DELETE_FIELD
+
+
+@pytest.mark.asyncio
+async def test_service_leaves_prompt_source_ko_alone_without_a_change(monkeypatch):
+    plan = _plan_doc()
+    plan["promptSourceKo"] = {"SH1": "유지"}
+    service, txn = _txn_service(monkeypatch, plan)
+
+    await _apply(service, plan)
+    assert "promptSourceKo" not in txn.updates[0]

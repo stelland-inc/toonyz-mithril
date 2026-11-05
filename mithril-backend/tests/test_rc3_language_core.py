@@ -55,3 +55,41 @@ def test_check_flagged_above_boundary():
 def test_korean_prompt_flagged():
     check = provider_text_check("기사가 검을 뽑는다")
     assert check == {"hangulShare": 1.0, "flagged": True}
+
+
+# --- sourceKo helpers (#1010 D6) ---
+
+from app.core.rc3_language import next_prompt_source_ko, next_text_source_ko  # noqa: E402
+
+
+def test_text_source_ko_edit_set_and_drop():
+    nxt = next_text_source_ko(
+        None, reset=None, shot_id="A", fields={"start_state": "x"}, source_ko={"start_state": "가"}
+    )
+    assert nxt == {"A": {"start_state": "가"}}
+    # An English-only edit of the same field drops its copy; the empty map becomes None.
+    assert next_text_source_ko(
+        nxt, reset=None, shot_id="A", fields={"start_state": "y"}, source_ko=None
+    ) is None
+    # Blank Korean counts as none.
+    assert next_text_source_ko(
+        None, reset=None, shot_id="A", fields={"start_state": "x"}, source_ko={"start_state": "  "}
+    ) is None
+
+
+def test_text_source_ko_reset_and_other_shots_survive():
+    cur = {"A": {"start_state": "가"}, "B": {"visual_instruction": "나"}}
+    assert next_text_source_ko(cur, reset="shot", shot_id="A", fields=None, source_ko=None) == {
+        "B": {"visual_instruction": "나"}
+    }
+    assert next_text_source_ko(cur, reset="all", shot_id=None, fields=None, source_ko=None) is None
+    # The input is never mutated.
+    assert cur == {"A": {"start_state": "가"}, "B": {"visual_instruction": "나"}}
+
+
+def test_prompt_source_ko_set_drop_reset():
+    nxt = next_prompt_source_ko({"B": "나"}, reset=None, shot_id="A", source_ko="가")
+    assert nxt == {"A": "가", "B": "나"}
+    assert next_prompt_source_ko(nxt, reset=None, shot_id="A", source_ko=None) == {"B": "나"}
+    assert next_prompt_source_ko(nxt, reset="shot", shot_id="B", source_ko=None) == {"A": "가"}
+    assert next_prompt_source_ko(nxt, reset="all", shot_id=None, source_ko=None) is None
