@@ -1794,8 +1794,9 @@ export default function IdConverter() {
             />
           )}
 
-          {/* Floating Action Menu */}
-          <div className="fixed bottom-6 right-6 flex gap-2 z-50">
+          {/* Floating Action Menu — sits above the Prev/Next stage footer
+              (Mithril.tsx) so the two don't overlap in the bottom-right corner. */}
+          <div className="fixed bottom-24 right-6 flex gap-2 z-50">
             <Button
               size="icon"
               onClick={saveProject}
