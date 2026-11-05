@@ -2919,7 +2919,8 @@ rc3_video_generate,클립 생성,,Generate clips
 rc3_video_generating,생성 중…,,Generating…
 rc3_video_stop,중지,,Stop
 rc3_video_stop_failed,중지하지 못했습니다,,Could not stop the clip
-rc3_video_redo,다시 만들기,,Redo
+rc3_video_regenerate,다시 생성,,Regenerate
+rc3_video_generate_one,생성,,Generate
 rc3_video_play_all,순서대로 재생,,Play in order
 rc3_video_play_close,재생 닫기,,Close player
 rc3_video_now_playing,재생 중,,Playing

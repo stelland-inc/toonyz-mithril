@@ -358,7 +358,7 @@ function ShotRow({
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="outline" className="h-auto gap-2 px-3 py-1.5 text-sm" onClick={() => onRedo(shotId)} disabled={!canRedo || busy}>
           <RefreshCw className="h-4 w-4" />
-          {t("rc3_video_redo")}
+          {clip?.videoUrl ? t("rc3_video_regenerate") : t("rc3_video_generate_one")}
         </Button>
         {clip && clip.history.length > 0 && (
           <span className="text-xs text-gray-500">{interpolate(t("rc3_video_history"), { n: String(clip.history.length) })}</span>

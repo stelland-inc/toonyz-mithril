@@ -383,8 +383,8 @@ describe('VideoSection', () => {
     show([plan()], [clip('SH1'), clip('SH2', { status: 'submitting', videoUrl: null })]);
     renderSection();
 
-    const redoOne = within(screen.getByTestId('clip-SH1')).getByText(t('rc3_video_redo')).closest('button') as HTMLButtonElement;
-    const redoTwo = within(screen.getByTestId('clip-SH2')).getByText(t('rc3_video_redo')).closest('button') as HTMLButtonElement;
+    const redoOne = within(screen.getByTestId('clip-SH1')).getByText(t('rc3_video_regenerate')).closest('button') as HTMLButtonElement;
+    const redoTwo = within(screen.getByTestId('clip-SH2')).getByText(t('rc3_video_generate_one')).closest('button') as HTMLButtonElement;
     expect(redoTwo.disabled).toBe(true);
 
     fireEvent.click(redoOne);
@@ -396,7 +396,7 @@ describe('VideoSection', () => {
     show([plan()], [clip('SH1')]);
     renderSection();
 
-    fireEvent.click(within(screen.getByTestId('clip-SH1')).getByText(t('rc3_video_redo')));
+    fireEvent.click(within(screen.getByTestId('clip-SH1')).getByText(t('rc3_video_regenerate')));
 
     await waitFor(() => expect(screen.getByText(/already being generated/)).toBeTruthy());
   });
@@ -597,11 +597,11 @@ describe('VideoSection clip prompts (#998)', () => {
     expect(screen.queryByTestId('clip-older-prompt-SH2')).toBeNull();
     // Only the prompt changed: the frame / storyboard label stays off.
     expect(screen.queryByTestId('clip-stale-SH1')).toBeNull();
-    expect(button(row('SH1'), 'rc3_video_redo').disabled).toBe(false);
+    expect(button(row('SH1'), 'rc3_video_regenerate').disabled).toBe(false);
 
     fireEvent.click(screen.getByText(t('rc3_video_play_all')));
     expect(screen.getByTestId('video-now-playing').textContent).toBe('SH2');
-    fireEvent.click(button(row('SH1'), 'rc3_video_redo'));
+    fireEvent.click(button(row('SH1'), 'rc3_video_regenerate'));
     await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH1', false));
   });
 

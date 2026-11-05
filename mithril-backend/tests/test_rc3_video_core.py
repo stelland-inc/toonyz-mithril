@@ -417,3 +417,103 @@ def test_clip_without_a_recorded_prompt_is_not_current():
     clip = a_clip("A")
     del clip["providerPrompt"]
     assert not core.clip_is_current(clip, frame("A"), storyboard(), plan_doc())
+
+
+# --------------------------------------------------------------------------- E2E checklist gaps (Tier 2)
+
+
+def test_scene_with_no_estimate_gets_the_shortest_length_and_a_zero_share():
+    # Checklist 6.4: a scene with a zero or missing estimate must not crash and asks for 0 s.
+    for estimate in (0, None):
+        script, direction = with_estimate(estimate, 2)
+        assert core.shot_shares(script, direction) == {"S0": 0, "S1": 0}
+        assert core.shot_lengths(script, direction) == {"S0": 5, "S1": 5}
+
+
+def test_scene_missing_from_the_script_asks_for_zero_seconds():
+    script, direction = with_estimate(10, 1)
+    direction["shots"][0]["scene_id"] = "NO_SUCH_SCENE"
+    assert core.shot_shares(script, direction) == {"S0": 0}
+    assert core.shot_lengths(script, direction) == {"S0": 5}
+
+
+def test_plan_on_an_edited_script_or_direction_is_stale():
+    # Checklist 6.8: the plan pins both hashes; changing either input refuses it.
+    built = plan()
+    errors, _ = core.plan_errors(built, overlay(), SCRIPT, DIRECTION, "16:9", "16:9")
+    assert "STALE_PLAN" not in errors
+
+    edited_script = copy.deepcopy(SCRIPT)
+    edited_script["scenes"][0]["estimated_duration_sec"] = 999
+    errors, _ = core.plan_errors(built, overlay(), edited_script, DIRECTION, "16:9", "16:9")
+    assert "STALE_PLAN" in errors
+
+    edited_direction = copy.deepcopy(DIRECTION)
+    edited_direction["shots"][0]["shot_id"] = "RENAMED"
+    errors, _ = core.plan_errors(built, overlay(), SCRIPT, edited_direction, "16:9", "16:9")
+    assert "STALE_PLAN" in errors
+
+
+def test_target_that_every_shot_at_max_cannot_reach_fails_the_duration_check():
+    # Checklist 6.3: fill_to_target runs out of grid steps, the check still reports it.
+    script, direction = with_estimate(30, 2)
+    brief = {**overlay(), "target_duration_sec": 60}
+    lengths, _ = core.fill_to_target(
+        core.shot_lengths(script, direction), core.shot_shares(script, direction), 60
+    )
+    assert lengths == {"S0": 10, "S1": 10}
+    errors, _ = core.plan_errors(
+        core.build_plan(script, direction, lengths), brief, script, direction, "16:9", "16:9"
+    )
+    assert "GENERATED_DURATION_INSUFFICIENT" in errors
+
+
+def _same(board, frames, pd):
+    return board, frames, pd
+
+
+def _edit_frame_text(board, frames, pd):
+    return _edit_text(board, "A", start_state="changed"), frames, pd
+
+
+def _edit_other_frame_text(board, frames, pd):
+    return _edit_text(board, "B", start_state="changed"), frames, pd
+
+
+def _redraw_frame(board, frames, pd):
+    frames = copy.deepcopy(frames)
+    frames[0]["imageKey"] = "k2"  # the approval still names k1
+    return board, frames, pd
+
+
+def _edit_clip_prompt(board, frames, pd):
+    gen, _ = core.apply_prompt_edit(pd["generation"], pd["plan"], "A", "A2")
+    return board, frames, dict(pd, generation=gen)
+
+
+def _move_storyboard_digest(board, frames, pd):
+    return dict(board, storyboardDigest="d2"), frames, pd
+
+
+# Checklist 7.1-7.5 (the part the core owns): one change at a time, who goes stale?
+# Columns: clip A current, clip B current, storyboard approved.
+CASCADE = [
+    pytest.param(_same, (True, True, True), id="no-change"),
+    pytest.param(_edit_frame_text, (False, True, False), id="frame-A-text-edited"),
+    pytest.param(_edit_other_frame_text, (True, False, False), id="frame-B-text-edited"),
+    pytest.param(_redraw_frame, (False, True, False), id="frame-A-redrawn-unapproved"),
+    pytest.param(_edit_clip_prompt, (False, True, True), id="clip-A-prompt-edited"),
+    pytest.param(_move_storyboard_digest, (False, False, True), id="storyboard-digest-moved"),
+]
+
+
+@pytest.mark.parametrize("change,expected", CASCADE)
+def test_stale_and_approval_cascade_for_one_change(change, expected):
+    board, frames, pd = change(storyboard(), [frame("A"), frame("B")], plan_doc())
+    clips = [a_clip("A"), a_clip("B")]
+    got = (
+        core.clip_is_current(clips[0], frames[0], board, pd),
+        core.clip_is_current(clips[1], frames[1], board, pd),
+        core.storyboard_approved(board, frames),
+    )
+    assert got == expected
