@@ -4,6 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useRc3PromptEdit } from './useRc3PromptEdit';
 
+const translateMock = vi.fn();
+vi.mock('../../hooks/useTranslateOnSave', () => ({
+  useTranslateOnSave: () => ({ save: translateMock, isTranslating: false }),
+}));
+
 const fetchMock = vi.fn();
 const reply = (ok: boolean, status: number, data: unknown) =>
   fetchMock.mockResolvedValue({ ok, status, json: async () => data });
@@ -23,6 +28,9 @@ const setup = (baseRevision: number | null = 0) =>
 beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
+  translateMock.mockReset();
+  // English in, English out: what the real hook does without a network call.
+  translateMock.mockImplementation(async (value: string) => ({ finalValue: value, sourceKo: null, translated: false }));
 });
 afterEach(() => cleanup());
 
@@ -121,5 +129,58 @@ describe('useRc3PromptEdit', () => {
     const out = await act(() => result.current.save('SH1', 'a'));
     expect(out).toMatchObject({ success: false, code: 'plan_not_editable' });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('useRc3PromptEdit: translate on save (#1010 D6, D7)', () => {
+  it('translates a Korean prompt, saves the English and sends the Korean as sourceKo', async () => {
+    reply(true, 200, { promptRevision: 1, editsAppended: 1 });
+    translateMock.mockResolvedValue({ finalValue: 'A knight draws a sword.', sourceKo: '기사가 검을 뽑는다.', translated: true });
+    const { result } = setup();
+
+    await act(() => result.current.save('SH1', '기사가 검을 뽑는다.', 'tone'));
+
+    expect(translateMock).toHaveBeenCalledWith('기사가 검을 뽑는다.', 'video', 'p1');
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.prompt).toBe('A knight draws a sword.');
+    expect(body.sourceKo).toBe('기사가 검을 뽑는다.');
+    expect(body.reason).toBe('tone');
+  });
+
+  it('English input sends no sourceKo', async () => {
+    reply(true, 200, { promptRevision: 1, editsAppended: 1 });
+    const { result } = setup();
+
+    await act(() => result.current.save('SH1', 'A knight draws a sword.'));
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.prompt).toBe('A knight draws a sword.');
+    expect('sourceKo' in body).toBe(false);
+  });
+
+  it('a failed translation keeps the Korean as typed with no sourceKo', async () => {
+    reply(true, 200, { promptRevision: 1, editsAppended: 1 });
+    translateMock.mockResolvedValue({ finalValue: '기사가 검을 뽑는다.', sourceKo: null, translated: false });
+    const { result } = setup();
+
+    const out = await act(() => result.current.save('SH1', '기사가 검을 뽑는다.'));
+
+    expect(out.success).toBe(true);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.prompt).toBe('기사가 검을 뽑는다.');
+    expect('sourceKo' in body).toBe(false);
+  });
+
+  it('reset translates nothing and sends no sourceKo', async () => {
+    reply(true, 200, { promptRevision: 2 });
+    const { result } = setup();
+
+    await act(() => result.current.reset('SH1'));
+    await act(() => result.current.reset());
+
+    expect(translateMock).not.toHaveBeenCalled();
+    for (const call of fetchMock.mock.calls) {
+      expect('sourceKo' in JSON.parse(call[1].body)).toBe(false);
+    }
   });
 });

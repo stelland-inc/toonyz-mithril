@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { useTranslateOnSave } from '../../hooks/useTranslateOnSave';
 
 /**
  * Edit one RC3 clip prompt, or reset it to the model's prompt (#998).
@@ -6,6 +7,12 @@ import { useCallback, useState } from 'react';
  * A plain synchronous POST to the edit proxy: the backend checks the change and writes the plan
  * doc, and the plan subscription brings the result back. There is no job to track, so none of
  * the orchestrator snapshot-race refs apply.
+ *
+ * The prompt is English and goes to Seedance, so a Korean edit is translated on save (#803,
+ * #1010 D6): the English is saved as the prompt and the Korean original is sent as `sourceKo`,
+ * a reading copy the backend keeps outside the digested generation. English input never calls
+ * the network. If the translation fails the Korean is saved as typed with no `sourceKo`,
+ * which clears any older copy. A reset sends no `sourceKo`: the backend clears it itself.
  */
 
 export type Rc3PromptEditResult =
@@ -37,6 +44,7 @@ export function useRc3PromptEdit({
   const [errorCodes, setErrorCodes] = useState<string[]>([]);
   const [errorShotId, setErrorShotId] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
+  const { save: translateOnSave, isTranslating } = useTranslateOnSave();
 
   const clearError = useCallback(() => {
     setErrorCodes([]);
@@ -92,8 +100,15 @@ export function useRc3PromptEdit({
   );
 
   const save = useCallback(
-    (shotId: string, prompt: string, reason?: string) => send(shotId, { prompt, reason }),
-    [send]
+    async (shotId: string, prompt: string, reason?: string) => {
+      const result = projectId ? await translateOnSave(prompt, 'video', projectId) : null;
+      return send(shotId, {
+        prompt: result ? result.finalValue : prompt,
+        ...(result?.sourceKo ? { sourceKo: result.sourceKo } : {}),
+        reason,
+      });
+    },
+    [send, translateOnSave, projectId]
   );
 
   /** Reset one shot to the model's prompt, or every shot when `shotId` is omitted. */
@@ -102,5 +117,5 @@ export function useRc3PromptEdit({
     [send]
   );
 
-  return { save, reset, pending, errorCodes, errorShotId, conflict, clearError };
+  return { save, reset, pending: pending || isTranslating, errorCodes, errorShotId, conflict, clearError };
 }

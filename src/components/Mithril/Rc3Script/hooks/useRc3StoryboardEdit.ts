@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { useTranslateOnSave } from '../../hooks/useTranslateOnSave';
 import type { Rc3FrameTextField } from '../../services/firestore/types';
 
 /**
@@ -7,6 +8,13 @@ import type { Rc3FrameTextField } from '../../services/firestore/types';
  * A plain synchronous POST to the edit proxy: the backend checks the change and writes the
  * storyboard doc, and the storyboard subscription brings the result back. There is no job to
  * track, so none of the orchestrator snapshot-race refs apply.
+ *
+ * Both fields are English and go to the image model, so a Korean edit is translated on save
+ * (#803, #1010 D6): the English goes in the field and the Korean original is sent as `sourceKo`,
+ * a reading copy the backend keeps outside the digested storyboard. English input never calls
+ * the network. If the translation fails the Korean is saved as typed and the proxy gets no
+ * `sourceKo` for it, which clears any older reading copy. A reset sends no `sourceKo`: the
+ * backend clears the copies itself.
  */
 
 /** Only the fields that changed. */
@@ -39,6 +47,7 @@ export function useRc3StoryboardEdit({
   const [errorCodes, setErrorCodes] = useState<string[]>([]);
   const [errorShotId, setErrorShotId] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
+  const { save: translateOnSave, isTranslating } = useTranslateOnSave();
 
   const clearError = useCallback(() => {
     setErrorCodes([]);
@@ -93,8 +102,21 @@ export function useRc3StoryboardEdit({
   );
 
   const save = useCallback(
-    (shotId: string, fields: Rc3StoryboardEditFields, reason?: string) => send(shotId, { fields, reason }),
-    [send]
+    async (shotId: string, fields: Rc3StoryboardEditFields, reason?: string) => {
+      const out: Rc3StoryboardEditFields = {};
+      const sourceKo: Record<string, string> = {};
+      for (const [name, value] of Object.entries(fields) as [Rc3FrameTextField, string][]) {
+        const result = projectId ? await translateOnSave(value, 'image', projectId) : null;
+        out[name] = result ? result.finalValue : value;
+        if (result?.sourceKo) sourceKo[name] = result.sourceKo;
+      }
+      return send(shotId, {
+        fields: out,
+        ...(Object.keys(sourceKo).length > 0 ? { sourceKo } : {}),
+        reason,
+      });
+    },
+    [send, translateOnSave, projectId]
   );
 
   /** Reset one frame to the model storyboard, or the whole storyboard when `shotId` is omitted. */
@@ -103,5 +125,5 @@ export function useRc3StoryboardEdit({
     [send]
   );
 
-  return { save, reset, pending, errorCodes, errorShotId, conflict, clearError };
+  return { save, reset, pending: pending || isTranslating, errorCodes, errorShotId, conflict, clearError };
 }

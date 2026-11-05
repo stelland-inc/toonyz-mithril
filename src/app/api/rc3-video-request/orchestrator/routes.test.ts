@@ -210,3 +210,16 @@ describe("RC3 video prompt edit proxy (#998)", () => {
     });
   });
 });
+
+describe("RC3 video prompt edit proxy: sourceKo (#1010 D6)", () => {
+  it("forwards sourceKo as source_ko, and leaves it out when the client sends none", async () => {
+    mockGetCurrentSession.mockResolvedValue({ ...ADMIN, displayName: "PD Kim" });
+    backendReturns({ prompt_revision: 1, edits_appended: 1 });
+
+    await edit(post("/e", { ...EDIT_BODY, sourceKo: "새 프롬프트." }));
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body).source_ko).toBe("새 프롬프트.");
+
+    await edit(post("/e", EDIT_BODY));
+    expect("source_ko" in JSON.parse(mockFetch.mock.calls[1][1].body)).toBe(false);
+  });
+});
