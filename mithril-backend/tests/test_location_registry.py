@@ -112,6 +112,49 @@ def test_conflict_split_slug_gets_its_own_number():
     assert run2 == run1
 
 
+def test_new_place_keys_are_never_registered():
+    # __NEW keys name a place for one job only (#985): a slug entry would let another
+    # project's different room share the number.
+    mapping, update = Registry._apply(None, ["__NEW_SPLIT1", "__NEW3", "L_CAFE"])
+    assert mapping == {"L_CAFE": 1}
+    assert update["slugs"] == {"CAFE": 1}
+    assert "__NEW_SPLIT1" not in update["rawVariants"]
+
+
+def test_only_new_place_keys_means_no_write():
+    mapping, update = Registry._apply(None, ["__NEW_SPLIT1"])
+    assert mapping == {} and update is None
+
+
+# ---------------------------------------------------------------------------
+# reserve() — numbers for places with no stable identity (#985)
+# ---------------------------------------------------------------------------
+
+
+def test_reserve_starts_at_next_number_and_bumps_it():
+    numbers, update = Registry._reserve({"nextNumber": 6, "slugs": {"CAFE": 1}}, 3)
+    assert numbers == [6, 7, 8]
+    assert update["nextNumber"] == 9
+    assert "slugs" not in update  # records nothing else
+
+
+def test_reserve_on_empty_registry_starts_at_one():
+    numbers, update = Registry._reserve(None, 2)
+    assert numbers == [1, 2] and update["nextNumber"] == 3
+
+
+def test_reserve_zero_writes_nothing():
+    assert Registry._reserve({"nextNumber": 4}, 0) == ([], None)
+    assert Registry._reserve({"nextNumber": 4}, -1) == ([], None)
+
+
+def test_reserved_numbers_are_not_reused_by_allocate():
+    numbers, update = Registry._reserve(None, 2)
+    doc = {"nextNumber": update["nextNumber"]}
+    mapping, _ = Registry._apply(doc, ["L_CAFE"])
+    assert mapping["L_CAFE"] not in numbers
+
+
 # ---------------------------------------------------------------------------
 # allocate() — the transaction is the concurrency guarantee
 # ---------------------------------------------------------------------------
@@ -230,4 +273,45 @@ async def test_allocate_without_series_returns_empty_map_and_touches_nothing(reg
     assert await registry.allocate("", ["L_CAFE"]) == {}
     # Purely-numeric keys are not registry material either.
     assert await registry.allocate("series-1", ["1", "2"]) == {}
+    assert registry.db.transactions == []
+
+
+@pytest.mark.asyncio
+async def test_reserve_climbs_and_never_reuses(registry):
+    first = await registry.reserve("series-1", 2)
+    second = await registry.reserve("series-1", 3)
+    assert first == [1, 2]
+    assert second == [3, 4, 5]
+    assert registry._store["doc"]["nextNumber"] == 6
+
+
+@pytest.mark.asyncio
+async def test_reserve_reads_and_writes_inside_one_transaction(registry):
+    await registry.reserve("series-1", 1)
+    assert registry.db.doc_ref.reads_in_transaction == 1
+    assert len(registry.db.transactions[0].writes) == 1
+
+
+@pytest.mark.asyncio
+async def test_parallel_reserves_never_overlap(registry):
+    parts = await asyncio.gather(*(registry.reserve("series-1", 3) for _ in range(5)))
+    flat = [n for part in parts for n in part]
+    assert len(flat) == len(set(flat)) == 15
+    assert registry._store["doc"]["nextNumber"] == 16
+
+
+@pytest.mark.asyncio
+async def test_reserve_and_allocate_in_parallel_never_share_a_number(registry):
+    reserved, mapping = await asyncio.gather(
+        registry.reserve("series-1", 3),
+        registry.allocate("series-1", ["L_CAFE", "L_BEDROOM"]),
+    )
+    assert set(reserved).isdisjoint(mapping.values())
+
+
+@pytest.mark.asyncio
+async def test_reserve_without_series_or_count_touches_nothing(registry):
+    assert await registry.reserve(None, 2) == []
+    assert await registry.reserve("", 2) == []
+    assert await registry.reserve("series-1", 0) == []
     assert registry.db.transactions == []
