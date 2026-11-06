@@ -4,10 +4,25 @@
 - **Intent:** [intent.md](intent.md)
 - **Author:** Rafi Ramadhan
 - **Status:** draft
-- **Date:** 2026-10-30
+- **Date:** 2026-10-30 (amended 2026-11-06)
 
 Ship in child issues, one at a time, in the order in [§10](#10-delivery-plan-child-issues-one-at-a-time).
 #986 (series picker) is closed, so every child can be checked on sandbox.
+
+> **Amendment 2026-11-06 (Rafi): RC3 is the main pipeline; child 3 is re-scoped onto #984.**
+> RC3 keys places on the glossary slug (`BG:` + `location_id`, copied by prompt 01), not on
+> storyboard numbers, so a fix that only stabilises numbers does not reach it. Decisions:
+> 1. **§5.3 is superseded by §5.6.** No name key inside the location registry and no frontend
+>    `numberIds` read. Instead, #984's glossary-time rewrite is extended to places: a
+>    single-variant LOCATION entity's slug is rewritten from a series **place registry** keyed on
+>    its Korean name. RC3 then gets one ID per place across a series, and the slug-keyed numbers of
+>    §5.1 (child 2) become series-stable as a side effect.
+> 2. **Child 2's sandbox check is deferred**; `STORYBOARD_LOCATION_BINDING_ENABLED` stays OFF. RC3
+>    does not use that path. Run it only if the old pipeline is used again.
+> 3. **Own gate and doc for places**: `PLACE_REGISTRY_ENABLED` (default OFF),
+>    `series/{id}/placeRegistry/map`; the location numbers doc is untouched.
+> 4. The PD panel (§5.4) becomes one panel for both kinds with #984 (`kind` on the answers route),
+>    still built only if the sandbox numbers call for it.
 
 ---
 
@@ -184,7 +199,7 @@ A rerun of the same storyboard reserves fresh numbers for its new places. A mode
 and "9" in the next are not known to be the same room, so reusing the earlier number could put an
 old plate on a different place.
 
-### 5.3 Registry keyed on the Korean name
+### 5.3 Registry keyed on the Korean name — *superseded by §5.6 (2026-11-06)*
 
 New fields on `series/{seriesId}/locationRegistry/map`, all optional:
 
@@ -233,12 +248,32 @@ In the IdConverter glossary view, for a project in a series whose registry exist
 Whether this panel should also carry #984's character merges is left to #984's spec; the route
 takes a `kind` so it can.
 
+### 5.6 Place IDs at the glossary step (2026-11-06, replaces §5.3)
+
+Built on #984's `app/core/character_registry.py` with `kind="location"`, called from
+`process_glossary_analysis` after #984's character call and before `update_glossary`, fail open.
+
+| Rule | Places | Why |
+|---|---|---|
+| Which entities | `type == LOCATION` with exactly one variant | One entry can hold different places (공항 = `L_DA_NANG_AIRPORT` + `L_SEOUL_AIRPORT`; 튜토리얼 타워 = six floors) |
+| Name key | Korean `name`, NFC, no spaces/`·` (same as #984) | §4 finding 5: names drift far less than slugs (63/63 vs 2/63) |
+| What is rewritten | The whole slug after `L_` (no suffix split; `_PRESENT` kept as written) | A place has no age variants; `_PRESENT` removal stays out of scope |
+| Hit / miss | Hit → registry slug; miss → register the model's slug, unique per series | Same as #984 |
+| Containment | Never joined, never a candidate | §4 finding 5: 82 pairs, mostly part-of (수완의 집 ⊃ 수완의 집 주방) |
+| PD answers | `nameAliases` / `nameSplits` read from the start; written only by the shared panel (§5.4) | FR10, FR11 |
+| Seeding | From the series' existing glossaries, oldest first, once | As #984 D9 |
+
+Gate `PLACE_REGISTRY_ENABLED` (default OFF). Doc `series/{id}/placeRegistry/map`. Report on the glossary
+job as `place_registry_report`. FR6–FR8 are met by the glossary holding stable slugs: the registry's
+`slugs` map and `resolveLocationSlug` keep working unchanged.
+
 ### 5.5 Gates and prompts
 
 | Gate | Default | Controls |
 |---|---|---|
 | `STORYBOARD_LOCATION_BINDING_ENABLED` | OFF | §5.1, §5.2: pre-numbering, sibling template, `_bind_clip_numbers`, reserved new numbers and splits |
-| `LOCATION_REGISTRY_NAME_KEY_ENABLED` | OFF | §5.3: name lookup and the new fields. Only read when binding is on. |
+| ~~`LOCATION_REGISTRY_NAME_KEY_ENABLED`~~ | — | Dropped with §5.3 (2026-11-06). |
+| `PLACE_REGISTRY_ENABLED` | OFF | §5.6: place slug rewrite at the glossary step. Independent of binding. |
 
 - Sibling template `storyboard_free_form_location_bound` (backend bare version `v1`), registered in
   `ALL_PROMPT_TEMPLATES`, then `python -m scripts.prompts lock`. The glossary block text moves into
@@ -252,7 +287,9 @@ takes a `kind` so it can.
 
 | Where | Change | Old data |
 |---|---|---|
-| `series/{id}/locationRegistry/map` | `names`, `nameAliases`, `nameSplits`, `numberIds`, `nameOrigins` (optional) | Missing = today's slug-only registry; still read |
+| `series/{id}/locationRegistry/map` | None (§5.3 fields dropped 2026-11-06) | Unchanged |
+| `series/{id}/placeRegistry/map` (new, §5.6) | `names`, `nameAliases`, `nameSplits`, `nameOrigins` | Missing = seeded on first use |
+| Glossary job doc | `place_registry_report` (§5.6) | Missing = gate off |
 | Storyboard job doc | `location_binding` stats (FR9) | Missing = job ran with binding off |
 | Storyboard clips | No shape change; numbers come from §5.2 | Saved storyboards untouched |
 | `public/translations.csv` | `location_review_*` keys (child 4 only) | — |
@@ -297,11 +334,15 @@ before the gate goes on in prod (C2).
    whether the prompt change works before anything ships.
 2. **Bind clips to numbered places** (gate 1). §5.1, §5.2, `reserve`, FR9 stats, plus the split fix
    ungated (FR5). Ships with slug keys, so it is #769 working as designed.
-3. **Name key** (gate 2). §5.3, frontend `numberIds` read. Sandbox check: two new projects in one
-   series from the same source, storyboard on both, count same-number places and wrong merges.
-4. **PD review panel** (decided after child 3, Q2). Only if child 3 leaves enough shared-slug pairs
+   *Status 2026-11-06: child 1 done (GO, arm B 50–59%); child 2 code committed, its sandbox check
+   deferred with the gate OFF (amendment).*
+3. **Place IDs at the glossary step** (`PLACE_REGISTRY_ENABLED`), re-scoped 2026-11-06: §5.6, on
+   #984's core and after #984's glossary wiring. Sandbox check: two new RC3 projects in one series
+   from the same source (can share #984's), IdConverter + one RC3 run each; count same-ID places in
+   glossaries and story packs, and wrong merges.
+4. **PD review panel** (decided after child 3, Q2; one panel with #984, `kind` on the route). Only if child 3 leaves enough shared-slug pairs
    and exact-name joins PD needs to see. Otherwise close it with the numbers.
-5. **Prod flip** of both gates, after child 3's sandbox numbers and a PD heads-up. The name key goes
+5. **Prod flip** of `PLACE_REGISTRY_ENABLED` (binding only if the old pipeline is used again), after child 3's sandbox numbers and a PD heads-up. The name key goes
    on in prod only with a "different place" undo in place (FR11, C1). If child 4 is not built, this
    child adds a minimal undo: the joined-by-name list and its "different place" action, without the
    shared-slug suggestions.
