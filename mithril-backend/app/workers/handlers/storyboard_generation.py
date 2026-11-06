@@ -56,7 +56,11 @@ from app.prompts.storyboard_derive import (
     build_derive_prompt,
 )
 from app.services.examples import query_storyboard_examples
-from app.services.firestore import get_job_queue_service, get_location_registry_service
+from app.services.firestore import (
+    LocationRegistryService,
+    get_job_queue_service,
+    get_location_registry_service,
+)
 from app.services.prompt_provenance import record_prompt_call
 from app.workers.handlers.original_dialogue import (
     load_original_dialogue_lines,
@@ -650,6 +654,27 @@ def _apply_cross_part_background_consistency(result: dict, prev_part_context: di
     return patched
 
 
+NEW_PLACE_KEY_PREFIX = LocationRegistryService.NEW_PLACE_PREFIX
+
+
+async def _allocate_location_numbers(series_id: str | None, location_keys: list[str]) -> dict[str, int]:
+    """Registry numbers for the location keys of one job (#769), plus reserved numbers
+    for ``__NEW`` keys (#985).
+
+    ``__NEW`` keys (conflict splits) are places with no stable identity, so they never
+    enter the registry's ``slugs``; they take fresh numbers from ``nextNumber``. A job
+    without a series gets nothing back for them and `_normalize_background_ids` numbers
+    them locally, as it does for every key it is not seeded with.
+    """
+    registry = get_location_registry_service()
+    seed_map = await registry.allocate(series_id, location_keys)
+    new_keys = [k for k in dict.fromkeys(location_keys) if k.startswith(NEW_PLACE_KEY_PREFIX)]
+    if new_keys:
+        reserved = await registry.reserve(series_id, len(new_keys))
+        seed_map.update(zip(new_keys, reserved))
+    return seed_map
+
+
 def _fix_background_id_conflicts(result: dict) -> int:
     """
     Detect clips where the same backgroundId maps to a different physical location
@@ -658,13 +683,14 @@ def _fix_background_id_conflicts(result: dict) -> int:
     Two prompts are considered the same location if their first sentences match,
     so atmosphere/vibe variations on the same space are not flagged as conflicts.
 
-    The split location is minted as a *slug* (``L_CAFE__SPLIT1``), not a number
-    (#769 B1-b). This pass runs before `_normalize_background_ids`, so a slug is
-    picked up by `_collect_background_location_keys` and numbered by the
-    series-scoped registry along with every other location — a job-local number
-    here would hand out a value the registry already owns for a different room in
-    another episode. Derived from the conflicting id, so re-running the same
-    episode resolves the split to the same registry number.
+    The split location is minted as a ``__NEW_SPLIT<n>`` key (#985), not a number and
+    not a slug. A job-local number would hand out a value the registry already owns
+    for a different room in another episode (#769 B1-b). A slug derived from the
+    conflicting id (``L_CAFE__SPLIT1``) entered the registry's ``slugs``, so the same
+    key in another project, a different room, got the same number. The ``__NEW`` key
+    is skipped by the registry and given a reserved number by
+    `_allocate_location_numbers`, so a split never joins anything. A rerun of the same
+    episode reserves a fresh number: it is not known to be the same room.
 
     Returns the number of conflicts fixed.
     """
@@ -708,7 +734,7 @@ def _fix_background_id_conflicts(result: dict) -> int:
             split_seq += 1
             parsed = _split_background_id(bg_id)
             location_key, angle = parsed if parsed else (bg_id, "1")
-            remap[key] = f"{location_key}__SPLIT{split_seq}-{angle}"
+            remap[key] = f"{NEW_PLACE_KEY_PREFIX}_SPLIT{split_seq}-{angle}"
             logger.warning(
                 "[STORYBOARD] Background ID conflict on '%s': canonical='%s...' vs clip='%s...'. "
                 "Reassigning to '%s'.",
@@ -1566,7 +1592,7 @@ async def process_storyboard(
             # shares one consistent location→number map. Numbers come from the
             # series-scoped registry (#769), not a per-job counter.
             location_keys = _collect_background_location_keys(result, job.detected_locations)
-            seed_map = await get_location_registry_service().allocate(job.series_id, location_keys)
+            seed_map = await _allocate_location_numbers(job.series_id, location_keys)
             normalized, _location_to_number = _normalize_background_ids(
                 result, job.detected_locations, seed_map=seed_map
             )
@@ -1614,7 +1640,7 @@ async def process_storyboard(
             # per-job counter, so the same room gets the same number across
             # every episode/part of the series.
             location_keys = _collect_background_location_keys(result, job.detected_locations)
-            seed_map = await get_location_registry_service().allocate(job.series_id, location_keys)
+            seed_map = await _allocate_location_numbers(job.series_id, location_keys)
             normalized, _location_to_number = _normalize_background_ids(
                 result, job.detected_locations, seed_map=seed_map
             )
