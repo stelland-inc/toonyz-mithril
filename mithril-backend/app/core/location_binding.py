@@ -32,6 +32,8 @@ BACKGROUND_ID_FIELDS = (
 SPLIT_KEY_MARKERS = ("__NEW_SPLIT", "__SPLIT")
 
 _ANGLE_RE = re.compile(r"^(.+)-(\d+)$")
+# The model sometimes writes {place}-{angle}-{n}; the place part then reads "12-3" (#985 probe).
+_PLACE_ANGLE_RE = re.compile(r"^(\d+)-(\d+)$")
 
 
 @dataclass(frozen=True)
@@ -136,8 +138,12 @@ def first_new_number(known: KnownPlaces) -> int:
 def _resolve_known(place_value: str, known: KnownPlaces) -> tuple[int, str] | None:
     """(number, kind) when the value is a known place, else ``None``.
 
-    Glossary wins over previous-part when a number is in both.
+    Glossary wins over previous-part when a number is in both. A value written as
+    ``{place}-{angle}`` (three-part id) resolves by its place part.
     """
+    malformed = _PLACE_ANGLE_RE.match(place_value)
+    if malformed and place_value not in known.glossary:
+        return _resolve_known(malformed.group(1), known)
     if place_value in known.glossary:
         return known.glossary[place_value], "glossary"
     if place_value.isdigit():
@@ -202,6 +208,9 @@ def bind_clip_numbers(
                     continue
                 value, angle = parsed
                 resolved = _resolve_known(value, known)
+                malformed = _PLACE_ANGLE_RE.match(value)
+                if resolved is not None and malformed:
+                    angle = malformed.group(2)  # keep the angle the model chose for the place
                 if resolved is not None:
                     number, kind = resolved
                 else:

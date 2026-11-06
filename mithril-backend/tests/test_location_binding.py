@@ -161,3 +161,30 @@ def test_split_background_id():
     assert split_background_id("3") == ("3", "1")
     assert split_background_id(" ") is None
     assert split_background_id(None) is None
+
+
+def test_three_part_id_resolves_by_its_place_part():
+    # probe 2026-11-06: the model wrote "12-3-1"; split_background_id reads the place as "12-3"
+    known = known_places(number_places_locally(ROWS))
+    result = _result("2-3-1", "1-5-2")
+    assert find_new_place_values(result, known) == []
+    rewritten, stats = bind_clip_numbers(result, known, {})
+    assert _ids(result) == ["2-3", "1-5"]
+    assert rewritten == 2
+    assert stats.glossary == 2
+
+
+def test_three_part_id_with_unknown_place_part_is_new():
+    known = known_places(number_places_locally(ROWS))
+    result = _result("9-3-1")
+    assert find_new_place_values(result, known) == ["9-3"]
+    bind_clip_numbers(result, known, {"9-3": 5})
+    assert _ids(result) == ["5-1"]
+
+
+def test_three_part_id_uses_previous_part_numbers():
+    known = known_places(number_places_locally(ROWS), previous_numbers=[9])
+    result = _result("9-2-1")
+    assert find_new_place_values(result, known) == []
+    _, stats = bind_clip_numbers(result, known, {})
+    assert _ids(result) == ["9-2"] and stats.previous_part == 1
