@@ -4324,6 +4324,10 @@ class LocationRegistryService:
 
     COLLECTION = "series"
 
+    # Keys the storyboard handler mints for a place that has no stable identity (a conflict
+    # split, a model number outside the glossary). They get a reserved number, never a slug (#985).
+    NEW_PLACE_PREFIX = "__NEW"
+
     def __init__(self) -> None:
         self.db = get_db()
 
@@ -4360,6 +4364,9 @@ class LocationRegistryService:
         it would both alias unrelated rooms onto one number and renumber a
         project on re-run. Those keys fall through to the caller's local
         numbering, which preserves them as-is.
+
+        ``__NEW`` keys are skipped for the same reason: they name a place for one job
+        only (#985), so a slug entry would let another project's different room share it.
         """
         data = data or {}
         slugs: dict[str, int] = dict(data.get("slugs") or {})
@@ -4372,7 +4379,7 @@ class LocationRegistryService:
         result: dict[str, int] = {}
         changed = False
         for raw in dict.fromkeys(raw_keys):
-            if not raw or raw.isdigit():
+            if not raw or raw.isdigit() or raw.startswith(cls.NEW_PLACE_PREFIX):
                 continue
             norm = cls.normalize_key(raw)
             if not norm or norm.isdigit():
@@ -4422,6 +4429,48 @@ class LocationRegistryService:
             if update is not None:
                 transaction.set(doc_ref, update, merge=True)
             return result
+
+        return await _txn(transaction)
+
+    @staticmethod
+    def _reserve(data: dict | None, count: int) -> tuple[list[int], dict | None]:
+        """Pure step for ``reserve``: (registry doc, count) -> (numbers, doc update).
+
+        Takes the next ``count`` numbers and records nothing else: a reserved number has
+        no slug, so it never resolves to an ``L_`` ID and is never handed out again.
+        """
+        if count <= 0:
+            return [], None
+        next_number = int((data or {}).get("nextNumber") or 1)
+        numbers = list(range(next_number, next_number + count))
+        return numbers, {
+            "nextNumber": next_number + count,
+            "updatedAt": datetime.now(timezone.utc),
+        }
+
+    async def reserve(self, series_id: str | None, count: int) -> list[int]:
+        """Reserve ``count`` fresh numbers for places with no stable identity (#985).
+
+        Same transaction pattern as ``allocate``: read ``nextNumber`` and bump it in one
+        window, so parallel parts of a series never receive the same number. Numbers
+        are never given back; a job that fails after reserving only wastes them.
+        Returns ``[]`` when there is no series or nothing to reserve, which tells the
+        caller to number locally.
+        """
+        if not series_id or count <= 0:
+            return []
+
+        doc_ref = self._doc_ref(series_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> list[int]:
+            snapshot = await doc_ref.get(transaction=transaction)
+            data = snapshot.to_dict() if snapshot.exists else {}
+            numbers, update = self._reserve(data, count)
+            if update is not None:
+                transaction.set(doc_ref, update, merge=True)
+            return numbers
 
         return await _txn(transaction)
 

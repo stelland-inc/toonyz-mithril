@@ -212,6 +212,17 @@ def test_render_views_use_display_names_and_digest(script):
     assert views["scriptDigest"] == contracts.digest(script)
 
 
+def test_render_views_survive_dialogue_without_speaker(script):
+    # A model reply with an empty dialogue speaker crashed render_story (IndexError) and
+    # failed the whole run; the check reports it, the views render it with a placeholder.
+    script["scenes"][0]["beats"][1]["actor_refs"] = []
+    assert "DIALOGUE_SPEAKER_COUNT" in core.run_check_script(script, PARAGRAPHS, STORY_PACK)
+    views = core.render_views(script, STORY_PACK)
+    assert f"{core.UNKNOWN_SPEAKER}: “도와줘!”" in views["story"]
+    assert script["scenes"][0]["beats"][1]["actor_refs"] == []
+    assert views["scriptDigest"] == contracts.digest(script)
+
+
 def test_dialogue_edit_changes_both_views_and_digest(script):
     before = core.render_views(script, STORY_PACK)
     edited = copy.deepcopy(script)

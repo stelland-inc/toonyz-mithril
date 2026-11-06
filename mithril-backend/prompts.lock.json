@@ -184,8 +184,12 @@
     "version": "v1"
   },
   "storyboard_free_form": {
-    "hash": "0ff833dc81a3",
-    "version": "v11"
+    "hash": "65cae5b7cc85",
+    "version": "v12"
+  },
+  "storyboard_free_form_location_bound": {
+    "hash": "2c0bf97e773d",
+    "version": "v1"
   },
   "storyboard_slot": {
     "hash": "92783e032b94",

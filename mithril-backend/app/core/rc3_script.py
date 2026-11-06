@@ -14,6 +14,8 @@ from typing import Any
 from app.prompts.rc3 import contracts
 
 PARAGRAPH_ID_WIDTH = 4
+# Placeholder rendered for a dialogue beat whose speaker the model left empty.
+UNKNOWN_SPEAKER = "?"
 
 _BLANK_LINE = re.compile(r"\n[ \t]*\n+")
 
@@ -164,9 +166,24 @@ def entity_names(story_pack: dict[str, Any]) -> dict[str, str]:
 def render_views(script: dict[str, Any], story_pack: dict[str, Any]) -> dict[str, str]:
     """Synopsis + screenplay from the same beats, stamped with the script digest (R7)."""
     names = entity_names(story_pack)
+    # The package's render_story indexes ``actor_refs[0]`` on every dialogue beat and raises
+    # IndexError when the model leaves the speaker empty. check_script already reports that as
+    # DIALOGUE_SPEAKER_COUNT (which blocks approval), so render the beat with a visible
+    # placeholder instead of crashing the run. The digest stays on the untouched script.
+    renderable = script
+    if any(
+        b.get("kind") == "dialogue" and not b.get("actor_refs")
+        for sc in script.get("scenes") or []
+        for b in sc.get("beats") or []
+    ):
+        renderable = copy.deepcopy(script)
+        for sc in renderable.get("scenes") or []:
+            for b in sc.get("beats") or []:
+                if b.get("kind") == "dialogue" and not b.get("actor_refs"):
+                    b["actor_refs"] = [UNKNOWN_SPEAKER]
     return {
-        "story": contracts.render_story(script, names),
-        "screenplay": contracts.render_screenplay(script, names),
+        "story": contracts.render_story(renderable, names),
+        "screenplay": contracts.render_screenplay(renderable, names),
         "scriptDigest": contracts.digest(script),
     }
 

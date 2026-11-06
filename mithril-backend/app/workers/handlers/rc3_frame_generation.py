@@ -65,120 +65,130 @@ async def process_rc3_frame(job_id: str) -> dict:
         await job_queue_service.fail_job(job_id, code, message, retryable=False)
         return {"job_id": job_id, "status": "failed", "error": message}
 
-    direction_doc = await runs.get_direction(project_id, run_id, direction_id)
-    storyboard_doc = await runs.get_storyboard(project_id, run_id, direction_id, storyboard_id)
-    if not direction_doc or not storyboard_doc or not storyboard_doc.get("storyboard"):
-        return await fail("invalid_request", "RC3 direction or storyboard document not found")
-    frame = next(
-        (f for f in storyboard_doc["storyboard"].get("frames") or [] if f.get("shot_id") == shot_id),
-        None,
-    )
-    if frame is None:
-        return await fail("invalid_request", f"Shot {shot_id} is not in this storyboard")
-    api_key = settings.gemini_api_key or ""
-    if not api_key:
-        return await fail("invalid_request", "No Gemini API key configured")
-
-    image_settings = storyboard_doc.get("imageSettings") or {}
-    aspect_ratio = image_settings.get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT
-    style_prompt = image_settings.get("stylePrompt") or ""
-    request_parts = rc3_storyboard.frame_request(frame, direction_doc.get("assetSources") or {})
-    references = request_parts["references"]
-
-    state_machine = JobStateMachine(job_id, job.status)
-    state_machine.transition_to(JobStatus.GENERATING)
-    await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
-    await write_frame(
-        {
-            "status": "drawing",
-            "prompt": request_parts["prompt"],
-            # Warn-only (#1010 D5): Hangul share of the text sent to the image model.
-            "providerTextCheck": rc3_language.provider_text_check(
-                request_parts["prompt"], [r["name"] for r in references]
-            ),
-            "stylePrompt": style_prompt,
-            "aspectRatio": aspect_ratio,
-            "references": references,
-            "jobId": job_id,
-            "error": None,
-        }
-    )
-
-    images: list[bytes] = []
-    for reference in references:
-        try:
-            images.append(await download_image(reference["imageRef"]))
-        except Exception as exc:
-            logger.warning(f"[RC3-FRAME] {job_id} could not fetch {reference['assetId']}: {exc}")
-            return await fail(
-                "provider_error", f"Could not fetch the sheet for {reference['assetId']}: {exc}"
-            )
-
-    image_request = ImageGenerateRequest(
-        prompt=request_parts["prompt"],
-        style_prompt=style_prompt or None,
-        reference_images=images,
-        reference_labels=[r["name"] for r in references],
-        reference_roles=[r["role"] for r in references],
-        aspect_ratio=aspect_ratio,
-    )
-    validation_error = gemini_image_provider.validate_request(image_request)
-    if validation_error:
-        return await fail("invalid_request", validation_error)
-
-    started = time.monotonic()
-    try:
-        image_bytes = await gemini_image_provider.generate_image(image_request, api_key)
-        validate_image_output(image_bytes)
-    except Exception as exc:
-        logger.exception(f"[RC3-FRAME] {job_id} image call failed")
-        return await fail(
-            "provider_error",
-            f"{type(exc).__name__}: {exc} (prompt length {len(request_parts['prompt'])})",
+    # Any exception the steps below do not handle themselves must still end the job and its
+    # doc as failed. The task wrapper only logs, so without this a crash left the job
+    # GENERATING and the doc in progress, and the stage loaded forever.
+    async def steps() -> dict:
+        direction_doc = await runs.get_direction(project_id, run_id, direction_id)
+        storyboard_doc = await runs.get_storyboard(project_id, run_id, direction_id, storyboard_id)
+        if not direction_doc or not storyboard_doc or not storyboard_doc.get("storyboard"):
+            return await fail("invalid_request", "RC3 direction or storyboard document not found")
+        frame = next(
+            (f for f in storyboard_doc["storyboard"].get("frames") or [] if f.get("shot_id") == shot_id),
+            None,
         )
-    latency_ms = int((time.monotonic() - started) * 1000)
+        if frame is None:
+            return await fail("invalid_request", f"Shot {shot_id} is not in this storyboard")
+        api_key = settings.gemini_api_key or ""
+        if not api_key:
+            return await fail("invalid_request", "No Gemini API key configured")
 
-    try:
-        image_bytes, _ = repair_image_to_aspect_ratio(image_bytes, aspect_ratio)
-    except Exception:
-        logger.warning(f"[RC3-FRAME] {job_id} aspect-ratio repair failed", exc_info=True)
+        image_settings = storyboard_doc.get("imageSettings") or {}
+        aspect_ratio = image_settings.get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT
+        style_prompt = image_settings.get("stylePrompt") or ""
+        request_parts = rc3_storyboard.frame_request(frame, direction_doc.get("assetSources") or {})
+        references = request_parts["references"]
 
-    image_key = (
-        f"rc3/{project_id}/{run_id}/storyboard/{storyboard_id}/frames/{shot_id}/{job_id}.png"
-    )
-    try:
-        image_url = await upload_image(image_bytes, image_key, "image/png")
-    except Exception as exc:
-        return await fail("internal_error", f"S3 upload failed: {exc}")
-
-    if await script_changed_since(runs, project_id, run_id, direction_doc):
-        return await fail("invalid_request", SCRIPT_CHANGED_MESSAGE)
-    if await direction_changed_since(
-        runs, project_id, run_id, direction_id, storyboard_doc.get("directionDigest")
-    ):
-        return await fail("invalid_request", DIRECTION_CHANGED_MESSAGE)
-
-    previous = await runs.get_frame(*ids) or {}
-    history = list(previous.get("history") or [])
-    if previous.get("imageKey") and previous["imageKey"] != image_key:
-        history.append(
+        state_machine = JobStateMachine(job_id, job.status)
+        state_machine.transition_to(JobStatus.GENERATING)
+        await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
+        await write_frame(
             {
-                "imageKey": previous["imageKey"],
-                "imageUrl": previous.get("imageUrl"),
-                "drawnAt": previous.get("drawnAt"),
+                "status": "drawing",
+                "prompt": request_parts["prompt"],
+                # Warn-only (#1010 D5): Hangul share of the text sent to the image model.
+                "providerTextCheck": rc3_language.provider_text_check(
+                    request_parts["prompt"], [r["name"] for r in references]
+                ),
+                "stylePrompt": style_prompt,
+                "aspectRatio": aspect_ratio,
+                "references": references,
+                "jobId": job_id,
+                "error": None,
             }
         )
-    await write_frame(
-        {
-            "status": "done",
-            "imageKey": image_key,
-            "imageUrl": image_url,
-            "drawnAt": datetime.now(timezone.utc).isoformat(),
-            "history": history,
-            "costUsd": get_credit_cost("image", "gemini"),
-            "latencyMs": latency_ms,
-            "error": None,
-        }
-    )
-    await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
-    return {"job_id": job_id, "status": "completed", "image_key": image_key}
+
+        images: list[bytes] = []
+        for reference in references:
+            try:
+                images.append(await download_image(reference["imageRef"]))
+            except Exception as exc:
+                logger.warning(f"[RC3-FRAME] {job_id} could not fetch {reference['assetId']}: {exc}")
+                return await fail(
+                    "provider_error", f"Could not fetch the sheet for {reference['assetId']}: {exc}"
+                )
+
+        image_request = ImageGenerateRequest(
+            prompt=request_parts["prompt"],
+            style_prompt=style_prompt or None,
+            reference_images=images,
+            reference_labels=[r["name"] for r in references],
+            reference_roles=[r["role"] for r in references],
+            aspect_ratio=aspect_ratio,
+        )
+        validation_error = gemini_image_provider.validate_request(image_request)
+        if validation_error:
+            return await fail("invalid_request", validation_error)
+
+        started = time.monotonic()
+        try:
+            image_bytes = await gemini_image_provider.generate_image(image_request, api_key)
+            validate_image_output(image_bytes)
+        except Exception as exc:
+            logger.exception(f"[RC3-FRAME] {job_id} image call failed")
+            return await fail(
+                "provider_error",
+                f"{type(exc).__name__}: {exc} (prompt length {len(request_parts['prompt'])})",
+            )
+        latency_ms = int((time.monotonic() - started) * 1000)
+
+        try:
+            image_bytes, _ = repair_image_to_aspect_ratio(image_bytes, aspect_ratio)
+        except Exception:
+            logger.warning(f"[RC3-FRAME] {job_id} aspect-ratio repair failed", exc_info=True)
+
+        image_key = (
+            f"rc3/{project_id}/{run_id}/storyboard/{storyboard_id}/frames/{shot_id}/{job_id}.png"
+        )
+        try:
+            image_url = await upload_image(image_bytes, image_key, "image/png")
+        except Exception as exc:
+            return await fail("internal_error", f"S3 upload failed: {exc}")
+
+        if await script_changed_since(runs, project_id, run_id, direction_doc):
+            return await fail("invalid_request", SCRIPT_CHANGED_MESSAGE)
+        if await direction_changed_since(
+            runs, project_id, run_id, direction_id, storyboard_doc.get("directionDigest")
+        ):
+            return await fail("invalid_request", DIRECTION_CHANGED_MESSAGE)
+
+        previous = await runs.get_frame(*ids) or {}
+        history = list(previous.get("history") or [])
+        if previous.get("imageKey") and previous["imageKey"] != image_key:
+            history.append(
+                {
+                    "imageKey": previous["imageKey"],
+                    "imageUrl": previous.get("imageUrl"),
+                    "drawnAt": previous.get("drawnAt"),
+                }
+            )
+        await write_frame(
+            {
+                "status": "done",
+                "imageKey": image_key,
+                "imageUrl": image_url,
+                "drawnAt": datetime.now(timezone.utc).isoformat(),
+                "history": history,
+                "costUsd": get_credit_cost("image", "gemini"),
+                "latencyMs": latency_ms,
+                "error": None,
+            }
+        )
+        await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
+        return {"job_id": job_id, "status": "completed", "image_key": image_key}
+
+    try:
+        return await steps()
+    except Exception as exc:
+        logger.exception(f"[RC3-FRAME] Job {job_id} crashed: {exc}")
+        return await fail("internal_error", f"{type(exc).__name__}: {exc}")

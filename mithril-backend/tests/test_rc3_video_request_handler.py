@@ -305,3 +305,18 @@ async def test_storyboard_edited_mid_job_fails_closed_and_stores_no_generation(e
 async def test_matching_or_missing_storyboard_pin_does_not_fail_the_plan(env):
     env.runs.doc["storyboardDigest"] = "sd"
     assert (await _process(env, [generation_reply()]))["plan_status"] == "ready"
+
+@pytest.mark.asyncio
+async def test_unexpected_crash_fails_job_and_doc_instead_of_hanging(env, monkeypatch):
+    # The task wrapper only logs; an uncaught crash used to leave the job GENERATING and
+    # the doc in progress, so the stage loaded forever.
+    def boom(*args, **kwargs):
+        raise IndexError("list index out of range")
+
+    monkeypatch.setattr(handler, "call_stage", boom)
+    result = await _process(env, [generation_reply()])
+
+    assert result["status"] == "failed"
+    assert env.runs.doc["status"] == "failed"
+    assert "IndexError" in env.runs.doc["error"]["message"]
+    assert env.queue.failures == [("internal_error", "IndexError: list index out of range")]

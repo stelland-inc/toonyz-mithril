@@ -316,3 +316,18 @@ async def test_frame_with_korean_text_is_flagged_but_still_drawn(env, monkeypatc
 
     assert result["status"] == "completed"  # warn-only: never blocks
     assert env.runs.frame["providerTextCheck"] == {"hangulShare": 1.0, "flagged": True}
+
+@pytest.mark.asyncio
+async def test_unexpected_crash_fails_job_and_doc_instead_of_hanging(env, monkeypatch):
+    # The task wrapper only logs; an uncaught crash used to leave the job GENERATING and
+    # the doc in progress, so the stage loaded forever.
+    def boom(*args, **kwargs):
+        raise IndexError("list index out of range")
+
+    monkeypatch.setattr(handler.rc3_storyboard, "frame_request", boom)
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "failed"
+    assert env.runs.frame["status"] == "failed"
+    assert "IndexError" in env.runs.frame["error"]
+    assert env.queue.failures == [("internal_error", "IndexError: list index out of range")]

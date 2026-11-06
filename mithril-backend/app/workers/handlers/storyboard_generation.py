@@ -5,6 +5,7 @@ import functools
 import json
 import logging
 import re
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
@@ -33,11 +34,25 @@ from app.core.qa_reroll import select_reroll_targets
 from app.core.storyboard_qa import build_storyboard_qa_report, repair_clip_durations
 from app.core.validators import validate_storyboard_output
 from app.core.character_ref_format import char_ref_meta
+from app.core.location_binding import (
+    BoundPlace,
+    KnownPlaces,
+    assign_local_new_numbers,
+    bind_clip_numbers,
+    find_new_place_values,
+    first_new_number,
+    known_places,
+    number_places_locally,
+    previous_part_numbers,
+)
 from app.models.job import CharacterRefFormat, JobDocument, JobStatus
 from app.prompts.scene_redirection import detect_hard_categories
 from app.prompts.series_video_guide import build_storyboard_series_guide_block
 from app.prompts.storyboard import (
     ACTIVE_STORYBOARD_FREE_FORM_PROMPT,
+    ACTIVE_STORYBOARD_FREE_FORM_LOCATION_BOUND_PROMPT,
+    build_bound_locations_block,
+    build_detected_locations_block,
     ACTIVE_STORYBOARD_TRAILER_PROMPT,
     ACTIVE_STORYBOARD_SLOT_PROMPT,
     format_character_appearances_block,
@@ -52,7 +67,11 @@ from app.prompts.storyboard_derive import (
     build_derive_prompt,
 )
 from app.services.examples import query_storyboard_examples
-from app.services.firestore import get_job_queue_service, get_location_registry_service
+from app.services.firestore import (
+    LocationRegistryService,
+    get_job_queue_service,
+    get_location_registry_service,
+)
 from app.services.prompt_provenance import record_prompt_call
 from app.workers.handlers.original_dialogue import (
     load_original_dialogue_lines,
@@ -646,6 +665,110 @@ def _apply_cross_part_background_consistency(result: dict, prev_part_context: di
     return patched
 
 
+NEW_PLACE_KEY_PREFIX = LocationRegistryService.NEW_PLACE_PREFIX
+
+_SPLIT_KEY_RE = re.compile(rf"{re.escape(NEW_PLACE_KEY_PREFIX)}_SPLIT(\d+)")
+
+
+def _offset_split_keys(result: dict, offset: int) -> int:
+    """Shift every ``__NEW_SPLIT<n>`` key in a batch result by ``offset``; return the batch's split count.
+
+    Each batch numbers its splits from 1, so merged batches would otherwise share
+    ``__NEW_SPLIT1`` for different rooms.
+    """
+    id_fields = ("backgroundId", "backgroundIdA", "backgroundIdB", "backgroundIdC", "backgroundIdD")
+    seen: set[int] = set()
+    for scene in result.get("scenes", []):
+        for clip in scene.get("clips", []):
+            for name in id_fields:
+                value = clip.get(name)
+                if not isinstance(value, str):
+                    continue
+                found = [int(m.group(1)) for m in _SPLIT_KEY_RE.finditer(value)]
+                if not found:
+                    continue
+                seen.update(found)
+                if offset:
+                    clip[name] = _SPLIT_KEY_RE.sub(
+                        lambda m: f"{NEW_PLACE_KEY_PREFIX}_SPLIT{int(m.group(1)) + offset}", value
+                    )
+    return len(seen)
+
+
+@dataclass(frozen=True)
+class _LocationBinding:
+    """Glossary places numbered before the storyboard model runs (#985)."""
+
+    places: list[BoundPlace]
+    known: KnownPlaces
+    first_new: int
+
+
+async def _prepare_location_binding(job: JobDocument) -> "_LocationBinding | None":
+    """Number the glossary places before the model runs; ``None`` leaves the job on today's path.
+
+    A series job takes registry numbers for the glossary ids (slug keys, as `allocate` always
+    did) and reserves a number for any id the registry does not key (a numeric id). A job
+    without a series numbers 1..N in glossary order. Trailer jobs and jobs without a glossary
+    are not bound (NFR4).
+    """
+    if not settings.storyboard_location_binding_enabled:
+        return None
+    if job.is_trailer_mode and job.selected_trailer_script:
+        return None
+    rows = [r for r in (job.detected_locations or []) if str(r.get("id", "")).strip()]
+    if not rows:
+        return None
+
+    places = number_places_locally(rows)
+    if job.series_id:
+        registry = get_location_registry_service()
+        numbers = await registry.allocate(job.series_id, [p.glossary_id for p in places])
+        unkeyed = [p.glossary_id for p in places if p.glossary_id not in numbers]
+        if unkeyed:
+            numbers.update(zip(unkeyed, await registry.reserve(job.series_id, len(unkeyed))))
+        places = [replace(p, number=numbers[p.glossary_id]) for p in places]
+
+    known = known_places(places, previous_part_numbers(job.prev_part_context))
+    return _LocationBinding(places=places, known=known, first_new=first_new_number(known))
+
+
+async def _bind_result_locations(job: JobDocument, result: dict, binding: _LocationBinding) -> dict:
+    """Rewrite the result's backgroundIds onto glossary, previous-part and new numbers; return stats.
+
+    Any place that is not known gets a number nobody else has: reserved from the registry for a
+    series job, the next number above every known one otherwise (FR3, FR4).
+    """
+    values = find_new_place_values(result, binding.known)
+    reserved = await get_location_registry_service().reserve(job.series_id, len(values)) if values else []
+    new_numbers = dict(zip(values, reserved)) if reserved else assign_local_new_numbers(values, binding.known)
+    _, stats = bind_clip_numbers(result, binding.known, new_numbers)
+    return {**stats.as_dict(), "series": bool(job.series_id)}
+
+
+def _free_form_prompt_version(binding: "_LocationBinding | None") -> str:
+    template = ACTIVE_STORYBOARD_FREE_FORM_LOCATION_BOUND_PROMPT if binding else ACTIVE_STORYBOARD_FREE_FORM_PROMPT
+    return template.version
+
+
+async def _allocate_location_numbers(series_id: str | None, location_keys: list[str]) -> dict[str, int]:
+    """Registry numbers for the location keys of one job (#769), plus reserved numbers
+    for ``__NEW`` keys (#985).
+
+    ``__NEW`` keys (conflict splits) are places with no stable identity, so they never
+    enter the registry's ``slugs``; they take fresh numbers from ``nextNumber``. A job
+    without a series gets nothing back for them and `_normalize_background_ids` numbers
+    them locally, as it does for every key it is not seeded with.
+    """
+    registry = get_location_registry_service()
+    seed_map = await registry.allocate(series_id, location_keys)
+    new_keys = [k for k in dict.fromkeys(location_keys) if k.startswith(NEW_PLACE_KEY_PREFIX)]
+    if new_keys:
+        reserved = await registry.reserve(series_id, len(new_keys))
+        seed_map.update(zip(new_keys, reserved))
+    return seed_map
+
+
 def _fix_background_id_conflicts(result: dict) -> int:
     """
     Detect clips where the same backgroundId maps to a different physical location
@@ -654,13 +777,14 @@ def _fix_background_id_conflicts(result: dict) -> int:
     Two prompts are considered the same location if their first sentences match,
     so atmosphere/vibe variations on the same space are not flagged as conflicts.
 
-    The split location is minted as a *slug* (``L_CAFE__SPLIT1``), not a number
-    (#769 B1-b). This pass runs before `_normalize_background_ids`, so a slug is
-    picked up by `_collect_background_location_keys` and numbered by the
-    series-scoped registry along with every other location — a job-local number
-    here would hand out a value the registry already owns for a different room in
-    another episode. Derived from the conflicting id, so re-running the same
-    episode resolves the split to the same registry number.
+    The split location is minted as a ``__NEW_SPLIT<n>`` key (#985), not a number and
+    not a slug. A job-local number would hand out a value the registry already owns
+    for a different room in another episode (#769 B1-b). A slug derived from the
+    conflicting id (``L_CAFE__SPLIT1``) entered the registry's ``slugs``, so the same
+    key in another project, a different room, got the same number. The ``__NEW`` key
+    is skipped by the registry and given a reserved number by
+    `_allocate_location_numbers`, so a split never joins anything. A rerun of the same
+    episode reserves a fresh number: it is not known to be the same room.
 
     Returns the number of conflicts fixed.
     """
@@ -704,7 +828,7 @@ def _fix_background_id_conflicts(result: dict) -> int:
             split_seq += 1
             parsed = _split_background_id(bg_id)
             location_key, angle = parsed if parsed else (bg_id, "1")
-            remap[key] = f"{location_key}__SPLIT{split_seq}-{angle}"
+            remap[key] = f"{NEW_PLACE_KEY_PREFIX}_SPLIT{split_seq}-{angle}"
             logger.warning(
                 "[STORYBOARD] Background ID conflict on '%s': canonical='%s...' vs clip='%s...'. "
                 "Reassigning to '%s'.",
@@ -1076,7 +1200,10 @@ def _merge_batch_results(batch_results: list[dict]) -> dict:
     seen_voice_prompts: set[str] = set()
     merged_voice_prompts: list[dict] = []
 
+    split_offset = 0
     for batch_result in batch_results:
+        # Each batch numbers its conflict splits from 1; keep them distinct across batches (#985).
+        split_offset += _offset_split_keys(batch_result, split_offset)
         merged_scenes.extend(batch_result.get("scenes", []))
         for vp in batch_result.get("voicePrompts", []):
             key = vp.get("promptKo", "")
@@ -1478,6 +1605,15 @@ async def process_storyboard(
         # never pulled, so it stays None there.
         generation_prompt_variant: str | None = None
 
+        # #985: glossary places numbered before the model runs. Free-form paths only; the
+        # template path and trailer mode keep their own numbering.
+        location_binding = None if template else await _prepare_location_binding(job)
+        location_binding_stats: dict | None = None
+        location_bind_kwargs = (
+            {"bound_places": location_binding.places, "first_new_place_number": location_binding.first_new}
+            if location_binding else {}
+        )
+
         if template:
             # Template-driven: one shot per slot, in order
             logger.info(f"[STORYBOARD] {job_id} - Starting template-driven storyboard generation...")
@@ -1529,6 +1665,7 @@ async def process_storyboard(
                     continuation_context=continuation_context,
                     prompt_variant=prompt_variant,
                     character_ref_format=character_ref_format,
+                    **location_bind_kwargs,
                 )
                 total_usage_input += batch_usage.input_tokens
                 total_usage_output += batch_usage.output_tokens
@@ -1552,7 +1689,7 @@ async def process_storyboard(
 
             result = _merge_batch_results(batch_results)
             generation_mode = "batched"
-            generation_prompt_version = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version
+            generation_prompt_version = _free_form_prompt_version(location_binding)
             generation_prompt_variant = prompt_variant
             logger.info(f"[STORYBOARD] {job_id} - Merged: {len(result.get('scenes', []))} scenes total")
             validate_storyboard_output(result)
@@ -1561,11 +1698,16 @@ async def process_storyboard(
             # path below for rationale). Run on the merged result so every batch
             # shares one consistent location→number map. Numbers come from the
             # series-scoped registry (#769), not a per-job counter.
-            location_keys = _collect_background_location_keys(result, job.detected_locations)
-            seed_map = await get_location_registry_service().allocate(job.series_id, location_keys)
-            normalized, _location_to_number = _normalize_background_ids(
-                result, job.detected_locations, seed_map=seed_map
-            )
+            if location_binding:
+                location_binding_stats = await _bind_result_locations(job, result, location_binding)
+                logger.info(f"[STORYBOARD] {job_id} - Location binding: {location_binding_stats}")
+                normalized = 0
+            else:
+                location_keys = _collect_background_location_keys(result, job.detected_locations)
+                seed_map = await _allocate_location_numbers(job.series_id, location_keys)
+                normalized, _location_to_number = _normalize_background_ids(
+                    result, job.detected_locations, seed_map=seed_map
+                )
             if normalized:
                 logger.info(f"[STORYBOARD] {job_id} - Normalized {normalized} background id field(s) to numeric location keys")
 
@@ -1593,9 +1735,10 @@ async def process_storyboard(
                     continuation_context=job.prev_part_context or None,
                     prompt_variant=prompt_variant,
                     character_ref_format=character_ref_format,
+                    **location_bind_kwargs,
                 )
                 generation_mode = "single"
-                generation_prompt_version = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version
+                generation_prompt_version = _free_form_prompt_version(location_binding)
                 generation_prompt_variant = prompt_variant
 
             validate_storyboard_output(result)
@@ -1609,11 +1752,16 @@ async def process_storyboard(
             # Numbers come from the series-scoped registry (#769), not a
             # per-job counter, so the same room gets the same number across
             # every episode/part of the series.
-            location_keys = _collect_background_location_keys(result, job.detected_locations)
-            seed_map = await get_location_registry_service().allocate(job.series_id, location_keys)
-            normalized, _location_to_number = _normalize_background_ids(
-                result, job.detected_locations, seed_map=seed_map
-            )
+            if location_binding:
+                location_binding_stats = await _bind_result_locations(job, result, location_binding)
+                logger.info(f"[STORYBOARD] {job_id} - Location binding: {location_binding_stats}")
+                normalized = 0
+            else:
+                location_keys = _collect_background_location_keys(result, job.detected_locations)
+                seed_map = await _allocate_location_numbers(job.series_id, location_keys)
+                normalized, _location_to_number = _normalize_background_ids(
+                    result, job.detected_locations, seed_map=seed_map
+                )
             if normalized:
                 logger.info(f"[STORYBOARD] {job_id} - Normalized {normalized} background id field(s) to numeric location keys")
 
@@ -1827,6 +1975,8 @@ async def process_storyboard(
             # The storyboard itself is fine; record why DA was not chained so the skip is
             # visible on the job, not only in the worker log.
             **({} if per_part_saved else {"direction_analysis_skipped_reason": "per_part_save_failed"}),
+            # #985: how the clip places were bound; absent when binding was off for this job.
+            **({"location_binding": location_binding_stats} if location_binding_stats else {}),
         )
 
         scene_count = len(result.get("scenes", []))
@@ -2033,6 +2183,8 @@ async def _generate_storyboard_with_gemini(
     prompt_variant: str = "default",
     camera_feedback_block: str = "",
     character_ref_format: CharacterRefFormat | None = None,
+    bound_places: list[BoundPlace] | None = None,
+    first_new_place_number: int | None = None,
 ) -> dict:
     """
     Call Gemini API to generate storyboard.
@@ -2044,6 +2196,11 @@ async def _generate_storyboard_with_gemini(
         continuation_context: If provided, injects continuation state into the prompt
         camera_feedback_block: If provided, appended after the cameraTechnique instructions
             to ask the model to rebalance the camera technique distribution on a retry.
+        bound_places: Glossary places already numbered (#985). When given, the prompt
+            lists those numbers and uses the location-bound sibling template; None keeps
+            today's prompt byte for byte.
+        first_new_place_number: First number the model may use for a place not in the
+            list; required with ``bound_places``.
 
     Returns:
         dict with scenes and voicePrompts
@@ -2094,31 +2251,14 @@ async def _generate_storyboard_with_gemini(
     detected_locations = job.detected_locations or []
     source_text = source_text_override if source_text_override is not None else (job.source_text or "")
 
-    # Build detected locations block for prompt injection
-    if detected_locations:
-        loc_lines = "\n".join(
-            f'  [{loc.get("id", "")}] {loc.get("name", "")} — {loc.get("description", "")}'
-            for loc in detected_locations
-        )
-        detected_locations_block = f"""
-**[ID 컨버터에서 감지된 장소 전체 목록 — 필수 참조]**
-아래는 원본 소설 전체에서 이미 식별·등록된 고유 장소 목록입니다. 콘티 작성 시 반드시 이 목록을 기준으로 backgroundId를 결정하십시오.
-
-{loc_lines}
-
-**[장소 재사용 판단 기준 — 엄격 준수]**
-콘티를 클립 단위로 작성하기 전에, 원본 텍스트 전체의 타임라인을 먼저 훑어 각 장면의 물리적 장소를 위 목록에 매핑하십시오.
-- 같은 물리 공간은 장면 묘사나 카메라 앵글, 텍스트 표현이 달라도 항상 동일한 backgroundId를 사용합니다.
-- 특히 반복 등장 패턴에 주의하십시오:
-  • 캐릭터가 잠에서 깨거나 침대에 누울 때 → 항상 같은 침실 ID
-  • 귀가/퇴근 장면 → 항상 같은 집·아파트 ID
-  • 같은 직장·학교에서 일어나는 일 → 항상 같은 장소 ID
-  • "그 카페", "늘 가던 식당" 등 습관적 방문지 → 항상 같은 ID
-- 위 목록에 없는 완전히 새로운 물리 공간만 새 backgroundId를 생성하십시오.
-- 목록 ID를 직접 backgroundId로 사용하거나, 목록의 장소를 기반으로 번호 체계(1-1, 1-2 등)를 적용할 수 있습니다. 단, 한 번 부여한 ID는 해당 장소가 재등장할 때 절대 바꾸지 않습니다.
-"""
+    if bound_places is not None:
+        if first_new_place_number is None:
+            raise ValueError("first_new_place_number is required with bound_places")
+        detected_locations_block = build_bound_locations_block(bound_places, first_new_place_number)
+        free_form_template = ACTIVE_STORYBOARD_FREE_FORM_LOCATION_BOUND_PROMPT
     else:
-        detected_locations_block = ""
+        detected_locations_block = build_detected_locations_block(detected_locations)
+        free_form_template = ACTIVE_STORYBOARD_FREE_FORM_PROMPT
 
     continuation_block = ""
     if continuation_context:
@@ -2241,7 +2381,7 @@ async def _generate_storyboard_with_gemini(
         job.project_id, source_text, f"[STORYBOARD] Job {job.id}"
     )
 
-    prompt = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.render(
+    prompt = free_form_template.render(
         job=job,
         source_text=source_text,
         exact_clip_count=exact_clip_count,
@@ -2270,7 +2410,7 @@ async def _generate_storyboard_with_gemini(
         max_output_tokens=resolve_max_output_tokens(_resolved_model, 65536),
         meta={
             "stage": "storyboard_free_form",
-            "prompt_version": ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version,
+            "prompt_version": free_form_template.version,
             "common_rules": common_rules,
             **_char_ref_meta(character_ref_format, common_rules),
         },
@@ -2278,7 +2418,7 @@ async def _generate_storyboard_with_gemini(
     try:
         await record_prompt_call(
             get_job_queue_service(), job.id,
-            ACTIVE_STORYBOARD_FREE_FORM_PROMPT, _resolved_model,
+            free_form_template, _resolved_model,
         )
     except Exception:
         logger.warning(f"Failed to record prompt provenance for job {job.id}", exc_info=True)

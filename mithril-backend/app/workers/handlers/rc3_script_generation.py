@@ -60,6 +60,18 @@ async def process_rc3_script(job_id: str) -> dict:
         await job_queue_service.fail_job(job_id, code, message, retryable=False)
         return {"job_id": job_id, "status": "failed", "error": message}
 
+    # Any exception the steps below do not handle themselves must still end the job and the
+    # run doc as failed. The task wrapper only logs, so without this a crash (e.g. a render
+    # IndexError) left the job GENERATING and the run doc running, and stage 40 spun forever.
+    try:
+        return await _run_script(job_id, job, job_queue_service, recorder, fail)
+    except Exception as exc:
+        logger.exception(f"[RC3-SCRIPT] Job {job_id} crashed: {exc}")
+        return await fail("internal_error", f"{type(exc).__name__}: {exc}")
+
+
+async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: CallRecorder, fail) -> dict:
+    """The script job's steps; `process_rc3_script` turns an uncaught exception into a failure."""
     try:
         text = await download_text_object(job.rc3_text_s3_key) if job.rc3_text_s3_key else ""
     except Exception as exc:

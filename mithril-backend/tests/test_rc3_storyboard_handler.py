@@ -365,3 +365,18 @@ async def test_direction_edited_mid_job_fails_closed_and_queues_no_frames(env):
     )
     assert "storyboard" not in env.runs.doc and "storyboardDigest" not in env.runs.doc
     assert env.queue.frame_requests == [] and env.enqueued == []
+
+@pytest.mark.asyncio
+async def test_unexpected_crash_fails_job_and_doc_instead_of_hanging(env, monkeypatch):
+    # The task wrapper only logs; an uncaught crash used to leave the job GENERATING and
+    # the doc in progress, so the stage loaded forever.
+    def boom(*args, **kwargs):
+        raise IndexError("list index out of range")
+
+    monkeypatch.setattr(handler, "call_stage", boom)
+    result = await _process(env, [frames_reply()])
+
+    assert result["status"] == "failed"
+    assert env.runs.doc["status"] == "failed"
+    assert "IndexError" in env.runs.doc["error"]["message"]
+    assert env.queue.failures == [("internal_error", "IndexError: list index out of range")]
