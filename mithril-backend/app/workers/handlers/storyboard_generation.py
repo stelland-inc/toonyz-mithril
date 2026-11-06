@@ -38,6 +38,7 @@ from app.prompts.scene_redirection import detect_hard_categories
 from app.prompts.series_video_guide import build_storyboard_series_guide_block
 from app.prompts.storyboard import (
     ACTIVE_STORYBOARD_FREE_FORM_PROMPT,
+    build_detected_locations_block,
     ACTIVE_STORYBOARD_TRAILER_PROMPT,
     ACTIVE_STORYBOARD_SLOT_PROMPT,
     format_character_appearances_block,
@@ -2094,31 +2095,7 @@ async def _generate_storyboard_with_gemini(
     detected_locations = job.detected_locations or []
     source_text = source_text_override if source_text_override is not None else (job.source_text or "")
 
-    # Build detected locations block for prompt injection
-    if detected_locations:
-        loc_lines = "\n".join(
-            f'  [{loc.get("id", "")}] {loc.get("name", "")} — {loc.get("description", "")}'
-            for loc in detected_locations
-        )
-        detected_locations_block = f"""
-**[ID 컨버터에서 감지된 장소 전체 목록 — 필수 참조]**
-아래는 원본 소설 전체에서 이미 식별·등록된 고유 장소 목록입니다. 콘티 작성 시 반드시 이 목록을 기준으로 backgroundId를 결정하십시오.
-
-{loc_lines}
-
-**[장소 재사용 판단 기준 — 엄격 준수]**
-콘티를 클립 단위로 작성하기 전에, 원본 텍스트 전체의 타임라인을 먼저 훑어 각 장면의 물리적 장소를 위 목록에 매핑하십시오.
-- 같은 물리 공간은 장면 묘사나 카메라 앵글, 텍스트 표현이 달라도 항상 동일한 backgroundId를 사용합니다.
-- 특히 반복 등장 패턴에 주의하십시오:
-  • 캐릭터가 잠에서 깨거나 침대에 누울 때 → 항상 같은 침실 ID
-  • 귀가/퇴근 장면 → 항상 같은 집·아파트 ID
-  • 같은 직장·학교에서 일어나는 일 → 항상 같은 장소 ID
-  • "그 카페", "늘 가던 식당" 등 습관적 방문지 → 항상 같은 ID
-- 위 목록에 없는 완전히 새로운 물리 공간만 새 backgroundId를 생성하십시오.
-- 목록 ID를 직접 backgroundId로 사용하거나, 목록의 장소를 기반으로 번호 체계(1-1, 1-2 등)를 적용할 수 있습니다. 단, 한 번 부여한 ID는 해당 장소가 재등장할 때 절대 바꾸지 않습니다.
-"""
-    else:
-        detected_locations_block = ""
+    detected_locations_block = build_detected_locations_block(detected_locations)
 
     continuation_block = ""
     if continuation_context:

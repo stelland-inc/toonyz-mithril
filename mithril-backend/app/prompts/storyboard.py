@@ -2,6 +2,7 @@ import inspect
 from typing import TYPE_CHECKING
 
 from app.core.camera_choreography import build_camera_rebalance_feedback
+from app.core.location_binding import BoundPlace
 from app.models.job import CharacterRefFormat
 from app.prompts.base import PromptTemplate
 from app.prompts.common_rules import (
@@ -124,6 +125,60 @@ def format_character_appearances_block(character_appearances: dict[str, str] | N
 """
 
 
+def build_detected_locations_block(detected_locations: list[dict] | None) -> str:
+    """Glossary location block for the free-form storyboard prompt (binding off)."""
+    if not detected_locations:
+        return ""
+    loc_lines = "\n".join(
+        f'  [{loc.get("id", "")}] {loc.get("name", "")} — {loc.get("description", "")}'
+        for loc in detected_locations
+    )
+    return f"""
+**[ID 컨버터에서 감지된 장소 전체 목록 — 필수 참조]**
+아래는 원본 소설 전체에서 이미 식별·등록된 고유 장소 목록입니다. 콘티 작성 시 반드시 이 목록을 기준으로 backgroundId를 결정하십시오.
+
+{loc_lines}
+
+**[장소 재사용 판단 기준 — 엄격 준수]**
+콘티를 클립 단위로 작성하기 전에, 원본 텍스트 전체의 타임라인을 먼저 훑어 각 장면의 물리적 장소를 위 목록에 매핑하십시오.
+- 같은 물리 공간은 장면 묘사나 카메라 앵글, 텍스트 표현이 달라도 항상 동일한 backgroundId를 사용합니다.
+- 특히 반복 등장 패턴에 주의하십시오:
+  • 캐릭터가 잠에서 깨거나 침대에 누울 때 → 항상 같은 침실 ID
+  • 귀가/퇴근 장면 → 항상 같은 집·아파트 ID
+  • 같은 직장·학교에서 일어나는 일 → 항상 같은 장소 ID
+  • "그 카페", "늘 가던 식당" 등 습관적 방문지 → 항상 같은 ID
+- 위 목록에 없는 완전히 새로운 물리 공간만 새 backgroundId를 생성하십시오.
+- 목록 ID를 직접 backgroundId로 사용하거나, 목록의 장소를 기반으로 번호 체계(1-1, 1-2 등)를 적용할 수 있습니다. 단, 한 번 부여한 ID는 해당 장소가 재등장할 때 절대 바꾸지 않습니다.
+"""
+
+
+def build_bound_locations_block(places: list[BoundPlace], first_new: int) -> str:
+    """Numbered glossary place table (binding on, #985): the model must use these numbers."""
+    if not places:
+        return ""
+    rows = "\n".join(
+        f"  {p.number}  {p.name} ({p.glossary_id})" for p in places
+    )
+    return f"""
+**[ID 컨버터 장소 목록 — 장소번호 고정]**
+아래는 원본 소설 전체에서 이미 식별·등록된 고유 장소와 각 장소에 부여된 장소번호입니다.
+
+{rows}
+
+목록의 장소는 반드시 위 장소번호를 사용하십시오. 목록에 없는 새 장소만 {first_new}번부터 번호를 매기십시오.
+
+**[장소 재사용 판단 기준 — 엄격 준수]**
+콘티를 클립 단위로 작성하기 전에, 원본 텍스트 전체의 타임라인을 먼저 훑어 각 장면의 물리적 장소를 위 목록에 매핑하십시오.
+- 같은 물리 공간은 장면 묘사나 카메라 앵글, 텍스트 표현이 달라도 항상 동일한 장소번호를 사용합니다.
+- 특히 반복 등장 패턴에 주의하십시오:
+  • 캐릭터가 잠에서 깨거나 침대에 누울 때 → 항상 같은 침실 번호
+  • 귀가/퇴근 장면 → 항상 같은 집·아파트 번호
+  • 같은 직장·학교에서 일어나는 일 → 항상 같은 장소 번호
+  • "그 카페", "늘 가던 식당" 등 습관적 방문지 → 항상 같은 번호
+- 한 번 부여한 장소번호는 해당 장소가 재등장할 때 절대 바꾸지 않습니다.
+"""
+
+
 def _render_free_form(
     job: "JobDocument",
     source_text: str,
@@ -144,6 +199,7 @@ def _render_free_form(
     original_dialogue_lines: list[str] | None = None,
     common_rules: bool = False,
     character_ref_format: CharacterRefFormat | None = None,
+    location_bound: bool = False,
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -228,6 +284,13 @@ def _render_free_form(
     {f'이미지 가이드 패키지가 제공된 경우, 위 4-2~4-5 프롬프트는 아래 패키지의 스타일·구조·패턴을 분석하여 동일한 유형으로 작성하십시오.' if image_prompt_qa else ''}
 """
 
+    if location_bound:
+        location_assignment_rule = "- 위 장소 목록의 장소는 목록에 적힌 장소번호를 그대로 사용합니다."
+        location_new_id_rule = "- 클립 작성 시 사전 할당한 장소번호만 참조하십시오. 목록에 없는 새 장소만 위에 안내된 번호부터 새로 매기십시오."
+    else:
+        location_assignment_rule = "- 위 ID 컨버터 목록이 제공된 경우 해당 ID를 우선 활용합니다."
+        location_new_id_rule = "- 클립 작성 시 사전 할당한 ID 목록만 참조하십시오. 새 ID를 즉흥적으로 생성하지 마십시오."
+
     return f"""{common_block}
     {series_guide_block}다음 원본 텍스트를 기반으로 애니메이션 콘티를 제작해 주세요.
     전체 클립의 수는 **정확히 {exact_clip_count}개**여야 합니다. 이 숫자는 절대적인 요구사항입니다 — 누적 시간에 관계없이 반드시 {exact_clip_count}개의 클립을 생성해야 합니다. 적게 생성하는 것은 허용되지 않습니다.
@@ -252,11 +315,11 @@ def _render_free_form(
 
     **2단계 — backgroundId 사전 할당**
     1단계에서 파악한 고유 물리 공간 각각에 backgroundId를 부여합니다.
-    - 위 ID 컨버터 목록이 제공된 경우 해당 ID를 우선 활용합니다.
+    {location_assignment_rule}
     - 동일한 물리적 공간은 카메라 앵글이나 묘사 방식이 달라도 반드시 같은 backgroundId를 사용합니다.
       (예: "카페 입구"와 "카페 안쪽 창가"는 같은 카페 → 동일 ID)
     - 한 번 할당된 backgroundId는 해당 장소가 다시 등장할 때 절대 바꾸지 않습니다.
-    - 클립 작성 시 사전 할당한 ID 목록만 참조하십시오. 새 ID를 즉흥적으로 생성하지 마십시오.
+    {location_new_id_rule}
 
     **[CRITICAL: 클립 길이(length) 규칙]**
     {"각 클립의 length는 위 각색 결과 클립 스펙의 `estimatedDurationSeconds` 값을 그대로 사용하십시오. 이 값은 이미 Seedance 생성 격자(5/8/10초)로 확정되어 있으므로 임의로 바꾸지 마십시오." if adapted_mode else "각 클립의 length는 5초, 8초, 10초 중 하나여야 합니다. 컷의 호흡에 맞춰 선택하되, 대사가 길거나 감정을 머금는 롱테이크는 8~10초, 짧은 전환·인서트컷은 5초로 배정하십시오. 다른 값(1/2/4초 등)은 사용하지 마십시오."}
@@ -773,39 +836,57 @@ def _render_slot(
     """
 
 
+_FREE_FORM_HASH_EXTRA = (
+    inspect.getsource(build_clip_spec_block),
+    inspect.getsource(build_translation_mode_instructions),
+    inspect.getsource(build_direction_pattern_block),
+    # The rebalance feedback is appended to a regeneration prompt, so its wording reaches the model (#969).
+    inspect.getsource(build_camera_rebalance_feedback),
+    DIRECTION_PATTERN_TAGGING_INSTRUCTION,
+    inspect.getsource(_build_original_dialogue_section),
+    inspect.getsource(_dialogue_rules),
+    _DIALOGUE_PREFIX_RULE,
+    _DIALOGUE_SPLIT_RULE,
+    _DIALOGUE_ID_RULES,
+    _SPEAKER_RULE,
+    _ORIGINAL_DIALOGUE_RULE,
+    _ORIGINAL_DIALOGUE_RULE_COMMON,
+    # Gate-ON text is built from these at call time (#977).
+    COMMON_RULES_HASH_EXTRA,
+    EXPRESSION_DICTIONARY_LEAD_IN,
+    inspect.getsource(_common_block),
+    # #978: the format slot texts reach the prompt through _common_block.
+    CHARACTER_REF_FORMAT_HASH_EXTRA,
+    inspect.getsource(_expression_rule_block),
+    # Rendered from data at call time, so the render source never carried its text (#919).
+    EXPRESSION_ENFORCEMENT_RULE,
+    format_expression_dictionary_block(),
+    # The glossary place blocks are spliced into the prompt as finished strings (#985).
+    inspect.getsource(build_detected_locations_block),
+    inspect.getsource(build_bound_locations_block),
+)
+
 ACTIVE_STORYBOARD_FREE_FORM_PROMPT = PromptTemplate(
     id="storyboard_free_form",
-    version="v11",
+    version="v12",
     model=MODEL_NAME,
-    # Clip-level (V2) mode splices these handler-built blocks into the prompt as finished
-    # strings, so the render source alone never reflected their text (#938).
-    _hash_extra=(
-        inspect.getsource(build_clip_spec_block),
-        inspect.getsource(build_translation_mode_instructions),
-        inspect.getsource(build_direction_pattern_block),
-        # The rebalance feedback is appended to a regeneration prompt, so its wording reaches the model (#969).
-        inspect.getsource(build_camera_rebalance_feedback),
-        DIRECTION_PATTERN_TAGGING_INSTRUCTION,
-        inspect.getsource(_build_original_dialogue_section),
-        inspect.getsource(_dialogue_rules),
-        _DIALOGUE_PREFIX_RULE,
-        _DIALOGUE_SPLIT_RULE,
-        _DIALOGUE_ID_RULES,
-        _SPEAKER_RULE,
-        _ORIGINAL_DIALOGUE_RULE,
-        _ORIGINAL_DIALOGUE_RULE_COMMON,
-        # Gate-ON text is built from these at call time (#977).
-        COMMON_RULES_HASH_EXTRA,
-        EXPRESSION_DICTIONARY_LEAD_IN,
-        inspect.getsource(_common_block),
-        # #978: the format slot texts reach the prompt through _common_block.
-        CHARACTER_REF_FORMAT_HASH_EXTRA,
-        inspect.getsource(_expression_rule_block),
-        # Rendered from data at call time, so the render source never carried its text (#919).
-        EXPRESSION_ENFORCEMENT_RULE,
-        format_expression_dictionary_block(),
-    ),
+    _hash_extra=_FREE_FORM_HASH_EXTRA,
     _render=_render_free_form,
+)
+
+
+def _render_free_form_location_bound(**kwargs) -> str:
+    return _render_free_form(location_bound=True, **kwargs)
+
+
+# Sibling used when STORYBOARD_LOCATION_BINDING_ENABLED is on (#985): glossary places carry
+# fixed numbers. The render source of _render_free_form is hashed so edits to it move both.
+ACTIVE_STORYBOARD_FREE_FORM_LOCATION_BOUND_PROMPT = PromptTemplate(
+    id="storyboard_free_form_location_bound",
+    version="v1",
+    model=MODEL_NAME,
+    _hash_extra=(inspect.getsource(_render_free_form), *_FREE_FORM_HASH_EXTRA),
+    _render=_render_free_form_location_bound,
 )
 
 ACTIVE_STORYBOARD_TRAILER_PROMPT = PromptTemplate(
