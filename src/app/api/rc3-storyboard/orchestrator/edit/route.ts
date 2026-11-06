@@ -20,6 +20,8 @@ interface Rc3StoryboardEditBody {
   baseDigest: string;
   shotId?: string;
   fields?: Record<string, unknown>;
+  /** The PD's Korean original per edited field, kept as a reading copy (#1010 D6). */
+  sourceKo?: Record<string, string | null>;
   reason?: string;
   reset?: "shot" | "all";
 }
@@ -55,6 +57,7 @@ export async function POST(request: NextRequest) {
         base_digest: body.baseDigest,
         shot_id: body.shotId,
         fields: body.fields,
+        source_ko: body.sourceKo,
         reason: body.reason,
         reset: body.reset,
         editor: { id: session.userId, name: session.displayName || session.email || session.userId },

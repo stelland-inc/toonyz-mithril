@@ -194,3 +194,20 @@ describe("RC3 storyboard edit proxy: kill-switch", () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 });
+
+describe("RC3 storyboard edit proxy: sourceKo (#1010 D6)", () => {
+  it("forwards sourceKo as source_ko, and leaves it out when the client sends none", async () => {
+    mockGetCurrentSession.mockResolvedValue({ ...ADMIN, displayName: "PD Kim" });
+    backendReturns({ storyboard_digest: "s2", edits_appended: 1 });
+    const body = {
+      projectId: "p1", runId: "r1", directionId: "dir1", storyboardId: "sb1", baseDigest: "s1",
+      shotId: "SH1", fields: { start_state: "new" },
+    };
+
+    await edit(post("/e", { ...body, sourceKo: { start_state: "새것" } }));
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body).source_ko).toEqual({ start_state: "새것" });
+
+    await edit(post("/e", body));
+    expect("source_ko" in JSON.parse(mockFetch.mock.calls[1][1].body)).toBe(false);
+  });
+});

@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_storyboard
+from app.core import rc3_language, rc3_storyboard
 from app.core.image_size_qa import repair_image_to_aspect_ratio
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_image_output
@@ -92,6 +92,10 @@ async def process_rc3_frame(job_id: str) -> dict:
         {
             "status": "drawing",
             "prompt": request_parts["prompt"],
+            # Warn-only (#1010 D5): Hangul share of the text sent to the image model.
+            "providerTextCheck": rc3_language.provider_text_check(
+                request_parts["prompt"], [r["name"] for r in references]
+            ),
             "stylePrompt": style_prompt,
             "aspectRatio": aspect_ratio,
             "references": references,

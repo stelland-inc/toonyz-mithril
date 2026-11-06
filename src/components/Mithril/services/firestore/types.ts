@@ -3166,6 +3166,12 @@ export interface Rc3Storyboard {
   modelStoryboard?: { frames: Rc3StoryboardFrame[] } | null;
   edited?: boolean;
   edits?: Rc3StoryboardEdit[];
+  /**
+   * The PD's Korean original of an edited frame field, kept as a reading copy (#1010 D6).
+   * `{[shotId]: {start_state?, visual_instruction?}}`. Outside the digested `storyboard`, so it
+   * never marks a shot stale. Missing on old docs and on frames the PD never edited in Korean.
+   */
+  textSourceKo?: Record<string, { start_state?: string; visual_instruction?: string }>;
   calls: Rc3StoryboardCall[];
   error: { stage: string | null; message: string } | null;
   jobId: string;
@@ -3181,6 +3187,15 @@ export interface Rc3FrameReference {
   name: string;
   role: string;
   imageRef: string;
+}
+
+/**
+ * Hangul share of the text sent to a provider (#1010 D5). Warn-only: `flagged` means more than
+ * 5% of the letters were Hangul after quoted text and names were removed. Missing on old docs.
+ */
+export interface Rc3ProviderTextCheck {
+  hangulShare: number;
+  flagged: boolean;
 }
 
 export interface Rc3FrameApproval {
@@ -3206,6 +3221,8 @@ export interface Rc3Frame {
   /** Entity IDs in the shot's beats with no sheet. */
   missing: string[];
   prompt: string;
+  /** Language check of `prompt` as drawn (#1010 D5). Missing on frames drawn before it shipped. */
+  providerTextCheck?: Rc3ProviderTextCheck;
   stylePrompt: string;
   aspectRatio: string;
   references: Rc3FrameReference[];
@@ -3287,6 +3304,11 @@ export interface Rc3VideoPlan {
   modelGeneration?: { jobs: Rc3VideoGenerationJob[] } | null;
   edited?: boolean;
   edits?: Rc3PromptEdit[];
+  /**
+   * The PD's Korean original of an edited video prompt, `{[shotId]: korean}` (#1010 D6). A
+   * reading copy outside the digested `generation`; `promptRevision` is unaffected by it.
+   */
+  promptSourceKo?: Record<string, string>;
   issues: Rc3Issue[];
   calls: Rc3VideoCall[];
   error: { stage: string | null; message: string } | null;
@@ -3328,6 +3350,8 @@ export interface Rc3Clip {
   providerPrompt: string;
   /** The exact text sent to Seedance: roster + rewritten tags (#1005). Missing on older clips. */
   sentPrompt?: string;
+  /** Language check of `sentPrompt` as submitted (#1010 D5). Missing on older clips. */
+  providerTextCheck?: Rc3ProviderTextCheck;
   imageRoster?: Rc3ClipRosterEntry[];
   /** Asset tags found in the prompt and removed because no image was sent for them. */
   unboundTags?: string[];

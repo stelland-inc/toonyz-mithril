@@ -1823,6 +1823,8 @@ class Rc3StoryboardEditRequest(BaseModel):
     base_digest: str
     shot_id: str | None = None
     fields: dict[str, Any] | None = None
+    # The PD's Korean original per edited field, kept as a reading copy (#1010 D6). Optional.
+    source_ko: dict[str, str | None] | None = None
     reason: str | None = None
     reset: Literal["shot", "all"] | None = None
     editor: Rc3Editor
@@ -1941,6 +1943,8 @@ class Rc3PromptEditRequest(BaseModel):
     base_revision: int
     shot_id: str | None = None
     prompt: str | None = None
+    # The PD's Korean original of the edited prompt, kept as a reading copy (#1010 D6). Optional.
+    source_ko: str | None = None
     reason: str | None = None
     reset: Literal["shot", "all"] | None = None
     editor: Rc3Editor

@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_binding, rc3_video
+from app.core import rc3_binding, rc3_language, rc3_video
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
 from app.models.provider import VideoSubmitRequest
@@ -299,6 +299,10 @@ async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_cli
             "error": None,
             **request,
             "sentPrompt": bound["sent_prompt"],
+            # Warn-only (#1010 D5): Hangul share of the text sent to Seedance.
+            "providerTextCheck": rc3_language.provider_text_check(
+                bound["sent_prompt"], [r["name"] for r in bound["roster"] if r.get("name")]
+            ),
             "imageRoster": bound["roster"],
             "unboundTags": bound["unbound_tags"],
             "imageBinding": True,

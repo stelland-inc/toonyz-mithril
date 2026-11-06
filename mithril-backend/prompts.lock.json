@@ -112,24 +112,24 @@
     "version": "v1"
   },
   "rc3_adaptation_script": {
-    "hash": "0e182342a6f2",
-    "version": "v1"
+    "hash": "06f0c700c1fb",
+    "version": "v2"
   },
   "rc3_direction": {
-    "hash": "990f320f077a",
-    "version": "v1"
+    "hash": "e842a8952e9b",
+    "version": "v2"
   },
   "rc3_story_understanding": {
-    "hash": "29eb11c330cf",
-    "version": "v1"
+    "hash": "0bda53c76234",
+    "version": "v2"
   },
   "rc3_storyboard": {
-    "hash": "cbafcb79259c",
-    "version": "v1"
+    "hash": "9dc4557c6e36",
+    "version": "v2"
   },
   "rc3_video_request": {
-    "hash": "8bb359206ae4",
-    "version": "v1"
+    "hash": "6feecf335be6",
+    "version": "v2"
   },
   "series_video_guide": {
     "hash": "1ab180192cae",

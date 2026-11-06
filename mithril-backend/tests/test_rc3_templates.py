@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from app.prompts import rc3_templates as t
+from app.prompts.rc3_language import language_lines
 from app.prompts.registry import ALL_PROMPT_TEMPLATES
 
 PROMPTS = Path(__file__).resolve().parent.parent / "app" / "prompts" / "rc3" / "prompts"
@@ -17,18 +18,22 @@ def _text(name: str) -> str:
 
 
 @pytest.mark.parametrize(
-    "template, stage_file",
+    "template, stage_file, stage",
     [
-        (t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT, "01_story_understanding.txt"),
-        (t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT, "02_adaptation_script.txt"),
-        (t.ACTIVE_RC3_DIRECTION_PROMPT, "03_direction.txt"),
-        (t.ACTIVE_RC3_STORYBOARD_PROMPT, "05_storyboard.txt"),
-        (t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT, "06_video_request.txt"),
+        (t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT, "01_story_understanding.txt", "story"),
+        (t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT, "02_adaptation_script.txt", "adaptation"),
+        (t.ACTIVE_RC3_DIRECTION_PROMPT, "03_direction.txt", "direction"),
+        (t.ACTIVE_RC3_STORYBOARD_PROMPT, "05_storyboard.txt", "storyboard"),
+        (t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT, "06_video_request.txt", "video_request"),
     ],
 )
-def test_system_text_is_common_plus_stage_exactly_once(template, stage_file):
+def test_system_text_is_package_text_then_language_block(template, stage_file, stage):
     rendered = template.render()
-    assert rendered == _text("00_common.txt") + "\n\n" + _text(stage_file)
+    package = _text("00_common.txt") + "\n\n" + _text(stage_file)
+    # The package text is a byte-identical prefix; our block is last (#1010 D2).
+    assert rendered == package + "\n\n" + language_lines(stage)
+    assert rendered.startswith(package)
+    assert rendered.endswith(language_lines(stage))
     assert rendered.count(_text("00_common.txt")) == 1
     assert rendered.count(_text(stage_file)) == 1
 
@@ -37,14 +42,14 @@ def test_ids_versions_and_registration():
     ids = {x.id: x for x in ALL_PROMPT_TEMPLATES}
     assert ids["rc3_story_understanding"] is t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT
     assert ids["rc3_adaptation_script"] is t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT
-    assert t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.version == "v1"
-    assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.version == "v1"
+    assert t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.version == "v2"
+    assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.version == "v2"
     assert ids["rc3_direction"] is t.ACTIVE_RC3_DIRECTION_PROMPT
-    assert t.ACTIVE_RC3_DIRECTION_PROMPT.version == "v1"
+    assert t.ACTIVE_RC3_DIRECTION_PROMPT.version == "v2"
     assert ids["rc3_storyboard"] is t.ACTIVE_RC3_STORYBOARD_PROMPT
-    assert t.ACTIVE_RC3_STORYBOARD_PROMPT.version == "v1"
+    assert t.ACTIVE_RC3_STORYBOARD_PROMPT.version == "v2"
     assert ids["rc3_video_request"] is t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT
-    assert t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT.version == "v1"
+    assert t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT.version == "v2"
 
 
 def test_hash_changes_when_a_txt_byte_changes(monkeypatch):
@@ -113,3 +118,38 @@ def test_prompt_files_match_delivered_checksums():
         "05_storyboard.txt",
     ):
         assert hashlib.sha256((PROMPTS / name).read_bytes()).hexdigest() == sums[f"prompts/{name}"]
+
+
+def test_language_block_names_only_the_stage_own_fields():
+    story, storyboard, video = (
+        language_lines("story"),
+        language_lines("storyboard"),
+        language_lines("video_request"),
+    )
+    assert "start_state" in storyboard and "visual_instruction" in storyboard
+    assert "provider_prompt" not in storyboard and "start_state" not in video
+    assert "provider_prompt" in video
+    assert "start_state" not in story and "provider_prompt" not in story
+    for stage in ("story", "adaptation", "direction", "storyboard", "video_request"):
+        assert "issues[].message" in language_lines(stage)
+
+
+def test_english_fields_are_only_the_provider_bound_ones():
+    # Stages with an English field say "영어" for it; the Korean-only stages never do as a target.
+    assert "영어로 작성한다" in language_lines("storyboard")
+    assert "영어로 작성한다" in language_lines("video_request")
+    for stage in ("story", "adaptation", "direction"):
+        assert "영어로 작성한다" not in language_lines(stage)
+
+
+def test_language_block_is_part_of_the_hash(monkeypatch):
+    from app.prompts import rc3_language
+
+    before = t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT.content_hash
+    monkeypatch.setitem(rc3_language.RC3_LANGUAGE_RULES, "video_request", "changed")
+    reloaded = importlib.reload(t)
+    try:
+        assert reloaded.ACTIVE_RC3_VIDEO_REQUEST_PROMPT.content_hash != before
+    finally:
+        monkeypatch.undo()
+        importlib.reload(t)

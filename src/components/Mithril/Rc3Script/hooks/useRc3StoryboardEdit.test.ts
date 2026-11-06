@@ -4,6 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useRc3StoryboardEdit } from './useRc3StoryboardEdit';
 
+const translateMock = vi.fn();
+vi.mock('../../hooks/useTranslateOnSave', () => ({
+  useTranslateOnSave: () => ({ save: translateMock, isTranslating: false }),
+}));
+
 const fetchMock = vi.fn();
 const reply = (ok: boolean, status: number, data: unknown) =>
   fetchMock.mockResolvedValue({ ok, status, json: async () => data });
@@ -16,6 +21,9 @@ const setup = () =>
 beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
+  translateMock.mockReset();
+  // English in, English out: what the real hook does without a network call.
+  translateMock.mockImplementation(async (value: string) => ({ finalValue: value, sourceKo: null, translated: false }));
 });
 afterEach(() => cleanup());
 
@@ -115,5 +123,59 @@ describe('useRc3StoryboardEdit', () => {
     const out = await act(() => result.current.save('SH1', { start_state: 'a' }));
     expect(out).toMatchObject({ success: false, code: 'storyboard_not_editable' });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('useRc3StoryboardEdit: translate on save (#1010 D6, D7)', () => {
+  it('translates a Korean field, saves the English and sends the Korean as sourceKo', async () => {
+    reply(true, 200, { storyboardDigest: 'sd2', editsAppended: 1 });
+    translateMock.mockImplementation(async (value: string) =>
+      value === '새 시작' ? { finalValue: 'New start', sourceKo: '새 시작', translated: true } : { finalValue: value, sourceKo: null, translated: false }
+    );
+    const { result } = setup();
+
+    await act(() => result.current.save('SH1', { start_state: '새 시작', visual_instruction: 'Wide shot.' }));
+
+    expect(translateMock).toHaveBeenCalledWith('새 시작', 'image', 'p1');
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.fields).toEqual({ start_state: 'New start', visual_instruction: 'Wide shot.' });
+    expect(body.sourceKo).toEqual({ start_state: '새 시작' });
+  });
+
+  it('English input sends no sourceKo', async () => {
+    reply(true, 200, { storyboardDigest: 'sd2', editsAppended: 1 });
+    const { result } = setup();
+
+    await act(() => result.current.save('SH1', { start_state: 'New start' }));
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.fields).toEqual({ start_state: 'New start' });
+    expect('sourceKo' in body).toBe(false);
+  });
+
+  it('a failed translation keeps the Korean as typed with no sourceKo', async () => {
+    reply(true, 200, { storyboardDigest: 'sd2', editsAppended: 1 });
+    translateMock.mockResolvedValue({ finalValue: '새 시작', sourceKo: null, translated: false });
+    const { result } = setup();
+
+    const out = await act(() => result.current.save('SH1', { start_state: '새 시작' }));
+
+    expect(out.success).toBe(true);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.fields).toEqual({ start_state: '새 시작' });
+    expect('sourceKo' in body).toBe(false);
+  });
+
+  it('reset translates nothing and sends no sourceKo', async () => {
+    reply(true, 200, { storyboardDigest: 'sd2', editsAppended: 1 });
+    const { result } = setup();
+
+    await act(() => result.current.reset('SH1'));
+    await act(() => result.current.reset());
+
+    expect(translateMock).not.toHaveBeenCalled();
+    for (const call of fetchMock.mock.calls) {
+      expect('sourceKo' in JSON.parse(call[1].body)).toBe(false);
+    }
   });
 });

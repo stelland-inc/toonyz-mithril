@@ -159,6 +159,9 @@ async def edit_rc3_video_prompt(
     if any(clip.get("status") in _IN_FLIGHT for clip in clips):
         raise _edit_error("plan_busy", "A clip of this plan is being made")
 
+    if request.source_ko is not None and (request.reset or request.prompt is None):
+        raise _edit_error("invalid_source_ko", "source_ko goes with a prompt edit only")
+
     generation = plan_doc["generation"]
     plan = plan_doc["plan"]
     try:
@@ -195,6 +198,11 @@ async def edit_rc3_video_prompt(
             records,
             request.editor.model_dump(),
             request.reason,
+            source_ko_change={
+                "reset": request.reset,
+                "shot_id": request.shot_id,
+                "source_ko": request.source_ko,
+            },
         )
     except Rc3PromptEditRefused as exc:
         raise _edit_error(exc.reason, str(exc))

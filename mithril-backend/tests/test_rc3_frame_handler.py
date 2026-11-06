@@ -294,3 +294,25 @@ async def test_direction_edited_mid_job_fails_the_frame_and_keeps_the_old_image(
     frame = env.runs.frame
     assert frame["status"] == "failed" and "direction_changed" in frame["error"]
     assert frame["imageKey"] == "old/key.png"
+
+
+@pytest.mark.asyncio
+async def test_frame_records_provider_text_check_on_the_sent_prompt(env):
+    await handler.process_rc3_frame("frame-1")
+
+    # The prompt is English: share 0, not flagged (#1010 D5).
+    assert env.runs.frame["providerTextCheck"] == {"hangulShare": 0.0, "flagged": False}
+
+
+@pytest.mark.asyncio
+async def test_frame_with_korean_text_is_flagged_but_still_drawn(env, monkeypatch):
+    monkeypatch.setattr(
+        handler.rc3_storyboard,
+        "frame_request",
+        lambda frame, sources: {"prompt": "병실에서 기사가 검을 든다", "references": []},
+    )
+
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "completed"  # warn-only: never blocks
+    assert env.runs.frame["providerTextCheck"] == {"hangulShare": 1.0, "flagged": True}

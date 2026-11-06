@@ -32,7 +32,9 @@ import {
   useRc3VideoRequestOrchestrator,
   type Rc3VideoRequestJobUpdate,
 } from "../hooks/useRc3VideoRequestOrchestrator";
+import { usePromptReadingTranslation, type PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
 import { useRc3PromptEdit } from "../hooks/useRc3PromptEdit";
+import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
 import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, sheetImageUrl } from "../utils/direction";
 import { isRc3PlanPromptEditable, promptDiffersFromModel } from "../utils/video";
@@ -116,6 +118,9 @@ interface ShotRowProps {
   onRedo: (shotId: string) => void;
   /** #998: the edit API when the PD may edit prompts (D1, D6), else null. */
   edit: Rc3PromptEditApi | null;
+  /** #1010 D8: one reading layer per section; `showOriginal` is the section's toggle. */
+  reading: PromptReadingTranslation;
+  showOriginal: boolean;
 }
 
 function ShotRow({
@@ -131,6 +136,8 @@ function ShotRow({
   canRedo,
   onRedo,
   edit,
+  reading,
+  showOriginal,
 }: ShotRowProps) {
   const { t } = useLanguage();
   const [editing, setEditing] = useState(false);
@@ -180,6 +187,7 @@ function ShotRow({
             {t("rc3_video_prompt_older")}
           </span>
         )}
+        <Rc3LanguageFlag check={clip?.providerTextCheck} testId={`lang-flag-${shotId}`} />
         {clip?.costUsd != null && (
           <span className="font-mono text-xs text-gray-500">
             {t("rc3_video_cost")}: ${clip.costUsd.toFixed(2)}
@@ -281,14 +289,23 @@ function ShotRow({
           )}
         </div>
         {edit && editing && currentPrompt !== null ? (
-          <ClipPromptEditor shotId={shotId} prompt={currentPrompt} edit={edit} onClose={() => setEditing(false)} />
+          <ClipPromptEditor
+            shotId={shotId}
+            prompt={plan.promptSourceKo?.[shotId] ?? currentPrompt}
+            edit={edit}
+            onClose={() => setEditing(false)}
+          />
         ) : currentPrompt !== null ? (
-          <p
+          <Rc3ReadingText
+            text={currentPrompt}
+            sourceKo={plan.promptSourceKo?.[shotId]}
+            kind="video"
+            reading={reading}
+            showOriginal={showOriginal}
+            as="p"
             className="whitespace-pre-wrap rounded bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:bg-gray-800 dark:text-gray-200"
-            data-testid={`prompt-${shotId}`}
-          >
-            {currentPrompt}
-          </p>
+            testId={`prompt-${shotId}`}
+          />
         ) : (
           <p className="text-sm text-gray-400">{t("rc3_video_prompt_none")}</p>
         )}
@@ -297,9 +314,14 @@ function ShotRow({
       {clip?.providerPrompt && clip.providerPrompt !== currentPrompt && (
         <div className="space-y-1" data-testid={`prompt-sent-${shotId}`}>
           <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_video_prompt_sent_with")}</div>
-          <p className="whitespace-pre-wrap rounded bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:bg-gray-800 dark:text-gray-200">
-            {clip.providerPrompt}
-          </p>
+          <Rc3ReadingText
+            text={clip.providerPrompt}
+            kind="video"
+            reading={reading}
+            showOriginal={showOriginal}
+            as="p"
+            className="whitespace-pre-wrap rounded bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:bg-gray-800 dark:text-gray-200"
+          />
         </div>
       )}
 
@@ -316,9 +338,15 @@ function ShotRow({
               </li>
             ))}
           </ul>
-          <p className="whitespace-pre-wrap rounded bg-gray-50 px-3 py-2 text-gray-800 dark:bg-gray-800 dark:text-gray-200">
-            {clip.sentPrompt}
-          </p>
+          <Rc3ReadingText
+            text={clip.sentPrompt}
+            kind="video"
+            reading={reading}
+            showOriginal={showOriginal}
+            as="p"
+            className="whitespace-pre-wrap rounded bg-gray-50 px-3 py-2 text-gray-800 dark:bg-gray-800 dark:text-gray-200"
+            testId={`sent-prompt-${shotId}`}
+          />
           {(clip.unboundTags ?? []).length > 0 && (
             <p className="text-xs text-gray-500 dark:text-gray-400" data-testid={`binding-removed-${shotId}`}>
               {interpolate(t("rc3_video_binding_removed"), { tags: (clip.unboundTags ?? []).join(", ") })}
@@ -392,6 +420,8 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
   const [playlist, setPlaylist] = useState<Rc3Clip[] | null>(null);
   const [playIndex, setPlayIndex] = useState(0);
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const reading = usePromptReadingTranslation(projectId);
   const playerRef = useRef<HTMLVideoElement | null>(null);
 
   const editApi = useRc3PromptEdit({
@@ -641,6 +671,7 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
       {jobs.length > 0 && (
         <section className="space-y-2">
           <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_video_shots")}</h5>
+          <Rc3ShowOriginalToggle reading={reading} value={showOriginal} onChange={setShowOriginal} />
           {editable && <p className="text-sm text-gray-600 dark:text-gray-400">{t("rc3_video_prompt_intro")}</p>}
           {editable && editApi.conflict && (
             <p className="text-sm font-medium text-amber-700 dark:text-amber-300" role="alert">
@@ -665,6 +696,8 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
                   canRedo={plan.status === "ready" && current && approved && !submitting}
                   onRedo={handleRedo}
                   edit={editable ? editApi : null}
+                  reading={reading}
+                  showOriginal={showOriginal}
                 />
               );
             })}

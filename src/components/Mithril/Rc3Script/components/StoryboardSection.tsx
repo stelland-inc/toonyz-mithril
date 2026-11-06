@@ -28,7 +28,9 @@ import type {
   Rc3StoryboardStatus,
   Rc3VideoPlan,
 } from "../../services/firestore/types";
+import { usePromptReadingTranslation, type PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
 import { useRc3StoryboardEdit } from "../hooks/useRc3StoryboardEdit";
+import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
 import { frameDiffersFromModel, isRc3StoryboardEditable } from "../utils/storyboard";
 import {
   StoryboardEditErrors,
@@ -116,6 +118,9 @@ interface FrameCardProps {
   stale: boolean;
   /** #997: the edit API when the PD may edit frame text (D1, D7), else null. */
   edit: Rc3StoryboardEditApi | null;
+  /** #1010 D8: one reading layer per section; `showOriginal` is the section's toggle. */
+  reading: PromptReadingTranslation;
+  showOriginal: boolean;
   onRedraw: (shotId: string) => void;
   onApprove: (frame: Rc3Frame) => Promise<void>;
 }
@@ -130,6 +135,8 @@ function FrameCard({
   redrawing,
   stale,
   edit,
+  reading,
+  showOriginal,
   onRedraw,
   onApprove,
 }: FrameCardProps) {
@@ -171,6 +178,7 @@ function FrameCard({
         <span className="font-mono text-sm font-bold">{shotId}</span>
         <span className="text-xs text-gray-500 dark:text-gray-400">{t(FRAME_STATUS_KEYS[status])}</span>
         {busy && <Loader2 className="h-3 w-3 animate-spin" />}
+        <Rc3LanguageFlag check={frame?.providerTextCheck} testId={`lang-flag-${shotId}`} />
         {edited && (
           <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
             {t("rc3_storyboard_edit_badge")}
@@ -208,16 +216,41 @@ function FrameCard({
       )}
 
       {edit && editing ? (
-        <StoryboardFrameEditor frame={storyboardFrame} edit={edit} onClose={() => setEditing(false)} />
+        <StoryboardFrameEditor
+          frame={storyboardFrame}
+          sourceKo={storyboard.textSourceKo?.[shotId]}
+          edit={edit}
+          onClose={() => setEditing(false)}
+        />
       ) : (
         <dl className="space-y-2">
           <div>
             <dt className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_storyboard_frame_start_state")}</dt>
-            <dd className="text-sm text-gray-800 dark:text-gray-200">{storyboardFrame.start_state}</dd>
+            <dd>
+              <Rc3ReadingText
+                text={storyboardFrame.start_state}
+                sourceKo={storyboard.textSourceKo?.[shotId]?.start_state}
+                kind="image"
+                reading={reading}
+                showOriginal={showOriginal}
+                className="text-sm text-gray-800 dark:text-gray-200"
+                testId={`start-state-${shotId}`}
+              />
+            </dd>
           </div>
           <div>
             <dt className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_storyboard_frame_instruction")}</dt>
-            <dd className="text-sm text-gray-800 dark:text-gray-200">{storyboardFrame.visual_instruction}</dd>
+            <dd>
+              <Rc3ReadingText
+                text={storyboardFrame.visual_instruction}
+                sourceKo={storyboard.textSourceKo?.[shotId]?.visual_instruction}
+                kind="image"
+                reading={reading}
+                showOriginal={showOriginal}
+                className="text-sm text-gray-800 dark:text-gray-200"
+                testId={`visual-instruction-${shotId}`}
+              />
+            </dd>
           </div>
         </dl>
       )}
@@ -342,6 +375,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   const [frameError, setFrameError] = useState<string | null>(null);
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const reading = usePromptReadingTranslation(projectId);
 
   useEffect(() => {
     setFrames([]);
@@ -487,6 +522,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
       {showGrid && storyboard.storyboard && (
         <section className="space-y-2">
           <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_storyboard_frames")}</h5>
+          <Rc3ShowOriginalToggle reading={reading} value={showOriginal} onChange={setShowOriginal} />
           {editable && <p className="text-sm text-gray-600 dark:text-gray-400">{t("rc3_storyboard_edit_intro")}</p>}
           {editable && editApi.conflict && (
             <div role="alert" className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
@@ -506,6 +542,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                 redrawing={submittingShot === storyboardFrame.shot_id}
                 stale={stale}
                 edit={editable ? editApi : null}
+                reading={reading}
+                showOriginal={showOriginal}
                 onRedraw={handleRedraw}
                 onApprove={handleApprove}
               />

@@ -1,15 +1,19 @@
 'use client';
 
+import { useState } from 'react';
 import { ImageIcon, Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/shadcnUI/Button';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { usePromptReadingTranslation } from '../../hooks/usePromptReadingTranslation';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { interpolate } from '@/lib/i18n';
 import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
 import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
+import { Rc3LanguageFlag, Rc3ShowOriginalToggle } from '../components/Rc3Reading';
+import { sheetPromptCheck } from '../utils/language';
 import { SheetEditArea } from '../components/SheetEditArea';
 import type { Rc3SheetRow } from '../utils/sheets';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
@@ -28,6 +32,8 @@ export default function Rc3SheetsStep() {
   const up = useRc3Upstream(step.projectId, step.enabled, 1, step.rc3Selection);
   const sheets = useRc3Sheets(step.enabled ? step.projectId : null, up.run);
   const style = useRc3StyleProfile(step.enabled ? step.projectId : null);
+  const reading = usePromptReadingTranslation(step.enabled ? step.projectId : null);
+  const [showOriginal, setShowOriginal] = useState(false);
 
   if (!step.enabled) {
     return <div className="p-6 text-sm text-gray-600 dark:text-gray-400">{t('rc3_script_disabled')}</div>;
@@ -54,6 +60,7 @@ export default function Rc3SheetsStep() {
 
       {up.run && (
         <>
+          <Rc3ShowOriginalToggle reading={reading} value={showOriginal} onChange={setShowOriginal} />
           {step.projectId && (
             <StyleProfilePanel
               projectId={step.projectId}
@@ -117,8 +124,15 @@ export default function Rc3SheetsStep() {
                         <div className="flex w-full min-w-0 flex-1 flex-col gap-2">
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <div className="text-sm font-bold text-gray-900 dark:text-gray-100">
-                                {row.label} <span className="font-mono text-xs font-normal text-gray-500">{row.id}</span>
+                              <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-gray-900 dark:text-gray-100">
+                                <span>
+                                  {row.label} <span className="font-mono text-xs font-normal text-gray-500">{row.id}</span>
+                                </span>
+                                <Rc3LanguageFlag
+                                  check={sheetPromptCheck(row, sheets.defaultPrompt)}
+                                  testId={`row-lang-flag-${row.id}`}
+                                  hintKey="rc3_language_flag_sheet_hint"
+                                />
                               </div>
                               <div className="text-xs text-gray-600 dark:text-gray-400">
                                 {!row.docId
@@ -165,7 +179,13 @@ export default function Rc3SheetsStep() {
                               </Button>
                             </div>
                           )}
-                          <SheetEditArea row={row} actions={sheets} busy={generating} />
+                          <SheetEditArea
+                            row={row}
+                            actions={sheets}
+                            busy={generating}
+                            reading={reading}
+                            showOriginal={showOriginal}
+                          />
                         </div>
                       </li>
                     );

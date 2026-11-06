@@ -154,6 +154,11 @@ async def edit_rc3_storyboard(
     if any(plan.get("status") == "running" for plan in plans):
         raise _edit_error("storyboard_busy", "A video plan is being made from this storyboard")
 
+    if request.source_ko and (
+        request.reset or not set(request.source_ko) <= set(request.fields or {})
+    ):
+        raise _edit_error("invalid_source_ko", "source_ko must name only fields being edited")
+
     storyboard = doc["storyboard"]
     try:
         if request.reset == "all":
@@ -197,6 +202,12 @@ async def edit_rc3_storyboard(
             records,
             request.editor.model_dump(),
             request.reason,
+            source_ko_change={
+                "reset": request.reset,
+                "shot_id": request.shot_id,
+                "fields": request.fields,
+                "source_ko": request.source_ko,
+            },
         )
     except Rc3StoryboardEditRefused as exc:
         raise _edit_error(exc.reason, str(exc))

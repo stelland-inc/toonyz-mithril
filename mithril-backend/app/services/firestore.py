@@ -5465,8 +5465,13 @@ class Rc3RunService:
         records: list[dict],
         editor: dict,
         reason: str | None,
+        source_ko_change: dict | None = None,
     ) -> int:
         """Write one accepted PD storyboard edit atomically (#997 D1, D5).
+
+        ``source_ko_change`` (#1010 D6) updates ``textSourceKo``, the Korean reading copies, in
+        the same write. It is outside ``storyboard``, so it never moves ``storyboardDigest``.
+        ``None`` leaves the field alone.
 
         Re-reads the run, direction and storyboard inside the transaction: refuses unless the
         storyboard is ``ready``, clean, current against the direction and script, and its
@@ -5541,6 +5546,15 @@ class Rc3RunService:
             }
             if not doc.get("modelStoryboard"):
                 fields["modelStoryboard"] = doc.get("storyboard")
+            if source_ko_change is not None:
+                from app.core import rc3_language
+
+                next_map = rc3_language.next_text_source_ko(
+                    doc.get("textSourceKo"), **source_ko_change
+                )
+                fields["textSourceKo"] = (
+                    firestore.DELETE_FIELD if next_map is None else next_map
+                )
             transaction.update(doc_ref, fields)
             return len(stamped)
 
@@ -5560,8 +5574,13 @@ class Rc3RunService:
         records: list[dict],
         editor: dict,
         reason: str | None,
+        source_ko_change: dict | None = None,
     ) -> int:
         """Write one accepted PD video prompt edit atomically (#998 D1, D4, D5, D9).
+
+        ``source_ko_change`` (#1010 D6) updates ``promptSourceKo``, the Korean reading copies,
+        in the same write. It is outside ``generation`` and ``promptRevision`` logic is
+        unchanged. ``None`` leaves the field alone.
 
         Re-reads the plan inside the transaction: refuses unless it is ``ready`` with a plan and
         a generation, and its ``promptRevision`` (missing = 0) still equals ``base_revision``.
@@ -5608,6 +5627,15 @@ class Rc3RunService:
             }
             if not doc.get("modelGeneration"):
                 fields["modelGeneration"] = doc.get("generation")
+            if source_ko_change is not None:
+                from app.core import rc3_language
+
+                next_map = rc3_language.next_prompt_source_ko(
+                    doc.get("promptSourceKo"), **source_ko_change
+                )
+                fields["promptSourceKo"] = (
+                    firestore.DELETE_FIELD if next_map is None else next_map
+                )
             transaction.update(doc_ref, fields)
             return revision + 1
 

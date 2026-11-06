@@ -691,3 +691,31 @@ describe('rc3DirectionSheetChanges', () => {
     expect(rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds)).toEqual(c.expected);
   });
 });
+
+describe('language fields on old docs (#1010 D9)', () => {
+  it('docs written before #1010 load with the new fields absent, not defaulted', () => {
+    const storyboard = toRc3Storyboard('s1', 'r1', 'd1', {});
+    const frame = toRc3Frame('SH1', { prompt: '병실. 기사가 선다.' });
+    const plan = toRc3VideoPlan('p1', 'r1', 'd1', 's1', {});
+    const clip = toRc3Clip('SH1', { providerPrompt: '병실.' });
+
+    expect(storyboard.textSourceKo).toBeUndefined();
+    expect(frame.providerTextCheck).toBeUndefined();
+    expect(plan.promptSourceKo).toBeUndefined();
+    expect(clip.providerTextCheck).toBeUndefined();
+    // Old Korean values pass through untouched.
+    expect(frame.prompt).toBe('병실. 기사가 선다.');
+  });
+
+  it('new docs keep the fields the backend wrote', () => {
+    const check = { hangulShare: 0.9, flagged: true };
+    expect(toRc3Frame('SH1', { providerTextCheck: check }).providerTextCheck).toEqual(check);
+    expect(toRc3Clip('SH1', { providerTextCheck: check }).providerTextCheck).toEqual(check);
+    expect(
+      toRc3Storyboard('s1', 'r1', 'd1', { textSourceKo: { SH1: { start_state: '가' } } }).textSourceKo
+    ).toEqual({ SH1: { start_state: '가' } });
+    expect(toRc3VideoPlan('p1', 'r1', 'd1', 's1', { promptSourceKo: { SH1: '가' } }).promptSourceKo).toEqual({
+      SH1: '가',
+    });
+  });
+});

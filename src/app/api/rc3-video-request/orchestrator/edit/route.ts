@@ -21,6 +21,8 @@ interface Rc3PromptEditBody {
   baseRevision: number;
   shotId?: string;
   prompt?: string;
+  /** The PD's Korean original of the prompt, kept as a reading copy (#1010 D6). */
+  sourceKo?: string;
   reason?: string;
   reset?: "shot" | "all";
 }
@@ -64,6 +66,7 @@ export async function POST(request: NextRequest) {
         base_revision: body.baseRevision,
         shot_id: body.shotId,
         prompt: body.prompt,
+        source_ko: body.sourceKo,
         reason: body.reason,
         reset: body.reset,
         editor: { id: session.userId, name: session.displayName || session.email || session.userId },
