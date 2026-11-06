@@ -366,6 +366,22 @@ async def test_check_errors_are_shown_not_hidden(env):
 
 
 @pytest.mark.asyncio
+async def test_unexpected_crash_fails_job_and_run_instead_of_hanging(env, monkeypatch):
+    # The task wrapper only logs; a crash past the provider calls used to leave the job
+    # GENERATING and the run doc running, so stage 40 loaded forever.
+    def boom(script, story_pack):
+        raise IndexError("list index out of range")
+
+    monkeypatch.setattr(handler.rc3_script, "render_views", boom)
+    result = await _run(env, [story_reply(), script_reply()])
+
+    assert result["status"] == "failed"
+    assert env.runs.doc["status"] == "failed"
+    assert "IndexError" in env.runs.doc["error"]["message"]
+    assert env.queue.failures == [("internal_error", "IndexError: list index out of range")]
+
+
+@pytest.mark.asyncio
 async def test_cancellation_between_01_and_02(env, monkeypatch):
     class CancelAfterFirst(FakeQueue):
         async def get_job(self, job_id):

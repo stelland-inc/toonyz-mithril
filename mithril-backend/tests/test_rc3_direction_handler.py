@@ -306,3 +306,18 @@ async def test_missing_gemini_key_fails(env, monkeypatch):
 
     assert result["status"] == "failed"
     assert "Gemini API key" in env.queue.failures[0][1]
+
+@pytest.mark.asyncio
+async def test_unexpected_crash_fails_job_and_doc_instead_of_hanging(env, monkeypatch):
+    # The task wrapper only logs; an uncaught crash used to leave the job GENERATING and
+    # the doc in progress, so the stage loaded forever.
+    def boom(*args, **kwargs):
+        raise IndexError("list index out of range")
+
+    monkeypatch.setattr(handler, "call_stage", boom)
+    result = await _process(env, [direction_reply()])
+
+    assert result["status"] == "failed"
+    assert env.runs.doc["status"] == "failed"
+    assert "IndexError" in env.runs.doc["error"]["message"]
+    assert env.queue.failures == [("internal_error", "IndexError: list index out of range")]

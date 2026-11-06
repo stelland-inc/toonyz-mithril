@@ -57,78 +57,88 @@ async def process_rc3_direction(job_id: str) -> dict:
         await job_queue_service.fail_job(job_id, code, message, retryable=False)
         return {"job_id": job_id, "status": "failed", "error": message}
 
-    run = await runs.get_run(project_id, run_id) if run_id else None
-    direction_doc = await runs.get_direction(project_id, run_id, job_id) if run_id else None
-    if not run or not direction_doc:
-        return await fail("invalid_request", "RC3 run or direction document not found")
-    if (
-        not run.get("script")
-        or not run.get("storyPack")
-        or not (run.get("views") or {}).get("story")
-    ):
-        return await fail("invalid_request", "The run has no script to direct")
+    # Any exception the steps below do not handle themselves must still end the job and its
+    # doc as failed. The task wrapper only logs, so without this a crash left the job
+    # GENERATING and the doc in progress, and the stage loaded forever.
+    async def steps() -> dict:
+        run = await runs.get_run(project_id, run_id) if run_id else None
+        direction_doc = await runs.get_direction(project_id, run_id, job_id) if run_id else None
+        if not run or not direction_doc:
+            return await fail("invalid_request", "RC3 run or direction document not found")
+        if (
+            not run.get("script")
+            or not run.get("storyPack")
+            or not (run.get("views") or {}).get("story")
+        ):
+            return await fail("invalid_request", "The run has no script to direct")
 
-    model_info = run.get("model") or {}
-    provider_id = model_info.get("provider")
-    model = model_info.get("model")
-    if not provider_id or not model:
-        return await fail("invalid_request", "The run does not record the model that wrote it")
-    if provider_id not in SUPPORTED_PROVIDERS:
-        return await fail(
-            "invalid_request",
-            f"RC3 direction supports gemini and anthropic only; the run used {provider_id!r}",
+        model_info = run.get("model") or {}
+        provider_id = model_info.get("provider")
+        model = model_info.get("model")
+        if not provider_id or not model:
+            return await fail("invalid_request", "The run does not record the model that wrote it")
+        if provider_id not in SUPPORTED_PROVIDERS:
+            return await fail(
+                "invalid_request",
+                f"RC3 direction supports gemini and anthropic only; the run used {provider_id!r}",
+            )
+        api_key = settings.gemini_api_key or ""
+        if provider_id == "gemini" and not api_key:
+            return await fail("invalid_request", "No Gemini API key configured")
+
+        state_machine = JobStateMachine(job_id, job.status)
+        state_machine.transition_to(JobStatus.GENERATING)
+        await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
+
+        await update_direction({"model": {"provider": provider_id, "model": model}})
+
+        try:
+            reply = await call_stage(
+                recorder,
+                provider=get_llm_provider(provider_id),
+                provider_id=provider_id,
+                model=model,
+                api_key=api_key,
+                template=ACTIVE_RC3_DIRECTION_PROMPT,
+                stage="rc3_direction",
+                schema_name="direction",
+                file_name="03_direction.json",
+                payload=rc3_direction.direction_payload(run),
+            )
+        except RunStoppedError as stop:
+            await job_queue_service.fail_job(job_id, "provider_error", str(stop), retryable=False)
+            return {"job_id": job_id, "status": "failed", "error": str(stop)}
+
+        issues = reply["issues"]
+        if reply["payload"] is None:
+            await update_direction({"status": reply["status"], "issues": issues})
+            await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
+            return {"job_id": job_id, "status": "completed", "direction_status": reply["status"]}
+
+        assets = direction_doc.get("assets") or []
+        direction = rc3_direction.link_asset_ids(
+            reply["payload"], run["script"], assets, run.get("sourceItemRefs")
         )
-    api_key = settings.gemini_api_key or ""
-    if provider_id == "gemini" and not api_key:
-        return await fail("invalid_request", "No Gemini API key configured")
-
-    state_machine = JobStateMachine(job_id, job.status)
-    state_machine.transition_to(JobStatus.GENERATING)
-    await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
-
-    await update_direction({"model": {"provider": provider_id, "model": model}})
+        check_errors = rc3_direction.run_check_direction(direction, run["script"], assets)
+        await update_direction(
+            {
+                "status": reply["status"],
+                "direction": direction,
+                "issues": issues,
+                "checkErrors": check_errors,
+                "directionDigest": rc3_direction.direction_digest(direction),
+            }
+        )
+        await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
+        return {
+            "job_id": job_id,
+            "status": "completed",
+            "direction_status": reply["status"],
+            "check_errors": check_errors,
+        }
 
     try:
-        reply = await call_stage(
-            recorder,
-            provider=get_llm_provider(provider_id),
-            provider_id=provider_id,
-            model=model,
-            api_key=api_key,
-            template=ACTIVE_RC3_DIRECTION_PROMPT,
-            stage="rc3_direction",
-            schema_name="direction",
-            file_name="03_direction.json",
-            payload=rc3_direction.direction_payload(run),
-        )
-    except RunStoppedError as stop:
-        await job_queue_service.fail_job(job_id, "provider_error", str(stop), retryable=False)
-        return {"job_id": job_id, "status": "failed", "error": str(stop)}
-
-    issues = reply["issues"]
-    if reply["payload"] is None:
-        await update_direction({"status": reply["status"], "issues": issues})
-        await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
-        return {"job_id": job_id, "status": "completed", "direction_status": reply["status"]}
-
-    assets = direction_doc.get("assets") or []
-    direction = rc3_direction.link_asset_ids(
-        reply["payload"], run["script"], assets, run.get("sourceItemRefs")
-    )
-    check_errors = rc3_direction.run_check_direction(direction, run["script"], assets)
-    await update_direction(
-        {
-            "status": reply["status"],
-            "direction": direction,
-            "issues": issues,
-            "checkErrors": check_errors,
-            "directionDigest": rc3_direction.direction_digest(direction),
-        }
-    )
-    await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
-    return {
-        "job_id": job_id,
-        "status": "completed",
-        "direction_status": reply["status"],
-        "check_errors": check_errors,
-    }
+        return await steps()
+    except Exception as exc:
+        logger.exception(f"[RC3-DIRECTION] Job {job_id} crashed: {exc}")
+        return await fail("internal_error", f"{type(exc).__name__}: {exc}")
