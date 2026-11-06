@@ -33,11 +33,14 @@ from app.core.qa_reroll import select_reroll_targets
 from app.core.storyboard_qa import build_storyboard_qa_report, repair_clip_durations
 from app.core.validators import validate_storyboard_output
 from app.core.character_ref_format import char_ref_meta
+from app.core.location_binding import BoundPlace
 from app.models.job import CharacterRefFormat, JobDocument, JobStatus
 from app.prompts.scene_redirection import detect_hard_categories
 from app.prompts.series_video_guide import build_storyboard_series_guide_block
 from app.prompts.storyboard import (
     ACTIVE_STORYBOARD_FREE_FORM_PROMPT,
+    ACTIVE_STORYBOARD_FREE_FORM_LOCATION_BOUND_PROMPT,
+    build_bound_locations_block,
     build_detected_locations_block,
     ACTIVE_STORYBOARD_TRAILER_PROMPT,
     ACTIVE_STORYBOARD_SLOT_PROMPT,
@@ -2034,6 +2037,8 @@ async def _generate_storyboard_with_gemini(
     prompt_variant: str = "default",
     camera_feedback_block: str = "",
     character_ref_format: CharacterRefFormat | None = None,
+    bound_places: list[BoundPlace] | None = None,
+    first_new_place_number: int | None = None,
 ) -> dict:
     """
     Call Gemini API to generate storyboard.
@@ -2045,6 +2050,11 @@ async def _generate_storyboard_with_gemini(
         continuation_context: If provided, injects continuation state into the prompt
         camera_feedback_block: If provided, appended after the cameraTechnique instructions
             to ask the model to rebalance the camera technique distribution on a retry.
+        bound_places: Glossary places already numbered (#985). When given, the prompt
+            lists those numbers and uses the location-bound sibling template; None keeps
+            today's prompt byte for byte.
+        first_new_place_number: First number the model may use for a place not in the
+            list; required with ``bound_places``.
 
     Returns:
         dict with scenes and voicePrompts
@@ -2095,7 +2105,14 @@ async def _generate_storyboard_with_gemini(
     detected_locations = job.detected_locations or []
     source_text = source_text_override if source_text_override is not None else (job.source_text or "")
 
-    detected_locations_block = build_detected_locations_block(detected_locations)
+    if bound_places is not None:
+        if first_new_place_number is None:
+            raise ValueError("first_new_place_number is required with bound_places")
+        detected_locations_block = build_bound_locations_block(bound_places, first_new_place_number)
+        free_form_template = ACTIVE_STORYBOARD_FREE_FORM_LOCATION_BOUND_PROMPT
+    else:
+        detected_locations_block = build_detected_locations_block(detected_locations)
+        free_form_template = ACTIVE_STORYBOARD_FREE_FORM_PROMPT
 
     continuation_block = ""
     if continuation_context:
@@ -2218,7 +2235,7 @@ async def _generate_storyboard_with_gemini(
         job.project_id, source_text, f"[STORYBOARD] Job {job.id}"
     )
 
-    prompt = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.render(
+    prompt = free_form_template.render(
         job=job,
         source_text=source_text,
         exact_clip_count=exact_clip_count,
@@ -2247,7 +2264,7 @@ async def _generate_storyboard_with_gemini(
         max_output_tokens=resolve_max_output_tokens(_resolved_model, 65536),
         meta={
             "stage": "storyboard_free_form",
-            "prompt_version": ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version,
+            "prompt_version": free_form_template.version,
             "common_rules": common_rules,
             **_char_ref_meta(character_ref_format, common_rules),
         },
@@ -2255,7 +2272,7 @@ async def _generate_storyboard_with_gemini(
     try:
         await record_prompt_call(
             get_job_queue_service(), job.id,
-            ACTIVE_STORYBOARD_FREE_FORM_PROMPT, _resolved_model,
+            free_form_template, _resolved_model,
         )
     except Exception:
         logger.warning(f"Failed to record prompt provenance for job {job.id}", exc_info=True)
