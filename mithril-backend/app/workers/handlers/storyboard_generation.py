@@ -5,6 +5,7 @@ import functools
 import json
 import logging
 import re
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
@@ -33,7 +34,17 @@ from app.core.qa_reroll import select_reroll_targets
 from app.core.storyboard_qa import build_storyboard_qa_report, repair_clip_durations
 from app.core.validators import validate_storyboard_output
 from app.core.character_ref_format import char_ref_meta
-from app.core.location_binding import BoundPlace
+from app.core.location_binding import (
+    BoundPlace,
+    KnownPlaces,
+    assign_local_new_numbers,
+    bind_clip_numbers,
+    find_new_place_values,
+    first_new_number,
+    known_places,
+    number_places_locally,
+    previous_part_numbers,
+)
 from app.models.job import CharacterRefFormat, JobDocument, JobStatus
 from app.prompts.scene_redirection import detect_hard_categories
 from app.prompts.series_video_guide import build_storyboard_series_guide_block
@@ -656,6 +667,89 @@ def _apply_cross_part_background_consistency(result: dict, prev_part_context: di
 
 NEW_PLACE_KEY_PREFIX = LocationRegistryService.NEW_PLACE_PREFIX
 
+_SPLIT_KEY_RE = re.compile(rf"{re.escape(NEW_PLACE_KEY_PREFIX)}_SPLIT(\d+)")
+
+
+def _offset_split_keys(result: dict, offset: int) -> int:
+    """Shift every ``__NEW_SPLIT<n>`` key in a batch result by ``offset``; return the batch's split count.
+
+    Each batch numbers its splits from 1, so merged batches would otherwise share
+    ``__NEW_SPLIT1`` for different rooms.
+    """
+    id_fields = ("backgroundId", "backgroundIdA", "backgroundIdB", "backgroundIdC", "backgroundIdD")
+    seen: set[int] = set()
+    for scene in result.get("scenes", []):
+        for clip in scene.get("clips", []):
+            for name in id_fields:
+                value = clip.get(name)
+                if not isinstance(value, str):
+                    continue
+                found = [int(m.group(1)) for m in _SPLIT_KEY_RE.finditer(value)]
+                if not found:
+                    continue
+                seen.update(found)
+                if offset:
+                    clip[name] = _SPLIT_KEY_RE.sub(
+                        lambda m: f"{NEW_PLACE_KEY_PREFIX}_SPLIT{int(m.group(1)) + offset}", value
+                    )
+    return len(seen)
+
+
+@dataclass(frozen=True)
+class _LocationBinding:
+    """Glossary places numbered before the storyboard model runs (#985)."""
+
+    places: list[BoundPlace]
+    known: KnownPlaces
+    first_new: int
+
+
+async def _prepare_location_binding(job: JobDocument) -> "_LocationBinding | None":
+    """Number the glossary places before the model runs; ``None`` leaves the job on today's path.
+
+    A series job takes registry numbers for the glossary ids (slug keys, as `allocate` always
+    did) and reserves a number for any id the registry does not key (a numeric id). A job
+    without a series numbers 1..N in glossary order. Trailer jobs and jobs without a glossary
+    are not bound (NFR4).
+    """
+    if not settings.storyboard_location_binding_enabled:
+        return None
+    if job.is_trailer_mode and job.selected_trailer_script:
+        return None
+    rows = [r for r in (job.detected_locations or []) if str(r.get("id", "")).strip()]
+    if not rows:
+        return None
+
+    places = number_places_locally(rows)
+    if job.series_id:
+        registry = get_location_registry_service()
+        numbers = await registry.allocate(job.series_id, [p.glossary_id for p in places])
+        unkeyed = [p.glossary_id for p in places if p.glossary_id not in numbers]
+        if unkeyed:
+            numbers.update(zip(unkeyed, await registry.reserve(job.series_id, len(unkeyed))))
+        places = [replace(p, number=numbers[p.glossary_id]) for p in places]
+
+    known = known_places(places, previous_part_numbers(job.prev_part_context))
+    return _LocationBinding(places=places, known=known, first_new=first_new_number(known))
+
+
+async def _bind_result_locations(job: JobDocument, result: dict, binding: _LocationBinding) -> dict:
+    """Rewrite the result's backgroundIds onto glossary, previous-part and new numbers; return stats.
+
+    Any place that is not known gets a number nobody else has: reserved from the registry for a
+    series job, the next number above every known one otherwise (FR3, FR4).
+    """
+    values = find_new_place_values(result, binding.known)
+    reserved = await get_location_registry_service().reserve(job.series_id, len(values)) if values else []
+    new_numbers = dict(zip(values, reserved)) if reserved else assign_local_new_numbers(values, binding.known)
+    _, stats = bind_clip_numbers(result, binding.known, new_numbers)
+    return {**stats.as_dict(), "series": bool(job.series_id)}
+
+
+def _free_form_prompt_version(binding: "_LocationBinding | None") -> str:
+    template = ACTIVE_STORYBOARD_FREE_FORM_LOCATION_BOUND_PROMPT if binding else ACTIVE_STORYBOARD_FREE_FORM_PROMPT
+    return template.version
+
 
 async def _allocate_location_numbers(series_id: str | None, location_keys: list[str]) -> dict[str, int]:
     """Registry numbers for the location keys of one job (#769), plus reserved numbers
@@ -1106,7 +1200,10 @@ def _merge_batch_results(batch_results: list[dict]) -> dict:
     seen_voice_prompts: set[str] = set()
     merged_voice_prompts: list[dict] = []
 
+    split_offset = 0
     for batch_result in batch_results:
+        # Each batch numbers its conflict splits from 1; keep them distinct across batches (#985).
+        split_offset += _offset_split_keys(batch_result, split_offset)
         merged_scenes.extend(batch_result.get("scenes", []))
         for vp in batch_result.get("voicePrompts", []):
             key = vp.get("promptKo", "")
@@ -1508,6 +1605,15 @@ async def process_storyboard(
         # never pulled, so it stays None there.
         generation_prompt_variant: str | None = None
 
+        # #985: glossary places numbered before the model runs. Free-form paths only; the
+        # template path and trailer mode keep their own numbering.
+        location_binding = None if template else await _prepare_location_binding(job)
+        location_binding_stats: dict | None = None
+        location_bind_kwargs = (
+            {"bound_places": location_binding.places, "first_new_place_number": location_binding.first_new}
+            if location_binding else {}
+        )
+
         if template:
             # Template-driven: one shot per slot, in order
             logger.info(f"[STORYBOARD] {job_id} - Starting template-driven storyboard generation...")
@@ -1559,6 +1665,7 @@ async def process_storyboard(
                     continuation_context=continuation_context,
                     prompt_variant=prompt_variant,
                     character_ref_format=character_ref_format,
+                    **location_bind_kwargs,
                 )
                 total_usage_input += batch_usage.input_tokens
                 total_usage_output += batch_usage.output_tokens
@@ -1582,7 +1689,7 @@ async def process_storyboard(
 
             result = _merge_batch_results(batch_results)
             generation_mode = "batched"
-            generation_prompt_version = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version
+            generation_prompt_version = _free_form_prompt_version(location_binding)
             generation_prompt_variant = prompt_variant
             logger.info(f"[STORYBOARD] {job_id} - Merged: {len(result.get('scenes', []))} scenes total")
             validate_storyboard_output(result)
@@ -1591,11 +1698,16 @@ async def process_storyboard(
             # path below for rationale). Run on the merged result so every batch
             # shares one consistent location→number map. Numbers come from the
             # series-scoped registry (#769), not a per-job counter.
-            location_keys = _collect_background_location_keys(result, job.detected_locations)
-            seed_map = await _allocate_location_numbers(job.series_id, location_keys)
-            normalized, _location_to_number = _normalize_background_ids(
-                result, job.detected_locations, seed_map=seed_map
-            )
+            if location_binding:
+                location_binding_stats = await _bind_result_locations(job, result, location_binding)
+                logger.info(f"[STORYBOARD] {job_id} - Location binding: {location_binding_stats}")
+                normalized = 0
+            else:
+                location_keys = _collect_background_location_keys(result, job.detected_locations)
+                seed_map = await _allocate_location_numbers(job.series_id, location_keys)
+                normalized, _location_to_number = _normalize_background_ids(
+                    result, job.detected_locations, seed_map=seed_map
+                )
             if normalized:
                 logger.info(f"[STORYBOARD] {job_id} - Normalized {normalized} background id field(s) to numeric location keys")
 
@@ -1623,9 +1735,10 @@ async def process_storyboard(
                     continuation_context=job.prev_part_context or None,
                     prompt_variant=prompt_variant,
                     character_ref_format=character_ref_format,
+                    **location_bind_kwargs,
                 )
                 generation_mode = "single"
-                generation_prompt_version = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version
+                generation_prompt_version = _free_form_prompt_version(location_binding)
                 generation_prompt_variant = prompt_variant
 
             validate_storyboard_output(result)
@@ -1639,11 +1752,16 @@ async def process_storyboard(
             # Numbers come from the series-scoped registry (#769), not a
             # per-job counter, so the same room gets the same number across
             # every episode/part of the series.
-            location_keys = _collect_background_location_keys(result, job.detected_locations)
-            seed_map = await _allocate_location_numbers(job.series_id, location_keys)
-            normalized, _location_to_number = _normalize_background_ids(
-                result, job.detected_locations, seed_map=seed_map
-            )
+            if location_binding:
+                location_binding_stats = await _bind_result_locations(job, result, location_binding)
+                logger.info(f"[STORYBOARD] {job_id} - Location binding: {location_binding_stats}")
+                normalized = 0
+            else:
+                location_keys = _collect_background_location_keys(result, job.detected_locations)
+                seed_map = await _allocate_location_numbers(job.series_id, location_keys)
+                normalized, _location_to_number = _normalize_background_ids(
+                    result, job.detected_locations, seed_map=seed_map
+                )
             if normalized:
                 logger.info(f"[STORYBOARD] {job_id} - Normalized {normalized} background id field(s) to numeric location keys")
 
@@ -1857,6 +1975,8 @@ async def process_storyboard(
             # The storyboard itself is fine; record why DA was not chained so the skip is
             # visible on the job, not only in the worker log.
             **({} if per_part_saved else {"direction_analysis_skipped_reason": "per_part_save_failed"}),
+            # #985: how the clip places were bound; absent when binding was off for this job.
+            **({"location_binding": location_binding_stats} if location_binding_stats else {}),
         )
 
         scene_count = len(result.get("scenes", []))

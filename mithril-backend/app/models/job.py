@@ -532,6 +532,7 @@ class JobDocument(BaseModel):
     storyboard_result: dict | None = None  # {scenes: [...], voicePrompts: [...]}
     qa_report: dict | None = None  # Non-blocking sequence-QA harness report (#280)
     direction_analysis_skipped_reason: str | None = None  # Set when the storyboard job did not chain DA (#956)
+    location_binding: dict | None = None  # How clip places were bound to glossary numbers (#985); absent = binding off
     prompt_engine_version: str | None = None  # Storyboard prompt-engine version, for A/B QA grouping (#281)
     character_appearances: dict[str, str] | None = None  # characterId → appearance string (#291)
 

@@ -129,6 +129,12 @@ def known_places(places: Iterable[BoundPlace], previous_numbers: Iterable[int] =
     )
 
 
+def previous_part_numbers(prev_part_context: Mapping | None) -> set[int]:
+    """Place numbers earlier parts used: the numeric keys of the continuation's background registry."""
+    registry = (prev_part_context or {}).get("background_registry") or {}
+    return {int(key) for key in registry if str(key).isdigit()}
+
+
 def first_new_number(known: KnownPlaces) -> int:
     """One above the highest known number, so a model's new numbers never look known."""
     numbers = known.numbers
