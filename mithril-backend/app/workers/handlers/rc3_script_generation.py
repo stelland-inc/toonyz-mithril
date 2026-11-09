@@ -53,7 +53,7 @@ async def process_rc3_script(job_id: str) -> dict:
     async def update_run(fields: dict[str, Any]) -> None:
         await runs.update_run(job.project_id, job_id, fields)
 
-    recorder = CallRecorder(f"rc3/{job.project_id}/{job_id}", update_run)
+    recorder = CallRecorder(f"rc3/{job.project_id}/{job_id}", update_run, job=job)
 
     async def fail(code: str, message: str) -> dict:
         await recorder.update({"status": "failed", "error": {"stage": None, "message": message}})

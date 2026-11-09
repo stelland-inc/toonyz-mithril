@@ -61,7 +61,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
     async def update_storyboard(fields: dict[str, Any]) -> None:
         await runs.update_storyboard(project_id, run_id, direction_id, job_id, fields)
 
-    recorder = CallRecorder(f"rc3/{project_id}/{run_id}/storyboard/{job_id}", update_storyboard)
+    recorder = CallRecorder(f"rc3/{project_id}/{run_id}/storyboard/{job_id}", update_storyboard, job=job)
 
     async def fail(code: str, message: str) -> dict:
         await update_storyboard({"status": "failed", "error": {"stage": None, "message": message}})

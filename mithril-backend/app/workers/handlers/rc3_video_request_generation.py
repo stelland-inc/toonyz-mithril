@@ -61,7 +61,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
     async def update_plan(fields: dict[str, Any]) -> None:
         await runs.update_video_plan(*ids, job_id, fields)
 
-    recorder = CallRecorder(f"rc3/{project_id}/{run_id}/video/{job_id}", update_plan)
+    recorder = CallRecorder(f"rc3/{project_id}/{run_id}/video/{job_id}", update_plan, job=job)
 
     async def fail(code: str, message: str, plan_fields: dict[str, Any] | None = None) -> dict:
         await update_plan(

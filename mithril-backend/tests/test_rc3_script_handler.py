@@ -7,8 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.models.job import JobStatus
+from app.models.job import JobStatus, JobType
 from app.providers.llm.base import Usage
+from app.services.credits import get_text_cost
 from app.workers.handlers import rc3_calls
 from app.workers.handlers import rc3_script_generation as handler
 
@@ -77,6 +78,19 @@ class FakeProvider:
         return copy.deepcopy(reply), Usage(10, 20, 30)
 
 
+class FakeCredits:
+    """#1014: records the ledger rows a job books; ``raises`` simulates a ledger outage."""
+
+    def __init__(self, raises=False):
+        self.rows = []
+        self.raises = raises
+
+    async def record_credit(self, **kwargs):
+        if self.raises:
+            raise RuntimeError("ledger down")
+        self.rows.append(kwargs)
+
+
 class FakeQueue:
     def __init__(self, job):
         self.job = job
@@ -133,6 +147,8 @@ def env(monkeypatch):
     job = SimpleNamespace(
         id="job-1",
         project_id="proj-1",
+        user_id="user-1",
+        type=JobType.RC3_SCRIPT,
         status=JobStatus.PENDING,
         rc3_text_s3_key="rc3/proj-1/job-1/source.txt",
         rc3_brief=BRIEF,
@@ -141,7 +157,11 @@ def env(monkeypatch):
     )
     queue = FakeQueue(job)
     runs = FakeRuns()
-    state = SimpleNamespace(job=job, queue=queue, runs=runs, uploads=uploads, provider=None)
+    credits = FakeCredits()
+    state = SimpleNamespace(
+        job=job, queue=queue, runs=runs, uploads=uploads, provider=None, credits=credits
+    )
+    monkeypatch.setattr(rc3_calls, "get_credits_service", lambda: state.credits)
 
     monkeypatch.setattr(handler, "get_job_queue_service", lambda: queue)
     monkeypatch.setattr(handler, "get_rc3_run_service", lambda: runs)
@@ -178,6 +198,31 @@ async def test_ready_path(env):
     assert doc["source"]["s3Key"] == "rc3/proj-1/job-1/source.txt"
     assert env.queue.statuses == [JobStatus.GENERATING, JobStatus.COMPLETED]
     assert env.queue.failures == []
+
+
+@pytest.mark.asyncio
+async def test_each_llm_call_is_booked_at_its_recorded_usage(env):
+    await _run(env, [story_reply(), script_reply()])
+
+    rows = env.credits.rows
+    assert len(rows) == 2
+    expected = get_text_cost("gemini-test-pro", 10, 20)  # unknown model -> default rate
+    assert [r["cost_usd"] for r in rows] == [expected, expected]
+    assert {r["job_type"] for r in rows} == {"rc3_script"}
+    assert {r["provider_id"] for r in rows} == {"gemini_text"}
+    assert {(r["user_id"], r["project_id"], r["job_id"]) for r in rows} == {
+        ("user-1", "proj-1", "job-1")
+    }
+    assert all("estimated" not in r or r["estimated"] is False for r in rows)
+
+
+@pytest.mark.asyncio
+async def test_ledger_outage_does_not_change_the_job_result(env):
+    env.credits.raises = True
+    result = await _run(env, [story_reply(), script_reply()])
+
+    assert result["status"] == "completed" and result["run_status"] == "ready"
+    assert env.credits.rows == []
 
 
 @pytest.mark.asyncio

@@ -50,7 +50,7 @@ async def process_rc3_direction(job_id: str) -> dict:
     async def update_direction(fields: dict[str, Any]) -> None:
         await runs.update_direction(project_id, run_id, job_id, fields)
 
-    recorder = CallRecorder(f"rc3/{project_id}/{run_id}/direction/{job_id}", update_direction)
+    recorder = CallRecorder(f"rc3/{project_id}/{run_id}/direction/{job_id}", update_direction, job=job)
 
     async def fail(code: str, message: str) -> dict:
         await update_direction({"status": "failed", "error": {"stage": None, "message": message}})
