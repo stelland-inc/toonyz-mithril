@@ -5,7 +5,9 @@ handler stays orchestration; this module owns the line (script beats, voice, tag
 audio and its caches, the Seedance reference, the duration fit check, and what ships when the
 check fails (the plain `eleven_multilingual_v2` mux, then silence if even that breaks).
 
-Nothing here charges credits: RC3 clips book cost on the clip doc only (#983 D11).
+Nothing here books credits itself. Callers pass ``on_tts(character_count)``, which fires only when
+ElevenLabs audio is freshly synthesized (a cache hit costs nothing); the RC3 clip handler books it
+on the ledger (#1014). ``None`` books nothing, as ``trailer_lipsync`` relies on.
 """
 
 from __future__ import annotations
@@ -85,6 +87,7 @@ async def prepare(
     duration_sec: float,
     tmpdir: str,
     media: Media,
+    on_tts: OnTts | None = None,
 ) -> Prepared | Skipped | None:
     """Decide and prepare lip-sync for one clip; ``None`` means there is no dialogue at all."""
     settings = get_settings()
@@ -102,12 +105,14 @@ async def prepare(
 
     tag = lipsync_warp.delivery_tag(delivery_override(plan_doc, plan_job), None)
     try:
-        line = await v3_line(project_id, text, voice_id, tag, api_key)
+        line = await v3_line(project_id, text, voice_id, tag, api_key, on_tts)
         # R17: the line must fit before anything is paid on Seedance.
         line_sec = max((w["end"] for w in line.words), default=0.0)
         if not rc3_dialogue.fits_duration(line_sec, duration_sec, settings.lipsync_stretch_max):
             return Skipped(rc3_dialogue.LINE_TOO_LONG, text, voice_id)
-        ref_url = await reference_url(project_id, text, voice_id, api_key, tmpdir, media)
+        ref_url = await reference_url(
+            project_id, text, voice_id, api_key, tmpdir, media, on_tts
+        )
     except Exception:
         logger.warning("[RC3-LIPSYNC] prepare failed; shipping the plain mux", exc_info=True)
         return Skipped(REASON_PREPARE_FAILED, text, voice_id)
@@ -216,6 +221,7 @@ async def plain_mux(
     voice_id: str,
     tmpdir: str,
     media: Media,
+    on_tts: OnTts | None = None,
 ) -> bool:
     """Today's mux: the v2 line over the clip. Falls back to the clip with its audio stripped.
 
@@ -223,7 +229,9 @@ async def plain_mux(
     """
     try:
         line_path = os.path.join(tmpdir, "plain_v2.mp3")
-        await v2_line(project_id, text, voice_id, get_settings().elevenlabs_api_key, line_path)
+        await v2_line(
+            project_id, text, voice_id, get_settings().elevenlabs_api_key, line_path, on_tts
+        )
         await dialogue_mux.mux_cached_audio(raw_path, line_path, out_path, "rc3 plain")
         return True
     except Exception:

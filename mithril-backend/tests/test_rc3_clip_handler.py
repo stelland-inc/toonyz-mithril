@@ -210,6 +210,8 @@ def env(monkeypatch):
 
     state.credits = FakeCredits()
     monkeypatch.setattr(rc3_calls, "get_credits_service", lambda: state.credits)
+    # record_tts_credit (shared with the audio stages) imports the service lazily.
+    monkeypatch.setattr("app.services.credits.get_credits_service", lambda: state.credits)
     monkeypatch.setattr(handler, "get_job_queue_service", lambda: queue)
     monkeypatch.setattr(handler, "get_rc3_run_service", lambda: runs)
     monkeypatch.setattr(handler, "get_id_converter_service", lambda: state.converter)

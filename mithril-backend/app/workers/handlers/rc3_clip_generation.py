@@ -32,6 +32,7 @@ from typing import Any
 
 from app.config import get_settings
 from app.core import lipsync_warp, rc3_binding, rc3_language, rc3_video
+from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
 from app.models.provider import VideoSubmitRequest
@@ -322,6 +323,11 @@ async def _generate_in(
 
     media = FfmpegMedia()
     lipsync: rc3_lipsync.Prepared | rc3_lipsync.Skipped | None = None
+
+    async def book_tts(characters: int) -> None:
+        """#1014: one ElevenLabs row per fresh synthesis; fail-open."""
+        await record_tts_credit(job, characters)
+
     if settings.rc3_dialogue_lipsync_enabled:
         run_doc = await runs.get_run(project_id, run_id) or {}
         lipsync = await rc3_lipsync.prepare(
@@ -333,6 +339,7 @@ async def _generate_in(
             duration_sec=request["durationSec"],
             tmpdir=tmpdir,
             media=media,
+            on_tts=book_tts,
         )
     prepared = lipsync if isinstance(lipsync, rc3_lipsync.Prepared) else None
     # The spoken line goes only into what is sent (D4/R4); providerPrompt and the text check
@@ -473,6 +480,7 @@ async def _generate_in(
                 voice_id=prepared.voice_id,
                 tmpdir=tmpdir,
                 media=media,
+                on_tts=book_tts,
             )
         with open(ship_path, "rb") as f:
             video = f.read()
@@ -513,6 +521,7 @@ async def _generate_in(
                 voice_id=lipsync.voice_id,
                 tmpdir=tmpdir,
                 media=media,
+                on_tts=book_tts,
             )
             with open(out_path, "rb") as f:
                 video = f.read()
