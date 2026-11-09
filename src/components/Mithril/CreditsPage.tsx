@@ -71,7 +71,7 @@ const PROVIDER_META: Record<string, { label: string; abbr: string; color: string
 
 
 // Canonical pipeline order for job_type values.
-// T2V stages first (1–7), then I2V-only stages (8–11), shared video last (12).
+// T2V stages first (1–7), RC3 (8–13), then I2V-only stages, shared video last.
 const STAGE_ORDER: Record<string, number> = {
   id_converter:          1,
   id_converter_glossary: 1,
@@ -81,14 +81,21 @@ const STAGE_ORDER: Record<string, number> = {
   prop_design_sheet:     5,
   background:            6,
   image:                 7,
-  panel_splitter:        8,
-  panel:                 9,
-  panel_colorizer:      10,
-  i2v_storyboard:       11,
-  storyboard_editor:    12,
-  modelslab_style_converter: 13,
-  video:                14,
-  style_converter:      15
+  // RC3 (#1014): the main text-to-video pipeline, in its own stage order.
+  rc3_script:            8,
+  rc3_direction:         9,
+  rc3_storyboard:       10,
+  rc3_frame:            11,
+  rc3_video_request:    12,
+  rc3_clip:             13,
+  panel_splitter:       14,
+  panel:                15,
+  panel_colorizer:      16,
+  i2v_storyboard:       17,
+  storyboard_editor:    18,
+  modelslab_style_converter: 19,
+  video:                20,
+  style_converter:      21
 };
 
 // Human-readable labels matching the stage names in projectTypes.ts
@@ -101,6 +108,12 @@ const STAGE_LABELS: Record<string, string> = {
   prop_design_sheet:     "Prop Designer",
   background:            "BG Sheet Generator",
   image:                 "Image Generator",
+  rc3_script:            "RC3 Script",
+  rc3_direction:         "RC3 Direction",
+  rc3_storyboard:        "RC3 Storyboard",
+  rc3_frame:             "RC3 Frames",
+  rc3_video_request:     "RC3 Video Request",
+  rc3_clip:              "RC3 Clips",
   panel_splitter:        "Image Splitter",
   panel:                 "Panel Editor",
   i2v_storyboard:       "Image to Script",
