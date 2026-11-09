@@ -25,6 +25,10 @@ STREAM_DURATION_TOLERANCE_S = 0.15
 
 # --- warp geometry -----------------------------------------------------------------------
 PIECE_LEAD_S = 0.04   # start each cut slightly early so onsets are not clipped
+# Lead before the line's first word and after a pause. STT marks a word that follows silence
+# ~100-150ms after its audible onset, so a 40ms lead cut off the start of S02_SH05's first
+# word (#1009). Taken in silence, equal on both tracks, never into the previous piece's tail.
+PAUSE_LEAD_S = 0.20
 PIECE_TAIL_S = 0.08   # end slightly late so trailing consonants survive
 JOIN_GAP_S = 0.15     # word gaps shorter than this (on both tracks) are joined, not split
 XFADE_S = 0.010       # crossfade at a join
@@ -94,11 +98,21 @@ def seamless_segments(ref_words: list[dict], seed_words: list[dict]) -> list[dic
         for i in range(n - 1)
     ]
 
+    def silence_before(words: list[dict], i: int) -> float:
+        """Room before word i that the previous piece's tail does not use."""
+        if i == 0:
+            return words[0]["start"]
+        gap = max(0.0, words[i]["start"] - words[i - 1]["end"])
+        return max(0.0, gap - min(PIECE_TAIL_S, gap))
+
     def left_edge(words: list[dict], i: int) -> float:
         if i > 0 and joined[i - 1]:
             return (words[i - 1]["end"] + words[i]["start"]) / 2 - XFADE_S / 2
         prev_end = words[i - 1]["end"] if i > 0 else 0.0
-        return words[i]["start"] - min(PIECE_LEAD_S, max(0.0, words[i]["start"] - prev_end))
+        short = min(PIECE_LEAD_S, max(0.0, words[i]["start"] - prev_end))
+        # Same lead on both tracks keeps the word's offset inside the piece consistent.
+        long = min(PAUSE_LEAD_S, silence_before(ref_words, i), silence_before(seed_words, i))
+        return words[i]["start"] - max(short, long)
 
     def right_edge(words: list[dict], i: int) -> float:
         if i < n - 1 and joined[i]:

@@ -73,6 +73,26 @@ def test_seamless_joins_inside_phrase_and_splits_at_the_pause():
     assert graph.count("afade=t=out") == 1 and graph.count("afade=t=in") == 1
 
 
+def test_first_word_and_words_after_a_pause_keep_their_onset():
+    # S02_SH05 (#1009): STT put 당장 at 0.18s, audible from ~0.05s. A 40ms lead cut at 0.14s.
+    ref = [_w("당장", 0.18, 0.40), _w("나가라.", 0.50, 0.82), _w("내", 1.72, 1.78)]
+    seed = [_w("당장", 0.86, 1.16), _w("나가라.", 1.30, 1.66), _w("내", 2.72, 2.82)]
+    a, b, c = seamless_segments(ref, seed)
+    assert a["ref_start"] == 0.0 and a["seed_start"] == pytest.approx(0.68)  # 0.18s lead, both
+    assert c["ref_start"] == pytest.approx(1.52) and c["seed_start"] == pytest.approx(2.52)
+    # Never into the previous piece's tail.
+    assert c["ref_start"] >= b["ref_end"] and c["seed_start"] >= b["seed_end"]
+
+
+def test_short_gap_keeps_the_short_lead():
+    # 0.16s gap on the ref (not joined), 0.30s on Seedance: the tail leaves 0.08s, so the lead
+    # is min(0.20, 0.08, 0.22) = 0.08 on both tracks.
+    ref = [_w("a", 0.0, 0.30), _w("b", 0.46, 0.70)]
+    seed = [_w("a", 0.0, 0.30), _w("b", 0.60, 0.90)]
+    _, b = seamless_segments(ref, seed)
+    assert b["ref_start"] == pytest.approx(0.38) and b["seed_start"] == pytest.approx(0.52)
+
+
 def test_seamless_tempo_maps_reference_length_onto_seedance_length():
     first = seamless_segments(REF, SEED)[0]
     ref_len = first["ref_end"] - first["ref_start"]
@@ -97,7 +117,7 @@ def test_warp_args_one_chain_per_piece_and_pinned_graph():
     # `duration=first` makes the bed set the length.
     assert graph.startswith("anullsrc=r=44100:cl=mono,atrim=end=5.040[bed]")
     assert "[bed][p0][p1][p2][p3]amix=inputs=5:normalize=0:duration=first" in graph
-    assert "adelay=540:all=1" in graph  # first word placed at 0.58s - 0.04s lead
+    assert "adelay=380:all=1" in graph  # first word placed at 0.58s - 0.20s pause lead
     # Audio-only WAV with rebuilt timestamps — the one-pass mp4 wrote a corrupt start_time.
     assert graph.endswith("atrim=end=5.040,asetpts=N/SR/TB[a]")
     assert "-c:v" not in args and args[-1] == "o.wav"
