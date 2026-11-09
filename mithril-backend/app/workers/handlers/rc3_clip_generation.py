@@ -457,6 +457,8 @@ async def _generate_in(
             "rawVideoKey": raw_key,
             "lipsyncReportKey": result.report_key,
             "dialogueTiming": result.dialogue_timing,
+            # Which voice spoke the line (#1009 R13); shown for audit, not reused.
+            "lipsyncVoice": {"speaker": prepared.speaker, "voiceId": prepared.voice_id},
         }
     else:
         task = await provider.submit_job(submit, api_key)

@@ -61,3 +61,60 @@ def test_era_variants_get_their_own_voice_for_now():
     # deliberate change, not a surprise.
     a, b = va.voice_for_speaker("C_LEON_PRESENT"), va.voice_for_speaker("C_LEON_YOUNG")
     assert a != b
+
+
+# ---- gender-aware pick (#1009 R13) --------------------------------------------------------
+
+FEMALE = {v["id"] for v in va.DEFAULT_VOICE_POOL if v["gender"] == "female"}
+MALE = {v["id"] for v in va.DEFAULT_VOICE_POOL if v["gender"] == "male"}
+
+GLOSSARY = [
+    {"name": "엘리사", "type": "CHARACTER", "variants": [
+        {"id": "C_ELISA_PRESENT", "gender": "female"}, {"id": "C_ELISA_YOUNG", "gender": "Female "}]},
+    {"name": "카이든", "type": "CHARACTER", "variants": [{"id": "C_KAIDEN_PRESENT", "gender": "male"}]},
+    {"name": "미상", "type": "CHARACTER", "variants": [{"id": "C_X", "gender": ""}, {"id": "C_Y"}, {"id": "C_Z", "gender": "other"}]},
+    {"name": "검", "type": "ITEM", "variants": [{"id": "I_SWORD"}]},
+    "junk",
+    {"name": "bad", "variants": ["junk", {"gender": "male"}]},
+]
+
+
+def test_glossary_genders_reads_known_values_only():
+    assert va.glossary_genders(GLOSSARY) == {
+        "C_ELISA_PRESENT": "female",
+        "C_ELISA_YOUNG": "female",
+        "C_KAIDEN_PRESENT": "male",
+    }
+    assert va.glossary_genders(None) == {}
+    assert va.glossary_genders({"not": "a list"}) == {}
+
+
+@pytest.mark.parametrize("speaker", ["C_ELISA_PRESENT", "C_LEON_PRESENT", "C_SUARE_PRESENT", "C_A", "C_B", "C_C"])
+def test_a_known_gender_never_gets_the_other_gendered_voice(speaker):
+    assert va.voice_for_speaker(speaker, gender="female") in FEMALE
+    assert va.voice_for_speaker(speaker, gender="male") in MALE
+
+
+def test_gendered_pick_is_deterministic():
+    assert va.voice_for_speaker("C_ELISA_PRESENT", gender="female") == va.voice_for_speaker(
+        "C_ELISA_PRESENT", gender="female"
+    )
+
+
+def test_unknown_or_missing_gender_is_exactly_the_old_pick():
+    for gender in (None, "", "other"):
+        assert va.voice_for_speaker("C_ELISA_PRESENT", gender=gender) == "CYw3kZ02Hs0563khs1Fj"
+
+
+def test_override_still_beats_gender():
+    assert va.voice_for_speaker("C_ELISA_PRESENT", {"C_ELISA_PRESENT": "mine"}, gender="female") == "mine"
+
+
+def test_a_pool_without_gender_data_behaves_as_before():
+    pool = [{"id": "X1", "name": "One"}, {"id": "X2", "name": "Two"}]
+    assert va.pool_for_gender(pool, "female") == pool
+    assert va.voice_for_speaker("a", pool=pool, gender="female") in {"X1", "X2"}
+
+
+def test_unknown_speaker_still_skips_with_a_gender():
+    assert va.voice_for_speaker("?", gender="female") is None

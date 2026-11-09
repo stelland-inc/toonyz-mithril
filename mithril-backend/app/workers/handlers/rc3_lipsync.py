@@ -18,7 +18,8 @@ from typing import Any
 
 from app.config import get_settings
 from app.core import dialogue_mux, lipsync_warp, rc3_dialogue
-from app.core.voice_assignment import voice_for_speaker
+from app.core.voice_assignment import glossary_genders, voice_for_speaker
+from app.services.firestore import get_id_converter_service
 from app.services.s3 import get_video_url, upload_video
 from app.services.stt import transcribe_words
 from app.services.tts import ELEVENLABS_MODEL_ID, ELEVENLABS_V3_MODEL_ID, synthesize_dialogue
@@ -64,6 +65,16 @@ def delivery_override(plan_doc: dict[str, Any], plan_job: dict[str, Any]) -> str
     return ((plan_doc.get("dialogueDelivery") or {}).get(plan_job.get("job_id"))) or None
 
 
+async def speaker_gender(project_id: str, speaker: str) -> str | None:
+    """The speaker's gender from the project glossary, or None (fail-open: any error or gap)."""
+    try:
+        doc = await get_id_converter_service().get_data(project_id)
+        return glossary_genders((doc or {}).get("glossary")).get(speaker)
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] could not read the glossary gender for %s", speaker, exc_info=True)
+        return None
+
+
 async def prepare(
     *,
     project_id: str,
@@ -82,7 +93,7 @@ async def prepare(
         return None if found["skip"] == rc3_dialogue.NO_LINE else Skipped(found["skip"])
 
     text, speaker = found["text"], found["speaker"]
-    voice_id = voice_for_speaker(speaker)
+    voice_id = voice_for_speaker(speaker, gender=await speaker_gender(project_id, speaker))
     if not voice_id:
         return Skipped(REASON_NO_VOICE)
     api_key = settings.elevenlabs_api_key

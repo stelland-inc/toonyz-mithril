@@ -95,6 +95,7 @@ async def test_pass_sends_suffix_reference_and_audio_but_keeps_provider_prompt(l
     assert clip["generateAudio"] is True
     assert clip["lipsyncStatus"] == "applied" and clip["lipsyncReportKey"] == "rk"
     assert clip["dialogueTiming"] == [{"beatId": "B2", "startSec": 0.5, "endSec": 1.4}]
+    assert clip["lipsyncVoice"] == {"speaker": "C_A", "voiceId": "voice-1"}
     assert clip["rawVideoKey"].endswith(".raw.mp4")
     assert lip.videos[clip["videoKey"]] == b"SHIPPED"       # R3: shipped replaces videoKey
     assert lip.videos[clip["rawVideoKey"]] == b"mp4"
