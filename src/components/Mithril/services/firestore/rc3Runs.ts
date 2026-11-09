@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteField,
   doc,
   onSnapshot,
   orderBy,
@@ -574,6 +575,28 @@ function getClipsCollection(
     'videoPlans',
     planId,
     'clips'
+  );
+}
+
+/**
+ * Save the PD's delivery tag for one plan job's spoken line (#1009 D6). `merge: true` and the one
+ * `dialogueDelivery` key, so the plan is never rewritten; an empty tag removes the entry. The tag
+ * is read when the next clip render starts, so it never makes an existing clip stale.
+ */
+export async function saveRc3DialogueDelivery(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  jobId: string,
+  tag: string
+): Promise<void> {
+  const trimmed = tag.trim();
+  await setDoc(
+    doc(getVideoPlansCollection(projectId, runId, directionId, storyboardId), planId),
+    { dialogueDelivery: { [jobId]: trimmed === '' ? deleteField() : trimmed } },
+    { merge: true }
   );
 }
 

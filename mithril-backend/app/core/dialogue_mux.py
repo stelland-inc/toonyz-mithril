@@ -7,6 +7,8 @@ failure and lets the caller decide the soft-fail fallback.
 """
 
 import asyncio
+import hashlib
+import json
 import logging
 
 from botocore.exceptions import ClientError
@@ -75,6 +77,66 @@ async def upload_tts_cache(project_id: str, dialogue_hash: str, audio_bytes: byt
     """Upload synthesized audio to the content-addressed TTS cache, return its key."""
     key = tts_cache_key(project_id, dialogue_hash)
     await upload_video(audio_bytes, key, "audio/mpeg")
+    return key
+
+
+# ---------------------------------------------------------------------------
+# Lip-sync caches (#1009) — eleven_v3 audio and transcripts, content-addressed
+# ---------------------------------------------------------------------------
+#
+# Keyed by (spoken_text, voice_id, model, tag), so changing the PD delivery tag
+# re-synthesizes and an unchanged line is never paid for twice across regenerations.
+# Kept apart from `tts-cache/` so the #800/#801 keys and their tests are untouched.
+
+
+def lipsync_cache_hash(text: str, voice_id: str, model_id: str, tag: str) -> str:
+    """Stable hash of everything that changes the synthesized audio."""
+    payload = json.dumps([text, voice_id, model_id, tag], ensure_ascii=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
+
+
+def tts_v3_cache_key(project_id: str, cache_hash: str) -> str:
+    return f"projects/{project_id}/audio-embed/tts-v3-cache/{cache_hash}.mp3"
+
+
+def tts_v3_transcript_key(project_id: str, cache_hash: str) -> str:
+    """Word transcript of the cached audio, same hash as the audio it describes."""
+    return f"projects/{project_id}/audio-embed/tts-v3-cache/{cache_hash}.transcript.json"
+
+
+async def _get_object_or_none(key: str) -> bytes | None:
+    def _fetch() -> bytes | None:
+        client = get_s3_client()
+        try:
+            response = client.get_object(Bucket=settings.videos_bucket, Key=key)
+            return response["Body"].read()
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code", "") in ("NoSuchKey", "404"):
+                return None
+            raise
+
+    return await asyncio.to_thread(_fetch)
+
+
+async def get_tts_v3_cache(project_id: str, cache_hash: str) -> bytes | None:
+    return await _get_object_or_none(tts_v3_cache_key(project_id, cache_hash))
+
+
+async def put_tts_v3_cache(project_id: str, cache_hash: str, audio_bytes: bytes) -> str:
+    key = tts_v3_cache_key(project_id, cache_hash)
+    await upload_video(audio_bytes, key, "audio/mpeg")
+    return key
+
+
+async def get_tts_v3_transcript(project_id: str, cache_hash: str) -> list[dict] | None:
+    data = await _get_object_or_none(tts_v3_transcript_key(project_id, cache_hash))
+    return None if data is None else json.loads(data.decode("utf-8"))
+
+
+async def put_tts_v3_transcript(project_id: str, cache_hash: str, words: list[dict]) -> str:
+    key = tts_v3_transcript_key(project_id, cache_hash)
+    body = json.dumps(words, ensure_ascii=False).encode("utf-8")
+    await upload_video(body, key, "application/json")
     return key
 
 

@@ -21,7 +21,10 @@ from app.models.provider import VideoSubmitRequest
 from app.observability import bind_job_context, maybe_raise_smoke_test
 from app.providers import get_provider
 from app.services.firestore import get_job_queue_service, get_video_clip_service
+from app.services.lipsync_media import FfmpegMedia
 from app.services.s3 import generate_video_filename, upload_video
+from app.workers.handlers import trailer_lipsync
+from app.workers.handlers.lipsync_dialogue import RenderOutcome, run_lipsync
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -115,22 +118,34 @@ async def process_video_generation(
         api_key = _get_api_key(job, custom_api_key)
 
         # === Stage 1: Submit to provider ===
-        result = await _stage_submit(job, provider, api_key, state_machine)
-        provider_job_id = result["provider_job_id"]
+        submitted = await _stage_submit(job, provider, api_key, state_machine)
+        provider_job_id = submitted["provider_job_id"]
 
         # === CHECKPOINT 2: Before polling ===
         await check_cancellation(job_id)
 
         # === Stage 2: Poll for completion ===
-        await _stage_poll(job_id, provider, provider_job_id, api_key, state_machine)
+        tokens = await _stage_poll(job_id, provider, provider_job_id, api_key, state_machine)
 
         # === CHECKPOINT 3: Before download/upload ===
         await check_cancellation(job_id)
 
         # === Stage 3: Download and upload ===
-        result = await _stage_upload(
-            job, provider, provider_job_id, api_key, state_machine
-        )
+        if submitted.get("lipsync"):
+            # Lip-synced dialogue (#1009): owns the remaining renders, the warp and the upload.
+            result = await _stage_lipsync(
+                job, provider, provider_job_id, api_key, submitted["request"],
+                submitted["lipsync"], tokens, state_machine,
+            )
+        else:
+            result = await _stage_upload(
+                job, provider, provider_job_id, api_key, state_machine
+            )
+            if submitted.get("lipsync_skip"):
+                skip = submitted["lipsync_skip"]
+                result["job_fields"] = trailer_lipsync.job_fields(
+                    status=skip.status, reason=skip.reason
+                )
 
         # === Stage 4: Update Firestore and complete ===
         await _stage_complete(job, result, state_machine)
@@ -336,164 +351,6 @@ async def _dispatch_intent_eval(
     logger.info(f"[{worker_id}] Job {job.id} - Dispatched WP5 intent eval {eval_job.id}")
 
 
-# Seedance rejects a reference audio track shorter than this:
-#   "the parameter audio duration (seconds) specified in the request must be
-#    greater than or equal to 1.8 for model dreamina-seedance-2-0-fast in r2v"
-# Short lines are common in dialogue ("응.", "형!"), so rather than skipping them
-# we pad with trailing silence up to PAD_TARGET. The padding only ever affects
-# the copy handed to Seedance — see _revoice_reference_key.
-SEEDANCE_MIN_REFERENCE_AUDIO_SECONDS = 1.8
-SEEDANCE_REFERENCE_AUDIO_PAD_TARGET = 2.0
-
-
-def _revoice_reference_key(project_id: str, dialogue_hash: str) -> str:
-    """S3 key for the padded copy handed to Seedance.
-
-    Deliberately NOT the #800 tts-cache key. That object is what
-    app/core/dialogue_mux.py embeds, and the mux must keep laying down the exact
-    ElevenLabs bytes — padding it in place would silently lengthen every muxed
-    clip's audio track.
-    """
-    return f"projects/{project_id}/audio-embed/revoice-ref/{dialogue_hash}.mp3"
-
-
-async def _audio_duration_seconds(path: str) -> float | None:
-    """Duration of an audio file via ffprobe. None if it cannot be read."""
-    proc = await asyncio.create_subprocess_exec(
-        "ffprobe", "-v", "error",
-        "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1",
-        path,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    stdout, _stderr = await proc.communicate()
-    if proc.returncode != 0:
-        return None
-    try:
-        return float(stdout.decode().strip())
-    except ValueError:
-        return None
-
-
-async def _try_attach_revoice_audio(job: JobDocument, request) -> bool:
-    """Attach the clip's dialogue as a Seedance `reference_audio` input (#799).
-
-    Returns True only if the request was actually modified, which is what tells
-    the caller (and, via Firestore, the frontend) that the clip will arrive
-    already speaking its line and must NOT also be muxed.
-
-    Every failure path here is soft: we log and return False, and the clip is
-    generated silent exactly as it is today. Nothing in this function is allowed
-    to fail a video job — the mux in app/core/dialogue_mux.py is the fallback and
-    the default, and it produces exact audio at exact timing, which this path
-    does not.
-    """
-    settings_ = get_settings()
-    if not settings_.seedance_revoice_enabled:
-        return False
-    if job.provider_id != "seedance":
-        return False
-
-    # The stored line is the raw script line — "C_YOON_TAESEOB_PRESENT
-    # [Whispering]: Should I call you Noona?". spoken_text() reduces it to what a
-    # voice should actually say; without it ElevenLabs reads the character ID and
-    # the stage direction aloud. audio_embed_generation.py does the same before
-    # synthesizing, which is what makes the shared TTS cache consistent: the key
-    # is hashed from the RAW line (so both paths agree on the key) while the
-    # bytes under it are always synthesized from the stripped text.
-    from app.core.dialogue import spoken_text
-
-    dialogue = spoken_text(job.revoice_dialogue or "")
-    voice_id = job.revoice_voice_id or ""
-    dialogue_hash = job.revoice_dialogue_hash or ""
-    if not dialogue or not voice_id or not dialogue_hash:
-        return False
-
-    # Seedance rejects an audio reference that stands alone, and every trailer
-    # clip is image-to-video, so this should always hold — but a text-only clip
-    # would 400, and a 400 here would cost the clip.
-    if not (request.image_url or request.image_end_url or request.reference_video_url):
-        logger.info(
-            f"[{job.id}] Skipping re-voice: no companion image reference"
-        )
-        return False
-
-    try:
-        from app.core.dialogue_mux import (
-            run_ffmpeg,
-            tts_cache_key,
-            try_download_tts_cache,
-            upload_tts_cache,
-        )
-        from app.services.s3 import get_video_url, upload_video
-        from app.services.tts import synthesize_dialogue
-
-        key = tts_cache_key(job.project_id, dialogue_hash)
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            local_path = os.path.join(tmpdir, "line.mp3")
-
-            # The #800 prewarm fires when the clip is submitted, so by the time
-            # this runs the audio is usually already sitting in the content-
-            # addressed cache. Probing for it saves an ElevenLabs charge against
-            # a 121k credit/mo cap.
-            if not await try_download_tts_cache(job.project_id, dialogue_hash, local_path):
-                api_key = settings_.elevenlabs_api_key
-                if not api_key:
-                    logger.warning(f"[{job.id}] Skipping re-voice: no ElevenLabs key")
-                    return False
-                audio_bytes = await synthesize_dialogue(dialogue, voice_id, api_key)
-                await upload_tts_cache(job.project_id, dialogue_hash, audio_bytes)
-                with open(local_path, "wb") as f:
-                    f.write(audio_bytes)
-
-            duration = await _audio_duration_seconds(local_path)
-            if duration is None:
-                logger.warning(f"[{job.id}] Skipping re-voice: cannot read audio duration")
-                return False
-
-            if duration >= SEEDANCE_MIN_REFERENCE_AUDIO_SECONDS:
-                reference_key = key
-            else:
-                # Too short for r2v. Pad with trailing silence into a separate
-                # object so the mux's copy stays byte-exact.
-                reference_key = _revoice_reference_key(job.project_id, dialogue_hash)
-                padded_path = os.path.join(tmpdir, "padded.mp3")
-                await run_ffmpeg(
-                    [
-                        "-y", "-i", local_path,
-                        "-af", f"apad=whole_dur={SEEDANCE_REFERENCE_AUDIO_PAD_TARGET}",
-                        padded_path,
-                    ],
-                    label=f"pad revoice reference {dialogue_hash[:8]}",
-                )
-                with open(padded_path, "rb") as f:
-                    await upload_video(f.read(), reference_key, "audio/mpeg")
-                logger.info(
-                    f"[{job.id}] Padded re-voice reference "
-                    f"{duration:.2f}s -> {SEEDANCE_REFERENCE_AUDIO_PAD_TARGET}s"
-                )
-
-        key = reference_key
-
-        # Seedance fetches this server-side, so it must be publicly reachable —
-        # the CloudFront domain in front of the videos bucket, not an s3:// key.
-        request.reference_audio_url = get_video_url(key)
-        request.generate_audio = True
-        request.send_reference_audio = True
-        logger.info(f"[{job.id}] Re-voicing enabled, reference audio: {key}")
-        return True
-    except Exception:
-        logger.warning(
-            f"[{job.id}] Re-voice setup failed, falling back to silent clip + mux",
-            exc_info=True,
-        )
-        request.reference_audio_url = None
-        request.generate_audio = False
-        return False
-
-
 async def _stage_submit(
     job: JobDocument,
     provider,
@@ -541,8 +398,11 @@ async def _stage_submit(
         request.generate_audio = job.generate_audio or False
         request.model_override = job.model_override
 
-    # Seedance dialogue re-voicing (#799), gated and soft-failing.
-    revoice_applied = await _try_attach_revoice_audio(job, request)
+    # Lip-synced dialogue (#1009), gated and soft-failing: the line goes into the prompt, the
+    # ElevenLabs line is the reference, and the shipped audio is decided after the render.
+    lipsync = await trailer_lipsync.prepare(job, request)
+    prepared = lipsync if isinstance(lipsync, trailer_lipsync.Prepared) else None
+    lipsync_skip = lipsync if isinstance(lipsync, trailer_lipsync.Skipped) else None
 
     # Validate
     validation_error = provider.validate_request(request)
@@ -553,22 +413,21 @@ async def _stage_submit(
     try:
         result = await provider.submit_job(request, api_key)
     except Exception as e:
-        # Re-voicing must never cost us the clip. Seedance moderates the INPUT
+        # Lip-sync must never cost us the clip. Seedance moderates the INPUT
         # audio and does so non-deterministically — a line that succeeded eight
         # times running was later refused with "input audio 'content[2]' may
         # contain sensitive information". Drop the audio and submit the ordinary
         # silent clip, which the #801 mux then handles as it always has.
-        if not revoice_applied:
+        if prepared is None:
             raise classify_exception(e)
 
         logger.warning(
-            f"[{job.id}] Seedance re-voice submit failed, retrying without "
+            f"[{job.id}] Seedance lip-sync submit failed, retrying without "
             f"reference audio: {e}"
         )
-        request.reference_audio_url = None
-        request.generate_audio = False
-        request.send_reference_audio = False
-        revoice_applied = False
+        trailer_lipsync.revert(request, prepared)
+        prepared = None
+        lipsync_skip = trailer_lipsync.Skipped(trailer_lipsync.REASON_MODERATION, "fallback")
         try:
             result = await provider.submit_job(request, api_key)
         except Exception as retry_error:
@@ -594,13 +453,18 @@ async def _stage_submit(
         JobStatus.SUBMITTED,
         provider_job_id=result.job_id,
         # The frontend reads this to decide whether the finished clip still needs
-        # the audio-embed mux. False (including after a soft-fail above) means
-        # the clip is silent and #801 must run, exactly as before.
-        revoice_applied=revoice_applied,
+        # the audio-embed mux. Always False here: it turns True only at completion,
+        # when the lip-sync check passed (#1009 R2).
+        revoice_applied=False,
     )
 
     logger.info(f"[{job.id}] Submitted to provider, job_id: {result.job_id}")
-    return {"provider_job_id": result.job_id}
+    return {
+        "provider_job_id": result.job_id,
+        "request": request,
+        "lipsync": prepared,
+        "lipsync_skip": lipsync_skip,
+    }
 
 
 async def _stage_poll(
@@ -609,8 +473,8 @@ async def _stage_poll(
     provider_job_id: str,
     api_key: str,
     state_machine: JobStateMachine,
-) -> None:
-    """Stage 2: Poll provider for completion."""
+) -> int | None:
+    """Stage 2: Poll provider for completion. Returns the render's token usage, if reported."""
     job_queue_service = get_job_queue_service()
 
     logger.info(f"[{job_id}] Stage 2: Polling for completion")
@@ -657,7 +521,7 @@ async def _stage_poll(
                         )
                 except Exception:
                     logger.warning(f"Failed to record Seedance credit for job {job_id}", exc_info=True)
-            return
+            return status_result.total_tokens
 
         if status_result.status == "failed":
             raise VideoJobError.provider_error(
@@ -713,6 +577,148 @@ async def _stage_upload(
     }
 
 
+_MODERATION_WORDS = ("moderation", "sensitive", "content policy", "safety")
+
+
+def _is_moderation(message: str) -> bool:
+    return any(word in message.lower() for word in _MODERATION_WORDS)
+
+
+async def _transcribe(audio: bytes, filename: str) -> list[dict]:
+    from app.services.stt import transcribe_words
+
+    return await transcribe_words(audio, settings.elevenlabs_api_key, filename=filename)
+
+
+async def _stage_lipsync(
+    job: JobDocument,
+    provider,
+    provider_job_id: str,
+    api_key: str,
+    request: VideoSubmitRequest,
+    prepared: "trailer_lipsync.Prepared",
+    first_tokens: int | None,
+    state_machine: JobStateMachine,
+) -> dict:
+    """Stage 3 for a lip-synced clip (#1009): check the first render, regenerate on a miss, upload.
+
+    Replaces `_stage_upload`. Every render's credit is booked by `_stage_poll`. On a pass the
+    shipped file is the warped one (`revoice_applied`); otherwise the raw render is shipped with
+    its audio stripped so the #801 mux lays the ElevenLabs line over it as it always has.
+    """
+    from app.services.credits import get_seedance_token_cost
+    from app.services.s3 import upload_json_object
+
+    job_queue_service = get_job_queue_service()
+    logger.info(f"[{job.id}] Stage 3: Lip-sync check")
+
+    media = FfmpegMedia()
+    task_of: dict[str, str] = {}
+
+    def cost_of(tokens: int | None) -> float | None:
+        return get_seedance_token_cost(tokens) if tokens is not None else None
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+
+        async def download(task_id: str, attempt: int) -> str:
+            data = await provider.download_video(task_id, api_key)
+            path = os.path.join(tmpdir, f"raw_a{attempt}.mp4")
+            with open(path, "wb") as f:
+                f.write(data)
+            task_of[path] = task_id
+            return path
+
+        try:
+            first = RenderOutcome(await download(provider_job_id, 1), cost_of(first_tokens))
+        except Exception as e:
+            raise classify_exception(e)
+
+        async def render(attempt: int) -> RenderOutcome:
+            try:
+                resubmitted = await provider.submit_job(request, api_key)
+            except Exception as e:  # refused at submit: nothing was charged
+                return RenderOutcome(None, 0.0, moderation=_is_moderation(str(e)), error=str(e)[:300])
+            try:
+                tokens = await _stage_poll(
+                    job.id, provider, resubmitted.job_id, api_key, state_machine
+                )
+                return RenderOutcome(
+                    await download(resubmitted.job_id, attempt), cost_of(tokens)
+                )
+            except CancellationRequested:
+                raise
+            except Exception as e:  # the cost of a half-finished render is unknown
+                return RenderOutcome(None, None, moderation=_is_moderation(str(e)), error=str(e)[:300])
+
+        async def before_regen(attempt: int) -> str | None:
+            await check_cancellation(job.id)
+            return None
+
+        async def report_sink(report: dict) -> str | None:
+            key = f"projects/{job.project_id}/lipsync-reports/{job.id}.json"
+            await upload_json_object(key, report)
+            return key
+
+        result = await run_lipsync(
+            trailer_lipsync.params_for(prepared, tmpdir, job.id),
+            line=prepared.line,
+            render_fn=render,
+            transcribe_fn=_transcribe,
+            media=media,
+            first_render=first,
+            before_regen=before_regen,
+            report_sink=report_sink,
+        )
+
+        state_machine.transition_to(JobStatus.UPLOADING)
+        await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING, progress=0.8)
+
+        if not result.raw_video_path:
+            raise VideoJobError.provider_error(f"Lip-sync produced no clip ({result.reason})")
+        raw_task = task_of.get(result.raw_video_path, provider_job_id)
+
+        raw_name = generate_video_filename(job.provider_id, f"{raw_task}-raw")
+        with open(result.raw_video_path, "rb") as f:
+            raw_bytes = f.read()
+        try:
+            await upload_video(raw_bytes, raw_name)
+        except Exception as e:
+            raise VideoJobError.internal(f"S3 upload failed: {e}")
+
+        if result.applied:
+            ship_path = result.video_path
+            ship_name = generate_video_filename(job.provider_id, f"{raw_task}-lipsync")
+        else:
+            # Seedance rendered with its own voice; never ship that. The mux adds ours.
+            ship_path = os.path.join(tmpdir, "silent.mp4")
+            await media.run_ffmpeg(
+                ["-y", "-v", "error", "-i", result.raw_video_path, "-an", "-c:v", "copy", ship_path],
+                "lipsync strip audio",
+            )
+            ship_name = generate_video_filename(job.provider_id, raw_task)
+        with open(ship_path, "rb") as f:
+            ship_bytes = f.read()
+        try:
+            video_url = await upload_video(ship_bytes, ship_name)
+        except Exception as e:
+            raise VideoJobError.internal(f"S3 upload failed: {e}")
+
+    logger.info(
+        f"[{job.id}] Lip-sync {result.status} ({result.reason}) after {result.renders} render(s)"
+    )
+    return {
+        "video_url": video_url,
+        "s3_file_name": ship_name,
+        "job_fields": trailer_lipsync.job_fields(
+            status=result.status,
+            reason=result.reason,
+            attempts=result.attempts,
+            raw_s3_file_name=raw_name,
+            report_key=result.report_key,
+        ),
+    }
+
+
 async def _stage_complete(
     job: JobDocument,
     result: dict,
@@ -733,6 +739,8 @@ async def _stage_complete(
         video_url=result["video_url"],
         s3_file_name=result["s3_file_name"],
         progress=1.0,
+        # Lip-sync outcome (#1009); empty, so unchanged, unless the stage ran or was skipped.
+        **result.get("job_fields", {}),
     )
 
     # Update video clip in project Firestore (error="" clears previous errors)

@@ -7,7 +7,7 @@ import {
   toRc3Storyboard,
   toRc3VideoPlan,
 } from '../../services/firestore/rc3Runs';
-import { isRc3PlanPromptEditable, modelPrompt, promptDiffersFromModel } from './video';
+import { isRc3PlanPromptEditable, lipsyncBadge, modelPrompt, promptDiffersFromModel } from './video';
 
 const run = toRc3Run('r1', { views: { story: '', screenplay: '', scriptDigest: 'sc1' } });
 const direction = toRc3Direction('d1', 'r1', { scriptDigest: 'sc1', directionDigest: 'dd1' });
@@ -106,5 +106,43 @@ describe('promptDiffersFromModel (#998 O7)', () => {
     expect(promptDiffersFromModel(edited, 'SH9')).toBe(false);
     expect(modelPrompt(edited, 'SH1')).toBe('P1');
     expect(modelPrompt(plan(), 'SH1')).toBeNull();
+  });
+});
+
+describe('lipsyncBadge (#1009 R11)', () => {
+  it('is null without a clip or for a clip with no lip-sync status', () => {
+    expect(lipsyncBadge(undefined)).toBeNull();
+    expect(lipsyncBadge(toRc3Clip('SH1', {}))).toBeNull();
+  });
+
+  it('counts renders: a pass after n failed renders took n + 1', () => {
+    expect(lipsyncBadge(toRc3Clip('SH1', { lipsyncStatus: 'applied' }))).toEqual({
+      status: 'applied',
+      reason: null,
+      renders: 1,
+    });
+    const retried = toRc3Clip('SH1', {
+      lipsyncStatus: 'applied',
+      lipsyncReason: 'ignored',
+      lipsyncAttempts: [
+        { attempt: 1, reason: 'wrong_line' },
+        { attempt: 2, reason: 'sync_over_80ms' },
+      ],
+    });
+    expect(lipsyncBadge(retried)).toEqual({ status: 'applied', reason: null, renders: 3 });
+  });
+
+  it('keeps the reason for a fallback or skip, and never reports fewer than one render', () => {
+    expect(lipsyncBadge(toRc3Clip('SH1', { lipsyncStatus: 'skipped', lipsyncReason: 'multi_speaker' }))).toEqual({
+      status: 'skipped',
+      reason: 'multi_speaker',
+      renders: 1,
+    });
+    const fallback = toRc3Clip('SH1', {
+      lipsyncStatus: 'fallback',
+      lipsyncReason: 'wrong_line',
+      lipsyncAttempts: [1, 2, 3].map((attempt) => ({ attempt, reason: 'wrong_line' })),
+    });
+    expect(lipsyncBadge(fallback)).toEqual({ status: 'fallback', reason: 'wrong_line', renders: 3 });
   });
 });

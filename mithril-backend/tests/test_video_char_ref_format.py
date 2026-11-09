@@ -82,7 +82,7 @@ async def _resolved_prompt(monkeypatch, job: JobDocument) -> str | None:
     svc = MagicMock()
     svc.update_job = AsyncMock()
     monkeypatch.setattr(handler, "get_job_queue_service", lambda: svc)
-    monkeypatch.setattr(handler, "_try_attach_revoice_audio", AsyncMock(return_value=False))
+    monkeypatch.setattr(handler.trailer_lipsync, "prepare", AsyncMock(return_value=None))
     monkeypatch.setattr(handler.settings, "seedance_reference_binding_enabled", True)
     provider = SimpleNamespace(id="seedance", validate_request=lambda request: "stop here")
     with pytest.raises(VideoJobError):

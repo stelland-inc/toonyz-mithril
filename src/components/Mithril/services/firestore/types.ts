@@ -3309,12 +3309,27 @@ export interface Rc3VideoPlan {
    * reading copy outside the digested `generation`; `promptRevision` is unaffected by it.
    */
   promptSourceKo?: Record<string, string>;
+  /**
+   * The PD's delivery tag for a job's spoken line, `{[jobId]: "[angry]"}` (#1009 D6). The one
+   * plan-doc key the page writes (merge), like the approvals; the backend reads it at render time.
+   */
+  dialogueDelivery?: Record<string, string>;
   issues: Rc3Issue[];
   calls: Rc3VideoCall[];
   error: { stage: string | null; message: string } | null;
   jobId: string;
   createdBy: string;
   createdAt: Timestamp | null;
+}
+
+/** Lip-sync outcome of a dialogue clip (#1009 R3, R11). Absent when the clip has no dialogue. */
+export type Rc3LipsyncStatus = 'applied' | 'fallback' | 'skipped';
+
+/** Measured start/end of a dialogue beat in the shipped clip, seconds (#1009 R20). */
+export interface Rc3DialogueTiming {
+  beatId: string;
+  startSec: number;
+  endSec: number;
 }
 
 export type Rc3ClipStatus = 'queued' | 'submitting' | 'generating' | 'done' | 'failed';
@@ -3361,6 +3376,15 @@ export interface Rc3Clip {
   aspectRatio: string;
   model: string | null;
   generateAudio: boolean;
+  /** #1009: written only for clips with a spoken line while lip-sync is on. */
+  lipsyncStatus?: Rc3LipsyncStatus;
+  /** Failed renders before the end: `{attempt, reason}`. */
+  lipsyncAttempts?: { attempt: number; reason: string }[];
+  /** Why the shipped clip is not lip-synced (`fallback` / `skipped`). */
+  lipsyncReason?: string | null;
+  rawVideoKey?: string;
+  lipsyncReportKey?: string | null;
+  dialogueTiming?: Rc3DialogueTiming[];
   startImage: { imageKey: string | null; imageUrl: string | null } | null;
   references: Rc3ClipReference[];
   /** Asset IDs with no sheet image, left out of the request. */

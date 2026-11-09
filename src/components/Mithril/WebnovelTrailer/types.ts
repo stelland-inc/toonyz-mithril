@@ -1,4 +1,5 @@
 export type { CsvColumnMapping, CsvFrame, CsvFrameStatus } from '../ImageToVideo/CsvVideoGenerator/types';
+import type { TrailerLipsync } from '../shared/lipsyncBadge';
 import type { CsvColumnMapping, CsvFrame } from '../ImageToVideo/CsvVideoGenerator/types';
 import type { DirectionAnalysis, VideoPromptOrigin } from '../services/firestore/types';
 
@@ -90,6 +91,13 @@ export interface WebnovelTrailerFrame extends CsvFrame {
   silentS3FileNameB?: string | null;
   silentS3FileNameC?: string | null;
   silentS3FileNameD?: string | null;
+  /** PD delivery tag for the spoken line, e.g. "[tearful]" (#1009 R6). Sent with each render. */
+  dialogueDelivery?: string | null;
+  /** Lip-sync outcome of each variant's last render (#1009 R3, R11). */
+  lipsyncA?: TrailerLipsync | null;
+  lipsyncB?: TrailerLipsync | null;
+  lipsyncC?: TrailerLipsync | null;
+  lipsyncD?: TrailerLipsync | null;
   // Provider-specific video prompts
   soraPrompt?: string;
   veoPromptOverride?: string;  // Veo-specific (overrides generic veoPrompt for Veo)

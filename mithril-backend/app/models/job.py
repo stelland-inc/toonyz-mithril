@@ -175,11 +175,14 @@ class JobSubmitRequest(BaseModel):
 
     # Seedance re-voicing (#799). The caller sends the same (dialogue, voiceId,
     # hash) triple it would send to the audio-embed job; the worker only acts on
-    # it when seedance_revoice_enabled is on and the provider is Seedance. The
+    # it when dialogue_lipsync_enabled is on and the provider is Seedance. The
     # hash is what lets us reuse the #800 prewarmed TTS instead of paying twice.
     revoice_dialogue: str | None = None
     revoice_voice_id: str | None = None
     revoice_dialogue_hash: str | None = None
+    # PD override for the eleven_v3 delivery tag, e.g. "angry" (#1009). Empty/None falls back
+    # to the emotion parsed from the dialogue. Hashed into the v3 cache key.
+    revoice_delivery: str | None = None
 
     @field_validator("character_ref_format", mode="before")
     @classmethod
@@ -422,6 +425,16 @@ class JobDocument(BaseModel):
     revoice_voice_id: str | None = None
     revoice_dialogue_hash: str | None = None
     revoice_applied: bool = False
+    revoice_delivery: str | None = None
+
+    # Lip-synced dialogue (#1009, for type=VIDEO). All optional; old docs load without them.
+    # `revoice_applied` is written at completion and is True only when lip-sync passed.
+    lipsync_status: Literal["applied", "fallback", "skipped"] | None = None
+    # One entry per failed render: {"attempt": int, "reason": str}
+    lipsync_attempts: list[dict] | None = None
+    lipsync_reason: str | None = None             # why not applied (skipped / fallback)
+    seedance_raw_s3_file_name: str | None = None  # the unmodified Seedance render that was used
+    lipsync_report_s3_key: str | None = None      # JSON report in S3
 
     # Render provenance (for type=VIDEO) — the storyboard clip this render came
     # from. Mirrors JobSubmitRequest; see the comment there for why the existing

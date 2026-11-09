@@ -16,6 +16,7 @@ const mockSubmitClip = vi.fn();
 const mockCancelClip = vi.fn();
 const mockPromptEdit = vi.fn();
 const mockHookOptions = vi.fn();
+const mockSaveDelivery = vi.fn();
 
 const editApi = (extra: Record<string, unknown> = {}) => ({
   save: mockPromptEdit,
@@ -44,6 +45,7 @@ vi.mock('../../services/firestore/rc3Runs', async () => {
     ...actual,
     subscribeToRc3VideoPlans: (...args: unknown[]) => mockSubscribePlans(...args),
     subscribeToRc3Clips: (...args: unknown[]) => mockSubscribeClips(...args),
+    saveRc3DialogueDelivery: (...args: unknown[]) => mockSaveDelivery(...args),
   };
 });
 vi.mock('../hooks/useRc3VideoRequestOrchestrator', () => ({
@@ -75,7 +77,7 @@ const run = {
         location_ref: 'L1',
         beats: [
           { beat_id: 'B1', text: 'FIRST BEAT TEXT' },
-          { beat_id: 'B2', text: 'SECOND BEAT TEXT' },
+          { beat_id: 'B2', kind: 'dialogue', actor_refs: ['C_A'], text: 'SECOND BEAT TEXT' },
         ],
       },
     ],
@@ -200,6 +202,7 @@ beforeEach(() => {
   mockCancelClip.mockReset().mockResolvedValue({ success: true });
   mockPromptEdit.mockReset().mockResolvedValue({ success: true, promptRevision: 1 });
   mockHookOptions.mockReset();
+  mockSaveDelivery.mockReset().mockResolvedValue(undefined);
   currentEditApi = editApi();
   show([]);
 });
@@ -746,3 +749,100 @@ describe('VideoSection: language (#1010 D5, D8, D9)', () => {
   });
 });
 /* eslint-enable mithril/no-raw-hangul */
+
+describe('VideoSection lip-sync (#1009)', () => {
+  const row = (shot: string) => screen.getByTestId(`clip-${shot}`);
+
+  it('shows the delivery tag input only on a shot that speaks a dialogue beat', () => {
+    show([plan()]);
+    renderSection();
+
+    expect(within(row('SH2')).getByTestId('delivery-input-SH2')).toBeTruthy();
+    expect(within(row('SH1')).queryByTestId('delivery-input-SH1')).toBeNull();
+  });
+
+  it('shows the saved tag, saves a changed one against the job, and clears with an empty one', async () => {
+    show([plan({ dialogueDelivery: { 'VJ-SH2': '[angry]' } })]);
+    renderSection();
+
+    const input = within(row('SH2')).getByTestId('delivery-input-SH2') as HTMLInputElement;
+    expect(input.value).toBe('[angry]');
+    const save = within(row('SH2')).getByText(t('rc3_video_delivery_save')).closest('button') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+
+    fireEvent.change(input, { target: { value: '[tearful]' } });
+    await act(async () => fireEvent.click(save));
+    expect(mockSaveDelivery).toHaveBeenCalledWith('p1', 'run-1', 'dir-1', 'sb-1', 'plan-12345678', 'VJ-SH2', '[tearful]');
+
+    fireEvent.change(input, { target: { value: '' } });
+    await act(async () => fireEvent.click(save));
+    expect(mockSaveDelivery).toHaveBeenLastCalledWith('p1', 'run-1', 'dir-1', 'sb-1', 'plan-12345678', 'VJ-SH2', '');
+  });
+
+  it('says so when the tag could not be saved', async () => {
+    mockSaveDelivery.mockRejectedValue(new Error('denied'));
+    show([plan()]);
+    renderSection();
+
+    fireEvent.change(within(row('SH2')).getByTestId('delivery-input-SH2'), { target: { value: '[calm]' } });
+    await act(async () =>
+      fireEvent.click(within(row('SH2')).getByText(t('rc3_video_delivery_save')).closest('button') as HTMLButtonElement)
+    );
+    expect(within(row('SH2')).getByRole('alert').textContent).toBe(t('rc3_video_delivery_failed'));
+  });
+
+  it('offers no delivery tag while the plan is not ready', () => {
+    show([plan({ status: 'review' })]);
+    renderSection();
+    expect(screen.queryByTestId('delivery-input-SH2')).toBeNull();
+  });
+
+  it('badges an applied clip, with the render count when it took more than one', () => {
+    show(
+      [plan()],
+      [
+        clip('SH1', { lipsyncStatus: 'applied' }),
+        clip('SH2', { lipsyncStatus: 'applied', lipsyncAttempts: [{ attempt: 1, reason: 'wrong_line' }] }),
+      ]
+    );
+    renderSection();
+
+    const one = screen.getByTestId('lipsync-SH1');
+    expect(one.dataset.status).toBe('applied');
+    expect(one.textContent).toBe(t('rc3_video_lipsync_applied'));
+    expect(screen.getByTestId('lipsync-SH2').textContent).toContain(
+      interpolate(t('rc3_video_lipsync_renders'), { n: '2' })
+    );
+  });
+
+  it('badges a fallback with its reason and renders, and a skip with its reason', () => {
+    show(
+      [plan()],
+      [
+        clip('SH1', {
+          lipsyncStatus: 'fallback',
+          lipsyncReason: 'budget',
+          lipsyncAttempts: [{ attempt: 1, reason: 'sync_over_80ms' }],
+        }),
+        clip('SH2', { lipsyncStatus: 'skipped', lipsyncReason: 'line_too_long' }),
+      ]
+    );
+    renderSection();
+
+    const fallback = screen.getByTestId('lipsync-SH1');
+    expect(fallback.dataset.status).toBe('fallback');
+    expect(fallback.textContent).toContain(t('rc3_video_lipsync_reason_budget'));
+    const skipped = screen.getByTestId('lipsync-SH2');
+    expect(skipped.dataset.status).toBe('skipped');
+    expect(skipped.textContent).toContain(t('rc3_video_lipsync_reason_line_too_long'));
+    expect(skipped.textContent).not.toContain('×');
+  });
+
+  it('shows an unknown reason code as written, and no badge for an older clip', () => {
+    show([plan()], [clip('SH1'), clip('SH2', { lipsyncStatus: 'fallback', lipsyncReason: 'new_reason' })]);
+    renderSection();
+
+    expect(screen.queryByTestId('lipsync-SH1')).toBeNull();
+    expect(screen.getByTestId('lipsync-SH2').textContent).toContain('new_reason');
+  });
+});

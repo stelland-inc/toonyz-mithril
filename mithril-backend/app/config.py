@@ -274,19 +274,19 @@ class Settings(BaseSettings):
     # is pending PD review (spec Q2).
     direction_goal_hook_fallback_enabled: bool = False
 
-    # Seedance dialogue re-voicing (#799): instead of muxing the ElevenLabs track
-    # onto a finished silent clip, hand that track to Seedance as a
-    # `reference_audio` input with generate_audio=True, so the clip is generated
-    # already speaking the line.
-    #
-    # Default OFF, and it should stay off until an A/B says otherwise. Probed
-    # 2026-08-25/26 (see #799): the voice is stable per character but is NOT the
-    # ElevenLabs speaker and cannot be chosen; speech onset varied 0.02-2.34s
-    # across five identical runs; the output carries a model-authored ambient
-    # bed; and two independent measurements found no lip-sync, which was the
-    # only benefit this path was supposed to buy. app/core/dialogue_mux.py
-    # remains the default and the fallback.
-    seedance_revoice_enabled: bool = False
+    # Lip-synced dialogue (#1009). Seedance renders the line into the prompt + reference audio
+    # so the mouth moves to our words; the shipped audio is eleven_v3 warped onto that clip's
+    # word timing. Two deploy-wide switches, both default OFF: WebnovelTrailer
+    # (video_generation.py) and RC3 (rc3_clip_generation.py, its own switch for the #979 A/B).
+    # Thresholds are starting values, tuned on the sandbox validation set (plan step 12).
+    dialogue_lipsync_enabled: bool = False
+    rc3_dialogue_lipsync_enabled: bool = False
+    lipsync_max_regenerations: int = 2      # 3 Seedance renders at most
+    lipsync_stretch_min: float = 0.70
+    lipsync_stretch_max: float = 1.35
+    lipsync_max_word_error_ms: int = 80
+    lipsync_word_cer_max: float = 0.15
+    lipsync_verify_sample_rate: float = 1.0  # share of clips that get the re-transcribe check
 
     # Seedance reference binding (#962/#963). On = `{C_X}` placeholders in a video
     # prompt resolve to "from Image N" from the final reference order at submit.

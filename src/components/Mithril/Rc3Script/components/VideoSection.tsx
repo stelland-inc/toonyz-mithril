@@ -13,6 +13,7 @@ import {
   isRc3StoryboardApproved,
   isRc3VideoPlanCurrent,
   rc3CurrentPrompt,
+  saveRc3DialogueDelivery,
   subscribeToRc3Clips,
   subscribeToRc3VideoPlans,
 } from "../../services/firestore/rc3Runs";
@@ -34,10 +35,11 @@ import {
 } from "../hooks/useRc3VideoRequestOrchestrator";
 import { usePromptReadingTranslation, type PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
 import { useRc3PromptEdit } from "../hooks/useRc3PromptEdit";
+import { DeliveryTagEditor, LipsyncBadgeView } from "../../shared/LipsyncControls";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
 import { rc3CallUrl } from "../utils/brief";
-import { beatTextById, sheetImageUrl } from "../utils/direction";
-import { isRc3PlanPromptEditable, promptDiffersFromModel } from "../utils/video";
+import { beatTextById, dialogueBeatIds, sheetImageUrl } from "../utils/direction";
+import { isRc3PlanPromptEditable, lipsyncBadge, promptDiffersFromModel } from "../utils/video";
 import {
   ClipPromptEditor,
   ClipPromptOriginal,
@@ -106,6 +108,12 @@ function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
 
 interface ShotRowProps {
   shotId: string;
+  jobId: string;
+  /** The shot speaks a dialogue beat, so a delivery tag applies (#1009). */
+  hasDialogue: boolean;
+  /** The PD's saved tag for this job, or "". */
+  deliveryTag: string;
+  onSaveDelivery: (jobId: string, tag: string) => Promise<void>;
   lengthSec: number;
   referenceIds: string[];
   clip: Rc3Clip | undefined;
@@ -125,6 +133,10 @@ interface ShotRowProps {
 
 function ShotRow({
   shotId,
+  jobId,
+  hasDialogue,
+  deliveryTag,
+  onSaveDelivery,
   lengthSec,
   referenceIds,
   clip,
@@ -188,6 +200,7 @@ function ShotRow({
           </span>
         )}
         <Rc3LanguageFlag check={clip?.providerTextCheck} testId={`lang-flag-${shotId}`} />
+        <LipsyncBadgeView badge={lipsyncBadge(clip)} testId={`lipsync-${shotId}`} />
         {clip?.costUsd != null && (
           <span className="font-mono text-xs text-gray-500">
             {t("rc3_video_cost")}: ${clip.costUsd.toFixed(2)}
@@ -380,6 +393,14 @@ function ShotRow({
           )}
         </div>
       )}
+      {hasDialogue && plan.status === "ready" && (
+        <DeliveryTagEditor
+          testId={`delivery-${shotId}`}
+          inputTestId={`delivery-input-${shotId}`}
+          value={deliveryTag}
+          onSave={(tag) => onSaveDelivery(jobId, tag)}
+        />
+      )}
       {edited && <ClipPromptOriginal plan={plan} shotId={shotId} />}
       {edit && <PromptEditErrors edit={edit} shotId={shotId} />}
 
@@ -471,6 +492,9 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
   const nextShot = shotIds.find((id) => clipByShot.get(id)?.status !== "done") ?? shotIds[0];
   const spent = spentUsd(clips);
   const beatTexts = beatTextById(run.script);
+  const dialogueBeats = dialogueBeatIds(run.script);
+  const saveDelivery = (jobId: string, tag: string) =>
+    saveRc3DialogueDelivery(projectId, run.id, direction.id, storyboard.id, plan.id, jobId, tag);
 
   const handleGenerate = async () => {
     if (!nextShot) return;
@@ -685,6 +709,14 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
                 <ShotRow
                   key={shotId}
                   shotId={shotId}
+                  jobId={job.job_id}
+                  hasDialogue={job.shot_ids.some((id) =>
+                    direction.direction?.shots
+                      .find((shot) => shot.shot_id === id)
+                      ?.primary_beat_ids.some((beatId) => dialogueBeats.has(beatId))
+                  )}
+                  deliveryTag={plan.dialogueDelivery?.[job.job_id] ?? ""}
+                  onSaveDelivery={saveDelivery}
                   lengthSec={job.request_duration_sec}
                   referenceIds={job.reference_ids}
                   clip={clipByShot.get(shotId)}

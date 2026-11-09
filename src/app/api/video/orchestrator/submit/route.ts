@@ -86,6 +86,8 @@ interface OrchestratorSubmitRequest {
   revoiceDialogue?: string;
   revoiceVoiceId?: string;
   revoiceDialogueHash?: string;
+  // #1009: the PD's delivery tag for the spoken line.
+  revoiceDelivery?: string;
 }
 
 export async function POST(request: NextRequest) {
@@ -183,10 +185,11 @@ export async function POST(request: NextRequest) {
         origin_scene_uid: body.originSceneUid ?? null,
         hard_scene_text_hash: body.hardSceneTextHash ?? null,
         // #799 Seedance re-voicing inputs. Forwarded unconditionally; the worker
-        // acts on them only when seedance_revoice_enabled is on.
+        // acts on them only when dialogue_lipsync_enabled is on.
         revoice_dialogue: body.revoiceDialogue ?? null,
         revoice_voice_id: body.revoiceVoiceId ?? null,
         revoice_dialogue_hash: body.revoiceDialogueHash ?? null,
+        revoice_delivery: body.revoiceDelivery ?? null,
       }),
     });
 

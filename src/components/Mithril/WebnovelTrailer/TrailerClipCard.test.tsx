@@ -302,3 +302,77 @@ describe('TrailerClipCard hard-scene badge (#971)', () => {
     expect(onCommitPrompt).not.toHaveBeenCalled();
   });
 });
+
+describe('TrailerClipCard lip-sync (#1009)', () => {
+  const lang = 'ko' as const;
+  const withDialogue: WebnovelTrailerFrame = { ...frame, dialogue: 'line' };
+
+  it('shows no badge for a clip made before lip-sync existed', () => {
+    renderCard({ frame: withDialogue });
+    expect(screen.queryByTestId('lipsync-clip-1')).toBeNull();
+  });
+
+  it('shows the applied badge and the render count after retries', () => {
+    renderCard({
+      frame: {
+        ...withDialogue,
+        lipsyncA: { status: 'applied', reason: null, attempts: [{ attempt: 1, reason: 'wrong_line' }] },
+      },
+    });
+    const badge = screen.getByTestId('lipsync-clip-1');
+    expect(badge.getAttribute('data-status')).toBe('applied');
+    expect(badge.textContent).toContain(translate('rc3_video_lipsync_applied', lang));
+    expect(badge.textContent).toContain('2');
+  });
+
+  it('shows the plain-audio badge with its reason, and an unknown reason as is', () => {
+    renderCard({
+      frame: { ...withDialogue, lipsyncA: { status: 'skipped', reason: 'line_too_long', attempts: [] } },
+    });
+    expect(screen.getByTestId('lipsync-clip-1').textContent).toContain(
+      translate('rc3_video_lipsync_reason_line_too_long', lang)
+    );
+    cleanup();
+    renderCard({
+      frame: { ...withDialogue, lipsyncA: { status: 'fallback', reason: 'new_reason', attempts: [] } },
+    });
+    expect(screen.getByTestId('lipsync-clip-1').textContent).toContain('new_reason');
+  });
+
+  it('reads the badge of the selected variant', () => {
+    renderCard({
+      frame: {
+        ...withDialogue,
+        selectedVariant: 'B',
+        lipsyncA: { status: 'applied', reason: null, attempts: [] },
+      },
+    });
+    expect(screen.queryByTestId('lipsync-clip-1')).toBeNull();
+  });
+
+  it('has no delivery input on a clip without dialogue', () => {
+    renderCard({ onUpdateDelivery: vi.fn() });
+    expect(screen.queryByTestId('delivery-clip-1')).toBeNull();
+  });
+
+  it('saves the typed delivery tag, and only once it differs from the saved one', async () => {
+    const onUpdateDelivery = vi.fn().mockResolvedValue(undefined);
+    renderCard({ frame: { ...withDialogue, dialogueDelivery: '[calm]' }, onUpdateDelivery });
+    const input = screen.getByTestId('delivery-input-clip-1') as HTMLInputElement;
+    expect(input.value).toBe('[calm]');
+    const save = screen.getByText(translate('rc3_video_delivery_save', lang)) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: '[tearful]' } });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await vi.waitFor(() => expect(onUpdateDelivery).toHaveBeenCalledWith('clip-1', '[tearful]'));
+  });
+
+  it('shows an error when the tag cannot be saved', async () => {
+    const onUpdateDelivery = vi.fn().mockRejectedValue(new Error('offline'));
+    renderCard({ frame: withDialogue, onUpdateDelivery });
+    fireEvent.change(screen.getByTestId('delivery-input-clip-1'), { target: { value: '[x]' } });
+    fireEvent.click(screen.getByText(translate('rc3_video_delivery_save', lang)));
+    expect((await screen.findByRole('alert')).textContent).toBe(translate('rc3_video_delivery_failed', lang));
+  });
+});
