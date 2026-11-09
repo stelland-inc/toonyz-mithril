@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from app.services import credits as credits_mod
-from app.services.credits import CreditsService, SEEDANCE_ESTIMATE_PER_SECOND
+from app.services.credits import SEEDANCE_ESTIMATE_PER_SECOND, CreditsService
 
 
 class _FakeBatch:

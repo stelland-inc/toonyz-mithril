@@ -3,7 +3,6 @@
 import pytest
 
 from app.workers.handlers import rc3_lipsync
-from app.workers.handlers.lipsync_dialogue import LineAudio
 
 PLAN_JOB = {"job_id": "VJ-S02_SH05", "shot_ids": ["S02_SH05"]}
 DIRECTION = {"direction": {"shots": [{"shot_id": "S02_SH05", "primary_beat_ids": ["B1"]}]}}
