@@ -103,6 +103,11 @@ TOKEN_PRICING: dict[str, tuple[float, float]] = {
 # Seedance token-based pricing: USD per 1M tokens
 SEEDANCE_PRICE_PER_MILLION_TOKENS = 5.6
 
+# Fallback for a Seedance render whose API response carries no token count
+# (RC3 books these flagged ``estimated``). $0.60984 per 5s clip, measured
+# in production (see the video cost formula), divided by 5.
+SEEDANCE_ESTIMATE_PER_SECOND = 0.121968
+
 # Video pricing: provider_id -> USD per second of generated video
 VIDEO_COST_PER_SECOND: dict[str, float] = {
     "sora": 0.10,
@@ -179,12 +184,15 @@ class CreditsService:
         provider_id: str,
         cost_usd: float,
         update_job_doc: bool = True,
+        estimated: bool = False,
     ) -> None:
         """
         Record a credit transaction for a successful provider API call.
 
         Writes a transaction document, atomically increments user total, and
-        updates the job document with the incurred cost.
+        updates the job document with the incurred cost. ``estimated`` marks a
+        cost that was not read from the provider's own usage; the field is
+        written only when True so existing rows keep their shape.
         """
         now = datetime.now(timezone.utc).isoformat()
         transaction_id = str(uuid.uuid4())
@@ -199,6 +207,8 @@ class CreditsService:
             "cost_usd": cost_usd,
             "created_at": now,
         }
+        if estimated:
+            transaction_data["estimated"] = True
 
         # Use a Firestore batch for the transaction + user summary writes
         batch = self.db.batch()
