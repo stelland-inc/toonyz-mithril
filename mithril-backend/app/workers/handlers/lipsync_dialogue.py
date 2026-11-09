@@ -137,6 +137,11 @@ async def run_lipsync(
                 result.report_key = await report_sink(report)
             except Exception:
                 logger.warning("lipsync report upload failed", exc_info=True)
+        logger.info(
+            "[LIPSYNC] %s %s reason=%s renders=%s failed=%s report=%s",
+            params.label, status, reason, result.renders,
+            [a["reason"] for a in result.attempts], result.report_key,
+        )
         return result
 
     # The reference transcript must line up word for word with the spoken text, or no
@@ -198,6 +203,7 @@ async def run_lipsync(
 
         attempt_report["reasons"] = failures
         result.attempts.append({"attempt": attempt, "reason": failures[0]})
+        _log_failed_attempt(params, attempt, total_attempts, attempt_report)
 
         if outcome.cost_usd is None and attempt < total_attempts:
             # Cannot cost another render, so cannot check it against the budget.
@@ -205,6 +211,26 @@ async def run_lipsync(
 
     last = result.attempts[-1]["reason"] if result.attempts else REASON_ERROR
     return await finish("fallback", last)
+
+
+def _log_failed_attempt(
+    params: LipsyncParams, attempt: int, total: int, attempt_report: dict[str, Any]
+) -> None:
+    """One line per failed render: what failed and the numbers behind it."""
+    tempos = attempt_report.get("tempos") or []
+    errors = attempt_report.get("word_errors_ms") or []
+    heard = " ".join(
+        str(w.get("text", "")) for w in attempt_report.get("seed_words") or [] if isinstance(w, dict)
+    )
+    logger.info(
+        "[LIPSYNC] %s attempt %s/%s failed reasons=%s cer=%s tempo=%s max_word_error_ms=%s "
+        "cost_usd=%s error=%s expected=%r heard=%r",
+        params.label, attempt, total, attempt_report.get("reasons"), attempt_report.get("cer"),
+        f"{min(tempos):.2f}-{max(tempos):.2f}" if tempos else None,
+        max((abs(e) for e in errors if isinstance(e, (int, float))), default=None),
+        attempt_report.get("cost_usd"), attempt_report.get("error"),
+        params.spoken_text[:120], heard[:120],
+    )
 
 
 async def _check_attempt(
