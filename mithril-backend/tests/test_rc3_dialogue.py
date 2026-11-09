@@ -1,10 +1,13 @@
 """#1009 step 6: RC3 dialogue line for a plan job (R16, R17)."""
 
+import pytest
+
 from app.core.rc3_dialogue import (
     LINE_TOO_LONG,
     MULTI_SPEAKER,
     NO_LINE,
     UNKNOWN_SPEAKER_REASON,
+    calm_pauses,
     fits_duration,
     job_line,
 )
@@ -109,3 +112,34 @@ def test_fits_duration_uses_default_stretch_max():
 
 def test_reason_constant():
     assert LINE_TOO_LONG == "line_too_long"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("죄송해요... 어마마마를 부끄럽게 만들어서요.", "죄송해요. 어마마마를 부끄럽게 만들어서요."),
+        ("죄송해요…어마마마", "죄송해요.어마마마"),
+        ("그래서......  심장을", "그래서. 심장을"),
+        ("싫어...!", "싫어!"),
+        ("정말...?", "정말?"),
+        ("...아니야", "아니야"),
+        ("가지 마...", "가지 마."),
+        ("당장 나가라! 내 아이 앞에서 사라져!", "당장 나가라! 내 아이 앞에서 사라져!"),
+        ("3.5 점", "3.5 점"),
+        ("...", ""),
+    ],
+)
+def test_calm_pauses(raw, expected):
+    assert calm_pauses(raw) == expected
+
+
+def test_job_line_uses_calmed_text_in_line_and_beats():
+    script = _script(_beat("B1", text="죄송해요... 어마마마"))
+    out = job_line(_job("SH1"), _direction(SH1=["B1"]), script)
+    assert out["text"] == "죄송해요. 어마마마"
+    assert out["beats"] == [{"id": "B1", "text": "죄송해요. 어마마마"}]
+
+
+def test_ellipsis_only_dialogue_is_no_line():
+    script = _script(_beat("B1", text="..."))
+    assert job_line(_job("SH1"), _direction(SH1=["B1"]), script) == {"skip": NO_LINE}

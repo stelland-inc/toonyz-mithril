@@ -6,6 +6,7 @@ line is every dialogue beat in those shots' ``primary_beat_ids``, in order.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.core.lipsync_warp import STRETCH_MAX
@@ -19,6 +20,23 @@ LINE_TOO_LONG = "line_too_long"
 
 # Seedance starts speaking a little after frame 0; leave room for that onset (R17).
 ONSET_ALLOWANCE_S = 0.5
+
+
+_ELLIPSIS = r"(?:\.{2,}|…+)"
+
+
+def calm_pauses(text: str) -> str:
+    """The line with each ellipsis turned into a plain full stop (or dropped).
+
+    eleven_v3 reads "..." as a ~0.9s hesitation. Measured on one line (3 samples each): the
+    ellipsis ran 3.64-3.80s and missed the R17 fit on a 5s clip every time, a full stop ran
+    3.16-3.26s and fit every time. A skipped clip falls back to the unsynced plain mux, so the
+    spoken text (prompt, TTS, check) uses the full stop. The script itself is not touched.
+    """
+    out = re.sub(rf"^\s*{_ELLIPSIS}\s*", "", text)  # a leading ellipsis has nothing to pause after
+    out = re.sub(rf"{_ELLIPSIS}(?=\s*[.!?,])", "", out)  # "...!" keeps the stronger mark
+    out = re.sub(_ELLIPSIS, ".", out)
+    return re.sub(r"\s+", " ", out).strip()
 
 
 def _beat_speaker(beat: dict[str, Any]) -> str | None:
@@ -48,7 +66,7 @@ def job_line(
     for shot_id in plan_job.get("shot_ids") or []:
         for beat_id in (shots.get(shot_id) or {}).get("primary_beat_ids") or []:
             beat = beats_by_id.get(beat_id)
-            if beat and beat.get("kind") == "dialogue" and (beat.get("text") or "").strip():
+            if beat and beat.get("kind") == "dialogue" and calm_pauses(beat.get("text") or ""):
                 spoken.append(beat)
     if not spoken:
         return {"skip": NO_LINE}
@@ -61,7 +79,7 @@ def job_line(
     if not real or any(s is None or s == UNKNOWN_SPEAKER for s in speakers):
         return {"skip": UNKNOWN_SPEAKER_REASON}
 
-    beats = [{"id": b["beat_id"], "text": b["text"].strip()} for b in spoken]
+    beats = [{"id": b["beat_id"], "text": calm_pauses(b["text"])} for b in spoken]
     return {
         "text": " ".join(b["text"] for b in beats),
         "speaker": next(iter(real)),
