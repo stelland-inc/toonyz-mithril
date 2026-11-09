@@ -5,7 +5,7 @@ Orchestration only; the pure logic is `app/core/rc3_script.py` and the prompts a
 package's `check_script`, renders the two views, and writes the run doc
 `projects/{projectId}/rc3Runs/{jobId}`.
 
-No credit calls: this is an internal admin test lane (spec D5).
+Each LLM call is booked on the credits ledger (#1014) at its recorded token usage; booking is fail-open.
 Every call's request and reply goes to S3 under `rc3/{projectId}/{runId}/`; the run doc
 holds the payloads and the S3 keys only (1 MiB doc limit).
 """

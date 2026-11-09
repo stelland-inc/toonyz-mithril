@@ -68,7 +68,7 @@ Confirmed by Rafi 2026-10-29 (D1 and D2 revised the same day to add Anthropic).
 | D2 | Providers | Gemini and Anthropic, resolved exactly as Story Adaptation does: project `llmProvider` → `resolve_stage_llm("story_adaptation", …)`. OpenAI fails the job with a clear message. | Same provider and model as A by construction; no new picker. OpenAI's schema path is untested and wasn't asked for. |
 | D3 | 01 → 02 flow | One job runs 01 then 02. `blocked` from 01 stops the job. `review` from 01 continues to 02 and shows 01's issues next to the script. | The PD sees the script either way; issues aren't hidden. |
 | D4 | Source citations | The source text is split into paragraphs with IDs `P0001`, `P0002`… The paragraph list is the `source_bundle` and the `source_ids` for `check_script`. | RC3 needs source locations by ID; paragraphs are what a web novel has. |
-| D5 | Cost | No credit charge (admin test). Token usage and model are recorded per call. | The guide asks for cost records, not billing. |
+| D5 | Cost | No credit charge (admin test). Token usage and model are recorded per call. | The guide asks for cost records, not billing. **Superseded by #1014 (credits are booked):** each call is now booked on the credits ledger. |
 | D6 | Where the page lives | A hidden `tool` stage `rc3-script` in `text-to-video` only, opened from an admin-only link on the Story Adaptation page. | Same pattern as other tool stages; no stepper change; admin gate as #978. |
 
 ---

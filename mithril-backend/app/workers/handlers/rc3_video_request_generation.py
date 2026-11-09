@@ -7,7 +7,7 @@ run's own model, checks the reply against the plan, and writes the plan doc
 `projects/{projectId}/rc3Runs/{runId}/directions/{directionId}/storyboards/{storyboardId}/videoPlans/{jobId}`.
 
 Clips are not started here: the admin presses Generate on a `ready` plan (D8).
-No credit calls: this is an internal admin test lane.
+Each LLM call is booked on the credits ledger (#1014) at its recorded token usage; booking is fail-open.
 Every call's request and reply goes to S3 under
 `rc3/{projectId}/{runId}/video/{jobId}/`; the doc holds the payloads and the S3 keys only.
 """

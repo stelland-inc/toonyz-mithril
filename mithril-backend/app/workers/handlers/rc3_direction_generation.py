@@ -6,7 +6,7 @@ run's own model, replaces each shot's `asset_ids` from the sheet snapshot, check
 result with the package's `check_direction`, and writes the direction doc
 `projects/{projectId}/rc3Runs/{runId}/directions/{jobId}`.
 
-No credit calls: this is an internal admin test lane.
+Each LLM call is booked on the credits ledger (#1014) at its recorded token usage; booking is fail-open.
 Every call's request and reply goes to S3 under `rc3/{projectId}/{runId}/direction/{jobId}/`;
 the direction doc holds the payloads and the S3 keys only (1 MiB doc limit).
 """

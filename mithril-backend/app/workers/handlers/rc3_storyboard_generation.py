@@ -6,7 +6,7 @@ own model, checks the frames against the direction's shots, writes the storyboar
 `projects/{projectId}/rc3Runs/{runId}/directions/{directionId}/storyboards/{jobId}`, and, when
 the reply is `ready` with a clean check, queues one `RC3_FRAME` job per shot (D4).
 
-No credit calls: this is an internal admin test lane.
+Each LLM call is booked on the credits ledger (#1014) at its recorded token usage; booking is fail-open.
 Every call's request and reply goes to S3 under
 `rc3/{projectId}/{runId}/storyboard/{jobId}/`; the doc holds the payloads and the S3 keys only.
 """
