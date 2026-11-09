@@ -2936,6 +2936,7 @@ export const TRANSLATIONS = {
   rc3_video_lipsync_skipped: { ko: "일반 음성 (립싱크 건너뜀)", en: "Plain audio (lip-sync skipped)" },
   rc3_video_lipsync_renders: { ko: "×{n}회 생성", en: "×{n} renders" },
   rc3_video_lipsync_reason_line_too_long: { ko: "대사가 클립보다 김", en: "Line is longer than the clip" },
+  rc3_video_lipsync_fit: { ko: "대사 {line}초 / 한도 {limit}초", en: "{line}s line / {limit}s limit" },
   rc3_video_lipsync_reason_budget: { ko: "예산 한도에 도달", en: "Budget cap reached" },
   rc3_video_lipsync_reason_moderation: { ko: "제공사가 요청을 거부함", en: "Provider refused the request" },
   rc3_video_lipsync_reason_error: { ko: "생성 오류", en: "Render error" },

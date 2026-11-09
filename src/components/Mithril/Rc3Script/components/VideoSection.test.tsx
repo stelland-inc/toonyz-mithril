@@ -838,6 +838,30 @@ describe('VideoSection lip-sync (#1009)', () => {
     expect(skipped.textContent).not.toContain('×');
   });
 
+  it('shows the measured line and the limit on a line_too_long skip, and not on other reasons', () => {
+    show(
+      [plan()],
+      [
+        clip('SH1', {
+          lipsyncStatus: 'skipped',
+          lipsyncReason: 'line_too_long',
+          lipsyncFit: { lineSec: 4.35, limitSec: 4 },
+        }),
+        clip('SH2', {
+          lipsyncStatus: 'skipped',
+          lipsyncReason: 'multi_speaker',
+          lipsyncFit: { lineSec: 4.35, limitSec: 4 },
+        }),
+      ]
+    );
+    renderSection();
+
+    expect(screen.getByTestId('lipsync-SH1-fit').textContent).toContain(
+      interpolate(t('rc3_video_lipsync_fit'), { line: '4.3', limit: '4.0' })
+    );
+    expect(screen.queryByTestId('lipsync-SH2-fit')).toBeNull();
+  });
+
   it('shows an unknown reason code as written, and no badge for an older clip', () => {
     show([plan()], [clip('SH1'), clip('SH2', { lipsyncStatus: 'fallback', lipsyncReason: 'new_reason' })]);
     renderSection();

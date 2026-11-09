@@ -52,6 +52,12 @@ export function LipsyncBadgeView({ badge, testId }: { badge: LipsyncBadgeData | 
     >
       {t(STATUS_KEYS[badge.status])}
       {reason && <span className="font-normal"> · {reason}</span>}
+      {badge.fit && (
+        <span className="font-mono font-normal" data-testid={`${testId}-fit`}>
+          {" "}
+          · {interpolate(t("rc3_video_lipsync_fit"), { line: badge.fit.lineSec.toFixed(1), limit: badge.fit.limitSec.toFixed(1) })}
+        </span>
+      )}
       {badge.renders > 1 && (
         <span className="font-mono font-normal"> · {interpolate(t("rc3_video_lipsync_renders"), { n: String(badge.renders) })}</span>
       )}

@@ -3382,6 +3382,8 @@ export interface Rc3Clip {
   lipsyncAttempts?: { attempt: number; reason: string }[];
   /** Why the shipped clip is not lip-synced (`fallback` / `skipped`). */
   lipsyncReason?: string | null;
+  /** `line_too_long` only: the measured v3 line and the limit it missed, in seconds. */
+  lipsyncFit?: { lineSec: number; limitSec: number };
   rawVideoKey?: string;
   lipsyncReportKey?: string | null;
   dialogueTiming?: Rc3DialogueTiming[];

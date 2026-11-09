@@ -60,6 +60,9 @@ class Skipped:
     reason: str
     text: str | None = None
     voice_id: str | None = None
+    # Set for line_too_long: the measured line and the limit it missed, in seconds.
+    line_sec: float | None = None
+    limit_sec: float | None = None
 
 
 def delivery_override(plan_doc: dict[str, Any], plan_job: dict[str, Any]) -> str | None:
@@ -109,7 +112,13 @@ async def prepare(
         # R17: the line must fit before anything is paid on Seedance.
         line_sec = max((w["end"] for w in line.words), default=0.0)
         if not rc3_dialogue.fits_duration(line_sec, duration_sec, settings.lipsync_stretch_max):
-            return Skipped(rc3_dialogue.LINE_TOO_LONG, text, voice_id)
+            return Skipped(
+                rc3_dialogue.LINE_TOO_LONG,
+                text,
+                voice_id,
+                line_sec=line_sec,
+                limit_sec=rc3_dialogue.max_line_sec(duration_sec, settings.lipsync_stretch_max),
+            )
         ref_url = await reference_url(
             project_id, text, voice_id, api_key, tmpdir, media, on_tts
         )

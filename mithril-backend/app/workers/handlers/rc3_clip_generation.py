@@ -367,6 +367,11 @@ async def _generate_in(
     lipsync_fields: dict[str, Any] = {}
     if isinstance(lipsync, rc3_lipsync.Skipped):
         lipsync_fields = {"lipsyncStatus": "skipped", "lipsyncReason": lipsync.reason}
+        if lipsync.line_sec is not None and lipsync.limit_sec is not None:
+            lipsync_fields["lipsyncFit"] = {
+                "lineSec": round(lipsync.line_sec, 2),
+                "limitSec": round(lipsync.limit_sec, 2),
+            }
     await update_clip(
         {
             "order": order,

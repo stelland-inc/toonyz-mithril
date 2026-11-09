@@ -274,6 +274,24 @@ async def test_cancel_before_a_regeneration_ends_the_clip(lip):
 
 
 @pytest.mark.asyncio
+async def test_line_too_long_records_the_measured_fit(lip):
+    lip.fakes.prepare_result = Skipped(
+        "line_too_long", "긴 대사", "voice-1", line_sec=4.3456, limit_sec=4.0
+    )
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert lip.runs.clips["SH1"]["lipsyncFit"] == {"lineSec": 4.35, "limitSec": 4.0}
+
+
+@pytest.mark.asyncio
+async def test_skipped_without_a_measurement_has_no_fit(lip):
+    lip.fakes.prepare_result = Skipped("multi_speaker")
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert "lipsyncFit" not in lip.runs.clips["SH1"]
+
+
+@pytest.mark.asyncio
 async def test_skipped_line_ships_the_plain_mux_on_a_silent_render(lip):
     lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1")
     await handler.process_rc3_clip("clip-SH1")

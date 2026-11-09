@@ -145,4 +145,17 @@ describe('lipsyncBadge (#1009 R11)', () => {
     });
     expect(lipsyncBadge(fallback)).toEqual({ status: 'fallback', reason: 'wrong_line', renders: 3 });
   });
+
+  it('carries the measured fit only for a line_too_long skip', () => {
+    const fit = { lineSec: 4.35, limitSec: 4 };
+    expect(
+      lipsyncBadge(toRc3Clip('SH1', { lipsyncStatus: 'skipped', lipsyncReason: 'line_too_long', lipsyncFit: fit }))
+    ).toEqual({ status: 'skipped', reason: 'line_too_long', renders: 1, fit });
+    expect(
+      lipsyncBadge(toRc3Clip('SH1', { lipsyncStatus: 'skipped', lipsyncReason: 'multi_speaker', lipsyncFit: fit }))?.fit
+    ).toBeUndefined();
+    expect(
+      lipsyncBadge(toRc3Clip('SH1', { lipsyncStatus: 'skipped', lipsyncReason: 'line_too_long' }))?.fit
+    ).toBeUndefined();
+  });
 });

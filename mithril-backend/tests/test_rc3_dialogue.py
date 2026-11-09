@@ -10,6 +10,7 @@ from app.core.rc3_dialogue import (
     calm_pauses,
     fits_duration,
     job_line,
+    max_line_sec,
 )
 from app.core.rc3_script import UNKNOWN_SPEAKER
 
@@ -105,9 +106,19 @@ def test_fits_duration_boundaries():
     assert not fits_duration(10.0, 5, 1.35)
 
 
-def test_fits_duration_uses_default_stretch_max():
-    assert fits_duration(3.0, 5)        # 3*1.35+0.5 = 4.55
-    assert not fits_duration(3.4, 5)    # 3.4*1.35+0.5 = 5.09
+def test_five_second_clip_carries_four_seconds():
+    # Measured: 2.6s, 3.7s and 4.04s lines were said in full (6 of 6 renders, 2026-11-09).
+    assert max_line_sec(5) == 4.0
+    assert fits_duration(3.4, 5) and fits_duration(4.0, 5)
+    assert not fits_duration(4.05, 5)
+    assert not fits_duration(5.5, 5)
+
+
+def test_other_lengths_keep_the_stretch_bound():
+    # No data off 5s: (duration - 0.5) / 1.35 stays.
+    assert round(max_line_sec(8), 2) == round(7.5 / 1.35, 2)
+    assert fits_duration(5.5, 8) and not fits_duration(5.7, 8)
+    assert max_line_sec(10) == 9.5 / 1.35
 
 
 def test_reason_constant():

@@ -7,6 +7,13 @@ export interface LipsyncBadgeData {
   reason: string | null;
   /** Seedance renders spent on the clip (1 when the first render passed). */
   renders: number;
+  /** For `line_too_long`: the measured line and the limit it missed, in seconds. */
+  fit?: LipsyncFit;
+}
+
+export interface LipsyncFit {
+  lineSec: number;
+  limitSec: number;
 }
 
 /**
@@ -16,14 +23,17 @@ export interface LipsyncBadgeData {
 export function lipsyncBadgeData(
   status: LipsyncStatus | null | undefined,
   reason: string | null | undefined,
-  attempts: readonly unknown[] | null | undefined
+  attempts: readonly unknown[] | null | undefined,
+  fit?: LipsyncFit | null
 ): LipsyncBadgeData | null {
   if (!status) return null;
   const failed = attempts?.length ?? 0;
+  const shownReason = status === "applied" ? null : (reason ?? null);
   return {
     status,
-    reason: status === "applied" ? null : (reason ?? null),
+    reason: shownReason,
     renders: status === "applied" ? failed + 1 : Math.max(failed, 1),
+    fit: shownReason === "line_too_long" && fit ? fit : undefined,
   };
 }
 

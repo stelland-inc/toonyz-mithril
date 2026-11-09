@@ -87,11 +87,35 @@ def job_line(
     }
 
 
+# Measured on one shot, one voice, 5s clips, 2 renders per length (2026-11-09): Seedance said a
+# 2.6s, 3.7s and 4.0s v3 line in full 6 of 6 times, always finishing 0.24-0.66s before the end of
+# the clip. Beyond 4.04s and for other clip lengths there is no data.
+TESTED_CLIP_SEC = 5.0
+CLIP_TAIL_S = 1.0
+
+
+def max_line_sec(
+    duration_sec: float,
+    stretch_max: float = STRETCH_MAX,
+    onset_sec: float = ONSET_ALLOWANCE_S,
+) -> float:
+    """The longest v3 line (end of its last word) a clip of ``duration_sec`` may carry (R17).
+
+    The measured rule for a 5s clip is ``duration - 1.0``; the stretch bound
+    ``(duration - onset) / stretch_max`` (the original, stricter guess) still applies to any
+    other length, and the more permissive of the two wins at 5s only.
+    """
+    stretch_bound = (duration_sec - onset_sec) / stretch_max
+    if abs(duration_sec - TESTED_CLIP_SEC) < 1e-6:
+        return max(stretch_bound, duration_sec - CLIP_TAIL_S)
+    return stretch_bound
+
+
 def fits_duration(
     line_sec: float,
     duration_sec: float,
     stretch_max: float = STRETCH_MAX,
     onset_sec: float = ONSET_ALLOWANCE_S,
 ) -> bool:
-    """True when the v3 line, stretched to the worst case, plus the onset fits the clip (R17)."""
-    return line_sec * stretch_max + onset_sec <= duration_sec
+    """True when the v3 line fits the clip (R17), judged by ``max_line_sec``."""
+    return line_sec <= max_line_sec(duration_sec, stretch_max, onset_sec)
