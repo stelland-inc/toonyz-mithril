@@ -654,6 +654,14 @@ async def _stage_lipsync(
             await check_cancellation(job.id)
             return None
 
+        async def archive_render(attempt: int, path: str) -> str:
+            name = generate_video_filename(
+                job.provider_id, f"{task_of.get(path, provider_job_id)}-a{attempt}-raw"
+            )
+            with open(path, "rb") as f:
+                await upload_video(f.read(), name)
+            return name
+
         async def report_sink(report: dict) -> str | None:
             key = f"projects/{job.project_id}/lipsync-reports/{job.id}.json"
             await upload_json_object(key, report)
@@ -668,6 +676,7 @@ async def _stage_lipsync(
             first_render=first,
             before_regen=before_regen,
             report_sink=report_sink,
+            archive_render=archive_render,
         )
 
         state_machine.transition_to(JobStatus.UPLOADING)

@@ -255,3 +255,28 @@ async def test_report_is_sunk_with_attempts_and_status(tmp_path):
     assert r.report_key == "projects/p/report.json"
     assert sunk[0]["status"] == "applied" and len(sunk[0]["attempts"]) == 2
     assert sunk[0]["attempts"][0]["reasons"] == ["wrong_line"]
+
+
+@pytest.mark.asyncio
+async def test_every_render_is_archived_and_keyed_in_the_report(tmp_path):
+    h = Harness(tmp_path, [OTHER, OTHER, SEED])
+    archived = []
+
+    async def archive(attempt, path):
+        archived.append(attempt)
+        return f"k{attempt}"
+
+    r = await h.run(archive_render=archive)
+    assert r.status == "applied" and archived == [1, 2, 3]
+    assert [a.get("raw_key") for a in r.report["attempts"]] == ["k1", "k2", "k3"]
+
+
+@pytest.mark.asyncio
+async def test_archive_failure_never_fails_the_clip(tmp_path):
+    h = Harness(tmp_path, [SEED])
+
+    async def broken(attempt, path):
+        raise RuntimeError("s3 down")
+
+    r = await h.run(archive_render=broken)
+    assert r.status == "applied" and "raw_key" not in r.report["attempts"][0]

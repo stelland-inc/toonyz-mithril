@@ -105,6 +105,7 @@ TranscribeFn = Callable[[bytes, str], Awaitable[list[dict]]]
 BeforeRegen = Callable[[int], Awaitable[str | None]]
 OnRenderCost = Callable[[int, float | None], Awaitable[None]]
 ReportSink = Callable[[dict], Awaitable[str | None]]
+ArchiveRender = Callable[[int, str], Awaitable[str | None]]   # (attempt, path) -> S3 key
 
 
 async def run_lipsync(
@@ -118,6 +119,7 @@ async def run_lipsync(
     before_regen: BeforeRegen | None = None,
     on_render_cost: OnRenderCost | None = None,
     report_sink: ReportSink | None = None,
+    archive_render: ArchiveRender | None = None,
     rng: Callable[[], float] = random.random,
 ) -> LipsyncResult:
     """Run the attempts loop. Never raises for a bad clip; returns `fallback` instead."""
@@ -172,6 +174,12 @@ async def run_lipsync(
 
         result.renders += 1
         attempt_report["cost_usd"] = outcome.cost_usd
+        if archive_render is not None and outcome.video_path is not None:
+            # Audit copy of every render, so a failed attempt can be listened to later.
+            try:
+                attempt_report["raw_key"] = await archive_render(attempt, outcome.video_path)
+            except Exception:
+                logger.warning("lipsync render archive failed (attempt %s)", attempt, exc_info=True)
         if on_render_cost is not None:
             await on_render_cost(attempt, outcome.cost_usd)
         if outcome.cost_usd is None:

@@ -415,6 +415,12 @@ async def _generate_in(
     ship_fields: dict[str, Any] = {}
     if prepared:
 
+        async def archive_render(attempt: int, path: str) -> str:
+            key = f"{prefix}.a{attempt}.raw.mp4"
+            with open(path, "rb") as f:
+                await upload_video(f.read(), key)
+            return key
+
         async def report_sink(report: dict[str, Any]) -> str | None:
             key = f"{prefix}.lipsync.json"
             await upload_json_object(key, report)
@@ -428,6 +434,7 @@ async def _generate_in(
             media=media,
             before_regen=before_regen,
             report_sink=report_sink,
+            archive_render=archive_render,
         )
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
         if not result.raw_video_path:
