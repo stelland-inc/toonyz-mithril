@@ -200,7 +200,8 @@ def params_for(prepared: Prepared, tmpdir: str, label: str) -> LipsyncParams:
         max_regenerations=settings.lipsync_max_regenerations,
         stretch_min=settings.lipsync_stretch_min,
         stretch_max=settings.lipsync_stretch_max,
-        max_word_error_ms=settings.lipsync_max_word_error_ms,
+        max_audio_early_ms=settings.lipsync_max_audio_early_ms,
+        max_audio_late_ms=settings.lipsync_max_audio_late_ms,
         cer_max=settings.lipsync_word_cer_max,
         verify_sample_rate=settings.lipsync_verify_sample_rate,
     )

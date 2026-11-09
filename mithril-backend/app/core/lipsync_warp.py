@@ -14,7 +14,11 @@ from typing import Any
 # --- thresholds (config overrides these at the call site) --------------------------------
 STRETCH_MIN = 0.70
 STRETCH_MAX = 1.35
-MAX_WORD_ERROR_MS = 80
+# Sync limit per word, asymmetric like human perception (ITU-R BT.1359 detectability:
+# audio ~45ms early, ~125ms late). Error = shipped start - Seedance start; > 0 is late.
+# 80ms symmetric failed a clip PD heard as in sync (+100ms late on the first word, #1009).
+MAX_AUDIO_EARLY_MS = 45
+MAX_AUDIO_LATE_MS = 125
 WORD_CER_MAX = 0.15
 STREAM_START_MAX_S = 0.05
 STREAM_DURATION_TOLERANCE_S = 0.15
@@ -28,7 +32,7 @@ XFADE_S = 0.010       # crossfade at a join
 # --- failure reasons (the `lipsync_attempts[].reason` vocabulary) ------------------------
 WRONG_LINE = "wrong_line"
 STRETCH_OUT_OF_RANGE = "stretch_out_of_range"
-SYNC_OVER_LIMIT = "sync_over_80ms"
+SYNC_OVER_LIMIT = "sync_over_80ms"  # stored code kept for old clip docs; the limit is no longer 80ms
 STREAM_TIMESTAMPS = "stream_timestamps"
 
 
@@ -207,7 +211,8 @@ def evaluate(
     *,
     stretch_min: float = STRETCH_MIN,
     stretch_max: float = STRETCH_MAX,
-    max_word_error_ms: float = MAX_WORD_ERROR_MS,
+    max_audio_early_ms: float = MAX_AUDIO_EARLY_MS,
+    max_audio_late_ms: float = MAX_AUDIO_LATE_MS,
 ) -> list[str]:
     """Failure reasons for one attempt; empty means pass.
 
@@ -222,11 +227,11 @@ def evaluate(
     if len(shipped_words) != len(seed_words) or not seed_words:
         reasons.append(SYNC_OVER_LIMIT)
     else:
-        worst = max(
-            abs(round((a["start"] - b["start"]) * 1000))
+        errors = [
+            round((a["start"] - b["start"]) * 1000)
             for a, b in zip(shipped_words, seed_words, strict=True)
-        )
-        if worst > max_word_error_ms:
+        ]
+        if max(errors) > max_audio_late_ms or -min(errors) > max_audio_early_ms:
             reasons.append(SYNC_OVER_LIMIT)
 
     if stream is None or stream_problem(

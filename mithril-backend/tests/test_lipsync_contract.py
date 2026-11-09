@@ -58,7 +58,7 @@ def test_flags_default_off_and_thresholds_match_the_spec():
     assert s.rc3_dialogue_lipsync_enabled is False
     assert s.lipsync_max_regenerations == 2
     assert (s.lipsync_stretch_min, s.lipsync_stretch_max) == (0.70, 1.35)
-    assert s.lipsync_max_word_error_ms == 80
+    assert (s.lipsync_max_audio_early_ms, s.lipsync_max_audio_late_ms) == (45, 125)
     assert s.lipsync_word_cer_max == 0.15
     assert s.lipsync_verify_sample_rate == 1.0
 
@@ -68,5 +68,7 @@ def test_core_defaults_agree_with_config():
 
     s = Settings(_env_file=None)
     assert (w.STRETCH_MIN, w.STRETCH_MAX) == (s.lipsync_stretch_min, s.lipsync_stretch_max)
-    assert w.MAX_WORD_ERROR_MS == s.lipsync_max_word_error_ms
+    assert (w.MAX_AUDIO_EARLY_MS, w.MAX_AUDIO_LATE_MS) == (
+        s.lipsync_max_audio_early_ms, s.lipsync_max_audio_late_ms
+    )
     assert w.WORD_CER_MAX == s.lipsync_word_cer_max

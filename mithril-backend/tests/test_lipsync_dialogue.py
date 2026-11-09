@@ -152,7 +152,7 @@ async def test_bad_audio_stream_regenerates(tmp_path):
 
 @pytest.mark.asyncio
 async def test_sync_error_over_limit_regenerates(tmp_path):
-    h = Harness(tmp_path, [SEED, SEED, SEED], shipped_offset=0.12)
+    h = Harness(tmp_path, [SEED, SEED, SEED], shipped_offset=0.14)  # past the 125ms late limit
     r = await h.run()
     assert r.status == "fallback" and h.submits == 3
     assert {a["reason"] for a in r.attempts} == {"sync_over_80ms"}

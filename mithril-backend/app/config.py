@@ -284,7 +284,8 @@ class Settings(BaseSettings):
     lipsync_max_regenerations: int = 2      # 3 Seedance renders at most
     lipsync_stretch_min: float = 0.70
     lipsync_stretch_max: float = 1.35
-    lipsync_max_word_error_ms: int = 80
+    lipsync_max_audio_early_ms: int = 45    # backend defaults, never user settings
+    lipsync_max_audio_late_ms: int = 125
     lipsync_word_cer_max: float = 0.15
     lipsync_verify_sample_rate: float = 1.0  # share of clips that get the re-transcribe check
 

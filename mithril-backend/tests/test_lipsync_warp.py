@@ -132,8 +132,10 @@ def test_evaluate_passes_a_clean_attempt():
 
 def test_evaluate_reports_each_reason():
     segments = seamless_segments(REF, SEED)
-    drift = [_w(w["text"], w["start"] + 0.12, w["end"]) for w in SEED]
-    assert evaluate(segments, drift, SEED, GOOD_STREAM) == [SYNC_OVER_LIMIT]
+    late = [_w(w["text"], w["start"] + 0.14, w["end"]) for w in SEED]
+    assert evaluate(segments, late, SEED, GOOD_STREAM) == [SYNC_OVER_LIMIT]
+    early = [_w(w["text"], w["start"] - 0.06, w["end"]) for w in SEED]
+    assert evaluate(segments, early, SEED, GOOD_STREAM) == [SYNC_OVER_LIMIT]
     assert evaluate(segments, SEED[:3], SEED, GOOD_STREAM) == [SYNC_OVER_LIMIT]
     assert evaluate(segments, SEED, SEED, None) == [STREAM_TIMESTAMPS]
     bad_stream = {**GOOD_STREAM, "start_time": 0.54}
@@ -147,8 +149,20 @@ def test_evaluate_reports_each_reason():
 
 def test_evaluate_boundary_is_inclusive():
     segments = [{**s, "tempo": 1.35} for s in seamless_segments(REF, SEED)]
-    shipped = [_w(w["text"], w["start"] + 0.080, w["end"]) for w in SEED]
+    late = [_w(w["text"], w["start"] + 0.125, w["end"]) for w in SEED]
+    assert evaluate(segments, late, SEED, GOOD_STREAM) == []
+    early = [_w(w["text"], w["start"] - 0.045, w["end"]) for w in SEED]
+    assert evaluate(segments, early, SEED, GOOD_STREAM) == []
+
+
+def test_evaluate_late_audio_is_allowed_more_than_early():
+    # S02_SH05 (#1009): first word +100ms late, heard as in sync by PD. Was a fail at 80ms.
+    segments = seamless_segments(REF, SEED)
+    offsets = [0.100, 0.0, 0.020, -0.020]
+    shipped = [_w(w["text"], w["start"] + d, w["end"]) for w, d in zip(SEED, offsets)]
     assert evaluate(segments, shipped, SEED, GOOD_STREAM) == []
+    shipped[1] = _w(SEED[1]["text"], SEED[1]["start"] - 0.10, SEED[1]["end"])
+    assert evaluate(segments, shipped, SEED, GOOD_STREAM) == [SYNC_OVER_LIMIT]
 
 
 def test_word_errors_ms():

@@ -2941,7 +2941,7 @@ export const TRANSLATIONS = {
   rc3_video_lipsync_reason_error: { ko: "생성 오류", en: "Render error" },
   rc3_video_lipsync_reason_wrong_line: { ko: "다른 대사를 말함", en: "Said a different line" },
   rc3_video_lipsync_reason_stretch_out_of_range: { ko: "말 속도 보정 범위 초과", en: "Pace correction out of range" },
-  rc3_video_lipsync_reason_sync_over_80ms: { ko: "입 모양과 80ms 이상 어긋남", en: "Out of sync by more than 80ms" },
+  rc3_video_lipsync_reason_sync_over_80ms: { ko: "입 모양과 어긋남", en: "Out of sync with the lips" },
   rc3_video_lipsync_reason_stream_timestamps: { ko: "오디오 타임스탬프 오류", en: "Audio timestamps broken" },
   rc3_video_lipsync_reason_cost_unknown: { ko: "비용을 알 수 없어 재생성 중단", en: "Cost unknown; regeneration stopped" },
   rc3_video_lipsync_reason_ref_transcript_mismatch: { ko: "기준 음성 인식 불일치", en: "Reference transcript mismatch" },

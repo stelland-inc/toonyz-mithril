@@ -67,7 +67,8 @@ class LipsyncParams:
     max_regenerations: int = 2
     stretch_min: float = warp.STRETCH_MIN
     stretch_max: float = warp.STRETCH_MAX
-    max_word_error_ms: float = warp.MAX_WORD_ERROR_MS
+    max_audio_early_ms: float = warp.MAX_AUDIO_EARLY_MS
+    max_audio_late_ms: float = warp.MAX_AUDIO_LATE_MS
     cer_max: float = warp.WORD_CER_MAX
     verify_sample_rate: float = 1.0
 
@@ -223,11 +224,11 @@ def _log_failed_attempt(
         str(w.get("text", "")) for w in attempt_report.get("seed_words") or [] if isinstance(w, dict)
     )
     logger.info(
-        "[LIPSYNC] %s attempt %s/%s failed reasons=%s cer=%s tempo=%s max_word_error_ms=%s "
+        "[LIPSYNC] %s attempt %s/%s failed reasons=%s cer=%s tempo=%s word_errors_ms=%s "
         "cost_usd=%s error=%s expected=%r heard=%r",
         params.label, attempt, total, attempt_report.get("reasons"), attempt_report.get("cer"),
         f"{min(tempos):.2f}-{max(tempos):.2f}" if tempos else None,
-        max((abs(e) for e in errors if isinstance(e, (int, float))), default=None),
+        errors or None,
         attempt_report.get("cost_usd"), attempt_report.get("error"),
         params.spoken_text[:120], heard[:120],
     )
@@ -293,7 +294,8 @@ async def _check_attempt(
         segments, shipped_words, seed_words, stream,
         stretch_min=params.stretch_min,
         stretch_max=params.stretch_max,
-        max_word_error_ms=params.max_word_error_ms,
+        max_audio_early_ms=params.max_audio_early_ms,
+        max_audio_late_ms=params.max_audio_late_ms,
     )
     attempt_report["tempos"] = [s["tempo"] for s in segments]
     if reasons:
