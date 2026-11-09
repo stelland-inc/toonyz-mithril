@@ -4,8 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.models.job import JobStatus
+from app.models.job import JobStatus, JobType
 from app.models.provider import VideoStatusResult, VideoSubmitResult
+from app.workers.handlers import rc3_calls
 from app.workers.handlers import rc3_clip_generation as handler
 
 SHOTS = ["SH1", "SH2", "SH3"]
@@ -26,6 +27,19 @@ GENERATION = {
     ]
 }
 PREFIX = "rc3/proj-1/run-1/video/plan-1/clips"
+
+
+class FakeCredits:
+    """#1014: records ledger rows; ``raises`` simulates a ledger outage."""
+
+    def __init__(self):
+        self.rows = []
+        self.raises = False
+
+    async def record_credit(self, **kwargs):
+        if self.raises:
+            raise RuntimeError("ledger down")
+        self.rows.append(kwargs)
 
 
 class FakeSeedance:
@@ -154,6 +168,7 @@ def make_job(job_id="clip-SH1", shot="SH1", chain=False):
         rc3_shot_id=shot,
         rc3_chain=chain,
         user_id="u1",
+        type=JobType.RC3_CLIP,
         status=JobStatus.PENDING,
         cancellation_requested=False,
     )
@@ -193,6 +208,8 @@ def env(monkeypatch):
     async def enqueue(job_id):
         state.enqueued.append(job_id)
 
+    state.credits = FakeCredits()
+    monkeypatch.setattr(rc3_calls, "get_credits_service", lambda: state.credits)
     monkeypatch.setattr(handler, "get_job_queue_service", lambda: queue)
     monkeypatch.setattr(handler, "get_rc3_run_service", lambda: runs)
     monkeypatch.setattr(handler, "get_id_converter_service", lambda: state.converter)
@@ -243,11 +260,57 @@ async def test_done_writes_clip_fields_cost_and_exact_silent_submit(env):
 
 
 @pytest.mark.asyncio
-async def test_it_writes_no_credit_or_a_clip_docs(env, monkeypatch):
-    # The handler imports only the pure cost function; nothing here can charge or write A's docs.
+async def test_it_books_only_through_the_rc3_helper(env, monkeypatch):
+    # The handler never reaches the credits service itself, so it cannot write A's docs.
     assert not hasattr(handler, "get_credits_service")
     assert not hasattr(handler, "get_credit_cost")
     await handler.process_rc3_clip("clip-SH1")
+
+
+@pytest.mark.asyncio
+async def test_completed_render_is_booked_at_token_cost(env):
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert len(env.credits.rows) == 1
+    row = env.credits.rows[0]
+    assert (row["job_type"], row["provider_id"]) == ("rc3_clip", "seedance")
+    assert row["cost_usd"] == pytest.approx(env.runs.clips["SH1"]["costUsd"])
+    assert "estimated" not in row or row["estimated"] is False
+    assert (row["user_id"], row["project_id"], row["job_id"]) == ("u1", "proj-1", "clip-SH1")
+
+
+@pytest.mark.asyncio
+async def test_render_without_token_usage_is_booked_as_a_flagged_estimate(env):
+    FakeSeedance.tokens = None
+    await handler.process_rc3_clip("clip-SH1")
+
+    row = env.credits.rows[0]
+    assert row["estimated"] is True
+    assert row["cost_usd"] == pytest.approx(8 * 0.121968)  # request_duration_sec is 8
+    # The clip doc and the cap still see an unknown cost, exactly as before.
+    assert env.runs.clips["SH1"]["costUsd"] is None
+    assert env.runs.clips["SH1"]["costUnknown"] is True
+
+
+@pytest.mark.asyncio
+async def test_failed_poll_books_nothing(env):
+    FakeSeedance.statuses = ["failed"]
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert env.credits.rows == []
+
+
+@pytest.mark.asyncio
+async def test_ledger_outage_leaves_the_clip_and_the_chain_unchanged(env):
+    env.credits.raises = True
+    env.job.rc3_chain = True
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "completed"
+    clip = env.runs.clips["SH1"]
+    assert clip["status"] == "done" and clip["totalTokens"] == 1_000_000 and clip["costUsd"] > 0
+    assert env.enqueued == ["clip-SH2"]
+    assert env.credits.rows == []
 
 
 @pytest.mark.asyncio

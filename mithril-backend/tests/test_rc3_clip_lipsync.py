@@ -140,6 +140,8 @@ async def test_regeneration_costs_land_in_history_so_spent_sees_them(lip):
     assert clip["history"][0]["videoKey"] is None
     assert spent_usd([clip]) == pytest.approx(2 * one)
     assert clip["costUnknown"] is False
+    # #1014: every completed render is booked, including the regeneration the clip doc keeps in history.
+    assert [r["cost_usd"] for r in lip.credits.rows] == [pytest.approx(one), pytest.approx(one)]
 
 
 @pytest.mark.asyncio
@@ -182,6 +184,22 @@ async def test_render_without_token_usage_marks_the_clip_cost_unknown(lip):
 
     clip = lip.runs.clips["SH1"]
     assert clip["costUsd"] is None and clip["costUnknown"] is True
+    assert len(lip.credits.rows) == 1 and lip.credits.rows[0]["estimated"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_render_that_fails_its_poll_in_a_lipsync_run_books_nothing(lip):
+    FakeSeedance.statuses = ["failed"]
+
+    async def script(render_fn, before_regen, params):
+        outcome = await render_fn(1)
+        assert outcome.video_path is None
+        return LipsyncResult(status="failed", video_path=None, raw_video_path=None, reason="render")
+
+    lip.fakes.script = script
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert lip.credits.rows == []
 
 
 @pytest.mark.asyncio

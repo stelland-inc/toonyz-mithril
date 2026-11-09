@@ -4,8 +4,10 @@ Orchestration only; the pure logic is `app/core/rc3_video.py`. One job generates
 silent clip: the shot's approved frame is reference slot 1 and the sheets of its assets follow,
 the `provider_prompt` from the `ready` plan goes out as written, audio is off (D4-D6).
 
-``SeedanceProvider`` is called directly; A's video job and its clip docs are not touched, and
-no credits are charged (D11). The clip doc is
+``SeedanceProvider`` is called directly; A's video job and its clip docs are not touched. Every
+completed render is booked on the credits ledger (#1014) as soon as its poll returns, at the
+token cost, or at a duration estimate flagged ``estimated`` when Seedance sent no token count;
+the clip doc's own ``costUsd`` (and so the cap) is unchanged. The clip doc is
 `.../storyboards/{storyboardId}/videoPlans/{planId}/clips/{shotId}`; the exact submit goes to S3
 as `rc3/{projectId}/{runId}/video/{planId}/clips/{shotId}/{jobId}.json`, the clip as `.mp4`
 beside it.
@@ -35,7 +37,10 @@ from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
 from app.models.provider import VideoSubmitRequest
 from app.observability import bind_job_context
 from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
-from app.services.credits import get_seedance_token_cost
+from app.services.credits import (
+    SEEDANCE_ESTIMATE_PER_SECOND,
+    get_seedance_token_cost,
+)
 from app.services.firestore import (
     get_id_converter_service,
     get_job_queue_service,
@@ -51,6 +56,7 @@ from app.workers.handlers.rc3_calls import (
     SCRIPT_CHANGED,
     SCRIPT_CHANGED_MESSAGE,
     STORYBOARD_CHANGED_MESSAGE,
+    book_rc3_cost,
     direction_changed_since,
     script_changed_since,
     storyboard_changed_since,
@@ -384,6 +390,18 @@ async def _generate_in(
     started = time.monotonic()
     renders: list[dict[str, Any]] = []
 
+    async def book_render(tokens: int | None) -> None:
+        """#1014: one ledger row per completed render; fail-open, never touches the clip doc."""
+        if tokens is not None:
+            await book_rc3_cost(job, "seedance", get_seedance_token_cost(tokens))
+        else:
+            await book_rc3_cost(
+                job,
+                "seedance",
+                request["durationSec"] * SEEDANCE_ESTIMATE_PER_SECOND,
+                estimated=True,
+            )
+
     async def render(attempt: int) -> RenderOutcome:
         task = await provider.submit_job(submit, api_key)
         await update_clip({"status": "generating", "seedanceTaskId": task.job_id})
@@ -393,6 +411,7 @@ async def _generate_in(
             if stop.code == CANCELLED:
                 raise
             return RenderOutcome(None, None, moderation=_is_moderation(str(stop)), error=str(stop))
+        await book_render(tokens)
         data = await provider.download_video(task.job_id, api_key)
         path = os.path.join(tmpdir, f"raw_a{attempt}.mp4")
         with open(path, "wb") as f:
@@ -471,6 +490,7 @@ async def _generate_in(
         task = await provider.submit_job(submit, api_key)
         await update_clip({"status": "generating", "seedanceTaskId": task.job_id})
         total_tokens = await _poll(provider, task.job_id, api_key, job.id)
+        await book_render(total_tokens)
         renders.append(
             {
                 "taskId": task.job_id,
