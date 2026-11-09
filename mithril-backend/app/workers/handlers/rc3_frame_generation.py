@@ -7,8 +7,9 @@ snapshot, draws one image with A's Gemini image provider, uploads it to
 the frame doc `.../storyboards/{storyboardId}/frames/{shotId}`. A redraw pushes the previous
 image onto `history` and writes a new `imageKey`; `approval` is never written here.
 
-No credit deduction: this is an internal admin test lane. The Gemini image cost is recorded
-on the frame for the epic's cost record.
+The Gemini image cost is booked on the credits ledger (#1014) the moment the image call returns,
+so a draw that fails later (validation, upload, stale edit) is still counted. It is also recorded
+on the frame doc. Booking is fail-open and record-only.
 """
 
 import logging
@@ -31,6 +32,7 @@ from app.services.s3 import download_image, upload_image
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
     SCRIPT_CHANGED_MESSAGE,
+    book_rc3_cost,
     direction_changed_since,
     script_changed_since,
 )
@@ -133,6 +135,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         started = time.monotonic()
         try:
             image_bytes = await gemini_image_provider.generate_image(image_request, api_key)
+            await book_rc3_cost(job, "gemini", get_credit_cost("image", "gemini"))
             validate_image_output(image_bytes)
         except Exception as exc:
             logger.exception(f"[RC3-FRAME] {job_id} image call failed")
