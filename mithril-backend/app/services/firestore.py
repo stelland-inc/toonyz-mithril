@@ -4604,6 +4604,8 @@ class CharacterRegistryService:
     """
 
     COLLECTION = "series"
+    REGISTRY_COLLECTION = "characterRegistry"
+    KIND = "character"
 
     def __init__(self) -> None:
         self.db = get_db()
@@ -4612,7 +4614,7 @@ class CharacterRegistryService:
         return (
             self.db.collection(self.COLLECTION)
             .document(series_id)
-            .collection("characterRegistry")
+            .collection(self.REGISTRY_COLLECTION)
             .document("map")
         )
 
@@ -4639,7 +4641,7 @@ class CharacterRegistryService:
         for project_id, _data in projects:
             data = await id_converter.get_data(project_id)
             glossary = (data or {}).get("glossary") or []
-            _, update, _ = apply_registry(seed, glossary, project_id)
+            _, update, _ = apply_registry(seed, glossary, project_id, kind=self.KIND)
             if update:
                 seed["names"].update(update["names"])
         return seed if seed["names"] else None
@@ -4665,7 +4667,7 @@ class CharacterRegistryService:
             snapshot = await doc_ref.get(transaction=transaction)
             exists = snapshot.exists
             data = (snapshot.to_dict() if exists else seed) or {}
-            rewrites, update, report = apply_registry(data, entities, project_id)
+            rewrites, update, report = apply_registry(data, entities, project_id, kind=self.KIND)
             write: dict[str, Any] = {}
             if not exists and seed:
                 write["names"] = dict(seed["names"])
@@ -4689,6 +4691,30 @@ def get_character_registry_service() -> CharacterRegistryService:
     if _character_registry_service is None:
         _character_registry_service = CharacterRegistryService()
     return _character_registry_service
+
+
+class PlaceRegistryService(CharacterRegistryService):
+    """Series-scoped place ID registry (#985): one `L_` slug per place across a series.
+
+    Same transaction, seeding and doc shape as `CharacterRegistryService`, on
+    `series/{series_id}/placeRegistry/map`, with `apply_registry(kind="location")`: values are
+    whole slugs after `L_`, single-variant places only, bare generic place names never join.
+    The location *numbers* doc (`locationRegistry/map`, `LocationRegistryService`) is not touched.
+    """
+
+    REGISTRY_COLLECTION = "placeRegistry"
+    KIND = "location"
+
+
+_place_registry_service: "PlaceRegistryService | None" = None
+
+
+def get_place_registry_service() -> PlaceRegistryService:
+    """Get or create the PlaceRegistryService singleton."""
+    global _place_registry_service
+    if _place_registry_service is None:
+        _place_registry_service = PlaceRegistryService()
+    return _place_registry_service
 
 
 class StoryboardService:
