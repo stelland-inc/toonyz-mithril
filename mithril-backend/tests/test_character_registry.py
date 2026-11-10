@@ -1,10 +1,14 @@
 """Series character registry, pure core (#984). Shapes come from the sandbox audit."""
 
+import pytest
+
 from app.core.character_registry import (
     apply_registry,
+    is_generic_place_name,
     is_generic_role_name,
     name_key,
     name_part,
+    place_slug,
     rewrite_entity,
 )
 
@@ -196,3 +200,94 @@ def test_junk_variant_id_is_ignored_and_left_alone():
     assert name_part(entity) == "ELISA"
     rewrites, _, _ = apply_registry({"names": {"엘리사": "ELISA_X"}}, [entity], "p2")
     assert rewrites == {"C_ELISA_TEEN": "C_ELISA_X_TEEN", "C_ELISA_PRESENT": "C_ELISA_X_PRESENT"}
+
+
+# --- kind="location" (#985) ----------------------------------------------------
+
+
+def place(name: str, ids: list[str]) -> dict:
+    return char(name, ids, type_="LOCATION")
+
+
+def test_place_slug_is_whole_slug_after_prefix():
+    assert place_slug(place("다낭 공항", ["L_DANANG_AIRPORT_PRESENT"])) == "DANANG_AIRPORT_PRESENT"
+    assert place_slug(place("x", ["L_A", "L_B"])) is None
+    assert place_slug(place("x", ["C_A"])) is None
+    assert place_slug(place("x", ["L_"])) is None
+    assert place_slug(place("x", [])) is None
+
+
+def test_place_hit_rewrites_whole_slug():
+    data = {"names": {"다낭공항": "DANANG_AIRPORT_PRESENT"}}
+    rewrites, update, report = apply_registry(
+        data, [place("다낭 공항", ["L_DA_NANG_AIRPORT"])], "p2", kind="location"
+    )
+    assert rewrites == {"L_DA_NANG_AIRPORT": "L_DANANG_AIRPORT_PRESENT"}
+    assert update is None
+    assert report["joins"] == [
+        {"name": "다낭 공항", "from": "DA_NANG_AIRPORT", "to": "DANANG_AIRPORT_PRESENT"}
+    ]
+
+
+def test_place_miss_registers_slug_as_written():
+    rewrites, update, _ = apply_registry(
+        {}, [place("핑크 성당", ["L_PINK_CATHEDRAL_PRESENT"])], "p1", kind="location"
+    )
+    assert rewrites == {}
+    assert update == {"names": {"핑크성당": "PINK_CATHEDRAL_PRESENT"}}
+
+
+def test_place_multi_variant_untouched():
+    data = {"names": {"튜토리얼타워": "TUTORIAL_TOWER"}}
+    entity = place("튜토리얼 타워", ["L_TUTORIAL_TOWER_F1", "L_TUTORIAL_TOWER_F2"])
+    rewrites, update, report = apply_registry(data, [entity], "p2", kind="location")
+    assert (rewrites, update) == ({}, None)
+    assert report["skipped"] == [{"name": "튜토리얼 타워", "reason": "multi_variant"}]
+
+
+def test_place_containment_neither_joined_nor_candidate():
+    data = {"names": {"수완의집": "SUWAN_HOUSE"}}
+    rewrites, update, report = apply_registry(
+        data, [place("수완의 집 주방", ["L_SUWAN_HOUSE_KITCHEN"])], "p2", kind="location"
+    )
+    assert rewrites == {}
+    assert update == {"names": {"수완의집주방": "SUWAN_HOUSE_KITCHEN"}}
+    assert report["candidates"] == []
+
+
+def test_generic_place_skipped_possessive_joins():
+    assert is_generic_place_name("카페")
+    assert is_generic_place_name("차 안")
+    assert not is_generic_place_name("다낭 카페")
+    data = {"names": {"카페": "CAFE", "수완의집": "SUWAN_HOUSE"}}
+    entities = [place("카페", ["L_CAFE_PRESENT"]), place("수완의 집", ["L_SOOWAN_HOME"])]
+    rewrites, update, report = apply_registry(data, entities, "p2", kind="location")
+    assert rewrites == {"L_SOOWAN_HOME": "L_SUWAN_HOUSE"}
+    assert update is None
+    assert report["skipped"] == [{"name": "카페", "reason": "generic_place"}]
+
+
+def test_place_alias_split_and_unique_slug():
+    data = {"names": {"한시장": "HAN_MARKET", "해변": "BEACH"},
+            "nameAliases": {"한시시장": "한시장"}, "nameSplits": {"p2": ["리조트해변"]}}
+    entities = [
+        place("한시시장", ["L_HANSI_MARKET"]),
+        place("리조트 해변", ["L_BEACH"]),
+    ]
+    rewrites, update, _ = apply_registry(data, entities, "p2", kind="location")
+    assert rewrites == {"L_HANSI_MARKET": "L_HAN_MARKET", "L_BEACH": "L_BEACH_2"}
+    assert update == {"names": {"리조트해변#p2": "BEACH_2"}}
+
+
+def test_location_kind_ignores_characters_and_character_kind_ignores_places():
+    entities = [char("유라", ["C_YOORA_PRESENT"]), place("다낭 공항", ["L_DA_NANG_AIRPORT"])]
+    data = {"names": {"유라": "YURA", "다낭공항": "DANANG_AIRPORT"}}
+    assert apply_registry(data, entities, "p2", kind="location")[0] == {
+        "L_DA_NANG_AIRPORT": "L_DANANG_AIRPORT"
+    }
+    assert apply_registry(data, entities, "p2")[0] == {"C_YOORA_PRESENT": "C_YURA_PRESENT"}
+
+
+def test_unknown_kind_raises():
+    with pytest.raises(ValueError):
+        apply_registry({}, [], "p1", kind="item")

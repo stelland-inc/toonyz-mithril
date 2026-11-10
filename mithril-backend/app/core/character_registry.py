@@ -10,6 +10,9 @@ Registry doc shape (`series/{id}/characterRegistry/map`):
     names:       {name_key: name_part}        canonical spelling, first project wins
     nameAliases: {name_key: name_key}         PD-confirmed "same person" (alias -> canonical)
     nameSplits:  {project_id: [name_key]}     PD-confirmed "different person" for that project
+
+The same rules, with `kind="location"`, rewrite single-variant places' slugs from the series
+place registry (`series/{id}/placeRegistry/map`, same shape; values are whole slugs) (#985).
 """
 
 import re
@@ -32,6 +35,26 @@ GENERIC_ROLE_NAMES = frozenset({
     "누나", "언니", "오빠", "형",
 })
 
+# A place named only by one of these is a kind of place, not a place ("카페", "집"). Two
+# projects' cafés are not the same café, so these are never joined (#985). A possessive or a
+# named prefix ("수완의 집", "다낭 공항") is not bare and still joins. Compared after `name_key`.
+GENERIC_PLACE_NAMES = frozenset({
+    # home
+    "집", "방", "거실", "주방", "부엌", "침실", "안방", "화장실", "욕실", "현관", "마당", "옥상",
+    "베란다", "아파트", "원룸", "자취방", "옥탑방",
+    # food and shops
+    "카페", "커피숍", "식당", "레스토랑", "술집", "바", "포장마차", "편의점", "마트", "시장",
+    "가게", "상점", "빵집",
+    # work, school, care
+    "회사", "사무실", "회의실", "학교", "교실", "강의실", "학원", "도서관", "병원", "병실",
+    "응급실", "경찰서", "체육관",
+    # buildings and inside
+    "복도", "계단", "엘리베이터", "로비", "주차장", "호텔", "객실", "교회", "성당",
+    # outside and transit
+    "거리", "길", "골목", "골목길", "도로", "공원", "광장", "해변", "바다", "강", "산", "숲",
+    "공항", "역", "버스", "택시", "차", "차안", "지하철",
+})
+
 _MIN_CONTAINMENT_LEN = 2
 
 
@@ -42,6 +65,21 @@ def name_key(name: str) -> str:
 
 def is_generic_role_name(name: str) -> bool:
     return name_key(name) in GENERIC_ROLE_NAMES
+
+
+def is_generic_place_name(name: str) -> bool:
+    return name_key(name) in GENERIC_PLACE_NAMES
+
+
+def place_slug(entity: dict) -> str | None:
+    """The slug after `L_` of a place's ID, or None when it is not exactly one `L_` ID.
+
+    Places are rewritten whole: no suffix split, `_PRESENT` stays as the model wrote it (#985).
+    """
+    ids = [v["id"] for v in entity.get("variants") or [] if v.get("id")]
+    if len(ids) != 1 or not ids[0].upper().startswith("L_") or len(ids[0]) <= 2:
+        return None
+    return ids[0][2:].upper()
 
 
 def _tokens(entity_id: str) -> list[str]:
@@ -111,7 +149,7 @@ def _unique_part(part: str, taken: set[str]) -> str:
 
 
 def apply_registry(
-    data: dict | None, entities: list[dict], project_id: str
+    data: dict | None, entities: list[dict], project_id: str, kind: str = "character"
 ) -> tuple[dict[str, str], dict | None, dict[str, Any]]:
     """Rewrite named characters' ID name parts from the registry doc `data`.
 
@@ -120,7 +158,14 @@ def apply_registry(
     is the part of the registry doc to merge (`{"names": {...}}`), or None when nothing new was
     registered. `report` has `joins`, `registered`, `candidates` (name pairs where one contains
     the other: reported, never joined) and `skipped`.
+
+    `kind="location"` (#985, place registry doc): single-variant LOCATION entities only, the
+    whole slug after `L_` is the registered value, bare generic place names are skipped, and
+    containment is never a candidate (it is part-of: 수완의 집 / 수완의 집 주방).
     """
+    if kind not in ("character", "location"):
+        raise ValueError(f"unknown registry kind: {kind!r}")
+    is_place = kind == "location"
     data = data or {}
     names: dict[str, str] = dict(data.get("names") or {})
     aliases: dict[str, str] = data.get("nameAliases") or {}
@@ -134,22 +179,29 @@ def apply_registry(
     handled: list[tuple[str, str]] = []  # (key, display name)
 
     for entity in entities:
-        if entity.get("type") != "CHARACTER":
+        if entity.get("type") != ("LOCATION" if is_place else "CHARACTER"):
             continue
-        is_extra = entity.get("role") == "extra"
+        is_extra = not is_place and entity.get("role") == "extra"
         name = entity.get("name") or ""
         key = name_key(name)
         if not key:
             report["skipped"].append({"name": name, "reason": "no_name"})
             continue
-        if is_generic_role_name(name):
+        if is_place and is_generic_place_name(name):
+            report["skipped"].append({"name": name, "reason": "generic_place"})
+            continue
+        if not is_place and is_generic_role_name(name):
             report["skipped"].append({"name": name, "reason": "generic_role"})
             continue
         if key in seen:
             report["skipped"].append({"name": name, "reason": "duplicate_in_glossary"})
             continue
         seen.add(key)
-        part = name_part(entity)
+        if is_place and len([v for v in entity.get("variants") or [] if v.get("id")]) > 1:
+            # One entry can hold different places (공항 = Da Nang + Seoul): never read or written.
+            report["skipped"].append({"name": name, "reason": "multi_variant"})
+            continue
+        part = place_slug(entity) if is_place else name_part(entity)
         if part is None:
             report["skipped"].append({"name": name, "reason": "no_name_part"})
             continue
@@ -169,13 +221,17 @@ def apply_registry(
             new_names[lookup] = canonical
             report["registered"].append({"name": name, "namePart": canonical})
         if canonical != part:
-            entity_rewrites = rewrite_entity(entity, part, canonical)
+            if is_place:
+                old_id = next(v["id"] for v in entity["variants"] if v.get("id"))
+                entity_rewrites = {old_id: f"L_{canonical}"}
+            else:
+                entity_rewrites = rewrite_entity(entity, part, canonical)
             if entity_rewrites:
                 rewrites.update(entity_rewrites)
                 report["joins"].append({"name": name, "from": part, "to": canonical})
 
     pairs: set[tuple[str, str]] = set()
-    for key, _name in handled:
+    for key, _name in [] if is_place else handled:
         for other in names:
             if other == key or "#" in key or "#" in other:
                 continue
