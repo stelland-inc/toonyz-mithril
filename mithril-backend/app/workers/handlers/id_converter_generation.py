@@ -14,6 +14,7 @@ from app.core.errors import (
     classify_exception,
 )
 from app.core.character_facts_lint import has_gender_cue, lint_present_variant
+from app.core.character_registry import apply_rewrites
 from app.core.id_converter_boundary import find_variant_flips
 from app.core.id_converter_qa import build_id_converter_qa_report, repair_tag_prefixes
 from app.core.qa_reroll import select_reroll_targets
@@ -31,7 +32,11 @@ from app.prompts.id_converter import (
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT,
 )
 from app.providers.llm import get_llm_provider
-from app.services.firestore import get_job_queue_service, get_id_converter_service
+from app.services.firestore import (
+    get_character_registry_service,
+    get_id_converter_service,
+    get_job_queue_service,
+)
 from app.services.prompt_provenance import record_prompt_call
 from app.services.s3 import (
     download_text_object,
@@ -269,6 +274,31 @@ async def process_glossary_analysis(
         except Exception:
             logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
 
+        # #984: one ID name part per person across the series. Rewrites `entities` in place
+        # BEFORE the save, so the stored glossary and the chained batch conversion both see the
+        # series spelling. Fail open: any error leaves today's IDs untouched.
+        registry_report: dict | None = None
+        series_id = getattr(job, "series_id", None)
+        if settings.character_registry_enabled and series_id:
+            try:
+                rewrites, registry_report = await get_character_registry_service().resolve(
+                    series_id, job.project_id, entities
+                )
+                if rewrites:
+                    apply_rewrites(entities, rewrites)
+                logger.info(
+                    "[ID-CONV-GLOSSARY] %s - character registry: %d join(s), %d registered, "
+                    "%d candidate(s), %d skipped",
+                    job_id, len(registry_report["joins"]), len(registry_report["registered"]),
+                    len(registry_report["candidates"]), len(registry_report["skipped"]),
+                )
+            except Exception as exc:
+                logger.warning(
+                    f"[ID-CONV-GLOSSARY] {job_id} - character registry failed, IDs unchanged",
+                    exc_info=True,
+                )
+                registry_report = {"error": type(exc).__name__}
+
         # Save to project's idConverter document
         logger.debug(f"[ID-CONV-GLOSSARY] {job_id} - Updating idConverter document in project")
         await id_converter_service.update_glossary(
@@ -345,6 +375,7 @@ async def process_glossary_analysis(
             progress=1.0,
             glossary_result=entities,
             qa_report=qa_report,
+            character_registry_report=registry_report,
         )
 
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")

@@ -85,6 +85,18 @@ def rewrite_entity(entity: dict, old_part: str, new_part: str) -> dict[str, str]
     return rewrites
 
 
+def apply_rewrites(entities: list[dict], rewrites: dict[str, str]) -> int:
+    """Replace variant IDs in place using `{old_id: new_id}`; returns how many changed."""
+    changed = 0
+    for entity in entities:
+        for variant in entity.get("variants") or []:
+            new_id = rewrites.get(variant.get("id") or "")
+            if new_id:
+                variant["id"] = new_id
+                changed += 1
+    return changed
+
+
 def _unique_part(part: str, taken: set[str]) -> str:
     if part not in taken:
         return part
