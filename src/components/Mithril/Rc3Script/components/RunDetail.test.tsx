@@ -240,6 +240,11 @@ describe('RunDetail editing (#995)', () => {
       expect(screen.getByText('Doctor')).toBeTruthy();
       expect(screen.getByText('E_DOCTOR_01')).toBeTruthy();
       expect(screen.getByTestId('rc3-glossary-gap-L_CLINIC')).toBeTruthy();
+      // The place is named by its first sentence, so the facts line must not repeat it.
+      const place = screen.getByTestId('rc3-glossary-gap-L_CLINIC');
+      expect(place.textContent).toContain('Cramped clinic.');
+      expect(place.textContent?.match(/Cramped clinic\./g)).toHaveLength(1);
+      expect(place.textContent).toContain('Smells of antiseptic.');
       expect(screen.getByTestId('rc3-glossary-gaps-counts').textContent).toBe(
         `${translate('rc3_glossary_gaps_characters', 'ko').replace('{n}', '1')}, ${translate('rc3_glossary_gaps_places', 'ko').replace('{n}', '1')}`
       );
