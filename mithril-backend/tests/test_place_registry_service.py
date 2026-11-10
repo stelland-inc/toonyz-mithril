@@ -123,7 +123,7 @@ async def test_seed_folds_oldest_first_and_first_slug_wins(monkeypatch):
     rewrites, _ = await service.resolve("s1", "new", [place("핑크 성당", ["L_PINKCATHEDRAL_PRESENT"])])
     assert rewrites == {"L_PINKCATHEDRAL_PRESENT": "L_PINK_CATHEDRAL"}
     assert service.converter.read == ["early", "late"]
-    assert service.db.store["doc"]["names"] == {"핑크성당": "PINK_CATHEDRAL", "수완의집": "SUWAN_HOUSE"}
+    assert service.db.store["doc"]["names"] == {"핑크성당": "PINK_CATHEDRAL", "수완집": "SUWAN_HOUSE"}
     assert service.db.store["doc"]["seededFrom"] == "series-glossaries"
 
 
@@ -131,7 +131,7 @@ async def test_seed_folds_oldest_first_and_first_slug_wins(monkeypatch):
 async def test_seed_skipped_when_doc_exists(monkeypatch):
     service = make(monkeypatch, projects={"old": at(1)},
                    glossaries={"old": [place("수완의 집", ["L_OLD"])]},
-                   doc={"names": {"수완의집": "SUWAN_HOUSE"}})
+                   doc={"names": {"수완집": "SUWAN_HOUSE"}})
     await service.resolve("s1", "p2", [place("수완의 집", ["L_SUWAN_HOUSE"])])
     assert service.converter.read == []
 

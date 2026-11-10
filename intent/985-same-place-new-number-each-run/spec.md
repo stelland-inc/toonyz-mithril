@@ -256,7 +256,7 @@ Built on #984's `app/core/character_registry.py` with `kind="location"`, called 
 | Rule | Places | Why |
 |---|---|---|
 | Which entities | `type == LOCATION` with exactly one variant | One entry can hold different places (공항 = `L_DA_NANG_AIRPORT` + `L_SEOUL_AIRPORT`; 튜토리얼 타워 = six floors) |
-| Name key | Korean `name`, NFC, no spaces/`·` (same as #984) | §4 finding 5: names drift far less than slugs (63/63 vs 2/63) |
+| Name key | Korean `name`, NFC, no spaces/`·` (same as #984), and a possessive `의` ending a word before a space is dropped (`유라의 대표실` = `유라 대표실`); nouns that end in 의 (회의, 강의, ...) are kept | §4 finding 5: names drift far less than slugs (63/63 vs 2/63). The possessive rule was added 2026-11-10 after the step-11 sandbox run, where the same office came back as both spellings |
 | What is rewritten | The whole slug after `L_` (no suffix split; `_PRESENT` kept as written) | A place has no age variants; `_PRESENT` removal stays out of scope |
 | Hit / miss | Hit → registry slug; miss → register the model's slug, unique per series | Same as #984 |
 | Containment | Never joined, never a candidate | §4 finding 5: 82 pairs, mostly part-of (수완의 집 ⊃ 수완의 집 주방) |

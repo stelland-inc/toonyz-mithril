@@ -67,6 +67,23 @@ def is_generic_role_name(name: str) -> bool:
     return name_key(name) in GENERIC_ROLE_NAMES
 
 
+# Words that end in 의 but are nouns, not a possessive ("회의 장소" is not "회 장소").
+_NOUNS_ENDING_IN_UI = frozenset({"회의", "강의", "협의", "토의", "논의", "합의", "정의", "동의", "의의"})
+
+
+def place_key(name: str) -> str:
+    """`name_key`, after dropping a possessive 의 that ends a word before a space (#985).
+
+    The same place comes back as "유라의 대표실" and "유라 대표실" across runs; both key to
+    "유라대표실". Only a 의 followed by a space counts, so "회의실" and the last word are kept.
+    """
+    words = unicodedata.normalize("NFC", name or "").split()
+    for i, word in enumerate(words[:-1]):
+        if len(word) >= 2 and word.endswith("의") and word not in _NOUNS_ENDING_IN_UI:
+            words[i] = word[:-1]
+    return name_key(" ".join(words))
+
+
 def is_generic_place_name(name: str) -> bool:
     return name_key(name) in GENERIC_PLACE_NAMES
 
@@ -183,7 +200,7 @@ def apply_registry(
             continue
         is_extra = not is_place and entity.get("role") == "extra"
         name = entity.get("name") or ""
-        key = name_key(name)
+        key = place_key(name) if is_place else name_key(name)
         if not key:
             report["skipped"].append({"name": name, "reason": "no_name"})
             continue

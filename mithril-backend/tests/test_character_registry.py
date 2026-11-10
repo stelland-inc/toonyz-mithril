@@ -8,6 +8,7 @@ from app.core.character_registry import (
     is_generic_role_name,
     name_key,
     name_part,
+    place_key,
     place_slug,
     rewrite_entity,
 )
@@ -246,12 +247,12 @@ def test_place_multi_variant_untouched():
 
 
 def test_place_containment_neither_joined_nor_candidate():
-    data = {"names": {"수완의집": "SUWAN_HOUSE"}}
+    data = {"names": {"수완집": "SUWAN_HOUSE"}}
     rewrites, update, report = apply_registry(
         data, [place("수완의 집 주방", ["L_SUWAN_HOUSE_KITCHEN"])], "p2", kind="location"
     )
     assert rewrites == {}
-    assert update == {"names": {"수완의집주방": "SUWAN_HOUSE_KITCHEN"}}
+    assert update == {"names": {"수완집주방": "SUWAN_HOUSE_KITCHEN"}}
     assert report["candidates"] == []
 
 
@@ -259,7 +260,7 @@ def test_generic_place_skipped_possessive_joins():
     assert is_generic_place_name("카페")
     assert is_generic_place_name("차 안")
     assert not is_generic_place_name("다낭 카페")
-    data = {"names": {"카페": "CAFE", "수완의집": "SUWAN_HOUSE"}}
+    data = {"names": {"카페": "CAFE", "수완집": "SUWAN_HOUSE"}}
     entities = [place("카페", ["L_CAFE_PRESENT"]), place("수완의 집", ["L_SOOWAN_HOME"])]
     rewrites, update, report = apply_registry(data, entities, "p2", kind="location")
     assert rewrites == {"L_SOOWAN_HOME": "L_SUWAN_HOUSE"}
@@ -286,6 +287,24 @@ def test_location_kind_ignores_characters_and_character_kind_ignores_places():
         "L_DA_NANG_AIRPORT": "L_DANANG_AIRPORT"
     }
     assert apply_registry(data, entities, "p2")[0] == {"C_YOORA_PRESENT": "C_YURA_PRESENT"}
+
+
+def test_place_key_drops_possessive_before_a_space_only():
+    assert place_key("유라의 대표실") == place_key("유라 대표실") == "유라대표실"
+    assert place_key("한여름의 빈소") == "한여름빈소"
+    assert place_key("회의실") == "회의실"           # no space: kept
+    assert place_key("회의 장소") == "회의장소"       # noun ending in 의: kept
+    assert place_key("의 방") == "의방"              # one-letter word: kept
+    assert place_key("수완의") == "수완의"            # last word: kept
+    assert name_key("유라의 대표실") == "유라의대표실"  # characters unchanged
+
+
+def test_place_possessive_spellings_join():
+    _, update, _ = apply_registry({}, [place("유라 대표실", ["L_YURA_CEO_OFFICE_PRESENT"])], "p1",
+                                  kind="location")
+    rewrites, _, _ = apply_registry(update, [place("유라의 대표실", ["L_YURA_CEO_OFFICE"])], "p2",
+                                    kind="location")
+    assert rewrites == {"L_YURA_CEO_OFFICE": "L_YURA_CEO_OFFICE_PRESENT"}
 
 
 def test_unknown_kind_raises():
