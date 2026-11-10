@@ -344,6 +344,9 @@ class JobDocument(BaseModel):
     original_text: str | None = None  # Full text for glossary analysis
     file_uri: str | None = None  # Gemini File API URI
     glossary_result: list[dict] | None = None  # Extracted entities
+    # #984: what the series character registry did (joins, registered, candidates, skipped).
+    # Kept on the job doc; the idConverter doc is near the 1 MiB limit on long novels. Not read by the frontend.
+    character_registry_report: dict | None = None
     total_chunks: int | None = None  # For batch conversion
     completed_chunks: int | None = None  # Completed chunk count
     completed_chunk_indexes: list[int] | None = None  # Chunks done, any order (#898 parallel tagging); completed_chunks stays the count

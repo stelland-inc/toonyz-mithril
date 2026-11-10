@@ -91,6 +91,11 @@ class Settings(BaseSettings):
     # fused translate+tag behavior; existing converted chunks are unaffected either way
     # (#882 "What does not migrate" — the gate changes new conversions only).
     id_converter_tag_only_enabled: bool = True
+    # #984: series character registry. After the glossary LLM call and before the save, the
+    # name part of named characters' variant IDs is rewritten from `series/{id}/characterRegistry/map`
+    # (keyed on the Korean name), so one person keeps one ID across the projects of a series.
+    # Needs a `series_id` on the job; fails open. Default OFF until the sandbox check passes.
+    character_registry_enabled: bool = False
     # #968: glossary source-facts prompt (per-variant gender from source cues with a
     # verbatim quote, lasting-look-only descriptions, `_PRESENT` for the present-day
     # variant). Default OFF. Applies only to a project's FIRST conversion; a project that
