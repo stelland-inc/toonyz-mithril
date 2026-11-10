@@ -58,11 +58,11 @@ free.
 |---|---|---|---|
 | | *Accepted by Rafi 2026-11-06 as recommended (D8 made conditional).* | | |
 | D1 | How IDs become equal | **Rewrite after the LLM** (deterministic, in code). Not: telling the model the cast (it may ignore it, #985 C3), nor romanising Korean in code (breaks foreign names, `JE_IKOP`; changes every standalone project too). | Fact 1/3: one choke point before anything is tagged. Keeps the model's spelling the first time, so foreign names stay readable. |
-| D2 | What is rewritten | The **name part** only. Name part = the entity's variant IDs' longest common `_`-token prefix after `C_`; for a single variant, the ID with trailing suffix tokens removed (closed list: `PRESENT PAST CHILD PRETEEN TEEN YOUNG ADULT ELDER BEFORE AFTER` + digits). Rewritten ID = `C_` + canonical + the model's suffix. | Intent: identity, not look. The suffix carries #968's age rule (fact 5) and stays per project. |
+| D2 | What is rewritten | The **name part** only. Name part = the entity's variant IDs' longest common `_`-token prefix after `C_`; for a single variant, the ID with trailing suffix tokens removed (closed list: `PRESENT PAST CHILD PRETEEN TEEN YOUNG ADULT ELDER ELDERLY BEFORE AFTER` + digits; a variant ID with no `_`, e.g. the model echoing `"id"`, is ignored). Rewritten ID = `C_` + canonical + the model's suffix. | Intent: identity, not look. The suffix carries #968's age rule (fact 5) and stays per project. |
 | D3 | Where | New pure `app/core/character_registry.py` (name key, name-part split, rewrite) and `CharacterRegistryService` in `firestore.py`. Called in `process_glossary_analysis` **after validate, before `update_glossary`** (fact 2). Fails open: any error logs and keeps the model's IDs. | Backend refactor pattern. A registry outage must never fail a glossary. |
 | D4 | Registry doc | `series/{seriesId}/characterRegistry/map`: `names {nameKey: canonical}`, `nameAliases {nameKey: nameKey}` (PD, append-only), `nameSplits {projectId: [nameKey]}` (PD "different person"), `nameOrigins {nameKey: projectId}`. Same shape and transaction pattern as #985 §5.3, minus numbers. | Intent constraint: one registry design for characters and places. A separate doc keeps the location numbering untouched. |
 | D5 | Name key | Korean `name`, NFC, spaces and `·` removed. Lookup `nameAliases` first, then `names`. | Intent Q4: an exact name joins automatically. |
-| D6 | Which characters join | `type == CHARACTER` and `role != extra`. Extras never read or write the registry. | Intent Q3: named characters only. Role-only people (의사, 사장님, guards) are mostly extras; a wrong merge is worse than a miss. Child 1 measures how well `role` separates them. |
+| D6 | Which characters join | `type == CHARACTER`. `main` and `supporting` characters **read and write** the registry; `extra` characters **read only** (they join a spelling the series already holds, never set one). A bare role name (`할머니`, `의사`, `엄마`) is never joined; a possessive (`수아의 엄마`) or named prefix is. *(Amended 2026-11-10, see plan.md.)* | Intent Q3: named characters only. Child 1 (10 of 16 role-only names were `role != extra`) showed `role` alone does not separate named from role-only people, so a generic-name guard was added. Sandbox showed `role` flipping between runs (supporting in one project, extra in the next) and leaving one person with two IDs, so extras may join; a descriptive extra name (`금발머리 남자`) can be two people, so they may not register. |
 | D7 | Unsure pairs | One name contained in the other (수완 / 이수완) is **not** joined. It is recorded on the glossary job as a "same person?" candidate; only a PD "yes" (child 5 panel, if built) writes `nameAliases` for the next glossary run. | Intent Q4: PD confirms only when unsure. For characters, containment is a short/full name, unlike places (#985 found part-of). |
 | D8 | PD panel (**conditional, child 4**) | Built only if child 3's sandbox numbers justify it (short/full pairs left unjoined, wrong merges found). If built: in the IdConverter glossary view, for a project in a series, "Joined: 유라 → `C_YURA` (from episode …)" with **different person**, and "Same person?" pairs with **yes** / **no**; writes through the #985 answers route with `kind: "character"`; answers apply to the next glossary run; all copy via `t()`. Until then, joins and "same person?" candidates are logged on the glossary job, and a wrong join is fixed by hand. | The automatic join (D1–D6) needs no UI. The panel only adds coverage (short/full names, 19 pairs in the audit) and an undo; measure before building, as #985 §5.4. |
 | D9 | Series already in progress | When a series has no registry doc, seed it once, in the same transaction, from the series' existing glossaries, oldest project first; first name wins. Existing projects are read, never rewritten. | Without seeding, a series made before the gate would start over at its next episode. |
@@ -108,7 +108,7 @@ free.
 Proof:
 
 1. Unit (`tests/test_character_registry.py`): name key; name-part split and rewrite over the audit
-   IDs; containment → no join; extras untouched; empty split → unchanged.
+   IDs; containment → no join; extras join a registered spelling but never register; bare role names skipped; empty split → unchanged.
 2. Service (`tests/test_character_registry_service.py`): lookup/register, aliases, splits, seeding,
    concurrent registration.
 3. Handler (`tests/test_id_converter_character_registry.py`): gate on/off, no series, registry
@@ -136,7 +136,7 @@ Proof:
 Answered 2026-11-06 (Rafi):
 
 1. D1: rewrite in code only, after the LLM call. No prompt change.
-2. D6: `role != extra` is the named test; child 1 measures it.
+2. D6: `role != extra` is the named test; child 1 measures it. *(Amended 2026-11-10: extras read the registry but never write it; bare role names are never joined.)*
 3. D9: seed the registry from the series' existing projects, oldest first.
 4. D8: the panel is conditional (child 5), decided from child 4's sandbox numbers. A join is the
    automatic rewrite itself and needs no UI; the panel only adds short/full-name pairs and an undo.
