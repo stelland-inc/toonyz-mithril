@@ -18,6 +18,7 @@ from google.cloud.firestore_v1 import DocumentReference
 from google.oauth2 import service_account
 
 from app.config import get_settings
+from app.core.character_registry import apply_registry
 from app.core.clip_provenance import GENERATION_PROVENANCE_KEYS
 from app.core.judge_rollup import rollup_judge_verdicts
 from app.core.qa_rollup import rollup_qa_reports
@@ -4569,6 +4570,110 @@ def get_location_registry_service() -> LocationRegistryService:
     if _location_registry_service is None:
         _location_registry_service = LocationRegistryService()
     return _location_registry_service
+
+
+class CharacterRegistryService:
+    """Series-scoped character ID registry (#984): one ID name part per person.
+
+    `series/{series_id}/characterRegistry/map` maps a Korean name key to the name part of its
+    variant IDs (see `app.core.character_registry` for the doc shape and the rules). `resolve`
+    runs the pure `apply_registry` step inside a Firestore transaction, so two glossary jobs of
+    one series can never hand one name part to two names.
+
+    A series with no registry doc yet is seeded from the glossaries of its other projects,
+    oldest first, so the first project that ever ran sets the spelling. The seed reads happen
+    outside the transaction (it cannot run the `seriesId` query and would hold its lock across
+    many reads); inside it the seed is used only if the doc is still missing.
+
+    Jobs without a `series_id` get `({}, empty report)`: nothing to join on.
+    """
+
+    COLLECTION = "series"
+
+    def __init__(self) -> None:
+        self.db = get_db()
+
+    def _doc_ref(self, series_id: str) -> DocumentReference:
+        return (
+            self.db.collection(self.COLLECTION)
+            .document(series_id)
+            .collection("characterRegistry")
+            .document("map")
+        )
+
+    @staticmethod
+    def _created_key(project: dict) -> float:
+        """Sort key for `createdAt`: a datetime, or a number in seconds or milliseconds."""
+        value = project.get("createdAt")
+        if isinstance(value, datetime):
+            return value.timestamp()
+        if isinstance(value, (int, float)):
+            return value / 1000 if value > 1e11 else float(value)
+        return 0.0
+
+    async def _seed_from_series(self, series_id: str, current_project_id: str) -> dict | None:
+        """Registry doc folded from the series' other projects' glossaries, oldest first."""
+        projects = []
+        async for doc in self.db.collection("projects").where("seriesId", "==", series_id).stream():
+            if doc.id != current_project_id:
+                projects.append((doc.id, doc.to_dict() or {}))
+        projects.sort(key=lambda item: (self._created_key(item[1]), item[0]))
+
+        seed: dict[str, Any] = {"names": {}}
+        id_converter = get_id_converter_service()
+        for project_id, _data in projects:
+            data = await id_converter.get_data(project_id)
+            glossary = (data or {}).get("glossary") or []
+            _, update, _ = apply_registry(seed, glossary, project_id)
+            if update:
+                seed["names"].update(update["names"])
+        return seed if seed["names"] else None
+
+    async def resolve(
+        self, series_id: str | None, project_id: str, entities: list[dict]
+    ) -> tuple[dict[str, str], dict]:
+        """`({old_id: new_id}, report)` for the characters in `entities`.
+
+        New names are registered in the same transaction that read the registry.
+        """
+        if not series_id:
+            return {}, {"joins": [], "registered": [], "candidates": [], "skipped": []}
+
+        doc_ref = self._doc_ref(series_id)
+        existing = await doc_ref.get()
+        seed = None if existing.exists else await self._seed_from_series(series_id, project_id)
+
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> tuple[dict[str, str], dict]:
+            snapshot = await doc_ref.get(transaction=transaction)
+            exists = snapshot.exists
+            data = (snapshot.to_dict() if exists else seed) or {}
+            rewrites, update, report = apply_registry(data, entities, project_id)
+            write: dict[str, Any] = {}
+            if not exists and seed:
+                write["names"] = dict(seed["names"])
+                write["seededFrom"] = "series-glossaries"
+            if update:
+                write.setdefault("names", {}).update(update["names"])
+            if write:
+                write["updatedAt"] = datetime.now(timezone.utc)
+                transaction.set(doc_ref, write, merge=True)
+            return rewrites, report
+
+        return await _txn(transaction)
+
+
+_character_registry_service: "CharacterRegistryService | None" = None
+
+
+def get_character_registry_service() -> CharacterRegistryService:
+    """Get or create the CharacterRegistryService singleton."""
+    global _character_registry_service
+    if _character_registry_service is None:
+        _character_registry_service = CharacterRegistryService()
+    return _character_registry_service
 
 
 class StoryboardService:
