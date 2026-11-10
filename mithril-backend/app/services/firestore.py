@@ -837,9 +837,10 @@ class JobQueueService:
 
         # #984: the submit request carries no series; the project does. Read it here so the
         # handler can resolve character IDs against the series registry. Gated, so with the
-        # registry off the job doc is exactly what it was.
+        # registry off the job doc is exactly what it was. The #985 place registry needs it too.
         series_id = None
-        if get_settings().character_registry_enabled:
+        settings = get_settings()
+        if settings.character_registry_enabled or settings.place_registry_enabled:
             try:
                 project = await self.db.collection("projects").document(request.project_id).get()
                 value = (project.to_dict() or {}).get("seriesId") if project.exists else None

@@ -36,6 +36,7 @@ from app.services.firestore import (
     get_character_registry_service,
     get_id_converter_service,
     get_job_queue_service,
+    get_place_registry_service,
 )
 from app.services.prompt_provenance import record_prompt_call
 from app.services.s3 import (
@@ -299,6 +300,29 @@ async def process_glossary_analysis(
                 )
                 registry_report = {"error": type(exc).__name__}
 
+        # #985: one `L_` slug per place across the series, same mechanism on the place registry.
+        # After the character rewrite, before the save, so the stored glossary, the chained batch
+        # and #771's location-rename diff in `update_glossary` all see the final IDs. Fail open.
+        place_report: dict | None = None
+        if settings.place_registry_enabled and series_id:
+            try:
+                place_rewrites, place_report = await get_place_registry_service().resolve(
+                    series_id, job.project_id, entities
+                )
+                if place_rewrites:
+                    apply_rewrites(entities, place_rewrites)
+                logger.info(
+                    "[ID-CONV-GLOSSARY] %s - place registry: %d join(s), %d registered, %d skipped",
+                    job_id, len(place_report["joins"]), len(place_report["registered"]),
+                    len(place_report["skipped"]),
+                )
+            except Exception as exc:
+                logger.warning(
+                    f"[ID-CONV-GLOSSARY] {job_id} - place registry failed, IDs unchanged",
+                    exc_info=True,
+                )
+                place_report = {"error": type(exc).__name__}
+
         # Save to project's idConverter document
         logger.debug(f"[ID-CONV-GLOSSARY] {job_id} - Updating idConverter document in project")
         await id_converter_service.update_glossary(
@@ -376,6 +400,7 @@ async def process_glossary_analysis(
             glossary_result=entities,
             qa_report=qa_report,
             character_registry_report=registry_report,
+            place_registry_report=place_report,
         )
 
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")

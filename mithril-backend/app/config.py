@@ -96,6 +96,12 @@ class Settings(BaseSettings):
     # (keyed on the Korean name), so one person keeps one ID across the projects of a series.
     # Needs a `series_id` on the job; fails open. Default OFF until the sandbox check passes.
     character_registry_enabled: bool = False
+    # #985: series place registry. Right after the #984 character rewrite and before the save,
+    # single-variant places' `L_` slugs are rewritten from `series/{id}/placeRegistry/map`
+    # (keyed on the Korean name; bare generic names like 카페 never join), so one place keeps
+    # one ID across a series. Independent of the character gate; either one puts the project's
+    # `series_id` on the job. Fails open. Default OFF until the sandbox check passes.
+    place_registry_enabled: bool = False
     # #968: glossary source-facts prompt (per-variant gender from source cues with a
     # verbatim quote, lasting-look-only descriptions, `_PRESENT` for the present-day
     # variant). Default OFF. Applies only to a project's FIRST conversion; a project that
