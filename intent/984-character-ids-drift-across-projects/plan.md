@@ -123,6 +123,25 @@ Each step one commit, tree green: `pytest` (backend), prompt lock guard unchange
 | Seeding cost on a big series | Reads every member glossary once (docs up to ~1 MiB, #895) | Only when the registry doc is missing, once per series |
 | Glossary job re-run on a project | Joins to its own earlier spelling | Intended: the registry already holds this project's names |
 
+## Amendments after implementation (2026-11-10)
+
+Found by the step 1 audit and the first sandbox runs; code in `7b6accc0` and earlier.
+
+- **Generic role names are never joined** (step 1 stop-and-ask: 10 of 16 role-only names were
+  `role != extra`). A bare role word (`할머니`, `의사`) is skipped; a possessive (`수완의 할머니`)
+  or named prefix still joins. `ELDERLY` joined the closed suffix list.
+- **The glossary job had no `series_id`.** The submit request carries none, so step 5's gate never
+  fired in the real flow. `create_id_converter_glossary_job` now reads `projects/{id}.seriesId`,
+  behind `CHARACTER_REGISTRY_ENABLED`. Step 5's tests had set `series_id` on the job by hand.
+- **`extra` characters read the registry but never write it.** Role drifts between runs
+  (supporting in one project, extra in the next) and left one person with two IDs. A descriptive
+  extra name (`금발머리 남자`) can be two people, so extras still cannot set a spelling. Covered:
+  supporting then extra. Not covered: extra then supporting, and extra then extra.
+- **A variant ID with no `_`** (the model echoing `"id"`) is ignored by the name-part split.
+
+Step 6 first result (sandbox, new series): 수아, 최윤재 and 민희 carry one ID in both RC3 story
+packs, 0 wrong merges. Locations differ (#985). The glossary's item list varies between runs (#1015).
+
 ## Rejected alternatives
 
 - Cast in the prompt (spec D1): model may ignore it (#985 C3); prompt + lock change.
