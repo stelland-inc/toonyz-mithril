@@ -55,7 +55,11 @@ def name_part(entity: dict) -> str | None:
     Several variants: the longest common `_`-token prefix. One variant: the ID with trailing
     suffix tokens and digits stripped.
     """
-    token_lists = [_tokens(v["id"]) for v in entity.get("variants") or [] if v.get("id")]
+    # An ID with no `_` is not an ID at all (the model sometimes echoes the schema key, `"id"`);
+    # it would empty the common prefix, so it is ignored here and left alone by the rewrite.
+    token_lists = [
+        _tokens(v["id"]) for v in entity.get("variants") or [] if v.get("id") and "_" in v["id"]
+    ]
     if not token_lists:
         return None
     if len(token_lists) > 1:

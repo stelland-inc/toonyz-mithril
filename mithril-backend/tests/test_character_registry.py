@@ -158,3 +158,10 @@ def test_unsplittable_and_duplicate_reported():
     rewrites, update, report = apply_registry({}, entities, "p1")
     assert update == {"names": {"유라": "YURA"}}
     assert {s["reason"] for s in report["skipped"]} == {"no_name_part", "duplicate_in_glossary"}
+
+
+def test_junk_variant_id_is_ignored_and_left_alone():
+    entity = char("엘리사", ["C_ELISA_TEEN", "id", "C_ELISA_PRESENT"])
+    assert name_part(entity) == "ELISA"
+    rewrites, _, _ = apply_registry({"names": {"엘리사": "ELISA_X"}}, [entity], "p2")
+    assert rewrites == {"C_ELISA_TEEN": "C_ELISA_X_TEEN", "C_ELISA_PRESENT": "C_ELISA_X_PRESENT"}

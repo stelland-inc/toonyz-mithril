@@ -835,6 +835,20 @@ class JobQueueService:
         job_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
 
+        # #984: the submit request carries no series; the project does. Read it here so the
+        # handler can resolve character IDs against the series registry. Gated, so with the
+        # registry off the job doc is exactly what it was.
+        series_id = None
+        if get_settings().character_registry_enabled:
+            try:
+                project = await self.db.collection("projects").document(request.project_id).get()
+                value = (project.to_dict() or {}).get("seriesId") if project.exists else None
+                series_id = value.strip() if isinstance(value, str) and value.strip() else None
+            except Exception:
+                logger.warning(
+                    f"Could not read seriesId for project {request.project_id}", exc_info=True
+                )
+
         job = JobDocument(
             id=job_id,
             type=JobType.ID_CONVERTER_GLOSSARY,
@@ -853,6 +867,7 @@ class JobQueueService:
             original_text=request.original_text,
             source_key=request.source_key,
             file_uri=request.file_uri,
+            series_id=series_id,
             max_retries=3,
             correlation_id=current_correlation_id(),
         )
