@@ -86,6 +86,18 @@ and `npm run i18n:generate -- --check` on steps that touch the CSV.
    lists and badges match R1–R2, and the scratch audit's script-used split (6 IDs over 11 runs)
    matches what the pages show (R3). Record the result in `plan.md`.
 
+   **Result 2026-11-10 (steps 1–5 committed: 01396c19, f8311d2a, bfa40a7a; sandbox deployed by Rafi).**
+   - Data check (read-only, sandbox `toonyz-mithril-sandbox`, 11 runs all still present): the rule
+     recomputed in Python against each project's current glossary gives 6 distinct script-used IDs and
+     0 extra, matching the R3 threshold. `1bbaa7c8`: `E_DOCTOR_01`, `L_DOCTOR_OFFICE_01`; `c49d029e`:
+     `E_IGNIS_PRESENT`, `C_MCD_GUARDS_PRESENT`; `b0453a74`: `C_SUAS_MOTHER_UNNAMED`; `3e42fad7`:
+     `C_ASCENSIO_FACTION`; `9eac4edd` and the other 5 runs: none. Item gaps unchecked (assumed
+     `sourceItemRefs` shape); none appeared.
+   - UI: Rafi saw the "Not in glossary" badge on `rc3-sheets` (next to the existing "Korean in prompt"
+     badge, which is separate and expected on Korean-named rows). **Not yet confirmed:** which rows
+     carried it, the amber box on `rc3-script`, and no box on `9eac4edd`. R1/R2/R3 stay open until
+     those are checked.
+
 ## Risks
 
 | Risk | Why it matters | Mitigation |
