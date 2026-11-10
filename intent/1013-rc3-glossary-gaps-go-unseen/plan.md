@@ -93,10 +93,15 @@ and `npm run i18n:generate -- --check` on steps that touch the CSV.
      `E_IGNIS_PRESENT`, `C_MCD_GUARDS_PRESENT`; `b0453a74`: `C_SUAS_MOTHER_UNNAMED`; `3e42fad7`:
      `C_ASCENSIO_FACTION`; `9eac4edd` and the other 5 runs: none. Item gaps unchecked (assumed
      `sourceItemRefs` shape); none appeared.
-   - UI: Rafi saw the "Not in glossary" badge on `rc3-sheets` (next to the existing "Korean in prompt"
-     badge, which is separate and expected on Korean-named rows). **Not yet confirmed:** which rows
-     carried it, the amber box on `rc3-script`, and no box on `9eac4edd`. R1/R2/R3 stay open until
-     those are checked.
+   - UI (Rafi, sandbox, 2026-11-10): R1 confirmed on `1bbaa7c8` (1 character 의사 `E_DOCTOR_01`, 1 place
+     `L_DOCTOR_OFFICE_01`; `E_SANGWOO_01` not shown). R2 confirmed on `c49d029e` (2 characters:
+     `E_IGNIS_PRESENT`, `C_MCD_GUARDS_PRESENT`). `9eac4edd`: no box (lore-only case). R4 confirmed on
+     `rc3-sheets` for `c49d029e`: the "Not in glossary" badge is on the Ignis and guards rows only (the
+     separate "Korean in prompt" badge also shows on Korean-named rows, expected). Cosmetic fix found
+     and shipped in 553397f1: a place's facts line repeated its name; the deployed sandbox still has the
+     old version until the next deploy.
+   - Not viewed in the UI: `b0453a74`, `3e42fad7` and the 5 runs expected empty; R3's "exactly 6 over 11
+     runs" rests on the data check above plus the three runs seen. R5/R6 by unit tests only.
 
 ## Risks
 
