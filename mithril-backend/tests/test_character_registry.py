@@ -92,8 +92,8 @@ def test_containment_is_candidate_only():
     assert report["candidates"] == [{"short": "수완", "long": "이수완"}]
 
 
-def test_extra_item_location_untouched():
-    data = {"names": {"유라": "YURA", "카페": "CAFE"}}
+def test_item_location_untouched_and_extra_without_entry_skipped():
+    data = {"names": {"카페": "CAFE"}}
     entities = [
         char("유라", ["C_YOORA_PRESENT"], role="extra"),
         char("유라", ["I_YOORA_BAG"], type_="ITEM"),
@@ -101,7 +101,38 @@ def test_extra_item_location_untouched():
     ]
     rewrites, update, report = apply_registry(data, entities, "p2")
     assert (rewrites, update) == ({}, None)
-    assert report["skipped"] == []
+    assert report["skipped"] == [{"name": "유라", "reason": "extra_not_registered"}]
+
+
+def test_extra_joins_a_registered_spelling_but_never_registers():
+    data = {"names": {"수아의엄마": "SUAH_MOTHER"}}
+    entities = [
+        char("수아의 엄마", ["C_SUAS_MOM_PRESENT"], role="extra"),
+        char("금발머리 남자", ["C_BLOND_MAN_PRESENT"], role="extra"),
+    ]
+    rewrites, update, report = apply_registry(data, entities, "p2")
+    assert rewrites == {"C_SUAS_MOM_PRESENT": "C_SUAH_MOTHER_PRESENT"}
+    assert update is None
+    assert report["skipped"] == [{"name": "금발머리 남자", "reason": "extra_not_registered"}]
+
+
+def test_extra_follows_alias_and_split_and_generic_guard():
+    data = {"names": {"이수완": "SUWAN", "민": "MIN"}, "nameAliases": {"수완": "이수완"},
+            "nameSplits": {"p2": ["민"]}}
+    entities = [
+        char("수완", ["C_SOOWAN_PRESENT"], role="extra"),
+        char("민", ["C_MIN_PRESENT"], role="extra"),  # split for p2: no entry of its own
+        char("할머니", ["C_HALMONI_PRESENT"], role="extra"),
+    ]
+    rewrites, _, report = apply_registry(data, entities, "p2")
+    assert rewrites == {"C_SOOWAN_PRESENT": "C_SUWAN_PRESENT"}
+    assert {s["reason"] for s in report["skipped"]} == {"extra_not_registered", "generic_role"}
+
+
+def test_supporting_registers_then_later_extra_joins():
+    _, update, _ = apply_registry({}, [char("수아의 엄마", ["C_SUAH_MOTHER_PRESENT"], role="supporting")], "p1")
+    rewrites, _, _ = apply_registry(update, [char("수아의 엄마", ["C_SUAS_MOM_PRESENT"], role="extra")], "p2")
+    assert rewrites == {"C_SUAS_MOM_PRESENT": "C_SUAH_MOTHER_PRESENT"}
 
 
 def test_generic_role_name_skipped_possessive_joins():

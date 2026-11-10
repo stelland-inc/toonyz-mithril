@@ -115,7 +115,8 @@ def apply_registry(
 ) -> tuple[dict[str, str], dict | None, dict[str, Any]]:
     """Rewrite named characters' ID name parts from the registry doc `data`.
 
-    Returns `(rewrites, update, report)`. `rewrites` maps old variant IDs to new ones. `update`
+    `extra` characters only read the registry: they join a spelling already there and never
+    register a new one. Returns `(rewrites, update, report)`. `rewrites` maps old variant IDs to new ones. `update`
     is the part of the registry doc to merge (`{"names": {...}}`), or None when nothing new was
     registered. `report` has `joins`, `registered`, `candidates` (name pairs where one contains
     the other: reported, never joined) and `skipped`.
@@ -133,8 +134,9 @@ def apply_registry(
     handled: list[tuple[str, str]] = []  # (key, display name)
 
     for entity in entities:
-        if entity.get("type") != "CHARACTER" or entity.get("role") == "extra":
+        if entity.get("type") != "CHARACTER":
             continue
+        is_extra = entity.get("role") == "extra"
         name = entity.get("name") or ""
         key = name_key(name)
         if not key:
@@ -153,6 +155,11 @@ def apply_registry(
             continue
 
         lookup = f"{key}#{project_id}" if key in splits else aliases.get(key, key)
+        if is_extra and lookup not in names:
+            # Background characters may join a spelling the series already holds, but never
+            # set one: a descriptive name ("금발머리 남자") can be two different people (#984).
+            report["skipped"].append({"name": name, "reason": "extra_not_registered"})
+            continue
         handled.append((lookup, name))
         canonical = names.get(lookup)
         if canonical is None:
