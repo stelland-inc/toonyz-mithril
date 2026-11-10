@@ -3233,3 +3233,10 @@ rc3_language_flag,프롬프트에 한국어 포함 ({percent}%),,Korean in promp
 rc3_language_flag_hint,이미지·영상 모델로 보낸 텍스트에 한국어가 섞여 있습니다. 경고일 뿐 생성은 막지 않습니다.,,The text sent to the image or video model contains Korean. This is a warning only; nothing was blocked.
 rc3_language_reading,한국어로 읽기,,Korean reading
 rc3_language_flag_sheet_hint,다음 그림에 쓸 프롬프트에 한국어가 섞여 있습니다. 경고일 뿐 생성은 막지 않습니다.,,The prompt the next draw sends contains Korean. This is a warning only; nothing is blocked.
+rc3_glossary_gaps_title,대본에는 있지만 용어집에 없음,,"In the script, not in the glossary"
+rc3_glossary_gaps_characters,캐릭터 {n}명,,{n} characters
+rc3_glossary_gaps_places,장소 {n}곳,,{n} places
+rc3_glossary_gaps_items,아이템 {n}개,,{n} items
+rc3_glossary_gaps_hint,시트는 만들어지지만 용어집 항목은 없습니다.,,These get sheets but have no glossary entry.
+rc3_sheets_not_in_glossary,용어집에 없음,,Not in glossary
+rc3_sheets_not_in_glossary_hint,"대본이 이 항목을 사용하지만 용어집에 항목이 없습니다. IdConverter의 용어집에 추가하거나 여기서 시트를 그리세요.",,"The script uses this, but the glossary has no entry. Add it to the glossary in IdConverter, or draw its sheet here."

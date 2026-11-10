@@ -3225,6 +3225,13 @@ export const TRANSLATIONS = {
   rc3_language_flag_hint: { ko: "이미지·영상 모델로 보낸 텍스트에 한국어가 섞여 있습니다. 경고일 뿐 생성은 막지 않습니다.", en: "The text sent to the image or video model contains Korean. This is a warning only; nothing was blocked." },
   rc3_language_reading: { ko: "한국어로 읽기", en: "Korean reading" },
   rc3_language_flag_sheet_hint: { ko: "다음 그림에 쓸 프롬프트에 한국어가 섞여 있습니다. 경고일 뿐 생성은 막지 않습니다.", en: "The prompt the next draw sends contains Korean. This is a warning only; nothing is blocked." },
+  rc3_glossary_gaps_title: { ko: "대본에는 있지만 용어집에 없음", en: "In the script, not in the glossary" },
+  rc3_glossary_gaps_characters: { ko: "캐릭터 {n}명", en: "{n} characters" },
+  rc3_glossary_gaps_places: { ko: "장소 {n}곳", en: "{n} places" },
+  rc3_glossary_gaps_items: { ko: "아이템 {n}개", en: "{n} items" },
+  rc3_glossary_gaps_hint: { ko: "시트는 만들어지지만 용어집 항목은 없습니다.", en: "These get sheets but have no glossary entry." },
+  rc3_sheets_not_in_glossary: { ko: "용어집에 없음", en: "Not in glossary" },
+  rc3_sheets_not_in_glossary_hint: { ko: "대본이 이 항목을 사용하지만 용어집에 항목이 없습니다. IdConverter의 용어집에 추가하거나 여기서 시트를 그리세요.", en: "The script uses this, but the glossary has no entry. Add it to the glossary in IdConverter, or draw its sheet here." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
