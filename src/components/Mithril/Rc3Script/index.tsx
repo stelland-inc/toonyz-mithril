@@ -13,6 +13,7 @@ import { Textarea } from "@/components/shadcnUI/Textarea";
 import { getChapter } from "../services/firestore";
 import { markRc3ScriptApproved, subscribeToRc3Runs } from "../services/firestore/rc3Runs";
 import type { Rc3Run } from "../services/firestore/types";
+import { useRc3Glossary } from "./hooks/useRc3Glossary";
 import { useRc3ScriptOrchestrator, type Rc3ScriptJobUpdate } from "./hooks/useRc3ScriptOrchestrator";
 import { RunDetail } from "./components/RunDetail";
 import { buildBrief, DEFAULT_BRIEF_FORM, type Rc3BriefForm } from "./utils/brief";
@@ -33,6 +34,7 @@ const FIELD_CLASS =
 export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) {
   const { storySplitter, isStageSkipped, rc3Selection, setRc3Selection } = useMithril();
   const { currentProjectId } = useProject();
+  const glossary = useRc3Glossary(currentProjectId);
   const { user } = useMithrilAuth();
   // #991: the kill-switch gates every load and subscription, not just the render.
   const rc3Allowed = isRc3Enabled();
@@ -293,6 +295,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
                 run={selectedRun}
                 onApprove={handleApprove}
                 projectId={currentProjectId}
+                glossary={glossary}
                 nested={nested}
                 approver={user ? { id: user.id, name: user.displayName || user.email } : null}
               />

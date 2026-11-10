@@ -14,7 +14,7 @@ vi.mock('./DirectionSection', () => ({
 vi.mock('./ScriptBeatEditor', () => ({
   ScriptBeatEditor: ({ run }: { run: { id: string } }) => <div data-testid="beat-editor">{run.id}</div>,
 }));
-import type { Rc3Run } from '../../services/firestore/types';
+import type { IdConverterEntity, Rc3Run } from '../../services/firestore/types';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 
@@ -22,10 +22,14 @@ const views = { story: 'SYNOPSIS TEXT', screenplay: 'SCREENPLAY TEXT', scriptDig
 const readyRun = (extra: Partial<Rc3Run> = {}) =>
   toRc3Run('run-1', { status: 'ready', views, model: { provider: 'gemini', model: 'm1' }, ...extra });
 
-const renderDetail = (run: Rc3Run, onApprove = vi.fn().mockResolvedValue(undefined)) => {
+const renderDetail = (
+  run: Rc3Run,
+  onApprove = vi.fn().mockResolvedValue(undefined),
+  glossary: IdConverterEntity[] | null = null
+) => {
   render(
     <LanguageProvider>
-      <RunDetail run={run} onApprove={onApprove} />
+      <RunDetail run={run} onApprove={onApprove} glossary={glossary} />
     </LanguageProvider>
   );
   return onApprove;
@@ -215,5 +219,48 @@ describe('RunDetail editing (#995)', () => {
   it('shows no approve-again notice on a never-approved run', () => {
     renderWithProject(withScript());
     expect(screen.queryByText(t('rc3_script_edit_approve_again'))).toBeNull();
+  });
+
+  describe('glossary gaps (#1013)', () => {
+    const gapScript = {
+      scenes: [{ location_ref: 'L_CLINIC', beats: [{ beat_id: 'B1', actor_refs: ['C_MINA', 'E_DOCTOR_01'] }] }],
+    };
+    const gapPack = {
+      entities: [{ entity_id: 'E_DOCTOR_01', display_name: 'Doctor', facts: 'A town doctor.' }],
+      locations: [{ location_id: 'L_CLINIC', facts: 'Cramped clinic. Smells of antiseptic.' }],
+    };
+    const glossary = [
+      { name: 'Mina', type: 'CHARACTER', variants: [{ id: 'C_MINA', description: 'Mina.', tags: [] }] },
+    ] as unknown as IdConverterEntity[];
+    const gapRun = () => readyRun({ script: gapScript, storyPack: gapPack } as Partial<Rc3Run>);
+
+    it('lists the script IDs the glossary missed, with counts', () => {
+      renderDetail(gapRun(), undefined, glossary);
+      expect(screen.getByTestId('rc3-glossary-gaps')).toBeTruthy();
+      expect(screen.getByText('Doctor')).toBeTruthy();
+      expect(screen.getByText('E_DOCTOR_01')).toBeTruthy();
+      expect(screen.getByTestId('rc3-glossary-gap-L_CLINIC')).toBeTruthy();
+      expect(screen.getByTestId('rc3-glossary-gaps-counts').textContent).toBe(
+        `${translate('rc3_glossary_gaps_characters', 'ko').replace('{n}', '1')}, ${translate('rc3_glossary_gaps_places', 'ko').replace('{n}', '1')}`
+      );
+    });
+
+    it('shows nothing without a glossary, or when no ID is missing', () => {
+      renderDetail(gapRun(), undefined, null);
+      expect(screen.queryByTestId('rc3-glossary-gaps')).toBeNull();
+      cleanup();
+      renderDetail(readyRun({ script: { scenes: [] }, storyPack: gapPack } as Partial<Rc3Run>), undefined, glossary);
+      expect(screen.queryByTestId('rc3-glossary-gaps')).toBeNull();
+    });
+
+    it('does not change whether the script can be approved', () => {
+      renderDetail(gapRun(), undefined, glossary);
+      const withGaps = (screen.getByText(t('rc3_script_approve')).closest('button') as HTMLButtonElement).disabled;
+      cleanup();
+      renderDetail(gapRun(), undefined, null);
+      const without = (screen.getByText(t('rc3_script_approve')).closest('button') as HTMLButtonElement).disabled;
+      expect(withGaps).toBe(without);
+      expect(withGaps).toBe(false);
+    });
   });
 });
