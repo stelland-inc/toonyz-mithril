@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BackgroundDocument, IdConverterEntity, PropDocument } from '../../services/firestore/types';
-import { buildRc3SheetRows, scriptRefs } from './sheets';
+import { buildRc3SheetRows, glossaryGaps, scriptRefs } from './sheets';
 
 const script = {
   scenes: [
@@ -260,5 +260,110 @@ describe('buildRc3SheetRows doc text (#1000 D1)', () => {
       9,
     ]);
     expect(mina(run([prop({ id: 'p1', name: 'C_MINA', designSheetPrompt: 'x' })])).promptBasis).toBeNull();
+  });
+});
+
+describe('glossaryGaps (#1013)', () => {
+  const doctorScript = {
+    scenes: [
+      {
+        location_ref: 'L_DOCTOR_OFFICE_01',
+        beats: [{ beat_id: 'B1', actor_refs: ['C_MINA', 'E_DOCTOR_01'], source_refs: ['P1'] }],
+      },
+    ],
+  };
+  const pack = {
+    entities: [
+      { entity_id: 'E_DOCTOR_01', display_name: '의사', facts: 'A town doctor.' },
+      { entity_id: 'E_SANGWOO_01', display_name: 'Sangwoo', facts: 'lore only' },
+    ],
+    locations: [
+      { location_id: 'L_DOCTOR_OFFICE_01', facts: 'Cramped clinic. Smells of antiseptic.' },
+      { location_id: 'L_LORE_01', facts: 'lore place' },
+    ],
+  };
+  const gloss = [
+    { name: 'Mina', type: 'CHARACTER', variants: [{ id: 'C_MINA', description: 'Mina.', tags: [] }] },
+  ] as unknown as IdConverterEntity[];
+
+  it('lists script IDs missing from the glossary, characters then places, never pack-only IDs', () => {
+    expect(glossaryGaps({ script: doctorScript, storyPack: pack, glossary: gloss })).toEqual([
+      { kind: 'character', id: 'E_DOCTOR_01', name: '의사', facts: 'A town doctor.' },
+      {
+        kind: 'background',
+        id: 'L_DOCTOR_OFFICE_01',
+        name: 'Cramped clinic.',
+        facts: 'Cramped clinic. Smells of antiseptic.',
+      },
+    ]);
+  });
+
+  it('returns [] when every off-glossary ID is lore-only', () => {
+    const lore = { scenes: [{ location_ref: 'L_CAFE', beats: [{ actor_refs: ['C_MINA'] }] }] };
+    const g = [
+      ...gloss,
+      { name: 'Cafe', type: 'LOCATION', variants: [{ id: 'L_CAFE', description: '', tags: [] }] },
+    ] as unknown as IdConverterEntity[];
+    expect(glossaryGaps({ script: lore, storyPack: pack, glossary: g })).toEqual([]);
+  });
+
+  it('names a character without display_name, and a place without facts, by ID', () => {
+    const s = { scenes: [{ location_ref: 'L_X', beats: [{ actor_refs: ['C_X'] }] }] };
+    expect(glossaryGaps({ script: s, storyPack: {}, glossary: gloss })).toEqual([
+      { kind: 'character', id: 'C_X', name: 'C_X', facts: '' },
+      { kind: 'background', id: 'L_X', name: 'L_X', facts: '' },
+    ]);
+  });
+
+  it('cuts a place name at 。 and keeps the whole text when nothing ends a sentence', () => {
+    const s = { scenes: [{ location_ref: 'L_A', beats: [] }, { location_ref: 'L_B', beats: [] }] };
+    const p = {
+      locations: [
+        { location_id: 'L_A', facts: '낡은 진료소。약 냄새가 난다' },
+        { location_id: 'L_B', facts: '지붕 위' },
+      ],
+    };
+    expect(glossaryGaps({ script: s, storyPack: p, glossary: gloss }).map((g) => g.name)).toEqual([
+      '낡은 진료소。',
+      '지붕 위',
+    ]);
+  });
+
+  it('returns [] for a missing or empty glossary', () => {
+    expect(glossaryGaps({ script: doctorScript, storyPack: pack, glossary: null })).toEqual([]);
+    expect(glossaryGaps({ script: doctorScript, storyPack: pack, glossary: [] })).toEqual([]);
+  });
+
+  it('lists a reached item the (changed) glossary no longer has', () => {
+    const s = { scenes: [{ location_ref: 'L_CAFE', beats: [{ actor_refs: [], source_refs: ['P1'] }] }] };
+    const gaps = glossaryGaps({
+      script: s,
+      storyPack: {},
+      glossary: [
+        ...gloss,
+        { name: 'Cafe', type: 'LOCATION', variants: [{ id: 'L_CAFE', description: '', tags: [] }] },
+      ] as unknown as IdConverterEntity[],
+      sourceItemRefs: { P1: ['I_ORB'] },
+    });
+    expect(gaps).toEqual([{ kind: 'item', id: 'I_ORB', name: 'I_ORB', facts: '' }]);
+  });
+
+  it('agrees with inGlossary on buildRc3SheetRows rows', () => {
+    const args = { script: doctorScript, storyPack: pack, glossary: gloss };
+    const flagged = buildRc3SheetRows({ ...args, props: [], backgrounds: [] })
+      .filter((r) => r.inGlossary === false)
+      .map((r) => r.id);
+    expect(flagged).toEqual(glossaryGaps(args).map((g) => g.id));
+  });
+
+  it('flags no row when the glossary is empty', () => {
+    const rows = buildRc3SheetRows({
+      script: doctorScript,
+      storyPack: pack,
+      glossary: [],
+      props: [],
+      backgrounds: [],
+    });
+    expect(rows.every((r) => r.inGlossary)).toBe(true);
   });
 });
