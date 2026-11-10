@@ -41,6 +41,7 @@ const sheetRow = {
   referenceImageRefs: [] as string[],
   sheetDrawnAt: null,
   imageRef: null,
+  inGlossary: true,
 };
 
 vi.mock('../hooks/useRc3Sheets', () => ({
@@ -49,7 +50,7 @@ vi.mock('../hooks/useRc3Sheets', () => ({
   useRc3Sheets: () => ({
     rows: [
       { ...sheetRow, kind: 'character', id: 'C_MINA', label: 'Mina', docId: 'p1', referenceImageRefs: ['https://cdn/r1.webp'] },
-      { ...sheetRow, kind: 'background', id: 'L_CAFE', label: 'Cafe', docId: null },
+      { ...sheetRow, kind: 'background', id: 'L_CAFE', label: 'Cafe', docId: null, inGlossary: false },
       { ...sheetRow, kind: 'item', id: 'I_SWORD', label: 'Moon Sword', docId: 'p2', reached: true },
       { ...sheetRow, kind: 'item', id: 'I_CAKE', label: 'Homemade Cake', docId: null, reached: false },
     ],
@@ -152,6 +153,16 @@ describe('RC3 stepper steps', () => {
     upstream.value = { ...empty, runs: [run], run };
     wrap(<Rc3SheetsStep />);
     expect(screen.getByText(t('propdesigner_style_profile'))).toBeTruthy();
+  });
+
+  it('sheets step: badges only the rows the glossary has no entry for (#1013)', () => {
+    upstream.value = { ...empty, runs: [run], run };
+    wrap(<Rc3SheetsStep />);
+    const badge = screen.getByTestId('row-glossary-flag-L_CAFE');
+    expect(badge.textContent).toBe(t('rc3_sheets_not_in_glossary'));
+    expect(badge.getAttribute('title')).toBe(t('rc3_sheets_not_in_glossary_hint'));
+    expect(screen.queryByTestId('row-glossary-flag-C_MINA')).toBeNull();
+    expect(screen.queryByTestId('row-glossary-flag-I_SWORD')).toBeNull();
   });
 
   it('sheets step: lists rows and the drawn count, and enables Draw only with an entry', () => {
