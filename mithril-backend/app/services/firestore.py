@@ -2177,6 +2177,11 @@ class JobQueueService:
             raise Rc3DirectionRefused(
                 "script_not_approved", "The run's script is not approved (or changed since)"
             )
+        if run.get("checkErrors"):
+            raise Rc3DirectionRefused(
+                "script_checks_failed",
+                "The run's script fails its checks: " + ", ".join(run["checkErrors"]),
+            )
 
         from app.core import rc3_direction, rc3_script
 

@@ -71,6 +71,11 @@ async def process_rc3_direction(job_id: str) -> dict:
             or not (run.get("views") or {}).get("story")
         ):
             return await fail("invalid_request", "The run has no script to direct")
+        if run.get("checkErrors"):
+            return await fail(
+                "invalid_request",
+                "The script fails its checks: " + ", ".join(run["checkErrors"]),
+            )
 
         model_info = run.get("model") or {}
         provider_id = model_info.get("provider")

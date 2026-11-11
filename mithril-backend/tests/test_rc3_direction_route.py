@@ -199,6 +199,7 @@ def _service(monkeypatch, run, glossary=None, glossary_fails=False):
         (_approved_run(approval={"scriptDigest": "old"}), "script_not_approved"),
         (_approved_run(script=None), "script_not_approved"),
         (_approved_run(views={}), "script_not_approved"),
+        (_approved_run(checkErrors=["DIALOGUE_SPEAKER_COUNT"]), "script_checks_failed"),
     ],
 )
 async def test_create_refuses_unapproved_or_stale_script(monkeypatch, run, reason):

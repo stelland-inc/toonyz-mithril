@@ -148,6 +148,17 @@ def resolve_aspect(video_doc: dict[str, Any] | None, project: dict[str, Any] | N
     return DEFAULT_ASPECT
 
 
+def _job_context(
+    script: dict[str, Any], direction: dict[str, Any], shot_ids: list[str], brief: dict[str, Any]
+) -> dict[str, Any]:
+    """``make_context`` on a renderable copy, with ``script_hash`` kept on the real script."""
+    from app.core.rc3_script import renderable_script
+
+    context = contracts.make_context(renderable_script(script), direction, shot_ids, brief)
+    context["script_hash"] = contracts.digest(script)
+    return context
+
+
 def video_payload(
     run: dict[str, Any],
     direction_doc: dict[str, Any],
@@ -164,7 +175,7 @@ def video_payload(
         "storyboard": storyboard,
         "assets": direction_doc["assets"],
         "brief": brief,
-        "job_context": contracts.make_context(run["script"], direction, shot_ids, brief),
+        "job_context": _job_context(run["script"], direction, shot_ids, brief),
         "generation_plan": plan,
     }
 
