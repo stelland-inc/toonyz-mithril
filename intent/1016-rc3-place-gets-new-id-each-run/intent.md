@@ -3,7 +3,7 @@
 - **Author:** Rafi Ramadhan
 - **Issue:** #1016 (child of #979; related #985, #1013, #1010)
 - **Type:** bug
-- **Status:** draft
+- **Status:** accepted
 - **Date:** 2026-11-11
 
 ## Problem
@@ -70,15 +70,16 @@ fix reaches that. The #1013 audit (2026-11-06) found the same pattern for a doct
 - Characters and items (`E_DOCTOR_01` vs `C_SUAS_MOTHER_UNNAMED`, #1013). Same gap, separate issue.
 - Making two different glossaries agree on one place (#985, series place registry).
 - Rewriting a non-glossary ID to its parent place in code after the call (which parent is
-  ambiguous). Originator suggests a code check that only lists such IDs; whether it ships here is
-  open.
+  ambiguous).
+- A code check after the call that lists story-pack `location_id`s that are neither glossary IDs
+  nor `L_NEW_`. Decided 2026-11-11: it ships with #1013's warning, not here.
 - The A pipeline's place IDs.
 
 ## Measurement
 
 Baseline: the two sandbox runs above (hospital 1 of 2 on glossary ID; 1 part-of ID,
-`L_HOSPITAL_ER`). Re-run prompt 01 only (paid) on both projects, before and after, several runs
-each:
+`L_HOSPITAL_ER`). Re-run prompt 01 only (paid) on both projects, before and after, 3 runs each
+(12 paid prompt-01 calls in all):
 
 - share of script-used places on a glossary ID when the glossary has that place: target 100%;
 - part-of IDs (non-glossary, not `L_NEW_`): must be 0;
@@ -86,9 +87,8 @@ each:
 
 ## Open questions
 
-- Should a post-call check (story-pack `location_id`s not in the glossary and not `L_NEW_`) ship
-  with this issue or with #1013's UI warning? (Rafi)
-- How many re-runs per project count as enough for the 0 made-up target, given cost? (Rafi)
+- ~~Does the post-call check ship here or with #1013?~~ Answered 2026-11-11: with #1013.
+- ~~How many re-runs per project?~~ Answered 2026-11-11: 3 before and 3 after, per project.
 - ~~Are glossary place IDs tagged inline in the paragraph text?~~ Answered 2026-11-11 (read-only
   probe of the two sandbox runs' `source.txt`): yes, but sparsely. 4 and 3 `L_` tags in ~310
   paragraphs, against 120+ `C_` tags; 2 of each glossary's places never appear tagged. The
