@@ -33,7 +33,8 @@ fix reaches that. The #1013 audit (2026-11-06) found the same pattern for a doct
 ## Proposed outcome
 
 - A place the glossary lists is written with its glossary `L_` ID, every run.
-- A scene inside a glossary place (a room, an entrance, the street in front) uses that place's ID;
+- A scene inside or in a part of a glossary place (a room, the ER, an entrance) uses that place's
+  ID; a place next to it (the alley in front of a building) is its own place (spec D3);
   the finer detail (응급실, 골목 입구) is written in `locations[].facts`, not in a new ID.
 - A place in the source that the glossary missed still gets an entry, with an ID starting
   `L_NEW_`, so #1013 can tell "missed by the glossary" (`L_NEW_*`) from "a part of a glossary
