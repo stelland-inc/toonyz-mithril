@@ -3053,6 +3053,7 @@ export const TRANSLATIONS = {
   rc3_script_edit_kind_reaction: { ko: "반응", en: "Reaction" },
   rc3_script_edit_text: { ko: "문장", en: "Text" },
   rc3_script_edit_speaker: { ko: "화자", en: "Speaker" },
+  rc3_script_edit_speaker_placeholder: { ko: "화자를 선택하세요", en: "Select a speaker" },
   rc3_script_edit_reason: { ko: "수정 이유 (선택)", en: "Reason (optional)" },
   rc3_script_edit_button: { ko: "수정", en: "Edit" },
   rc3_script_edit_save: { ko: "저장", en: "Save" },

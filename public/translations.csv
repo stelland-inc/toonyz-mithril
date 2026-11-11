@@ -3061,6 +3061,7 @@ rc3_script_edit_kind_action,행동,,Action
 rc3_script_edit_kind_reaction,반응,,Reaction
 rc3_script_edit_text,문장,,Text
 rc3_script_edit_speaker,화자,,Speaker
+rc3_script_edit_speaker_placeholder,화자를 선택하세요,,Select a speaker
 rc3_script_edit_reason,수정 이유 (선택),,Reason (optional)
 rc3_script_edit_button,수정,,Edit
 rc3_script_edit_save,저장,,Save
