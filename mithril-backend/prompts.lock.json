@@ -64,16 +64,16 @@
     "version": "v1"
   },
   "id_converter_glossary": {
-    "hash": "64339093ae0a",
-    "version": "v1"
-  },
-  "id_converter_glossary_source_facts": {
-    "hash": "b145abbfd311",
+    "hash": "446d7969a241",
     "version": "v2"
   },
+  "id_converter_glossary_source_facts": {
+    "hash": "135cac1e77e7",
+    "version": "v3"
+  },
   "id_converter_glossary_source_facts_places": {
-    "hash": "570e8542c42b",
-    "version": "v1"
+    "hash": "1fba0ea64162",
+    "version": "v2"
   },
   "image_generation": {
     "hash": "805e691df303",

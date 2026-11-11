@@ -1,11 +1,12 @@
-"""#1015 step 1: does the glossary return 0 ITEMs at random on the same text?
+"""#1015: how many ITEMs does the glossary return, run to run, on the same text?
 
 Reads each `--project`'s saved glossary from Firestore (read-only) and downloads its source
 text from S3 (`mithril/{project}/id-converter/source.txt`), or reads a local `--text-file`,
 checks the texts match, then runs the production glossary request
 (`_analyze_glossary_with_gemini`, the source-facts + places template, as on a first
 conversion) `--runs` times. Per run it prints the entity count per type, the main-character
-count and the item names. No Firestore writes.
+count, the kept item names and the ITEMs the handler dropped as clothing, food or background.
+No Firestore writes.
 
     python scripts/probe_glossary_item_variance.py --env-file sandbox/.env \
         --project YHOrkQO6pDEIahfLKdst --runs 10 --out <path>.json
@@ -14,10 +15,14 @@ count and the item names. No Firestore writes.
 
 `--out` writes every run's entities to a local JSON file. A run on a ~40k-char text costs
 about $0.03 on gemini-2.5-flash.
+
+Baseline (old item rule, glossary v1): 0 items in 12 of 20 runs on dirtysign_01-05 and
+dirtysign_01-010. With the glossary v2 item rules: 0 of 20.
 """
 
 import argparse
 import asyncio
+import contextvars
 import hashlib
 import json
 import statistics
@@ -34,6 +39,24 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 SOURCE_KEY = "mithril/{project_id}/id-converter/source.txt"
+
+# Per-run list of the ITEMs the handler's post-processing dropped. Each run is its own
+# asyncio task, so each sees its own list.
+_DROPPED: contextvars.ContextVar[list[str]] = contextvars.ContextVar("dropped")
+
+
+def _record_dropped() -> None:
+    """Wrap the handler's post-processing so each run records what it dropped."""
+    import app.workers.handlers.id_converter_generation as handler
+
+    original = handler._postprocess_glossary_entities
+
+    def wrapped(entities: list[dict], source_facts: bool) -> list[str]:
+        dropped = original(entities, source_facts)
+        _DROPPED.get().extend(dropped)
+        return dropped
+
+    handler._postprocess_glossary_entities = wrapped
 
 
 async def _load_source(project_id: str) -> tuple[str, dict]:
@@ -64,13 +87,12 @@ async def _load_source(project_id: str) -> tuple[str, dict]:
 def _counts(entities: list[dict]) -> dict:
     by_type = Counter(str(e.get("type")) for e in entities)
     mains = sum(1 for e in entities if e.get("type") == "CHARACTER" and e.get("role") == "main")
-    items = [str(e.get("name")) for e in entities if e.get("type") == "ITEM"]
     return {
         "CHARACTER": by_type.get("CHARACTER", 0),
         "LOCATION": by_type.get("LOCATION", 0),
         "ITEM": by_type.get("ITEM", 0),
         "main": mains,
-        "items": items,
+        "items": [str(e.get("name")) for e in entities if e.get("type") == "ITEM"],
     }
 
 
@@ -81,13 +103,15 @@ async def _run(text: str, runs: int, concurrency: int, api_key: str) -> list[dic
 
     async def one(i: int) -> dict:
         async with sem:
+            dropped: list[str] = []
+            _DROPPED.set(dropped)
             try:
                 entities, _usage = await _analyze_glossary_with_gemini(
                     text, None, api_key, source_facts=True, place_tags=True
                 )
             except Exception as exc:  # message may carry the key; type only
                 return {"run": i, "error": type(exc).__name__}
-            return {"run": i, **_counts(entities), "entities": entities}
+            return {"run": i, **_counts(entities), "dropped": dropped, "entities": entities}
 
     return list(await asyncio.gather(*(one(i) for i in range(runs))))
 
@@ -100,6 +124,8 @@ def _report(results: list[dict]) -> None:
             print(f"{r['run']:>3}  error: {r['error']}")
             continue
         print(f"{r['run']:>3}  {r['CHARACTER']:>4} {r['main']:>4} {r['LOCATION']:>4} {r['ITEM']:>4}  {', '.join(r['items'])}")
+        if r["dropped"]:
+            print(f"{'':>3}  dropped: {', '.join(r['dropped'])}")
     if not ok:
         return
     print(f"\nruns ok: {len(ok)}/{len(results)}")
@@ -137,7 +163,7 @@ async def main(args: argparse.Namespace) -> int:
         texts[digest] = text
         print(f"  {project_id}: {len(text)} chars sha {digest}  file {meta['file']}  fileUri {meta['has_file_uri']}  stored {meta['stored_counts']}")
     if len(texts) != 1:
-        print("  WARNING: source texts differ between projects; probing the first only")
+        print("  WARNING: source texts differ; probing the first only")
     text = next(iter(texts.values()))
 
     if args.dry_run:
@@ -147,6 +173,7 @@ async def main(args: argparse.Namespace) -> int:
         print("GEMINI_API_KEY is not set")
         return 1
 
+    _record_dropped()
     results = await _run(text, args.runs, args.concurrency, settings.gemini_api_key)
     _report(results)
     if args.out:

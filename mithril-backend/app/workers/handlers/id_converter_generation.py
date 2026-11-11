@@ -556,8 +556,12 @@ def _clean_gender_evidence(value) -> str:
     return text[:_GENDER_EVIDENCE_MAX_CHARS]
 
 
+_ITEM_KINDS = ("object", "clothing", "food_or_drink", "background")
+_KEPT_ITEM_KIND = "object"
+
+
 def _glossary_response_schema(source_facts: bool) -> dict:
-    """Glossary response schema. With `source_facts` off it is exactly today's schema."""
+    """Glossary response schema. `source_facts` adds the per-variant gender fields (#968)."""
     schema = {
         "type": "object",
         "properties": {
@@ -569,6 +573,8 @@ def _glossary_response_schema(source_facts: bool) -> dict:
                         "name": {"type": "string"},
                         "type": {"type": "string", "enum": ["CHARACTER", "ITEM", "LOCATION"]},
                         "role": {"type": "string", "enum": ["main", "supporting", "extra"]},
+                        # #1015: the model labels each ITEM; only `object` items are kept.
+                        "itemKind": {"type": "string", "enum": list(_ITEM_KINDS)},
                         "variants": {
                             "type": "array",
                             "items": {
@@ -610,8 +616,30 @@ def _glossary_response_schema(source_facts: bool) -> dict:
     return schema
 
 
-def _postprocess_glossary_entities(entities: list[dict], source_facts: bool) -> None:
-    """Strip fields that only apply to CHARACTERs; normalise the #968 gender fields. In place."""
+def _drop_non_object_items(entities: list[dict]) -> list[str]:
+    """Remove ITEMs the model labelled clothing, food or background (#1015). In place.
+
+    Clothes are the character's outfit variant, not an item sheet. An ITEM with no or an
+    unknown `itemKind` is kept: losing a real prop costs more than one extra sheet. The
+    `itemKind` field itself is removed from every entity, so the saved glossary keeps its shape.
+    Returns the dropped `name=kind` pairs for the log.
+    """
+    dropped = []
+    kept = []
+    for entity in entities:
+        kind = entity.pop("itemKind", None)
+        if entity.get("type") == "ITEM" and kind in _ITEM_KINDS and kind != _KEPT_ITEM_KIND:
+            dropped.append(f"{entity.get('name')}={kind}")
+            continue
+        kept.append(entity)
+    entities[:] = kept
+    return dropped
+
+
+def _postprocess_glossary_entities(entities: list[dict], source_facts: bool) -> list[str]:
+    """Drop non-object ITEMs (#1015); strip fields that only apply to CHARACTERs; normalise
+    the #968 gender fields. In place. Returns the dropped ITEMs as `name=kind`."""
+    dropped = _drop_non_object_items(entities)
     for entity in entities:
         is_character = entity.get("type") == "CHARACTER"
         if not is_character:
@@ -635,6 +663,7 @@ def _postprocess_glossary_entities(entities: list[dict], source_facts: bool) -> 
                 gender, evidence = "unknown", ""
             variant["gender"] = gender
             variant["genderEvidence"] = evidence
+    return dropped
 
 
 async def _analyze_glossary_with_gemini(
@@ -647,7 +676,8 @@ async def _analyze_glossary_with_gemini(
     """Call the LLM to analyze text and extract entities.
 
     `source_facts` (#968) swaps in the source-facts template and a schema with per-variant
-    `gender` / `genderEvidence`. Off, the request is exactly the v1 glossary request.
+    `gender` / `genderEvidence`. Every template asks for a per-ITEM `itemKind` (#1015); ITEMs
+    that are not `object` are dropped here and logged.
     """
     template = _glossary_template(source_facts, place_tags)
     prompt = template.render(text=text, file_uri=file_uri)
@@ -665,7 +695,12 @@ async def _analyze_glossary_with_gemini(
         meta={"stage": "id_converter_glossary", "prompt_version": template.version},
     )
     entities = result.get("entities", [])
-    _postprocess_glossary_entities(entities, source_facts)
+    dropped = _postprocess_glossary_entities(entities, source_facts)
+    if dropped:
+        logger.info(
+            "[ID-CONV-GLOSSARY] dropped %d non-object ITEM(s) (%s): %s",
+            len(dropped), template.version, ", ".join(dropped),
+        )
     return entities, usage
 
 
