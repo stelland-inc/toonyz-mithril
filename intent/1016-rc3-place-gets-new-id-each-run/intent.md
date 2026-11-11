@@ -89,5 +89,12 @@ each:
 - Should a post-call check (story-pack `location_id`s not in the glossary and not `L_NEW_`) ship
   with this issue or with #1013's UI warning? (Rafi)
 - How many re-runs per project count as enough for the 0 made-up target, given cost? (Rafi)
-- Are glossary place IDs already tagged inline in the paragraph text (as items are)? If so, the
-  rule can point at them. To check in a real project before spec. (Rafi / code)
+- ~~Are glossary place IDs tagged inline in the paragraph text?~~ Answered 2026-11-11 (read-only
+  probe of the two sandbox runs' `source.txt`): yes, but sparsely. 4 and 3 `L_` tags in ~310
+  paragraphs, against 120+ `C_` tags; 2 of each glossary's places never appear tagged. The
+  hospital is tagged once in both texts, at the same line ("여긴 L_HOSPITAL_PRESENT인 걸까"), and
+  both runs cite the same paragraphs (P0287, P0294). `UP4g0O8q5aE1Tos2SPUB` wrote `L_HOSPITAL_ER`
+  anyway, from "응급실" a few paragraphs on. So the model ignored an ID that was in its own input;
+  a rule can point at inline tags, but the glossary list must stay the main reference, since most
+  scene paragraphs carry no place tag. That project's alley is untagged ("여기 앞 골목에") and has
+  no glossary entry, so it is a true miss (`L_NEW_` case).
