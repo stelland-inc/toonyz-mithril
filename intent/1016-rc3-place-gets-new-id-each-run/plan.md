@@ -2,7 +2,7 @@
 
 Source: intent/1016-rc3-place-gets-new-id-each-run/intent.md, spec.md
 Issue: #1016
-Status: accepted
+Status: done (steps 1–6; `L_NEW_` badge check left to #1013)
 Date: 2026-11-11
 
 ## Context
@@ -154,6 +154,18 @@ Each step is one commit (2 and 5 commit only the `plan.md` Proof update).
   glossary IDs 6/6; `UP4g…` alley `L_NEW_ALLEY_NEAR_HOME` 3/3. No extra `L_NEW_` entry in any run: both
   placeholders and `L_NEW_HONG_KONG` are gone. Cost: 84,399 input + 27,410 output tokens. v4 is the
   version that ships; v3 is not used.
+- **Sandbox end-to-end (step 6, 2026-11-11):** `UP4g0O8q…` was deleted, so Rafi ran one normal RC3
+  job in a new project, `OFfO2U7z0zypHCxTz8sG`, job `7c9d5589-ff17-4dbf-a274-1e443fa11779` (status
+  `ready`, gemini-2.5-pro). Read-only check of the run doc:
+  - `calls`: `rc3_story_understanding` `v4` ok, `rc3_adaptation_script` `v2` ok.
+  - Story-pack `locations[]` (4): all glossary LOCATION IDs (`L_TAEWOOK_HANGYEOUL_APARTMENT`,
+    `L_ALLEY_ACCIDENT_SITE`, `L_HOSPITAL`, `L_HOSPITAL_EMERGENCY_ROOM`). `other` 0, `L_NEW_` 0.
+  - Script `scenes[].location_ref`: apartment 2, alley 1, ER 1, all in the story pack.
+  - Gap: the new glossary already lists the alley, so no `L_NEW_` place arose and the sheets-step
+    "not in glossary" badge (#1013) was not exercised. The probe's `L_NEW_ALLEY_NEAR_HOME` 3/3 is the
+    only `L_NEW_` evidence.
+  - `checkErrors` = `DIALOGUE_SPEAKER_COUNT`, `VOICEOVER_DISABLED` (script-stage dialogue checks, not
+    place IDs; not compared against a v2/v3 run of this project).
 - Full suite: `cd mithril-backend && pytest` green. No frontend change, so no tsc/lint/i18n step.
 - Verified on sandbox only. No prod data, no paid call without Rafi's go-ahead.
 
