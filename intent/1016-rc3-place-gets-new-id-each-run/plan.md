@@ -2,7 +2,7 @@
 
 Source: intent/1016-rc3-place-gets-new-id-each-run/intent.md, spec.md
 Issue: #1016
-Status: done (steps 1–6; `L_NEW_` badge check left to #1013)
+Status: done (steps 1–6; `L_NEW_` badge covered by a unit test, on-screen look optional)
 Date: 2026-11-11
 
 ## Context
@@ -164,6 +164,10 @@ Each step is one commit (2 and 5 commit only the `plan.md` Proof update).
   - Gap: the new glossary already lists the alley, so no `L_NEW_` place arose and the sheets-step
     "not in glossary" badge (#1013) was not exercised. The probe's `L_NEW_ALLEY_NEAR_HOME` 3/3 is the
     only `L_NEW_` evidence.
+  - Badge covered by a unit test instead: #1013 is on `origin/sandbox` (since 2026-11-10), and
+    `sheets.test.ts` ("flags an L_NEW_ place (#1016)…") shows a non-empty glossary plus an
+    `L_NEW_ALLEY_NEAR_HOME` place gives a `glossaryGaps` entry and `inGlossary: false` on its row. Seeing
+    the badge on screen is optional.
   - `checkErrors` = `DIALOGUE_SPEAKER_COUNT`, `VOICEOVER_DISABLED` (script-stage dialogue checks, not
     place IDs; not compared against a v2/v3 run of this project).
 - Full suite: `cd mithril-backend && pytest` green. No frontend change, so no tsc/lint/i18n step.

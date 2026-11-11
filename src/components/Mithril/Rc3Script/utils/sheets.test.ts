@@ -356,6 +356,40 @@ describe('glossaryGaps (#1013)', () => {
     expect(flagged).toEqual(glossaryGaps(args).map((g) => g.id));
   });
 
+  it('flags an L_NEW_ place (#1016) as a gap and a not-in-glossary row, named from its facts', () => {
+    const s = {
+      scenes: [
+        { location_ref: 'L_HOME', beats: [] },
+        { location_ref: 'L_NEW_ALLEY_NEAR_HOME', beats: [] },
+      ],
+    };
+    const p = {
+      locations: [
+        { location_id: 'L_HOME', facts: 'The newlywed home.' },
+        { location_id: 'L_NEW_ALLEY_NEAR_HOME', facts: '집 앞 골목. 가로등이 고장 나 어둡다.' },
+      ],
+    };
+    const g = [
+      ...gloss,
+      { name: 'Home', type: 'LOCATION', variants: [{ id: 'L_HOME', description: 'Home.', tags: [] }] },
+    ] as unknown as IdConverterEntity[];
+    const args = { script: s, storyPack: p, glossary: g };
+
+    expect(glossaryGaps(args)).toEqual([
+      {
+        kind: 'background',
+        id: 'L_NEW_ALLEY_NEAR_HOME',
+        name: '집 앞 골목.',
+        facts: '집 앞 골목. 가로등이 고장 나 어둡다.',
+      },
+    ]);
+    const rows = buildRc3SheetRows({ ...args, props: [], backgrounds: [] });
+    expect(rows.map((r) => [r.id, r.inGlossary])).toEqual([
+      ['L_HOME', true],
+      ['L_NEW_ALLEY_NEAR_HOME', false],
+    ]);
+  });
+
   it('flags no row when the glossary is empty', () => {
     const rows = buildRc3SheetRows({
       script: doctorScript,
