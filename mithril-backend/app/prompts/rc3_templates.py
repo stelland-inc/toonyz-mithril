@@ -5,7 +5,8 @@ The prompt text is the RC3 package's, used as delivered: the system instruction 
 decoded as UTF-8 so a Windows checkout cannot change the rendered text or the hash
 (`app/prompts/rc3/.gitattributes` keeps them byte-for-byte).
 
-The language block (`rc3_language.py`, #1010) is appended last and is part of the hash.
+The language block (`rc3_language.py`, #1010) is appended last and is part of the hash. The story
+prompt (01) gets a second Mithril block after it, the place-ID rule (`rc3_place_ids.py`, #1016).
 The `.txt` contents go into `_hash_extra`: `inspect.getsource(_render)` alone would not
 notice an edit to a package file.
 """
@@ -21,6 +22,7 @@ from app.prompts.rc3_language import (
     VIDEO_REQUEST,
     language_lines,
 )
+from app.prompts.rc3_place_ids import RC3_PLACE_ID_RULES
 from app.prompts.story_adaptation import MODEL_NAME
 
 _PROMPTS_DIR = Path(__file__).resolve().parent / "rc3" / "prompts"
@@ -44,7 +46,8 @@ def _system_text(stage_text: str, stage: str) -> str:
 
 
 def _render_story_understanding() -> str:
-    return _system_text(STORY_UNDERSTANDING_TEXT, STORY)
+    """Language block, then the place-ID block (#1016), story only."""
+    return _system_text(STORY_UNDERSTANDING_TEXT, STORY) + "\n\n" + RC3_PLACE_ID_RULES
 
 
 def _render_adaptation_script() -> str:
@@ -65,10 +68,15 @@ def _render_video_request() -> str:
 
 ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT = PromptTemplate(
     id="rc3_story_understanding",
-    version="v2",
+    version="v4",
     model=MODEL_NAME,
     _render=_render_story_understanding,
-    _hash_extra=(COMMON_TEXT, STORY_UNDERSTANDING_TEXT, language_lines(STORY)),
+    _hash_extra=(
+        COMMON_TEXT,
+        STORY_UNDERSTANDING_TEXT,
+        language_lines(STORY),
+        RC3_PLACE_ID_RULES,
+    ),
 )
 ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT = PromptTemplate(
     id="rc3_adaptation_script",

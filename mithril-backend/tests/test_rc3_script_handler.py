@@ -263,7 +263,8 @@ async def test_calls_recorded_with_s3_keys_for_01_and_02(env):
         "rc3/proj-1/job-1/01_story_understanding.json",
         "rc3/proj-1/job-1/02_adaptation_script.json",
     ]
-    assert all(c["status"] == "ok" and c["promptVersion"] == "v2" for c in calls)
+    assert all(c["status"] == "ok" for c in calls)
+    assert [c["promptVersion"] for c in calls] == ["v4", "v2"]  # story v4 (#1016), script v2
     assert calls[0]["usage"] == {"inputTokens": 10, "outputTokens": 20, "totalTokens": 30}
     saved = env.uploads[calls[0]["s3Key"]]
     assert saved["request"]["system"].startswith("당신은 MITHRIL")
@@ -292,7 +293,7 @@ async def test_gemini_gets_stripped_schema_in_json_schema_format(env):
     call = env.provider.calls[0]
     assert call["schema_format"] == "json_schema"
     assert "allOf" not in call["schema"]
-    assert call["meta"] == {"stage": "rc3_story_understanding", "prompt_version": "v2"}
+    assert call["meta"] == {"stage": "rc3_story_understanding", "prompt_version": "v4"}
     assert "temperature" not in call
 
 
