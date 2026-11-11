@@ -3431,6 +3431,11 @@ export interface Rc3Run {
   sourceItemRefs?: Record<string, string[]>;
   scriptIssues: Rc3Issue[];
   checkErrors: string[];
+  /**
+   * Where each `checkErrors` code sits: code → scene/beat ids (e.g. `DIALOGUE_SPEAKER_COUNT` →
+   * `['S04_B06']`). Codes with no single location are absent. Absent on runs saved before it.
+   */
+  checkErrorRefs?: Record<string, string[]>;
   views: Rc3Views | null;
   approval: Rc3Approval | null;
   /** The script as the model wrote it. Set by the backend on the first PD edit only (#995). */

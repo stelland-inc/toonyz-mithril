@@ -213,6 +213,21 @@ async def test_create_refuses_unapproved_or_stale_script(monkeypatch, run, reaso
 
 
 @pytest.mark.asyncio
+async def test_create_refusal_names_the_failing_beat(monkeypatch):
+    run = _approved_run(
+        checkErrors=["DIALOGUE_SPEAKER_COUNT"],
+        checkErrorRefs={"DIALOGUE_SPEAKER_COUNT": ["S04_B06"]},
+    )
+    service, _runs, _ref = _service(monkeypatch, run)
+
+    with pytest.raises(Rc3DirectionRefused) as exc:
+        await service.create_rc3_direction_job(REQUEST, "u1")
+
+    assert exc.value.reason == "script_checks_failed"
+    assert "DIALOGUE_SPEAKER_COUNT (S04_B06)" in str(exc.value)
+
+
+@pytest.mark.asyncio
 async def test_create_snapshots_assets_and_missing_on_a_running_direction(monkeypatch):
     service, runs, ref = _service(monkeypatch, _approved_run())
 

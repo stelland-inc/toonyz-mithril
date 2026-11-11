@@ -115,6 +115,24 @@ describe('RunDetail', () => {
     expect(screen.getByText('MISSING')).toBeTruthy();
   });
 
+  it('names the beats behind a check error, and shows a bare code when none are known', () => {
+    renderDetail(
+      readyRun({
+        checkErrors: ['DIALOGUE_SPEAKER_COUNT', 'VOICEOVER_DISABLED', 'SCHEMA:x'],
+        checkErrorRefs: { DIALOGUE_SPEAKER_COUNT: ['S04_B06'], VOICEOVER_DISABLED: ['S04_B06', 'S05_B01'] },
+      })
+    );
+    const chip = (code: string) => screen.getByText(code).closest('li')!.textContent;
+    expect(chip('DIALOGUE_SPEAKER_COUNT')).toBe('DIALOGUE_SPEAKER_COUNT · S04_B06');
+    expect(chip('VOICEOVER_DISABLED')).toBe('VOICEOVER_DISABLED · S04_B06, S05_B01');
+    expect(chip('SCHEMA:x')).toBe('SCHEMA:x');
+    cleanup();
+
+    // A run saved before checkErrorRefs existed.
+    renderDetail(readyRun({ checkErrors: ['DIALOGUE_SPEAKER_COUNT'] }));
+    expect(screen.getByText('DIALOGUE_SPEAKER_COUNT').closest('li')!.textContent).toBe('DIALOGUE_SPEAKER_COUNT');
+  });
+
   it('shows check errors instead of the clean note, and a failed run error', () => {
     renderDetail(readyRun({ checkErrors: ['UNKNOWN_ACTOR'] }));
     expect(screen.getByText('UNKNOWN_ACTOR')).toBeTruthy();

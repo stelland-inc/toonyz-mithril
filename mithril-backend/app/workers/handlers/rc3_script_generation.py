@@ -185,6 +185,8 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
 
     script = script_reply["payload"]
     check_errors = rc3_script.run_check_script(script, paragraphs, story_pack)
+    located = rc3_script.run_check_error_refs(script, story_pack, paragraphs)
+    check_error_refs = {code: located[code] for code in check_errors if code in located}
     views = rc3_script.render_views(script, story_pack)
     await recorder.update(
         {
@@ -192,6 +194,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             "script": script,
             "scriptIssues": script_issues,
             "checkErrors": check_errors,
+            "checkErrorRefs": check_error_refs,
             "views": views,
         }
     )

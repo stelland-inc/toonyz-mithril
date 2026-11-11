@@ -152,6 +152,17 @@ async def test_script_with_check_errors_fails_before_any_model_call(env):
 
 
 @pytest.mark.asyncio
+async def test_check_error_refusal_names_the_beat(env):
+    env.runs.run["checkErrors"] = ["DIALOGUE_SPEAKER_COUNT"]
+    env.runs.run["checkErrorRefs"] = {"DIALOGUE_SPEAKER_COUNT": ["S04_B06"]}
+
+    result = await _process(env, [])
+
+    assert "DIALOGUE_SPEAKER_COUNT (S04_B06)" in result["error"]
+    assert env.provider.calls == []
+
+
+@pytest.mark.asyncio
 async def test_ready_links_checks_and_digests(env):
     result = await _process(env, [direction_reply()])
 

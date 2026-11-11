@@ -2177,13 +2177,13 @@ class JobQueueService:
             raise Rc3DirectionRefused(
                 "script_not_approved", "The run's script is not approved (or changed since)"
             )
+        from app.core import rc3_direction, rc3_script
+
         if run.get("checkErrors"):
             raise Rc3DirectionRefused(
                 "script_checks_failed",
-                "The run's script fails its checks: " + ", ".join(run["checkErrors"]),
+                "The run's script fails its checks: " + rc3_script.check_error_message(run),
             )
-
-        from app.core import rc3_direction, rc3_script
 
         # #999 D11: the snapshot offers every drawn glossary item, so the PD can hand-add an
         # item no beat reaches. The glossary read is fail-open: an error or no doc means no
@@ -5444,6 +5444,7 @@ class Rc3RunService:
                 "script": new_script,
                 "views": views,
                 "checkErrors": [],
+                "checkErrorRefs": {},
                 "edited": True,
                 "edits": firestore.ArrayUnion(stamped),
             }

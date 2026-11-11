@@ -15,7 +15,7 @@ import logging
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_direction
+from app.core import rc3_direction, rc3_script
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
@@ -74,7 +74,7 @@ async def process_rc3_direction(job_id: str) -> dict:
         if run.get("checkErrors"):
             return await fail(
                 "invalid_request",
-                "The script fails its checks: " + ", ".join(run["checkErrors"]),
+                "The script fails its checks: " + rc3_script.check_error_message(run),
             )
 
         model_info = run.get("model") or {}

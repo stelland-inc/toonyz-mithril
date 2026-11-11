@@ -159,6 +159,109 @@ def run_check_script(
     )
 
 
+def locate_check_errors(
+    script: Any,
+    *,
+    source_ids: Any = None,
+    entity_ids: Any = None,
+    location_ids: Any = None,
+    event_ids: Any = None,
+    allow_voiceover: bool = False,
+) -> dict[str, list[str]]:
+    """Where each scene- or beat-level ``check_script`` error sits: ``{code: [scene/beat ids]}``.
+
+    ``check_script`` returns bare codes and lives in the delivered package, so this mirrors its
+    per-scene and per-beat rules (``contracts.py`` scene/beat loop) to name the offender. It never
+    decides pass/fail: ``checkErrors`` stays the package's verdict. An id list left ``None`` skips
+    the rule that needs it (a refusal on an old run has no paragraph ids at hand). Codes with no
+    single location (``DUPLICATE_SCENE``, ``DUPLICATE_BEAT``, ``INVALID_ESTIMATE``,
+    ``REQUIRED_EVENT_MISSING``, ``UNKNOWN_CHANGE_SOURCE``, ``SCHEMA:*``) are not listed.
+    Tolerates a malformed script: anything that is not a scene or beat dict is skipped.
+    """
+    refs: dict[str, list[str]] = {}
+
+    def add(code: str, ref: Any) -> None:
+        ids = refs.setdefault(code, [])
+        ref = str(ref or "?")
+        if ref not in ids:
+            ids.append(ref)
+
+    scenes = script.get("scenes") if isinstance(script, dict) else None
+    for sc in scenes if isinstance(scenes, list) else []:
+        if not isinstance(sc, dict):
+            continue
+        if location_ids is not None and sc.get("location_ref") not in set(location_ids):
+            add("UNKNOWN_LOCATION", sc.get("scene_id"))
+        beats = sc.get("beats")
+        for b in beats if isinstance(beats, list) else []:
+            if not isinstance(b, dict):
+                continue
+            beat_id = b.get("beat_id")
+            actors = b.get("actor_refs") if isinstance(b.get("actor_refs"), list) else []
+            if source_ids is not None and not set(b.get("source_refs") or []) <= set(source_ids):
+                add("UNKNOWN_SOURCE", beat_id)
+            if entity_ids is not None and not set(actors) <= set(entity_ids):
+                add("UNKNOWN_ACTOR", beat_id)
+            if len(actors) != len(set(actors)):
+                add("DUPLICATE_ACTOR", beat_id)
+            if event_ids is not None and not set(b.get("event_refs") or []) <= set(event_ids):
+                add("UNKNOWN_EVENT", beat_id)
+            if b.get("kind") == "dialogue":
+                if len(actors) != 1:
+                    add("DIALOGUE_SPEAKER_COUNT", beat_id)
+                if b.get("delivery") == "visual":
+                    add("DIALOGUE_DELIVERY", beat_id)
+                if b.get("delivery") == "voiceover" and not allow_voiceover:
+                    add("VOICEOVER_DISABLED", beat_id)
+            elif b.get("delivery") != "visual":
+                add("VISUAL_DELIVERY", beat_id)
+    return refs
+
+
+def run_check_error_refs(
+    script: Any,
+    story_pack: Any,
+    paragraphs: list[dict[str, str]] | None = None,
+) -> dict[str, list[str]]:
+    """``locate_check_errors`` with the same ids and voiceover setting as ``run_check_script``.
+
+    Without ``paragraphs`` (a refusal on an old run) the source rule is skipped.
+    """
+    pack = story_pack if isinstance(story_pack, dict) else {}
+    contract = build_editorial_contract(paragraphs or [], pack)
+    return locate_check_errors(
+        script,
+        source_ids=contract["source_ids"] if paragraphs is not None else None,
+        entity_ids=contract["entity_ids"],
+        location_ids=contract["location_ids"],
+        event_ids=contract["event_ids"],
+        allow_voiceover=False,
+    )
+
+
+def describe_check_errors(codes: list[str], refs: dict[str, list[str]] | None) -> str:
+    """``DIALOGUE_SPEAKER_COUNT (S04_B06), SCHEMA:x`` — each code with where it sits, if known."""
+    refs = refs or {}
+    return ", ".join(
+        f"{code} ({', '.join(refs[code])})" if refs.get(code) else code for code in codes
+    )
+
+
+def check_error_message(run: dict[str, Any]) -> str:
+    """The stored ``checkErrors`` of a run, each named with its beats.
+
+    Uses the stored ``checkErrorRefs``; a run saved before that field existed has its refs
+    worked out from its stored script and story pack (no source paragraphs, so no source rule).
+    """
+    refs = run.get("checkErrorRefs")
+    if not isinstance(refs, dict):
+        try:
+            refs = run_check_error_refs(run.get("script"), run.get("storyPack"))
+        except Exception:  # never let a message break the refusal it explains
+            refs = {}
+    return describe_check_errors(list(run.get("checkErrors") or []), refs)
+
+
 def entity_names(story_pack: dict[str, Any]) -> dict[str, str]:
     return {e["entity_id"]: e["display_name"] for e in story_pack.get("entities", [])}
 

@@ -409,6 +409,9 @@ async def test_check_errors_are_shown_not_hidden(env):
 
     assert env.runs.doc["status"] == "ready"
     assert "UNKNOWN_ACTOR" in env.runs.doc["checkErrors"]
+    beat_id = script["payload"]["scenes"][0]["beats"][0]["beat_id"]
+    assert env.runs.doc["checkErrorRefs"]["UNKNOWN_ACTOR"] == [beat_id]
+    assert set(env.runs.doc["checkErrorRefs"]) <= set(env.runs.doc["checkErrors"])
 
 
 @pytest.mark.asyncio

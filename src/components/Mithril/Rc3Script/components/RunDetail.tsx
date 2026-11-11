@@ -132,11 +132,15 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
             <section className="space-y-1">
               <h4 className="text-sm font-bold text-red-700 dark:text-red-300">{t("rc3_script_check_errors")}</h4>
               <ul className="flex flex-wrap gap-2">
-                {run.checkErrors.map((code) => (
-                  <li key={code} className="rounded bg-red-100 px-2 py-0.5 font-mono text-xs text-red-700 dark:bg-red-900/40 dark:text-red-300">
-                    {code}
-                  </li>
-                ))}
+                {run.checkErrors.map((code) => {
+                  const refs = run.checkErrorRefs?.[code] ?? [];
+                  return (
+                    <li key={code} className="rounded bg-red-100 px-2 py-0.5 font-mono text-xs text-red-700 dark:bg-red-900/40 dark:text-red-300">
+                      <span>{code}</span>
+                      {refs.length > 0 && <span className="font-bold"> · {refs.join(", ")}</span>}
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ) : (
