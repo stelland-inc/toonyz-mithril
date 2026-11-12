@@ -54,6 +54,7 @@ class JobType(str, Enum):
     RC3_FRAME = "rc3_frame"
     RC3_VIDEO_REQUEST = "rc3_video_request"
     RC3_CLIP = "rc3_clip"
+    RC3_CUT = "rc3_cut"
     DIRECTION_ANALYSIS = "direction_analysis"
     VIDEO_SPLITTER = "video_splitter"
     VIDEO_RESTYLE = "video_restyle"
@@ -517,6 +518,11 @@ class JobDocument(BaseModel):
     # queued shot when the job ends.
     rc3_plan_id: str | None = None
     rc3_chain: bool = False
+    # RC3 final cut (for type=RC3_CUT, #1017). The cut doc id is the job id. The clips are the
+    # request's (ids and keys, never URLs); the handler checks every key against the clip docs.
+    rc3_cut_clips: list[dict] | None = None
+    rc3_cut_captions_enabled: bool = True
+    rc3_cut_options: dict | None = None
 
     # Direction Analysis-specific fields (for type=DIRECTION_ANALYSIS)
     direction_analysis_clips_count: int | None = None
@@ -2025,6 +2031,78 @@ class Rc3ClipJobStatusResponse(BaseModel):
     storyboard_id: str
     plan_id: str
     shot_id: str
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+RC3_CUT_MAX_CLIPS = 20
+RC3_CUT_MAX_CUES = 50
+RC3_CUT_MAX_CUE_CHARS = 500
+# Keeps the job doc well under Firestore's 1 MiB limit.
+RC3_CUT_MAX_CAPTION_CHARS = 20000
+
+
+class Rc3CutCue(BaseModel):
+    """One caption line in the clip's source-video seconds (before trim and rate)."""
+
+    start_sec: float
+    end_sec: float
+    text: str = Field(max_length=RC3_CUT_MAX_CUE_CHARS)
+
+
+class Rc3CutClip(BaseModel):
+    """One clip of the cut, in timeline order. ``video_key`` is checked against the clip doc."""
+
+    shot_id: str
+    video_key: str
+    trim_in: float | None = None
+    trim_out: float | None = None
+    playback_rate: float | None = None
+    volume: float | None = None
+    fade_in: float | None = None
+    fade_out: float | None = None
+    caption: str | None = Field(default=None, max_length=RC3_CUT_MAX_CUE_CHARS)
+    caption_cues: list[Rc3CutCue] = Field(default_factory=list, max_length=RC3_CUT_MAX_CUES)
+
+
+class Rc3CutJobSubmitRequest(BaseModel):
+    """Request model for exporting one RC3 plan's clips as a single video (#1017 D13)."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    clips: list[Rc3CutClip] = Field(min_length=1, max_length=RC3_CUT_MAX_CLIPS)
+    captions_enabled: bool = True
+    export_options: dict | None = None
+
+    @model_validator(mode="after")
+    def _caption_total(self) -> "Rc3CutJobSubmitRequest":
+        total = sum(
+            len(c.caption or "") + sum(len(cue.text) for cue in c.caption_cues)
+            for c in self.clips
+        )
+        if total > RC3_CUT_MAX_CAPTION_CHARS:
+            raise ValueError(f"Caption text is limited to {RC3_CUT_MAX_CAPTION_CHARS} characters")
+        return self
+
+
+class Rc3CutJobStatusResponse(BaseModel):
+    """Response model for RC3 cut job status queries.
+
+    The result is the cut doc `.../videoPlans/{planId}/cuts/{jobId}`.
+    """
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
     error: JobError | None = None
     created_at: datetime
     updated_at: datetime

@@ -49,6 +49,7 @@ from app.models.job import (
     Rc3DirectionJobSubmitRequest,
     Rc3FrameJobSubmitRequest,
     Rc3ClipJobSubmitRequest,
+    Rc3CutJobSubmitRequest,
     Rc3ScriptJobSubmitRequest,
     Rc3StoryboardJobSubmitRequest,
     Rc3VideoRequestJobSubmitRequest,
@@ -2613,6 +2614,53 @@ class JobQueueService:
         logger.info(
             f"Created RC3 clip job {job.id} for shot {request.shot_id} of plan {request.plan_id}"
         )
+        return job
+
+    async def create_rc3_cut_job(
+        self,
+        request: Rc3CutJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """Create a job that exports one RC3 plan's clips as a single video (#1017).
+
+        Refuses only what it can see without reading media: the plan must exist and every shot
+        must be in it, once. The clip keys are checked against the clip docs by the handler
+        (D14), so a bad key fails the job with ``invalid_request`` and uploads nothing. The cut
+        doc ``.../videoPlans/{planId}/cuts/{jobId}`` is created ``pending`` so the page sees
+        the export at once.
+        """
+        runs = get_rc3_run_service()
+        args = (request.project_id, request.run_id, request.direction_id, request.storyboard_id)
+        plan_doc = await runs.get_video_plan(*args, request.plan_id)
+        if not plan_doc or not plan_doc.get("plan"):
+            raise Rc3StoryboardRefused("plan_not_found", f"RC3 video plan {request.plan_id} not found")
+        plan_shots = {j["shot_ids"][0] for j in plan_doc["plan"].get("jobs", [])}
+        seen: set[str] = set()
+        for clip in request.clips:
+            if clip.shot_id not in plan_shots or clip.shot_id in seen:
+                raise Rc3StoryboardRefused(
+                    "shot_not_found", f"Shot {clip.shot_id} is not in this plan, or is listed twice"
+                )
+            seen.add(clip.shot_id)
+
+        job = self._rc3_job(
+            JobType.RC3_CUT,
+            request,
+            user_id,
+            rc3_storyboard_id=request.storyboard_id,
+            rc3_plan_id=request.plan_id,
+            rc3_cut_clips=[c.model_dump(mode="json") for c in request.clips],
+            rc3_cut_captions_enabled=request.captions_enabled,
+            rc3_cut_options=request.export_options,
+        )
+        await self._job_ref(job.id).set(job.model_dump(mode="json"))
+        await runs.create_cut(
+            *args,
+            request.plan_id,
+            job.id,
+            {"status": "pending", "progress": 0.0, "clipCount": len(request.clips), "createdBy": user_id},
+        )
+        logger.info(f"Created RC3 cut job {job.id} for plan {request.plan_id} ({len(request.clips)} clips)")
         return job
 
     async def create_story_adaptation_job(
@@ -5954,6 +6002,61 @@ class Rc3RunService:
         ).collection("clips")
         clips = [{**(doc.to_dict() or {}), "shotId": doc.id} async for doc in ref.stream()]
         return sorted(clips, key=lambda c: c.get("order", 0))
+
+    def _cut_ref(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        job_id: str,
+    ) -> DocumentReference:
+        return (
+            self._video_plan_ref(project_id, run_id, direction_id, storyboard_id, plan_id)
+            .collection("cuts")
+            .document(job_id)
+        )
+
+    async def create_cut(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        job_id: str,
+        fields: dict,
+    ) -> None:
+        """Create the cut doc (#1017 D17); the job id is the doc id."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._cut_ref(project_id, run_id, direction_id, storyboard_id, plan_id, job_id).set(
+            {**fields, "createdAt": SERVER_TIMESTAMP}
+        )
+
+    async def update_cut(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        job_id: str,
+        fields: dict,
+    ) -> None:
+        """Merge ``fields`` onto the cut doc."""
+        await self._cut_ref(
+            project_id, run_id, direction_id, storyboard_id, plan_id, job_id
+        ).set(fields, merge=True)
+
+    async def set_project_final_video(self, project_id: str, url: str) -> None:
+        """The project's ``finalVideoUrl``, the field A's export writes (#1017 D17)."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self.db.collection("projects").document(project_id).update(
+            {"finalVideoUrl": url, "updatedAt": SERVER_TIMESTAMP}
+        )
 
     async def get_video_doc(self, project_id: str) -> dict | None:
         """A's ``storyboard/video`` doc (aspect ratio). Read only."""
