@@ -3399,12 +3399,22 @@ export interface Rc3Clip {
   videoKey: string | null;
   videoUrl: string | null;
   drawnAt: string | null;
+  /**
+   * #1017: the draw the PD chose for the final cut. Written by the page (merge) and cleared to
+   * null by every new draw. Null or missing = the current draw. Valid only when it equals
+   * `videoKey` or a `history[].videoKey` (see `rc3ChosenDraw`).
+   */
+  chosenVideoKey?: string | null;
   history: {
-    videoKey: string;
+    /** Null for a render that kept no file (a regeneration inside one job). */
+    videoKey: string | null;
     videoUrl: string | null;
     taskId: string | null;
     costUsd: number | null;
     drawnAt: string | null;
+    /** #1017: this draw's own line data. Missing on entries made before it. */
+    lipsyncStatus?: Rc3LipsyncStatus | null;
+    dialogueTiming?: Rc3DialogueTiming[] | null;
   }[];
   jobId: string | null;
   costUsd: number | null;

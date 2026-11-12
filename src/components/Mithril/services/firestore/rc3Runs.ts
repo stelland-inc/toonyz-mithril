@@ -14,8 +14,10 @@ import type {
   BackgroundDocument,
   PropDocument,
   Rc3Clip,
+  Rc3DialogueTiming,
   Rc3Direction,
   Rc3Frame,
+  Rc3LipsyncStatus,
   Rc3Run,
   Rc3Storyboard,
   Rc3StoryboardFrame,
@@ -672,6 +674,82 @@ export function toRc3Clip(shotId: string, data: Partial<Rc3Clip>): Rc3Clip {
     id: shotId,
     shotId,
   };
+}
+
+/** The draw a final cut uses for one shot, with the line data that belongs to that draw. */
+export interface Rc3ChosenDraw {
+  videoKey: string;
+  videoUrl: string | null;
+  /** True when this is the clip's current draw, false when it is an older one from history. */
+  isCurrent: boolean;
+  lipsyncStatus: Rc3LipsyncStatus | null;
+  dialogueTiming: Rc3DialogueTiming[] | null;
+}
+
+/**
+ * The draw the final cut uses (#1017 D3): `chosenVideoKey` when it names the current draw or an
+ * entry in `history` that kept a file, otherwise the current draw. An unknown key (a draw that
+ * is gone, a key from another clip) falls back to the current draw. `null` when the clip has no
+ * video at all. Older history entries without line data give `null` for both, so the caller
+ * falls back to the clip's joined caption.
+ */
+export function rc3ChosenDraw(clip: Rc3Clip): Rc3ChosenDraw | null {
+  const chosen = clip.chosenVideoKey;
+  if (chosen && chosen !== clip.videoKey) {
+    const entry = (clip.history ?? []).find((h) => h.videoKey === chosen);
+    if (entry && entry.videoKey) {
+      return {
+        videoKey: entry.videoKey,
+        videoUrl: entry.videoUrl ?? null,
+        isCurrent: false,
+        lipsyncStatus: entry.lipsyncStatus ?? null,
+        dialogueTiming: entry.dialogueTiming ?? null,
+      };
+    }
+  }
+  if (!clip.videoKey) return null;
+  return {
+    videoKey: clip.videoKey,
+    videoUrl: clip.videoUrl,
+    isCurrent: true,
+    lipsyncStatus: clip.lipsyncStatus ?? null,
+    dialogueTiming: clip.dialogueTiming ?? null,
+  };
+}
+
+/**
+ * Record which draw the final cut uses for one shot (#1017 R3). `merge: true` and the one
+ * `chosenVideoKey` key, like the frame approval: it must never rewrite the clip. `null` returns
+ * the shot to its current draw. A running redraw writes `null` itself and wins the race (D4).
+ */
+export async function markRc3ClipDraw(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  shotId: string,
+  videoKey: string | null
+): Promise<void> {
+  await setDoc(
+    doc(
+      db,
+      'projects',
+      projectId,
+      'rc3Runs',
+      runId,
+      'directions',
+      directionId,
+      'storyboards',
+      storyboardId,
+      'videoPlans',
+      planId,
+      'clips',
+      shotId
+    ),
+    { chosenVideoKey: videoKey },
+    { merge: true }
+  );
 }
 
 /** Newest first, same rule as runs, directions and storyboards. */

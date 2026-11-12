@@ -31,7 +31,9 @@ import {
   rc3FramePrompt,
   isRc3StoryboardApproved,
   isRc3VideoPlanCurrent,
+  markRc3ClipDraw,
   markRc3FrameApproved,
+  rc3ChosenDraw,
   sortRc3Storyboards,
   subscribeToRc3Clips,
   subscribeToRc3Frames,
@@ -717,5 +719,83 @@ describe('language fields on old docs (#1010 D9)', () => {
     expect(toRc3VideoPlan('p1', 'r1', 'd1', 's1', { promptSourceKo: { SH1: '가' } }).promptSourceKo).toEqual({
       SH1: '가',
     });
+  });
+});
+
+describe('rc3ChosenDraw (#1017 R3, R9)', () => {
+  const timing = [{ text: 'Hi', startSec: 0.5, endSec: 1.5 }] as unknown as NonNullable<
+    ReturnType<typeof toRc3Clip>['dialogueTiming']
+  >;
+  const base = () =>
+    toRc3Clip('SH1', {
+      videoKey: 'new.mp4',
+      videoUrl: 'https://cdn/new.mp4',
+      lipsyncStatus: 'applied',
+      dialogueTiming: timing,
+      history: [
+        { videoKey: 'old.mp4', videoUrl: 'https://cdn/old.mp4', taskId: null, costUsd: 1, drawnAt: 't0' },
+        { videoKey: null, videoUrl: null, taskId: 'x', costUsd: 1, drawnAt: null },
+      ],
+    });
+
+  it('no pick uses the current draw with its own line data', () => {
+    expect(rc3ChosenDraw(base())).toEqual({
+      videoKey: 'new.mp4',
+      videoUrl: 'https://cdn/new.mp4',
+      isCurrent: true,
+      lipsyncStatus: 'applied',
+      dialogueTiming: timing,
+    });
+  });
+
+  it('a pick of the current key, null, or missing field is the current draw', () => {
+    expect(rc3ChosenDraw({ ...base(), chosenVideoKey: 'new.mp4' })?.isCurrent).toBe(true);
+    expect(rc3ChosenDraw({ ...base(), chosenVideoKey: null })?.isCurrent).toBe(true);
+  });
+
+  it('a pick of a history draw uses that draw; an old entry has no line data', () => {
+    const draw = rc3ChosenDraw({ ...base(), chosenVideoKey: 'old.mp4' });
+    expect(draw).toEqual({
+      videoKey: 'old.mp4',
+      videoUrl: 'https://cdn/old.mp4',
+      isCurrent: false,
+      lipsyncStatus: null,
+      dialogueTiming: null,
+    });
+  });
+
+  it('a history draw keeps the line data it was saved with', () => {
+    const clip = base();
+    clip.history[0] = { ...clip.history[0], lipsyncStatus: 'fallback', dialogueTiming: timing };
+    const draw = rc3ChosenDraw({ ...clip, chosenVideoKey: 'old.mp4' });
+    expect(draw?.lipsyncStatus).toBe('fallback');
+    expect(draw?.dialogueTiming).toEqual(timing);
+  });
+
+  it('an unknown key falls back to the current draw', () => {
+    expect(rc3ChosenDraw({ ...base(), chosenVideoKey: 'other-clip.mp4' })?.videoKey).toBe('new.mp4');
+  });
+
+  it('a clip with no video has no draw, even with a pick', () => {
+    expect(rc3ChosenDraw(toRc3Clip('SH1', {}))).toBeNull();
+    expect(rc3ChosenDraw(toRc3Clip('SH1', { chosenVideoKey: 'old.mp4' }))).toBeNull();
+  });
+});
+
+describe('markRc3ClipDraw', () => {
+  beforeEach(() => mockSetDoc.mockReset());
+
+  it('merge-writes only chosenVideoKey on the clip doc', async () => {
+    await markRc3ClipDraw('p1', 'r1', 'd1', 's1', 'plan1', 'SH1', 'old.mp4');
+    expect(mockSetDoc).toHaveBeenCalledWith(
+      { path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/videoPlans/plan1/clips/SH1' },
+      { chosenVideoKey: 'old.mp4' },
+      { merge: true }
+    );
+  });
+
+  it('null returns the shot to its current draw', async () => {
+    await markRc3ClipDraw('p1', 'r1', 'd1', 's1', 'plan1', 'SH1', null);
+    expect(mockSetDoc.mock.calls[0][1]).toEqual({ chosenVideoKey: null });
   });
 });
