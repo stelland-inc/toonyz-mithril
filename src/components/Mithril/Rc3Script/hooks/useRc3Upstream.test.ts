@@ -44,7 +44,7 @@ vi.mock('../../services/firestore/rc3Runs', async () => {
 import { useRc3Upstream } from './useRc3Upstream';
 
 const ts = (seconds: number) => ({ seconds }) as never;
-const selection = { partIndex: null, runId: null, directionId: null, storyboardId: null };
+const selection = { partIndex: null, runId: null, directionId: null, storyboardId: null, planId: null };
 
 const approvedRun = (scriptDigest: string) =>
   toRc3Run('r1', {

@@ -185,12 +185,19 @@ const show = (plans: Rc3VideoPlan[], clips: Rc3Clip[] = []) => {
   );
 };
 
-const renderSection = (frames: Rc3Frame[] = approvedFrames, sb: Rc3Storyboard = storyboard) =>
+const renderSection = (
+  frames: Rc3Frame[] = approvedFrames,
+  sb: Rc3Storyboard = storyboard,
+  extra: Partial<React.ComponentProps<typeof VideoSection>> = {}
+) =>
   render(
     <LanguageProvider>
-      <VideoSection projectId="p1" run={run} direction={direction} storyboard={sb} frames={frames} />
+      <VideoSection projectId="p1" run={run} direction={direction} storyboard={sb} frames={frames} {...extra} />
     </LanguageProvider>
   );
+
+/** The plan id the clip subscription is currently watching. */
+const watchedPlanId = () => mockSubscribeClips.mock.calls.at(-1)?.[4];
 
 beforeEach(() => {
   installFakeIntersectionObserver();
@@ -458,6 +465,43 @@ describe('VideoSection', () => {
     expect(screen.getByText(t('rc3_video_call'))).toBeTruthy();
     expect(screen.getByText(t('rc3_script_call_open')).closest('a')?.getAttribute('href') ?? '').toContain('06_video_request.json');
     vi.unstubAllEnvs();
+  });
+});
+
+describe('VideoSection plan selection (#1017 D2)', () => {
+  const twoPlans = () =>
+    show([plan({ id: 'newest' } as Partial<Rc3VideoPlan>), toRc3VideoPlan('older', 'run-1', 'dir-1', 'sb-1', { status: 'ready', storyboardDigest: 'sd1', plan: { script_hash: 'a', direction_hash: 'b', jobs }, generation: promptJobs() })]);
+
+  it('shows the newest plan when none was picked', () => {
+    twoPlans();
+    renderSection();
+    expect(watchedPlanId()).toBe('plan-12345678');
+  });
+
+  it('opens on the plan picked earlier, and reports a click', () => {
+    twoPlans();
+    const onSelectPlan = vi.fn();
+    renderSection(approvedFrames, storyboard, { selectedPlanId: 'older', onSelectPlan });
+    expect(watchedPlanId()).toBe('older');
+    expect(onSelectPlan).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText('#1'));
+    expect(onSelectPlan).toHaveBeenCalledWith('plan-12345678');
+    expect(watchedPlanId()).toBe('plan-12345678');
+  });
+
+  it('falls back to the newest plan when the picked one is gone', () => {
+    twoPlans();
+    renderSection(approvedFrames, storyboard, { selectedPlanId: 'deleted' });
+    expect(watchedPlanId()).toBe('plan-12345678');
+  });
+
+  it('reports a plan the PD just built', async () => {
+    const onSelectPlan = vi.fn();
+    renderSection(approvedFrames, storyboard, { onSelectPlan });
+    fireEvent.change(screen.getByTestId('video-cap-input'), { target: { value: '5' } });
+    fireEvent.click(screen.getByText(t('rc3_video_build')));
+    await waitFor(() => expect(onSelectPlan).toHaveBeenCalledWith('new-plan'));
   });
 });
 

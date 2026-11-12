@@ -810,6 +810,10 @@ interface VideoSectionProps {
   storyboard: Rc3Storyboard;
   /** The storyboard's frame docs; the section shows once every one is approved. */
   frames: Rc3Frame[];
+  /** The plan the PD picked earlier (#1017 D2); the newest plan when null or no longer there. */
+  selectedPlanId?: string | null;
+  /** Called when the PD clicks a plan button or a new plan starts, so later steps can use it. */
+  onSelectPlan?: (planId: string) => void;
 }
 
 /**
@@ -818,7 +822,15 @@ interface VideoSectionProps {
  * until every frame is approved (or a plan already exists). The backend refuses
  * independently; nothing here writes Firestore.
  */
-export function VideoSection({ projectId, run, direction, storyboard, frames }: VideoSectionProps) {
+export function VideoSection({
+  projectId,
+  run,
+  direction,
+  storyboard,
+  frames,
+  selectedPlanId = null,
+  onSelectPlan,
+}: VideoSectionProps) {
   const { t } = useLanguage();
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -857,7 +869,11 @@ export function VideoSection({ projectId, run, direction, storyboard, frames }: 
   const approved = isRc3StoryboardApproved(storyboard, frames);
   if (!approved && plans.length === 0) return null;
 
-  const selected = plans.find((plan) => plan.id === selectedId) ?? plans[0] ?? null;
+  const selected =
+    plans.find((plan) => plan.id === selectedId) ??
+    plans.find((plan) => plan.id === selectedPlanId) ??
+    plans[0] ??
+    null;
   const running = selected?.status === "running";
   const cap = Number(capText);
   const capValid = Number.isFinite(cap) && cap > 0;
@@ -873,7 +889,10 @@ export function VideoSection({ projectId, run, direction, storyboard, frames }: 
       setSubmitError(response.error ?? "");
       return;
     }
-    if (response.jobId) setSelectedId(response.jobId);
+    if (response.jobId) {
+      setSelectedId(response.jobId);
+      onSelectPlan?.(response.jobId);
+    }
   };
 
   return (
@@ -924,7 +943,10 @@ export function VideoSection({ projectId, run, direction, storyboard, frames }: 
                 key={plan.id}
                 variant={plan.id === selected?.id ? "default" : "outline"}
                 className="h-auto px-3 py-1 font-mono text-xs"
-                onClick={() => setSelectedId(plan.id)}
+                onClick={() => {
+                  setSelectedId(plan.id);
+                  onSelectPlan?.(plan.id);
+                }}
               >
                 #{index + 1}
               </Button>

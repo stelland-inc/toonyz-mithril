@@ -14,9 +14,22 @@ export interface Rc3Selection {
   runId: string | null;
   directionId: string | null;
   storyboardId: string | null;
+  /**
+   * Video plan picked on the video step (#1017 D2). The final cut uses it, else the newest plan of
+   * the storyboard. Cleared whenever the run, direction or storyboard changes.
+   */
+  planId: string | null;
 }
 
-export const EMPTY_RC3_SELECTION: Rc3Selection = { partIndex: null, runId: null, directionId: null, storyboardId: null };
+export const EMPTY_RC3_SELECTION: Rc3Selection = {
+  partIndex: null,
+  runId: null,
+  directionId: null,
+  storyboardId: null,
+  planId: null,
+};
+
+const PLAN_PARENTS = ['runId', 'directionId', 'storyboardId'] as const;
 
 export function useRc3Selection(projectId: string | null): {
   rc3Selection: Rc3Selection;
@@ -35,10 +48,15 @@ export function useRc3Selection(projectId: string | null): {
 
   const setRc3Selection = useCallback(
     (patch: Partial<Rc3Selection>) => {
-      setState((prev) => ({
-        projectId,
-        value: { ...(prev.projectId === projectId ? prev.value : EMPTY_RC3_SELECTION), ...patch },
-      }));
+      setState((prev) => {
+        const base = prev.projectId === projectId ? prev.value : EMPTY_RC3_SELECTION;
+        const next = { ...base, ...patch };
+        // A plan belongs to one storyboard: a new parent drops it unless the patch sets one.
+        if (!('planId' in patch) && PLAN_PARENTS.some((key) => next[key] !== base[key])) {
+          next.planId = null;
+        }
+        return { projectId, value: next };
+      });
     },
     [projectId]
   );
