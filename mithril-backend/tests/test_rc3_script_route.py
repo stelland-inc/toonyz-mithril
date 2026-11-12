@@ -405,6 +405,48 @@ async def test_reset_all_restores_model_script(edit_env):
     assert edit_env.calls[0][5][0]["kind"] == "reset_all"
 
 
+def _repaired_run(edit_env):
+    """A run whose B2 had no speaker, stored repaired (the handler's output)."""
+    raw = _script()
+    next(b for sc in raw["scenes"] for b in sc["beats"] if b["beat_id"] == "B2").update(
+        actor_refs=[], delivery="voiceover"
+    )
+    repaired, repairs = core.repair_unnamed_speakers(raw)
+    assert len(repairs) == 1
+    edit_env.run.update(script=repaired, views=core.render_views(repaired, PACK))
+    return repaired
+
+
+@pytest.mark.asyncio
+async def test_text_edit_on_a_repaired_beat_keeps_it_an_action_beat(edit_env):
+    _repaired_run(edit_env)
+    response = await route.edit_rc3_script(_edit_request(edit_env, text="부고입니다."), USER)
+
+    new_script = edit_env.calls[0][3]
+    beat = next(b for sc in new_script["scenes"] for b in sc["beats"] if b["beat_id"] == "B2")
+    assert beat["kind"] == "action" and beat["text"] == "부고입니다."
+    assert response.edits_appended == 1
+
+
+@pytest.mark.asyncio
+async def test_reset_beat_on_a_repaired_beat_returns_to_the_repaired_beat(edit_env):
+    repaired = copy.deepcopy(_repaired_run(edit_env))
+    edit_env.run["modelScript"] = copy.deepcopy(repaired)
+    next(
+        b for sc in edit_env.run["script"]["scenes"] for b in sc["beats"] if b["beat_id"] == "B2"
+    )["text"] = "고쳤다"
+    edit_env.run["views"] = core.render_views(edit_env.run["script"], PACK)
+
+    await route.edit_rc3_script(_edit_request(edit_env, reset="beat", text=None), USER)
+
+    new_script = edit_env.calls[0][3]
+    beat = next(b for sc in new_script["scenes"] for b in sc["beats"] if b["beat_id"] == "B2")
+    original = next(
+        b for sc in repaired["scenes"] for b in sc["beats"] if b["beat_id"] == "B2"
+    )
+    assert beat["kind"] == "action" and beat["text"] == original["text"]
+
+
 @pytest.mark.asyncio
 async def test_edit_s3_failure_is_502_and_writes_nothing(edit_env, monkeypatch):
     async def boom(key):

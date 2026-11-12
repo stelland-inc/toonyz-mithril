@@ -147,6 +147,14 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
             <p className="text-sm text-green-700 dark:text-green-300">{t("rc3_script_check_clean")}</p>
           )}
 
+          {(run.unnamedSpeakerRepairs?.length ?? 0) > 0 && (
+            <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
+              {interpolate(t("rc3_script_unnamed_speaker_repaired"), {
+                beats: run.unnamedSpeakerRepairs!.map((r) => r.beatId).join(", "),
+              })}
+            </p>
+          )}
+
           <GlossaryGaps gaps={gaps} />
 
           <div className="space-y-2">

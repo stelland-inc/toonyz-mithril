@@ -183,7 +183,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {"job_id": job_id, "status": "completed", "run_status": "blocked"}
 
-    script = script_reply["payload"]
+    script, repairs = rc3_script.repair_unnamed_speakers(script_reply["payload"])
     check_errors = rc3_script.run_check_script(script, paragraphs, story_pack)
     located = rc3_script.run_check_error_refs(script, story_pack, paragraphs)
     check_error_refs = {code: located[code] for code in check_errors if code in located}
@@ -196,6 +196,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             "checkErrors": check_errors,
             "checkErrorRefs": check_error_refs,
             "views": views,
+            "unnamedSpeakerRepairs": repairs,
         }
     )
     await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)

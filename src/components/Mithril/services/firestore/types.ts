@@ -3436,6 +3436,11 @@ export interface Rc3Run {
    * `['S04_B06']`). Codes with no single location are absent. Absent on runs saved before it.
    */
   checkErrorRefs?: Record<string, string[]>;
+  /**
+   * Dialogue beats the backend turned into quoted narration because no speaker was known; each
+   * holds the beat's original values. `[]` when none. Absent on runs saved before it.
+   */
+  unnamedSpeakerRepairs?: { beatId: string; kind: string; delivery: string; text: string }[];
   views: Rc3Views | null;
   approval: Rc3Approval | null;
   /** The script as the model wrote it. Set by the backend on the first PD edit only (#995). */

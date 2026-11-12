@@ -415,6 +415,47 @@ async def test_check_errors_are_shown_not_hidden(env):
 
 
 @pytest.mark.asyncio
+async def test_empty_speaker_dialogue_is_repaired_before_the_check(env):
+    from app.core import rc3_script
+    from app.prompts.rc3 import contracts
+
+    script = script_reply()
+    beats = script["payload"]["scenes"][0]["beats"]
+    target = next(b for b in beats if b["kind"] == "dialogue")
+    target.update(actor_refs=[], delivery="voiceover")
+    original = target["text"]
+    await _run(env, [story_reply(), script])
+
+    doc = env.runs.doc
+    assert doc["status"] == "ready"
+    assert doc["checkErrors"] == [] and doc["checkErrorRefs"] == {}
+    assert doc["unnamedSpeakerRepairs"] == [
+        {
+            "beatId": target["beat_id"],
+            "kind": "dialogue",
+            "delivery": "voiceover",
+            "text": original,
+        }
+    ]
+    stored = next(
+        b for sc in doc["script"]["scenes"] for b in sc["beats"] if b["beat_id"] == target["beat_id"]
+    )
+    assert (stored["kind"], stored["delivery"]) == ("action", "visual")
+    assert stored["text"] == f"“{original}”"
+    assert doc["views"]["scriptDigest"] == contracts.digest(doc["script"])
+    assert doc["views"]["scriptDigest"] != contracts.digest(script["payload"])
+    assert rc3_script.run_check_script(
+        doc["script"], rc3_script.split_paragraphs(SOURCE), doc["storyPack"]
+    ) == []
+
+
+@pytest.mark.asyncio
+async def test_clean_reply_stores_an_empty_repair_list(env):
+    await _run(env, [story_reply(), script_reply()])
+    assert env.runs.doc["unnamedSpeakerRepairs"] == []
+
+
+@pytest.mark.asyncio
 async def test_unexpected_crash_fails_job_and_run_instead_of_hanging(env, monkeypatch):
     # The task wrapper only logs; a crash past the provider calls used to leave the job
     # GENERATING and the run doc running, so stage 40 loaded forever.

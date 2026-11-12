@@ -2807,6 +2807,7 @@ rc3_script_story_issues,원작 이해(01) 문제,,Story understanding (01) issue
 rc3_script_script_issues,각색 대본(02) 문제,,Adaptation script (02) issues
 rc3_script_check_errors,대본 검사 오류,,Script check errors
 rc3_script_check_clean,대본 검사 오류 없음,,Script check: no errors
+rc3_script_unnamed_speaker_repaired,화자가 없는 대사를 내레이션으로 표시했습니다: {beats},,Lines with no known speaker shown as narration: {beats}
 rc3_script_view_story,줄거리,,Synopsis
 rc3_script_view_screenplay,대본 화면,,Screenplay
 rc3_script_approve,이 대본 승인,,Approve this script

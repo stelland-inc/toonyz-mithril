@@ -133,6 +133,26 @@ describe('RunDetail', () => {
     expect(screen.getByText('DIALOGUE_SPEAKER_COUNT').closest('li')!.textContent).toBe('DIALOGUE_SPEAKER_COUNT');
   });
 
+  it('notes the beats shown as narration, and nothing when none were repaired', () => {
+    const note = (beats: string) => t('rc3_script_unnamed_speaker_repaired').replace('{beats}', beats);
+    renderDetail(
+      readyRun({
+        unnamedSpeakerRepairs: [
+          { beatId: 'S04_B06', kind: 'dialogue', delivery: 'voiceover', text: 'death notice' },
+          { beatId: 'S05_B01', kind: 'dialogue', delivery: 'spoken', text: 'yes' },
+        ],
+      })
+    );
+    expect(screen.getByText(note('S04_B06, S05_B01'))).toBeTruthy();
+    cleanup();
+
+    for (const run of [readyRun({ unnamedSpeakerRepairs: [] }), readyRun()]) {
+      renderDetail(run);
+      expect(screen.queryByText(note('').split('{')[0].trim(), { exact: false })).toBeNull();
+      cleanup();
+    }
+  });
+
   it('shows check errors instead of the clean note, and a failed run error', () => {
     renderDetail(readyRun({ checkErrors: ['UNKNOWN_ACTOR'] }));
     expect(screen.getByText('UNKNOWN_ACTOR')).toBeTruthy();

@@ -2799,6 +2799,7 @@ export const TRANSLATIONS = {
   rc3_script_script_issues: { ko: "각색 대본(02) 문제", en: "Adaptation script (02) issues" },
   rc3_script_check_errors: { ko: "대본 검사 오류", en: "Script check errors" },
   rc3_script_check_clean: { ko: "대본 검사 오류 없음", en: "Script check: no errors" },
+  rc3_script_unnamed_speaker_repaired: { ko: "화자가 없는 대사를 내레이션으로 표시했습니다: {beats}", en: "Lines with no known speaker shown as narration: {beats}" },
   rc3_script_view_story: { ko: "줄거리", en: "Synopsis" },
   rc3_script_view_screenplay: { ko: "대본 화면", en: "Screenplay" },
   rc3_script_approve: { ko: "이 대본 승인", en: "Approve this script" },

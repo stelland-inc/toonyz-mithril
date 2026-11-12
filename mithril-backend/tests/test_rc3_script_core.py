@@ -204,6 +204,61 @@ def test_voiceover_not_allowed(script):
     assert "VOICEOVER_DISABLED" in core.run_check_script(script, PARAGRAPHS, STORY_PACK)
 
 
+# --------------------------------------------------------------------------- unnamed speaker repair
+
+
+@pytest.mark.parametrize("delivery", ["spoken", "voiceover"])
+def test_repair_turns_empty_speaker_dialogue_into_quoted_action(script, delivery):
+    original = _beat(script, "B2")["text"]
+    _beat(script, "B2").update(actor_refs=[], delivery=delivery)
+    fixed, repairs = core.repair_unnamed_speakers(script)
+    beat = _beat(fixed, "B2")
+    assert (beat["kind"], beat["delivery"], beat["actor_refs"]) == ("action", "visual", [])
+    assert beat["text"] == f"“{original}”"
+    assert repairs == [
+        {"beatId": "B2", "kind": "dialogue", "delivery": delivery, "text": original}
+    ]
+    assert core.run_check_script(fixed, PARAGRAPHS, STORY_PACK) == []
+    assert _beat(script, "B2")["kind"] == "dialogue"  # input untouched
+
+
+def test_repair_covers_missing_and_blank_actor_refs(script):
+    del _beat(script, "B2")["actor_refs"]
+    _beat(script, "B3").update(kind="dialogue", actor_refs=[" "], delivery="spoken")
+    _, repairs = core.repair_unnamed_speakers(script)
+    assert [r["beatId"] for r in repairs] == ["B2", "B3"]
+
+
+def test_repair_leaves_unknown_and_two_actor_dialogue_to_the_check(script):
+    _beat(script, "B1").update(kind="dialogue", delivery="spoken", actor_refs=["GHOST"])
+    _beat(script, "B2").update(actor_refs=["P1", "P1"])
+    fixed, repairs = core.repair_unnamed_speakers(script)
+    assert repairs == [] and fixed == script
+    errors = core.run_check_script(fixed, PARAGRAPHS, STORY_PACK)
+    assert "UNKNOWN_ACTOR" in errors and "DIALOGUE_SPEAKER_COUNT" in errors
+
+
+def test_repair_changes_only_the_repaired_beat(script):
+    _beat(script, "B2").update(actor_refs=[])
+    fixed, _ = core.repair_unnamed_speakers(script)
+    for sc, fsc in zip(script["scenes"], fixed["scenes"]):
+        for b, fb in zip(sc["beats"], fsc["beats"]):
+            if b["beat_id"] != "B2":
+                assert b == fb
+
+
+@pytest.mark.parametrize("opener", ["“", '"', "「"])
+def test_repair_does_not_quote_twice(script, opener):
+    _beat(script, "B2").update(actor_refs=[], text=f"{opener}부고입니다.")
+    fixed, _ = core.repair_unnamed_speakers(script)
+    assert _beat(fixed, "B2")["text"] == f"{opener}부고입니다."
+
+
+def test_repair_of_a_clean_script_is_an_equal_copy(script):
+    fixed, repairs = core.repair_unnamed_speakers(script)
+    assert repairs == [] and fixed == script and fixed is not script
+
+
 # --------------------------------------------------------------------------- error locations
 
 # Codes the locator names a beat or scene for; the rest have no single location.

@@ -288,6 +288,53 @@ def renderable_script(script: dict[str, Any]) -> dict[str, Any]:
     return fixed
 
 
+_QUOTE_OPENERS = ("“", '"', "「")
+
+
+def _has_no_speaker(beat: dict[str, Any]) -> bool:
+    refs = beat.get("actor_refs")
+    if not isinstance(refs, list):
+        return True
+    return not any(isinstance(r, str) and r.strip() for r in refs)
+
+
+def repair_unnamed_speakers(
+    script: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    """Turn dialogue beats with no speaker into quoted ``action`` beats.
+
+    A speaker who is not in the run's entity list leaves ``actor_refs`` empty, which
+    ``check_script`` rejects (DIALOGUE_SPEAKER_COUNT) and blocks direction. Only a dialogue beat
+    with no non-blank actor is touched: unknown or several actors keep their check error.
+    Returns a deep copy and ``[{beatId, kind, delivery, text}]`` holding the original values, in
+    script order. Run on the model reply, before ``run_check_script``.
+    """
+    fixed = copy.deepcopy(script)
+    repairs: list[dict[str, str]] = []
+    scenes = fixed.get("scenes") if isinstance(fixed, dict) else None
+    for sc in scenes if isinstance(scenes, list) else []:
+        beats = sc.get("beats") if isinstance(sc, dict) else None
+        for b in beats if isinstance(beats, list) else []:
+            if not isinstance(b, dict) or b.get("kind") != "dialogue" or not _has_no_speaker(b):
+                continue
+            text = b.get("text")
+            text = text if isinstance(text, str) else ""
+            repairs.append(
+                {
+                    "beatId": str(b.get("beat_id") or ""),
+                    "kind": "dialogue",
+                    "delivery": str(b.get("delivery") or ""),
+                    "text": text,
+                }
+            )
+            b["kind"] = "action"
+            b["delivery"] = "visual"
+            b["actor_refs"] = []
+            if not text.lstrip().startswith(_QUOTE_OPENERS):
+                b["text"] = f"“{text}”"
+    return fixed, repairs
+
+
 def render_views(script: dict[str, Any], story_pack: dict[str, Any]) -> dict[str, str]:
     """Synopsis + screenplay from the same beats, stamped with the script digest (R7)."""
     names = entity_names(story_pack)
