@@ -17,6 +17,7 @@ const mockCancelClip = vi.fn();
 const mockPromptEdit = vi.fn();
 const mockHookOptions = vi.fn();
 const mockSaveDelivery = vi.fn();
+const mockMarkDraw = vi.fn();
 
 const editApi = (extra: Record<string, unknown> = {}) => ({
   save: mockPromptEdit,
@@ -46,6 +47,7 @@ vi.mock('../../services/firestore/rc3Runs', async () => {
     subscribeToRc3VideoPlans: (...args: unknown[]) => mockSubscribePlans(...args),
     subscribeToRc3Clips: (...args: unknown[]) => mockSubscribeClips(...args),
     saveRc3DialogueDelivery: (...args: unknown[]) => mockSaveDelivery(...args),
+    markRc3ClipDraw: (...args: unknown[]) => mockMarkDraw(...args),
   };
 });
 vi.mock('../hooks/useRc3VideoRequestOrchestrator', () => ({
@@ -210,6 +212,7 @@ beforeEach(() => {
   mockPromptEdit.mockReset().mockResolvedValue({ success: true, promptRevision: 1 });
   mockHookOptions.mockReset();
   mockSaveDelivery.mockReset().mockResolvedValue(undefined);
+  mockMarkDraw.mockReset().mockResolvedValue(undefined);
   currentEditApi = editApi();
   show([]);
 });
@@ -465,6 +468,63 @@ describe('VideoSection', () => {
     expect(screen.getByText(t('rc3_video_call'))).toBeTruthy();
     expect(screen.getByText(t('rc3_script_call_open')).closest('a')?.getAttribute('href') ?? '').toContain('06_video_request.json');
     vi.unstubAllEnvs();
+  });
+});
+
+describe('VideoSection draws (#1017 R3, D5)', () => {
+  const redrawn = (extra: Partial<Rc3Clip> = {}) =>
+    clip('SH1', {
+      history: [
+        { videoKey: 'v-old', videoUrl: 'https://cdn/old.mp4', taskId: 't', costUsd: 0.5, drawnAt: '2026-11-01T00:00:00Z' },
+        { videoKey: null, videoUrl: null, taskId: 't2', costUsd: 0.4, drawnAt: null },
+      ],
+      ...extra,
+    });
+
+  it('shows no draw list for a clip that was never redrawn', () => {
+    show([plan()], [clip('SH1')]);
+    renderSection();
+    expect(screen.queryByTestId('draws-SH1')).toBeNull();
+  });
+
+  it('counts only earlier draws that kept a file and badges the current one by default', () => {
+    show([plan()], [redrawn()]);
+    renderSection();
+    expect(within(screen.getByTestId('draws-SH1')).getByText(interpolate(t('rc3_video_history'), { n: '1' }))).toBeTruthy();
+    expect(screen.getByTestId('draw-used-current')).toBeTruthy();
+    expect(screen.queryByTestId('draw-used-v-old')).toBeNull();
+  });
+
+  it('Use this draw on an earlier draw writes its key', async () => {
+    show([plan()], [redrawn()]);
+    renderSection();
+    fireEvent.click(screen.getByTestId('draw-use-v-old'));
+    await waitFor(() =>
+      expect(mockMarkDraw).toHaveBeenCalledWith('p1', 'run-1', 'dir-1', 'sb-1', 'plan-12345678', 'SH1', 'v-old')
+    );
+  });
+
+  it('badges the chosen earlier draw and Use this draw on the current one writes null', async () => {
+    show([plan()], [redrawn({ chosenVideoKey: 'v-old' })]);
+    renderSection();
+    expect(screen.getByTestId('draw-used-v-old')).toBeTruthy();
+    expect(screen.queryByTestId('draw-used-current')).toBeNull();
+    fireEvent.click(screen.getByTestId('draw-use-current'));
+    await waitFor(() => expect(mockMarkDraw.mock.calls[0][6]).toBeNull());
+  });
+
+  it('a pick that names no known draw leaves the badge on the current draw', () => {
+    show([plan()], [redrawn({ chosenVideoKey: 'gone' })]);
+    renderSection();
+    expect(screen.getByTestId('draw-used-current')).toBeTruthy();
+  });
+
+  it('says so when the choice could not be saved', async () => {
+    mockMarkDraw.mockRejectedValue(new Error('denied'));
+    show([plan()], [redrawn()]);
+    renderSection();
+    fireEvent.click(screen.getByTestId('draw-use-v-old'));
+    expect(await screen.findByText(t('rc3_video_draw_save_failed'))).toBeTruthy();
   });
 });
 

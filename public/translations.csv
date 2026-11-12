@@ -2940,6 +2940,10 @@ rc3_video_no_sheet,시트 없음: {id},,No sheet: {id}
 rc3_video_cost,비용,,Cost
 rc3_video_clip_stale,오래된 클립: 프레임이나 스토리보드가 바뀌었습니다,,Stale clip: the frame or storyboard changed
 rc3_video_history,이전 클립 {n}개,,{n} earlier clips
+rc3_video_draw_current,현재 클립,,Current draw
+rc3_video_draw_use,이 클립 사용,,Use this draw
+rc3_video_draw_used,최종 컷에 사용됨,,Used in final cut
+rc3_video_draw_save_failed,선택을 저장하지 못했습니다,,Could not save the choice
 rc3_video_lipsync_applied,립싱크 적용,,Lip-synced
 rc3_video_lipsync_fallback,일반 음성 (립싱크 실패),,Plain audio (lip-sync failed)
 rc3_video_lipsync_skipped,일반 음성 (립싱크 건너뜀),,Plain audio (lip-sync skipped)
