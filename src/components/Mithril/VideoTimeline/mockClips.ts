@@ -1,3 +1,10 @@
+/** One timed caption line, in the clip's source-video seconds (before trim and playback rate). */
+export interface CaptionCue {
+  startSec: number;
+  endSec: number;
+  text: string;
+}
+
 export interface TimelineClip {
   id: string;
   /** Mirrors ShotSegment.s3_clip_url so this can later be swapped for real project data. */
@@ -14,6 +21,10 @@ export interface TimelineClip {
   /** Clip-level subtitle text (dialogue/narration), shown in the preview
    *  overlay and burned into the exported video when captions are enabled. */
   caption?: string;
+  /** Timed caption lines (#1017 D10), in source seconds. When set (even empty) they replace
+   *  `caption` in the preview: the text shows only while its cue is active. Unset on every
+   *  clip that does not time its lines, so those keep the single `caption`. */
+  captionCues?: CaptionCue[];
   /** Audio gain, 0 (mute) - 2. Unset = 1. */
   volume?: number;
   /** Fade-in / fade-out length in seconds, applied to video and audio on export. Unset/0 = none. */

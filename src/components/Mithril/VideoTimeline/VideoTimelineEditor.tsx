@@ -8,6 +8,7 @@ import { MOCK_CLIPS, type TimelineClip } from "./mockClips";
 import { useTimelinePlayback, MIN_CLIP_SEC } from "./useTimelinePlayback";
 import { useUndoableState } from "./useTimelineHistory";
 import PreviewPlayer from "./PreviewPlayer";
+import { captionAt } from "./captionCues";
 import TimelineTrack, { MIN_ZOOM, MAX_ZOOM } from "./TimelineTrack";
 
 interface VideoTimelineEditorProps {
@@ -54,8 +55,9 @@ export default function VideoTimelineEditor({ initialClips, onClipsChange, capti
 
   const { totalDuration, offsets, getLocation, getGlobalTime } = useTimelinePlayback(clips);
 
+  const captionLocation = getLocation(playheadSec);
   const currentCaption = captionsEnabled
-    ? (clips[getLocation(playheadSec).clipIndex]?.caption ?? null)
+    ? captionAt(clips[captionLocation.clipIndex], captionLocation.localSec)
     : null;
 
   // If a trim edit shrinks the timeline past the current playhead, clamp and resync.

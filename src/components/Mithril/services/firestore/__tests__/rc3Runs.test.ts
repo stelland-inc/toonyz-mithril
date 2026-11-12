@@ -723,9 +723,7 @@ describe('language fields on old docs (#1010 D9)', () => {
 });
 
 describe('rc3ChosenDraw (#1017 R3, R9)', () => {
-  const timing = [{ text: 'Hi', startSec: 0.5, endSec: 1.5 }] as unknown as NonNullable<
-    ReturnType<typeof toRc3Clip>['dialogueTiming']
-  >;
+  const timing = [{ beatId: 'B1', startSec: 0.5, endSec: 1.5 }];
   const base = () =>
     toRc3Clip('SH1', {
       videoKey: 'new.mp4',
