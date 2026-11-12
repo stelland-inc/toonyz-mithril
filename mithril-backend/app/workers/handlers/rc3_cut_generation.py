@@ -37,7 +37,7 @@ RENDER_TIMEOUT_SEC = 900
 PROGRESS_WRITE_EVERY_SEC = 2.0
 
 
-class CutFailed(Exception):
+class CutFailedError(Exception):
     """A cut that cannot be made; ``code`` is the job's error code."""
 
     def __init__(self, code: str, message: str):
@@ -45,7 +45,7 @@ class CutFailed(Exception):
         self.code = code
 
 
-class CutCancelled(Exception):
+class CutCancelledError(Exception):
     pass
 
 
@@ -61,7 +61,7 @@ async def _probe(path: str) -> tuple[float, bool]:
     )
     out, err = await proc.communicate()
     if proc.returncode != 0:
-        raise CutFailed("internal_error", f"ffprobe failed: {err.decode(errors='replace')[-300:]}")
+        raise CutFailedError("internal_error", f"ffprobe failed: {err.decode(errors='replace')[-300:]}")
     data = json.loads(out or b"{}")
     duration = float((data.get("format") or {}).get("duration") or 0)
     has_audio = any(s.get("codec_type") == "audio" for s in data.get("streams") or [])
@@ -90,11 +90,11 @@ async def _run_ffmpeg(args: list[str], total_sec: float, on_progress: Any) -> No
 
     try:
         err = await asyncio.wait_for(run(), timeout=RENDER_TIMEOUT_SEC)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         proc.kill()
-        raise CutFailed("timeout", f"The render took longer than {RENDER_TIMEOUT_SEC} s") from None
+        raise CutFailedError("timeout", f"The render took longer than {RENDER_TIMEOUT_SEC} s") from None
     if proc.returncode != 0:
-        raise CutFailed("internal_error", f"ffmpeg failed: {err.decode(errors='replace')[-500:]}")
+        raise CutFailedError("internal_error", f"ffmpeg failed: {err.decode(errors='replace')[-500:]}")
 
 
 # --- The job --------------------------------------------------------------------------
@@ -106,11 +106,11 @@ def _check_clip_keys(requested: list[dict], clips_by_shot: dict[str, dict]) -> N
         shot_id = item["shot_id"]
         doc = clips_by_shot.get(shot_id)
         if not doc:
-            raise CutFailed("invalid_request", f"Shot {shot_id} has no clip in this plan")
+            raise CutFailedError("invalid_request", f"Shot {shot_id} has no clip in this plan")
         allowed = {doc.get("videoKey")} | {h.get("videoKey") for h in doc.get("history") or []}
         allowed.discard(None)
         if item["video_key"] not in allowed:
-            raise CutFailed("invalid_request", f"The video for shot {shot_id} is not one of its draws")
+            raise CutFailedError("invalid_request", f"The video for shot {shot_id} is not one of its draws")
 
 
 def _to_cut_clip(item: dict, path: str, duration: float, has_audio: bool) -> video_cut.CutClip:
@@ -157,7 +157,7 @@ async def process_rc3_cut(job_id: str) -> dict:
     async def check_cancelled() -> None:
         current = await job_queue_service.get_job(job_id)
         if current and current.cancellation_requested:
-            raise CutCancelled()
+            raise CutCancelledError()
 
     state = JobStateMachine(job.id, job.status)
     tmpdir = tempfile.mkdtemp(prefix=f"rc3cut_{job_id}_")
@@ -176,7 +176,7 @@ async def process_rc3_cut(job_id: str) -> dict:
         options = video_cut.normalize_options(job.rc3_cut_options)
         font_path = get_settings().rc3_cut_font_path
         if job.rc3_cut_captions_enabled and not os.path.isfile(font_path):
-            raise CutFailed("internal_error", "The caption font is missing on the worker")
+            raise CutFailedError("internal_error", "The caption font is missing on the worker")
 
         cut_clips: list[video_cut.CutClip] = []
         for index, item in enumerate(requested):
@@ -186,7 +186,7 @@ async def process_rc3_cut(job_id: str) -> dict:
             await asyncio.to_thread(_write_file, local, data)
             duration, has_audio = await _probe(local)
             if duration <= 0:
-                raise CutFailed("invalid_request", f"The video for shot {item['shot_id']} has no length")
+                raise CutFailedError("invalid_request", f"The video for shot {item['shot_id']} has no length")
             cut_clips.append(_to_cut_clip(item, local, duration, has_audio))
 
         output_path = os.path.join(tmpdir, f"cut.{options.extension}")
@@ -200,7 +200,7 @@ async def process_rc3_cut(job_id: str) -> dict:
                 work_dir=tmpdir,
             )
         except video_cut.CutLimitError as exc:
-            raise CutFailed("invalid_request", str(exc)) from exc
+            raise CutFailedError("invalid_request", str(exc)) from exc
         for path, text in plan.text_files.items():
             await asyncio.to_thread(_write_file, path, text.encode("utf-8"))
 
@@ -251,11 +251,11 @@ async def process_rc3_cut(job_id: str) -> dict:
             f"left out {left_out}, renderSec={render_sec}, latencyMs={latency_ms}"
         )
         return {"job_id": job.id, "status": "completed", "video_key": key}
-    except CutCancelled:
+    except CutCancelledError:
         await update_cut({"status": "cancelled", "error": None})
         await job_queue_service.update_job_status(job.id, JobStatus.CANCELLED)
         return {"job_id": job.id, "status": "cancelled"}
-    except CutFailed as exc:
+    except CutFailedError as exc:
         return await _fail(job_queue_service, update_cut, job.id, exc.code, str(exc))
     except Exception as exc:  # noqa: BLE001 - every failure must reach the cut doc
         logger.exception(f"[RC3-CUT] {job.id} failed")

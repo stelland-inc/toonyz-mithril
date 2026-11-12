@@ -224,7 +224,7 @@ async def test_a_cut_over_the_limit_fails_invalid_request_without_rendering(env)
 
 @pytest.mark.asyncio
 async def test_a_render_failure_is_recorded_and_uploads_nothing(env):
-    env.ffmpeg_error = handler.CutFailed("internal_error", "ffmpeg failed: boom")
+    env.ffmpeg_error = handler.CutFailedError("internal_error", "ffmpeg failed: boom")
     env.install(make_job([item("SH1")]))
 
     result = await handler.process_rc3_cut("cut-1234567890")
