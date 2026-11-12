@@ -25,6 +25,20 @@ export function beatTextById(script: Rc3Run['script']): Record<string, string> {
   return texts;
 }
 
+/** Beat ids whose `kind` is `dialogue`: the lines a shot speaks (#1009). */
+export function dialogueBeatIds(script: Rc3Run['script']): Set<string> {
+  const ids = new Set<string>();
+  const scenes = Array.isArray(script?.scenes) ? (script.scenes as unknown[]) : [];
+  for (const scene of scenes) {
+    const beats = (scene as { beats?: unknown })?.beats;
+    if (!Array.isArray(beats)) continue;
+    for (const beat of beats as Array<{ beat_id?: unknown; kind?: unknown }>) {
+      if (typeof beat?.beat_id === 'string' && beat.kind === 'dialogue') ids.add(beat.beat_id);
+    }
+  }
+  return ids;
+}
+
 /** Link to a sheet image: the stored S3/CloudFront URL, served as is. */
 export function sheetImageUrl(imageRef: string | undefined): string | null {
   return imageRef && /^https?:\/\//.test(imageRef) ? imageRef : null;

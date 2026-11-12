@@ -204,6 +204,147 @@ def test_voiceover_not_allowed(script):
     assert "VOICEOVER_DISABLED" in core.run_check_script(script, PARAGRAPHS, STORY_PACK)
 
 
+# --------------------------------------------------------------------------- unnamed speaker repair
+
+
+@pytest.mark.parametrize("delivery", ["spoken", "voiceover"])
+def test_repair_turns_empty_speaker_dialogue_into_quoted_action(script, delivery):
+    original = _beat(script, "B2")["text"]
+    _beat(script, "B2").update(actor_refs=[], delivery=delivery)
+    fixed, repairs = core.repair_unnamed_speakers(script)
+    beat = _beat(fixed, "B2")
+    assert (beat["kind"], beat["delivery"], beat["actor_refs"]) == ("action", "visual", [])
+    assert beat["text"] == f"“{original}”"
+    assert repairs == [
+        {"beatId": "B2", "kind": "dialogue", "delivery": delivery, "text": original}
+    ]
+    assert core.run_check_script(fixed, PARAGRAPHS, STORY_PACK) == []
+    assert _beat(script, "B2")["kind"] == "dialogue"  # input untouched
+
+
+def test_repair_covers_missing_and_blank_actor_refs(script):
+    del _beat(script, "B2")["actor_refs"]
+    _beat(script, "B3").update(kind="dialogue", actor_refs=[" "], delivery="spoken")
+    _, repairs = core.repair_unnamed_speakers(script)
+    assert [r["beatId"] for r in repairs] == ["B2", "B3"]
+
+
+def test_repair_leaves_unknown_and_two_actor_dialogue_to_the_check(script):
+    _beat(script, "B1").update(kind="dialogue", delivery="spoken", actor_refs=["GHOST"])
+    _beat(script, "B2").update(actor_refs=["P1", "P1"])
+    fixed, repairs = core.repair_unnamed_speakers(script)
+    assert repairs == [] and fixed == script
+    errors = core.run_check_script(fixed, PARAGRAPHS, STORY_PACK)
+    assert "UNKNOWN_ACTOR" in errors and "DIALOGUE_SPEAKER_COUNT" in errors
+
+
+def test_repair_changes_only_the_repaired_beat(script):
+    _beat(script, "B2").update(actor_refs=[])
+    fixed, _ = core.repair_unnamed_speakers(script)
+    for sc, fsc in zip(script["scenes"], fixed["scenes"]):
+        for b, fb in zip(sc["beats"], fsc["beats"]):
+            if b["beat_id"] != "B2":
+                assert b == fb
+
+
+@pytest.mark.parametrize("opener", ["“", '"', "「"])
+def test_repair_does_not_quote_twice(script, opener):
+    _beat(script, "B2").update(actor_refs=[], text=f"{opener}부고입니다.")
+    fixed, _ = core.repair_unnamed_speakers(script)
+    assert _beat(fixed, "B2")["text"] == f"{opener}부고입니다."
+
+
+def test_repair_of_a_clean_script_is_an_equal_copy(script):
+    fixed, repairs = core.repair_unnamed_speakers(script)
+    assert repairs == [] and fixed == script and fixed is not script
+
+
+# --------------------------------------------------------------------------- error locations
+
+# Codes the locator names a beat or scene for; the rest have no single location.
+LOCATED_CODES = {
+    "UNKNOWN_SOURCE", "UNKNOWN_ACTOR", "DUPLICATE_ACTOR", "UNKNOWN_EVENT", "UNKNOWN_LOCATION",
+    "DIALOGUE_SPEAKER_COUNT", "DIALOGUE_DELIVERY", "VOICEOVER_DISABLED", "VISUAL_DELIVERY",
+}
+
+
+def _beat(script, beat_id):
+    return next(b for sc in script["scenes"] for b in sc["beats"] if b["beat_id"] == beat_id)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda s: _beat(s, "B2").update(actor_refs=[], delivery="voiceover"),  # the S04_B06 case
+        lambda s: _beat(s, "B2").update(actor_refs=[]),
+        lambda s: _beat(s, "B2").update(delivery="visual"),
+        lambda s: _beat(s, "B1").update(delivery="spoken"),
+        lambda s: _beat(s, "B1").update(actor_refs=["GHOST"], source_refs=["P9999"]),
+        lambda s: _beat(s, "B3").update(actor_refs=["P1", "P1"], event_refs=["E404"]),
+        lambda s: s["scenes"][0].update(location_ref="L404"),
+        lambda s: None,
+    ],
+)
+def test_located_codes_match_the_package_check(script, mutate):
+    # Parity with contracts.check_script: the locator finds exactly the scene/beat-level codes
+    # the package reports, never more, never fewer.
+    mutate(script)
+    package = set(core.run_check_script(script, PARAGRAPHS, STORY_PACK))
+    located = core.run_check_error_refs(script, STORY_PACK, PARAGRAPHS)
+    assert set(located) == package & LOCATED_CODES
+
+
+def test_locator_names_the_empty_speaker_beat(script):
+    _beat(script, "B2").update(actor_refs=[], delivery="voiceover")
+    refs = core.run_check_error_refs(script, STORY_PACK, PARAGRAPHS)
+    assert refs == {"DIALOGUE_SPEAKER_COUNT": ["B2"], "VOICEOVER_DISABLED": ["B2"]}
+
+
+def test_locator_lists_each_beat_once_and_names_scene_for_location(script):
+    for beat in script["scenes"][0]["beats"]:
+        beat["actor_refs"] = ["GHOST"]
+    script["scenes"][0]["location_ref"] = "L404"
+    refs = core.run_check_error_refs(script, STORY_PACK, PARAGRAPHS)
+    assert refs["UNKNOWN_ACTOR"] == ["B1", "B2", "B3"]
+    assert refs["UNKNOWN_LOCATION"] == ["SC1"]
+
+
+def test_locator_without_paragraphs_skips_the_source_rule(script):
+    _beat(script, "B1")["source_refs"] = ["P9999"]
+    assert "UNKNOWN_SOURCE" not in core.run_check_error_refs(script, STORY_PACK)
+    assert core.run_check_error_refs(script, STORY_PACK, PARAGRAPHS) == {"UNKNOWN_SOURCE": ["B1"]}
+
+
+@pytest.mark.parametrize("bad", [None, {}, {"scenes": None}, {"scenes": ["x", {"beats": [1]}]}])
+def test_locator_tolerates_a_malformed_script(bad):
+    assert core.locate_check_errors(bad, entity_ids=["P1"]) == {}
+
+
+def test_describe_check_errors_names_beats_where_known():
+    refs = {"DIALOGUE_SPEAKER_COUNT": ["S04_B06"], "UNKNOWN_ACTOR": ["B1", "B2"]}
+    assert core.describe_check_errors(
+        ["DIALOGUE_SPEAKER_COUNT", "SCHEMA:x", "UNKNOWN_ACTOR"], refs
+    ) == "DIALOGUE_SPEAKER_COUNT (S04_B06), SCHEMA:x, UNKNOWN_ACTOR (B1, B2)"
+    assert core.describe_check_errors(["X"], None) == "X"
+
+
+def test_check_error_message_uses_stored_refs(script):
+    run = {"checkErrors": ["DIALOGUE_SPEAKER_COUNT"], "checkErrorRefs": {"DIALOGUE_SPEAKER_COUNT": ["S9"]}}
+    assert core.check_error_message(run) == "DIALOGUE_SPEAKER_COUNT (S9)"
+
+
+def test_check_error_message_works_out_refs_for_an_old_run(script):
+    # A run saved before checkErrorRefs existed still gets its beat named.
+    _beat(script, "B2").update(actor_refs=[], delivery="voiceover")
+    run = {
+        "checkErrors": ["DIALOGUE_SPEAKER_COUNT", "VOICEOVER_DISABLED"],
+        "script": script,
+        "storyPack": STORY_PACK,
+    }
+    assert core.check_error_message(run) == "DIALOGUE_SPEAKER_COUNT (B2), VOICEOVER_DISABLED (B2)"
+    assert core.check_error_message({"checkErrors": ["DIALOGUE_SPEAKER_COUNT"]}) == "DIALOGUE_SPEAKER_COUNT"
+
+
 def test_render_views_use_display_names_and_digest(script):
     views = core.render_views(script, STORY_PACK)
     assert set(views) == {"story", "screenplay", "scriptDigest"}

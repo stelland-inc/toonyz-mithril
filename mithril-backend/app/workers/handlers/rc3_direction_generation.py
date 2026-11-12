@@ -6,7 +6,7 @@ run's own model, replaces each shot's `asset_ids` from the sheet snapshot, check
 result with the package's `check_direction`, and writes the direction doc
 `projects/{projectId}/rc3Runs/{runId}/directions/{jobId}`.
 
-No credit calls: this is an internal admin test lane.
+Each LLM call is booked on the credits ledger (#1014) at its recorded token usage; booking is fail-open.
 Every call's request and reply goes to S3 under `rc3/{projectId}/{runId}/direction/{jobId}/`;
 the direction doc holds the payloads and the S3 keys only (1 MiB doc limit).
 """
@@ -15,7 +15,7 @@ import logging
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_direction
+from app.core import rc3_direction, rc3_script
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
@@ -50,7 +50,7 @@ async def process_rc3_direction(job_id: str) -> dict:
     async def update_direction(fields: dict[str, Any]) -> None:
         await runs.update_direction(project_id, run_id, job_id, fields)
 
-    recorder = CallRecorder(f"rc3/{project_id}/{run_id}/direction/{job_id}", update_direction)
+    recorder = CallRecorder(f"rc3/{project_id}/{run_id}/direction/{job_id}", update_direction, job=job)
 
     async def fail(code: str, message: str) -> dict:
         await update_direction({"status": "failed", "error": {"stage": None, "message": message}})
@@ -71,6 +71,11 @@ async def process_rc3_direction(job_id: str) -> dict:
             or not (run.get("views") or {}).get("story")
         ):
             return await fail("invalid_request", "The run has no script to direct")
+        if run.get("checkErrors"):
+            return await fail(
+                "invalid_request",
+                "The script fails its checks: " + rc3_script.check_error_message(run),
+            )
 
         model_info = run.get("model") or {}
         provider_id = model_info.get("provider")

@@ -14,6 +14,7 @@ from app.core.errors import (
     classify_exception,
 )
 from app.core.character_facts_lint import has_gender_cue, lint_present_variant
+from app.core.character_registry import apply_rewrites
 from app.core.id_converter_boundary import find_variant_flips
 from app.core.id_converter_qa import build_id_converter_qa_report, repair_tag_prefixes
 from app.core.qa_reroll import select_reroll_targets
@@ -31,7 +32,12 @@ from app.prompts.id_converter import (
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT,
 )
 from app.providers.llm import get_llm_provider
-from app.services.firestore import get_job_queue_service, get_id_converter_service
+from app.services.firestore import (
+    get_character_registry_service,
+    get_id_converter_service,
+    get_job_queue_service,
+    get_place_registry_service,
+)
 from app.services.prompt_provenance import record_prompt_call
 from app.services.s3 import (
     download_text_object,
@@ -269,6 +275,54 @@ async def process_glossary_analysis(
         except Exception:
             logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
 
+        # #984: one ID name part per person across the series. Rewrites `entities` in place
+        # BEFORE the save, so the stored glossary and the chained batch conversion both see the
+        # series spelling. Fail open: any error leaves today's IDs untouched.
+        registry_report: dict | None = None
+        series_id = getattr(job, "series_id", None)
+        if settings.character_registry_enabled and series_id:
+            try:
+                rewrites, registry_report = await get_character_registry_service().resolve(
+                    series_id, job.project_id, entities
+                )
+                if rewrites:
+                    apply_rewrites(entities, rewrites)
+                logger.info(
+                    "[ID-CONV-GLOSSARY] %s - character registry: %d join(s), %d registered, "
+                    "%d candidate(s), %d skipped",
+                    job_id, len(registry_report["joins"]), len(registry_report["registered"]),
+                    len(registry_report["candidates"]), len(registry_report["skipped"]),
+                )
+            except Exception as exc:
+                logger.warning(
+                    f"[ID-CONV-GLOSSARY] {job_id} - character registry failed, IDs unchanged",
+                    exc_info=True,
+                )
+                registry_report = {"error": type(exc).__name__}
+
+        # #985: one `L_` slug per place across the series, same mechanism on the place registry.
+        # After the character rewrite, before the save, so the stored glossary, the chained batch
+        # and #771's location-rename diff in `update_glossary` all see the final IDs. Fail open.
+        place_report: dict | None = None
+        if settings.place_registry_enabled and series_id:
+            try:
+                place_rewrites, place_report = await get_place_registry_service().resolve(
+                    series_id, job.project_id, entities
+                )
+                if place_rewrites:
+                    apply_rewrites(entities, place_rewrites)
+                logger.info(
+                    "[ID-CONV-GLOSSARY] %s - place registry: %d join(s), %d registered, %d skipped",
+                    job_id, len(place_report["joins"]), len(place_report["registered"]),
+                    len(place_report["skipped"]),
+                )
+            except Exception as exc:
+                logger.warning(
+                    f"[ID-CONV-GLOSSARY] {job_id} - place registry failed, IDs unchanged",
+                    exc_info=True,
+                )
+                place_report = {"error": type(exc).__name__}
+
         # Save to project's idConverter document
         logger.debug(f"[ID-CONV-GLOSSARY] {job_id} - Updating idConverter document in project")
         await id_converter_service.update_glossary(
@@ -345,6 +399,8 @@ async def process_glossary_analysis(
             progress=1.0,
             glossary_result=entities,
             qa_report=qa_report,
+            character_registry_report=registry_report,
+            place_registry_report=place_report,
         )
 
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
@@ -500,8 +556,12 @@ def _clean_gender_evidence(value) -> str:
     return text[:_GENDER_EVIDENCE_MAX_CHARS]
 
 
+_ITEM_KINDS = ("object", "clothing", "food_or_drink", "background")
+_KEPT_ITEM_KIND = "object"
+
+
 def _glossary_response_schema(source_facts: bool) -> dict:
-    """Glossary response schema. With `source_facts` off it is exactly today's schema."""
+    """Glossary response schema. `source_facts` adds the per-variant gender fields (#968)."""
     schema = {
         "type": "object",
         "properties": {
@@ -513,6 +573,8 @@ def _glossary_response_schema(source_facts: bool) -> dict:
                         "name": {"type": "string"},
                         "type": {"type": "string", "enum": ["CHARACTER", "ITEM", "LOCATION"]},
                         "role": {"type": "string", "enum": ["main", "supporting", "extra"]},
+                        # #1015: the model labels each ITEM; only `object` items are kept.
+                        "itemKind": {"type": "string", "enum": list(_ITEM_KINDS)},
                         "variants": {
                             "type": "array",
                             "items": {
@@ -554,8 +616,30 @@ def _glossary_response_schema(source_facts: bool) -> dict:
     return schema
 
 
-def _postprocess_glossary_entities(entities: list[dict], source_facts: bool) -> None:
-    """Strip fields that only apply to CHARACTERs; normalise the #968 gender fields. In place."""
+def _drop_non_object_items(entities: list[dict]) -> list[str]:
+    """Remove ITEMs the model labelled clothing, food or background (#1015). In place.
+
+    Clothes are the character's outfit variant, not an item sheet. An ITEM with no or an
+    unknown `itemKind` is kept: losing a real prop costs more than one extra sheet. The
+    `itemKind` field itself is removed from every entity, so the saved glossary keeps its shape.
+    Returns the dropped `name=kind` pairs for the log.
+    """
+    dropped = []
+    kept = []
+    for entity in entities:
+        kind = entity.pop("itemKind", None)
+        if entity.get("type") == "ITEM" and kind in _ITEM_KINDS and kind != _KEPT_ITEM_KIND:
+            dropped.append(f"{entity.get('name')}={kind}")
+            continue
+        kept.append(entity)
+    entities[:] = kept
+    return dropped
+
+
+def _postprocess_glossary_entities(entities: list[dict], source_facts: bool) -> list[str]:
+    """Drop non-object ITEMs (#1015); strip fields that only apply to CHARACTERs; normalise
+    the #968 gender fields. In place. Returns the dropped ITEMs as `name=kind`."""
+    dropped = _drop_non_object_items(entities)
     for entity in entities:
         is_character = entity.get("type") == "CHARACTER"
         if not is_character:
@@ -579,6 +663,7 @@ def _postprocess_glossary_entities(entities: list[dict], source_facts: bool) -> 
                 gender, evidence = "unknown", ""
             variant["gender"] = gender
             variant["genderEvidence"] = evidence
+    return dropped
 
 
 async def _analyze_glossary_with_gemini(
@@ -591,7 +676,8 @@ async def _analyze_glossary_with_gemini(
     """Call the LLM to analyze text and extract entities.
 
     `source_facts` (#968) swaps in the source-facts template and a schema with per-variant
-    `gender` / `genderEvidence`. Off, the request is exactly the v1 glossary request.
+    `gender` / `genderEvidence`. Every template asks for a per-ITEM `itemKind` (#1015); ITEMs
+    that are not `object` are dropped here and logged.
     """
     template = _glossary_template(source_facts, place_tags)
     prompt = template.render(text=text, file_uri=file_uri)
@@ -609,7 +695,12 @@ async def _analyze_glossary_with_gemini(
         meta={"stage": "id_converter_glossary", "prompt_version": template.version},
     )
     entities = result.get("entities", [])
-    _postprocess_glossary_entities(entities, source_facts)
+    dropped = _postprocess_glossary_entities(entities, source_facts)
+    if dropped:
+        logger.info(
+            "[ID-CONV-GLOSSARY] dropped %d non-object ITEM(s) (%s): %s",
+            len(dropped), template.version, ", ".join(dropped),
+        )
     return entities, usage
 
 

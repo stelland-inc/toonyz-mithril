@@ -94,8 +94,8 @@ def test_glossary_template_selection():
     # Not a first conversion (source facts off): the place gate alone changes nothing.
     assert handler._glossary_template(False, True) is ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT
     assert handler._glossary_template(False) is ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT
-    assert ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT.version == "v2"
-    assert places.id == "id_converter_glossary_source_facts_places" and places.version == "v1"
+    assert ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT.version == "v3"
+    assert places.id == "id_converter_glossary_source_facts_places" and places.version == "v2"
 
 
 class _FakeProvider:
@@ -113,7 +113,7 @@ def test_analyze_uses_places_template(monkeypatch):
     asyncio.run(handler._analyze_glossary_with_gemini("본문", None, "k", source_facts=True, place_tags=True))
     call = provider.calls[0]
     assert call["prompt"] == ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT.render(text="본문", file_uri=None)
-    assert call["meta"]["prompt_version"] == "v1"
+    assert call["meta"]["prompt_version"] == "v2"
     # the schema is the source-facts schema, unchanged by the place rule
     assert call["schema"] == handler._glossary_response_schema(True)
 

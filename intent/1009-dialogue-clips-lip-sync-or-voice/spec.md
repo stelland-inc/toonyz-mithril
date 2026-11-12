@@ -136,9 +136,23 @@ swap, re-transcribe, evaluate. Record credits for TTS, STT and every render (`cr
 
 **`rc3_clip_generation.py`:** the same call, with the RC3 line from the shot's dialogue beats
 (D12) and the voice from D13. On fallback, RC3 muxes inline with
-`dialogue_mux.synthesize_and_mux`, since it has no frontend chain.
+`dialogue_mux.synthesize_and_mux`, since it has no frontend chain. RC3 is the primary target
+(revised 2026-11-09) and adds five rules, numbered D16–D20 in the plan:
 
-**Config:** `dialogue_lipsync_enabled` (False), `lipsync_max_regenerations` (2),
+- **D16:** the line is every dialogue beat across all of the plan job's `shot_ids`, in order.
+  `UNKNOWN_SPEAKER` or no text means skip.
+- **D17:** the v3 line is synthesized before submit. If `line_sec × stretch_max + 0.5s` exceeds
+  `durationSec`, skip with reason `line_too_long`. The planned duration is never changed.
+- **D18:** each render's `costUsd` goes into `history[]`, and the budget is checked before every
+  regeneration. A hit means `fallback` with reason `budget`.
+- **D19:** `providerTextCheck` (#1010) runs on `sentPrompt` without the D4 suffix.
+- **D20:** a pass writes `dialogueTiming: [{beatId, startSec, endSec}]`, measured, for the package's
+  final timeline.
+
+`brief.audio_mode` stays `external` and `providerPrompt` is untouched; only `sentPrompt` changes.
+
+**Config:** `dialogue_lipsync_enabled` (False, WebnovelTrailer), `rc3_dialogue_lipsync_enabled`
+(False, RC3, its own switch for the #979 A/B), `lipsync_max_regenerations` (2),
 `lipsync_stretch_min/max` (0.70/1.35), `lipsync_max_word_error_ms` (80),
 `lipsync_word_cer_max` (0.15), `lipsync_verify_sample_rate` (1.0). Remove
 `seedance_revoice_enabled`.
@@ -174,7 +188,8 @@ There is no baseline beyond the probe (one frame, one voice, one line).
 
 - **Set:** 20 single-speaker clips. 4 voices (2 male, 2 female; Josh and Rachel included).
   Lines from 1 to 8 seconds, at least 4 with an internal pause. 3 frames with camera or head
-  motion. At least 6 RC3 shots.
+  motion. At least 12 RC3 jobs, including 2 multi-shot jobs and 1 line near the D17 fit limit.
+  Results are reported split by RC3 vs WebnovelTrailer.
 - **Arms on a 6-clip subset:** R (reference = v2, D5) vs R' (reference = the v3 line); and
   Korean tags vs mapped English tags (D6).
 - **Record per clip:** pass on the first render, pass within the cap, renders used, failure
@@ -206,8 +221,12 @@ There is no baseline beyond the probe (one frame, one voice, one line).
 ## 9. Open
 
 - Product owner: cost ceiling and pass-rate bar after §7 (intent open question 1).
-- stella: is the D4 suffix on RC3 clips acceptable for the #979 A/B, or should RC3 lip-sync be a
-  per-run choice, as #1005 §8 proposed for binding?
-- Where RC3 character voices are stored when a glossary entry has no character master or sheet
-  (D13 fallback is the pool). Confirm in the plan's first step by reading `characterMasters.ts`
-  and the RC3 run doc.
+- stella: RC3 lip-sync has its own deploy flag (`rc3_dialogue_lipsync_enabled`) and leaves
+  `providerPrompt` and `audio_mode: external` untouched; only `sentPrompt` gains the D4 suffix and
+  the render sets `generate_audio=True` for mouth timing. Is that acceptable for the #979 A/B, or
+  should it be a per-run choice, as #1005 §8 proposed for binding? Ask before the flag goes on.
+- RC3 speaker → voice: the 2026-11-09 sandbox check found no stored voice (no `voiceId` on any
+  character record, the legacy `characterSheet` path is empty, `canonicalIds` never match
+  `actor_refs`). Decided: the pool hash of the `actor_ref` only (D13 reduced to its fallback).
+  Open for later: a PropDesigner `voiceId` + picker, and whether era variants of one character
+  should share a voice.

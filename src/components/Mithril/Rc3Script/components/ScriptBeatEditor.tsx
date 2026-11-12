@@ -226,6 +226,12 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
                             value={draftSpeaker}
                             onChange={(e) => setDraftSpeaker(e.target.value)}
                           >
+                            {/* A beat with no speaker would otherwise show the first entity as if chosen. */}
+                            {draftSpeaker === "" && (
+                              <option value="" disabled>
+                                {t("rc3_script_edit_speaker_placeholder")}
+                              </option>
+                            )}
                             {entities.map((entity) => (
                               <option key={entity.entity_id} value={entity.entity_id}>
                                 {entity.display_name || entity.entity_id}

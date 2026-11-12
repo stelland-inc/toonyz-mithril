@@ -15,7 +15,7 @@ from app.workers.handlers import id_converter_generation as handler
 
 _AGE_ENUM = ["young_child", "pre_teen", "teenager", "young_adult", "middle_aged", "elderly"]
 
-# Today's request schema, frozen. The gate-OFF path must keep producing exactly this.
+# The gate-OFF request schema, frozen: glossary v2 (#1015) added the entity-level `itemKind`.
 _V1_SCHEMA = {
     "type": "object",
     "properties": {
@@ -27,6 +27,7 @@ _V1_SCHEMA = {
                     "name": {"type": "string"},
                     "type": {"type": "string", "enum": ["CHARACTER", "ITEM", "LOCATION"]},
                     "role": {"type": "string", "enum": ["main", "supporting", "extra"]},
+                    "itemKind": {"type": "string", "enum": ["object", "clothing", "food_or_drink", "background"]},
                     "variants": {
                         "type": "array",
                         "items": {
@@ -77,9 +78,9 @@ def test_gate_on_schema_adds_only_the_two_fields():
 def test_template_selection_and_v1_untouched():
     assert handler._glossary_template(False) is ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT
     assert handler._glossary_template(True) is ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT
-    assert ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT.version == "v1"
+    assert ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT.version == "v2"
     assert ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT.id == "id_converter_glossary_source_facts"
-    assert ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT.version == "v2"
+    assert ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT.version == "v3"
     assert ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT.render(text="x", file_uri=None) == GLOSSARY_SYSTEM_PROMPT + "\nTEXT CONTENT:\nx"
 
 
@@ -116,7 +117,7 @@ def test_off_request_equals_v1_request(monkeypatch):
     _out, call = _run(False, [], monkeypatch)
     assert call["prompt"] == ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT.render(text="본문", file_uri=None)
     assert call["schema"] == _V1_SCHEMA
-    assert call["meta"]["prompt_version"] == "v1"
+    assert call["meta"]["prompt_version"] == "v2"
 
 
 def test_on_request_uses_new_template(monkeypatch):
@@ -172,6 +173,48 @@ def test_off_postprocessing_leaves_gender_fields_alone(monkeypatch):
     assert out[0]["variants"][1]["gender"] == "bogus"  # untouched
     assert "ageCategory" not in out[1]["variants"][0]
     assert "role" not in out[1]
+
+
+def test_item_rules_reach_every_glossary_template():
+    """#1015: the item rules live in the shared base prompt, so all three templates carry them."""
+    from app.prompts.id_converter import GLOSSARY_SOURCE_FACTS_PLACES_SYSTEM_PROMPT
+
+    for p in (GLOSSARY_SYSTEM_PROMPT, GLOSSARY_SOURCE_FACTS_SYSTEM_PROMPT, GLOSSARY_SOURCE_FACTS_PLACES_SYSTEM_PROMPT):
+        assert p.count("## Item rules (ITEM entities)") == 1
+        assert "is NEVER an ITEM" in p and "two or more separate scenes" in p
+        assert "set `itemKind`" in p
+        assert "Recurrent/Symbolic Items" not in p
+
+
+def _item(name, kind=None):
+    entity = {"name": name, "type": "ITEM", "role": "extra", "variants": [{"id": "I_X", "description": "d"}]}
+    if kind is not None:
+        entity["itemKind"] = kind
+    return entity
+
+
+@pytest.mark.parametrize("source_facts", [False, True])
+def test_non_object_items_are_dropped(monkeypatch, source_facts):
+    """#1015: clothing, food and background ITEMs never reach the glossary; `itemKind` is not saved."""
+    entities = [
+        {"name": "수아", "type": "CHARACTER", "role": "main", "variants": [{"id": "C_SUA_PRESENT", "description": "d"}]},
+        _item("수아의 휴대폰", "object"),
+        _item("수아의 원피스", "clothing"),
+        _item("쌀국수", "food_or_drink"),
+        _item("플라밍고 튜브", "background"),
+        _item("수아의 약"),  # omitted: kept
+        _item("열쇠", "weapon"),  # unknown value: kept
+        {"name": "리조트", "type": "LOCATION", "itemKind": "background", "variants": []},  # not an ITEM: kept
+    ]
+    out, _call = _run(source_facts, entities, monkeypatch)
+    assert [e["name"] for e in out] == ["수아", "수아의 휴대폰", "수아의 약", "열쇠", "리조트"]
+    assert all("itemKind" not in e for e in out)
+
+
+def test_postprocess_returns_dropped_items():
+    entities = [_item("수아의 휴대폰", "object"), _item("수아의 샌들", "clothing")]
+    assert handler._postprocess_glossary_entities(entities, False) == ["수아의 샌들=clothing"]
+    assert [e["name"] for e in entities] == ["수아의 휴대폰"]
 
 
 class _Service:

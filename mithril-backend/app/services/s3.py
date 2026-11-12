@@ -433,6 +433,34 @@ def _read_object_bytes(client, bucket: str, key: str) -> bytes:
     return response["Body"].read()
 
 
+async def download_binary_object(
+    key: str,
+    *,
+    bucket: str | None = None,
+) -> bytes:
+    """Download an object's bytes from S3 (the videos bucket by default).
+
+    Transient network errors are retried with exponential backoff, like
+    ``download_text_object``; a ``ClientError`` (missing key, access) is re-raised at once.
+    """
+    client = get_s3_client()
+    target_bucket = bucket or settings.videos_bucket
+    for attempt in range(1, _DOWNLOAD_MAX_ATTEMPTS + 1):
+        try:
+            return await asyncio.to_thread(_read_object_bytes, client, target_bucket, key)
+        except _TRANSIENT_S3_ERRORS as exc:
+            if attempt == _DOWNLOAD_MAX_ATTEMPTS:
+                logger.error(
+                    f"Failed to download {key} from S3 after {attempt} attempts: "
+                    f"{type(exc).__name__}: {exc}"
+                )
+                raise
+            await asyncio.sleep(_DOWNLOAD_BACKOFF_BASE_SECONDS * 2 ** (attempt - 1))
+        except ClientError as exc:
+            logger.error(f"Failed to download {key} from S3: {exc}")
+            raise
+
+
 async def download_text_object(
     key: str,
     *,

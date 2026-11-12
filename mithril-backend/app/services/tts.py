@@ -16,11 +16,20 @@ logger = logging.getLogger(__name__)
 
 ELEVENLABS_TTS_URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
 ELEVENLABS_MODEL_ID = "eleven_multilingual_v2"
+ELEVENLABS_V3_MODEL_ID = "eleven_v3"
 TTS_TIMEOUT_SECONDS = 120.0
 
 
-async def synthesize_dialogue(text: str, voice_id: str, api_key: str) -> bytes:
+async def synthesize_dialogue(
+    text: str,
+    voice_id: str,
+    api_key: str,
+    model_id: str = ELEVENLABS_MODEL_ID,
+) -> bytes:
     """Synthesize dialogue to MP3 bytes via ElevenLabs TTS.
+
+    `model_id` defaults to `eleven_multilingual_v2`; the lip-sync stage passes
+    `ELEVENLABS_V3_MODEL_ID` for the shipped line (#1009).
 
     Raises:
         RuntimeError: on any non-2xx response from ElevenLabs.
@@ -33,7 +42,7 @@ async def synthesize_dialogue(text: str, voice_id: str, api_key: str) -> bytes:
                     "xi-api-key": api_key,
                     "Content-Type": "application/json",
                 },
-                json={"text": text, "model_id": ELEVENLABS_MODEL_ID},
+                json={"text": text, "model_id": model_id},
             )
     if response.status_code >= 400:
         raise RuntimeError(

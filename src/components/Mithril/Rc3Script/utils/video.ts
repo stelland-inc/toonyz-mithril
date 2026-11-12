@@ -13,6 +13,8 @@ import type {
   Rc3VideoPlan,
 } from '../../services/firestore/types';
 
+import { lipsyncBadgeData, type LipsyncBadgeData } from '../../shared/lipsyncBadge';
+
 const IN_FLIGHT = ['queued', 'submitting', 'generating'];
 
 /**
@@ -56,4 +58,11 @@ export function promptDiffersFromModel(plan: Rc3VideoPlan, shotId: string): bool
   const model = modelPrompt(plan, shotId);
   const live = promptIn(plan.generation, plan, shotId);
   return model !== null && live !== null && model !== live;
+}
+
+export type LipsyncBadge = LipsyncBadgeData;
+
+/** The lip-sync badge for a shot row (#1009 R11), or null for a clip with no spoken line or one made before lip-sync existed. */
+export function lipsyncBadge(clip: Rc3Clip | undefined): LipsyncBadge | null {
+  return lipsyncBadgeData(clip?.lipsyncStatus, clip?.lipsyncReason, clip?.lipsyncAttempts, clip?.lipsyncFit);
 }

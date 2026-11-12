@@ -1,0 +1,206 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  toRc3Clip,
+  toRc3Direction,
+  toRc3Frame,
+  toRc3Run,
+  toRc3Storyboard,
+  toRc3VideoPlan,
+} from '../../services/firestore/rc3Runs';
+import * as rc3Runs from '../../services/firestore/rc3Runs';
+import type { Rc3Clip } from '../../services/firestore/types';
+import { rc3TimelineClips } from './finalCut';
+
+// Staleness itself is tested in rc3Runs.test.ts; here only what the cut does with the answer.
+vi.mock('../../services/firestore/rc3Runs', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/firestore/rc3Runs')>()),
+  isRc3ClipCurrent: vi.fn(() => true),
+}));
+
+const script = {
+  scenes: [
+    {
+      beats: [
+        { beat_id: 'B1', kind: 'dialogue', text: '안녕하세요.' },
+        { beat_id: 'B2', kind: 'narration', text: '밤이 깊었다.' },
+        { beat_id: 'B3', kind: 'dialogue', text: '어디 가요?' },
+        { beat_id: 'B4', kind: 'dialogue', text: '   ' },
+      ],
+    },
+  ],
+};
+
+const run = toRc3Run('r1', { script });
+const storyboard = toRc3Storyboard('s1', 'r1', 'd1', { status: 'ready', storyboardDigest: 'sd1' });
+const shot = (shot_id: string, primary_beat_ids: string[]) => ({ shot_id, primary_beat_ids });
+const direction = toRc3Direction('d1', 'r1', {
+  direction: {
+    shots: [shot('SH1', ['B1', 'B2', 'B3']), shot('SH2', ['B2']), shot('SH3', ['B4']), shot('SH4', [])],
+  },
+} as never);
+
+const plan = toRc3VideoPlan('p1', 'r1', 'd1', 's1', {
+  status: 'ready',
+  plan: {
+    script_hash: 'h',
+    direction_hash: 'h',
+    jobs: ['SH1', 'SH2', 'SH3', 'SH4'].map((s) => ({
+      job_id: `J-${s}`,
+      shot_ids: [s],
+      request_duration_sec: 5,
+      reference_ids: [],
+    })),
+  },
+});
+
+const clip = (shotId: string, extra: Partial<Rc3Clip> = {}) =>
+  toRc3Clip(shotId, {
+    order: 0,
+    status: 'done',
+    durationSec: 5,
+    videoKey: `k/${shotId}.mp4`,
+    videoUrl: `https://cdn/${shotId}.mp4`,
+    history: [],
+    ...extra,
+  });
+
+const frames = ['SH1', 'SH2', 'SH3', 'SH4'].map((s) => toRc3Frame(s, {}));
+
+const build = (clips: Rc3Clip[]) =>
+  rc3TimelineClips({ plan, clips, frames, storyboard, direction, script: run.script });
+
+beforeEach(() => {
+  vi.mocked(rc3Runs.isRc3ClipCurrent).mockReturnValue(true);
+});
+
+describe('rc3TimelineClips (#1017)', () => {
+  it('keeps plan order and names each clip by shot id and draw key', () => {
+    const cut = build([clip('SH2'), clip('SH1')]);
+    expect(cut.timelineClips.map((c) => c.id)).toEqual(['SH1', 'SH2']);
+    expect(cut.timelineClips[0]).toMatchObject({ label: '#1', s3ClipUrl: 'https://cdn/SH1.mp4', trimIn: 0, trimOut: 5 });
+    expect(cut.videoKeyByShot).toEqual({ SH1: 'k/SH1.mp4', SH2: 'k/SH2.mp4' });
+  });
+
+  it('uses the chosen older draw, with that draw’s own url and key', () => {
+    const history = [{ videoKey: 'k/old.mp4', videoUrl: 'https://cdn/old.mp4', taskId: null, costUsd: null, drawnAt: null }];
+    const cut = build([clip('SH1', { chosenVideoKey: 'k/old.mp4', history })]);
+    expect(cut.timelineClips[0].s3ClipUrl).toBe('https://cdn/old.mp4');
+    expect(cut.videoKeyByShot.SH1).toBe('k/old.mp4');
+    expect(cut.notes.SH1).toEqual(['older_draw']);
+  });
+
+  it('falls back to the current draw when the chosen key is unknown', () => {
+    const cut = build([clip('SH1', { chosenVideoKey: 'k/gone.mp4' })]);
+    expect(cut.videoKeyByShot.SH1).toBe('k/SH1.mp4');
+    expect(cut.notes.SH1).toBeUndefined();
+  });
+
+  it('leaves out clips that are not done, have no file, or are missing, and numbers them', () => {
+    const cut = build([
+      clip('SH1'),
+      clip('SH2', { status: 'failed' }),
+      clip('SH3', { status: 'generating' }),
+    ]);
+    expect(cut.timelineClips.map((c) => c.id)).toEqual(['SH1']);
+    expect(cut.leftOut).toEqual([
+      { shotId: 'SH2', number: 2 },
+      { shotId: 'SH3', number: 3 },
+      { shotId: 'SH4', number: 4 },
+    ]);
+  });
+
+  it('leaves out a done clip whose chosen draw kept no file', () => {
+    const history = [{ videoKey: 'k/old.mp4', videoUrl: null, taskId: null, costUsd: null, drawnAt: null }];
+    const cut = build([clip('SH1', { chosenVideoKey: 'k/old.mp4', history })]);
+    expect(cut.leftOut.map((l) => l.shotId)).toContain('SH1');
+  });
+
+  it('notes a clip whose frame, storyboard or prompt moved on, and still uses it', () => {
+    vi.mocked(rc3Runs.isRc3ClipCurrent).mockReturnValue(false);
+    const cut = build([clip('SH1')]);
+    expect(cut.timelineClips).toHaveLength(1);
+    expect(cut.notes.SH1).toEqual(['stale']);
+  });
+
+  it('notes a clip with no frame doc as stale', () => {
+    const cut = rc3TimelineClips({
+      plan,
+      clips: [clip('SH1')],
+      frames: [],
+      storyboard,
+      direction,
+      script: run.script,
+    });
+    expect(cut.notes.SH1).toEqual(['stale']);
+  });
+
+  it('gives one cue per timed dialogue beat on a lip-synced draw', () => {
+    const cut = build([
+      clip('SH1', {
+        lipsyncStatus: 'applied',
+        dialogueTiming: [
+          { beatId: 'B1', startSec: 0.5, endSec: 1.8 },
+          { beatId: 'B3', startSec: 2.2, endSec: 3.4 },
+        ],
+      }),
+    ]);
+    expect(cut.timelineClips[0].captionCues).toEqual([
+      { startSec: 0.5, endSec: 1.8, text: '안녕하세요.' },
+      { startSec: 2.2, endSec: 3.4, text: '어디 가요?' },
+    ]);
+    expect(cut.timelineClips[0].caption).toBeUndefined();
+  });
+
+  it('joins the dialogue beats into one caption when the draw has no timing (pre-#1009)', () => {
+    const cut = build([clip('SH1')]);
+    expect(cut.timelineClips[0].caption).toBe('안녕하세요. 어디 가요?');
+    expect(cut.timelineClips[0].captionCues).toBeUndefined();
+  });
+
+  it('uses the older draw’s own timing, and the joined caption when that entry has none', () => {
+    const timed = {
+      videoKey: 'k/a.mp4',
+      videoUrl: 'https://cdn/a.mp4',
+      taskId: null,
+      costUsd: null,
+      drawnAt: null,
+      dialogueTiming: [{ beatId: 'B1', startSec: 1, endSec: 2 }],
+    };
+    const untimed = { ...timed, videoKey: 'k/b.mp4', videoUrl: 'https://cdn/b.mp4', dialogueTiming: undefined };
+    const current = { dialogueTiming: [{ beatId: 'B3', startSec: 3, endSec: 4 }] };
+
+    const a = build([clip('SH1', { ...current, chosenVideoKey: 'k/a.mp4', history: [timed, untimed] })]);
+    expect(a.timelineClips[0].captionCues).toEqual([{ startSec: 1, endSec: 2, text: '안녕하세요.' }]);
+
+    const b = build([clip('SH1', { ...current, chosenVideoKey: 'k/b.mp4', history: [timed, untimed] })]);
+    expect(b.timelineClips[0].captionCues).toBeUndefined();
+    expect(b.timelineClips[0].caption).toBe('안녕하세요. 어디 가요?');
+  });
+
+  it('adds no caption for narration, blank lines or a shot with no beats', () => {
+    const cut = build([clip('SH2'), clip('SH3'), clip('SH4')]);
+    for (const c of cut.timelineClips) {
+      expect(c.caption).toBeUndefined();
+      expect(c.captionCues).toBeUndefined();
+    }
+  });
+
+  it('ignores timing for a beat the job does not speak, and unusable windows', () => {
+    const cut = build([
+      clip('SH1', {
+        dialogueTiming: [
+          { beatId: 'B2', startSec: 0, endSec: 1 },
+          { beatId: 'B1', startSec: 2, endSec: 2 },
+        ],
+      }),
+    ]);
+    expect(cut.timelineClips[0].captionCues).toBeUndefined();
+    expect(cut.timelineClips[0].caption).toBe('안녕하세요. 어디 가요?');
+  });
+
+  it('loads pre-#1009 docs: no timing, no lipsync fields, no duration', () => {
+    const cut = build([clip('SH1', { durationSec: null })]);
+    expect(cut.timelineClips[0].sourceDuration).toBe(5);
+  });
+});

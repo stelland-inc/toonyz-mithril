@@ -62,6 +62,8 @@ export default function Rc3VideoStep() {
           direction={up.direction}
           storyboard={up.storyboard}
           frames={up.frames}
+          selectedPlanId={step.rc3Selection.planId}
+          onSelectPlan={(planId) => step.setRc3Selection({ planId })}
         />
       )}
     </div>

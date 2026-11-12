@@ -55,6 +55,11 @@ export interface Rc3SheetRow {
    * item no beat reaches, which the PD can still draw and add to a shot by hand.
    */
   reached?: boolean;
+  /**
+   * #1013: false = the script uses this ID but the glossary has no entry. true when the glossary
+   * is empty (nothing to compare). Badge checks `=== false`.
+   */
+  inGlossary: boolean;
 }
 
 interface GlossaryHit {
@@ -170,6 +175,56 @@ export function scriptRefs(
   return { characters, locations, items };
 }
 
+export interface Rc3GlossaryGap {
+  kind: Rc3SheetKind;
+  id: string;
+  /** Character: story-pack `display_name`; place: first sentence of `facts`; else the ID. */
+  name: string;
+  /** Story-pack `facts` ("" for items and when the pack has none). */
+  facts: string;
+}
+
+/** First sentence of a place's `facts` (split on . 。 ! ? or newline), whole text when none ends. */
+function firstSentence(value: string): string {
+  const match = value.match(/^[^.。!?\n]*[.。!?]?/);
+  return (match?.[0] ?? value).trim();
+}
+
+/**
+ * #1013: script characters, places and items with no glossary entry, in sheet-row order. Same
+ * refs and same glossary index as `buildRc3SheetRows`, so the list and the row badges agree.
+ * An empty glossary returns [] (D3): flagging everything would be noise, not a gap.
+ */
+export function glossaryGaps(args: {
+  script: Rc3Run['script'];
+  storyPack: Rc3Run['storyPack'];
+  glossary: IdConverterEntity[] | null | undefined;
+  sourceItemRefs?: Rc3Run['sourceItemRefs'];
+}): Rc3GlossaryGap[] {
+  const glossary = glossaryIndex(args.glossary);
+  if (glossary.size === 0) return [];
+  const { characters, locations, items } = scriptRefs(args.script, args.sourceItemRefs);
+  const entities = storyPackIndex(args.storyPack, 'entities', 'entity_id');
+  const places = storyPackIndex(args.storyPack, 'locations', 'location_id');
+
+  const gaps: Rc3GlossaryGap[] = [];
+  for (const id of characters) {
+    if (glossary.has(id)) continue;
+    const hit = entities.get(id);
+    gaps.push({ kind: 'character', id, name: hit?.name || id, facts: hit?.facts ?? '' });
+  }
+  for (const id of locations) {
+    if (glossary.has(id)) continue;
+    const facts = places.get(id)?.facts ?? '';
+    gaps.push({ kind: 'background', id, name: firstSentence(facts) || id, facts });
+  }
+  for (const id of items) {
+    if (glossary.has(id)) continue;
+    gaps.push({ kind: 'item', id, name: id, facts: '' });
+  }
+  return gaps;
+}
+
 function firstAngleImage(background: BackgroundDocument): string | null {
   for (const angle of background.angles ?? []) {
     if (text(angle?.imageRef)) return angle.imageRef;
@@ -190,6 +245,8 @@ export function buildRc3SheetRows(args: {
   const glossary = glossaryIndex(args.glossary);
   const entities = storyPackIndex(args.storyPack, 'entities', 'entity_id');
   const places = storyPackIndex(args.storyPack, 'locations', 'location_id');
+  // Empty glossary: nothing to compare, so no row is flagged (matches glossaryGaps).
+  const inGlossary = (id: string) => glossary.size === 0 || glossary.has(id);
 
   const rows: Rc3SheetRow[] = [];
   for (const id of characters) {
@@ -202,6 +259,7 @@ export function buildRc3SheetRows(args: {
     rows.push({
       kind: 'character',
       id,
+      inGlossary: inGlossary(id),
       label: glossary.get(id)?.name || entities.get(id)?.name || id,
       ...pickDescription(prop?.description, glossary.get(id)?.description || entities.get(id)?.facts || ''),
       docId: prop?.id ?? null,
@@ -219,6 +277,7 @@ export function buildRc3SheetRows(args: {
     rows.push({
       kind: 'background',
       id,
+      inGlossary: inGlossary(id),
       label: glossary.get(id)?.name || id,
       ...pickDescription(background?.description, glossary.get(id)?.description || places.get(id)?.facts || ''),
       docId: background?.id ?? null,
@@ -243,6 +302,7 @@ export function buildRc3SheetRows(args: {
     rows.push({
       kind: 'item',
       id,
+      inGlossary: inGlossary(id),
       label: glossary.get(id)?.name || id,
       ...pickDescription(prop?.description, glossary.get(id)?.description || ''),
       docId: prop?.id ?? null,

@@ -66,7 +66,7 @@ export default function ExportDialog({ open, isExporting, onOpenChange, onConfir
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!isExporting) onOpenChange(next); }}>
-      <DialogContent className="max-w-md bg-[#0E0E0E] border-white/10 text-white">
+      <DialogContent showCloseButton={!isExporting} className="max-w-md bg-[#0E0E0E] border-white/10 text-white">
         <DialogHeader>
           <DialogTitle>{t("timeline_export_dialog_title")}</DialogTitle>
           <DialogDescription className="text-white/50">{t("timeline_export_dialog_desc")}</DialogDescription>

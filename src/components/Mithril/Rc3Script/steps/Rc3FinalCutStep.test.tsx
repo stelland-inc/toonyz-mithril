@@ -1,0 +1,200 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { LanguageProvider } from '@/contexts/LanguageContext';
+import { interpolate, translate } from '@/lib/i18n';
+import type {
+  Rc3Clip,
+  Rc3Cut,
+  Rc3Direction,
+  Rc3Run,
+  Rc3Storyboard,
+  Rc3VideoPlan,
+} from '../../services/firestore/types';
+
+const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
+
+const state = vi.hoisted(() => ({
+  upstream: {} as Record<string, unknown>,
+  selection: { partIndex: null, runId: null, directionId: null, storyboardId: null, planId: null } as Record<string, unknown>,
+  plans: [] as unknown[],
+  clips: [] as unknown[],
+  cuts: [] as unknown[],
+  running: false,
+  submitJob: vi.fn(async (_input: unknown) => ({ success: true, jobId: 'j1' })),
+  clipsSubscribedWith: vi.fn(),
+  toast: vi.fn(),
+}));
+
+vi.mock('./useRc3Step', () => ({
+  useRc3Step: () => ({
+    projectId: 'proj1',
+    enabled: true,
+    approver: null,
+    stageIdOf: () => 44,
+    goToStage: vi.fn(),
+    rc3Selection: state.selection,
+    setRc3Selection: vi.fn(),
+  }),
+}));
+vi.mock('../hooks/useRc3Upstream', () => ({ useRc3Upstream: () => state.upstream }));
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: state.toast }) }));
+vi.mock('../../services/firestore/rc3Runs', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/firestore/rc3Runs')>()),
+  subscribeToRc3VideoPlans: (_p: string, _r: string, _d: string, _s: string, cb: (x: unknown[]) => void) => {
+    cb(state.plans);
+    return () => {};
+  },
+  subscribeToRc3Clips: (_p: string, _r: string, _d: string, _s: string, planId: string, cb: (x: unknown[]) => void) => {
+    state.clipsSubscribedWith(planId);
+    cb(state.clips);
+    return () => {};
+  },
+}));
+vi.mock('../hooks/useRc3CutOrchestrator', () => ({
+  useRc3CutOrchestrator: () => ({
+    cuts: state.cuts,
+    running: state.running,
+    submitJob: state.submitJob,
+    cancelJob: vi.fn(),
+    pendingCompletedUpdates: [],
+    clearPendingUpdates: vi.fn(),
+  }),
+}));
+vi.mock('../../VideoTimeline/VideoTimelineEditor', () => ({
+  default: (p: { initialClips: { id: string }[]; onClipsChange?: (c: unknown[]) => void }) => {
+    p.onClipsChange?.(p.initialClips);
+    return <div data-testid="editor">{p.initialClips.map((c) => c.id).join(',')}</div>;
+  },
+}));
+vi.mock('../../VideoTimeline/ExportDialog', () => ({
+  default: (p: { open: boolean; onConfirm: (o: unknown) => void }) =>
+    p.open ? <button onClick={() => p.onConfirm({ format: 'mp4', aspect: '16:9', resolution: 720 })}>confirm-export</button> : null,
+}));
+
+import Rc3FinalCutStep from './Rc3FinalCutStep';
+
+const run = { id: 'run00001', script: { scenes: [{ beats: [{ beat_id: 'B1', kind: 'dialogue', text: 'Hello' }] }] } } as unknown as Rc3Run;
+const direction = { id: 'dir00001', direction: { shots: [{ shot_id: 'SH1', primary_beat_ids: ['B1'] }] } } as unknown as Rc3Direction;
+const storyboard = { id: 'sb000001' } as Rc3Storyboard;
+const empty = { runs: [], run: null, runTags: {}, directions: [], direction: null, storyboards: [], storyboard: null, frames: [] };
+
+const plan = (id: string) =>
+  ({
+    id,
+    plan: {
+      jobs: ['SH1', 'SH2'].map((s) => ({ job_id: `J-${s}`, shot_ids: [s], request_duration_sec: 5, reference_ids: [] })),
+    },
+  }) as unknown as Rc3VideoPlan;
+
+const clip = (shotId: string, extra: Partial<Rc3Clip> = {}) =>
+  ({
+    id: shotId,
+    shotId,
+    status: 'done',
+    durationSec: 5,
+    videoKey: `k/${shotId}.mp4`,
+    videoUrl: `https://cdn/${shotId}.mp4`,
+    history: [],
+    ...extra,
+  }) as unknown as Rc3Clip;
+
+const cutDoc = (id: string, extra: Partial<Rc3Cut> = {}) =>
+  ({
+    id,
+    status: 'completed',
+    progress: 1,
+    videoKey: `cuts/${id}.mp4`,
+    downloadFileName: `${id}.mp4`,
+    durationSec: 10,
+    leftOut: [],
+    error: null,
+    createdAt: { seconds: 1700000000 },
+    ...extra,
+  }) as unknown as Rc3Cut;
+
+const wrap = () => render(<LanguageProvider><Rc3FinalCutStep /></LanguageProvider>);
+
+beforeEach(() => {
+  state.upstream = { ...empty, runs: [run], run, directions: [direction], direction, storyboards: [storyboard], storyboard };
+  state.selection = { partIndex: null, runId: null, directionId: null, storyboardId: null, planId: null };
+  state.plans = [plan('newest'), plan('older')];
+  state.clips = [clip('SH1'), clip('SH2')];
+  state.cuts = [];
+  state.running = false;
+  state.submitJob.mockClear();
+  state.clipsSubscribedWith.mockClear();
+});
+afterEach(cleanup);
+
+describe('Rc3FinalCutStep (#1017)', () => {
+  it('opens on the newest plan when none was picked in rc3-video (R2)', () => {
+    wrap();
+    expect(state.clipsSubscribedWith).toHaveBeenLastCalledWith('newest');
+  });
+
+  it('opens on the plan picked in rc3-video (R2)', () => {
+    state.selection = { ...state.selection, planId: 'older' };
+    wrap();
+    expect(state.clipsSubscribedWith).toHaveBeenLastCalledWith('older');
+  });
+
+  it('asks for a video plan when the storyboard has none', () => {
+    state.plans = [];
+    wrap();
+    expect(screen.getByText(t('rc3_step_make_video_first'))).toBeTruthy();
+    expect(screen.queryByTestId('editor')).toBeNull();
+  });
+
+  it('puts ready clips in the editor and names a failed shot in the amber note (R5)', () => {
+    state.clips = [clip('SH1'), clip('SH2', { status: 'failed' })];
+    wrap();
+    expect(screen.getByTestId('editor').textContent).toBe('SH1');
+    expect(screen.getByTestId('cut-notes').textContent).toContain(interpolate(t('rc3_cut_left_out'), { shots: '#2' }));
+  });
+
+  it('shows the no-ready-clips message and no export when every clip is out', () => {
+    state.clips = [];
+    wrap();
+    expect(screen.getByText(t('rc3_cut_no_ready_clips'))).toBeTruthy();
+    expect(screen.queryByText(t('rc3_cut_export'))).toBeNull();
+  });
+
+  it('disables export while a cut is running and shows its progress', () => {
+    state.running = true;
+    state.cuts = [cutDoc('c1', { status: 'running', progress: 0.4, videoKey: null })];
+    wrap();
+    const button = screen.getByText(interpolate(t('rc3_cut_exporting'), { percent: 40 })).closest('button') as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+  });
+
+  it('submits draw keys, not urls, in timeline order', async () => {
+    wrap();
+    fireEvent.click(screen.getByText(t('rc3_cut_export')));
+    fireEvent.click(screen.getByText('confirm-export'));
+    await waitFor(() => expect(state.submitJob).toHaveBeenCalledTimes(1));
+    const input = state.submitJob.mock.calls[0][0] as { clips: Record<string, unknown>[] };
+    expect(input.clips.map((c) => [c.shotId, c.videoKey])).toEqual([
+      ['SH1', 'k/SH1.mp4'],
+      ['SH2', 'k/SH2.mp4'],
+    ]);
+    expect(JSON.stringify(input)).not.toContain('https://');
+  });
+
+  it('lists the latest cut open and earlier cuts collapsed (R8)', () => {
+    state.cuts = [cutDoc('c3'), cutDoc('c2'), cutDoc('c1')];
+    wrap();
+    expect(screen.getByText(t('rc3_cut_latest'))).toBeTruthy();
+    const earlier = screen.getByTestId('earlier-cuts') as HTMLDetailsElement;
+    expect(earlier.open).toBe(false);
+    expect(earlier.textContent).toContain(interpolate(t('rc3_cut_earlier'), { n: 2 }));
+    expect(screen.getByTestId('cut-c3')).toBeTruthy();
+    expect(earlier.querySelector('[data-testid="cut-c2"]')).toBeTruthy();
+  });
+
+  it('has no earlier-cuts list for a single cut', () => {
+    state.cuts = [cutDoc('c1')];
+    wrap();
+    expect(screen.queryByTestId('earlier-cuts')).toBeNull();
+  });
+});

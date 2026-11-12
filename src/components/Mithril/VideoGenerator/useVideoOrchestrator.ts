@@ -50,6 +50,8 @@ interface SubmitJobParams {
   revoiceDialogue?: string;
   revoiceVoiceId?: string;
   revoiceDialogueHash?: string;
+  // #1009: the PD's delivery tag for the spoken line, e.g. "[tearful]".
+  revoiceDelivery?: string;
 }
 
 interface SubmitBatchParams {
@@ -88,6 +90,10 @@ export interface ClipUpdate {
   // #799: true when the provider generated this clip already speaking its line,
   // so the consumer must NOT also mux the dialogue on — that would double it.
   revoiceApplied?: boolean;
+  // #1009: lip-sync result, set on completion of a clip with a spoken line.
+  lipsyncStatus?: 'applied' | 'fallback' | 'skipped';
+  lipsyncAttempts?: { attempt: number; reason: string }[];
+  lipsyncReason?: string;
   // Storyboard part the video was rendered from, when the submitter stamped it.
   // Consumers that address jobs by row (the trailer stage) need it to tell parts apart.
   originPartIndex?: number;

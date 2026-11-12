@@ -14,6 +14,7 @@ from typing import Any
 
 from app.core import rc3_script
 from app.core.llm_stage_selection import resolve_max_output_tokens
+from app.services.credits import get_credits_service, get_text_cost
 from app.services.s3 import upload_json_object
 
 logger = logging.getLogger(__name__)
@@ -35,16 +36,49 @@ class RunStoppedError(Exception):
     """End the job early; the failure is already recorded on the doc."""
 
 
+async def book_rc3_cost(
+    job: Any,
+    provider_id: str,
+    cost_usd: float,
+    *,
+    estimated: bool = False,
+) -> None:
+    """#1014: book one paid RC3 call on the credits ledger. Never raises.
+
+    Record-only and fail-open: a ledger error is logged and swallowed so it can never fail
+    or change the job it is measuring.
+    """
+    try:
+        await get_credits_service().record_credit(
+            user_id=job.user_id,
+            project_id=job.project_id,
+            job_id=job.id,
+            job_type=job.type.value,
+            provider_id=provider_id,
+            cost_usd=cost_usd,
+            estimated=estimated,
+        )
+    except Exception:
+        logger.warning(
+            f"[RC3] failed to book credit for job {getattr(job, 'id', None)}", exc_info=True
+        )
+
+
 class CallRecorder:
-    """Accumulates a doc's `calls` list and writes it after every call."""
+    """Accumulates a doc's `calls` list and writes it after every call.
+
+    ``job`` (#1014) enables credit booking in ``call_stage``; ``None`` books nothing.
+    """
 
     def __init__(
         self,
         s3_prefix: str,
         update: Callable[[dict[str, Any]], Awaitable[None]],
+        job: Any = None,
     ) -> None:
         self.s3_prefix = s3_prefix
         self.update = update
+        self.job = job
         self.calls: list[dict[str, Any]] = []
 
     async def record_call(
@@ -201,6 +235,14 @@ async def call_stage(
         logger.exception(f"[RC3] {stage} provider call failed")
 
     latency_ms = int((time.monotonic() - started) * 1000)
+
+    # #1014: the provider billed these tokens whether or not the reply passes the schema.
+    if usage is not None and recorder.job is not None:
+        await book_rc3_cost(
+            recorder.job,
+            f"{provider_id}_text",
+            get_text_cost(model, usage["inputTokens"], usage["outputTokens"]),
+        )
 
     if error is None:
         schema_errors = rc3_script.validate(schema_name, reply)

@@ -101,6 +101,18 @@ describe('ScriptBeatEditor', () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith('B2', { speaker: 'P2' }));
   });
 
+  it('shows a placeholder, not the first entity, for a dialogue beat with no speaker', async () => {
+    renderEditor(run({ script: { scenes: [{ scene_id: 'SC1', beats: [{ beat_id: 'B1', kind: 'dialogue', text: 'hi', actor_refs: [] }] }] } }));
+    fireEvent.click(editButtons()[0]);
+    const select = screen.getByLabelText(t('rc3_script_edit_speaker')) as HTMLSelectElement;
+    expect(select.value).toBe('');
+    expect(select.selectedOptions[0].textContent).toBe(t('rc3_script_edit_speaker_placeholder'));
+
+    fireEvent.change(select, { target: { value: 'P1' } });
+    fireEvent.click(screen.getByText(t('rc3_script_edit_save')));
+    await waitFor(() => expect(save).toHaveBeenCalledWith('B1', { speaker: 'P1' }));
+  });
+
   it('saving with nothing changed closes the form without a call', () => {
     renderEditor(run());
     fireEvent.click(editButtons()[1]);

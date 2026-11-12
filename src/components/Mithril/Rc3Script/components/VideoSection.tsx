@@ -12,7 +12,10 @@ import {
   isRc3FrameApproved,
   isRc3StoryboardApproved,
   isRc3VideoPlanCurrent,
+  markRc3ClipDraw,
+  rc3ChosenDraw,
   rc3CurrentPrompt,
+  saveRc3DialogueDelivery,
   subscribeToRc3Clips,
   subscribeToRc3VideoPlans,
 } from "../../services/firestore/rc3Runs";
@@ -34,10 +37,11 @@ import {
 } from "../hooks/useRc3VideoRequestOrchestrator";
 import { usePromptReadingTranslation, type PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
 import { useRc3PromptEdit } from "../hooks/useRc3PromptEdit";
+import { DeliveryTagEditor, LipsyncBadgeView } from "../../shared/LipsyncControls";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
 import { rc3CallUrl } from "../utils/brief";
-import { beatTextById, sheetImageUrl } from "../utils/direction";
-import { isRc3PlanPromptEditable, promptDiffersFromModel } from "../utils/video";
+import { beatTextById, dialogueBeatIds, sheetImageUrl } from "../utils/direction";
+import { isRc3PlanPromptEditable, lipsyncBadge, promptDiffersFromModel } from "../utils/video";
 import {
   ClipPromptEditor,
   ClipPromptOriginal,
@@ -104,8 +108,89 @@ function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
   );
 }
 
+function formatDrawnAt(value: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+}
+
+/**
+ * The draws of one shot (#1017 D5): the current one and the earlier ones that kept a file,
+ * newest first. The PD picks which one the final cut uses; the pick is the only thing written.
+ */
+function DrawList({ clip, onPick }: { clip: Rc3Clip; onPick: (videoKey: string | null) => Promise<void> }) {
+  const { t } = useLanguage();
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const earlier = [...clip.history].reverse().filter((entry) => entry.videoKey);
+  if (earlier.length === 0) return null;
+  const used = rc3ChosenDraw(clip)?.videoKey ?? null;
+
+  const pick = async (videoKey: string | null) => {
+    setSaving(true);
+    setFailed(false);
+    try {
+      await onPick(videoKey);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const row = (key: string, label: string, entry: { videoKey: string | null; videoUrl: string | null; costUsd: number | null; drawnAt: string | null }, pickKey: string | null) => (
+    <li key={key} className="space-y-1 rounded border border-gray-200 p-2 dark:border-gray-700" data-testid={`draw-${key}`}>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
+        {label && <span className="font-bold">{label}</span>}
+        <span>{formatDrawnAt(entry.drawnAt)}</span>
+        {entry.costUsd != null && <span className="font-mono">${entry.costUsd.toFixed(2)}</span>}
+        {entry.videoKey === used ? (
+          <span
+            className="rounded bg-green-100 px-2 py-0.5 font-bold text-green-800 dark:bg-green-900/40 dark:text-green-300"
+            data-testid={`draw-used-${key}`}
+          >
+            {t("rc3_video_draw_used")}
+          </span>
+        ) : (
+          <Button
+            variant="outline"
+            className="h-auto px-2 py-0.5 text-xs"
+            onClick={() => pick(pickKey)}
+            disabled={saving}
+            data-testid={`draw-use-${key}`}
+          >
+            {t("rc3_video_draw_use")}
+          </Button>
+        )}
+      </div>
+      {entry.videoUrl && <video src={entry.videoUrl} controls preload="none" className="max-h-48 w-full rounded bg-black" />}
+    </li>
+  );
+
+  return (
+    <details className="space-y-2" data-testid={`draws-${clip.shotId}`}>
+      <summary className="cursor-pointer text-xs text-gray-500">
+        {interpolate(t("rc3_video_history"), { n: String(earlier.length) })}
+      </summary>
+      <ul className="space-y-2">
+        {clip.videoKey && row("current", t("rc3_video_draw_current"), clip, null)}
+        {earlier.map((entry) =>
+          row(entry.videoKey as string, "", entry, entry.videoKey)
+        )}
+      </ul>
+      {failed && <p className="text-xs text-red-600 dark:text-red-400">{t("rc3_video_draw_save_failed")}</p>}
+    </details>
+  );
+}
+
 interface ShotRowProps {
   shotId: string;
+  jobId: string;
+  /** The shot speaks a dialogue beat, so a delivery tag applies (#1009). */
+  hasDialogue: boolean;
+  /** The PD's saved tag for this job, or "". */
+  deliveryTag: string;
+  onSaveDelivery: (jobId: string, tag: string) => Promise<void>;
   lengthSec: number;
   referenceIds: string[];
   clip: Rc3Clip | undefined;
@@ -116,6 +201,8 @@ interface ShotRowProps {
   beatTexts: Record<string, string>;
   canRedo: boolean;
   onRedo: (shotId: string) => void;
+  /** #1017 R3: use this draw in the final cut; null returns the shot to its current draw. */
+  onPickDraw: (shotId: string, videoKey: string | null) => Promise<void>;
   /** #998: the edit API when the PD may edit prompts (D1, D6), else null. */
   edit: Rc3PromptEditApi | null;
   /** #1010 D8: one reading layer per section; `showOriginal` is the section's toggle. */
@@ -125,6 +212,10 @@ interface ShotRowProps {
 
 function ShotRow({
   shotId,
+  jobId,
+  hasDialogue,
+  deliveryTag,
+  onSaveDelivery,
   lengthSec,
   referenceIds,
   clip,
@@ -135,6 +226,7 @@ function ShotRow({
   beatTexts,
   canRedo,
   onRedo,
+  onPickDraw,
   edit,
   reading,
   showOriginal,
@@ -188,6 +280,7 @@ function ShotRow({
           </span>
         )}
         <Rc3LanguageFlag check={clip?.providerTextCheck} testId={`lang-flag-${shotId}`} />
+        <LipsyncBadgeView badge={lipsyncBadge(clip)} testId={`lipsync-${shotId}`} />
         {clip?.costUsd != null && (
           <span className="font-mono text-xs text-gray-500">
             {t("rc3_video_cost")}: ${clip.costUsd.toFixed(2)}
@@ -380,17 +473,24 @@ function ShotRow({
           )}
         </div>
       )}
+      {hasDialogue && plan.status === "ready" && (
+        <DeliveryTagEditor
+          testId={`delivery-${shotId}`}
+          inputTestId={`delivery-input-${shotId}`}
+          value={deliveryTag}
+          onSave={(tag) => onSaveDelivery(jobId, tag)}
+        />
+      )}
       {edited && <ClipPromptOriginal plan={plan} shotId={shotId} />}
       {edit && <PromptEditErrors edit={edit} shotId={shotId} />}
+
+      {clip && <DrawList clip={clip} onPick={(videoKey) => onPickDraw(shotId, videoKey)} />}
 
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="outline" className="h-auto gap-2 px-3 py-1.5 text-sm" onClick={() => onRedo(shotId)} disabled={!canRedo || busy}>
           <RefreshCw className="h-4 w-4" />
           {clip?.videoUrl ? t("rc3_video_regenerate") : t("rc3_video_generate_one")}
         </Button>
-        {clip && clip.history.length > 0 && (
-          <span className="text-xs text-gray-500">{interpolate(t("rc3_video_history"), { n: String(clip.history.length) })}</span>
-        )}
         {submitUrl && (
           <a href={submitUrl} target="_blank" rel="noreferrer" className="text-xs text-blue-600 underline dark:text-blue-400">
             {t("rc3_video_submit_open")}
@@ -471,6 +571,9 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
   const nextShot = shotIds.find((id) => clipByShot.get(id)?.status !== "done") ?? shotIds[0];
   const spent = spentUsd(clips);
   const beatTexts = beatTextById(run.script);
+  const dialogueBeats = dialogueBeatIds(run.script);
+  const saveDelivery = (jobId: string, tag: string) =>
+    saveRc3DialogueDelivery(projectId, run.id, direction.id, storyboard.id, plan.id, jobId, tag);
 
   const handleGenerate = async () => {
     if (!nextShot) return;
@@ -499,6 +602,9 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
   useEffect(() => {
     if (!anyInFlight) setStopping(false);
   }, [anyInFlight]);
+
+  const handlePickDraw = (shotId: string, videoKey: string | null) =>
+    markRc3ClipDraw(projectId, run.id, direction.id, storyboard.id, plan.id, shotId, videoKey);
 
   const handleRedo = async (shotId: string) => {
     setClipError(null);
@@ -685,6 +791,14 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
                 <ShotRow
                   key={shotId}
                   shotId={shotId}
+                  jobId={job.job_id}
+                  hasDialogue={job.shot_ids.some((id) =>
+                    direction.direction?.shots
+                      .find((shot) => shot.shot_id === id)
+                      ?.primary_beat_ids.some((beatId) => dialogueBeats.has(beatId))
+                  )}
+                  deliveryTag={plan.dialogueDelivery?.[job.job_id] ?? ""}
+                  onSaveDelivery={saveDelivery}
                   lengthSec={job.request_duration_sec}
                   referenceIds={job.reference_ids}
                   clip={clipByShot.get(shotId)}
@@ -695,6 +809,7 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
                   beatTexts={beatTexts}
                   canRedo={plan.status === "ready" && current && approved && !submitting}
                   onRedo={handleRedo}
+                  onPickDraw={handlePickDraw}
                   edit={editable ? editApi : null}
                   reading={reading}
                   showOriginal={showOriginal}
@@ -778,6 +893,10 @@ interface VideoSectionProps {
   storyboard: Rc3Storyboard;
   /** The storyboard's frame docs; the section shows once every one is approved. */
   frames: Rc3Frame[];
+  /** The plan the PD picked earlier (#1017 D2); the newest plan when null or no longer there. */
+  selectedPlanId?: string | null;
+  /** Called when the PD clicks a plan button or a new plan starts, so later steps can use it. */
+  onSelectPlan?: (planId: string) => void;
 }
 
 /**
@@ -786,7 +905,15 @@ interface VideoSectionProps {
  * until every frame is approved (or a plan already exists). The backend refuses
  * independently; nothing here writes Firestore.
  */
-export function VideoSection({ projectId, run, direction, storyboard, frames }: VideoSectionProps) {
+export function VideoSection({
+  projectId,
+  run,
+  direction,
+  storyboard,
+  frames,
+  selectedPlanId = null,
+  onSelectPlan,
+}: VideoSectionProps) {
   const { t } = useLanguage();
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -825,7 +952,11 @@ export function VideoSection({ projectId, run, direction, storyboard, frames }: 
   const approved = isRc3StoryboardApproved(storyboard, frames);
   if (!approved && plans.length === 0) return null;
 
-  const selected = plans.find((plan) => plan.id === selectedId) ?? plans[0] ?? null;
+  const selected =
+    plans.find((plan) => plan.id === selectedId) ??
+    plans.find((plan) => plan.id === selectedPlanId) ??
+    plans[0] ??
+    null;
   const running = selected?.status === "running";
   const cap = Number(capText);
   const capValid = Number.isFinite(cap) && cap > 0;
@@ -841,7 +972,10 @@ export function VideoSection({ projectId, run, direction, storyboard, frames }: 
       setSubmitError(response.error ?? "");
       return;
     }
-    if (response.jobId) setSelectedId(response.jobId);
+    if (response.jobId) {
+      setSelectedId(response.jobId);
+      onSelectPlan?.(response.jobId);
+    }
   };
 
   return (
@@ -892,7 +1026,10 @@ export function VideoSection({ projectId, run, direction, storyboard, frames }: 
                 key={plan.id}
                 variant={plan.id === selected?.id ? "default" : "outline"}
                 className="h-auto px-3 py-1 font-mono text-xs"
-                onClick={() => setSelectedId(plan.id)}
+                onClick={() => {
+                  setSelectedId(plan.id);
+                  onSelectPlan?.(plan.id);
+                }}
               >
                 #{index + 1}
               </Button>

@@ -133,6 +133,15 @@ export default function Rc3SheetsStep() {
                                   testId={`row-lang-flag-${row.id}`}
                                   hintKey="rc3_language_flag_sheet_hint"
                                 />
+                                {row.inGlossary === false && (
+                                  <span
+                                    className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+                                    title={t('rc3_sheets_not_in_glossary_hint')}
+                                    data-testid={`row-glossary-flag-${row.id}`}
+                                  >
+                                    {t('rc3_sheets_not_in_glossary')}
+                                  </span>
+                                )}
                               </div>
                               <div className="text-xs text-gray-600 dark:text-gray-400">
                                 {!row.docId

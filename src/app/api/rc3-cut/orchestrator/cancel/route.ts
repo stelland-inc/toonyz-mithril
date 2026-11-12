@@ -1,0 +1,79 @@
+import { NextRequest, NextResponse } from "next/server";
+import { assertSafePathSegment, buildInternalServiceUrl } from "@/utils/urlSafety";
+import { correlationHeaders } from "@/lib/observability/correlation";
+import { requireRc3Session } from "../../../rc3-script/orchestrator/rc3Session";
+
+import * as Sentry from "@sentry/nextjs";
+const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
+const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
+
+export const maxDuration = 30;
+
+interface CancelJobRequest {
+  jobId: string;
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const gate = await requireRc3Session();
+    if ("response" in gate) return gate.response;
+    const { session } = gate;
+
+    const body: CancelJobRequest = await request.json();
+    if (!body.jobId) {
+      return NextResponse.json({ error: "jobId is required" }, { status: 400 });
+    }
+
+    const safeJobId = assertSafePathSegment(body.jobId);
+    const cancelUrl = buildInternalServiceUrl(
+      ORCHESTRATOR_URL,
+      `/api/v1/rc3-cut-jobs/${encodeURIComponent(safeJobId)}/cancel`
+    );
+
+    const response = await fetch(cancelUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Internal-Secret": INTERNAL_SERVICE_SECRET,
+        "X-User-Id": session.userId,
+        "X-User-Email": session.email || "",
+        ...correlationHeaders(),
+      },
+    });
+
+    const responseText = await response.text();
+
+    let data;
+    try {
+      data = JSON.parse(responseText);
+    } catch (error) {
+      Sentry.captureException(error);
+      return NextResponse.json(
+        { error: `Backend returned invalid JSON: ${responseText.substring(0, 200)}` },
+        { status: 502 }
+      );
+    }
+
+    if (!response.ok) {
+      return NextResponse.json(
+        { error: data.detail || "Failed to cancel job" },
+        { status: response.status }
+      );
+    }
+
+    return NextResponse.json({
+      jobId: data.job_id,
+      message: data.message,
+      previousStatus: data.previous_status,
+    });
+  } catch (error) {
+    Sentry.captureException(error);
+    console.error("Error cancelling RC3 cut job:", error);
+
+    if (error instanceof Error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ error: "An unexpected error occurred" }, { status: 500 });
+  }
+}

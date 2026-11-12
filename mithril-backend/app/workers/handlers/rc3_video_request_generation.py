@@ -7,7 +7,7 @@ run's own model, checks the reply against the plan, and writes the plan doc
 `projects/{projectId}/rc3Runs/{runId}/directions/{directionId}/storyboards/{storyboardId}/videoPlans/{jobId}`.
 
 Clips are not started here: the admin presses Generate on a `ready` plan (D8).
-No credit calls: this is an internal admin test lane.
+Each LLM call is booked on the credits ledger (#1014) at its recorded token usage; booking is fail-open.
 Every call's request and reply goes to S3 under
 `rc3/{projectId}/{runId}/video/{jobId}/`; the doc holds the payloads and the S3 keys only.
 """
@@ -61,7 +61,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
     async def update_plan(fields: dict[str, Any]) -> None:
         await runs.update_video_plan(*ids, job_id, fields)
 
-    recorder = CallRecorder(f"rc3/{project_id}/{run_id}/video/{job_id}", update_plan)
+    recorder = CallRecorder(f"rc3/{project_id}/{run_id}/video/{job_id}", update_plan, job=job)
 
     async def fail(code: str, message: str, plan_fields: dict[str, Any] | None = None) -> dict:
         await update_plan(

@@ -25,6 +25,7 @@ Until today the registry never ran: `allocate` returns `{}` without `seriesId` (
 ## Proposed outcome
 - A clip set in a place the glossary lists gets that place's series number, not a number of its own.
 - Two projects of the same series that refer to the same place get the same location number, whatever slug the model writes for it.
+- RC3 (main pipeline since 2026-11-06): two projects of the same series give the same single-variant glossary place the same `L_` ID, so RC3 story packs, `BG:` assets and background sheets match across episodes. Added by the 2026-11-06 re-scope (spec amendment, §5.6).
 - The exact same Korean name joins automatically, and the PD can undo the join ("different place") before the storyboard assigns numbers. Different names, including similar ones, never join without the PD. When it is not certain that two names are one place, they stay separate. (Changed 2026-10-30 from "never merged automatically": confirming every same-name match would mean about 9 questions per IP group, almost all "yes", which invites rubber-stamping; see spec C1.)
 - A short and a long name of one place (공항 / 다낭 공항) share a number only after the PD confirms it.
 - Registry numbers already allocated, and projects already rendered, keep resolving to the same plates.

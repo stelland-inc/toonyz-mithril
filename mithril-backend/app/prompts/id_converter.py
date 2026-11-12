@@ -17,7 +17,7 @@ Your goal is to identify storyboard-relevant entities and classify each characte
 ## What to Extract
 
 1. Characters — all named or visually recurring characters needed for storyboard continuity. Include protagonists, plot-relevant characters, and minor/background characters that appear as identifiable people (named servants, guards, classmates, crowd leaders, recurring attendants, "Guard A" style labels). Do not include completely generic crowds with no stable identity.
-2. Recurrent/Symbolic Items — specific named objects with narrative weight (weapons, artifacts, heirlooms, e.g. 'Crystal Ball', 'Demon Sword')
+2. Items — objects a character holds, carries or uses that the storyboard must draw the same way every time they appear (see Item rules)
 3. Locations — named places that recur or matter to the plot
 
 For each entity, identify its Variants based on persistent, storyboard-relevant visual appearance changes that are clearly supported by the text.
@@ -73,6 +73,30 @@ Examples of CORRECT behavior:
 - "Running Elisa" → ELISA_PRESENT (base variant, not a new ID)
 - "John as a child" → JOHN_CHILD (new variant: age is persistent)
 - "Elisa before execution" → ELISA_BEFORE (new variant: different life-phase)
+
+## Item rules (ITEM entities)
+
+Make an ITEM entity for an object only when all four hold:
+1. A character holds, carries, uses or hands over the object in a scene: a phone, a bag, a watch, a
+   lighter, a letter, a ring, a key, a weapon. Bags, watches and jewelry are objects.
+2. The object appears in two or more separate scenes. An object seen in one scene only is not an ITEM.
+3. It is not clothing. Anything worn on the body as clothing is the character's outfit (variant
+   Condition 2) and is NEVER an ITEM, even when it recurs, is bought or is given as a gift: dresses,
+   skirts, shirts, jackets, coats, uniforms, swimsuits, underwear, shoes, sandals, socks, hats.
+4. It is not food or drink, and not furniture, scenery or a background object: no clocks on a desk,
+   beds, blankets, pool floats, baskets, vehicles or buildings.
+
+When two characters each own the same kind of object, make one ITEM per owner and put the owner in the
+name and the ID: 수아의 휴대폰 -> I_SUA_PHONE and 민희의 휴대폰 -> I_MINHEE_PHONE, never one shared I_PHONE.
+Write the owner exactly as the `name` of that owner's CHARACTER entity, and use the same owner word in
+every item of that owner. An object with no single owner takes no owner in its name.
+
+For every ITEM entity set `itemKind` to exactly one of:
+- `object`: rule 1 above, a thing a character holds, carries or uses (bags, watches and jewelry included).
+- `clothing`: anything worn as clothing, shoes included (rule 3).
+- `food_or_drink`: anything eaten or drunk (rule 4).
+- `background`: furniture, scenery, floats, baskets, clocks, vehicles, buildings (rule 4).
+Omit `itemKind` for CHARACTER and LOCATION entities.
 
 ## Role Classification (CRITICAL — use narrative relevance, NOT appearance frequency)
 
@@ -136,7 +160,11 @@ def _render_glossary_prompt(text: str, file_uri: str | None) -> str:
 
 ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT = PromptTemplate(
     id="id_converter_glossary",
-    version="v1",
+    # v2 (#1015): the item rule was "named objects with narrative weight (weapons, artifacts,
+    # heirlooms)"; on a contemporary story 12/20 runs returned 0 items. Now: held/carried/used
+    # objects seen in 2+ scenes, never clothing, food or background, one item per owner, plus a
+    # per-item `itemKind` the handler filters on. Shared by all three glossary templates.
+    version="v2",
     model="",  # model is chosen at runtime via settings.id_converter_llm_model
     _render=_render_glossary_prompt,
     _hash_extra=(GLOSSARY_SYSTEM_PROMPT,),
@@ -232,8 +260,9 @@ ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT = PromptTemplate(
     # descriptions, and _PRESENT for the present-timeline variant at any age.
     # v2: the first sandbox project showed quotes that were not cues (나는, 김 검사님) and
     # scene states still in descriptions (입원 후 초췌, 깁스): says so explicitly.
+    # v3 (#1015): inherits the glossary v2 item rules and `itemKind`.
     # Gated by settings.id_converter_glossary_source_facts_enabled, default OFF.
-    version="v2",
+    version="v3",
     model="",  # model is chosen at runtime via settings.id_converter_llm_model
     _render=_render_glossary_source_facts_prompt,
     _hash_extra=(GLOSSARY_SOURCE_FACTS_SYSTEM_PROMPT,),
@@ -254,7 +283,8 @@ ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT = PromptTemplate(
     # owner-qualified entity per physical place a scene happens in. Sibling, so the live
     # template stays byte-identical. Gated by settings.id_converter_place_tags_enabled AND
     # settings.id_converter_glossary_source_facts_enabled, default OFF.
-    version="v1",
+    # v2 (#1015): inherits the glossary v2 item rules and `itemKind`.
+    version="v2",
     model="",  # model is chosen at runtime via settings.id_converter_llm_model
     _render=_render_glossary_source_facts_places_prompt,
     _hash_extra=(GLOSSARY_SOURCE_FACTS_PLACES_SYSTEM_PROMPT,),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoLinkedAssetIds, isRc3DirectionEditable } from './direction';
+import { autoLinkedAssetIds, dialogueBeatIds, isRc3DirectionEditable } from './direction';
 import type { Rc3Direction, Rc3Run, Rc3Shot, Rc3Storyboard } from '../../services/firestore/types';
 
 const shot = (assetIds: string[]): Rc3Shot => ({
@@ -82,5 +82,24 @@ describe('isRc3DirectionEditable', () => {
   it('is false when stale against the script, or a storyboard is running', () => {
     expect(isRc3DirectionEditable(direction(), run('s1'), [])).toBe(false);
     expect(isRc3DirectionEditable(direction(), run(), [storyboard('running')])).toBe(false);
+  });
+});
+
+describe('dialogueBeatIds (#1009)', () => {
+  it('collects only beats of kind dialogue and tolerates a script of the wrong shape', () => {
+    const script = {
+      scenes: [
+        {
+          beats: [
+            { beat_id: 'B1', kind: 'action', text: 'a' },
+            { beat_id: 'B2', kind: 'dialogue', text: 'b' },
+          ],
+        },
+        { beats: 'nope' },
+        null,
+      ],
+    } as unknown as Rc3Run['script'];
+    expect([...dialogueBeatIds(script)]).toEqual(['B2']);
+    expect(dialogueBeatIds(null).size).toBe(0);
   });
 });

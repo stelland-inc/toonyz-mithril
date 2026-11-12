@@ -6,7 +6,7 @@ own model, checks the frames against the direction's shots, writes the storyboar
 `projects/{projectId}/rc3Runs/{runId}/directions/{directionId}/storyboards/{jobId}`, and, when
 the reply is `ready` with a clean check, queues one `RC3_FRAME` job per shot (D4).
 
-No credit calls: this is an internal admin test lane.
+Each LLM call is booked on the credits ledger (#1014) at its recorded token usage; booking is fail-open.
 Every call's request and reply goes to S3 under
 `rc3/{projectId}/{runId}/storyboard/{jobId}/`; the doc holds the payloads and the S3 keys only.
 """
@@ -61,7 +61,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
     async def update_storyboard(fields: dict[str, Any]) -> None:
         await runs.update_storyboard(project_id, run_id, direction_id, job_id, fields)
 
-    recorder = CallRecorder(f"rc3/{project_id}/{run_id}/storyboard/{job_id}", update_storyboard)
+    recorder = CallRecorder(f"rc3/{project_id}/{run_id}/storyboard/{job_id}", update_storyboard, job=job)
 
     async def fail(code: str, message: str) -> dict:
         await update_storyboard({"status": "failed", "error": {"stage": None, "message": message}})

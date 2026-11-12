@@ -1,0 +1,252 @@
+"""RC3 side of the lip-sync stage (#1009 R1, R4, R11-R13, R16-R20).
+
+Glue between `rc3_clip_generation.py` and the shared `lipsync_dialogue.run_lipsync`. The clip
+handler stays orchestration; this module owns the line (script beats, voice, tag), the ElevenLabs
+audio and its caches, the Seedance reference, the duration fit check, and what ships when the
+check fails (the plain `eleven_multilingual_v2` mux, then silence if even that breaks).
+
+Nothing here books credits itself. Callers pass ``on_tts(character_count)``, which fires only when
+ElevenLabs audio is freshly synthesized (a cache hit costs nothing); the RC3 clip handler books it
+on the ledger (#1014). ``None`` books nothing, as ``trailer_lipsync`` relies on.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
+
+from app.config import get_settings
+from app.core import dialogue_mux, lipsync_warp, rc3_dialogue
+from app.core.voice_assignment import glossary_genders, voice_for_speaker
+from app.services.firestore import get_id_converter_service
+from app.services.s3 import get_video_url, upload_video
+from app.services.stt import transcribe_words
+from app.services.tts import ELEVENLABS_MODEL_ID, ELEVENLABS_V3_MODEL_ID, synthesize_dialogue
+from app.workers.handlers.lipsync_dialogue import LineAudio, LipsyncParams, Media
+
+logger = logging.getLogger(__name__)
+
+OnTts = Callable[[int], Awaitable[None]]
+
+REASON_NO_VOICE = "no_voice"
+REASON_NO_KEY = "no_key"
+REASON_PREPARE_FAILED = "prepare_failed"
+
+# Seedance rejects a reference audio shorter than 1.8s (r2v); pad the copy it receives.
+MIN_REFERENCE_AUDIO_S = 1.8
+REFERENCE_PAD_TARGET_S = 2.0
+
+
+@dataclass
+class Prepared:
+    """Everything the render loop and the fallback need for one clip."""
+
+    text: str
+    speaker: str
+    beats: list[dict]
+    voice_id: str
+    tag: str
+    line: LineAudio
+    reference_url: str
+
+
+@dataclass
+class Skipped:
+    """Lip-sync not attempted. `text`/`voice_id` are set when a plain mux is still possible."""
+
+    reason: str
+    text: str | None = None
+    voice_id: str | None = None
+    # Set for line_too_long: the measured line and the limit it missed, in seconds.
+    line_sec: float | None = None
+    limit_sec: float | None = None
+
+
+def delivery_override(plan_doc: dict[str, Any], plan_job: dict[str, Any]) -> str | None:
+    """The PD's tag for this job: ``plan_doc.dialogueDelivery[job_id]`` (D6)."""
+    return ((plan_doc.get("dialogueDelivery") or {}).get(plan_job.get("job_id"))) or None
+
+
+async def speaker_gender(project_id: str, speaker: str) -> str | None:
+    """The speaker's gender from the project glossary, or None (fail-open: any error or gap)."""
+    try:
+        doc = await get_id_converter_service().get_data(project_id)
+        return glossary_genders((doc or {}).get("glossary")).get(speaker)
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] could not read the glossary gender for %s", speaker, exc_info=True)
+        return None
+
+
+async def prepare(
+    *,
+    project_id: str,
+    plan_doc: dict[str, Any],
+    plan_job: dict[str, Any],
+    direction_doc: dict[str, Any],
+    script: dict[str, Any],
+    duration_sec: float,
+    tmpdir: str,
+    media: Media,
+    on_tts: OnTts | None = None,
+) -> Prepared | Skipped | None:
+    """Decide and prepare lip-sync for one clip; ``None`` means there is no dialogue at all."""
+    settings = get_settings()
+    found = rc3_dialogue.job_line(plan_job, direction_doc.get("direction") or {}, script)
+    if "skip" in found:
+        return None if found["skip"] == rc3_dialogue.NO_LINE else Skipped(found["skip"])
+
+    text, speaker = found["text"], found["speaker"]
+    voice_id = voice_for_speaker(speaker, gender=await speaker_gender(project_id, speaker))
+    if not voice_id:
+        return Skipped(REASON_NO_VOICE)
+    api_key = settings.elevenlabs_api_key
+    if not api_key:
+        return Skipped(REASON_NO_KEY)
+
+    tag = lipsync_warp.delivery_tag(delivery_override(plan_doc, plan_job), None)
+    try:
+        line = await v3_line(project_id, text, voice_id, tag, api_key, on_tts)
+        # R17: the line must fit before anything is paid on Seedance.
+        line_sec = max((w["end"] for w in line.words), default=0.0)
+        if not rc3_dialogue.fits_duration(line_sec, duration_sec, settings.lipsync_stretch_max):
+            return Skipped(
+                rc3_dialogue.LINE_TOO_LONG,
+                text,
+                voice_id,
+                line_sec=line_sec,
+                limit_sec=rc3_dialogue.max_line_sec(duration_sec, settings.lipsync_stretch_max),
+            )
+        ref_url = await reference_url(
+            project_id, text, voice_id, api_key, tmpdir, media, on_tts
+        )
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] prepare failed; shipping the plain mux", exc_info=True)
+        return Skipped(REASON_PREPARE_FAILED, text, voice_id)
+
+    return Prepared(text, speaker, found["beats"], voice_id, tag, line, ref_url)
+
+
+async def v3_line(
+    project_id: str,
+    text: str,
+    voice_id: str,
+    tag: str,
+    api_key: str,
+    on_tts: OnTts | None = None,
+) -> LineAudio:
+    """The eleven_v3 line and its transcript (cached). Shared with `trailer_lipsync`.
+
+    `on_tts(character_count)` is called only when audio is freshly synthesized (a cache hit
+    costs nothing), so a caller that books credits can do it there.
+    """
+    cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_V3_MODEL_ID, tag)
+    audio = await dialogue_mux.get_tts_v3_cache(project_id, cache_hash)
+    if audio is None:
+        spoken = lipsync_warp.tagged_line(tag, text)
+        audio = await synthesize_dialogue(
+            spoken, voice_id, api_key, model_id=ELEVENLABS_V3_MODEL_ID
+        )
+        if on_tts is not None:
+            await on_tts(len(spoken))
+        await dialogue_mux.put_tts_v3_cache(project_id, cache_hash, audio)
+    words = await dialogue_mux.get_tts_v3_transcript(project_id, cache_hash)
+    if words is None:
+        words = await transcribe_words(audio, api_key)
+        await dialogue_mux.put_tts_v3_transcript(project_id, cache_hash, words)
+    return LineAudio(audio=audio, words=words)
+
+
+async def v2_line(
+    project_id: str,
+    text: str,
+    voice_id: str,
+    api_key: str,
+    dest_path: str,
+    on_tts: OnTts | None = None,
+) -> str:
+    """The plain ``eleven_multilingual_v2`` line at `dest_path`; returns its content hash."""
+    cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_MODEL_ID, "")
+    if not await dialogue_mux.try_download_tts_cache(project_id, cache_hash, dest_path):
+        audio = await synthesize_dialogue(text, voice_id, api_key)
+        if on_tts is not None:
+            await on_tts(len(text))
+        await dialogue_mux.upload_tts_cache(project_id, cache_hash, audio)
+        with open(dest_path, "wb") as f:
+            f.write(audio)
+    return cache_hash
+
+
+async def reference_url(
+    project_id: str,
+    text: str,
+    voice_id: str,
+    api_key: str,
+    tmpdir: str,
+    media: Media,
+    on_tts: OnTts | None = None,
+) -> str:
+    """Public URL of the v2 line (D5), padded to Seedance's minimum length when short."""
+    path = os.path.join(tmpdir, "reference_v2.mp3")
+    cache_hash = await v2_line(project_id, text, voice_id, api_key, path, on_tts)
+    if await media.video_duration(path) >= MIN_REFERENCE_AUDIO_S:
+        return get_video_url(dialogue_mux.tts_cache_key(project_id, cache_hash))
+    padded = os.path.join(tmpdir, "reference_v2_padded.mp3")
+    await media.run_ffmpeg(
+        ["-y", "-i", path, "-af", f"apad=whole_dur={REFERENCE_PAD_TARGET_S}", padded],
+        f"pad lipsync reference {cache_hash[:8]}",
+    )
+    key = f"projects/{project_id}/audio-embed/revoice-ref/{cache_hash}.mp3"
+    with open(padded, "rb") as f:
+        await upload_video(f.read(), key, "audio/mpeg")
+    return get_video_url(key)
+
+
+def params_for(prepared: Prepared, tmpdir: str, label: str) -> LipsyncParams:
+    settings = get_settings()
+    return LipsyncParams(
+        spoken_text=prepared.text,
+        tmpdir=tmpdir,
+        label=label,
+        beats=prepared.beats,
+        max_regenerations=settings.lipsync_max_regenerations,
+        stretch_min=settings.lipsync_stretch_min,
+        stretch_max=settings.lipsync_stretch_max,
+        max_audio_early_ms=settings.lipsync_max_audio_early_ms,
+        max_audio_late_ms=settings.lipsync_max_audio_late_ms,
+        cer_max=settings.lipsync_word_cer_max,
+        verify_sample_rate=settings.lipsync_verify_sample_rate,
+    )
+
+
+async def plain_mux(
+    *,
+    raw_path: str,
+    out_path: str,
+    project_id: str,
+    text: str,
+    voice_id: str,
+    tmpdir: str,
+    media: Media,
+    on_tts: OnTts | None = None,
+) -> bool:
+    """Today's mux: the v2 line over the clip. Falls back to the clip with its audio stripped.
+
+    Returns True when the voice line was laid down. Never raises: the clip must still ship.
+    """
+    try:
+        line_path = os.path.join(tmpdir, "plain_v2.mp3")
+        await v2_line(
+            project_id, text, voice_id, get_settings().elevenlabs_api_key, line_path, on_tts
+        )
+        await dialogue_mux.mux_cached_audio(raw_path, line_path, out_path, "rc3 plain")
+        return True
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] plain mux failed; shipping the clip silent", exc_info=True)
+    # The Seedance render carries its own voice; strip it so a failure never ships that voice.
+    await media.run_ffmpeg(
+        ["-y", "-v", "error", "-i", raw_path, "-an", "-c:v", "copy", out_path], "strip audio"
+    )
+    return False

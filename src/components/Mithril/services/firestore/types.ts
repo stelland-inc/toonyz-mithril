@@ -3309,12 +3309,27 @@ export interface Rc3VideoPlan {
    * reading copy outside the digested `generation`; `promptRevision` is unaffected by it.
    */
   promptSourceKo?: Record<string, string>;
+  /**
+   * The PD's delivery tag for a job's spoken line, `{[jobId]: "[angry]"}` (#1009 D6). The one
+   * plan-doc key the page writes (merge), like the approvals; the backend reads it at render time.
+   */
+  dialogueDelivery?: Record<string, string>;
   issues: Rc3Issue[];
   calls: Rc3VideoCall[];
   error: { stage: string | null; message: string } | null;
   jobId: string;
   createdBy: string;
   createdAt: Timestamp | null;
+}
+
+/** Lip-sync outcome of a dialogue clip (#1009 R3, R11). Absent when the clip has no dialogue. */
+export type Rc3LipsyncStatus = 'applied' | 'fallback' | 'skipped';
+
+/** Measured start/end of a dialogue beat in the shipped clip, seconds (#1009 R20). */
+export interface Rc3DialogueTiming {
+  beatId: string;
+  startSec: number;
+  endSec: number;
 }
 
 export type Rc3ClipStatus = 'queued' | 'submitting' | 'generating' | 'done' | 'failed';
@@ -3361,6 +3376,17 @@ export interface Rc3Clip {
   aspectRatio: string;
   model: string | null;
   generateAudio: boolean;
+  /** #1009: written only for clips with a spoken line while lip-sync is on. */
+  lipsyncStatus?: Rc3LipsyncStatus;
+  /** Failed renders before the end: `{attempt, reason}`. */
+  lipsyncAttempts?: { attempt: number; reason: string }[];
+  /** Why the shipped clip is not lip-synced (`fallback` / `skipped`). */
+  lipsyncReason?: string | null;
+  /** `line_too_long` only: the measured v3 line and the limit it missed, in seconds. */
+  lipsyncFit?: { lineSec: number; limitSec: number };
+  rawVideoKey?: string;
+  lipsyncReportKey?: string | null;
+  dialogueTiming?: Rc3DialogueTiming[];
   startImage: { imageKey: string | null; imageUrl: string | null } | null;
   references: Rc3ClipReference[];
   /** Asset IDs with no sheet image, left out of the request. */
@@ -3373,18 +3399,53 @@ export interface Rc3Clip {
   videoKey: string | null;
   videoUrl: string | null;
   drawnAt: string | null;
+  /**
+   * #1017: the draw the PD chose for the final cut. Written by the page (merge) and cleared to
+   * null by every new draw. Null or missing = the current draw. Valid only when it equals
+   * `videoKey` or a `history[].videoKey` (see `rc3ChosenDraw`).
+   */
+  chosenVideoKey?: string | null;
   history: {
-    videoKey: string;
+    /** Null for a render that kept no file (a regeneration inside one job). */
+    videoKey: string | null;
     videoUrl: string | null;
     taskId: string | null;
     costUsd: number | null;
     drawnAt: string | null;
+    /** #1017: this draw's own line data. Missing on entries made before it. */
+    lipsyncStatus?: Rc3LipsyncStatus | null;
+    dialogueTiming?: Rc3DialogueTiming[] | null;
   }[];
   jobId: string | null;
   costUsd: number | null;
   totalTokens: number | null;
   latencyMs: number | null;
   error: string | { code?: string; message: string } | null;
+}
+
+export type Rc3CutStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
+
+/**
+ * One export of an RC3 plan (#1017): `.../videoPlans/{planId}/cuts/{jobId}` (the id is the
+ * `rc3_cut` job id). Written by the backend; the page only reads it. `leftOut` names the plan's
+ * shots that were not in the cut.
+ */
+export interface Rc3Cut {
+  id: string;
+  status: Rc3CutStatus;
+  /** 0..1 while rendering. */
+  progress: number;
+  clipCount: number;
+  videoKey: string | null;
+  videoUrl: string | null;
+  downloadFileName: string | null;
+  durationSec: number | null;
+  leftOut: string[];
+  latencyMs: number | null;
+  renderSec: number | null;
+  error: { code: string; message: string } | null;
+  createdBy: string;
+  createdAt: Timestamp | null;
 }
 
 /**
@@ -3405,6 +3466,16 @@ export interface Rc3Run {
   sourceItemRefs?: Record<string, string[]>;
   scriptIssues: Rc3Issue[];
   checkErrors: string[];
+  /**
+   * Where each `checkErrors` code sits: code → scene/beat ids (e.g. `DIALOGUE_SPEAKER_COUNT` →
+   * `['S04_B06']`). Codes with no single location are absent. Absent on runs saved before it.
+   */
+  checkErrorRefs?: Record<string, string[]>;
+  /**
+   * Dialogue beats the backend turned into quoted narration because no speaker was known; each
+   * holds the beat's original values. `[]` when none. Absent on runs saved before it.
+   */
+  unnamedSpeakerRepairs?: { beatId: string; kind: string; delivery: string; text: string }[];
   views: Rc3Views | null;
   approval: Rc3Approval | null;
   /** The script as the model wrote it. Set by the backend on the first PD edit only (#995). */

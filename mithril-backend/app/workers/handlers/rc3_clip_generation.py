@@ -4,8 +4,10 @@ Orchestration only; the pure logic is `app/core/rc3_video.py`. One job generates
 silent clip: the shot's approved frame is reference slot 1 and the sheets of its assets follow,
 the `provider_prompt` from the `ready` plan goes out as written, audio is off (D4-D6).
 
-``SeedanceProvider`` is called directly; A's video job and its clip docs are not touched, and
-no credits are charged (D11). The clip doc is
+``SeedanceProvider`` is called directly; A's video job and its clip docs are not touched. Every
+completed render is booked on the credits ledger (#1014) as soon as its poll returns, at the
+token cost, or at a duration estimate flagged ``estimated`` when Seedance sent no token count;
+the clip doc's own ``costUsd`` (and so the cap) is unchanged. The clip doc is
 `.../storyboards/{storyboardId}/videoPlans/{planId}/clips/{shotId}`; the exact submit goes to S3
 as `rc3/{projectId}/{runId}/video/{planId}/clips/{shotId}/{jobId}.json`, the clip as `.mp4`
 beside it.
@@ -21,30 +23,41 @@ with ``CANCELLED``; Generate restarts from the first shot that is not done.
 
 import asyncio
 import logging
+import os
+import shutil
+import tempfile
 import time
 from datetime import datetime, timezone
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_binding, rc3_language, rc3_video
+from app.core import lipsync_warp, rc3_binding, rc3_language, rc3_video
+from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
 from app.models.provider import VideoSubmitRequest
 from app.observability import bind_job_context
 from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
-from app.services.credits import get_seedance_token_cost
+from app.services.credits import (
+    SEEDANCE_ESTIMATE_PER_SECOND,
+    get_seedance_token_cost,
+)
 from app.services.firestore import (
     get_id_converter_service,
     get_job_queue_service,
     get_rc3_run_service,
 )
+from app.services.lipsync_media import FfmpegMedia
 from app.services.s3 import upload_json_object, upload_video
+from app.workers.handlers import rc3_lipsync
+from app.workers.handlers.lipsync_dialogue import RenderOutcome, run_lipsync
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED,
     DIRECTION_CHANGED_MESSAGE,
     SCRIPT_CHANGED,
     SCRIPT_CHANGED_MESSAGE,
     STORYBOARD_CHANGED_MESSAGE,
+    book_rc3_cost,
     direction_changed_since,
     script_changed_since,
     storyboard_changed_since,
@@ -205,6 +218,42 @@ async def _bind_prompt(
 
 
 async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_clip: Any) -> dict:
+    tmpdir = tempfile.mkdtemp(prefix="rc3clip_")
+    try:
+        return await _generate_in(job, ids, plan_id, shot_id, update_clip, tmpdir)
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+_MODERATION_WORDS = ("moderation", "sensitive", "content policy", "safety")
+
+
+def _is_moderation(message: str) -> bool:
+    return any(word in message.lower() for word in _MODERATION_WORDS)
+
+
+async def _poll(provider: Any, task_id: str, api_key: str, job_id: str) -> int | None:
+    """Wait for a Seedance task; returns its token usage. Raises ``ClipStopped``."""
+    job_queue_service = get_job_queue_service()
+    constraints = provider.get_constraints()
+    interval = constraints.polling.interval_ms / 1000
+    for attempt in range(constraints.polling.max_attempts):
+        if attempt > 0 and attempt % 5 == 0:
+            current = await job_queue_service.get_job(job_id)
+            if current and current.cancellation_requested:
+                raise ClipStopped(CANCELLED, "Cancelled while generating", chain=False)
+        status = await provider.check_status(task_id, api_key)
+        if status.status == "completed":
+            return status.total_tokens
+        if status.status == "failed":
+            raise ClipStopped("provider_error", status.error or "Provider job failed")
+        await asyncio.sleep(interval)
+    raise ClipStopped("provider_error", "Polling timed out")
+
+
+async def _generate_in(
+    job: Any, ids: tuple, plan_id: str, shot_id: str, update_clip: Any, tmpdir: str
+) -> dict:
     job_queue_service = get_job_queue_service()
     runs = get_rc3_run_service()
     project_id, run_id, direction_id, storyboard_id = ids
@@ -272,18 +321,57 @@ async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_cli
     state_machine.transition_to(JobStatus.GENERATING)
     await job_queue_service.update_job_status(job.id, JobStatus.GENERATING)
 
+    media = FfmpegMedia()
+    lipsync: rc3_lipsync.Prepared | rc3_lipsync.Skipped | None = None
+
+    async def book_tts(characters: int) -> None:
+        """#1014: one ElevenLabs row per fresh synthesis; fail-open."""
+        await record_tts_credit(job, characters)
+
+    if settings.rc3_dialogue_lipsync_enabled:
+        run_doc = await runs.get_run(project_id, run_id) or {}
+        lipsync = await rc3_lipsync.prepare(
+            project_id=project_id,
+            plan_doc=plan_doc,
+            plan_job=plan_job,
+            direction_doc=direction_doc,
+            script=run_doc.get("script") or {},
+            duration_sec=request["durationSec"],
+            tmpdir=tmpdir,
+            media=media,
+            on_tts=book_tts,
+        )
+    prepared = lipsync if isinstance(lipsync, rc3_lipsync.Prepared) else None
+    # The spoken line goes only into what is sent (D4/R4); providerPrompt and the text check
+    # (R19) stay on the prompt without it.
+    sent_prompt = (
+        lipsync_warp.speak_prompt(bound["sent_prompt"], prepared.text)
+        if prepared
+        else bound["sent_prompt"]
+    )
+
     submit = VideoSubmitRequest(
-        prompt=bound["sent_prompt"],
+        prompt=sent_prompt,
         image_url=request["startImage"]["imageUrl"],
         reference_image_urls=[r["imageRef"] for r in request["references"]],
         duration=request["durationSec"],
         aspect_ratio=aspect,
-        generate_audio=False,
+        generate_audio=prepared is not None,
+        reference_audio_url=prepared.reference_url if prepared else None,
+        send_reference_audio=prepared is not None,
     )
     prefix = f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}"
     await upload_json_object(
         f"{prefix}.json", {"model": SEEDANCE_MODEL, "submit": submit.model_dump(mode="json")}
     )
+    lipsync_fields: dict[str, Any] = {}
+    if isinstance(lipsync, rc3_lipsync.Skipped):
+        lipsync_fields = {"lipsyncStatus": "skipped", "lipsyncReason": lipsync.reason}
+        if lipsync.line_sec is not None and lipsync.limit_sec is not None:
+            lipsync_fields["lipsyncFit"] = {
+                "lineSec": round(lipsync.line_sec, 2),
+                "limitSec": round(lipsync.limit_sec, 2),
+            }
     await update_clip(
         {
             "order": order,
@@ -291,14 +379,14 @@ async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_cli
             "status": "submitting",
             "jobId": job.id,
             "model": SEEDANCE_MODEL,
-            "generateAudio": False,
+            "generateAudio": prepared is not None,
             "aspectRatio": aspect,
             "frameImageKey": frame.get("imageKey"),
             "storyboardDigest": storyboard_doc.get("storyboardDigest"),
             "submitKey": f"{prefix}.json",
             "error": None,
             **request,
-            "sentPrompt": bound["sent_prompt"],
+            "sentPrompt": sent_prompt,
             # Warn-only (#1010 D5): Hangul share of the text sent to Seedance.
             "providerTextCheck": rc3_language.provider_text_check(
                 bound["sent_prompt"], [r["name"] for r in bound["roster"] if r.get("name")]
@@ -306,34 +394,142 @@ async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_cli
             "imageRoster": bound["roster"],
             "unboundTags": bound["unbound_tags"],
             "imageBinding": True,
+            **lipsync_fields,
         }
     )
 
     provider = SeedanceProvider()
     started = time.monotonic()
-    task = await provider.submit_job(submit, api_key)
-    await update_clip({"status": "generating", "seedanceTaskId": task.job_id})
+    renders: list[dict[str, Any]] = []
 
-    constraints = provider.get_constraints()
-    interval = constraints.polling.interval_ms / 1000
-    total_tokens = None
-    for attempt in range(constraints.polling.max_attempts):
-        if attempt > 0 and attempt % 5 == 0:
-            current = await job_queue_service.get_job(job.id)
-            if current and current.cancellation_requested:
-                raise ClipStopped(CANCELLED, "Cancelled while generating", chain=False)
-        status = await provider.check_status(task.job_id, api_key)
-        if status.status == "completed":
-            total_tokens = status.total_tokens
-            break
-        if status.status == "failed":
-            raise ClipStopped("provider_error", status.error or "Provider job failed")
-        await asyncio.sleep(interval)
+    async def book_render(tokens: int | None) -> None:
+        """#1014: one ledger row per completed render; fail-open, never touches the clip doc."""
+        if tokens is not None:
+            await book_rc3_cost(job, "seedance", get_seedance_token_cost(tokens))
+        else:
+            await book_rc3_cost(
+                job,
+                "seedance",
+                request["durationSec"] * SEEDANCE_ESTIMATE_PER_SECOND,
+                estimated=True,
+            )
+
+    async def render(attempt: int) -> RenderOutcome:
+        task = await provider.submit_job(submit, api_key)
+        await update_clip({"status": "generating", "seedanceTaskId": task.job_id})
+        try:
+            tokens = await _poll(provider, task.job_id, api_key, job.id)
+        except ClipStopped as stop:
+            if stop.code == CANCELLED:
+                raise
+            return RenderOutcome(None, None, moderation=_is_moderation(str(stop)), error=str(stop))
+        await book_render(tokens)
+        data = await provider.download_video(task.job_id, api_key)
+        path = os.path.join(tmpdir, f"raw_a{attempt}.mp4")
+        with open(path, "wb") as f:
+            f.write(data)
+        cost = get_seedance_token_cost(tokens) if tokens is not None else None
+        renders.append({"taskId": task.job_id, "tokens": tokens, "costUsd": cost})
+        return RenderOutcome(path, cost)
+
+    async def before_regen(attempt: int) -> str | None:
+        """R18: cancel and budget are checked before a regeneration is paid for."""
+        current = await job_queue_service.get_job(job.id)
+        if current and current.cancellation_requested:
+            raise ClipStopped(CANCELLED, "Cancelled while generating", chain=False)
+        costs = [r["costUsd"] for r in renders if r["costUsd"] is not None]
+        estimate = costs[-1] if costs else 0.0
+        if spent + sum(costs) + estimate >= cap:
+            return "budget"
+        return None
+
+    ship_fields: dict[str, Any] = {}
+    if prepared:
+
+        async def archive_render(attempt: int, path: str) -> str:
+            key = f"{prefix}.a{attempt}.raw.mp4"
+            with open(path, "rb") as f:
+                await upload_video(f.read(), key)
+            return key
+
+        async def report_sink(report: dict[str, Any]) -> str | None:
+            key = f"{prefix}.lipsync.json"
+            await upload_json_object(key, report)
+            return key
+
+        result = await run_lipsync(
+            rc3_lipsync.params_for(prepared, tmpdir, shot_id),
+            line=prepared.line,
+            render_fn=render,
+            transcribe_fn=_transcribe,
+            media=media,
+            before_regen=before_regen,
+            report_sink=report_sink,
+            archive_render=archive_render,
+        )
+        await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
+        if not result.raw_video_path:
+            raise ClipStopped("provider_error", f"Lip-sync produced no clip ({result.reason})")
+        raw_key = f"{prefix}.raw.mp4"
+        with open(result.raw_video_path, "rb") as f:
+            await upload_video(f.read(), raw_key)
+        if result.applied:
+            ship_path = result.video_path
+        else:
+            ship_path = os.path.join(tmpdir, "plain.mp4")
+            await rc3_lipsync.plain_mux(
+                raw_path=result.raw_video_path,
+                out_path=ship_path,
+                project_id=project_id,
+                text=prepared.text,
+                voice_id=prepared.voice_id,
+                tmpdir=tmpdir,
+                media=media,
+                on_tts=book_tts,
+            )
+        with open(ship_path, "rb") as f:
+            video = f.read()
+        ship_fields = {
+            "lipsyncStatus": result.status,
+            "lipsyncAttempts": result.attempts,
+            "lipsyncReason": result.reason,
+            "rawVideoKey": raw_key,
+            "lipsyncReportKey": result.report_key,
+            "dialogueTiming": result.dialogue_timing,
+            # Which voice spoke the line (#1009 R13); shown for audit, not reused.
+            "lipsyncVoice": {"speaker": prepared.speaker, "voiceId": prepared.voice_id},
+        }
     else:
-        raise ClipStopped("provider_error", "Polling timed out")
-
-    await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
-    video = await provider.download_video(task.job_id, api_key)
+        task = await provider.submit_job(submit, api_key)
+        await update_clip({"status": "generating", "seedanceTaskId": task.job_id})
+        total_tokens = await _poll(provider, task.job_id, api_key, job.id)
+        await book_render(total_tokens)
+        renders.append(
+            {
+                "taskId": task.job_id,
+                "tokens": total_tokens,
+                "costUsd": get_seedance_token_cost(total_tokens) if total_tokens is not None else None,
+            }
+        )
+        await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
+        video = await provider.download_video(task.job_id, api_key)
+        if isinstance(lipsync, rc3_lipsync.Skipped) and lipsync.text and lipsync.voice_id:
+            raw_path = os.path.join(tmpdir, "raw.mp4")
+            with open(raw_path, "wb") as f:
+                f.write(video)
+            out_path = os.path.join(tmpdir, "plain.mp4")
+            await rc3_lipsync.plain_mux(
+                raw_path=raw_path,
+                out_path=out_path,
+                project_id=project_id,
+                text=lipsync.text,
+                voice_id=lipsync.voice_id,
+                tmpdir=tmpdir,
+                media=media,
+                on_tts=book_tts,
+            )
+            with open(out_path, "rb") as f:
+                video = f.read()
     video_key = f"{prefix}.mp4"
     video_url = await upload_video(video, video_key)
 
@@ -357,21 +553,53 @@ async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_cli
                 "taskId": previous.get("seedanceTaskId"),
                 "costUsd": previous.get("costUsd"),
                 "drawnAt": previous.get("drawnAt"),
+                # #1017 R9: the final cut times captions from the draw it uses, so an
+                # older draw keeps its own line data.
+                "lipsyncStatus": previous.get("lipsyncStatus"),
+                "dialogueTiming": previous.get("dialogueTiming"),
             }
+        )
+    # R18: every paid render lands in the cost the cap reads. A single render is the clip's own
+    # cost. With regenerations the earlier renders (no kept video) go to history; if any render
+    # has no token usage the clip's cost is unknown, so a chain stops instead of trusting the cap.
+    final = renders[-1] if renders else {"taskId": None, "tokens": None, "costUsd": None}
+    unknown = any(r["costUsd"] is None for r in renders) or not renders
+    if len(renders) > 1:
+        booked = renders if unknown else renders[:-1]
+        history.extend(
+            {
+                "videoKey": None,
+                "videoUrl": None,
+                "taskId": r["taskId"],
+                "costUsd": r["costUsd"],
+                "drawnAt": None,
+                "lipsyncStatus": None,
+                "dialogueTiming": None,
+            }
+            for r in booked
         )
     await update_clip(
         {
             "status": "done",
             "videoKey": video_key,
             "videoUrl": video_url,
+            # #1017 R3: a new draw clears the page's pick; the latest draw is used again.
+            "chosenVideoKey": None,
             "drawnAt": datetime.now(timezone.utc).isoformat(),
             "history": history,
-            "totalTokens": total_tokens,
-            "costUsd": get_seedance_token_cost(total_tokens) if total_tokens is not None else None,
-            "costUnknown": total_tokens is None,
+            "totalTokens": final["tokens"],
+            "costUsd": None if unknown else final["costUsd"],
+            "costUnknown": unknown,
             "latencyMs": int((time.monotonic() - started) * 1000),
             "error": None,
+            **ship_fields,
         }
     )
     await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
     return {"job_id": job.id, "status": "completed", "video_key": video_key}
+
+
+async def _transcribe(audio: bytes, filename: str) -> list[dict]:
+    from app.services.stt import transcribe_words
+
+    return await transcribe_words(audio, settings.elevenlabs_api_key, filename=filename)

@@ -1,6 +1,8 @@
 "use client";
 
 import { PageLoading } from "../shared/PageLoading";
+import { DeliveryTagEditor, LipsyncBadgeView } from "../shared/LipsyncControls";
+import { trailerLipsyncBadge, type TrailerLipsync } from "../shared/lipsyncBadge";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import Image from "next/image";
 import { useMithril } from "../MithrilContext";
@@ -133,6 +135,8 @@ interface TrailerClipCardProps {
   onUpdateVariantImage: (id: string, variant: 'A' | 'B' | 'C' | 'D', data: string | null) => void;
   onUpdateDuration: (id: string, duration: string) => void;
   onUpdateVideoApi: (id: string, videoApi: string) => void;
+  /** Saves the PD's delivery tag for the clip's spoken line (#1009 R6). */
+  onUpdateDelivery?: (id: string, tag: string) => Promise<void> | void;
   onSelectVariant: (id: string, variant: 'A' | 'B' | 'C' | 'D') => void;
   onRemoveVariant: (id: string, variant: 'B' | 'C' | 'D') => void;
   onEdit: (frameId: string, variant: 'A' | 'B' | 'C' | 'D', videoUrl: string) => void;
@@ -235,6 +239,7 @@ export function TrailerClipCard({
   onUpdateVariantImage,
   onUpdateDuration,
   onUpdateVideoApi,
+  onUpdateDelivery,
   onSelectVariant,
   onRemoveVariant,
   onEdit,
@@ -747,6 +752,10 @@ export function TrailerClipCard({
                   removed (#6 backlog) — "다른 영상 태그"/"작게 뜨는 다른 버전 영상".
                   Only the primary (A) generation above remains. */}
 
+              <LipsyncBadgeView
+                badge={trailerLipsyncBadge(frame[`lipsync${selectedVariant}` as 'lipsyncA'])}
+                testId={`lipsync-${frame.id}`}
+              />
               {(frame.dialogue || frame.sfx || frame.story) && (
                 <Button
                   variant="ghost"
@@ -788,6 +797,17 @@ export function TrailerClipCard({
                 {frame.story && <p><span className="text-gray-400 font-bold">{t("trailer_context_story")}:</span> {frame.story}</p>}
                 {frame.dialogue && <p><span className="text-gray-400 font-bold">{t("trailer_context_dialogue")}:</span> {frame.dialogue}</p>}
                 {frame.sfx && <p><span className="text-gray-400 font-bold">{t("trailer_context_sfx")}:</span> {frame.sfx}</p>}
+              </div>
+            )}
+
+            {frame.dialogue && onUpdateDelivery && (
+              <div className="mt-2">
+                <DeliveryTagEditor
+                  testId={`delivery-${frame.id}`}
+                  inputTestId={`delivery-input-${frame.id}`}
+                  value={frame.dialogueDelivery ?? ""}
+                  onSave={(tag) => onUpdateDelivery(frame.id, tag)}
+                />
               </div>
             )}
 
@@ -1461,6 +1481,13 @@ export default function WebnovelTrailer() {
         pendingRegenHistoryRef.current.delete(pendingHistoryKey);
       }
 
+      // #1009: the lip-sync result of this render. A completed job without one (no spoken line, flag
+      // off) clears the previous render's badge.
+      const lipsync: TrailerLipsync | null = update.lipsyncStatus
+        ? { status: update.lipsyncStatus, reason: update.lipsyncReason ?? null, attempts: update.lipsyncAttempts ?? [] }
+        : null;
+      const lipsyncKey = `lipsync${variant}` as keyof WebnovelTrailerFrame;
+
       setFrames((prev) => {
         const targetIndex = prev.findIndex((f) => f.id === frameId);
         if (targetIndex === -1) return prev;
@@ -1469,6 +1496,7 @@ export default function WebnovelTrailer() {
 
         next[targetIndex] = {
           ...target,
+          ...(update.status === 'completed' ? { [lipsyncKey]: lipsync } : {}),
           [jobIdKey]: update.jobId,
           [statusKey]: update.status === 'completed' ? 'completed'
             : update.status === 'failed' ? 'failed'
@@ -1489,6 +1517,7 @@ export default function WebnovelTrailer() {
           [`s3FileName${variant}`]: update.s3FileName ?? undefined,
           [`jobId${variant}`]: update.jobId,
           [`status${variant}`]: 'completed',
+          [`lipsync${variant}`]: lipsync,
           ...(historyEntry
             ? { [`videoHistory${variant}`]: [...((syncTarget[historyKey] as VideoHistoryEntry[] | undefined) ?? []), historyEntry] }
             : {}),
@@ -2775,6 +2804,16 @@ export default function WebnovelTrailer() {
     });
   }, [debounceSaveClip]);
 
+  // The delivery tag is read by the next render, so it is saved right away (not debounced) and the
+  // caller can show a failure (#1009 R6).
+  const updateDelivery = useCallback(async (id: string, tag: string) => {
+    const frame = framesRef.current.find((f) => f.id === id);
+    if (!frame || !currentProjectId) return;
+    const value = tag.trim() || null;
+    await updateWebnovelTrailerClipStatus(currentProjectId, buildClipId(frame), { dialogueDelivery: value });
+    setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, dialogueDelivery: value } : f)));
+  }, [currentProjectId]);
+
   // ── Video generation ─────────────────────────────────────
   const generateFrame = useCallback(
     async (frameId: string, variant: 'A' | 'B' | 'C' | 'D') => {
@@ -2874,7 +2913,7 @@ export default function WebnovelTrailer() {
 
         // #799: resolve the line BEFORE submitting, so the worker can hand it to
         // Seedance as a reference_audio input. Sent unconditionally — the backend
-        // gate (seedance_revoice_enabled) decides whether to act on it, so the
+        // gate (dialogue_lipsync_enabled) decides whether to act on it, so the
         // flag can be flipped without resubmitting clips. Never blocks the video:
         // a failure here just means the clip is generated silent and the #801 mux
         // handles the dialogue as it does today.
@@ -2965,6 +3004,7 @@ export default function WebnovelTrailer() {
           revoiceDialogue:    revoice?.dialogue,
           revoiceVoiceId:      revoice?.voiceId,
           revoiceDialogueHash: revoice?.dialogueHash,
+          revoiceDelivery:    frame.dialogueDelivery?.trim() || undefined,
         });
 
         // If the user cancelled while submitJob was in-flight, cancel immediately and bail out
@@ -4104,6 +4144,7 @@ export default function WebnovelTrailer() {
                 onUpdateVariantImage={updateVariantImage}
                 onUpdateDuration={updateDuration}
                 onUpdateVideoApi={updateVideoApi}
+                onUpdateDelivery={updateDelivery}
                 onSelectVariant={selectVariant}
                 onRemoveVariant={removeVariant}
                 onEdit={(frameId, variant, videoUrl) => setInpaintModal({ frameId, variant, videoUrl })}

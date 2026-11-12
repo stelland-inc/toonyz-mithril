@@ -5,7 +5,7 @@ Orchestration only; the pure logic is `app/core/rc3_script.py` and the prompts a
 package's `check_script`, renders the two views, and writes the run doc
 `projects/{projectId}/rc3Runs/{jobId}`.
 
-No credit calls: this is an internal admin test lane (spec D5).
+Each LLM call is booked on the credits ledger (#1014) at its recorded token usage; booking is fail-open.
 Every call's request and reply goes to S3 under `rc3/{projectId}/{runId}/`; the run doc
 holds the payloads and the S3 keys only (1 MiB doc limit).
 """
@@ -53,7 +53,7 @@ async def process_rc3_script(job_id: str) -> dict:
     async def update_run(fields: dict[str, Any]) -> None:
         await runs.update_run(job.project_id, job_id, fields)
 
-    recorder = CallRecorder(f"rc3/{job.project_id}/{job_id}", update_run)
+    recorder = CallRecorder(f"rc3/{job.project_id}/{job_id}", update_run, job=job)
 
     async def fail(code: str, message: str) -> dict:
         await recorder.update({"status": "failed", "error": {"stage": None, "message": message}})
@@ -183,8 +183,10 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {"job_id": job_id, "status": "completed", "run_status": "blocked"}
 
-    script = script_reply["payload"]
+    script, repairs = rc3_script.repair_unnamed_speakers(script_reply["payload"])
     check_errors = rc3_script.run_check_script(script, paragraphs, story_pack)
+    located = rc3_script.run_check_error_refs(script, story_pack, paragraphs)
+    check_error_refs = {code: located[code] for code in check_errors if code in located}
     views = rc3_script.render_views(script, story_pack)
     await recorder.update(
         {
@@ -192,7 +194,9 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             "script": script,
             "scriptIssues": script_issues,
             "checkErrors": check_errors,
+            "checkErrorRefs": check_error_refs,
             "views": views,
+            "unnamedSpeakerRepairs": repairs,
         }
     )
     await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)

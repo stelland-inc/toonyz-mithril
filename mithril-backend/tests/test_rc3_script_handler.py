@@ -7,8 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.models.job import JobStatus
+from app.models.job import JobStatus, JobType
 from app.providers.llm.base import Usage
+from app.services.credits import get_text_cost
 from app.workers.handlers import rc3_calls
 from app.workers.handlers import rc3_script_generation as handler
 
@@ -77,6 +78,19 @@ class FakeProvider:
         return copy.deepcopy(reply), Usage(10, 20, 30)
 
 
+class FakeCredits:
+    """#1014: records the ledger rows a job books; ``raises`` simulates a ledger outage."""
+
+    def __init__(self, raises=False):
+        self.rows = []
+        self.raises = raises
+
+    async def record_credit(self, **kwargs):
+        if self.raises:
+            raise RuntimeError("ledger down")
+        self.rows.append(kwargs)
+
+
 class FakeQueue:
     def __init__(self, job):
         self.job = job
@@ -133,6 +147,8 @@ def env(monkeypatch):
     job = SimpleNamespace(
         id="job-1",
         project_id="proj-1",
+        user_id="user-1",
+        type=JobType.RC3_SCRIPT,
         status=JobStatus.PENDING,
         rc3_text_s3_key="rc3/proj-1/job-1/source.txt",
         rc3_brief=BRIEF,
@@ -141,7 +157,11 @@ def env(monkeypatch):
     )
     queue = FakeQueue(job)
     runs = FakeRuns()
-    state = SimpleNamespace(job=job, queue=queue, runs=runs, uploads=uploads, provider=None)
+    credits = FakeCredits()
+    state = SimpleNamespace(
+        job=job, queue=queue, runs=runs, uploads=uploads, provider=None, credits=credits
+    )
+    monkeypatch.setattr(rc3_calls, "get_credits_service", lambda: state.credits)
 
     monkeypatch.setattr(handler, "get_job_queue_service", lambda: queue)
     monkeypatch.setattr(handler, "get_rc3_run_service", lambda: runs)
@@ -178,6 +198,31 @@ async def test_ready_path(env):
     assert doc["source"]["s3Key"] == "rc3/proj-1/job-1/source.txt"
     assert env.queue.statuses == [JobStatus.GENERATING, JobStatus.COMPLETED]
     assert env.queue.failures == []
+
+
+@pytest.mark.asyncio
+async def test_each_llm_call_is_booked_at_its_recorded_usage(env):
+    await _run(env, [story_reply(), script_reply()])
+
+    rows = env.credits.rows
+    assert len(rows) == 2
+    expected = get_text_cost("gemini-test-pro", 10, 20)  # unknown model -> default rate
+    assert [r["cost_usd"] for r in rows] == [expected, expected]
+    assert {r["job_type"] for r in rows} == {"rc3_script"}
+    assert {r["provider_id"] for r in rows} == {"gemini_text"}
+    assert {(r["user_id"], r["project_id"], r["job_id"]) for r in rows} == {
+        ("user-1", "proj-1", "job-1")
+    }
+    assert all("estimated" not in r or r["estimated"] is False for r in rows)
+
+
+@pytest.mark.asyncio
+async def test_ledger_outage_does_not_change_the_job_result(env):
+    env.credits.raises = True
+    result = await _run(env, [story_reply(), script_reply()])
+
+    assert result["status"] == "completed" and result["run_status"] == "ready"
+    assert env.credits.rows == []
 
 
 @pytest.mark.asyncio
@@ -218,7 +263,8 @@ async def test_calls_recorded_with_s3_keys_for_01_and_02(env):
         "rc3/proj-1/job-1/01_story_understanding.json",
         "rc3/proj-1/job-1/02_adaptation_script.json",
     ]
-    assert all(c["status"] == "ok" and c["promptVersion"] == "v2" for c in calls)
+    assert all(c["status"] == "ok" for c in calls)
+    assert [c["promptVersion"] for c in calls] == ["v4", "v2"]  # story v4 (#1016), script v2
     assert calls[0]["usage"] == {"inputTokens": 10, "outputTokens": 20, "totalTokens": 30}
     saved = env.uploads[calls[0]["s3Key"]]
     assert saved["request"]["system"].startswith("당신은 MITHRIL")
@@ -247,7 +293,7 @@ async def test_gemini_gets_stripped_schema_in_json_schema_format(env):
     call = env.provider.calls[0]
     assert call["schema_format"] == "json_schema"
     assert "allOf" not in call["schema"]
-    assert call["meta"] == {"stage": "rc3_story_understanding", "prompt_version": "v2"}
+    assert call["meta"] == {"stage": "rc3_story_understanding", "prompt_version": "v4"}
     assert "temperature" not in call
 
 
@@ -363,6 +409,50 @@ async def test_check_errors_are_shown_not_hidden(env):
 
     assert env.runs.doc["status"] == "ready"
     assert "UNKNOWN_ACTOR" in env.runs.doc["checkErrors"]
+    beat_id = script["payload"]["scenes"][0]["beats"][0]["beat_id"]
+    assert env.runs.doc["checkErrorRefs"]["UNKNOWN_ACTOR"] == [beat_id]
+    assert set(env.runs.doc["checkErrorRefs"]) <= set(env.runs.doc["checkErrors"])
+
+
+@pytest.mark.asyncio
+async def test_empty_speaker_dialogue_is_repaired_before_the_check(env):
+    from app.core import rc3_script
+    from app.prompts.rc3 import contracts
+
+    script = script_reply()
+    beats = script["payload"]["scenes"][0]["beats"]
+    target = next(b for b in beats if b["kind"] == "dialogue")
+    target.update(actor_refs=[], delivery="voiceover")
+    original = target["text"]
+    await _run(env, [story_reply(), script])
+
+    doc = env.runs.doc
+    assert doc["status"] == "ready"
+    assert doc["checkErrors"] == [] and doc["checkErrorRefs"] == {}
+    assert doc["unnamedSpeakerRepairs"] == [
+        {
+            "beatId": target["beat_id"],
+            "kind": "dialogue",
+            "delivery": "voiceover",
+            "text": original,
+        }
+    ]
+    stored = next(
+        b for sc in doc["script"]["scenes"] for b in sc["beats"] if b["beat_id"] == target["beat_id"]
+    )
+    assert (stored["kind"], stored["delivery"]) == ("action", "visual")
+    assert stored["text"] == f"“{original}”"
+    assert doc["views"]["scriptDigest"] == contracts.digest(doc["script"])
+    assert doc["views"]["scriptDigest"] != contracts.digest(script["payload"])
+    assert rc3_script.run_check_script(
+        doc["script"], rc3_script.split_paragraphs(SOURCE), doc["storyPack"]
+    ) == []
+
+
+@pytest.mark.asyncio
+async def test_clean_reply_stores_an_empty_repair_list(env):
+    await _run(env, [story_reply(), script_reply()])
+    assert env.runs.doc["unnamedSpeakerRepairs"] == []
 
 
 @pytest.mark.asyncio

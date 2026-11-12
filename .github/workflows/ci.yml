@@ -33,7 +33,20 @@ jobs:
         # peer resolution — npm ci then reports unrelated lockfile entries (rollup,
         # typescript) as "missing" while failing the sync check. --legacy-peer-deps
         # matches how this lockfile is actually resolved locally.
-        run: npm ci --legacy-peer-deps
+        #
+        # ffmpeg-static's postinstall downloads its binary from GitHub releases; a
+        # GitHub 504 there fails the whole install. No test runs ffmpeg, so retry
+        # twice, then install without lifecycle scripts and rebuild only what the
+        # lint/test steps need (sharp is rebuilt in the next step).
+        run: |
+          for attempt in 1 2; do
+            npm ci --legacy-peer-deps && exit 0
+            echo "npm ci failed (attempt $attempt), retrying in 20s"
+            sleep 20
+          done
+          echo "Falling back to npm ci --ignore-scripts (ffmpeg binary not downloaded)"
+          npm ci --legacy-peer-deps --ignore-scripts
+          npm rebuild esbuild
 
       - name: Rebuild native modules
         run: npm rebuild sharp

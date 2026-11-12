@@ -31,9 +31,14 @@ import {
   rc3FramePrompt,
   isRc3StoryboardApproved,
   isRc3VideoPlanCurrent,
+  markRc3ClipDraw,
   markRc3FrameApproved,
+  rc3ChosenDraw,
   sortRc3Storyboards,
   subscribeToRc3Clips,
+  subscribeToRc3Cuts,
+  sortRc3Cuts,
+  toRc3Cut,
   subscribeToRc3Frames,
   subscribeToRc3Storyboards,
   subscribeToRc3VideoPlans,
@@ -717,5 +722,123 @@ describe('language fields on old docs (#1010 D9)', () => {
     expect(toRc3VideoPlan('p1', 'r1', 'd1', 's1', { promptSourceKo: { SH1: '가' } }).promptSourceKo).toEqual({
       SH1: '가',
     });
+  });
+});
+
+describe('rc3ChosenDraw (#1017 R3, R9)', () => {
+  const timing = [{ beatId: 'B1', startSec: 0.5, endSec: 1.5 }];
+  const base = () =>
+    toRc3Clip('SH1', {
+      videoKey: 'new.mp4',
+      videoUrl: 'https://cdn/new.mp4',
+      lipsyncStatus: 'applied',
+      dialogueTiming: timing,
+      history: [
+        { videoKey: 'old.mp4', videoUrl: 'https://cdn/old.mp4', taskId: null, costUsd: 1, drawnAt: 't0' },
+        { videoKey: null, videoUrl: null, taskId: 'x', costUsd: 1, drawnAt: null },
+      ],
+    });
+
+  it('no pick uses the current draw with its own line data', () => {
+    expect(rc3ChosenDraw(base())).toEqual({
+      videoKey: 'new.mp4',
+      videoUrl: 'https://cdn/new.mp4',
+      isCurrent: true,
+      lipsyncStatus: 'applied',
+      dialogueTiming: timing,
+    });
+  });
+
+  it('a pick of the current key, null, or missing field is the current draw', () => {
+    expect(rc3ChosenDraw({ ...base(), chosenVideoKey: 'new.mp4' })?.isCurrent).toBe(true);
+    expect(rc3ChosenDraw({ ...base(), chosenVideoKey: null })?.isCurrent).toBe(true);
+  });
+
+  it('a pick of a history draw uses that draw; an old entry has no line data', () => {
+    const draw = rc3ChosenDraw({ ...base(), chosenVideoKey: 'old.mp4' });
+    expect(draw).toEqual({
+      videoKey: 'old.mp4',
+      videoUrl: 'https://cdn/old.mp4',
+      isCurrent: false,
+      lipsyncStatus: null,
+      dialogueTiming: null,
+    });
+  });
+
+  it('a history draw keeps the line data it was saved with', () => {
+    const clip = base();
+    clip.history[0] = { ...clip.history[0], lipsyncStatus: 'fallback', dialogueTiming: timing };
+    const draw = rc3ChosenDraw({ ...clip, chosenVideoKey: 'old.mp4' });
+    expect(draw?.lipsyncStatus).toBe('fallback');
+    expect(draw?.dialogueTiming).toEqual(timing);
+  });
+
+  it('an unknown key falls back to the current draw', () => {
+    expect(rc3ChosenDraw({ ...base(), chosenVideoKey: 'other-clip.mp4' })?.videoKey).toBe('new.mp4');
+  });
+
+  it('a clip with no video has no draw, even with a pick', () => {
+    expect(rc3ChosenDraw(toRc3Clip('SH1', {}))).toBeNull();
+    expect(rc3ChosenDraw(toRc3Clip('SH1', { chosenVideoKey: 'old.mp4' }))).toBeNull();
+  });
+});
+
+describe('markRc3ClipDraw', () => {
+  beforeEach(() => mockSetDoc.mockReset());
+
+  it('merge-writes only chosenVideoKey on the clip doc', async () => {
+    await markRc3ClipDraw('p1', 'r1', 'd1', 's1', 'plan1', 'SH1', 'old.mp4');
+    expect(mockSetDoc).toHaveBeenCalledWith(
+      { path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/videoPlans/plan1/clips/SH1' },
+      { chosenVideoKey: 'old.mp4' },
+      { merge: true }
+    );
+  });
+
+  it('null returns the shot to its current draw', async () => {
+    await markRc3ClipDraw('p1', 'r1', 'd1', 's1', 'plan1', 'SH1', null);
+    expect(mockSetDoc.mock.calls[0][1]).toEqual({ chosenVideoKey: null });
+  });
+});
+
+describe('cut docs (#1017 D17)', () => {
+  it('toRc3Cut fills the fields a pending doc does not have yet', () => {
+    expect(toRc3Cut('c1', { status: 'pending', clipCount: 3 })).toEqual({
+      id: 'c1',
+      status: 'pending',
+      progress: 0,
+      clipCount: 3,
+      videoKey: null,
+      videoUrl: null,
+      downloadFileName: null,
+      durationSec: null,
+      leftOut: [],
+      latencyMs: null,
+      renderSec: null,
+      error: null,
+      createdBy: '',
+      createdAt: null,
+    });
+  });
+
+  it('sortRc3Cuts lists the newest first and a cut without server time first of all', () => {
+    const at = (id: string, seconds: number | null) =>
+      toRc3Cut(id, { createdAt: seconds === null ? null : ({ seconds } as never) });
+    expect(sortRc3Cuts([at('old', 1), at('new', 5), at('just-sent', null)]).map((c) => c.id)).toEqual([
+      'just-sent',
+      'new',
+      'old',
+    ]);
+  });
+
+  it('subscribeToRc3Cuts reads the plan\'s cuts collection and maps each doc', () => {
+    mockOnSnapshot.mockReset();
+    const callback = vi.fn();
+    subscribeToRc3Cuts('p1', 'r1', 'd1', 's1', 'plan1', callback);
+
+    const [ref, handler] = mockOnSnapshot.mock.calls[0];
+    expect(ref.path).toBe('projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/videoPlans/plan1/cuts');
+    handler({ docs: [{ id: 'c1', data: () => ({ status: 'completed', videoUrl: 'https://cdn/c1.mp4' }) }] });
+    expect(callback.mock.calls[0][0][0]).toMatchObject({ id: 'c1', status: 'completed', leftOut: [] });
   });
 });

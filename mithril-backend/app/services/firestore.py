@@ -18,6 +18,7 @@ from google.cloud.firestore_v1 import DocumentReference
 from google.oauth2 import service_account
 
 from app.config import get_settings
+from app.core.character_registry import apply_registry
 from app.core.clip_provenance import GENERATION_PROVENANCE_KEYS
 from app.core.judge_rollup import rollup_judge_verdicts
 from app.core.qa_rollup import rollup_qa_reports
@@ -48,6 +49,7 @@ from app.models.job import (
     Rc3DirectionJobSubmitRequest,
     Rc3FrameJobSubmitRequest,
     Rc3ClipJobSubmitRequest,
+    Rc3CutJobSubmitRequest,
     Rc3ScriptJobSubmitRequest,
     Rc3StoryboardJobSubmitRequest,
     Rc3VideoRequestJobSubmitRequest,
@@ -405,11 +407,12 @@ class JobQueueService:
             origin_scene_uid=request.origin_scene_uid,
             hard_scene_text_hash=request.hard_scene_text_hash,
             # #799 re-voice inputs. Persisted unconditionally; the worker decides
-            # whether to act on them based on the seedance_revoice_enabled gate,
+            # whether to act on them based on the dialogue_lipsync_enabled gate,
             # so flipping the gate does not require resubmitting clips.
             revoice_dialogue=request.revoice_dialogue,
             revoice_voice_id=request.revoice_voice_id,
             revoice_dialogue_hash=request.revoice_dialogue_hash,
+            revoice_delivery=request.revoice_delivery,
         )
 
         # Store in Firestore
@@ -833,6 +836,21 @@ class JobQueueService:
         job_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
 
+        # #984: the submit request carries no series; the project does. Read it here so the
+        # handler can resolve character IDs against the series registry. Gated, so with the
+        # registry off the job doc is exactly what it was. The #985 place registry needs it too.
+        series_id = None
+        settings = get_settings()
+        if settings.character_registry_enabled or settings.place_registry_enabled:
+            try:
+                project = await self.db.collection("projects").document(request.project_id).get()
+                value = (project.to_dict() or {}).get("seriesId") if project.exists else None
+                series_id = value.strip() if isinstance(value, str) and value.strip() else None
+            except Exception:
+                logger.warning(
+                    f"Could not read seriesId for project {request.project_id}", exc_info=True
+                )
+
         job = JobDocument(
             id=job_id,
             type=JobType.ID_CONVERTER_GLOSSARY,
@@ -851,6 +869,7 @@ class JobQueueService:
             original_text=request.original_text,
             source_key=request.source_key,
             file_uri=request.file_uri,
+            series_id=series_id,
             max_retries=3,
             correlation_id=current_correlation_id(),
         )
@@ -2159,8 +2178,13 @@ class JobQueueService:
             raise Rc3DirectionRefused(
                 "script_not_approved", "The run's script is not approved (or changed since)"
             )
-
         from app.core import rc3_direction, rc3_script
+
+        if run.get("checkErrors"):
+            raise Rc3DirectionRefused(
+                "script_checks_failed",
+                "The run's script fails its checks: " + rc3_script.check_error_message(run),
+            )
 
         # #999 D11: the snapshot offers every drawn glossary item, so the PD can hand-add an
         # item no beat reaches. The glossary read is fail-open: an error or no doc means no
@@ -2590,6 +2614,53 @@ class JobQueueService:
         logger.info(
             f"Created RC3 clip job {job.id} for shot {request.shot_id} of plan {request.plan_id}"
         )
+        return job
+
+    async def create_rc3_cut_job(
+        self,
+        request: Rc3CutJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """Create a job that exports one RC3 plan's clips as a single video (#1017).
+
+        Refuses only what it can see without reading media: the plan must exist and every shot
+        must be in it, once. The clip keys are checked against the clip docs by the handler
+        (D14), so a bad key fails the job with ``invalid_request`` and uploads nothing. The cut
+        doc ``.../videoPlans/{planId}/cuts/{jobId}`` is created ``pending`` so the page sees
+        the export at once.
+        """
+        runs = get_rc3_run_service()
+        args = (request.project_id, request.run_id, request.direction_id, request.storyboard_id)
+        plan_doc = await runs.get_video_plan(*args, request.plan_id)
+        if not plan_doc or not plan_doc.get("plan"):
+            raise Rc3StoryboardRefused("plan_not_found", f"RC3 video plan {request.plan_id} not found")
+        plan_shots = {j["shot_ids"][0] for j in plan_doc["plan"].get("jobs", [])}
+        seen: set[str] = set()
+        for clip in request.clips:
+            if clip.shot_id not in plan_shots or clip.shot_id in seen:
+                raise Rc3StoryboardRefused(
+                    "shot_not_found", f"Shot {clip.shot_id} is not in this plan, or is listed twice"
+                )
+            seen.add(clip.shot_id)
+
+        job = self._rc3_job(
+            JobType.RC3_CUT,
+            request,
+            user_id,
+            rc3_storyboard_id=request.storyboard_id,
+            rc3_plan_id=request.plan_id,
+            rc3_cut_clips=[c.model_dump(mode="json") for c in request.clips],
+            rc3_cut_captions_enabled=request.captions_enabled,
+            rc3_cut_options=request.export_options,
+        )
+        await self._job_ref(job.id).set(job.model_dump(mode="json"))
+        await runs.create_cut(
+            *args,
+            request.plan_id,
+            job.id,
+            {"status": "pending", "progress": 0.0, "clipCount": len(request.clips), "createdBy": user_id},
+        )
+        logger.info(f"Created RC3 cut job {job.id} for plan {request.plan_id} ({len(request.clips)} clips)")
         return job
 
     async def create_story_adaptation_job(
@@ -4570,6 +4641,136 @@ def get_location_registry_service() -> LocationRegistryService:
     return _location_registry_service
 
 
+class CharacterRegistryService:
+    """Series-scoped character ID registry (#984): one ID name part per person.
+
+    `series/{series_id}/characterRegistry/map` maps a Korean name key to the name part of its
+    variant IDs (see `app.core.character_registry` for the doc shape and the rules). `resolve`
+    runs the pure `apply_registry` step inside a Firestore transaction, so two glossary jobs of
+    one series can never hand one name part to two names.
+
+    A series with no registry doc yet is seeded from the glossaries of its other projects,
+    oldest first, so the first project that ever ran sets the spelling. The seed reads happen
+    outside the transaction (it cannot run the `seriesId` query and would hold its lock across
+    many reads); inside it the seed is used only if the doc is still missing.
+
+    Jobs without a `series_id` get `({}, empty report)`: nothing to join on.
+    """
+
+    COLLECTION = "series"
+    REGISTRY_COLLECTION = "characterRegistry"
+    KIND = "character"
+
+    def __init__(self) -> None:
+        self.db = get_db()
+
+    def _doc_ref(self, series_id: str) -> DocumentReference:
+        return (
+            self.db.collection(self.COLLECTION)
+            .document(series_id)
+            .collection(self.REGISTRY_COLLECTION)
+            .document("map")
+        )
+
+    @staticmethod
+    def _created_key(project: dict) -> float:
+        """Sort key for `createdAt`: a datetime, or a number in seconds or milliseconds."""
+        value = project.get("createdAt")
+        if isinstance(value, datetime):
+            return value.timestamp()
+        if isinstance(value, (int, float)):
+            return value / 1000 if value > 1e11 else float(value)
+        return 0.0
+
+    async def _seed_from_series(self, series_id: str, current_project_id: str) -> dict | None:
+        """Registry doc folded from the series' other projects' glossaries, oldest first."""
+        projects = []
+        async for doc in self.db.collection("projects").where("seriesId", "==", series_id).stream():
+            if doc.id != current_project_id:
+                projects.append((doc.id, doc.to_dict() or {}))
+        projects.sort(key=lambda item: (self._created_key(item[1]), item[0]))
+
+        seed: dict[str, Any] = {"names": {}}
+        id_converter = get_id_converter_service()
+        for project_id, _data in projects:
+            data = await id_converter.get_data(project_id)
+            glossary = (data or {}).get("glossary") or []
+            _, update, _ = apply_registry(seed, glossary, project_id, kind=self.KIND)
+            if update:
+                seed["names"].update(update["names"])
+        return seed if seed["names"] else None
+
+    async def resolve(
+        self, series_id: str | None, project_id: str, entities: list[dict]
+    ) -> tuple[dict[str, str], dict]:
+        """`({old_id: new_id}, report)` for the characters in `entities`.
+
+        New names are registered in the same transaction that read the registry.
+        """
+        if not series_id:
+            return {}, {"joins": [], "registered": [], "candidates": [], "skipped": []}
+
+        doc_ref = self._doc_ref(series_id)
+        existing = await doc_ref.get()
+        seed = None if existing.exists else await self._seed_from_series(series_id, project_id)
+
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> tuple[dict[str, str], dict]:
+            snapshot = await doc_ref.get(transaction=transaction)
+            exists = snapshot.exists
+            data = (snapshot.to_dict() if exists else seed) or {}
+            rewrites, update, report = apply_registry(data, entities, project_id, kind=self.KIND)
+            write: dict[str, Any] = {}
+            if not exists and seed:
+                write["names"] = dict(seed["names"])
+                write["seededFrom"] = "series-glossaries"
+            if update:
+                write.setdefault("names", {}).update(update["names"])
+            if write:
+                write["updatedAt"] = datetime.now(timezone.utc)
+                transaction.set(doc_ref, write, merge=True)
+            return rewrites, report
+
+        return await _txn(transaction)
+
+
+_character_registry_service: "CharacterRegistryService | None" = None
+
+
+def get_character_registry_service() -> CharacterRegistryService:
+    """Get or create the CharacterRegistryService singleton."""
+    global _character_registry_service
+    if _character_registry_service is None:
+        _character_registry_service = CharacterRegistryService()
+    return _character_registry_service
+
+
+class PlaceRegistryService(CharacterRegistryService):
+    """Series-scoped place ID registry (#985): one `L_` slug per place across a series.
+
+    Same transaction, seeding and doc shape as `CharacterRegistryService`, on
+    `series/{series_id}/placeRegistry/map`, with `apply_registry(kind="location")`: values are
+    whole slugs after `L_`, single-variant places only, bare generic place names never join.
+    The location *numbers* doc (`locationRegistry/map`, `LocationRegistryService`) is not touched.
+    """
+
+    REGISTRY_COLLECTION = "placeRegistry"
+    KIND = "location"
+
+
+_place_registry_service: "PlaceRegistryService | None" = None
+
+
+def get_place_registry_service() -> PlaceRegistryService:
+    """Get or create the PlaceRegistryService singleton."""
+    global _place_registry_service
+    if _place_registry_service is None:
+        _place_registry_service = PlaceRegistryService()
+    return _place_registry_service
+
+
 class StoryboardService:
     """Service for updating storyboard data in project Firestore."""
 
@@ -5291,6 +5492,7 @@ class Rc3RunService:
                 "script": new_script,
                 "views": views,
                 "checkErrors": [],
+                "checkErrorRefs": {},
                 "edited": True,
                 "edits": firestore.ArrayUnion(stamped),
             }
@@ -5800,6 +6002,61 @@ class Rc3RunService:
         ).collection("clips")
         clips = [{**(doc.to_dict() or {}), "shotId": doc.id} async for doc in ref.stream()]
         return sorted(clips, key=lambda c: c.get("order", 0))
+
+    def _cut_ref(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        job_id: str,
+    ) -> DocumentReference:
+        return (
+            self._video_plan_ref(project_id, run_id, direction_id, storyboard_id, plan_id)
+            .collection("cuts")
+            .document(job_id)
+        )
+
+    async def create_cut(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        job_id: str,
+        fields: dict,
+    ) -> None:
+        """Create the cut doc (#1017 D17); the job id is the doc id."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._cut_ref(project_id, run_id, direction_id, storyboard_id, plan_id, job_id).set(
+            {**fields, "createdAt": SERVER_TIMESTAMP}
+        )
+
+    async def update_cut(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        job_id: str,
+        fields: dict,
+    ) -> None:
+        """Merge ``fields`` onto the cut doc."""
+        await self._cut_ref(
+            project_id, run_id, direction_id, storyboard_id, plan_id, job_id
+        ).set(fields, merge=True)
+
+    async def set_project_final_video(self, project_id: str, url: str) -> None:
+        """The project's ``finalVideoUrl``, the field A's export writes (#1017 D17)."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self.db.collection("projects").document(project_id).update(
+            {"finalVideoUrl": url, "updatedAt": SERVER_TIMESTAMP}
+        )
 
     async def get_video_doc(self, project_id: str) -> dict | None:
         """A's ``storyboard/video`` doc (aspect ratio). Read only."""

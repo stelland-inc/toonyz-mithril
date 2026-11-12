@@ -159,28 +159,186 @@ def run_check_script(
     )
 
 
+def locate_check_errors(
+    script: Any,
+    *,
+    source_ids: Any = None,
+    entity_ids: Any = None,
+    location_ids: Any = None,
+    event_ids: Any = None,
+    allow_voiceover: bool = False,
+) -> dict[str, list[str]]:
+    """Where each scene- or beat-level ``check_script`` error sits: ``{code: [scene/beat ids]}``.
+
+    ``check_script`` returns bare codes and lives in the delivered package, so this mirrors its
+    per-scene and per-beat rules (``contracts.py`` scene/beat loop) to name the offender. It never
+    decides pass/fail: ``checkErrors`` stays the package's verdict. An id list left ``None`` skips
+    the rule that needs it (a refusal on an old run has no paragraph ids at hand). Codes with no
+    single location (``DUPLICATE_SCENE``, ``DUPLICATE_BEAT``, ``INVALID_ESTIMATE``,
+    ``REQUIRED_EVENT_MISSING``, ``UNKNOWN_CHANGE_SOURCE``, ``SCHEMA:*``) are not listed.
+    Tolerates a malformed script: anything that is not a scene or beat dict is skipped.
+    """
+    refs: dict[str, list[str]] = {}
+
+    def add(code: str, ref: Any) -> None:
+        ids = refs.setdefault(code, [])
+        ref = str(ref or "?")
+        if ref not in ids:
+            ids.append(ref)
+
+    scenes = script.get("scenes") if isinstance(script, dict) else None
+    for sc in scenes if isinstance(scenes, list) else []:
+        if not isinstance(sc, dict):
+            continue
+        if location_ids is not None and sc.get("location_ref") not in set(location_ids):
+            add("UNKNOWN_LOCATION", sc.get("scene_id"))
+        beats = sc.get("beats")
+        for b in beats if isinstance(beats, list) else []:
+            if not isinstance(b, dict):
+                continue
+            beat_id = b.get("beat_id")
+            actors = b.get("actor_refs") if isinstance(b.get("actor_refs"), list) else []
+            if source_ids is not None and not set(b.get("source_refs") or []) <= set(source_ids):
+                add("UNKNOWN_SOURCE", beat_id)
+            if entity_ids is not None and not set(actors) <= set(entity_ids):
+                add("UNKNOWN_ACTOR", beat_id)
+            if len(actors) != len(set(actors)):
+                add("DUPLICATE_ACTOR", beat_id)
+            if event_ids is not None and not set(b.get("event_refs") or []) <= set(event_ids):
+                add("UNKNOWN_EVENT", beat_id)
+            if b.get("kind") == "dialogue":
+                if len(actors) != 1:
+                    add("DIALOGUE_SPEAKER_COUNT", beat_id)
+                if b.get("delivery") == "visual":
+                    add("DIALOGUE_DELIVERY", beat_id)
+                if b.get("delivery") == "voiceover" and not allow_voiceover:
+                    add("VOICEOVER_DISABLED", beat_id)
+            elif b.get("delivery") != "visual":
+                add("VISUAL_DELIVERY", beat_id)
+    return refs
+
+
+def run_check_error_refs(
+    script: Any,
+    story_pack: Any,
+    paragraphs: list[dict[str, str]] | None = None,
+) -> dict[str, list[str]]:
+    """``locate_check_errors`` with the same ids and voiceover setting as ``run_check_script``.
+
+    Without ``paragraphs`` (a refusal on an old run) the source rule is skipped.
+    """
+    pack = story_pack if isinstance(story_pack, dict) else {}
+    contract = build_editorial_contract(paragraphs or [], pack)
+    return locate_check_errors(
+        script,
+        source_ids=contract["source_ids"] if paragraphs is not None else None,
+        entity_ids=contract["entity_ids"],
+        location_ids=contract["location_ids"],
+        event_ids=contract["event_ids"],
+        allow_voiceover=False,
+    )
+
+
+def describe_check_errors(codes: list[str], refs: dict[str, list[str]] | None) -> str:
+    """``DIALOGUE_SPEAKER_COUNT (S04_B06), SCHEMA:x`` — each code with where it sits, if known."""
+    refs = refs or {}
+    return ", ".join(
+        f"{code} ({', '.join(refs[code])})" if refs.get(code) else code for code in codes
+    )
+
+
+def check_error_message(run: dict[str, Any]) -> str:
+    """The stored ``checkErrors`` of a run, each named with its beats.
+
+    Uses the stored ``checkErrorRefs``; a run saved before that field existed has its refs
+    worked out from its stored script and story pack (no source paragraphs, so no source rule).
+    """
+    refs = run.get("checkErrorRefs")
+    if not isinstance(refs, dict):
+        try:
+            refs = run_check_error_refs(run.get("script"), run.get("storyPack"))
+        except Exception:  # never let a message break the refusal it explains
+            refs = {}
+    return describe_check_errors(list(run.get("checkErrors") or []), refs)
+
+
 def entity_names(story_pack: dict[str, Any]) -> dict[str, str]:
     return {e["entity_id"]: e["display_name"] for e in story_pack.get("entities", [])}
+
+
+def renderable_script(script: dict[str, Any]) -> dict[str, Any]:
+    """The script, or a copy that the package's ``render_story`` can render.
+
+    ``render_story`` indexes ``actor_refs[0]`` on every dialogue beat and raises IndexError
+    when the model leaves the speaker empty. ``check_script`` already reports that as
+    DIALOGUE_SPEAKER_COUNT, so a visible placeholder stands in for the speaker. Use this for
+    rendering only: digests must stay on the untouched script.
+    """
+    if not any(
+        b.get("kind") == "dialogue" and not b.get("actor_refs")
+        for sc in script.get("scenes") or []
+        for b in sc.get("beats") or []
+    ):
+        return script
+    fixed = copy.deepcopy(script)
+    for sc in fixed.get("scenes") or []:
+        for b in sc.get("beats") or []:
+            if b.get("kind") == "dialogue" and not b.get("actor_refs"):
+                b["actor_refs"] = [UNKNOWN_SPEAKER]
+    return fixed
+
+
+_QUOTE_OPENERS = ("“", '"', "「")
+
+
+def _has_no_speaker(beat: dict[str, Any]) -> bool:
+    refs = beat.get("actor_refs")
+    if not isinstance(refs, list):
+        return True
+    return not any(isinstance(r, str) and r.strip() for r in refs)
+
+
+def repair_unnamed_speakers(
+    script: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    """Turn dialogue beats with no speaker into quoted ``action`` beats.
+
+    A speaker who is not in the run's entity list leaves ``actor_refs`` empty, which
+    ``check_script`` rejects (DIALOGUE_SPEAKER_COUNT) and blocks direction. Only a dialogue beat
+    with no non-blank actor is touched: unknown or several actors keep their check error.
+    Returns a deep copy and ``[{beatId, kind, delivery, text}]`` holding the original values, in
+    script order. Run on the model reply, before ``run_check_script``.
+    """
+    fixed = copy.deepcopy(script)
+    repairs: list[dict[str, str]] = []
+    scenes = fixed.get("scenes") if isinstance(fixed, dict) else None
+    for sc in scenes if isinstance(scenes, list) else []:
+        beats = sc.get("beats") if isinstance(sc, dict) else None
+        for b in beats if isinstance(beats, list) else []:
+            if not isinstance(b, dict) or b.get("kind") != "dialogue" or not _has_no_speaker(b):
+                continue
+            text = b.get("text")
+            text = text if isinstance(text, str) else ""
+            repairs.append(
+                {
+                    "beatId": str(b.get("beat_id") or ""),
+                    "kind": "dialogue",
+                    "delivery": str(b.get("delivery") or ""),
+                    "text": text,
+                }
+            )
+            b["kind"] = "action"
+            b["delivery"] = "visual"
+            b["actor_refs"] = []
+            if not text.lstrip().startswith(_QUOTE_OPENERS):
+                b["text"] = f"“{text}”"
+    return fixed, repairs
 
 
 def render_views(script: dict[str, Any], story_pack: dict[str, Any]) -> dict[str, str]:
     """Synopsis + screenplay from the same beats, stamped with the script digest (R7)."""
     names = entity_names(story_pack)
-    # The package's render_story indexes ``actor_refs[0]`` on every dialogue beat and raises
-    # IndexError when the model leaves the speaker empty. check_script already reports that as
-    # DIALOGUE_SPEAKER_COUNT (which blocks approval), so render the beat with a visible
-    # placeholder instead of crashing the run. The digest stays on the untouched script.
-    renderable = script
-    if any(
-        b.get("kind") == "dialogue" and not b.get("actor_refs")
-        for sc in script.get("scenes") or []
-        for b in sc.get("beats") or []
-    ):
-        renderable = copy.deepcopy(script)
-        for sc in renderable.get("scenes") or []:
-            for b in sc.get("beats") or []:
-                if b.get("kind") == "dialogue" and not b.get("actor_refs"):
-                    b["actor_refs"] = [UNKNOWN_SPEAKER]
+    renderable = renderable_script(script)
     return {
         "story": contracts.render_story(renderable, names),
         "screenplay": contracts.render_screenplay(renderable, names),

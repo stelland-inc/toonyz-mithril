@@ -1,14 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { CheckCircle, Loader2 } from "lucide-react";
 import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import { isRc3ScriptApproved, isRc3ScriptApprovedEarlier } from "../../services/firestore/rc3Runs";
-import type { Rc3Call, Rc3Issue, Rc3Run, Rc3RunStatus } from "../../services/firestore/types";
+import type { IdConverterEntity, Rc3Call, Rc3Issue, Rc3Run, Rc3RunStatus } from "../../services/firestore/types";
 import { rc3CallUrl } from "../utils/brief";
+import { glossaryGaps } from "../utils/sheets";
+import { GlossaryGaps } from "./GlossaryGaps";
 import { DirectionSection } from "./DirectionSection";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
 
@@ -63,9 +65,11 @@ interface RunDetailProps {
   approver?: { id: string; name: string } | null;
   /** #991 D5: false when a stepper step hosts this section alone, so it renders no child section. */
   nested?: boolean;
+  /** The project glossary (#1013). `null` or empty: nothing to compare, so no gap list. */
+  glossary?: IdConverterEntity[] | null;
 }
 
-export function RunDetail({ run, onApprove, projectId = null, approver = null, nested = true }: RunDetailProps) {
+export function RunDetail({ run, onApprove, projectId = null, approver = null, nested = true, glossary = null }: RunDetailProps) {
   const { t } = useLanguage();
   const [view, setView] = useState<"story" | "screenplay" | "edit">("story");
   const [approving, setApproving] = useState(false);
@@ -77,6 +81,13 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
   const canEdit = run.status === "ready" && Boolean(projectId) && run.script !== null;
   const activeView = view === "edit" && !canEdit ? "story" : view;
   const canApprove = run.status === "ready" && run.views !== null && !approved;
+  const gaps = useMemo(
+    () =>
+      run.script
+        ? glossaryGaps({ script: run.script, storyPack: run.storyPack, glossary, sourceItemRefs: run.sourceItemRefs })
+        : [],
+    [run.script, run.storyPack, run.sourceItemRefs, glossary]
+  );
 
   const handleApprove = async () => {
     setApproving(true);
@@ -121,16 +132,30 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
             <section className="space-y-1">
               <h4 className="text-sm font-bold text-red-700 dark:text-red-300">{t("rc3_script_check_errors")}</h4>
               <ul className="flex flex-wrap gap-2">
-                {run.checkErrors.map((code) => (
-                  <li key={code} className="rounded bg-red-100 px-2 py-0.5 font-mono text-xs text-red-700 dark:bg-red-900/40 dark:text-red-300">
-                    {code}
-                  </li>
-                ))}
+                {run.checkErrors.map((code) => {
+                  const refs = run.checkErrorRefs?.[code] ?? [];
+                  return (
+                    <li key={code} className="rounded bg-red-100 px-2 py-0.5 font-mono text-xs text-red-700 dark:bg-red-900/40 dark:text-red-300">
+                      <span>{code}</span>
+                      {refs.length > 0 && <span className="font-bold"> · {refs.join(", ")}</span>}
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ) : (
             <p className="text-sm text-green-700 dark:text-green-300">{t("rc3_script_check_clean")}</p>
           )}
+
+          {(run.unnamedSpeakerRepairs?.length ?? 0) > 0 && (
+            <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
+              {interpolate(t("rc3_script_unnamed_speaker_repaired"), {
+                beats: run.unnamedSpeakerRepairs!.map((r) => r.beatId).join(", "),
+              })}
+            </p>
+          )}
+
+          <GlossaryGaps gaps={gaps} />
 
           <div className="space-y-2">
             <div className="flex gap-2">

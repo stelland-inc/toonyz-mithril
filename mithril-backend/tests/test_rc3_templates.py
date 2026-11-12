@@ -8,6 +8,7 @@ import pytest
 
 from app.prompts import rc3_templates as t
 from app.prompts.rc3_language import language_lines
+from app.prompts.rc3_place_ids import RC3_PLACE_ID_RULES
 from app.prompts.registry import ALL_PROMPT_TEMPLATES
 
 PROMPTS = Path(__file__).resolve().parent.parent / "app" / "prompts" / "rc3" / "prompts"
@@ -30,10 +31,15 @@ def _text(name: str) -> str:
 def test_system_text_is_package_text_then_language_block(template, stage_file, stage):
     rendered = template.render()
     package = _text("00_common.txt") + "\n\n" + _text(stage_file)
-    # The package text is a byte-identical prefix; our block is last (#1010 D2).
-    assert rendered == package + "\n\n" + language_lines(stage)
+    # The package text is a byte-identical prefix; our blocks are last (#1010 D2, #1016 D1).
+    if stage == "story":
+        assert rendered == package + "\n\n" + language_lines(stage) + "\n\n" + RC3_PLACE_ID_RULES
+        assert rendered.endswith(RC3_PLACE_ID_RULES)
+    else:
+        assert rendered == package + "\n\n" + language_lines(stage)
+        assert rendered.endswith(language_lines(stage))
+        assert RC3_PLACE_ID_RULES not in rendered
     assert rendered.startswith(package)
-    assert rendered.endswith(language_lines(stage))
     assert rendered.count(_text("00_common.txt")) == 1
     assert rendered.count(_text(stage_file)) == 1
 
@@ -42,7 +48,7 @@ def test_ids_versions_and_registration():
     ids = {x.id: x for x in ALL_PROMPT_TEMPLATES}
     assert ids["rc3_story_understanding"] is t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT
     assert ids["rc3_adaptation_script"] is t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT
-    assert t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.version == "v2"
+    assert t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.version == "v4"  # #1016 place-ID block (v3 let the model invent placeholder places)
     assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.version == "v2"
     assert ids["rc3_direction"] is t.ACTIVE_RC3_DIRECTION_PROMPT
     assert t.ACTIVE_RC3_DIRECTION_PROMPT.version == "v2"
@@ -140,6 +146,28 @@ def test_english_fields_are_only_the_provider_bound_ones():
     assert "영어로 작성한다" in language_lines("video_request")
     for stage in ("story", "adaptation", "direction"):
         assert "영어로 작성한다" not in language_lines(stage)
+
+
+def test_place_block_is_part_of_the_story_hash_only(monkeypatch):
+    from app.prompts import rc3_place_ids
+
+    others = (
+        "ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT",
+        "ACTIVE_RC3_DIRECTION_PROMPT",
+        "ACTIVE_RC3_STORYBOARD_PROMPT",
+        "ACTIVE_RC3_VIDEO_REQUEST_PROMPT",
+    )
+    before_story = t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.content_hash
+    before_others = {name: getattr(t, name).content_hash for name in others}
+    monkeypatch.setattr(rc3_place_ids, "RC3_PLACE_ID_RULES", "changed")
+    reloaded = importlib.reload(t)
+    try:
+        assert reloaded.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.content_hash != before_story
+        for name in others:
+            assert getattr(reloaded, name).content_hash == before_others[name]
+    finally:
+        monkeypatch.undo()
+        importlib.reload(t)
 
 
 def test_language_block_is_part_of_the_hash(monkeypatch):

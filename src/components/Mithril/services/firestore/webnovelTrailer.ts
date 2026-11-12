@@ -1,3 +1,4 @@
+import type { TrailerLipsync } from '../../shared/lipsyncBadge';
 import {
   doc,
   getDoc,
@@ -126,6 +127,13 @@ export interface WebnovelTrailerClipDocument {
   silentS3FileNameD?: string | null;
   // Korean source text for translate-on-save video prompt fields, keyed by
   // field name (#803).
+  /** PD delivery tag for the spoken line, e.g. "[tearful]" (#1009 R6). Sent with each render. */
+  dialogueDelivery?: string | null;
+  /** Lip-sync outcome of each variant's last render (#1009 R3, R11). */
+  lipsyncA?: TrailerLipsync | null;
+  lipsyncB?: TrailerLipsync | null;
+  lipsyncC?: TrailerLipsync | null;
+  lipsyncD?: TrailerLipsync | null;
   promptSourceKo?: Record<string, string>;
 }
 
@@ -185,6 +193,13 @@ export interface SaveWebnovelTrailerClipInput {
   attentionAction?: string;
   attentionExpression?: string;
   attentionMood?: string;
+  /** PD delivery tag for the spoken line, e.g. "[tearful]" (#1009 R6). Sent with each render. */
+  dialogueDelivery?: string | null;
+  /** Lip-sync outcome of each variant's last render (#1009 R3, R11). */
+  lipsyncA?: TrailerLipsync | null;
+  lipsyncB?: TrailerLipsync | null;
+  lipsyncC?: TrailerLipsync | null;
+  lipsyncD?: TrailerLipsync | null;
   promptSourceKo?: Record<string, string>;
 }
 
@@ -266,6 +281,13 @@ export interface UpdateWebnovelTrailerClipInput {
   silentS3FileNameB?: string | null;
   silentS3FileNameC?: string | null;
   silentS3FileNameD?: string | null;
+  /** PD delivery tag for the spoken line, e.g. "[tearful]" (#1009 R6). Sent with each render. */
+  dialogueDelivery?: string | null;
+  /** Lip-sync outcome of each variant's last render (#1009 R3, R11). */
+  lipsyncA?: TrailerLipsync | null;
+  lipsyncB?: TrailerLipsync | null;
+  lipsyncC?: TrailerLipsync | null;
+  lipsyncD?: TrailerLipsync | null;
   promptSourceKo?: Record<string, string>;
 }
 

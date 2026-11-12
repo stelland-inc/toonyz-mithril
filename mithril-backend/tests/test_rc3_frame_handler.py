@@ -7,7 +7,8 @@ import pytest
 from PIL import Image
 
 from app.core import rc3_direction
-from app.models.job import JobStatus
+from app.models.job import JobStatus, JobType
+from app.workers.handlers import rc3_calls
 from app.workers.handlers import rc3_frame_generation as handler
 
 KEY = "rc3/proj-1/run-1/storyboard/sb-1/frames/SH1/frame-1.png"
@@ -40,6 +41,19 @@ def _sources():
             }
         ],
     )["assetSources"]
+
+
+class FakeCredits:
+    """#1014: records ledger rows; ``raises`` simulates a ledger outage."""
+
+    def __init__(self):
+        self.rows = []
+        self.raises = False
+
+    async def record_credit(self, **kwargs):
+        if self.raises:
+            raise RuntimeError("ledger down")
+        self.rows.append(kwargs)
 
 
 class FakeQueue:
@@ -137,8 +151,11 @@ def env(monkeypatch):
         rc3_storyboard_id="sb-1",
         rc3_shot_id="SH1",
         user_id="u1",
+        type=JobType.RC3_FRAME,
         status=JobStatus.PENDING,
     )
+    state.credits = FakeCredits()
+    monkeypatch.setattr(rc3_calls, "get_credits_service", lambda: state.credits)
     state.job, state.queue, state.runs = job, FakeQueue(job), FakeRuns()
     state.provider, state.uploads = FakeImageProvider(), uploads
 
@@ -331,3 +348,43 @@ async def test_unexpected_crash_fails_job_and_doc_instead_of_hanging(env, monkey
     assert env.runs.frame["status"] == "failed"
     assert "IndexError" in env.runs.frame["error"]
     assert env.queue.failures == [("internal_error", "IndexError: list index out of range")]
+
+
+@pytest.mark.asyncio
+async def test_draw_books_one_frame_image_row(env):
+    await handler.process_rc3_frame("frame-1")
+
+    assert len(env.credits.rows) == 1
+    row = env.credits.rows[0]
+    assert (row["job_type"], row["provider_id"]) == ("rc3_frame", "gemini")
+    assert row["cost_usd"] == pytest.approx(0.039)
+    assert (row["user_id"], row["project_id"], row["job_id"]) == ("u1", "proj-1", "frame-1")
+
+
+@pytest.mark.asyncio
+async def test_upload_failure_after_the_image_returned_is_still_booked(env, monkeypatch):
+    async def broken_upload(image_bytes, key, content_type="image/png"):
+        raise RuntimeError("s3 down")
+
+    monkeypatch.setattr(handler, "upload_image", broken_upload)
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "failed"
+    assert len(env.credits.rows) == 1
+
+
+@pytest.mark.asyncio
+async def test_provider_raise_books_nothing(env):
+    env.provider.error = RuntimeError("400 invalid")
+    await handler.process_rc3_frame("frame-1")
+
+    assert env.credits.rows == []
+
+
+@pytest.mark.asyncio
+async def test_ledger_outage_does_not_change_the_frame_result(env):
+    env.credits.raises = True
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "completed"
+    assert env.runs.frame["status"] == "done" and env.credits.rows == []

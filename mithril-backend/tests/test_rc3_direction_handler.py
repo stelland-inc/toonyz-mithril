@@ -140,6 +140,29 @@ async def _process(env, replies):
 
 
 @pytest.mark.asyncio
+async def test_script_with_check_errors_fails_before_any_model_call(env):
+    env.runs.run["checkErrors"] = ["DIALOGUE_SPEAKER_COUNT"]
+
+    result = await _process(env, [])
+
+    assert result["status"] == "failed"
+    assert "DIALOGUE_SPEAKER_COUNT" in result["error"]
+    assert env.provider.calls == []
+    assert env.queue.failures and env.queue.failures[0][0] == "invalid_request"
+
+
+@pytest.mark.asyncio
+async def test_check_error_refusal_names_the_beat(env):
+    env.runs.run["checkErrors"] = ["DIALOGUE_SPEAKER_COUNT"]
+    env.runs.run["checkErrorRefs"] = {"DIALOGUE_SPEAKER_COUNT": ["S04_B06"]}
+
+    result = await _process(env, [])
+
+    assert "DIALOGUE_SPEAKER_COUNT (S04_B06)" in result["error"]
+    assert env.provider.calls == []
+
+
+@pytest.mark.asyncio
 async def test_ready_links_checks_and_digests(env):
     result = await _process(env, [direction_reply()])
 
@@ -321,3 +344,18 @@ async def test_unexpected_crash_fails_job_and_doc_instead_of_hanging(env, monkey
     assert env.runs.doc["status"] == "failed"
     assert "IndexError" in env.runs.doc["error"]["message"]
     assert env.queue.failures == [("internal_error", "IndexError: list index out of range")]
+
+
+def test_video_job_context_survives_a_dialogue_beat_with_no_speaker():
+    from app.core import rc3_video
+
+    script = copy.deepcopy(SCRIPT)
+    beat = next(b for sc in script["scenes"] for b in sc["beats"] if b["kind"] == "dialogue")
+    beat["actor_refs"] = []
+    shot_ids = [sh["shot_id"] for sh in DIRECTION["shots"]]
+    brief = {"text_policy": {}, "audio_mode": "none"}
+
+    context = rc3_video._job_context(script, DIRECTION, shot_ids, brief)
+
+    assert "?: " in context["story_view"]
+    assert context["script_hash"] == contracts.digest(script)

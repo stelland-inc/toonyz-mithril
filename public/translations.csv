@@ -2807,6 +2807,7 @@ rc3_script_story_issues,원작 이해(01) 문제,,Story understanding (01) issue
 rc3_script_script_issues,각색 대본(02) 문제,,Adaptation script (02) issues
 rc3_script_check_errors,대본 검사 오류,,Script check errors
 rc3_script_check_clean,대본 검사 오류 없음,,Script check: no errors
+rc3_script_unnamed_speaker_repaired,화자가 없는 대사를 내레이션으로 표시했습니다: {beats},,Lines with no known speaker shown as narration: {beats}
 rc3_script_view_story,줄거리,,Synopsis
 rc3_script_view_screenplay,대본 화면,,Screenplay
 rc3_script_approve,이 대본 승인,,Approve this script
@@ -2939,6 +2940,36 @@ rc3_video_no_sheet,시트 없음: {id},,No sheet: {id}
 rc3_video_cost,비용,,Cost
 rc3_video_clip_stale,오래된 클립: 프레임이나 스토리보드가 바뀌었습니다,,Stale clip: the frame or storyboard changed
 rc3_video_history,이전 클립 {n}개,,{n} earlier clips
+rc3_video_draw_current,현재 클립,,Current draw
+rc3_video_draw_use,이 클립 사용,,Use this draw
+rc3_video_draw_used,최종 컷에 사용됨,,Used in final cut
+rc3_video_draw_save_failed,선택을 저장하지 못했습니다,,Could not save the choice
+rc3_video_lipsync_applied,립싱크 적용,,Lip-synced
+rc3_video_lipsync_fallback,일반 음성 (립싱크 실패),,Plain audio (lip-sync failed)
+rc3_video_lipsync_skipped,일반 음성 (립싱크 건너뜀),,Plain audio (lip-sync skipped)
+rc3_video_lipsync_renders,×{n}회 생성,,×{n} renders
+rc3_video_lipsync_reason_line_too_long,대사가 클립보다 김,,Line is longer than the clip
+rc3_video_lipsync_fit,대사 {line}초 / 한도 {limit}초,,{line}s line / {limit}s limit
+rc3_video_lipsync_reason_budget,예산 한도에 도달,,Budget cap reached
+rc3_video_lipsync_reason_moderation,제공사가 요청을 거부함,,Provider refused the request
+rc3_video_lipsync_reason_error,생성 오류,,Render error
+rc3_video_lipsync_reason_wrong_line,다른 대사를 말함,,Said a different line
+rc3_video_lipsync_reason_stretch_out_of_range,말 속도 보정 범위 초과,,Pace correction out of range
+rc3_video_lipsync_reason_sync_over_80ms,입 모양과 어긋남,,Out of sync with the lips
+rc3_video_lipsync_reason_stream_timestamps,오디오 타임스탬프 오류,,Audio timestamps broken
+rc3_video_lipsync_reason_cost_unknown,비용을 알 수 없어 재생성 중단,,Cost unknown; regeneration stopped
+rc3_video_lipsync_reason_ref_transcript_mismatch,기준 음성 인식 불일치,,Reference transcript mismatch
+rc3_video_lipsync_reason_multi_speaker,화자가 둘 이상,,More than one speaker
+rc3_video_lipsync_reason_unknown_speaker,화자를 알 수 없음,,Speaker unknown
+rc3_video_lipsync_reason_no_voice,배정된 목소리 없음,,No voice assigned
+rc3_video_lipsync_reason_no_key,ElevenLabs 키 없음,,No ElevenLabs key
+rc3_video_lipsync_reason_prepare_failed,음성 준비 실패,,Voice preparation failed
+rc3_video_delivery_label,대사 연기 태그,,Dialogue delivery tag
+rc3_video_delivery_placeholder,예: [울먹이며],,e.g. [tearful]
+rc3_video_delivery_hint,다음 클립 생성부터 적용됩니다. 비워 두면 대본의 감정을 씁니다.,,Applies from the next clip render. Leave empty to use no tag.
+rc3_video_delivery_save,태그 저장,,Save tag
+rc3_video_delivery_saving,저장 중…,,Saving…
+rc3_video_delivery_failed,태그를 저장하지 못했습니다.,,Could not save the tag.
 rc3_video_call,06 영상 요청,,06 Video request
 rc3_video_submit_open,Seedance 요청,,Seedance request
 series_section_title,시리즈,,Series
@@ -2983,12 +3014,33 @@ mithril_stage_rc3_storyboard,스토리보드,,Storyboard
 mithril_stage_rc3_storyboard_desc,승인된 연출로 샷별 첫 프레임을 그리고 승인합니다.,,Draw and approve the first frame of each shot from the approved direction.
 mithril_stage_rc3_video,영상,,Video
 mithril_stage_rc3_video_desc,승인된 스토리보드로 샷별 영상 클립을 만듭니다.,,Generate one video clip per shot from the approved storyboard.
+mithril_stage_rc3_final_cut,최종 컷,,Final cut
+mithril_stage_rc3_final_cut_desc,샷별 클립을 이어 붙여 영상 하나로 내보냅니다.,,Join the shot clips into one finished video and export it.
 rc3_direction_step_title,연출,,Direction
 rc3_storyboard_step_title,스토리보드,,Storyboard
 rc3_video_step_title,영상,,Video
 rc3_step_pick_run,대본,,Script
 rc3_step_pick_direction,연출,,Direction
 rc3_step_pick_storyboard,스토리보드,,Storyboard
+rc3_step_pick_video_plan,영상 계획,,Video plan
+rc3_step_make_video_first,먼저 영상 단계에서 영상 계획을 만들어 주세요.,,Make a video plan in the video step first.
+rc3_cut_step_title,최종 컷,,Final cut
+rc3_cut_no_ready_clips,사용할 수 있는 클립이 아직 없습니다. 영상 단계에서 클립을 먼저 만들어 주세요.,,No clip is ready yet. Make clips in the video step first.
+rc3_cut_left_out,컷에서 빠진 샷: {shots},,Shots left out of the cut: {shots}
+rc3_cut_note_stale,샷 {n}: 프레임이나 프롬프트가 클립보다 새롭습니다.,,Shot {n}: the frame or prompt is newer than the clip.
+rc3_cut_note_older_draw,샷 {n}: 이전 클립을 사용합니다.,,Shot {n}: using an earlier draw.
+rc3_cut_captions_note,자막은 대사만 넣습니다.,,Captions show dialogue only.
+rc3_cut_export,최종 컷 내보내기,,Export final cut
+rc3_cut_exporting,내보내는 중… {percent}%,,Exporting… {percent}%
+rc3_cut_latest,최신 컷,,Latest cut
+rc3_cut_earlier,이전 컷 ({n}),,Earlier cuts ({n})
+rc3_cut_download,내려받기,,Download
+rc3_cut_length,길이 {sec}초,,Length {sec}s
+rc3_cut_left_out_count,빠진 샷 {n}개,,{n} shots left out
+rc3_cut_status_failed,내보내지 못했습니다,,Export failed
+rc3_cut_status_cancelled,취소됨,,Cancelled
+rc3_cut_done_toast,최종 컷이 준비되었습니다.,,Your final cut is ready.
+rc3_cut_submit_failed,내보내기를 시작하지 못했습니다,,Could not start the export
 rc3_step_approve_script_first,먼저 대본을 승인하세요.,,Approve a script first.
 rc3_step_approve_direction_first,먼저 연출을 승인하세요.,,Approve a direction first.
 rc3_step_approve_storyboard_first,먼저 스토리보드의 모든 프레임을 승인하세요.,,Approve every storyboard frame first.
@@ -3035,6 +3087,7 @@ rc3_script_edit_kind_action,행동,,Action
 rc3_script_edit_kind_reaction,반응,,Reaction
 rc3_script_edit_text,문장,,Text
 rc3_script_edit_speaker,화자,,Speaker
+rc3_script_edit_speaker_placeholder,화자를 선택하세요,,Select a speaker
 rc3_script_edit_reason,수정 이유 (선택),,Reason (optional)
 rc3_script_edit_button,수정,,Edit
 rc3_script_edit_save,저장,,Save
@@ -3207,3 +3260,10 @@ rc3_language_flag,프롬프트에 한국어 포함 ({percent}%),,Korean in promp
 rc3_language_flag_hint,이미지·영상 모델로 보낸 텍스트에 한국어가 섞여 있습니다. 경고일 뿐 생성은 막지 않습니다.,,The text sent to the image or video model contains Korean. This is a warning only; nothing was blocked.
 rc3_language_reading,한국어로 읽기,,Korean reading
 rc3_language_flag_sheet_hint,다음 그림에 쓸 프롬프트에 한국어가 섞여 있습니다. 경고일 뿐 생성은 막지 않습니다.,,The prompt the next draw sends contains Korean. This is a warning only; nothing is blocked.
+rc3_glossary_gaps_title,대본에는 있지만 용어집에 없음,,"In the script, not in the glossary"
+rc3_glossary_gaps_characters,캐릭터 {n}명,,{n} characters
+rc3_glossary_gaps_places,장소 {n}곳,,{n} places
+rc3_glossary_gaps_items,아이템 {n}개,,{n} items
+rc3_glossary_gaps_hint,시트는 만들어지지만 용어집 항목은 없습니다.,,These get sheets but have no glossary entry.
+rc3_sheets_not_in_glossary,용어집에 없음,,Not in glossary
+rc3_sheets_not_in_glossary_hint,"대본이 이 항목을 사용하지만 용어집에 항목이 없습니다. IdConverter의 용어집에 추가하거나 여기서 시트를 그리세요.",,"The script uses this, but the glossary has no entry. Add it to the glossary in IdConverter, or draw its sheet here."

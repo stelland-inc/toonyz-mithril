@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest';
+import { lipsyncBadgeData, trailerLipsyncBadge } from './lipsyncBadge';
+
+describe('lipsyncBadgeData (#1009 R11)', () => {
+  it('is null without a status', () => {
+    expect(lipsyncBadgeData(undefined, null, [])).toBeNull();
+    expect(lipsyncBadgeData(null, 'x', undefined)).toBeNull();
+  });
+
+  it('counts failed renders plus the passing one when applied, and hides the reason', () => {
+    expect(lipsyncBadgeData('applied', 'ignored', [1, 2])).toEqual({ status: 'applied', reason: null, renders: 3 });
+    expect(lipsyncBadgeData('applied', null, undefined)).toEqual({ status: 'applied', reason: null, renders: 1 });
+  });
+
+  it('keeps the reason and at least one render when not applied', () => {
+    expect(lipsyncBadgeData('skipped', 'multi_speaker', [])).toEqual({ status: 'skipped', reason: 'multi_speaker', renders: 1 });
+    expect(lipsyncBadgeData('fallback', 'wrong_line', [1, 2, 3])).toEqual({ status: 'fallback', reason: 'wrong_line', renders: 3 });
+  });
+});
+
+describe('trailerLipsyncBadge', () => {
+  it('is null for a clip with no stored result', () => {
+    expect(trailerLipsyncBadge(undefined)).toBeNull();
+    expect(trailerLipsyncBadge(null)).toBeNull();
+  });
+
+  it('reads the stored shape', () => {
+    expect(
+      trailerLipsyncBadge({ status: 'fallback', reason: 'budget', attempts: [{ attempt: 1, reason: 'sync_over_80ms' }] })
+    ).toEqual({ status: 'fallback', reason: 'budget', renders: 1 });
+  });
+});

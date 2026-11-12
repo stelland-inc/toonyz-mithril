@@ -17,7 +17,7 @@ describe('useRc3Selection', () => {
     act(() => result.current.setRc3Selection({ runId: 'r1' }));
     act(() => result.current.setRc3Selection({ directionId: 'd1' }));
     rerender();
-    expect(result.current.rc3Selection).toEqual({ partIndex: null, runId: 'r1', directionId: 'd1', storyboardId: null });
+    expect(result.current.rc3Selection).toEqual({ partIndex: null, runId: 'r1', directionId: 'd1', storyboardId: null, planId: null });
   });
 
   it('resets when the project changes, and never leaks back', () => {
@@ -26,8 +26,30 @@ describe('useRc3Selection', () => {
     rerender({ id: 'p2' });
     expect(result.current.rc3Selection).toEqual(EMPTY_RC3_SELECTION);
     act(() => result.current.setRc3Selection({ storyboardId: 's2' }));
-    expect(result.current.rc3Selection).toEqual({ partIndex: null, runId: null, directionId: null, storyboardId: 's2' });
+    expect(result.current.rc3Selection).toEqual({ partIndex: null, runId: null, directionId: null, storyboardId: 's2', planId: null });
     rerender({ id: 'p1' });
     expect(result.current.rc3Selection).toEqual(EMPTY_RC3_SELECTION);
+  });
+
+  it('keeps a picked plan until its run, direction or storyboard changes (#1017 D2)', () => {
+    const { result } = renderHook(() => useRc3Selection('p1'));
+    act(() => result.current.setRc3Selection({ runId: 'r1', directionId: 'd1', storyboardId: 's1' }));
+    act(() => result.current.setRc3Selection({ planId: 'plan1' }));
+    act(() => result.current.setRc3Selection({ storyboardId: 's1' })); // same value
+    expect(result.current.rc3Selection.planId).toBe('plan1');
+    act(() => result.current.setRc3Selection({ storyboardId: 's2' }));
+    expect(result.current.rc3Selection.planId).toBeNull();
+    act(() => result.current.setRc3Selection({ planId: 'plan2' }));
+    act(() => result.current.setRc3Selection({ directionId: 'd2' }));
+    expect(result.current.rc3Selection.planId).toBeNull();
+    act(() => result.current.setRc3Selection({ planId: 'plan3' }));
+    act(() => result.current.setRc3Selection({ runId: 'r2' }));
+    expect(result.current.rc3Selection.planId).toBeNull();
+  });
+
+  it('a patch that sets a plan with its parents keeps that plan', () => {
+    const { result } = renderHook(() => useRc3Selection('p1'));
+    act(() => result.current.setRc3Selection({ storyboardId: 's9', planId: 'plan9' }));
+    expect(result.current.rc3Selection.planId).toBe('plan9');
   });
 });

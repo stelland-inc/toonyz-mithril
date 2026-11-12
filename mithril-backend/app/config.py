@@ -91,6 +91,17 @@ class Settings(BaseSettings):
     # fused translate+tag behavior; existing converted chunks are unaffected either way
     # (#882 "What does not migrate" — the gate changes new conversions only).
     id_converter_tag_only_enabled: bool = True
+    # #984: series character registry. After the glossary LLM call and before the save, the
+    # name part of named characters' variant IDs is rewritten from `series/{id}/characterRegistry/map`
+    # (keyed on the Korean name), so one person keeps one ID across the projects of a series.
+    # Needs a `series_id` on the job; fails open. Default OFF until the sandbox check passes.
+    character_registry_enabled: bool = False
+    # #985: series place registry. Right after the #984 character rewrite and before the save,
+    # single-variant places' `L_` slugs are rewritten from `series/{id}/placeRegistry/map`
+    # (keyed on the Korean name; bare generic names like 카페 never join), so one place keeps
+    # one ID across a series. Independent of the character gate; either one puts the project's
+    # `series_id` on the job. Fails open. Default OFF until the sandbox check passes.
+    place_registry_enabled: bool = False
     # #968: glossary source-facts prompt (per-variant gender from source cues with a
     # verbatim quote, lasting-look-only descriptions, `_PRESENT` for the present-day
     # variant). Default OFF. Applies only to a project's FIRST conversion; a project that
@@ -247,6 +258,12 @@ class Settings(BaseSettings):
     # Default OFF, no behavior change until flipped.
     rc3_enabled: bool = False
 
+    # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
+    # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
+    rc3_cut_font_path: str = str(
+        Path(__file__).parent / "assets" / "fonts" / "NotoSansKR-Variable.ttf"
+    )
+
     # Direction Analysis beat timestamps (#923, gated by the #918 probe). Beats are always
     # emitted; this only decides whether the video prompt renders `[Ns]` before each beat
     # (on) or plain ordered sentences (off). Stamped onto the DA doc as `beatTimestamps`,
@@ -274,19 +291,20 @@ class Settings(BaseSettings):
     # is pending PD review (spec Q2).
     direction_goal_hook_fallback_enabled: bool = False
 
-    # Seedance dialogue re-voicing (#799): instead of muxing the ElevenLabs track
-    # onto a finished silent clip, hand that track to Seedance as a
-    # `reference_audio` input with generate_audio=True, so the clip is generated
-    # already speaking the line.
-    #
-    # Default OFF, and it should stay off until an A/B says otherwise. Probed
-    # 2026-08-25/26 (see #799): the voice is stable per character but is NOT the
-    # ElevenLabs speaker and cannot be chosen; speech onset varied 0.02-2.34s
-    # across five identical runs; the output carries a model-authored ambient
-    # bed; and two independent measurements found no lip-sync, which was the
-    # only benefit this path was supposed to buy. app/core/dialogue_mux.py
-    # remains the default and the fallback.
-    seedance_revoice_enabled: bool = False
+    # Lip-synced dialogue (#1009). Seedance renders the line into the prompt + reference audio
+    # so the mouth moves to our words; the shipped audio is eleven_v3 warped onto that clip's
+    # word timing. Two deploy-wide switches, both default OFF: WebnovelTrailer
+    # (video_generation.py) and RC3 (rc3_clip_generation.py, its own switch for the #979 A/B).
+    # Thresholds are starting values, tuned on the sandbox validation set (plan step 12).
+    dialogue_lipsync_enabled: bool = False
+    rc3_dialogue_lipsync_enabled: bool = False
+    lipsync_max_regenerations: int = 2      # 3 Seedance renders at most
+    lipsync_stretch_min: float = 0.70
+    lipsync_stretch_max: float = 1.35
+    lipsync_max_audio_early_ms: int = 45    # backend defaults, never user settings
+    lipsync_max_audio_late_ms: int = 125
+    lipsync_word_cer_max: float = 0.15
+    lipsync_verify_sample_rate: float = 1.0  # share of clips that get the re-transcribe check
 
     # Seedance reference binding (#962/#963). On = `{C_X}` placeholders in a video
     # prompt resolve to "from Image N" from the final reference order at submit.

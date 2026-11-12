@@ -16,6 +16,8 @@ const mockSubmitClip = vi.fn();
 const mockCancelClip = vi.fn();
 const mockPromptEdit = vi.fn();
 const mockHookOptions = vi.fn();
+const mockSaveDelivery = vi.fn();
+const mockMarkDraw = vi.fn();
 
 const editApi = (extra: Record<string, unknown> = {}) => ({
   save: mockPromptEdit,
@@ -44,6 +46,8 @@ vi.mock('../../services/firestore/rc3Runs', async () => {
     ...actual,
     subscribeToRc3VideoPlans: (...args: unknown[]) => mockSubscribePlans(...args),
     subscribeToRc3Clips: (...args: unknown[]) => mockSubscribeClips(...args),
+    saveRc3DialogueDelivery: (...args: unknown[]) => mockSaveDelivery(...args),
+    markRc3ClipDraw: (...args: unknown[]) => mockMarkDraw(...args),
   };
 });
 vi.mock('../hooks/useRc3VideoRequestOrchestrator', () => ({
@@ -75,7 +79,7 @@ const run = {
         location_ref: 'L1',
         beats: [
           { beat_id: 'B1', text: 'FIRST BEAT TEXT' },
-          { beat_id: 'B2', text: 'SECOND BEAT TEXT' },
+          { beat_id: 'B2', kind: 'dialogue', actor_refs: ['C_A'], text: 'SECOND BEAT TEXT' },
         ],
       },
     ],
@@ -183,12 +187,19 @@ const show = (plans: Rc3VideoPlan[], clips: Rc3Clip[] = []) => {
   );
 };
 
-const renderSection = (frames: Rc3Frame[] = approvedFrames, sb: Rc3Storyboard = storyboard) =>
+const renderSection = (
+  frames: Rc3Frame[] = approvedFrames,
+  sb: Rc3Storyboard = storyboard,
+  extra: Partial<React.ComponentProps<typeof VideoSection>> = {}
+) =>
   render(
     <LanguageProvider>
-      <VideoSection projectId="p1" run={run} direction={direction} storyboard={sb} frames={frames} />
+      <VideoSection projectId="p1" run={run} direction={direction} storyboard={sb} frames={frames} {...extra} />
     </LanguageProvider>
   );
+
+/** The plan id the clip subscription is currently watching. */
+const watchedPlanId = () => mockSubscribeClips.mock.calls.at(-1)?.[4];
 
 beforeEach(() => {
   installFakeIntersectionObserver();
@@ -200,6 +211,8 @@ beforeEach(() => {
   mockCancelClip.mockReset().mockResolvedValue({ success: true });
   mockPromptEdit.mockReset().mockResolvedValue({ success: true, promptRevision: 1 });
   mockHookOptions.mockReset();
+  mockSaveDelivery.mockReset().mockResolvedValue(undefined);
+  mockMarkDraw.mockReset().mockResolvedValue(undefined);
   currentEditApi = editApi();
   show([]);
 });
@@ -455,6 +468,100 @@ describe('VideoSection', () => {
     expect(screen.getByText(t('rc3_video_call'))).toBeTruthy();
     expect(screen.getByText(t('rc3_script_call_open')).closest('a')?.getAttribute('href') ?? '').toContain('06_video_request.json');
     vi.unstubAllEnvs();
+  });
+});
+
+describe('VideoSection draws (#1017 R3, D5)', () => {
+  const redrawn = (extra: Partial<Rc3Clip> = {}) =>
+    clip('SH1', {
+      history: [
+        { videoKey: 'v-old', videoUrl: 'https://cdn/old.mp4', taskId: 't', costUsd: 0.5, drawnAt: '2026-11-01T00:00:00Z' },
+        { videoKey: null, videoUrl: null, taskId: 't2', costUsd: 0.4, drawnAt: null },
+      ],
+      ...extra,
+    });
+
+  it('shows no draw list for a clip that was never redrawn', () => {
+    show([plan()], [clip('SH1')]);
+    renderSection();
+    expect(screen.queryByTestId('draws-SH1')).toBeNull();
+  });
+
+  it('counts only earlier draws that kept a file and badges the current one by default', () => {
+    show([plan()], [redrawn()]);
+    renderSection();
+    expect(within(screen.getByTestId('draws-SH1')).getByText(interpolate(t('rc3_video_history'), { n: '1' }))).toBeTruthy();
+    expect(screen.getByTestId('draw-used-current')).toBeTruthy();
+    expect(screen.queryByTestId('draw-used-v-old')).toBeNull();
+  });
+
+  it('Use this draw on an earlier draw writes its key', async () => {
+    show([plan()], [redrawn()]);
+    renderSection();
+    fireEvent.click(screen.getByTestId('draw-use-v-old'));
+    await waitFor(() =>
+      expect(mockMarkDraw).toHaveBeenCalledWith('p1', 'run-1', 'dir-1', 'sb-1', 'plan-12345678', 'SH1', 'v-old')
+    );
+  });
+
+  it('badges the chosen earlier draw and Use this draw on the current one writes null', async () => {
+    show([plan()], [redrawn({ chosenVideoKey: 'v-old' })]);
+    renderSection();
+    expect(screen.getByTestId('draw-used-v-old')).toBeTruthy();
+    expect(screen.queryByTestId('draw-used-current')).toBeNull();
+    fireEvent.click(screen.getByTestId('draw-use-current'));
+    await waitFor(() => expect(mockMarkDraw.mock.calls[0][6]).toBeNull());
+  });
+
+  it('a pick that names no known draw leaves the badge on the current draw', () => {
+    show([plan()], [redrawn({ chosenVideoKey: 'gone' })]);
+    renderSection();
+    expect(screen.getByTestId('draw-used-current')).toBeTruthy();
+  });
+
+  it('says so when the choice could not be saved', async () => {
+    mockMarkDraw.mockRejectedValue(new Error('denied'));
+    show([plan()], [redrawn()]);
+    renderSection();
+    fireEvent.click(screen.getByTestId('draw-use-v-old'));
+    expect(await screen.findByText(t('rc3_video_draw_save_failed'))).toBeTruthy();
+  });
+});
+
+describe('VideoSection plan selection (#1017 D2)', () => {
+  const twoPlans = () =>
+    show([plan({ id: 'newest' } as Partial<Rc3VideoPlan>), toRc3VideoPlan('older', 'run-1', 'dir-1', 'sb-1', { status: 'ready', storyboardDigest: 'sd1', plan: { script_hash: 'a', direction_hash: 'b', jobs }, generation: promptJobs() })]);
+
+  it('shows the newest plan when none was picked', () => {
+    twoPlans();
+    renderSection();
+    expect(watchedPlanId()).toBe('plan-12345678');
+  });
+
+  it('opens on the plan picked earlier, and reports a click', () => {
+    twoPlans();
+    const onSelectPlan = vi.fn();
+    renderSection(approvedFrames, storyboard, { selectedPlanId: 'older', onSelectPlan });
+    expect(watchedPlanId()).toBe('older');
+    expect(onSelectPlan).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText('#1'));
+    expect(onSelectPlan).toHaveBeenCalledWith('plan-12345678');
+    expect(watchedPlanId()).toBe('plan-12345678');
+  });
+
+  it('falls back to the newest plan when the picked one is gone', () => {
+    twoPlans();
+    renderSection(approvedFrames, storyboard, { selectedPlanId: 'deleted' });
+    expect(watchedPlanId()).toBe('plan-12345678');
+  });
+
+  it('reports a plan the PD just built', async () => {
+    const onSelectPlan = vi.fn();
+    renderSection(approvedFrames, storyboard, { onSelectPlan });
+    fireEvent.change(screen.getByTestId('video-cap-input'), { target: { value: '5' } });
+    fireEvent.click(screen.getByText(t('rc3_video_build')));
+    await waitFor(() => expect(onSelectPlan).toHaveBeenCalledWith('new-plan'));
   });
 });
 
@@ -746,3 +853,124 @@ describe('VideoSection: language (#1010 D5, D8, D9)', () => {
   });
 });
 /* eslint-enable mithril/no-raw-hangul */
+
+describe('VideoSection lip-sync (#1009)', () => {
+  const row = (shot: string) => screen.getByTestId(`clip-${shot}`);
+
+  it('shows the delivery tag input only on a shot that speaks a dialogue beat', () => {
+    show([plan()]);
+    renderSection();
+
+    expect(within(row('SH2')).getByTestId('delivery-input-SH2')).toBeTruthy();
+    expect(within(row('SH1')).queryByTestId('delivery-input-SH1')).toBeNull();
+  });
+
+  it('shows the saved tag, saves a changed one against the job, and clears with an empty one', async () => {
+    show([plan({ dialogueDelivery: { 'VJ-SH2': '[angry]' } })]);
+    renderSection();
+
+    const input = within(row('SH2')).getByTestId('delivery-input-SH2') as HTMLInputElement;
+    expect(input.value).toBe('[angry]');
+    const save = within(row('SH2')).getByText(t('rc3_video_delivery_save')).closest('button') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+
+    fireEvent.change(input, { target: { value: '[tearful]' } });
+    await act(async () => fireEvent.click(save));
+    expect(mockSaveDelivery).toHaveBeenCalledWith('p1', 'run-1', 'dir-1', 'sb-1', 'plan-12345678', 'VJ-SH2', '[tearful]');
+
+    fireEvent.change(input, { target: { value: '' } });
+    await act(async () => fireEvent.click(save));
+    expect(mockSaveDelivery).toHaveBeenLastCalledWith('p1', 'run-1', 'dir-1', 'sb-1', 'plan-12345678', 'VJ-SH2', '');
+  });
+
+  it('says so when the tag could not be saved', async () => {
+    mockSaveDelivery.mockRejectedValue(new Error('denied'));
+    show([plan()]);
+    renderSection();
+
+    fireEvent.change(within(row('SH2')).getByTestId('delivery-input-SH2'), { target: { value: '[calm]' } });
+    await act(async () =>
+      fireEvent.click(within(row('SH2')).getByText(t('rc3_video_delivery_save')).closest('button') as HTMLButtonElement)
+    );
+    expect(within(row('SH2')).getByRole('alert').textContent).toBe(t('rc3_video_delivery_failed'));
+  });
+
+  it('offers no delivery tag while the plan is not ready', () => {
+    show([plan({ status: 'review' })]);
+    renderSection();
+    expect(screen.queryByTestId('delivery-input-SH2')).toBeNull();
+  });
+
+  it('badges an applied clip, with the render count when it took more than one', () => {
+    show(
+      [plan()],
+      [
+        clip('SH1', { lipsyncStatus: 'applied' }),
+        clip('SH2', { lipsyncStatus: 'applied', lipsyncAttempts: [{ attempt: 1, reason: 'wrong_line' }] }),
+      ]
+    );
+    renderSection();
+
+    const one = screen.getByTestId('lipsync-SH1');
+    expect(one.dataset.status).toBe('applied');
+    expect(one.textContent).toBe(t('rc3_video_lipsync_applied'));
+    expect(screen.getByTestId('lipsync-SH2').textContent).toContain(
+      interpolate(t('rc3_video_lipsync_renders'), { n: '2' })
+    );
+  });
+
+  it('badges a fallback with its reason and renders, and a skip with its reason', () => {
+    show(
+      [plan()],
+      [
+        clip('SH1', {
+          lipsyncStatus: 'fallback',
+          lipsyncReason: 'budget',
+          lipsyncAttempts: [{ attempt: 1, reason: 'sync_over_80ms' }],
+        }),
+        clip('SH2', { lipsyncStatus: 'skipped', lipsyncReason: 'line_too_long' }),
+      ]
+    );
+    renderSection();
+
+    const fallback = screen.getByTestId('lipsync-SH1');
+    expect(fallback.dataset.status).toBe('fallback');
+    expect(fallback.textContent).toContain(t('rc3_video_lipsync_reason_budget'));
+    const skipped = screen.getByTestId('lipsync-SH2');
+    expect(skipped.dataset.status).toBe('skipped');
+    expect(skipped.textContent).toContain(t('rc3_video_lipsync_reason_line_too_long'));
+    expect(skipped.textContent).not.toContain('×');
+  });
+
+  it('shows the measured line and the limit on a line_too_long skip, and not on other reasons', () => {
+    show(
+      [plan()],
+      [
+        clip('SH1', {
+          lipsyncStatus: 'skipped',
+          lipsyncReason: 'line_too_long',
+          lipsyncFit: { lineSec: 4.35, limitSec: 4 },
+        }),
+        clip('SH2', {
+          lipsyncStatus: 'skipped',
+          lipsyncReason: 'multi_speaker',
+          lipsyncFit: { lineSec: 4.35, limitSec: 4 },
+        }),
+      ]
+    );
+    renderSection();
+
+    expect(screen.getByTestId('lipsync-SH1-fit').textContent).toContain(
+      interpolate(t('rc3_video_lipsync_fit'), { line: '4.3', limit: '4.0' })
+    );
+    expect(screen.queryByTestId('lipsync-SH2-fit')).toBeNull();
+  });
+
+  it('shows an unknown reason code as written, and no badge for an older clip', () => {
+    show([plan()], [clip('SH1'), clip('SH2', { lipsyncStatus: 'fallback', lipsyncReason: 'new_reason' })]);
+    renderSection();
+
+    expect(screen.queryByTestId('lipsync-SH1')).toBeNull();
+    expect(screen.getByTestId('lipsync-SH2').textContent).toContain('new_reason');
+  });
+});

@@ -54,6 +54,10 @@ export interface JobQueueDocument {
   // #799: true when the video was generated already speaking its dialogue via
   // Seedance reference_audio, so the audio-embed mux must be skipped for it.
   revoice_applied?: boolean;
+  // #1009: lip-sync result of a dialogue clip. Absent for clips with no spoken line.
+  lipsync_status?: 'applied' | 'fallback' | 'skipped' | null;
+  lipsync_attempts?: { attempt: number; reason: string }[] | null;
+  lipsync_reason?: string | null;
   // Render provenance (#867): the storyboard part this video came from. The
   // trailer stage addresses jobs as (0, rowIndex), and row indices restart in
   // every part, so this is the only field that tells two parts' jobs apart.
@@ -439,6 +443,9 @@ export function mapJobToClipUpdate(job: JobQueueDocument) {
     // #799: set by the worker when the clip was generated already speaking its
     // dialogue, which means the audio-embed mux must be skipped for it.
     revoiceApplied: job.revoice_applied ?? false,
+    lipsyncStatus: job.lipsync_status ?? undefined,
+    lipsyncAttempts: job.lipsync_attempts ?? undefined,
+    lipsyncReason: job.lipsync_reason ?? undefined,
     originPartIndex: job.origin_part_index ?? undefined,
   };
 }
