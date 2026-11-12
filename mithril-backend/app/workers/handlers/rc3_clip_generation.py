@@ -553,6 +553,10 @@ async def _generate_in(
                 "taskId": previous.get("seedanceTaskId"),
                 "costUsd": previous.get("costUsd"),
                 "drawnAt": previous.get("drawnAt"),
+                # #1017 R9: the final cut times captions from the draw it uses, so an
+                # older draw keeps its own line data.
+                "lipsyncStatus": previous.get("lipsyncStatus"),
+                "dialogueTiming": previous.get("dialogueTiming"),
             }
         )
     # R18: every paid render lands in the cost the cap reads. A single render is the clip's own
@@ -569,6 +573,8 @@ async def _generate_in(
                 "taskId": r["taskId"],
                 "costUsd": r["costUsd"],
                 "drawnAt": None,
+                "lipsyncStatus": None,
+                "dialogueTiming": None,
             }
             for r in booked
         )
@@ -577,6 +583,8 @@ async def _generate_in(
             "status": "done",
             "videoKey": video_key,
             "videoUrl": video_url,
+            # #1017 R3: a new draw clears the page's pick; the latest draw is used again.
+            "chosenVideoKey": None,
             "drawnAt": datetime.now(timezone.utc).isoformat(),
             "history": history,
             "totalTokens": final["tokens"],

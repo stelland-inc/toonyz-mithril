@@ -337,9 +337,40 @@ async def test_redo_pushes_the_old_clip_and_its_cost_to_history(env):
             "taskId": "old-task",
             "costUsd": 0.5,
             "drawnAt": "t0",
+            "lipsyncStatus": None,
+            "dialogueTiming": None,
         }
     ]
     assert clip["videoKey"].endswith("clip-SH1.mp4")
+
+
+@pytest.mark.asyncio
+async def test_redo_keeps_the_old_draws_line_data_in_history(env):
+    """#1017 R9: captions are timed from the draw the cut uses, so history carries them."""
+    timing = [{"text": "Hi", "startSec": 0.5, "endSec": 1.5}]
+    env.runs.clips["SH1"].update(
+        {
+            "status": "done",
+            "videoKey": "old.mp4",
+            "lipsyncStatus": "applied",
+            "dialogueTiming": timing,
+        }
+    )
+    await handler.process_rc3_clip("clip-SH1")
+
+    entry = env.runs.clips["SH1"]["history"][0]
+    assert entry["lipsyncStatus"] == "applied" and entry["dialogueTiming"] == timing
+
+
+@pytest.mark.asyncio
+async def test_a_new_draw_clears_the_pages_pick(env):
+    """#1017 R3: a redraw returns the cut to the latest draw."""
+    env.runs.clips["SH1"].update(
+        {"status": "done", "videoKey": "old.mp4", "chosenVideoKey": "older.mp4"}
+    )
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert env.runs.clips["SH1"]["chosenVideoKey"] is None
 
 
 @pytest.mark.asyncio
