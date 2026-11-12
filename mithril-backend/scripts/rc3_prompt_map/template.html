@@ -1,0 +1,510 @@
+<title>RC3 Prompt Map</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: sticky stage rail on the left (stage IDs are the real stepper IDs), long reading column on the right; rail becomes a chip row on phones. */
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --sunk: #eef0f4;
+  --fg: #1b2130;
+  --muted: #5b6478;
+  --line: #dde1e8;
+  --accent: #0e6e66;
+  --accent-soft: #dcefec;
+  --warn: #8a5a00;
+  --warn-soft: #f8edd3;
+  --off: #6b7280;
+  --off-soft: #eceef1;
+  --font-body: "IBM Plex Sans", "IBM Plex Sans KR", system-ui, sans-serif;
+  --font-head: "IBM Plex Sans", "IBM Plex Sans KR", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "IBM Plex Sans KR", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161d; --surface: #1a1f28; --sunk: #161b23; --fg: #e3e7ee; --muted: #9aa3b5; --line: #2c3340;
+    --accent: #5cc4b8; --accent-soft: #173431; --warn: #e5b85c; --warn-soft: #352b15; --off: #9aa0aa; --off-soft: #242a33;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12161d; --surface: #1a1f28; --sunk: #161b23; --fg: #e3e7ee; --muted: #9aa3b5; --line: #2c3340;
+  --accent: #5cc4b8; --accent-soft: #173431; --warn: #e5b85c; --warn-soft: #352b15; --off: #9aa0aa; --off-soft: #242a33;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+a { color: var(--accent); }
+code { font-family: var(--font-mono); font-size: 0.86em; background: var(--sunk); border: 1px solid var(--line); border-radius: 4px; padding: 0 0.3em; overflow-wrap: anywhere; }
+.wrap { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 40px; padding-block: 40px 80px; }
+nav.rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 24px); align-self: start; display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
+nav.rail .rail-label { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+nav.rail a { display: grid; grid-template-columns: 34px 1fr; gap: 8px; align-items: baseline; text-decoration: none; color: var(--fg); padding: 5px 8px; border-radius: 6px; }
+nav.rail a:hover, nav.rail a:focus-visible { background: var(--sunk); outline: none; }
+nav.rail a .sid { font-family: var(--font-mono); font-size: 12px; color: var(--accent); font-variant-numeric: tabular-nums; }
+nav.rail .sep { height: 1px; background: var(--line); margin: 8px 0; }
+main { min-width: 0; display: flex; flex-direction: column; gap: 56px; }
+header.top { display: flex; flex-direction: column; gap: 12px; }
+header.top .eyebrow { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h1 { font-family: var(--font-head); font-size: 2.1rem; line-height: 1.15; margin: 0; font-weight: 700; text-wrap: balance; }
+.lede { max-width: 68ch; color: var(--muted); margin: 0; }
+h2 { font-family: var(--font-head); font-size: 1.45rem; margin: 0; font-weight: 600; text-wrap: balance; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+h2 .sid { font-family: var(--font-mono); font-size: 0.8rem; font-weight: 500; color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 2px 7px; }
+h3 { font-size: 1.05rem; margin: 0; font-weight: 600; text-wrap: balance; }
+h4 { font-size: 0.95rem; margin: 0; font-weight: 600; }
+section.stage { display: flex; flex-direction: column; gap: 18px; scroll-margin-top: 24px; }
+.stage-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); }
+p { margin: 0; max-width: 72ch; }
+ul { margin: 0; padding-left: 1.2em; max-width: 72ch; display: flex; flex-direction: column; gap: 4px; }
+.note { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 6px 6px 0; max-width: 76ch; }
+.note.warn { border-color: var(--warn); background: var(--warn-soft); }
+.call { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.call-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag { font-family: var(--font-mono); font-size: 11.5px; border-radius: 999px; padding: 2px 9px; border: 1px solid var(--line); color: var(--muted); background: var(--sunk); white-space: nowrap; }
+.tag.on { color: var(--accent); border-color: transparent; background: var(--accent-soft); }
+.tag.off { color: var(--off); background: var(--off-soft); border-style: dashed; }
+.tag.unused { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
+.block { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.block-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.block-label { font-size: 11.5px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+button.copy { font: inherit; font-size: 12px; color: var(--accent); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+button.copy:hover { background: var(--accent-soft); }
+button.copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.copy.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+pre { margin: 0; font-family: var(--font-mono); font-size: 12.8px; line-height: 1.65; background: var(--sunk); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30rem; overflow: auto; }
+pre.short { max-height: none; }
+.assembly { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.assembly .part { font-family: var(--font-mono); font-size: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
+.assembly .part.mithril { border-color: var(--accent); color: var(--accent); }
+.assembly .plus { color: var(--muted); }
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+th { font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 500; background: var(--sunk); }
+tr:last-child td { border-bottom: 0; }
+td.sid { font-family: var(--font-mono); color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12.5px; color: var(--muted); align-items: center; }
+.files { font-family: var(--font-mono); font-size: 12.5px; }
+.files li { overflow-wrap: anywhere; }
+@media (max-width: 860px) {
+  .wrap { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-block: 24px 60px; }
+  nav.rail { position: static; flex-direction: row; flex-wrap: wrap; gap: 6px; }
+  nav.rail .rail-label { width: 100%; margin: 0; }
+  nav.rail .sep { display: none; }
+  nav.rail a { display: inline-flex; gap: 6px; border: 1px solid var(--line); background: var(--surface); padding: 4px 10px; }
+  h1 { font-size: 1.7rem; }
+  .call { padding: 14px; }
+}
+</style>
+
+<div class="wrap">
+  <nav class="rail" aria-label="Stages">
+    <p class="rail-label">Stages</p>
+    <a href="#overview"><span class="sid">—</span><span>Overview</span></a>
+    <a href="#assembly"><span class="sid">—</span><span>How calls are built</span></a>
+    <div class="sep"></div>
+    <a href="#s1"><span class="sid">1</span><span>IdConverter</span></a>
+    <a href="#s2"><span class="sid">2</span><span>Story Splitter</span></a>
+    <a href="#s40"><span class="sid">40</span><span>Script</span></a>
+    <a href="#s41"><span class="sid">41</span><span>Sheets</span></a>
+    <a href="#s42"><span class="sid">42</span><span>Direction</span></a>
+    <a href="#s43"><span class="sid">43</span><span>Storyboard</span></a>
+    <a href="#s44"><span class="sid">44</span><span>Video</span></a>
+    <a href="#s45"><span class="sid">45</span><span>Final cut</span></a>
+    <div class="sep"></div>
+    <a href="#unused"><span class="sid">—</span><span>Unused prompts</span></a>
+    <a href="#sources"><span class="sid">—</span><span>Source files</span></a>
+  </nav>
+
+  <main>
+    <header class="top">
+      <span class="eyebrow">Mithril · RC3 pipeline · {{stamp}}</span>
+      <h1>RC3 Prompt Map</h1>
+      <p class="lede">Every prompt the RC3 pipeline sends to a model (LLM, image or video), grouped by stepper stage. Prompt text is copied verbatim from the code. Placeholders in braces (<code>{name}</code>) are filled at run time.</p>
+      <div class="legend">
+        <span class="tag on">runs by default</span>
+        <span class="tag off">behind a gate, off by default</span>
+        <span class="tag unused">shipped but never called</span>
+      </div>
+    </header>
+
+    <section class="stage" id="overview">
+      <h2>Pipeline at a glance</h2>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>Stage</th><th>Name</th><th>Model calls</th><th>Template (version)</th><th>Feeds</th></tr></thead>
+          <tbody>
+            <tr><td class="sid">1</td><td>IdConverter</td><td>Glossary (1) + chunk tagging (1 per chunk)</td><td><code>id_converter_glossary</code> {{v:id_converter_glossary}}<br><code>id_converter_chunk_tag_only</code> {{v:id_converter_chunk_tag_only}}</td><td>Glossary goes into RC3 01 <code>source_bundle.glossary</code>; the tagged text goes to the splitter</td></tr>
+            <tr><td class="sid">2</td><td>Story Splitter <span class="tag">tool</span></td><td>A's splitter</td><td>not covered here</td><td>Parts become the text stage 40 reads; when stage 2 is skipped, the raw chapter is used</td></tr>
+            <tr><td class="sid">40</td><td>Script</td><td>01 story understanding, then 02 adaptation</td><td><code>rc3_story_understanding</code> {{v:rc3_story_understanding}}<br><code>rc3_adaptation_script</code> {{v:rc3_adaptation_script}}</td><td>StoryPack, then the script (scenes and beats)</td></tr>
+            <tr><td class="sid">41</td><td>Sheets</td><td>Image only: character, item and background sheets</td><td>A's frontend prompt builders</td><td>Sheet images</td></tr>
+            <tr><td class="sid">42</td><td>Direction</td><td>03 direction</td><td><code>rc3_direction</code> {{v:rc3_direction}}</td><td>Shots</td></tr>
+            <tr><td class="sid">43</td><td>Storyboard</td><td>05 storyboard + 1 image per shot</td><td><code>rc3_storyboard</code> {{v:rc3_storyboard}}<br><code>image_generation</code> {{v:image_generation}}</td><td>Frame text, then first frames</td></tr>
+            <tr><td class="sid">44</td><td>Video</td><td>06 video request + 1 Seedance render per clip</td><td><code>rc3_video_request</code> {{v:rc3_video_request}} + text added in code</td><td>Clips</td></tr>
+            <tr><td class="sid">45</td><td>Final cut</td><td>none</td><td>—</td><td>Final video</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Models: IdConverter runs on <code>gemini-2.5-flash</code> (<code>ID_CONVERTER_LLM_MODEL</code>). RC3 LLM calls use the Story Adaptation model (<code>MODEL_NAME</code> in <code>story_adaptation.py</code>), or a per-job <code>llmProvider</code> (gemini or anthropic). All image calls use <code>gemini-3-pro-image-preview</code>.</p>
+    </section>
+
+    <section class="stage" id="assembly">
+      <h2>How the RC3 LLM calls are built <span class="sid">40–44</span></h2>
+      <p>Every RC3 LLM call goes through <code>call_stage</code> in <code>rc3_calls.py</code>. Stage 1 builds its prompts differently; see its own section.</p>
+      <div class="call">
+        <div class="block">
+          <span class="block-label">System instruction</span>
+          <div class="assembly">
+            <span class="part">00_common.txt</span><span class="plus">+ blank line +</span>
+            <span class="part">stage .txt</span><span class="plus">+ blank line +</span>
+            <span class="part mithril">language block (#1010)</span><span class="plus">+ place-ID block (#1016), prompt 01 only</span>
+          </div>
+        </div>
+        <div class="block">
+          <span class="block-label">User message</span>
+          <p>The stage payload, serialized with <code>json.dumps(payload, ensure_ascii=False)</code>. No other text.</p>
+        </div>
+        <div class="block">
+          <span class="block-label">Schema</span>
+          <p>Gemini gets the package schema as <code>response_json_schema</code>. Anthropic gets the full schema as a tool schema.</p>
+        </div>
+      </div>
+      <p>The package files in <code>app/prompts/rc3/prompts/</code> are checksum-locked (<code>SHA256SUMS.txt</code>), so they are never edited. Mithril's own rules (shown in teal above) are appended after them. Each stage below has a button that copies the full assembled system instruction.</p>
+
+      <div class="block">
+        <div class="block-head"><h3>Shared start of every system instruction: <code>00_common.txt</code></h3><button class="copy" data-copy="p-common">Copy</button></div>
+<pre id="p-common" class="prompt short">{{common}}</pre>
+      </div>
+    </section>
+
+    <!-- ============================ STAGE 1 ============================ -->
+    <section class="stage" id="s1">
+      <h2><span class="sid">1</span> IdConverter</h2>
+      <div class="stage-meta"><span>Handler <code>id_converter_generation.py</code></span><span>Prompts <code>app/prompts/id_converter.py</code></span><span>Model <code>gemini-2.5-flash</code></span></div>
+      <p>This is A's IdConverter, used unchanged. The glossary job finishes, then the chunk batch starts automatically, so the PD does not have to start it.</p>
+      <div class="note">RC3 reads only the <strong>glossary</strong> from this stage. <code>rc3_script_generation.py</code> loads it and sends it as <code>source_bundle.glossary</code> in prompt 01, and the place-ID rule in 01 points at its <code>LOCATION</code> entries. The tagged chunk text reaches RC3 only through the Story Splitter parts.</div>
+
+      <div class="tbl">
+        <table>
+          <thead><tr><th>Call</th><th>Runs by default</th><th>Gated variants</th></tr></thead>
+          <tbody>
+            <tr><td>Glossary</td><td><code>id_converter_glossary</code> {{v:id_converter_glossary}}</td><td><code>_source_facts</code> {{v:id_converter_glossary_source_facts}}: needs <code>ID_CONVERTER_GLOSSARY_SOURCE_FACTS_ENABLED</code> and runs only on the project's first conversion. <code>_source_facts_places</code> {{v:id_converter_glossary_source_facts_places}}: also needs <code>ID_CONVERTER_PLACE_TAGS_ENABLED</code>. Both gates are off by default.</td></tr>
+            <tr><td>Chunk</td><td><code>id_converter_chunk_tag_only</code> {{v:id_converter_chunk_tag_only}} (<code>ID_CONVERTER_TAG_ONLY_ENABLED</code>, on since #887)</td><td><code>_tag_only_places</code> {{v:id_converter_chunk_tag_only_places}} when <code>ID_CONVERTER_PLACE_TAGS_ENABLED</code> is on. Turning tag-only off falls back to <code>id_converter_chunk</code> {{v:id_converter_chunk}}, the old translate-and-tag prompt, which is not reproduced here.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note warn">Gate defaults come from <code>config.py</code>. The sandbox and production env values were not checked.</p>
+
+      <div class="call">
+        <div class="call-head"><h3>Call 1 · Glossary</h3><div class="tags"><span class="tag on">id_converter_glossary {{v:id_converter_glossary}}</span><span class="tag">response schema</span></div></div>
+        <p>A single prompt. When the source is attached as a file, this text is sent alone. Otherwise the source is appended as <code>\nTEXT CONTENT:\n{text}</code>, cut at 800,000 characters. The schema (<code>_glossary_response_schema</code>) asks for entities with variants, <code>role</code>, <code>ageCategory</code> and <code>itemKind</code>.</p>
+        <div class="block">
+          <div class="block-head"><span class="block-label">Prompt</span><button class="copy" data-copy="p-gloss">Copy</button></div>
+<pre id="p-gloss" class="prompt">{{gloss}}</pre>
+        </div>
+
+        <h4>Gated variant · <span class="tag off">id_converter_glossary_source_facts {{v:id_converter_glossary_source_facts}}</span> (#968)</h4>
+        <p>Same text as the base glossary ({{v:id_converter_glossary}}) with four changes.</p>
+        <div class="block">
+          <span class="block-label">1 · Inserted before "## ID &amp; Description Format"</span>
+<pre class="prompt">{{sf_gender}}</pre>
+        </div>
+        <div class="block">
+          <span class="block-label">2 · Replaces the life-stage suffix rule</span>
+<pre class="prompt short">{{sf_suffix}}</pre>
+        </div>
+        <div class="block">
+          <span class="block-label">3 · Added after "Keep the Korean description concise and summarized."</span>
+<pre class="prompt short">{{sf_desc}}</pre>
+        </div>
+        <div class="block">
+          <span class="block-label">4 · Replaces the two Elisa examples</span>
+<pre class="prompt short">{{sf_elisa}}</pre>
+        </div>
+
+        <h4>Gated variant · <span class="tag off">id_converter_glossary_source_facts_places {{v:id_converter_glossary_source_facts_places}}</span> (#970)</h4>
+        <p>Source-facts {{v:id_converter_glossary_source_facts}} plus this block, inserted before "## Role Classification".</p>
+<pre class="prompt short">{{places_gloss}}</pre>
+      </div>
+
+      <div class="call">
+        <div class="call-head"><h3>Call 2 · Chunk tagging, one per chunk</h3><div class="tags"><span class="tag on">id_converter_chunk_tag_only {{v:id_converter_chunk_tag_only}}</span></div></div>
+        <p>The glossary is rendered as <code>Entity: {name}\nVariants:\n- {id}: {description}</code> blocks joined by <code>\n---\n</code>. Chunks run in parallel when <code>ID_CONVERTER_PARALLEL_CHUNKS_ENABLED</code> is on. The output stays in Korean.</p>
+        <div class="block">
+          <div class="block-head"><span class="block-label">Prompt</span><button class="copy" data-copy="p-chunk">Copy</button></div>
+<pre id="p-chunk" class="prompt">{{chunk}}</pre>
+        </div>
+        <h4>Gated variant · <span class="tag off">id_converter_chunk_tag_only_places {{v:id_converter_chunk_tag_only_places}}</span> (#970)</h4>
+        <p>Tag-only {{v:id_converter_chunk_tag_only}} plus this block, inserted before "CRITICAL INSTRUCTION - DIALOGUE PROTECTION:".</p>
+<pre class="prompt short">{{places_chunk}}</pre>
+      </div>
+    </section>
+
+    <!-- ============================ STAGE 2 ============================ -->
+    <section class="stage" id="s2">
+      <h2><span class="sid">2</span> Story Splitter <span class="tag">tool</span></h2>
+      <p>This is A's Story Splitter, hidden from the RC3 stepper. Stage 40 reads its <code>parts[].text</code>, or the raw chapter (<code>getChapter</code>) when stage 2 is skipped. Its prompts (<code>app/prompts/story_splitter.py</code>, <code>episode_splitter.py</code>) belong to A and are not reproduced here.</p>
+    </section>
+
+    <!-- ============================ STAGE 40 ============================ -->
+    <section class="stage" id="s40">
+      <h2><span class="sid">40</span> Script</h2>
+      <div class="stage-meta"><span>Handler <code>rc3_script_generation.py</code></span><span>Two calls in sequence: 01, then 02</span></div>
+
+      <div class="call">
+        <div class="call-head"><h3>Call 1 · 01 Story understanding</h3><div class="tags"><span class="tag on">rc3_story_understanding {{v:rc3_story_understanding}}</span><span class="tag">schema: story</span></div></div>
+        <div class="block">
+          <span class="block-label">User payload</span>
+<pre class="short">{ "brief": {...},
+  "source_bundle": { "paragraphs": [...], "glossary": [...] },
+  "previous_state": null }</pre>
+        </div>
+        <div class="block">
+          <div class="block-head"><span class="block-label">System (after 00_common)</span><button class="copy primary" data-copy="p-common,p-01,l-story,p-place">Copy full system instruction</button></div>
+<pre id="p-01" class="prompt short">{{p01}}</pre>
+        </div>
+        <div class="block">
+          <span class="block-label">Mithril language block (#1010)</span>
+<pre id="l-story" class="prompt short">{{l_story}}</pre>
+        </div>
+        <div class="block">
+          <span class="block-label">Mithril place-ID block (#1016)</span>
+<pre id="p-place" class="prompt short">{{place}}</pre>
+        </div>
+      </div>
+
+      <div class="call">
+        <div class="call-head"><h3>Call 2 · 02 Adaptation script</h3><div class="tags"><span class="tag on">rc3_adaptation_script {{v:rc3_adaptation_script}}</span><span class="tag">schema: adaptation</span></div></div>
+        <div class="block">
+          <span class="block-label">User payload</span>
+<pre class="short">{ "brief": {...}, "StoryPack": &lt;01 payload&gt;,
+  "editorial_contract": { "source_ids": [...], "entity_ids": [...], "location_ids": [...], "event_ids": [...],
+                          "required_events": [], "locked_dialogue": [], "allowed_disclosures": [],
+                          "reorder_policy": null, "design_policy": null },
+  "source": &lt;paragraphs&gt;, "timing_feedback": null }</pre>
+        </div>
+        <div class="block">
+          <div class="block-head"><span class="block-label">System (after 00_common)</span><button class="copy primary" data-copy="p-common,p-02,l-adapt">Copy full system instruction</button></div>
+<pre id="p-02" class="prompt short">{{p02}}</pre>
+        </div>
+        <div class="block">
+          <span class="block-label">Mithril language block (#1010)</span>
+<pre id="l-adapt" class="prompt short">{{l_adapt}}</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ STAGE 41 ============================ -->
+    <section class="stage" id="s41">
+      <h2><span class="sid">41</span> Sheets</h2>
+      <div class="stage-meta"><span>Frontend <code>Rc3Script/hooks/useRc3Sheets.ts</code> → <code>defaultPrompt</code></span></div>
+      <p>This stage makes no LLM call. The sheets reuse A's image prompt builders. If the PD edited a row's prompt, that text is sent instead, after Korean-to-English translation through <code>useTranslateOnSave</code> (kind <code>image</code>).</p>
+
+      <div class="call">
+        <div class="call-head"><h3>Character sheet</h3><div class="tags"><span class="tag">/api/prop-design/orchestrator/submit</span><span class="tag">category: character</span></div></div>
+        <p>Built by <code>getCharacterDesignSheetPrompt</code>, then <code>buildCharacterIdentitySheetPrompt</code> (<code>PropDesigner/types.ts</code>). If a style is set, <code> Style: {style}</code> is appended.</p>
+        <div class="block">
+          <div class="block-head"><span class="block-label">Prompt</span><button class="copy" data-copy="p-char">Copy</button></div>
+<pre id="p-char" class="prompt">{{char}}</pre>
+        </div>
+        <div class="block">
+          <span class="block-label">[ANCHOR]: added only when the PD uploaded references (sent as identityAnchorImages)</span>
+<pre class="prompt short">{{char_anchor}}</pre>
+        </div>
+      </div>
+
+      <div class="call">
+        <div class="call-head"><h3>Item sheet</h3><div class="tags"><span class="tag">/api/prop-design/orchestrator/submit</span><span class="tag">category: object</span></div></div>
+        <p>Built by <code>getObjectDesignSheetPrompt</code>.</p>
+<pre class="prompt short">{{object}}</pre>
+      </div>
+
+      <div class="call">
+        <div class="call-head"><h3>Background sheet</h3><div class="tags"><span class="tag">/api/generate_bg_sheet/generate-image</span><span class="tag">16:9</span></div></div>
+        <p>Built by <code>buildBgImagePrompt</code>. If the prompt mentions a person, the person guard (D11) stops the draw and offers "Remove and draw".</p>
+        <div class="block"><span class="block-label">Prompt</span>
+<pre class="prompt short">{{bg}}</pre></div>
+        <div class="block"><span class="block-label">Negative prompt (every style except live-action)</span>
+<pre class="prompt short">{{bg_neg}}</pre></div>
+        <p class="note warn">I did not trace whether this route wraps the background prompt in any more text.</p>
+      </div>
+
+      <div class="call">
+        <div class="call-head"><h3>Wording added by the Gemini image provider</h3><div class="tags"><span class="tag">providers/image/gemini.py</span><span class="tag">image_generation {{v:image_generation}}</span></div></div>
+        <p>The prop-design worker draws through this provider, so this wording also reaches the character and item sheets. The text prompt is rendered as <code>STYLE: {style_prompt}\n{prompt}</code>. The provider then adds these labels around the images. The blank grey layout page is added by <code>prop_design_sheet_generation.py</code>.</p>
+        <div class="block"><span class="block-label">Style anchors</span>
+<pre class="prompt short">{{g_style}}</pre></div>
+        <div class="block"><span class="block-label">Identity anchor</span>
+<pre class="prompt short">{{g_identity}}</pre></div>
+        <div class="block"><span class="block-label">Character pose references</span>
+<pre class="prompt short">{{g_pose}}</pre></div>
+        <div class="block"><span class="block-label">Item references</span>
+<pre class="prompt short">{{g_prop}}</pre></div>
+      </div>
+    </section>
+
+    <!-- ============================ STAGE 42 ============================ -->
+    <section class="stage" id="s42">
+      <h2><span class="sid">42</span> Direction</h2>
+      <div class="stage-meta"><span>Handler <code>rc3_direction_generation.py</code></span><span>One call</span></div>
+      <div class="call">
+        <div class="call-head"><h3>03 Direction</h3><div class="tags"><span class="tag on">rc3_direction {{v:rc3_direction}}</span><span class="tag">schema: direction</span></div></div>
+        <div class="block">
+          <span class="block-label">User payload (rc3_direction.direction_payload)</span>
+<pre class="short">{ "brief": {...}, "script": &lt;run.script&gt;, "story_view": &lt;run.views.story&gt;,
+  "StoryPack": &lt;run.storyPack&gt;, "preset_candidates": [] }</pre>
+        </div>
+        <p>Presets are off: <code>preset_candidates</code> is always empty. Assets are built in code (<code>build_assets</code>), not with prompt 04.</p>
+        <div class="block">
+          <div class="block-head"><span class="block-label">System (after 00_common)</span><button class="copy primary" data-copy="p-common,p-03,l-dir">Copy full system instruction</button></div>
+<pre id="p-03" class="prompt short">{{p03}}</pre>
+        </div>
+        <div class="block">
+          <span class="block-label">Mithril language block (#1010)</span>
+<pre id="l-dir" class="prompt short">{{l_dir}}</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ STAGE 43 ============================ -->
+    <section class="stage" id="s43">
+      <h2><span class="sid">43</span> Storyboard</h2>
+      <div class="stage-meta"><span>Handlers <code>rc3_storyboard_generation.py</code>, <code>rc3_frame_generation.py</code></span><span>One LLM call, then one image call per shot</span></div>
+      <div class="call">
+        <div class="call-head"><h3>Call 1 · 05 Storyboard</h3><div class="tags"><span class="tag on">rc3_storyboard {{v:rc3_storyboard}}</span><span class="tag">schema: storyboard</span></div></div>
+        <div class="block">
+          <span class="block-label">User payload (rc3_storyboard.storyboard_payload)</span>
+<pre class="short">{ "script": ..., "direction": ..., "assets": ..., "brief": ..., "provider_profile": ... }</pre>
+        </div>
+        <div class="block">
+          <div class="block-head"><span class="block-label">System (after 00_common)</span><button class="copy primary" data-copy="p-common,p-05,l-sb">Copy full system instruction</button></div>
+<pre id="p-05" class="prompt short">{{p05}}</pre>
+        </div>
+        <div class="block">
+          <span class="block-label">Mithril language block (#1010)</span>
+<pre id="l-sb" class="prompt short">{{l_sb}}</pre>
+        </div>
+      </div>
+
+      <div class="call">
+        <div class="call-head"><h3>Call 2 · Frame image, one per shot</h3><div class="tags"><span class="tag">gemini-3-pro-image-preview</span><span class="tag">image_generation {{v:image_generation}}</span></div></div>
+        <p>The prompt comes from <code>rc3_storyboard.frame_request</code>: the two fields 05 wrote, with no added wording. The provider renders it as <code>STYLE: {imageSettings.stylePrompt}\n{prompt}</code>. The reference images are the sheets of the shot's <code>asset_ids</code>, each labeled with its asset name and role (<code>sheet</code> or <code>background</code>).</p>
+<pre class="prompt short">{{frame}}</pre>
+        <div class="block">
+          <span class="block-label">Reference wording when image_reference_roles_enabled is on (image_reference_roles {{v:image_reference_roles}})</span>
+<pre class="prompt short">{{roles}}</pre>
+        </div>
+        <div class="block">
+          <span class="block-label">Reference wording when the gate is off</span>
+<pre class="prompt short">{{named}}</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ STAGE 44 ============================ -->
+    <section class="stage" id="s44">
+      <h2><span class="sid">44</span> Video</h2>
+      <div class="stage-meta"><span>Handlers <code>rc3_video_request_generation.py</code>, <code>rc3_clip_generation.py</code></span><span>One LLM call, then one Seedance call per clip</span></div>
+      <div class="call">
+        <div class="call-head"><h3>Call 1 · 06 Video request</h3><div class="tags"><span class="tag on">rc3_video_request {{v:rc3_video_request}}</span><span class="tag">schema: generation</span></div></div>
+        <div class="block">
+          <span class="block-label">User payload (rc3_video.video_payload)</span>
+<pre class="short">{ "script": ..., "direction": ..., "storyboard": ..., "assets": ..., "brief": ...,
+  "job_context": &lt;built in code from the shots' beats&gt;,
+  "generation_plan": &lt;server plan: job_id, shot_ids, request_duration_sec, reference_ids&gt; }</pre>
+        </div>
+        <div class="block">
+          <div class="block-head"><span class="block-label">System (after 00_common)</span><button class="copy primary" data-copy="p-common,p-06,l-vid">Copy full system instruction</button></div>
+<pre id="p-06" class="prompt short">{{p06}}</pre>
+        </div>
+        <div class="block">
+          <span class="block-label">Mithril language block (#1010)</span>
+<pre id="l-vid" class="prompt short">{{l_vid}}</pre>
+        </div>
+      </div>
+
+      <div class="call">
+        <div class="call-head"><h3>Call 2 · Clip render (Seedance)</h3><div class="tags"><span class="tag">provider_prompt + code-added text</span></div></div>
+        <p>The base prompt is the plan's <code>provider_prompt</code>, or the PD's edit (#998). Two changes are made to it at submit. The exact text that was sent is saved as <code>sentPrompt</code> on the clip doc.</p>
+        <div class="block">
+          <span class="block-label">1 · Image list added at the start (#1005, rc3_binding.bind_clip_prompt)</span>
+<pre class="prompt short">Image 1 is the opening frame.
+Image 2: {name}[, {cue if two images share a name}] ({character|item|background}).
+Image 3: a {kind}.            ← used when the asset has no name
+
+{provider_prompt, with (CHAR:...) asset-ID tags rewritten to "Image N"; unknown tags removed}</pre>
+          <p>The opening frame is image 1. The sheets follow in <code>reference_ids</code> order.</p>
+        </div>
+        <div class="block">
+          <span class="block-label">2 · Spoken line appended on dialogue clips (#1009, lipsync_warp.speak_prompt)</span>
+<pre class="prompt short">{{speak}}</pre>
+          <p><code>spoken_text</code> comes from the script's dialogue beat through <code>rc3_dialogue.job_line</code>, with <code>calm_pauses</code> applied. The audio comes from TTS, not from the video model.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ STAGE 45 ============================ -->
+    <section class="stage" id="s45">
+      <h2><span class="sid">45</span> Final cut</h2>
+      <p>This stage sends no prompt to any model. <code>rc3_cut_generation.py</code> joins the clips with ffmpeg into a timeline and adds Korean captions.</p>
+    </section>
+
+    <!-- ============================ UNUSED ============================ -->
+    <section class="stage" id="unused">
+      <h2>Package prompts that nothing calls</h2>
+      <p>The RC3 package includes these three prompts, but no Mithril code calls them. Assets are built in code instead, and no semantic or media review call exists.</p>
+      <div class="call">
+        <div class="call-head"><h3>04_assets.txt</h3><div class="tags"><span class="tag unused">not called</span></div></div>
+<pre class="prompt short">{{a04}}</pre>
+      </div>
+      <div class="call">
+        <div class="call-head"><h3>07_semantic_review.txt</h3><div class="tags"><span class="tag unused">not called</span></div></div>
+<pre class="prompt short">{{a07}}</pre>
+      </div>
+      <div class="call">
+        <div class="call-head"><h3>08_media_review.txt</h3><div class="tags"><span class="tag unused">not called</span></div></div>
+<pre class="prompt short">{{a08}}</pre>
+      </div>
+    </section>
+
+    <section class="stage" id="sources">
+      <h2>Source files</h2>
+      <ul class="files">
+        <li>mithril-backend/app/prompts/id_converter.py · workers/handlers/id_converter_generation.py (stage 1)</li>
+        <li>mithril-backend/app/prompts/rc3/prompts/*.txt (package text, checksum-locked)</li>
+        <li>mithril-backend/app/prompts/rc3_templates.py · rc3_language.py · rc3_place_ids.py</li>
+        <li>mithril-backend/app/workers/handlers/rc3_calls.py (call assembly)</li>
+        <li>mithril-backend/app/core/rc3_script.py · rc3_direction.py · rc3_storyboard.py · rc3_video.py · rc3_binding.py · lipsync_warp.py</li>
+        <li>mithril-backend/app/prompts/image.py · app/providers/image/gemini.py</li>
+        <li>src/components/Mithril/Rc3Script/hooks/useRc3Sheets.ts · PropDesigner/types.ts · Studio/hooks/useGuidedPropBgDesign.ts</li>
+      </ul>
+    </section>
+  </main>
+</div>
+
+<script>
+document.querySelectorAll('button.copy').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    var ids = btn.getAttribute('data-copy').split(',');
+    var text = ids.map(function (id) { var el = document.getElementById(id); return el ? el.textContent : ''; }).join('\n\n');
+    var label = btn.textContent;
+    function done(msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = label; }, 1600); }
+    function fallback() {
+      var el = document.getElementById(ids[ids.length - 1]);
+      if (!el) return done('Copy failed');
+      var range = document.createRange(); range.selectNodeContents(el);
+      var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+      done(ids.length > 1 ? 'Select each block to copy' : 'Selected, press Ctrl+C');
+    }
+    try {
+      navigator.clipboard.writeText(text).then(function () { done('Copied'); }, fallback);
+    } catch (e) { fallback(); }
+  });
+});
+</script>
