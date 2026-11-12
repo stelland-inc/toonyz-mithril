@@ -52,12 +52,13 @@ describe('RC3 stepper types (#991)', () => {
       [42, 'rc3-direction'],
       [43, 'rc3-storyboard'],
       [44, 'rc3-video'],
+      [45, 'rc3-final-cut'],
     ]);
   });
 
   it.each(RC3_TYPES)('%s stepper hides the splitter, sheets before direction', (type) => {
     expect(getPipelineStages(type).map((s) => s.key)).toEqual([
-      'id-converter', 'rc3-script', 'rc3-sheets', 'rc3-direction', 'rc3-storyboard', 'rc3-video',
+      'id-converter', 'rc3-script', 'rc3-sheets', 'rc3-direction', 'rc3-storyboard', 'rc3-video', 'rc3-final-cut',
     ]);
     expect(getStageConfig(type, 2)?.visibility).toBe('tool');
   });

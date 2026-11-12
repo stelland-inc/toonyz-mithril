@@ -46,6 +46,7 @@ import Rc3SheetsStep from "./Rc3Script/steps/Rc3SheetsStep";
 import Rc3DirectionStep from "./Rc3Script/steps/Rc3DirectionStep";
 import Rc3StoryboardStep from "./Rc3Script/steps/Rc3StoryboardStep";
 import Rc3VideoStep from "./Rc3Script/steps/Rc3VideoStep";
+import Rc3FinalCutStep from "./Rc3Script/steps/Rc3FinalCutStep";
 import VideoScript from "./VideoScript";
 import DirectionAnalysis from "./DirectionAnalysis";
 import WebnovelTrailerBgSheetGenerator from "./WebnovelTrailerBgSheetGenerator";
@@ -100,6 +101,7 @@ const STAGE_COMPONENTS: Record<string, ComponentType> = {
   'Rc3DirectionStep': Rc3DirectionStep,
   'Rc3StoryboardStep': Rc3StoryboardStep,
   'Rc3VideoStep': Rc3VideoStep,
+  'Rc3FinalCutStep': Rc3FinalCutStep,
   'DirectionAnalysis': DirectionAnalysis,
   'WebnovelTrailerBgSheetGenerator': WebnovelTrailerBgSheetGenerator,
   'WebnovelTrailerImageGenerator': WebnovelTrailerImageGeneratorWrapper,

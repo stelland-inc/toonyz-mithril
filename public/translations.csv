@@ -3014,12 +3014,33 @@ mithril_stage_rc3_storyboard,스토리보드,,Storyboard
 mithril_stage_rc3_storyboard_desc,승인된 연출로 샷별 첫 프레임을 그리고 승인합니다.,,Draw and approve the first frame of each shot from the approved direction.
 mithril_stage_rc3_video,영상,,Video
 mithril_stage_rc3_video_desc,승인된 스토리보드로 샷별 영상 클립을 만듭니다.,,Generate one video clip per shot from the approved storyboard.
+mithril_stage_rc3_final_cut,최종 컷,,Final cut
+mithril_stage_rc3_final_cut_desc,샷별 클립을 이어 붙여 영상 하나로 내보냅니다.,,Join the shot clips into one finished video and export it.
 rc3_direction_step_title,연출,,Direction
 rc3_storyboard_step_title,스토리보드,,Storyboard
 rc3_video_step_title,영상,,Video
 rc3_step_pick_run,대본,,Script
 rc3_step_pick_direction,연출,,Direction
 rc3_step_pick_storyboard,스토리보드,,Storyboard
+rc3_step_pick_video_plan,영상 계획,,Video plan
+rc3_step_make_video_first,먼저 영상 단계에서 영상 계획을 만들어 주세요.,,Make a video plan in the video step first.
+rc3_cut_step_title,최종 컷,,Final cut
+rc3_cut_no_ready_clips,사용할 수 있는 클립이 아직 없습니다. 영상 단계에서 클립을 먼저 만들어 주세요.,,No clip is ready yet. Make clips in the video step first.
+rc3_cut_left_out,컷에서 빠진 샷: {shots},,Shots left out of the cut: {shots}
+rc3_cut_note_stale,샷 {n}: 프레임이나 프롬프트가 클립보다 새롭습니다.,,Shot {n}: the frame or prompt is newer than the clip.
+rc3_cut_note_older_draw,샷 {n}: 이전 클립을 사용합니다.,,Shot {n}: using an earlier draw.
+rc3_cut_captions_note,자막은 대사만 넣습니다.,,Captions show dialogue only.
+rc3_cut_export,최종 컷 내보내기,,Export final cut
+rc3_cut_exporting,내보내는 중… {percent}%,,Exporting… {percent}%
+rc3_cut_latest,최신 컷,,Latest cut
+rc3_cut_earlier,이전 컷 ({n}),,Earlier cuts ({n})
+rc3_cut_download,내려받기,,Download
+rc3_cut_length,길이 {sec}초,,Length {sec}s
+rc3_cut_left_out_count,빠진 샷 {n}개,,{n} shots left out
+rc3_cut_status_failed,내보내지 못했습니다,,Export failed
+rc3_cut_status_cancelled,취소됨,,Cancelled
+rc3_cut_done_toast,최종 컷이 준비되었습니다.,,Your final cut is ready.
+rc3_cut_submit_failed,내보내기를 시작하지 못했습니다,,Could not start the export
 rc3_step_approve_script_first,먼저 대본을 승인하세요.,,Approve a script first.
 rc3_step_approve_direction_first,먼저 연출을 승인하세요.,,Approve a direction first.
 rc3_step_approve_storyboard_first,먼저 스토리보드의 모든 프레임을 승인하세요.,,Approve every storyboard frame first.

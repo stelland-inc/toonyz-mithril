@@ -235,6 +235,7 @@ const RC3_STAGES: StageDefinition[] = [
   { id: 42, key: 'rc3-direction', labelKey: 'mithril_stage_rc3_direction', component: 'Rc3DirectionStep' },
   { id: 43, key: 'rc3-storyboard', labelKey: 'mithril_stage_rc3_storyboard', component: 'Rc3StoryboardStep' },
   { id: 44, key: 'rc3-video', labelKey: 'mithril_stage_rc3_video', component: 'Rc3VideoStep' },
+  { id: 45, key: 'rc3-final-cut', labelKey: 'mithril_stage_rc3_final_cut', component: 'Rc3FinalCutStep' },
 ];
 
 // Stage configurations for Webnovel Trailer pipeline
@@ -459,6 +460,7 @@ const STAGE_DESCRIPTION_KEYS: Record<string, string> = {
   mithril_stage_rc3_direction: 'mithril_stage_rc3_direction_desc',
   mithril_stage_rc3_storyboard: 'mithril_stage_rc3_storyboard_desc',
   mithril_stage_rc3_video: 'mithril_stage_rc3_video_desc',
+  mithril_stage_rc3_final_cut: 'mithril_stage_rc3_final_cut_desc',
   mithril_stage4: 'mithril_stage4_desc',
   mithril_stage_direction_analysis: 'mithril_stage_direction_analysis_desc',
   mithril_stage5_prop: 'mithril_stage5_prop_desc',
