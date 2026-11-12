@@ -3211,6 +3211,15 @@ export interface Rc3FrameApproval {
  * One shot's first frame: `.../storyboards/{storyboardId}/frames/{shotId}`. Written by the
  * backend except `approval`, which only the page writes.
  */
+/** An earlier first frame. `prompt` and `costUsd` are missing on entries written before #1019. */
+export interface Rc3FrameHistoryEntry {
+  imageKey: string;
+  imageUrl: string | null;
+  drawnAt: string | null;
+  prompt?: string | null;
+  costUsd?: number | null;
+}
+
 export interface Rc3Frame {
   /** The shot id (doc id). */
   id: string;
@@ -3229,7 +3238,13 @@ export interface Rc3Frame {
   imageKey: string | null;
   imageUrl: string | null;
   drawnAt: string | null;
-  history: { imageKey: string; imageUrl: string | null; drawnAt: string | null }[];
+  /**
+   * The text the current image was drawn from (#1019). `prompt` is the text being drawn once a
+   * draw starts, so only this field says what the image on screen came from. Missing on frames
+   * drawn before it shipped.
+   */
+  imagePrompt?: string | null;
+  history: Rc3FrameHistoryEntry[];
   costUsd: number | null;
   latencyMs: number | null;
   approval: Rc3FrameApproval | null;

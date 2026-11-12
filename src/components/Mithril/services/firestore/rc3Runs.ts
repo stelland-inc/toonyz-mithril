@@ -18,6 +18,7 @@ import type {
   Rc3DialogueTiming,
   Rc3Direction,
   Rc3Frame,
+  Rc3FrameHistoryEntry,
   Rc3LipsyncStatus,
   Rc3Run,
   Rc3Storyboard,
@@ -395,6 +396,7 @@ export function toRc3Frame(shotId: string, data: Partial<Rc3Frame>): Rc3Frame {
     imageKey: null,
     imageUrl: null,
     drawnAt: null,
+    imagePrompt: null,
     history: [],
     costUsd: null,
     latencyMs: null,
@@ -467,6 +469,63 @@ export function isRc3FrameImageCurrent(frame: Rc3Frame, storyboard: Rc3Storyboar
   if (frame.status !== 'done') return false;
   const current = storyboard.storyboard?.frames.find((f) => f.shot_id === frame.shotId);
   return Boolean(current && frame.prompt && frame.prompt === rc3FramePrompt(current));
+}
+
+/** One image in a frame's draw list (#1019 S8): the current one or a history entry. */
+export interface Rc3FrameDraw {
+  imageKey: string;
+  imageUrl: string;
+  drawnAt: string | null;
+  costUsd: number | null;
+  current: boolean;
+  entry: Rc3FrameHistoryEntry | null;
+}
+
+/**
+ * The frame's images, current first, then history newest first by `drawnAt` (#1019 S8).
+ * Entries without an `imageUrl` are left out; a restore reorders the array, `drawnAt` does not move.
+ */
+export function rc3FrameDraws(frame: Rc3Frame): Rc3FrameDraw[] {
+  const draws: Rc3FrameDraw[] = [];
+  if (frame.imageKey && frame.imageUrl) {
+    draws.push({
+      imageKey: frame.imageKey,
+      imageUrl: frame.imageUrl,
+      drawnAt: frame.drawnAt,
+      costUsd: frame.costUsd,
+      current: true,
+      entry: null,
+    });
+  }
+  const earlier = frame.history
+    .filter((e) => Boolean(e.imageUrl))
+    .map(
+      (e): Rc3FrameDraw => ({
+        imageKey: e.imageKey,
+        imageUrl: e.imageUrl as string,
+        drawnAt: e.drawnAt,
+        costUsd: e.costUsd ?? null,
+        current: false,
+        entry: e,
+      })
+    )
+    .sort((a, b) => (b.drawnAt ?? '').localeCompare(a.drawnAt ?? ''));
+  return [...draws, ...earlier];
+}
+
+/**
+ * True when a history entry was drawn from the shot's current text (#1019 S4): its `prompt`
+ * equals the prompt of the storyboard's frame. An entry with no `prompt`, or a shot the
+ * storyboard no longer names, is not restorable (fail closed). Mirrors the backend
+ * `restore_frame`; the two sides share a fixture.
+ */
+export function isRc3FrameEntryRestorable(
+  entry: Rc3FrameHistoryEntry,
+  storyboard: Rc3Storyboard,
+  shotId: string
+): boolean {
+  const current = storyboard.storyboard?.frames.find((f) => f.shot_id === shotId);
+  return Boolean(current && entry.prompt && entry.prompt === rc3FramePrompt(current));
 }
 
 /**

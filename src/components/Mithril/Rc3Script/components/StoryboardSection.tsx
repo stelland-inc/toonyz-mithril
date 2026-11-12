@@ -30,6 +30,8 @@ import type {
 } from "../../services/firestore/types";
 import { usePromptReadingTranslation, type PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
 import { useRc3StoryboardEdit } from "../hooks/useRc3StoryboardEdit";
+import { useRc3FrameRestore } from "../hooks/useRc3FrameRestore";
+import { StoryboardFrameHistory, type Rc3FrameRestoreApi } from "./StoryboardFrameHistory";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
 import { frameDiffersFromModel, isRc3StoryboardEditable } from "../utils/storyboard";
 import {
@@ -118,6 +120,8 @@ interface FrameCardProps {
   stale: boolean;
   /** #997: the edit API when the PD may edit frame text (D1, D7), else null. */
   edit: Rc3StoryboardEditApi | null;
+  /** #1019: bring an earlier first frame back. */
+  restore: Rc3FrameRestoreApi;
   /** #1010 D8: one reading layer per section; `showOriginal` is the section's toggle. */
   reading: PromptReadingTranslation;
   showOriginal: boolean;
@@ -135,6 +139,7 @@ function FrameCard({
   redrawing,
   stale,
   edit,
+  restore,
   reading,
   showOriginal,
   onRedraw,
@@ -201,6 +206,8 @@ function FrameCard({
       {frame?.imageUrl && status === "failed" && frame.error && (
         <div className="text-sm text-red-600 dark:text-red-400">{frame.error}</div>
       )}
+
+      {frame && <StoryboardFrameHistory frame={frame} storyboard={storyboard} stale={stale} restore={restore} />}
 
       {shot && shot.primary_beat_ids.length > 0 && (
         <div>
@@ -396,6 +403,12 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     storyboardId: storyboard.id,
     baseDigest: storyboard.storyboardDigest,
   });
+  const restoreApi = useRc3FrameRestore({
+    projectId,
+    runId: run.id,
+    directionId: direction.id,
+    storyboardId: storyboard.id,
+  });
   const editable = isRc3StoryboardEditable(storyboard, direction, run, plans);
 
   const handleJobUpdate = useCallback((update: Rc3FrameJobUpdate) => {
@@ -542,6 +555,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                 redrawing={submittingShot === storyboardFrame.shot_id}
                 stale={stale}
                 edit={editable ? editApi : null}
+                restore={restoreApi}
                 reading={reading}
                 showOriginal={showOriginal}
                 onRedraw={handleRedraw}

@@ -27,7 +27,9 @@ import {
   rc3DirectionSheetChanges,
   isRc3ScriptApprovedEarlier,
   isRc3FrameApproved,
+  isRc3FrameEntryRestorable,
   isRc3FrameImageCurrent,
+  rc3FrameDraws,
   rc3FramePrompt,
   isRc3StoryboardApproved,
   isRc3VideoPlanCurrent,
@@ -427,6 +429,66 @@ describe('frame and storyboard approval', () => {
     }
   });
 
+  it('toRc3Frame defaults imagePrompt to null and loads a pre-ship doc unchanged (#1019 R7)', () => {
+    const old = toRc3Frame('A', { status: 'done', imageKey: 'k', history: [{ imageKey: 'h', imageUrl: 'u', drawnAt: 't' }] });
+    expect(old.imagePrompt).toBeNull();
+    expect(isRc3FrameEntryRestorable(old.history[0], storyboard, 'A')).toBe(false);
+  });
+
+  it('rc3FrameDraws lists the current image first, then history newest first, skipping entries with no image (#1019 S8)', () => {
+    const f = toRc3Frame('A', {
+      status: 'done',
+      imageKey: 'cur',
+      imageUrl: 'cur-url',
+      drawnAt: '2026-11-03',
+      costUsd: 0.05,
+      history: [
+        { imageKey: 'b', imageUrl: 'b-url', drawnAt: '2026-11-01', costUsd: 0.04 },
+        { imageKey: 'gone', imageUrl: null, drawnAt: '2026-11-04' },
+        { imageKey: 'a', imageUrl: 'a-url', drawnAt: '2026-11-02' },
+      ],
+    });
+    const draws = rc3FrameDraws(f);
+    expect(draws.map((d) => d.imageKey)).toEqual(['cur', 'a', 'b']);
+    expect(draws.map((d) => d.current)).toEqual([true, false, false]);
+    expect(draws.map((d) => d.costUsd)).toEqual([0.05, null, 0.04]);
+    expect(rc3FrameDraws(toRc3Frame('A', {}))).toEqual([]);
+  });
+
+  it('isRc3FrameEntryRestorable matches every case in the shared Python fixture (#1019 S4)', () => {
+    const raw = readFileSync(
+      path.join(process.cwd(), 'mithril-backend', 'tests', 'fixtures', 'rc3_frame_restore_cases.json'),
+      'utf8'
+    );
+    const fixture = JSON.parse(raw) as {
+      cases: {
+        name: string;
+        entryPrompt: string | null;
+        storyboardFrame: { start_state: string; visual_instruction: string };
+        restorable: boolean;
+      }[];
+    };
+    expect(fixture.cases.length).toBeGreaterThan(0);
+    for (const c of fixture.cases) {
+      const board = toRc3Storyboard('s1', 'r1', 'd1', {
+        storyboard: { frames: [{ shot_id: 'A', asset_ids: [], ...c.storyboardFrame }] },
+      });
+      const entry = { imageKey: 'e', imageUrl: 'u', drawnAt: 't', prompt: c.entryPrompt };
+      expect(isRc3FrameEntryRestorable(entry, board, 'A'), c.name).toBe(c.restorable);
+    }
+    const board = toRc3Storyboard('s1', 'r1', 'd1', {});
+    expect(isRc3FrameEntryRestorable({ imageKey: 'e', imageUrl: 'u', drawnAt: 't', prompt: 's\n\nv' }, board, 'A')).toBe(false);
+  });
+
+  it('after a restore, an approval pinned to the restored image counts again (#1019 S7)', () => {
+    const approved = frame('A', 'k1', approval('k1'));
+    const redrawn = { ...approved, imageKey: 'k2' };
+    expect(isRc3FrameApproved(redrawn, storyboard)).toBe(false);
+    expect(isRc3FrameApproved({ ...redrawn, imageKey: 'k1' }, storyboard)).toBe(true);
+    // Another image restored: fresh approval needed.
+    expect(isRc3FrameApproved({ ...redrawn, imageKey: 'k3' }, storyboard)).toBe(false);
+  });
+
   it('editing frame A clears A and keeps B; editing A back restores A', () => {
     const a = frame('A', 'k1', approval('k1'));
     const b = frame('B', 'k2', approval('k2'));
@@ -574,6 +636,8 @@ describe('video plans and clips (#983)', () => {
     expect(isRc3ClipCurrent(clip, frame('k1', 'k1'), storyboard, plan)).toBe(true);
     // Frame redrawn: new image key.
     expect(isRc3ClipCurrent(clip, frame('k2', 'k2'), storyboard, plan)).toBe(false);
+    // Restored earlier image (#1019): the clip pinned to the previous image is stale.
+    expect(isRc3ClipCurrent(clip, frame('k0', 'k0'), storyboard, plan)).toBe(false);
     // Redraw in progress or approval lost.
     expect(isRc3ClipCurrent(clip, frame('k1', 'k1', 'drawing'), storyboard, plan)).toBe(false);
     expect(isRc3ClipCurrent(clip, frame('old', 'k1'), storyboard, plan)).toBe(false);

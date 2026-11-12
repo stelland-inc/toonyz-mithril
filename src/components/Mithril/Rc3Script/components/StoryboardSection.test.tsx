@@ -13,6 +13,7 @@ const mockSubscribeFrames = vi.fn();
 const mockSubscribePlans = vi.fn();
 const mockEditSave = vi.fn();
 const mockEditReset = vi.fn();
+const mockRestore = vi.fn();
 const mockEditErrors: { codes: string[]; shotId: string | null; conflict: boolean } = {
   codes: [],
   shotId: null,
@@ -49,6 +50,16 @@ vi.mock('../hooks/useRc3FrameOrchestrator', () => ({
     cancelJob: vi.fn(),
     pendingCompletedUpdates: [],
     clearPendingUpdates: vi.fn(),
+  }),
+}));
+
+vi.mock('../hooks/useRc3FrameRestore', () => ({
+  useRc3FrameRestore: () => ({
+    restore: mockRestore,
+    saving: false,
+    errorCode: null,
+    errorShotId: null,
+    clearError: vi.fn(),
   }),
 }));
 
@@ -181,6 +192,7 @@ beforeEach(() => {
   emitFrames = null;
   mockEditSave.mockReset().mockResolvedValue({ success: true, storyboardDigest: 'sd2' });
   mockEditReset.mockReset().mockResolvedValue({ success: true, storyboardDigest: 'sd3' });
+  mockRestore.mockReset().mockResolvedValue({ success: true, imageKey: 'old' });
   mockEditErrors.codes = [];
   mockEditErrors.shotId = null;
   mockEditErrors.conflict = false;
@@ -308,6 +320,28 @@ describe('StoryboardSection', () => {
     expect(failed.textContent).toContain('IMAGE FAILED');
     expect(failed.textContent).toContain(t('rc3_storyboard_frame_no_sheets'));
     expect(failed.querySelectorAll('img')).toHaveLength(0);
+  });
+
+  it('shows the earlier images of a frame that has them, and nothing for one that has none (#1019 R1)', () => {
+    const earlier = [
+      { imageKey: 'old', imageUrl: 'https://cdn/old.png', drawnAt: '2026-11-01T00:00:00Z', prompt: 'START ONE\n\nINSTRUCTION ONE' },
+    ];
+    show([storyboard()], [frame('SH1', 0, { history: earlier }), frame('SH2', 1)]);
+    renderSection();
+
+    expect(screen.getByTestId('frame-history-SH1')).toBeTruthy();
+    expect(screen.queryByTestId('frame-history-SH2')).toBeNull();
+  });
+
+  it('Use this image calls restore with the entry and the current image key (#1019 R4)', () => {
+    const earlier = [
+      { imageKey: 'old', imageUrl: 'https://cdn/old.png', drawnAt: '2026-11-01T00:00:00Z', prompt: 'START ONE\n\nINSTRUCTION ONE' },
+    ];
+    show([storyboard()], [frame('SH1', 0, { history: earlier })]);
+    renderSection();
+
+    fireEvent.click(screen.getByTestId('frame-use-SH1-old'));
+    expect(mockRestore).toHaveBeenCalledWith('SH1', 'old', 'key-SH1');
   });
 
   it('Redraw submits a frame job for that shot and is disabled while queued or drawing', async () => {

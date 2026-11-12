@@ -3259,6 +3259,21 @@ export const TRANSLATIONS = {
   rc3_glossary_gaps_hint: { ko: "시트는 만들어지지만 용어집 항목은 없습니다.", en: "These get sheets but have no glossary entry." },
   rc3_sheets_not_in_glossary: { ko: "용어집에 없음", en: "Not in glossary" },
   rc3_sheets_not_in_glossary_hint: { ko: "대본이 이 항목을 사용하지만 용어집에 항목이 없습니다. IdConverter의 용어집에 추가하거나 여기서 시트를 그리세요.", en: "The script uses this, but the glossary has no entry. Add it to the glossary in IdConverter, or draw its sheet here." },
+  rc3_frame_history_title: { ko: "이전 이미지 ({n})", en: "Earlier images ({n})" },
+  rc3_frame_history_current: { ko: "현재 이미지", en: "Current image" },
+  rc3_frame_history_use: { ko: "이 이미지 사용", en: "Use this image" },
+  rc3_frame_history_reason_no_text: { ko: "문구 기록이 남기 전에 그린 이미지입니다.", en: "Drawn before history kept its text." },
+  rc3_frame_history_reason_older_text: { ko: "이전 문구로 그린 이미지입니다.", en: "Drawn from older text." },
+  rc3_frame_restore_error_frame_busy: { ko: "이 샷을 그리는 중이라 바꿀 수 없습니다.", en: "This shot is being drawn and cannot be changed now." },
+  rc3_frame_restore_error_frame_changed: { ko: "첫 프레임이 이미 바뀌었습니다. 화면을 확인한 뒤 다시 시도하세요.", en: "The first frame has already changed. Check the page and try again." },
+  rc3_frame_restore_error_entry_not_found: { ko: "이 이미지를 찾을 수 없습니다.", en: "That image was not found." },
+  rc3_frame_restore_error_entry_older_text: { ko: "이전 문구로 그린 이미지라 사용할 수 없습니다.", en: "This image was drawn from older text and cannot be used." },
+  rc3_frame_restore_error_storyboard_not_ready: { ko: "스토리보드가 준비되지 않았거나 검사를 통과하지 못했습니다.", en: "The storyboard is not ready or failed its checks." },
+  rc3_frame_restore_error_script_changed: { ko: "연출을 만든 뒤 대본이 바뀌어 사용할 수 없습니다. 연출을 다시 실행하세요.", en: "The script changed after the direction was made. Run direction again." },
+  rc3_frame_restore_error_sheets_changed: { ko: "연출을 만든 뒤 시트가 바뀌어 사용할 수 없습니다. 연출을 다시 실행하세요.", en: "A sheet changed after the direction was made. Run direction again." },
+  rc3_frame_restore_error_direction_changed: { ko: "이 스토리보드는 이전 연출로 만들어져 사용할 수 없습니다.", en: "This storyboard was made from an older direction." },
+  rc3_frame_restore_error_not_found: { ko: "샷이나 스토리보드를 찾을 수 없습니다.", en: "The shot or storyboard was not found." },
+  rc3_frame_restore_error_generic: { ko: "이미지를 바꾸지 못했습니다.", en: "Could not switch the image." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
