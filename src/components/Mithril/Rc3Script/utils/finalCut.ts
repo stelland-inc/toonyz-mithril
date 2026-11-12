@@ -1,0 +1,122 @@
+import { isRc3ClipCurrent, rc3ChosenDraw } from '../../services/firestore/rc3Runs';
+import type {
+  Rc3Clip,
+  Rc3Direction,
+  Rc3Frame,
+  Rc3Run,
+  Rc3Storyboard,
+  Rc3VideoPlan,
+} from '../../services/firestore/types';
+import type { CaptionCue, TimelineClip } from '../../VideoTimeline/mockClips';
+import { beatTextById, dialogueBeatIds } from './direction';
+
+const ACCENT_COLORS = ['#f97316', '#38bdf8', '#a78bfa', '#4ade80', '#f472b6', '#facc15'];
+
+/** Why a clip that is in the cut carries a warning (#1017 D8). Warn-only: the clip is still used. */
+export type Rc3CutNote = 'stale' | 'older_draw';
+
+export interface Rc3FinalCutInput {
+  plan: Rc3VideoPlan;
+  clips: Rc3Clip[];
+  frames: Rc3Frame[];
+  storyboard: Rc3Storyboard;
+  direction: Rc3Direction;
+  script: Rc3Run['script'];
+}
+
+export interface Rc3FinalCut {
+  /** Ready clips in plan order. `id` is the clip's shot id; `s3ClipUrl` is the chosen draw. */
+  timelineClips: TimelineClip[];
+  /** The S3 key of each clip's chosen draw, by shot id. This is what the export names. */
+  videoKeyByShot: Record<string, string>;
+  /** Plan jobs with no usable draw (#1017 D7), in plan order. `number` is the `#N` of rc3-video. */
+  leftOut: { shotId: string; number: number }[];
+  /** Ready clips that carry a warning, by shot id. */
+  notes: Record<string, Rc3CutNote[]>;
+}
+
+/** Dialogue beats a plan job speaks, in order: the `kind == "dialogue"` beats of its shots (D9). */
+function jobDialogueBeats(
+  shotIds: string[],
+  direction: Rc3Direction,
+  texts: Record<string, string>,
+  dialogue: Set<string>
+): { id: string; text: string }[] {
+  const shots = direction.direction?.shots ?? [];
+  const out: { id: string; text: string }[] = [];
+  for (const shotId of shotIds) {
+    const shot = shots.find((s) => s.shot_id === shotId);
+    for (const beatId of shot?.primary_beat_ids ?? []) {
+      const text = (texts[beatId] ?? '').trim();
+      if (dialogue.has(beatId) && text) out.push({ id: beatId, text });
+    }
+  }
+  return out;
+}
+
+/**
+ * Build the timeline of one video plan (#1017 D7-D11). The one place that decides which draw a
+ * clip uses and what its captions say; the browser sends the result with the export.
+ *
+ * - Every plan job in `order`. A job whose clip is not `done`, or whose chosen draw has no file,
+ *   is left out and listed, never dropped silently.
+ * - The draw is `rc3ChosenDraw` (an unknown pick falls back to the current draw).
+ * - Captions are the job's dialogue beats only. A draw with `dialogueTiming` gets one cue per
+ *   timed beat; a draw without it (older clip, or an older history entry) gets the beats joined
+ *   into the single `caption`, shown for the whole clip.
+ */
+export function rc3TimelineClips(input: Rc3FinalCutInput): Rc3FinalCut {
+  const { plan, clips, frames, storyboard, direction, script } = input;
+  const jobs = plan.plan?.jobs ?? [];
+  const clipByShot = new Map(clips.map((clip) => [clip.shotId, clip]));
+  const frameByShot = new Map(frames.map((frame) => [frame.shotId, frame]));
+  const texts = beatTextById(script);
+  const dialogue = dialogueBeatIds(script);
+
+  const result: Rc3FinalCut = { timelineClips: [], videoKeyByShot: {}, leftOut: [], notes: {} };
+
+  jobs.forEach((job, index) => {
+    const shotId = job.shot_ids[0];
+    const number = index + 1;
+    const clip = clipByShot.get(shotId);
+    const draw = clip && clip.status === 'done' ? rc3ChosenDraw(clip) : null;
+    const duration = clip?.durationSec && clip.durationSec > 0 ? clip.durationSec : job.request_duration_sec;
+    if (!clip || !draw || !draw.videoUrl || !(duration > 0)) {
+      result.leftOut.push({ shotId, number });
+      return;
+    }
+
+    const notes: Rc3CutNote[] = [];
+    const frame = frameByShot.get(shotId);
+    if (!frame || !isRc3ClipCurrent(clip, frame, storyboard, plan)) notes.push('stale');
+    if (!draw.isCurrent) notes.push('older_draw');
+    if (notes.length > 0) result.notes[shotId] = notes;
+
+    const beats = jobDialogueBeats(job.shot_ids, direction, texts, dialogue);
+    const textByBeat = new Map(beats.map((beat) => [beat.id, beat.text]));
+    const cues: CaptionCue[] = (draw.dialogueTiming ?? [])
+      .filter((timing) => textByBeat.has(timing.beatId) && timing.endSec > timing.startSec)
+      .map((timing) => ({
+        startSec: timing.startSec,
+        endSec: timing.endSec,
+        text: textByBeat.get(timing.beatId) as string,
+      }));
+
+    const timelineClip: TimelineClip = {
+      id: shotId,
+      s3ClipUrl: draw.videoUrl,
+      label: `#${number}`,
+      accentColor: ACCENT_COLORS[index % ACCENT_COLORS.length],
+      sourceDuration: duration,
+      trimIn: 0,
+      trimOut: duration,
+    };
+    if (cues.length > 0) timelineClip.captionCues = cues;
+    else if (beats.length > 0) timelineClip.caption = beats.map((beat) => beat.text).join(' ');
+
+    result.timelineClips.push(timelineClip);
+    result.videoKeyByShot[shotId] = draw.videoKey;
+  });
+
+  return result;
+}
