@@ -258,6 +258,12 @@ class Settings(BaseSettings):
     # Default OFF, no behavior change until flipped.
     rc3_enabled: bool = False
 
+    # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
+    # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
+    rc3_cut_font_path: str = str(
+        Path(__file__).parent / "assets" / "fonts" / "NotoSansKR-Variable.ttf"
+    )
+
     # Direction Analysis beat timestamps (#923, gated by the #918 probe). Beats are always
     # emitted; this only decides whether the video prompt renders `[Ns]` before each beat
     # (on) or plain ordered sentences (off). Stamped onto the DA doc as `beatTimestamps`,

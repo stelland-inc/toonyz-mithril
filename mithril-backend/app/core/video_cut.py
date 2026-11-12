@@ -1,0 +1,381 @@
+"""Pure ffmpeg argument builder for the RC3 final cut (#1017 D15).
+
+One filter graph over every clip: scale/pad to the export canvas, trim, playback rate, fades,
+volume, a silent track for clips without audio, and one ``drawtext`` per caption cue with an
+``enable`` window. No I/O, no ffmpeg call: the handler downloads, probes, writes ``text_files``,
+runs the arguments and uploads.
+
+The clamps mirror ``src/utils/video/exportSpec.ts`` and ``useTimelinePlayback.ts`` (the editor the
+PD edited in), and the cue mapping mirrors ``mapCaptionCues`` in
+``src/components/Mithril/VideoTimeline/captionCues.ts``. The filter chain follows
+``concatClips.ts`` (A's export) so a cut looks like an A export.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+# --- Limits -------------------------------------------------------------------------------
+
+MIN_CLIP_SEC = 0.5
+MIN_PLAYBACK_RATE = 0.5
+MAX_PLAYBACK_RATE = 2.0
+MIN_CLIP_VOLUME = 0.0
+MAX_CLIP_VOLUME = 2.0
+MAX_CUE_CHARS = 500
+MAX_CUES_PER_CLIP = 50
+# Sized from the sandbox audit (plan step 1: max 17 clips / 45 s). One graph over this many
+# inputs is safe on the shared worker; a bigger request is refused instead of starving it.
+MAX_CLIPS = 20
+MAX_TOTAL_SEC = 180.0
+
+FORMATS = ("mp4", "mov")
+ASPECTS = ("16:9", "9:16", "1:1")
+RESOLUTIONS = (720, 1080)
+DEFAULT_FORMAT = "mp4"
+DEFAULT_ASPECT = "16:9"
+DEFAULT_RESOLUTION = 720
+
+_CONTENT_TYPES = {"mp4": "video/mp4", "mov": "video/quicktime"}
+
+
+class CutLimitError(ValueError):
+    """The request is outside what one cut may contain (becomes ``invalid_request``)."""
+
+
+# --- Options ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ExportOptions:
+    format: str = DEFAULT_FORMAT
+    aspect: str = DEFAULT_ASPECT
+    resolution: int = DEFAULT_RESOLUTION
+
+    @property
+    def extension(self) -> str:
+        return self.format
+
+    @property
+    def content_type(self) -> str:
+        return _CONTENT_TYPES[self.format]
+
+
+def normalize_options(raw: object) -> ExportOptions:
+    """Untrusted input in, a valid option set out; each bad field falls back to its default."""
+    data = raw if isinstance(raw, dict) else {}
+    fmt = data.get("format")
+    aspect = data.get("aspect")
+    try:
+        resolution = int(data.get("resolution"))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        resolution = DEFAULT_RESOLUTION
+    return ExportOptions(
+        format=fmt if fmt in FORMATS else DEFAULT_FORMAT,
+        aspect=aspect if aspect in ASPECTS else DEFAULT_ASPECT,
+        resolution=resolution if resolution in RESOLUTIONS else DEFAULT_RESOLUTION,
+    )
+
+
+def canvas_size(aspect: str, resolution: int) -> tuple[int, int]:
+    """``(width, height)``; ``resolution`` is the short side."""
+    long_side = round(resolution * 16 / 9)
+    if aspect == "9:16":
+        return resolution, long_side
+    if aspect == "1:1":
+        return resolution, resolution
+    return long_side, resolution
+
+
+# --- Clamps -------------------------------------------------------------------------------
+
+
+def _finite(value: float | None, default: float) -> float:
+    return default if value is None or not math.isfinite(value) else float(value)
+
+
+def clamp_rate(rate: float | None) -> float:
+    return max(MIN_PLAYBACK_RATE, min(MAX_PLAYBACK_RATE, _finite(rate, 1.0)))
+
+
+def clamp_volume(volume: float | None) -> float:
+    return max(MIN_CLIP_VOLUME, min(MAX_CLIP_VOLUME, _finite(volume, 1.0)))
+
+
+def clamp_fade(fade: float | None, clip_duration: float) -> float:
+    """Each fade is at most half the clip, so fade-in and fade-out never overlap."""
+    value = _finite(fade, 0.0)
+    if value <= 0 or clip_duration <= 0:
+        return 0.0
+    return min(value, clip_duration / 2)
+
+
+def clamp_trim(
+    trim_in: float | None, trim_out: float | None, source_duration: float
+) -> tuple[float, float]:
+    """Trim inside the probed source, at least ``MIN_CLIP_SEC`` long (a shorter source keeps all)."""
+    source = max(0.0, source_duration)
+    if source <= MIN_CLIP_SEC:
+        return 0.0, source
+    start = max(0.0, min(_finite(trim_in, 0.0), source - MIN_CLIP_SEC))
+    end = max(start + MIN_CLIP_SEC, min(_finite(trim_out, source), source))
+    return start, end
+
+
+# --- Captions -----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CaptionCue:
+    """One caption line in the clip's source seconds (before trim and rate)."""
+
+    start_sec: float
+    end_sec: float
+    text: str
+
+
+@dataclass(frozen=True)
+class CueWindow:
+    """A cue placed on the clip's output: seconds from the clip's start after trim and rate."""
+
+    start_sec: float
+    end_sec: float
+    text: str
+
+
+def sanitize_cues(cues: list[CaptionCue]) -> list[CaptionCue]:
+    """Cap the cue count and text length (D14); blank cues are dropped."""
+    kept = [
+        CaptionCue(c.start_sec, c.end_sec, c.text.strip()[:MAX_CUE_CHARS])
+        for c in cues
+        if c.text.strip()
+    ]
+    return kept[:MAX_CUES_PER_CLIP]
+
+
+def map_cue_windows(
+    cues: list[CaptionCue], trim_in: float, trim_out: float, rate: float
+) -> list[CueWindow]:
+    """Cues through trim and rate. Fully outside the trim: dropped; cut by it: clipped."""
+    windows: list[CueWindow] = []
+    for cue in cues:
+        start = max(cue.start_sec, trim_in)
+        end = min(cue.end_sec, trim_out)
+        if not end > start or not cue.text.strip():
+            continue
+        windows.append(CueWindow((start - trim_in) / rate, (end - trim_in) / rate, cue.text))
+    return windows
+
+
+def wrap_caption_text(text: str, max_chars: int = 28) -> str:
+    """drawtext has no auto-wrap: greedy wrap on spaces by character count (as ``concatClips.ts``)."""
+    lines: list[str] = []
+    current = ""
+    for word in text.split():
+        candidate = f"{current} {word}" if current else word
+        if len(candidate) > max_chars and current:
+            lines.append(current)
+            current = word
+        else:
+            current = candidate
+    if current:
+        lines.append(current)
+    return "\n".join(lines)
+
+
+def _max_chars_per_line(aspect: str) -> int:
+    # Portrait canvases are narrower, so wrap earlier to keep the caption inside the frame.
+    return 16 if aspect == "9:16" else 22 if aspect == "1:1" else 28
+
+
+# --- Filters ------------------------------------------------------------------------------
+
+
+def _num(value: float) -> str:
+    return f"{value:.3f}"
+
+
+def video_fade_filter(fade_in: float | None, fade_out: float | None, duration: float) -> str:
+    in_d = clamp_fade(fade_in, duration)
+    out_d = clamp_fade(fade_out, duration)
+    out = ""
+    if in_d > 0:
+        out += f",fade=t=in:st=0:d={_num(in_d)}"
+    if out_d > 0:
+        out += f",fade=t=out:st={_num(max(0.0, duration - out_d))}:d={_num(out_d)}"
+    return out
+
+
+def audio_level_filter(
+    volume: float | None, fade_in: float | None, fade_out: float | None, duration: float
+) -> str:
+    vol = clamp_volume(volume)
+    out = f",volume={_num(vol)}" if vol != 1 else ""
+    in_d = clamp_fade(fade_in, duration)
+    out_d = clamp_fade(fade_out, duration)
+    if in_d > 0:
+        out += f",afade=t=in:st=0:d={_num(in_d)}"
+    if out_d > 0:
+        out += f",afade=t=out:st={_num(max(0.0, duration - out_d))}:d={_num(out_d)}"
+    return out
+
+
+# --- The builder --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CutClip:
+    """One clip as the handler hands it over: a local file, its probe, and the PD's edits."""
+
+    path: str
+    source_duration: float
+    has_audio: bool
+    trim_in: float | None = None
+    trim_out: float | None = None
+    playback_rate: float | None = None
+    volume: float | None = None
+    fade_in: float | None = None
+    fade_out: float | None = None
+    # One caption for the whole clip (a draw with no line timing), or timed cues, not both:
+    # cues win when present.
+    caption: str | None = None
+    cues: list[CaptionCue] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class CutPlan:
+    """ffmpeg arguments (without the binary) and the text files they read."""
+
+    args: list[str]
+    text_files: dict[str, str]
+    clip_durations: list[float]
+    total_sec: float
+
+
+def effective_duration(clip: CutClip) -> float:
+    start, end = clamp_trim(clip.trim_in, clip.trim_out, clip.source_duration)
+    return (end - start) / clamp_rate(clip.playback_rate)
+
+
+def check_limits(clips: list[CutClip]) -> None:
+    """Refuse a cut one worker graph should not carry (plan step 1 sizing)."""
+    if not clips:
+        raise CutLimitError("No clips to cut.")
+    if len(clips) > MAX_CLIPS:
+        raise CutLimitError(f"A cut holds at most {MAX_CLIPS} clips, got {len(clips)}.")
+    total = sum(effective_duration(c) for c in clips)
+    if total > MAX_TOTAL_SEC:
+        raise CutLimitError(f"A cut runs at most {MAX_TOTAL_SEC:.0f} s, got {total:.0f} s.")
+
+
+def _drawtext(
+    font_path: str,
+    text_file: str,
+    height: int,
+    enable: tuple[float, float] | None,
+) -> str:
+    size = round(42 * height / 720)
+    border = round(14 * height / 720)
+    margin = round(60 * height / 720)
+    gate = f":enable='between(t,{_num(enable[0])},{_num(enable[1])})'" if enable else ""
+    # expansion=none: dialogue may contain % or \ and must be drawn as written.
+    return (
+        f",drawtext=fontfile={font_path}:textfile={text_file}:expansion=none"
+        f":fontsize={size}:fontcolor=white:line_spacing=6:box=1:boxcolor=black@0.55"
+        f":boxborderw={border}:x=(w-text_w)/2:y=h-th-{margin}{gate}"
+    )
+
+
+def build_cut_plan(
+    clips: list[CutClip],
+    output_path: str,
+    options: ExportOptions,
+    *,
+    font_path: str,
+    captions_enabled: bool = True,
+    work_dir: str = ".",
+) -> CutPlan:
+    """The ffmpeg arguments for one cut. ``clips`` order is the timeline order."""
+    check_limits(clips)
+    width, height = canvas_size(options.aspect, options.resolution)
+    max_chars = _max_chars_per_line(options.aspect)
+
+    args: list[str] = ["-y"]
+    text_files: dict[str, str] = {}
+    durations: list[float] = []
+    spans: list[tuple[float, float, float]] = []  # trim_in, trimmed length, rate
+
+    for clip in clips:
+        trim_in, trim_out = clamp_trim(clip.trim_in, clip.trim_out, clip.source_duration)
+        rate = clamp_rate(clip.playback_rate)
+        trimmed = trim_out - trim_in
+        spans.append((trim_in, trimmed, rate))
+        durations.append(trimmed / rate)
+        # -ss before -i resets the clip's timestamps to 0, so drawtext `t` is clip-local.
+        args += ["-ss", _num(trim_in), "-t", _num(trimmed), "-i", clip.path]
+
+    # Silent stand-ins sit after every real input, so clip inputs keep indices 0..n-1.
+    silent_index: dict[int, int] = {}
+    next_index = len(clips)
+    for i, clip in enumerate(clips):
+        if clip.has_audio:
+            continue
+        # Cut to the trimmed (pre-rate) length: atempo below brings it to the clip's length.
+        args += [
+            "-f", "lavfi", "-t", _num(max(spans[i][1], 0.04)),
+            "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+        ]
+        silent_index[i] = next_index
+        next_index += 1
+
+    chains: list[str] = []
+    for i, clip in enumerate(clips):
+        trim_in, trimmed, rate = spans[i]
+        duration = durations[i]
+        rate_video = f",setpts={1 / rate:.6f}*PTS" if rate != 1 else ""
+
+        caption_filters = ""
+        if captions_enabled:
+            if clip.cues:
+                cues = sanitize_cues(clip.cues)
+                for j, window in enumerate(map_cue_windows(cues, trim_in, trim_in + trimmed, rate)):
+                    path = f"{work_dir}/cap_{i}_{j}.txt"
+                    text_files[path] = wrap_caption_text(window.text, max_chars)
+                    caption_filters += _drawtext(
+                        font_path, path, height, (window.start_sec, window.end_sec)
+                    )
+            elif clip.caption and clip.caption.strip():
+                path = f"{work_dir}/cap_{i}.txt"
+                text_files[path] = wrap_caption_text(clip.caption.strip()[:MAX_CUE_CHARS], max_chars)
+                caption_filters += _drawtext(font_path, path, height, None)
+
+        chains.append(
+            f"[{i}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,settb=AVTB"
+            f"{rate_video}{video_fade_filter(clip.fade_in, clip.fade_out, duration)}"
+            f"{caption_filters}[v{i}]"
+        )
+        audio_in = f"[{i}:a]" if clip.has_audio else f"[{silent_index[i]}:a]"
+        rate_audio = f",atempo={rate:.6f}" if rate != 1 else ""
+        # apad + atrim pin the audio to the clip's own length, so a short or long audio track
+        # cannot shift the clips after it (R7: the cut's length is the sum of the clips').
+        chains.append(
+            f"{audio_in}aresample=async=1,"
+            f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,asettb=AVTB"
+            f"{rate_audio},apad,atrim=duration={_num(duration)},asetpts=PTS-STARTPTS"
+            f"{audio_level_filter(clip.volume, clip.fade_in, clip.fade_out, duration)}[a{i}]"
+        )
+
+    joined = "".join(f"[v{i}][a{i}]" for i in range(len(clips)))
+    graph = f"{';'.join(chains)};{joined}concat=n={len(clips)}:v=1:a=1[outv][outa]"
+    args += [
+        "-filter_complex", graph,
+        "-map", "[outv]", "-map", "[outa]",
+        "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
+        "-movflags", "+faststart",
+        "-f", options.format,
+        output_path,
+    ]
+    return CutPlan(args=args, text_files=text_files, clip_durations=durations, total_sec=sum(durations))
