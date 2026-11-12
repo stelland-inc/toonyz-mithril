@@ -3423,6 +3423,31 @@ export interface Rc3Clip {
   error: string | { code?: string; message: string } | null;
 }
 
+export type Rc3CutStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
+
+/**
+ * One export of an RC3 plan (#1017): `.../videoPlans/{planId}/cuts/{jobId}` (the id is the
+ * `rc3_cut` job id). Written by the backend; the page only reads it. `leftOut` names the plan's
+ * shots that were not in the cut.
+ */
+export interface Rc3Cut {
+  id: string;
+  status: Rc3CutStatus;
+  /** 0..1 while rendering. */
+  progress: number;
+  clipCount: number;
+  videoKey: string | null;
+  videoUrl: string | null;
+  downloadFileName: string | null;
+  durationSec: number | null;
+  leftOut: string[];
+  latencyMs: number | null;
+  renderSec: number | null;
+  error: { code: string; message: string } | null;
+  createdBy: string;
+  createdAt: Timestamp | null;
+}
+
 /**
  * One RC3 01 -> 02 run: `projects/{projectId}/rc3Runs/{runId}` (runId = backend job id).
  * Written by the backend except `approval`, which only the page writes. `storyPack` and

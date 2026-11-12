@@ -14,6 +14,7 @@ import type {
   BackgroundDocument,
   PropDocument,
   Rc3Clip,
+  Rc3Cut,
   Rc3DialogueTiming,
   Rc3Direction,
   Rc3Frame,
@@ -800,6 +801,69 @@ export function subscribeToRc3Clips(
       callback(
         snapshot.docs.map((docSnapshot) =>
           toRc3Clip(docSnapshot.id, docSnapshot.data() as Partial<Rc3Clip>)
+        )
+      );
+    }
+  );
+}
+
+/** Fill the fields a cut doc may not have yet (it is created `pending` with few fields). */
+export function toRc3Cut(id: string, data: Partial<Rc3Cut>): Rc3Cut {
+  return {
+    status: 'pending',
+    progress: 0,
+    clipCount: 0,
+    videoKey: null,
+    videoUrl: null,
+    downloadFileName: null,
+    durationSec: null,
+    leftOut: [],
+    latencyMs: null,
+    renderSec: null,
+    error: null,
+    createdBy: '',
+    createdAt: null,
+    ...data,
+    id,
+  };
+}
+
+/** Newest first. A cut whose server time is not in yet is the one just submitted, so it leads. */
+export function sortRc3Cuts(cuts: Rc3Cut[]): Rc3Cut[] {
+  const seconds = (c: Rc3Cut) => c.createdAt?.seconds ?? Number.POSITIVE_INFINITY;
+  return [...cuts].sort((a, b) => seconds(b) - seconds(a));
+}
+
+/** The cuts of one plan (#1017 D18). Status, progress and the file all arrive here. */
+export function subscribeToRc3Cuts(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  callback: (cuts: Rc3Cut[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(
+      db,
+      'projects',
+      projectId,
+      'rc3Runs',
+      runId,
+      'directions',
+      directionId,
+      'storyboards',
+      storyboardId,
+      'videoPlans',
+      planId,
+      'cuts'
+    ),
+    (snapshot) => {
+      callback(
+        sortRc3Cuts(
+          snapshot.docs.map((docSnapshot) =>
+            toRc3Cut(docSnapshot.id, docSnapshot.data() as Partial<Rc3Cut>)
+          )
         )
       );
     }

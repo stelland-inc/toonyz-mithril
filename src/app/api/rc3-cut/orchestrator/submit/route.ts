@@ -1,0 +1,121 @@
+import { NextRequest, NextResponse } from "next/server";
+import { correlationHeaders } from "@/lib/observability/correlation";
+import { requireRc3Session } from "../../../rc3-script/orchestrator/rc3Session";
+
+import * as Sentry from "@sentry/nextjs";
+const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
+const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
+
+export const maxDuration = 30;
+
+interface Rc3CutClipRequest {
+  shotId: string;
+  // The draw's S3 key, never a URL; the backend checks it against the clip doc.
+  videoKey: string;
+  trimIn?: number;
+  trimOut?: number;
+  playbackRate?: number;
+  volume?: number;
+  fadeIn?: number;
+  fadeOut?: number;
+  caption?: string;
+  captionCues?: { startSec: number; endSec: number; text: string }[];
+}
+
+interface Rc3CutSubmitRequest {
+  projectId: string;
+  runId: string;
+  directionId: string;
+  storyboardId: string;
+  planId: string;
+  // Timeline order.
+  clips: Rc3CutClipRequest[];
+  captionsEnabled?: boolean;
+  exportOptions?: { format?: string; aspect?: string; resolution?: number };
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const gate = await requireRc3Session();
+    if ("response" in gate) return gate.response;
+    const { session } = gate;
+
+    const body: Rc3CutSubmitRequest = await request.json();
+    if (!Array.isArray(body.clips)) {
+      return NextResponse.json({ error: "clips is required" }, { status: 400 });
+    }
+
+    const response = await fetch(`${ORCHESTRATOR_URL}/api/v1/rc3-cut-jobs/submit`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Internal-Secret": INTERNAL_SERVICE_SECRET,
+        "X-User-Id": session.userId,
+        "X-User-Email": session.email || "",
+        ...correlationHeaders(),
+      },
+      body: JSON.stringify({
+        project_id: body.projectId,
+        run_id: body.runId,
+        direction_id: body.directionId,
+        storyboard_id: body.storyboardId,
+        plan_id: body.planId,
+        clips: body.clips.map((clip) => ({
+          shot_id: clip.shotId,
+          video_key: clip.videoKey,
+          trim_in: clip.trimIn,
+          trim_out: clip.trimOut,
+          playback_rate: clip.playbackRate,
+          volume: clip.volume,
+          fade_in: clip.fadeIn,
+          fade_out: clip.fadeOut,
+          caption: clip.caption,
+          caption_cues: (clip.captionCues ?? []).map((cue) => ({
+            start_sec: cue.startSec,
+            end_sec: cue.endSec,
+            text: cue.text,
+          })),
+        })),
+        captions_enabled: body.captionsEnabled !== false,
+        export_options: body.exportOptions,
+      }),
+    });
+
+    const responseText = await response.text();
+
+    let data;
+    try {
+      data = JSON.parse(responseText);
+    } catch (error) {
+      Sentry.captureException(error);
+      return NextResponse.json(
+        { error: `Backend returned invalid JSON: ${responseText.substring(0, 200)}` },
+        { status: 502 }
+      );
+    }
+
+    if (!response.ok) {
+      // A 422 detail is a list of validation errors; show a string either way.
+      const detail = typeof data.detail === "string" ? data.detail : null;
+      return NextResponse.json(
+        { error: detail || "Failed to submit RC3 cut job" },
+        { status: response.status }
+      );
+    }
+
+    return NextResponse.json({
+      jobId: data.job_id,
+      status: data.status,
+      createdAt: data.created_at,
+    });
+  } catch (error) {
+    Sentry.captureException(error);
+    console.error("Error submitting to RC3 cut orchestrator:", error);
+
+    if (error instanceof Error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ error: "An unexpected error occurred" }, { status: 500 });
+  }
+}

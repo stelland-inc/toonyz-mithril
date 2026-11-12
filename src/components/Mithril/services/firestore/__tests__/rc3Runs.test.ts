@@ -36,6 +36,9 @@ import {
   rc3ChosenDraw,
   sortRc3Storyboards,
   subscribeToRc3Clips,
+  subscribeToRc3Cuts,
+  sortRc3Cuts,
+  toRc3Cut,
   subscribeToRc3Frames,
   subscribeToRc3Storyboards,
   subscribeToRc3VideoPlans,
@@ -795,5 +798,47 @@ describe('markRc3ClipDraw', () => {
   it('null returns the shot to its current draw', async () => {
     await markRc3ClipDraw('p1', 'r1', 'd1', 's1', 'plan1', 'SH1', null);
     expect(mockSetDoc.mock.calls[0][1]).toEqual({ chosenVideoKey: null });
+  });
+});
+
+describe('cut docs (#1017 D17)', () => {
+  it('toRc3Cut fills the fields a pending doc does not have yet', () => {
+    expect(toRc3Cut('c1', { status: 'pending', clipCount: 3 })).toEqual({
+      id: 'c1',
+      status: 'pending',
+      progress: 0,
+      clipCount: 3,
+      videoKey: null,
+      videoUrl: null,
+      downloadFileName: null,
+      durationSec: null,
+      leftOut: [],
+      latencyMs: null,
+      renderSec: null,
+      error: null,
+      createdBy: '',
+      createdAt: null,
+    });
+  });
+
+  it('sortRc3Cuts lists the newest first and a cut without server time first of all', () => {
+    const at = (id: string, seconds: number | null) =>
+      toRc3Cut(id, { createdAt: seconds === null ? null : ({ seconds } as never) });
+    expect(sortRc3Cuts([at('old', 1), at('new', 5), at('just-sent', null)]).map((c) => c.id)).toEqual([
+      'just-sent',
+      'new',
+      'old',
+    ]);
+  });
+
+  it('subscribeToRc3Cuts reads the plan\'s cuts collection and maps each doc', () => {
+    mockOnSnapshot.mockReset();
+    const callback = vi.fn();
+    subscribeToRc3Cuts('p1', 'r1', 'd1', 's1', 'plan1', callback);
+
+    const [ref, handler] = mockOnSnapshot.mock.calls[0];
+    expect(ref.path).toBe('projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/videoPlans/plan1/cuts');
+    handler({ docs: [{ id: 'c1', data: () => ({ status: 'completed', videoUrl: 'https://cdn/c1.mp4' }) }] });
+    expect(callback.mock.calls[0][0][0]).toMatchObject({ id: 'c1', status: 'completed', leftOut: [] });
   });
 });
