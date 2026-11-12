@@ -1924,6 +1924,28 @@ class Rc3FrameJobSubmitRequest(BaseModel):
     shot_id: str
 
 
+class Rc3FrameRestoreRequest(BaseModel):
+    """Swap one earlier first frame back in for the current one (#1019 S5).
+
+    ``image_key`` is the history entry to restore; ``base_image_key`` is the frame's
+    ``imageKey`` as the page saw it (the optimistic lock).
+    """
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    shot_id: str
+    image_key: str
+    base_image_key: str
+
+
+class Rc3FrameRestoreResponse(BaseModel):
+    """The restored frame's image key (#1019)."""
+
+    image_key: str
+
+
 class Rc3FrameJobStatusResponse(BaseModel):
     """Response model for RC3 frame job status queries.
 

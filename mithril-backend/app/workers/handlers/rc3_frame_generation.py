@@ -94,8 +94,17 @@ async def process_rc3_frame(job_id: str) -> dict:
         state_machine = JobStateMachine(job_id, job.status)
         state_machine.transition_to(JobStatus.GENERATING)
         await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
+        # #1019 S2: `prompt` is about to become the new text, so keep the text of the image
+        # in place first. Only written when the frame has none; restore and history read it.
+        before = await runs.get_frame(*ids) or {}
+        snapshot = (
+            {"imagePrompt": rc3_storyboard.image_prompt_snapshot(before)}
+            if before.get("imagePrompt") is None
+            else {}
+        )
         await write_frame(
             {
+                **snapshot,
                 "status": "drawing",
                 "prompt": request_parts["prompt"],
                 # Warn-only (#1010 D5): Hangul share of the text sent to the image model.
@@ -168,18 +177,13 @@ async def process_rc3_frame(job_id: str) -> dict:
         previous = await runs.get_frame(*ids) or {}
         history = list(previous.get("history") or [])
         if previous.get("imageKey") and previous["imageKey"] != image_key:
-            history.append(
-                {
-                    "imageKey": previous["imageKey"],
-                    "imageUrl": previous.get("imageUrl"),
-                    "drawnAt": previous.get("drawnAt"),
-                }
-            )
+            history.append(rc3_storyboard.history_entry(previous))
         await write_frame(
             {
                 "status": "done",
                 "imageKey": image_key,
                 "imageUrl": image_url,
+                "imagePrompt": request_parts["prompt"],
                 "drawnAt": datetime.now(timezone.utc).isoformat(),
                 "history": history,
                 "costUsd": get_credit_cost("image", "gemini"),

@@ -208,6 +208,8 @@ async def test_redraw_pushes_old_image_to_history_and_writes_new_key(env):
             "imageKey": "old/key.png",
             "imageUrl": "https://cdn/old/key.png",
             "drawnAt": "2026-10-29T00:00:00+00:00",
+            "prompt": "Old text.",
+            "costUsd": 0.04,
             "history": [{"imageKey": "older.png"}],
         }
     )
@@ -222,10 +224,51 @@ async def test_redraw_pushes_old_image_to_history_and_writes_new_key(env):
             "imageKey": "old/key.png",
             "imageUrl": "https://cdn/old/key.png",
             "drawnAt": "2026-10-29T00:00:00+00:00",
+            "prompt": "Old text.",
+            "costUsd": 0.04,
         },
     ]
     # the page-written approval is untouched (pinned to the old imageKey)
     assert frame["approval"] == {"imageKey": "x"}
+
+
+@pytest.mark.asyncio
+async def test_final_write_sets_image_prompt(env):
+    await handler.process_rc3_frame("frame-1")
+    assert env.runs.frame["imagePrompt"] == "Start.\n\nDraw it."
+
+
+@pytest.mark.asyncio
+async def test_redraw_after_failed_draw_gives_history_entry_null_prompt(env):
+    env.runs.frame.update(
+        {"status": "failed", "imageKey": "old/key.png", "imageUrl": "u", "prompt": "Never drawn."}
+    )
+    await handler.process_rc3_frame("frame-1")
+    assert env.runs.frame["history"][-1]["imageKey"] == "old/key.png"
+    assert env.runs.frame["history"][-1]["prompt"] is None
+
+
+@pytest.mark.asyncio
+async def test_failed_redraw_keeps_snapshot_so_the_old_image_stays_restorable(env):
+    env.runs.frame.update(
+        {"status": "done", "imageKey": "old/key.png", "imageUrl": "u", "prompt": "Old text."}
+    )
+    env.provider.error = RuntimeError("400 invalid")
+    await handler.process_rc3_frame("frame-1")
+    frame = env.runs.frame
+    assert frame["status"] == "failed" and frame["imagePrompt"] == "Old text."
+    assert frame["prompt"] == "Start.\n\nDraw it."
+
+
+@pytest.mark.asyncio
+async def test_redraw_keeps_an_existing_image_prompt_as_the_entry_text(env):
+    env.runs.frame.update(
+        {"status": "done", "imageKey": "old/key.png", "imageUrl": "u",
+         "prompt": "Old text.", "imagePrompt": "Old text."}
+    )
+    await handler.process_rc3_frame("frame-1")
+    assert env.runs.frame["history"][-1]["prompt"] == "Old text."
+    assert env.runs.frame["imagePrompt"] == "Start.\n\nDraw it."
 
 
 @pytest.mark.asyncio

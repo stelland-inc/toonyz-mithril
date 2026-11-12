@@ -244,3 +244,92 @@ def test_resets_restore_the_model_copy_and_need_one():
     assert _code(lambda: core.reset_frame(edited, None, "SH1")) == "no_model_storyboard"
     assert _code(lambda: core.reset_storyboard(edited, None)) == "no_model_storyboard"
     assert _code(lambda: core.reset_frame(edited, MODEL, "SH9")) == "shot_not_found"
+
+
+# --------------------------------------------------------------------------- frame history (#1019)
+
+
+def test_image_prompt_snapshot_cases():
+    snap = core.image_prompt_snapshot
+    assert snap({"imagePrompt": "kept", "prompt": "new", "status": "done", "imageKey": "k"}) == "kept"
+    assert snap({"prompt": "p", "status": "done", "imageKey": "k"}) == "p"
+    assert snap({"prompt": "p", "status": "failed", "imageKey": "k"}) is None
+    assert snap({"prompt": "p", "status": "drawing", "imageKey": "k"}) is None
+    assert snap({"prompt": "p", "status": "queued", "imageKey": "k"}) is None
+    assert snap({"prompt": "p", "status": "done"}) is None
+    assert snap({}) is None
+
+
+def test_history_entry_shape_uses_snapshot():
+    previous = {
+        "imageKey": "k1", "imageUrl": "u1", "drawnAt": "t1", "costUsd": 0.04,
+        "prompt": "NEW TEXT", "imagePrompt": "image text", "status": "drawing",
+    }
+    assert core.history_entry(previous) == {
+        "imageKey": "k1", "imageUrl": "u1", "drawnAt": "t1", "prompt": "image text", "costUsd": 0.04,
+    }
+    pre_ship = {"imageKey": "k", "imageUrl": "u", "drawnAt": "t", "prompt": "p", "status": "done"}
+    entry = core.history_entry(pre_ship)
+    assert entry["prompt"] == "p" and entry["costUsd"] is None
+
+
+def _frame():
+    return {
+        "status": "done", "imageKey": "cur", "imageUrl": "cur-url", "drawnAt": "t2", "costUsd": 0.05,
+        "prompt": "T", "imagePrompt": "T",
+        "history": [
+            {"imageKey": "old", "imageUrl": "old-url", "drawnAt": "t1", "prompt": "T", "costUsd": 0.04},
+            {"imageKey": "other", "imageUrl": "o-url", "drawnAt": "t0", "prompt": "Older", "costUsd": None},
+            {"imageKey": "bare", "imageUrl": "b-url", "drawnAt": "tb"},
+        ],
+    }
+
+
+def test_restore_frame_swaps_current_and_entry():
+    frame = _frame()
+    fields = core.restore_frame(frame, "old", "T")
+    assert fields["imageKey"] == "old" and fields["imageUrl"] == "old-url"
+    assert fields["drawnAt"] == "t1" and fields["costUsd"] == 0.04
+    assert fields["prompt"] == "T" and fields["imagePrompt"] == "T"
+    assert fields["status"] == "done" and fields["error"] is None
+    keys = [e["imageKey"] for e in fields["history"]]
+    assert keys == ["other", "bare", "cur"]
+    assert fields["history"][-1] == {
+        "imageKey": "cur", "imageUrl": "cur-url", "drawnAt": "t2", "prompt": "T", "costUsd": 0.05,
+    }
+    assert "approval" not in fields and "references" not in fields
+    assert len(frame["history"]) == 3  # input untouched
+
+
+def test_restore_frame_errors():
+    import pytest
+
+    with pytest.raises(core.Rc3FrameRestoreError) as e:
+        core.restore_frame(_frame(), "missing", "T")
+    assert e.value.code == "entry_not_found"
+    with pytest.raises(core.Rc3FrameRestoreError) as e:
+        core.restore_frame(_frame(), "other", "T")
+    assert e.value.code == "entry_older_text"
+    with pytest.raises(core.Rc3FrameRestoreError) as e:
+        core.restore_frame(_frame(), "bare", "T")
+    assert e.value.code == "entry_older_text"
+
+
+def test_restore_frame_after_failed_draw_keeps_outgoing_text():
+    frame = _frame()
+    frame.update({"status": "failed", "prompt": "NEWER", "imagePrompt": "T"})
+    fields = core.restore_frame(frame, "old", "T")
+    assert fields["history"][-1]["prompt"] == "T"
+
+
+def test_restore_cases_fixture():
+    path = Path(__file__).parent / "fixtures" / "rc3_frame_restore_cases.json"
+    for case in json.loads(path.read_text(encoding="utf-8"))["cases"]:
+        frame = {"imageKey": "cur", "history": [{"imageKey": "e", "prompt": case["entryPrompt"]}]}
+        current = core.frame_prompt(case["storyboardFrame"])
+        try:
+            core.restore_frame(frame, "e", current)
+            ok = True
+        except core.Rc3FrameRestoreError:
+            ok = False
+        assert ok == case["restorable"], case["name"]

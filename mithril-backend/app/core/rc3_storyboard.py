@@ -259,3 +259,69 @@ def reset_storyboard(
     return copy.deepcopy(model), [
         {"kind": "reset_all", "shotId": None, "field": None, "before": None, "after": None}
     ]
+
+
+# --------------------------------------------------------------------------- frame history (#1019)
+
+
+class Rc3FrameRestoreError(Exception):
+    """A restore the core refuses. ``code`` is the stable machine-readable reason."""
+
+    def __init__(self, code: str, message: str = "") -> None:
+        super().__init__(message or code)
+        self.code = code
+
+
+def image_prompt_snapshot(previous: dict[str, Any]) -> str | None:
+    """The text the frame's current image was drawn from (S2).
+
+    ``imagePrompt`` when set. Otherwise ``prompt`` only while the frame is ``done`` with an
+    image: ``prompt`` is the text being drawn once a draw starts, so in any other status it
+    does not belong to ``imageKey``. No image gives ``None``.
+    """
+    stored = previous.get("imagePrompt")
+    if stored is not None:
+        return stored
+    if previous.get("imageKey") and previous.get("status") == "done":
+        return previous.get("prompt")
+    return None
+
+
+def history_entry(previous: dict[str, Any]) -> dict[str, Any]:
+    """The history entry for the image currently on ``previous`` (S3)."""
+    return {
+        "imageKey": previous.get("imageKey"),
+        "imageUrl": previous.get("imageUrl"),
+        "drawnAt": previous.get("drawnAt"),
+        "prompt": image_prompt_snapshot(previous),
+        "costUsd": previous.get("costUsd"),
+    }
+
+
+def restore_frame(frame: dict[str, Any], image_key: str, current_prompt: str) -> dict[str, Any]:
+    """The field set that swaps history entry ``image_key`` with the current image (S5).
+
+    ``current_prompt`` is ``frame_prompt`` of the storyboard frame now. Raises
+    ``Rc3FrameRestoreError``: ``entry_not_found``, ``entry_older_text`` (S4: the entry's
+    ``prompt`` is missing or differs).
+    """
+    history = list(frame.get("history") or [])
+    entry = next((e for e in history if e.get("imageKey") == image_key), None)
+    if entry is None:
+        raise Rc3FrameRestoreError("entry_not_found", image_key)
+    if entry.get("prompt") != current_prompt:
+        raise Rc3FrameRestoreError("entry_older_text", image_key)
+    remaining = [e for e in history if e is not entry]
+    if frame.get("imageKey"):
+        remaining.append(history_entry(frame))
+    return {
+        "status": "done",
+        "error": None,
+        "imageKey": entry["imageKey"],
+        "imageUrl": entry.get("imageUrl"),
+        "drawnAt": entry.get("drawnAt"),
+        "costUsd": entry.get("costUsd"),
+        "prompt": entry["prompt"],
+        "imagePrompt": entry["prompt"],
+        "history": remaining,
+    }

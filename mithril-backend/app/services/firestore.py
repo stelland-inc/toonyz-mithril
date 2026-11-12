@@ -194,6 +194,7 @@ class Rc3StoryboardRefused(Exception):
     PD edit has since replaced (#995). The frame, video-request and clip creators refuse
     ``direction_changed`` (409) when the storyboard pins an older direction digest (#996). All four also refuse
     ``sheets_changed`` (409) when a sheet the direction pinned was redrawn or re-described (#1000).
+    Frame restore (#1019) adds ``frame_busy`` and ``frame_changed`` (409).
     """
 
     def __init__(self, reason: str, message: str):
@@ -236,6 +237,46 @@ class Rc3PromptEditRefused(Exception):
     def __init__(self, reason: str, message: str):
         self.reason = reason
         super().__init__(message)
+
+
+async def _refuse_frame_change(
+    runs: "Rc3RunService",
+    project_id: str,
+    run_id: str,
+    direction_id: str,
+    storyboard_id: str,
+    shot_id: str,
+) -> tuple[dict, dict, dict, int]:
+    """The refusals every change to a shot's first frame shares (#982, #1019).
+
+    A draw and a restore both need: a current direction and sheets, a storyboard that is
+    current, ``ready`` and clean, and a shot that is one of its frames. Returns
+    ``(run, direction, storyboard, order)`` where ``order`` is the shot's index.
+    """
+    run = await runs.get_run(project_id, run_id)
+    direction = await runs.get_direction(project_id, run_id, direction_id)
+    if not run or not direction:
+        raise Rc3StoryboardRefused("direction_not_found", f"RC3 direction {direction_id} not found")
+    _refuse_stale_direction(run, direction)
+    await _refuse_stale_sheets(runs, project_id, direction)
+    storyboard = await runs.get_storyboard(project_id, run_id, direction_id, storyboard_id)
+    if not storyboard:
+        raise Rc3StoryboardRefused("storyboard_not_found", f"RC3 storyboard {storyboard_id} not found")
+    _refuse_stale_storyboard(direction, storyboard)
+    if (
+        storyboard.get("status") != "ready"
+        or storyboard.get("checkErrors")
+        or not storyboard.get("storyboard")
+    ):
+        raise Rc3StoryboardRefused(
+            "storyboard_not_ready", "The storyboard is not ready or failed its frame check"
+        )
+    shots = (direction.get("direction") or {}).get("shots") or []
+    order = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
+    frame_ids = [f.get("shot_id") for f in storyboard["storyboard"].get("frames") or []]
+    if order is None or shot_id not in frame_ids:
+        raise Rc3StoryboardRefused("shot_not_found", f"Shot {shot_id} is not in this storyboard")
+    return run, direction, storyboard, order
 
 
 class Rc3StoryboardEditRefused(Exception):
@@ -2378,37 +2419,11 @@ class JobQueueService:
 
         runs = get_rc3_run_service()
         args = (request.project_id, request.run_id, request.direction_id)
-        run = await runs.get_run(request.project_id, request.run_id)
-        direction = await runs.get_direction(*args)
-        if not run or not direction:
-            raise Rc3StoryboardRefused(
-                "direction_not_found", f"RC3 direction {request.direction_id} not found"
-            )
-        _refuse_stale_direction(run, direction)
-        await _refuse_stale_sheets(runs, request.project_id, direction)
-        storyboard = await runs.get_storyboard(*args, request.storyboard_id)
-        if not storyboard:
-            raise Rc3StoryboardRefused(
-                "storyboard_not_found", f"RC3 storyboard {request.storyboard_id} not found"
-            )
-        _refuse_stale_storyboard(direction, storyboard)
-        if (
-            storyboard.get("status") != "ready"
-            or storyboard.get("checkErrors")
-            or not storyboard.get("storyboard")
-        ):
-            raise Rc3StoryboardRefused(
-                "storyboard_not_ready", "The storyboard is not ready or failed its frame check"
-            )
-        shots = (direction.get("direction") or {}).get("shots") or []
-        order = next(
-            (i for i, s in enumerate(shots) if s.get("shot_id") == request.shot_id), None
+        run, direction, storyboard, order = await _refuse_frame_change(
+            runs, request.project_id, request.run_id, request.direction_id,
+            request.storyboard_id, request.shot_id,
         )
-        frame_ids = [f.get("shot_id") for f in storyboard["storyboard"].get("frames") or []]
-        if order is None or request.shot_id not in frame_ids:
-            raise Rc3StoryboardRefused(
-                "shot_not_found", f"Shot {request.shot_id} is not in this storyboard"
-            )
+        shots = (direction.get("direction") or {}).get("shots") or []
         existing = await runs.get_frame(*args, request.storyboard_id, request.shot_id)
         if existing and existing.get("status") == "drawing":
             raise Rc3StoryboardRefused("frame_drawing", "This shot is already being drawn")
@@ -5808,6 +5823,65 @@ class Rc3RunService:
                 )
             transaction.update(doc_ref, fields)
             return len(stamped)
+
+        return await _txn(transaction)
+
+    async def restore_frame(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        shot_id: str,
+        image_key: str,
+        base_image_key: str,
+    ) -> str:
+        """Swap a history entry with the current first frame in one transaction (#1019 S5, S6).
+
+        Refuses like a draw does (stale direction, sheets or storyboard; storyboard not
+        ready; unknown shot), then re-reads the storyboard and frame inside the transaction:
+        ``frame_busy`` while ``queued`` or ``drawing``, ``frame_changed`` unless ``imageKey``
+        is ``base_image_key``, then the core's ``entry_not_found`` / ``entry_older_text``
+        (``Rc3FrameRestoreError``). Never touches ``approval``. Returns the restored key.
+        """
+        from app.core import rc3_storyboard
+
+        await _refuse_frame_change(
+            self, project_id, run_id, direction_id, storyboard_id, shot_id
+        )
+        storyboard_ref = self._storyboard_ref(project_id, run_id, direction_id, storyboard_id)
+        frame_ref = self._frame_ref(project_id, run_id, direction_id, storyboard_id, shot_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> str:
+            board_snapshot = await storyboard_ref.get(transaction=transaction)
+            frame_snapshot = await frame_ref.get(transaction=transaction)
+            board = (board_snapshot.to_dict() or {}) if board_snapshot.exists else {}
+            frame = (frame_snapshot.to_dict() or {}) if frame_snapshot.exists else {}
+            story_frame = next(
+                (
+                    f
+                    for f in (board.get("storyboard") or {}).get("frames") or []
+                    if f.get("shot_id") == shot_id
+                ),
+                None,
+            )
+            if story_frame is None:
+                raise Rc3StoryboardRefused(
+                    "shot_not_found", f"Shot {shot_id} is not in this storyboard"
+                )
+            if frame.get("status") in ("queued", "drawing"):
+                raise Rc3StoryboardRefused("frame_busy", "This shot is being drawn")
+            if frame.get("imageKey") != base_image_key:
+                raise Rc3StoryboardRefused(
+                    "frame_changed", "The first frame changed since it was loaded"
+                )
+            fields = rc3_storyboard.restore_frame(
+                frame, image_key, rc3_storyboard.frame_prompt(story_frame)
+            )
+            transaction.update(frame_ref, fields)
+            return fields["imageKey"]
 
         return await _txn(transaction)
 
