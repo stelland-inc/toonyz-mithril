@@ -980,3 +980,27 @@ async def test_service_leaves_text_source_ko_alone_without_a_change(monkeypatch)
 
     await _apply(service, env)
     assert "textSourceKo" not in txn.updates[0][1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "existing, expected",
+    [
+        # pre-ship frame, drawn: its prompt is its image's text (#1019 S2)
+        ({"status": "done", "imageKey": "k", "prompt": "TEXT"}, {"imagePrompt": "TEXT"}),
+        # already has one: left alone
+        ({"status": "done", "imageKey": "k", "prompt": "NEW", "imagePrompt": "OLD"}, {}),
+        # failed draw: prompt belongs to an image that was never made
+        ({"status": "failed", "imageKey": "k", "prompt": "NEW"}, {}),
+        # no image
+        ({"status": "done", "prompt": "TEXT"}, {}),
+    ],
+)
+async def test_frame_create_records_the_text_of_the_image_in_place(monkeypatch, existing, expected):
+    runs = _FakeRuns(direction=_direction_doc(), storyboard=_storyboard_doc(), frame=existing)
+    service, _ = _service(monkeypatch, runs)
+
+    await service.create_rc3_frame_job(FRAME_REQUEST, "u1")
+
+    _, _, fields = runs.frames[0]
+    assert {k: v for k, v in fields.items() if k == "imagePrompt"} == expected

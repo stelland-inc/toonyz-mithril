@@ -2435,12 +2435,19 @@ class JobQueueService:
             rc3_storyboard_id=request.storyboard_id,
             rc3_shot_id=request.shot_id,
         )
+        # #1019 S2: the frame is still `done` here, so `prompt` is the text of its image. Once
+        # it is `queued` that is no longer known (a failed draw leaves a `prompt` that never
+        # became an image), so record the image's text now, only when the frame has none.
+        snapshot = (
+            rc3_storyboard.image_prompt_snapshot(existing) if existing and existing.get("imagePrompt") is None else None
+        )
         await self._job_ref(job.id).set(job.model_dump(mode="json"))
         await runs.upsert_frame(
             *args,
             request.storyboard_id,
             request.shot_id,
             {
+                **({"imagePrompt": snapshot} if snapshot is not None else {}),
                 "order": order,
                 "status": "queued",
                 "missing": rc3_storyboard.missing_for_shot(
