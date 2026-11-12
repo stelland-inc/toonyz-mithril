@@ -1,7 +1,7 @@
 # Plan: A line with no known speaker becomes a narration beat in the RC3 script
 
 Source: intent/rc3-unnamed-speaker-blocks-script/intent.md, spec.md
-Issue: none yet (RC3 test lane, epic #979; related #1013)
+Issue: folded into #1013 (RC3 test lane, epic #979)
 Status: accepted (Rafi, 2026-11-12; spec D1–D11 accepted with it)
 Date: 2026-11-12
 
@@ -99,4 +99,4 @@ anything departs from this.
 
 - Voicing the line; a glossary-editing UI; IdConverter changes; prompt changes.
 - Repairing old runs (re-run the script stage; no backfill, no button).
-- Filing the GitHub issue (open in the intent).
+- Filing a separate GitHub issue: folded into #1013 instead.

@@ -1,6 +1,6 @@
 # Spec: A line with no known speaker becomes a narration beat in the RC3 script
 
-- **Issue:** none yet (RC3 test lane, epic #979; related #1013)
+- **Issue:** folded into #1013 (RC3 test lane, epic #979)
 - **Intent:** [intent.md](intent.md)
 - **Author:** Rafi Ramadhan
 - **Status:** accepted (Rafi, 2026-11-12, with the plan)
@@ -109,4 +109,4 @@ Proof:
 
 ## 6. Open questions
 
-None blocking. Filing an issue for this change (or folding it into #1013) is still open in the intent.
+None. Folded into #1013 (Rafi, 2026-11-12).

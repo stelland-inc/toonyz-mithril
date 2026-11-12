@@ -1,7 +1,7 @@
 # Intent: An unnamed speaker's line blocks the RC3 script
 
 - **Author:** Rafi Ramadhan
-- **Issue:** none yet
+- **Issue:** folded into #1013
 - **Type:** bug
 - **Status:** draft
 - **Date:** 2026-11-11
@@ -123,6 +123,5 @@ speakers and count again.
 ## Open questions
 - ~~Where does the repair record live?~~ Spec D5: run-doc field `unnamedSpeakerRepairs`.
 - ~~Exact text of the converted beat?~~ Spec D3: the line in `“…”`, no lead-in.
-- Separate issue or inside #1013? Leaning separate: #1013 is a character the script uses but the glossary missed;
-  this is a speaker with no entity at all. Cross-link both ways. (Rafi)
+- ~~Separate issue or inside #1013?~~ Decided 2026-11-12 (Rafi): folded into #1013. Shipped as ff0ec523.
 - Old runs: is re-running the script stage acceptable, or is button B needed now? (PD)
