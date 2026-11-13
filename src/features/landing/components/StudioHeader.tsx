@@ -185,6 +185,15 @@ function LanguageSwitch({
 }
 
 /**
+ * The account avatar is dark glass with violet initials, so it never reads as a
+ * second gradient button next to "Studio" (the one filled call to action).
+ */
+const ACCOUNT_AVATAR_CLASS = cn(
+  'bg-none bg-[linear-gradient(145deg,rgb(var(--m-surface-raised)),rgb(var(--m-canvas)))]',
+  'text-brand-strong ring-1 ring-brand-strong/35',
+);
+
+/**
  * Signed in: a "Studio" button (to /mithril) and the avatar, which opens the
  * account menu (who is signed in, sign out). Signed out: the sign-in button,
  * straight to the login page (see useGatedHref).
@@ -212,7 +221,7 @@ function AccountEntry({ t }: { t: PageT }) {
               'focus-visible:shadow-[0_0_0_2px_rgb(var(--m-brand-strong)/0.85)]',
             )}
           >
-            <Avatar name={name} size="md" />
+            <Avatar name={name} size="md" className={ACCOUNT_AVATAR_CLASS} />
           </MenuTrigger>
           <MenuContent className="w-[280px]">
             {/* Who is signed in */}
@@ -222,7 +231,7 @@ function AccountEntry({ t }: { t: PageT }) {
                 className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_120%_at_0%_0%,rgb(var(--m-brand)/0.22),transparent_60%)]"
               />
               <div className="relative flex items-center gap-3">
-                <Avatar name={name} size="lg" />
+                <Avatar name={name} size="lg" className={ACCOUNT_AVATAR_CLASS} />
                 <div className="min-w-0">
                   <p className="font-label text-[10px] uppercase tracking-[0.2em] text-brand-strong">{t('mithril_home_signed_in_as')}</p>
                   <p className="mt-0.5 truncate text-body font-semibold text-ink">{user.displayName || user.email}</p>
