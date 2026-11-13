@@ -3274,6 +3274,14 @@ export const TRANSLATIONS = {
   rc3_frame_restore_error_direction_changed: { ko: "이 스토리보드는 이전 연출로 만들어져 사용할 수 없습니다.", en: "This storyboard was made from an older direction." },
   rc3_frame_restore_error_not_found: { ko: "샷이나 스토리보드를 찾을 수 없습니다.", en: "The shot or storyboard was not found." },
   rc3_frame_restore_error_generic: { ko: "이미지를 바꾸지 못했습니다.", en: "Could not switch the image." },
+  rc3_sheets_history_title: { ko: "이전 시트 ({n})", en: "Earlier sheets ({n})" },
+  rc3_sheets_history_use: { ko: "이 시트 사용", en: "Use this sheet" },
+  rc3_sheets_history_before_kept: { ko: "기록을 남기기 전에 그린 시트입니다.", en: "Drawn before history was kept." },
+  rc3_sheets_history_older_text: { ko: "이전 설명으로 그린 시트입니다.", en: "Drawn from an older description." },
+  rc3_sheets_history_current_older_text: { ko: "지금 시트는 이전 설명으로 그린 것입니다. 연출은 지금 설명을 읽습니다.", en: "The current sheet was drawn from an older description. Direction reads the current one." },
+  rc3_sheets_restore_error_sheet_changed: { ko: "시트가 이미 바뀌었습니다. 다시 불러왔으니 확인한 뒤 다시 시도하세요.", en: "The sheet has already changed. It was reloaded; check it and try again." },
+  rc3_sheets_restore_error_entry_not_found: { ko: "이 시트를 찾을 수 없습니다. 다시 불러왔으니 확인하세요.", en: "That sheet was not found. It was reloaded; check the list." },
+  rc3_sheets_restore_error_generic: { ko: "시트를 바꾸지 못했습니다.", en: "Could not switch the sheet." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
