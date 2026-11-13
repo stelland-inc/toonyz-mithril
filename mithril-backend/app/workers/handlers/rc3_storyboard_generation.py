@@ -60,8 +60,24 @@ async def queue_storyboard_frames(
     """
     queued: list[str] = []
     failed_to_queue: list[str] = []
+    starts: set[str] | None = None
+    if settings.rc3_sequential_keyframes_enabled:
+        # Batch 3: only each scene's first shot now; every later shot is drawn after the one
+        # before it (the frame handler chains them) so it can see that shot's frame.
+        direction_doc = await runs.get_direction(project_id, run_id, direction_id) or {}
+        starts = set(
+            rc3_storyboard.scene_starts(
+                direction_doc.get("direction"), [f["shot_id"] for f in storyboard["frames"]]
+            )
+        )
     for order, frame in enumerate(storyboard["frames"]):
         shot_id = frame["shot_id"]
+        if starts is not None and shot_id not in starts:
+            await runs.upsert_frame(
+                project_id, run_id, direction_id, storyboard_id, shot_id,
+                {"order": order, "status": "queued", "waitingFor": "previous_shot", "error": None},
+            )
+            continue
         try:
             frame_job = await job_queue_service.create_rc3_frame_job(
                 Rc3FrameJobSubmitRequest(
@@ -70,6 +86,7 @@ async def queue_storyboard_frames(
                     direction_id=direction_id,
                     storyboard_id=storyboard_id,
                     shot_id=shot_id,
+                    chain=starts is not None,
                 ),
                 user_id,
             )

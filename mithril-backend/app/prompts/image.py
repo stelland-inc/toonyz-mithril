@@ -40,7 +40,14 @@ REFERENCE_ROLE_TAGS: dict[str, str] = {
     "background": "background",
     "ref_frame": "earlier frame",
     "prior_frame": "earlier frame",
+    "previous_shot": "previous shot",
 }
+
+# Batch 3: the one role the header's "identity only" line does not cover.
+PREVIOUS_SHOT_NOTE = (
+    "keep the place, light, clothes, held objects and who is where; "
+    "take framing and pose from the prompt"
+)
 
 
 def _render_reference_roles(part: str, index: int = 0, label: str = "", role: str = "") -> str:
@@ -49,14 +56,21 @@ def _render_reference_roles(part: str, index: int = 0, label: str = "", role: st
     if part == "closing":
         return REFERENCE_ROLES_CLOSING
     if part == "intro":
+        if role == "previous_shot":
+            return f"Reference {index + 1} — {label or 'previous shot'} (previous shot: {PREVIOUS_SHOT_NOTE}):"
         return f"Reference {index + 1} — {label or 'reference'} ({REFERENCE_ROLE_TAGS[role]}):"
     raise ValueError(f"unknown reference-roles part: {part}")
 
 
 ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT = PromptTemplate(
     id="image_reference_roles",
-    version="v1",
+    version="v2",
     model=MODEL_NAME,
     _render=_render_reference_roles,
-    _hash_extra=(REFERENCE_ROLES_HEADER, REFERENCE_ROLES_CLOSING, repr(sorted(REFERENCE_ROLE_TAGS.items()))),
+    _hash_extra=(
+        REFERENCE_ROLES_HEADER,
+        REFERENCE_ROLES_CLOSING,
+        repr(sorted(REFERENCE_ROLE_TAGS.items())),
+        PREVIOUS_SHOT_NOTE,
+    ),
 )

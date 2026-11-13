@@ -18,6 +18,8 @@ REFERENCE_ROLES: tuple[str, ...] = (
     "ref_frame",
     "prior_frame",
     "upload",
+    # Batch 3: the previous shot's frame, for continuity (not identity only).
+    "previous_shot",
 )
 
 # Roles the model is told to take identity from, not the scene.

@@ -1958,6 +1958,8 @@ class Rc3FrameJobSubmitRequest(BaseModel):
     direction_id: str
     storyboard_id: str
     shot_id: str
+    # Batch 3 sequential keyframes: when this frame is done, draw the next shot of its scene.
+    chain: bool = False
 
 
 class Rc3FrameRestoreRequest(BaseModel):

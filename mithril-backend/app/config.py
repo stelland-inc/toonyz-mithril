@@ -308,6 +308,11 @@ class Settings(BaseSettings):
     # Default OFF: no staging call, no block.
     rc3_scene_graph_enabled: bool = False
 
+    # RC3 sequential keyframes (batch 3): within a scene each storyboard frame is drawn after the
+    # previous one, with that frame as a `previous_shot` reference (place, light, clothes, held
+    # objects, who is where). Scenes still draw in parallel. Default OFF: all frames at once.
+    rc3_sequential_keyframes_enabled: bool = False
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(

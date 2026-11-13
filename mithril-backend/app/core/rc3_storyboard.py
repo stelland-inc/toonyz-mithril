@@ -325,3 +325,27 @@ def restore_frame(frame: dict[str, Any], image_key: str, current_prompt: str) ->
         "imagePrompt": entry["prompt"],
         "history": remaining,
     }
+
+
+# --- Batch 3: keyframes in order within a scene (spec S4) -----------------------------------
+
+
+def scene_neighbours(direction: dict[str, Any] | None, shot_id: Any) -> tuple[str | None, str | None]:
+    """``(previous, next)`` shot ids of ``shot_id`` within its scene, in direction order."""
+    shots = (direction or {}).get("shots") or []
+    index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
+    if index is None:
+        return None, None
+    scene = shots[index].get("scene_id")
+    before = shots[index - 1] if index > 0 and shots[index - 1].get("scene_id") == scene else None
+    after = (
+        shots[index + 1]
+        if index + 1 < len(shots) and shots[index + 1].get("scene_id") == scene
+        else None
+    )
+    return (before or {}).get("shot_id"), (after or {}).get("shot_id")
+
+
+def scene_starts(direction: dict[str, Any] | None, shot_ids: list[str]) -> list[str]:
+    """The shots of ``shot_ids`` that open a scene (no previous shot in the same scene)."""
+    return [sid for sid in shot_ids if scene_neighbours(direction, sid)[0] is None]

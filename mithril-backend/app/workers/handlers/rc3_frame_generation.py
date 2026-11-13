@@ -22,7 +22,7 @@ from app.core import rc3_language, rc3_scene_graph, rc3_storyboard
 from app.core.image_size_qa import repair_image_to_aspect_ratio
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_image_output
-from app.models.job import JobStatus
+from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
 from app.observability import bind_job_context
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
@@ -128,6 +128,26 @@ async def process_rc3_frame(job_id: str) -> dict:
                 return await fail(
                     "provider_error", f"Could not fetch the sheet for {reference['assetId']}: {exc}"
                 )
+        labels = [r["name"] for r in references]
+        roles = [r["role"] for r in references]
+        previous_shot = None
+        if settings.rc3_sequential_keyframes_enabled:
+            # Batch 3: the previous shot of the scene, as drawn, for place, light, clothes and
+            # positions. Fail-open: without it the frame is drawn as before.
+            before, _ = rc3_storyboard.scene_neighbours(direction_doc.get("direction"), shot_id)
+            prior = (
+                await runs.get_frame(project_id, run_id, direction_id, storyboard_id, before)
+                if before
+                else None
+            )
+            if prior and prior.get("status") == "done" and prior.get("imageUrl"):
+                try:
+                    images.append(await download_image(prior["imageUrl"]))
+                    labels.append("previous shot")
+                    roles.append("previous_shot")
+                    previous_shot = {"shotId": before, "imageKey": prior.get("imageKey")}
+                except Exception:
+                    logger.warning(f"[RC3-FRAME] {job_id} could not fetch the previous shot's frame", exc_info=True)
 
         # Batch 3: the shot's STAGING block goes to the image model only; `prompt` stays the
         # storyboard text, so frame currency (D4) is unchanged.
@@ -141,8 +161,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             prompt=sent_prompt,
             style_prompt=style_prompt or None,
             reference_images=images,
-            reference_labels=[r["name"] for r in references],
-            reference_roles=[r["role"] for r in references],
+            reference_labels=labels,
+            reference_roles=roles,
             aspect_ratio=aspect_ratio,
         )
         validation_error = gemini_image_provider.validate_request(image_request)
@@ -193,6 +213,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "imageUrl": image_url,
                 "imagePrompt": request_parts["prompt"],
                 "stagingBlock": staging,
+                "previousShot": previous_shot,
+                "waitingFor": None,
                 "drawnAt": datetime.now(timezone.utc).isoformat(),
                 "history": history,
                 "costUsd": get_credit_cost("image", "gemini"),
@@ -204,7 +226,44 @@ async def process_rc3_frame(job_id: str) -> dict:
         return {"job_id": job_id, "status": "completed", "image_key": image_key}
 
     try:
-        return await steps()
+        result = await steps()
     except Exception as exc:
         logger.exception(f"[RC3-FRAME] Job {job_id} crashed: {exc}")
-        return await fail("internal_error", f"{type(exc).__name__}: {exc}")
+        result = await fail("internal_error", f"{type(exc).__name__}: {exc}")
+    if getattr(job, "rc3_chain", False) and settings.rc3_sequential_keyframes_enabled:
+        await _start_next_frame(job, runs, job_queue_service)
+    return result
+
+
+async def enqueue_frame(job_id: str) -> None:
+    from app.workers.tasks import process_rc3_frame_job
+
+    await process_rc3_frame_job.kiq(job_id)
+
+
+async def _start_next_frame(job: Any, runs: Any, job_queue_service: Any) -> None:
+    """Batch 3: queue the next shot of this frame's scene, drawn or failed alike, so a failure
+    never stalls the scene. A next frame already done or drawing is left alone."""
+    ids = (job.project_id, job.rc3_run_id or "", job.rc3_direction_id or "")
+    try:
+        direction_doc = await runs.get_direction(*ids) or {}
+        _, after = rc3_storyboard.scene_neighbours(direction_doc.get("direction"), job.rc3_shot_id)
+        if not after:
+            return
+        existing = await runs.get_frame(*ids, job.rc3_storyboard_id, after) or {}
+        if existing.get("status") in ("done", "drawing"):
+            return
+        next_job = await job_queue_service.create_rc3_frame_job(
+            Rc3FrameJobSubmitRequest(
+                project_id=job.project_id,
+                run_id=job.rc3_run_id,
+                direction_id=job.rc3_direction_id,
+                storyboard_id=job.rc3_storyboard_id,
+                shot_id=after,
+                chain=True,
+            ),
+            job.user_id,
+        )
+        await enqueue_frame(next_job.id)
+    except Exception:
+        logger.exception(f"[RC3-FRAME] could not start the frame after shot {job.rc3_shot_id}")
