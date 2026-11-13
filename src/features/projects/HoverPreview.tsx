@@ -18,8 +18,13 @@ import { CATEGORY_UI, formatRelative, isCompleted, stageLabel, toDate } from './
  * keyboard users get the same actions from the card itself (open, actions menu).
  */
 
-const OPEN_DELAY_MS = 220;
-const CLOSE_DELAY_MS = 40;
+const OPEN_DELAY_MS = 400;
+// 0 still goes through a timeout: when the preview appears under the cursor, the card's
+// mouseleave and the preview's mouseenter arrive in the same task, so the preview can
+// cancel the close; leaving the preview itself closes it right away.
+const CLOSE_DELAY_MS = 0;
+/** How long after the last scroll event hovering stays off. */
+const SCROLL_IDLE_MS = 180;
 const PREVIEW_SECONDS = 5;
 const SCALE = 1.25;
 const MAX_WIDTH = 360;
@@ -42,11 +47,16 @@ export function HoverPreviewProvider({ children }: { children: ReactNode }) {
       canHover
         ? {
             enter(element, props, duration) {
+              // Cards that slide under a still cursor while scrolling never open.
+              if (scrolling.current) return;
               window.clearTimeout(closeTimer.current);
               window.clearTimeout(openTimer.current);
               openTimer.current = window.setTimeout(() => {
                 if (!element.isConnected) return;
-                setHoverTarget({ rect: element.getBoundingClientRect(), props, duration });
+                const rect = element.getBoundingClientRect();
+                // Not laid out (hidden, detached): nothing to grow from.
+                if (rect.width < 1 || rect.height < 1) return;
+                setHoverTarget({ rect, props, duration });
               }, OPEN_DELAY_MS);
             },
             leave() {
@@ -58,17 +68,41 @@ export function HoverPreviewProvider({ children }: { children: ReactNode }) {
     [canHover],
   );
 
-  // The preview is placed where the card was: any scroll or resize closes it.
+  // Scrolling (the page or a row) turns hovering off: an open preview closes, a pending
+  // one is dropped, and <html data-scrolling> lets the cards drop their hover look until
+  // scrolling has been idle for a moment.
+  const scrolling = useRef(false);
+  useEffect(() => {
+    let idle = 0;
+    const root = document.documentElement;
+    const onScroll = () => {
+      if (!scrolling.current) {
+        scrolling.current = true;
+        root.dataset.scrolling = '';
+        close();
+      }
+      window.clearTimeout(idle);
+      idle = window.setTimeout(() => {
+        scrolling.current = false;
+        delete root.dataset.scrolling;
+      }, SCROLL_IDLE_MS);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll, { capture: true });
+      window.clearTimeout(idle);
+      delete root.dataset.scrolling;
+    };
+  }, [close]);
+
+  // The preview is placed where the card was: a resize or Escape closes it.
   useEffect(() => {
     if (!target) return;
-    const onMove = () => close();
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
-    window.addEventListener('scroll', onMove, { passive: true, capture: true });
-    window.addEventListener('resize', onMove);
+    window.addEventListener('resize', close);
     window.addEventListener('keydown', onKey);
     return () => {
-      window.removeEventListener('scroll', onMove, { capture: true });
-      window.removeEventListener('resize', onMove);
+      window.removeEventListener('resize', close);
       window.removeEventListener('keydown', onKey);
     };
   }, [target, close]);
@@ -129,7 +163,7 @@ function PreviewCard({ target, onKeep, onLeave, onClose }: { target: HoverTarget
       onMouseLeave={onLeave}
       initial={reduce ? { opacity: 0 } : { scale: s, opacity: 1 }}
       animate={reduce ? { opacity: 1 } : { scale: 1, opacity: 1 }}
-      exit={reduce ? { opacity: 0 } : { scale: s, opacity: 0, transition: { scale: { duration: 0.14, ease: [0.4, 0, 0.2, 1] }, opacity: { duration: 0.12, delay: 0.02 } } }}
+      exit={reduce ? { opacity: 0, transition: { duration: 0.06 } } : { scale: s, opacity: 0, transition: { duration: 0.09, ease: [0.4, 0, 1, 1] } }}
       transition={{ type: 'spring', visualDuration: 0.26, bounce: 0.08 }}
       style={{ left, top, width, transformOrigin: `${originX}px ${originY}px` }}
       className="fixed z-[80] overflow-hidden rounded-xl bg-surface-raised font-ui text-ink shadow-[0_40px_90px_-24px_rgb(0_0_0/0.95),0_0_0_1px_rgb(255_255_255/0.08)]"

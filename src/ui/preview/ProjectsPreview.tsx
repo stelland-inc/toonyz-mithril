@@ -50,12 +50,14 @@ export default function ProjectsPreview() {
   const params = useSearchParams();
   const state = params.get('state');
   const { t, language } = useLanguage();
-  // `?many=1`: six copies of the fixtures, for scrolling (the docked type picker, long rows).
+  // `?many=1` (or `?many=n`): copies of the fixtures, for scrolling (the docked type
+  // picker, long rows that load in batches). `1` means six copies.
+  const copies = params.get('many') ? Math.max(Number(params.get('many')) || 1, 1) : 0;
   const projects =
     state === 'empty'
       ? []
-      : params.get('many')
-        ? Array.from({ length: 6 }, (_, i) => FIXTURES.map((p) => ({ ...p, id: `${p.id}-${i}` }))).flat()
+      : copies
+        ? Array.from({ length: copies === 1 ? 6 : copies }, (_, i) => FIXTURES.map((p) => ({ ...p, id: `${p.id}-${i}` }))).flat()
         : FIXTURES;
 
   const [category, setCategory] = useState<TypeCategory | null>(null);

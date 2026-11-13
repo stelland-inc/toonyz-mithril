@@ -60,7 +60,7 @@ export function ProjectArtwork({
   const [a, b] = ui?.art ?? ['124 92 255', '67 56 202'];
   const hasImage = Boolean(project.thumbnailRef) && !imageFailed;
   const hasVideo = Boolean(project.finalVideoUrl) && !videoFailed;
-  const zoom = 'transition-transform duration-700 ease-out-expo group-hover:scale-[1.04] motion-reduce:transition-none';
+  const zoom = 'transition-transform duration-700 ease-out-expo group-hover:scale-[1.04] motion-reduce:transition-none [html[data-scrolling]_&]:scale-100';
 
   const initial = Array.from(project.name.trim())[0]?.toUpperCase() ?? '';
   return (
@@ -248,6 +248,8 @@ export function ProjectCard(props: ProjectItemProps) {
         'group relative isolate aspect-video overflow-hidden rounded-xl border bg-surface shadow-card',
         'transition-[transform,box-shadow,border-color] duration-300 ease-out-expo motion-reduce:transition-none',
         'hover:z-10 hover:scale-[1.03] hover:shadow-[0_28px_56px_-20px_rgb(0_0_0/0.85),0_0_0_1px_rgb(255_255_255/0.14)] motion-reduce:hover:scale-100',
+        // No hover look while the page or a row is scrolling (set by HoverPreviewProvider).
+        '[html[data-scrolling]_&]:scale-100 [html[data-scrolling]_&]:shadow-card',
         'focus-within:z-10',
         selected ? 'border-brand-strong/80 shadow-[0_0_0_2px_rgb(var(--m-brand-strong)/0.55)]' : 'border-white/[0.06]',
       )}
@@ -264,7 +266,7 @@ export function ProjectCard(props: ProjectItemProps) {
       {completed && !selectMode && (
         <span
           aria-hidden
-          className="pointer-events-none absolute left-1/2 top-[42%] z-[6] flex size-12 -translate-x-1/2 -translate-y-1/2 scale-90 items-center justify-center rounded-full border border-white/60 bg-canvas/35 text-white opacity-0 backdrop-blur-md transition-[opacity,transform] duration-300 ease-out-expo group-hover:scale-100 group-hover:opacity-100"
+          className="pointer-events-none absolute left-1/2 top-[42%] z-[6] flex size-12 -translate-x-1/2 -translate-y-1/2 scale-90 items-center justify-center rounded-full border border-white/60 bg-canvas/35 text-white opacity-0 backdrop-blur-md transition-[opacity,transform] duration-300 ease-out-expo group-hover:scale-100 group-hover:opacity-100 [html[data-scrolling]_&]:opacity-0"
         >
           <Play className="ml-0.5 size-5" fill="currentColor" />
         </span>
@@ -280,7 +282,7 @@ export function ProjectCard(props: ProjectItemProps) {
           <CategoryChip category={category} t={t} className="h-6 bg-canvas/60 px-2 text-[11px] text-ink backdrop-blur-md" />
         )}
         {!selectMode && (
-          <span className="pointer-events-auto opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+          <span className="pointer-events-auto opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 [html[data-scrolling]_&]:opacity-0">
             <ProjectActionsMenu
               t={t}
               name={project.name}

@@ -246,9 +246,8 @@ export default function ProjectListPage() {
 
   // Browse mode, derived from the loaded list (no extra reads). The billboard features the
   // most recently edited finished video (it plays); without one, the most recently edited
-  // project. Then on Home one row per type, inside a type one row per progress. Rows are
-  // capped; the search view lists everything.
-  const ROW_LIMIT = 24;
+  // project. Then on Home one row per type, inside a type one row per progress. Each row
+  // holds all of its projects (it mounts them in batches as it scrolls).
   const featured = categoryProjects.find(isCompleted) ?? categoryProjects[0] ?? null;
   const rows = useMemo(() => {
     const out: ProjectsRow[] = [];
@@ -256,7 +255,7 @@ export default function ProjectListPage() {
       for (const cat of TAB_CATEGORY_ORDER) {
         const list = projects.filter((p) => TYPE_CATEGORY_MAP[p.projectType] === cat);
         if (list.length > 0) {
-          out.push({ id: cat, title: t(CATEGORY_UI[cat].labelKey), icon: CATEGORY_UI[cat].icon, projects: list.slice(0, ROW_LIMIT) });
+          out.push({ id: cat, title: t(CATEGORY_UI[cat].labelKey), icon: CATEGORY_UI[cat].icon, projects: list });
         }
       }
       return out;
@@ -264,10 +263,10 @@ export default function ProjectListPage() {
     const inProgress = categoryProjects.filter((p) => !isCompleted(p));
     const finished = categoryProjects.filter(isCompleted);
     if (inProgress.length > 0) {
-      out.push({ id: 'in-progress', title: t('mithril_projects_row_continue'), projects: inProgress.slice(0, ROW_LIMIT) });
+      out.push({ id: 'in-progress', title: t('mithril_projects_row_continue'), projects: inProgress });
     }
     if (finished.length > 0) {
-      out.push({ id: 'completed', title: t('mithril_projects_row_completed'), projects: finished.slice(0, ROW_LIMIT) });
+      out.push({ id: 'completed', title: t('mithril_projects_row_completed'), projects: finished });
     }
     return out;
   }, [categoryProjects, projects, selectedCategory, t]);
