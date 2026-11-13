@@ -6310,6 +6310,19 @@ class Rc3RunService:
             project_id, run_id, direction_id, storyboard_id, plan_id, shot_id
         ).set(fields, merge=True)
 
+    def _clip_reuse_ref(self, project_id: str, digest: str) -> DocumentReference:
+        return self.db.collection("projects").document(project_id).collection("rc3ClipReuse").document(digest)
+
+    async def get_clip_reuse(self, project_id: str, digest: str) -> dict | None:
+        """Batch 13: the clip made from exactly these inputs in this project, or None."""
+        snapshot = await self._clip_reuse_ref(project_id, digest).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def put_clip_reuse(self, project_id: str, digest: str, entry: dict) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._clip_reuse_ref(project_id, digest).set({**entry, "storedAt": SERVER_TIMESTAMP})
+
     async def claim_clips(
         self,
         project_id: str,

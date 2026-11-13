@@ -396,6 +396,13 @@ describe('VideoSection', () => {
     );
   });
 
+  it('says when a clip reused an earlier clip with the same inputs (batch 13)', () => {
+    show([plan()], [clip('SH1', { reusedFrom: { runId: 'r0', planId: 'p0', shotId: 'SH1', jobId: 'j0' } })]);
+    renderSection();
+    expect(screen.getByTestId('clip-reused-SH1').textContent).toBe(interpolate(t('rc3_video_reused'), { shot: 'SH1' }));
+    expect(screen.queryByTestId('clip-reused-SH2')).toBeNull();
+  });
+
   it('shows the plan check of a done clip (batch 6)', () => {
     show(
       [plan()],

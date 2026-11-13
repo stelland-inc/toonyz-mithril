@@ -47,7 +47,12 @@ from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
 from app.models.provider import VideoSubmitRequest
 from app.observability import bind_job_context
-from app.prompts.rc3_shot_rules import NO_LETTERING, NOBODY_SPEAKS, ONE_CONTINUOUS_SHOT, named_speak_prompt
+from app.prompts.rc3_shot_rules import (
+    NO_LETTERING,
+    NOBODY_SPEAKS,
+    ONE_CONTINUOUS_SHOT,
+    named_speak_prompt,
+)
 from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
@@ -635,6 +640,36 @@ async def _generate_in(
         }
     )
 
+    reuse_key = None
+    if settings.rc3_clip_reuse_enabled and job.rc3_chain:
+        # Batch 13: a chained (Generate) clip whose inputs made a clip before is not paid again.
+        # A Redo is not chained and always makes a new take.
+        reuse_key = rc3_video.clip_input_digest(
+            submit.model_dump(mode="json"), _line_key(lipsync), SEEDANCE_MODEL
+        )
+        hit = await runs.get_clip_reuse(project_id, reuse_key)
+        if hit and hit.get("videoKey"):
+            history = list(previous.get("history") or [])
+            if previous.get("videoKey") and previous["videoKey"] != hit["videoKey"]:
+                history.append(_draw_entry(previous))
+            await update_clip(
+                {
+                    "status": "done",
+                    **{k: hit.get(k) for k in rc3_video.REUSED_FIELDS if k in hit},
+                    "chosenVideoKey": None,
+                    "drawnAt": datetime.now(UTC).isoformat(),
+                    "history": history,
+                    "totalTokens": None,
+                    "costUsd": 0.0,
+                    "costUnknown": False,
+                    "latencyMs": 0,
+                    "error": None,
+                    "reusedFrom": hit.get("source"),
+                }
+            )
+            await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
+            return {"job_id": job.id, "status": "completed", "video_key": hit["videoKey"], "reused": True}
+
     provider = SeedanceProvider()
     started = time.monotonic()
     renders: list[dict[str, Any]] = []
@@ -833,19 +868,7 @@ async def _generate_in(
 
     history = list(previous.get("history") or [])
     if previous.get("videoKey") and previous["videoKey"] != video_key:
-        history.append(
-            {
-                "videoKey": previous["videoKey"],
-                "videoUrl": previous.get("videoUrl"),
-                "taskId": previous.get("seedanceTaskId"),
-                "costUsd": previous.get("costUsd"),
-                "drawnAt": previous.get("drawnAt"),
-                # #1017 R9: the final cut times captions from the draw it uses, so an
-                # older draw keeps its own line data.
-                "lipsyncStatus": previous.get("lipsyncStatus"),
-                "dialogueTiming": previous.get("dialogueTiming"),
-            }
-        )
+        history.append(_draw_entry(previous))
     # R18: every paid render lands in the cost the cap reads. A single render is the clip's own
     # cost. With regenerations the earlier renders (no kept video) go to history; if any render
     # has no token usage the clip's cost is unknown, so a chain stops instead of trusting the cap.
@@ -885,8 +908,47 @@ async def _generate_in(
             **qa_fields,
         }
     )
+    if reuse_key and not unknown:
+        await _keep_for_reuse(runs, ids, plan_id, shot_id, job.id, reuse_key)
     await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
     return {"job_id": job.id, "status": "completed", "video_key": video_key}
+
+
+def _draw_entry(previous: dict[str, Any]) -> dict[str, Any]:
+    """The clip's current draw as a history entry."""
+    return {
+        "videoKey": previous["videoKey"],
+        "videoUrl": previous.get("videoUrl"),
+        "taskId": previous.get("seedanceTaskId"),
+        "costUsd": previous.get("costUsd"),
+        "drawnAt": previous.get("drawnAt"),
+        # #1017 R9: the final cut times captions from the draw it uses, so an
+        # older draw keeps its own line data.
+        "lipsyncStatus": previous.get("lipsyncStatus"),
+        "dialogueTiming": previous.get("dialogueTiming"),
+    }
+
+
+def _line_key(lipsync: Any) -> list[Any]:
+    """Batch 13: the spoken line that decides the shipped audio, for the input digest."""
+    if isinstance(lipsync, rc3_lipsync.Prepared):
+        return ["lipsync", lipsync.text, lipsync.voice_id, lipsync.tag]
+    if isinstance(lipsync, rc3_lipsync.Skipped):
+        return ["skipped", lipsync.reason, lipsync.text, lipsync.voice_id]
+    return ["none"]
+
+
+async def _keep_for_reuse(runs: Any, ids: tuple, plan_id: str, shot_id: str, job_id: str, key: str) -> None:
+    """Batch 13: store the finished clip under its input digest; fail-open."""
+    try:
+        clip = next((c for c in await runs.list_clips(*ids, plan_id) if c.get("shotId") == shot_id), None)
+        if not clip or clip.get("status") != "done":
+            return
+        entry = {k: clip.get(k) for k in rc3_video.REUSED_FIELDS if k in clip}
+        entry["source"] = {"runId": ids[1], "planId": plan_id, "shotId": shot_id, "jobId": job_id}
+        await runs.put_clip_reuse(ids[0], key, entry)
+    except Exception:
+        logger.warning(f"[RC3-CLIP] {job_id} could not keep the clip for reuse", exc_info=True)
 
 
 async def _transcribe(audio: bytes, filename: str) -> list[dict]:

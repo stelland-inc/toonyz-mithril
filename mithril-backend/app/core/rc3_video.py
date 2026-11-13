@@ -582,6 +582,24 @@ def reserved_usd(plan: dict[str, Any], clips: list[dict[str, Any]], own_shot: st
     )
 
 
+# --- Batch 13 (intent rc3-unchanged-shots-are-paid-again): clip reuse by input digest ---------
+
+REUSED_FIELDS = (
+    "videoKey", "videoUrl", "dialogueAudio", "lipsyncStatus", "lipsyncReason", "lipsyncFit",
+    "lipsyncReportKey", "lipsyncVoice", "dialogueTiming", "rawVideoKey", "lastFrameKey",
+    "lastFrameUrl", "clipChecks", "visualQa",
+)
+
+
+def clip_input_digest(submit: dict[str, Any], line: list[Any], model: str) -> str:
+    """Everything that decides a shipped clip: the Seedance request, the line laid on it, the model."""
+    import hashlib
+    import json
+
+    payload = json.dumps([model, submit, line], sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def spent_usd(clips: list[dict[str, Any]]) -> float:
     """Recorded cost of the plan's clips, redo history included (D8)."""
     total = 0.0

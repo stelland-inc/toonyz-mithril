@@ -373,6 +373,11 @@ class Settings(BaseSettings):
     # when the video plan is built, and its shot is lengthened to the shortest allowed length the
     # line fits. A line that fits none is a plan warning (SPEECH_DOES_NOT_FIT). Default OFF.
     rc3_speech_timing_enabled: bool = False
+
+    # RC3 clip reuse (batch 13, intent rc3-unchanged-shots-are-paid-again): a chained clip whose
+    # Seedance request and spoken line match a clip already made in the project reuses it at no
+    # cost; every finished clip is stored by that input digest. A Redo always renders. Default OFF.
+    rc3_clip_reuse_enabled: bool = False
     rc3_clip_reserve_usd_per_sec: float = 0.121
 
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system

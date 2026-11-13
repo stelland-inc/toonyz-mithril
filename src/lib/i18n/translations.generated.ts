@@ -3340,6 +3340,7 @@ export const TRANSLATIONS = {
   rc3_video_speech_fits: { ko: "대사 {line}초 (길이에 맞음)", en: "line {line} s (fits)" },
   rc3_video_speech_lengthened: { ko: "대사 {line}초에 맞춰 {from}초에서 늘림", en: "lengthened from {from} s to fit its {line} s line" },
   rc3_video_speech_too_long: { ko: "대사가 어떤 길이에도 맞지 않습니다: {shots}. 이 샷의 대사는 내레이션으로 깔립니다.", en: "These lines fit no clip length: {shots}. Their lines will play as narration." },
+  rc3_video_reused: { ko: "같은 입력으로 만든 {shot} 클립을 재사용 (비용 없음)", en: "reused the {shot} clip made from the same inputs (no cost)" },
   rc3_voice_cast_title: { ko: "캐릭터 목소리", en: "Character voices" },
   rc3_voice_cast_title_series: { ko: "캐릭터 목소리 (시리즈 전체)", en: "Character voices (whole series)" },
   rc3_voice_cast_note: { ko: "바꾼 목소리는 이후에 만드는 클립부터 적용됩니다.", en: "A changed voice applies to clips made from now on." },

@@ -324,6 +324,12 @@ function ShotRow({
           </span>
         )}
         <span className="text-xs text-gray-500 dark:text-gray-400">{t(CLIP_STATUS_KEYS[status])}</span>
+        {clip?.reusedFrom && (
+          // Batch 13: the same inputs made this clip before; nothing was paid again.
+          <span className="text-xs text-gray-500 dark:text-gray-400" data-testid={`clip-reused-${shotId}`}>
+            {interpolate(t("rc3_video_reused"), { shot: clip.reusedFrom.shotId })}
+          </span>
+        )}
         {busy && <Loader2 className="h-3 w-3 animate-spin" />}
         {stale && (
           <span
