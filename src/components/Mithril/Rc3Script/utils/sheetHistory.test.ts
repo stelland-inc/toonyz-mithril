@@ -1,0 +1,333 @@
+import { describe, expect, it } from 'vitest';
+
+import type { BackgroundDocument, PropDocument, Rc3SheetDraw } from '../../services/firestore/types';
+import {
+  currentDrawOf,
+  drawFromPending,
+  historyList,
+  outgoingDraw,
+  restorePatch,
+  restoreStamp,
+} from './sheetHistory';
+
+const draw = (extra: Partial<Rc3SheetDraw> = {}): Rc3SheetDraw => ({
+  imageRef: 'https://cdn/a.png',
+  prompt: 'prompt a',
+  promptSourceKo: null,
+  promptBasis: null,
+  drawnAt: 1000,
+  references: [],
+  description: 'desc a',
+  ...extra,
+});
+
+const prop = (extra: Partial<PropDocument> = {}): PropDocument =>
+  ({
+    id: 'p1',
+    name: 'C_HERO',
+    category: 'character',
+    description: 'current desc',
+    descriptionKo: '',
+    appearingClips: [],
+    contextPrompts: [],
+    designSheetPrompt: 'doc prompt',
+    designSheetImageRef: 'https://cdn/current.png',
+    ...extra,
+  }) as PropDocument;
+
+const background = (extra: Partial<BackgroundDocument> = {}): BackgroundDocument => ({
+  id: 'b1',
+  name: 'Hall',
+  description: 'bg desc',
+  angles: [
+    { angle: 'wide', imageRef: 'https://cdn/wide.webp', prompt: 'wide prompt' },
+    {
+      angle: 'medium',
+      imageRef: 'https://cdn/medium.webp',
+      prompt: 'medium prompt',
+      promptSourceKo: 'ko text',
+      promptBasis: 'basis',
+      sheetDrawnAt: 500,
+    },
+  ],
+  referenceImageRef: 'https://cdn/medium.webp',
+  ...extra,
+});
+
+describe('outgoingDraw (S2)', () => {
+  it('is sheetDraw when it still describes the current image', () => {
+    const recorded = draw({ imageRef: 'https://cdn/current.png', references: ['https://cdn/r.png'] });
+    expect(outgoingDraw('prop', prop({ sheetDraw: recorded }))).toEqual(recorded);
+  });
+
+  it('takes a D6 snapshot when sheetDraw is for another image (an A redraw replaced it)', () => {
+    const doc = prop({
+      sheetDraw: draw({ imageRef: 'https://cdn/old.png' }),
+      designSheetPromptSourceKo: 'ko',
+      designSheetPromptBasis: 'basis',
+    });
+    expect(outgoingDraw('prop', doc)).toEqual({
+      imageRef: 'https://cdn/current.png',
+      prompt: 'doc prompt',
+      promptSourceKo: 'ko',
+      promptBasis: 'basis',
+      drawnAt: null,
+      references: [],
+      description: 'current desc',
+    });
+  });
+
+  it('takes a D6 snapshot of an image drawn before history was kept', () => {
+    const out = outgoingDraw('prop', prop({ designSheetPromptBasis: '' }));
+    expect(out).toMatchObject({ imageRef: 'https://cdn/current.png', drawnAt: null, references: [] });
+    // '' is how a prop clears the basis, so it reads as a default prompt.
+    expect(out?.promptBasis).toBeNull();
+  });
+
+  it('keeps nothing when there is no current image', () => {
+    expect(outgoingDraw('prop', prop({ designSheetImageRef: '' }))).toBeNull();
+    expect(outgoingDraw('prop', prop({ designSheetImageRef: '', sheetDraw: draw() }))).toBeNull();
+  });
+
+  it('reads the medium angle of a background, never another angle', () => {
+    expect(outgoingDraw('background', background())).toEqual({
+      imageRef: 'https://cdn/medium.webp',
+      prompt: 'medium prompt',
+      promptSourceKo: 'ko text',
+      promptBasis: 'basis',
+      drawnAt: null,
+      references: [],
+      description: 'bg desc',
+    });
+    const wideOnly = background({ angles: [{ angle: 'wide', imageRef: 'https://cdn/wide.webp', prompt: 'w' }] });
+    expect(outgoingDraw('background', wideOnly)).toBeNull();
+  });
+
+  it('is the background sheetDraw when it matches the medium image', () => {
+    const recorded = draw({ imageRef: 'https://cdn/medium.webp' });
+    expect(outgoingDraw('background', background({ sheetDraw: recorded }))).toEqual(recorded);
+  });
+});
+
+describe('currentDrawOf', () => {
+  it('is null on an old doc and on a mismatch', () => {
+    expect(currentDrawOf('prop', prop())).toBeNull();
+    expect(currentDrawOf('prop', prop({ sheetDraw: draw() }))).toBeNull();
+    const recorded = draw({ imageRef: 'https://cdn/current.png' });
+    expect(currentDrawOf('prop', prop({ sheetDraw: recorded }))).toEqual(recorded);
+  });
+});
+
+describe('historyList (S9)', () => {
+  it('is [] on a doc without the field', () => {
+    expect(historyList(prop())).toEqual([]);
+  });
+
+  it('orders newest first by drawnAt, D6 entries last, and leaves out entries with no image', () => {
+    const doc = prop({
+      sheetHistory: [
+        draw({ imageRef: 'https://cdn/d6.png', drawnAt: null }),
+        draw({ imageRef: 'https://cdn/1.png', drawnAt: 1 }),
+        { imageRef: '', drawnAt: 99 } as Rc3SheetDraw,
+        draw({ imageRef: 'https://cdn/3.png', drawnAt: 3 }),
+        draw({ imageRef: 'https://cdn/2.png', drawnAt: 2 }),
+      ],
+    });
+    expect(historyList(doc).map((e) => e.imageRef)).toEqual([
+      'https://cdn/3.png',
+      'https://cdn/2.png',
+      'https://cdn/1.png',
+      'https://cdn/d6.png',
+    ]);
+  });
+
+  it('fills missing fields of a partial stored entry', () => {
+    const doc = prop({ sheetHistory: [{ imageRef: 'https://cdn/x.png' } as Rc3SheetDraw] });
+    expect(historyList(doc)).toEqual([
+      {
+        imageRef: 'https://cdn/x.png',
+        prompt: null,
+        promptSourceKo: null,
+        promptBasis: null,
+        drawnAt: null,
+        references: [],
+        description: null,
+      },
+    ]);
+  });
+});
+
+describe('restoreStamp (S6)', () => {
+  const completed = '2026-11-13T10:00:00.000Z';
+  const completedMs = Date.parse(completed);
+
+  it('is now when now is newest', () => {
+    expect(restoreStamp({ now: completedMs + 50, sheetDrawnAt: completedMs, latestJobCompletedAt: completed })).toBe(
+      completedMs + 50
+    );
+  });
+
+  it('is the current stamp + 1 when the stamp is ahead of now', () => {
+    expect(restoreStamp({ now: 100, sheetDrawnAt: 200 })).toBe(201);
+  });
+
+  it("beats the newest job's completed_at when the client clock is behind it", () => {
+    expect(restoreStamp({ now: completedMs - 5000, sheetDrawnAt: null, latestJobCompletedAt: completed })).toBe(
+      completedMs + 1
+    );
+  });
+
+  it('ignores a missing stamp and an unparseable completed_at', () => {
+    expect(restoreStamp({ now: 10, sheetDrawnAt: undefined, latestJobCompletedAt: 'nope' })).toBe(10);
+  });
+});
+
+describe('restorePatch, prop (S5 / S7)', () => {
+  const older = draw({
+    imageRef: 'https://cdn/older.png',
+    prompt: 'older prompt',
+    promptSourceKo: 'older ko',
+    promptBasis: 'older basis',
+    drawnAt: 10,
+    references: ['https://cdn/ref.png'],
+    description: 'older desc',
+  });
+  const recorded = draw({ imageRef: 'https://cdn/current.png', drawnAt: 20 });
+  const doc = prop({ sheetDraw: recorded, sheetHistory: [older], description: 'current desc' });
+
+  it('swaps the entry in and the current image out, keeping the array length', () => {
+    const result = restorePatch('prop', doc, {
+      entryImageRef: older.imageRef,
+      baseImageRef: 'https://cdn/current.png',
+      stamp: 999,
+    });
+    expect(result).toEqual({
+      ok: true,
+      patch: {
+        designSheetImageRef: 'https://cdn/older.png',
+        designSheetPrompt: 'older prompt',
+        designSheetPromptSourceKo: 'older ko',
+        designSheetPromptBasis: 'older basis',
+        sheetDrawnAt: 999,
+        pushedToAssets: true,
+        identitySheetSource: 'local',
+        sheetDraw: older,
+        sheetHistory: [recorded],
+      },
+    });
+    // D5: description and references are never in the patch.
+    if (result.ok) {
+      expect(result.patch).not.toHaveProperty('description');
+      expect(result.patch).not.toHaveProperty('referenceImageRefs');
+    }
+  });
+
+  it("keeps the entry's own drawnAt on sheetDraw and clears empty prompt fields with ''", () => {
+    const bare = draw({ imageRef: 'https://cdn/bare.png', prompt: null, promptSourceKo: null, promptBasis: null });
+    const result = restorePatch('prop', prop({ sheetHistory: [bare] }), {
+      entryImageRef: bare.imageRef,
+      baseImageRef: 'https://cdn/current.png',
+      stamp: 5,
+    });
+    expect(result.ok && result.patch).toMatchObject({
+      designSheetPrompt: '',
+      designSheetPromptSourceKo: '',
+      designSheetPromptBasis: '',
+      sheetDraw: { drawnAt: 1000 },
+    });
+    // No sheetDraw for the current image: it leaves as a D6 snapshot.
+    expect(result.ok && result.patch.sheetHistory).toEqual([
+      expect.objectContaining({ imageRef: 'https://cdn/current.png', drawnAt: null }),
+    ]);
+  });
+
+  it('refuses with sheet_changed when the current image is not the one the PD saw', () => {
+    expect(
+      restorePatch('prop', doc, { entryImageRef: older.imageRef, baseImageRef: 'https://cdn/other.png', stamp: 1 })
+    ).toEqual({ ok: false, code: 'sheet_changed' });
+  });
+
+  it('refuses with entry_not_found when no entry has the image', () => {
+    expect(
+      restorePatch('prop', doc, {
+        entryImageRef: 'https://cdn/gone.png',
+        baseImageRef: 'https://cdn/current.png',
+        stamp: 1,
+      })
+    ).toEqual({ ok: false, code: 'entry_not_found' });
+    expect(
+      restorePatch('prop', prop(), { entryImageRef: older.imageRef, baseImageRef: 'https://cdn/current.png', stamp: 1 })
+    ).toEqual({ ok: false, code: 'entry_not_found' });
+  });
+});
+
+describe('restorePatch, background (S5 / S7)', () => {
+  const older = draw({
+    imageRef: 'https://cdn/medium_old.webp',
+    prompt: 'old medium',
+    promptSourceKo: null,
+    promptBasis: null,
+    drawnAt: 1,
+  });
+
+  it('rebuilds only the medium angle and resets referenceImageRef', () => {
+    const doc = background({ sheetHistory: [older] });
+    const result = restorePatch('background', doc, {
+      entryImageRef: older.imageRef,
+      baseImageRef: 'https://cdn/medium.webp',
+      stamp: 777,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.patch.angles).toEqual([
+      { angle: 'wide', imageRef: 'https://cdn/wide.webp', prompt: 'wide prompt' },
+      { angle: 'medium', imageRef: 'https://cdn/medium_old.webp', prompt: 'old medium', sheetDrawnAt: 777 },
+    ]);
+    expect(result.patch.referenceImageRef).toBe('https://cdn/medium_old.webp');
+    expect(result.patch.sheetDraw).toEqual(older);
+    expect(result.patch.sheetHistory).toEqual([
+      expect.objectContaining({ imageRef: 'https://cdn/medium.webp', prompt: 'medium prompt', drawnAt: null }),
+    ]);
+    expect(result.patch).not.toHaveProperty('description');
+  });
+
+  it('carries the entry prompt fields onto the medium angle', () => {
+    const edited = draw({ imageRef: 'https://cdn/m2.webp', promptSourceKo: 'ko', promptBasis: 'b' });
+    const result = restorePatch('background', background({ sheetHistory: [edited] }), {
+      entryImageRef: edited.imageRef,
+      baseImageRef: 'https://cdn/medium.webp',
+      stamp: 1,
+    });
+    expect(result.ok && result.patch.angles[1]).toMatchObject({ promptSourceKo: 'ko', promptBasis: 'b' });
+  });
+
+  it('refuses with sheet_changed and entry_not_found', () => {
+    const doc = background({ sheetHistory: [older] });
+    expect(
+      restorePatch('background', doc, { entryImageRef: older.imageRef, baseImageRef: 'https://cdn/wide.webp', stamp: 1 })
+    ).toEqual({ ok: false, code: 'sheet_changed' });
+    expect(
+      restorePatch('background', doc, {
+        entryImageRef: 'https://cdn/x.webp',
+        baseImageRef: 'https://cdn/medium.webp',
+        stamp: 1,
+      })
+    ).toEqual({ ok: false, code: 'entry_not_found' });
+  });
+});
+
+describe('drawFromPending (S3)', () => {
+  const fallback = { description: 'row desc', references: ['https://cdn/row.png'] };
+
+  it('uses the pending record when it is for this job', () => {
+    expect(
+      drawFromPending({ jobId: 'j1', description: 'at submit', references: ['https://cdn/s.png'] }, 'j1', fallback)
+    ).toEqual({ description: 'at submit', references: ['https://cdn/s.png'] });
+  });
+
+  it("falls back to the row's values when the pending record is for another job or absent", () => {
+    expect(drawFromPending({ jobId: 'other', description: 'x', references: [] }, 'j1', fallback)).toEqual(fallback);
+    expect(drawFromPending(null, 'j1', fallback)).toEqual(fallback);
+    expect(drawFromPending(undefined, 'j1', fallback)).toEqual(fallback);
+  });
+});
