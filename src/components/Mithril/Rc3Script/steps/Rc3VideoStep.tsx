@@ -6,7 +6,8 @@ import { formatRc3RunTag } from '../utils/runLabel';
 import { VideoSection } from '../components/VideoSection';
 import { VoiceCastPanel } from '../components/VoiceCastPanel';
 import { VoiceBiblePanel } from '../components/VoiceBiblePanel';
-import { isRc3VoiceBibleEnabled } from '@/lib/rc3/rc3VoiceBible';
+import { isRc3VoiceBibleEnabled, isRc3VoiceLanguageEnabled } from '@/lib/rc3/rc3VoiceBible';
+import { PronunciationPanel } from '../components/PronunciationPanel';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
 import { useRc3Step } from './useRc3Step';
@@ -77,6 +78,10 @@ export default function Rc3VideoStep() {
           // Batch 11: the series voice cast, once the backend has cast a character.
           <VoiceCastPanel projectId={step.projectId} seriesId={step.seriesId ?? null} approver={step.approver} />
         ))}
+      {step.projectId && isRc3VoiceLanguageEnabled() && (
+        // Audio V3: how names and terms are pronounced, for the whole series.
+        <PronunciationPanel projectId={step.projectId} seriesId={step.seriesId ?? null} approver={step.approver} />
+      )}
     </div>
   );
 }

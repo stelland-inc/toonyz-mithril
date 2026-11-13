@@ -20,6 +20,11 @@ const PATHS = {
   approve: "approve",
   design: "design",
   pick: "design/pick",
+  reference: "reference",
+  referenceApprove: "reference/approve",
+  lexiconSeed: "lexicon/seed",
+  lexiconTerms: "lexicon/terms",
+  lexiconSync: "lexicon/sync",
 } as const;
 
 type Action = keyof typeof PATHS;
@@ -36,6 +41,10 @@ interface VoiceBibleRequestBody {
   expressiveness?: string;
   previewText?: string;
   generatedVoiceId?: string;
+  lang?: string;
+  text?: string;
+  assetKey?: string;
+  terms?: { term: string; lang: string; alias: string | null; ipa: string | null; source?: string }[];
 }
 
 export async function POST(request: NextRequest) {
@@ -69,6 +78,10 @@ export async function POST(request: NextRequest) {
         expressiveness: body.expressiveness,
         preview_text: body.previewText,
         generated_voice_id: body.generatedVoiceId,
+        lang: body.lang,
+        text: body.text,
+        asset_key: body.assetKey,
+        terms: body.terms,
         editor_name: session.displayName || session.email || session.userId,
       }),
     });

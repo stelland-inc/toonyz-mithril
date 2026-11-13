@@ -1,4 +1,4 @@
-import { collection, onSnapshot, type Unsubscribe } from 'firebase/firestore';
+import { collection, doc, onSnapshot, type Unsubscribe } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
 
 /**
@@ -13,6 +13,7 @@ export interface Rc3VoiceReference {
   delivery?: string | null;
   text?: string | null;
   approvedBy?: string | null;
+  voiceId?: string | null;
 }
 
 export interface Rc3VoiceHistoryEntry {
@@ -52,6 +53,8 @@ export interface Rc3VoiceProfile {
   design?: { text?: string | null } | null;
   approvedBy?: string | null;
   approvedVersion?: number | null;
+  /** Audio V3: a voice for a language other than the main one. */
+  languageVoices?: Record<string, { voiceId: string; by?: string | null }>;
 }
 
 const bibleCollection = (projectId: string, seriesId: string | null) =>
@@ -70,4 +73,25 @@ export function subscribeToRc3VoiceBible(
         .sort((a, b) => (a.displayName || '').localeCompare(b.displayName || ''))
     );
   });
+}
+
+/** Audio V3: the series pronunciation lexicon (`series/{s}/pronunciation/lexicon`, or the project's). */
+export interface Rc3Lexicon {
+  terms: { term: string; lang: string; alias: string | null; ipa: string | null; source?: string }[];
+  version: number;
+  updatedBy?: string | null;
+  provider?: {
+    elevenlabs?: { dictionaryId?: string; versionId?: string; syncedVersion?: number; rulesCount?: number };
+  };
+}
+
+export function subscribeToRc3Lexicon(
+  projectId: string,
+  seriesId: string | null,
+  callback: (lexicon: Rc3Lexicon | null) => void
+): Unsubscribe {
+  const ref = seriesId
+    ? doc(db, 'series', seriesId, 'pronunciation', 'lexicon')
+    : doc(db, 'projects', projectId, 'pronunciation', 'lexicon');
+  return onSnapshot(ref, (snapshot) => callback(snapshot.exists() ? (snapshot.data() as Rc3Lexicon) : null));
 }

@@ -367,6 +367,18 @@ function ShotRow({
           )}
         </div>
       )}
+      {clip?.lipsyncLanguage?.primary && (
+        <p className="text-xs text-gray-600 dark:text-gray-400" data-testid={`clip-language-${shotId}`}>
+          {t("rc3_video_language")}: {[clip.lipsyncLanguage.primary, ...clip.lipsyncLanguage.secondary].join(" + ")}
+          {(clip.lipsyncLanguage.flags?.romanisedKorean ?? []).length > 0 && (
+            <span className="ml-2 text-amber-700 dark:text-amber-300" data-testid={`clip-romanised-${shotId}`}>
+              {interpolate(t("rc3_video_romanised_korean"), {
+                words: (clip.lipsyncLanguage.flags?.romanisedKorean ?? []).join(", "),
+              })}
+            </span>
+          )}
+        </p>
+      )}
       {clip?.lipsyncDelivery?.spoken && (
         <p className="text-xs text-gray-600 dark:text-gray-400" data-testid={`clip-delivery-${shotId}`}>
           {t("rc3_video_delivery")}: <span className="font-mono">{clip.lipsyncDelivery.spoken}</span>

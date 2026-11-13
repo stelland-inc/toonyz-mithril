@@ -7,6 +7,7 @@ import { TTS_VOICES } from "@/utils/voiceAssignment";
 import {
   callVoiceBible,
   isRc3VoiceDesignEnabled,
+  isRc3VoiceLanguageEnabled,
   VoiceBibleError,
   type VoiceBibleAction,
   type VoiceBibleBody,
@@ -138,6 +139,18 @@ function ProfileRow({ profile, locked, run }: { profile: Rc3VoiceProfile; locked
   );
   const [previewText, setPreviewText] = useState("");
   const design = isRc3VoiceDesignEnabled();
+  // Audio V3: a voice and reference samples per language.
+  const languages = isRc3VoiceLanguageEnabled();
+  const mainLanguage = profile.languages?.primary ?? "ko";
+  const otherLanguages = Array.from(
+    new Set([
+      ...(mainLanguage === "en" ? ["ko"] : ["en"]),
+      ...(profile.languages?.secondary ?? []),
+      ...Object.keys(profile.languageVoices ?? {}),
+    ])
+  ).filter((lang) => lang !== mainLanguage);
+  const [sampleLang, setSampleLang] = useState<string>(mainLanguage);
+  const [sampleText, setSampleText] = useState("");
 
   return (
     <li className="rounded border border-gray-100 p-2 dark:border-gray-800" data-testid={`voice-profile-${key}`}>
@@ -280,8 +293,88 @@ function ProfileRow({ profile, locked, run }: { profile: Rc3VoiceProfile; locked
                 <span className="text-gray-500 dark:text-gray-400">
                   {[ref.lang, ref.delivery].filter(Boolean).join(" · ")}
                 </span>
+                {languages && ref.assetKey && !ref.approvedBy && (
+                  <button
+                    type="button"
+                    data-testid={`voice-reference-approve-${ref.assetKey}`}
+                    className="rounded border border-gray-300 px-1.5 py-0.5 disabled:opacity-50 dark:border-gray-600"
+                    disabled={locked}
+                    onClick={() =>
+                      void run(profile.docId, "referenceApprove", { docId: profile.docId, assetKey: ref.assetKey ?? "" })
+                    }
+                  >
+                    {t("rc3_voice_bible_approve")}
+                  </button>
+                )}
               </div>
             ))}
+          </div>
+        )}
+
+        {languages && (
+          <div className="mt-2 space-y-1" data-testid={`voice-languages-${key}`}>
+            {otherLanguages.map((lang) => {
+              const own = profile.languageVoices?.[lang]?.voiceId ?? "";
+              return (
+                <label key={lang} className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
+                  {interpolate(t("rc3_voice_bible_language_voice"), { lang })}
+                  <select
+                    data-testid={`voice-language-voice-${key}-${lang}`}
+                    className="rounded border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-900"
+                    value={own || voiceId}
+                    disabled={locked || !voiceId}
+                    onChange={(e) =>
+                      void run(profile.docId, "voice", { docId: profile.docId, voiceId: e.target.value, lang })
+                    }
+                  >
+                    <option value={voiceId}>{t("rc3_voice_bible_main_voice")}</option>
+                    {own && !voices.some((v) => v.id === own) && <option value={own}>{own}</option>}
+                    {voices
+                      .filter((v) => v.id !== voiceId)
+                      .map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              );
+            })}
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <select
+                aria-label={t("rc3_voice_trait_language")}
+                data-testid={`voice-sample-lang-${key}`}
+                className="rounded border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-900"
+                value={sampleLang}
+                disabled={locked}
+                onChange={(e) => setSampleLang(e.target.value)}
+              >
+                {[mainLanguage, ...otherLanguages].map((lang) => (
+                  <option key={lang} value={lang}>
+                    {lang}
+                  </option>
+                ))}
+              </select>
+              <input
+                data-testid={`voice-sample-text-${key}`}
+                className="min-w-[12rem] flex-1 rounded border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-900"
+                placeholder={t("rc3_voice_bible_sample_text")}
+                value={sampleText}
+                disabled={locked}
+                onChange={(e) => setSampleText(e.target.value)}
+              />
+              <button
+                type="button"
+                data-testid={`voice-sample-make-${key}`}
+                className="rounded border border-gray-300 px-2 py-1 disabled:opacity-50 dark:border-gray-600"
+                disabled={locked || !voiceId || sampleText.trim().length < 10}
+                onClick={() =>
+                  void run(profile.docId, "reference", { docId: profile.docId, lang: sampleLang, text: sampleText })
+                }
+              >
+                {t("rc3_voice_bible_sample_make")}
+              </button>
+            </div>
           </div>
         )}
 

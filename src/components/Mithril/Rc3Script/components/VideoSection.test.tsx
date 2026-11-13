@@ -331,6 +331,19 @@ describe('VideoSection', () => {
     expect(screen.queryByTestId('clip-delivery-SH2')).toBeNull();
   });
 
+  it('shows the line language and flags romanised Korean (audio V3)', () => {
+    show([plan()], [
+      clip('SH1', { lipsyncLanguage: { primary: 'en', secondary: ['ko'], flags: { romanisedKorean: ['oppa'] } } }),
+      clip('SH2', { lipsyncLanguage: { primary: 'ko', secondary: [] } }),
+    ]);
+    renderSection();
+    expect(screen.getByTestId('clip-language-SH1').textContent).toBe(
+      `${t('rc3_video_language')}: en + ko${interpolate(t('rc3_video_romanised_korean'), { words: 'oppa' })}`
+    );
+    expect(screen.getByTestId('clip-language-SH2').textContent).toBe(`${t('rc3_video_language')}: ko`);
+    expect(screen.queryByTestId('clip-romanised-SH2')).toBeNull();
+  });
+
   it('Generate starts the chain at the first shot without a finished clip', async () => {
     show([plan()], [clip('SH1')]);
     renderSection();

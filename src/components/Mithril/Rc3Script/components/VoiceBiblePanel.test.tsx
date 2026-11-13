@@ -8,7 +8,7 @@ import { TTS_VOICES } from '@/utils/voiceAssignment';
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 const mockSubscribe = vi.fn();
 const mockCall = vi.fn();
-const flags = { design: false };
+const flags = { design: false, language: false };
 
 vi.mock('../../services/firestore/rc3VoiceBible', () => ({
   subscribeToRc3VoiceBible: (...args: unknown[]) => mockSubscribe(...args),
@@ -20,6 +20,7 @@ vi.mock('@/lib/rc3/rc3VoiceBible', async (importOriginal) => {
     ...actual,
     callVoiceBible: (...args: unknown[]) => mockCall(...args),
     isRc3VoiceDesignEnabled: () => flags.design,
+    isRc3VoiceLanguageEnabled: () => flags.language,
   };
 });
 
@@ -66,6 +67,7 @@ const show = (approver: { id: string; name: string } | null = { id: 'u1', name: 
 
 beforeEach(() => {
   flags.design = false;
+  flags.language = false;
   mockSubscribe.mockReset().mockImplementation((_p: string, _s: string | null, cb: (c: unknown[]) => void) => {
     cb([narin, suwan]);
     return () => {};
@@ -145,6 +147,36 @@ describe('VoiceBiblePanel (audio V1)', () => {
     fireEvent.click(screen.getByTestId('voice-design-pick-g1'));
     await waitFor(() =>
       expect(mockCall).toHaveBeenCalledWith('pick', { projectId: 'p1', docId: 'd-narin', generatedVoiceId: 'g1' })
+    );
+  });
+
+  it('sets a voice per language and makes and approves reference samples, with the language gate (audio V3)', async () => {
+    show();
+    expect(screen.queryByTestId('voice-languages-name:Narin')).toBeNull();
+    cleanup();
+    flags.language = true;
+    mockSubscribe.mockImplementation((_p: string, _s: string | null, cb: (c: unknown[]) => void) => {
+      cb([{ ...narin, references: [{ assetKey: 'ref-en', url: 'https://cdn/ref.mp3', lang: 'en', delivery: 'neutral' }] }]);
+      return () => {};
+    });
+    show();
+    fireEvent.change(screen.getByTestId('voice-language-voice-name:Narin-en'), { target: { value: female[1].id } });
+    await waitFor(() =>
+      expect(mockCall).toHaveBeenCalledWith('voice', { projectId: 'p1', docId: 'd-narin', voiceId: female[1].id, lang: 'en' })
+    );
+    const make = screen.getByTestId('voice-sample-make-name:Narin') as HTMLButtonElement;
+    expect(make.disabled).toBe(true);
+    fireEvent.change(screen.getByTestId('voice-sample-lang-name:Narin'), { target: { value: 'en' } });
+    fireEvent.change(screen.getByTestId('voice-sample-text-name:Narin'), { target: { value: 'Hello, I am Narin.' } });
+    fireEvent.click(make);
+    await waitFor(() =>
+      expect(mockCall).toHaveBeenCalledWith('reference', {
+        projectId: 'p1', docId: 'd-narin', lang: 'en', text: 'Hello, I am Narin.',
+      })
+    );
+    fireEvent.click(screen.getByTestId('voice-reference-approve-ref-en'));
+    await waitFor(() =>
+      expect(mockCall).toHaveBeenCalledWith('referenceApprove', { projectId: 'p1', docId: 'd-narin', assetKey: 'ref-en' })
     );
   });
 

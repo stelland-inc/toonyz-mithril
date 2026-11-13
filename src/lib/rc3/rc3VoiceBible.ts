@@ -11,7 +11,31 @@ export function isRc3VoiceDesignEnabled(): boolean {
   return isRc3VoiceBibleEnabled() && process.env.NEXT_PUBLIC_RC3_VOICE_DESIGN_ENABLED === 'true';
 }
 
-export type VoiceBibleAction = 'seed' | 'voice' | 'traits' | 'approve' | 'design' | 'pick';
+/** Audio V3: languages per line, the pronunciation lexicon, and a voice per language. */
+export function isRc3VoiceLanguageEnabled(): boolean {
+  return process.env.NEXT_PUBLIC_RC3_VOICE_LANGUAGE_ENABLED === 'true';
+}
+
+export type VoiceBibleAction =
+  | 'seed'
+  | 'voice'
+  | 'traits'
+  | 'approve'
+  | 'design'
+  | 'pick'
+  | 'reference'
+  | 'referenceApprove'
+  | 'lexiconSeed'
+  | 'lexiconTerms'
+  | 'lexiconSync';
+
+export interface LexiconTerm {
+  term: string;
+  lang: string;
+  alias: string | null;
+  ipa: string | null;
+  source?: string;
+}
 
 export interface VoiceBibleBody {
   projectId: string;
@@ -25,6 +49,11 @@ export interface VoiceBibleBody {
   expressiveness?: 'robust' | 'natural' | 'creative';
   previewText?: string;
   generatedVoiceId?: string;
+  /** Audio V3. */
+  lang?: string;
+  text?: string;
+  assetKey?: string;
+  terms?: LexiconTerm[];
 }
 
 /** A refused action: `code` is the backend's reason (e.g. `shared_voice`). */

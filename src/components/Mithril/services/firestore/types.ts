@@ -3667,6 +3667,12 @@ export interface Rc3Clip {
   rawVideoKey?: string;
   lipsyncReportKey?: string | null;
   dialogueTiming?: Rc3DialogueTiming[];
+  /** Audio V0/V3: the line's language; V3 flags Latin words that look like romanised Korean. */
+  lipsyncLanguage?: {
+    primary: string | null;
+    secondary: string[];
+    flags?: { romanisedKorean?: string[] };
+  } | null;
   /** Audio V2: how the line was voiced: the tagged text, settings and seed (null with a PD tag). */
   lipsyncDelivery?: {
     spoken: string;
