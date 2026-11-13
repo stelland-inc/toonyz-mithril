@@ -542,3 +542,17 @@ def test_pin_from_build_assets_reads_current_against_the_same_docs():
     assert core.direction_sheets_current(direction, props, backgrounds) == []
     props[0]["sheetDrawnAt"] = 11
     assert core.direction_sheets_current(direction, props, backgrounds) == ["CHAR:C_ELISA"]
+
+
+# --- any_sheet_drawn (batch 2: an auto-start waits for the sheets) ------------------------
+
+
+def test_any_sheet_drawn_needs_one_script_character_or_place_with_a_sheet():
+    script = {"scenes": [{"scene_id": "S1", "location_ref": "L1", "beats": [{"actor_refs": ["P1"]}]}]}
+    char = {"asset_id": "CHAR:P1", "kind": "character", "entity_ref": "P1"}
+    place = {"asset_id": "BG:L1", "kind": "background", "entity_ref": "L1"}
+    other = {"asset_id": "CHAR:P9", "kind": "character", "entity_ref": "P9"}
+    assert core.any_sheet_drawn(script, []) is False
+    assert core.any_sheet_drawn(script, [other]) is False  # a sheet the script never uses
+    assert core.any_sheet_drawn(script, [char]) is True
+    assert core.any_sheet_drawn(script, [place]) is True

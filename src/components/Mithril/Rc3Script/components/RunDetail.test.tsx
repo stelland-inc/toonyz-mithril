@@ -156,6 +156,16 @@ describe('RunDetail', () => {
       expect(screen.queryByText(t('rc3_script_approve_failed'))).toBeNull();
     });
 
+    it('says direction waits for the sheets when none is drawn yet (batch 2)', async () => {
+      fetchMock.mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: 'x', code: 'sheets_missing' }) });
+      const onApprove = renderWithProject();
+      fireEvent.click(screen.getByText(t('rc3_approve_and_start_direction')));
+      const line = await screen.findByTestId('direction-waits-for-sheets');
+      expect(line.textContent).toBe(t('rc3_auto_start_waits_for_sheets'));
+      expect(onApprove).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
     it('shows no line for already_started / already_exists', async () => {
       fetchMock.mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: 'x', code: 'already_started' }) });
       renderWithProject();

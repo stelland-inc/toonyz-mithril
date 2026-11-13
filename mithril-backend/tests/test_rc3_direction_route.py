@@ -401,6 +401,27 @@ async def test_a_failed_or_older_direction_does_not_block(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_auto_create_waits_for_the_sheets_but_a_manual_run_goes_ahead(monkeypatch):
+    service, runs, ref = _service(monkeypatch, _approved_run(approval=APPROVAL))
+
+    async def none(project_id):
+        return []
+
+    runs.list_character_props = none
+    runs.list_backgrounds = none
+
+    with pytest.raises(Rc3DirectionRefused) as exc:
+        await service.create_rc3_direction_job(AUTO, "u1")
+
+    assert exc.value.reason == "sheets_missing"
+    assert runs.locks == {} and runs.created == [] and ref.docs == []
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+    data = runs.created[0][3]
+    assert data["assets"] == [] and data["missing"] == {"characters": ["P1"], "locations": ["L1"]}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "run",
     [

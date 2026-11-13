@@ -3312,6 +3312,7 @@ export const TRANSLATIONS = {
   rc3_video_check_fade: { ko: "검은 화면이 들어 있습니다: {times}초", en: "Black frames at {times} s" },
   rc3_video_check_opening: { ko: "첫 장면이 승인한 프레임과 다릅니다(유사도 {value})", en: "The clip does not open on the approved frame (similarity {value})" },
   rc3_video_check_ok: { ko: "자동 점검 통과(첫 프레임 유사도 {value})", en: "Checks passed (opening similarity {value})" },
+  rc3_auto_start_waits_for_sheets: { ko: "대본을 승인했습니다. 시트가 아직 없어 연출은 시작하지 않았습니다. 캐릭터 단계에서 시트를 그린 뒤 연출을 실행하세요.", en: "Script approved. Direction did not start because no sheet is drawn yet: draw the sheets in the Character step, then run direction." },
   rc3_video_over_target: { ko: "계획 길이 {total}초가 목표 {target}초보다 15% 넘게 깁니다.", en: "The plan runs {total} s, more than 15 % over the {target} s target." },
   rc3_direction_framing_warning: { ko: "한 샷 안에 컷이나 두 번째 프레이밍이 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots}", en: "These shots still describe a cut or a second framing. Unless they are split, the clip cuts inside: {shots}" },
 } as const;

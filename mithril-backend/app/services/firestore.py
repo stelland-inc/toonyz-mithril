@@ -2269,6 +2269,14 @@ class JobQueueService:
             items,
         )
         missing = rc3_direction.missing_entities(run["script"], built["assets"], item_refs)
+        # An auto-start waits for the sheets: with none drawn the direction links no sheet to any
+        # shot and has to be run again. A manual run is the PD's call and still goes ahead.
+        if request.auto and not rc3_direction.any_sheet_drawn(run["script"], built["assets"]):
+            raise Rc3DirectionRefused(
+                "sheets_missing",
+                "No sheet is drawn yet for this script's characters or places; draw them in the "
+                "Character step, then run direction",
+            )
 
         # #1023: an auto-start claims its per-version lock last, after every refusal and read.
         lock_key = None

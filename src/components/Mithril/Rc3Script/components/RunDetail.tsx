@@ -215,14 +215,21 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
               </span>
             )}
             {approveError && <span className="text-sm text-red-600 dark:text-red-400">{approveError}</span>}
-            {autoError && (
-              <span role="alert" className="text-sm text-red-600 dark:text-red-400">
-                {interpolate(t("rc3_auto_start_failed"), {
-                  stage: t("rc3_direction_step_title"),
-                  code: autoError.code,
-                  step: t("rc3_step_pick_direction"),
-                })}
+            {autoError && autoError.code === "sheets_missing" ? (
+              // Batch 2: direction waits for the sheets instead of starting with none.
+              <span role="status" className="text-sm text-amber-700 dark:text-amber-300" data-testid="direction-waits-for-sheets">
+                {t("rc3_auto_start_waits_for_sheets")}
               </span>
+            ) : (
+              autoError && (
+                <span role="alert" className="text-sm text-red-600 dark:text-red-400">
+                  {interpolate(t("rc3_auto_start_failed"), {
+                    stage: t("rc3_direction_step_title"),
+                    code: autoError.code,
+                    step: t("rc3_step_pick_direction"),
+                  })}
+                </span>
+              )
             )}
           </div>
         </>

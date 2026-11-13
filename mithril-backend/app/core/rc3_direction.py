@@ -296,6 +296,23 @@ def link_asset_ids(
     return linked
 
 
+def any_sheet_drawn(script: dict[str, Any], assets: list[dict[str, Any]]) -> bool:
+    """True when at least one of the script's characters or places has a sheet in ``assets``.
+
+    An auto-started direction (#1023) with none would link no sheet to any shot; the PD then has
+    to run direction again after drawing them (2026-11-13 batch 1 run).
+    """
+    characters = _asset_index(assets, "character")
+    backgrounds = _asset_index(assets, "background")
+    for scene in script.get("scenes", []):
+        if scene.get("location_ref") in backgrounds:
+            return True
+        for beat in scene.get("beats", []):
+            if any(ref in characters for ref in beat.get("actor_refs", [])):
+                return True
+    return False
+
+
 def missing_entities(
     script: dict[str, Any],
     assets: list[dict[str, Any]],
