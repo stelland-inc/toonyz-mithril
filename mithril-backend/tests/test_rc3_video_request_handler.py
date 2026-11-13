@@ -206,6 +206,32 @@ async def test_payload_sent_to_06_has_exactly_the_seven_inputs(env):
 
 
 @pytest.mark.asyncio
+async def test_neighbour_states_and_their_block_reach_06_only_with_the_gate(env, monkeypatch):
+    from app.prompts.rc3_neighbour_rules import RC3_NEIGHBOUR_RULES
+
+    monkeypatch.setattr(handler.settings, "rc3_neighbour_context_enabled", True)
+    await _process(env, [generation_reply()])
+
+    sent = env.uploads[PREFIX]["request"]["user"]
+    assert [s["job_id"] for s in sent["neighbour_states"]] == ["VJ-SH1"]
+    assert sent["neighbour_states"][0]["shot_ids"] == ["SH1"]
+    assert RC3_NEIGHBOUR_RULES in env.provider.calls[0]["system_instruction"]
+    assert env.runs.doc["neighbourContext"] is True
+
+
+@pytest.mark.asyncio
+async def test_without_the_gate_06_gets_no_neighbour_states_or_block(env, monkeypatch):
+    from app.prompts.rc3_neighbour_rules import RC3_NEIGHBOUR_RULES
+
+    monkeypatch.setattr(handler.settings, "rc3_neighbour_context_enabled", False)
+    await _process(env, [generation_reply()])
+
+    assert "neighbour_states" not in env.uploads[PREFIX]["request"]["user"]
+    assert RC3_NEIGHBOUR_RULES not in env.provider.calls[0]["system_instruction"]
+    assert env.runs.doc["neighbourContext"] is False
+
+
+@pytest.mark.asyncio
 async def test_plan_error_stops_before_any_llm_call(env):
     env.runs.doc["frameAspectRatio"] = "9:16"
     result = await _process(env, [])

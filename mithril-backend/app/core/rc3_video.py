@@ -16,6 +16,7 @@ from app.core.clip_duration import snap_to_grid
 from app.core.rc3_direction import _text
 from app.core.rc3_storyboard import frame_prompt
 from app.prompts.rc3 import contracts
+from app.prompts.rc3_neighbour_rules import neighbour_states
 
 VIDEO_MODEL_ID = "dreamina-seedance-2-0-fast-260128"
 EVIDENCE_REF = "providers/seedance.py SEEDANCE_CONSTRAINTS"
@@ -200,11 +201,17 @@ def video_payload(
     storyboard: dict[str, Any],
     brief: dict[str, Any],
     plan: dict[str, Any],
+    neighbours: bool = False,
 ) -> dict[str, Any]:
-    """Prompt 06 user payload: exactly the seven inputs (R4)."""
+    """Prompt 06 user payload: the seven inputs (R4).
+
+    With ``neighbours`` (gate RC3_NEIGHBOUR_CONTEXT_ENABLED, batch 2) an eighth input,
+    ``neighbour_states``, gives each job the previous and next shot states that the combined
+    ``job_context`` cannot hold (its neighbours are null when one call covers every shot).
+    """
     shot_ids = [sid for job in plan["jobs"] for sid in job["shot_ids"]]
     direction = direction_doc["direction"]
-    return {
+    payload = {
         "script": run["script"],
         "direction": direction,
         "storyboard": storyboard,
@@ -213,6 +220,9 @@ def video_payload(
         "job_context": _job_context(run["script"], direction, shot_ids, brief),
         "generation_plan": plan,
     }
+    if neighbours:
+        payload["neighbour_states"] = neighbour_states(plan, direction)
+    return payload
 
 
 def _storyboard_frame(storyboard_doc: dict[str, Any], shot_id: Any) -> dict[str, Any] | None:

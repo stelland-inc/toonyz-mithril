@@ -21,7 +21,10 @@ from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.prompts.rc3 import contracts
-from app.prompts.rc3_templates import ACTIVE_RC3_VIDEO_REQUEST_PROMPT
+from app.prompts.rc3_templates import (
+    ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_PROMPT,
+    ACTIVE_RC3_VIDEO_REQUEST_PROMPT,
+)
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.workers.handlers.rc3_calls import (
@@ -159,7 +162,11 @@ async def process_rc3_video_request(job_id: str) -> dict:
         state_machine.transition_to(JobStatus.GENERATING)
         await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
 
-        await update_plan({"model": {"provider": provider_id, "model": model}})
+        # Batch 2: per-job neighbour states and the block that tells 06 to use them.
+        neighbours = settings.rc3_neighbour_context_enabled
+        await update_plan(
+            {"model": {"provider": provider_id, "model": model}, "neighbourContext": neighbours}
+        )
 
         try:
             reply = await call_stage(
@@ -168,12 +175,16 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                template=ACTIVE_RC3_VIDEO_REQUEST_PROMPT,
+                template=(
+                    ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_PROMPT
+                    if neighbours
+                    else ACTIVE_RC3_VIDEO_REQUEST_PROMPT
+                ),
                 stage="rc3_video_request",
                 schema_name="generation",
                 file_name="06_video_request.json",
                 payload=rc3_video.video_payload(
-                    run, direction_doc, storyboard_doc["storyboard"], brief, plan
+                    run, direction_doc, storyboard_doc["storyboard"], brief, plan, neighbours
                 ),
             )
         except RunStoppedError as stop:

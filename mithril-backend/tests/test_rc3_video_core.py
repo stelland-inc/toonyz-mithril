@@ -192,6 +192,17 @@ def test_payload_has_exactly_the_seven_inputs():
     assert payload["job_context"]["script_hash"] == contracts.digest(SCRIPT)
 
 
+def test_payload_adds_neighbour_states_only_when_asked():
+    built = plan()
+    run = {"script": SCRIPT, "brief": BRIEF}
+    doc = {"direction": DIRECTION, "assets": []}
+    payload = core.video_payload(run, doc, {"frames": []}, overlay(), built, neighbours=True)
+    assert len(payload) == 8
+    assert [s["job_id"] for s in payload["neighbour_states"]] == [
+        j["job_id"] for j in built["jobs"]
+    ]
+
+
 def frame(shot, key="k1", digest="d1", status="done", prompt=None):
     return {
         "shotId": shot,

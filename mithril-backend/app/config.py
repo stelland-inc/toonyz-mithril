@@ -279,6 +279,11 @@ class Settings(BaseSettings):
     # still describe a cut are listed on the direction (warn-only). Default OFF.
     rc3_one_framing_enabled: bool = False
 
+    # RC3 neighbour states for prompt 06 (batch 2, intent rc3-clips-ignore-the-shot-before): the
+    # video request gets each job's previous and next shot states and a block telling it to start
+    # where the previous shot ended. Default OFF: 06 gets one context with null neighbours, as now.
+    rc3_neighbour_context_enabled: bool = False
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(

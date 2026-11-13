@@ -23,6 +23,7 @@ from app.prompts.rc3_language import (
     language_lines,
 )
 from app.prompts.rc3_place_ids import RC3_PLACE_ID_RULES
+from app.prompts.rc3_neighbour_rules import RC3_NEIGHBOUR_RULES
 from app.prompts.rc3_shot_rules import RC3_ONE_FRAMING_RULES
 from app.prompts.story_adaptation import MODEL_NAME
 
@@ -72,6 +73,11 @@ def _render_video_request() -> str:
     return _system_text(VIDEO_REQUEST_TEXT, VIDEO_REQUEST)
 
 
+def _render_video_request_neighbours() -> str:
+    """Language block, then the neighbour block (batch 2), video request only, behind its gate."""
+    return _system_text(VIDEO_REQUEST_TEXT, VIDEO_REQUEST) + "\n\n" + RC3_NEIGHBOUR_RULES
+
+
 ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT = PromptTemplate(
     id="rc3_story_understanding",
     version="v4",
@@ -119,4 +125,13 @@ ACTIVE_RC3_VIDEO_REQUEST_PROMPT = PromptTemplate(
     model=MODEL_NAME,
     _render=_render_video_request,
     _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT, language_lines(VIDEO_REQUEST)),
+)
+# Chosen instead of ACTIVE_RC3_VIDEO_REQUEST_PROMPT when RC3_NEIGHBOUR_CONTEXT_ENABLED is on
+# (batch 2); the payload then carries `neighbour_states`.
+ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_PROMPT = PromptTemplate(
+    id="rc3_video_request_neighbours",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_video_request_neighbours,
+    _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT, language_lines(VIDEO_REQUEST), RC3_NEIGHBOUR_RULES),
 )
