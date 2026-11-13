@@ -5,6 +5,8 @@ import { interpolate } from '@/lib/i18n';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { VideoSection } from '../components/VideoSection';
 import { VoiceCastPanel } from '../components/VoiceCastPanel';
+import { VoiceBiblePanel } from '../components/VoiceBiblePanel';
+import { isRc3VoiceBibleEnabled } from '@/lib/rc3/rc3VoiceBible';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
 import { useRc3Step } from './useRc3Step';
@@ -67,14 +69,14 @@ export default function Rc3VideoStep() {
           onSelectPlan={(planId) => step.setRc3Selection({ planId })}
         />
       )}
-      {step.projectId && (
-        // Batch 11: the series voice cast, once the backend has cast a character.
-        <VoiceCastPanel
-          projectId={step.projectId}
-          seriesId={step.seriesId ?? null}
-          approver={step.approver}
-        />
-      )}
+      {step.projectId &&
+        (isRc3VoiceBibleEnabled() ? (
+          // Audio V1: the Voice Bible replaces the cast panel with its gate.
+          <VoiceBiblePanel projectId={step.projectId} seriesId={step.seriesId ?? null} approver={step.approver} />
+        ) : (
+          // Batch 11: the series voice cast, once the backend has cast a character.
+          <VoiceCastPanel projectId={step.projectId} seriesId={step.seriesId ?? null} approver={step.approver} />
+        ))}
     </div>
   );
 }
