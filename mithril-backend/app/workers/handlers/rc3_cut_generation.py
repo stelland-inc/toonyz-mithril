@@ -24,6 +24,7 @@ from typing import Any
 
 from app.config import get_settings
 from app.core import (
+    loudness,
     rc3_episode_state,
     rc3_jl_cuts,
     rc3_ledger,
@@ -283,6 +284,10 @@ async def process_rc3_cut(job_id: str) -> dict:
                 jl_report.update({"mixed": mixed.get("mixed", False), "error": mixed.get("error")})
         if jl_report is not None:
             sound_fields["jlCuts"] = jl_report
+        if get_settings().rc3_master_loudness_enabled:
+            # Audio V0: every cut at one measured loudness and true-peak target; fail-open.
+            await check_cancelled()
+            sound_fields["loudness"] = await _master(output_path, tmpdir)
 
         await check_cancelled()
         state.transition_to(JobStatus.UPLOADING)
@@ -383,6 +388,36 @@ async def _jl_cuts(
     except Exception as exc:
         logger.warning("[RC3-CUT] J/L cuts skipped", exc_info=True)
         return cut_clips, [], {"overlaps": [], "mixed": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
+async def _ffmpeg_stderr(args: list[str]) -> str:
+    """Run ffmpeg and return what it printed on stderr (loudnorm reports there)."""
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", *args, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
+    )
+    _, err = await asyncio.wait_for(proc.communicate(), timeout=RENDER_TIMEOUT_SEC)
+    text = err.decode("utf-8", "replace")
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg exited {proc.returncode}: {text[-300:]}")
+    return text
+
+
+async def _master(output_path: str, tmpdir: str) -> dict[str, Any]:
+    """Audio V0: two-pass loudness normalisation of the cut, in place. Never raises: on any
+    failure the cut keeps its audio and the report says why."""
+    settings = get_settings()
+    target = loudness.Target(settings.rc3_master_lufs, settings.rc3_master_true_peak, settings.rc3_master_lra)
+    try:
+        measured = loudness.parse_report(await _ffmpeg_stderr(loudness.measure_args(output_path, target)))
+        mastered = os.path.join(tmpdir, "mastered" + os.path.splitext(output_path)[1])
+        applied = loudness.parse_report(
+            await _ffmpeg_stderr(loudness.normalize_args(output_path, mastered, measured, target))
+        )
+        os.replace(mastered, output_path)
+        return {**loudness.summary(measured, applied, target), "error": None}
+    except Exception as exc:
+        logger.warning(f"[RC3-CUT] master loudness skipped: {exc}", exc_info=True)
+        return {"error": f"{type(exc).__name__}: {exc}"[:300]}
 
 
 async def _keep_end_state(job: Any, ids: tuple, runs: Any) -> None:

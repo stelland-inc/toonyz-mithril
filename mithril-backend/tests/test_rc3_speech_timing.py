@@ -47,7 +47,7 @@ async def test_lines_are_measured_with_the_clips_voice_and_tag_and_skips_are_lef
 
     calls = []
 
-    async def v3_line(project_id, text, voice_id, tag, api_key, on_tts):
+    async def v3_line(project_id, text, voice_id, tag, api_key, on_tts, **_):
         calls.append((text, voice_id, tag))
         if text == "Boom":
             raise RuntimeError("ElevenLabs 401")

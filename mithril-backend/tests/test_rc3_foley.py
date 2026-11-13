@@ -68,6 +68,13 @@ async def test_each_cue_is_rendered_once_short_and_not_looped(sound, monkeypatch
 
 @pytest.mark.asyncio
 async def test_the_foley_request(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def no_limit(provider):
+        yield
+
+    monkeypatch.setattr(rc3_sound, "distributed_rate_limit", no_limit)
     sent = []
 
     class Client:
@@ -87,7 +94,7 @@ async def test_the_foley_request(monkeypatch):
     monkeypatch.setattr(rc3_sound.httpx, "AsyncClient", Client)
     await rc3_sound.render_foley("a door slam", "k")
     assert sent == [{"text": "a door slam", "duration_seconds": 2.0, "loop": False, "prompt_influence": 0.6,
-                     "model_id": "eleven_text_to_sound_v2"}]
+                     "model_id": "eleven_text_to_sound_v3"}]
 
 
 def test_the_cut_uses_event_times_only_from_the_draw_it_cuts():

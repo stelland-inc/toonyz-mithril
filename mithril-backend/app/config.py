@@ -362,6 +362,24 @@ class Settings(BaseSettings):
     # shot before (J). Picture is trimmed, the line's audio is laid across. Default OFF.
     rc3_jl_cuts_enabled: bool = False
 
+    # Audio V0 (intent rc3-dialogue-audio-breaks-on-ordinary-lines). RC3 only, default OFF:
+    # language-aware STT per line, Korean delivery tags mapped to English for eleven_v3, a
+    # mismatched line transcript renders once and falls back instead of failing the clip, a
+    # refused submit with reference audio is retried silently, and the fallback line is laid at
+    # the render's speech onset with dialogueTiming.
+    rc3_audio_fixes_enabled: bool = False
+    # STT model (scribe_v1 today; scribe_v3 takes secondary languages) and its estimated rate.
+    elevenlabs_stt_model: str = "scribe_v1"
+    elevenlabs_stt_usd_per_hour: float = 0.20
+    # Sound bed and Foley model (eleven_text_to_sound_v2 is removed on 2027-03-01).
+    rc3_sound_model: str = "eleven_text_to_sound_v3"
+    # Master loudness (audio V0): two-pass loudnorm of every final cut to these targets, with
+    # the measured result stored on the cut. Default OFF.
+    rc3_master_loudness_enabled: bool = False
+    rc3_master_lufs: float = -16.0
+    rc3_master_true_peak: float = -1.5
+    rc3_master_lra: float = 11.0
+
     # RC3 carry-forward (batch 8, intent rc3-episodes-forget-the-episode-before; needs the scene
     # graph gate): a completed final cut stores the episode's end state on the project; the next
     # episode (predecessorId) sends it to 01 as previous_state. Default OFF.

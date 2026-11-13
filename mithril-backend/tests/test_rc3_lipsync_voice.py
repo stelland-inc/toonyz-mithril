@@ -54,7 +54,7 @@ async def test_prepare_picks_a_female_voice_for_a_female_speaker(monkeypatch):
     use(monkeypatch, FakeService(GLOSSARY))
     seen = {}
 
-    async def v3_line(project_id, text, voice_id, tag, api_key, on_tts=None):
+    async def v3_line(project_id, text, voice_id, tag, api_key, on_tts=None, **_):
         seen["voice_id"] = voice_id
         raise RuntimeError("stop after the voice is chosen")
 

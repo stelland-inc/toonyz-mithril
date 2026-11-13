@@ -4,8 +4,8 @@ Code writes the plan from the scene graphs (design §9.5):
 - one ambience bed per place and time of day, shared by consecutive scenes in the same place
   and time, so it runs under every cut inside them;
 - one instrumental music cue per scene, from the main character's performance arc;
-- Foley cues from events, listed for the PD only: when an event happens inside a clip is not
-  measured, so they are neither rendered nor mixed.
+- Foley cues from events. With the Foley gate (batch 17) the clip check times each event and
+  the cut lays the cue at that moment; without it they are listed for the PD only.
 
 ``segments`` lays the plan on a cut's clips; the cut handler renders and mixes them.
 """

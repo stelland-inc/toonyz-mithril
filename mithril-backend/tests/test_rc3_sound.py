@@ -84,7 +84,7 @@ async def test_prepare_asks_the_voice_for_the_performance_tag(monkeypatch):
 
     tags = []
 
-    async def v3_line(project_id, text, voice_id, tag, api_key, on_tts):
+    async def v3_line(project_id, text, voice_id, tag, api_key, on_tts, **_):
         tags.append(tag)
         raise RuntimeError("stop here")
 
@@ -255,6 +255,13 @@ async def test_without_a_key_an_uncached_sound_is_an_error(sound, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_the_elevenlabs_requests(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def no_limit(provider):
+        yield
+
+    monkeypatch.setattr(rc3_sound, "distributed_rate_limit", no_limit)
     sent = []
 
     class Client:
@@ -279,7 +286,7 @@ async def test_the_elevenlabs_requests(monkeypatch):
     assert bed_url.endswith("/v1/sound-generation") and params == {"output_format": "mp3_44100_128"}
     assert headers["xi-api-key"] == "k"
     assert bed_body == {"text": "rain on a roof", "duration_seconds": 20.0, "loop": True,
-                        "prompt_influence": 0.5, "model_id": "eleven_text_to_sound_v2"}
+                        "prompt_influence": 0.5, "model_id": "eleven_text_to_sound_v3"}
     assert music_url.endswith("/v1/music")
     assert music_body == {"prompt": "tense strings", "music_length_ms": 12000, "force_instrumental": True,
                           "model_id": "music_v1"}

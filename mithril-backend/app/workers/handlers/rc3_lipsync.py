@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.config import get_settings
-from app.core import dialogue_mux, lipsync_warp, rc3_dialogue, rc3_scene_graph
+from app.core import dialogue_mux, lipsync_warp, rc3_dialogue, rc3_scene_graph, speech_language
 from app.core.voice_assignment import (
     glossary_genders,
     glossary_identities,
@@ -71,6 +71,8 @@ class Prepared:
     tag: str
     line: LineAudio
     reference_url: str
+    # Audio V0: the line's spoken language ({primary, secondary}), with the fixes gate.
+    language: dict | None = None
 
 
 @dataclass
@@ -155,8 +157,10 @@ async def measure_lines(
                 continue
             if settings.rc3_series_voices_enabled:
                 voice_id = await cast_voice(project_id, speaker, gender, voice_id)
-            tag = lipsync_warp.delivery_tag(None, performance_tag(direction_doc, plan_job, speaker))
-            line = await v3_line(project_id, found["text"], voice_id, tag, api_key, on_tts)
+            fixes = settings.rc3_audio_fixes_enabled
+            tag = lipsync_warp.delivery_tag(None, performance_tag(direction_doc, plan_job, speaker), english=fixes)
+            language = speech_language.detect(found["text"]) if fixes else None
+            line = await v3_line(project_id, found["text"], voice_id, tag, api_key, on_tts, language=language)
         except Exception:
             logger.warning("[RC3-LIPSYNC] could not measure the line of %s", plan_job.get("job_id"), exc_info=True)
             continue
@@ -190,6 +194,7 @@ async def prepare(
     tmpdir: str,
     media: Media,
     on_tts: OnTts | None = None,
+    on_stt: Callable[[float], Awaitable[None]] | None = None,
 ) -> Prepared | Skipped | None:
     """Decide and prepare lip-sync for one clip; ``None`` means there is no dialogue at all."""
     settings = get_settings()
@@ -208,11 +213,15 @@ async def prepare(
     if not api_key:
         return Skipped(REASON_NO_KEY)
 
+    fixes = settings.rc3_audio_fixes_enabled
+    # Audio V0: a Korean delivery word becomes the English tag eleven_v3 reads; the line's
+    # language goes to STT.
     tag = lipsync_warp.delivery_tag(
-        delivery_override(plan_doc, plan_job), performance_tag(direction_doc, plan_job, speaker)
+        delivery_override(plan_doc, plan_job), performance_tag(direction_doc, plan_job, speaker), english=fixes
     )
+    language = speech_language.detect(text) if fixes else None
     try:
-        line = await v3_line(project_id, text, voice_id, tag, api_key, on_tts)
+        line = await v3_line(project_id, text, voice_id, tag, api_key, on_tts, language=language, on_stt=on_stt)
         # R17: the line must fit before anything is paid on Seedance.
         line_sec = max((w["end"] for w in line.words), default=0.0)
         if not rc3_dialogue.fits_duration(line_sec, duration_sec, settings.lipsync_stretch_max):
@@ -233,7 +242,7 @@ async def prepare(
         logger.warning("[RC3-LIPSYNC] prepare failed; shipping the plain mux", exc_info=True)
         return Skipped(REASON_PREPARE_FAILED, text, voice_id)
 
-    return Prepared(text, speaker, found["beats"], voice_id, tag, line, ref_url)
+    return Prepared(text, speaker, found["beats"], voice_id, tag, line, ref_url, language)
 
 
 async def v3_line(
@@ -243,6 +252,9 @@ async def v3_line(
     tag: str,
     api_key: str,
     on_tts: OnTts | None = None,
+    *,
+    language: dict | None = None,
+    on_stt: Callable[[float], Awaitable[None]] | None = None,
 ) -> LineAudio:
     """The eleven_v3 line and its transcript (cached). Shared with `trailer_lipsync`.
 
@@ -259,10 +271,21 @@ async def v3_line(
         if on_tts is not None:
             await on_tts(len(spoken))
         await dialogue_mux.put_tts_v3_cache(project_id, cache_hash, audio)
-    words = await dialogue_mux.get_tts_v3_transcript(project_id, cache_hash)
+    # Audio V0: with a language, the transcript is made in it and cached under its own key, so a
+    # transcript made as Korean is never reused for an English line.
+    transcript_key = f"{cache_hash}.{speech_language.cache_suffix(language)}" if language else cache_hash
+    words = await dialogue_mux.get_tts_v3_transcript(project_id, transcript_key)
     if words is None:
-        words = await transcribe_words(audio, api_key)
-        await dialogue_mux.put_tts_v3_transcript(project_id, cache_hash, words)
+        if language:
+            words = await transcribe_words(
+                audio, api_key, language_code=language.get("primary"),
+                secondary_language_codes=language.get("secondary") or None,
+            )
+            if on_stt is not None:
+                await on_stt(max((w["end"] for w in words), default=0.0))
+        else:
+            words = await transcribe_words(audio, api_key)
+        await dialogue_mux.put_tts_v3_transcript(project_id, transcript_key, words)
     return LineAudio(audio=audio, words=words)
 
 
@@ -325,6 +348,7 @@ def params_for(prepared: Prepared, tmpdir: str, label: str) -> LipsyncParams:
         max_audio_late_ms=settings.lipsync_max_audio_late_ms,
         cer_max=settings.lipsync_word_cer_max,
         verify_sample_rate=settings.lipsync_verify_sample_rate,
+        render_on_mismatch=settings.rc3_audio_fixes_enabled,
     )
 
 
@@ -338,8 +362,11 @@ async def plain_mux(
     tmpdir: str,
     media: Media,
     on_tts: OnTts | None = None,
+    delay_sec: float = 0.0,
 ) -> bool:
     """Today's mux: the v2 line over the clip. Falls back to the clip with its audio stripped.
+
+    Audio V0: ``delay_sec`` lays the line where the render starts speaking.
 
     Returns True when the voice line was laid down. Never raises: the clip must still ship.
     """
@@ -348,7 +375,7 @@ async def plain_mux(
         await v2_line(
             project_id, text, voice_id, get_settings().elevenlabs_api_key, line_path, on_tts
         )
-        await dialogue_mux.mux_cached_audio(raw_path, line_path, out_path, "rc3 plain")
+        await dialogue_mux.mux_cached_audio(raw_path, line_path, out_path, "rc3 plain", delay_sec)
         return True
     except Exception:
         logger.warning("[RC3-LIPSYNC] plain mux failed; shipping the clip silent", exc_info=True)
@@ -357,3 +384,17 @@ async def plain_mux(
         ["-y", "-v", "error", "-i", raw_path, "-an", "-c:v", "copy", out_path], "strip audio"
     )
     return False
+
+
+async def placed_timing(
+    line_path: str, beats: list[dict], onset_sec: float, transcribe: Callable[[bytes, str], Awaitable[list[dict]]]
+) -> list[dict]:
+    """Audio V0: ``dialogueTiming`` of a fallback line laid at ``onset_sec``; [] on any error."""
+    try:
+        with open(line_path, "rb") as f:
+            words = await transcribe(f.read(), os.path.basename(line_path))
+        shifted = [{**w, "start": w["start"] + onset_sec, "end": w["end"] + onset_sec} for w in words]
+        return lipsync_warp.beat_timing(beats, shifted)
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] could not time the fallback line", exc_info=True)
+        return []

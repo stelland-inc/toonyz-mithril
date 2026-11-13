@@ -19,13 +19,17 @@ import httpx
 
 from app.config import get_settings
 from app.core import video_cut
+from app.core.http_retry import send_with_retries
+from app.core.rate_limiter import distributed_rate_limit
 from app.services import s3
 from app.workers.handlers.rc3_calls import book_rc3_cost
 
 logger = logging.getLogger(__name__)
 
 ELEVENLABS_API = "https://api.elevenlabs.io/v1"
-SOUND_MODEL = "eleven_text_to_sound_v2"
+def sound_model() -> str:
+    """Audio V0: a setting; eleven_text_to_sound_v2 is removed on 2027-03-01."""
+    return get_settings().rc3_sound_model
 MUSIC_MODEL = "music_v1"
 BED_SEC = 20.0
 FOLEY_SEC = 2.0
@@ -35,7 +39,9 @@ TIMEOUT_SEC = 300.0
 
 
 def cache_key(project_id: str, kind: str, prompt: str, length_sec: float) -> str:
-    digest = hashlib.sha256(json.dumps([kind, prompt, round(length_sec, 1)]).encode()).hexdigest()[:24]
+    # The sound model is part of the key: a model change renders each sound once more.
+    model = sound_model() if kind != "music" else MUSIC_MODEL
+    digest = hashlib.sha256(json.dumps([kind, prompt, round(length_sec, 1), model]).encode()).hexdigest()[:24]
     return f"rc3/{project_id}/sound/{kind}-{digest}.mp3"
 
 
@@ -45,13 +51,18 @@ def music_length(length_sec: float) -> int:
 
 
 async def _post(path: str, body: dict[str, Any], api_key: str) -> bytes:
-    async with httpx.AsyncClient(timeout=TIMEOUT_SEC) as client:
-        response = await client.post(
-            f"{ELEVENLABS_API}{path}",
-            params={"output_format": "mp3_44100_128"},
-            headers={"xi-api-key": api_key, "Content-Type": "application/json"},
-            json=body,
-        )
+    # Audio V0: the shared ElevenLabs slot (the account's concurrency cap) and retries.
+    async with distributed_rate_limit("elevenlabs"):
+        async with httpx.AsyncClient(timeout=TIMEOUT_SEC) as client:
+            response = await send_with_retries(
+                lambda: client.post(
+                    f"{ELEVENLABS_API}{path}",
+                    params={"output_format": "mp3_44100_128"},
+                    headers={"xi-api-key": api_key, "Content-Type": "application/json"},
+                    json=body,
+                ),
+                f"ElevenLabs {path}",
+            )
     if response.status_code != 200:
         raise RuntimeError(f"ElevenLabs {path} answered {response.status_code}: {response.text[:200]}")
     return response.content
@@ -60,7 +71,7 @@ async def _post(path: str, body: dict[str, Any], api_key: str) -> bytes:
 async def render_bed(prompt: str, api_key: str) -> bytes:
     return await _post(
         "/sound-generation",
-        {"text": prompt, "duration_seconds": BED_SEC, "loop": True, "prompt_influence": 0.5, "model_id": SOUND_MODEL},
+        {"text": prompt, "duration_seconds": BED_SEC, "loop": True, "prompt_influence": 0.5, "model_id": sound_model()},
         api_key,
     )
 
@@ -69,7 +80,7 @@ async def render_foley(prompt: str, api_key: str) -> bytes:
     """Batch 17: one short, non-looping effect for a timed event."""
     return await _post(
         "/sound-generation",
-        {"text": prompt, "duration_seconds": FOLEY_SEC, "loop": False, "prompt_influence": 0.6, "model_id": SOUND_MODEL},
+        {"text": prompt, "duration_seconds": FOLEY_SEC, "loop": False, "prompt_influence": 0.6, "model_id": sound_model()},
         api_key,
     )
 

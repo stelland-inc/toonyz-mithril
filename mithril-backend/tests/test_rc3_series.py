@@ -239,7 +239,7 @@ async def test_prepare_uses_the_series_voice_only_with_the_gate(monkeypatch):
 
     voices = []
 
-    async def v3_line(project_id, text, voice_id, tag, api_key, on_tts):
+    async def v3_line(project_id, text, voice_id, tag, api_key, on_tts, **_):
         voices.append(voice_id)
         raise RuntimeError("stop here")
 

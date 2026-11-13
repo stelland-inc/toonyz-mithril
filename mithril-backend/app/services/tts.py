@@ -10,6 +10,7 @@ import logging
 
 import httpx
 
+from app.core.http_retry import send_with_retries
 from app.core.rate_limiter import distributed_rate_limit
 
 logger = logging.getLogger(__name__)
@@ -36,13 +37,17 @@ async def synthesize_dialogue(
     """
     async with distributed_rate_limit("elevenlabs"):
         async with httpx.AsyncClient(timeout=TTS_TIMEOUT_SECONDS) as client:
-            response = await client.post(
-                ELEVENLABS_TTS_URL.format(voice_id=voice_id),
-                headers={
-                    "xi-api-key": api_key,
-                    "Content-Type": "application/json",
-                },
-                json={"text": text, "model_id": model_id},
+            # Audio V0: a rate limit, server error or timeout is retried before it fails a line.
+            response = await send_with_retries(
+                lambda: client.post(
+                    ELEVENLABS_TTS_URL.format(voice_id=voice_id),
+                    headers={
+                        "xi-api-key": api_key,
+                        "Content-Type": "application/json",
+                    },
+                    json={"text": text, "model_id": model_id},
+                ),
+                "ElevenLabs TTS",
             )
     if response.status_code >= 400:
         raise RuntimeError(

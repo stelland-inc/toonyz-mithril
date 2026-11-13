@@ -263,7 +263,7 @@ async def run_ffmpeg(args: list[str], label: str) -> None:
         )
 
 
-def build_mux_args(video_path: str, audio_path: str, output_path: str) -> list[str]:
+def build_mux_args(video_path: str, audio_path: str, output_path: str, delay_sec: float = 0.0) -> list[str]:
     """ffmpeg args to lay `audio_path` over `video_path` at the VIDEO's duration.
 
     Two details carry the whole behaviour:
@@ -286,7 +286,8 @@ def build_mux_args(video_path: str, audio_path: str, output_path: str) -> list[s
         "-i", audio_path,
         "-map", "0:v:0", "-map", "1:a:0",
         "-c:v", "copy", "-c:a", "aac",
-        "-af", "apad",
+        # Audio V0: a fallback line starts where the render starts speaking.
+        "-af", f"adelay={int(round(delay_sec * 1000))}:all=1,apad" if delay_sec > 0 else "apad",
         "-shortest",
         "-movflags", "+faststart",
         output_path,
@@ -323,10 +324,12 @@ async def synthesize_and_mux(
     return audio_bytes
 
 
-async def mux_cached_audio(video_path: str, audio_path: str, output_path: str, label: str) -> None:
+async def mux_cached_audio(
+    video_path: str, audio_path: str, output_path: str, label: str, delay_sec: float = 0.0
+) -> None:
     """Mux a previously-synthesized audio file onto a video, no TTS call."""
     await run_ffmpeg(
-        build_mux_args(video_path, audio_path, output_path),
+        build_mux_args(video_path, audio_path, output_path, delay_sec),
         label=f"mux (cached) {label}",
     )
 

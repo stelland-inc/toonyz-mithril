@@ -520,6 +520,12 @@ async def _generate_in(
         """#1014: one ElevenLabs row per fresh synthesis; fail-open."""
         await record_tts_credit(job, characters)
 
+    async def book_stt(seconds: float) -> None:
+        """Audio V0: STT is paid per audio hour; booked as an estimate (it was never booked)."""
+        await book_rc3_cost(
+            job, "elevenlabs_stt", seconds / 3600 * settings.elevenlabs_stt_usd_per_hour, estimated=True
+        )
+
     if settings.rc3_dialogue_lipsync_enabled:
         run_doc = await runs.get_run(project_id, run_id) or {}
         lipsync = await rc3_lipsync.prepare(
@@ -532,6 +538,7 @@ async def _generate_in(
             tmpdir=tmpdir,
             media=media,
             on_tts=book_tts,
+            on_stt=book_stt,
         )
     prepared = lipsync if isinstance(lipsync, rc3_lipsync.Prepared) else None
     # Batch 2: the approved frame as Seedance's first frame, unless it needs the reference mode.
@@ -692,7 +699,17 @@ async def _generate_in(
             )
 
     async def render(attempt: int) -> RenderOutcome:
-        task = await provider.submit_job(submit, api_key)
+        refused_audio = False
+        try:
+            task = await provider.submit_job(submit, api_key)
+        except Exception as exc:
+            # Audio V0: Seedance moderates the input audio, unpredictably. As Pipeline A does,
+            # render without it (every mouth closed) and let the line fall back.
+            if not (settings.rc3_audio_fixes_enabled and submit.send_reference_audio and prepared):
+                raise
+            logger.warning(f"[RC3-CLIP] {job.id} submit with reference audio refused, rendering without it: {exc}")
+            task = await provider.submit_job(_without_audio(submit, prepared.text), api_key)
+            refused_audio = True
         await update_clip({"status": "generating", "seedanceTaskId": task.job_id})
         try:
             status = await _poll(provider, task.job_id, api_key, job.id)
@@ -716,7 +733,7 @@ async def _generate_in(
                 "path": path,
             }
         )
-        return RenderOutcome(path, cost)
+        return RenderOutcome(path, cost, moderation=refused_audio)
 
     async def before_regen(attempt: int) -> str | None:
         """R18: cancel and budget are checked before a regeneration is paid for."""
@@ -748,7 +765,7 @@ async def _generate_in(
             rc3_lipsync.params_for(prepared, tmpdir, shot_id),
             line=prepared.line,
             render_fn=render,
-            transcribe_fn=_transcribe,
+            transcribe_fn=_transcriber(prepared, book_stt),
             media=media,
             before_regen=before_regen,
             report_sink=report_sink,
@@ -762,10 +779,15 @@ async def _generate_in(
         with open(result.raw_video_path, "rb") as f:
             await upload_video(f.read(), raw_key)
         voiced = True
+        fallback_timing: list[dict] = []
         if result.applied:
             ship_path = result.video_path
         else:
             ship_path = os.path.join(tmpdir, "plain.mp4")
+            onset = 0.0
+            if settings.rc3_audio_fixes_enabled:
+                # Audio V0: lay the line where the render starts speaking, not at t = 0.
+                onset = await _speech_onset(result, media, tmpdir, _transcriber(prepared, book_stt))
             voiced = await rc3_lipsync.plain_mux(
                 raw_path=result.raw_video_path,
                 out_path=ship_path,
@@ -775,7 +797,12 @@ async def _generate_in(
                 tmpdir=tmpdir,
                 media=media,
                 on_tts=book_tts,
+                delay_sec=onset,
             )
+            if voiced and settings.rc3_audio_fixes_enabled:
+                fallback_timing = await rc3_lipsync.placed_timing(
+                    os.path.join(tmpdir, "plain_v2.mp3"), prepared.beats, onset, _transcriber(prepared, book_stt)
+                )
         with open(ship_path, "rb") as f:
             video = f.read()
         ship_fields = {
@@ -784,7 +811,7 @@ async def _generate_in(
             "lipsyncReason": result.reason,
             "rawVideoKey": raw_key,
             "lipsyncReportKey": result.report_key,
-            "dialogueTiming": result.dialogue_timing,
+            "dialogueTiming": result.dialogue_timing or fallback_timing,
             # Which voice spoke the line (#1009 R13); shown for audit, not reused.
             "lipsyncVoice": {"speaker": prepared.speaker, "voiceId": prepared.voice_id},
             # Whether the shipped clip carries the line at all (a failed plain mux strips it).
@@ -972,6 +999,65 @@ async def _keep_for_reuse(runs: Any, ids: tuple, plan_id: str, shot_id: str, job
         await runs.put_clip_reuse(ids[0], key, entry)
     except Exception:
         logger.warning(f"[RC3-CLIP] {job_id} could not keep the clip for reuse", exc_info=True)
+
+
+def _transcriber(prepared: Any, on_stt: Any) -> Any:
+    """The lip-sync loop's STT: in the line's language with the audio-fixes gate (audio V0),
+    booked per call either way."""
+
+    async def transcribe(audio: bytes, filename: str) -> list[dict]:
+        language = getattr(prepared, "language", None)
+        if settings.rc3_audio_fixes_enabled and language:
+            from app.services.stt import transcribe_words
+
+            words = await transcribe_words(
+                audio, settings.elevenlabs_api_key, language_code=language.get("primary"),
+                filename=filename, secondary_language_codes=language.get("secondary") or None,
+            )
+        else:
+            words = await _transcribe(audio, filename)
+        # 16 kHz mono 16-bit wav from the loop; a rough size-based estimate otherwise.
+        await on_stt(len(audio) / 32000.0)
+        return words
+
+    return transcribe
+
+
+def _without_audio(submit: VideoSubmitRequest, spoken_text: str) -> VideoSubmitRequest:
+    """Audio V0: the same render with no reference audio and every mouth closed."""
+    import re
+
+    prompt = re.sub(
+        r";[^;{}]*speaks: \{" + re.escape(spoken_text) + r"\}(; everyone else keeps their mouth closed)?",
+        "",
+        submit.prompt,
+    )
+    return submit.model_copy(
+        update={
+            "prompt": f"{prompt.rstrip()}\n{NOBODY_SPEAKS}",
+            "generate_audio": False,
+            "reference_audio_url": None,
+            "send_reference_audio": False,
+        }
+    )
+
+
+async def _speech_onset(result: Any, media: Any, tmpdir: str, transcribe: Any) -> float:
+    """Audio V0: when the shipped render starts speaking: the last checked attempt's Seedance
+    words, else one transcript of the render; 0 when it has no speech or anything fails."""
+    for attempt in reversed((result.report or {}).get("attempts") or []):
+        words = attempt.get("seed_words") or []
+        if words:
+            return max(0.0, float(words[0].get("start") or 0.0))
+    try:
+        wav = os.path.join(tmpdir, "onset.wav")
+        await media.extract_wav(result.raw_video_path, wav)
+        with open(wav, "rb") as f:
+            words = await transcribe(f.read(), "onset.wav")
+        return max(0.0, float(words[0]["start"])) if words else 0.0
+    except Exception:
+        logger.warning("[RC3-CLIP] could not find where the render starts speaking", exc_info=True)
+        return 0.0
 
 
 async def _transcribe(audio: bytes, filename: str) -> list[dict]:

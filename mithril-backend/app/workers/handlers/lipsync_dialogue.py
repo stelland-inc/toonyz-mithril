@@ -71,6 +71,9 @@ class LipsyncParams:
     max_audio_late_ms: float = warp.MAX_AUDIO_LATE_MS
     cer_max: float = warp.WORD_CER_MAX
     verify_sample_rate: float = 1.0
+    # Audio V0: a reference transcript that cannot line up renders once for the fallback mux,
+    # instead of leaving the caller with no clip.
+    render_on_mismatch: bool = False
 
 
 @dataclass
@@ -152,6 +155,17 @@ async def run_lipsync(
     if len(line.words) != len(params.spoken_text.split()):
         if first_render is not None:
             result.raw_video_path = result.video_path = first_render.video_path
+        elif params.render_on_mismatch:
+            outcome = await render_fn(1)
+            result.renders += 1
+            report["attempts"].append({"attempt": 1, "reasons": [REASON_REF_MISMATCH], "cost_usd": outcome.cost_usd})
+            if on_render_cost is not None:
+                await on_render_cost(1, outcome.cost_usd)
+            if outcome.cost_usd is None:
+                result.cost_unknown = True
+            if outcome.video_path is not None:
+                result.raw_video_path = result.video_path = outcome.video_path
+            return await finish("fallback", REASON_REF_MISMATCH)
         return await finish("skipped", REASON_REF_MISMATCH)
 
     ref_path = Path(params.tmpdir) / f"{params.label}_ref_v3.mp3"
@@ -186,7 +200,10 @@ async def run_lipsync(
             result.cost_unknown = True
 
         if outcome.moderation:
-            # A refusal will repeat; do not spend renders on it.
+            # A refusal will repeat; do not spend renders on it. A render made without the
+            # refused audio (audio V0) is still the clip to fall back on.
+            if outcome.video_path is not None:
+                result.raw_video_path = result.video_path = outcome.video_path
             result.attempts.append({"attempt": attempt, "reason": REASON_MODERATION})
             attempt_report["reasons"] = [REASON_MODERATION]
             return await finish("fallback", REASON_MODERATION)
