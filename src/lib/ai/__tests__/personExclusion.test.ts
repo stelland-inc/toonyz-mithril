@@ -10,6 +10,35 @@ describe("personExclusion", () => {
     expect(findPersonAssoc("An empty hall, no people, no characters.")).toBeNull();
   });
 
+  it("allows a negated list, as the bg template writes it (2026-11-13 run)", () => {
+    expect(
+      findPersonAssoc("2D 한국 웹툰풍. Background art, environment only, no characters or people. A meadow.")
+    ).toBeNull();
+    expect(findPersonAssoc("No people, figures or silhouettes anywhere.")).toBeNull();
+    expect(findPersonAssoc("An alley without people, nor crowds.")).toBeNull();
+    expect(findPersonAssoc("A room free of people.")).toBeNull();
+    expect(findPersonAssoc("no characters, no people, no humans, no figures")).toBeNull();
+  });
+
+  it("does not let a negation hide an affirmative person after it", () => {
+    expect(findPersonAssoc("No people, but a man waits by the gate.")).toBe("man");
+    expect(findPersonAssoc("No characters and children playing in the yard.")).toBe("children");
+    expect(findPersonAssoc("No people or a woman at the window.")).toBe("woman");
+  });
+
+  it("flags plural person words", () => {
+    expect(findPersonAssoc("Two characters stand at the door.")).toBe("characters");
+    expect(findPersonAssoc("Children run along the river.")).toBe("children");
+    expect(findPersonAssoc("Footprints lead into the snow.")).toBe("footprints");
+    // Word boundaries still hold for look-alikes.
+    expect(findPersonAssoc("Polished surfaces and a door handle.")).toBeNull();
+  });
+
+  it("keeps the template's negation sentence when stripping (no person drawn)", () => {
+    const prompt = "Background art, environment only, no characters or people. A man sits on the bench.";
+    expect(stripPersonAssoc(prompt)).toBe("Background art, environment only, no characters or people.");
+  });
+
   it("does not treat 'a body of water' as a person", () => {
     expect(findPersonAssoc("A quiet body of water reflects the moon.")).toBeNull();
     expect(findPersonAssoc("Two bodies of water meet at the bridge.")).toBeNull();

@@ -13,31 +13,55 @@
 
 export const PERSON_ASSOC_KEYWORDS = [
   "person",
+  "persons",
   "people",
   "human",
+  "humans",
   "man",
+  "men",
   "woman",
+  "women",
   "child",
+  "children",
   "character",
+  "characters",
   "figure",
+  "figures",
   "silhouette",
+  "silhouettes",
   "face",
+  "faces",
   "hand",
   "hands",
   "foot",
+  "feet",
   "footprint",
+  "footprints",
   "body",
+  "bodies",
   "crowd",
+  "crowds",
 ] as const;
 
 /**
- * Approved negation clauses ("no characters, no people") are allowed — the
- * banned thing is an AFFIRMATIVE person reference, not the literal token used
- * to exclude one. Strip these before scanning so the guard does not reject the
- * very wording it mandates.
+ * Approved negation clauses are allowed — the banned thing is an AFFIRMATIVE
+ * person reference, not the literal token used to exclude one. Strip these
+ * before scanning so the guard does not reject the very wording it mandates.
+ *
+ * A negation covers a whole list: "no characters or people", "no people, figures
+ * or silhouettes", "without people". Before 2026-11 only "no X" for one word was
+ * understood, so the bg template's own "no characters or people" was rejected
+ * for "people", the client then dropped that sentence, and the image model drew
+ * a person (7 of 9 draws in the 2026-11-13 run, 3 of 5 in the next).
+ * Lists continue with ",", "or" and "nor" only: "and" can start an affirmative
+ * clause ("no characters and children playing").
  */
-const NEGATION_RE =
-  /\bno (characters?|people|persons?|humans?|figures?|silhouettes?|bodies|body|faces?|hands?|feet|crowds?)\b/gi;
+const PERSON_NOUN =
+  "(?:characters?|people|persons?|humans?|figures?|silhouettes?|bodies|body|faces?|hands?|feet|foot|footprints?|crowds?|men|man|women|woman|children|child)";
+const NEGATION_RE = new RegExp(
+  `\\b(?:no|without|free of|devoid of)\\s+${PERSON_NOUN}(?:\\s*(?:,\\s*(?:or|nor)?|or|nor)\\s*(?:no\\s+)?${PERSON_NOUN})*\\b`,
+  "gi"
+);
 
 /**
  * Idioms where a person keyword is not a person ("a body of water"). Stripped
