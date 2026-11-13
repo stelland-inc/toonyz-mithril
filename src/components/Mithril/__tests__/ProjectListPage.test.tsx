@@ -120,13 +120,20 @@ const FIXTURES = [
 ];
 
 /**
- * How the page is laid out. Only this object changes when the markup does. Projects show
- * up several times (the featured billboard, the rows, "All projects"); everything that
- * acts on one project goes through the "All projects" section (or the search results).
+ * How the page is laid out. Only this object changes when the markup does. Browsing shows
+ * a billboard and one row per type; the full list with its tools (filters, select, bulk
+ * delete, view) is the search view, opened from the search icon. Per-project actions go
+ * through that list.
  */
+const nextFrame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+
 const ui = {
+  /** The search view (opened from the search icon if needed): the full list with its tools. */
   library(query?: string) {
     const name = query ? interpolate(t('mithril_projects_results_for'), { query }) : t('mithril_projects_all');
+    if (!screen.queryByRole('region', { name })) {
+      fireEvent.click(screen.getByRole('button', { name: t('mithril_app_search_open') }));
+    }
     return screen.getByRole('region', { name });
   },
   async loaded() {
@@ -145,7 +152,10 @@ const ui = {
   view(mode: 'list' | 'grid') {
     fireEvent.click(within(ui.library()).getByRole('button', { name: t(mode === 'grid' ? 'mithril_projects_view_grid' : 'mithril_projects_view_list') }));
   },
-  async openMenu(name: string, scope: HTMLElement = ui.library()) {
+  async openMenu(name: string) {
+    const scope = ui.library();
+    // Opening search focuses its field on the next frame; let that happen before the menu opens.
+    await nextFrame();
     const trigger = within(scope).getByRole('button', { name: `${t('mithril_projects_actions')}: ${name}` });
     await act(async () => {
       fireEvent.keyDown(trigger, { key: 'Enter' });
@@ -166,8 +176,9 @@ const ui = {
   check(name: string) {
     fireEvent.click(ui.checkbox(name));
   },
-  bulkDelete() {
-    fireEvent.click(within(ui.library()).getByRole('button', { name: t('mithril_projects_delete_selected') }));
+  /** The selection actions replace the tools once their exit animation finishes. */
+  async bulkDelete() {
+    fireEvent.click(await within(ui.library()).findByRole('button', { name: t('mithril_projects_delete_selected') }));
   },
   checkbox(name: string) {
     return within(ui.library()).getByRole('checkbox', { name: `${t('mithril_projects_select_item')}: ${name}` }) as HTMLInputElement;
@@ -218,6 +229,31 @@ describe('ProjectListPage — loading and filters', () => {
     await ui.loaded();
     fireEvent.click(screen.getByRole('button', { name: t('mithril_projects_hero_continue') }));
     expect(push).toHaveBeenCalledWith('/mithril?project=p1&stage=3');
+  });
+
+  it('rows open the search view scoped to their type with See all', async () => {
+    renderPage();
+    await ui.loaded();
+    const trailers = t('mithril_projects_category_trailer');
+    fireEvent.click(screen.getByRole('button', { name: `${t('mithril_projects_see_all')}: ${trailers}` }));
+    expect(replace).toHaveBeenLastCalledWith('/projects?category=webnovel-trailer');
+    const list = screen.getByRole('region', { name: t('mithril_projects_all') });
+    expect(within(list).getByText('Trailer Two')).toBeTruthy();
+    expect(within(list).queryByText('Novel One')).toBeNull();
+  });
+
+  it('closing search, or picking a section in the bar, goes back to browsing', async () => {
+    renderPage();
+    await ui.loaded();
+    ui.library();
+    fireEvent.click(screen.getByRole('button', { name: t('mithril_projects_search_close') }));
+    expect(screen.queryByRole('region', { name: t('mithril_projects_all') })).toBeNull();
+    expect(screen.getByRole('button', { name: t('mithril_projects_hero_continue') })).toBeTruthy();
+
+    ui.library();
+    ui.tab(new RegExp(t('mithril_projects_category_novel')));
+    expect(replace).toHaveBeenLastCalledWith('/projects?category=novel-to-video');
+    expect(screen.queryByRole('region', { name: t('mithril_projects_all') })).toBeNull();
   });
 
   it('starts on the category in ?category= and ignores an unknown one', async () => {
@@ -380,7 +416,7 @@ describe('ProjectListPage — bulk delete', () => {
     ui.selectMode();
     ui.check('Novel One');
     ui.check('Webtoon Three');
-    ui.bulkDelete();
+    await ui.bulkDelete();
     await act(async () => {
       await ui.confirmDelete();
     });

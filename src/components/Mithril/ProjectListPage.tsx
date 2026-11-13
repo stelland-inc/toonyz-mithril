@@ -137,6 +137,7 @@ export default function ProjectListPage() {
   const [progress, setProgress] = useState<ProgressFilter>('all');
   const [sort, setSort] = useState<SortKey>('updated');
   const [query, setQuery] = useState(() => searchParams.get('q') ?? '');
+  const [searchOpen, setSearchOpen] = useState(() => Boolean(searchParams.get('q')));
 
   useEffect(() => {
     setSelectedCategory(parseCategory(searchParams.get('category')));
@@ -243,37 +244,69 @@ export default function ProjectListPage() {
     return list;
   }, [categoryProjects, progress, query, sort, language]);
 
-  // The browse layout, derived from the loaded list (no extra reads): the most recently
-  // edited project large, then rows of in-progress and finished ones, and on Home one row
-  // per type. Rows are capped; "All projects" below lists everything.
+  // Browse mode, derived from the loaded list (no extra reads): the most recently edited
+  // project large, then on Home one row per type, inside a type one row per progress.
+  // Rows are capped; each row's "See all" opens the search view scoped to it.
   const ROW_LIMIT = 24;
   const featured = categoryProjects[0] ?? null;
   const rows = useMemo(() => {
     const out: ProjectsRow[] = [];
-    const inProgress = categoryProjects.filter((p) => !isCompleted(p));
-    const finished = categoryProjects.filter(isCompleted);
-    if (inProgress.length > 0) out.push({ id: 'continue', title: t('mithril_projects_row_continue'), projects: inProgress.slice(0, ROW_LIMIT) });
-    if (finished.length > 0) out.push({ id: 'completed', title: t('mithril_projects_row_completed'), projects: finished.slice(0, ROW_LIMIT) });
     if (!selectedCategory) {
       for (const cat of TAB_CATEGORY_ORDER) {
         const list = projects.filter((p) => TYPE_CATEGORY_MAP[p.projectType] === cat);
-        if (list.length > 0) out.push({ id: cat, title: t(CATEGORY_UI[cat].labelKey), projects: list.slice(0, ROW_LIMIT) });
+        if (list.length > 0) {
+          out.push({ id: cat, title: t(CATEGORY_UI[cat].labelKey), icon: CATEGORY_UI[cat].icon, projects: list.slice(0, ROW_LIMIT), seeAll: { category: cat, progress: 'all' } });
+        }
       }
+      return out;
+    }
+    const inProgress = categoryProjects.filter((p) => !isCompleted(p));
+    const finished = categoryProjects.filter(isCompleted);
+    if (inProgress.length > 0) {
+      out.push({ id: 'in-progress', title: t('mithril_projects_row_continue'), projects: inProgress.slice(0, ROW_LIMIT), seeAll: { category: selectedCategory, progress: 'in-progress' } });
+    }
+    if (finished.length > 0) {
+      out.push({ id: 'completed', title: t('mithril_projects_row_completed'), projects: finished.slice(0, ROW_LIMIT), seeAll: { category: selectedCategory, progress: 'completed' } });
     }
     return out;
   }, [categoryProjects, projects, selectedCategory, t]);
 
-  // Search matches per type, across all types (the "More to explore" chips).
+  // Search matches per type, across all types (the type chips). Nothing typed = all.
   const searchCounts = useMemo(() => {
     const counts = Object.fromEntries(CATEGORY_ORDER.map((c) => [c, 0])) as Record<TypeCategory, number>;
     const q = query.trim().toLocaleLowerCase();
-    if (!q) return counts;
     projects.forEach((p) => {
       const cat = TYPE_CATEGORY_MAP[p.projectType];
-      if (cat && (p.name ?? '').toLocaleLowerCase().includes(q)) counts[cat]++;
+      if (cat && (!q || (p.name ?? '').toLocaleLowerCase().includes(q))) counts[cat]++;
     });
     return counts;
   }, [projects, query]);
+
+  // Search mode: open from the search icon (even before typing) or a row's "See all".
+  // Leaving it ends any selection, which only exists there.
+  function handleSearchOpenChange(open: boolean) {
+    setSearchOpen(open);
+    if (!open) {
+      setIsSelectMode(false);
+      setSelectedIds(new Set());
+    }
+  }
+
+  function handleSeeAll(row: ProjectsRow) {
+    setProgress(row.seeAll.progress);
+    if (row.seeAll.category !== selectedCategory) handleCategorySelect(row.seeAll.category);
+    handleSearchOpenChange(true);
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo({ top: 0 });
+  }
+
+  // A section in the top bar leaves search and shows that type.
+  function handleNavSelect(cat: TypeCategory | null) {
+    if (searchOpen) {
+      setQuery('');
+      handleSearchOpenChange(false);
+    }
+    handleCategorySelect(cat);
+  }
 
   // New Project opens the 4-way source picker (novel / webtoon / manga / IP) that
   // /mithril/video shows before anything else; the choice there decides where the
@@ -446,9 +479,9 @@ export default function ProjectListPage() {
     }
   }
 
-  function clearFilters() {
+  function resetFilters() {
     setProgress('all');
-    setQuery('');
+    if (selectedCategory) handleCategorySelect(null);
   }
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -487,6 +520,10 @@ export default function ProjectListPage() {
         rows,
         categoryOf: (project) => TYPE_CATEGORY_MAP[project.projectType],
         searchCounts,
+        onSeeAll: handleSeeAll,
+        onNavSelect: handleNavSelect,
+        searchOpen,
+        onSearchOpenChange: handleSearchOpenChange,
         tabCategories: TAB_CATEGORY_ORDER,
         countByCategory: projectCountByCategory,
         selectedCategory,
@@ -498,7 +535,7 @@ export default function ProjectListPage() {
         onSortChange: setSort,
         query,
         onQueryChange: setQuery,
-        onClearFilters: clearFilters,
+        onResetFilters: resetFilters,
         viewMode,
         onViewModeChange: toggleViewMode,
         selectMode: isSelectMode,

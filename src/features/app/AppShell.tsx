@@ -33,6 +33,13 @@ import { useExpertMode, useMediaQuery } from './hooks';
 /** Horizontal page gutter shared by the bar and the page sections under it. */
 export const GUTTER = 'px-4 sm:px-8 lg:px-12';
 
+export type SearchControl = {
+  value: string;
+  onChange: (value: string) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+};
+
 export type AppNav = {
   /** Accessible name of the nav (e.g. "Project type"). */
   label: string;
@@ -45,8 +52,11 @@ type AppShellProps = {
   children: ReactNode;
   /** The page's New Project action, so it keeps the page's routing (category-aware on /projects). */
   onCreate: () => void;
-  /** Search over the page's own list. Omit on pages without one. */
-  search?: { value: string; onChange: (value: string) => void };
+  /**
+   * Search over the page's own list. `open` is owned by the page: an open search is a mode
+   * (the page shows its results / management view even before anything is typed).
+   */
+  search?: SearchControl;
   /** Browse sections shown in the bar (on /projects: the project types). */
   nav?: AppNav;
 };
@@ -92,7 +102,7 @@ export function AppShell({ children, onCreate, search, nav }: AppShellProps) {
 
 /* ───────────────────────────── Top bar ───────────────────────────── */
 
-function TopBar({ t, search, nav, onCreate }: { t: Translate; search?: AppShellProps['search']; nav?: AppNav; onCreate: () => void }) {
+function TopBar({ t, search, nav, onCreate }: { t: Translate; search?: SearchControl; nav?: AppNav; onCreate: () => void }) {
   const { language, setLanguageOverride } = useLanguage();
   const { isAdmin } = useMithrilAuth();
   const { expert, setExpert } = useExpertMode();
@@ -232,14 +242,28 @@ function BrowseMenu({ nav, t, className }: { nav: AppNav; t: Translate; classNam
 }
 
 /**
- * Search that opens in place from its icon. It stays open while it has text;
- * Escape clears it, and "/" opens it from anywhere outside a text field.
+ * Search that opens in place from its icon. Opening it switches the page into its search
+ * mode (open is controlled by the page); ✕ or Escape clears it and leaves that mode, and
+ * "/" opens it from anywhere outside a text field.
  */
-function SearchBox({ t, value, onChange }: { t: Translate; value: string; onChange: (value: string) => void }) {
-  const [open, setOpen] = useState(Boolean(value));
+function SearchBox({ t, value, onChange, open, onOpenChange }: { t: Translate } & SearchControl) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const focusOnOpen = useRef(false);
   const id = useId();
-  const expanded = open || Boolean(value);
+
+  const openAndFocus = () => {
+    focusOnOpen.current = true;
+    if (open) inputRef.current?.focus();
+    else onOpenChange(true);
+  };
+
+  // Focus only when the person opened it (not when the page starts with ?q=).
+  useEffect(() => {
+    if (open && focusOnOpen.current) {
+      focusOnOpen.current = false;
+      requestAnimationFrame(() => inputRef.current?.focus());
+    }
+  }, [open]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -247,17 +271,21 @@ function SearchBox({ t, value, onChange }: { t: Translate; value: string; onChan
       const target = event.target as HTMLElement | null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
       event.preventDefault();
-      setOpen(true);
-      requestAnimationFrame(() => inputRef.current?.focus());
+      openAndFocus();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  });
+
+  const close = () => {
+    onChange('');
+    onOpenChange(false);
+  };
 
   return (
     <div role="search" className="relative flex items-center">
       <AnimatePresence initial={false} mode="popLayout">
-        {expanded ? (
+        {open ? (
           <motion.div
             key="field"
             initial={{ opacity: 0, scaleX: 0.6 }}
@@ -272,58 +300,44 @@ function SearchBox({ t, value, onChange }: { t: Translate; value: string; onChan
               {t('mithril_app_search_label')}
             </label>
             {/* z-10: the input's backdrop blur paints it above earlier positioned siblings */}
-            <Search className="pointer-events-none absolute left-3 z-10 size-4 text-ink-muted" aria-hidden />
+            <Search className="pointer-events-none absolute left-3 z-10 size-4 text-brand-strong" aria-hidden />
             <input
               ref={inputRef}
               id={id}
               type="search"
               value={value}
-              autoFocus={open && !value}
               onChange={(e) => onChange(e.target.value)}
-              onBlur={() => {
-                if (!value) setOpen(false);
-              }}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') {
                   e.preventDefault();
-                  onChange('');
-                  setOpen(false);
+                  close();
                 }
               }}
               placeholder={t('mithril_app_search_placeholder')}
               autoComplete="off"
               className={cn(
-                'h-10 w-full rounded-full border border-line-strong bg-canvas/70 pl-9 pr-9 max-sm:bg-surface-overlay/95 max-sm:shadow-overlay text-small text-ink placeholder:text-ink-subtle backdrop-blur-md',
-                'outline-none transition-[border-color,box-shadow] duration-200 focus:border-brand-strong/60 focus:shadow-[0_0_0_4px_rgb(var(--m-brand)/0.14)] focus:ring-0',
+                'h-10 w-full rounded-full border border-brand-strong/40 bg-canvas/70 pl-9 pr-10 text-small text-ink placeholder:text-ink-subtle backdrop-blur-md max-sm:bg-surface-overlay/95 max-sm:shadow-overlay',
+                'shadow-[0_0_0_4px_rgb(var(--m-brand)/0.1)] outline-none transition-[border-color,box-shadow] duration-200 focus:border-brand-strong/70 focus:shadow-[0_0_0_4px_rgb(var(--m-brand)/0.18)] focus:ring-0',
                 '[&::-webkit-search-cancel-button]:appearance-none',
               )}
             />
-            {(value || open) && (
-              <button
-                type="button"
-                aria-label={t('mithril_app_search_clear')}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  if (value) {
-                    onChange('');
-                    inputRef.current?.focus();
-                  } else {
-                    setOpen(false);
-                  }
-                }}
-                className="absolute right-1.5 z-10 flex size-7 items-center justify-center rounded-full text-ink-muted outline-none transition-colors hover:bg-white/[0.08] hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong/70"
-              >
-                <X className="size-3.5" aria-hidden />
-              </button>
-            )}
+            <button
+              type="button"
+              aria-label={t('mithril_projects_search_close')}
+              title={t('mithril_projects_search_close')}
+              onClick={close}
+              className="absolute right-1.5 z-10 flex size-7 items-center justify-center rounded-full text-ink-muted outline-none transition-colors hover:bg-white/[0.08] hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong/70"
+            >
+              <X className="size-4" aria-hidden />
+            </button>
           </motion.div>
         ) : (
           <motion.button
             key="icon"
             type="button"
-            aria-label={t('mithril_app_search_label')}
-            title={t('mithril_app_search_label')}
-            onClick={() => setOpen(true)}
+            aria-label={t('mithril_app_search_open')}
+            title={t('mithril_app_search_open')}
+            onClick={openAndFocus}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
