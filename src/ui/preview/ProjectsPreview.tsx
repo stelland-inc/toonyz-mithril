@@ -18,7 +18,8 @@ import { ConfirmDialog } from '@/ui';
  * /design-system/projects — the /projects screen with fixture data, for checking
  * the layout without a session or Firestore. `?state=loading|error|empty` shows
  * the other states; `?admin=1` adds the admin destination; `?dialog=delete|copy|settings`
- * opens that dialog on load; `?view=list` starts in the list.
+ * opens that dialog on load; `?view=list` starts in the list; `?search=1` (or `?q=`) opens
+ * the search view.
  */
 
 const HOUR = 3600 * 1000;
@@ -54,6 +55,7 @@ export default function ProjectsPreview() {
   const [progress, setProgress] = useState<ProgressFilter>('all');
   const [sort, setSort] = useState<SortKey>('updated');
   const [query, setQuery] = useState(params.get('q') ?? '');
+  const [searchOpen, setSearchOpen] = useState(Boolean(params.get('q') || params.get('search')));
   const [viewMode, setViewMode] = useState<ViewMode>(params.get('view') === 'list' ? 'list' : 'grid');
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -105,13 +107,35 @@ export default function ProjectsPreview() {
           loadError: state === 'error',
           onRetry: () => {},
           featured: categoryProjects[0] ?? null,
-          rows: [
-            { id: 'continue', title: t('mithril_projects_row_continue'), projects: categoryProjects.filter((p) => !isCompleted(p)) },
-            { id: 'completed', title: t('mithril_projects_row_completed'), projects: categoryProjects.filter(isCompleted) },
-            ...(category
-              ? []
-              : TABS.map((c) => ({ id: c, title: t(CATEGORY_UI[c].labelKey), projects: projects.filter((p) => TYPE_CATEGORY_MAP[p.projectType] === c) }))),
-          ].filter((row) => row.projects.length > 0),
+          rows: category
+            ? [
+                { id: 'in-progress', title: t('mithril_projects_row_continue'), projects: categoryProjects.filter((p) => !isCompleted(p)), seeAll: { category, progress: 'in-progress' as const } },
+                { id: 'completed', title: t('mithril_projects_row_completed'), projects: categoryProjects.filter(isCompleted), seeAll: { category, progress: 'completed' as const } },
+              ].filter((row) => row.projects.length > 0)
+            : TABS.map((c) => ({
+                id: c,
+                title: t(CATEGORY_UI[c].labelKey),
+                icon: CATEGORY_UI[c].icon,
+                projects: projects.filter((p) => TYPE_CATEGORY_MAP[p.projectType] === c),
+                seeAll: { category: c, progress: 'all' as const },
+              })).filter((row) => row.projects.length > 0),
+          onSeeAll: (row) => {
+            setProgress(row.seeAll.progress);
+            setCategory(row.seeAll.category);
+            setSearchOpen(true);
+            window.scrollTo({ top: 0 });
+          },
+          onNavSelect: (c) => {
+            setSearchOpen(false);
+            setQuery('');
+            setSelectMode(false);
+            setCategory(c);
+          },
+          searchOpen,
+          onSearchOpenChange: (open) => {
+            setSearchOpen(open);
+            if (!open) setSelectMode(false);
+          },
           categoryOf: (p) => TYPE_CATEGORY_MAP[p.projectType],
           searchCounts: Object.fromEntries(
             TABS.map((c) => [c, projects.filter((p) => TYPE_CATEGORY_MAP[p.projectType] === c && p.name.toLowerCase().includes(query.trim().toLowerCase())).length]),
@@ -127,9 +151,9 @@ export default function ProjectsPreview() {
           onSortChange: setSort,
           query,
           onQueryChange: setQuery,
-          onClearFilters: () => {
+          onResetFilters: () => {
             setProgress('all');
-            setQuery('');
+            setCategory(null);
           },
           viewMode,
           onViewModeChange: setViewMode,

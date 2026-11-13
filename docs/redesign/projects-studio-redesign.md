@@ -373,3 +373,24 @@ Request: make `/projects` feel like a streaming catalogue and remove the sidebar
 Tests: `ProjectListPage.test.tsx` now scopes per-project actions to the "All projects" / results region (the same
 project also appears in the billboard and rows) and adds the billboard's Continue. All routing and service-call
 assertions are unchanged.
+
+## 12. Browse vs. search mode (2026-11-13, product request)
+
+Request: the results grid is the **search mode** and the filters live there; the default view is by type; no
+"Novel → Video"-style labels; designed loading / error / empty states.
+
+- **Browse (default):** billboard + one row per type on Home (each row: type icon, count, *See all*). Inside a type:
+  billboard + *In progress* and *Finished videos* rows. No filters here; cards still have their actions menu.
+- **Search mode:** opened from the search icon (even before typing), from `/` or from a row's *See all* (which
+  pre-selects that type and progress). It shows "All projects" or "Results for “…”", type chips with counts
+  (*More to explore*), and a sticky toolbar with progress, sort, Select, grid/list; in select mode the toolbar turns
+  into the selection actions (select all, clear, delete selected, done). ✕ / Escape closes search (clears the text and
+  any selection); a section in the top bar also leaves search.
+- **Labels:** Trailers / Web Novels / Webtoons / Manga / Original IP (KO: 트레일러 / 웹소설 / 웹툰 / 망가 / 오리지널 IP);
+  hidden types: Webtoon Adaptations, Video Restyle.
+- **States:** browse loading = billboard + row skeletons; search loading = chip + grid skeletons; error = the same
+  panel in the failure colour with Try again (role="alert"); no projects = billboard / panel with New Project;
+  no results = "No results for “…”" with Clear search and, when filtered, Clear filters.
+
+Behaviour unchanged: the type still writes `?category=` with `router.replace`, open / copy / delete / bulk delete /
+view mode as pinned by `ProjectListPage.test.tsx` (now 21 tests, including See all and leaving search).

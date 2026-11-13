@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronLeft, ChevronRight, Play, Plus, Settings2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Play, Plus, Settings2, type LucideIcon } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import Image from 'next/image';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -136,13 +136,18 @@ const ROW_ITEM = 'w-[74vw] shrink-0 snap-start sm:w-[44vw] md:w-[31vw] lg:w-[23.
  */
 export function ProjectCarousel({
   title,
+  icon: Icon,
   projects,
   itemProps,
+  onSeeAll,
   t,
 }: {
   title: string;
+  icon?: LucideIcon;
   projects: ProjectMetadata[];
   itemProps: (project: ProjectMetadata) => ProjectItemProps;
+  /** "See all": opens the full, filterable list scoped to this row. */
+  onSeeAll?: () => void;
   t: Translate;
 }) {
   const id = useId();
@@ -177,10 +182,28 @@ export function ProjectCarousel({
 
   return (
     <section aria-labelledby={id} className="relative">
-      <h2 id={id} className={cn('flex items-baseline gap-2 text-title-md font-semibold text-ink', GUTTER)}>
-        {title}
-        <span className="text-small font-medium text-ink-subtle">{projects.length}</span>
-      </h2>
+      <div className={cn('flex items-center justify-between gap-4', GUTTER)}>
+        <h2 id={id} className="flex min-w-0 items-center gap-2.5 text-title-md font-semibold text-ink">
+          {Icon && (
+            <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.05] text-brand-strong [&_svg]:size-4">
+              <Icon />
+            </span>
+          )}
+          <span className="truncate">{title}</span>
+          <span className="shrink-0 rounded-full bg-white/[0.06] px-2 py-0.5 text-[12px] font-medium tabular-nums text-ink-muted">{projects.length}</span>
+        </h2>
+        {onSeeAll && (
+          <button
+            type="button"
+            onClick={onSeeAll}
+            aria-label={`${t('mithril_projects_see_all')}: ${title}`}
+            className="group inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-small font-medium text-ink-muted outline-none transition-colors hover:bg-white/[0.06] hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong/70"
+          >
+            {t('mithril_projects_see_all')}
+            <ChevronRight className="size-4 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden />
+          </button>
+        )}
+      </div>
       <div className="group/row relative">
         <ul ref={scroller} className={cn('no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto py-4 scroll-px-4 sm:scroll-px-8 lg:scroll-px-12', GUTTER)}>
           {projects.map((project) => (
