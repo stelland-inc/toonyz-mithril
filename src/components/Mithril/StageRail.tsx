@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check } from "lucide-react";
 
@@ -37,7 +37,8 @@ interface StageRailProps {
   compact?: boolean;
 }
 
-const ACCENT = "#619CD1";
+/** Filled connector / passed state: the brand gradient (see src/ui/styles/tokens.css). */
+const FILLED = "bg-[linear-gradient(90deg,rgb(var(--m-brand-strong)),rgb(var(--m-brand)))]";
 
 /** Id of the slot MithrilHeader renders in its centre; StageRail portals the small rail into it. */
 export const HEADER_STAGE_RAIL_SLOT_ID = "mithril-header-stage-rail";
@@ -71,13 +72,12 @@ function HeaderRail({
           elements.push(
             <li key={`connector-${step.id}`} aria-hidden className="w-4 shrink-0 flex items-center">
               {dashed ? (
-                <span className="w-full border-t border-dashed border-white/25" />
+                <span className="w-full border-t border-dashed border-white/20" />
               ) : (
                 <span
                   className={`w-full h-[2px] rounded-full transition-colors duration-300 motion-reduce:transition-none ${
-                    filled ? "" : "bg-white/15"
+                    filled ? FILLED : "bg-white/[0.12]"
                   }`}
-                  style={filled ? { backgroundColor: ACCENT } : undefined}
                 />
               )}
             </li>
@@ -91,34 +91,36 @@ function HeaderRail({
               disabled={skipped}
               title={skipped ? skippedHint : step.label}
               aria-current={isActive ? "step" : undefined}
-              className={`group flex items-center gap-2 h-9 pl-1.5 pr-3 rounded-xl border transition-all duration-200 motion-reduce:transition-none
-                          focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#619CD1]
+              className={`group flex items-center gap-2 h-9 pl-1.5 rounded-full border font-ui transition-all duration-200 motion-reduce:transition-none
+                          ${isActive ? "pr-3" : "pr-1.5 min-[1700px]:pr-3"}
+                          focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/70
                           ${
                             skipped
-                              ? "cursor-not-allowed border-dashed border-white/15 text-white/30"
+                              ? "cursor-not-allowed border-dashed border-white/15 text-ink-subtle/70"
                               : isActive
-                              ? "border-[#619CD1]/50 bg-[#619CD1]/15 text-white shadow-[0_0_20px_-6px_#619CD1]"
-                              : "cursor-pointer border-transparent text-white/55 hover:bg-white/[0.06] hover:text-white/90"
+                              ? "border-brand-strong/40 bg-brand/[0.16] text-ink shadow-[0_0_24px_-8px_rgb(var(--m-brand))]"
+                              : "cursor-pointer border-transparent text-ink-muted hover:bg-white/[0.06] hover:text-ink"
                           }`}
             >
               <span
-                className={`w-6 h-6 rounded-lg flex items-center justify-center text-[12px] font-semibold tabular-nums shrink-0 transition-colors duration-200 ${
+                className={`w-6 h-6 rounded-full flex items-center justify-center text-[12px] font-semibold tabular-nums shrink-0 transition-colors duration-200 ${
                   skipped
                     ? "border border-dashed border-white/20"
                     : isActive
-                    ? "text-white"
+                    ? "bg-brand-gradient text-white shadow-[0_2px_10px_-2px_rgb(var(--m-brand)/0.9)]"
                     : isCompleted
-                    ? "bg-[#619CD1]/20 text-[#8DB9E3]"
-                    : "bg-white/[0.07] text-white/50 group-hover:bg-white/[0.12]"
+                    ? "bg-brand/20 text-brand-strong"
+                    : "bg-white/[0.07] text-ink-subtle group-hover:bg-white/[0.12]"
                 }`}
-                style={!skipped && isActive ? { background: `linear-gradient(135deg, ${ACCENT}, #4A84BA)` } : undefined}
               >
                 {!skipped && isCompleted ? <Check size={13} strokeWidth={3} aria-hidden /> : step.stepNumber}
               </span>
+              {/* Below 1700px only the current step shows its name (the others keep it for
+                  screen readers and in the tooltip), so the rail fits beside the project name. */}
               <span
                 className={`text-[13px] leading-none whitespace-nowrap ${
                   skipped ? "line-through" : isActive ? "font-semibold" : "font-medium"
-                }`}
+                } ${isActive ? "" : "sr-only min-[1700px]:not-sr-only"}`}
               >
                 {step.label}
               </span>
@@ -159,6 +161,20 @@ export default function StageRail({
     return () => cancelAnimationFrame(frame);
   }, [compact]);
 
+  // Compact (phones): keep the current step in view inside the horizontally scrolling rail.
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!compact) return;
+    const scroller = scrollerRef.current;
+    const active = scroller?.querySelector<HTMLElement>('[aria-current="step"]');
+    if (!scroller || !active) return;
+    const box = scroller.getBoundingClientRect();
+    const step = active.getBoundingClientRect();
+    const left = scroller.scrollLeft + (step.left + step.width / 2) - (box.left + box.width / 2);
+    const reduce = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (typeof scroller.scrollTo === "function") scroller.scrollTo({ left, behavior: reduce ? "auto" : "smooth" });
+  }, [compact, currentStage]);
+
   const rail = (
     <ol
       className={`flex items-start ${compact ? "min-w-max gap-0 px-2" : "flex-1 min-w-0 max-w-[960px]"}`}
@@ -184,34 +200,25 @@ export default function StageRail({
             disabled={skipped}
             title={skipped ? skippedHint : step.label}
             aria-current={isActive ? "step" : undefined}
-            className={`relative z-10 flex flex-col gap-1.5 w-full max-w-full rounded-lg
+            className={`relative z-10 flex flex-col gap-1.5 w-full max-w-full rounded-lg font-ui
                         focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2
-                        focus-visible:ring-[#619CD1] focus-visible:ring-offset-white
-                        dark:focus-visible:ring-offset-gray-900
+                        focus-visible:ring-brand-strong/70 focus-visible:ring-offset-surface
                         ${flushLeft ? "items-start pl-0 pr-2" : "items-center px-2"}
                         ${skipped ? "cursor-not-allowed" : "cursor-pointer group"}`}
           >
             <span
-              className={`w-7 h-7 rounded-lg flex items-center justify-center
+              className={`w-7 h-7 rounded-full flex items-center justify-center
                           text-[11px] font-semibold tabular-nums shrink-0
                           transition-all duration-200 motion-reduce:transition-none
                           ${
                             skipped
-                              ? "bg-white dark:bg-gray-900 border border-dashed border-gray-300 dark:border-gray-600 text-gray-400 dark:text-gray-600"
+                              ? "bg-surface border border-dashed border-white/20 text-ink-subtle"
                               : isActive
-                              ? "text-white scale-110"
+                              ? "bg-brand-gradient text-white scale-110 shadow-[0_0_0_4px_rgb(var(--m-brand)/0.2),0_6px_16px_-4px_rgb(var(--m-brand)/0.75)]"
                               : isCompleted
-                              ? "border border-[#619CD1]/40 bg-[#619CD1]/10 text-[#619CD1] group-hover:bg-[#619CD1]/20"
-                              : "bg-gray-50 dark:bg-white/[0.04] border border-gray-200 dark:border-gray-700 text-gray-400 dark:text-gray-500 group-hover:border-gray-300 dark:group-hover:border-gray-500"
+                              ? "border border-brand-strong/40 bg-brand/[0.14] text-brand-strong group-hover:bg-brand/25"
+                              : "bg-white/[0.04] border border-line-strong text-ink-subtle group-hover:border-white/30 group-hover:text-ink-muted"
                           }`}
-              style={
-                !skipped && isActive
-                  ? {
-                      background: `linear-gradient(135deg, ${ACCENT}, #4A84BA)`,
-                      boxShadow: `0 0 0 4px ${ACCENT}33, 0 6px 16px -4px ${ACCENT}aa`,
-                    }
-                  : undefined
-              }
             >
               {!skipped && isCompleted ? <Check size={14} strokeWidth={3} aria-hidden /> : step.stepNumber}
             </span>
@@ -223,12 +230,12 @@ export default function StageRail({
                           transition-colors duration-200 motion-reduce:transition-none
                           ${
                             skipped
-                              ? "text-gray-400 dark:text-gray-600 line-through"
+                              ? "text-ink-subtle/70 line-through"
                               : isActive
-                              ? "font-semibold text-gray-900 dark:text-gray-100"
+                              ? "font-semibold text-ink"
                               : isCompleted
-                              ? "text-gray-600 dark:text-gray-400"
-                              : "text-gray-400 dark:text-gray-500"
+                              ? "text-ink-muted"
+                              : "text-ink-subtle group-hover:text-ink-muted"
                           }`}
             >
               {step.label}
@@ -247,15 +254,14 @@ export default function StageRail({
                 connectorDashed ? (
                   <span
                     aria-hidden
-                    className="absolute top-[14px] right-1/2 w-full -translate-y-1/2 border-t-2 border-dashed border-gray-300 dark:border-gray-700"
+                    className="absolute top-[14px] right-1/2 w-full -translate-y-1/2 border-t-2 border-dashed border-white/15"
                   />
                 ) : (
                   <span
                     aria-hidden
                     className={`absolute top-[14px] right-1/2 w-full h-[3px] -translate-y-1/2 rounded-full transition-colors duration-300 motion-reduce:transition-none ${
-                      connectorFilled ? "" : "bg-gray-200 dark:bg-gray-700"
+                      connectorFilled ? FILLED : "bg-white/[0.08]"
                     }`}
-                    style={connectorFilled ? { backgroundColor: ACCENT } : undefined}
                   />
                 )
               )}
@@ -276,13 +282,12 @@ export default function StageRail({
           elements.push(
             <li key={`connector-${step.id}`} aria-hidden className="w-10 shrink-0 flex items-start pt-[13px]">
               {connectorDashed ? (
-                <span className="w-full border-t-2 border-dashed border-gray-300 dark:border-gray-700" />
+                <span className="w-full border-t-2 border-dashed border-white/15" />
               ) : (
                 <span
                   className={`w-full h-[3px] rounded-full transition-colors duration-300 motion-reduce:transition-none ${
-                    connectorFilled ? "" : "bg-gray-200 dark:bg-gray-700"
+                    connectorFilled ? FILLED : "bg-white/[0.08]"
                   }`}
-                  style={connectorFilled ? { backgroundColor: ACCENT } : undefined}
                 />
               )}
             </li>
@@ -303,14 +308,14 @@ export default function StageRail({
 
   if (compact) {
     return (
-      <div className="w-full bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800">
+      <div className="w-full border-b border-line bg-canvas/90 font-ui backdrop-blur-xl">
         <div className="px-4 pt-3">
-          <h1 className="text-base font-bold text-gray-900 dark:text-gray-100 truncate">{title}</h1>
+          <h1 className="font-display text-[1.125rem] font-medium leading-tight text-ink truncate">{title}</h1>
           {description && (
-            <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{description}</p>
+            <p className="mt-0.5 text-xs text-ink-muted truncate">{description}</p>
           )}
         </div>
-        <div className="overflow-x-auto px-2 py-3">{rail}</div>
+        <div ref={scrollerRef} className="no-scrollbar overflow-x-auto px-2 py-3">{rail}</div>
       </div>
     );
   }
@@ -318,10 +323,12 @@ export default function StageRail({
   return (
     // Step rail on its own row up top, title/description + prev-next below it.
     <div
-      className="flex flex-col gap-2 shrink-0
-                 px-5 py-3 bg-white dark:bg-gray-900 rounded-xl
-                 border border-gray-200 dark:border-gray-800 shadow-sm"
+      className="relative flex flex-col gap-2 shrink-0 overflow-hidden
+                 px-5 py-3.5 rounded-2xl font-ui
+                 border border-line bg-surface/80 shadow-card backdrop-blur-xl"
     >
+      {/* Soft violet light from the top-left, behind the title */}
+      <span aria-hidden className="pointer-events-none absolute -left-24 -top-24 size-64 rounded-full bg-[radial-gradient(closest-side,rgb(var(--m-brand)/0.16),transparent)]" />
       {headerSlot &&
         createPortal(
           <div className="hidden xl:block">
@@ -337,18 +344,18 @@ export default function StageRail({
           headerSlot
         )}
 
-      <div className={`flex items-center justify-between gap-4 ${headerSlot ? "xl:hidden" : ""}`}>
+      <div className={`relative flex items-center justify-between gap-4 ${headerSlot ? "xl:hidden" : ""}`}>
         {rail}
         {nav && <div className="shrink-0 flex justify-end">{nav}</div>}
       </div>
 
-      <div className="flex items-center gap-6">
+      <div className="relative flex items-center gap-6">
         <div className="flex-1 min-w-0">
-          <h1 className="text-lg font-bold text-gray-900 dark:text-gray-100 truncate leading-tight">
+          <h1 className="font-display text-[1.375rem] font-medium text-ink truncate leading-tight">
             {title}
           </h1>
           {description && (
-            <p className="text-xs text-gray-500 dark:text-gray-400 truncate mt-0.5">{description}</p>
+            <p className="text-small text-ink-muted truncate mt-0.5">{description}</p>
           )}
         </div>
         {headerSlot && nav && <div className="hidden xl:flex shrink-0 justify-end">{nav}</div>}

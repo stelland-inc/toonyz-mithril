@@ -13,7 +13,7 @@ const MithrilPage = async ({ searchParams }: MithrilPageProps) => {
 
     return (
         <MithrilAuthGate>
-            <Suspense fallback={<div className="p-8">Loading...</div>}>
+            <Suspense fallback={<div className="min-h-screen bg-canvas" />}>
                 <MithrilProjectLoader projectId={projectId}>
                     <Mithril />
                 </MithrilProjectLoader>
