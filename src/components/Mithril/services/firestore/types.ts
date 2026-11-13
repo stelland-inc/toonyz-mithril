@@ -3267,6 +3267,15 @@ export interface Rc3Direction {
   sceneGraphDigest?: string | null;
   /** Batch 7: the sound the final cut lays under each scene, from the scene graphs. */
   soundPlan?: Rc3SoundPlan | null;
+  /** Batch 16: approved series facts this staging disagrees with (warnings for the PD). */
+  ledgerConflicts?: {
+    level: 'warning';
+    code: 'LEDGER_POSSESSION' | 'LEDGER_CONDITION';
+    entryId: string | null;
+    projectId: string | null;
+    sceneId: string;
+    message: string;
+  }[];
   /** Set when the PD continued past the model's review. */
   reviewOverride?: Rc3ReviewOverride | null;
   runId: string;

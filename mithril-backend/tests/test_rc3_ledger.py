@@ -52,8 +52,8 @@ def test_only_approved_entries_reach_the_next_episode():
     entries = [{**e, "status": s} for e, s in zip(rc3_ledger.proposals_from_graphs(DIRECTION, graphs(), EPISODE),
                                                 ("approved", "retired", "proposed"), strict=True)]
     assert rc3_ledger.approved_facts(entries) == [
-        {"entityId": "P1", "name": "Mira", "attribute": "outfit", "value": "school uniform", "scope": "scene",
-         "validFrom": {"sceneId": "SC1", "shotId": "SH1"}}
+        {"entryId": entries[0]["entryId"], "entityId": "P1", "name": "Mira", "attribute": "outfit",
+         "value": "school uniform", "scope": "scene", "validFrom": {"sceneId": "SC1", "shotId": "SH1"}}
     ]
 
 

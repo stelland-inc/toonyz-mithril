@@ -79,6 +79,9 @@ class Projects:
     async def list_ledger(self, project_id):
         return self.ledger.get(project_id, [])
 
+    async def list_series_ledger(self, project_id):
+        return []  # no series: the predecessor's ledger is used
+
     async def get_project(self, project_id):
         if project_id == "boom":
             raise RuntimeError("firestore down")
@@ -117,6 +120,7 @@ async def test_story_understanding_receives_the_previous_state(env, monkeypatch)
     projects = Projects({"proj-1": {"predecessorId": "ep1"}, "ep1": {"rc3EndState": {"version": 1, "note": "n"}}}, ledger)
     env.runs.get_project = projects.get_project
     env.runs.list_ledger = projects.list_ledger
+    env.runs.list_series_ledger = projects.list_series_ledger
     await _run(env, [story_reply(), script_reply()])
     assert json.loads(env.provider.calls[0]["prompt"])["previous_state"] == {
         "version": 1, "note": "n",

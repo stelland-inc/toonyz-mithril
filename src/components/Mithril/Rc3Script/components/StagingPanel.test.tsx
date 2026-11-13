@@ -150,6 +150,20 @@ describe('StagingPanel (batch 3)', () => {
     expect(screen.queryByTestId('staging-sound-S03')).toBeNull();
   });
 
+  it('lists where this staging disagrees with the approved series facts (batch 16)', () => {
+    const conflict = {
+      level: 'warning' as const, code: 'LEDGER_POSSESSION' as const, entryId: 'e1', projectId: 'ep1', sceneId: 'S03',
+      message: 'a school bag starts S03 held by Mira, but the series ledger says Eunho has it',
+    };
+    show(direction({ ledgerConflicts: [conflict] }));
+    expect(screen.getByTestId('staging-ledger-conflicts').textContent).toBe(
+      t('rc3_staging_ledger_conflicts') + `LEDGER_POSSESSION S03: ${conflict.message}`
+    );
+    cleanup();
+    show(direction({ ledgerConflicts: [conflict], sceneGraphDigest: 'old' }));
+    expect(screen.queryByTestId('staging-ledger-conflicts')).toBeNull();
+  });
+
   it('renders nothing without scene graphs', () => {
     const { container } = show(direction({ sceneGraphs: undefined }));
     expect(container.textContent).toBe('');

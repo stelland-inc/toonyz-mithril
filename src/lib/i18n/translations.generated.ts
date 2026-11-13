@@ -3333,6 +3333,7 @@ export const TRANSLATIONS = {
   rc3_storyboard_waiting_previous_shot: { ko: "앞 샷이 그려지면 이어서 그립니다", en: "Drawn after the previous shot" },
   rc3_storyboard_drawn_after: { ko: "{shot} 다음으로 이어서 그림", en: "Drawn following {shot}" },
   rc3_staging_reacts_to: { ko: "반응:", en: "reacts to" },
+  rc3_staging_ledger_conflicts: { ko: "시리즈 원장과 다른 점 (확인 필요)", en: "Differs from the series ledger (check)" },
   rc3_staging_sound: { ko: "소리: {where} 배경음 · 음악: {music}", en: "Sound: ambience of {where} · music: {music}" },
   rc3_staging_sound_no_music: { ko: "없음", en: "none" },
   rc3_staging_sound_foley: { ko: "효과음(목록만): {cues}", en: "Foley (listed only): {cues}" },

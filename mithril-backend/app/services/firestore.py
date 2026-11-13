@@ -6476,6 +6476,18 @@ class Rc3RunService:
         col = self.db.collection("projects").document(project_id).collection("rc3Ledger")
         return [{**(d.to_dict() or {}), "entryId": d.id} async for d in col.stream()]
 
+    async def list_series_ledger(self, project_id: str) -> list[dict]:
+        """Batch 16: the ledger entries of every other project in this project's series, each
+        with its ``projectId``; [] without a series."""
+        series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        if not series_id:
+            return []
+        out: list[dict] = []
+        async for doc in self.db.collection("projects").where("seriesId", "==", series_id).stream():
+            if doc.id != project_id:
+                out.extend({**entry, "projectId": doc.id} for entry in await self.list_ledger(doc.id))
+        return out
+
     async def _voice_cast_ref(self, project_id: str) -> Any:
         """``series/{s}/rc3VoiceCast`` when the project is in a series, else the project's own."""
         project = await self.get_project(project_id) or {}

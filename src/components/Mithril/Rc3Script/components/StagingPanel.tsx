@@ -144,6 +144,19 @@ export function StagingPanel({ direction }: { direction: Rc3Direction }) {
           {t("rc3_staging_stale")}
         </p>
       )}
+      {!stale && direction.ledgerConflicts && direction.ledgerConflicts.length > 0 && (
+        // Batch 16: what the earlier episodes' approved facts say, against this staging.
+        <div className="space-y-1" data-testid="staging-ledger-conflicts">
+          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_staging_ledger_conflicts")}</div>
+          <ul className="space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
+            {direction.ledgerConflicts.map((c, i) => (
+              <li key={`${c.code}-${c.entryId ?? ""}-${i}`} data-level={c.level}>
+                <span className="font-mono">{c.code}</span> <span className="font-mono">{c.sceneId}</span>: {c.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {Object.entries(graphs).map(([sceneId, entry]) => (
         <SceneStaging
           key={sceneId}

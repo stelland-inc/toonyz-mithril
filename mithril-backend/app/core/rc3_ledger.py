@@ -74,7 +74,82 @@ def proposals_from_graphs(
 def approved_facts(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The approved entries as compact facts for the next episode's ``previous_state``."""
     return [
-        {k: e.get(k) for k in ("entityId", "name", "attribute", "value", "scope", "validFrom")}
+        {k: e.get(k) for k in ("entryId", "projectId", "entityId", "name", "attribute", "value", "scope", "validFrom")
+         if k in e}
         for e in entries
         if e.get("status") == "approved"
     ]
+
+
+# --- Batch 16 (intent rc3-the-series-ledger-is-never-checked): contradictions ---------------
+
+_ARTICLES = ("a ", "an ", "the ", "his ", "her ", "their ")
+_INJURY_WORDS = ("injur", "hurt", "wound", "bandag", "bleed", "limp", "cast", "sling")
+
+
+def _norm(text: Any) -> str:
+    out = str(text or "").strip().rstrip(".").lower()
+    for article in _ARTICLES:
+        if out.startswith(article):
+            return out[len(article):]
+    return out
+
+
+def contradictions(
+    facts: list[dict[str, Any]], direction: dict[str, Any] | None, scene_graphs: dict[str, Any] | None
+) -> list[dict[str, Any]]:
+    """Approved series facts the new episode's staging disagrees with (warnings for the PD).
+
+    Series model §4 rule 4: surfaced, never resolved by code or a model.
+    - ``LEDGER_POSSESSION``: the object starts the first scene it is in held by someone else.
+    - ``LEDGER_CONDITION``: an injured character (arc scope) first appears with no injury.
+    Outfits are scene-scoped and never checked.
+    """
+    order: list[str] = []
+    for shot in (direction or {}).get("shots") or []:
+        if shot.get("scene_id") not in order:
+            order.append(shot.get("scene_id"))
+    states = []
+    for scene_id in order:
+        entry = (scene_graphs or {}).get(scene_id) or {}
+        if entry.get("graph") and not entry.get("error"):
+            states.append((scene_id, sg.initial_state(entry["graph"])))
+    out: list[dict[str, Any]] = []
+    for fact in facts:
+        attribute, entity_id = fact.get("attribute"), fact.get("entityId")
+        who = fact.get("name") or entity_id
+        if attribute == "possession":
+            wanted = _norm(fact.get("value"))
+            for scene_id, state in states:
+                prop = next((p for p in state["props"].values() if _norm(p["description"]) == wanted), None)
+                if prop is None:
+                    continue
+                holder = prop.get("holder")
+                if holder and holder != entity_id:
+                    other = state["characters"].get(holder, {}).get("name") or holder
+                    out.append(_conflict("LEDGER_POSSESSION", fact, scene_id,
+                                         f"{fact.get('value')} starts {scene_id} held by {other}, "
+                                         f"but the series ledger says {who} has it"))
+                break
+        elif attribute == "condition" and fact.get("scope") in ("arc", "series"):
+            for scene_id, state in states:
+                c = state["characters"].get(entity_id)
+                if not c or not c["present"]:
+                    continue
+                if not any(word in c["condition"].lower() for word in _INJURY_WORDS):
+                    out.append(_conflict("LEDGER_CONDITION", fact, scene_id,
+                                         f"{who} was injured in an earlier episode, but {scene_id} shows no injury; "
+                                         "check whether the source says it healed"))
+                break
+    return out
+
+
+def _conflict(code: str, fact: dict[str, Any], scene_id: str, message: str) -> dict[str, Any]:
+    return {
+        "level": "warning",
+        "code": code,
+        "entryId": fact.get("entryId"),
+        "projectId": fact.get("projectId"),
+        "sceneId": scene_id,
+        "message": message,
+    }
