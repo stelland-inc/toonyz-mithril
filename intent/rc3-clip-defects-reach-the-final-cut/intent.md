@@ -12,7 +12,7 @@ Nothing looks at an RC3 clip's picture before the final cut. The only automatic 
 
 Defects in the 2026-11-13 runs that ffmpeg alone can measure, at no provider cost:
 - **Hard cuts inside clips.** 7 of 16 clips in the baseline; 2 of 25, plus one very fast pan, in the batch 1 run.
-- **Clips that do not open on the approved frame.** Measured afterwards on the batch 1 clips with SSIM (first frame vs approved frame, 320×180 grey), 6 of 25 scored below 0.5:
+- **Clips that do not open on the approved frame.** Measured afterwards on the batch 1 clips with SSIM (first frame vs approved frame; see the plan for the setting), 6 of 25 scored below 0.5:
   - 5 of them opened on a different picture;
   - S03_SH020 restarted the door opening the previous shot had finished;
   - S03_SH100 began before the shoe was in the gap;

@@ -8,7 +8,9 @@ runs can be measured with ffmpeg alone, at no provider cost:
   the batch 1 run;
 - **fades to black** (``blackdetect``), which a clip should never contain;
 - **an opening that is not the approved frame**: SSIM between the clip's first frame and the
-  frame image, both scaled to 320×180 grey. Two batch 1 clips opened elsewhere.
+  frame image (centre-cropped to 16:9, 160×90, lightly blurred, grey). Six batch 1 clips scored
+  0.12–0.44 and opened elsewhere or framed differently; the others scored 0.62–0.95, and a clip
+  bound in first-frame mode 0.85.
 
 The checks are warn-only: they label a clip for the PD, they never fail or redo it. This module
 builds the ffmpeg arguments and parses their output; the handler runs them.
@@ -25,7 +27,7 @@ SCENE_THRESHOLD = 0.3
 # A change this close to either end is an encoder artefact, not a cut.
 EDGE_SEC = 0.15
 BLACK_MIN_SEC = 0.1
-# Below this the opening is flagged (calibrated on the batch 1 clips; see the plan).
+# Below this the opening is flagged (calibrated on the 25 batch 1 clips; see the plan).
 OPENING_MIN_SIMILARITY = 0.5
 
 IN_CLIP_CUT = "IN_CLIP_CUT"
@@ -53,10 +55,19 @@ def black_args(video: str) -> list[str]:
     ]
 
 
+# Both pictures cropped to 16:9 from the centre (as ModelArk crops a first frame of another ratio),
+# shrunk to 160x90 and lightly blurred: Seedance redraws the first frame with small line and
+# colour changes, which drop a 320x180 SSIM of the same picture to about 0.55 (probe, 2026-11-14).
+_SIMILARITY_FILTER = (
+    "scale=160:90:force_original_aspect_ratio=increase,crop=160:90,gblur=sigma=1,"
+    "format=gray,setsar=1"
+)
+
+
 def similarity_args(video: str, image: str) -> list[str]:
     graph = (
-        "[0:v]trim=end_frame=1,scale=320:180,format=gray,setsar=1[a];"
-        "[1:v]scale=320:180,format=gray,setsar=1[b];[a][b]ssim"
+        f"[0:v]trim=end_frame=1,{_SIMILARITY_FILTER}[a];"
+        f"[1:v]{_SIMILARITY_FILTER}[b];[a][b]ssim"
     )
     return [
         "-hide_banner", "-nostats", "-i", video, "-i", image,
