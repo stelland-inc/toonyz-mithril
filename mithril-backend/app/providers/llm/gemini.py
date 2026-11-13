@@ -56,6 +56,50 @@ def log_ai_call(
     print(json.dumps(record, ensure_ascii=False), flush=True)
 
 
+def _response_text(response: Any) -> str:
+    """The reply text, or "" when there is none (``response.text`` can raise without parts)."""
+    try:
+        text = response.text
+    except Exception:
+        return ""
+    return text.strip() if text else ""
+
+
+def _enum_name(value: Any) -> str:
+    return str(getattr(value, "name", None) or value)
+
+
+def empty_response_reason(response: Any) -> tuple[str, bool]:
+    """Why Gemini returned no text, and whether asking again can help.
+
+    Reads the prompt block reason, the first candidate's finish reason and any safety rating
+    above NEGLIGIBLE. A blocked prompt is not retried (the same input is blocked again); any
+    other empty reply (an output safety stop, no candidates, an odd finish) is worth one more
+    try. The text goes into the error and the ai_call log, which before carried no cause.
+    """
+    parts: list[str] = []
+    feedback = getattr(response, "prompt_feedback", None)
+    block = getattr(feedback, "block_reason", None) if feedback is not None else None
+    if block:
+        parts.append(f"block_reason={_enum_name(block)}")
+    candidates = getattr(response, "candidates", None) or []
+    if not candidates:
+        parts.append("no_candidates")
+    else:
+        candidate = candidates[0]
+        finish = getattr(candidate, "finish_reason", None)
+        if finish is not None:
+            parts.append(f"finish_reason={_enum_name(finish)}")
+        flagged = [
+            f"{_enum_name(getattr(r, 'category', '?'))}:{_enum_name(getattr(r, 'probability', '?'))}"
+            for r in (getattr(candidate, "safety_ratings", None) or [])
+            if _enum_name(getattr(r, "probability", "")) not in ("NEGLIGIBLE", "None", "")
+        ]
+        if flagged:
+            parts.append("safety=" + ",".join(flagged))
+    return (", ".join(parts) or "no detail"), not block
+
+
 def _is_transient_gemini_error(message: str) -> bool:
     """Return True when the provider error looks temporary and worth retrying."""
     normalized = message.lower()
@@ -179,6 +223,7 @@ async def generate_structured_with_client(
     delay_ms = initial_delay_ms
     response = None
     last_error: Exception | None = None
+    empty_retried = False
     t_start = time.monotonic()
 
     for attempt in range(max_retries):
@@ -201,6 +246,18 @@ async def generate_structured_with_client(
                 contents=_build_contents(prompt, file_uri, file_mime_type),
                 config=types.GenerateContentConfig(**config_kwargs),
             )
+            if not _response_text(response) and not empty_retried and attempt < max_retries - 1:
+                reason, retryable = empty_response_reason(response)
+                if retryable:
+                    # One more try for an empty reply: it is not a fixed property of the input.
+                    empty_retried = True
+                    logger.warning(
+                        f"[call_gemini] Attempt {attempt + 1} empty response "
+                        f"(stage={stage}, {reason}), retrying in {delay_ms}ms"
+                    )
+                    await asyncio.sleep(delay_ms / 1000)
+                    delay_ms *= 2
+                    continue
             break
         except Exception as e:
             last_error = e
@@ -239,18 +296,20 @@ async def generate_structured_with_client(
             raise last_error
         raise RuntimeError("Gemini call failed before receiving a response.")
 
-    response_text = response.text.strip() if response.text else ""
+    response_text = _response_text(response)
     if not response_text:
         latency_ms = (time.monotonic() - t_start) * 1000
+        reason, _ = empty_response_reason(response)
+        message = f"Empty response from Gemini API ({reason})"
         log_ai_call(
             stage=stage,
             prompt_version=prompt_version,
             model=model,
             latency_ms=latency_ms,
             status="error",
-            error="Empty response from Gemini API",
+            error=message,
         )
-        raise ValueError("Empty response from Gemini API")
+        raise ValueError(message)
 
     # JSON parsing with repair logic (verbatim from storyboard handler)
     parsed_payload = getattr(response, "parsed", None)
