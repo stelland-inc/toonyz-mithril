@@ -126,6 +126,32 @@ describe('buildRc3SheetRows items', () => {
     sourceItemRefs: { P1: ['I_SWORD'] },
   };
 
+  it('a sheet linked to a renamed ID stands for it, and unused drawn sheets are offered on missing rows (batch 12)', () => {
+    const drawnBg = (id: string, place: string, aliases?: string[]) =>
+      bg({ id, matchedLocationId: place, rc3Aliases: aliases, angles: [{ imageRef: `https://cdn/${id}.png` }] as never });
+    const before = buildRc3SheetRows({
+      script, storyPack, glossary,
+      props: [prop({ id: 'p9', name: 'C_OLD_NAME', designSheetImageRef: 'https://cdn/old.png' })],
+      backgrounds: [drawnBg('b9', 'L_NEW_DREAMSCAPE'), drawnBg('b1', 'L_CAFE')],
+    });
+    const roof = before.find((r) => r.id === 'L_ROOF')!;
+    expect(roof.docId).toBeNull();
+    expect(roof.orphans).toEqual([{ docId: 'b9', key: 'L_NEW_DREAMSCAPE', imageRef: 'https://cdn/b9.png' }]);
+    expect(before.find((r) => r.id === 'C_SORA')!.orphans).toEqual([
+      { docId: 'p9', key: 'C_OLD_NAME', imageRef: 'https://cdn/old.png' },
+    ]);
+    expect(before.find((r) => r.id === 'L_CAFE')!.orphans).toBeUndefined();
+
+    const after = buildRc3SheetRows({
+      script, storyPack, glossary, props: [],
+      backgrounds: [drawnBg('b9', 'L_NEW_DREAMSCAPE', ['L_ROOF']), drawnBg('b1', 'L_CAFE')],
+    });
+    const linked = after.find((r) => r.id === 'L_ROOF')!;
+    expect(linked.imageRef).toBe('https://cdn/b9.png');
+    expect(linked.docId).toBe('b9');
+    expect(linked.orphans).toBeUndefined();
+  });
+
   it('adds an item row after characters and places, labelled from the glossary', () => {
     const rows = buildRc3SheetRows({ ...args, props: [] });
     expect(rows.map((r) => [r.kind, r.id, r.label, r.description, r.docId])).toEqual([

@@ -73,6 +73,17 @@ def script_items(script: dict[str, Any], item_refs: dict[str, list[str]] | None)
     return items
 
 
+def _keys(doc: dict[str, Any], field: str) -> list[str]:
+    """Batch 12 (intent rc3-sheets-are-orphaned-when-an-id-changes): the doc's own script ID,
+    then every earlier ID the PD linked it to (``rc3Aliases``), without blanks or repeats."""
+    out: list[str] = []
+    for key in [doc.get(field), *(doc.get("rc3Aliases") or [])]:
+        key = _text(key)
+        if key and key not in out:
+            out.append(key)
+    return out
+
+
 def build_assets(
     props: list[dict[str, Any]],
     backgrounds: list[dict[str, Any]],
@@ -94,37 +105,39 @@ def build_assets(
     sources: dict[str, dict[str, Any]] = {}
 
     for prop in sorted(props, key=lambda p: (_text(p.get("name")), str(p.get("id") or ""))):
-        name = _text(prop.get("name"))
         image = _text(prop.get("designSheetImageRef"))
-        if prop.get("category") != "character" or not name or not image:
+        if prop.get("category") != "character" or not image:
             continue
-        asset_id = CHARACTER_PREFIX + name
-        if asset_id in sources:
-            continue
-        assets.append(_asset(asset_id, name, "character", _text(prop.get("description"))))
-        sources[asset_id] = {
-            "sheetType": "prop",
-            "docId": str(prop.get("id") or ""),
-            "name": name,
-            "imageRef": image,
-        }
+        for name in _keys(prop, "name"):
+            asset_id = CHARACTER_PREFIX + name
+            if asset_id in sources:
+                continue
+            assets.append(_asset(asset_id, name, "character", _text(prop.get("description"))))
+            sources[asset_id] = {
+                "sheetType": "prop",
+                "docId": str(prop.get("id") or ""),
+                "name": name,
+                "imageRef": image,
+            }
 
     wanted = set(items)
     for prop in sorted(props, key=lambda p: (_text(p.get("name")), str(p.get("id") or ""))):
-        name = _text(prop.get("name"))
         image = _text(prop.get("designSheetImageRef"))
-        if prop.get("category") != "object" or name not in wanted or not image:
+        if prop.get("category") != "object" or not image:
             continue
-        asset_id = ITEM_PREFIX + name
-        if asset_id in sources:
-            continue
-        assets.append(_asset(asset_id, name, "prop", _text(prop.get("description"))))
-        sources[asset_id] = {
-            "sheetType": "prop",
-            "docId": str(prop.get("id") or ""),
-            "name": name,
-            "imageRef": image,
-        }
+        for name in _keys(prop, "name"):
+            if name not in wanted:
+                continue
+            asset_id = ITEM_PREFIX + name
+            if asset_id in sources:
+                continue
+            assets.append(_asset(asset_id, name, "prop", _text(prop.get("description"))))
+            sources[asset_id] = {
+                "sheetType": "prop",
+                "docId": str(prop.get("id") or ""),
+                "name": name,
+                "imageRef": image,
+            }
 
     by_place: dict[str, list[dict[str, Any]]] = {}
     unlinked: list[dict[str, str]] = []
@@ -132,13 +145,14 @@ def build_assets(
         image = _first_angle_image(background)
         if not image:
             continue
-        place = _text(background.get("matchedLocationId"))
-        if not place:
+        places = _keys(background, "matchedLocationId")
+        if not places:
             unlinked.append(
                 {"docId": str(background.get("id") or ""), "name": _text(background.get("name"))}
             )
             continue
-        by_place.setdefault(place, []).append(background)
+        for place in places:
+            by_place.setdefault(place, []).append(background)
 
     unused: list[dict[str, str]] = []
     for place in sorted(by_place):

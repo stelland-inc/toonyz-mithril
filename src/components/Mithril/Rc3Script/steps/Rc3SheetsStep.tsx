@@ -166,6 +166,27 @@ export default function Rc3SheetsStep() {
                                     ? t('rc3_sheets_drawn')
                                     : t('rc3_sheets_not_drawn')}
                               </div>
+                              {!row.docId && row.orphans && row.orphans.length > 0 && (
+                                // Batch 12: a sheet drawn for an earlier ID of this character or place.
+                                <label className="flex flex-wrap items-center gap-1 text-xs text-gray-600 dark:text-gray-400">
+                                  {t('rc3_sheets_use_existing')}
+                                  <select
+                                    data-testid={`row-orphans-${row.id}`}
+                                    className="rounded border border-gray-300 bg-white px-1 py-0.5 text-xs dark:border-gray-600 dark:bg-gray-900"
+                                    defaultValue=""
+                                    onChange={(e) => {
+                                      if (e.target.value) void sheets.linkOrphan(row, e.target.value);
+                                    }}
+                                  >
+                                    <option value="">{t('rc3_sheets_use_existing_none')}</option>
+                                    {row.orphans.map((o) => (
+                                      <option key={o.docId} value={o.docId}>
+                                        {o.key}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              )}
                             </div>
                             <Button
                               variant="outline"

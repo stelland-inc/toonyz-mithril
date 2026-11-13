@@ -1218,6 +1218,8 @@ export interface BackgroundReferenceAnalysis {
 export interface BackgroundDocument {
   id: string;
   name: string;
+  /** Batch 12: earlier script IDs this background also stands for (linked by the PD). */
+  rc3Aliases?: string[];
   description: string;
   angles: BackgroundAngleImage[];
   // Master reference image and related data
@@ -1275,6 +1277,8 @@ export interface PropContextDocument {
 export interface PropDocument {
   id: string;
   name: string;
+  /** Batch 12: earlier script IDs this sheet also stands for (linked by the PD). */
+  rc3Aliases?: string[];
   category: 'character' | 'object';
   description: string;
   descriptionKo: string;

@@ -1,5 +1,6 @@
 'use client';
 
+import { arrayUnion } from 'firebase/firestore';
 import { nanoid } from 'nanoid';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -122,6 +123,8 @@ export interface UseRc3Sheets {
   restoring: string | null;
   /** The last restore that failed, by row; cleared when the next restore starts. */
   restoreError: Rc3SheetRestoreFailure | null;
+  /** Batch 12: link an existing sheet to this row's ID (adds it to the sheet's `rc3Aliases`). */
+  linkOrphan: (row: Rc3SheetRow, docId: string) => Promise<void>;
 }
 
 export const rowKey = (row: Pick<Rc3SheetRow, 'kind' | 'id'>): string => `${row.kind}:${row.id}`;
@@ -749,5 +752,23 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     [projectId, patchRow, refresh]
   );
 
-  return { rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt, saveDescription, savePrompt, rebuildPrompt, addReferences, removeReference, removeAndDraw, restore, restoring, restoreError };
+  // Batch 12: the PD says an existing sheet stands for this row's (renamed) ID.
+  const linkOrphan = useCallback(
+    async (row: Rc3SheetRow, docId: string) => {
+      if (!projectId) return;
+      if (row.kind === 'background') {
+        await updateBackground(projectId, docId, {
+          rc3Aliases: arrayUnion(row.id),
+        } as unknown as Parameters<typeof updateBackground>[2]);
+      } else {
+        await updateProp(projectId, docId, {
+          rc3Aliases: arrayUnion(row.id),
+        } as unknown as Parameters<typeof updateProp>[2]);
+      }
+      await refresh();
+    },
+    [projectId, refresh]
+  );
+
+  return { rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt, saveDescription, savePrompt, rebuildPrompt, addReferences, removeReference, removeAndDraw, restore, restoring, restoreError, linkOrphan };
 }

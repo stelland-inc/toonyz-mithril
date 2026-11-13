@@ -3345,6 +3345,8 @@ export const TRANSLATIONS = {
   rc3_voice_cast_note: { ko: "바꾼 목소리는 이후에 만드는 클립부터 적용됩니다.", en: "A changed voice applies to clips made from now on." },
   rc3_voice_cast_picked_by: { ko: "{name} 선택", en: "picked by {name}" },
   rc3_voice_cast_save_failed: { ko: "{name}의 목소리를 저장하지 못했습니다.", en: "Could not save the voice for {name}." },
+  rc3_sheets_use_existing: { ko: "기존 시트 사용:", en: "Use an existing sheet:" },
+  rc3_sheets_use_existing_none: { ko: "선택 안 함", en: "none" },
   rc3_direction_framing_warning: { ko: "한 샷 안에 컷이나 두 번째 프레이밍이 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots}", en: "These shots still describe a cut or a second framing. Unless they are split, the clip cuts inside: {shots}" },
 } as const;
 
