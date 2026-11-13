@@ -66,6 +66,15 @@ function SceneStaging({ sceneId, entry }: { sceneId: string; entry: Rc3SceneGrap
           {scene.shots.map((shot) => (
             <li key={shot.shot_id} data-testid={`staging-shot-${shot.shot_id}`}>
               <span className="font-mono font-bold">{shot.shot_id}</span>{" "}
+              {shot.transition_in && (
+                <span
+                  className="rounded bg-gray-100 px-1 font-mono text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                  title={shot.transition_in.reason}
+                  data-testid={`staging-transition-${shot.shot_id}`}
+                >
+                  {shot.transition_in.kind.replace(/_/g, " ")}
+                </span>
+              )}{" "}
               <span className="font-mono text-gray-500">
                 {shot.camera.size} · {shot.camera.angle} · {shot.camera.move}
               </span>{" "}

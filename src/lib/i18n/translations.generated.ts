@@ -3302,6 +3302,7 @@ export const TRANSLATIONS = {
   rc3_direction_shot_budget_over: { ko: "목표 {target}초에 샷이 {shots}개입니다(권장 {low}~{high}개). 클립마다 최소 4초라 영상이 목표보다 길어지고 비용이 늘어납니다. 비트를 묶어 다시 연출하거나 그대로 진행하세요.", en: "{shots} shots for a {target} s target (about {low}–{high} expected). Each clip is at least 4 s, so the video will run long and cost more. Rerun direction to combine beats, or go on as is." },
   rc3_direction_shot_budget_under: { ko: "목표 {target}초에 샷이 {shots}개뿐입니다(권장 {low}~{high}개). 샷마다 행동이 너무 많을 수 있습니다.", en: "Only {shots} shots for a {target} s target (about {low}–{high} expected). Each shot may carry too many actions." },
   rc3_video_first_frame_bound: { ko: "첫 프레임으로 고정", en: "bound as the first frame" },
+  rc3_video_chained_from: { ko: "{shot}의 마지막 프레임에서 이어짐", en: "continues from the last frame of {shot}" },
   rc3_video_reference_mode: { ko: "참조 모드: {reason}", en: "reference mode: {reason}" },
   rc3_video_mode_reason_no_frame: { ko: "프레임 이미지가 없음", en: "no frame image" },
   rc3_video_mode_reason_reference_audio: { ko: "립싱크 음성을 함께 보냄", en: "lip-sync audio is sent" },

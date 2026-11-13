@@ -360,7 +360,11 @@ function ShotRow({
           <div>
             <div className="text-xs font-bold text-gray-500 dark:text-gray-400">
               {t("rc3_video_frame")}
-              {clip?.frameMode === "first_frame" ? (
+              {clip?.frameMode === "chain" ? (
+                <span className="ml-1 font-normal" data-testid={`frame-mode-${shotId}`}>
+                  ({interpolate(t("rc3_video_chained_from"), { shot: clip.chainedFrom ?? "" })})
+                </span>
+              ) : clip?.frameMode === "first_frame" ? (
                 <span className="ml-1 font-normal" data-testid={`frame-mode-${shotId}`}>
                   ({t("rc3_video_first_frame_bound")})
                 </span>
@@ -391,7 +395,7 @@ function ShotRow({
         )}
         <div>
           <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_video_refs")}</div>
-          {clip?.frameMode === "first_frame" && (
+          {(clip?.frameMode === "first_frame" || clip?.frameMode === "chain") && (
             <div className="text-xs text-gray-500 dark:text-gray-400" data-testid={`sheets-not-sent-${shotId}`}>
               {t("rc3_video_sheets_not_sent")}
             </div>

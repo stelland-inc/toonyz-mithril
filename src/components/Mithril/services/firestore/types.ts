@@ -3188,6 +3188,8 @@ export interface Rc3StagingReply {
       events: Rc3StagingEvent[];
       /** Batch 4: present when the performance gate was on. */
       performances?: Rc3StagingPerformance[];
+      /** Batch 5: how this shot follows the one before; present when the transitions gate was on. */
+      transition_in?: { kind: string; reason: string };
     }[];
   };
 }
@@ -3565,8 +3567,13 @@ export interface Rc3Clip {
   /** Language check of `sentPrompt` as submitted (#1010 D5). Missing on older clips. */
   providerTextCheck?: Rc3ProviderTextCheck;
   imageRoster?: Rc3ClipRosterEntry[];
-  /** Batch 2: how the approved frame reached Seedance; absent with the gate off. */
-  frameMode?: 'first_frame' | 'omni_reference';
+  /**
+   * Batch 2: how the approved frame reached Seedance; absent with the gate off.
+   * Batch 5: `chain` starts a continuous shot from the previous clip's last frame.
+   */
+  frameMode?: 'first_frame' | 'omni_reference' | 'chain';
+  /** Batch 5: the shot whose last frame this clip started from (frameMode `chain`). */
+  chainedFrom?: string;
   /** Why a clip fell back to the reference mode: no_frame, reference_audio, character_not_in_frame. */
   frameModeReason?: string | null;
   /** Batch 2: the clip's last frame, kept next to it (S3 key and URL). */

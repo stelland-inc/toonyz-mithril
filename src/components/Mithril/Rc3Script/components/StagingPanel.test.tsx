@@ -117,6 +117,16 @@ describe('StagingPanel (batch 3)', () => {
     );
   });
 
+  it('shows the transition of each shot with its reason as the title (batch 5)', () => {
+    const withCuts: Rc3SceneGraphEntry = JSON.parse(JSON.stringify(entry));
+    withCuts.graph!.scene.shots[0].transition_in = { kind: 'time_skip', reason: 'from bed to dressed' };
+    show(direction({ sceneGraphs: { S03: withCuts } }));
+    const badge = screen.getByTestId('staging-transition-S03_SH010');
+    expect(badge.textContent).toBe('time skip');
+    expect(badge.getAttribute('title')).toBe('from bed to dressed');
+    expect(screen.queryByTestId('staging-transition-S03_SH020')).toBeNull();
+  });
+
   it('renders nothing without scene graphs', () => {
     const { container } = show(direction({ sceneGraphs: undefined }));
     expect(container.textContent).toBe('');

@@ -378,6 +378,15 @@ describe('VideoSection', () => {
     expect(screen.queryByTestId('last-frame-SH2')).toBeNull();
   });
 
+  it('says which clip a chained clip continues from (batch 5)', () => {
+    show([plan()], [clip('SH2', { imageBinding: true, frameMode: 'chain', frameModeReason: null, chainedFrom: 'SH1' })]);
+    renderSection();
+    expect(screen.getByTestId('frame-mode-SH2').textContent).toBe(
+      `(${interpolate(t('rc3_video_chained_from'), { shot: 'SH1' })})`
+    );
+    expect(screen.getByTestId('sheets-not-sent-SH2')).toBeTruthy();
+  });
+
   it('lists what the clip checks found, or says they passed (batch 2)', () => {
     show(
       [plan()],
