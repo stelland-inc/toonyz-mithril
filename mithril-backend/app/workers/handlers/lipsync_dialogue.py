@@ -370,3 +370,7 @@ async def _check_attempt(
     losses = [w["loss"] for w in shipped_words if isinstance(w.get("loss"), (int, float))]
     result.alignment_loss = round(sum(losses) / len(losses), 4) if losses else None
     return []
+
+
+# Audio V5: the attempt checks on a render that already exists (re-voice onto a stored raw render).
+check_render = _check_attempt

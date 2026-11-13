@@ -518,6 +518,9 @@ class JobDocument(BaseModel):
     # queued shot when the job ends.
     rc3_plan_id: str | None = None
     rc3_chain: bool = False
+    # Audio V5: a clip job that re-voices the finished clip instead of rendering it.
+    rc3_revoice: bool = False
+    rc3_revoice_reason: str | None = None
     # RC3 final cut (for type=RC3_CUT, #1017). The cut doc id is the job id. The clips are the
     # request's (ids and keys, never URLs); the handler checks every key against the clip docs.
     rc3_cut_clips: list[dict] | None = None
@@ -2079,6 +2082,9 @@ class Rc3ClipJobSubmitRequest(BaseModel):
     # Batch 9: a job a lane filler starts for an already queued (claimed) shot. It queues no
     # other shot, so a lane never re-queues a shot that failed elsewhere in the plan.
     lane: bool = False
+    # Audio V5: voice the finished clip's line again onto its stored raw render (no Seedance).
+    revoice: bool = False
+    revoice_reason: str | None = None
 
 
 class Rc3ClipJobStatusResponse(BaseModel):

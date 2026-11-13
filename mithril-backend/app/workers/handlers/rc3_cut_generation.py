@@ -288,6 +288,10 @@ async def process_rc3_cut(job_id: str) -> dict:
             # Audio V0: every cut at one measured loudness and true-peak target; fail-open.
             await check_cancelled()
             sound_fields["loudness"] = await _master(output_path, tmpdir)
+        if get_settings().rc3_audio_qa_enabled:
+            # Audio V5 (warn-only): the exported cut, measured against the master target.
+            await check_cancelled()
+            sound_fields["audioQa"] = await _cut_audio_qa(output_path, sound_fields.get("loudness"))
 
         await check_cancelled()
         state.transition_to(JobStatus.UPLOADING)
@@ -400,6 +404,23 @@ async def _ffmpeg_stderr(args: list[str]) -> str:
     if proc.returncode != 0:
         raise RuntimeError(f"ffmpeg exited {proc.returncode}: {text[-300:]}")
     return text
+
+
+async def _cut_audio_qa(path: str, loudness: dict | None) -> dict:
+    """Audio V5: the cut's audio QA record; loudness is judged against the master target when the
+    master pass ran. A measurement error is recorded, never raised."""
+    from datetime import UTC, datetime
+
+    from app.core import rc3_audio_qa
+
+    at = datetime.now(UTC).isoformat()
+    try:
+        measured = await rc3_audio_qa.run_measure(path)
+        target = ((loudness or {}).get("target") or {}).get("lufs") if loudness and not loudness.get("error") else None
+        return rc3_audio_qa.record(rc3_audio_qa.cut_checks(measured, target), at)
+    except Exception as exc:
+        logger.warning("[RC3-CUT] audio QA failed", exc_info=True)
+        return rc3_audio_qa.record([], at, error=str(exc)[:300])
 
 
 async def _master(output_path: str, tmpdir: str) -> dict[str, Any]:

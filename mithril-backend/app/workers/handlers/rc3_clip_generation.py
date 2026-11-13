@@ -36,6 +36,7 @@ from app.config import get_settings
 from app.core import (
     clip_checks,
     lipsync_warp,
+    rc3_audio_qa,
     rc3_binding,
     rc3_language,
     rc3_scene_graph,
@@ -64,9 +65,16 @@ from app.services.firestore import (
     get_rc3_run_service,
 )
 from app.services.lipsync_media import FfmpegMedia
-from app.services.s3 import download_image, upload_binary_object, upload_json_object, upload_video
+from app.services.s3 import (
+    download_binary_object,
+    download_image,
+    download_json_object,
+    upload_binary_object,
+    upload_json_object,
+    upload_video,
+)
 from app.workers.handlers import rc3_lipsync, rc3_visual_qa_check
-from app.workers.handlers.lipsync_dialogue import RenderOutcome, run_lipsync
+from app.workers.handlers.lipsync_dialogue import LipsyncResult, RenderOutcome, run_lipsync
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED,
     DIRECTION_CHANGED_MESSAGE,
@@ -126,6 +134,10 @@ async def process_rc3_clip(job_id: str) -> dict:
 
     async def update_clip(fields: dict[str, Any]) -> None:
         await runs.upsert_clip(*ids, plan_id, shot_id, fields)
+
+    if getattr(job, "rc3_revoice", False):
+        # Audio V5: re-voice the finished clip; no render, no chain.
+        return await _revoice_job(job, ids, plan_id, shot_id, update_clip)
 
     chain_on = job.rc3_chain
     if chain_on and _lanes() > 1:
@@ -753,6 +765,7 @@ async def _generate_in(
 
     ship_fields: dict[str, Any] = {}
     shipped_raw_path: str | None = None
+    lipsync_report: dict[str, Any] | None = None
     if prepared:
 
         async def archive_render(attempt: int, path: str) -> str:
@@ -778,6 +791,7 @@ async def _generate_in(
             align_fn=_aligner(book_stt) if settings.rc3_alignment_enabled else None,
         )
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
+        lipsync_report = result.report
         if not result.raw_video_path:
             raise ClipStopped("provider_error", f"Lip-sync produced no clip ({result.reason})")
         shipped_raw_path = result.raw_video_path
@@ -896,6 +910,10 @@ async def _generate_in(
             ship_fields = {"dialogueAudio": "voice" if voiced else "none"}
     video_key = f"{prefix}.mp4"
     video_url = await upload_video(video, video_key)
+    audio_fields: dict[str, Any] = {}
+    if settings.rc3_audio_qa_enabled and (ship_fields.get("dialogueAudio") == "voice" or submit.generate_audio):
+        # Audio V5 (warn-only): the shipped clip's audio, measured.
+        audio_fields = {"audioQa": await _audio_qa(video, tmpdir, ship_fields, lipsync_report)}
     check_fields: dict[str, Any] = {}
     if settings.rc3_clip_checks_enabled:
         checks = await _clip_checks(
@@ -985,6 +1003,7 @@ async def _generate_in(
             "latencyMs": int((time.monotonic() - started) * 1000),
             "error": None,
             **ship_fields,
+            **audio_fields,
             **last_frame_fields,
             **check_fields,
             **qa_fields,
@@ -1060,6 +1079,199 @@ def _transcriber(prepared: Any, on_stt: Any) -> Any:
         return words
 
     return transcribe
+
+
+async def _audio_qa(
+    video: bytes, tmpdir: str, ship_fields: dict[str, Any], report: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Audio V5: the clip's audio QA record; a measurement error is recorded, never raised."""
+    at = datetime.now(UTC).isoformat()
+    try:
+        path = os.path.join(tmpdir, "audio_qa.mp4")
+        with open(path, "wb") as f:
+            f.write(video)
+        measured = await rc3_audio_qa.run_measure(path)
+        timing = ship_fields.get("dialogueTiming") or []
+        checks = rc3_audio_qa.clip_checks(
+            measured,
+            voiced=ship_fields.get("dialogueAudio") == "voice",
+            last_word_end=max((t.get("endSec") or 0 for t in timing), default=None),
+            cer=rc3_audio_qa.line_cer(report),
+        )
+        return rc3_audio_qa.record(checks, at)
+    except Exception as exc:
+        logger.warning("[RC3-CLIP] audio QA failed", exc_info=True)
+        return rc3_audio_qa.record([], at, error=str(exc)[:300])
+
+
+async def _revoice_job(job: Any, ids: tuple, plan_id: str, shot_id: str, update_clip: Any) -> dict:
+    """Audio V5: run one re-voice; the clip keeps its video unless the new one ships."""
+    job_queue_service = get_job_queue_service()
+    reason = getattr(job, "rc3_revoice_reason", None)
+    tmpdir = tempfile.mkdtemp(prefix="rc3revoice_")
+    try:
+        await job_queue_service.update_job_status(job.id, JobStatus.GENERATING)
+        await update_clip({"revoice": {"status": "running", "jobId": job.id, "reason": reason}})
+        fields = await _revoice_in(job, ids, plan_id, shot_id, tmpdir, reason)
+        await update_clip(fields)
+        await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
+        return {"job_id": job.id, "status": "completed", "video_key": fields["videoKey"]}
+    except Exception as exc:
+        code = exc.code if isinstance(exc, ClipStopped) else "revoice_failed"
+        message = str(exc)[:500] or code
+        logger.warning(f"[RC3-CLIP] re-voice {job.id} of {shot_id} failed: {message}", exc_info=True)
+        await update_clip(
+            {"revoice": {"status": "failed", "jobId": job.id, "reason": reason,
+                         "error": {"code": code, "message": message}}}
+        )
+        await job_queue_service.fail_job(job.id, _job_error_code(code), message, retryable=False)
+        return {"job_id": job.id, "status": "failed", "error": message}
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+async def _revoice_in(
+    job: Any, ids: tuple, plan_id: str, shot_id: str, tmpdir: str, reason: str | None
+) -> dict[str, Any]:
+    """Audio V5: the line voiced again and laid on the stored raw render, as a new draw.
+
+    A synced clip goes through the loop's own checks on that render (warp, swap, re-measure); a
+    failure, or a clip that shipped as a fallback, gets the line laid the way the fallback lays
+    it. The render is not paid again: the old draw goes to history at $0.
+    """
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from app.workers.handlers.lipsync_dialogue import check_render
+
+    runs = get_rc3_run_service()
+    project_id, run_id, direction_id, _ = ids
+    direction_doc = await runs.get_direction(project_id, run_id, direction_id)
+    plan_doc = await runs.get_video_plan(*ids, plan_id)
+    previous = next((c for c in await runs.list_clips(*ids, plan_id) if c.get("shotId") == shot_id), None)
+    if not direction_doc or not plan_doc or not plan_doc.get("plan") or not previous:
+        raise ClipStopped("invalid_request", "RC3 direction, plan or clip not found", chain=False)
+    if previous.get("status") != "done" or not previous.get("rawVideoKey"):
+        raise ClipStopped("revoice_unavailable", "Only a finished clip with a stored raw render can be re-voiced")
+    plan_job = next((j for j in plan_doc["plan"]["jobs"] if j["shot_ids"][0] == shot_id), None)
+    if not plan_job:
+        raise ClipStopped("invalid_request", f"Shot {shot_id} has no plan job", chain=False)
+
+    media = FfmpegMedia()
+
+    async def book_tts(characters: int) -> None:
+        await record_tts_credit(job, characters)
+
+    async def book_stt(seconds: float) -> None:
+        await book_rc3_cost(
+            job, "elevenlabs_stt", seconds / 3600 * settings.elevenlabs_stt_usd_per_hour, estimated=True
+        )
+
+    run_doc = await runs.get_run(project_id, run_id) or {}
+    prepared = await rc3_lipsync.prepare(
+        project_id=project_id,
+        plan_doc=plan_doc,
+        plan_job=plan_job,
+        direction_doc=direction_doc,
+        script=run_doc.get("script") or {},
+        duration_sec=float(previous.get("durationSec") or 5.0),
+        tmpdir=tmpdir,
+        media=media,
+        on_tts=book_tts,
+        on_stt=book_stt,
+    )
+    if not isinstance(prepared, rc3_lipsync.Prepared):
+        why = getattr(prepared, "reason", None) or "no line"
+        raise ClipStopped("revoice_unavailable", f"The line cannot be voiced ({why})")
+
+    raw_path = os.path.join(tmpdir, "raw.mp4")
+    with open(raw_path, "wb") as f:
+        f.write(await download_binary_object(previous["rawVideoKey"]))
+    old_report: dict[str, Any] | None = None
+    if previous.get("lipsyncReportKey"):
+        try:
+            old_report = await download_json_object(previous["lipsyncReportKey"])
+        except Exception:
+            logger.warning("[RC3-CLIP] could not read the old lip-sync report", exc_info=True)
+
+    aligned = settings.rc3_alignment_enabled
+    attempt: dict[str, Any] = {"attempt": 1, "revoice": True}
+    report = {"spoken_text": prepared.text, "ref_words": prepared.line.words, "attempts": [attempt],
+              "revoice": True}
+    result = LipsyncResult(status="fallback", video_path=None, raw_video_path=raw_path, report=report)
+    fallback_kind: str | None = None
+    fallback_timing: list[dict] = []
+    if previous.get("lipsyncStatus") == "applied":
+        ref_path = Path(tmpdir) / f"{shot_id}_ref_v3.mp3"
+        ref_path.write_bytes(prepared.line.audio)
+        reasons = await check_render(
+            rc3_lipsync.params_for(prepared, tmpdir, shot_id), prepared.line, ref_path, raw_path, 1, attempt,
+            result, _transcriber(prepared, book_stt), media, lambda: 0.0, _aligner(book_stt) if aligned else None,
+        )
+        attempt["reasons"] = reasons
+        if not reasons:
+            result.status = "applied"
+        else:
+            result.reason = reasons[0]
+    if result.status == "applied":
+        ship_path = result.video_path
+    else:
+        closed = previous.get("lipsyncFallback") == "closed_mouth"
+        fallback_kind = "closed_mouth" if closed else "talking"
+        onset = settings.rc3_closed_mouth_lead_sec if closed else await _speech_onset(
+            SimpleNamespace(report=old_report, raw_video_path=raw_path), media, tmpdir,
+            _transcriber(prepared, book_stt),
+        )
+        ship_path = os.path.join(tmpdir, "plain.mp4")
+        voiced = await rc3_lipsync.plain_mux(
+            raw_path=raw_path, out_path=ship_path, project_id=project_id, text=prepared.text,
+            voice_id=prepared.voice_id, tmpdir=tmpdir, media=media, on_tts=book_tts, delay_sec=onset,
+            options=prepared.v2_options,
+        )
+        if not voiced:
+            raise ClipStopped("revoice_failed", "The new line could not be laid over the render")
+        timer = _line_aligner(prepared, book_stt) if aligned else _transcriber(prepared, book_stt)
+        fallback_timing = await rc3_lipsync.placed_timing(
+            os.path.join(tmpdir, "plain_v2.mp3"), prepared.beats, onset, timer
+        )
+
+    prefix = f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}"
+    report_key = f"{prefix}.lipsync.json"
+    try:
+        await upload_json_object(report_key, report)
+    except Exception:
+        logger.warning("[RC3-CLIP] re-voice report upload failed", exc_info=True)
+        report_key = None
+    with open(ship_path, "rb") as f:
+        video = f.read()
+    video_key = f"{prefix}.mp4"
+    video_url = await upload_video(video, video_key)
+    history = list(previous.get("history") or [])
+    if previous.get("videoKey"):
+        # The render is the same; its cost stays on the current draw, so the old draw is $0.
+        history.append({**_draw_entry(previous), "costUsd": 0.0, "revoiced": True})
+    timing = result.dialogue_timing if result.status == "applied" else fallback_timing
+    fields: dict[str, Any] = {
+        "videoKey": video_key,
+        "videoUrl": video_url,
+        "chosenVideoKey": None,
+        "drawnAt": datetime.now(UTC).isoformat(),
+        "history": history,
+        "dialogueTiming": timing,
+        "dialogueAudio": "voice",
+        "lipsyncStatus": result.status,
+        "lipsyncReason": result.reason,
+        "lipsyncReportKey": report_key,
+        "lipsyncVoice": {"speaker": prepared.speaker, "voiceId": prepared.voice_id, "profile": prepared.voice_profile},
+        "lipsyncDelivery": prepared.delivery,
+        "lipsyncLanguage": prepared.language,
+        "lipsyncTiming": _timing_record(result, fallback_timing, aligned),
+        "lipsyncFallback": fallback_kind,
+        "revoice": {"status": "done", "jobId": job.id, "reason": reason, "at": datetime.now(UTC).isoformat()},
+    }
+    if settings.rc3_audio_qa_enabled:
+        fields["audioQa"] = await _audio_qa(video, tmpdir, fields, report)
+    return fields
 
 
 def _aligner(on_stt: Any) -> Any:

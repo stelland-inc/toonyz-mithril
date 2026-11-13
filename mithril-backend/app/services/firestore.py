@@ -2748,6 +2748,8 @@ class JobQueueService:
         in_flight = ("submitting", "generating")
         if (clips.get(request.shot_id) or {}).get("status") in in_flight:
             raise Rc3StoryboardRefused("clip_generating", "This shot is already being generated")
+        if request.revoice:
+            return await self._create_rc3_revoice_job(request, user_id, clips.get(request.shot_id) or {})
 
         job = self._rc3_job(
             JobType.RC3_CLIP,
@@ -2784,6 +2786,46 @@ class JobQueueService:
         logger.info(
             f"Created RC3 clip job {job.id} for shot {request.shot_id} of plan {request.plan_id}"
         )
+        return job
+
+    async def _create_rc3_revoice_job(
+        self, request: Rc3ClipJobSubmitRequest, user_id: str, clip: dict
+    ) -> JobDocument:
+        """Audio V5: a clip job that re-voices a finished clip onto its stored raw render.
+
+        The clip stays ``done`` with its video; only its ``revoice`` field tracks the job, so a
+        failed re-voice leaves the clip as it was.
+        """
+        from app.config import get_settings
+
+        if not get_settings().rc3_revoice_enabled:
+            raise Rc3StoryboardRefused("revoice_disabled", "Re-voicing is not enabled")
+        if clip.get("status") != "done" or not clip.get("rawVideoKey"):
+            raise Rc3StoryboardRefused(
+                "revoice_unavailable", "Only a finished clip with a stored raw render can be re-voiced"
+            )
+        if (clip.get("revoice") or {}).get("status") in ("queued", "running"):
+            raise Rc3StoryboardRefused("revoice_running", "This line is already being re-voiced")
+        reason = (request.revoice_reason or "").strip()[:200] or None
+        job = self._rc3_job(
+            JobType.RC3_CLIP,
+            request,
+            user_id,
+            rc3_storyboard_id=request.storyboard_id,
+            rc3_plan_id=request.plan_id,
+            rc3_shot_id=request.shot_id,
+            rc3_chain=False,
+            rc3_revoice=True,
+            rc3_revoice_reason=reason,
+        )
+        await self._job_ref(job.id).set(job.model_dump(mode="json"))
+        await get_rc3_run_service().upsert_clip(
+            request.project_id, request.run_id, request.direction_id, request.storyboard_id, request.plan_id,
+            request.shot_id,
+            {"revoice": {"status": "queued", "jobId": job.id, "reason": reason,
+                         "requestedAt": datetime.now(timezone.utc).isoformat()}},
+        )
+        logger.info(f"Created RC3 re-voice job {job.id} for shot {request.shot_id} of plan {request.plan_id}")
         return job
 
     async def create_rc3_cut_job(

@@ -413,6 +413,12 @@ class Settings(BaseSettings):
     # a closed-mouth render with the line laid over it.
     rc3_closed_mouth_fallback_enabled: bool = False
     rc3_closed_mouth_lead_sec: float = 0.3
+    # Audio V5 (intent rc3-audio-ships-unchecked-and-costs-a-render-to-fix): every finished clip
+    # and cut with audio is measured (ffmpeg only) into a warn-only audio QA record.
+    rc3_audio_qa_enabled: bool = False
+    # The PD can re-voice a finished clip's line onto its stored raw render: TTS and STT only,
+    # never a Seedance render.
+    rc3_revoice_enabled: bool = False
 
     # RC3 clip lanes (batch 9, intent rc3-clips-render-one-at-a-time): how many clips of a plan
     # render at once. 1 keeps the one-at-a-time chain. With more, a chained job fills the free
