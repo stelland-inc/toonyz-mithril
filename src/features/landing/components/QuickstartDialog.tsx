@@ -3,8 +3,6 @@
 import {
   AlertCircle,
   ArrowRight,
-  Check,
-  ChevronDown,
   Clapperboard,
   FileText,
   Layers,
@@ -16,7 +14,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import type { ReactNode } from 'react';
 import { GUIDED_STYLES, GUIDED_STYLE_ORDER } from '@/components/Mithril/Studio/styleConfig';
 import { WORK_GENRES, type WorkGenreId } from '@/components/Mithril/config/workGenres';
@@ -33,8 +31,12 @@ import {
   EASE_OUT_EXPO,
   IconButton,
   SPRING_EXPAND,
+  SPRING_SNAPPY,
   SegmentedControl,
+  Select,
   cn,
+  type SelectGroup,
+  type SelectOption,
   noLayoutCrossfade,
   useDialogShared,
 } from '@/ui';
@@ -320,28 +322,7 @@ export function QuickstartDialog({ t, q, layoutId }: { t: PageT; q: LandingFlows
           {/* 04 — Style: camera grammar and/or a visual style pack */}
           <Section index="04" title={t('mithril_home_quickstart_section_style')}>
             <Field icon={<Clapperboard />} label={t('trailer_directing_style')}>
-              <div className="relative">
-                <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-ink-muted" aria-hidden />
-                <select
-                  value={q.directingStyleId ?? ''}
-                  onChange={(e) => q.selectDirectingStyle(e.target.value || undefined)}
-                  aria-label={t('trailer_directing_style')}
-                  className={cn(fieldClass, 'h-11 cursor-pointer appearance-none bg-none pr-10')}
-                >
-                  <option value="" className="bg-surface-overlay">
-                    {t('trailer_style_none')}
-                  </option>
-                  {ALL_STYLE_IDS.map((id) => {
-                    const entry = getStyleEntry(id);
-                    if (!entry) return null;
-                    return (
-                      <option key={id} value={id} className="bg-surface-overlay">
-                        {entry.preset.displayName} / {t(entry.card.titleKey)}
-                      </option>
-                    );
-                  })}
-                </select>
-              </div>
+              <DirectingStylePicker t={t} value={q.directingStyleId} onChange={q.selectDirectingStyle} />
             </Field>
             {VISUAL_STYLE_PACKS.length > 0 && (
               <Field icon={<Layers />} label={t('trailer_visual_style_pack')}>
@@ -425,6 +406,43 @@ export function QuickstartDialog({ t, q, layoutId }: { t: PageT; q: LandingFlows
   );
 }
 
+/** Radix Select can't hold '' as a value; "no directing style" maps to this and back to undefined. */
+const NO_DIRECTING_STYLE = '__none__';
+
+/** The same options as before (no style, then every registry style), grouped by preset. */
+function DirectingStylePicker({ t, value, onChange }: { t: PageT; value: string | undefined; onChange: (id: string | undefined) => void }) {
+  const byPreset = new Map<string, SelectOption[]>();
+  for (const id of ALL_STYLE_IDS) {
+    const entry = getStyleEntry(id);
+    if (!entry) continue;
+    const preset = entry.preset.displayName;
+    if (!byPreset.has(preset)) byPreset.set(preset, []);
+    byPreset.get(preset)!.push({ value: id, label: t(entry.card.titleKey) });
+  }
+  const groups: SelectGroup[] = [
+    { options: [{ value: NO_DIRECTING_STYLE, label: t('trailer_style_none') }] },
+    ...[...byPreset].map(([preset, options]) => ({ label: preset, options })),
+  ];
+  return (
+    <Select
+      label={t('trailer_directing_style')}
+      value={value ?? NO_DIRECTING_STYLE}
+      onValueChange={(next) => onChange(next === NO_DIRECTING_STYLE ? undefined : next)}
+      groups={groups}
+      renderValue={(option) => {
+        const entry = value ? getStyleEntry(value) : undefined;
+        if (!entry || !option) return <span className="text-ink-muted">{t('trailer_style_none')}</span>;
+        return (
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className="shrink-0 font-label text-[10px] uppercase tracking-[0.16em] text-brand-strong">{entry.preset.displayName}</span>
+            <span className="truncate">{option.label}</span>
+          </span>
+        );
+      }}
+    />
+  );
+}
+
 function Dot() {
   return <span aria-hidden className="size-[3px] rounded-full bg-ink-subtle/60" />;
 }
@@ -473,46 +491,50 @@ function EpisodeStepper({ t, q }: { t: PageT; q: LandingFlows['quickstart'] }) {
   );
 }
 
-/** Work-genre chips (#920): the same list and labels as WorkGenreChips, in the new design. */
+/**
+ * Work-genre chips (#920): the same list and labels as WorkGenreChips, in the new design.
+ * Every chip keeps its size; the selection is a lit pill that glides from the previous
+ * chip to the new one (shared layout), so picking a genre never reflows the row.
+ */
 function GenrePicker({ t, value, onChange }: { t: PageT; value: WorkGenreId | null; onChange: (next: WorkGenreId) => void }) {
   return (
-    <div role="radiogroup" aria-label={t('charsheet_genre_label')} className="flex flex-wrap gap-2">
-      {WORK_GENRES.map((opt) => {
-        const selected = value === opt.id;
-        return (
-          <button
-            key={opt.id}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            onClick={() => onChange(opt.id)}
-            className={cn(
-              'inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-small font-medium transition-[border-color,background-color,color,box-shadow] duration-200',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
-              selected
-                ? 'border-brand-strong/70 bg-brand/20 text-ink shadow-[0_0_0_1px_rgb(var(--m-brand-strong)/0.25),0_8px_24px_-12px_rgb(var(--m-brand)/0.8)]'
-                : 'border-line bg-white/[0.02] text-ink-muted hover:border-line-strong hover:bg-white/[0.05] hover:text-ink',
-            )}
-          >
-            <AnimatePresence initial={false}>
+    <LayoutGroup id="quickstart-genre">
+      <div role="radiogroup" aria-label={t('charsheet_genre_label')} className="flex flex-wrap gap-2">
+        {WORK_GENRES.map((opt) => {
+          const selected = value === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onChange(opt.id)}
+              className={cn(
+                'relative inline-flex h-9 items-center rounded-full border px-3.5 text-small font-medium transition-[border-color,background-color,color] duration-200',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
+                selected
+                  ? 'border-transparent text-white'
+                  : 'border-line bg-white/[0.02] text-ink-muted hover:border-line-strong hover:bg-white/[0.05] hover:text-ink',
+              )}
+            >
               {selected && (
                 <motion.span
-                  initial={{ width: 0, opacity: 0 }}
-                  animate={{ width: 'auto', opacity: 1 }}
-                  exit={{ width: 0, opacity: 0 }}
-                  transition={{ duration: DURATION.fast, ease: EASE_OUT_EXPO }}
-                  className="-ml-0.5 inline-flex overflow-hidden text-brand-strong"
+                  layoutId="genre-selected"
+                  transition={SPRING_SNAPPY}
                   aria-hidden
-                >
-                  <Check className="size-3.5" strokeWidth={2.5} />
-                </motion.span>
+                  className={cn(
+                    'absolute -inset-px rounded-full',
+                    'bg-[linear-gradient(135deg,rgb(var(--m-brand)/0.55),rgb(var(--m-brand-deep)/0.45))]',
+                    'shadow-[inset_0_0_0_1px_rgb(var(--m-brand-strong)/0.75),inset_0_1px_0_rgb(255_255_255/0.18),0_10px_28px_-12px_rgb(var(--m-brand)/0.95)]',
+                  )}
+                />
               )}
-            </AnimatePresence>
-            {t(opt.labelKey)}
-          </button>
-        );
-      })}
-    </div>
+              <span className="relative">{t(opt.labelKey)}</span>
+            </button>
+          );
+        })}
+      </div>
+    </LayoutGroup>
   );
 }
 
