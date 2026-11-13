@@ -219,3 +219,13 @@ def test_staging_is_used_only_while_the_graph_matches_the_direction():
     failed = {**doc, "sceneGraphs": {"S03_ENCOUNTER": {"graph": None, "error": "boom"}}}
     assert sg.staging_for_shot(failed, "S03_SH020", NAMES) is None
     assert sg.staging_for_shot(None, "S03_SH020", NAMES) is None
+
+
+def test_the_graph_name_wins_over_ids_and_given_names():
+    graph = door_scene()
+    graph["scene"]["entry"]["characters"][0]["name"] = "Narin"
+    block = sg.compile_staging(graph, "S03_SH020", {"C_NARIN": "나린"})
+    assert "In frame: Narin at screen right" in block
+    plain = sg.compile_staging(door_scene(), "S03_SH020", {})
+    assert "In frame: C_NARIN at screen right" in plain  # no name anywhere: the id, as a last resort
+    assert "holding a small crossbody bag" in plain  # props by description

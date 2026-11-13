@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_language, rc3_storyboard
+from app.core import rc3_language, rc3_scene_graph, rc3_storyboard
 from app.core.image_size_qa import repair_image_to_aspect_ratio
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_image_output
@@ -129,8 +129,16 @@ async def process_rc3_frame(job_id: str) -> dict:
                     "provider_error", f"Could not fetch the sheet for {reference['assetId']}: {exc}"
                 )
 
+        # Batch 3: the shot's STAGING block goes to the image model only; `prompt` stays the
+        # storyboard text, so frame currency (D4) is unchanged.
+        staging = (
+            rc3_scene_graph.staging_for_shot(direction_doc, shot_id, {})
+            if settings.rc3_scene_graph_enabled
+            else None
+        )
+        sent_prompt = f"{request_parts['prompt']}\n\n{staging}" if staging else request_parts["prompt"]
         image_request = ImageGenerateRequest(
-            prompt=request_parts["prompt"],
+            prompt=sent_prompt,
             style_prompt=style_prompt or None,
             reference_images=images,
             reference_labels=[r["name"] for r in references],
@@ -184,6 +192,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "imageKey": image_key,
                 "imageUrl": image_url,
                 "imagePrompt": request_parts["prompt"],
+                "stagingBlock": staging,
                 "drawnAt": datetime.now(timezone.utc).isoformat(),
                 "history": history,
                 "costUsd": get_credit_cost("image", "gemini"),

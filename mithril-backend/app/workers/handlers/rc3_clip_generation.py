@@ -33,7 +33,14 @@ from typing import Any
 import httpx
 
 from app.config import get_settings
-from app.core import clip_checks, lipsync_warp, rc3_binding, rc3_language, rc3_video
+from app.core import (
+    clip_checks,
+    lipsync_warp,
+    rc3_binding,
+    rc3_language,
+    rc3_scene_graph,
+    rc3_video,
+)
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
@@ -424,6 +431,14 @@ async def _generate_in(
         if prepared
         else bound["sent_prompt"]
     )
+    staging = (
+        rc3_scene_graph.staging_for_shot(direction_doc, shot_id, {})
+        if settings.rc3_scene_graph_enabled
+        else None
+    )
+    if staging:
+        # Batch 3: where everyone is, what they wear and hold, and what changes in this shot.
+        sent_prompt = f"{sent_prompt.rstrip()}\n\n{staging}"
     if settings.rc3_one_framing_enabled:
         # Batch 1: Seedance turns a described second framing into a hard cut inside the clip.
         sent_prompt = f"{sent_prompt.rstrip()}\n{ONE_CONTINUOUS_SHOT}"
@@ -469,6 +484,7 @@ async def _generate_in(
             "error": None,
             **request,
             "sentPrompt": sent_prompt,
+            "stagingBlock": staging,
             # Warn-only (#1010 D5): Hangul share of the text sent to Seedance.
             "providerTextCheck": rc3_language.provider_text_check(
                 bound["sent_prompt"], [r["name"] for r in bound["roster"] if r.get("name")]

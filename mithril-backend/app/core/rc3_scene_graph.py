@@ -60,6 +60,7 @@ def initial_state(graph: dict[str, Any] | None) -> dict[str, Any]:
     characters = {}
     for c in entry.get("characters") or []:
         characters[c.get("entity_id")] = {
+            "name": c.get("name") or "",
             "present": bool(c.get("present")),
             "zone": c.get("zone"),
             "posture": c.get("posture") or "standing",
@@ -352,7 +353,11 @@ def _event_sentence(event: dict[str, Any], names: dict[str, str], scene: dict[st
 
 
 def compile_staging(graph: dict[str, Any] | None, shot_id: str, names: dict[str, str]) -> str | None:
-    """The STAGING block for one shot, or None when the graph has no such shot."""
+    """The STAGING block for one shot, or None when the graph has no such shot.
+
+    Characters are named by the graph's English name, then ``names``, then their id; props by
+    their description. Ids are a last resort: an id in an image prompt can be drawn as text.
+    """
     scene = _scene(graph)
     shots = scene.get("shots") or []
     index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
@@ -360,6 +365,11 @@ def compile_staging(graph: dict[str, Any] | None, shot_id: str, names: dict[str,
         return None
     states, _ = walk(graph)
     state = states[index]
+    names = {
+        **{p: v["description"] for p, v in state["props"].items() if v.get("description")},
+        **names,
+        **{c: v["name"] for c, v in state["characters"].items() if v.get("name")},
+    }
     shot = shots[index]
     zones = _zones(scene)
     openings = _openings(scene)

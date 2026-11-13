@@ -26,7 +26,7 @@ def staging_reply(scene_id="SC1", shot_ids=("SH1",), events=None, in_frame=None,
             "entry": {
                 "characters": [
                     {
-                        "entity_id": "P1", "present": True, "zone": "alley", "posture": "standing",
+                        "entity_id": "P1", "name": "Mira", "present": True, "zone": "alley", "posture": "standing",
                         "facing": "back_door", "holding": [], "outfit": outfit, "condition": "",
                     }
                 ],
