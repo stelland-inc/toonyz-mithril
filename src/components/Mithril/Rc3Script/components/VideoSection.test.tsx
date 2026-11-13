@@ -403,6 +403,14 @@ describe('VideoSection', () => {
     expect(screen.queryByTestId('clip-reused-SH2')).toBeNull();
   });
 
+  it('says the chain stopped at a clip the plan check blocked, with the fix (batch 15)', () => {
+    show([plan()], [clip('SH1', { redoSuggested: { kinds: ['crowd'], corrections: ['regenerate; nobody else is in the frame'] } })]);
+    renderSection();
+    expect(screen.getByTestId('clip-redo-suggested-SH1').textContent).toBe(
+      interpolate(t('rc3_video_redo_suggested'), { fix: 'regenerate; nobody else is in the frame' })
+    );
+  });
+
   it('shows the plan check of a done clip (batch 6)', () => {
     show(
       [plan()],

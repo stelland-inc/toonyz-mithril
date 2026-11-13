@@ -416,3 +416,25 @@ def score_rows(rows: list[dict[str, str]]) -> dict[str, dict[str, Any]]:
             "ready": kappa is not None and len(pairs) >= CALIBRATION_MIN_ITEMS and kappa >= KAPPA_READY,
         }
     return out
+
+
+# --- Batch 15 (intent rc3-failed-checks-need-a-person-to-act): act on calibrated kinds ------
+
+
+def redraw_kinds(raw: str | None) -> set[str]:
+    """The check kinds allowed to act (comma list from settings); empty = none act."""
+    return {k.strip() for k in (raw or "").split(",") if k.strip()}
+
+
+def blocking_findings(check: dict[str, Any] | None, kinds: set[str]) -> list[dict[str, Any]]:
+    """Hard findings of a kind calibrated to act (design §11.1: extra or missing people, text)."""
+    if not check or not kinds:
+        return []
+    return [f for f in check.get("findings") or [] if f.get("severity") == HARD and f.get("kind") in kinds]
+
+
+def correction_block(corrections: list[str]) -> str:
+    """What a redraw is told about the draw before it."""
+    lines = ["CORRECTION (the previous draw failed the plan check; fix exactly this):"]
+    lines += [f"- {c.rstrip('.')}." for c in corrections]
+    return "\n".join(lines)

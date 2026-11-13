@@ -332,6 +332,11 @@ class Settings(BaseSettings):
     # (well under $0.01 each). Default OFF.
     rc3_visual_qa_enabled: bool = False
     rc3_visual_qa_model: str = "gemini-2.5-flash"
+    # Batch 15 (intent rc3-failed-checks-need-a-person-to-act): check kinds calibrated to act
+    # (comma list, e.g. "crowd,text"; set only after scripts/rc3_visual_qa_calibrate.py gives
+    # kappa >= 0.6 over 50 items). A hard failure of such a kind redraws a keyframe once with the
+    # corrections, and stops a Generate chain at that clip with a redo suggestion. Empty = none.
+    rc3_visual_qa_redraw_kinds: str = ""
 
     # RC3 mouth rules (batch 7, intent rc3-episodes-are-silent-between-lines; #973): a lip-synced
     # line names its speaker and closes every other mouth; a shot without one closes every

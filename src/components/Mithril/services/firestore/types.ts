@@ -3436,6 +3436,8 @@ export interface Rc3Frame {
   stagingBlock?: string | null;
   /** Batch 6 (warn-only): the drawn keyframe checked against the plan. */
   visualQa?: Rc3VisualQa | null;
+  /** Batch 15: the corrections this draw was made with, when the plan check redrew it. */
+  redrawnFor?: string[] | null;
   /** The shot id (doc id). */
   id: string;
   shotId: string;
@@ -3626,6 +3628,8 @@ export interface Rc3Clip {
   clipChecks?: Rc3ClipChecks | null;
   /** Batch 6 (warn-only): the shipped clip checked against the plan. */
   visualQa?: Rc3VisualQa | null;
+  /** Batch 15: a calibrated check failed hard here; the Generate chain stopped at this clip. */
+  redoSuggested?: { kinds: string[]; corrections: string[] } | null;
   /** Asset tags found in the prompt and removed because no image was sent for them. */
   unboundTags?: string[];
   /** True on clips made after image binding shipped. */

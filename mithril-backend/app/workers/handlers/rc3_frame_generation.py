@@ -104,9 +104,13 @@ async def process_rc3_frame(job_id: str) -> dict:
             if before.get("imagePrompt") is None
             else {}
         )
+        # Batch 15: an auto-redraw carries the plan check's corrections; any other draw resets
+        # the auto-redraw count.
+        corrections = list(before.get("qaCorrection") or [])
         await write_frame(
             {
                 **snapshot,
+                **({} if corrections else {"autoRedraws": 0}),
                 "status": "drawing",
                 "prompt": request_parts["prompt"],
                 # Warn-only (#1010 D5): Hangul share of the text sent to the image model.
@@ -166,6 +170,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         sent_prompt = f"{request_parts['prompt']}\n\n{staging}" if staging else request_parts["prompt"]
         if settings.rc3_no_lettering_enabled:
             sent_prompt = f"{sent_prompt.rstrip()}\n{NO_LETTERING}"
+        if corrections:
+            sent_prompt = f"{sent_prompt.rstrip()}\n\n{rc3_visual_qa.correction_block(corrections)}"
         image_request = ImageGenerateRequest(
             prompt=sent_prompt,
             style_prompt=style_prompt or None,
@@ -222,6 +228,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "imageUrl": image_url,
                 "imagePrompt": request_parts["prompt"],
                 "stagingBlock": staging,
+                "qaCorrection": None,
+                "redrawnFor": corrections or None,
                 "previousShot": previous_shot,
                 "waitingFor": None,
                 "drawnAt": datetime.now(timezone.utc).isoformat(),
@@ -274,8 +282,33 @@ async def _check_frame(
             file_name=f"keyframe_{shot_id}_{job.id}.json",
         )
         await write_frame({"visualQa": result})
+        await _auto_redraw(job, ids, result, write_frame)
     except Exception:
         logger.warning(f"[RC3-FRAME] {job.id} visual check failed", exc_info=True)
+
+
+async def _auto_redraw(job: Any, ids: tuple, check: dict[str, Any], write_frame: Any) -> None:
+    """Batch 15: redraw once, with the corrections, when a calibrated kind failed hard."""
+    blocking = rc3_visual_qa.blocking_findings(check, rc3_visual_qa.redraw_kinds(settings.rc3_visual_qa_redraw_kinds))
+    if not blocking:
+        return
+    runs = get_rc3_run_service()
+    frame = await runs.get_frame(*ids) or {}
+    if (frame.get("autoRedraws") or 0) >= 1:
+        return
+    await write_frame({"qaCorrection": [f["correction"] for f in blocking], "autoRedraws": 1})
+    project_id, run_id, direction_id, storyboard_id, shot_id = ids
+    next_job = await get_job_queue_service().create_rc3_frame_job(
+        Rc3FrameJobSubmitRequest(
+            project_id=project_id,
+            run_id=run_id,
+            direction_id=direction_id,
+            storyboard_id=storyboard_id,
+            shot_id=shot_id,
+        ),
+        job.user_id,
+    )
+    await enqueue_frame(next_job.id)
 
 
 async def enqueue_frame(job_id: str) -> None:

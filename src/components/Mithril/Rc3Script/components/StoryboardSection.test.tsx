@@ -210,6 +210,14 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('StoryboardSection', () => {
+  it('says a frame was redrawn once by the plan check, and why (batch 15)', () => {
+    show([storyboard()], [frame('SH1', 0, { redrawnFor: ['redraw the keyframe with nobody else in the frame'] })]);
+    renderSection();
+    expect(screen.getByTestId('frame-redrawn-SH1').textContent).toBe(
+      interpolate(t('rc3_storyboard_auto_redrawn'), { fix: 'redraw the keyframe with nobody else in the frame' })
+    );
+  });
+
   it('shows the plan check of a drawn frame (batch 6)', () => {
     show(
       [storyboard()],

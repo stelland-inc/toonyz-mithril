@@ -83,6 +83,7 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 BUDGET_REACHED = "BUDGET_REACHED"
+VISUAL_QA_STOPPED = "VISUAL_QA_STOPPED"
 STORYBOARD_CHANGED = "STORYBOARD_CHANGED"
 COST_UNKNOWN = "COST_UNKNOWN"
 CANCELLED = "CANCELLED"
@@ -155,6 +156,10 @@ async def process_rc3_clip(job_id: str) -> dict:
         await job_queue_service.fail_job(job_id, "provider_error", message, retryable=False)
         result = {"job_id": job_id, "status": "failed", "error": message}
 
+    if chain_on and isinstance(result, dict) and result.get("qa_stop"):
+        # Batch 15: a calibrated check failed hard on this clip; stop before spending more.
+        await _fail_queued(ids, plan_id, VISUAL_QA_STOPPED, result["qa_stop"])
+        chain_on = False
     if chain_on:
         await _start_next(job, ids, plan_id)
     return result
@@ -869,6 +874,17 @@ async def _generate_in(
     history = list(previous.get("history") or [])
     if previous.get("videoKey") and previous["videoKey"] != video_key:
         history.append(_draw_entry(previous))
+    blocking = rc3_visual_qa.blocking_findings(
+        qa_fields.get("visualQa"), rc3_visual_qa.redraw_kinds(settings.rc3_visual_qa_redraw_kinds)
+    )
+    redo_fields: dict[str, Any] = {"redoSuggested": None}
+    if blocking and job.rc3_chain:
+        redo_fields = {
+            "redoSuggested": {
+                "kinds": sorted({f["kind"] for f in blocking}),
+                "corrections": [f["correction"] for f in blocking],
+            }
+        }
     # R18: every paid render lands in the cost the cap reads. A single render is the clip's own
     # cost. With regenerations the earlier renders (no kept video) go to history; if any render
     # has no token usage the clip's cost is unknown, so a chain stops instead of trusting the cap.
@@ -906,12 +922,19 @@ async def _generate_in(
             **last_frame_fields,
             **check_fields,
             **qa_fields,
+            **redo_fields,
         }
     )
     if reuse_key and not unknown:
         await _keep_for_reuse(runs, ids, plan_id, shot_id, job.id, reuse_key)
     await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
-    return {"job_id": job.id, "status": "completed", "video_key": video_key}
+    out = {"job_id": job.id, "status": "completed", "video_key": video_key}
+    if redo_fields["redoSuggested"]:
+        out["qa_stop"] = (
+            f"The plan check failed on {shot_id} ({', '.join(redo_fields['redoSuggested']['kinds'])}); "
+            "redo it, then Generate to go on"
+        )
+    return out
 
 
 def _draw_entry(previous: dict[str, Any]) -> dict[str, Any]:

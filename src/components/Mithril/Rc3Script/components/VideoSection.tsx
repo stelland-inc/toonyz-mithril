@@ -373,6 +373,11 @@ function ShotRow({
 
       {clip?.clipChecks && <ClipChecksLine checks={clip.clipChecks} shotId={shotId} t={t} />}
       {clip?.status === "done" && <VisualQaLine check={clip.visualQa} testId={`clip-qa-${shotId}`} />}
+      {clip?.redoSuggested && (
+        <p className="text-xs font-bold text-red-700 dark:text-red-300" data-testid={`clip-redo-suggested-${shotId}`}>
+          {interpolate(t("rc3_video_redo_suggested"), { fix: clip.redoSuggested.corrections.join("; ") })}
+        </p>
+      )}
 
       <div className="flex flex-wrap gap-4">
         {frame?.imageUrl && (

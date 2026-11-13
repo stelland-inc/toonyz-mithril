@@ -232,6 +232,11 @@ function FrameCard({
         <div className="text-sm text-red-600 dark:text-red-400">{frame.error}</div>
       )}
       {status === "done" && <VisualQaLine check={frame?.visualQa} testId={`frame-qa-${shotId}`} />}
+      {status === "done" && frame?.redrawnFor && frame.redrawnFor.length > 0 && (
+        <p className="text-xs text-gray-600 dark:text-gray-400" data-testid={`frame-redrawn-${shotId}`}>
+          {interpolate(t("rc3_storyboard_auto_redrawn"), { fix: frame.redrawnFor.join("; ") })}
+        </p>
+      )}
 
       {frame && <StoryboardFrameHistory frame={frame} storyboard={storyboard} stale={stale} restore={restore} />}
 
