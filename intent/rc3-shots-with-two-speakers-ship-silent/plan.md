@@ -66,10 +66,12 @@ The spec is folded into this plan.
   - **`LINE_NOT_VOICED`:** a laid line neither placed nor reported as not fitting;
   - **`NO_BIBLE_VOICE`:** with V1, a voiced line with no Voice Bible profile.
 
-## Voice-over
+## Voice-over (decided 2026-11-14: optional per run)
 
-- **Backend:** `rc3_script.run_check_script` and `run_check_error_refs` pass `allow_voiceover` from `RC3_VOICEOVER_ENABLED` (it was always `False`).
-- **Frontend:** the brief sends `allow_voiceover` from the public flag.
+- **Backend:** `rc3_script.voiceover_allowed(brief)` is true only when `RC3_VOICEOVER_ENABLED` is on **and** the run's brief asks for it.
+  - `run_check_script` and `run_check_error_refs` take the run's brief.
+  - The script job turns `allow_voiceover` off in the brief it sends when the feature is off.
+- **Frontend:** with the public flag, the brief form has an "Allow narration" checkbox, off by default. The brief sends `allow_voiceover` only when it is ticked.
 - **Narration:** a voice-over line is narration, never moves a mouth, and is laid.
 
 ## UI
@@ -80,7 +82,7 @@ The spec is folded into this plan.
 
 ## Decisions left open
 
-- **Voice-over (`RC3_VOICEOVER_ENABLED`):** whether RC3 productions use narration. When on, the script model may write voice-over lines.
+- **Voice-over:** decided on 2026-11-14. It is supported and optional per run, never required for every episode.
 - **The direction prompt rule** ("never stage two speakers in one shot"): the audit's riskiest V6 item. The record flags it first (`SECOND_SPEAKER_ON_SCREEN`), so the PD can see how often it happens before the prompt changes.
 
 ## Not done

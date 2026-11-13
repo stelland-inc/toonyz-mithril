@@ -61,11 +61,13 @@ describe('rc3CallUrl', () => {
 });
 
 describe('buildBrief voice-over (audio V6)', () => {
-  it('allows voice-over only with its flag', () => {
-    expect(buildBrief(DEFAULT_BRIEF_FORM).allow_voiceover).toBe(false);
+  it('allows voice-over only with its flag and when the run asks for it', () => {
+    const asked = { ...DEFAULT_BRIEF_FORM, allowVoiceover: true };
+    expect(buildBrief(asked).allow_voiceover).toBe(false);
     vi.stubEnv('NEXT_PUBLIC_RC3_VOICEOVER_ENABLED', 'true');
     try {
-      expect(buildBrief(DEFAULT_BRIEF_FORM).allow_voiceover).toBe(true);
+      expect(buildBrief(asked).allow_voiceover).toBe(true);
+      expect(buildBrief(DEFAULT_BRIEF_FORM).allow_voiceover).toBe(false); // optional per run
     } finally {
       vi.unstubAllEnvs();
     }

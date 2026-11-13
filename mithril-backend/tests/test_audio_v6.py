@@ -307,10 +307,13 @@ def test_voice_over_is_accepted_only_with_its_gate(monkeypatch):
         return []
 
     monkeypatch.setattr(rc3_script.contracts, "check_script", check)
-    rc3_script.run_check_script({"scenes": []}, [], {})
+    asked = {"allow_voiceover": True}
+    rc3_script.run_check_script({"scenes": []}, [], {}, asked)
     monkeypatch.setattr(settings, "rc3_voiceover_enabled", True)
+    rc3_script.run_check_script({"scenes": []}, [], {}, asked)
+    rc3_script.run_check_script({"scenes": []}, [], {}, {"allow_voiceover": False})  # optional per run
     rc3_script.run_check_script({"scenes": []}, [], {})
-    assert seen == [False, True]
+    assert seen == [False, True, False, False]
     assert rc3_script.locate_check_errors(
         {"scenes": [{"scene_id": "S1", "beats": [beat("B1", "C_N", "x", delivery="voiceover")]}]}, allow_voiceover=True
     ) == {}
@@ -332,3 +335,28 @@ async def test_the_cut_lists_what_its_clips_voiced_against_the_record(monkeypatc
     await cut_handler.process_rc3_cut("cut-1234567890")
     check = cut_env.runs.cut()["dialogueCheck"]
     assert check["lines"] == 1 and [i["code"] for i in check["issues"]] == ["LINE_NOT_VOICED"]
+
+
+@pytest.mark.asyncio
+async def test_narration_is_a_per_run_choice_and_off_without_the_feature(monkeypatch):
+    import json
+
+    from app.workers.handlers import rc3_script_generation as script_handler
+    from tests import test_rc3_script_handler as script_tests
+
+    def sent_brief(state):
+        return json.loads(state.provider.calls[0]["prompt"])["brief"]
+
+    state = script_tests.env.__wrapped__(monkeypatch)
+    state.job.rc3_brief = {**script_tests.BRIEF, "allow_voiceover": True}
+    await script_tests._run(state, [script_tests.story_reply(), script_tests.script_reply()])
+    assert sent_brief(state)["allow_voiceover"] is False  # the feature is off: never sent as allowed
+
+    monkeypatch.setattr(script_handler.settings, "rc3_voiceover_enabled", True)
+    state = script_tests.env.__wrapped__(monkeypatch)
+    state.job.rc3_brief = {**script_tests.BRIEF, "allow_voiceover": True}
+    await script_tests._run(state, [script_tests.story_reply(), script_tests.script_reply()])
+    assert sent_brief(state)["allow_voiceover"] is True
+    assert rc3_script.voiceover_allowed({"allow_voiceover": False}) is False
+    assert rc3_script.voiceover_allowed(None) is False
+

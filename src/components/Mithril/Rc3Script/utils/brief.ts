@@ -9,6 +9,13 @@ export interface Rc3BriefForm {
   style: string;
   /** The PD's conditions as plain sentences: must-keep events, hidden info, what not to add. */
   productionConditions: string;
+  /** Audio V6: this run may use narration (voice-over); optional, off by default. */
+  allowVoiceover?: boolean;
+}
+
+/** Audio V6: mirrors the backend RC3_VOICEOVER_ENABLED; narration is then a per-run choice. */
+export function isRc3VoiceoverEnabled(): boolean {
+  return process.env.NEXT_PUBLIC_RC3_VOICEOVER_ENABLED === 'true';
 }
 
 export const DEFAULT_BRIEF_FORM: Rc3BriefForm = {
@@ -25,8 +32,8 @@ export function buildBrief(form: Rc3BriefForm): Record<string, unknown> {
     target_duration_sec: form.targetDurationSec,
     fps: 24,
     dialogue_language: 'ko',
-    // Audio V6: a product decision; mirrors the backend RC3_VOICEOVER_ENABLED (narration).
-    allow_voiceover: process.env.NEXT_PUBLIC_RC3_VOICEOVER_ENABLED === 'true',
+    // Audio V6: narration only when the feature is on and the PD chose it for this run.
+    allow_voiceover: isRc3VoiceoverEnabled() && Boolean(form.allowVoiceover),
     style: form.style.trim() || DEFAULT_BRIEF_FORM.style,
     audio_mode: 'external',
     execution_route: 'single_shot_first_frame',

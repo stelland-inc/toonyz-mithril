@@ -138,6 +138,9 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
     id_converter_doc = await load_id_converter_doc(job.project_id, f"[RC3-SCRIPT] Job {job_id}")
     glossary = (id_converter_doc or {}).get("glossary") or []
     brief = job.rc3_brief or {}
+    if brief.get("allow_voiceover") and not rc3_script.voiceover_allowed(brief):
+        # Audio V6: narration is an optional choice per run, only where the feature is on.
+        brief = {**brief, "allow_voiceover": False}
 
     await recorder.update(
         {
@@ -219,8 +222,8 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
         return {"job_id": job_id, "status": "completed", "run_status": "blocked"}
 
     script, repairs = rc3_script.repair_unnamed_speakers(script_reply["payload"])
-    check_errors = rc3_script.run_check_script(script, paragraphs, story_pack)
-    located = rc3_script.run_check_error_refs(script, story_pack, paragraphs)
+    check_errors = rc3_script.run_check_script(script, paragraphs, story_pack, brief)
+    located = rc3_script.run_check_error_refs(script, story_pack, paragraphs, brief)
     check_error_refs = {code: located[code] for code in check_errors if code in located}
     views = rc3_script.render_views(script, story_pack)
     await recorder.update(

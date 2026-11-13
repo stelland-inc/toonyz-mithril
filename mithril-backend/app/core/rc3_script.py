@@ -159,17 +159,20 @@ def validate(stage: str, reply: Any) -> list[str]:
     return contracts.schema_errors(stage, reply)
 
 
-def _voiceover_allowed() -> bool:
-    """Audio V6: the brief and the script check allow voice-over only with this setting."""
+def voiceover_allowed(brief: Any = None) -> bool:
+    """Audio V6: voice-over (narration) is optional per run: the feature must be on and this run's
+    brief must ask for it (``allow_voiceover``)."""
     from app.config import get_settings
 
-    return bool(get_settings().rc3_voiceover_enabled)
+    asked = isinstance(brief, dict) and bool(brief.get("allow_voiceover"))
+    return bool(get_settings().rc3_voiceover_enabled) and asked
 
 
 def run_check_script(
     script: dict[str, Any],
     paragraphs: list[dict[str, str]],
     story_pack: dict[str, Any],
+    brief: Any = None,
 ) -> list[str]:
     """``check_script`` against paragraph ids and story pack ids (R6)."""
     contract = build_editorial_contract(paragraphs, story_pack)
@@ -181,7 +184,7 @@ def run_check_script(
         contract["event_ids"],
         required_events=(),
         locks=(),
-        allow_voiceover=_voiceover_allowed(),
+        allow_voiceover=voiceover_allowed(brief),
     )
 
 
@@ -248,6 +251,7 @@ def run_check_error_refs(
     script: Any,
     story_pack: Any,
     paragraphs: list[dict[str, str]] | None = None,
+    brief: Any = None,
 ) -> dict[str, list[str]]:
     """``locate_check_errors`` with the same ids and voiceover setting as ``run_check_script``.
 
@@ -261,7 +265,7 @@ def run_check_error_refs(
         entity_ids=contract["entity_ids"],
         location_ids=contract["location_ids"],
         event_ids=contract["event_ids"],
-        allow_voiceover=_voiceover_allowed(),
+        allow_voiceover=voiceover_allowed(brief),
     )
 
 
@@ -282,7 +286,7 @@ def check_error_message(run: dict[str, Any]) -> str:
     refs = run.get("checkErrorRefs")
     if not isinstance(refs, dict):
         try:
-            refs = run_check_error_refs(run.get("script"), run.get("storyPack"))
+            refs = run_check_error_refs(run.get("script"), run.get("storyPack"), brief=run.get("brief"))
         except Exception:  # never let a message break the refusal it explains
             refs = {}
     return describe_check_errors(list(run.get("checkErrors") or []), refs)

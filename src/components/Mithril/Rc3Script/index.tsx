@@ -16,7 +16,7 @@ import type { Rc3Run } from "../services/firestore/types";
 import { useRc3Glossary } from "./hooks/useRc3Glossary";
 import { useRc3ScriptOrchestrator, type Rc3ScriptJobUpdate } from "./hooks/useRc3ScriptOrchestrator";
 import { RunDetail } from "./components/RunDetail";
-import { buildBrief, DEFAULT_BRIEF_FORM, type Rc3BriefForm } from "./utils/brief";
+import { buildBrief, DEFAULT_BRIEF_FORM, isRc3VoiceoverEnabled, type Rc3BriefForm } from "./utils/brief";
 import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 import { formatRc3RunTag, rc3RunTags } from "./utils/runLabel";
 
@@ -242,6 +242,20 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
             />
             <span className="block text-xs text-gray-500 dark:text-gray-400">{t("rc3_script_conditions_hint")}</span>
           </label>
+
+          {isRc3VoiceoverEnabled() && (
+            // Audio V6: narration is optional per run.
+            <label className="flex items-center gap-2 text-sm sm:col-span-2">
+              <input
+                type="checkbox"
+                data-testid="rc3-allow-voiceover"
+                checked={Boolean(form.allowVoiceover)}
+                onChange={(event) => setForm({ ...form, allowVoiceover: event.target.checked })}
+              />
+              <span className="font-medium text-gray-700 dark:text-gray-300">{t("rc3_script_allow_voiceover")}</span>
+              <span className="text-xs text-gray-500 dark:text-gray-400">{t("rc3_script_allow_voiceover_hint")}</span>
+            </label>
+          )}
         </div>
 
         {splitParts.length === 0 && (

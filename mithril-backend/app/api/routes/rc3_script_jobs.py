@@ -155,7 +155,7 @@ async def edit_rc3_script(
 
     errors = rc3_script.validate("adaptation", contracts.wrap(new_script))
     if not errors:
-        errors = rc3_script.run_check_script(new_script, paragraphs, story_pack)
+        errors = rc3_script.run_check_script(new_script, paragraphs, story_pack, run.get("brief"))
     if errors:
         raise _edit_error("check_failed", "The edit fails the script checks", errors)
 

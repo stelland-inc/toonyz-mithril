@@ -2781,6 +2781,8 @@ export const TRANSLATIONS = {
   rc3_script_style: { ko: "화풍", en: "Style" },
   rc3_script_conditions: { ko: "제작 조건", en: "Production conditions" },
   rc3_script_conditions_hint: { ko: "반드시 지킬 사건, 숨길 정보, 넣지 말아야 할 내용을 문장으로 적습니다.", en: "Write the events to keep, what stays hidden, and what must not be added, as plain sentences." },
+  rc3_script_allow_voiceover: { ko: "내레이션 허용", en: "Allow narration" },
+  rc3_script_allow_voiceover_hint: { ko: "이번 회차에서 화면 밖 내레이션(보이스오버) 대사를 쓸 수 있습니다.", en: "This run's script may use off-screen narration (voice-over) lines." },
   rc3_script_provider: { ko: "모델 제공자", en: "Model provider" },
   rc3_script_provider_default: { ko: "프로젝트 설정 따르기", en: "Follow project setting" },
   rc3_script_run: { ko: "실행", en: "Run" },
