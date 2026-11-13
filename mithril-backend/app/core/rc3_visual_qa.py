@@ -156,8 +156,14 @@ def keyframe_checklist(direction_doc: dict[str, Any] | None, shot_id: str) -> li
     return _numbered(items)
 
 
-def clip_checklist(direction_doc: dict[str, Any] | None, shot_id: str) -> list[dict[str, Any]] | None:
-    """Questions for a shot's clip from the change across the shot, or None."""
+def clip_checklist(
+    direction_doc: dict[str, Any] | None, shot_id: str, speaker: str | None = None
+) -> list[dict[str, Any]] | None:
+    """Questions for a shot's clip from the change across the shot, or None.
+
+    ``speaker`` (audio design §6, by eye): the entity whose line the clip speaks. Their mouth
+    should move and nobody else's; with no speaker, no mouth should move.
+    """
     from app.prompts.rc3_performance_lexicon import describe
 
     found = _locate(direction_doc, shot_id)
@@ -241,6 +247,24 @@ def clip_checklist(direction_doc: dict[str, Any] | None, shot_id: str) -> list[d
         items.append(
             _item("expression", SOFT, f"By the end of the clip, does {who} show {cues}?", "yes",
                   f"strengthen the contrast cues for {nuance} and regenerate")
+        )
+    talkers = [c for c in cast if end["characters"][c]["present"] or start["characters"][c]["present"]]
+    if speaker in talkers:
+        who = name(speaker)
+        items.append(
+            _item("mouth", SOFT, f"Does {who}'s mouth move as if speaking?", "yes",
+                  f"regenerate with {who} named as the speaker; check the lip-sync report")
+        )
+        for other in talkers:
+            if other != speaker:
+                items.append(
+                    _item("mouth", SOFT, f"Does {name(other)}'s mouth move as if speaking?", "no",
+                          f"regenerate with every mouth but {who}'s closed (mouth rules)")
+                )
+    elif talkers:
+        items.append(
+            _item("mouth", SOFT, "Does anyone's mouth move as if speaking?", "no",
+                  "regenerate with every mouth closed (mouth rules); nobody speaks in this shot")
         )
     items.append(
         _item("text", SOFT, f"Does any {_LETTERING} appear?", "no",

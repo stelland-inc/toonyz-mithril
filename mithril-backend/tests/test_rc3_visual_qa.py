@@ -77,12 +77,23 @@ def test_clip_questions_come_from_the_change_across_the_shot():
         ("holding", "At the end of the clip, is Mira holding a school bag?", "yes"),
         ("opening", "At the end of the clip, is a rusted back door open?", "yes"),
         ("expression", f"By the end of the clip, does Mira show {describe('fear.panic', 4)}?", "yes"),
+        ("mouth", "Does anyone's mouth move as if speaking?", "no"),
         ("text", f"Does any {qa._LETTERING} appear?", "no"),
     ]
     put_down = {i["kind"]: i for i in qa.clip_checklist(doc(), "SH2")}["holding"]
     assert (put_down["expect"], put_down["correction"]) == (
         "no", "regenerate; Mira no longer holds a school bag at the end"
     )
+
+
+def test_a_spoken_clip_asks_for_the_speakers_mouth_and_every_other_mouth_closed():
+    two = graph()
+    two["scene"]["shots"][0]["in_frame"].append({"entity_id": "P2", "screen": "right", "depth": "mid"})
+    mouths = [(i["question"], i["expect"]) for i in qa.clip_checklist(doc(two), "SH1", speaker="P1") if i["kind"] == "mouth"]
+    assert mouths == [
+        ("Does Mira's mouth move as if speaking?", "yes"),
+        ("Does Eunho's mouth move as if speaking?", "no"),
+    ]
 
 
 def test_an_empty_shot_asks_for_nobody_and_no_graph_asks_nothing():

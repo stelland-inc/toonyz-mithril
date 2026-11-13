@@ -364,10 +364,11 @@ async def _check_clip(
     direction_doc: dict[str, Any],
     request: dict[str, Any],
     video: bytes,
+    speaker: str | None = None,
 ) -> dict[str, Any] | None:
     """Batch 6 (warn-only): ask the vision model about the shipped clip; fail-open (None)."""
     try:
-        items = rc3_visual_qa.clip_checklist(direction_doc, shot_id)
+        items = rc3_visual_qa.clip_checklist(direction_doc, shot_id, speaker)
         if not items:
             return None
         names = rc3_visual_qa.cast_names(direction_doc, shot_id)
@@ -823,7 +824,12 @@ async def _generate_in(
     qa_fields: dict[str, Any] = {}
     if settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled:
         # Batch 6 (warn-only): the clip against the plan, before the next chained clip starts.
-        qa_fields = {"visualQa": await _check_clip(job, project_id, run_id, shot_id, direction_doc, request, video)}
+        qa_fields = {
+            "visualQa": await _check_clip(
+                job, project_id, run_id, shot_id, direction_doc, request, video,
+                prepared.speaker if prepared else None,
+            )
+        }
 
     history = list(previous.get("history") or [])
     if previous.get("videoKey") and previous["videoKey"] != video_key:
