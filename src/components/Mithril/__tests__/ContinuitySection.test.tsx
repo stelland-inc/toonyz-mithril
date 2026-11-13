@@ -40,6 +40,9 @@ vi.mock('@/components/shadcnUI/Select', () => ({
 vi.mock('../EpisodeOrderSection', () => ({
   default: ({ projectId }: { projectId: string }) => <div data-testid="episode-order-stub">{projectId}</div>,
 }));
+vi.mock('../EntityRegistrySection', () => ({
+  default: ({ projectId }: { projectId: string }) => <div data-testid="entity-registry-stub">{projectId}</div>,
+}));
 
 import ContinuitySection from '../ContinuitySection';
 
@@ -215,6 +218,23 @@ describe('ContinuitySection', () => {
       vi.stubEnv('NEXT_PUBLIC_RC3_STORY_TIMELINE_ENABLED', 'false');
       renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
       expect(screen.queryByTestId('episode-order-stub')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('shows the series entities for an RC3 project in a series unless the W2 mode is off (W2)', async () => {
+    try {
+      vi.stubEnv('NEXT_PUBLIC_RC3_ENTITY_REGISTRY_MODE', 'shadow');
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect((await screen.findByTestId('entity-registry-stub')).textContent).toBe('p1');
+      cleanup();
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video', currentProjectId: 'p1' });
+      expect(screen.queryByTestId('entity-registry-stub')).toBeNull();
+      cleanup();
+      vi.stubEnv('NEXT_PUBLIC_RC3_ENTITY_REGISTRY_MODE', 'off');
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect(screen.queryByTestId('entity-registry-stub')).toBeNull();
     } finally {
       vi.unstubAllEnvs();
     }

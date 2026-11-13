@@ -3334,6 +3334,8 @@ export interface Rc3Direction {
     sceneId: string;
     message: string;
   }[];
+  /** W2 shadow mode: the same check by series identity, stored for comparison only. */
+  ledgerConflictsShadow?: Rc3Direction['ledgerConflicts'];
   /** W1: each scene's derived timeline; the PD's overrides are on the run (`sceneTimelineOverrides`). */
   sceneTimelines?: Record<string, Rc3SceneTimeline>;
   /** Set when the PD continued past the model's review. */

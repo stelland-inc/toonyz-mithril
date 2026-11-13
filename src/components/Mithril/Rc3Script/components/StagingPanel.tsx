@@ -60,6 +60,18 @@ function SceneSound({ sceneId, sound }: { sceneId: string; sound: Rc3SoundScene 
   );
 }
 
+type LedgerConflicts = NonNullable<Rc3Direction["ledgerConflicts"]>;
+
+/** W2: whether two checks found the same conflicts (by code, scene and fact). */
+function sameConflicts(a: LedgerConflicts, b: LedgerConflicts): boolean {
+  const key = (list: LedgerConflicts) =>
+    list
+      .map((c) => `${c.code}|${c.sceneId}|${c.entryId ?? ""}`)
+      .sort()
+      .join(",");
+  return key(a) === key(b);
+}
+
 const TIMELINE_KEYS: Record<Rc3Timeline, TranslationKey> = {
   main: "rc3_timeline_main",
   flashback: "rc3_timeline_flashback",
@@ -310,6 +322,22 @@ export function StagingPanel({
           </ul>
         </div>
       )}
+      {!stale &&
+        direction.ledgerConflictsShadow &&
+        !sameConflicts(direction.ledgerConflicts ?? [], direction.ledgerConflictsShadow) && (
+          // W2 shadow mode: what the check finds by series identity, for comparison only.
+          <div className="space-y-1" data-testid="staging-ledger-shadow">
+            <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_staging_ledger_shadow")}</div>
+            <ul className="space-y-0.5 text-xs text-gray-600 dark:text-gray-400">
+              {direction.ledgerConflictsShadow.length === 0 && <li>{t("rc3_staging_ledger_shadow_none")}</li>}
+              {direction.ledgerConflictsShadow.map((c, i) => (
+                <li key={`${c.code}-${c.entryId ?? ""}-${i}`}>
+                  <span className="font-mono">{c.code}</span> <span className="font-mono">{c.sceneId}</span>: {c.message}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       {Object.entries(graphs).map(([sceneId, entry]) => (
         <SceneStaging
           key={sceneId}

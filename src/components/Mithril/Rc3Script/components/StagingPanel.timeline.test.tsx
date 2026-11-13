@@ -116,4 +116,19 @@ describe('StagingPanel scene timelines (W1)', () => {
     show(direction());
     expect(screen.queryByTestId('staging-timeline-S01')).toBeNull();
   });
+
+  it('shows the identity check only when it differs from the ID check (W2 shadow)', () => {
+    const conflict = { level: 'warning' as const, code: 'LEDGER_CONDITION' as const, entryId: 'e1', projectId: 'p0', sceneId: 'S01', message: 'Mira was injured' };
+    show(direction({ ledgerConflicts: [], ledgerConflictsShadow: [conflict] }));
+    expect(screen.getByTestId('staging-ledger-shadow').textContent).toContain('Mira was injured');
+    cleanup();
+    show(direction({ ledgerConflicts: [conflict], ledgerConflictsShadow: [] }));
+    expect(screen.getByTestId('staging-ledger-shadow').textContent).toContain(t('rc3_staging_ledger_shadow_none'));
+    cleanup();
+    show(direction({ ledgerConflicts: [conflict], ledgerConflictsShadow: [{ ...conflict, message: 'other words' }] }));
+    expect(screen.queryByTestId('staging-ledger-shadow')).toBeNull();
+    cleanup();
+    show(direction({ ledgerConflicts: [conflict] }));
+    expect(screen.queryByTestId('staging-ledger-shadow')).toBeNull();
+  });
 });

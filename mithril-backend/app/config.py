@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -394,6 +395,11 @@ class Settings(BaseSettings):
     # scene's timeline (main, flashback, dream, imagined, alternate); non-main scenes propose no
     # ledger facts and do not form the end state. Default OFF.
     rc3_story_timeline_enabled: bool = False
+    # W2 (intent rc3-entities-have-no-series-identity): one identity key per character, place and
+    # item across a series, computed from the glossaries and the #984/#985 registry docs (no ID is
+    # rewritten). "shadow": the PD's series report and decisions, and the ledger check also runs
+    # by identity, stored apart; "on": the carried state and the ledger check use identity.
+    rc3_entity_registry_mode: Literal["off", "shadow", "on"] = "off"
 
     # RC3 series voices (batch 8): one stored voice per character identity (age variants share
     # it), kept per series or per project, a new identity taking an unused voice. Default OFF.

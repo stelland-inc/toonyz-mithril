@@ -61,4 +61,13 @@ describe("RC3 story world proxy (W1)", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "The project is not in a series", code: "no_series" });
   });
+
+  it("sends an identity decision as the backend's action (W2)", async () => {
+    mockGetCurrentSession.mockResolvedValue({ userId: "u1", email: "a@b.c" });
+    backendReturns({ seriesId: "s" });
+    await POST(post({ action: "entityDecision", projectId: "p", decision: "link", kind: "C", name: "a", canonical: "b" }));
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toMatch(/\/api\/v1\/rc3-world\/entities\/decision$/);
+    expect(JSON.parse(init.body)).toMatchObject({ project_id: "p", action: "link", kind: "C", name: "a", canonical: "b" });
+  });
 });

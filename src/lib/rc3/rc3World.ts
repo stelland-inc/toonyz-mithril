@@ -7,6 +7,14 @@ export function isRc3StoryTimelineEnabled(): boolean {
   return process.env.NEXT_PUBLIC_RC3_STORY_TIMELINE_ENABLED === 'true';
 }
 
+/** W2 (intent rc3-entities-have-no-series-identity): mirrors the backend `RC3_ENTITY_REGISTRY_MODE`. */
+export type Rc3EntityRegistryMode = 'off' | 'shadow' | 'on';
+
+export function rc3EntityRegistryMode(): Rc3EntityRegistryMode {
+  const mode = process.env.NEXT_PUBLIC_RC3_ENTITY_REGISTRY_MODE;
+  return mode === 'shadow' || mode === 'on' ? mode : 'off';
+}
+
 export const RC3_TIMELINES = ['main', 'flashback', 'dream', 'imagined', 'alternate'] as const;
 export type Rc3Timeline = (typeof RC3_TIMELINES)[number];
 
@@ -34,7 +42,47 @@ export interface Rc3EpisodeOrder {
   problems: Rc3EpisodeProblem[];
 }
 
-export type Rc3WorldAction = 'episodes' | 'order' | 'timeline';
+/** W2: C character, L place, I item. */
+export type Rc3EntityKind = 'C' | 'L' | 'I';
+
+export interface Rc3Entity {
+  entityKey: string;
+  kind: Rc3EntityKind;
+  key: string;
+  name: string;
+  names: string[];
+  /** `series`: one identity across episodes; `episode`: this name stays in its episode. */
+  scope: 'series' | 'episode';
+  reason: string;
+  /** The IDs each episode used, by project id. */
+  projects: Record<string, string[]>;
+  /** The name each episode used, by project id. */
+  projectNames: Record<string, string>;
+}
+
+export type Rc3EntityIssue =
+  | { code: 'ID_DRIFT'; entityKey: string; name: string; ids: Record<string, string[]> }
+  | { code: 'ID_COLLISION'; id: string; entityKeys: string[]; names: string[] }
+  | { code: 'MAYBE_SAME'; kind: 'C'; names: [string, string]; entityKeys: [string, string] }
+  | { code: 'SAME_NAME_ITEM'; kind: 'I'; name: string; key: string; projects: string[] };
+
+export interface Rc3EntityReport {
+  seriesId: string;
+  projectId: string;
+  projects: string[];
+  summary: { entities: number; recurring: number; episodeOnly: number; projects: number };
+  issues: Rc3EntityIssue[];
+  /** Recurring entities first, by kind. */
+  entities: Rc3Entity[];
+  /** The PD's links by kind: name key -> the name key it joins. */
+  aliases: Record<Rc3EntityKind, Record<string, string>>;
+  /** Name keys the PD marked as different in this episode, by kind. */
+  splits: Record<Rc3EntityKind, string[]>;
+}
+
+export type Rc3EntityDecision = 'link' | 'unlink' | 'split' | 'unsplit' | 'confirm_item' | 'unconfirm_item';
+
+export type Rc3WorldAction = 'episodes' | 'order' | 'timeline' | 'entities' | 'entityDecision';
 
 export interface Rc3WorldBody {
   projectId: string;
@@ -43,6 +91,11 @@ export interface Rc3WorldBody {
   sceneId?: string;
   /** null clears the PD's override. */
   timeline?: Rc3Timeline | null;
+  /** W2: one identity decision; the backend computes the keys from the names. */
+  decision?: Rc3EntityDecision;
+  kind?: Rc3EntityKind;
+  name?: string;
+  canonical?: string;
 }
 
 /** A refused action: `code` is the backend's reason (e.g. `no_series`). */

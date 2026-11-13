@@ -21,6 +21,7 @@ from app.core import (
     rc3_script,
     rc3_sound_plan,
     rc3_staging,
+    story_entities,
     story_position,
 )
 from app.core.state_machine import JobStateMachine
@@ -72,6 +73,7 @@ async def _ledger_conflicts(
     direction: dict[str, Any],
     scene_graphs: dict[str, Any] | None,
     skip: frozenset[str] = frozenset(),
+    by_entity: bool = False,
 ) -> list[dict[str, Any]]:
     """Batch 16: approved series facts this staging disagrees with; fail-open ([]).
 
@@ -82,6 +84,9 @@ async def _ledger_conflicts(
         fixes = settings.rc3_continuity_fixes_enabled
         entries = await (runs.list_earlier_ledger if fixes else runs.list_series_ledger)(project_id)
         facts = rc3_ledger.approved_facts(entries, lasting_only=fixes)
+        if by_entity and facts:
+            # W2: each fact against this episode's IDs of the same identity.
+            facts = story_entities.annotate_facts(facts, await runs.entity_index(project_id), project_id)
         return rc3_ledger.contradictions(facts, direction, scene_graphs, skip) if facts else []
     except Exception:
         logger.warning(f"[RC3-DIRECTION] could not check the series ledger for {project_id}", exc_info=True)
@@ -281,9 +286,16 @@ async def process_rc3_direction(job_id: str) -> dict:
                     if settings.rc3_story_timeline_enabled
                     else frozenset()
                 )
+                mode = settings.rc3_entity_registry_mode
                 staging_fields["ledgerConflicts"] = await _ledger_conflicts(
-                    job.project_id, direction, staging_fields.get("sceneGraphs"), skip
+                    job.project_id, direction, staging_fields.get("sceneGraphs"), skip,
+                    **({"by_entity": True} if mode == "on" else {}),
                 )
+                if mode == "shadow":
+                    # W2: measured beside the ID-based check, never shown as the result.
+                    staging_fields["ledgerConflictsShadow"] = await _ledger_conflicts(
+                        job.project_id, direction, staging_fields.get("sceneGraphs"), skip, by_entity=True
+                    )
         await update_direction(
             {
                 "status": reply["status"],

@@ -117,7 +117,9 @@ def contradictions(
     - ``LEDGER_POSSESSION``: the object starts the first scene it is in held by someone else.
     - ``LEDGER_CONDITION``: an injured character (arc scope) first appears with no injury.
     Outfits are scene-scoped and never checked. ``skip`` (W1): scenes off the main timeline are
-    not checked (a flashback may rightly show someone before their injury).
+    not checked (a flashback may rightly show someone before their injury). W2: a fact annotated
+    with ``currentIds`` is checked against this episode's IDs of the same identity (none: the
+    character is not in it); without them, against its own ID, as before.
     """
     order: list[str] = []
     for shot in (direction or {}).get("shots") or []:
@@ -131,6 +133,7 @@ def contradictions(
     out: list[dict[str, Any]] = []
     for fact in facts:
         attribute, entity_id = fact.get("attribute"), fact.get("entityId")
+        ids = list(fact["currentIds"]) if "currentIds" in fact else [entity_id]
         who = fact.get("name") or entity_id
         if attribute == "possession":
             wanted = _norm(fact.get("value"))
@@ -139,7 +142,7 @@ def contradictions(
                 if prop is None:
                     continue
                 holder = prop.get("holder")
-                if holder and holder != entity_id:
+                if holder and holder not in ids:
                     other = state["characters"].get(holder, {}).get("name") or holder
                     out.append(_conflict("LEDGER_POSSESSION", fact, scene_id,
                                          f"{fact.get('value')} starts {scene_id} held by {other}, "
@@ -147,8 +150,8 @@ def contradictions(
                 break
         elif attribute == "condition" and fact.get("scope") in ("arc", "series"):
             for scene_id, state in states:
-                c = state["characters"].get(entity_id)
-                if not c or not c["present"]:
+                c = next((state["characters"][i] for i in ids if (state["characters"].get(i) or {}).get("present")), None)
+                if not c:
                     continue
                 if not any(word in c["condition"].lower() for word in _INJURY_WORDS):
                     out.append(_conflict("LEDGER_CONDITION", fact, scene_id,

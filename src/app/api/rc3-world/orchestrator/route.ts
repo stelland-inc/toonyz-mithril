@@ -14,6 +14,9 @@ const PATHS = {
   episodes: "episodes",
   order: "episodes/order",
   timeline: "timeline",
+  // W2 (intent rc3-entities-have-no-series-identity)
+  entities: "entities",
+  entityDecision: "entities/decision",
 } as const;
 
 type Action = keyof typeof PATHS;
@@ -25,6 +28,10 @@ interface WorldRequestBody {
   runId?: string;
   sceneId?: string;
   timeline?: string | null;
+  decision?: string;
+  kind?: string;
+  name?: string;
+  canonical?: string;
 }
 
 export async function POST(request: NextRequest) {
@@ -54,6 +61,10 @@ export async function POST(request: NextRequest) {
         scene_id: body.sceneId,
         // null clears the override, so it is sent as is
         timeline: body.timeline,
+        action: body.decision,
+        kind: body.kind,
+        name: body.name,
+        canonical: body.canonical,
         editor_name: session.displayName || session.email || session.userId,
       }),
     });

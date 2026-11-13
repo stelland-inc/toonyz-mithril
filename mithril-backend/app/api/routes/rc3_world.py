@@ -1,7 +1,10 @@
-"""The PD's story world actions (W1, intent rc3-episodes-have-no-order-or-timeline).
+"""The PD's story world actions.
 
-The series' episode order and each scene's timeline override. Every write goes through here, never
-from the client. Behind ``rc3_story_timeline_enabled``; who acted comes from the session.
+W1 (intent rc3-episodes-have-no-order-or-timeline): the series' episode order and each scene's
+timeline override, behind ``rc3_story_timeline_enabled``. W2 (intent
+rc3-entities-have-no-series-identity): the series identity report and the PD's decisions, behind
+``rc3_entity_registry_mode`` (not ``off``). Every write goes through here, never from the client;
+who acted comes from the session.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
 from app.config import get_settings
-from app.core import story_position
+from app.core import story_entities, story_position
 from app.services.firestore import get_rc3_run_service
 
 logger = logging.getLogger(__name__)
@@ -115,3 +118,89 @@ async def set_timeline(request: TimelineRequest, user: AuthenticatedUser) -> dic
     value = request.timeline if request.timeline is not None else DELETE_FIELD
     await runs.update_run(request.project_id, request.run_id, {f"sceneTimelineOverrides.{request.scene_id}": value})
     return {"sceneId": request.scene_id, "timeline": request.timeline}
+
+
+# --- W2 (intent rc3-entities-have-no-series-identity): series identity --------------------------
+
+# Which PD decisions each kind takes: items join only when confirmed, so they have no split.
+_DECISIONS = {
+    "C": {"link", "unlink", "split", "unsplit"},
+    "L": {"link", "unlink", "split", "unsplit"},
+    "I": {"link", "unlink", "confirm_item", "unconfirm_item"},
+}
+_KIND_ORDER = {"C": 0, "L": 1, "I": 2}
+
+
+class DecisionRequest(ProjectRequest):
+    action: str
+    kind: str
+    name: str = Field(min_length=1)
+    canonical: str | None = None
+
+
+def _require_identity() -> None:
+    if get_settings().rc3_entity_registry_mode == "off":
+        raise _error(status.HTTP_403_FORBIDDEN, "entity_registry_disabled", "The entity registry is not enabled")
+
+
+def _entity_view(index: dict[str, Any], project_id: str) -> dict[str, Any]:
+    """The series report as the PD reads it: recurring entities first, by kind."""
+    rows = sorted(
+        index["entities"].values(),
+        key=lambda e: (_KIND_ORDER.get(e["kind"], 9), e["scope"] != "series", -len(e["projects"]), e["name"]),
+    )
+    registries = index.get("registries") or {}
+    return {
+        "seriesId": index["seriesId"],
+        "projectId": project_id,
+        "projects": index["projects"],
+        "summary": index["summary"],
+        "issues": index["issues"],
+        "entities": rows,
+        "aliases": {
+            letter: (registries.get(kind) or {}).get("nameAliases") or {}
+            for letter, kind in story_entities.REGISTRY_OF.items()
+        },
+        # Names the PD marked as someone or somewhere else in this episode, so they can be undone.
+        "splits": {
+            letter: list(((registries.get(kind) or {}).get("nameSplits") or {}).get(project_id) or [])
+            for letter, kind in story_entities.REGISTRY_OF.items()
+        },
+    }
+
+
+async def _identity_index(project_id: str) -> dict[str, Any]:
+    index = await get_rc3_run_service().entity_index(project_id)
+    if not index:
+        raise _error(status.HTTP_409_CONFLICT, "no_series", "The project is not in a series")
+    return index
+
+
+@router.post("/entities")
+async def entities(request: ProjectRequest, user: AuthenticatedUser) -> dict[str, Any]:
+    """Every character, place and item of the series, the IDs each episode used, and what the PD
+    may need to decide."""
+    _require_identity()
+    return _entity_view(await _identity_index(request.project_id), request.project_id)
+
+
+@router.post("/entities/decision")
+async def entity_decision(request: DecisionRequest, user: AuthenticatedUser) -> dict[str, Any]:
+    """One PD decision: link two names, mark a name as different in this episode, or confirm a
+    recurring item; or undo one. Keys are computed here, never sent by the client."""
+    _require_identity()
+    allowed = _DECISIONS.get(request.kind)
+    if not allowed:
+        raise _error(422, "unknown_kind", f"Unknown kind {request.kind!r}")
+    if request.action not in allowed:
+        raise _error(422, "unknown_action", f"{request.action!r} does not apply to kind {request.kind}")
+    key = story_entities.key_of(request.kind, request.name)
+    canonical = story_entities.key_of(request.kind, request.canonical or "") if request.action == "link" else None
+    if not key or (request.action == "link" and (not canonical or canonical == key)):
+        raise _error(422, "bad_names", "Give two different names to link")
+    index = await _identity_index(request.project_id)
+    await get_rc3_run_service().set_identity_decision(
+        index["seriesId"], request.action, request.kind, key, canonical, request.project_id
+    )
+    logger.info(f"[RC3-WORLD] {request.action} {request.kind}:{key} in {index['seriesId']} by {user.uid}")
+    return _entity_view(await _identity_index(request.project_id), request.project_id)

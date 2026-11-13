@@ -14,7 +14,7 @@ import logging
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_ledger, rc3_script
+from app.core import rc3_ledger, rc3_script, story_entities
 from app.core.llm_stage_selection import resolve_stage_llm
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
@@ -70,6 +70,17 @@ async def process_rc3_script(job_id: str) -> dict:
         return await fail("internal_error", f"{type(exc).__name__}: {exc}")
 
 
+async def _by_identity(runs: Any, state: dict[str, Any], predecessor: str, project_id: str) -> dict[str, Any]:
+    """W2: the carried state with each character's and fact's identity and its IDs in this
+    episode; the state unchanged when the index cannot be read."""
+    try:
+        index = await runs.entity_index(project_id)
+        return story_entities.annotate_state(state, index, predecessor, project_id) or state
+    except Exception:
+        logger.warning(f"[RC3-SCRIPT] could not resolve identities for {project_id}", exc_info=True)
+        return state
+
+
 async def _previous_state(project_id: str) -> tuple[dict[str, Any] | None, str | None]:
     """Batch 8: the predecessor episode's end state for 01, and the project it came from.
 
@@ -95,7 +106,10 @@ async def _previous_state(project_id: str) -> tuple[dict[str, Any] | None, str |
         fixes = settings.rc3_continuity_fixes_enabled
         series = await (runs.list_earlier_ledger if fixes else runs.list_series_ledger)(project_id)
         facts = rc3_ledger.approved_facts(series or await runs.list_ledger(predecessor), lasting_only=fixes)
-        return ({**state, "approvedFacts": facts} if facts else state), predecessor
+        state = {**state, "approvedFacts": facts} if facts else state
+        if settings.rc3_entity_registry_mode == "on":
+            state = await _by_identity(runs, state, predecessor, project_id)
+        return state, predecessor
     except Exception:
         logger.warning(f"[RC3-SCRIPT] could not read the previous episode of {project_id}", exc_info=True)
         return None, None

@@ -18,7 +18,7 @@ from google.cloud.firestore_v1 import DocumentReference
 from google.oauth2 import service_account
 
 from app.config import get_settings
-from app.core import rc3_auto_start, story_position
+from app.core import rc3_auto_start, story_entities, story_position
 from app.core.character_registry import apply_registry
 from app.core.clip_provenance import GENERATION_PROVENANCE_KEYS
 from app.core.judge_rollup import rollup_judge_verdicts
@@ -6607,6 +6607,70 @@ class Rc3RunService:
         if view and project_id in view["order"]:
             return story_position.previous_in_order(view["order"], project_id)
         return (await self.get_project(project_id) or {}).get("predecessorId")
+
+    # --- W2 (intent rc3-entities-have-no-series-identity): series identity ---------------------
+
+    _IDENTITY_REGISTRIES = {"C": "characterRegistry", "L": "placeRegistry", "I": "itemRegistry"}
+
+    def _identity_doc(self, series_id: str, letter: str) -> Any:
+        return (
+            self.db.collection("series").document(series_id)
+            .collection(self._IDENTITY_REGISTRIES[letter]).document("map")
+        )
+
+    async def series_glossaries(self, series_id: str) -> dict[str, list]:
+        """``{projectId: glossary}`` of every project in the series ([] for one without)."""
+        id_converter = get_id_converter_service()
+        out: dict[str, list] = {}
+        for project_id in await self.series_projects(series_id):
+            out[project_id] = ((await id_converter.get_data(project_id)) or {}).get("glossary") or []
+        return out
+
+    async def registry_docs(self, series_id: str) -> dict[str, dict]:
+        """The #984 character, #985 place and W2 item registry docs, by kind name."""
+        out: dict[str, dict] = {}
+        for letter, kind in story_entities.REGISTRY_OF.items():
+            snapshot = await self._identity_doc(series_id, letter).get()
+            out[kind] = (snapshot.to_dict() or {}) if snapshot.exists else {}
+        return out
+
+    async def entity_index(self, project_id: str) -> dict | None:
+        """The series identity index (``story_entities.series_index``) with ``seriesId`` and the
+        registry docs; None without a series. Ordered by W1 when that is on."""
+        series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        if not series_id:
+            return None
+        order = None
+        if get_settings().rc3_story_timeline_enabled:
+            view = await self.episode_order(project_id)
+            if view:
+                order = sorted(view["order"], key=lambda p: view["order"][p])
+        registries = await self.registry_docs(series_id)
+        index = story_entities.series_index(await self.series_glossaries(series_id), registries, order)
+        return {"seriesId": series_id, "registries": registries, **index}
+
+    async def set_identity_decision(
+        self, series_id: str, action: str, letter: str, key: str, canonical: str | None = None,
+        project_id: str | None = None,
+    ) -> None:
+        """One PD decision, merged into the kind's registry doc. The #984/#985 ID rewrite reads
+        the same ``nameAliases`` and ``nameSplits``, so one decision serves both."""
+        from google.cloud.firestore_v1 import (
+            DELETE_FIELD,
+            SERVER_TIMESTAMP,
+            ArrayRemove,
+            ArrayUnion,
+        )
+
+        changes = {
+            "link": lambda: {"nameAliases": {key: canonical}},
+            "unlink": lambda: {"nameAliases": {key: DELETE_FIELD}},
+            "split": lambda: {"nameSplits": {project_id: ArrayUnion([key])}},
+            "unsplit": lambda: {"nameSplits": {project_id: ArrayRemove([key])}},
+            "confirm_item": lambda: {"names": {key: key}},
+            "unconfirm_item": lambda: {"names": {key: DELETE_FIELD}},
+        }
+        await self._identity_doc(series_id, letter).set({**changes[action](), "updatedAt": SERVER_TIMESTAMP}, merge=True)
 
     async def list_earlier_ledger(self, project_id: str) -> list[dict]:
         """W0: the ledger entries of the earlier episodes only, each with its ``projectId``; a
