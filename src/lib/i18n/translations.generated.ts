@@ -3402,7 +3402,6 @@ export const TRANSLATIONS = {
   mithril_pricing_episodes: { ko: "720p 60초 에피소드 약 {episodes}편", en: "About {episodes} 720p 60-second episodes" },
   mithril_pricing_billed_monthly: { ko: "월 단위 결제", en: "Billed monthly" },
   mithril_pricing_billed_yearly: { ko: "연 {total}원 결제 · {pct}% 할인", en: "₩{total} billed yearly · {pct}% off" },
-  mithril_pricing_discount: { ko: "{pct}% 할인", en: "{pct}% off" },
   mithril_pricing_credits_footnote: { ko: "월 크레딧은 이월되지 않아요. 연간 결제도 크레딧은 매달 나눠서 지급돼요.", en: "Monthly credits don't roll over. With yearly billing, credits are still granted each month." },
   mithril_pricing_choose_plan: { ko: "요금제 선택", en: "Choose a plan" },
   mithril_home_scroll_left: { ko: "왼쪽으로 스크롤", en: "Scroll left" },
