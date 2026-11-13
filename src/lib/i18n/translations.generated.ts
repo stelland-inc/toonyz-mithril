@@ -2252,6 +2252,8 @@ export const TRANSLATIONS = {
   mithril_home_nav_for_who: { ko: "이용 대상", en: "Who it's for" },
   mithril_home_nav_pricing: { ko: "가격", en: "Pricing" },
   mithril_home_nav_sign_in: { ko: "로그인", en: "Sign In" },
+  mithril_home_account_menu: { ko: "계정 메뉴", en: "Account menu" },
+  mithril_home_signed_in_as: { ko: "로그인 계정", en: "Signed in as" },
   mithril_home_studio_badge: { ko: "스튜디오", en: "Studio" },
   mithril_home_side_novel: { ko: "웹소설 → 영상", en: "Novel to Video" },
   mithril_home_side_manga: { ko: "만화 → 영상", en: "Manga to Video" },

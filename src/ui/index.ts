@@ -9,6 +9,7 @@ export { Dialog, DialogClose, DialogContent, DialogDescription, DialogReveal, Di
 export { Field, Input, Textarea } from './primitives/Field';
 export { FilterTabs, type FilterItem } from './primitives/FilterTabs';
 export { MediaCard } from './primitives/MediaCard';
+export { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from './primitives/Menu';
 export { ProgressBar } from './primitives/ProgressBar';
 export { SectionHeader } from './primitives/SectionHeader';
 export { SegmentedControl, type SegmentOption } from './primitives/SegmentedControl';

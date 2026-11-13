@@ -1,12 +1,28 @@
 'use client';
 
-import { Menu, X } from 'lucide-react';
+import { ArrowUpRight, LogOut, Menu as MenuIcon, X } from 'lucide-react';
 import { AnimatePresence, LayoutGroup, motion, useMotionValueEvent, useScroll, useSpring } from 'motion/react';
 import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
 import { useMithrilAuth } from '@/components/Mithril/auth';
 import type { Language } from '@/components/Types';
-import { Avatar, Button, DURATION, EASE_IN_OUT, EASE_OUT_EXPO, IconButton, SPRING_SNAPPY, SegmentedControl, STAGGER, cn } from '@/ui';
+import {
+  Avatar,
+  Button,
+  DURATION,
+  EASE_IN_OUT,
+  EASE_OUT_EXPO,
+  IconButton,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+  SPRING_SNAPPY,
+  SegmentedControl,
+  STAGGER,
+  cn,
+} from '@/ui';
 import { NAV_LINKS } from '../data';
 import { useGatedHref } from '../hooks/useGatedHref';
 import type { PageT } from '../hooks/usePageLanguage';
@@ -128,7 +144,7 @@ export function StudioHeader({ t, language, onLanguageChange }: Props) {
             aria-controls="landing-mobile-menu"
             onClick={() => setMenuOpen((v) => !v)}
           >
-            {menuOpen ? <X /> : <Menu />}
+            {menuOpen ? <X /> : <MenuIcon />}
           </IconButton>
         </div>
 
@@ -148,22 +164,58 @@ export function StudioHeader({ t, language, onLanguageChange }: Props) {
 }
 
 /**
- * Signed in: the user's initial (title = name or email), linking to /mithril.
- * Signed out: the sign-in button, straight to the login page (see useGatedHref).
+ * Signed in: a "Studio" button (to /mithril) and the avatar, which opens the
+ * account menu (who is signed in, sign out). Signed out: the sign-in button,
+ * straight to the login page (see useGatedHref).
  */
 function AccountEntry({ t }: { t: PageT }) {
-  const { user, isAuthenticated } = useMithrilAuth();
+  const { user, isAuthenticated, logout } = useMithrilAuth();
   const signInHref = useGatedHref('/mithril');
   if (isAuthenticated && user) {
     const name = user.displayName || user.email || '?';
     return (
-      <TransitionLink
-        href="/mithril"
-        title={name}
-        className="rounded-full outline-none transition-opacity duration-200 hover:opacity-85 focus-visible:ring-2 focus-visible:ring-brand-strong/70"
-      >
-        <Avatar name={name} size="md" />
-      </TransitionLink>
+      <>
+        <Button asChild size="sm" className="hidden sm:inline-flex">
+          <TransitionLink href="/mithril">
+            {t('mithril_home_footer_studio')}
+            <ArrowUpRight />
+          </TransitionLink>
+        </Button>
+        <Menu modal={false}>
+          <MenuTrigger
+            aria-label={t('mithril_home_account_menu')}
+            className={cn(
+              'group relative rounded-full outline-none transition-[box-shadow,transform] duration-200 ease-out-expo active:scale-95',
+              'shadow-[0_0_0_2px_rgb(255_255_255/0.08)] hover:shadow-[0_0_0_2px_rgb(var(--m-brand-strong)/0.45)]',
+              'data-[state=open]:shadow-[0_0_0_2px_rgb(var(--m-brand-strong)/0.85),0_0_24px_-4px_rgb(var(--m-brand)/0.8)]',
+              'focus-visible:shadow-[0_0_0_2px_rgb(var(--m-brand-strong)/0.85)]',
+            )}
+          >
+            <Avatar name={name} size="md" />
+          </MenuTrigger>
+          <MenuContent className="w-[280px]">
+            {/* Who is signed in */}
+            <div className="relative mb-1 overflow-hidden rounded-xl px-3 py-3">
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_120%_at_0%_0%,rgb(var(--m-brand)/0.22),transparent_60%)]"
+              />
+              <div className="relative flex items-center gap-3">
+                <Avatar name={name} size="lg" />
+                <div className="min-w-0">
+                  <p className="font-label text-[10px] uppercase tracking-[0.2em] text-brand-strong">{t('mithril_home_signed_in_as')}</p>
+                  <p className="mt-0.5 truncate text-body font-semibold text-ink">{user.displayName || user.email}</p>
+                  {user.displayName && user.email && <p className="truncate text-small text-ink-subtle">{user.email}</p>}
+                </div>
+              </div>
+            </div>
+            <MenuSeparator />
+            <MenuItem tone="danger" icon={<LogOut />} onSelect={() => void logout()}>
+              {t('logout')}
+            </MenuItem>
+          </MenuContent>
+        </Menu>
+      </>
     );
   }
   return (
@@ -175,6 +227,7 @@ function AccountEntry({ t }: { t: PageT }) {
 
 function MobileMenu({ t, open, onClose }: { t: PageT; open: boolean; onClose: () => void }) {
   const firstLink = useRef<HTMLAnchorElement>(null);
+  const { isAuthenticated } = useMithrilAuth();
   const signInHref = useGatedHref('/mithril');
 
   useEffect(() => {
@@ -224,7 +277,14 @@ function MobileMenu({ t, open, onClose }: { t: PageT; open: boolean; onClose: ()
             </motion.ul>
             <div className="mt-2 border-t border-line p-2 pt-4">
               <Button asChild className="w-full">
-                <TransitionLink href={signInHref}>{t('mithril_home_nav_sign_in')}</TransitionLink>
+                {isAuthenticated ? (
+                  <TransitionLink href="/mithril">
+                    {t('mithril_home_footer_studio')}
+                    <ArrowUpRight />
+                  </TransitionLink>
+                ) : (
+                  <TransitionLink href={signInHref}>{t('mithril_home_nav_sign_in')}</TransitionLink>
+                )}
               </Button>
             </div>
           </motion.nav>
