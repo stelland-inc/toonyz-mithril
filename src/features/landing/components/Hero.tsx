@@ -11,6 +11,7 @@ import { Button, DURATION, EASE_OUT_EXPO, GradientText, Magnet, SPRING_COLLAPSE,
 import { COVERS } from '../data';
 import type { PageT } from '../hooks/usePageLanguage';
 import { MaskedLines } from '../motion/Kit';
+import { useGatedHref } from '../hooks/useGatedHref';
 import { TransitionLink } from '../motion/PageTransition';
 import { CoverColumns, type CoverColumn } from './CoverColumns';
 import { TRAILER_LAYOUT } from './QuickstartDialog';
@@ -37,6 +38,7 @@ const STRIP = Array.from({ length: 6 }, () => COVERS).flat();
  * cards, and a full-bleed cover strip carrying the main actions.
  */
 export function Hero({ t, onTrailer, onSeries, entranceDelay }: { t: PageT; onTrailer: () => void; onSeries: () => void; entranceDelay: number }) {
+  const studioHref = useGatedHref('/mithril');
   const sectionRef = useRef<HTMLElement>(null);
   const reduced = useReducedMotion();
   const d = entranceDelay;
@@ -166,7 +168,7 @@ export function Hero({ t, onTrailer, onSeries, entranceDelay }: { t: PageT; onTr
           >
             <Magnet>
               <Button asChild size="lg" className="shadow-glow">
-                <TransitionLink href="/mithril">
+                <TransitionLink href={studioHref}>
                   {t('mithril_home_cta_get_started')}
                   <ArrowRight />
                 </TransitionLink>

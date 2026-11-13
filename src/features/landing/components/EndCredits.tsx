@@ -6,6 +6,7 @@ import { Aurora, Button, Magnet, Reveal, Stagger, StaggerItem } from '@/ui';
 import { CONTACT } from '../data';
 import type { PageT } from '../hooks/usePageLanguage';
 import { Eyebrow, MaskedLines } from '../motion/Kit';
+import { useGatedHref } from '../hooks/useGatedHref';
 import { TransitionLink } from '../motion/PageTransition';
 import { StudioConsole } from './StudioConsole';
 
@@ -14,6 +15,7 @@ import { StudioConsole } from './StudioConsole';
  * running the pipeline, then contact details set like credits.
  */
 export function EndCredits({ t }: { t: PageT }) {
+  const studioHref = useGatedHref('/mithril');
   return (
     <section id="contact" className="relative isolate scroll-mt-24 overflow-hidden pb-24 pt-28 md:pb-32 md:pt-40">
       <Aurora intensity="sm" className="-z-10" />
@@ -36,7 +38,7 @@ export function EndCredits({ t }: { t: PageT }) {
               <div className="mt-10 flex justify-center lg:justify-start">
                 <Magnet>
                   <Button asChild size="lg">
-                    <TransitionLink href="/mithril">
+                    <TransitionLink href={studioHref}>
                       {t('mithril_home_cta_get_started')}
                       <ArrowRight />
                     </TransitionLink>
@@ -82,6 +84,8 @@ export function EndCredits({ t }: { t: PageT }) {
 
 /** Site footer (a top-level landmark, outside the credits section). */
 export function SiteFooter({ t }: { t: PageT }) {
+  const studioHref = useGatedHref('/mithril');
+  const projectsHref = useGatedHref('/projects');
   return (
     <footer className="border-t border-line px-4 py-10 sm:px-8">
       <div className="mx-auto flex max-w-[1280px] flex-col items-center justify-between gap-5 md:flex-row">
@@ -91,10 +95,10 @@ export function SiteFooter({ t }: { t: PageT }) {
         </div>
         <p className="text-small text-ink-subtle">{t('mithril_home_footer_copyright')}</p>
         <nav className="flex items-center gap-6 text-small">
-          <TransitionLink href="/mithril" className="text-ink-subtle transition-colors duration-200 hover:text-ink">
+          <TransitionLink href={studioHref} className="text-ink-subtle transition-colors duration-200 hover:text-ink">
             {t('mithril_home_footer_studio')}
           </TransitionLink>
-          <TransitionLink href="/projects" className="text-ink-subtle transition-colors duration-200 hover:text-ink">
+          <TransitionLink href={projectsHref} className="text-ink-subtle transition-colors duration-200 hover:text-ink">
             {t('mithril_home_footer_projects')}
           </TransitionLink>
         </nav>
