@@ -1,0 +1,398 @@
+"""Batch 6 (intent rc3-frames-and-clips-are-not-checked-against-the-plan).
+
+Code writes yes/no questions from the scene graph and the performances. A vision model answers
+them on a keyframe or a clip without seeing the expected answers. Code judges the answers and
+gives each mismatch a targeted correction (design §11.2).
+
+Warn-only: nothing here blocks, redraws or stops a chain.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.core import rc3_scene_graph as sg
+
+HARD = "hard"
+SOFT = "soft"
+ANSWERS = ("yes", "no", "unsure")
+# Gemini takes at most about 20 MB inline per request; leave room for the sheets and the text.
+MAX_INLINE_BYTES = 18 * 1024 * 1024
+# A check kind is a candidate for blocking or auto-redraw only past both (design §11.3).
+CALIBRATION_MIN_ITEMS = 50
+KAPPA_READY = 0.6
+
+_LETTERING = "lettering drawn over the picture, such as captions, speech bubbles, sound effects or stray letters"
+
+
+def _scene(graph: dict[str, Any] | None) -> dict[str, Any]:
+    return (graph or {}).get("scene") or {}
+
+
+def _locate(direction_doc: dict[str, Any] | None, shot_id: str) -> tuple[dict[str, Any], int] | None:
+    """The current graph that holds the shot, and the shot's index in its scene."""
+    if not sg.graph_is_current(direction_doc):
+        return None
+    for entry in (direction_doc or {}).get("sceneGraphs", {}).values():
+        graph = (entry or {}).get("graph")
+        if not graph or (entry or {}).get("error"):
+            continue
+        shots = _scene(graph).get("shots") or []
+        index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
+        if index is not None:
+            return graph, index
+    return None
+
+
+def _names(scene: dict[str, Any], state: dict[str, Any]) -> dict[str, str]:
+    geography = scene.get("geography") or {}
+    return {
+        **{z.get("zone_id"): z.get("description") for z in geography.get("zones") or [] if z.get("description")},
+        **{o.get("opening_id"): o.get("description") for o in geography.get("openings") or [] if o.get("description")},
+        **{p: v["description"] for p, v in state["props"].items() if v.get("description")},
+        **{c: v["name"] for c, v in state["characters"].items() if v.get("name")},
+    }
+
+
+def _clean(text: str) -> str:
+    return text.strip().rstrip(".")
+
+
+def _item(kind: str, severity: str, question: str, expect: str, correction: str) -> dict[str, Any]:
+    return {"kind": kind, "severity": severity, "question": question, "expect": expect, "correction": correction}
+
+
+def _numbered(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{"id": f"q{i + 1}", **item} for i, item in enumerate(items)]
+
+
+def _people(count: int) -> str:
+    return "1 person" if count == 1 else f"{count} people"
+
+
+def cast_names(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, str]:
+    """Entity id to the graph's name for every character of the shot's scene, for sheet labels."""
+    found = _locate(direction_doc, shot_id)
+    if not found:
+        return {}
+    state = sg.initial_state(found[0])
+    return {c: v["name"] for c, v in state["characters"].items() if v.get("name")}
+
+
+def keyframe_checklist(direction_doc: dict[str, Any] | None, shot_id: str) -> list[dict[str, Any]] | None:
+    """Questions for a shot's keyframe from the state at the start of the shot, or None."""
+    from app.prompts.rc3_performance_lexicon import describe
+
+    found = _locate(direction_doc, shot_id)
+    if not found:
+        return None
+    graph, index = found
+    scene = _scene(graph)
+    shot = (scene.get("shots") or [])[index]
+    states, _ = sg.walk(graph)
+    state = states[index]
+    names = _names(scene, state)
+    name = lambda entity_id: names.get(entity_id) or str(entity_id)  # noqa: E731
+    in_frame = [i for i in shot.get("in_frame") or [] if i.get("entity_id") in state["characters"]]
+    frame_ids = [i.get("entity_id") for i in in_frame]
+
+    items = []
+    if in_frame:
+        items.append(
+            _item(
+                "crowd", HARD,
+                f"Count every person in the image, including the background and anyone partly visible. "
+                f"Are there exactly {_people(len(in_frame))}?",
+                "yes", "redraw the keyframe with nobody else in the frame",
+            )
+        )
+    else:
+        items.append(
+            _item("crowd", HARD, "Is the image free of people, with nobody visible even in the background?",
+                  "yes", "redraw the keyframe with nobody in the frame")
+        )
+    for item in in_frame:
+        entity_id = item.get("entity_id")
+        c = state["characters"][entity_id]
+        who = name(entity_id)
+        items.append(_item("cast", HARD, f"Is {who} visible?", "yes", f"redraw the keyframe with {who} in the frame"))
+        side = item.get("screen")
+        if side in ("left", "right"):
+            items.append(
+                _item("screen", SOFT, f"Is {who} on the {side} half of the image?", "yes",
+                      f"redraw with {who} at screen {side}; keep screen sides across the scene")
+            )
+        if c["outfit"]:
+            outfit = _clean(c["outfit"])
+            items.append(
+                _item("outfit", SOFT, f"Is {who} wearing {outfit}?", "yes",
+                      f"redraw with {who} in {outfit}; use a sheet that shows this outfit")
+            )
+        for prop_id in c["holding"]:
+            prop = _clean(name(prop_id))
+            items.append(_item("holding", SOFT, f"Is {who} holding {prop}?", "yes", f"redraw with {who} holding {prop}"))
+    for entity_id, c in state["characters"].items():
+        if c["present"] and entity_id not in frame_ids:
+            who = name(entity_id)
+            items.append(
+                _item("absent", SOFT, f"Is {who} visible?", "no",
+                      f"redraw without {who}; they are in the place but not in this shot")
+            )
+    for opening_id, value in state["openings"].items():
+        what = _clean(name(opening_id))
+        items.append(_item("opening", SOFT, f"Is {what} {value}?", "yes", f"redraw with {what} {value}"))
+    for p in shot.get("performances") or []:
+        if p.get("entity_id") not in frame_ids:
+            continue
+        nuance = p.get("start_nuance") or p.get("nuance")
+        if not nuance:
+            continue
+        who = name(p.get("entity_id"))
+        cues = describe(nuance, p.get("intensity"))
+        items.append(
+            _item("expression", SOFT, f"Does {who} show {cues}?", "yes",
+                  f"redraw; {who} should read as {nuance} ({cues})")
+        )
+    items.append(
+        _item("text", HARD, f"Is there any {_LETTERING}?", "no",
+              "redraw without lettering; take sound effects and captions out of the frame text")
+    )
+    return _numbered(items)
+
+
+def clip_checklist(direction_doc: dict[str, Any] | None, shot_id: str) -> list[dict[str, Any]] | None:
+    """Questions for a shot's clip from the change across the shot, or None."""
+    from app.prompts.rc3_performance_lexicon import describe
+
+    found = _locate(direction_doc, shot_id)
+    if not found:
+        return None
+    graph, index = found
+    scene = _scene(graph)
+    shot = (scene.get("shots") or [])[index]
+    states, _ = sg.walk(graph)
+    start, end = states[index], states[index + 1]
+    names = _names(scene, end)
+    name = lambda entity_id: names.get(entity_id) or str(entity_id)  # noqa: E731
+    arriving = [e.get("actor") for e in shot.get("events") or [] if e.get("verb") in ("enter", "appear")]
+    cast = [i.get("entity_id") for i in shot.get("in_frame") or [] if i.get("entity_id") in start["characters"]]
+    cast += [a for a in arriving if a in end["characters"] and a not in cast]
+
+    items = [
+        _item("cut", SOFT, "Does the clip cut to a different camera angle or shot partway through?", "no",
+              "regenerate as one continuous shot, or split the shot in the plan"),
+    ]
+    if cast:
+        items.append(
+            _item("crowd", HARD, f"Does anyone appear other than {', '.join(name(c) for c in cast)}?", "no",
+                  "regenerate; nobody else is in the frame")
+        )
+    else:
+        items.append(_item("crowd", HARD, "Does any person appear?", "no", "regenerate; nobody is in the frame"))
+    for entity_id in cast:
+        who = name(entity_id)
+        before, after = start["characters"][entity_id], end["characters"][entity_id]
+        if after["present"]:
+            items.append(
+                _item("cast", HARD, f"Is {who} visible in the clip?", "yes",
+                      f"regenerate from the keyframe with {who} in it")
+            )
+        else:
+            items.append(
+                _item("cast", SOFT, f"By the end of the clip, has {who} left?", "yes",
+                      f"regenerate; {who} leaves during this shot")
+            )
+            continue
+        if after["outfit"] and after["outfit"] != before["outfit"]:
+            outfit = _clean(after["outfit"])
+            items.append(
+                _item("outfit", SOFT, f"At the end of the clip, is {who} wearing {outfit}?", "yes",
+                      f"regenerate; {who} ends the shot in {outfit}")
+            )
+        elif after["outfit"]:
+            outfit = _clean(after["outfit"])
+            items.append(
+                _item("outfit", SOFT, f"Does {who} wear {outfit} throughout the clip?", "yes",
+                      f"regenerate from a keyframe with {who} in {outfit}")
+            )
+        for prop_id in dict.fromkeys([*before["holding"], *after["holding"]]):
+            prop = _clean(name(prop_id))
+            holds = prop_id in after["holding"]
+            items.append(
+                _item("holding", SOFT, f"At the end of the clip, is {who} holding {prop}?", "yes" if holds else "no",
+                      f"regenerate; {who} {'still holds' if holds else 'no longer holds'} {prop} at the end")
+            )
+        if after["posture"] != before["posture"]:
+            items.append(
+                _item("posture", SOFT, f"At the end of the clip, is {who} {after['posture']}?", "yes",
+                      f"regenerate; {who} ends the shot {after['posture']}")
+            )
+    for opening_id, value in end["openings"].items():
+        if start["openings"].get(opening_id) != value:
+            what = _clean(name(opening_id))
+            items.append(
+                _item("opening", SOFT, f"At the end of the clip, is {what} {value}?", "yes",
+                      f"regenerate; {what} is {value} at the end of the shot")
+            )
+    for p in shot.get("performances") or []:
+        if p.get("entity_id") not in cast:
+            continue
+        nuance = p.get("end_nuance") or p.get("nuance")
+        if not nuance:
+            continue
+        who = name(p.get("entity_id"))
+        cues = describe(nuance, p.get("intensity"))
+        items.append(
+            _item("expression", SOFT, f"By the end of the clip, does {who} show {cues}?", "yes",
+                  f"strengthen the contrast cues for {nuance} and regenerate")
+        )
+    items.append(
+        _item("text", SOFT, f"Does any {_LETTERING} appear?", "no",
+              "redraw the keyframe without lettering, then regenerate")
+    )
+    return _numbered(items)
+
+
+def payload(media: str, items: list[dict[str, Any]], reference_names: list[str]) -> dict[str, Any]:
+    """The user payload: the questions without their expected answers, and what each image is."""
+    return {
+        "media": media,
+        "references": [{"image": i + 1, "name": n} for i, n in enumerate(reference_names)],
+        "checked": f"attachment {len(reference_names) + 1}",
+        "questions": [{"id": it["id"], "question": it["question"]} for it in items],
+    }
+
+
+def reply_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["answers"],
+        "properties": {
+            "answers": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["id", "answer", "seen"],
+                    "properties": {
+                        "id": {"type": "string"},
+                        "answer": {"type": "string", "enum": list(ANSWERS)},
+                        "seen": {"type": "string"},
+                    },
+                },
+            }
+        },
+    }
+
+
+def reply_errors(reply: Any) -> list[str]:
+    from jsonschema import Draft202012Validator
+
+    return ["SCHEMA:" + str(e.json_path) for e in Draft202012Validator(reply_schema()).iter_errors(reply)]
+
+
+def judge(items: list[dict[str, Any]], reply: dict[str, Any] | None) -> dict[str, Any]:
+    """``{level, findings, asked, passed, unsure, unanswered}``; level is ok, soft or hard."""
+    answers = {a.get("id"): a for a in (reply or {}).get("answers") or [] if isinstance(a, dict)}
+    findings = []
+    counts = {"passed": 0, "unsure": 0, "unanswered": 0}
+    for it in items:
+        answer = answers.get(it["id"]) or {}
+        value = answer.get("answer")
+        if value not in ANSWERS:
+            counts["unanswered"] += 1
+        elif value == "unsure":
+            counts["unsure"] += 1
+        elif value == it["expect"]:
+            counts["passed"] += 1
+        else:
+            findings.append(
+                {
+                    "id": it["id"],
+                    "kind": it["kind"],
+                    "severity": it["severity"],
+                    "question": it["question"],
+                    "expected": it["expect"],
+                    "seen": (answer.get("seen") or "").strip() or value,
+                    "correction": it["correction"],
+                }
+            )
+    level = "hard" if any(f["severity"] == HARD for f in findings) else "soft" if findings else "ok"
+    return {"level": level, "findings": findings, "asked": len(items), **counts}
+
+
+def image_mime(data: bytes) -> str:
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/jpeg"
+
+
+# --- Calibration (design §11.3): PD labels against the model, per check kind ---------------
+
+
+def calibration_rows(media: str, shot_id: str, check: dict[str, Any] | None) -> list[dict[str, str]]:
+    """One row per answered question of a stored check, with an empty ``pd`` column.
+
+    ``model`` is pass or fail (the model's answer against the plan); the PD writes pass or fail
+    in ``pd`` for what the image or clip really shows. Unsure and unanswered items are left out.
+    """
+    if not check or not check.get("items"):
+        return []
+    answers = {a.get("id"): a for a in check.get("answers") or [] if isinstance(a, dict)}
+    rows = []
+    for it in check["items"]:
+        answer = answers.get(it.get("id")) or {}
+        if answer.get("answer") not in ("yes", "no"):
+            continue
+        rows.append(
+            {
+                "media": media,
+                "shot_id": shot_id,
+                "id": it.get("id", ""),
+                "kind": it.get("kind", ""),
+                "question": it.get("question", ""),
+                "expected": it.get("expect", ""),
+                "answer": answer["answer"],
+                "seen": answer.get("seen") or "",
+                "model": "pass" if answer["answer"] == it.get("expect") else "fail",
+                "pd": "",
+            }
+        )
+    return rows
+
+
+def cohen_kappa(pairs: list[tuple[str, str]]) -> float | None:
+    """Cohen's κ between two labellings, or None without pairs."""
+    n = len(pairs)
+    if not n:
+        return None
+    labels = {x for pair in pairs for x in pair}
+    observed = sum(a == b for a, b in pairs) / n
+    expected = sum(
+        (sum(a == label for a, _ in pairs) / n) * (sum(b == label for _, b in pairs) / n) for label in labels
+    )
+    if expected == 1:
+        return 1.0 if observed == 1 else 0.0
+    return (observed - expected) / (1 - expected)
+
+
+def score_rows(rows: list[dict[str, str]]) -> dict[str, dict[str, Any]]:
+    """Per check kind: labelled items, κ, and whether the kind is ready to block."""
+    by_kind: dict[str, list[tuple[str, str]]] = {}
+    for row in rows:
+        pd = (row.get("pd") or "").strip().lower()
+        if pd not in ("pass", "fail"):
+            continue
+        by_kind.setdefault(row.get("kind") or "", []).append((row.get("model") or "", pd))
+    out = {}
+    for kind, pairs in sorted(by_kind.items()):
+        kappa = cohen_kappa(pairs)
+        out[kind] = {
+            "n": len(pairs),
+            "kappa": None if kappa is None else round(kappa, 3),
+            "ready": kappa is not None and len(pairs) >= CALIBRATION_MIN_ITEMS and kappa >= KAPPA_READY,
+        }
+    return out

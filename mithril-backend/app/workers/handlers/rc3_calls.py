@@ -176,6 +176,13 @@ async def storyboard_changed_since(
     return current != pinned_digest
 
 
+def _with_media(text: str, media: list[tuple[bytes, str]]) -> list[dict[str, Any]]:
+    """Gemini contents in the SDK's dict form: the user text, then each attachment in order."""
+    parts: list[dict[str, Any]] = [{"text": text}]
+    parts.extend({"inline_data": {"data": data, "mime_type": mime}} for data, mime in media)
+    return [{"role": "user", "parts": parts}]
+
+
 async def call_stage(
     recorder: CallRecorder,
     *,
@@ -190,12 +197,15 @@ async def call_stage(
     payload: dict[str, Any],
     schema: dict[str, Any] | None = None,
     validator: Callable[[Any], list[str]] | None = None,
+    media: list[tuple[bytes, str]] | None = None,
 ) -> dict[str, Any]:
     """One structured call. Returns the full-schema-valid reply, else records and raises RunStoppedError.
 
     Records the call (request, reply, usage, latency) in every outcome. ``schema`` and
     ``validator`` let a Mithril-owned stage (batch 3 staging) use its own schema; without them the
-    package schema ``schema_name`` is sent and checked, as before.
+    package schema ``schema_name`` is sent and checked, as before. ``media`` (batch 6, Gemini
+    only) attaches images or a clip after the user text, as ``(bytes, mime type)``; the recorded
+    request lists their types and sizes, not the bytes.
     """
     system_text = template.render()
     user_text = json.dumps(payload, ensure_ascii=False)
@@ -215,15 +225,19 @@ async def call_stage(
         "user": payload,
         "schema": schema,
     }
+    if media:
+        request["media"] = [{"mimeType": mime, "bytes": len(data)} for data, mime in media]
 
     started = time.monotonic()
     reply: Any = None
     usage: dict[str, int] | None = None
     error: str | None = None
     try:
+        if media and provider_id != "gemini":
+            raise ValueError(f"attached media needs the gemini provider, not {provider_id}")
         reply, raw_usage = await provider.generate_structured(
             model,
-            user_text,
+            _with_media(user_text, media) if media else user_text,
             schema,
             api_key=api_key,
             system_instruction=system_text,

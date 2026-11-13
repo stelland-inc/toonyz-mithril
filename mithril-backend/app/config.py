@@ -325,6 +325,14 @@ class Settings(BaseSettings):
     # through black at time skips and dream exits. Default OFF.
     rc3_transitions_enabled: bool = False
 
+    # RC3 visual QA (batch 6, intent rc3-frames-and-clips-are-not-checked-against-the-plan; needs
+    # the scene graph gate): code writes yes/no questions from the scene graph and performances,
+    # a vision model answers them on each keyframe and clip, code judges. Warn-only: the result
+    # is stored as `visualQa`; nothing redraws or stops. One Flash call per frame and per clip
+    # (well under $0.01 each). Default OFF.
+    rc3_visual_qa_enabled: bool = False
+    rc3_visual_qa_model: str = "gemini-2.5-flash"
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(

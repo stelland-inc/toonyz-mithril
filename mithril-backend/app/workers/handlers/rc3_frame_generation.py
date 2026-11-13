@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_language, rc3_scene_graph, rc3_storyboard
+from app.core import rc3_language, rc3_scene_graph, rc3_storyboard, rc3_visual_qa
 from app.core.image_size_qa import repair_image_to_aspect_ratio
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_image_output
@@ -29,6 +29,7 @@ from app.providers.image.base import ImageGenerateRequest
 from app.services.credits import get_credit_cost
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.services.s3 import download_image, upload_image
+from app.workers.handlers import rc3_visual_qa_check
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
     SCRIPT_CHANGED_MESSAGE,
@@ -227,6 +228,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "error": None,
             }
         )
+        if settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled:
+            await _check_frame(job, ids, direction_doc, image_bytes, references, images, write_frame)
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {"job_id": job_id, "status": "completed", "image_key": image_key}
 
@@ -238,6 +241,38 @@ async def process_rc3_frame(job_id: str) -> dict:
     if getattr(job, "rc3_chain", False) and settings.rc3_sequential_keyframes_enabled:
         await _start_next_frame(job, runs, job_queue_service)
     return result
+
+
+async def _check_frame(
+    job: Any,
+    ids: tuple,
+    direction_doc: dict[str, Any],
+    image_bytes: bytes,
+    references: list[dict[str, Any]],
+    images: list[bytes],
+    write_frame: Any,
+) -> None:
+    """Batch 6 (warn-only): check the drawn keyframe against the plan; fail-open."""
+    project_id, run_id, _, _, shot_id = ids
+    try:
+        items = rc3_visual_qa.keyframe_checklist(direction_doc, shot_id)
+        if not items:
+            await write_frame({"visualQa": None})
+            return
+        names = rc3_visual_qa.cast_names(direction_doc, shot_id)
+        sheets = rc3_visual_qa_check.sheet_references(references, images[: len(references)], names)
+        result = await rc3_visual_qa_check.run_check(
+            job=job,
+            media="keyframe",
+            items=items,
+            target=(image_bytes, rc3_visual_qa.image_mime(image_bytes)),
+            sheets=sheets,
+            s3_prefix=f"rc3/{project_id}/{run_id}/qa",
+            file_name=f"keyframe_{shot_id}_{job.id}.json",
+        )
+        await write_frame({"visualQa": result})
+    except Exception:
+        logger.warning(f"[RC3-FRAME] {job.id} visual check failed", exc_info=True)
 
 
 async def enqueue_frame(job_id: str) -> None:

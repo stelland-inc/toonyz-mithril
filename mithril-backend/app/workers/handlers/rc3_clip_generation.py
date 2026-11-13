@@ -40,6 +40,7 @@ from app.core import (
     rc3_language,
     rc3_scene_graph,
     rc3_video,
+    rc3_visual_qa,
 )
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
@@ -58,8 +59,8 @@ from app.services.firestore import (
     get_rc3_run_service,
 )
 from app.services.lipsync_media import FfmpegMedia
-from app.services.s3 import upload_binary_object, upload_json_object, upload_video
-from app.workers.handlers import rc3_lipsync
+from app.services.s3 import download_image, upload_binary_object, upload_json_object, upload_video
+from app.workers.handlers import rc3_lipsync, rc3_visual_qa_check
 from app.workers.handlers.lipsync_dialogue import RenderOutcome, run_lipsync
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED,
@@ -290,6 +291,37 @@ async def _keep_last_frame(url: str, key: str) -> dict[str, Any]:
     except Exception:
         logger.warning(f"[RC3-CLIP] could not keep the last frame at {key}", exc_info=True)
         return {}
+
+
+async def _check_clip(
+    job: Any,
+    project_id: str,
+    run_id: str,
+    shot_id: str,
+    direction_doc: dict[str, Any],
+    request: dict[str, Any],
+    video: bytes,
+) -> dict[str, Any] | None:
+    """Batch 6 (warn-only): ask the vision model about the shipped clip; fail-open (None)."""
+    try:
+        items = rc3_visual_qa.clip_checklist(direction_doc, shot_id)
+        if not items:
+            return None
+        names = rc3_visual_qa.cast_names(direction_doc, shot_id)
+        wanted = rc3_visual_qa_check.character_references(request.get("references") or [], names)
+        images = [await download_image(r["imageRef"]) for r in wanted]
+        return await rc3_visual_qa_check.run_check(
+            job=job,
+            media="clip",
+            items=items,
+            target=(video, "video/mp4"),
+            sheets=rc3_visual_qa_check.sheet_references(wanted, images, names),
+            s3_prefix=f"rc3/{project_id}/{run_id}/qa",
+            file_name=f"clip_{shot_id}_{job.id}.json",
+        )
+    except Exception:
+        logger.warning(f"[RC3-CLIP] {job.id} visual check failed", exc_info=True)
+        return None
 
 
 async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_clip: Any) -> dict:
@@ -703,6 +735,11 @@ async def _generate_in(
     ):
         raise ClipStopped(STORYBOARD_CHANGED, STORYBOARD_CHANGED_MESSAGE, chain=False)
 
+    qa_fields: dict[str, Any] = {}
+    if settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled:
+        # Batch 6 (warn-only): the clip against the plan, before the next chained clip starts.
+        qa_fields = {"visualQa": await _check_clip(job, project_id, run_id, shot_id, direction_doc, request, video)}
+
     history = list(previous.get("history") or [])
     if previous.get("videoKey") and previous["videoKey"] != video_key:
         history.append(
@@ -754,6 +791,7 @@ async def _generate_in(
             **ship_fields,
             **last_frame_fields,
             **check_fields,
+            **qa_fields,
         }
     )
     await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
