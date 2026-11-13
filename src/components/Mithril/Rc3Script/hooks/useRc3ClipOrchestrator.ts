@@ -143,15 +143,28 @@ export function useRc3ClipOrchestrator({
 
   /**
    * Generate (`chain`: this shot and every later one without a clip, one after another) or
-   * Redo (this shot only).
+   * Redo (this shot only). Audio V5: `revoice` voices the finished clip's line again instead.
    */
   const submitJob = useCallback(
-    async (shotId: string, chain = false): Promise<SubmitJobResponse> => {
+    async (
+      shotId: string,
+      chain = false,
+      revoice?: { reason?: string }
+    ): Promise<SubmitJobResponse> => {
       try {
         const response = await fetch('/api/rc3-clip/orchestrator/submit', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ projectId, runId, directionId, storyboardId, planId, shotId, chain }),
+          body: JSON.stringify({
+            projectId,
+            runId,
+            directionId,
+            storyboardId,
+            planId,
+            shotId,
+            chain,
+            ...(revoice ? { revoice: true, revoiceReason: revoice.reason } : {}),
+          }),
         });
 
         const data = await response.json();

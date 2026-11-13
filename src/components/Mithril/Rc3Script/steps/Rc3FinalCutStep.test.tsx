@@ -224,6 +224,21 @@ describe('Rc3FinalCutStep (#1017)', () => {
     expect(screen.getByTestId('cut-jl-c1').textContent).toBe(interpolate(t('rc3_cut_jl'), { j: 1, l: 1 }));
   });
 
+  it('shows the measured audio of a finished cut (audio V5)', () => {
+    state.cuts = [
+      cutDoc('c2', {
+        audioQa: {
+          level: 'fail', measuredAt: 'x', tool: 'ffmpeg', calibrated: false, error: null,
+          checks: [{ kind: 'clipping', level: 'fail', value: 31.4, target: 1, message: 'm' }],
+        },
+      }),
+    ];
+    wrap();
+    expect(screen.getByTestId('cut-audio-qa-c2').textContent).toBe(
+      `${interpolate(t('rc3_audio_qa'), { level: t('rc3_audio_qa_level_fail') })} · ${t('rc3_audio_qa_clipping')}`
+    );
+  });
+
   it('shows the measured loudness of a mastered cut, or why it was not set (audio V0)', () => {
     state.cuts = [
       cutDoc('c2', { loudness: { lufs: -16.04, truePeak: -1.62, target: { lufs: -16, truePeak: -1.5, lra: 11 }, error: null } }),

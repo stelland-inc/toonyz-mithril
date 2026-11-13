@@ -5,6 +5,7 @@ import { Download, Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/shadcnUI/Button';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { AudioQaLine } from '../components/AudioQaLine';
 import { useToast } from '@/hooks/use-toast';
 import { interpolate } from '@/lib/i18n';
 import type { ExportOptions } from '@/utils/video/exportSpec';
@@ -90,6 +91,7 @@ function CutRow({ cut }: { cut: Rc3Cut }) {
             : interpolate(t('rc3_cut_jl_unmixed'), { error: cut.jlCuts.error ?? '' })}
         </span>
       )}
+      {cut.status === 'completed' && <AudioQaLine qa={cut.audioQa} testId={`cut-audio-qa-${cut.id}`} />}
       {cut.status === 'completed' && cut.loudness && (
         <span
           className={cut.loudness.error ? 'text-amber-700 dark:text-amber-300' : 'text-gray-600 dark:text-gray-400'}

@@ -18,6 +18,9 @@ interface Rc3ClipSubmitRequest {
   shotId: string;
   // Generate (queue the rest of the plan and chain) vs Redo (this shot only).
   chain?: boolean;
+  // Audio V5: re-voice the finished clip's line onto its stored raw render (no Seedance).
+  revoice?: boolean;
+  revoiceReason?: string;
 }
 
 export async function POST(request: NextRequest) {
@@ -45,6 +48,8 @@ export async function POST(request: NextRequest) {
         plan_id: body.planId,
         shot_id: body.shotId,
         chain: Boolean(body.chain),
+        // Audio V5: only a re-voice carries these, so every other submit is unchanged.
+        ...(body.revoice ? { revoice: true, revoice_reason: body.revoiceReason } : {}),
       }),
     });
 

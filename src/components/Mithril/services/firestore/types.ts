@@ -3136,6 +3136,23 @@ export interface Rc3StagingViolation {
 }
 
 /** Batch 4: how one character in frame performs in a shot. */
+/** Audio V5 (audit §7.5): a measured audio record; warn-only until calibrated. */
+export interface Rc3AudioQa {
+  checks: {
+    kind: string;
+    level: 'ok' | 'warn' | 'fail';
+    value?: number | string | null;
+    target?: number | string | null;
+    message: string;
+    action?: string | null;
+  }[];
+  level: 'ok' | 'warn' | 'fail';
+  measuredAt: string;
+  tool: string;
+  calibrated: boolean;
+  error?: string | null;
+}
+
 export interface Rc3StagingPerformance {
   entity_id: string;
   role: string;
@@ -3679,6 +3696,16 @@ export interface Rc3Clip {
     alignmentLoss?: number | null;
     onsetErrorMs?: { medianMs: number; p95Ms: number; words: number } | null;
   } | null;
+  /** Audio V5: the shipped clip's audio, measured (warn-only). */
+  audioQa?: Rc3AudioQa | null;
+  /** Audio V5: the last re-voice of this clip's line (the clip stays done meanwhile). */
+  revoice?: {
+    status: 'queued' | 'running' | 'done' | 'failed';
+    jobId?: string;
+    reason?: string | null;
+    at?: string;
+    error?: { code: string; message: string } | null;
+  } | null;
   /** Audio V4: which fallback shipped when the line could not be synced. */
   lipsyncFallback?: 'talking' | 'closed_mouth' | null;
   /** Audio V2: how the line was voiced: the tagged text, settings and seed (null with a PD tag). */
@@ -3773,6 +3800,8 @@ export interface Rc3Cut {
   error: { code: string; message: string } | null;
   /** Batch 7: present when the sound bed gate was on. */
   soundBed?: Rc3CutSoundBed;
+  /** Audio V5: the exported cut's audio, measured (warn-only). */
+  audioQa?: Rc3AudioQa | null;
   /** Audio V0: the cut's measured loudness after the master pass, or why it was not set. */
   loudness?: {
     lufs?: number | null;

@@ -5,6 +5,8 @@ import { CheckCircle, Film, Loader2, Play, RefreshCw, Square, X } from "lucide-r
 import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
+import { isRc3RevoiceEnabled } from "@/lib/rc3/rc3Audio";
+import { AudioQaLine } from "./AudioQaLine";
 import type { TranslationKey } from "@/lib/i18n";
 import {
   isRc3ClipCurrent,
@@ -261,6 +263,8 @@ interface ShotRowProps {
   beatTexts: Record<string, string>;
   canRedo: boolean;
   onRedo: (shotId: string) => void;
+  /** Audio V5: re-voice the finished clip's line (shown only with the re-voice flag). */
+  onRevoice?: (shotId: string) => void;
   /** #1017 R3: use this draw in the final cut; null returns the shot to its current draw. */
   onPickDraw: (shotId: string, videoKey: string | null) => Promise<void>;
   /** #998: the edit API when the PD may edit prompts (D1, D6), else null. */
@@ -286,6 +290,7 @@ function ShotRow({
   beatTexts,
   canRedo,
   onRedo,
+  onRevoice,
   onPickDraw,
   edit,
   reading,
@@ -376,6 +381,7 @@ function ShotRow({
           )}
         </div>
       )}
+      <AudioQaLine qa={clip?.audioQa} testId={`clip-audio-qa-${shotId}`} />
       {(clip?.lipsyncTiming || clip?.lipsyncFallback) && (
         <p className="text-xs text-gray-600 dark:text-gray-400" data-testid={`clip-timing-${shotId}`}>
           {clip.lipsyncTiming &&
@@ -645,6 +651,33 @@ function ShotRow({
           <RefreshCw className="h-4 w-4" />
           {clip?.videoUrl ? t("rc3_video_regenerate") : t("rc3_video_generate_one")}
         </Button>
+        {onRevoice && isRc3RevoiceEnabled() && clip?.status === "done" && clip.rawVideoKey && (
+          <Button
+            variant="outline"
+            className="h-auto gap-2 px-3 py-1.5 text-sm"
+            data-testid={`clip-revoice-${shotId}`}
+            onClick={() => onRevoice(shotId)}
+            disabled={!canRedo || busy || clip.revoice?.status === "queued" || clip.revoice?.status === "running"}
+          >
+            {t("rc3_video_revoice")}
+          </Button>
+        )}
+        {clip?.revoice && (
+          <span
+            className={clip.revoice.status === "failed" ? "text-xs text-red-600 dark:text-red-400" : "text-xs text-gray-500 dark:text-gray-400"}
+            data-testid={`clip-revoice-status-${shotId}`}
+          >
+            {clip.revoice.status === "failed"
+              ? interpolate(t("rc3_video_revoice_failed"), { error: clip.revoice.error?.message ?? "" })
+              : t(
+                  clip.revoice.status === "done"
+                    ? "rc3_video_revoice_done"
+                    : clip.revoice.status === "running"
+                      ? "rc3_video_revoice_running"
+                      : "rc3_video_revoice_queued"
+                )}
+          </span>
+        )}
         {submitUrl && (
           <a href={submitUrl} target="_blank" rel="noreferrer" className="text-xs text-blue-600 underline dark:text-blue-400">
             {t("rc3_video_submit_open")}
@@ -763,6 +796,13 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
   const handleRedo = async (shotId: string) => {
     setClipError(null);
     const response = await submitJob(shotId, false);
+    if (!response.success) setClipError(`${shotId}: ${response.error ?? ""}`);
+  };
+
+  // Audio V5: the line again, onto the clip's own render; no Seedance call.
+  const handleRevoice = async (shotId: string) => {
+    setClipError(null);
+    const response = await submitJob(shotId, false, { reason: "re-voiced by the PD" });
     if (!response.success) setClipError(`${shotId}: ${response.error ?? ""}`);
   };
 
@@ -991,6 +1031,7 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
                   beatTexts={beatTexts}
                   canRedo={plan.status === "ready" && current && approved && !submitting}
                   onRedo={handleRedo}
+                  onRevoice={handleRevoice}
                   onPickDraw={handlePickDraw}
                   edit={editable ? editApi : null}
                   reading={reading}

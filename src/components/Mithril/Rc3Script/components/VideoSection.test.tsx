@@ -18,6 +18,9 @@ const mockPromptEdit = vi.fn();
 const mockHookOptions = vi.fn();
 const mockSaveDelivery = vi.fn();
 const mockMarkDraw = vi.fn();
+const revoiceFlag = { on: false };
+
+vi.mock('@/lib/rc3/rc3Audio', () => ({ isRc3RevoiceEnabled: () => revoiceFlag.on }));
 
 const editApi = (extra: Record<string, unknown> = {}) => ({
   save: mockPromptEdit,
@@ -366,6 +369,57 @@ describe('VideoSection', () => {
         'rc3_video_fallback_closed_mouth'
       )}`
     );
+  });
+
+  it('shows the measured audio of a clip, and why it was not measured (audio V5)', () => {
+    show([plan()], [
+      clip('SH1', {
+        audioQa: {
+          level: 'warn', measuredAt: 'x', tool: 'ffmpeg', calibrated: false, error: null,
+          checks: [
+            { kind: 'true_peak', level: 'ok', value: -3.2, target: -1, message: 'm' },
+            { kind: 'truncation', level: 'warn', value: 0.05, target: 0.1, message: 'm' },
+          ],
+        },
+      }),
+      clip('SH2', { audioQa: { level: 'warn', measuredAt: 'x', tool: 'ffmpeg', calibrated: false, checks: [], error: 'ffmpeg exited 1' } }),
+    ]);
+    renderSection();
+    expect(screen.getByTestId('clip-audio-qa-SH1').textContent).toBe(
+      `${interpolate(t('rc3_audio_qa'), { level: t('rc3_audio_qa_level_warn') })} · ${interpolate(
+        t('rc3_audio_qa_truncation'),
+        { value: '0.1', target: '0.1' }
+      )}`
+    );
+    expect(screen.getByTestId('clip-audio-qa-SH2').textContent).toBe(
+      interpolate(t('rc3_audio_qa_failed'), { error: 'ffmpeg exited 1' })
+    );
+  });
+
+  it('re-voices a finished clip with a raw render, only with the flag (audio V5)', async () => {
+    const withRaw = clip('SH1', { rawVideoKey: 'raw-SH1' });
+    show([plan()], [withRaw, clip('SH2')]);
+    renderSection();
+    expect(screen.queryByTestId('clip-revoice-SH1')).toBeNull();
+    cleanup();
+    revoiceFlag.on = true;
+    try {
+      show([plan()], [withRaw, clip('SH2', { revoice: { status: 'failed', error: { code: 'x', message: 'no line' } } })]);
+      renderSection();
+      expect(screen.queryByTestId('clip-revoice-SH2')).toBeNull(); // no raw render
+      fireEvent.click(screen.getByTestId('clip-revoice-SH1'));
+      await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH1', false, { reason: 're-voiced by the PD' }));
+      expect(screen.getByTestId('clip-revoice-status-SH2').textContent).toBe(
+        interpolate(t('rc3_video_revoice_failed'), { error: 'no line' })
+      );
+      cleanup();
+      show([plan()], [clip('SH1', { rawVideoKey: 'raw-SH1', revoice: { status: 'running' } }), clip('SH2')]);
+      renderSection();
+      expect((screen.getByTestId('clip-revoice-SH1') as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByTestId('clip-revoice-status-SH1').textContent).toBe(t('rc3_video_revoice_running'));
+    } finally {
+      revoiceFlag.on = false;
+    }
   });
 
   it('Generate starts the chain at the first shot without a finished clip', async () => {

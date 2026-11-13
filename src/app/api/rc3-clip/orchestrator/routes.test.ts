@@ -94,6 +94,12 @@ describe("RC3 clip proxies: admin forwards", () => {
     });
   });
 
+  it("submit forwards a re-voice and its reason (audio V5)", async () => {
+    backendReturns({ job_id: "j1", status: "pending", created_at: "now" });
+    await submit(post("/s", { ...BODY, chain: false, revoice: true, revoiceReason: "new voice" }));
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toMatchObject({ chain: false, revoice: true, revoice_reason: "new voice" });
+  });
+
   it("submit sends chain false for a redo", async () => {
     backendReturns({ job_id: "j1", status: "pending", created_at: "now" });
 
