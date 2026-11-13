@@ -418,3 +418,16 @@ view mode as pinned by `ProjectListPage.test.tsx` (now 21 tests, including See a
   1.5× wide, clamped to the viewport) with an action row (Play/Continue, settings, duplicate, delete, open) and
   meta; a finished project plays its first 5 seconds with a progress line. Mouse only (`hover: hover`); closes on
   scroll, resize, Escape or leaving it. Keyboard and touch use the card and its actions menu.
+
+## 14. Sound, hover timing, smoother scroll (2026-11-13, product request)
+
+- **Sound on by default** for the billboard (and hover previews, which share the setting). Browsers refuse audible
+  autoplay until the person interacts with the page; then the video plays muted and sound turns on by itself at the
+  first click, tap or key press (`playPreview` in `media.tsx`, pinned by `media.test.tsx`). The sound button is the
+  person's choice and wins.
+- **Hover preview:** opens after 220 ms (was 450), closes 40 ms after leaving (was 90) with a shorter exit; 1.25× the
+  card, at most 360 px (was 1.5×, 440 px); compact action row (32 px buttons) and a one-line meta.
+- **Search scroll:** docking is now scroll-linked through motion values (spring-smoothed) instead of a state toggle —
+  the grid no longer re-renders while scrolling. The chips fade, lift and shrink slightly; the type picker grows in
+  (width, offset, opacity) beside the progress tabs and only becomes focusable once mostly shown; the toolbar's glass
+  and a soft edge under it fade in as it sticks.

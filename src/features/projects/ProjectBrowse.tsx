@@ -13,7 +13,7 @@ import { Button, Skeleton, cn } from '@/ui';
 import { GUTTER } from '@/features/app/AppShell';
 import { ProjectArtwork, ProjectCard, type ProjectItemProps } from './ProjectItems';
 import { CATEGORY_UI, formatRelative, isCompleted, stageLabel, toDate } from './projectDisplay';
-import { MuteButton, formatDuration, usePreviewMuted } from './media';
+import { MuteButton, formatDuration, playPreview, usePreviewMuted } from './media';
 
 /* ───────────────────────────── Billboard ───────────────────────────── */
 
@@ -31,8 +31,8 @@ const BILLBOARD_FRAME =
   'relative isolate overflow-hidden rounded-3xl border border-white/[0.06] bg-surface shadow-[0_40px_90px_-40px_rgb(0_0_0/0.95)] aspect-[4/5] min-h-[420px] max-h-[76vh] w-full sm:aspect-[16/9] lg:aspect-[21/9] lg:min-h-[460px]';
 
 /**
- * The featured project, large. A finished one plays its video after a moment (muted, like
- * a streaming billboard; sound and replay in the corner) and offers Play; otherwise it is
+ * The featured project, large. A finished one plays its video after a moment, like a
+ * streaming billboard (sound and replay in the corner), and offers Play; otherwise it is
  * the most recent work in progress, with Continue.
  */
 export function ProjectBillboard({ project, category, t, language, onOpen, onSettings, onWatch }: BillboardProps) {
@@ -120,9 +120,10 @@ export function ProjectBillboard({ project, category, t, language, onOpen, onSet
 }
 
 /**
- * The finished video over the billboard: starts muted ~1.5s after the billboard is on
- * screen, pauses when it scrolls away or the tab is hidden, fades back to the still at
- * the end and offers Replay. Sound follows the page-wide preview setting.
+ * The finished video over the billboard: starts ~1.5s after the billboard is on screen,
+ * with sound (or muted until the first interaction, if the browser refuses sound), pauses
+ * when it scrolls away or the tab is hidden, fades back to the still at the end and offers
+ * Replay. Sound follows the page-wide preview setting.
  */
 function BillboardVideo({ src, t }: { src: string; t: Translate }) {
   const holder = useRef<HTMLDivElement>(null);
@@ -140,7 +141,7 @@ function BillboardVideo({ src, t }: { src: string; t: Translate }) {
     }
     const start = window.setTimeout(() => {
       if (document.visibilityState !== 'visible') return;
-      el.play()?.then(() => setState('playing')).catch(() => undefined);
+      void playPreview(el).then((ok) => ok && setState('playing'));
     }, state === 'waiting' ? 1500 : 0);
     return () => window.clearTimeout(start);
   }, [visible, state]);
@@ -151,7 +152,7 @@ function BillboardVideo({ src, t }: { src: string; t: Translate }) {
       if (!el) return;
       if (document.visibilityState !== 'visible') {
         if (!el.paused) el.pause();
-      } else if (visible && state === 'playing') el.play()?.catch(() => undefined);
+      } else if (visible && state === 'playing') void playPreview(el);
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
@@ -166,7 +167,7 @@ function BillboardVideo({ src, t }: { src: string; t: Translate }) {
     if (!el) return;
     el.currentTime = 0;
     setState('waiting');
-    el.play()?.then(() => setState('playing')).catch(() => undefined);
+    void playPreview(el).then((ok) => ok && setState('playing'));
   };
 
   return (
