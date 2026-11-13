@@ -1,0 +1,246 @@
+import { doc, runTransaction, setDoc } from 'firebase/firestore';
+
+import { db } from '@/lib/firestore';
+import { shouldApplyCompletion, submittedPrompt } from '../../Rc3Script/utils/sheetJobs';
+import {
+  drawFromPending,
+  historyList,
+  mediumAngleOf,
+  outgoingDraw,
+  RC3_BG_ANGLE,
+  rawHistory,
+  replaceAngle,
+  restorePatch,
+  type Rc3SheetDocKind,
+  type Rc3SheetRestoreCode,
+} from '../../Rc3Script/utils/sheetHistory';
+import type { JobQueueDocument } from './jobQueue';
+import type {
+  BackgroundAngleImage,
+  BackgroundDocument,
+  PropDocument,
+  Rc3SheetDraw,
+  Rc3SheetDrawPending,
+} from './types';
+
+/**
+ * RC3 sheets step (#1020): every write that lands or restores an RC3 sheet image, each in one
+ * transaction, so a sheet image never goes without a record and the same image is never kept
+ * twice. Kept out of `propDesigner.ts` / `bgSheet.ts` so pipeline A writers stay unchanged; the
+ * paths are the same docs those modules write.
+ */
+
+const propRef = (projectId: string, propId: string) =>
+  doc(db, 'projects', projectId, 'propDesigner', 'settings', 'props', propId);
+
+const backgroundRef = (projectId: string, bgId: string) =>
+  doc(db, 'projects', projectId, 'bgSheet', 'settings', 'backgrounds', bgId);
+
+/** A restore the doc refused (S7). The hook reloads the rows on either code. */
+export class Rc3SheetRestoreError extends Error {
+  constructor(readonly code: Rc3SheetRestoreCode) {
+    super(code === 'sheet_changed' ? 'The sheet changed since it was loaded.' : 'That earlier sheet is gone.');
+    this.name = 'Rc3SheetRestoreError';
+  }
+}
+
+/** What a draw or restore left on the doc, in the row's terms, so the page can patch its row. */
+export interface Rc3SheetWriteResult {
+  imageRef: string;
+  prompt: string | null;
+  promptSourceKo: string | null;
+  promptBasis: string | null;
+  sheetDrawnAt: number;
+  currentDraw: Rc3SheetDraw;
+  history: Rc3SheetDraw[];
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** The stored history plus the outgoing record, unless the outgoing image is the one landing. */
+function appendOutgoing(
+  kind: Rc3SheetDocKind,
+  data: PropDocument | BackgroundDocument | null,
+  incomingImageRef: string
+): unknown[] {
+  if (!data) return [];
+  const history = rawHistory(data);
+  const outgoing = kind === 'prop' ? outgoingDraw('prop', data as PropDocument) : outgoingDraw('background', data as BackgroundDocument);
+  if (outgoing && outgoing.imageRef !== incomingImageRef) history.push(outgoing);
+  return history;
+}
+
+function result(draw: Rc3SheetDraw, sheetDrawnAt: number, sheetHistory: unknown[]): Rc3SheetWriteResult {
+  return {
+    imageRef: draw.imageRef,
+    prompt: draw.prompt,
+    promptSourceKo: draw.promptSourceKo,
+    promptBasis: draw.promptBasis,
+    sheetDrawnAt,
+    currentDraw: draw,
+    history: historyList({ sheetHistory: sheetHistory as Rc3SheetDraw[] }),
+  };
+}
+
+/**
+ * S3: record what a character/item draw started from, right after submit returns the job id.
+ * The job's completion reads it back by `jobId`; a stale record for an older job is ignored.
+ */
+export async function markPropSheetDrawPending(
+  projectId: string,
+  propId: string,
+  pending: Rc3SheetDrawPending
+): Promise<void> {
+  const value: Rc3SheetDrawPending = {
+    jobId: pending.jobId,
+    description: pending.description,
+    references: [...pending.references],
+  };
+  await setDoc(propRef(projectId, propId), { sheetDrawPending: value }, { merge: true });
+}
+
+/**
+ * S4: land a completed Prop Designer job on its prop. Re-checks `shouldApplyCompletion` on the
+ * fresh doc, so a replay (reload, second tab) is a no-op and returns null. Otherwise keeps the
+ * outgoing image (S2), writes the image as `updatePropDesignSheetImage` does, stamps the job's
+ * own `completed_at`, records `sheetDraw` and clears `sheetDrawPending`.
+ * `fallback` is the row's description and references, used when the pending record is for
+ * another job (S3).
+ */
+export async function applyPropSheetDraw(
+  projectId: string,
+  propId: string,
+  job: JobQueueDocument,
+  fallback: { description: string | null; references: string[] }
+): Promise<Rc3SheetWriteResult | null> {
+  const ref = propRef(projectId, propId);
+  return runTransaction(db, async (transaction) => {
+    const snap = await transaction.get(ref);
+    if (!snap.exists()) return null;
+    const data = snap.data() as PropDocument;
+    const stamp = typeof data.sheetDrawnAt === 'number' ? data.sheetDrawnAt : null;
+    if (!shouldApplyCompletion(job, { sheetDrawnAt: stamp })) return null;
+
+    const imageRef = job.image_url as string;
+    const drawnAt = Date.parse(job.completed_at as string);
+    const prompt = submittedPrompt(job);
+    const started = drawFromPending(data.sheetDrawPending, job.id, fallback);
+    const sheetDraw: Rc3SheetDraw = {
+      imageRef,
+      prompt: text(prompt) || null,
+      promptSourceKo: text(data.designSheetPromptSourceKo) || null,
+      promptBasis: text(data.designSheetPromptBasis) || null,
+      drawnAt,
+      references: started.references,
+      description: started.description,
+    };
+    const sheetHistory = appendOutgoing('prop', data, imageRef);
+
+    transaction.set(
+      ref,
+      {
+        designSheetImageRef: imageRef,
+        designSheetPrompt: prompt,
+        pushedToAssets: true,
+        identitySheetSource: 'local',
+        sheetDrawnAt: drawnAt,
+        sheetDraw,
+        sheetHistory,
+        sheetDrawPending: null,
+      },
+      { merge: true }
+    );
+    return result(sheetDraw, drawnAt, sheetHistory);
+  });
+}
+
+/**
+ * S4: land an RC3 background draw. Rebuilds only the medium angle with the rules of
+ * `updateBackgroundAngleImage` (the edit basis survives, the Korean source only when the prompt
+ * is unchanged), sets `referenceImageRef` to the image as `updateBackgroundReferenceData` did,
+ * keeps the outgoing image (S2) and records `sheetDraw`. Creates the doc when missing, as the
+ * A writer does.
+ */
+export async function applyBackgroundSheetDraw(
+  projectId: string,
+  bgId: string,
+  draw: { imageRef: string; prompt: string; description: string | null; drawnAt: number; bgName?: string }
+): Promise<Rc3SheetWriteResult> {
+  const ref = backgroundRef(projectId, bgId);
+  return runTransaction(db, async (transaction) => {
+    const snap = await transaction.get(ref);
+    const exists = snap.exists();
+    const data = exists ? (snap.data() as BackgroundDocument) : null;
+
+    const previous = data ? mediumAngleOf(data) : undefined;
+    const medium: BackgroundAngleImage = { angle: RC3_BG_ANGLE, imageRef: draw.imageRef, prompt: draw.prompt };
+    if (previous?.promptBasis !== undefined) medium.promptBasis = previous.promptBasis;
+    if (previous?.promptSourceKo !== undefined && previous.prompt === draw.prompt) {
+      medium.promptSourceKo = previous.promptSourceKo;
+    }
+    medium.sheetDrawnAt = draw.drawnAt;
+
+    const sheetDraw: Rc3SheetDraw = {
+      imageRef: draw.imageRef,
+      prompt: text(draw.prompt) || null,
+      promptSourceKo: text(medium.promptSourceKo) || null,
+      promptBasis: text(medium.promptBasis) || null,
+      drawnAt: draw.drawnAt,
+      references: [],
+      description: draw.description,
+    };
+    const sheetHistory = appendOutgoing('background', data, draw.imageRef);
+
+    const docData: Record<string, unknown> = {
+      angles: replaceAngle(data?.angles, medium),
+      referenceImageRef: draw.imageRef,
+      sheetDraw,
+      sheetHistory,
+    };
+    // Same placeholders as bgSheet.ts `identityPatch`: only when this write creates the doc.
+    if (draw.bgName) docData.name = draw.bgName;
+    else if (!exists) docData.name = `Background ${bgId}`;
+    if (!exists) docData.description = '';
+
+    transaction.set(ref, docData, { merge: true });
+    return result(sheetDraw, draw.drawnAt, sheetHistory);
+  });
+}
+
+type RestoreArgs = { entryImageRef: string; baseImageRef: string | null; stamp: number };
+
+/** S5: swap an earlier character/item sheet back in. Throws `Rc3SheetRestoreError` on S7 refusals. */
+export async function restorePropSheet(
+  projectId: string,
+  propId: string,
+  args: RestoreArgs
+): Promise<Rc3SheetWriteResult> {
+  const ref = propRef(projectId, propId);
+  return runTransaction(db, async (transaction) => {
+    const snap = await transaction.get(ref);
+    if (!snap.exists()) throw new Rc3SheetRestoreError('sheet_changed');
+    const outcome = restorePatch('prop', snap.data() as PropDocument, args);
+    if (!outcome.ok) throw new Rc3SheetRestoreError(outcome.code);
+    transaction.set(ref, outcome.patch, { merge: true });
+    return result(outcome.patch.sheetDraw, outcome.patch.sheetDrawnAt, outcome.patch.sheetHistory);
+  });
+}
+
+/** S5: swap an earlier background sheet back in (medium angle + `referenceImageRef`). */
+export async function restoreBackgroundSheet(
+  projectId: string,
+  bgId: string,
+  args: RestoreArgs
+): Promise<Rc3SheetWriteResult> {
+  const ref = backgroundRef(projectId, bgId);
+  return runTransaction(db, async (transaction) => {
+    const snap = await transaction.get(ref);
+    if (!snap.exists()) throw new Rc3SheetRestoreError('sheet_changed');
+    const outcome = restorePatch('background', snap.data() as BackgroundDocument, args);
+    if (!outcome.ok) throw new Rc3SheetRestoreError(outcome.code);
+    transaction.set(ref, outcome.patch, { merge: true });
+    return result(outcome.patch.sheetDraw, args.stamp, outcome.patch.sheetHistory);
+  });
+}

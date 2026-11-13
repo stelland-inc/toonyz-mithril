@@ -1,0 +1,324 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+/** In-memory docs keyed by path; `set(..., {merge: true})` is a shallow merge, as Firestore does for top-level fields. */
+const store = new Map<string, Record<string, unknown>>();
+const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+function write(ref: { path: string }, data: Record<string, unknown>, opts?: { merge?: boolean }) {
+  const before = opts?.merge ? (store.get(ref.path) ?? {}) : {};
+  store.set(ref.path, clone({ ...before, ...data }));
+}
+
+const mockSetDoc = vi.fn(async (ref: { path: string }, data: Record<string, unknown>, opts?: { merge?: boolean }) =>
+  write(ref, data, opts)
+);
+const mockTxSet = vi.fn(write);
+
+vi.mock('firebase/firestore', () => ({
+  doc: vi.fn((_db: unknown, ...segments: string[]) => ({ path: segments.join('/') })),
+  setDoc: (ref: { path: string }, data: Record<string, unknown>, opts?: { merge?: boolean }) =>
+    mockSetDoc(ref, data, opts),
+  runTransaction: vi.fn(async (_db: unknown, fn: (tx: unknown) => Promise<unknown>) =>
+    fn({
+      get: async (ref: { path: string }) => ({
+        exists: () => store.has(ref.path),
+        data: () => clone(store.get(ref.path)),
+      }),
+      set: (ref: { path: string }, data: Record<string, unknown>, opts?: { merge?: boolean }) =>
+        mockTxSet(ref, data, opts),
+    })
+  ),
+}));
+
+vi.mock('@/lib/firestore', () => ({ db: {} }));
+
+import type { JobQueueDocument } from '../jobQueue';
+import {
+  applyBackgroundSheetDraw,
+  applyPropSheetDraw,
+  markPropSheetDrawPending,
+  Rc3SheetRestoreError,
+  restoreBackgroundSheet,
+  restorePropSheet,
+} from '../rc3Sheets';
+import type { BackgroundDocument, PropDocument, Rc3SheetDraw } from '../types';
+
+const PROP_PATH = 'projects/proj/propDesigner/settings/props/p1';
+const BG_PATH = 'projects/proj/bgSheet/settings/backgrounds/b1';
+
+const job = (id: string, url: string, completedAt: string, extra: Partial<JobQueueDocument> = {}) =>
+  ({
+    id,
+    prop_id: 'p1',
+    status: 'completed',
+    image_url: url,
+    prompt: `prompt ${id}`,
+    completed_at: completedAt,
+    created_at: completedAt,
+    ...extra,
+  }) as JobQueueDocument;
+
+const propDoc = (extra: Partial<PropDocument> = {}) => ({
+  id: 'p1',
+  name: 'C_HERO',
+  category: 'character',
+  description: 'hero desc',
+  designSheetPrompt: 'old prompt',
+  designSheetImageRef: 'https://cdn/old.png',
+  ...extra,
+});
+
+const prop = () => store.get(PROP_PATH) as unknown as PropDocument;
+const bg = () => store.get(BG_PATH) as unknown as BackgroundDocument;
+const fallback = { description: 'row desc', references: ['https://cdn/row-ref.png'] };
+
+beforeEach(() => {
+  store.clear();
+  vi.clearAllMocks();
+});
+
+describe('markPropSheetDrawPending (S3)', () => {
+  it('writes the pending record with merge, leaving the rest of the prop', async () => {
+    store.set(PROP_PATH, propDoc());
+    await markPropSheetDrawPending('proj', 'p1', { jobId: 'j1', description: 'd', references: ['r'] });
+    expect(prop()).toMatchObject({ designSheetImageRef: 'https://cdn/old.png', sheetDrawPending: { jobId: 'j1' } });
+  });
+});
+
+describe('applyPropSheetDraw (S4, R6, R8)', () => {
+  const t1 = '2026-11-13T10:00:00.000Z';
+  const t2 = '2026-11-13T11:00:00.000Z';
+
+  it('keeps a pre-history image as one D6 entry and records the new draw from the pending record', async () => {
+    store.set(
+      PROP_PATH,
+      propDoc({ sheetDrawPending: { jobId: 'j1', description: 'at submit', references: ['https://cdn/s.png'] } })
+    );
+    const res = await applyPropSheetDraw('proj', 'p1', job('j1', 'https://cdn/new1.png', t1), fallback);
+
+    const doc = prop();
+    expect(doc).toMatchObject({
+      designSheetImageRef: 'https://cdn/new1.png',
+      designSheetPrompt: 'prompt j1',
+      pushedToAssets: true,
+      identitySheetSource: 'local',
+      sheetDrawnAt: Date.parse(t1),
+      sheetDrawPending: null,
+      description: 'hero desc',
+    });
+    expect(doc.sheetDraw).toEqual({
+      imageRef: 'https://cdn/new1.png',
+      prompt: 'prompt j1',
+      promptSourceKo: null,
+      promptBasis: null,
+      drawnAt: Date.parse(t1),
+      references: ['https://cdn/s.png'],
+      description: 'at submit',
+    });
+    expect(doc.sheetHistory).toEqual([
+      {
+        imageRef: 'https://cdn/old.png',
+        prompt: 'old prompt',
+        promptSourceKo: null,
+        promptBasis: null,
+        drawnAt: null,
+        references: [],
+        description: 'hero desc',
+      },
+    ]);
+    expect(res?.history).toHaveLength(1);
+    expect(res?.currentDraw.imageRef).toBe('https://cdn/new1.png');
+  });
+
+  it("falls back to the row's values when the pending record is for another job", async () => {
+    store.set(PROP_PATH, propDoc({ sheetDrawPending: { jobId: 'other', description: 'x', references: [] } }));
+    await applyPropSheetDraw('proj', 'p1', job('j1', 'https://cdn/new1.png', t1), fallback);
+    expect(prop().sheetDraw).toMatchObject({ description: 'row desc', references: ['https://cdn/row-ref.png'] });
+  });
+
+  it('appends exactly one entry per draw, and a replay appends nothing', async () => {
+    store.set(PROP_PATH, propDoc());
+    await applyPropSheetDraw('proj', 'p1', job('j1', 'https://cdn/new1.png', t1), fallback);
+    await applyPropSheetDraw('proj', 'p1', job('j2', 'https://cdn/new2.png', t2), fallback);
+    expect(prop().sheetHistory?.map((e) => e.imageRef)).toEqual(['https://cdn/old.png', 'https://cdn/new1.png']);
+    // The recorded draw leaves with its own drawnAt, not as a D6 snapshot.
+    expect(prop().sheetHistory?.[1]).toMatchObject({ drawnAt: Date.parse(t1), description: 'row desc' });
+
+    mockTxSet.mockClear();
+    const replay = await applyPropSheetDraw('proj', 'p1', job('j2', 'https://cdn/new2.png', t2), fallback);
+    const older = await applyPropSheetDraw('proj', 'p1', job('j1', 'https://cdn/new1.png', t1), fallback);
+    expect(replay).toBeNull();
+    expect(older).toBeNull();
+    expect(mockTxSet).not.toHaveBeenCalled();
+    expect(prop().sheetHistory).toHaveLength(2);
+  });
+
+  it('is a no-op for a job with no image or a missing prop', async () => {
+    store.set(PROP_PATH, propDoc());
+    expect(await applyPropSheetDraw('proj', 'p1', job('j1', '', t1), fallback)).toBeNull();
+    store.clear();
+    expect(await applyPropSheetDraw('proj', 'p1', job('j1', 'https://cdn/x.png', t1), fallback)).toBeNull();
+    expect(mockTxSet).not.toHaveBeenCalled();
+  });
+
+  it('keeps the doc prompt fields on the record', async () => {
+    store.set(PROP_PATH, propDoc({ designSheetPromptSourceKo: 'ko', designSheetPromptBasis: 'basis' }));
+    await applyPropSheetDraw('proj', 'p1', job('j1', 'https://cdn/new1.png', t1), fallback);
+    expect(prop().sheetDraw).toMatchObject({ promptSourceKo: 'ko', promptBasis: 'basis' });
+  });
+});
+
+describe('restorePropSheet (S5, S7, R5)', () => {
+  const older: Rc3SheetDraw = {
+    imageRef: 'https://cdn/older.png',
+    prompt: 'older prompt',
+    promptSourceKo: null,
+    promptBasis: null,
+    drawnAt: 100,
+    references: [],
+    description: 'older desc',
+  };
+  const current: Rc3SheetDraw = { ...older, imageRef: 'https://cdn/old.png', prompt: 'old prompt', drawnAt: 200 };
+
+  it('swaps, keeps the array length and leaves the description', async () => {
+    store.set(PROP_PATH, propDoc({ sheetDraw: current, sheetHistory: [older], sheetDrawnAt: 200 }));
+    const res = await restorePropSheet('proj', 'p1', {
+      entryImageRef: older.imageRef,
+      baseImageRef: 'https://cdn/old.png',
+      stamp: 5000,
+    });
+    expect(prop()).toMatchObject({
+      designSheetImageRef: 'https://cdn/older.png',
+      designSheetPrompt: 'older prompt',
+      sheetDrawnAt: 5000,
+      description: 'hero desc',
+      sheetDraw: older,
+      sheetHistory: [current],
+    });
+    expect(res.sheetDrawnAt).toBe(5000);
+    expect(res.history).toEqual([current]);
+  });
+
+  it('a draw after a restore puts the restored image back into history with its own drawnAt', async () => {
+    store.set(PROP_PATH, propDoc({ sheetDraw: current, sheetHistory: [older], sheetDrawnAt: 200 }));
+    await restorePropSheet('proj', 'p1', { entryImageRef: older.imageRef, baseImageRef: 'https://cdn/old.png', stamp: 5000 });
+    await applyPropSheetDraw('proj', 'p1', job('j3', 'https://cdn/new3.png', '2026-11-13T12:00:00.000Z'), fallback);
+    expect(prop().sheetHistory).toEqual([current, older]);
+  });
+
+  it('refuses with sheet_changed and entry_not_found, writing nothing', async () => {
+    store.set(PROP_PATH, propDoc({ sheetDraw: current, sheetHistory: [older] }));
+    await expect(
+      restorePropSheet('proj', 'p1', { entryImageRef: older.imageRef, baseImageRef: 'https://cdn/x.png', stamp: 1 })
+    ).rejects.toMatchObject({ code: 'sheet_changed' });
+    const missing = restorePropSheet('proj', 'p1', {
+      entryImageRef: 'https://cdn/gone.png',
+      baseImageRef: 'https://cdn/old.png',
+      stamp: 1,
+    });
+    await expect(missing).rejects.toBeInstanceOf(Rc3SheetRestoreError);
+    await expect(missing).rejects.toMatchObject({ code: 'entry_not_found' });
+    expect(mockTxSet).not.toHaveBeenCalled();
+  });
+
+  it('refuses with sheet_changed when the prop is gone', async () => {
+    await expect(
+      restorePropSheet('proj', 'p1', { entryImageRef: older.imageRef, baseImageRef: null, stamp: 1 })
+    ).rejects.toMatchObject({ code: 'sheet_changed' });
+  });
+});
+
+describe('applyBackgroundSheetDraw / restoreBackgroundSheet', () => {
+  const wide = { angle: 'wide', imageRef: 'https://cdn/wide.webp', prompt: 'wide prompt' };
+  const bgDoc = () => ({
+    id: 'b1',
+    name: 'Hall',
+    description: 'bg desc',
+    matchedLocationId: 'L_HALL',
+    angles: [
+      wide,
+      { angle: 'medium', imageRef: 'https://cdn/m0.webp', prompt: 'p0', promptSourceKo: 'ko0', promptBasis: 'basis' },
+    ],
+    referenceImageRef: 'https://cdn/m0.webp',
+  });
+
+  it('rebuilds only the medium angle with the A merge rules and leaves other angles and fields', async () => {
+    store.set(BG_PATH, bgDoc());
+    await applyBackgroundSheetDraw('proj', 'b1', {
+      imageRef: 'https://cdn/m1.webp',
+      prompt: 'p1',
+      description: 'bg desc',
+      drawnAt: 1000,
+      bgName: 'Hall',
+    });
+    const doc = bg();
+    expect(doc.angles[0]).toEqual(wide);
+    // Basis survives; the Korean source does not, because the prompt changed.
+    expect(doc.angles[1]).toEqual({
+      angle: 'medium',
+      imageRef: 'https://cdn/m1.webp',
+      prompt: 'p1',
+      promptBasis: 'basis',
+      sheetDrawnAt: 1000,
+    });
+    expect(doc).toMatchObject({
+      matchedLocationId: 'L_HALL',
+      description: 'bg desc',
+      referenceImageRef: 'https://cdn/m1.webp',
+    });
+    expect(doc.sheetDraw).toMatchObject({ imageRef: 'https://cdn/m1.webp', drawnAt: 1000, references: [], promptBasis: 'basis' });
+    expect(doc.sheetHistory).toEqual([
+      {
+        imageRef: 'https://cdn/m0.webp',
+        prompt: 'p0',
+        promptSourceKo: 'ko0',
+        promptBasis: 'basis',
+        drawnAt: null,
+        references: [],
+        description: 'bg desc',
+      },
+    ]);
+  });
+
+  it('keeps the Korean source when the prompt is unchanged', async () => {
+    store.set(BG_PATH, bgDoc());
+    await applyBackgroundSheetDraw('proj', 'b1', { imageRef: 'https://cdn/m1.webp', prompt: 'p0', description: null, drawnAt: 1 });
+    expect(bg().angles[1].promptSourceKo).toBe('ko0');
+  });
+
+  it('creates the doc when missing, with no history', async () => {
+    await applyBackgroundSheetDraw('proj', 'b1', { imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1 });
+    expect(bg()).toMatchObject({ name: 'Background b1', description: '', sheetHistory: [] });
+    expect(bg().angles).toHaveLength(1);
+  });
+
+  it('one entry per draw; a restore swaps, keeps the length, resets referenceImageRef and other angles stay', async () => {
+    store.set(BG_PATH, bgDoc());
+    await applyBackgroundSheetDraw('proj', 'b1', { imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1000 });
+    await applyBackgroundSheetDraw('proj', 'b1', { imageRef: 'https://cdn/m2.webp', prompt: 'p2', description: 'd', drawnAt: 2000 });
+    expect(bg().sheetHistory?.map((e) => e.imageRef)).toEqual(['https://cdn/m0.webp', 'https://cdn/m1.webp']);
+
+    const res = await restoreBackgroundSheet('proj', 'b1', {
+      entryImageRef: 'https://cdn/m1.webp',
+      baseImageRef: 'https://cdn/m2.webp',
+      stamp: 3000,
+    });
+    const doc = bg();
+    expect(doc.sheetHistory?.map((e) => e.imageRef)).toEqual(['https://cdn/m0.webp', 'https://cdn/m2.webp']);
+    expect(doc.angles[0]).toEqual(wide);
+    expect(doc.angles[1]).toMatchObject({ imageRef: 'https://cdn/m1.webp', prompt: 'p1', sheetDrawnAt: 3000 });
+    expect(doc.referenceImageRef).toBe('https://cdn/m1.webp');
+    expect(doc.sheetDraw).toMatchObject({ imageRef: 'https://cdn/m1.webp', drawnAt: 1000 });
+    expect(res.sheetDrawnAt).toBe(3000);
+  });
+
+  it('refuses a background restore with both codes', async () => {
+    store.set(BG_PATH, bgDoc());
+    await expect(
+      restoreBackgroundSheet('proj', 'b1', { entryImageRef: 'https://cdn/x.webp', baseImageRef: 'https://cdn/m0.webp', stamp: 1 })
+    ).rejects.toMatchObject({ code: 'entry_not_found' });
+    await expect(
+      restoreBackgroundSheet('proj', 'b1', { entryImageRef: 'https://cdn/x.webp', baseImageRef: 'https://cdn/wide.webp', stamp: 1 })
+    ).rejects.toBeInstanceOf(Rc3SheetRestoreError);
+  });
+});
