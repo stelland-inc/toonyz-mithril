@@ -23,7 +23,14 @@ import time
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_episode_state, rc3_ledger, rc3_scene_graph, rc3_sound_plan, video_cut
+from app.core import (
+    rc3_episode_state,
+    rc3_ledger,
+    rc3_scene_graph,
+    rc3_sound_plan,
+    rc3_visual_qa,
+    video_cut,
+)
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
@@ -254,7 +261,10 @@ async def process_rc3_cut(job_id: str) -> dict:
             # Batch 7: ambience and music under the picture; fail-open.
             await check_cancelled()
             sound_fields = {
-                "soundBed": await _lay_sound(job, ids, runs, requested, cut_clips, output_path, tmpdir, render.total_sec)
+                "soundBed": await _lay_sound(
+                    job, ids, runs, requested, cut_clips, output_path, tmpdir, render.total_sec,
+                    _event_times(requested, clips_by_shot) if get_settings().rc3_foley_enabled else {},
+                )
             }
 
         await check_cancelled()
@@ -306,6 +316,20 @@ async def process_rc3_cut(job_id: str) -> dict:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
+def _event_times(requested: list[dict[str, Any]], clips_by_shot: dict[str, dict[str, Any]]) -> dict[str, float]:
+    """Batch 17: the events each clip's vision check timed, for the draw the cut uses.
+
+    A PD pick of an older draw has no check of its own, so its events are not timed.
+    """
+    out: dict[str, float] = {}
+    for item in requested:
+        clip = clips_by_shot.get(item["shot_id"]) or {}
+        if item.get("video_key") and item["video_key"] != clip.get("videoKey"):
+            continue
+        out.update(rc3_visual_qa.event_times(clip.get("visualQa")))
+    return out
+
+
 async def _keep_end_state(job: Any, ids: tuple, runs: Any) -> None:
     """Batch 8: store the episode's end state on the project; batch 14: propose the ledger
     entries its scene graphs imply. Fail-open (logged)."""
@@ -337,6 +361,7 @@ async def _lay_sound(
     output_path: str,
     tmpdir: str,
     total_sec: float,
+    event_times: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Batch 7: mix the sound plan under the rendered cut, in place. Never raises: on any
     failure the cut ships unmixed and the report says why."""
@@ -351,6 +376,9 @@ async def _lay_sound(
             shot_ids=[r["shot_id"] for r in requested],
             durations=[video_cut.effective_duration(c) for c in cut_clips],
             tmpdir=tmpdir,
+            event_times=event_times,
+            trims_in=[c.trim_in or 0.0 for c in cut_clips],
+            rates=[video_cut.clamp_rate(c.playback_rate) for c in cut_clips],
         )
         if not layers:
             return {**report, "mixed": False, "error": None}

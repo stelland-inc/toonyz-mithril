@@ -3041,7 +3041,7 @@ rc3_cut_earlier,이전 컷 ({n}),,Earlier cuts ({n})
 rc3_cut_download,내려받기,,Download
 rc3_cut_length,길이 {sec}초,,Length {sec}s
 rc3_cut_left_out_count,빠진 샷 {n}개,,{n} shots left out
-rc3_cut_sound_mixed,"배경음 {beds}개 · 음악 {music}개 믹스됨",,"Sound: {beds} ambience beds, {music} music cues mixed"
+rc3_cut_sound_mixed,"배경음 {beds}개 · 음악 {music}개 · 효과음 {foley}개 믹스됨",,"Sound: {beds} ambience beds, {music} music cues, {foley} Foley cues mixed"
 rc3_cut_sound_unmixed,"배경음 없이 출력됨: {error}",,"Shipped without the sound bed: {error}"
 rc3_cut_status_failed,내보내지 못했습니다,,Export failed
 rc3_cut_status_cancelled,취소됨,,Cancelled

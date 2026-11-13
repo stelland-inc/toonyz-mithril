@@ -46,6 +46,9 @@ _FOLEY = {
 }
 
 
+FOLEY_VERBS = frozenset(_FOLEY)
+
+
 def mood(nuance: str | None) -> str | None:
     if not nuance:
         return None
@@ -90,12 +93,20 @@ def _music(scene: dict[str, Any]) -> dict[str, Any] | None:
 def _foley(scene: dict[str, Any], names: dict[str, str]) -> list[dict[str, Any]]:
     out = []
     for shot in scene.get("shots") or []:
-        for event in shot.get("events") or []:
+        for i, event in enumerate(shot.get("events") or []):
             text = _FOLEY.get(event.get("verb"))
             if not text:
                 continue
             target = (names.get(event.get("target")) or "something").strip().rstrip(".")
-            out.append({"shot_id": shot.get("shot_id"), "verb": event.get("verb"), "prompt": text.format(target=target)})
+            out.append(
+                {
+                    "shot_id": shot.get("shot_id"),
+                    "verb": event.get("verb"),
+                    "prompt": text.format(target=target),
+                    # Batch 17: the event's place in its shot, as the clip check times it.
+                    "event": f"{shot.get('shot_id')}#{i}",
+                }
+            )
     return out
 
 
@@ -147,11 +158,20 @@ def sound_plan(direction_doc: dict[str, Any] | None) -> dict[str, Any] | None:
     return plan_from_graphs(doc.get("direction"), doc.get("sceneGraphs"))
 
 
-def segments(plan: dict[str, Any] | None, shot_ids: list[str], durations: list[float]) -> dict[str, list[dict[str, Any]]]:
-    """Lay the plan on a cut: ``{beds, music}``, each ``{prompt, start, length}`` in seconds.
+def segments(
+    plan: dict[str, Any] | None,
+    shot_ids: list[str],
+    durations: list[float],
+    event_times: dict[str, float] | None = None,
+    trims_in: list[float] | None = None,
+    rates: list[float] | None = None,
+) -> dict[str, list[dict[str, Any]]]:
+    """Lay the plan on a cut: ``{beds, music, foley}`` in seconds.
 
     ``shot_ids`` and ``durations`` are the cut's clips in order. Consecutive clips under the same
     bed (or the same scene's cue) form one segment; a clip outside the plan breaks both.
+    Batch 17: a Foley cue whose event the clip check timed (``event_times``, seconds in the clip
+    as rendered) is laid at that moment, after the clip's trim and speed; others are left out.
     """
     scene_of = {}
     for scene in (plan or {}).get("scenes") or []:
@@ -159,10 +179,20 @@ def segments(plan: dict[str, Any] | None, shot_ids: list[str], durations: list[f
             scene_of[shot_id] = scene
     beds: list[dict[str, Any]] = []
     music: list[dict[str, Any]] = []
+    foley: list[dict[str, Any]] = []
     bed_key = music_key = None
     t = 0.0
-    for shot_id, length in zip(shot_ids, durations, strict=True):
+    for index, (shot_id, length) in enumerate(zip(shot_ids, durations, strict=True)):
         scene = scene_of.get(shot_id)
+        trim = (trims_in or [])[index] if index < len(trims_in or []) else 0.0
+        rate = (rates or [])[index] if index < len(rates or []) else 1.0
+        for cue in (scene or {}).get("foley") or []:
+            at = (event_times or {}).get(cue.get("event"))
+            if cue.get("shot_id") != shot_id or at is None:
+                continue
+            offset = (at - (trim or 0.0)) / (rate or 1.0)
+            if 0 <= offset < length:
+                foley.append({"event": cue["event"], "prompt": cue["prompt"], "start": round(t + offset, 3)})
         key = scene["ambience"]["key"] if scene else None
         if key and key == bed_key:
             beds[-1]["length"] += length
@@ -180,4 +210,4 @@ def segments(plan: dict[str, Any] | None, shot_ids: list[str], durations: list[f
     for segment in (*beds, *music):
         segment["start"] = round(segment["start"], 3)
         segment["length"] = round(segment["length"], 3)
-    return {"beds": beds, "music": music}
+    return {"beds": beds, "music": music, "foley": foley}

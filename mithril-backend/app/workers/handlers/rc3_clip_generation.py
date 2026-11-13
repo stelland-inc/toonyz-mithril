@@ -378,7 +378,7 @@ async def _check_clip(
 ) -> dict[str, Any] | None:
     """Batch 6 (warn-only): ask the vision model about the shipped clip; fail-open (None)."""
     try:
-        items = rc3_visual_qa.clip_checklist(direction_doc, shot_id, speaker)
+        items = rc3_visual_qa.clip_checklist(direction_doc, shot_id, speaker, timing=settings.rc3_foley_enabled)
         if not items:
             return None
         names = rc3_visual_qa.cast_names(direction_doc, shot_id)

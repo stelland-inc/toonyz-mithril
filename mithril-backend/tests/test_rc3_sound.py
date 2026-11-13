@@ -143,7 +143,7 @@ def test_the_plan_has_a_bed_per_place_and_time_a_cue_per_arc_and_foley_from_even
     }
     assert sc1["music"]["mood"] == "mysterious and searching, building to ominous and tense"
     assert (sc1["music"]["from"], sc1["music"]["to"]) == ("cognition.realisation", "fear.panic")
-    assert sc1["foley"] == [{"shot_id": "SH1", "verb": "open", "prompt": "a rusted back door opening"}]
+    assert sc1["foley"] == [{"shot_id": "SH1", "verb": "open", "prompt": "a rusted back door opening", "event": "SH1#0"}]
     assert sc2["ambience"]["key"] == sc1["ambience"]["key"] and sc2["music"] is None
     assert sc3["ambience"]["key"] == "a narrow wet alley|dawn"
     assert rc3_sound_plan.sound_plan(doc()) == plan
@@ -160,7 +160,7 @@ def test_segments_share_a_bed_across_scenes_and_a_clip_outside_the_plan_breaks_i
         ("a narrow wet alley|dawn", 27, 2),
     ]
     assert [(m["scene_id"], m["start"], m["length"]) for m in laid["music"]] == [("SC1", 0, 10)]
-    assert rc3_sound_plan.segments(None, ["SH1"], [5]) == {"beds": [], "music": []}
+    assert rc3_sound_plan.segments(None, ["SH1"], [5]) == {"beds": [], "music": [], "foley": []}
 
 
 # --- the mix -------------------------------------------------------------------------------
@@ -232,7 +232,7 @@ async def test_each_bed_and_cue_is_rendered_once_and_reused_on_the_next_cut(soun
         job=None, project_id="p1", plan=plan, shot_ids=shots, durations=lengths, tmpdir=sound.tmp
     )
     assert len(sound.beds) == 2 and sound.music == [(plan["scenes"][0]["music"]["prompt"], 10)]
-    assert report == {"beds": 2, "music": 1, "rendered": 3, "reused": 0, "costUsd": 0.105}
+    assert report == {"beds": 2, "music": 1, "foley": 0, "rendered": 3, "reused": 0, "costUsd": 0.105}
     assert sound.booked == [("elevenlabs", 0.04, True), ("elevenlabs", 0.04, True), ("elevenlabs", 0.025, True)]
     assert [(lay.start, lay.length, lay.loop, lay.music) for lay in layers] == [
         (0, 18.5, True, False), (18.5, 6, True, False), (0, 10, False, True),

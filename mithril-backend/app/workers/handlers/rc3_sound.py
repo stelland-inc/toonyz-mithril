@@ -28,6 +28,7 @@ ELEVENLABS_API = "https://api.elevenlabs.io/v1"
 SOUND_MODEL = "eleven_text_to_sound_v2"
 MUSIC_MODEL = "music_v1"
 BED_SEC = 20.0
+FOLEY_SEC = 2.0
 MUSIC_MIN_SEC = 3
 MUSIC_MAX_SEC = 600
 TIMEOUT_SEC = 300.0
@@ -64,6 +65,15 @@ async def render_bed(prompt: str, api_key: str) -> bytes:
     )
 
 
+async def render_foley(prompt: str, api_key: str) -> bytes:
+    """Batch 17: one short, non-looping effect for a timed event."""
+    return await _post(
+        "/sound-generation",
+        {"text": prompt, "duration_seconds": FOLEY_SEC, "loop": False, "prompt_influence": 0.6, "model_id": SOUND_MODEL},
+        api_key,
+    )
+
+
 async def render_music(prompt: str, length_sec: int, api_key: str) -> bytes:
     return await _post(
         "/music",
@@ -80,7 +90,16 @@ async def _cached(key: str) -> bytes | None:
 
 
 async def lay_sound(
-    *, job: Any, project_id: str, plan: dict[str, Any], shot_ids: list[str], durations: list[float], tmpdir: str
+    *,
+    job: Any,
+    project_id: str,
+    plan: dict[str, Any],
+    shot_ids: list[str],
+    durations: list[float],
+    tmpdir: str,
+    event_times: dict[str, float] | None = None,
+    trims_in: list[float] | None = None,
+    rates: list[float] | None = None,
 ) -> tuple[list[video_cut.SoundLayer], dict[str, Any]]:
     """Render (or reuse) every bed and cue the plan lays on this cut.
 
@@ -91,9 +110,16 @@ async def lay_sound(
 
     settings = get_settings()
     api_key = settings.elevenlabs_api_key or ""
-    laid = rc3_sound_plan.segments(plan, shot_ids, durations)
+    laid = rc3_sound_plan.segments(plan, shot_ids, durations, event_times, trims_in, rates)
     files: dict[str, str] = {}
-    report: dict[str, Any] = {"beds": len(laid["beds"]), "music": len(laid["music"]), "rendered": 0, "reused": 0, "costUsd": 0.0}
+    report: dict[str, Any] = {
+        "beds": len(laid["beds"]),
+        "music": len(laid["music"]),
+        "foley": len(laid["foley"]),
+        "rendered": 0,
+        "reused": 0,
+        "costUsd": 0.0,
+    }
 
     async def fetch(kind: str, prompt: str, length: float) -> str:
         key = cache_key(project_id, kind, prompt, length)
@@ -106,6 +132,9 @@ async def lay_sound(
             if kind == "bed":
                 data = await render_bed(prompt, api_key)
                 cost = BED_SEC * settings.rc3_sound_effect_usd_per_sec
+            elif kind == "foley":
+                data = await render_foley(prompt, api_key)
+                cost = FOLEY_SEC * settings.rc3_sound_effect_usd_per_sec
             else:
                 data = await render_music(prompt, int(length), api_key)
                 cost = length * settings.rc3_music_usd_per_sec
@@ -127,6 +156,13 @@ async def lay_sound(
     for cue in laid["music"]:
         path = await fetch("music", cue["prompt"], music_length(cue["length"]))
         layers.append(video_cut.SoundLayer(path, cue["start"], cue["length"], video_cut.MUSIC_VOLUME, music=True))
+    total = sum(durations)
+    for cue in laid["foley"]:
+        path = await fetch("foley", cue["prompt"], FOLEY_SEC)
+        length = min(FOLEY_SEC, max(0.1, total - cue["start"]))
+        layers.append(
+            video_cut.SoundLayer(path, cue["start"], length, video_cut.FOLEY_VOLUME, fade=video_cut.FOLEY_FADE_SEC)
+        )
     return layers, report
 
 

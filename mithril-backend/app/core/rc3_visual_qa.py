@@ -157,7 +157,7 @@ def keyframe_checklist(direction_doc: dict[str, Any] | None, shot_id: str) -> li
 
 
 def clip_checklist(
-    direction_doc: dict[str, Any] | None, shot_id: str, speaker: str | None = None
+    direction_doc: dict[str, Any] | None, shot_id: str, speaker: str | None = None, timing: bool = False
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's clip from the change across the shot, or None.
 
@@ -270,6 +270,18 @@ def clip_checklist(
         _item("text", SOFT, f"Does any {_LETTERING} appear?", "no",
               "redraw the keyframe without lettering, then regenerate")
     )
+    if timing:
+        # Batch 17 (intent rc3-foley-has-no-timing): when each sound-making event happens.
+        from app.core.rc3_sound_plan import FOLEY_VERBS
+
+        for i, event in enumerate(shot.get("events") or []):
+            if event.get("verb") not in FOLEY_VERBS:
+                continue
+            sentence = sg._event_sentence(event, names, scene).rstrip(".")
+            item = _item("timing", SOFT, f"Does this happen in the clip: {sentence}? If it does, give the second "
+                         "it happens in seconds.", "yes", "regenerate; the planned action does not happen in the clip")
+            item["event"] = f"{shot_id}#{i}"
+            items.append(item)
     return _numbered(items)
 
 
@@ -299,6 +311,8 @@ def reply_schema() -> dict[str, Any]:
                         "id": {"type": "string"},
                         "answer": {"type": "string", "enum": list(ANSWERS)},
                         "seen": {"type": "string"},
+                        # Batch 17: for a timing question, when it happens (seconds from the start).
+                        "seconds": {"type": "number"},
                     },
                 },
             }
@@ -438,3 +452,20 @@ def correction_block(corrections: list[str]) -> str:
     lines = ["CORRECTION (the previous draw failed the plan check; fix exactly this):"]
     lines += [f"- {c.rstrip('.')}." for c in corrections]
     return "\n".join(lines)
+
+
+
+def event_times(check: dict[str, Any] | None) -> dict[str, float]:
+    """Batch 17: ``{"SHOT#i": seconds}`` for each timing question answered yes with a time."""
+    if not check:
+        return {}
+    answers = {a.get("id"): a for a in check.get("answers") or [] if isinstance(a, dict)}
+    out: dict[str, float] = {}
+    for it in check.get("items") or []:
+        if it.get("kind") != "timing" or not it.get("event"):
+            continue
+        answer = answers.get(it.get("id")) or {}
+        seconds = answer.get("seconds")
+        if answer.get("answer") == "yes" and isinstance(seconds, (int, float)) and seconds >= 0:
+            out[it["event"]] = float(seconds)
+    return out

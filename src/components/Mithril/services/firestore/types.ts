@@ -3722,6 +3722,8 @@ export interface Rc3CutSoundBed {
   mixed: boolean;
   beds?: number;
   music?: number;
+  /** Batch 17: Foley cues laid at the moments the clip checks timed. */
+  foley?: number;
   rendered?: number;
   reused?: number;
   costUsd?: number;

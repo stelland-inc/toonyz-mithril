@@ -3033,7 +3033,7 @@ export const TRANSLATIONS = {
   rc3_cut_download: { ko: "내려받기", en: "Download" },
   rc3_cut_length: { ko: "길이 {sec}초", en: "Length {sec}s" },
   rc3_cut_left_out_count: { ko: "빠진 샷 {n}개", en: "{n} shots left out" },
-  rc3_cut_sound_mixed: { ko: "배경음 {beds}개 · 음악 {music}개 믹스됨", en: "Sound: {beds} ambience beds, {music} music cues mixed" },
+  rc3_cut_sound_mixed: { ko: "배경음 {beds}개 · 음악 {music}개 · 효과음 {foley}개 믹스됨", en: "Sound: {beds} ambience beds, {music} music cues, {foley} Foley cues mixed" },
   rc3_cut_sound_unmixed: { ko: "배경음 없이 출력됨: {error}", en: "Shipped without the sound bed: {error}" },
   rc3_cut_status_failed: { ko: "내보내지 못했습니다", en: "Export failed" },
   rc3_cut_status_cancelled: { ko: "취소됨", en: "Cancelled" },

@@ -195,12 +195,12 @@ describe('Rc3FinalCutStep (#1017)', () => {
 
   it('says what sound was laid under a cut, or why it shipped without it (batch 7)', () => {
     state.cuts = [
-      cutDoc('c2', { soundBed: { mixed: true, beds: 2, music: 1, error: null } }),
+      cutDoc('c2', { soundBed: { mixed: true, beds: 2, music: 1, foley: 3, error: null } }),
       cutDoc('c1', { soundBed: { mixed: false, error: 'no ElevenLabs API key configured' } }),
     ];
     wrap();
     expect(screen.getByTestId('cut-sound-c2').textContent).toBe(
-      interpolate(t('rc3_cut_sound_mixed'), { beds: 2, music: 1 })
+      interpolate(t('rc3_cut_sound_mixed'), { beds: 2, music: 1, foley: 3 })
     );
     expect(screen.getByTestId('cut-sound-c1').textContent).toBe(
       interpolate(t('rc3_cut_sound_unmixed'), { error: 'no ElevenLabs API key configured' })

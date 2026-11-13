@@ -352,6 +352,10 @@ class Settings(BaseSettings):
     # sound effects $0.12/min, music $0.15/min); confirm against the invoice.
     rc3_sound_effect_usd_per_sec: float = 0.002
     rc3_music_usd_per_sec: float = 0.0025
+    # RC3 Foley (batch 17, intent rc3-foley-has-no-timing; needs the sound bed and visual QA
+    # gates): the clip check also times each sound-making event, and the final cut lays a short
+    # rendered effect at that moment (2 s, cached per project, ~$0.004 each). Default OFF.
+    rc3_foley_enabled: bool = False
 
     # RC3 carry-forward (batch 8, intent rc3-episodes-forget-the-episode-before; needs the scene
     # graph gate): a completed final cut stores the episode's end state on the project; the next

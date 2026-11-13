@@ -479,6 +479,8 @@ def with_dips(clips: list[CutClip], shot_ids: list[str], dip_into: set[str]) -> 
 SOUND_FADE_SEC = 1.0
 BED_VOLUME = 0.3
 MUSIC_VOLUME = 0.22
+FOLEY_VOLUME = 0.7
+FOLEY_FADE_SEC = 0.02
 
 
 @dataclass(frozen=True)
@@ -491,6 +493,8 @@ class SoundLayer:
     volume: float
     music: bool = False
     loop: bool = False
+    # Batch 17: a short sound (Foley) keeps its attack: a fade of a few milliseconds, not 1 s.
+    fade: float | None = None
 
 
 def sound_mix_args(video_path: str, layers: list[SoundLayer], output_path: str) -> list[str]:
@@ -510,7 +514,7 @@ def sound_mix_args(video_path: str, layers: list[SoundLayer], output_path: str) 
     beds: list[str] = []
     music: list[str] = []
     for i, layer in enumerate(layers):
-        fade = min(SOUND_FADE_SEC, layer.length / 2)
+        fade = min(SOUND_FADE_SEC if layer.fade is None else layer.fade, layer.length / 2)
         delay = int(round(layer.start * 1000))
         parts.append(
             f"[{i + 1}:a]aresample=48000,aformat=channel_layouts=stereo,"

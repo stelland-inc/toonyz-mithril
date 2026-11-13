@@ -66,7 +66,11 @@ function CutRow({ cut }: { cut: Rc3Cut }) {
           data-testid={`cut-sound-${cut.id}`}
         >
           {cut.soundBed.mixed
-            ? interpolate(t('rc3_cut_sound_mixed'), { beds: cut.soundBed.beds ?? 0, music: cut.soundBed.music ?? 0 })
+            ? interpolate(t('rc3_cut_sound_mixed'), {
+                beds: cut.soundBed.beds ?? 0,
+                music: cut.soundBed.music ?? 0,
+                foley: cut.soundBed.foley ?? 0,
+              })
             : interpolate(t('rc3_cut_sound_unmixed'), { error: cut.soundBed.error ?? '' })}
         </span>
       )}
