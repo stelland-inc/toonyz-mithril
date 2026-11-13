@@ -73,6 +73,8 @@ class Prepared:
     reference_url: str
     # Audio V0: the line's spoken language ({primary, secondary}), with the fixes gate.
     language: dict | None = None
+    # Audio V1: the Voice Bible profile that spoke ({key, docId, version, status, model}).
+    voice_profile: dict | None = None
 
 
 @dataclass
@@ -124,6 +126,23 @@ async def cast_voice(project_id: str, speaker: str, gender: str | None, hashed: 
         return hashed
 
 
+async def choose_voice(
+    project_id: str, speaker: str, gender: str | None, hashed: str
+) -> tuple[str, dict | None]:
+    """Audio V1: the Voice Bible's voice and profile with its gate, else the batch 8 cast with
+    that gate, else the hashed voice. A Bible error falls through to the next choice."""
+    settings = get_settings()
+    if settings.rc3_voice_bible_enabled:
+        from app.workers.handlers import rc3_voices
+
+        choice = await rc3_voices.resolve(project_id, speaker)
+        if choice:
+            return choice.voice_id, choice.profile
+    if settings.rc3_series_voices_enabled:
+        return await cast_voice(project_id, speaker, gender, hashed), None
+    return hashed, None
+
+
 async def measure_lines(
     *,
     project_id: str,
@@ -155,8 +174,7 @@ async def measure_lines(
             voice_id = voice_for_speaker(speaker, gender=gender)
             if not voice_id:
                 continue
-            if settings.rc3_series_voices_enabled:
-                voice_id = await cast_voice(project_id, speaker, gender, voice_id)
+            voice_id, _ = await choose_voice(project_id, speaker, gender, voice_id)
             fixes = settings.rc3_audio_fixes_enabled
             tag = lipsync_warp.delivery_tag(None, performance_tag(direction_doc, plan_job, speaker), english=fixes)
             language = speech_language.detect(found["text"]) if fixes else None
@@ -207,8 +225,7 @@ async def prepare(
     voice_id = voice_for_speaker(speaker, gender=gender)
     if not voice_id:
         return Skipped(REASON_NO_VOICE)
-    if settings.rc3_series_voices_enabled:
-        voice_id = await cast_voice(project_id, speaker, gender, voice_id)
+    voice_id, profile = await choose_voice(project_id, speaker, gender, voice_id)
     api_key = settings.elevenlabs_api_key
     if not api_key:
         return Skipped(REASON_NO_KEY)
@@ -242,7 +259,7 @@ async def prepare(
         logger.warning("[RC3-LIPSYNC] prepare failed; shipping the plain mux", exc_info=True)
         return Skipped(REASON_PREPARE_FAILED, text, voice_id)
 
-    return Prepared(text, speaker, found["beats"], voice_id, tag, line, ref_url, language)
+    return Prepared(text, speaker, found["beats"], voice_id, tag, line, ref_url, language, profile)
 
 
 async def v3_line(

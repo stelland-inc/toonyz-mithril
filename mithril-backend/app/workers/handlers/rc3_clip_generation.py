@@ -813,7 +813,12 @@ async def _generate_in(
             "lipsyncReportKey": result.report_key,
             "dialogueTiming": result.dialogue_timing or fallback_timing,
             # Which voice spoke the line (#1009 R13); shown for audit, not reused.
-            "lipsyncVoice": {"speaker": prepared.speaker, "voiceId": prepared.voice_id},
+            "lipsyncVoice": {
+                "speaker": prepared.speaker,
+                "voiceId": prepared.voice_id,
+                # Audio V1: which Voice Bible profile and version spoke (None without the gate).
+                "profile": prepared.voice_profile,
+            },
             # Whether the shipped clip carries the line at all (a failed plain mux strips it).
             "dialogueAudio": "voice" if voiced else "none",
         }

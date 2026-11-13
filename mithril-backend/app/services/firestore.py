@@ -6528,6 +6528,75 @@ class Rc3RunService:
             snapshot = await doc.get()
             return (snapshot.to_dict() or {}).get("voiceId") or voice_id
 
+    # --- Audio V1 (intent rc3-voices-have-no-identity): the Series Voice Bible -------------------
+
+    async def voice_bible_scope(self, project_id: str) -> tuple[Any, str | None]:
+        """(collection, series id): ``series/{s}/voiceBible`` in a series, else the project's own."""
+        project = await self.get_project(project_id) or {}
+        series_id = project.get("seriesId") or None
+        if series_id:
+            return self.db.collection("series").document(series_id).collection("voiceBible"), series_id
+        return self.db.collection("projects").document(project_id).collection("voiceBible"), None
+
+    async def list_voice_profiles(self, project_id: str) -> list[dict]:
+        """Every profile in the project's scope, each with its ``docId``."""
+        ref, _ = await self.voice_bible_scope(project_id)
+        out = []
+        async for doc in ref.stream():
+            out.append({**(doc.to_dict() or {}), "docId": doc.id})
+        return out
+
+    async def create_voice_profile(self, project_id: str, profile: dict) -> dict:
+        """Create the profile unless its key exists; return the stored one.
+
+        ``create()`` is atomic, so two clips seeding one character at once agree.
+        """
+        from google.api_core.exceptions import AlreadyExists
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        from app.core import voice_bible
+
+        ref, _ = await self.voice_bible_scope(project_id)
+        doc = ref.document(voice_bible.doc_id(profile["characterKey"]))
+        try:
+            await doc.create({**profile, "createdAt": SERVER_TIMESTAMP, "updatedAt": SERVER_TIMESTAMP})
+            return {**profile, "docId": doc.id}
+        except AlreadyExists:
+            snapshot = await doc.get()
+            return {**(snapshot.to_dict() or {}), "docId": doc.id}
+
+    async def note_voice_profile_use(self, project_id: str, doc_id: str, union: dict[str, list]) -> None:
+        """Add the variant ids, names and projects a profile was newly seen with."""
+        if not union:
+            return
+        ref, _ = await self.voice_bible_scope(project_id)
+        await ref.document(doc_id).update({k: firestore.ArrayUnion(v) for k, v in union.items()})
+
+    async def change_voice_profile(self, project_id: str, doc_id: str, change: Any) -> dict:
+        """Apply ``change(profile) -> profile`` in a transaction; return the new profile.
+
+        ``change`` is pure (``app.core.voice_bible``) and may raise ``voice_bible.Refused``.
+        """
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        from app.core import voice_bible
+
+        ref, _ = await self.voice_bible_scope(project_id)
+        doc_ref = ref.document(doc_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict:
+            snapshot = await doc_ref.get(transaction=transaction)
+            if not snapshot.exists:
+                raise voice_bible.Refused("not_found", "No such voice profile")
+            new = change(snapshot.to_dict() or {})
+            stored = {k: v for k, v in new.items() if k != "docId"}
+            transaction.set(doc_ref, {**stored, "updatedAt": SERVER_TIMESTAMP})
+            return {**stored, "docId": doc_id}
+
+        return await _txn(transaction)
+
     async def list_character_props(self, project_id: str) -> list[dict]:
         """Character props (``category == "character"``), each with its doc ``id``. Read only."""
         ref = (

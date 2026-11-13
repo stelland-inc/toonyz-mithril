@@ -12,6 +12,7 @@ from app.api.routes import (
     rc3_script_jobs,
     rc3_storyboard_jobs,
     rc3_video_request_jobs,
+    rc3_voice_bible,
 )
 
 RC3_ROUTERS = (
@@ -23,6 +24,7 @@ RC3_ROUTERS = (
     rc3_clip_jobs.router,
     rc3_cut_jobs.router,
     rc3_review.router,
+    rc3_voice_bible.router,
 )
 
 

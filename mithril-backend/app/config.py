@@ -388,6 +388,15 @@ class Settings(BaseSettings):
     # RC3 series voices (batch 8): one stored voice per character identity (age variants share
     # it), kept per series or per project, a new identity taking an unused voice. Default OFF.
     rc3_series_voices_enabled: bool = False
+    # Audio V1 (intent rc3-voices-have-no-identity): one versioned voice profile per character at
+    # `series/{s}/voiceBible` (or the project's). Lip-sync and speech timing take the profile's
+    # voice; a character without one gets a draft. Takes precedence over the series voices gate.
+    rc3_voice_bible_enabled: bool = False
+    # Paid: ElevenLabs Voice Design previews from a profile's traits (needs the Bible gate too).
+    rc3_voice_design_enabled: bool = False
+    rc3_voice_design_model: str = "eleven_ttv_v3"
+    # The provider does not publish a Voice Design price; booked as this estimate per call.
+    rc3_voice_design_usd_per_call: float = 0.25
 
     # RC3 clip lanes (batch 9, intent rc3-clips-render-one-at-a-time): how many clips of a plan
     # render at once. 1 keeps the one-at-a-time chain. With more, a chained job fills the free

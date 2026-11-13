@@ -20,6 +20,7 @@ RC3_PREFIXES = (
     "/api/v1/rc3-video-request-jobs",
     "/api/v1/rc3-clip-jobs",
     "/api/v1/rc3-review",
+    "/api/v1/rc3-voice-bible",
 )
 
 
