@@ -1,0 +1,44 @@
+/*
+ * Mithril design tokens — the single source of truth for the new UI.
+ *
+ * Every value is namespaced (--m-*) so the carried-over screens, which still
+ * read the legacy shadcn variables in styles/globals.css, render exactly as
+ * before. Colors are stored as RGB channels so Tailwind can apply opacity
+ * modifiers (e.g. bg-brand/20). Tailwind names live in tailwind.config.js.
+ *
+ * The app is dark-only (<body class="dark">), so tokens are defined once.
+ */
+:root {
+  /* Surfaces: canvas → surface → raised → overlay, each slightly lighter */
+  --m-canvas: 11 9 18;          /* #0B0912 page background */
+  --m-surface: 19 16 28;        /* #13101C cards, panels */
+  --m-surface-raised: 27 23 39; /* #1B1727 inputs, hovered cards */
+  --m-surface-overlay: 35 30 51;/* #231E33 menus, popovers, dialogs */
+
+  /* Hairlines use white at low alpha (see tailwind `line`) */
+  --m-line: 255 255 255;
+
+  /* Text */
+  --m-ink: 244 242 250;         /* #F4F2FA primary text */
+  --m-ink-muted: 168 162 187;   /* #A8A2BB secondary text (≈8:1 on canvas) */
+  --m-ink-subtle: 110 104 132;  /* #6E6884 tertiary/meta — large or non-essential text only */
+
+  /* Brand violet */
+  --m-brand: 124 92 255;        /* #7C5CFF fills; white text on it ≥ 4.5:1 */
+  --m-brand-hover: 106 72 240;  /* #6A48F0 */
+  --m-brand-strong: 168 147 255;/* #A893FF brand-colored text/links on dark (≈7:1) */
+  --m-brand-deep: 109 40 217;   /* #6D28D9 gradient end */
+
+  /* Status (project / job states) */
+  --m-status-generating: 139 108 255; /* #8B6CFF */
+  --m-status-draft: 245 165 36;       /* #F5A524 */
+  --m-status-completed: 34 197 94;    /* #22C55E */
+  --m-status-failed: 239 68 68;       /* #EF4444 */
+  --m-status-info: 96 165 250;        /* #60A5FA */
+
+  /* Motion */
+  --m-ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --m-duration-fast: 150ms;
+  --m-duration-base: 240ms;
+  --m-duration-slow: 480ms;
+}

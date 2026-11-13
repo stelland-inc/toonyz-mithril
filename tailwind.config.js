@@ -23,6 +23,37 @@ module.exports = {
         "gowun-batang": ["Gowun Batang", "serif"],
         "nanum-gothic": ["Nanum Gothic", "sans-serif"],
         oxanium: ["Oxanium", "sans-serif"],
+        // Mithril design system: serif for headlines, Pretendard for UI text.
+        display: ["var(--font-display)", "var(--font-display-ko)", "Georgia", "serif"],
+        ui: ["Pretendard", "\"Pretendard JP\"", "-apple-system", "system-ui", "\"Apple SD Gothic Neo\"", "\"Noto Sans KR\"", "sans-serif"],
+      },
+      // Mithril type scale (new UI). Display sizes are fluid.
+      fontSize: {
+        "display-2xl": ["clamp(2.75rem, 6.2vw, 5.5rem)", { lineHeight: "1.02", letterSpacing: "-0.02em" }],
+        "display-xl": ["clamp(2.25rem, 4.6vw, 4rem)", { lineHeight: "1.05", letterSpacing: "-0.015em" }],
+        "display-lg": ["clamp(1.875rem, 3.4vw, 2.75rem)", { lineHeight: "1.1", letterSpacing: "-0.01em" }],
+        "display-md": ["clamp(1.5rem, 2.4vw, 2rem)", { lineHeight: "1.15", letterSpacing: "-0.01em" }],
+        "title-lg": ["1.375rem", { lineHeight: "1.3", letterSpacing: "-0.01em" }],
+        "title-md": ["1.125rem", { lineHeight: "1.4" }],
+        "body-lg": ["1.0625rem", { lineHeight: "1.65" }],
+        body: ["0.9375rem", { lineHeight: "1.6" }],
+        small: ["0.8125rem", { lineHeight: "1.5" }],
+        micro: ["0.6875rem", { lineHeight: "1.4", letterSpacing: "0.14em" }],
+      },
+      boxShadow: {
+        glow: "0 0 0 1px rgb(var(--m-brand-strong) / 0.35), 0 10px 32px -8px rgb(var(--m-brand) / 0.55)",
+        "glow-lg": "0 0 0 1px rgb(var(--m-brand-strong) / 0.45), 0 18px 56px -12px rgb(var(--m-brand) / 0.65)",
+        card: "inset 0 1px 0 rgb(var(--m-line) / 0.04), 0 24px 48px -24px rgb(0 0 0 / 0.7)",
+        overlay: "inset 0 1px 0 rgb(var(--m-line) / 0.06), 0 24px 64px -16px rgb(0 0 0 / 0.8)",
+      },
+      backgroundImage: {
+        "brand-gradient": "linear-gradient(135deg, rgb(139 108 255) 0%, rgb(var(--m-brand-deep)) 100%)",
+        "scrim-b": "linear-gradient(to top, rgb(var(--m-canvas) / 0.92) 0%, rgb(var(--m-canvas) / 0.35) 45%, transparent 75%)",
+        "scrim-r": "linear-gradient(to right, rgb(var(--m-canvas) / 0.95) 0%, rgb(var(--m-canvas) / 0.55) 45%, transparent 80%)",
+        sheen: "linear-gradient(110deg, transparent 30%, rgb(var(--m-line) / 0.06) 50%, transparent 70%)",
+      },
+      transitionTimingFunction: {
+        "out-expo": "cubic-bezier(0.16, 1, 0.3, 1)",
       },
       colors: {
         // Tailwind's default `gray` scale leans blue (e.g. gray-900 = #111827).
@@ -83,6 +114,37 @@ module.exports = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        // ── Mithril design tokens (src/ui/styles/tokens.css) ──────────────
+        // New UI only. Legacy screens keep using the shadcn names above.
+        canvas: 'rgb(var(--m-canvas) / <alpha-value>)',
+        surface: {
+          DEFAULT: 'rgb(var(--m-surface) / <alpha-value>)',
+          raised: 'rgb(var(--m-surface-raised) / <alpha-value>)',
+          overlay: 'rgb(var(--m-surface-overlay) / <alpha-value>)',
+        },
+        line: {
+          DEFAULT: 'rgb(var(--m-line) / 0.08)',
+          strong: 'rgb(var(--m-line) / 0.14)',
+        },
+        ink: {
+          DEFAULT: 'rgb(var(--m-ink) / <alpha-value>)',
+          muted: 'rgb(var(--m-ink-muted) / <alpha-value>)',
+          subtle: 'rgb(var(--m-ink-subtle) / <alpha-value>)',
+        },
+        brand: {
+          DEFAULT: 'rgb(var(--m-brand) / <alpha-value>)',
+          hover: 'rgb(var(--m-brand-hover) / <alpha-value>)',
+          strong: 'rgb(var(--m-brand-strong) / <alpha-value>)',
+          deep: 'rgb(var(--m-brand-deep) / <alpha-value>)',
+          soft: 'rgb(var(--m-brand) / 0.14)',
+        },
+        status: {
+          generating: 'rgb(var(--m-status-generating) / <alpha-value>)',
+          draft: 'rgb(var(--m-status-draft) / <alpha-value>)',
+          completed: 'rgb(var(--m-status-completed) / <alpha-value>)',
+          failed: 'rgb(var(--m-status-failed) / <alpha-value>)',
+          info: 'rgb(var(--m-status-info) / <alpha-value>)',
+        },
         sidebar: {
           DEFAULT: 'hsl(var(--sidebar-background))',
           foreground: 'hsl(var(--sidebar-foreground))',
@@ -116,6 +178,15 @@ module.exports = {
           '0%': { 'background-position': '0%' },
           '100%': { 'background-position': '200%' },
         },
+        // Mithril: skeleton sheen and indeterminate progress
+        'm-sheen': {
+          from: { 'background-position': '200% 0' },
+          to: { 'background-position': '-200% 0' },
+        },
+        'm-indeterminate': {
+          '0%': { transform: 'translateX(-100%)' },
+          '100%': { transform: 'translateX(250%)' },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
@@ -123,6 +194,8 @@ module.exports = {
         'spin': 'spin 1s linear infinite',
         'fade-in': 'fade-in 0.2s ease-out',
         rainbow: 'rainbow var(--speed, 2s) infinite linear',
+        'm-sheen': 'm-sheen 1.8s linear infinite',
+        'm-indeterminate': 'm-indeterminate 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite',
       },
     },
   },
