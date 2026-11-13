@@ -2,7 +2,7 @@
 
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
-import type { Rc3Direction, Rc3SceneGraphEntry, Rc3StagingEvent } from "../../services/firestore/types";
+import type { Rc3Direction, Rc3SceneGraphEntry, Rc3SoundScene, Rc3StagingEvent } from "../../services/firestore/types";
 
 /** One plain line per event, with names from the scene's entry (spec S5). */
 function eventLine(event: Rc3StagingEvent, name: (id: string | null) => string): string {
@@ -13,7 +13,24 @@ function eventLine(event: Rc3StagingEvent, name: (id: string | null) => string):
   return parts.join(" ");
 }
 
-function SceneStaging({ sceneId, entry }: { sceneId: string; entry: Rc3SceneGraphEntry }) {
+/** Batch 7: the scene's ambience, music cue and Foley cues (listed only). */
+function SceneSound({ sceneId, sound }: { sceneId: string; sound: Rc3SoundScene }) {
+  const { t } = useLanguage();
+  const where = [sound.ambience.place, sound.ambience.time].filter(Boolean).join(", ");
+  return (
+    <div className="text-xs text-gray-600 dark:text-gray-400" data-testid={`staging-sound-${sceneId}`}>
+      {interpolate(t("rc3_staging_sound"), { where, music: sound.music ? sound.music.mood : t("rc3_staging_sound_no_music") })}
+      {sound.foley.length > 0 && (
+        <span>
+          {" "}
+          — {interpolate(t("rc3_staging_sound_foley"), { cues: sound.foley.map((f) => `${f.shot_id} ${f.prompt}`).join("; ") })}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function SceneStaging({ sceneId, entry, sound }: { sceneId: string; entry: Rc3SceneGraphEntry; sound?: Rc3SoundScene }) {
   const { t } = useLanguage();
   const scene = entry.graph?.scene;
   const names = new Map<string, string>();
@@ -39,6 +56,7 @@ function SceneStaging({ sceneId, entry }: { sceneId: string; entry: Rc3SceneGrap
           </span>
         )}
       </div>
+      {sound && <SceneSound sceneId={sceneId} sound={sound} />}
       {entry.error && (
         <p className="text-xs text-red-600 dark:text-red-400" data-testid={`staging-error-${sceneId}`}>
           {interpolate(t("rc3_staging_failed"), { error: entry.error })}
@@ -127,7 +145,12 @@ export function StagingPanel({ direction }: { direction: Rc3Direction }) {
         </p>
       )}
       {Object.entries(graphs).map(([sceneId, entry]) => (
-        <SceneStaging key={sceneId} sceneId={sceneId} entry={entry} />
+        <SceneStaging
+          key={sceneId}
+          sceneId={sceneId}
+          entry={entry}
+          sound={stale ? undefined : direction.soundPlan?.scenes.find((s) => s.scene_id === sceneId)}
+        />
       ))}
     </details>
   );

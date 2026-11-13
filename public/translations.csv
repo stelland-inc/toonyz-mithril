@@ -3040,6 +3040,8 @@ rc3_cut_earlier,이전 컷 ({n}),,Earlier cuts ({n})
 rc3_cut_download,내려받기,,Download
 rc3_cut_length,길이 {sec}초,,Length {sec}s
 rc3_cut_left_out_count,빠진 샷 {n}개,,{n} shots left out
+rc3_cut_sound_mixed,"배경음 {beds}개 · 음악 {music}개 믹스됨",,"Sound: {beds} ambience beds, {music} music cues mixed"
+rc3_cut_sound_unmixed,"배경음 없이 출력됨: {error}",,"Shipped without the sound bed: {error}"
 rc3_cut_status_failed,내보내지 못했습니다,,Export failed
 rc3_cut_status_cancelled,취소됨,,Cancelled
 rc3_cut_done_toast,최종 컷이 준비되었습니다.,,Your final cut is ready.
@@ -3338,5 +3340,8 @@ rc3_staging_continuity,"연속성 점검",,"Continuity checks"
 rc3_storyboard_waiting_previous_shot,"앞 샷이 그려지면 이어서 그립니다",,"Drawn after the previous shot"
 rc3_storyboard_drawn_after,"{shot} 다음으로 이어서 그림",,"Drawn following {shot}"
 rc3_staging_reacts_to,"반응:",,"reacts to"
+rc3_staging_sound,"소리: {where} 배경음 · 음악: {music}",,"Sound: ambience of {where} · music: {music}"
+rc3_staging_sound_no_music,"없음",,"none"
+rc3_staging_sound_foley,"효과음(목록만): {cues}",,"Foley (listed only): {cues}"
 rc3_video_over_target,"계획 길이 {total}초가 목표 {target}초보다 15% 넘게 깁니다.",,"The plan runs {total} s, more than 15 % over the {target} s target."
 rc3_direction_framing_warning,"한 샷 안에 컷이나 두 번째 프레이밍이 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots}",,"These shots still describe a cut or a second framing. Unless they are split, the clip cuts inside: {shots}"

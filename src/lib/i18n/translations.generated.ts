@@ -3032,6 +3032,8 @@ export const TRANSLATIONS = {
   rc3_cut_download: { ko: "내려받기", en: "Download" },
   rc3_cut_length: { ko: "길이 {sec}초", en: "Length {sec}s" },
   rc3_cut_left_out_count: { ko: "빠진 샷 {n}개", en: "{n} shots left out" },
+  rc3_cut_sound_mixed: { ko: "배경음 {beds}개 · 음악 {music}개 믹스됨", en: "Sound: {beds} ambience beds, {music} music cues mixed" },
+  rc3_cut_sound_unmixed: { ko: "배경음 없이 출력됨: {error}", en: "Shipped without the sound bed: {error}" },
   rc3_cut_status_failed: { ko: "내보내지 못했습니다", en: "Export failed" },
   rc3_cut_status_cancelled: { ko: "취소됨", en: "Cancelled" },
   rc3_cut_done_toast: { ko: "최종 컷이 준비되었습니다.", en: "Your final cut is ready." },
@@ -3330,6 +3332,9 @@ export const TRANSLATIONS = {
   rc3_storyboard_waiting_previous_shot: { ko: "앞 샷이 그려지면 이어서 그립니다", en: "Drawn after the previous shot" },
   rc3_storyboard_drawn_after: { ko: "{shot} 다음으로 이어서 그림", en: "Drawn following {shot}" },
   rc3_staging_reacts_to: { ko: "반응:", en: "reacts to" },
+  rc3_staging_sound: { ko: "소리: {where} 배경음 · 음악: {music}", en: "Sound: ambience of {where} · music: {music}" },
+  rc3_staging_sound_no_music: { ko: "없음", en: "none" },
+  rc3_staging_sound_foley: { ko: "효과음(목록만): {cues}", en: "Foley (listed only): {cues}" },
   rc3_video_over_target: { ko: "계획 길이 {total}초가 목표 {target}초보다 15% 넘게 깁니다.", en: "The plan runs {total} s, more than 15 % over the {target} s target." },
   rc3_direction_framing_warning: { ko: "한 샷 안에 컷이나 두 번째 프레이밍이 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots}", en: "These shots still describe a cut or a second framing. Unless they are split, the clip cuts inside: {shots}" },
 } as const;

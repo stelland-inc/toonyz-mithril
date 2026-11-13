@@ -3261,6 +3261,8 @@ export interface Rc3Direction {
   sceneGraphs?: Record<string, Rc3SceneGraphEntry>;
   /** The direction digest the graphs were made for; stale when it differs from directionDigest. */
   sceneGraphDigest?: string | null;
+  /** Batch 7: the sound the final cut lays under each scene, from the scene graphs. */
+  soundPlan?: Rc3SoundPlan | null;
   /** Set when the PD continued past the model's review. */
   reviewOverride?: Rc3ReviewOverride | null;
   runId: string;
@@ -3678,6 +3680,31 @@ export type Rc3CutStatus = 'pending' | 'running' | 'completed' | 'failed' | 'can
  * `rc3_cut` job id). Written by the backend; the page only reads it. `leftOut` names the plan's
  * shots that were not in the cut.
  */
+/** Batch 7: one scene's sound: an ambience bed, a music cue from the main arc, Foley cues (listed only). */
+export interface Rc3SoundScene {
+  scene_id: string;
+  shot_ids: string[];
+  ambience: { key: string; place: string; time: string; prompt: string };
+  music: { from: string | null; to: string | null; mood: string; prompt: string } | null;
+  foley: { shot_id: string; verb: string; prompt: string }[];
+}
+
+export interface Rc3SoundPlan {
+  version: number;
+  scenes: Rc3SoundScene[];
+}
+
+/** Batch 7: what the final cut laid under the picture, or why it shipped unmixed. */
+export interface Rc3CutSoundBed {
+  mixed: boolean;
+  beds?: number;
+  music?: number;
+  rendered?: number;
+  reused?: number;
+  costUsd?: number;
+  error: string | null;
+}
+
 export interface Rc3Cut {
   id: string;
   status: Rc3CutStatus;
@@ -3692,6 +3719,8 @@ export interface Rc3Cut {
   latencyMs: number | null;
   renderSec: number | null;
   error: { code: string; message: string } | null;
+  /** Batch 7: present when the sound bed gate was on. */
+  soundBed?: Rc3CutSoundBed;
   createdBy: string;
   createdAt: Timestamp | null;
 }

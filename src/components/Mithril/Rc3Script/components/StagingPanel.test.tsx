@@ -127,6 +127,29 @@ describe('StagingPanel (batch 3)', () => {
     expect(screen.queryByTestId('staging-transition-S03_SH020')).toBeNull();
   });
 
+  it('shows the sound plan of each scene while the staging is current (batch 7)', () => {
+    const sound = {
+      version: 1,
+      scenes: [
+        {
+          scene_id: 'S03', shot_ids: ['S03_SH010'],
+          ambience: { key: 'k', place: 'a narrow wet alley', time: 'night', prompt: 'p' },
+          music: { from: 'fear.dread', to: 'fear.panic', mood: 'ominous and tense', prompt: 'p' },
+          foley: [{ shot_id: 'S03_SH010', verb: 'open', prompt: 'a rusted back door opening' }],
+        },
+      ],
+    };
+    show(direction({ soundPlan: sound }));
+    expect(screen.getByTestId('staging-sound-S03').textContent).toBe(
+      interpolate(t('rc3_staging_sound'), { where: 'a narrow wet alley, night', music: 'ominous and tense' }) +
+        ' — ' +
+        interpolate(t('rc3_staging_sound_foley'), { cues: 'S03_SH010 a rusted back door opening' })
+    );
+    cleanup();
+    show(direction({ soundPlan: sound, sceneGraphDigest: 'old' }));
+    expect(screen.queryByTestId('staging-sound-S03')).toBeNull();
+  });
+
   it('renders nothing without scene graphs', () => {
     const { container } = show(direction({ sceneGraphs: undefined }));
     expect(container.textContent).toBe('');

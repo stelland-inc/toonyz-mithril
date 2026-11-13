@@ -59,6 +59,16 @@ function CutRow({ cut }: { cut: Rc3Cut }) {
           {interpolate(t('rc3_cut_left_out_count'), { n: cut.leftOut.length })}
         </span>
       )}
+      {cut.status === 'completed' && cut.soundBed && (
+        <span
+          className={cut.soundBed.mixed ? 'text-gray-600 dark:text-gray-400' : 'text-amber-700 dark:text-amber-300'}
+          data-testid={`cut-sound-${cut.id}`}
+        >
+          {cut.soundBed.mixed
+            ? interpolate(t('rc3_cut_sound_mixed'), { beds: cut.soundBed.beds ?? 0, music: cut.soundBed.music ?? 0 })
+            : interpolate(t('rc3_cut_sound_unmixed'), { error: cut.soundBed.error ?? '' })}
+        </span>
+      )}
       {cut.status === 'failed' && (
         <span className="text-red-600 dark:text-red-400">
           {t('rc3_cut_status_failed')}
