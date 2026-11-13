@@ -367,6 +367,12 @@ class Settings(BaseSettings):
     # RC3 no lettering (V-04): keyframes and clips are told to draw no captions, speech bubbles
     # or sound-effect text. Default OFF.
     rc3_no_lettering_enabled: bool = False
+
+    # RC3 speech timing (batch 10, intent rc3-shots-are-timed-without-their-speech; needs the
+    # lip-sync gate): each dialogue line is synthesized (cached, the clip reuses it) and measured
+    # when the video plan is built, and its shot is lengthened to the shortest allowed length the
+    # line fits. A line that fits none is a plan warning (SPEECH_DOES_NOT_FIT). Default OFF.
+    rc3_speech_timing_enabled: bool = False
     rc3_clip_reserve_usd_per_sec: float = 0.121
 
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system

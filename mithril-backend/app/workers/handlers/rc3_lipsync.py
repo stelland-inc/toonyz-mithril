@@ -122,6 +122,53 @@ async def cast_voice(project_id: str, speaker: str, gender: str | None, hashed: 
         return hashed
 
 
+async def measure_lines(
+    *,
+    project_id: str,
+    plan_jobs: list[dict[str, Any]],
+    direction_doc: dict[str, Any],
+    script: dict[str, Any],
+    on_tts: OnTts | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Batch 10: each job's spoken line, synthesized and measured before the shot is timed.
+
+    ``{shot_id: {"lineSec", "speaker", "voiceId", "text"}}``. The line is the one the clip will
+    use (same voice and tag, the same TTS cache), so the clip pays nothing again unless the PD
+    sets a delivery tag later. Jobs without a single known speaker are left out; any error
+    leaves that job out (fail-open).
+    """
+    settings = get_settings()
+    api_key = settings.elevenlabs_api_key
+    if not api_key:
+        return {}
+    direction = direction_doc.get("direction") or {}
+    out: dict[str, dict[str, Any]] = {}
+    for plan_job in plan_jobs:
+        found = rc3_dialogue.job_line(plan_job, direction, script)
+        if "skip" in found:
+            continue
+        speaker = found["speaker"]
+        try:
+            gender = await speaker_gender(project_id, speaker)
+            voice_id = voice_for_speaker(speaker, gender=gender)
+            if not voice_id:
+                continue
+            if settings.rc3_series_voices_enabled:
+                voice_id = await cast_voice(project_id, speaker, gender, voice_id)
+            tag = lipsync_warp.delivery_tag(None, performance_tag(direction_doc, plan_job, speaker))
+            line = await v3_line(project_id, found["text"], voice_id, tag, api_key, on_tts)
+        except Exception:
+            logger.warning("[RC3-LIPSYNC] could not measure the line of %s", plan_job.get("job_id"), exc_info=True)
+            continue
+        out[plan_job["shot_ids"][0]] = {
+            "lineSec": round(max((w["end"] for w in line.words), default=0.0), 2),
+            "speaker": speaker,
+            "voiceId": voice_id,
+            "text": found["text"],
+        }
+    return out
+
+
 async def speaker_gender(project_id: str, speaker: str) -> str | None:
     """The speaker's gender from the project glossary, or None (fail-open: any error or gap)."""
     try:

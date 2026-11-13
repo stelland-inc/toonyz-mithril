@@ -17,6 +17,7 @@ from typing import Any
 
 from app.config import get_settings
 from app.core import rc3_video
+from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
@@ -28,12 +29,13 @@ from app.prompts.rc3_templates import (
 )
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
+from app.workers.handlers import rc3_lipsync
 from app.workers.handlers.rc3_calls import (
-    SUPPORTED_PROVIDERS,
-    CallRecorder,
     DIRECTION_CHANGED_MESSAGE,
     SCRIPT_CHANGED_MESSAGE,
     STORYBOARD_CHANGED_MESSAGE,
+    SUPPORTED_PROVIDERS,
+    CallRecorder,
     RunStoppedError,
     call_stage,
     direction_changed_since,
@@ -117,8 +119,34 @@ async def process_rc3_video_request(job_id: str) -> dict:
         brief = rc3_video.brief_overlay(
             run.get("brief"), plan_doc.get("budgetUsd") or 0, durations
         )
+        lengths = rc3_video.shot_lengths(script, direction, durations)
+        speech_fields: dict[str, Any] = {}
+        speech_warnings: list[str] = []
+        if settings.rc3_speech_timing_enabled and settings.rc3_dialogue_lipsync_enabled:
+            # Batch 10: synthesize and measure each line first, then fit its shot to it.
+            async def book_tts(characters: int) -> None:
+                await record_tts_credit(job, characters)
+
+            measured = await rc3_lipsync.measure_lines(
+                project_id=project_id,
+                plan_jobs=rc3_video.build_plan(script, direction, lengths)["jobs"],
+                direction_doc=direction_doc,
+                script=script,
+                on_tts=book_tts,
+            )
+            lengths, lengthened, too_long = rc3_video.speech_lengths(
+                lengths, measured, durations, settings.lipsync_stretch_max
+            )
+            speech_fields = {
+                "speechTiming": {
+                    shot_id: {"lineSec": m["lineSec"], "lengthenedFrom": lengthened.get(shot_id)}
+                    for shot_id, m in measured.items()
+                },
+                "speechTooLong": too_long,
+            }
+            speech_warnings = ["SPEECH_DOES_NOT_FIT"] if too_long else []
         lengths, lengths_filled = rc3_video.fill_to_target(
-            rc3_video.shot_lengths(script, direction, durations),
+            lengths,
             rc3_video.shot_shares(script, direction),
             brief.get("target_duration_sec"),
             durations,
@@ -149,7 +177,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
             if settings.rc3_shot_budget_enabled
             and over_target(total_sec, brief.get("target_duration_sec"))
             else []
-        )
+        ) + speech_warnings
         await update_plan(
             {
                 "plan": plan,
@@ -164,6 +192,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 # Frame assets added to a shot's clip references, and those over the limit.
                 "frameRefExtras": extras,
                 "frameRefDropped": dropped,
+                **speech_fields,
             }
         )
         if plan_errors:

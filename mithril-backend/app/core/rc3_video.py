@@ -124,6 +124,39 @@ def fill_to_target(
     return lengths, filled
 
 
+def speech_lengths(
+    lengths: dict[str, int],
+    measured: dict[str, dict[str, Any]],
+    durations: list[int] | None = None,
+    stretch_max: float | None = None,
+) -> tuple[dict[str, int], dict[str, int], list[str]]:
+    """Batch 10 (intent rc3-shots-are-timed-without-their-speech): fit each shot to its line.
+
+    ``measured`` is ``{shot_id: {"lineSec": ...}}``. A shot shorter than the shortest allowed
+    length its line fits (``rc3_dialogue.fits_duration``) is lengthened to it. Returns
+    ``(lengths, lengthened, too_long)``: the new lengths, each lengthened shot's old length, and
+    the shots whose line fits no allowed length (left at the longest).
+    """
+    from app.core import rc3_dialogue
+
+    grid = sorted(durations or REQUEST_DURATIONS_SEC)
+    stretch = stretch_max if stretch_max is not None else rc3_dialogue.STRETCH_MAX
+    lengths = dict(lengths)
+    lengthened: dict[str, int] = {}
+    too_long: list[str] = []
+    for shot_id, line in measured.items():
+        if shot_id not in lengths:
+            continue
+        need = next((d for d in grid if rc3_dialogue.fits_duration(line["lineSec"], d, stretch)), None)
+        if need is None:
+            too_long.append(shot_id)
+            need = grid[-1]
+        if need > lengths[shot_id]:
+            lengthened[shot_id] = lengths[shot_id]
+            lengths[shot_id] = need
+    return lengths, lengthened, too_long
+
+
 def frame_reference_extras(
     direction: dict[str, Any], frame_assets: dict[str, list[str]]
 ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
