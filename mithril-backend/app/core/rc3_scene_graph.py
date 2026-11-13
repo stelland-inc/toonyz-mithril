@@ -1,0 +1,435 @@
+"""RC3 scene graph v1 (batch 3, intent rc3-shots-have-no-scene-state; spec S2-S3).
+
+A scene graph is what the staging pass writes for one scene: its geography and look, every
+character's and prop's state when the scene starts, and per shot the camera, who is in frame and
+the events that change state. The model proposes the events; code applies them, so every shot's
+start and end state is computed, never written by a model, and a plan that contradicts itself is
+caught before anything is drawn:
+
+- nobody is in frame who is absent; nobody enters twice or leaves twice;
+- a door is not opened twice (the 2026-11-13 batch 1 shot that "opens the door" again);
+- a prop is handed over only by whoever holds it;
+- an outfit changes only through an event with a source paragraph (Narin "getting dressed" while
+  dressed);
+- every character in frame has a sheet; screen sides hold between consecutive two-shots.
+
+``compile_staging`` turns a shot's state into the STAGING block appended to frame and clip
+prompts.
+
+Pure: no I/O.
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+ERROR = "error"
+WARNING = "warning"
+
+VERBS = (
+    "enter", "exit", "move", "turn", "sit", "stand", "lie",
+    "pick_up", "put_down", "hand_over", "open", "close", "change_outfit",
+    "appear", "disappear", "hug", "push", "fall", "injure",
+)
+_ARRIVE = {"enter", "appear"}
+_LEAVE = {"exit", "disappear"}
+_POSTURE = {"sit": "sitting", "stand": "standing", "lie": "lying", "fall": "fallen"}
+_MOVING_CAMERA = {"pan", "track", "handheld", "dolly_in", "dolly_out", "tilt"}
+
+
+def _violation(level: str, code: str, shot_id: Any, message: str) -> dict[str, Any]:
+    return {"level": level, "code": code, "shot_id": shot_id, "message": message}
+
+
+def _scene(graph: dict[str, Any] | None) -> dict[str, Any]:
+    return (graph or {}).get("scene") or {}
+
+
+def _zones(scene: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {z.get("zone_id"): z for z in (scene.get("geography") or {}).get("zones") or []}
+
+
+def _openings(scene: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {o.get("opening_id"): o for o in (scene.get("geography") or {}).get("openings") or []}
+
+
+def initial_state(graph: dict[str, Any] | None) -> dict[str, Any]:
+    """The scene's entry state: characters, props and openings by id."""
+    entry = _scene(graph).get("entry") or {}
+    characters = {}
+    for c in entry.get("characters") or []:
+        characters[c.get("entity_id")] = {
+            "present": bool(c.get("present")),
+            "zone": c.get("zone"),
+            "posture": c.get("posture") or "standing",
+            "facing": c.get("facing") or "",
+            "holding": list(c.get("holding") or []),
+            "outfit": c.get("outfit") or "",
+            "condition": c.get("condition") or "",
+        }
+    props = {}
+    for p in entry.get("props") or []:
+        props[p.get("prop_id")] = {
+            "description": p.get("description") or "",
+            "holder": p.get("holder"),
+            "zone": p.get("zone"),
+            "condition": p.get("condition") or "",
+        }
+    openings = {o.get("opening_id"): o.get("state") or "closed" for o in entry.get("openings") or []}
+    # A held prop is written on both sides (the prop's holder, the character's holding); make them
+    # agree, so either is enough. A real conflict is reported by _entry_violations.
+    for prop_id, p in props.items():
+        holder = characters.get(p["holder"])
+        if holder is not None and prop_id not in holder["holding"]:
+            holder["holding"].append(prop_id)
+    for entity_id, c in characters.items():
+        for prop_id in c["holding"]:
+            if prop_id in props and not props[prop_id]["holder"]:
+                props[prop_id]["holder"] = entity_id
+    return {"characters": characters, "props": props, "openings": openings}
+
+
+def _entry_violations(graph: dict[str, Any]) -> list[dict[str, Any]]:
+    scene = _scene(graph)
+    zones = _zones(scene)
+    openings = _openings(scene)
+    state = initial_state(graph)
+    out = []
+    for entity_id, c in state["characters"].items():
+        if c["present"] and c["zone"] not in zones:
+            out.append(_violation(ERROR, "UNKNOWN_ZONE", None, f"{entity_id} starts in unknown zone {c['zone']!r}"))
+        for prop_id in c["holding"]:
+            if prop_id not in state["props"]:
+                out.append(_violation(ERROR, "UNKNOWN_ENTITY", None, f"{entity_id} holds unknown prop {prop_id!r}"))
+    holders: dict[str, list[str]] = {}
+    for entity_id, c in state["characters"].items():
+        for prop_id in c["holding"]:
+            holders.setdefault(prop_id, []).append(entity_id)
+    for prop_id, who in holders.items():
+        if len(who) > 1:
+            out.append(_violation(ERROR, "HOLDER_CONFLICT", None, f"{prop_id} is held by {', '.join(who)}"))
+    for prop_id, p in state["props"].items():
+        if p["holder"] and p["holder"] not in state["characters"]:
+            out.append(_violation(ERROR, "UNKNOWN_ENTITY", None, f"{prop_id} is held by unknown {p['holder']!r}"))
+        if p["zone"] and p["zone"] not in zones:
+            out.append(_violation(ERROR, "UNKNOWN_ZONE", None, f"{prop_id} is in unknown zone {p['zone']!r}"))
+    for opening_id in state["openings"]:
+        if opening_id not in openings:
+            out.append(_violation(ERROR, "UNKNOWN_OPENING", None, f"unknown opening {opening_id!r} at entry"))
+    return out
+
+
+def _drop_from_holders(state: dict[str, Any], prop_id: str) -> None:
+    for c in state["characters"].values():
+        if prop_id in c["holding"]:
+            c["holding"].remove(prop_id)
+
+
+def apply_event(
+    state: dict[str, Any], event: dict[str, Any], shot_id: Any, graph: dict[str, Any]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """``(new state, violations)`` after one event. The input state is not changed."""
+    scene = _scene(graph)
+    zones = _zones(scene)
+    openings = _openings(scene)
+    state = copy.deepcopy(state)
+    out: list[dict[str, Any]] = []
+    verb = event.get("verb")
+    actor_id = event.get("actor")
+    target = event.get("target")
+    to = event.get("to")
+
+    def err(code: str, message: str) -> None:
+        out.append(_violation(ERROR, code, shot_id, message))
+
+    actor = state["characters"].get(actor_id)
+    if actor is None:
+        err("UNKNOWN_ENTITY", f"{verb}: unknown actor {actor_id!r}")
+        return state, out
+    if verb not in _ARRIVE and not actor["present"]:
+        err("ACTOR_ABSENT", f"{actor_id} cannot {verb}: not present")
+        return state, out
+
+    if verb in _ARRIVE:
+        if actor["present"]:
+            err("ENTER_WHILE_PRESENT", f"{actor_id} {verb}s but is already present")
+        actor["present"] = True
+        if to is not None:
+            if to not in zones:
+                err("UNKNOWN_ZONE", f"{actor_id} {verb}s into unknown zone {to!r}")
+            actor["zone"] = to
+    elif verb in _LEAVE:
+        actor["present"] = False
+        actor["zone"] = None
+    elif verb == "move":
+        if to not in zones:
+            err("UNKNOWN_ZONE", f"{actor_id} moves to unknown zone {to!r}")
+        else:
+            actor["zone"] = to
+    elif verb == "turn":
+        actor["facing"] = target or to or actor["facing"]
+    elif verb in _POSTURE:
+        actor["posture"] = _POSTURE[verb]
+    elif verb == "pick_up":
+        prop = state["props"].get(target)
+        if prop is None:
+            err("UNKNOWN_ENTITY", f"{actor_id} picks up unknown {target!r}")
+        elif prop["holder"] and prop["holder"] != actor_id:
+            err("HELD_BY_OTHER", f"{actor_id} picks up {target}, which {prop['holder']} holds")
+        else:
+            _drop_from_holders(state, target)
+            prop["holder"], prop["zone"] = actor_id, None
+            actor["holding"].append(target)
+    elif verb in ("put_down", "hand_over"):
+        prop = state["props"].get(target)
+        if prop is None:
+            err("UNKNOWN_ENTITY", f"{actor_id} {verb}s unknown {target!r}")
+        elif target not in actor["holding"]:
+            doing = "puts down" if verb == "put_down" else "hands over"
+            err("NOT_HOLDING", f"{actor_id} {doing} {target} without holding it")
+        elif verb == "put_down":
+            actor["holding"].remove(target)
+            prop["holder"], prop["zone"] = None, (to if to in zones else actor["zone"])
+        else:
+            receiver = state["characters"].get(to)
+            if receiver is None:
+                err("UNKNOWN_ENTITY", f"{actor_id} hands {target} to unknown {to!r}")
+            elif not receiver["present"]:
+                err("ACTOR_ABSENT", f"{actor_id} hands {target} to {to}, who is not present")
+            else:
+                actor["holding"].remove(target)
+                receiver["holding"].append(target)
+                prop["holder"] = to
+    elif verb in ("open", "close"):
+        if target not in openings:
+            err("UNKNOWN_OPENING", f"{actor_id} {verb}s unknown {target!r}")
+        else:
+            current = state["openings"].get(target, "closed")
+            if verb == "open" and current == "open":
+                err("ALREADY_OPEN", f"{actor_id} opens {target}, which is already open")
+            if verb == "close" and current == "closed":
+                err("ALREADY_CLOSED", f"{actor_id} closes {target}, which is already closed")
+            state["openings"][target] = "open" if verb == "open" else "closed"
+    elif verb == "change_outfit":
+        if not event.get("source_refs"):
+            err("OUTFIT_WITHOUT_SOURCE", f"{actor_id} changes outfit with no source paragraph")
+        actor["outfit"] = event.get("outfit") or actor["outfit"]
+    elif verb == "injure":
+        who = state["characters"].get(target) or actor
+        who["condition"] = (who["condition"] + ", injured").strip(", ") if "injured" not in who["condition"] else who["condition"]
+    elif verb in ("hug", "push"):
+        known = target in state["characters"] or target in state["props"] or target in openings
+        if not known:
+            err("UNKNOWN_ENTITY", f"{actor_id} {verb}es unknown {target!r}")
+    else:
+        err("UNKNOWN_VERB", f"unknown verb {verb!r}")
+    return state, out
+
+
+def walk(graph: dict[str, Any] | None, shot_ids: list[str] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """``(states, violations)``: ``states[i]`` is the start of shot i, ``states[-1]`` the scene's end."""
+    scene = _scene(graph)
+    shots = scene.get("shots") or []
+    out = _entry_violations(graph or {})
+    if shot_ids is not None and [s.get("shot_id") for s in shots] != list(shot_ids):
+        out.append(
+            _violation(ERROR, "SHOTS_MISMATCH", None, f"graph shots {[s.get('shot_id') for s in shots]} != direction shots {list(shot_ids)}")
+        )
+    state = initial_state(graph)
+    states = [state]
+    for shot in shots:
+        shot_id = shot.get("shot_id")
+        events = shot.get("events") or []
+        arriving = {e.get("actor") for e in events if e.get("verb") in _ARRIVE}
+        for item in shot.get("in_frame") or []:
+            entity_id = item.get("entity_id")
+            if entity_id in state["characters"]:
+                if not state["characters"][entity_id]["present"] and entity_id not in arriving:
+                    out.append(_violation(ERROR, "NOT_PRESENT", shot_id, f"{entity_id} is in frame but not present"))
+            elif entity_id not in state["props"]:
+                out.append(_violation(ERROR, "UNKNOWN_ENTITY", shot_id, f"unknown {entity_id!r} in frame"))
+        for event in events:
+            state, found = apply_event(state, event, shot_id, graph or {})
+            out.extend(found)
+        states.append(state)
+    return states, out
+
+
+def _sides(shot: dict[str, Any], characters: set[str]) -> dict[str, str]:
+    return {
+        i.get("entity_id"): i.get("screen")
+        for i in shot.get("in_frame") or []
+        if i.get("entity_id") in characters and i.get("screen") in ("left", "right")
+    }
+
+
+def check(
+    graph: dict[str, Any] | None,
+    shot_ids: list[str] | None,
+    assets: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Every violation of a scene graph (spec S2): the walk's errors plus the warnings."""
+    _, out = walk(graph, shot_ids)
+    scene = _scene(graph)
+    characters = set(initial_state(graph)["characters"])
+    sheets = {a.get("entity_ref") for a in assets if a.get("kind") == "character"}
+    shots = scene.get("shots") or []
+    for shot in shots:
+        for item in shot.get("in_frame") or []:
+            entity_id = item.get("entity_id")
+            if entity_id in characters and entity_id not in sheets:
+                out.append(_violation(WARNING, "NO_SHEET", shot.get("shot_id"), f"{entity_id} is in frame with no sheet"))
+    for before, after in zip(shots, shots[1:]):
+        a, b = _sides(before, characters), _sides(after, characters)
+        shared = [e for e in a if e in b]
+        if len(shared) >= 2 and ((after.get("camera") or {}).get("move") not in _MOVING_CAMERA):
+            x, y = shared[0], shared[1]
+            if (a[x] == "left") != (b[x] == "left") and (a[y] == "left") != (b[y] == "left"):
+                out.append(
+                    _violation(WARNING, "SIDES_SWAPPED", after.get("shot_id"), f"{x} and {y} swap screen sides from {before.get('shot_id')}")
+                )
+    return out
+
+
+def errors(violations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [v for v in violations if v.get("level") == ERROR]
+
+
+def end_state(graph: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The state the scene ends in, handed to the next scene's pass as ``previous_state``."""
+    if not graph:
+        return None
+    states, _ = walk(graph)
+    return states[-1]
+
+
+# --- STAGING block (spec S3) ----------------------------------------------------------------
+
+_SCREEN = {"left": "at screen left", "center": "in the center", "right": "at screen right"}
+_DEPTH = {"fore": "in the foreground", "mid": "in the middle ground", "back": "in the background"}
+
+
+def _name(entity_id: Any, names: dict[str, str]) -> str:
+    return names.get(entity_id) or str(entity_id)
+
+
+def _event_sentence(event: dict[str, Any], names: dict[str, str], scene: dict[str, Any]) -> str:
+    verb = event.get("verb")
+    actor = _name(event.get("actor"), names)
+    target_id = event.get("target")
+    openings = _openings(scene)
+    zones = _zones(scene)
+    if target_id in openings:
+        target = (openings[target_id].get("description") or target_id).rstrip(".")
+    else:
+        target = _name(target_id, names) if target_id else ""
+    to_id = event.get("to")
+    to = (zones.get(to_id) or {}).get("description") or _name(to_id, names) if to_id else ""
+    to = to.rstrip(".") if to else ""
+    sentences = {
+        "enter": f"{actor} comes in" + (f" to {to}" if to else ""),
+        "appear": f"{actor} appears" + (f" in {to}" if to else ""),
+        "exit": f"{actor} leaves",
+        "disappear": f"{actor} disappears",
+        "move": f"{actor} moves to {to}",
+        "turn": f"{actor} turns toward {target or to}",
+        "sit": f"{actor} sits down",
+        "stand": f"{actor} stands up",
+        "lie": f"{actor} lies down",
+        "fall": f"{actor} falls",
+        "pick_up": f"{actor} picks up {target}",
+        "put_down": f"{actor} puts down {target}",
+        "hand_over": f"{actor} hands {target} to {to}",
+        "open": f"{actor} opens {target}",
+        "close": f"{actor} closes {target}",
+        "change_outfit": f"{actor} is now wearing {event.get('outfit') or 'other clothes'}",
+        "hug": f"{actor} hugs {target}",
+        "push": f"{actor} pushes {target}",
+        "injure": f"{target or actor} is hurt",
+    }
+    return sentences.get(verb, f"{actor} {verb} {target}".strip()) + "."
+
+
+def compile_staging(graph: dict[str, Any] | None, shot_id: str, names: dict[str, str]) -> str | None:
+    """The STAGING block for one shot, or None when the graph has no such shot."""
+    scene = _scene(graph)
+    shots = scene.get("shots") or []
+    index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
+    if index is None:
+        return None
+    states, _ = walk(graph)
+    state = states[index]
+    shot = shots[index]
+    zones = _zones(scene)
+    openings = _openings(scene)
+    look = scene.get("look") or {}
+    in_frame = [i for i in shot.get("in_frame") or [] if i.get("entity_id") in state["characters"]]
+    frame_ids = {i.get("entity_id") for i in in_frame}
+    arriving = {e.get("actor") for e in shot.get("events") or [] if e.get("verb") in _ARRIVE}
+
+    lines = ["STAGING (keep exactly):"]
+    shown_zones = [
+        state["characters"][i.get("entity_id")]["zone"]
+        for i in in_frame
+        if state["characters"][i.get("entity_id")]["zone"]
+    ]
+    zone_id = shown_zones[0] if shown_zones else next(iter(zones), None)
+    place = (zones.get(zone_id) or {}).get("description") if zone_id else None
+    light = ", ".join(x for x in (look.get("time_of_day"), look.get("light")) if x)
+    if place or light:
+        lines.append("Place: " + "; ".join(x.rstrip(".") for x in (place, light) if x) + ".")
+    for opening_id, value in state["openings"].items():
+        description = ((openings.get(opening_id) or {}).get("description") or opening_id).rstrip(".")
+        lines.append(f"{description[0].upper() + description[1:]} is {value} at the start.")
+    for item in in_frame:
+        entity_id = item.get("entity_id")
+        c = state["characters"][entity_id]
+        where = ", ".join(x for x in (_SCREEN.get(item.get("screen")), _DEPTH.get(item.get("depth"))) if x)
+        parts = [f"{_name(entity_id, names)} {where}".strip()]
+        if c["posture"]:
+            parts.append(c["posture"])
+        if c["facing"]:
+            facing = (openings.get(c["facing"]) or zones.get(c["facing"]) or {}).get("description")
+            parts.append(f"facing {(facing or _name(c['facing'], names)).rstrip('.')}")
+        if c["outfit"]:
+            parts.append(f"wearing {c['outfit'].rstrip('.')}")
+        if c["condition"]:
+            parts.append(c["condition"].rstrip("."))
+        held = [state["props"][p]["description"] or p for p in c["holding"] if p in state["props"]]
+        if held:
+            parts.append("holding " + " and ".join(h.rstrip(".") for h in held))
+        if entity_id in arriving and not c["present"]:
+            parts.append("arriving during the shot")
+        lines.append("In frame: " + ", ".join(parts) + ".")
+    for entity_id, c in state["characters"].items():
+        if c["present"] and entity_id not in frame_ids:
+            zone = (zones.get(c["zone"]) or {}).get("description") if c["zone"] else None
+            where = f" ({zone.rstrip('.')})" if zone else ""
+            lines.append(f"Not in frame: {_name(entity_id, names)}{where}.")
+    events = shot.get("events") or []
+    if events:
+        lines.append("In this shot: " + " ".join(_event_sentence(e, names, scene) for e in events))
+    if in_frame:
+        lines.append("Nobody else is in the frame.")
+    return "\n".join(lines)
+
+
+def graph_is_current(direction_doc: dict[str, Any] | None) -> bool:
+    """The stored graphs were made for the direction as it is now."""
+    doc = direction_doc or {}
+    return bool(doc.get("sceneGraphs")) and doc.get("sceneGraphDigest") == doc.get("directionDigest")
+
+
+def staging_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str]) -> str | None:
+    """The STAGING block for a shot from a current direction doc, or None (missing, stale, failed)."""
+    if not graph_is_current(direction_doc):
+        return None
+    for entry in (direction_doc or {}).get("sceneGraphs", {}).values():
+        graph = (entry or {}).get("graph")
+        if not graph or (entry or {}).get("error"):
+            continue
+        block = compile_staging(graph, shot_id, names)
+        if block:
+            return block
+    return None
