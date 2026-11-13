@@ -1,14 +1,16 @@
 'use client';
 
-import { ArrowUpRight, Check, Copy, MoreHorizontal, Play, Settings2, Trash2 } from 'lucide-react';
+import { ArrowUpRight, Check, CircleCheck, Copy, MoreHorizontal, Play, Settings2, Trash2 } from 'lucide-react';
 import Image from 'next/image';
 import { useId, useState, type CSSProperties } from 'react';
 import type { TypeCategory } from '@/components/Mithril/ProjectListPage';
 import type { ProjectMetadata } from '@/components/Mithril/services/firestore';
 import type { Language } from '@/components/Types';
-import type { Translate } from '@/lib/i18n';
+import { interpolate, type Translate } from '@/lib/i18n';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Skeleton, Spinner, cn } from '@/ui';
 import { CATEGORY_UI, formatDate, formatDateTime, formatRelative, isCompleted, stageLabel, toDate } from './projectDisplay';
+import { useHoverPreview } from './hoverPreviewContext';
+import { VideoFrame, formatDuration } from './media';
 
 export type ProjectItemProps = {
   project: ProjectMetadata;
@@ -28,13 +30,18 @@ export type ProjectItemProps = {
 
 /* ───────────────────────────── Shared pieces ───────────────────────────── */
 
-/** The project's thumbnail, or artwork in its type's colours until it has one. */
+/**
+ * The project's cover, in layers: artwork in its type's colours, then — for a finished
+ * project — a still from its final video, then the thumbnail chosen in the studio
+ * (`thumbnailRef`) on top when there is one. No extra reads: both come from the project.
+ */
 export function ProjectArtwork({
   project,
   category,
   sizes,
   variant = 'card',
   priority = false,
+  onDuration,
 }: {
   project: ProjectMetadata;
   category?: TypeCategory;
@@ -42,30 +49,23 @@ export function ProjectArtwork({
   /** `thumb`: list-row thumbnail. `card`: grid and row cards. `hero`: the billboard. */
   variant?: 'thumb' | 'card' | 'hero';
   priority?: boolean;
+  /** Length of the final video, once its metadata has loaded. */
+  onDuration?: (seconds: number) => void;
 }) {
   const compact = variant === 'thumb';
-  const [failed, setFailed] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
   const ui = category ? CATEGORY_UI[category] : undefined;
   const Icon = ui?.icon;
   const [a, b] = ui?.art ?? ['124 92 255', '67 56 202'];
-
-  if (project.thumbnailRef && !failed) {
-    return (
-      <Image
-        src={project.thumbnailRef}
-        alt=""
-        fill
-        sizes={sizes}
-        unoptimized
-        priority={priority}
-        onError={() => setFailed(true)}
-        className="object-cover transition-transform duration-700 ease-out-expo group-hover:scale-[1.04] motion-reduce:transition-none"
-      />
-    );
-  }
+  const hasImage = Boolean(project.thumbnailRef) && !imageFailed;
+  const hasVideo = Boolean(project.finalVideoUrl) && !videoFailed;
+  const zoom = 'transition-transform duration-700 ease-out-expo group-hover:scale-[1.04] motion-reduce:transition-none';
 
   const initial = Array.from(project.name.trim())[0]?.toUpperCase() ?? '';
   return (
+    <>
+      {!hasImage && (
     <div
       aria-hidden
       className="absolute inset-0 overflow-hidden bg-surface-raised"
@@ -102,6 +102,23 @@ export function ProjectArtwork({
         </span>
       )}
     </div>
+      )}
+      {hasVideo && (
+        <VideoFrame src={project.finalVideoUrl!} onDuration={onDuration} onError={() => setVideoFailed(true)} className={cn(hasImage && 'invisible', zoom)} />
+      )}
+      {hasImage && (
+        <Image
+          src={project.thumbnailRef!}
+          alt=""
+          fill
+          sizes={sizes}
+          unoptimized
+          priority={priority}
+          onError={() => setImageFailed(true)}
+          className={cn('object-cover', zoom)}
+        />
+      )}
+    </>
   );
 }
 
@@ -215,25 +232,43 @@ function CategoryChip({ category, t, className }: { category?: TypeCategory; t: 
  * sit above that hit area.
  */
 export function ProjectCard(props: ProjectItemProps) {
-  const { project, category, t, language, selectMode, selected, busy, onOpen, onToggleSelect, onWatch } = props;
+  const { project, category, t, language, selectMode, selected, busy, onOpen, onToggleSelect } = props;
   const titleId = useId();
   const metaId = useId();
   const completed = isCompleted(project);
   const edited = toDate(project.updatedAt);
   const stage = stageLabel(project.projectType, project.currentStage, language);
+  const [duration, setDuration] = useState<number>();
+  const hover = useHoverPreview(props, duration);
 
   return (
     <article
+      {...hover}
       className={cn(
         'group relative isolate aspect-video overflow-hidden rounded-xl border bg-surface shadow-card',
         'transition-[transform,box-shadow,border-color] duration-300 ease-out-expo motion-reduce:transition-none',
-        'hover:z-10 hover:scale-[1.04] hover:shadow-[0_28px_56px_-20px_rgb(0_0_0/0.85),0_0_0_1px_rgb(var(--m-brand-strong)/0.35)] motion-reduce:hover:scale-100',
+        'hover:z-10 hover:scale-[1.03] hover:shadow-[0_28px_56px_-20px_rgb(0_0_0/0.85),0_0_0_1px_rgb(255_255_255/0.14)] motion-reduce:hover:scale-100',
         'focus-within:z-10',
         selected ? 'border-brand-strong/80 shadow-[0_0_0_2px_rgb(var(--m-brand-strong)/0.55)]' : 'border-white/[0.06]',
       )}
     >
-      <ProjectArtwork project={project} category={category} sizes="(min-width: 1536px) 18vw, (min-width: 1024px) 24vw, (min-width: 640px) 45vw, 80vw" />
-      <div aria-hidden className="absolute inset-0 bg-[linear-gradient(180deg,rgb(var(--m-canvas)/0.35)_0%,transparent_28%,transparent_42%,rgb(var(--m-canvas)/0.7)_70%,rgb(var(--m-canvas)/0.96)_100%)]" />
+      <ProjectArtwork
+        project={project}
+        category={category}
+        onDuration={setDuration}
+        sizes="(min-width: 1536px) 18vw, (min-width: 1024px) 24vw, (min-width: 640px) 45vw, 80vw"
+      />
+      <div aria-hidden className="absolute inset-0 bg-[linear-gradient(180deg,rgb(var(--m-canvas)/0.35)_0%,transparent_26%,transparent_48%,rgb(var(--m-canvas)/0.72)_74%,rgb(var(--m-canvas)/0.96)_100%)]" />
+
+      {/* A finished project reads as something to watch: a play mark on hover */}
+      {completed && !selectMode && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute left-1/2 top-[42%] z-[6] flex size-12 -translate-x-1/2 -translate-y-1/2 scale-90 items-center justify-center rounded-full border border-white/60 bg-canvas/35 text-white opacity-0 backdrop-blur-md transition-[opacity,transform] duration-300 ease-out-expo group-hover:scale-100 group-hover:opacity-100"
+        >
+          <Play className="ml-0.5 size-5" fill="currentColor" />
+        </span>
+      )}
 
       {/* Top: type or selection, actions */}
       <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-10 flex items-center justify-between gap-2">
@@ -263,35 +298,35 @@ export function ProjectCard(props: ProjectItemProps) {
         )}
       </div>
 
-      {/* Bottom: name, state, edited */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col gap-1.5 p-3 sm:p-3.5">
+      {/* Bottom: name, then where it stands */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col gap-1 p-3 sm:p-3.5">
         <h3 id={titleId} className="line-clamp-1 text-body font-semibold text-ink [text-shadow:0_1px_12px_rgb(0_0_0/0.6)]">
           {project.name}
         </h3>
         <div id={metaId} className="flex min-w-0 items-center gap-2 text-[12px]">
           {completed ? (
-            <span className="inline-flex shrink-0 overflow-hidden rounded-md font-semibold">
-              <span className="bg-status-completed px-1.5 py-0.5 text-canvas">{t('mithril_projects_progress_completed')}</span>
-              {!selectMode && (
-                <button
-                  type="button"
-                  onClick={onWatch}
-                  className="pointer-events-auto relative z-10 inline-flex items-center gap-1 bg-white px-1.5 py-0.5 text-canvas outline-none transition-colors hover:bg-white/85 focus-visible:ring-2 focus-visible:ring-brand-strong"
-                >
-                  <Play className="size-3" fill="currentColor" aria-hidden />
-                  {t('mithril_projects_watch')}
-                </button>
-              )}
+            <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-status-completed">
+              <CircleCheck className="size-3.5" aria-hidden />
+              {t('mithril_projects_progress_completed')}
             </span>
           ) : (
-            <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md bg-white/[0.12] px-1.5 py-0.5 font-medium text-ink backdrop-blur-md">
-              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-brand-strong" />
+            <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-ink-muted">
+              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-brand-strong shadow-[0_0_8px_rgb(var(--m-brand-strong))]" />
               <span className="truncate">{stage}</span>
             </span>
           )}
-          <time dateTime={edited?.toISOString()} title={formatDateTime(edited, language)} className="ml-auto shrink-0 text-ink-muted">
-            {formatRelative(edited, language)}
-          </time>
+          {completed && duration ? (
+            <span
+              aria-label={interpolate(t('mithril_projects_duration'), { time: formatDuration(duration) })}
+              className="ml-auto shrink-0 rounded-[5px] border border-white/30 bg-canvas/40 px-1.5 font-medium leading-5 tabular-nums text-ink backdrop-blur-sm"
+            >
+              {formatDuration(duration)}
+            </span>
+          ) : (
+            <time dateTime={edited?.toISOString()} title={formatDateTime(edited, language)} className="ml-auto shrink-0 text-ink-subtle">
+              {formatRelative(edited, language)}
+            </time>
+          )}
         </div>
       </div>
 

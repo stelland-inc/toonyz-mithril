@@ -244,18 +244,19 @@ export default function ProjectListPage() {
     return list;
   }, [categoryProjects, progress, query, sort, language]);
 
-  // Browse mode, derived from the loaded list (no extra reads): the most recently edited
-  // project large, then on Home one row per type, inside a type one row per progress.
-  // Rows are capped; each row's "See all" opens the search view scoped to it.
+  // Browse mode, derived from the loaded list (no extra reads). The billboard features the
+  // most recently edited finished video (it plays); without one, the most recently edited
+  // project. Then on Home one row per type, inside a type one row per progress. Rows are
+  // capped; the search view lists everything.
   const ROW_LIMIT = 24;
-  const featured = categoryProjects[0] ?? null;
+  const featured = categoryProjects.find(isCompleted) ?? categoryProjects[0] ?? null;
   const rows = useMemo(() => {
     const out: ProjectsRow[] = [];
     if (!selectedCategory) {
       for (const cat of TAB_CATEGORY_ORDER) {
         const list = projects.filter((p) => TYPE_CATEGORY_MAP[p.projectType] === cat);
         if (list.length > 0) {
-          out.push({ id: cat, title: t(CATEGORY_UI[cat].labelKey), icon: CATEGORY_UI[cat].icon, projects: list.slice(0, ROW_LIMIT), seeAll: { category: cat, progress: 'all' } });
+          out.push({ id: cat, title: t(CATEGORY_UI[cat].labelKey), icon: CATEGORY_UI[cat].icon, projects: list.slice(0, ROW_LIMIT) });
         }
       }
       return out;
@@ -263,10 +264,10 @@ export default function ProjectListPage() {
     const inProgress = categoryProjects.filter((p) => !isCompleted(p));
     const finished = categoryProjects.filter(isCompleted);
     if (inProgress.length > 0) {
-      out.push({ id: 'in-progress', title: t('mithril_projects_row_continue'), projects: inProgress.slice(0, ROW_LIMIT), seeAll: { category: selectedCategory, progress: 'in-progress' } });
+      out.push({ id: 'in-progress', title: t('mithril_projects_row_continue'), projects: inProgress.slice(0, ROW_LIMIT) });
     }
     if (finished.length > 0) {
-      out.push({ id: 'completed', title: t('mithril_projects_row_completed'), projects: finished.slice(0, ROW_LIMIT), seeAll: { category: selectedCategory, progress: 'completed' } });
+      out.push({ id: 'completed', title: t('mithril_projects_row_completed'), projects: finished.slice(0, ROW_LIMIT) });
     }
     return out;
   }, [categoryProjects, projects, selectedCategory, t]);
@@ -282,28 +283,30 @@ export default function ProjectListPage() {
     return counts;
   }, [projects, query]);
 
-  // Search mode: open from the search icon (even before typing) or a row's "See all".
-  // Leaving it ends any selection, which only exists there.
+  // Search mode starts from "All" and leaves nothing behind: opening it and closing it
+  // (✕, Escape, or a section in the top bar) clear the type, progress, sort and any
+  // selection; closing also clears the text. Selecting only exists in search mode.
+  function resetSearchFilters() {
+    setProgress('all');
+    setSort('updated');
+    setIsSelectMode(false);
+    setSelectedIds(new Set());
+  }
+
   function handleSearchOpenChange(open: boolean) {
+    resetSearchFilters();
+    if (!open) setQuery('');
+    if (selectedCategory) handleCategorySelect(null);
     setSearchOpen(open);
-    if (!open) {
-      setIsSelectMode(false);
-      setSelectedIds(new Set());
-    }
+    if (typeof window !== 'undefined' && window.scrollY > 0) window.scrollTo({ top: 0 });
   }
 
-  function handleSeeAll(row: ProjectsRow) {
-    setProgress(row.seeAll.progress);
-    if (row.seeAll.category !== selectedCategory) handleCategorySelect(row.seeAll.category);
-    handleSearchOpenChange(true);
-    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo({ top: 0 });
-  }
-
-  // A section in the top bar leaves search and shows that type.
+  // A section in the top bar leaves search (cleared) and shows that type.
   function handleNavSelect(cat: TypeCategory | null) {
     if (searchOpen) {
       setQuery('');
-      handleSearchOpenChange(false);
+      resetSearchFilters();
+      setSearchOpen(false);
     }
     handleCategorySelect(cat);
   }
@@ -520,7 +523,6 @@ export default function ProjectListPage() {
         rows,
         categoryOf: (project) => TYPE_CATEGORY_MAP[project.projectType],
         searchCounts,
-        onSeeAll: handleSeeAll,
         onNavSelect: handleNavSelect,
         searchOpen,
         onSearchOpenChange: handleSearchOpenChange,

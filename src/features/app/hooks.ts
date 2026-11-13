@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore, type RefObject } from 'react';
 import type { UiMode } from '@/components/Mithril/config/projectTypes';
 import { useUiMode } from '@/components/Mithril/hooks/useUiMode';
 
@@ -40,4 +40,30 @@ export function useExpertMode() {
     [setUiMode],
   );
   return { expert: uiMode === 'expert', setExpert };
+}
+
+/**
+ * Whether the element is in the viewport (IntersectionObserver). `initial` is used until the
+ * first observation and where IntersectionObserver is missing (tests, old browsers);
+ * `once` stops observing after the first time it is seen.
+ */
+export function useInViewport<T extends Element>(
+  ref: RefObject<T>,
+  { rootMargin = '0px', initial = false, once = false }: { rootMargin?: string; initial?: boolean; once?: boolean } = {},
+): boolean {
+  const [inView, setInView] = useState(initial);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setInView(entry.isIntersecting);
+        if (once && entry.isIntersecting) observer.disconnect();
+      },
+      { rootMargin },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, rootMargin, once]);
+  return inView;
 }

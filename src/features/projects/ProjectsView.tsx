@@ -3,6 +3,8 @@
 import {
   ArrowUpDown,
   CheckCheck,
+  ChevronDown,
+  Layers,
   LayoutGrid,
   LayoutList,
   ListChecks,
@@ -16,8 +18,8 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import type { ReactNode } from 'react';
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion, useScroll, useTransform } from 'motion/react';
+import { useId, useRef, type ReactNode } from 'react';
 import type { TypeCategory } from '@/components/Mithril/ProjectListPage';
 import type { ProjectMetadata } from '@/components/Mithril/services/firestore';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -26,14 +28,21 @@ import {
   Button,
   DURATION,
   EASE_OUT_EXPO,
-  FilterTabs,
+  Menu,
+  MenuContent,
+  MenuLabel,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+  SPRING_SNAPPY,
   SegmentedControl,
   Select,
   Skeleton,
   cn,
-  type FilterItem,
 } from '@/ui';
 import { AppShell, GUTTER } from '@/features/app/AppShell';
+import { useInViewport } from '@/features/app/hooks';
+import { HoverPreviewProvider } from './HoverPreview';
 import { BrowseSkeleton, EmptyBillboard, ProjectBillboard, ProjectCarousel } from './ProjectBrowse';
 import { ProjectCard, ProjectGridSkeleton, ProjectListHeader, ProjectListSkeleton, ProjectRow, type ProjectItemProps } from './ProjectItems';
 import { CATEGORY_UI } from './projectDisplay';
@@ -47,8 +56,6 @@ export type ProjectsRow = {
   title: string;
   icon?: LucideIcon;
   projects: ProjectMetadata[];
-  /** Where "See all" lands: the search view with this type and progress selected. */
-  seeAll: { category: TypeCategory | null; progress: ProgressFilter };
 };
 
 /**
@@ -56,8 +63,9 @@ export type ProjectsRow = {
  * the state, the service calls and the routing). This component only lays it out.
  *
  * Two modes: **browse** (billboard + one row per type, or per progress inside a type)
- * and **search** (opened from the search icon or a row's "See all": the full grid
- * with type chips, progress, sort, select / bulk delete and grid / list).
+ * and **search** (opened from the search icon: the full grid with type chips, progress,
+ * sort, select / bulk delete and grid / list). Search always starts from "All", and
+ * leaving it clears every filter.
  */
 export type ProjectsViewModel = {
   /** All loaded projects (for the counts and the empty states). */
@@ -72,7 +80,6 @@ export type ProjectsViewModel = {
 
   featured: ProjectMetadata | null;
   rows: ProjectsRow[];
-  onSeeAll: (row: ProjectsRow) => void;
   categoryOf: (project: ProjectMetadata) => TypeCategory | undefined;
 
   tabCategories: TypeCategory[];
@@ -167,15 +174,7 @@ export function ProjectsView({ model: m, dialogs }: { model: ProjectsViewModel; 
         {m.rows.length > 0 && (
           <div className="mt-8 space-y-5 sm:mt-12 sm:space-y-8">
             {m.rows.map((row) => (
-              <ProjectCarousel
-                key={row.id}
-                title={row.title}
-                icon={row.icon}
-                projects={row.projects}
-                itemProps={m.itemProps}
-                onSeeAll={() => m.onSeeAll(row)}
-                t={t}
-              />
+              <ProjectCarousel key={row.id} title={row.title} icon={row.icon} projects={row.projects} itemProps={m.itemProps} t={t} />
             ))}
           </div>
         )}
@@ -190,6 +189,7 @@ export function ProjectsView({ model: m, dialogs }: { model: ProjectsViewModel; 
       nav={nav}
     >
       <h1 className="sr-only">{t('mithril_projects_title')}</h1>
+      <HoverPreviewProvider>
       <div className="pt-2 sm:pt-4">
         {m.loadError ? (
           <div className={cn('pt-4', GUTTER)}>
@@ -212,6 +212,7 @@ export function ProjectsView({ model: m, dialogs }: { model: ProjectsViewModel; 
           renderBrowse()
         )}
       </div>
+      </HoverPreviewProvider>
       {dialogs}
     </AppShell>
   );
@@ -239,6 +240,15 @@ function SearchView({ model: m }: { model: ProjectsViewModel }) {
 
   const chips = m.tabCategories.filter((cat) => m.searchCounts[cat] > 0 || m.selectedCategory === cat);
   const allCount = m.tabCategories.reduce((sum, cat) => sum + m.searchCounts[cat], 0);
+
+  // The type chips fade and lift as they slide under the top bar; once they are gone the
+  // type picker docks into the sticky toolbar.
+  const chipsRef = useRef<HTMLDivElement>(null);
+  const { scrollYProgress: chipsGone } = useScroll({ target: chipsRef, offset: ['start 150px', 'start 64px'] });
+  const chipsOpacity = useTransform(chipsGone, [0, 1], [1, 0]);
+  const chipsY = useTransform(chipsGone, [0, 1], [0, -10]);
+  const chipsInView = useInViewport(chipsRef, { rootMargin: '-72px 0px 0px 0px', initial: true });
+  const docked = !m.loading && !noProjects && !chipsInView;
 
   function renderContent() {
     if (m.loading) return m.viewMode === 'grid' ? <ProjectGridSkeleton /> : <ProjectListSkeleton />;
@@ -336,7 +346,7 @@ function SearchView({ model: m }: { model: ProjectsViewModel }) {
         </div>
       ) : (
         !noProjects && (
-          <div className="mt-7">
+          <motion.div ref={chipsRef} style={reduceMotion ? undefined : { opacity: chipsOpacity, y: chipsY }} className="mt-7">
             <p className="text-small text-ink-muted">{t('mithril_projects_more_to_explore')}</p>
             <div role="group" aria-label={t('mithril_projects_filter_type')} className="no-scrollbar -mx-1 mt-3 flex gap-2.5 overflow-x-auto px-1 py-1 [mask-image:linear-gradient(90deg,black_92%,transparent)]">
               <TypeChip active={m.selectedCategory === null} count={allCount} label={t('mithril_projects_all_types')} onClick={() => m.onCategorySelect(null)} />
@@ -351,7 +361,7 @@ function SearchView({ model: m }: { model: ProjectsViewModel }) {
                 />
               ))}
             </div>
-          </div>
+          </motion.div>
         )
       )}
 
@@ -400,17 +410,27 @@ function SearchView({ model: m }: { model: ProjectsViewModel }) {
                 transition={{ duration: DURATION.fast, ease: EASE_OUT_EXPO }}
                 className="flex flex-wrap items-center justify-between gap-3"
               >
-                <FilterTabs
-                  size="sm"
-                  items={[
-                    { value: 'all', label: t('mithril_projects_filter_all'), count: m.progressCounts.all },
-                    { value: 'in-progress', label: t('mithril_projects_progress_in_progress'), count: m.progressCounts['in-progress'] },
-                    { value: 'completed', label: t('mithril_projects_progress_completed'), count: m.progressCounts.completed },
-                  ] satisfies FilterItem<ProgressFilter>[]}
-                  value={m.progress}
-                  onChange={m.onProgressChange}
-                  label={t('mithril_projects_filter_progress')}
-                />
+                <div className="flex min-w-0 items-center gap-2">
+                  {/* Once the type chips scroll away, the type rides along here, beside progress */}
+                  <AnimatePresence initial={false}>
+                    {docked && (
+                      <motion.div
+                        key="type"
+                        layout
+                        initial={reduceMotion ? { opacity: 0 } : { opacity: 0, x: -14, filter: 'blur(6px)' }}
+                        animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
+                        exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: -10, filter: 'blur(6px)' }}
+                        transition={{ duration: DURATION.base, ease: EASE_OUT_EXPO }}
+                        className="shrink-0"
+                      >
+                        <TypeMenu model={m} allCount={allCount} />
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                  <motion.div layout transition={{ duration: DURATION.base, ease: EASE_OUT_EXPO }} className="min-w-0">
+                    <ProgressTabs value={m.progress} counts={m.progressCounts} onChange={m.onProgressChange} />
+                  </motion.div>
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Select
                     value={m.sort}
@@ -545,5 +565,110 @@ function StatePanel({
       <p className="relative mt-3 max-w-md text-body text-ink-muted">{body}</p>
       {actions && <div className="relative mt-7 flex flex-wrap items-center justify-center gap-3">{actions}</div>}
     </div>
+  );
+}
+
+/** All / In progress / Completed as one segmented control with a sliding white thumb. */
+function ProgressTabs({
+  value,
+  counts,
+  onChange,
+}: {
+  value: ProgressFilter;
+  counts: Record<ProgressFilter, number>;
+  onChange: (value: ProgressFilter) => void;
+}) {
+  const { t } = useLanguage();
+  const id = useId();
+  const items: { value: ProgressFilter; label: string; dot?: string }[] = [
+    { value: 'all', label: t('mithril_projects_filter_all') },
+    { value: 'in-progress', label: t('mithril_projects_progress_in_progress'), dot: 'bg-brand-strong' },
+    { value: 'completed', label: t('mithril_projects_progress_completed'), dot: 'bg-status-completed' },
+  ];
+  return (
+    <LayoutGroup id={id}>
+      <div
+        role="group"
+        aria-label={t('mithril_projects_filter_progress')}
+        className="no-scrollbar flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-full border border-white/[0.08] bg-white/[0.035] p-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.04)]"
+      >
+        {items.map((item) => {
+          const active = item.value === value;
+          return (
+            <button
+              key={item.value}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChange(item.value)}
+              className={cn(
+                'relative inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-3.5 text-small font-medium outline-none transition-colors duration-200',
+                'focus-visible:ring-2 focus-visible:ring-brand-strong/70',
+                active ? 'text-canvas' : 'text-ink-muted hover:text-ink',
+              )}
+            >
+              {active && (
+                <motion.span
+                  layoutId="progress-thumb"
+                  transition={SPRING_SNAPPY}
+                  aria-hidden
+                  className="absolute inset-0 rounded-full bg-white shadow-[0_6px_20px_-8px_rgb(255_255_255/0.55)]"
+                />
+              )}
+              {item.dot && <span aria-hidden className={cn('relative size-1.5 rounded-full', item.dot)} />}
+              <span className="relative">{item.label}</span>
+              <span className={cn('relative text-[12px] tabular-nums', active ? 'text-canvas/50' : 'text-ink-subtle')}>{counts[item.value]}</span>
+            </button>
+          );
+        })}
+      </div>
+    </LayoutGroup>
+  );
+}
+
+/** The type picker docked in the sticky toolbar: the current type, a menu of all of them. */
+function TypeMenu({ model: m, allCount }: { model: ProjectsViewModel; allCount: number }) {
+  const { t } = useLanguage();
+  const current = m.selectedCategory ? CATEGORY_UI[m.selectedCategory] : null;
+  const Icon = current?.icon ?? Layers;
+  const count = m.selectedCategory ? m.searchCounts[m.selectedCategory] : allCount;
+  return (
+    <Menu modal={false}>
+      <MenuTrigger
+        aria-label={`${t('mithril_projects_filter_type')}: ${current ? t(current.labelKey) : t('mithril_projects_all_types')}`}
+        className={cn(
+          'group inline-flex h-10 items-center gap-2 rounded-full bg-brand-gradient pl-3 pr-2.5 text-small font-semibold text-white outline-none',
+          'shadow-[0_8px_24px_-10px_rgb(var(--m-brand)/0.9)] transition-[filter] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-brand-strong/80',
+        )}
+      >
+        <Icon className="size-4" aria-hidden />
+        <span className="max-w-[9rem] truncate">{current ? t(current.labelKey) : t('mithril_projects_all_types')}</span>
+        <span className="rounded-full bg-white/20 px-1.5 text-[12px] tabular-nums">{count}</span>
+        <ChevronDown className="size-4 opacity-80 transition-transform duration-200 group-data-[state=open]:rotate-180" aria-hidden />
+      </MenuTrigger>
+      <MenuContent align="start" className="w-64">
+        <MenuLabel>{t('mithril_projects_filter_type')}</MenuLabel>
+        <MenuRadioGroup value={m.selectedCategory ?? 'all'} onValueChange={(value) => m.onCategorySelect(value === 'all' ? null : (value as TypeCategory))}>
+          <MenuRadioItem value="all" icon={<Layers />}>
+            <span className="flex items-center justify-between gap-3">
+              {t('mithril_projects_all_types')}
+              <span className="text-[12px] tabular-nums text-ink-subtle">{allCount}</span>
+            </span>
+          </MenuRadioItem>
+          {m.tabCategories
+            .filter((cat) => m.searchCounts[cat] > 0 || m.selectedCategory === cat)
+            .map((cat) => {
+              const CatIcon = CATEGORY_UI[cat].icon;
+              return (
+                <MenuRadioItem key={cat} value={cat} icon={<CatIcon />}>
+                  <span className="flex items-center justify-between gap-3">
+                    {t(CATEGORY_UI[cat].labelKey)}
+                    <span className="text-[12px] tabular-nums text-ink-subtle">{m.searchCounts[cat]}</span>
+                  </span>
+                </MenuRadioItem>
+              );
+            })}
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
   );
 }

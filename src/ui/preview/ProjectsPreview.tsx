@@ -19,7 +19,7 @@ import { ConfirmDialog } from '@/ui';
  * the layout without a session or Firestore. `?state=loading|error|empty` shows
  * the other states; `?admin=1` adds the admin destination; `?dialog=delete|copy|settings`
  * opens that dialog on load; `?view=list` starts in the list; `?search=1` (or `?q=`) opens
- * the search view.
+ * the search view; `?many=1` repeats the fixtures.
  */
 
 const HOUR = 3600 * 1000;
@@ -30,16 +30,17 @@ const fixture = (id: string, name: string, projectType: ProjectType, currentStag
 
 const FIXTURES: ProjectMetadata[] = [
   fixture('p1', '내 딸이 검술 천재 — 1화', 'text-to-video', 7, 0.2 * HOUR, { thumbnailRef: '/samples/thumbnails/내 딸이 검술 천재.webp' }),
-  fixture('p2', '리더: 읽는 자 트레일러', 'webnovel-trailer', 8, 3 * HOUR, { thumbnailRef: '/samples/thumbnails/리더-읽는 자.webp', finalVideoUrl: '/x.mp4' }),
+  fixture('p2', '리더: 읽는 자 트레일러', 'webnovel-trailer', 8, 3 * HOUR, { thumbnailRef: '/samples/thumbnails/리더-읽는 자.webp', finalVideoUrl: '/images/intro/intro-trailer.mp4' }),
   fixture('p3', 'Level-Up Martial God', 'webtoon-to-video', 3, 26 * HOUR, { thumbnailRef: '/samples/thumbnails/레벨업하는 무신님.webp' }),
   fixture('p4', '마성의 신입사원', 'manga-to-video', 2, 3 * 24 * HOUR),
-  fixture('p5', 'Delicious Scandal — Teaser', 'webnovel-trailer', 6, 5 * 24 * HOUR, { thumbnailRef: '/samples/thumbnails/맛있는 스캔들.jpg', finalVideoUrl: '/y.mp4' }),
+  fixture('p5', 'Delicious Scandal — Teaser', 'webnovel-trailer', 6, 5 * 24 * HOUR, { thumbnailRef: '/samples/thumbnails/맛있는 스캔들.jpg', finalVideoUrl: '/images/intro/intro-series.mp4' }),
   fixture('p6', 'Original IP: Night Market', 'ip-to-video', 2, 9 * 24 * HOUR),
   fixture('p7', 'A very long project name that keeps going to test truncation in cards and rows', 'text-to-video', 35, 14 * 24 * HOUR),
   fixture('p8', '손님', 'text-to-video-rc3', 41, 30 * 24 * HOUR, { thumbnailRef: '/samples/thumbnails/손님.jpg' }),
   fixture('p9', 'Webtoon pilot — Episode 2', 'webtoon-to-video', 6, 33 * 24 * HOUR, { thumbnailRef: '/samples/thumbnails/webtoon-sample.jpg' }),
   fixture('p10', 'Manga short: The Last Train', 'manga-to-video', 4, 35 * 24 * HOUR, { thumbnailRef: '/samples/thumbnails/manga-sample.jpg' }),
-  fixture('p11', 'Novel teaser — Chapter 12', 'webnovel-trailer', 8, 40 * 24 * HOUR, { thumbnailRef: '/samples/thumbnails/novel-bg.jpg', finalVideoUrl: '/z.mp4' }),
+  // No thumbnail: its cover is a still from the final video.
+  fixture('p11', 'Novel teaser — Chapter 12', 'webnovel-trailer', 8, 40 * 24 * HOUR, { finalVideoUrl: '/images/intro/intro-trailer.mp4' }),
   fixture('p12', 'IP sizzle reel', 'ip-to-video', 2, 44 * 24 * HOUR, { thumbnailRef: '/samples/thumbnails/ip-sample.jpg' }),
 ];
 
@@ -49,7 +50,13 @@ export default function ProjectsPreview() {
   const params = useSearchParams();
   const state = params.get('state');
   const { t, language } = useLanguage();
-  const projects = state === 'empty' ? [] : FIXTURES;
+  // `?many=1`: six copies of the fixtures, for scrolling (the docked type picker, long rows).
+  const projects =
+    state === 'empty'
+      ? []
+      : params.get('many')
+        ? Array.from({ length: 6 }, (_, i) => FIXTURES.map((p) => ({ ...p, id: `${p.id}-${i}` }))).flat()
+        : FIXTURES;
 
   const [category, setCategory] = useState<TypeCategory | null>(null);
   const [progress, setProgress] = useState<ProgressFilter>('all');
@@ -59,6 +66,12 @@ export default function ProjectsPreview() {
   const [viewMode, setViewMode] = useState<ViewMode>(params.get('view') === 'list' ? 'list' : 'grid');
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const resetSearch = () => {
+    setProgress('all');
+    setSort('updated');
+    setSelectMode(false);
+    setSelected(new Set());
+  };
   const dialog = params.get('dialog');
   const [copyTarget, setCopyTarget] = useState<ProjectMetadata | null>(dialog === 'copy' ? FIXTURES[1] : null);
   const [renameTarget, setRenameTarget] = useState<ProjectMetadata | null>(dialog === 'settings' ? FIXTURES[1] : null);
@@ -106,35 +119,30 @@ export default function ProjectsPreview() {
           loading: state === 'loading',
           loadError: state === 'error',
           onRetry: () => {},
-          featured: categoryProjects[0] ?? null,
+          featured: categoryProjects.find(isCompleted) ?? categoryProjects[0] ?? null,
           rows: category
             ? [
-                { id: 'in-progress', title: t('mithril_projects_row_continue'), projects: categoryProjects.filter((p) => !isCompleted(p)), seeAll: { category, progress: 'in-progress' as const } },
-                { id: 'completed', title: t('mithril_projects_row_completed'), projects: categoryProjects.filter(isCompleted), seeAll: { category, progress: 'completed' as const } },
+                { id: 'in-progress', title: t('mithril_projects_row_continue'), projects: categoryProjects.filter((p) => !isCompleted(p)) },
+                { id: 'completed', title: t('mithril_projects_row_completed'), projects: categoryProjects.filter(isCompleted) },
               ].filter((row) => row.projects.length > 0)
             : TABS.map((c) => ({
                 id: c,
                 title: t(CATEGORY_UI[c].labelKey),
                 icon: CATEGORY_UI[c].icon,
                 projects: projects.filter((p) => TYPE_CATEGORY_MAP[p.projectType] === c),
-                seeAll: { category: c, progress: 'all' as const },
               })).filter((row) => row.projects.length > 0),
-          onSeeAll: (row) => {
-            setProgress(row.seeAll.progress);
-            setCategory(row.seeAll.category);
-            setSearchOpen(true);
-            window.scrollTo({ top: 0 });
-          },
           onNavSelect: (c) => {
+            resetSearch();
             setSearchOpen(false);
             setQuery('');
-            setSelectMode(false);
             setCategory(c);
           },
           searchOpen,
           onSearchOpenChange: (open) => {
+            resetSearch();
+            setCategory(null);
+            if (!open) setQuery('');
             setSearchOpen(open);
-            if (!open) setSelectMode(false);
           },
           categoryOf: (p) => TYPE_CATEGORY_MAP[p.projectType],
           searchCounts: Object.fromEntries(

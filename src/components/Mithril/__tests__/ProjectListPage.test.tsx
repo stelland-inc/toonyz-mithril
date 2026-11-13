@@ -231,15 +231,37 @@ describe('ProjectListPage — loading and filters', () => {
     expect(push).toHaveBeenCalledWith('/mithril?project=p1&stage=3');
   });
 
-  it('rows open the search view scoped to their type with See all', async () => {
+  it('search starts from all types, and closing it clears every filter', async () => {
+    search = new URLSearchParams('category=webnovel-trailer');
+    renderPage();
+    await screen.findAllByText('Trailer Two');
+    const list = ui.library();
+    expect(replace).toHaveBeenLastCalledWith('/projects');
+    expect(within(list).getByText('Novel One')).toBeTruthy();
+
+    const types = within(list).getByRole('group', { name: t('mithril_projects_filter_type') });
+    fireEvent.click(within(types).getByRole('button', { name: new RegExp(t('mithril_projects_category_trailer')) }));
+    expect(replace).toHaveBeenLastCalledWith('/projects?category=webnovel-trailer');
+    const progressGroup = () => within(ui.library()).getByRole('group', { name: t('mithril_projects_filter_progress') });
+    fireEvent.click(within(progressGroup()).getByRole('button', { name: new RegExp(t('mithril_projects_progress_in_progress')) }));
+    fireEvent.change(screen.getAllByRole('searchbox')[0], { target: { value: 'Two' } });
+
+    fireEvent.click(screen.getByRole('button', { name: t('mithril_projects_search_close') }));
+    expect(replace).toHaveBeenLastCalledWith('/projects');
+
+    const again = ui.library();
+    expect(within(again).getByText('Novel One')).toBeTruthy();
+    expect(within(progressGroup()).getByRole('button', { name: new RegExp(t('mithril_projects_filter_all')) }).getAttribute('aria-pressed')).toBe('true');
+    expect((screen.getAllByRole('searchbox')[0] as HTMLInputElement).value).toBe('');
+  });
+
+  it('features a finished video when there is one, with Play', async () => {
+    listProjects.mockResolvedValue([...FIXTURES, project({ id: 'p4', name: 'Done Four', projectType: 'webnovel-trailer', finalVideoUrl: 'https://cdn/x.mp4' })]);
     renderPage();
     await ui.loaded();
-    const trailers = t('mithril_projects_category_trailer');
-    fireEvent.click(screen.getByRole('button', { name: `${t('mithril_projects_see_all')}: ${trailers}` }));
-    expect(replace).toHaveBeenLastCalledWith('/projects?category=webnovel-trailer');
-    const list = screen.getByRole('region', { name: t('mithril_projects_all') });
-    expect(within(list).getByText('Trailer Two')).toBeTruthy();
-    expect(within(list).queryByText('Novel One')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Done Four', level: 2 })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t('mithril_projects_play') }));
+    expect(push).toHaveBeenCalledWith('/mithril/export?projectId=p4');
   });
 
   it('closing search, or picking a section in the bar, goes back to browsing', async () => {

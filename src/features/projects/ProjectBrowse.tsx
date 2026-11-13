@@ -1,9 +1,10 @@
 'use client';
 
-import { ChevronLeft, ChevronRight, Play, Plus, Settings2, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, Play, Plus, RotateCcw, Settings2, type LucideIcon } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import Image from 'next/image';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useInViewport } from '@/features/app/hooks';
 import type { TypeCategory } from '@/components/Mithril/ProjectListPage';
 import type { ProjectMetadata } from '@/components/Mithril/services/firestore';
 import type { Language } from '@/components/Types';
@@ -12,6 +13,7 @@ import { Button, Skeleton, cn } from '@/ui';
 import { GUTTER } from '@/features/app/AppShell';
 import { ProjectArtwork, ProjectCard, type ProjectItemProps } from './ProjectItems';
 import { CATEGORY_UI, formatRelative, isCompleted, stageLabel, toDate } from './projectDisplay';
+import { MuteButton, formatDuration, usePreviewMuted } from './media';
 
 /* ───────────────────────────── Billboard ───────────────────────────── */
 
@@ -29,18 +31,21 @@ const BILLBOARD_FRAME =
   'relative isolate overflow-hidden rounded-3xl border border-white/[0.06] bg-surface shadow-[0_40px_90px_-40px_rgb(0_0_0/0.95)] aspect-[4/5] min-h-[420px] max-h-[76vh] w-full sm:aspect-[16/9] lg:aspect-[21/9] lg:min-h-[460px]';
 
 /**
- * The most recently edited project, large: its artwork full bleed with a slow push-in,
- * the name as a title, where it stands, and the actions to pick it back up.
+ * The featured project, large. A finished one plays its video after a moment (muted, like
+ * a streaming billboard; sound and replay in the corner) and offers Play; otherwise it is
+ * the most recent work in progress, with Continue.
  */
 export function ProjectBillboard({ project, category, t, language, onOpen, onSettings, onWatch }: BillboardProps) {
   const reduce = useReducedMotion();
   const titleId = useId();
   const completed = isCompleted(project);
+  const playable = completed && Boolean(project.finalVideoUrl) && !reduce;
+  const [duration, setDuration] = useState<number>();
   const edited = toDate(project.updatedAt);
   const ui = category ? CATEGORY_UI[category] : undefined;
   const meta = [
     ui ? t(ui.labelKey) : null,
-    completed ? t('mithril_projects_progress_completed') : stageLabel(project.projectType, project.currentStage, language),
+    completed ? formatDuration(duration) || t('mithril_projects_progress_completed') : stageLabel(project.projectType, project.currentStage, language),
     interpolate(t('mithril_projects_edited'), { time: formatRelative(edited, language) }),
   ].filter(Boolean);
 
@@ -54,11 +59,12 @@ export function ProjectBillboard({ project, category, t, language, onOpen, onSet
           animate={{ scale: 1, opacity: 1 }}
           transition={reduce ? { duration: 0 } : { scale: { duration: 14, ease: [0.16, 1, 0.3, 1] }, opacity: { duration: 0.8 } }}
         >
-          <ProjectArtwork project={project} category={category} variant="hero" sizes="100vw" priority />
+          <ProjectArtwork project={project} category={category} variant="hero" sizes="100vw" priority onDuration={setDuration} />
         </motion.div>
+        {playable && <BillboardVideo key={project.id} src={project.finalVideoUrl!} t={t} />}
         {/* Grade: dark from the left for the copy, dark at the bottom for the next row */}
-        <div aria-hidden className="absolute inset-0 bg-[linear-gradient(90deg,rgb(var(--m-canvas)/0.92)_0%,rgb(var(--m-canvas)/0.55)_38%,transparent_70%)]" />
-        <div aria-hidden className="absolute inset-0 bg-[linear-gradient(0deg,rgb(var(--m-canvas)/0.95)_0%,rgb(var(--m-canvas)/0.35)_35%,transparent_60%)]" />
+        <div aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgb(var(--m-canvas)/0.92)_0%,rgb(var(--m-canvas)/0.5)_38%,transparent_70%)]" />
+        <div aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(0deg,rgb(var(--m-canvas)/0.95)_0%,rgb(var(--m-canvas)/0.3)_35%,transparent_60%)]" />
 
         <motion.div
           key={`${project.id}-copy`}
@@ -67,7 +73,10 @@ export function ProjectBillboard({ project, category, t, language, onOpen, onSet
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1], delay: 0.1 }}
         >
-          <p className="font-label text-[11px] uppercase tracking-[0.24em] text-brand-strong">{t('mithril_projects_hero_eyebrow')}</p>
+          <p className="flex items-center gap-2 font-label text-[11px] uppercase tracking-[0.24em] text-brand-strong">
+            {completed && <span aria-hidden className="size-1.5 rounded-full bg-status-completed shadow-[0_0_10px_rgb(var(--m-status-completed))]" />}
+            {completed ? t('mithril_projects_hero_finished') : t('mithril_projects_hero_eyebrow')}
+          </p>
           <h2 id={titleId} className="line-clamp-2 text-balance font-display text-[clamp(2rem,4.6vw,4.25rem)] font-medium leading-[1.02] tracking-[-0.02em] text-ink [text-shadow:0_2px_30px_rgb(0_0_0/0.5)]">
             {project.name}
           </h2>
@@ -80,24 +89,116 @@ export function ProjectBillboard({ project, category, t, language, onOpen, onSet
             ))}
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-2.5">
-            <Button onClick={onOpen} className="h-11 bg-none bg-white px-6 text-canvas shadow-[0_8px_30px_-8px_rgb(255_255_255/0.45)] hover:bg-white/90 hover:brightness-100">
+            <Button
+              onClick={completed ? onWatch : onOpen}
+              className="h-11 bg-none bg-white px-6 text-canvas shadow-[0_8px_30px_-8px_rgb(255_255_255/0.45)] hover:bg-white/90 hover:brightness-100"
+            >
               <Play fill="currentColor" />
-              {t('mithril_projects_hero_continue')}
+              {completed ? t('mithril_projects_play') : t('mithril_projects_hero_continue')}
             </Button>
             {completed && (
-              <Button variant="secondary" onClick={onWatch} className="h-11 bg-canvas/50 px-5 backdrop-blur-xl">
-                <Play />
-                {t('mithril_projects_action_watch')}
+              <Button variant="secondary" onClick={onOpen} className="h-11 bg-canvas/50 px-5 backdrop-blur-xl">
+                <ArrowUpRight />
+                {t('mithril_projects_open_project')}
               </Button>
             )}
-            <Button variant="secondary" onClick={onSettings} className="h-11 bg-canvas/50 px-5 backdrop-blur-xl">
+            <Button
+              variant="secondary"
+              onClick={onSettings}
+              aria-label={completed ? t('mithril_projects_action_settings') : undefined}
+              title={t('mithril_projects_action_settings')}
+              className={cn('h-11 bg-canvas/50 backdrop-blur-xl', completed ? 'w-11 px-0' : 'px-5')}
+            >
               <Settings2 />
-              {t('mithril_projects_action_settings')}
+              {!completed && t('mithril_projects_action_settings')}
             </Button>
           </div>
         </motion.div>
       </div>
     </section>
+  );
+}
+
+/**
+ * The finished video over the billboard: starts muted ~1.5s after the billboard is on
+ * screen, pauses when it scrolls away or the tab is hidden, fades back to the still at
+ * the end and offers Replay. Sound follows the page-wide preview setting.
+ */
+function BillboardVideo({ src, t }: { src: string; t: Translate }) {
+  const holder = useRef<HTMLDivElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const visible = useInViewport(holder, { rootMargin: '-25% 0px -25% 0px' });
+  const muted = usePreviewMuted();
+  const [state, setState] = useState<'waiting' | 'playing' | 'ended'>('waiting');
+
+  useEffect(() => {
+    const el = video.current;
+    if (!el) return;
+    if (!visible || state === 'ended') {
+      if (!el.paused) el.pause();
+      return;
+    }
+    const start = window.setTimeout(() => {
+      if (document.visibilityState !== 'visible') return;
+      el.play()?.then(() => setState('playing')).catch(() => undefined);
+    }, state === 'waiting' ? 1500 : 0);
+    return () => window.clearTimeout(start);
+  }, [visible, state]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      const el = video.current;
+      if (!el) return;
+      if (document.visibilityState !== 'visible') {
+        if (!el.paused) el.pause();
+      } else if (visible && state === 'playing') el.play()?.catch(() => undefined);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [visible, state]);
+
+  useEffect(() => {
+    if (video.current) video.current.muted = muted;
+  }, [muted]);
+
+  const replay = () => {
+    const el = video.current;
+    if (!el) return;
+    el.currentTime = 0;
+    setState('waiting');
+    el.play()?.then(() => setState('playing')).catch(() => undefined);
+  };
+
+  return (
+    <div ref={holder} className="absolute inset-0">
+      <video
+        ref={video}
+        src={src}
+        muted={muted}
+        playsInline
+        preload="metadata"
+        tabIndex={-1}
+        aria-hidden
+        onEnded={() => setState('ended')}
+        className={cn('absolute inset-0 size-full object-cover transition-opacity duration-1000', state === 'playing' ? 'opacity-100' : 'opacity-0')}
+      />
+      {/* Corner controls, above the grade */}
+      <div className="absolute bottom-6 right-6 z-10 flex items-center gap-2 sm:bottom-10 sm:right-10 lg:bottom-14 lg:right-14">
+        {state === 'ended' ? (
+          <button
+            type="button"
+            onClick={replay}
+            aria-label={t('mithril_projects_replay')}
+            title={t('mithril_projects_replay')}
+            className="flex size-11 items-center justify-center rounded-full border border-white/40 bg-canvas/30 text-white outline-none backdrop-blur-md transition-colors hover:border-white hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-brand-strong/80"
+          >
+            <RotateCcw className="size-5" aria-hidden />
+          </button>
+        ) : (
+          <MuteButton labels={{ mute: t('mithril_projects_mute'), unmute: t('mithril_projects_unmute') }} />
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -139,15 +240,12 @@ export function ProjectCarousel({
   icon: Icon,
   projects,
   itemProps,
-  onSeeAll,
   t,
 }: {
   title: string;
   icon?: LucideIcon;
   projects: ProjectMetadata[];
   itemProps: (project: ProjectMetadata) => ProjectItemProps;
-  /** "See all": opens the full, filterable list scoped to this row. */
-  onSeeAll?: () => void;
   t: Translate;
 }) {
   const id = useId();
@@ -192,17 +290,6 @@ export function ProjectCarousel({
           <span className="truncate">{title}</span>
           <span className="shrink-0 rounded-full bg-white/[0.06] px-2 py-0.5 text-[12px] font-medium tabular-nums text-ink-muted">{projects.length}</span>
         </h2>
-        {onSeeAll && (
-          <button
-            type="button"
-            onClick={onSeeAll}
-            aria-label={`${t('mithril_projects_see_all')}: ${title}`}
-            className="group inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-small font-medium text-ink-muted outline-none transition-colors hover:bg-white/[0.06] hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong/70"
-          >
-            {t('mithril_projects_see_all')}
-            <ChevronRight className="size-4 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden />
-          </button>
-        )}
       </div>
       <div className="group/row relative">
         <ul ref={scroller} className={cn('no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto py-4 scroll-px-4 sm:scroll-px-8 lg:scroll-px-12', GUTTER)}>

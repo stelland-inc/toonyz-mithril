@@ -394,3 +394,27 @@ Request: the results grid is the **search mode** and the filters live there; the
 
 Behaviour unchanged: the type still writes `?category=` with `router.replace`, open / copy / delete / bulk delete /
 view mode as pinned by `ProjectListPage.test.tsx` (now 21 tests, including See all and leaving search).
+
+## 13. Playback, hover preview, search reset (2026-11-13, product request)
+
+- **No "See all".** The full list is reached only through search. Opening search starts from *All types / All*;
+  closing it (✕, Escape) or picking a section in the top bar clears type, progress, sort, text and selection and
+  returns to Home (`router.replace('/projects')`).
+- **Progress tabs:** one segmented control with a sliding white thumb, status dots and quiet counts.
+- **Type follows the scroll:** the type chips fade and lift as they slide under the top bar (scroll-linked); once
+  they are gone, a type picker (current type, count, menu of all types) docks into the sticky toolbar beside the
+  progress tabs — same row, not stacked.
+- **Covers from finished work:** a finished project's cover is a still from its `finalVideoUrl` (frame at 1s, loaded
+  only near the viewport, video metadata only — no Firestore reads); `thumbnailRef` still wins when set; otherwise the
+  type artwork. The video's length is shown on the card.
+- **Billboard:** features the most recently edited *finished* project of the view and plays its video like a
+  streaming billboard (muted autoplay ~1.5s after it is on screen, pauses off-screen or in a hidden tab, fades back
+  to the still at the end with Replay; sound toggle shared with the hover previews). Buttons: Play (→ existing
+  `/mithril/export?projectId=`), Open project, settings. **Fallback:** no finished project → the most recently edited
+  one with Continue (static); no projects → the "Turn a story into video" billboard with New Project. Reduced motion:
+  no autoplay.
+- **Cards and hover:** the green "Completed | Watch" badge is gone; finished cards show a quiet ✓ Completed, the
+  video length and a play mark on hover. Hovering a card for ~0.45s grows it into a preview (origin = the card,
+  1.5× wide, clamped to the viewport) with an action row (Play/Continue, settings, duplicate, delete, open) and
+  meta; a finished project plays its first 5 seconds with a progress line. Mouse only (`hover: hover`); closes on
+  scroll, resize, Escape or leaving it. Keyboard and touch use the card and its actions menu.
