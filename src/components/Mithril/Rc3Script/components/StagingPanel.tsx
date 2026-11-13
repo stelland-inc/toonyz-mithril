@@ -13,7 +13,7 @@ function eventLine(event: Rc3StagingEvent, name: (id: string | null) => string):
   return parts.join(" ");
 }
 
-/** Batch 7: the scene's ambience, music cue and Foley cues (listed only). */
+/** Batch 7: the scene's ambience, music cue and Foley cues. */
 function SceneSound({ sceneId, sound }: { sceneId: string; sound: Rc3SoundScene }) {
   const { t } = useLanguage();
   const where = [sound.ambience.place, sound.ambience.time].filter(Boolean).join(", ");

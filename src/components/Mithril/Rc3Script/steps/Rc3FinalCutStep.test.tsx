@@ -224,6 +224,20 @@ describe('Rc3FinalCutStep (#1017)', () => {
     expect(screen.getByTestId('cut-jl-c1').textContent).toBe(interpolate(t('rc3_cut_jl'), { j: 1, l: 1 }));
   });
 
+  it('shows the measured loudness of a mastered cut, or why it was not set (audio V0)', () => {
+    state.cuts = [
+      cutDoc('c2', { loudness: { lufs: -16.04, truePeak: -1.62, target: { lufs: -16, truePeak: -1.5, lra: 11 }, error: null } }),
+      cutDoc('c1', { loudness: { error: 'ffmpeg exited 1' } }),
+    ];
+    wrap();
+    expect(screen.getByTestId('cut-loudness-c2').textContent).toBe(
+      interpolate(t('rc3_cut_loudness'), { lufs: '-16.0', tp: '-1.6', target: '-16' })
+    );
+    expect(screen.getByTestId('cut-loudness-c1').textContent).toBe(
+      interpolate(t('rc3_cut_loudness_failed'), { error: 'ffmpeg exited 1' })
+    );
+  });
+
   it('has no earlier-cuts list for a single cut', () => {
     state.cuts = [cutDoc('c1')];
     wrap();

@@ -90,6 +90,20 @@ function CutRow({ cut }: { cut: Rc3Cut }) {
             : interpolate(t('rc3_cut_jl_unmixed'), { error: cut.jlCuts.error ?? '' })}
         </span>
       )}
+      {cut.status === 'completed' && cut.loudness && (
+        <span
+          className={cut.loudness.error ? 'text-amber-700 dark:text-amber-300' : 'text-gray-600 dark:text-gray-400'}
+          data-testid={`cut-loudness-${cut.id}`}
+        >
+          {cut.loudness.error
+            ? interpolate(t('rc3_cut_loudness_failed'), { error: cut.loudness.error })
+            : interpolate(t('rc3_cut_loudness'), {
+                lufs: (cut.loudness.lufs ?? 0).toFixed(1),
+                tp: (cut.loudness.truePeak ?? 0).toFixed(1),
+                target: (cut.loudness.target?.lufs ?? 0).toFixed(0),
+              })}
+        </span>
+      )}
       {cut.status === 'failed' && (
         <span className="text-red-600 dark:text-red-400">
           {t('rc3_cut_status_failed')}

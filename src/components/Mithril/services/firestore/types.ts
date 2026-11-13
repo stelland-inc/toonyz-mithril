@@ -3703,7 +3703,7 @@ export type Rc3CutStatus = 'pending' | 'running' | 'completed' | 'failed' | 'can
  * `rc3_cut` job id). Written by the backend; the page only reads it. `leftOut` names the plan's
  * shots that were not in the cut.
  */
-/** Batch 7: one scene's sound: an ambience bed, a music cue from the main arc, Foley cues (listed only). */
+/** Batch 7: one scene's sound: an ambience bed, a music cue from the main arc, Foley cues (timed in the cut with the Foley gate, batch 17). */
 export interface Rc3SoundScene {
   scene_id: string;
   shot_ids: string[];
@@ -3746,6 +3746,16 @@ export interface Rc3Cut {
   error: { code: string; message: string } | null;
   /** Batch 7: present when the sound bed gate was on. */
   soundBed?: Rc3CutSoundBed;
+  /** Audio V0: the cut's measured loudness after the master pass, or why it was not set. */
+  loudness?: {
+    lufs?: number | null;
+    truePeak?: number | null;
+    lra?: number | null;
+    target?: { lufs: number; truePeak: number; lra: number };
+    before?: { lufs: number | null; truePeak: number | null };
+    mode?: string | null;
+    error: string | null;
+  };
   /** Batch 18: the J and L cuts made at dialogue boundaries. */
   jlCuts?: {
     /** `captionCarried`: the caption of the part laid across went with it. */
