@@ -115,6 +115,17 @@ function SceneStaging({ sceneId, entry, sound }: { sceneId: string; entry: Rc3Sc
                       </span>
                       {p.intent ? ` — ${p.intent}` : ""}
                       {p.reacts_to ? ` [${t("rc3_staging_reacts_to")} ${p.reacts_to}]` : ""}
+                      {p.line && (
+                        <span data-testid={`staging-line-${shot.shot_id}-${p.entity_id}`}>
+                          {" "}
+                          {interpolate(t("rc3_staging_line"), {
+                            to: p.line.addressee === "all" || p.line.addressee === "self" ? p.line.addressee : name(p.line.addressee),
+                            pace: p.line.pace,
+                            loudness: p.line.loudness,
+                          })}
+                          {p.line.conceal ? ` ${interpolate(t("rc3_staging_line_conceal"), { nuance: p.line.conceal })}` : ""}
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>

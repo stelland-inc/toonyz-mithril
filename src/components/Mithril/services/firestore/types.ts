@@ -3146,6 +3146,13 @@ export interface Rc3StagingPerformance {
   intensity: number;
   gaze: string;
   reacts_to: string | null;
+  /** Audio V2: how a speaker says the line in this shot; null for everyone else. */
+  line?: {
+    addressee: string;
+    conceal: string | null;
+    pace: 'slow' | 'normal' | 'fast';
+    loudness: 'whisper' | 'soft' | 'normal' | 'loud' | 'shout';
+  } | null;
 }
 
 export interface Rc3StagingEvent {
@@ -3660,6 +3667,12 @@ export interface Rc3Clip {
   rawVideoKey?: string;
   lipsyncReportKey?: string | null;
   dialogueTiming?: Rc3DialogueTiming[];
+  /** Audio V2: how the line was voiced: the tagged text, settings and seed (null with a PD tag). */
+  lipsyncDelivery?: {
+    spoken: string;
+    voiceSettings?: Record<string, number> | null;
+    seed?: number;
+  } | null;
   startImage: { imageKey: string | null; imageUrl: string | null } | null;
   references: Rc3ClipReference[];
   /** Asset IDs with no sheet image, left out of the request. */

@@ -33,6 +33,7 @@ interface VoiceBibleRequestBody {
   reason?: string;
   traits?: Record<string, string>;
   languages?: { primary: string; secondary: string[] };
+  expressiveness?: string;
   previewText?: string;
   generatedVoiceId?: string;
 }
@@ -65,6 +66,7 @@ export async function POST(request: NextRequest) {
         reason: body.reason,
         traits: body.traits,
         languages: body.languages,
+        expressiveness: body.expressiveness,
         preview_text: body.previewText,
         generated_voice_id: body.generatedVoiceId,
         editor_name: session.displayName || session.email || session.userId,

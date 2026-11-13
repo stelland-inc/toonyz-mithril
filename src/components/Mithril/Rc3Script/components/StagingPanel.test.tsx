@@ -117,6 +117,30 @@ describe('StagingPanel (batch 3)', () => {
     );
   });
 
+  it('shows how a speaker says the line: to whom, pace, loudness and what they hide (audio V2)', () => {
+    const withLine: Rc3SceneGraphEntry = JSON.parse(JSON.stringify(entry));
+    withLine.graph!.scene.shots[0].performances = [
+      {
+        entity_id: 'C_NARIN', role: 'speaker', intent: 'warn him', nuance: 'smile.masking',
+        start_nuance: 'smile.masking', end_nuance: 'smile.masking', intensity: 3, gaze: 'C_EUNHO', reacts_to: null,
+        line: { addressee: 'C_EUNHO', conceal: 'fear.dread', pace: 'fast', loudness: 'whisper' },
+      },
+      {
+        entity_id: 'C_EUNHO', role: 'listener', intent: '', nuance: 'neutral.attentive',
+        start_nuance: 'neutral.attentive', end_nuance: 'neutral.attentive', intensity: 2, gaze: 'C_NARIN',
+        reacts_to: null, line: null,
+      },
+    ];
+    show(direction({ sceneGraphs: { S03: withLine } }));
+    expect(screen.getByTestId('staging-line-S03_SH010-C_NARIN').textContent).toBe(
+      ` ${interpolate(t('rc3_staging_line'), { to: 'C_EUNHO', pace: 'fast', loudness: 'whisper' })} ${interpolate(
+        t('rc3_staging_line_conceal'),
+        { nuance: 'fear.dread' }
+      )}`
+    );
+    expect(screen.queryByTestId('staging-line-S03_SH010-C_EUNHO')).toBeNull();
+  });
+
   it('shows the transition of each shot with its reason as the title (batch 5)', () => {
     const withCuts: Rc3SceneGraphEntry = JSON.parse(JSON.stringify(entry));
     withCuts.graph!.scene.shots[0].transition_in = { kind: 'time_skip', reason: 'from bed to dressed' };

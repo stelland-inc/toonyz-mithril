@@ -319,6 +319,18 @@ describe('VideoSection', () => {
     expect(one.textContent).toContain(interpolate(t('rc3_video_no_sheet'), { id: 'CHAR:P1' }));
   });
 
+  it('shows how a voiced line was directed (audio V2)', () => {
+    show([plan()], [
+      clip('SH1', { lipsyncDelivery: { spoken: '[calm] Wait. [panicked] Run!', voiceSettings: { speed: 1.1 }, seed: 7 } }),
+      clip('SH2'),
+    ]);
+    renderSection();
+    expect(screen.getByTestId('clip-delivery-SH1').textContent).toBe(
+      `${t('rc3_video_delivery')}: [calm] Wait. [panicked] Run! (speed 1.1)`
+    );
+    expect(screen.queryByTestId('clip-delivery-SH2')).toBeNull();
+  });
+
   it('Generate starts the chain at the first shot without a finished clip', async () => {
     show([plan()], [clip('SH1')]);
     renderSection();

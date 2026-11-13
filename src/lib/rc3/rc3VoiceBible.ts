@@ -21,6 +21,8 @@ export interface VoiceBibleBody {
   reason?: string;
   traits?: Record<string, string>;
   languages?: { primary: string; secondary: string[] };
+  /** Audio V2: how far a line's delivery may move the voice. */
+  expressiveness?: 'robust' | 'natural' | 'creative';
   previewText?: string;
   generatedVoiceId?: string;
 }

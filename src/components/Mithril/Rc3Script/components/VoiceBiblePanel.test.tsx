@@ -114,6 +114,7 @@ describe('VoiceBiblePanel (audio V1)', () => {
     show();
     fireEvent.change(screen.getByTestId('voice-trait-name:Narin-pitch'), { target: { value: 'mid-high' } });
     fireEvent.change(screen.getByTestId('voice-language-name:Narin'), { target: { value: 'en' } });
+    fireEvent.change(screen.getByTestId('voice-expressiveness-name:Narin'), { target: { value: 'creative' } });
     fireEvent.click(screen.getByTestId('voice-traits-save-name:Narin'));
     await waitFor(() =>
       expect(mockCall).toHaveBeenCalledWith('traits', {
@@ -121,6 +122,7 @@ describe('VoiceBiblePanel (audio V1)', () => {
         docId: 'd-narin',
         traits: { genderPresentation: 'female', vocalAge: 'teenage', pitch: 'mid-high' },
         languages: { primary: 'en', secondary: ['en'] },
+        expressiveness: 'creative',
       })
     );
     const history = screen.getByTestId('voice-history-name:Narin').querySelectorAll('li');

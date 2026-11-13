@@ -367,6 +367,15 @@ function ShotRow({
           )}
         </div>
       )}
+      {clip?.lipsyncDelivery?.spoken && (
+        <p className="text-xs text-gray-600 dark:text-gray-400" data-testid={`clip-delivery-${shotId}`}>
+          {t("rc3_video_delivery")}: <span className="font-mono">{clip.lipsyncDelivery.spoken}</span>
+          {clip.lipsyncDelivery.voiceSettings &&
+            ` (${Object.entries(clip.lipsyncDelivery.voiceSettings)
+              .map(([k, v]) => `${k} ${v}`)
+              .join(", ")})`}
+        </p>
+      )}
       {clip?.videoUrl && status === "failed" && error && (
         <div className="text-sm text-red-600 dark:text-red-400">{error}</div>
       )}

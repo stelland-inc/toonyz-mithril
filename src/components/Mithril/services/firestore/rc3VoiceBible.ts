@@ -42,7 +42,7 @@ export interface Rc3VoiceProfile {
   role?: string | null;
   status: 'draft' | 'approved' | string;
   version: number;
-  voice?: { providerVoiceId?: string; origin?: string; model?: string } | null;
+  voice?: { providerVoiceId?: string; origin?: string; model?: string; expressiveness?: string } | null;
   source?: string | null;
   traits?: Record<string, string>;
   languages?: { primary?: string; secondary?: string[] } | null;

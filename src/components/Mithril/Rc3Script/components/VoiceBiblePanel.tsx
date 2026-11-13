@@ -24,6 +24,13 @@ const TRAIT_FIELDS: { key: string; label: TranslationKey }[] = [
   { key: "style", label: "rc3_voice_trait_style" },
 ];
 const LANGUAGES = ["ko", "en", "ja", "zh"] as const;
+/** Audio V2: how far a line's delivery may move the voice (stability robust 1.0 / natural 0.5 / creative 0.0). */
+const EXPRESSIVENESS = [
+  { value: "robust", label: "rc3_voice_expressiveness_robust" },
+  { value: "natural", label: "rc3_voice_expressiveness_natural" },
+  { value: "creative", label: "rc3_voice_expressiveness_creative" },
+] as const satisfies readonly { value: string; label: TranslationKey }[];
+type Expressiveness = (typeof EXPRESSIVENESS)[number]["value"];
 
 type Run = (busyKey: string, action: VoiceBibleAction, body: Omit<VoiceBibleBody, "projectId">) => Promise<void>;
 
@@ -126,6 +133,9 @@ function ProfileRow({ profile, locked, run }: { profile: Rc3VoiceProfile; locked
   const isApproved = profile.status === "approved";
   const [traits, setTraits] = useState<Record<string, string>>(profile.traits ?? {});
   const [primary, setPrimary] = useState<string>(profile.languages?.primary ?? "ko");
+  const [expressiveness, setExpressiveness] = useState<Expressiveness>(
+    (EXPRESSIVENESS.find((e) => e.value === profile.voice?.expressiveness)?.value ?? "natural") as Expressiveness
+  );
   const [previewText, setPreviewText] = useState("");
   const design = isRc3VoiceDesignEnabled();
 
@@ -216,6 +226,22 @@ function ProfileRow({ profile, locked, run }: { profile: Rc3VoiceProfile; locked
               ))}
             </select>
           </label>
+          <label className="flex flex-col text-xs text-gray-600 dark:text-gray-400">
+            {t("rc3_voice_expressiveness")}
+            <select
+              data-testid={`voice-expressiveness-${key}`}
+              className="mt-0.5 rounded border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-900"
+              value={expressiveness}
+              disabled={locked}
+              onChange={(e) => setExpressiveness(e.target.value as Expressiveness)}
+            >
+              {EXPRESSIVENESS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {t(option.label)}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
         <label className="mt-2 flex flex-col text-xs text-gray-600 dark:text-gray-400">
           {t("rc3_voice_trait_description")}
@@ -238,6 +264,7 @@ function ProfileRow({ profile, locked, run }: { profile: Rc3VoiceProfile; locked
               docId: profile.docId,
               traits,
               languages: { primary, secondary: profile.languages?.secondary ?? [] },
+              expressiveness,
             })
           }
         >
