@@ -333,6 +333,21 @@ class Settings(BaseSettings):
     rc3_visual_qa_enabled: bool = False
     rc3_visual_qa_model: str = "gemini-2.5-flash"
 
+    # RC3 mouth rules (batch 7, intent rc3-episodes-are-silent-between-lines; #973): a lip-synced
+    # line names its speaker and closes every other mouth; a shot without one closes every
+    # mouth. Default OFF.
+    rc3_mouth_rules_enabled: bool = False
+
+    # RC3 sound bed (batch 7; needs the scene graph gate): a sound plan from the scene graphs
+    # (ambience per place and time, one music cue per scene, Foley listed only), rendered by
+    # ElevenLabs sound generation and music, cached per project, and mixed under the final
+    # cut's dialogue with music ducked under speech. Default OFF.
+    rc3_sound_bed_enabled: bool = False
+    # Estimates booked per second of rendered audio (ElevenLabs pay-as-you-go, 2026-11:
+    # sound effects $0.12/min, music $0.15/min); confirm against the invoice.
+    rc3_sound_effect_usd_per_sec: float = 0.002
+    rc3_music_usd_per_sec: float = 0.0025
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(

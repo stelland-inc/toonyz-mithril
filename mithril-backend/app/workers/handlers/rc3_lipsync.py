@@ -19,8 +19,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.config import get_settings
-from app.core import dialogue_mux, lipsync_warp, rc3_dialogue
+from app.core import dialogue_mux, lipsync_warp, rc3_dialogue, rc3_scene_graph
 from app.core.voice_assignment import glossary_genders, voice_for_speaker
+from app.prompts.rc3_performance_lexicon import tts_tag
 from app.services.firestore import get_id_converter_service
 from app.services.s3 import get_video_url, upload_video
 from app.services.stt import transcribe_words
@@ -84,6 +85,18 @@ def delivery_override(plan_doc: dict[str, Any], plan_job: dict[str, Any]) -> str
     return ((plan_doc.get("dialogueDelivery") or {}).get(plan_job.get("job_id"))) or None
 
 
+def performance_tag(direction_doc: dict[str, Any], plan_job: dict[str, Any], speaker: str) -> str | None:
+    """Batch 7: the speaker's nuance in this shot as a v3 tag word (with the performance gate)."""
+    settings = get_settings()
+    if not (settings.rc3_performance_enabled and settings.rc3_scene_graph_enabled):
+        return None
+    shot_id = next(iter(plan_job.get("shot_ids") or []), None)
+    performance = rc3_scene_graph.performance_of(direction_doc, shot_id, speaker) if shot_id else None
+    if not performance:
+        return None
+    return tts_tag(performance.get("nuance") or performance.get("end_nuance"), performance.get("intensity"))
+
+
 async def speaker_gender(project_id: str, speaker: str) -> str | None:
     """The speaker's gender from the project glossary, or None (fail-open: any error or gap)."""
     try:
@@ -120,7 +133,9 @@ async def prepare(
     if not api_key:
         return Skipped(REASON_NO_KEY)
 
-    tag = lipsync_warp.delivery_tag(delivery_override(plan_doc, plan_job), None)
+    tag = lipsync_warp.delivery_tag(
+        delivery_override(plan_doc, plan_job), performance_tag(direction_doc, plan_job, speaker)
+    )
     try:
         line = await v3_line(project_id, text, voice_id, tag, api_key, on_tts)
         # R17: the line must fit before anything is paid on Seedance.

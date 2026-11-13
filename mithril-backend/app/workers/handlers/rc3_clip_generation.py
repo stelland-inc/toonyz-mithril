@@ -47,7 +47,7 @@ from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
 from app.models.provider import VideoSubmitRequest
 from app.observability import bind_job_context
-from app.prompts.rc3_shot_rules import ONE_CONTINUOUS_SHOT
+from app.prompts.rc3_shot_rules import NOBODY_SPEAKS, ONE_CONTINUOUS_SHOT, named_speak_prompt
 from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
@@ -293,6 +293,17 @@ async def _keep_last_frame(url: str, key: str) -> dict[str, Any]:
         return {}
 
 
+def _speaker_name(direction_doc: dict[str, Any], shot_id: str, speaker: str) -> str:
+    """Batch 7: the speaker as the prompt names them: the graph's name, then the sheet's name."""
+    name = rc3_scene_graph.names_for_shot(direction_doc, shot_id).get(speaker)
+    if name:
+        return name
+    for asset_id, source in (direction_doc.get("assetSources") or {}).items():
+        if asset_id.split(":", 1)[-1] == speaker and (source or {}).get("name"):
+            return source["name"]
+    return "the speaker"
+
+
 async def _check_clip(
     job: Any,
     project_id: str,
@@ -473,11 +484,18 @@ async def _generate_in(
     bound = await _bind_prompt(project_id, run_id, request, direction_doc, runs, first_frame)
     # The spoken line goes only into what is sent (D4/R4); providerPrompt and the text check
     # (R19) stay on the prompt without it.
-    sent_prompt = (
-        lipsync_warp.speak_prompt(bound["sent_prompt"], prepared.text)
-        if prepared
-        else bound["sent_prompt"]
-    )
+    if prepared and settings.rc3_mouth_rules_enabled:
+        # Batch 7 (#973): name the speaker and close every other mouth.
+        sent_prompt = named_speak_prompt(
+            bound["sent_prompt"], prepared.text, _speaker_name(direction_doc, shot_id, prepared.speaker)
+        )
+    elif prepared:
+        sent_prompt = lipsync_warp.speak_prompt(bound["sent_prompt"], prepared.text)
+    elif settings.rc3_mouth_rules_enabled:
+        # Batch 7: no lip-synced line, so no mouth moves; a skipped line plays as narration.
+        sent_prompt = f"{bound['sent_prompt'].rstrip()}\n{NOBODY_SPEAKS}"
+    else:
+        sent_prompt = bound["sent_prompt"]
     staging = (
         rc3_scene_graph.staging_for_shot(direction_doc, shot_id, {})
         if settings.rc3_scene_graph_enabled

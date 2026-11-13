@@ -1,0 +1,183 @@
+"""Batch 7 (intent rc3-episodes-are-silent-between-lines): the sound under the picture.
+
+Code writes the plan from the scene graphs (design §9.5):
+- one ambience bed per place and time of day, shared by consecutive scenes in the same place
+  and time, so it runs under every cut inside them;
+- one instrumental music cue per scene, from the main character's performance arc;
+- Foley cues from events, listed for the PD only: when an event happens inside a clip is not
+  measured, so they are neither rendered nor mixed.
+
+``segments`` lays the plan on a cut's clips; the cut handler renders and mixes them.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.core import rc3_scene_graph as sg
+
+_MOODS = {
+    "neutral": "calm and understated",
+    "laugh": "light and playful",
+    "smile": "warm and gentle",
+    "cry": "sorrowful",
+    "anger": "tense and aggressive",
+    "fear": "ominous and tense",
+    "surprise": "suspenseful",
+    "cognition": "mysterious and searching",
+    "social": "emotional and intimate",
+}
+_DARK = {"laugh.sinister", "smile.sinister", "smile.manipulative", "anger.cold", "social.contempt"}
+
+_FOLEY = {
+    "open": "{target} opening",
+    "close": "{target} closing",
+    "fall": "a body falling to the ground",
+    "push": "a hard shove and a stumble",
+    "hug": "clothes rustling in an embrace",
+    "pick_up": "{target} being picked up",
+    "put_down": "{target} being set down",
+    "hand_over": "{target} being handed over",
+    "enter": "footsteps coming in",
+    "exit": "footsteps going away",
+    "sit": "someone sitting down",
+    "stand": "someone getting up",
+    "injure": "a sharp impact",
+}
+
+
+def mood(nuance: str | None) -> str | None:
+    if not nuance:
+        return None
+    if nuance in _DARK:
+        return "dark and sinister"
+    return _MOODS.get(nuance.split(".", 1)[0])
+
+
+def _place(scene: dict[str, Any], state: dict[str, Any]) -> str:
+    zones = {z.get("zone_id"): z.get("description") for z in (scene.get("geography") or {}).get("zones") or []}
+    present = [c["zone"] for c in state["characters"].values() if c["present"] and c["zone"]]
+    zone = present[0] if present else next(iter(zones), None)
+    return (zones.get(zone) or "an unnamed place").strip().rstrip(".")
+
+
+def _music(scene: dict[str, Any]) -> dict[str, Any] | None:
+    """The main character's arc: the one with the most performances, first nuance to last."""
+    performances = [p for s in scene.get("shots") or [] for p in s.get("performances") or []]
+    if not performances:
+        return None
+    counts: dict[str, int] = {}
+    for p in performances:
+        counts[p.get("entity_id")] = counts.get(p.get("entity_id"), 0) + 1
+    main = max(counts, key=lambda entity_id: counts[entity_id])
+    arc = [p for p in performances if p.get("entity_id") == main]
+    start = arc[0].get("start_nuance") or arc[0].get("nuance")
+    end = arc[-1].get("end_nuance") or arc[-1].get("nuance")
+    first, last = mood(start), mood(end)
+    if not first and not last:
+        return None
+    first = first or last
+    line = first if not last or last == first else f"{first}, building to {last}"
+    return {
+        "from": start,
+        "to": end,
+        "mood": line,
+        "prompt": f"Instrumental underscore for a scene in an animated drama: {line}. "
+        "Subtle, sits under dialogue, no vocals.",
+    }
+
+
+def _foley(scene: dict[str, Any], names: dict[str, str]) -> list[dict[str, Any]]:
+    out = []
+    for shot in scene.get("shots") or []:
+        for event in shot.get("events") or []:
+            text = _FOLEY.get(event.get("verb"))
+            if not text:
+                continue
+            target = (names.get(event.get("target")) or "something").strip().rstrip(".")
+            out.append({"shot_id": shot.get("shot_id"), "verb": event.get("verb"), "prompt": text.format(target=target)})
+    return out
+
+
+def plan_from_graphs(direction: dict[str, Any] | None, scene_graphs: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The sound plan, in the direction's scene order; None when no scene has a usable graph."""
+    order: list[str] = []
+    for shot in (direction or {}).get("shots") or []:
+        if shot.get("scene_id") not in order:
+            order.append(shot.get("scene_id"))
+    scenes = []
+    for scene_id in order:
+        entry = (scene_graphs or {}).get(scene_id) or {}
+        graph = entry.get("graph")
+        if not graph or entry.get("error"):
+            continue
+        scene = graph.get("scene") or {}
+        state = sg.initial_state(graph)
+        geography = scene.get("geography") or {}
+        names = {
+            **{o.get("opening_id"): o.get("description") for o in geography.get("openings") or [] if o.get("description")},
+            **{p: v["description"] for p, v in state["props"].items() if v.get("description")},
+        }
+        place = _place(scene, state)
+        time = ((scene.get("look") or {}).get("time_of_day") or "").strip()
+        where = f"{place}, {time}" if time else place
+        scenes.append(
+            {
+                "scene_id": scene_id,
+                "shot_ids": [s.get("shot_id") for s in scene.get("shots") or []],
+                "ambience": {
+                    "key": f"{place}|{time}",
+                    "place": place,
+                    "time": time,
+                    "prompt": f"Ambient background sound of {where}: steady room tone and distant "
+                    "surroundings. No music, no voices, no footsteps.",
+                },
+                "music": _music(scene),
+                "foley": _foley(scene, names),
+            }
+        )
+    return {"version": 1, "scenes": scenes} if scenes else None
+
+
+def sound_plan(direction_doc: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The plan from a current direction doc, or None (no graphs, stale, or all failed)."""
+    if not sg.graph_is_current(direction_doc):
+        return None
+    doc = direction_doc or {}
+    return plan_from_graphs(doc.get("direction"), doc.get("sceneGraphs"))
+
+
+def segments(plan: dict[str, Any] | None, shot_ids: list[str], durations: list[float]) -> dict[str, list[dict[str, Any]]]:
+    """Lay the plan on a cut: ``{beds, music}``, each ``{prompt, start, length}`` in seconds.
+
+    ``shot_ids`` and ``durations`` are the cut's clips in order. Consecutive clips under the same
+    bed (or the same scene's cue) form one segment; a clip outside the plan breaks both.
+    """
+    scene_of = {}
+    for scene in (plan or {}).get("scenes") or []:
+        for shot_id in scene["shot_ids"]:
+            scene_of[shot_id] = scene
+    beds: list[dict[str, Any]] = []
+    music: list[dict[str, Any]] = []
+    bed_key = music_key = None
+    t = 0.0
+    for shot_id, length in zip(shot_ids, durations, strict=True):
+        scene = scene_of.get(shot_id)
+        key = scene["ambience"]["key"] if scene else None
+        if key and key == bed_key:
+            beds[-1]["length"] += length
+        elif key:
+            beds.append({"key": key, "prompt": scene["ambience"]["prompt"], "start": t, "length": length})
+        bed_key = key
+        cue = scene.get("music") if scene else None
+        mkey = scene["scene_id"] if cue else None
+        if mkey and mkey == music_key:
+            music[-1]["length"] += length
+        elif mkey:
+            music.append({"scene_id": mkey, "prompt": cue["prompt"], "start": t, "length": length})
+        music_key = mkey
+        t += length
+    for segment in (*beds, *music):
+        segment["start"] = round(segment["start"], 3)
+        segment["length"] = round(segment["length"], 3)
+    return {"beds": beds, "music": music}

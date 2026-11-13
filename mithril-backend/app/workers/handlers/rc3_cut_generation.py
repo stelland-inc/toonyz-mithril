@@ -23,12 +23,13 @@ import time
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_scene_graph, video_cut
+from app.core import rc3_scene_graph, rc3_sound_plan, video_cut
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.services import s3
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
+from app.workers.handlers import rc3_sound
 
 logger = logging.getLogger(__name__)
 
@@ -248,6 +249,14 @@ async def process_rc3_cut(job_id: str) -> dict:
             await _run_ffmpeg(render.concat_args, render.total_sec, _ignore_progress)
         render_sec = round(time.monotonic() - render_started, 2)
 
+        sound_fields: dict[str, Any] = {}
+        if get_settings().rc3_sound_bed_enabled and get_settings().rc3_scene_graph_enabled:
+            # Batch 7: ambience and music under the picture; fail-open.
+            await check_cancelled()
+            sound_fields = {
+                "soundBed": await _lay_sound(job, ids, runs, requested, cut_clips, output_path, tmpdir, render.total_sec)
+            }
+
         await check_cancelled()
         state.transition_to(JobStatus.UPLOADING)
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
@@ -268,6 +277,7 @@ async def process_rc3_cut(job_id: str) -> dict:
                 "latencyMs": latency_ms,
                 "renderSec": render_sec,
                 "error": None,
+                **sound_fields,
             }
         )
         await runs.set_project_final_video(job.project_id, url)
@@ -291,6 +301,41 @@ async def process_rc3_cut(job_id: str) -> dict:
         )
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+async def _lay_sound(
+    job: Any,
+    ids: tuple,
+    runs: Any,
+    requested: list[dict[str, Any]],
+    cut_clips: list[video_cut.CutClip],
+    output_path: str,
+    tmpdir: str,
+    total_sec: float,
+) -> dict[str, Any]:
+    """Batch 7: mix the sound plan under the rendered cut, in place. Never raises: on any
+    failure the cut ships unmixed and the report says why."""
+    try:
+        plan = rc3_sound_plan.sound_plan(await runs.get_direction(*ids[:3]))
+        if not plan:
+            return {"mixed": False, "error": "no current scene graphs"}
+        layers, report = await rc3_sound.lay_sound(
+            job=job,
+            project_id=job.project_id,
+            plan=plan,
+            shot_ids=[r["shot_id"] for r in requested],
+            durations=[video_cut.effective_duration(c) for c in cut_clips],
+            tmpdir=tmpdir,
+        )
+        if not layers:
+            return {**report, "mixed": False, "error": None}
+        mixed = os.path.join(tmpdir, "mixed" + os.path.splitext(output_path)[1])
+        await _run_ffmpeg(video_cut.sound_mix_args(output_path, layers, mixed), total_sec, _ignore_progress)
+        os.replace(mixed, output_path)
+        return {**report, "mixed": True, "error": None}
+    except Exception as exc:
+        logger.warning(f"[RC3-CUT] {job.id} sound bed skipped: {exc}", exc_info=True)
+        return {"mixed": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
 
 
 async def _fail(service: Any, update_cut: Any, job_id: str, code: str, message: str) -> dict:

@@ -106,3 +106,67 @@ def describe(nuance: str, intensity: int | None = None) -> str:
 def contrast(nuance: str) -> str | None:
     entry = LEXICON.get(nuance)
     return entry.not_cues if entry else None
+
+
+# Batch 7 (intent rc3-episodes-are-silent-between-lines): the ElevenLabs v3 audio tag for a line
+# spoken in a nuance, used when the PD set no delivery tag. Short, plain words the model reads.
+TTS_TAGS: dict[str, str | None] = {
+    "neutral.attentive": None,
+    "neutral.calm": "calm",
+    "laugh.genuine": "laughing",
+    "laugh.sinister": "menacing",
+    "laugh.nervous": "nervous laugh",
+    "laugh.sarcastic": "sarcastic",
+    "laugh.forced": "forced laugh",
+    "laugh.quiet_amusement": "chuckles",
+    "laugh.embarrassed": "embarrassed",
+    "laugh.hysterical": "hysterical",
+    "smile.warm": "warmly",
+    "smile.joyful": "happy",
+    "smile.sinister": "menacing",
+    "smile.manipulative": "sweetly",
+    "smile.masking": "forced cheer",
+    "smile.sarcastic": "sarcastic",
+    "smile.awkward": "awkward",
+    "smile.sad": "wistful",
+    "smile.relieved": "relieved",
+    "smile.affectionate": "tender",
+    "cry.grief": "crying",
+    "cry.pain": "pained",
+    "cry.joy": "tearful joy",
+    "cry.fake": "fake crying",
+    "cry.frustration": "frustrated",
+    "cry.fear": "terrified",
+    "cry.silent": "tearful",
+    "cry.hysterical": "sobbing",
+    "cry.suppressed": "holding back tears",
+    "anger.open": "angry",
+    "anger.suppressed": "through gritted teeth",
+    "anger.cold": "cold",
+    "fear.startle": "startled",
+    "fear.dread": "fearful",
+    "fear.panic": "panicked",
+    "surprise.pleasant": "pleasantly surprised",
+    "surprise.shock": "shocked",
+    "cognition.confusion": "confused",
+    "cognition.disbelief": "disbelieving",
+    "cognition.suspicion": "suspicious",
+    "cognition.realisation": "realizing",
+    "cognition.thinking": "thoughtful",
+    "social.jealousy": "jealous",
+    "social.contempt": "contemptuous",
+    "social.disgust": "disgusted",
+    "social.guilt": "guilty",
+    "social.relief": "relieved",
+    "social.romantic_tension": "flustered",
+    "social.embarrassment": "embarrassed",
+    "social.determination": "determined",
+    "social.longing": "longing",
+}
+
+
+def tts_tag(nuance: str | None, intensity: int | None) -> str | None:
+    """The v3 tag word for a nuance, or None (unknown, neutral, or barely shown: intensity 1)."""
+    if not nuance or (intensity is not None and intensity <= 1):
+        return None
+    return TTS_TAGS.get(nuance)

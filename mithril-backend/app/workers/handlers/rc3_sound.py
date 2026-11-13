@@ -1,0 +1,135 @@
+"""Batch 7 (intent rc3-episodes-are-silent-between-lines): render and cache the sound bed.
+
+Ambience beds come from ElevenLabs sound generation (one 20 s seamless loop per prompt, looped
+to length in the mix); music cues from ElevenLabs music (instrumental, the cue's length).
+Every file is cached per project by kind, prompt and length, so a re-cut pays nothing.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import math
+import os
+from typing import Any
+
+import httpx
+
+from app.config import get_settings
+from app.core import video_cut
+from app.services import s3
+from app.workers.handlers.rc3_calls import book_rc3_cost
+
+logger = logging.getLogger(__name__)
+
+ELEVENLABS_API = "https://api.elevenlabs.io/v1"
+SOUND_MODEL = "eleven_text_to_sound_v2"
+MUSIC_MODEL = "music_v1"
+BED_SEC = 20.0
+MUSIC_MIN_SEC = 3
+MUSIC_MAX_SEC = 600
+TIMEOUT_SEC = 300.0
+
+
+def cache_key(project_id: str, kind: str, prompt: str, length_sec: float) -> str:
+    digest = hashlib.sha256(json.dumps([kind, prompt, round(length_sec, 1)]).encode()).hexdigest()[:24]
+    return f"rc3/{project_id}/sound/{kind}-{digest}.mp3"
+
+
+def music_length(length_sec: float) -> int:
+    """Whole seconds the music model is asked for: the cue's length, within its limits."""
+    return max(MUSIC_MIN_SEC, min(MUSIC_MAX_SEC, math.ceil(length_sec)))
+
+
+async def _post(path: str, body: dict[str, Any], api_key: str) -> bytes:
+    async with httpx.AsyncClient(timeout=TIMEOUT_SEC) as client:
+        response = await client.post(
+            f"{ELEVENLABS_API}{path}",
+            params={"output_format": "mp3_44100_128"},
+            headers={"xi-api-key": api_key, "Content-Type": "application/json"},
+            json=body,
+        )
+    if response.status_code != 200:
+        raise RuntimeError(f"ElevenLabs {path} answered {response.status_code}: {response.text[:200]}")
+    return response.content
+
+
+async def render_bed(prompt: str, api_key: str) -> bytes:
+    return await _post(
+        "/sound-generation",
+        {"text": prompt, "duration_seconds": BED_SEC, "loop": True, "prompt_influence": 0.5, "model_id": SOUND_MODEL},
+        api_key,
+    )
+
+
+async def render_music(prompt: str, length_sec: int, api_key: str) -> bytes:
+    return await _post(
+        "/music",
+        {"prompt": prompt, "music_length_ms": length_sec * 1000, "force_instrumental": True, "model_id": MUSIC_MODEL},
+        api_key,
+    )
+
+
+async def _cached(key: str) -> bytes | None:
+    try:
+        return await s3.download_binary_object(key)
+    except Exception:
+        return None
+
+
+async def lay_sound(
+    *, job: Any, project_id: str, plan: dict[str, Any], shot_ids: list[str], durations: list[float], tmpdir: str
+) -> tuple[list[video_cut.SoundLayer], dict[str, Any]]:
+    """Render (or reuse) every bed and cue the plan lays on this cut.
+
+    Returns the layers for ``video_cut.sound_mix_args`` and the report stored on the cut:
+    beds, music cues, how many files were rendered or reused, and the estimated cost.
+    """
+    from app.core import rc3_sound_plan
+
+    settings = get_settings()
+    api_key = settings.elevenlabs_api_key or ""
+    laid = rc3_sound_plan.segments(plan, shot_ids, durations)
+    files: dict[str, str] = {}
+    report: dict[str, Any] = {"beds": len(laid["beds"]), "music": len(laid["music"]), "rendered": 0, "reused": 0, "costUsd": 0.0}
+
+    async def fetch(kind: str, prompt: str, length: float) -> str:
+        key = cache_key(project_id, kind, prompt, length)
+        if key in files:
+            return files[key]
+        data = await _cached(key)
+        if data is None:
+            if not api_key:
+                raise RuntimeError("no ElevenLabs API key configured")
+            if kind == "bed":
+                data = await render_bed(prompt, api_key)
+                cost = BED_SEC * settings.rc3_sound_effect_usd_per_sec
+            else:
+                data = await render_music(prompt, int(length), api_key)
+                cost = length * settings.rc3_music_usd_per_sec
+            await s3.upload_binary_object(key, data, content_type="audio/mpeg")
+            await book_rc3_cost(job, "elevenlabs", cost, estimated=True)
+            report["rendered"] += 1
+            report["costUsd"] = round(report["costUsd"] + cost, 4)
+        else:
+            report["reused"] += 1
+        path = os.path.join(tmpdir, f"sound_{len(files)}.mp3")
+        await asyncio.to_thread(_write, path, data)
+        files[key] = path
+        return path
+
+    layers = []
+    for bed in laid["beds"]:
+        path = await fetch("bed", bed["prompt"], BED_SEC)
+        layers.append(video_cut.SoundLayer(path, bed["start"], bed["length"], video_cut.BED_VOLUME, loop=True))
+    for cue in laid["music"]:
+        path = await fetch("music", cue["prompt"], music_length(cue["length"]))
+        layers.append(video_cut.SoundLayer(path, cue["start"], cue["length"], video_cut.MUSIC_VOLUME, music=True))
+    return layers, report
+
+
+def _write(path: str, data: bytes) -> None:
+    with open(path, "wb") as f:
+        f.write(data)

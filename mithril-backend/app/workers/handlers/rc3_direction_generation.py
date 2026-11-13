@@ -15,7 +15,7 @@ import logging
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_direction, rc3_script, rc3_staging
+from app.core import rc3_direction, rc3_script, rc3_sound_plan, rc3_staging
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
@@ -103,7 +103,11 @@ async def _stage(
         call_pass=call_pass,
         model={"provider": provider_id, "model": model},
     )
-    return {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
+    out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
+    if settings.rc3_sound_bed_enabled:
+        # Batch 7: the sound plan the final cut will lay, shown to the PD with the staging.
+        out["soundPlan"] = rc3_sound_plan.plan_from_graphs(direction, graphs)
+    return out
 
 
 async def process_rc3_direction(job_id: str) -> dict:

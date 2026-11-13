@@ -472,3 +472,79 @@ def with_dips(clips: list[CutClip], shot_ids: list[str], dip_into: set[str]) -> 
         if i > 0 and not out[i - 1].fade_out:
             out[i - 1] = replace(out[i - 1], fade_out=DIP_SEC)
     return out
+
+
+# Batch 7 (intent rc3-episodes-are-silent-between-lines): ambience beds and music cues mixed
+# under the cut's own audio (the dialogue) in one extra pass; the video stream is copied.
+SOUND_FADE_SEC = 1.0
+BED_VOLUME = 0.3
+MUSIC_VOLUME = 0.22
+
+
+@dataclass(frozen=True)
+class SoundLayer:
+    """One rendered sound: a local file laid from ``start`` for ``length`` seconds."""
+
+    path: str
+    start: float
+    length: float
+    volume: float
+    music: bool = False
+    loop: bool = False
+
+
+def sound_mix_args(video_path: str, layers: list[SoundLayer], output_path: str) -> list[str]:
+    """ffmpeg args: the cut's audio plus every layer, music ducked under it, loudness normalised.
+
+    Each layer fades in and out (at most half its length), so a bed or cue change is never a
+    jump. A looping layer (a bed) repeats its file to its length.
+    """
+    if not layers:
+        raise ValueError("no sound layers to mix")
+    args = ["-y", "-hide_banner", "-i", video_path]
+    for layer in layers:
+        if layer.loop:
+            args += ["-stream_loop", "-1"]
+        args += ["-i", layer.path]
+    parts: list[str] = []
+    beds: list[str] = []
+    music: list[str] = []
+    for i, layer in enumerate(layers):
+        fade = min(SOUND_FADE_SEC, layer.length / 2)
+        delay = int(round(layer.start * 1000))
+        parts.append(
+            f"[{i + 1}:a]aresample=48000,aformat=channel_layouts=stereo,"
+            f"atrim=0:{_num(layer.length)},asetpts=PTS-STARTPTS,"
+            f"afade=t=in:st=0:d={_num(fade)},afade=t=out:st={_num(layer.length - fade)}:d={_num(fade)},"
+            f"volume={_num(layer.volume)},adelay={delay}:all=1[s{i}]"
+        )
+        (music if layer.music else beds).append(f"[s{i}]")
+
+    def joined(labels: list[str], out: str) -> str:
+        if len(labels) == 1:
+            return f"{labels[0]}anull[{out}]"
+        return f"{''.join(labels)}amix=inputs={len(labels)}:normalize=0:duration=longest[{out}]"
+
+    final = ["[dlg]"]
+    if music:
+        parts.insert(0, "[0:a]asplit=2[dlg][key]")
+        parts.append(joined(music, "mus"))
+        parts.append("[mus][key]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=400[duck]")
+    else:
+        parts.insert(0, "[0:a]anull[dlg]")
+    if beds:
+        parts.append(joined(beds, "bed"))
+        final.append("[bed]")
+    if music:
+        final.append("[duck]")
+    parts.append(
+        f"{''.join(final)}amix=inputs={len(final)}:normalize=0:duration=first,"
+        "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[aout]"
+    )
+    return args + [
+        "-filter_complex", ";".join(parts),
+        "-map", "0:v", "-map", "[aout]",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+        "-movflags", "+faststart", "-shortest",
+        output_path,
+    ]

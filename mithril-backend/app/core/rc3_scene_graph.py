@@ -656,3 +656,33 @@ def dip_boundaries(direction_doc: dict[str, Any] | None) -> set[str]:
             if _kind(shot) in ("time_skip", "dream_exit"):
                 found.add(shot.get("shot_id"))
     return found
+
+
+# --- Batch 7 (intent rc3-episodes-are-silent-between-lines): lookups for the dialogue ---------
+
+
+def _current_graph_with(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, Any] | None:
+    if not graph_is_current(direction_doc):
+        return None
+    for entry in (direction_doc or {}).get("sceneGraphs", {}).values():
+        graph = (entry or {}).get("graph")
+        if not graph or (entry or {}).get("error"):
+            continue
+        if any(s.get("shot_id") == shot_id for s in _scene(graph).get("shots") or []):
+            return graph
+    return None
+
+
+def names_for_shot(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, str]:
+    """Entity id to the graph's name for every character of the shot's scene ({} without one)."""
+    graph = _current_graph_with(direction_doc, shot_id)
+    if not graph:
+        return {}
+    return {c: v["name"] for c, v in initial_state(graph)["characters"].items() if v.get("name")}
+
+
+def performance_of(direction_doc: dict[str, Any] | None, shot_id: str, entity_id: str) -> dict[str, Any] | None:
+    """The entity's performance in the shot from a current graph, or None."""
+    graph = _current_graph_with(direction_doc, shot_id)
+    shot = next((s for s in _scene(graph).get("shots") or [] if s.get("shot_id") == shot_id), None)
+    return next((p for p in (shot or {}).get("performances") or [] if p.get("entity_id") == entity_id), None)

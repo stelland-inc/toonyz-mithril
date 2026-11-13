@@ -72,11 +72,7 @@ def _people(count: int) -> str:
 
 def cast_names(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, str]:
     """Entity id to the graph's name for every character of the shot's scene, for sheet labels."""
-    found = _locate(direction_doc, shot_id)
-    if not found:
-        return {}
-    state = sg.initial_state(found[0])
-    return {c: v["name"] for c, v in state["characters"].items() if v.get("name")}
+    return sg.names_for_shot(direction_doc, shot_id)
 
 
 def keyframe_checklist(direction_doc: dict[str, Any] | None, shot_id: str) -> list[dict[str, Any]] | None:

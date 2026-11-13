@@ -40,6 +40,15 @@ RC3_ONE_FRAMING_RULES: str = _HEADER + "\n" + "\n".join(_LINES)
 # Appended to the clip prompt sent to Seedance.
 ONE_CONTINUOUS_SHOT = "One continuous shot from a single camera: no cuts, no scene changes."
 
+# Batch 7 (intent rc3-episodes-are-silent-between-lines; #973): who speaks, and every other
+# mouth closed. Code constants appended to what Seedance receives, like ONE_CONTINUOUS_SHOT.
+NOBODY_SPEAKS = "Nobody speaks in this shot; every mouth stays closed."
+
+
+def named_speak_prompt(prompt: str, spoken_text: str, speaker_name: str) -> str:
+    """The line with its speaker named and every other mouth closed (replaces speak_prompt)."""
+    return f"{prompt}; {speaker_name} speaks: {{{spoken_text}}}; everyone else keeps their mouth closed"
+
 # Words that describe a cut or a second framing inside one shot (Korean and English).
 _CUT_CUES = re.compile(
     r"(이후[^.。]{0,30}(전환|클로즈업|샷)|전환한다|컷으로|몽타주|교차\s*편집|"
