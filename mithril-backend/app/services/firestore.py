@@ -18,7 +18,7 @@ from google.cloud.firestore_v1 import DocumentReference
 from google.oauth2 import service_account
 
 from app.config import get_settings
-from app.core import rc3_auto_start
+from app.core import rc3_auto_start, story_position
 from app.core.character_registry import apply_registry
 from app.core.clip_provenance import GENERATION_PROVENANCE_KEYS
 from app.core.judge_rollup import rollup_judge_verdicts
@@ -6540,6 +6540,12 @@ class Rc3RunService:
         series_id = project.get("seriesId")
         if not series_id:
             return []
+        if get_settings().rc3_story_timeline_enabled:
+            # W1: the series' episode order, when it places this project.
+            view = await self.episode_order(project_id)
+            earlier = story_position.earlier_in_order(view["order"], project_id) if view else None
+            if earlier is not None:
+                return earlier[:limit]
         out: list[str] = []
         seen = {project_id}
         current = project.get("predecessorId")
@@ -6551,6 +6557,56 @@ class Rc3RunService:
             seen.add(current)
             current = doc.get("predecessorId")
         return out
+
+    # --- W1 (intent rc3-episodes-have-no-order-or-timeline): episode order -------------------
+
+    def _episodes_col(self, series_id: str) -> Any:
+        return self.db.collection("series").document(series_id).collection("episodes")
+
+    async def series_projects(self, series_id: str) -> dict[str, dict]:
+        """``{projectId: {predecessorId, name}}`` of every project in the series."""
+        out: dict[str, dict] = {}
+        async for doc in self.db.collection("projects").where("seriesId", "==", series_id).stream():
+            data = doc.to_dict() or {}
+            out[doc.id] = {"predecessorId": data.get("predecessorId"), "name": data.get("name") or ""}
+        return out
+
+    async def stored_episode_order(self, series_id: str) -> dict[str, Any]:
+        """The PD's numbers: ``{projectId: order}`` from ``series/{s}/episodes``."""
+        out: dict[str, Any] = {}
+        async for doc in self._episodes_col(series_id).stream():
+            out[doc.id] = (doc.to_dict() or {}).get("order")
+        return out
+
+    async def episode_order(self, project_id: str) -> dict | None:
+        """``{seriesId, projects, order, source, problems}`` for the project's series; None without one."""
+        series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        if not series_id:
+            return None
+        projects = await self.series_projects(series_id)
+        result = story_position.episode_order(projects, await self.stored_episode_order(series_id))
+        return {"seriesId": series_id, "projects": projects, **result}
+
+    async def set_episode_order(self, series_id: str, project_ids: list[str], by: str) -> None:
+        """The PD's order: ``project_ids`` become episodes 1..n; other stored numbers are removed."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        col = self._episodes_col(series_id)
+        existing = [doc.id async for doc in col.stream()]
+        batch = self.db.batch()
+        for i, project_id in enumerate(project_ids):
+            batch.set(col.document(project_id), {"order": i + 1, "status": "pd", "setBy": by, "setAt": SERVER_TIMESTAMP})
+        for project_id in existing:
+            if project_id not in project_ids:
+                batch.delete(col.document(project_id))
+        await batch.commit()
+
+    async def previous_episode(self, project_id: str) -> str | None:
+        """The episode before this one by order when the order places it, else ``predecessorId``."""
+        view = await self.episode_order(project_id)
+        if view and project_id in view["order"]:
+            return story_position.previous_in_order(view["order"], project_id)
+        return (await self.get_project(project_id) or {}).get("predecessorId")
 
     async def list_earlier_ledger(self, project_id: str) -> list[dict]:
         """W0: the ledger entries of the earlier episodes only, each with its ``projectId``; a

@@ -27,11 +27,13 @@ def end_state_from_graphs(
     direction: dict[str, Any] | None,
     scene_graphs: dict[str, Any] | None,
     script: dict[str, Any] | None = None,
+    skip: frozenset[str] | set[str] = frozenset(),
 ) -> dict[str, Any] | None:
     """The end state, or None when no scene has a usable graph.
 
     ``script`` (W0): each place also gets ``locationRef``, the script's ``location_ref`` of the
-    scene where it was last seen, beside the zone description.
+    scene where it was last seen, beside the zone description. ``skip`` (W1): scenes off the main
+    timeline do not form the end state (an episode that ends in a dream ends where it woke up).
     """
     places = {s.get("scene_id"): s.get("location_ref") for s in script.get("scenes") or []} if script else None
     order: list[str] = []
@@ -44,7 +46,7 @@ def end_state_from_graphs(
     for scene_id in order:
         entry = (scene_graphs or {}).get(scene_id) or {}
         graph = entry.get("graph")
-        if not graph or entry.get("error"):
+        if not graph or entry.get("error") or scene_id in skip:
             continue
         scene = graph.get("scene") or {}
         zones = {z.get("zone_id"): _clean(z.get("description")) for z in (scene.get("geography") or {}).get("zones") or []}
@@ -89,10 +91,12 @@ def end_state_from_graphs(
 
 
 def episode_end_state(
-    direction_doc: dict[str, Any] | None, script: dict[str, Any] | None = None
+    direction_doc: dict[str, Any] | None,
+    script: dict[str, Any] | None = None,
+    skip: frozenset[str] | set[str] = frozenset(),
 ) -> dict[str, Any] | None:
     """The end state from a current direction doc, or None (no graphs, stale, or all failed)."""
     if not sg.graph_is_current(direction_doc):
         return None
     doc = direction_doc or {}
-    return end_state_from_graphs(doc.get("direction"), doc.get("sceneGraphs"), script)
+    return end_state_from_graphs(doc.get("direction"), doc.get("sceneGraphs"), script, skip)

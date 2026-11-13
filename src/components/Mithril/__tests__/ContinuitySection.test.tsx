@@ -36,6 +36,11 @@ vi.mock('@/components/shadcnUI/Select', () => ({
   ),
 }));
 
+// W1: the episode order section is tested on its own; here only whether it shows.
+vi.mock('../EpisodeOrderSection', () => ({
+  default: ({ projectId }: { projectId: string }) => <div data-testid="episode-order-stub">{projectId}</div>,
+}));
+
 import ContinuitySection from '../ContinuitySection';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
@@ -193,5 +198,25 @@ describe('ContinuitySection', () => {
     renderSection({ value: { seriesId: 's1' } });
     await waitFor(() => expect(optionTexts()).toContain('Solo'));
     expect(document.querySelector('input[type="number"]')).toBeNull();
+  });
+
+  it('shows the episode order only for an RC3 project in a series, with the W1 flag (W1)', async () => {
+    vi.stubEnv('NEXT_PUBLIC_RC3_STORY_TIMELINE_ENABLED', 'true');
+    try {
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect((await screen.findByTestId('episode-order-stub')).textContent).toBe('p1');
+      cleanup();
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video', currentProjectId: 'p1' });
+      expect(screen.queryByTestId('episode-order-stub')).toBeNull();
+      cleanup();
+      renderSection({ mode: 'settings', value: {}, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect(screen.queryByTestId('episode-order-stub')).toBeNull();
+      cleanup();
+      vi.stubEnv('NEXT_PUBLIC_RC3_STORY_TIMELINE_ENABLED', 'false');
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect(screen.queryByTestId('episode-order-stub')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

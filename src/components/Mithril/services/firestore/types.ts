@@ -2,6 +2,7 @@ import { Timestamp } from 'firebase/firestore';
 import type { ProjectType, UiMode } from '../../config/projectTypes';
 import type { DirectionGoal } from '@/components/Mithril/config/directionGrammar';
 import type { CameraComposition } from '@/components/Mithril/ImageToVideo/ImageToScriptWriter/types';
+import type { Rc3Timeline } from '@/lib/rc3/rc3World';
 
 // ============================================
 // Project Metadata
@@ -3304,6 +3305,14 @@ export interface Rc3ClipChecks {
   flags: string[];
 }
 
+/** W1: a scene's timeline as code derived it: from the script's time words, a waking transition, or the default. */
+export interface Rc3SceneTimeline {
+  timeline: Rc3Timeline;
+  source: 'text' | 'transition' | 'default' | 'pd';
+  /** The words or transition that decided it. */
+  cue: string | null;
+}
+
 export interface Rc3Direction {
   id: string;
   /** Batch 1 (warn-only): shots whose text still describes a cut or a second framing. */
@@ -3325,6 +3334,8 @@ export interface Rc3Direction {
     sceneId: string;
     message: string;
   }[];
+  /** W1: each scene's derived timeline; the PD's overrides are on the run (`sceneTimelineOverrides`). */
+  sceneTimelines?: Record<string, Rc3SceneTimeline>;
   /** Set when the PD continued past the model's review. */
   reviewOverride?: Rc3ReviewOverride | null;
   runId: string;
@@ -3887,6 +3898,8 @@ export interface Rc3Run {
   };
   /** Batch 8: the predecessor project whose end state 01 received as previous_state. */
   previousStateFrom?: string;
+  /** W1: the PD's timeline per scene, over the derived one (written by the backend). */
+  sceneTimelineOverrides?: Record<string, Rc3Timeline>;
   brief: Record<string, unknown>;
   model: { provider: 'gemini' | 'anthropic'; model: string } | null;
   storyPack: Record<string, unknown> | null;

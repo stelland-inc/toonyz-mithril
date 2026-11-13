@@ -15,7 +15,14 @@ import logging
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_direction, rc3_ledger, rc3_script, rc3_sound_plan, rc3_staging
+from app.core import (
+    rc3_direction,
+    rc3_ledger,
+    rc3_script,
+    rc3_sound_plan,
+    rc3_staging,
+    story_position,
+)
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
@@ -61,7 +68,10 @@ async def _source_paragraphs(run: dict[str, Any]) -> list[dict[str, str]]:
 
 
 async def _ledger_conflicts(
-    project_id: str, direction: dict[str, Any], scene_graphs: dict[str, Any] | None
+    project_id: str,
+    direction: dict[str, Any],
+    scene_graphs: dict[str, Any] | None,
+    skip: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """Batch 16: approved series facts this staging disagrees with; fail-open ([]).
 
@@ -72,7 +82,7 @@ async def _ledger_conflicts(
         fixes = settings.rc3_continuity_fixes_enabled
         entries = await (runs.list_earlier_ledger if fixes else runs.list_series_ledger)(project_id)
         facts = rc3_ledger.approved_facts(entries, lasting_only=fixes)
-        return rc3_ledger.contradictions(facts, direction, scene_graphs) if facts else []
+        return rc3_ledger.contradictions(facts, direction, scene_graphs, skip) if facts else []
     except Exception:
         logger.warning(f"[RC3-DIRECTION] could not check the series ledger for {project_id}", exc_info=True)
         return []
@@ -144,6 +154,10 @@ async def _stage(
         with_time=settings.rc3_continuity_fixes_enabled,
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
+    if settings.rc3_story_timeline_enabled:
+        # W1: each scene's timeline from the script and the transitions; the PD's overrides stay on
+        # the run, so the panel can show both.
+        out["sceneTimelines"] = story_position.scene_timelines(run.get("script"), graphs)
     if settings.rc3_sound_bed_enabled:
         # Batch 7: the sound plan the final cut will lay, shown to the PD with the staging.
         out["soundPlan"] = rc3_sound_plan.plan_from_graphs(direction, graphs)
@@ -258,8 +272,17 @@ async def process_rc3_direction(job_id: str) -> dict:
                 opening_state=await _opening_state(job.project_id),
             )
             if settings.rc3_carry_forward_enabled:
+                skip = (
+                    story_position.non_main(
+                        story_position.scene_timelines(
+                            run["script"], staging_fields.get("sceneGraphs"), run.get("sceneTimelineOverrides")
+                        )
+                    )
+                    if settings.rc3_story_timeline_enabled
+                    else frozenset()
+                )
                 staging_fields["ledgerConflicts"] = await _ledger_conflicts(
-                    job.project_id, direction, staging_fields.get("sceneGraphs")
+                    job.project_id, direction, staging_fields.get("sceneGraphs"), skip
                 )
         await update_direction(
             {

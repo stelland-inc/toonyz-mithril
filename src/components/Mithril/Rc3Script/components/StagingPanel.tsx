@@ -1,8 +1,17 @@
 "use client";
 
+import { useState, type ReactNode } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate, type TranslationKey } from "@/lib/i18n";
-import type { Rc3Direction, Rc3SceneGraphEntry, Rc3SoundScene, Rc3StagingEvent } from "../../services/firestore/types";
+import { callRc3World, isRc3StoryTimelineEnabled, RC3_TIMELINES, type Rc3Timeline } from "@/lib/rc3/rc3World";
+import type {
+  Rc3Direction,
+  Rc3Run,
+  Rc3SceneGraphEntry,
+  Rc3SceneTimeline,
+  Rc3SoundScene,
+  Rc3StagingEvent,
+} from "../../services/firestore/types";
 
 /** One plain line per event, with names from the scene's entry (spec S5). */
 function eventLine(event: Rc3StagingEvent, name: (id: string | null) => string): string {
@@ -51,7 +60,97 @@ function SceneSound({ sceneId, sound }: { sceneId: string; sound: Rc3SoundScene 
   );
 }
 
-function SceneStaging({ sceneId, entry, sound }: { sceneId: string; entry: Rc3SceneGraphEntry; sound?: Rc3SoundScene }) {
+const TIMELINE_KEYS: Record<Rc3Timeline, TranslationKey> = {
+  main: "rc3_timeline_main",
+  flashback: "rc3_timeline_flashback",
+  dream: "rc3_timeline_dream",
+  imagined: "rc3_timeline_imagined",
+  alternate: "rc3_timeline_alternate",
+};
+
+/** W1: the scene's timeline, why, and the PD's override ("automatic" clears it). */
+function SceneTimeline({
+  sceneId,
+  derived,
+  override,
+  onChange,
+}: {
+  sceneId: string;
+  derived?: Rc3SceneTimeline;
+  override: Rc3Timeline | null;
+  onChange?: (timeline: Rc3Timeline | null) => Promise<void>;
+}) {
+  const { t } = useLanguage();
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const label = (timeline: Rc3Timeline | undefined) => t(TIMELINE_KEYS[timeline ?? "main"] ?? "rc3_timeline_main");
+  const effective = override ?? derived?.timeline ?? "main";
+  const why = override
+    ? t("rc3_timeline_why_pd")
+    : derived?.source === "text"
+      ? interpolate(t("rc3_timeline_why_text"), { cue: derived.cue ?? "" })
+      : derived?.source === "transition"
+        ? t("rc3_timeline_why_transition")
+        : t("rc3_timeline_why_default");
+
+  async function pick(value: string) {
+    if (!onChange) return;
+    setSaving(true);
+    setFailed(false);
+    try {
+      await onChange(value ? (value as Rc3Timeline) : null);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div
+      className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-400"
+      data-testid={`staging-timeline-${sceneId}`}
+      data-timeline={effective}
+    >
+      <span>{interpolate(t("rc3_timeline_label"), { timeline: label(effective) })}</span>
+      <span className="text-gray-500">({why})</span>
+      {onChange && (
+        <select
+          value={override ?? ""}
+          disabled={saving}
+          onChange={(event) => void pick(event.target.value)}
+          aria-label={t("rc3_timeline_pick")}
+          className="rounded border border-gray-300 bg-transparent px-1 py-0.5 dark:border-gray-600"
+          data-testid={`staging-timeline-pick-${sceneId}`}
+        >
+          <option value="">{interpolate(t("rc3_timeline_auto"), { timeline: label(derived?.timeline) })}</option>
+          {RC3_TIMELINES.map((timeline) => (
+            <option key={timeline} value={timeline}>
+              {label(timeline)}
+            </option>
+          ))}
+        </select>
+      )}
+      {failed && (
+        <span className="text-red-600 dark:text-red-400" data-testid={`staging-timeline-error-${sceneId}`}>
+          {t("rc3_timeline_save_failed")}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function SceneStaging({
+  sceneId,
+  entry,
+  sound,
+  timeline,
+}: {
+  sceneId: string;
+  entry: Rc3SceneGraphEntry;
+  sound?: Rc3SoundScene;
+  timeline?: ReactNode;
+}) {
   const { t } = useLanguage();
   const scene = entry.graph?.scene;
   const names = new Map<string, string>();
@@ -77,6 +176,7 @@ function SceneStaging({ sceneId, entry, sound }: { sceneId: string; entry: Rc3Sc
           </span>
         )}
       </div>
+      {timeline}
       {sound && <SceneSound sceneId={sceneId} sound={sound} />}
       {entry.error && (
         <p className="text-xs text-red-600 dark:text-red-400" data-testid={`staging-error-${sceneId}`}>
@@ -163,11 +263,32 @@ function SceneStaging({ sceneId, entry, sound }: { sceneId: string; entry: Rc3Sc
  * Batch 3 (spec S5): each scene's staging, its continuity checks, and whether it still matches
  * the direction. Nothing renders when the direction has no scene graphs.
  */
-export function StagingPanel({ direction }: { direction: Rc3Direction }) {
+export function StagingPanel({
+  direction,
+  projectId,
+  run,
+}: {
+  direction: Rc3Direction;
+  /** W1: with both, the PD can override each scene's timeline. */
+  projectId?: string;
+  run?: Rc3Run;
+}) {
   const { t } = useLanguage();
+  // W1: overrides saved here show before the run doc's update arrives.
+  const [picked, setPicked] = useState<Record<string, Rc3Timeline | null>>({});
   const graphs = direction.sceneGraphs;
   if (!graphs || Object.keys(graphs).length === 0) return null;
   const stale = direction.sceneGraphDigest !== direction.directionDigest;
+  const timelines = isRc3StoryTimelineEnabled() && !stale;
+  const overrideOf = (sceneId: string): Rc3Timeline | null =>
+    sceneId in picked ? picked[sceneId] : run?.sceneTimelineOverrides?.[sceneId] ?? null;
+  const changeFor = (sceneId: string) =>
+    projectId && run
+      ? async (timeline: Rc3Timeline | null) => {
+          await callRc3World("timeline", { projectId, runId: run.id, sceneId, timeline });
+          setPicked((prev) => ({ ...prev, [sceneId]: timeline }));
+        }
+      : undefined;
   return (
     <details className="space-y-2" open data-testid="direction-staging">
       <summary className="cursor-pointer text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_staging_title")}</summary>
@@ -195,6 +316,16 @@ export function StagingPanel({ direction }: { direction: Rc3Direction }) {
           sceneId={sceneId}
           entry={entry}
           sound={stale ? undefined : direction.soundPlan?.scenes.find((s) => s.scene_id === sceneId)}
+          timeline={
+            timelines && (direction.sceneTimelines?.[sceneId] || overrideOf(sceneId)) ? (
+              <SceneTimeline
+                sceneId={sceneId}
+                derived={direction.sceneTimelines?.[sceneId]}
+                override={overrideOf(sceneId)}
+                onChange={changeFor(sceneId)}
+              />
+            ) : undefined
+          }
         />
       ))}
     </details>

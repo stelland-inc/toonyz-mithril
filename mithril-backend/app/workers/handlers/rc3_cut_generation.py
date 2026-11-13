@@ -31,6 +31,7 @@ from app.core import (
     rc3_scene_graph,
     rc3_sound_plan,
     rc3_visual_qa,
+    story_position,
     video_cut,
 )
 from app.core.state_machine import JobStateMachine
@@ -465,13 +466,13 @@ async def _master(output_path: str, tmpdir: str) -> dict[str, Any]:
         return {"error": f"{type(exc).__name__}: {exc}"[:300]}
 
 
-async def _script_of_run(runs: Any, ids: tuple) -> dict[str, Any] | None:
-    """W0: the run's script, for the end state's ``locationRef``; fail-open (None)."""
+async def _run_doc(runs: Any, ids: tuple) -> dict[str, Any]:
+    """W0/W1: the run doc (its script and timeline overrides) for the end state; fail-open ({})."""
     try:
-        return ((await runs.get_run(*ids[:2])) or {}).get("script")
+        return (await runs.get_run(*ids[:2])) or {}
     except Exception:
-        logger.warning(f"[RC3-CUT] could not read the script of run {ids[1]}", exc_info=True)
-        return None
+        logger.warning(f"[RC3-CUT] could not read run {ids[1]}", exc_info=True)
+        return {}
 
 
 async def _keep_end_state(job: Any, ids: tuple, runs: Any) -> None:
@@ -479,8 +480,21 @@ async def _keep_end_state(job: Any, ids: tuple, runs: Any) -> None:
     entries its scene graphs imply. Fail-open (logged)."""
     try:
         direction_doc = await runs.get_direction(*ids[:3])
-        script = await _script_of_run(runs, ids) if get_settings().rc3_continuity_fixes_enabled else None
-        state = rc3_episode_state.episode_end_state(direction_doc, script)
+        settings = get_settings()
+        fixes, timeline = settings.rc3_continuity_fixes_enabled, settings.rc3_story_timeline_enabled
+        run = await _run_doc(runs, ids) if (fixes or timeline) else {}
+        script = run.get("script") if fixes else None
+        # W1: dreams and flashbacks change no lasting state.
+        skip = (
+            story_position.non_main(
+                story_position.scene_timelines(
+                    run.get("script"), (direction_doc or {}).get("sceneGraphs"), run.get("sceneTimelineOverrides")
+                )
+            )
+            if timeline
+            else frozenset()
+        )
+        state = rc3_episode_state.episode_end_state(direction_doc, script, skip)
         if state:
             await runs.set_project_rc3_end_state(
                 job.project_id, {**state, "runId": ids[1], "directionId": ids[2], "cutJobId": job.id}
@@ -490,6 +504,7 @@ async def _keep_end_state(job: Any, ids: tuple, runs: Any) -> None:
                 direction_doc.get("direction"),
                 direction_doc.get("sceneGraphs"),
                 {"projectId": job.project_id, "runId": ids[1], "directionId": ids[2]},
+                skip,
             )
             if proposals:
                 await runs.add_ledger_proposals(job.project_id, proposals)

@@ -25,9 +25,15 @@ def _entry_id(*parts: Any) -> str:
 
 
 def proposals_from_graphs(
-    direction: dict[str, Any] | None, scene_graphs: dict[str, Any] | None, episode: dict[str, Any]
+    direction: dict[str, Any] | None,
+    scene_graphs: dict[str, Any] | None,
+    episode: dict[str, Any],
+    skip: frozenset[str] | set[str] = frozenset(),
 ) -> list[dict[str, Any]]:
-    """Proposed entries, in story order. ``episode`` (project, run, direction) is recorded on each."""
+    """Proposed entries, in story order. ``episode`` (project, run, direction) is recorded on each.
+
+    ``skip`` (W1): scenes off the main timeline (a dream, a flashback) propose nothing.
+    """
     order: list[str] = []
     for shot in (direction or {}).get("shots") or []:
         if shot.get("scene_id") not in order:
@@ -36,7 +42,7 @@ def proposals_from_graphs(
     for scene_id in order:
         entry = (scene_graphs or {}).get(scene_id) or {}
         graph = entry.get("graph")
-        if not graph or entry.get("error"):
+        if not graph or entry.get("error") or scene_id in skip:
             continue
         state = sg.initial_state(graph)
         names = {c: v["name"] or c for c, v in state["characters"].items()}
@@ -100,14 +106,18 @@ def _norm(text: Any) -> str:
 
 
 def contradictions(
-    facts: list[dict[str, Any]], direction: dict[str, Any] | None, scene_graphs: dict[str, Any] | None
+    facts: list[dict[str, Any]],
+    direction: dict[str, Any] | None,
+    scene_graphs: dict[str, Any] | None,
+    skip: frozenset[str] | set[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """Approved series facts the new episode's staging disagrees with (warnings for the PD).
 
     Series model §4 rule 4: surfaced, never resolved by code or a model.
     - ``LEDGER_POSSESSION``: the object starts the first scene it is in held by someone else.
     - ``LEDGER_CONDITION``: an injured character (arc scope) first appears with no injury.
-    Outfits are scene-scoped and never checked.
+    Outfits are scene-scoped and never checked. ``skip`` (W1): scenes off the main timeline are
+    not checked (a flashback may rightly show someone before their injury).
     """
     order: list[str] = []
     for shot in (direction or {}).get("shots") or []:
@@ -116,7 +126,7 @@ def contradictions(
     states = []
     for scene_id in order:
         entry = (scene_graphs or {}).get(scene_id) or {}
-        if entry.get("graph") and not entry.get("error"):
+        if entry.get("graph") and not entry.get("error") and scene_id not in skip:
             states.append((scene_id, sg.initial_state(entry["graph"])))
     out: list[dict[str, Any]] = []
     for fact in facts:

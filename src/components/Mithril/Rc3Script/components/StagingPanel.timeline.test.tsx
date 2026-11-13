@@ -1,0 +1,119 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { LanguageProvider } from '@/contexts/LanguageContext';
+import { interpolate, translate } from '@/lib/i18n';
+import type { Rc3Direction, Rc3Run, Rc3SceneGraphEntry } from '../../services/firestore/types';
+
+const callRc3World = vi.fn();
+
+vi.mock('@/lib/rc3/rc3World', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/rc3/rc3World')>()),
+  callRc3World: (...args: unknown[]) => callRc3World(...args),
+}));
+
+import { StagingPanel } from './StagingPanel';
+
+const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
+
+function sceneEntry(sceneId: string): Rc3SceneGraphEntry {
+  return {
+    repaired: false,
+    error: null,
+    violations: [],
+    graph: {
+      status: 'ready',
+      issues: [],
+      scene: {
+        scene_id: sceneId,
+        look: { time_of_day: 'night', light: 'moon' },
+        geography: { zones: [{ zone_id: 'room', description: 'a room' }], openings: [] },
+        entry: { characters: [], props: [], openings: [] },
+        shots: [],
+      },
+    },
+  } as unknown as Rc3SceneGraphEntry;
+}
+
+function direction(extra: Partial<Rc3Direction> = {}): Rc3Direction {
+  return {
+    directionDigest: 'd1',
+    sceneGraphDigest: 'd1',
+    sceneGraphs: { S01: sceneEntry('S01'), S02: sceneEntry('S02') },
+    sceneTimelines: {
+      S01: { timeline: 'dream', source: 'text', cue: 'nightmare' },
+      S02: { timeline: 'main', source: 'default', cue: null },
+    },
+    ...extra,
+  } as Rc3Direction;
+}
+
+const RUN = { id: 'run-1', sceneTimelineOverrides: { S02: 'flashback' } } as unknown as Rc3Run;
+
+function show(d: Rc3Direction, withRun = true) {
+  return render(
+    <LanguageProvider>
+      <StagingPanel direction={d} projectId={withRun ? 'p1' : undefined} run={withRun ? RUN : undefined} />
+    </LanguageProvider>
+  );
+}
+
+beforeEach(() => {
+  callRc3World.mockReset();
+  vi.stubEnv('NEXT_PUBLIC_RC3_STORY_TIMELINE_ENABLED', 'true');
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllEnvs();
+});
+
+describe('StagingPanel scene timelines (W1)', () => {
+  it('shows the derived timeline with its cue, and the PD override over it', () => {
+    show(direction());
+    const dream = screen.getByTestId('staging-timeline-S01');
+    expect(dream.getAttribute('data-timeline')).toBe('dream');
+    expect(dream.textContent).toContain(interpolate(t('rc3_timeline_label'), { timeline: t('rc3_timeline_dream') }));
+    expect(dream.textContent).toContain(interpolate(t('rc3_timeline_why_text'), { cue: 'nightmare' }));
+    const overridden = screen.getByTestId('staging-timeline-S02');
+    expect(overridden.getAttribute('data-timeline')).toBe('flashback');
+    expect(overridden.textContent).toContain(t('rc3_timeline_why_pd'));
+    expect((screen.getByTestId('staging-timeline-pick-S02') as HTMLSelectElement).value).toBe('flashback');
+  });
+
+  it('saves an override through the backend and clears it with automatic', async () => {
+    callRc3World.mockResolvedValue({});
+    show(direction());
+    fireEvent.change(screen.getByTestId('staging-timeline-pick-S01'), { target: { value: 'imagined' } });
+    await waitFor(() =>
+      expect(callRc3World).toHaveBeenCalledWith('timeline', { projectId: 'p1', runId: 'run-1', sceneId: 'S01', timeline: 'imagined' })
+    );
+    await waitFor(() => expect(screen.getByTestId('staging-timeline-S01').getAttribute('data-timeline')).toBe('imagined'));
+
+    fireEvent.change(screen.getByTestId('staging-timeline-pick-S02'), { target: { value: '' } });
+    await waitFor(() =>
+      expect(callRc3World).toHaveBeenLastCalledWith('timeline', { projectId: 'p1', runId: 'run-1', sceneId: 'S02', timeline: null })
+    );
+    await waitFor(() => expect(screen.getByTestId('staging-timeline-S02').getAttribute('data-timeline')).toBe('main'));
+  });
+
+  it('shows a failed save and keeps the timeline', async () => {
+    callRc3World.mockRejectedValue(new Error('down'));
+    show(direction());
+    fireEvent.change(screen.getByTestId('staging-timeline-pick-S01'), { target: { value: 'main' } });
+    expect(await screen.findByTestId('staging-timeline-error-S01')).toBeTruthy();
+    expect(screen.getByTestId('staging-timeline-S01').getAttribute('data-timeline')).toBe('dream');
+  });
+
+  it('is read-only without the run, and hidden without the flag or when stale', () => {
+    show(direction(), false);
+    expect(screen.getByTestId('staging-timeline-S01')).toBeTruthy();
+    expect(screen.queryByTestId('staging-timeline-pick-S01')).toBeNull();
+    cleanup();
+    show(direction({ sceneGraphDigest: 'old' }));
+    expect(screen.queryByTestId('staging-timeline-S01')).toBeNull();
+    cleanup();
+    vi.stubEnv('NEXT_PUBLIC_RC3_STORY_TIMELINE_ENABLED', 'false');
+    show(direction());
+    expect(screen.queryByTestId('staging-timeline-S01')).toBeNull();
+  });
+});

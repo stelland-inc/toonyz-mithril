@@ -1,0 +1,96 @@
+import { NextRequest, NextResponse } from "next/server";
+import { correlationHeaders } from "@/lib/observability/correlation";
+import { requireRc3Session } from "../../rc3-script/orchestrator/rc3Session";
+
+import * as Sentry from "@sentry/nextjs";
+const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
+const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
+
+/**
+ * The PD's story world actions (W1, intent rc3-episodes-have-no-order-or-timeline): the series'
+ * episode order and each scene's timeline. Who acted comes from the session, never from the body.
+ */
+const PATHS = {
+  episodes: "episodes",
+  order: "episodes/order",
+  timeline: "timeline",
+} as const;
+
+type Action = keyof typeof PATHS;
+
+interface WorldRequestBody {
+  action: Action;
+  projectId: string;
+  order?: string[];
+  runId?: string;
+  sceneId?: string;
+  timeline?: string | null;
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const gate = await requireRc3Session();
+    if ("response" in gate) return gate.response;
+    const { session } = gate;
+
+    const body: WorldRequestBody = await request.json();
+    if (!body.action || !(body.action in PATHS) || !body.projectId) {
+      return NextResponse.json({ error: "A known action and projectId are required" }, { status: 400 });
+    }
+
+    const response = await fetch(`${ORCHESTRATOR_URL}/api/v1/rc3-world/${PATHS[body.action]}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Internal-Secret": INTERNAL_SERVICE_SECRET,
+        "X-User-Id": session.userId,
+        "X-User-Email": session.email || "",
+        ...correlationHeaders(),
+      },
+      body: JSON.stringify({
+        project_id: body.projectId,
+        order: body.order,
+        run_id: body.runId,
+        scene_id: body.sceneId,
+        // null clears the override, so it is sent as is
+        timeline: body.timeline,
+        editor_name: session.displayName || session.email || session.userId,
+      }),
+    });
+
+    const responseText = await response.text();
+    let data;
+    try {
+      data = JSON.parse(responseText);
+    } catch (error) {
+      Sentry.captureException(error);
+      return NextResponse.json(
+        { error: `Backend returned invalid JSON: ${responseText.substring(0, 200)}` },
+        { status: 502 }
+      );
+    }
+
+    if (!response.ok) {
+      const detail = data.detail;
+      if (detail && typeof detail === "object" && !Array.isArray(detail)) {
+        return NextResponse.json(
+          { error: detail.message || detail.code || "Story world action failed", code: detail.code },
+          { status: response.status }
+        );
+      }
+      return NextResponse.json(
+        { error: typeof detail === "string" ? detail : "Story world action failed" },
+        { status: response.status }
+      );
+    }
+
+    return NextResponse.json(data);
+  } catch (error) {
+    Sentry.captureException(error);
+    console.error("Error in a story world action:", error);
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Story world action failed" },
+      { status: 500 }
+    );
+  }
+}

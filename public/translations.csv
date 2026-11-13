@@ -2995,6 +2995,23 @@ series_duplicate_notice,같은 이름의 시리즈가 이미 있습니다.,,A se
 series_use_existing,기존 시리즈 사용,,Use existing series
 series_legacy_value,현재 값 (이전 방식으로 설정됨),,Current value (set the old way)
 series_continues_from,이어지는 회차,,Continues from
+episode_order_title,"회차 순서",,"Episode order"
+episode_order_hint,"RC3 연속성(시리즈 원장, 이전 회차)이 이 순서를 따릅니다. 저장된 설정을 기준으로 합니다.",,"RC3 continuity (the series ledger and the previous episode) follows this order. It reads the saved settings."
+episode_order_source_pd,"PD 지정",,"set by the PD"
+episode_order_source_chain,"이어지는 회차 기준",,"from Continues from"
+episode_order_source_none,"순서 없음",,"not placed"
+episode_order_source_new,"저장 전",,"not saved"
+episode_order_up,"위로",,"Move up"
+episode_order_down,"아래로",,"Move down"
+episode_order_save,"순서 저장",,"Save order"
+episode_order_no_series,"시리즈에 속한 프로젝트가 아닙니다.",,"The project is not in a series."
+episode_order_load_failed,"회차 순서를 불러오지 못했습니다.",,"Could not load the episode order."
+episode_order_save_failed,"회차 순서를 저장하지 못했습니다.",,"Could not save the episode order."
+episode_order_problem_several_starts,"이어지는 회차가 없는 회차가 여러 개입니다: {episodes}. 순서를 정해 저장하세요.",,"Several episodes continue no episode: {episodes}. Set the order and save."
+episode_order_problem_fork,"같은 회차를 잇는 회차가 여러 개입니다: {episodes}.",,"Several episodes continue the same one: {episodes}."
+episode_order_problem_duplicate,"같은 번호인 회차가 있습니다: {episodes}.",,"Episodes share a number: {episodes}."
+episode_order_problem_cycle,"회차 연결이 순환합니다: {episodes}.",,"The episode links form a loop: {episodes}."
+episode_order_problem_not_ordered,"연결로 순서를 알 수 없는 회차: {episodes}.",,"Not placed by the links: {episodes}."
 series_predecessor,이전 회차,,Predecessor episode
 series_predecessor_loading,회차 불러오는 중…,,Loading episodes…
 series_predecessor_empty,이 시리즈에 다른 회차가 아직 없습니다,,No other episodes in this series yet
@@ -3348,6 +3365,19 @@ rc3_storyboard_waiting_previous_shot,"앞 샷이 그려지면 이어서 그립�
 rc3_storyboard_drawn_after,"{shot} 다음으로 이어서 그림",,"Drawn following {shot}"
 rc3_staging_reacts_to,"반응:",,"reacts to"
 rc3_staging_ledger_conflicts,"시리즈 원장과 다른 점 (확인 필요)",,"Differs from the series ledger (check)"
+rc3_timeline_label,"타임라인: {timeline}",,"Timeline: {timeline}"
+rc3_timeline_main,"현재",,"main"
+rc3_timeline_flashback,"회상",,"flashback"
+rc3_timeline_dream,"꿈",,"dream"
+rc3_timeline_imagined,"상상",,"imagined"
+rc3_timeline_alternate,"다른 세계",,"alternate"
+rc3_timeline_why_pd,"PD 지정",,"set by the PD"
+rc3_timeline_why_text,"대본의 시간 표기: {cue}",,"the script's time says: {cue}"
+rc3_timeline_why_transition,"다음 장면이 꿈에서 깨어남",,"the next scene wakes from it"
+rc3_timeline_why_default,"기본값",,"default"
+rc3_timeline_auto,"자동 ({timeline})",,"Automatic ({timeline})"
+rc3_timeline_pick,"장면 타임라인",,"Scene timeline"
+rc3_timeline_save_failed,"저장하지 못했습니다",,"Could not save"
 rc3_staging_sound,"소리: {where} 배경음 · 음악: {music}",,"Sound: ambience of {where} · music: {music}"
 rc3_staging_sound_no_music,"없음",,"none"
 rc3_staging_sound_foley,"효과음: {cues}",,"Foley: {cues}"

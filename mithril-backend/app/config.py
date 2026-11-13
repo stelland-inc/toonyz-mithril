@@ -389,6 +389,11 @@ class Settings(BaseSettings):
     # episode, the script's time of day sent to staging, props and their condition in STAGING,
     # condition questions in the vision checks, and the end state's location_ref. Default OFF.
     rc3_continuity_fixes_enabled: bool = False
+    # W1 (intent rc3-episodes-have-no-order-or-timeline): the series' episode order (from the
+    # predecessor chain, or set by the PD) for the ledger and the previous episode, and each
+    # scene's timeline (main, flashback, dream, imagined, alternate); non-main scenes propose no
+    # ledger facts and do not form the end state. Default OFF.
+    rc3_story_timeline_enabled: bool = False
 
     # RC3 series voices (batch 8): one stored voice per character identity (age variants share
     # it), kept per series or per project, a new identity taking an unused voice. Default OFF.

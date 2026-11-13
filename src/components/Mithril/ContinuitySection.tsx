@@ -21,7 +21,9 @@ import {
   type ProjectMetadata,
   type UserContext,
 } from './services/firestore';
-import { fromRc3ProjectType, type ProjectType } from './config/projectTypes';
+import { fromRc3ProjectType, isRc3ProjectType, type ProjectType } from './config/projectTypes';
+import EpisodeOrderSection from './EpisodeOrderSection';
+import { isRc3StoryTimelineEnabled } from '@/lib/rc3/rc3World';
 
 const NEW_SERIES_VALUE = '__new_series__';
 const STANDALONE_VALUE = '__standalone__';
@@ -225,6 +227,9 @@ export default function ContinuitySection({
   }
 
   const showContinues = mode === 'settings' && Boolean(value.seriesId);
+  // W1: the series' episode order for RC3 continuity.
+  const showEpisodeOrder =
+    showContinues && Boolean(currentProjectId) && isRc3ProjectType(projectTypeProp) && isRc3StoryTimelineEnabled();
 
   return (
     <div className="grid gap-4 rounded-lg border border-white/10 p-4">
@@ -407,6 +412,10 @@ export default function ContinuitySection({
             </>
           )}
         </div>
+      )}
+
+      {showEpisodeOrder && currentProjectId && (
+        <EpisodeOrderSection key={value.seriesId} projectId={currentProjectId} />
       )}
     </div>
   );

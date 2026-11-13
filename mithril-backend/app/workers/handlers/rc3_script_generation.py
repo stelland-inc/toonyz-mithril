@@ -79,7 +79,11 @@ async def _previous_state(project_id: str) -> tuple[dict[str, Any] | None, str |
         return None, None
     try:
         runs = get_rc3_run_service()
-        predecessor = ((await runs.get_project(project_id)) or {}).get("predecessorId")
+        if settings.rc3_story_timeline_enabled:
+            # W1: the episode before this one in the series' order.
+            predecessor = await runs.previous_episode(project_id)
+        else:
+            predecessor = ((await runs.get_project(project_id)) or {}).get("predecessorId")
         if not predecessor:
             return None, None
         state = ((await runs.get_project(predecessor)) or {}).get("rc3EndState")

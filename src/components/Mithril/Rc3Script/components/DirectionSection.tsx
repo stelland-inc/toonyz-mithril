@@ -353,7 +353,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
           {interpolate(t("rc3_direction_framing_warning"), { shots: direction.framingWarnings.join(", ") })}
         </p>
       )}
-      <StagingPanel direction={direction} />
+      <StagingPanel direction={direction} projectId={projectId} run={run} />
       {direction.shotBudget && (direction.shotBudget.over || direction.shotBudget.under) && (
         <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200" data-testid="direction-shot-budget">
           {interpolate(t(direction.shotBudget.over ? "rc3_direction_shot_budget_over" : "rc3_direction_shot_budget_under"), {
