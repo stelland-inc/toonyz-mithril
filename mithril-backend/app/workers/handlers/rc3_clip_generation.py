@@ -122,6 +122,9 @@ async def process_rc3_clip(job_id: str) -> dict:
         await runs.upsert_clip(*ids, plan_id, shot_id, fields)
 
     chain_on = job.rc3_chain
+    if chain_on and _lanes() > 1:
+        # Batch 9: fill the other lanes before this clip renders.
+        await _start_next(job, ids, plan_id)
     try:
         result = await _generate(job, ids, plan_id, shot_id, update_clip)
     except ClipStopped as stop:
@@ -175,14 +178,62 @@ async def _fail_queued(ids: tuple, plan_id: str, code: str, message: str) -> Non
             )
 
 
+def _lanes() -> int:
+    return max(1, int(settings.rc3_clip_lanes or 1))
+
+
+def _chain_dependencies(plan: dict[str, Any], direction_doc: dict[str, Any] | None) -> dict[str, str]:
+    """Batch 9: shot -> the shot whose last frame it starts from (batch 5 chaining), if any."""
+    if not (
+        settings.rc3_transitions_enabled
+        and settings.rc3_scene_graph_enabled
+        and settings.rc3_first_frame_mode_enabled
+    ):
+        return {}
+    out = {}
+    for plan_job in plan.get("jobs") or []:
+        shot_id = plan_job["shot_ids"][0]
+        into = rc3_scene_graph.transition_into(direction_doc, shot_id)
+        if (
+            into
+            and into["kind"] == "continuous"
+            and into["previous"]
+            and 1 <= into["depth"] <= rc3_scene_graph.MAX_CHAIN
+        ):
+            out[shot_id] = into["previous"]
+    return out
+
+
 async def _start_next(job: Any, ids: tuple, plan_id: str) -> None:
     runs = get_rc3_run_service()
     plan_doc = await runs.get_video_plan(*ids, plan_id) or {}
+    lanes = _lanes()
+    if lanes > 1:
+        plan = plan_doc.get("plan") or {}
+        depends_on = _chain_dependencies(plan, await runs.get_direction(*ids[:3]))
+        try:
+            shots = await runs.claim_clips(
+                *ids,
+                plan_id,
+                lambda clips: rc3_video.startable_shots(plan, clips, depends_on, lanes),
+                job.id,
+            )
+        except Exception as exc:
+            logger.exception(f"[RC3-CLIP] Could not claim the next shots of plan {plan_id}")
+            await _fail_queued(ids, plan_id, STORYBOARD_CHANGED, f"The chain stopped: {exc}")
+            return
+        for next_shot in shots:
+            await _start_shot(job, ids, plan_id, next_shot, lane=True)
+        return
     next_shot = rc3_video.next_queued_shot(
         plan_doc.get("plan") or {}, await runs.list_clips(*ids, plan_id)
     )
     if not next_shot:
         return
+    await _start_shot(job, ids, plan_id, next_shot)
+
+
+async def _start_shot(job: Any, ids: tuple, plan_id: str, next_shot: str, *, lane: bool = False) -> None:
     try:
         next_job = await get_job_queue_service().create_rc3_clip_job(
             Rc3ClipJobSubmitRequest(
@@ -193,6 +244,7 @@ async def _start_next(job: Any, ids: tuple, plan_id: str) -> None:
                 plan_id=plan_id,
                 shot_id=next_shot,
                 chain=True,
+                lane=lane,
             ),
             job.user_id,
         )
@@ -424,6 +476,18 @@ async def _generate_in(
         raise ClipStopped(
             BUDGET_REACHED, f"Recorded cost ${spent:.2f} reached the ${cap:.2f} cap", chain=False
         )
+    if _lanes() > 1:
+        # Batch 9: clips in other lanes have not recorded their cost yet; reserve it.
+        reserved = rc3_video.reserved_usd(
+            plan_doc["plan"], clips, shot_id, settings.rc3_clip_reserve_usd_per_sec
+        )
+        if spent + reserved >= cap:
+            raise ClipStopped(
+                BUDGET_REACHED,
+                f"Recorded ${spent:.2f} plus ${reserved:.2f} reserved for clips in flight "
+                f"reached the ${cap:.2f} cap",
+                chain=False,
+            )
 
     previous = dict(next((c for c in clips if c.get("shotId") == shot_id), {}))
     request = rc3_video.clip_request(

@@ -357,6 +357,14 @@ class Settings(BaseSettings):
     # it), kept per series or per project, a new identity taking an unused voice. Default OFF.
     rc3_series_voices_enabled: bool = False
 
+    # RC3 clip lanes (batch 9, intent rc3-clips-render-one-at-a-time): how many clips of a plan
+    # render at once. 1 keeps the one-at-a-time chain. With more, a chained job fills the free
+    # lanes (claimed in a transaction), a continuous shot waits for the clip it continues from,
+    # and the cap reserves the estimated cost of clips in flight (seconds x the rate below,
+    # Seedance 2.0 fast at 720p).
+    rc3_clip_lanes: int = 1
+    rc3_clip_reserve_usd_per_sec: float = 0.121
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(

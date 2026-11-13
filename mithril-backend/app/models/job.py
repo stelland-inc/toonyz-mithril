@@ -2076,6 +2076,9 @@ class Rc3ClipJobSubmitRequest(BaseModel):
     plan_id: str
     shot_id: str
     chain: bool = False
+    # Batch 9: a job a lane filler starts for an already queued (claimed) shot. It queues no
+    # other shot, so a lane never re-queues a shot that failed elsewhere in the plan.
+    lane: bool = False
 
 
 class Rc3ClipJobStatusResponse(BaseModel):

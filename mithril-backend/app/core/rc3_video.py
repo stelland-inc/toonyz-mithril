@@ -504,6 +504,51 @@ def next_queued_shot(plan: dict[str, Any], clips: list[dict[str, Any]]) -> str |
     return None
 
 
+# --- Batch 9 (intent rc3-clips-render-one-at-a-time): lanes and budget reservation ----------
+
+IN_FLIGHT = ("submitting", "generating")
+
+
+def busy(clip: dict[str, Any]) -> bool:
+    """A lane: a clip submitting or generating, or queued with a job (claimed, about to start)."""
+    return clip.get("status") in IN_FLIGHT or (clip.get("status") == "queued" and bool(clip.get("jobId")))
+
+
+def startable_shots(
+    plan: dict[str, Any], clips: list[dict[str, Any]], depends_on: dict[str, str], lanes: int
+) -> list[str]:
+    """Queued, unclaimed shots in plan order, as many as the free lanes.
+
+    A shot in ``depends_on`` waits while the shot it continues from is queued or in flight.
+    """
+    by_shot = {c.get("shotId"): c for c in clips}
+    free = lanes - sum(1 for c in clips if busy(c))
+    out: list[str] = []
+    for job in plan.get("jobs") or []:
+        if free <= 0:
+            break
+        shot_id = job["shot_ids"][0]
+        clip = by_shot.get(shot_id) or {}
+        if clip.get("status") != "queued" or clip.get("jobId"):
+            continue
+        before = depends_on.get(shot_id)
+        if before and (by_shot.get(before) or {}).get("status") in ("queued", *IN_FLIGHT):
+            continue
+        out.append(shot_id)
+        free -= 1
+    return out
+
+
+def reserved_usd(plan: dict[str, Any], clips: list[dict[str, Any]], own_shot: str, usd_per_sec: float) -> float:
+    """Estimated cost of every other clip in flight: its planned seconds times the rate."""
+    seconds = {j["shot_ids"][0]: j.get("request_duration_sec") or 0 for j in plan.get("jobs") or []}
+    return sum(
+        seconds.get(c.get("shotId"), 0) * usd_per_sec
+        for c in clips
+        if c.get("shotId") != own_shot and busy(c)
+    )
+
+
 def spent_usd(clips: list[dict[str, Any]]) -> float:
     """Recorded cost of the plan's clips, redo history included (D8)."""
     total = 0.0

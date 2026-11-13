@@ -2775,7 +2775,7 @@ class JobQueueService:
 
         start = shot_ids.index(request.shot_id)
         await queue(start, request.shot_id, job.id)
-        if request.chain:
+        if request.chain and not request.lane:
             for order in range(start + 1, len(shot_ids)):
                 existing = clips.get(shot_ids[order])
                 if existing is None or existing.get("status") == "failed":
@@ -6308,6 +6308,38 @@ class Rc3RunService:
         await self._clip_ref(
             project_id, run_id, direction_id, storyboard_id, plan_id, shot_id
         ).set(fields, merge=True)
+
+    async def claim_clips(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        pick: Any,
+        claimer: str,
+    ) -> list[str]:
+        """Batch 9: claim the shots ``pick(clips)`` returns, in one transaction over every clip.
+
+        A claimed shot stays ``queued`` with ``jobId = "claim:{claimer}"`` until its job is
+        created; reading all clips in the transaction keeps two lane fillers from starting the
+        same shot or more clips than the lanes allow.
+        """
+        col = self._video_plan_ref(project_id, run_id, direction_id, storyboard_id, plan_id).collection(
+            "clips"
+        )
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> list[str]:
+            snapshots = await col.get(transaction=transaction)
+            clips = [{**(s.to_dict() or {}), "shotId": s.id} for s in snapshots]
+            shots = list(pick(clips))
+            for shot_id in shots:
+                transaction.update(col.document(shot_id), {"jobId": f"claim:{claimer}"})
+            return shots
+
+        return await _txn(transaction)
 
     async def list_clips(
         self, project_id: str, run_id: str, direction_id: str, storyboard_id: str, plan_id: str
