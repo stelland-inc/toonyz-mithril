@@ -16,7 +16,7 @@ import logging
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_video
+from app.core import rc3_dialogue_record, rc3_video
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
@@ -193,6 +193,12 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 "frameRefExtras": extras,
                 "frameRefDropped": dropped,
                 **speech_fields,
+                # Audio V6: who speaks each line, to whom, on screen or not, and how its clip plays it.
+                **(
+                    {"dialogueRecord": rc3_dialogue_record.build(plan["jobs"], direction_doc, script)}
+                    if settings.rc3_dialogue_director_enabled
+                    else {}
+                ),
             }
         )
         if plan_errors:

@@ -698,3 +698,20 @@ def condition_of(direction_doc: dict[str, Any] | None, shot_id: str, entity_id: 
         return ""
     states, _ = walk(graph)
     return str(((states[index + 1]["characters"].get(entity_id)) or {}).get("condition") or "")
+
+
+def in_frame_of(direction_doc: dict[str, Any] | None, shot_id: str) -> list[str] | None:
+    """Audio V6: the entity ids visible in the shot from a current graph, or None without one
+    (the caller then cannot tell on-screen from off-screen)."""
+    graph = _current_graph_with(direction_doc, shot_id)
+    shot = next((s for s in _scene(graph).get("shots") or [] if s.get("shot_id") == shot_id), None)
+    if graph is None or shot is None:
+        return None
+    return [str(i.get("entity_id")) for i in shot.get("in_frame") or [] if i.get("entity_id")]
+
+
+def performances_in(direction_doc: dict[str, Any] | None, shot_id: str) -> list[dict[str, Any]]:
+    """Audio V6: every performance of the shot from a current graph ([] without one)."""
+    graph = _current_graph_with(direction_doc, shot_id)
+    shot = next((s for s in _scene(graph).get("shots") or [] if s.get("shot_id") == shot_id), None)
+    return list((shot or {}).get("performances") or [])

@@ -185,6 +185,18 @@ async def process_rc3_cut(job_id: str) -> dict:
         plan_shots = [j["shot_ids"][0] for j in (plan_doc.get("plan") or {}).get("jobs", [])]
         clips_by_shot = {c["shotId"]: c for c in await runs.list_clips(*ids, plan_id)}
         _check_clip_keys(requested, clips_by_shot)
+        dialogue_check: dict[str, Any] | None = None
+        if get_settings().rc3_dialogue_director_enabled and plan_doc.get("dialogueRecord"):
+            # Audio V6 (test 7): each line of the record against what its clip voiced.
+            from app.core import rc3_dialogue_record
+
+            dialogue_check = {
+                "issues": rc3_dialogue_record.attribution(
+                    plan_doc["dialogueRecord"], list(clips_by_shot.values()),
+                    bible=get_settings().rc3_voice_bible_enabled,
+                ),
+                "lines": len(plan_doc["dialogueRecord"].get("lines") or []),
+            }
         left_out = [s for s in plan_shots if s not in {r["shot_id"] for r in requested}]
 
         options = video_cut.normalize_options(job.rc3_cut_options)
@@ -268,6 +280,8 @@ async def process_rc3_cut(job_id: str) -> dict:
         render_sec = round(time.monotonic() - render_started, 2)
 
         sound_fields: dict[str, Any] = {}
+        if dialogue_check is not None:
+            sound_fields["dialogueCheck"] = dialogue_check
         bed_on = get_settings().rc3_sound_bed_enabled and get_settings().rc3_scene_graph_enabled
         if bed_on or jl_layers:
             # Batch 7: ambience and music under the picture; batch 18: the J/L overlaps. Fail-open.

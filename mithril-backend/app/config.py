@@ -419,6 +419,14 @@ class Settings(BaseSettings):
     # The PD can re-voice a finished clip's line onto its stored raw render: TTS and STT only,
     # never a Seedance render.
     rc3_revoice_enabled: bool = False
+    # Audio V6 (intent rc3-shots-with-two-speakers-ship-silent): an episode dialogue record on the
+    # plan; a job lip-syncs at most one on-screen speaker and lays its other lines in order
+    # (off-screen); ellipses stay as pauses; the cut checks attribution.
+    rc3_dialogue_director_enabled: bool = False
+    rc3_layer_pause_sec: float = 0.3
+    rc3_interrupt_overlap_sec: float = 0.15
+    # A product decision: the brief allows voice-over and the script check accepts it (narration).
+    rc3_voiceover_enabled: bool = False
 
     # RC3 clip lanes (batch 9, intent rc3-clips-render-one-at-a-time): how many clips of a plan
     # render at once. 1 keeps the one-at-a-time chain. With more, a chained job fills the free

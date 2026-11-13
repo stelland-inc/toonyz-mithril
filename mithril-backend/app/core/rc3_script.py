@@ -159,6 +159,13 @@ def validate(stage: str, reply: Any) -> list[str]:
     return contracts.schema_errors(stage, reply)
 
 
+def _voiceover_allowed() -> bool:
+    """Audio V6: the brief and the script check allow voice-over only with this setting."""
+    from app.config import get_settings
+
+    return bool(get_settings().rc3_voiceover_enabled)
+
+
 def run_check_script(
     script: dict[str, Any],
     paragraphs: list[dict[str, str]],
@@ -174,7 +181,7 @@ def run_check_script(
         contract["event_ids"],
         required_events=(),
         locks=(),
-        allow_voiceover=False,
+        allow_voiceover=_voiceover_allowed(),
     )
 
 
@@ -254,7 +261,7 @@ def run_check_error_refs(
         entity_ids=contract["entity_ids"],
         location_ids=contract["location_ids"],
         event_ids=contract["event_ids"],
-        allow_voiceover=False,
+        allow_voiceover=_voiceover_allowed(),
     )
 
 

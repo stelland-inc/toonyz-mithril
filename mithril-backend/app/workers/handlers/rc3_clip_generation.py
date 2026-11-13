@@ -35,6 +35,7 @@ import httpx
 from app.config import get_settings
 from app.core import (
     clip_checks,
+    dialogue_mux,
     lipsync_warp,
     rc3_audio_qa,
     rc3_binding,
@@ -908,6 +909,18 @@ async def _generate_in(
             with open(out_path, "rb") as f:
                 video = f.read()
             ship_fields = {"dialogueAudio": "voice" if voiced else "none"}
+    layer_lines = (
+        (prepared.extras if prepared else getattr(lipsync, "layers", None))
+        if settings.rc3_dialogue_director_enabled
+        else None
+    )
+    if layer_lines:
+        # Audio V6: the job's other lines, laid in order (off-screen, mouths closed).
+        video = await _lay_dialogue(
+            video, layer_lines, ship_fields, tmpdir, media, project_id, direction_doc, plan_job,
+            clip_sec=float(request["durationSec"]), has_audio=ship_fields.get("dialogueAudio") == "voice"
+            or bool(submit.generate_audio), lipsynced=prepared is not None, book_tts=book_tts, book_stt=book_stt,
+        )
     video_key = f"{prefix}.mp4"
     video_url = await upload_video(video, video_key)
     audio_fields: dict[str, Any] = {}
@@ -1079,6 +1092,79 @@ def _transcriber(prepared: Any, on_stt: Any) -> Any:
         return words
 
     return transcribe
+
+
+async def _lay_dialogue(
+    video: bytes,
+    lines: list[dict[str, Any]],
+    ship_fields: dict[str, Any],
+    tmpdir: str,
+    media: Any,
+    project_id: str,
+    direction_doc: dict[str, Any],
+    plan_job: dict[str, Any],
+    *,
+    clip_sec: float,
+    has_audio: bool,
+    lipsynced: bool,
+    book_tts: Any,
+    book_stt: Any,
+) -> bytes:
+    """Audio V6: voice each line and mix it into the clip in order; updates ``ship_fields``
+    (``dialogueTiming``, ``dialogueAudio``, ``dialogueLayers``). Fail-open: any error keeps the
+    clip as it was and records why."""
+    mode = "after_lipsync" if lipsynced else "closed_mouth"
+    timing = list(ship_fields.get("dialogueTiming") or [])
+    if lipsynced and not timing:
+        ship_fields["dialogueLayers"] = {
+            "mode": mode, "placed": [],
+            "overflow": [{"lineId": ln["lineId"], "speaker": ln["speaker"], "reason": "no_anchor"} for ln in lines],
+        }
+        return video
+    try:
+        voiced = [
+            await rc3_lipsync.voice_layer(project_id, line, direction_doc, plan_job, on_tts=book_tts, on_stt=book_stt)
+            for line in lines
+        ]
+        durations = [max((w["end"] for w in v["words"]), default=0.0) for v in voiced]
+        anchor = max((t.get("endSec") or 0.0) for t in timing) if lipsynced else settings.rc3_closed_mouth_lead_sec
+        starts, reasons = rc3_lipsync.layer_plan(
+            lines, durations, anchor=anchor, first_gap=settings.rc3_layer_pause_sec if lipsynced else 0.0,
+            clip_sec=clip_sec, pause=settings.rc3_layer_pause_sec, overlap=settings.rc3_interrupt_overlap_sec,
+        )
+        layers, placed, overflow = [], [], []
+        for index, (line, voice, start, reason) in enumerate(zip(lines, voiced, starts, reasons, strict=True)):
+            if start is None:
+                overflow.append({"lineId": line["lineId"], "speaker": line["speaker"], "reason": reason})
+                continue
+            path = os.path.join(tmpdir, f"layer_{index}.mp3")
+            with open(path, "wb") as f:
+                f.write(voice["audio"])
+            layers.append((path, start))
+            words = [{**w, "start": w["start"] + start, "end": w["end"] + start} for w in voice["words"]]
+            timing += lipsync_warp.beat_timing([{"id": line["lineId"], "text": line["text"]}], words)
+            placed.append({
+                "lineId": line["lineId"], "speaker": line["speaker"], "voiceId": voice["voiceId"],
+                "profile": voice["profile"], "delivery": line.get("delivery"),
+                "startSec": start, "endSec": round(start + durations[index], 3),
+            })
+        if layers:
+            src = os.path.join(tmpdir, "layer_src.mp4")
+            out = os.path.join(tmpdir, "layered.mp4")
+            with open(src, "wb") as f:
+                f.write(video)
+            await media.run_ffmpeg(
+                dialogue_mux.build_layer_args(src, has_audio, layers, out, clip_sec), "rc3 dialogue layers"
+            )
+            with open(out, "rb") as f:
+                video = f.read()
+            ship_fields["dialogueTiming"] = timing
+            ship_fields["dialogueAudio"] = "voice"
+        ship_fields["dialogueLayers"] = {"mode": mode, "placed": placed, "overflow": overflow}
+    except Exception as exc:
+        logger.warning("[RC3-CLIP] could not lay the job's other lines", exc_info=True)
+        ship_fields["dialogueLayers"] = {"mode": mode, "placed": [], "overflow": [], "error": str(exc)[:300]}
+    return video
 
 
 async def _audio_qa(

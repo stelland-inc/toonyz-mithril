@@ -89,6 +89,8 @@ class Prepared:
     delivery: dict | None = None
     # Audio V3: TTS options for the v2 reference and fallback line (the pronunciation dictionary).
     v2_options: dict | None = None
+    # Audio V6: the job's other lines, laid after the lip-synced one (``rc3_dialogue.job_lines``).
+    extras: list | None = None
 
 
 @dataclass
@@ -103,6 +105,8 @@ class Skipped:
     limit_sec: float | None = None
     # Audio V3: TTS options for the plain mux line (the pronunciation dictionary).
     v2_options: dict | None = None
+    # Audio V6: every line of a job none of whose lines is lip-synced, laid in order.
+    layers: list | None = None
 
 
 def delivery_override(plan_doc: dict[str, Any], plan_job: dict[str, Any]) -> str | None:
@@ -214,6 +218,84 @@ def line_delivery(
         return None
 
 
+def find_line(
+    plan_job: dict[str, Any], direction_doc: dict[str, Any], script: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """``(job_line's shape, job_lines result or None)``: with audio V6 the one-mouth rule picks
+    the lip-synced line and keeps every other; without it, today's ``job_line``."""
+    direction = direction_doc.get("direction") or {}
+    if not get_settings().rc3_dialogue_director_enabled:
+        return rc3_dialogue.job_line(plan_job, direction, script), None
+    in_frame = {s: rc3_scene_graph.in_frame_of(direction_doc, s) for s in plan_job.get("shot_ids") or []}
+    found = rc3_dialogue.job_lines(plan_job, direction, script, in_frame)
+    return rc3_dialogue.main_line(found), found
+
+
+async def voice_layer(
+    project_id: str,
+    line: dict[str, Any],
+    direction_doc: dict[str, Any],
+    plan_job: dict[str, Any],
+    *,
+    on_tts: OnTts | None = None,
+    on_stt: Callable[[float], Awaitable[None]] | None = None,
+) -> dict[str, Any]:
+    """Audio V6: one laid line voiced the way a lip-synced one is (Voice Bible voice, language,
+    dictionary, delivery), with its word times. ``{audio, words, voiceId, profile, language}``."""
+    settings = get_settings()
+    speaker, text = line["speaker"], line["text"]
+    gender = await speaker_gender(project_id, speaker)
+    voice_id = voice_for_speaker(speaker, gender=gender)
+    if not voice_id:
+        raise ValueError(f"no voice for {speaker}")
+    voice_id, profile = await choose_voice(project_id, speaker, gender, voice_id)
+    voice_id, language, v3_options, _ = await voice_plan(project_id, text, voice_id, profile)
+    shot_job = {**plan_job, "shot_ids": [line["shotId"]]}
+    delivery = line_delivery(direction_doc, shot_job, speaker, text, voice_id, profile)
+    tag = delivery.key if delivery else lipsync_warp.delivery_tag(
+        None, performance_tag(direction_doc, shot_job, speaker), english=settings.rc3_audio_fixes_enabled
+    )
+    audio = await v3_line(
+        project_id, text, voice_id, tag, settings.elevenlabs_api_key, on_tts, language=language, on_stt=on_stt,
+        delivery=delivery, options=v3_options, align=settings.rc3_alignment_enabled,
+    )
+    return {"audio": audio.audio, "words": audio.words, "voiceId": voice_id, "profile": profile, "language": language}
+
+
+def layer_plan(
+    lines: list[dict[str, Any]],
+    durations: list[float],
+    *,
+    anchor: float,
+    first_gap: float,
+    clip_sec: float,
+    pause: float,
+    overlap: float,
+    tail: float = 0.1,
+) -> tuple[list[float | None], list[str]]:
+    """Audio V6: where each laid line starts (None: it does not fit) and why it was not placed.
+
+    Lines follow each other with ``pause`` between them, starting ``first_gap`` after
+    ``anchor``; a line that interrupts the one before starts ``overlap`` before that one ends.
+    Once a line does not fit before ``clip_sec - tail``, it and every later line are left out,
+    so the order is never changed.
+    """
+    starts: list[float | None] = []
+    reasons: list[str] = []
+    cursor, gap, full = anchor, first_gap, False
+    for line, duration in zip(lines, durations, strict=True):
+        start = max(0.0, cursor - overlap) if (line.get("interrupts") and starts) else cursor + gap
+        if full or start + duration > clip_sec - tail:
+            full = True
+            starts.append(None)
+            reasons.append("does_not_fit")
+            continue
+        starts.append(round(start, 3))
+        reasons.append("")
+        cursor, gap = start + duration, pause
+    return starts, reasons
+
+
 async def choose_voice(
     project_id: str, speaker: str, gender: str | None, hashed: str
 ) -> tuple[str, dict | None]:
@@ -250,10 +332,9 @@ async def measure_lines(
     api_key = settings.elevenlabs_api_key
     if not api_key:
         return {}
-    direction = direction_doc.get("direction") or {}
     out: dict[str, dict[str, Any]] = {}
     for plan_job in plan_jobs:
-        found = rc3_dialogue.job_line(plan_job, direction, script)
+        found, _ = find_line(plan_job, direction_doc, script)
         if "skip" in found:
             continue
         speaker = found["speaker"]
@@ -312,9 +393,13 @@ async def prepare(
 ) -> Prepared | Skipped | None:
     """Decide and prepare lip-sync for one clip; ``None`` means there is no dialogue at all."""
     settings = get_settings()
-    found = rc3_dialogue.job_line(plan_job, direction_doc.get("direction") or {}, script)
+    found, lines = find_line(plan_job, direction_doc, script)
     if "skip" in found:
+        if found["skip"] == rc3_dialogue.LAYERED and lines:
+            # Audio V6: no line can move a mouth; every line is laid over the closed-mouth render.
+            return Skipped(rc3_dialogue.LAYERED, layers=[lines["lines"][i] for i in lines["layers"]])
         return None if found["skip"] == rc3_dialogue.NO_LINE else Skipped(found["skip"])
+    extras = [lines["lines"][i] for i in lines["layers"]] if lines else None
 
     text, speaker = found["text"], found["speaker"]
     gender = await speaker_gender(project_id, speaker)
@@ -365,7 +450,7 @@ async def prepare(
 
     return Prepared(
         text, speaker, found["beats"], voice_id, tag, line, ref_url, language, profile,
-        delivery.record() if delivery else None, v2_options,
+        delivery.record() if delivery else None, v2_options, extras or None,
     )
 
 

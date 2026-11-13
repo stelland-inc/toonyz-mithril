@@ -348,3 +348,34 @@ async def record_tts_credit(job: JobDocument, character_count: int) -> None:
         )
     except Exception:
         logger.warning(f"Failed to record TTS credit for job {job.id}", exc_info=True)
+
+
+def build_layer_args(
+    video_path: str,
+    has_audio: bool,
+    layers: list[tuple[str, float]],
+    out_path: str,
+    duration_sec: float,
+) -> list[str]:
+    """Audio V6: the clip with each laid line mixed in at its start time (seconds).
+
+    Lines are delayed with ``adelay`` and summed with ``amix`` (no normalisation, so each line
+    keeps its level) over the clip's own audio when it has any; the result is cut to the clip.
+    """
+    args = ["-y", "-v", "error", "-i", video_path]
+    for path, _ in layers:
+        args += ["-i", path]
+    filters, labels = [], []
+    for index, (_, start) in enumerate(layers, start=1):
+        filters.append(f"[{index}:a]adelay={max(0, round(start * 1000))}:all=1[l{index}]")
+        labels.append(f"[l{index}]")
+    inputs = ("[0:a]" if has_audio else "") + "".join(labels)
+    count = len(labels) + (1 if has_audio else 0)
+    filters.append(f"{inputs}amix=inputs={count}:normalize=0:dropout_transition=0,apad[mix]")
+    return args + [
+        "-filter_complex", ";".join(filters),
+        "-map", "0:v", "-map", "[mix]",
+        "-t", f"{duration_sec:.3f}",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+        out_path,
+    ]
