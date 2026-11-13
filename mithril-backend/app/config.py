@@ -290,6 +290,13 @@ class Settings(BaseSettings):
     # OFF: no budget, the 5/8/10 grid, no warning.
     rc3_shot_budget_enabled: bool = False
 
+    # RC3 first-frame mode (batch 2, intent rc3-clip-opening-frame-is-only-a-hint): the approved
+    # storyboard frame is sent as Seedance's first frame (no sheets; that mode cannot carry them)
+    # unless lip-sync audio or a character the frame lacks needs the reference mode, and every
+    # clip asks for its last frame, kept next to the clip. Default OFF: frame and sheets go as
+    # reference images and the opening frame is only named in the prompt, as now.
+    rc3_first_frame_mode_enabled: bool = False
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(

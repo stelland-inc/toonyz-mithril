@@ -67,6 +67,13 @@ const STATUS_STYLES: Record<Rc3VideoPlanStatus, string> = {
   ready: "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300",
 };
 
+// Batch 2: why a clip was sent in the reference mode instead of first-frame mode.
+const MODE_REASON_KEYS: Record<string, TranslationKey> = {
+  no_frame: "rc3_video_mode_reason_no_frame",
+  reference_audio: "rc3_video_mode_reason_reference_audio",
+  character_not_in_frame: "rc3_video_mode_reason_character_not_in_frame",
+};
+
 const CLIP_STATUS_KEYS: Record<Rc3ClipStatus, TranslationKey> = {
   queued: "rc3_video_clip_queued",
   submitting: "rc3_video_clip_submitting",
@@ -309,18 +316,42 @@ function ShotRow({
           <div>
             <div className="text-xs font-bold text-gray-500 dark:text-gray-400">
               {t("rc3_video_frame")}
-              {clip?.imageBinding && (
-                <span className="ml-1 font-mono font-normal">
-                  ({interpolate(t("rc3_video_binding_image_n"), { n: "1" })})
+              {clip?.frameMode === "first_frame" ? (
+                <span className="ml-1 font-normal" data-testid={`frame-mode-${shotId}`}>
+                  ({t("rc3_video_first_frame_bound")})
                 </span>
+              ) : clip?.frameMode === "omni_reference" ? (
+                <span className="ml-1 font-normal" data-testid={`frame-mode-${shotId}`}>
+                  ({interpolate(t("rc3_video_reference_mode"), {
+                    reason: t(MODE_REASON_KEYS[clip.frameModeReason ?? ""] ?? "rc3_video_mode_reason_no_frame"),
+                  })})
+                </span>
+              ) : (
+                clip?.imageBinding && (
+                  <span className="ml-1 font-mono font-normal">
+                    ({interpolate(t("rc3_video_binding_image_n"), { n: "1" })})
+                  </span>
+                )
               )}
             </div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={frame.imageUrl} alt={shotId} loading="lazy" className="h-40 rounded object-contain" />
           </div>
         )}
+        {clip?.lastFrameUrl && (
+          <div data-testid={`last-frame-${shotId}`}>
+            <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_video_last_frame")}</div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={clip.lastFrameUrl} alt={`${shotId} last frame`} loading="lazy" className="h-40 rounded object-contain" />
+          </div>
+        )}
         <div>
           <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_video_refs")}</div>
+          {clip?.frameMode === "first_frame" && (
+            <div className="text-xs text-gray-500 dark:text-gray-400" data-testid={`sheets-not-sent-${shotId}`}>
+              {t("rc3_video_sheets_not_sent")}
+            </div>
+          )}
           {referenceIds.length === 0 ? (
             <div className="text-sm text-gray-400">-</div>
           ) : (
@@ -428,7 +459,9 @@ function ShotRow({
             {(clip.imageRoster ?? []).map((r) => (
               <li key={r.n}>
                 {interpolate(t("rc3_video_binding_image_n"), { n: String(r.n) })}:{" "}
-                {r.role === "start" ? t("rc3_video_frame") : (r.name ?? t("rc3_video_binding_unnamed"))}
+                {r.role === "start" || r.role === "first_frame"
+                  ? t("rc3_video_frame")
+                  : (r.name ?? t("rc3_video_binding_unnamed"))}
               </li>
             ))}
           </ul>

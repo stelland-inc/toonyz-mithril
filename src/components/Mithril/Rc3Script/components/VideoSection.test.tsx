@@ -352,6 +352,32 @@ describe('VideoSection', () => {
     expect(screen.queryByTestId('plan-over-target')).toBeNull();
   });
 
+  it('shows how the frame reached Seedance and the kept last frame (batch 2)', () => {
+    show(
+      [plan()],
+      [
+        clip('SH1', {
+          imageBinding: true,
+          frameMode: 'first_frame',
+          frameModeReason: null,
+          lastFrameUrl: 'https://cdn/SH1.last.jpg',
+        }),
+        clip('SH2', { imageBinding: true, frameMode: 'omni_reference', frameModeReason: 'character_not_in_frame' }),
+      ]
+    );
+    renderSection();
+    expect(screen.getByTestId('frame-mode-SH1').textContent).toBe(`(${t('rc3_video_first_frame_bound')})`);
+    expect(screen.getByTestId('sheets-not-sent-SH1')).toBeTruthy();
+    expect(screen.getByTestId('last-frame-SH1').querySelector('img')?.getAttribute('src')).toBe(
+      'https://cdn/SH1.last.jpg'
+    );
+    expect(screen.getByTestId('frame-mode-SH2').textContent).toBe(
+      `(${interpolate(t('rc3_video_reference_mode'), { reason: t('rc3_video_mode_reason_character_not_in_frame') })})`
+    );
+    expect(screen.queryByTestId('sheets-not-sent-SH2')).toBeNull();
+    expect(screen.queryByTestId('last-frame-SH2')).toBeNull();
+  });
+
   it('Generate is disabled while a clip is in flight or the plan is stale', () => {
     show([plan()], [clip('SH1', { status: 'generating' })]);
     renderSection();

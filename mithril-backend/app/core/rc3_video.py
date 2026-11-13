@@ -328,6 +328,33 @@ def clip_request(
     }
 
 
+FIRST_FRAME = "first_frame"
+OMNI_REFERENCE = "omni_reference"
+
+
+def frame_mode(
+    request: dict[str, Any], frame: dict[str, Any], reference_audio: bool
+) -> tuple[str, str | None]:
+    """How the approved frame reaches Seedance (batch 2): ``(mode, reason it fell back)``.
+
+    ``first_frame``: the frame is the clip's first frame and the only image; identity, outfit and
+    staging come from the frame. Seedance cannot mix that mode with reference images or audio, so
+    it falls back to ``omni_reference`` (today's mode: the frame and sheets as references) when
+    there is no frame image, when lip-sync sends reference audio, or when the clip references a
+    character the frame was not drawn with (it would enter the clip with no sheet at all).
+    """
+    if not (request.get("startImage") or {}).get("imageUrl"):
+        return OMNI_REFERENCE, "no_frame"
+    if reference_audio:
+        return OMNI_REFERENCE, "reference_audio"
+    drawn = {r.get("assetId") for r in frame.get("references") or []}
+    for reference in request.get("references") or []:
+        asset_id = reference.get("assetId") or ""
+        if asset_id.startswith("CHAR:") and asset_id not in drawn:
+            return OMNI_REFERENCE, "character_not_in_frame"
+    return FIRST_FRAME, None
+
+
 def current_prompt(plan_doc: dict[str, Any], shot_id: Any) -> str | None:
     """The ``provider_prompt`` the plan holds for ``shot_id`` now (#998 D3), or ``None``.
 

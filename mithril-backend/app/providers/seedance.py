@@ -111,7 +111,32 @@ class SeedanceProvider(VideoProvider):
             {"type": "text", "text": request.prompt},
         ]
 
-        if request.reference_video_url:
+        if request.bind_frames:
+            # First-frame mode (first + last frame when an end image is set). It cannot be mixed
+            # with the multi-reference mode, so references are refused rather than dropped.
+            if not request.image_url:
+                raise ValueError("Seedance first-frame mode needs image_url")
+            if (
+                request.reference_image_urls
+                or request.reference_video_url
+                or request.send_reference_audio
+            ):
+                raise ValueError(
+                    "Seedance first-frame mode cannot carry reference images, video or audio"
+                )
+            content.append({
+                "type": "image_url",
+                "image_url": {"url": request.image_url},
+                "role": "first_frame",
+            })
+            if request.image_end_url:
+                content.append({
+                    "type": "image_url",
+                    "image_url": {"url": request.image_end_url},
+                    "role": "last_frame",
+                })
+
+        if request.reference_video_url and not request.bind_frames:
             content.append({
                 "type": "video_url",
                 "video_url": {"url": request.reference_video_url},
@@ -121,8 +146,12 @@ class SeedanceProvider(VideoProvider):
         # Start, end, then extra references (character sheets / uploaded images): up to 9
         # in total, duplicates skipped. The same function numbers the images for prompt
         # placeholders (#963), so the payload and "Image N" cannot disagree.
-        for ref in ordered_references(
-            request.image_url, request.image_end_url, request.reference_image_urls
+        for ref in (
+            []
+            if request.bind_frames
+            else ordered_references(
+                request.image_url, request.image_end_url, request.reference_image_urls
+            )
         ):
             content.append({
                 "type": "image_url",
@@ -171,6 +200,8 @@ class SeedanceProvider(VideoProvider):
             "watermark": False,
             "generate_audio": request.generate_audio,
         }
+        if request.return_last_frame:
+            payload["return_last_frame"] = True
 
         async with _SEEDANCE_SEMAPHORE:
             async with httpx.AsyncClient(timeout=60.0) as client:
@@ -247,6 +278,9 @@ class SeedanceProvider(VideoProvider):
                 result.total_tokens = (
                     response_data.get("usage", {}).get("total_tokens")
                 )
+                content = response_data.get("content")
+                if isinstance(content, dict) and isinstance(content.get("last_frame_url"), str):
+                    result.last_frame_url = content["last_frame_url"]
 
             if status == "failed":
                 result.error = (

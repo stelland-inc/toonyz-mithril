@@ -186,3 +186,49 @@ def bind_clip_prompt(
     body, unbound = _rewrite_tags(prompt, _number_by_id(ordered))
     sent = "\n".join(lines) + "\n\n" + body if lines else body
     return {"sent_prompt": sent, "roster": roster, "unbound_tags": unbound}
+
+
+# --- First-frame mode (batch 2, intent rc3-clip-opening-frame-is-only-a-hint) ----------------
+
+# 06 writes "Narin (asset CHAR:C_NARIN_PRESENT)": the aside names an image that first-frame mode
+# does not send, and the text before it already names the subject.
+_ASSET_ASIDE = re.compile(r"\(\s*asset\s+(?:CHAR|ITEM|BG):[^\s(),.;]+\s*\)")
+
+FIRST_FRAME_LINE = (
+    "Start exactly from the given first frame and keep every character's face, hair and clothes "
+    "as they appear in it."
+)
+
+
+def bind_first_frame_prompt(prompt: str, names: dict[str, AssetName]) -> dict[str, Any]:
+    """The sent prompt when the approved frame is Seedance's first frame (no sheets, no roster).
+
+    The frame is the only image, so nothing is numbered: `(asset TAG)` asides are removed, other
+    known tags become the asset's name, and tags with no name are removed and listed. Returns
+    the same shape as `bind_clip_prompt`.
+    """
+    body = remove_matches(prompt, _ASSET_ASIDE)
+    by_length = sorted((k for k, v in names.items() if v and v.name), key=len, reverse=True)
+
+    def repl(match: re.Match) -> str:
+        open_paren, token, close_paren = match.group(1) or "", match.group(2), match.group(3) or ""
+        entry = names.get(token)
+        tail = ""
+        if not (entry and entry.name):
+            for known in by_length:
+                if token.startswith(known) and not _ID_TAIL.match(token[len(known) :] or " "):
+                    entry, tail = names[known], token[len(known) :]
+                    break
+        if not (entry and entry.name):
+            return match.group(0)
+        return f"{open_paren}{entry.name}{tail}{close_paren}"
+
+    body = _TAG.sub(repl, body)
+    unbound: list[str] = []
+    for match in _TAG.finditer(body):
+        if match.group(2) not in unbound:
+            unbound.append(match.group(2))
+    if unbound:
+        body = remove_matches(body, _TAG)
+    roster = [{"n": 1, "role": "first_frame", "assetId": None, "name": None, "kind": None}]
+    return {"sent_prompt": FIRST_FRAME_LINE + "\n\n" + body, "roster": roster, "unbound_tags": unbound}

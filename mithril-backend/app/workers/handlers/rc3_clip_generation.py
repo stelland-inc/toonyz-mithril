@@ -30,6 +30,8 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+import httpx
+
 from app.config import get_settings
 from app.core import lipsync_warp, rc3_binding, rc3_language, rc3_video
 from app.core.dialogue_mux import record_tts_credit
@@ -48,7 +50,7 @@ from app.services.firestore import (
     get_rc3_run_service,
 )
 from app.services.lipsync_media import FfmpegMedia
-from app.services.s3 import upload_json_object, upload_video
+from app.services.s3 import upload_binary_object, upload_json_object, upload_video
 from app.workers.handlers import rc3_lipsync
 from app.workers.handlers.lipsync_dialogue import RenderOutcome, run_lipsync
 from app.prompts.rc3_shot_rules import ONE_CONTINUOUS_SHOT
@@ -193,9 +195,16 @@ async def _start_next(job: Any, ids: tuple, plan_id: str) -> None:
 
 
 async def _bind_prompt(
-    project_id: str, run_id: str, request: dict[str, Any], direction_doc: dict[str, Any], runs: Any
+    project_id: str,
+    run_id: str,
+    request: dict[str, Any],
+    direction_doc: dict[str, Any],
+    runs: Any,
+    first_frame: bool = False,
 ) -> dict[str, Any]:
     """Roster and rewritten tags for the outgoing prompt (#1005). `providerPrompt` is untouched.
+
+    In first-frame mode (batch 2) the frame is the only image: no roster, tags become names.
 
     The glossary read is fail-open: an error or no doc means no glossary names, so sheets are
     named from the story pack or by kind. Never an asset ID.
@@ -215,7 +224,22 @@ async def _bind_prompt(
     names = rc3_binding.asset_names(
         asset_ids, direction_doc.get("assetSources") or {}, glossary, run.get("storyPack")
     )
+    if first_frame:
+        return rc3_binding.bind_first_frame_prompt(request["providerPrompt"], names)
     return rc3_binding.bind_clip_prompt(request["providerPrompt"], request, names)
+
+
+async def _keep_last_frame(url: str, key: str) -> dict[str, Any]:
+    """Copy Seedance's last frame (its URL expires after 24 h) next to the clip; fail-open."""
+    try:
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            response = await client.get(url)
+        response.raise_for_status()
+        stored = await upload_binary_object(key, response.content, content_type="image/jpeg")
+        return {"lastFrameKey": key, "lastFrameUrl": stored}
+    except Exception:
+        logger.warning(f"[RC3-CLIP] could not keep the last frame at {key}", exc_info=True)
+        return {}
 
 
 async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_clip: Any) -> dict:
@@ -233,8 +257,8 @@ def _is_moderation(message: str) -> bool:
     return any(word in message.lower() for word in _MODERATION_WORDS)
 
 
-async def _poll(provider: Any, task_id: str, api_key: str, job_id: str) -> int | None:
-    """Wait for a Seedance task; returns its token usage. Raises ``ClipStopped``."""
+async def _poll(provider: Any, task_id: str, api_key: str, job_id: str) -> Any:
+    """Wait for a Seedance task; returns its completed status. Raises ``ClipStopped``."""
     job_queue_service = get_job_queue_service()
     constraints = provider.get_constraints()
     interval = constraints.polling.interval_ms / 1000
@@ -245,7 +269,7 @@ async def _poll(provider: Any, task_id: str, api_key: str, job_id: str) -> int |
                 raise ClipStopped(CANCELLED, "Cancelled while generating", chain=False)
         status = await provider.check_status(task_id, api_key)
         if status.status == "completed":
-            return status.total_tokens
+            return status
         if status.status == "failed":
             raise ClipStopped("provider_error", status.error or "Provider job failed")
         await asyncio.sleep(interval)
@@ -312,7 +336,6 @@ async def _generate_in(
     request = rc3_video.clip_request(
         plan_job, frame, direction_doc.get("assetSources") or {}, reply_job["provider_prompt"]
     )
-    bound = await _bind_prompt(project_id, run_id, request, direction_doc, runs)
     aspect = plan_doc.get("aspectRatio") or rc3_video.DEFAULT_ASPECT
     api_key = settings.ark_api_key
     if not api_key:
@@ -343,6 +366,14 @@ async def _generate_in(
             on_tts=book_tts,
         )
     prepared = lipsync if isinstance(lipsync, rc3_lipsync.Prepared) else None
+    # Batch 2: the approved frame as Seedance's first frame, unless it needs the reference mode.
+    first_frame = False
+    mode_fields: dict[str, Any] = {}
+    if settings.rc3_first_frame_mode_enabled:
+        mode, mode_reason = rc3_video.frame_mode(request, frame, prepared is not None)
+        first_frame = mode == rc3_video.FIRST_FRAME
+        mode_fields = {"frameMode": mode, "frameModeReason": mode_reason}
+    bound = await _bind_prompt(project_id, run_id, request, direction_doc, runs, first_frame)
     # The spoken line goes only into what is sent (D4/R4); providerPrompt and the text check
     # (R19) stay on the prompt without it.
     sent_prompt = (
@@ -357,7 +388,7 @@ async def _generate_in(
     submit = VideoSubmitRequest(
         prompt=sent_prompt,
         image_url=request["startImage"]["imageUrl"],
-        reference_image_urls=[r["imageRef"] for r in request["references"]],
+        reference_image_urls=[] if first_frame else [r["imageRef"] for r in request["references"]],
         duration=request["durationSec"],
         aspect_ratio=aspect,
         generate_audio=prepared is not None,
@@ -365,6 +396,8 @@ async def _generate_in(
         send_reference_audio=prepared is not None,
         # The plan chose the length (5/8/10, or any whole 4-10 s with the shot budget gate).
         exact_duration=True,
+        bind_frames=first_frame,
+        return_last_frame=settings.rc3_first_frame_mode_enabled,
     )
     prefix = f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}"
     await upload_json_object(
@@ -400,6 +433,7 @@ async def _generate_in(
             "imageRoster": bound["roster"],
             "unboundTags": bound["unbound_tags"],
             "imageBinding": True,
+            **mode_fields,
             **lipsync_fields,
         }
     )
@@ -424,18 +458,27 @@ async def _generate_in(
         task = await provider.submit_job(submit, api_key)
         await update_clip({"status": "generating", "seedanceTaskId": task.job_id})
         try:
-            tokens = await _poll(provider, task.job_id, api_key, job.id)
+            status = await _poll(provider, task.job_id, api_key, job.id)
         except ClipStopped as stop:
             if stop.code == CANCELLED:
                 raise
             return RenderOutcome(None, None, moderation=_is_moderation(str(stop)), error=str(stop))
+        tokens = status.total_tokens
         await book_render(tokens)
         data = await provider.download_video(task.job_id, api_key)
         path = os.path.join(tmpdir, f"raw_a{attempt}.mp4")
         with open(path, "wb") as f:
             f.write(data)
         cost = get_seedance_token_cost(tokens) if tokens is not None else None
-        renders.append({"taskId": task.job_id, "tokens": tokens, "costUsd": cost})
+        renders.append(
+            {
+                "taskId": task.job_id,
+                "tokens": tokens,
+                "costUsd": cost,
+                "lastFrameUrl": getattr(status, "last_frame_url", None),
+                "path": path,
+            }
+        )
         return RenderOutcome(path, cost)
 
     async def before_regen(attempt: int) -> str | None:
@@ -450,6 +493,7 @@ async def _generate_in(
         return None
 
     ship_fields: dict[str, Any] = {}
+    shipped_raw_path: str | None = None
     if prepared:
 
         async def archive_render(attempt: int, path: str) -> str:
@@ -476,6 +520,7 @@ async def _generate_in(
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
         if not result.raw_video_path:
             raise ClipStopped("provider_error", f"Lip-sync produced no clip ({result.reason})")
+        shipped_raw_path = result.raw_video_path
         raw_key = f"{prefix}.raw.mp4"
         with open(result.raw_video_path, "rb") as f:
             await upload_video(f.read(), raw_key)
@@ -511,13 +556,16 @@ async def _generate_in(
     else:
         task = await provider.submit_job(submit, api_key)
         await update_clip({"status": "generating", "seedanceTaskId": task.job_id})
-        total_tokens = await _poll(provider, task.job_id, api_key, job.id)
+        completed = await _poll(provider, task.job_id, api_key, job.id)
+        total_tokens = completed.total_tokens
         await book_render(total_tokens)
         renders.append(
             {
                 "taskId": task.job_id,
                 "tokens": total_tokens,
                 "costUsd": get_seedance_token_cost(total_tokens) if total_tokens is not None else None,
+                "lastFrameUrl": getattr(completed, "last_frame_url", None),
+                "path": None,
             }
         )
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
@@ -545,6 +593,15 @@ async def _generate_in(
             ship_fields = {"dialogueAudio": "voice" if voiced else "none"}
     video_key = f"{prefix}.mp4"
     video_url = await upload_video(video, video_key)
+    last_frame_fields: dict[str, Any] = {}
+    if settings.rc3_first_frame_mode_enabled and renders:
+        # The shipped render's last frame (lip-sync may ship an earlier attempt).
+        shipped = next(
+            (r for r in renders if shipped_raw_path and r.get("path") == shipped_raw_path),
+            renders[-1],
+        )
+        if shipped.get("lastFrameUrl"):
+            last_frame_fields = await _keep_last_frame(shipped["lastFrameUrl"], f"{prefix}.last.jpg")
 
     if await script_changed_since(runs, project_id, run_id, direction_doc):
         raise ClipStopped(SCRIPT_CHANGED, SCRIPT_CHANGED_MESSAGE, chain=False)
@@ -606,6 +663,7 @@ async def _generate_in(
             "latencyMs": int((time.monotonic() - started) * 1000),
             "error": None,
             **ship_fields,
+            **last_frame_fields,
         }
     )
     await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)

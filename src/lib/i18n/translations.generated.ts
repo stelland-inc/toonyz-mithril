@@ -3301,6 +3301,13 @@ export const TRANSLATIONS = {
   rc3_review_continued: { ko: "{name} 님이 검토를 넘기고 계속함: {reason}", en: "Continued past review by {name}: {reason}" },
   rc3_direction_shot_budget_over: { ko: "목표 {target}초에 샷이 {shots}개입니다(권장 {low}~{high}개). 클립마다 최소 4초라 영상이 목표보다 길어지고 비용이 늘어납니다. 비트를 묶어 다시 연출하거나 그대로 진행하세요.", en: "{shots} shots for a {target} s target (about {low}–{high} expected). Each clip is at least 4 s, so the video will run long and cost more. Rerun direction to combine beats, or go on as is." },
   rc3_direction_shot_budget_under: { ko: "목표 {target}초에 샷이 {shots}개뿐입니다(권장 {low}~{high}개). 샷마다 행동이 너무 많을 수 있습니다.", en: "Only {shots} shots for a {target} s target (about {low}–{high} expected). Each shot may carry too many actions." },
+  rc3_video_first_frame_bound: { ko: "첫 프레임으로 고정", en: "bound as the first frame" },
+  rc3_video_reference_mode: { ko: "참조 모드: {reason}", en: "reference mode: {reason}" },
+  rc3_video_mode_reason_no_frame: { ko: "프레임 이미지가 없음", en: "no frame image" },
+  rc3_video_mode_reason_reference_audio: { ko: "립싱크 음성을 함께 보냄", en: "lip-sync audio is sent" },
+  rc3_video_mode_reason_character_not_in_frame: { ko: "프레임에 없는 인물을 참조함", en: "a referenced character is not in the frame" },
+  rc3_video_sheets_not_sent: { ko: "첫 프레임 모드에서는 시트를 보내지 않습니다. 인물 모습은 프레임에서 가져옵니다.", en: "Not sent in first-frame mode: the characters' look comes from the frame." },
+  rc3_video_last_frame: { ko: "마지막 프레임", en: "Last frame" },
   rc3_video_over_target: { ko: "계획 길이 {total}초가 목표 {target}초보다 15% 넘게 깁니다.", en: "The plan runs {total} s, more than 15 % over the {target} s target." },
   rc3_direction_framing_warning: { ko: "한 샷 안에 컷이나 두 번째 프레이밍이 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots}", en: "These shots still describe a cut or a second framing. Unless they are split, the clip cuts inside: {shots}" },
 } as const;

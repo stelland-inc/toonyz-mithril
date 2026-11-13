@@ -3442,7 +3442,7 @@ export interface Rc3ClipReference {
 /** One line of the roster put before a clip's prompt (#1005). `n` is the Seedance "Image N". */
 export interface Rc3ClipRosterEntry {
   n: number;
-  role: 'start' | 'sheet';
+  role: 'start' | 'sheet' | 'first_frame';
   assetId: string | null;
   name: string | null;
   kind: 'character' | 'item' | 'background' | null;
@@ -3467,6 +3467,13 @@ export interface Rc3Clip {
   /** Language check of `sentPrompt` as submitted (#1010 D5). Missing on older clips. */
   providerTextCheck?: Rc3ProviderTextCheck;
   imageRoster?: Rc3ClipRosterEntry[];
+  /** Batch 2: how the approved frame reached Seedance; absent with the gate off. */
+  frameMode?: 'first_frame' | 'omni_reference';
+  /** Why a clip fell back to the reference mode: no_frame, reference_audio, character_not_in_frame. */
+  frameModeReason?: string | null;
+  /** Batch 2: the clip's last frame, kept next to it (S3 key and URL). */
+  lastFrameKey?: string;
+  lastFrameUrl?: string;
   /** Asset tags found in the prompt and removed because no image was sent for them. */
   unboundTags?: string[];
   /** True on clips made after image binding shipped. */
