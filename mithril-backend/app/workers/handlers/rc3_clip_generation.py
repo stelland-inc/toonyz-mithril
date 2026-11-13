@@ -33,7 +33,7 @@ from typing import Any
 import httpx
 
 from app.config import get_settings
-from app.core import lipsync_warp, rc3_binding, rc3_language, rc3_video
+from app.core import clip_checks, lipsync_warp, rc3_binding, rc3_language, rc3_video
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
@@ -227,6 +227,49 @@ async def _bind_prompt(
     if first_frame:
         return rc3_binding.bind_first_frame_prompt(request["providerPrompt"], names)
     return rc3_binding.bind_clip_prompt(request["providerPrompt"], request, names)
+
+
+CHECK_TIMEOUT_SEC = 60
+
+
+async def _ffmpeg_log(args: list[str]) -> str:
+    """Run ffmpeg for a measurement; returns its log (stderr)."""
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", *args, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
+    )
+    try:
+        _, err = await asyncio.wait_for(proc.communicate(), timeout=CHECK_TIMEOUT_SEC)
+    except TimeoutError:
+        proc.kill()
+        raise
+    return err.decode(errors="replace")
+
+
+async def _clip_checks(
+    video: bytes, frame_url: str | None, duration: float, tmpdir: str
+) -> dict[str, Any] | None:
+    """Batch 2 free checks on the shipped clip (cuts, fades, opening vs frame); fail-open."""
+    try:
+        path = os.path.join(tmpdir, "checked.mp4")
+        with open(path, "wb") as f:
+            f.write(video)
+        cuts = clip_checks.parse_cuts(await _ffmpeg_log(clip_checks.scene_args(path)), duration)
+        black = clip_checks.parse_black(await _ffmpeg_log(clip_checks.black_args(path)))
+        similarity = None
+        if frame_url:
+            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+                response = await client.get(frame_url)
+            response.raise_for_status()
+            image = os.path.join(tmpdir, "frame.img")
+            with open(image, "wb") as f:
+                f.write(response.content)
+            similarity = clip_checks.parse_similarity(
+                await _ffmpeg_log(clip_checks.similarity_args(path, image))
+            )
+        return clip_checks.summarize(cuts, black, similarity)
+    except Exception:
+        logger.warning("[RC3-CLIP] clip checks failed; the clip ships unchecked", exc_info=True)
+        return None
 
 
 async def _keep_last_frame(url: str, key: str) -> dict[str, Any]:
@@ -593,6 +636,16 @@ async def _generate_in(
             ship_fields = {"dialogueAudio": "voice" if voiced else "none"}
     video_key = f"{prefix}.mp4"
     video_url = await upload_video(video, video_key)
+    check_fields: dict[str, Any] = {}
+    if settings.rc3_clip_checks_enabled:
+        checks = await _clip_checks(
+            video,
+            (request.get("startImage") or {}).get("imageUrl"),
+            float(request["durationSec"]),
+            tmpdir,
+        )
+        if checks is not None:
+            check_fields = {"clipChecks": checks}
     last_frame_fields: dict[str, Any] = {}
     if settings.rc3_first_frame_mode_enabled and renders:
         # The shipped render's last frame (lip-sync may ship an earlier attempt).
@@ -664,6 +717,7 @@ async def _generate_in(
             "error": None,
             **ship_fields,
             **last_frame_fields,
+            **check_fields,
         }
     )
     await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)

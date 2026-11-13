@@ -378,6 +378,33 @@ describe('VideoSection', () => {
     expect(screen.queryByTestId('last-frame-SH2')).toBeNull();
   });
 
+  it('lists what the clip checks found, or says they passed (batch 2)', () => {
+    show(
+      [plan()],
+      [
+        clip('SH1', {
+          clipChecks: {
+            cuts: [1.83],
+            blackSegments: [[4.6, 5]],
+            openingSimilarity: 0.21,
+            flags: ['IN_CLIP_CUT', 'FADE_TO_BLACK', 'OPENING_NOT_FRAME'],
+          },
+        }),
+        clip('SH2', { clipChecks: { cuts: [], blackSegments: [], openingSimilarity: 0.854, flags: [] } }),
+      ]
+    );
+    renderSection();
+    const items = [...screen.getByTestId('clip-checks-SH1').querySelectorAll('li')].map((li) => li.textContent);
+    expect(items).toEqual([
+      interpolate(t('rc3_video_check_cut'), { times: '1.83' }),
+      interpolate(t('rc3_video_check_fade'), { times: '4.6–5' }),
+      interpolate(t('rc3_video_check_opening'), { value: '0.21' }),
+    ]);
+    expect(screen.getByTestId('clip-checks-SH2').textContent).toBe(
+      interpolate(t('rc3_video_check_ok'), { value: '0.85' })
+    );
+  });
+
   it('Generate is disabled while a clip is in flight or the plan is stale', () => {
     show([plan()], [clip('SH1', { status: 'generating' })]);
     renderSection();

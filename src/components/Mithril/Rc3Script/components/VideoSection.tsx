@@ -21,6 +21,7 @@ import {
 } from "../../services/firestore/rc3Runs";
 import type {
   Rc3Clip,
+  Rc3ClipChecks,
   Rc3ClipStatus,
   Rc3Direction,
   Rc3Frame,
@@ -66,6 +67,47 @@ const STATUS_STYLES: Record<Rc3VideoPlanStatus, string> = {
   failed: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300",
   ready: "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300",
 };
+
+/** Batch 2 (warn-only): what the free ffmpeg checks found on the shipped clip. */
+function ClipChecksLine({
+  checks,
+  shotId,
+  t,
+}: {
+  checks: Rc3ClipChecks;
+  shotId: string;
+  t: (key: TranslationKey) => string;
+}) {
+  const similarity = checks.openingSimilarity == null ? "-" : checks.openingSimilarity.toFixed(2);
+  const lines: string[] = [];
+  if (checks.flags.includes("IN_CLIP_CUT")) {
+    lines.push(interpolate(t("rc3_video_check_cut"), { times: checks.cuts.join(", ") }));
+  }
+  if (checks.flags.includes("FADE_TO_BLACK")) {
+    const times = checks.blackSegments.map(([start, end]) => `${start}–${end}`).join(", ");
+    lines.push(interpolate(t("rc3_video_check_fade"), { times }));
+  }
+  if (checks.flags.includes("OPENING_NOT_FRAME")) {
+    lines.push(interpolate(t("rc3_video_check_opening"), { value: similarity }));
+  }
+  if (lines.length === 0) {
+    return (
+      <p className="text-xs text-gray-500 dark:text-gray-400" data-testid={`clip-checks-${shotId}`}>
+        {interpolate(t("rc3_video_check_ok"), { value: similarity })}
+      </p>
+    );
+  }
+  return (
+    <ul
+      className="list-disc rounded border border-amber-200 bg-amber-50 py-1 pl-6 pr-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+      data-testid={`clip-checks-${shotId}`}
+    >
+      {lines.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+}
 
 // Batch 2: why a clip was sent in the reference mode instead of first-frame mode.
 const MODE_REASON_KEYS: Record<string, TranslationKey> = {
@@ -310,6 +352,8 @@ function ShotRow({
       {clip?.videoUrl && status === "failed" && error && (
         <div className="text-sm text-red-600 dark:text-red-400">{error}</div>
       )}
+
+      {clip?.clipChecks && <ClipChecksLine checks={clip.clipChecks} shotId={shotId} t={t} />}
 
       <div className="flex flex-wrap gap-4">
         {frame?.imageUrl && (

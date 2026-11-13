@@ -3132,6 +3132,16 @@ export interface Rc3ShotBudget {
   under: boolean;
 }
 
+export interface Rc3ClipChecks {
+  /** Seconds of scene changes inside the clip. */
+  cuts: number[];
+  /** [start, end] seconds of black frames. */
+  blackSegments: number[][];
+  /** SSIM of the clip's first frame against the approved frame (0-1), or null when not measured. */
+  openingSimilarity: number | null;
+  flags: string[];
+}
+
 export interface Rc3Direction {
   id: string;
   /** Batch 1 (warn-only): shots whose text still describes a cut or a second framing. */
@@ -3474,6 +3484,8 @@ export interface Rc3Clip {
   /** Batch 2: the clip's last frame, kept next to it (S3 key and URL). */
   lastFrameKey?: string;
   lastFrameUrl?: string;
+  /** Batch 2 (warn-only): ffmpeg measurements of the shipped clip. */
+  clipChecks?: Rc3ClipChecks | null;
   /** Asset tags found in the prompt and removed because no image was sent for them. */
   unboundTags?: string[];
   /** True on clips made after image binding shipped. */

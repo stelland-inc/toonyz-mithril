@@ -297,6 +297,11 @@ class Settings(BaseSettings):
     # reference images and the opening frame is only named in the prompt, as now.
     rc3_first_frame_mode_enabled: bool = False
 
+    # RC3 clip checks (batch 2, intent rc3-clip-defects-reach-the-final-cut): ffmpeg measures each
+    # shipped clip for cuts inside it, fades to black and an opening that is not the approved
+    # frame (SSIM), and the clip card shows the flags. Warn-only, no provider cost. Default OFF.
+    rc3_clip_checks_enabled: bool = False
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(

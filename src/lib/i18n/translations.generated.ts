@@ -3308,6 +3308,10 @@ export const TRANSLATIONS = {
   rc3_video_mode_reason_character_not_in_frame: { ko: "프레임에 없는 인물을 참조함", en: "a referenced character is not in the frame" },
   rc3_video_sheets_not_sent: { ko: "첫 프레임 모드에서는 시트를 보내지 않습니다. 인물 모습은 프레임에서 가져옵니다.", en: "Not sent in first-frame mode: the characters' look comes from the frame." },
   rc3_video_last_frame: { ko: "마지막 프레임", en: "Last frame" },
+  rc3_video_check_cut: { ko: "클립 안에서 화면이 끊깁니다: {times}초", en: "The clip cuts inside at {times} s" },
+  rc3_video_check_fade: { ko: "검은 화면이 들어 있습니다: {times}초", en: "Black frames at {times} s" },
+  rc3_video_check_opening: { ko: "첫 장면이 승인한 프레임과 다릅니다(유사도 {value})", en: "The clip does not open on the approved frame (similarity {value})" },
+  rc3_video_check_ok: { ko: "자동 점검 통과(첫 프레임 유사도 {value})", en: "Checks passed (opening similarity {value})" },
   rc3_video_over_target: { ko: "계획 길이 {total}초가 목표 {target}초보다 15% 넘게 깁니다.", en: "The plan runs {total} s, more than 15 % over the {target} s target." },
   rc3_direction_framing_warning: { ko: "한 샷 안에 컷이나 두 번째 프레이밍이 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots}", en: "These shots still describe a cut or a second framing. Unless they are split, the clip cuts inside: {shots}" },
 } as const;
