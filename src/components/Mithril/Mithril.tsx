@@ -60,6 +60,7 @@ import { phrase } from "@/utils/phrases";
 import { getPipelineStages, getStageConfig, getStageDescriptionKey, isTextToVideoType, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
 import SidebarAssetSection from "./SidebarAssetSection";
 import StageRail from "./StageRail";
+import { NextBlockedNote, PanelCard, PrevNextButtons } from "./StudioChrome";
 import LegacyFantasyGenrePrompt from "./shared/LegacyFantasyGenrePrompt";
 
 // Component mapping for dynamic rendering
@@ -166,85 +167,13 @@ function CostTrackerDashboard() {
               <Download className="w-3 h-3" />
               INVOICE
             </button>
-            <button onClick={restartSession} className="px-2 py-1.5 bg-[#619CD1] hover:bg-[#4A85BA] text-white text-xs font-bold rounded-lg transition-colors flex items-center gap-1">
+            <button onClick={restartSession} className="px-2 py-1.5 bg-brand-gradient hover:brightness-110 text-white text-xs font-bold rounded-lg transition-[filter] flex items-center gap-1">
               <RotateCcw className="w-3 h-3" />
               RESTART
             </button>
           </div>
         )}
       </div>
-    </div>
-  );
-}
-
-interface PrevNextButtonsProps {
-  currentStage: number;
-  /** First visible step: simple mode starts at Story Adaptation (35), not stage 1. */
-  firstStageId?: number;
-  lastStageId: number;
-  onPrev: () => void;
-  onNext: () => void;
-  onFinish: () => void;
-  prevLabel: string;
-  nextLabel: string;
-  finishLabel: string;
-  stacked?: boolean;
-  /** Set when the current stage isn't ready to advance; doubles as the tooltip. */
-  nextBlockedReason?: string | null;
-}
-
-function PrevNextButtons({ currentStage, firstStageId = 1, lastStageId, onPrev, onNext, onFinish, prevLabel, nextLabel, finishLabel, stacked = false, nextBlockedReason = null }: PrevNextButtonsProps) {
-  const isLastStage = currentStage === lastStageId;
-  const isFirstStage = currentStage === firstStageId;
-  const isNextBlocked = !!nextBlockedReason;
-  return (
-    <div className={stacked ? "flex flex-col gap-2 w-full" : "flex items-center gap-2"}>
-      <button
-        onClick={onPrev}
-        disabled={isFirstStage}
-        className={`flex items-center gap-1 px-4 py-2 rounded-full text-sm font-medium border transition-colors duration-150 ${stacked ? "w-full justify-center" : ""} ${
-          isFirstStage
-            ? "text-gray-300 dark:text-gray-600 border-transparent cursor-not-allowed"
-            : "text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800"
-        }`}
-      >
-        <ChevronLeft className="w-4 h-4" />
-        {prevLabel}
-      </button>
-      <button
-        onClick={isLastStage ? onFinish : onNext}
-        disabled={isNextBlocked}
-        title={nextBlockedReason ?? undefined}
-        className={`flex items-center gap-1 px-4 py-2 rounded-full text-sm font-semibold shadow-sm transition-colors duration-150 ${stacked ? "w-full justify-center" : ""} ${
-          isNextBlocked
-            ? "bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-500 shadow-none cursor-not-allowed"
-            : "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
-        }`}
-      >
-        {isLastStage ? finishLabel : nextLabel}
-        <ChevronRight className="w-4 h-4" />
-      </button>
-    </div>
-  );
-}
-
-// Reusable panel card wrapper. The header is omitted when `title` is unset — the centre
-// panel no longer repeats the stage name now that StageRail carries it.
-function PanelCard({ title, headerAction, children, className = "", tone = "light" }: { title?: string; headerAction?: React.ReactNode; children: React.ReactNode; className?: string; tone?: "light" | "dark" }) {
-  const toneClasses = tone === "dark"
-    ? "bg-[#0B0B0D] border-white/10"
-    : "bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-800";
-  const headerBorderClasses = tone === "dark" ? "border-white/10" : "border-gray-200 dark:border-gray-800";
-  const titleClasses = tone === "dark" ? "text-gray-100" : "text-gray-700 dark:text-gray-200";
-  return (
-    <div className={`${toneClasses} rounded-xl border shadow-sm flex flex-col overflow-hidden ${className}`}>
-      {(title || headerAction) && (
-        <div className={`flex items-center justify-between px-4 h-12 border-b ${headerBorderClasses} shrink-0`}>
-          <span className={`text-sm font-semibold ${titleClasses}`}>{title}</span>
-          {headerAction}
-        </div>
-      )}
-      {children}
     </div>
   );
 }
@@ -436,13 +365,13 @@ function MithrilContent() {
   );
 
   return (
-    <div className="min-h-screen bg-[#f0f4f9] dark:bg-[#111]">
+    <div className="min-h-screen bg-canvas">
 
       {/* ── TOP HEADER ── */}
       <MithrilHeader />
 
       {/* ── DESKTOP: stage rail over a 2-panel card layout ── */}
-      <div className="hidden md:flex flex-col fixed top-16 left-0 right-0 bottom-0 gap-3 p-3 bg-[#f0f4f9] dark:bg-[#111]">
+      <div className="hidden md:flex flex-col fixed top-16 left-0 right-0 bottom-0 gap-3 p-3 bg-canvas bg-[radial-gradient(60%_40%_at_50%_0%,rgb(var(--m-brand)/0.07),transparent)]">
 
         <StageRail
           steps={stages}
@@ -465,7 +394,7 @@ function MithrilContent() {
                 onClick={() => setIsSettingsCollapsed(false)}
                 title={settingsLabel}
                 aria-label={settingsLabel}
-                className="w-8 shrink-0 flex flex-col items-center gap-2 pt-3 bg-[#0B0B0D] rounded-xl border border-white/10 shadow-sm text-gray-500 hover:text-gray-200 transition-colors"
+                className="w-9 shrink-0 flex flex-col items-center gap-2 pt-3 bg-surface/70 rounded-2xl border border-line shadow-card text-ink-subtle outline-none hover:text-ink hover:border-line-strong focus-visible:ring-2 focus-visible:ring-brand-strong/70 transition-colors"
               >
                 <Settings className="w-4 h-4" />
                 <ChevronRight className="w-4 h-4" />
@@ -481,7 +410,7 @@ function MithrilContent() {
                     onClick={() => setIsSettingsCollapsed(true)}
                     title={settingsLabel}
                     aria-label={settingsLabel}
-                    className="text-gray-500 hover:text-gray-200 transition-colors"
+                    className="flex size-7 items-center justify-center rounded-full text-ink-subtle outline-none hover:bg-white/[0.06] hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong/70 transition-colors"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
@@ -499,10 +428,11 @@ function MithrilContent() {
                           key={item.id}
                           type="button"
                           onClick={() => setCurrentStage(item.id)}
-                          className={`flex items-center gap-2.5 text-left px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                          aria-current={currentStage === item.id ? 'page' : undefined}
+                          className={`flex items-center gap-2.5 text-left px-3 py-2.5 rounded-xl font-ui text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong/70 ${
                             currentStage === item.id
-                              ? 'border border-[#619CD1]/40 bg-[#619CD1]/[0.12] text-[#8DB9E3]'
-                              : 'border border-transparent text-white/55 hover:border-white/[0.14] hover:bg-white/[0.07] hover:text-white/90'
+                              ? 'border border-brand-strong/35 bg-[linear-gradient(90deg,rgb(var(--m-brand)/0.2),rgb(var(--m-brand)/0.05))] text-ink [&>svg]:text-brand-strong'
+                              : 'border border-transparent text-ink-muted hover:bg-white/[0.05] hover:text-ink [&>svg]:text-ink-subtle'
                           }`}
                         >
                           <item.icon className="w-4 h-4 shrink-0" />
@@ -511,7 +441,7 @@ function MithrilContent() {
                       ))}
                     </div>
                   )}
-                  <div className={`flex flex-col gap-4 ${showCharacterHub ? 'border-t border-white/[0.08] pt-4' : ''}`}>
+                  <div className={`flex flex-col gap-4 ${showCharacterHub ? 'border-t border-line pt-4' : ''}`}>
                     {showCostTracker && <CostTrackerDashboard />}
                     {/* Stage-specific actions/details (portal slot) sit BELOW the asset list on the
                         hub stages (character/item/background), so the list stays on top. */}
@@ -533,12 +463,13 @@ function MithrilContent() {
               {showCharacterHub ? (
                 <CharacterHubStack currentStage={currentStage} components={hubComponents} />
               ) : StageComponent ? <StageComponent /> : (
-                <div className="text-center py-12 text-gray-500">
+                <div className="text-center py-12 text-ink-subtle">
                   Stage component not found for: {currentStageConfig?.component}
                 </div>
               )}
             </div>
-            <div className="shrink-0 border-t border-gray-200 dark:border-gray-800 px-6 py-3 flex justify-end">
+            <div className="shrink-0 border-t border-line bg-surface/80 px-6 py-3 flex items-center justify-end gap-4 backdrop-blur-xl">
+              <NextBlockedNote reason={nextStageBlockedReason} className="mr-auto" />
               {stageNav}
             </div>
           </PanelCard>
@@ -551,7 +482,7 @@ function MithrilContent() {
 
         {/* Mobile stepper — same rail, compact single-row variant. Prev/next stays
             at the bottom of the mobile stack rather than in the rail. */}
-        <div className="sticky top-16 z-10 shadow-sm">
+        <div className="sticky top-16 z-10">
           <StageRail
             compact
             steps={stages}
@@ -576,10 +507,11 @@ function MithrilContent() {
                 key={item.id}
                 type="button"
                 onClick={() => setCurrentStage(item.id)}
-                className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                aria-current={currentStage === item.id ? 'page' : undefined}
+                className={`flex-1 px-3 py-2 rounded-full font-ui text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong/70 ${
                   currentStage === item.id
-                    ? 'bg-[#619CD1]/25 text-[#619CD1]'
-                    : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
+                    ? 'bg-brand text-white shadow-[0_4px_16px_-4px_rgb(var(--m-brand)/0.7)]'
+                    : 'border border-line-strong bg-white/[0.03] text-ink-muted'
                 }`}
               >
                 {t(item.labelKey)}
@@ -594,7 +526,7 @@ function MithrilContent() {
               portal-based sidebar injection here targets a null node and is suppressed,
               preventing duplicate renders when a stage (e.g. AnimeBgStudio) portals
               content into the desktop-only sidebar slot. */}
-          <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-6">
+          <div className="bg-surface rounded-2xl border border-line shadow-card p-6">
             <StageSidebarProvider>
               {showContinueAutomationBanner && <ContinueAutomationBanner />}
               {StageComponent ? <StageComponent /> : null}
@@ -603,7 +535,8 @@ function MithrilContent() {
         </div>
 
         {/* Mobile nav */}
-        <div className="p-4 pb-8">
+        <div className="flex flex-col gap-3 p-4 pb-8">
+          <NextBlockedNote reason={nextStageBlockedReason} />
           <PrevNextButtons
             currentStage={currentStage}
             firstStageId={firstStageId}
@@ -637,7 +570,7 @@ function MithrilModeSwitch() {
   const { uiModeHydrated } = useMithril();
 
   if (!uiModeHydrated) {
-    return <div className="min-h-screen bg-[#f0f4f9] dark:bg-[#111]" />;
+    return <div className="min-h-screen bg-canvas" />;
   }
 
   return (

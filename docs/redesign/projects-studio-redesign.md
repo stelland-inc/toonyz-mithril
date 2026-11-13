@@ -335,3 +335,25 @@ passed; the one failure was the missing error state (fixed in Phase 1).
 Experience changes worth a reviewer's eye: in select mode a click on a card toggles its selection instead of opening
 the project; the expert switch / language move into the account menu below 768px; the studio header (`MithrilHeader`)
 is untouched until Phase 2.
+
+## 10. Phase 2 status — studio chrome (2026-11-13)
+
+**Pinned first** (both suites passed on the old code before any change):
+`MithrilHeader.test.tsx` — the projects menu calls `listProjects` only when opened and links to `/projects` and
+`/projects?category=…`; the Expert switch calls `setUiMode` and POSTs `{ uiMode }`; sign out calls `logout()`; the
+project name opens Project settings on `/mithril*` only; Admin only for admins; `document.title`.
+`StageRail.test.tsx` — every non-skipped step selectable, skipped steps disabled, `aria-current="step"`, passed steps
+show a check, the header copy is portalled into `mithril-header-stage-rail`.
+
+**Changed (presentation only):**
+
+| Piece | Change |
+|---|---|
+| `MithrilHeader` | Glass top bar on the tokens; projects menu (`Menu`) with type icons; project name with edit affordance; Expert switch pill; Admin icon; the shared account menu now holds language (was a dialog) and sign out (was an icon), plus Expert mode below 768px. The rail slot keeps its id but is a flex item between the two sides instead of absolutely centred, so it cannot overlap a long project name. |
+| `StageRail` | Violet numbered nodes, gradient connectors, serif stage title; same props, same click / skip / completion rules. In the header, steps other than the current one show their name from 1700px (always in the tooltip and to screen readers). On phones the rail scrolls the current step into view. |
+| `Mithril.tsx` | Classes only: canvas background, surface panels, hub buttons, footer. Next's disabled reason is now also shown as text beside the buttons. Same mount conditions, providers, portal slot and both layout trees. `PanelCard` / `PrevNextButtons` moved verbatim to `StudioChrome.tsx`. |
+| `MithrilProjectLoader` | Loading and error screens on the tokens; messages translated; "Go to My Projects" unchanged. |
+| Dev preview | `/design-system/studio` (`?blocked=1`, `?admin=1`) renders the frame with fixture steps without `MithrilProvider`, so nothing touches Firestore. |
+
+Not changed: stage screens themselves (they keep their own colours until Phase 3+), `MithrilContext`, routing.
+Credits and Admin pages still use `MithrilHeader` and pick up the new look; moving them to the app shell is Phase 3.

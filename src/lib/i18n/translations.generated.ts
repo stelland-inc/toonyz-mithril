@@ -3545,6 +3545,17 @@ export const TRANSLATIONS = {
   mithril_projects_save: { ko: "저장", en: "Save" },
   mithril_projects_saving: { ko: "저장하는 중…", en: "Saving…" },
   mithril_projects_update_failed: { ko: "프로젝트를 저장하지 못했습니다. 다시 시도해 주세요.", en: "Failed to update project. Please try again." },
+  mithril_header_projects_menu: { ko: "프로젝트 바로가기", en: "Projects" },
+  mithril_header_all_projects: { ko: "모든 프로젝트", en: "All projects" },
+  mithril_header_by_type: { ko: "유형별 보기", en: "By type" },
+  mithril_header_loading: { ko: "불러오는 중…", en: "Loading…" },
+  mithril_header_no_projects: { ko: "프로젝트가 없습니다", en: "No projects" },
+  mithril_header_rename: { ko: "프로젝트 설정 열기", en: "Open project settings" },
+  mithril_studio_loading_project: { ko: "프로젝트를 불러오는 중…", en: "Loading project…" },
+  mithril_studio_project_not_found: { ko: "프로젝트를 찾을 수 없거나 접근 권한이 없습니다", en: "Project not found or access denied" },
+  mithril_studio_project_load_failed: { ko: "프로젝트를 불러오지 못했습니다", en: "Failed to load project" },
+  mithril_studio_go_to_projects: { ko: "내 프로젝트로 이동", en: "Go to My Projects" },
+  mithril_studio_steps: { ko: "제작 단계", en: "Production steps" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

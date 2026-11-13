@@ -47,11 +47,12 @@ type MenuItemProps = ComponentPropsWithoutRef<typeof MenuPrimitive.Item> & {
 };
 
 export const MenuItem = forwardRef<ElementRef<typeof MenuPrimitive.Item>, MenuItemProps>(function MenuItem(
-  { className, icon, tone = 'default', children, ...props },
+  { className, icon, tone = 'default', children, asChild, ...props },
   ref,
 ) {
   return (
     <MenuPrimitive.Item
+      asChild={asChild}
       ref={ref}
       className={cn(
         'group/menu-item relative flex cursor-pointer select-none items-center gap-3 rounded-xl px-3 py-2.5 text-body text-ink-muted outline-none',
@@ -64,8 +65,15 @@ export const MenuItem = forwardRef<ElementRef<typeof MenuPrimitive.Item>, MenuIt
       )}
       {...props}
     >
-      {icon}
-      {children}
+      {/* With asChild (e.g. a Next <Link>) the child is the item; put the icon inside it. */}
+      {asChild ? (
+        children
+      ) : (
+        <>
+          {icon}
+          {children}
+        </>
+      )}
     </MenuPrimitive.Item>
   );
 });
