@@ -405,6 +405,14 @@ class Settings(BaseSettings):
     # language only), the series pronunciation lexicon is synced to an ElevenLabs dictionary that
     # every RC3 line uses, and the Voice Bible holds a voice and reference samples per language.
     rc3_voice_language_enabled: bool = False
+    # Audio V4 (intent rc3-line-timing-is-guessed-by-stt): word times come from ElevenLabs forced
+    # alignment of the known text (TTS line, Seedance audio, shipped audio, fallback line); STT
+    # only checks the words. Booked at the STT rate.
+    rc3_alignment_enabled: bool = False
+    # Paid (one more render on a fallback): a talking render that cannot be synced is replaced by
+    # a closed-mouth render with the line laid over it.
+    rc3_closed_mouth_fallback_enabled: bool = False
+    rc3_closed_mouth_lead_sec: float = 0.3
 
     # RC3 clip lanes (batch 9, intent rc3-clips-render-one-at-a-time): how many clips of a plan
     # render at once. 1 keeps the one-at-a-time chain. With more, a chained job fills the free

@@ -685,6 +685,8 @@ async def _generate_in(
     provider = SeedanceProvider()
     started = time.monotonic()
     renders: list[dict[str, Any]] = []
+    # Audio V4: renders made with every mouth closed (a refused-audio render, or the fallback's).
+    closed_renders: set[str] = set()
 
     async def book_render(tokens: int | None) -> None:
         """#1014: one ledger row per completed render; fail-open, never touches the clip doc."""
@@ -698,10 +700,11 @@ async def _generate_in(
                 estimated=True,
             )
 
-    async def render(attempt: int) -> RenderOutcome:
+    async def render(attempt: int, request: VideoSubmitRequest | None = None) -> RenderOutcome:
+        """One render; ``request`` replaces the clip's request (audio V4: the closed-mouth render)."""
         refused_audio = False
         try:
-            task = await provider.submit_job(submit, api_key)
+            task = await provider.submit_job(request or submit, api_key)
         except Exception as exc:
             # Audio V0: Seedance moderates the input audio, unpredictably. As Pipeline A does,
             # render without it (every mouth closed) and let the line fall back.
@@ -724,6 +727,8 @@ async def _generate_in(
         with open(path, "wb") as f:
             f.write(data)
         cost = get_seedance_token_cost(tokens) if tokens is not None else None
+        if refused_audio or request is not None:
+            closed_renders.add(path)
         renders.append(
             {
                 "taskId": task.job_id,
@@ -770,6 +775,7 @@ async def _generate_in(
             before_regen=before_regen,
             report_sink=report_sink,
             archive_render=archive_render,
+            align_fn=_aligner(book_stt) if settings.rc3_alignment_enabled else None,
         )
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
         if not result.raw_video_path:
@@ -780,16 +786,30 @@ async def _generate_in(
             await upload_video(f.read(), raw_key)
         voiced = True
         fallback_timing: list[dict] = []
+        fallback_kind: str | None = None
+        base_raw = result.raw_video_path
         if result.applied:
             ship_path = result.video_path
         else:
             ship_path = os.path.join(tmpdir, "plain.mp4")
             onset = 0.0
-            if settings.rc3_audio_fixes_enabled:
-                # Audio V0: lay the line where the render starts speaking, not at t = 0.
-                onset = await _speech_onset(result, media, tmpdir, _transcriber(prepared, book_stt))
+            closed = await _closed_mouth_raw(
+                result.raw_video_path, closed_renders, render, submit, prepared.text, before_regen
+            )
+            if closed:
+                # Audio V4: a still mouth under the line, never a mouth on someone else's words.
+                base_raw, onset, fallback_kind = closed, settings.rc3_closed_mouth_lead_sec, "closed_mouth"
+                if closed != result.raw_video_path:
+                    shipped_raw_path = closed
+                    with open(closed, "rb") as f:
+                        await upload_video(f.read(), raw_key)
+            else:
+                fallback_kind = "talking"
+                if settings.rc3_audio_fixes_enabled:
+                    # Audio V0: lay the line where the render starts speaking, not at t = 0.
+                    onset = await _speech_onset(result, media, tmpdir, _transcriber(prepared, book_stt))
             voiced = await rc3_lipsync.plain_mux(
-                raw_path=result.raw_video_path,
+                raw_path=base_raw,
                 out_path=ship_path,
                 project_id=project_id,
                 text=prepared.text,
@@ -800,9 +820,13 @@ async def _generate_in(
                 delay_sec=onset,
                 options=prepared.v2_options,
             )
-            if voiced and settings.rc3_audio_fixes_enabled:
+            if voiced and (settings.rc3_audio_fixes_enabled or fallback_kind == "closed_mouth"):
+                timer = (
+                    _line_aligner(prepared, book_stt) if settings.rc3_alignment_enabled
+                    else _transcriber(prepared, book_stt)
+                )
                 fallback_timing = await rc3_lipsync.placed_timing(
-                    os.path.join(tmpdir, "plain_v2.mp3"), prepared.beats, onset, _transcriber(prepared, book_stt)
+                    os.path.join(tmpdir, "plain_v2.mp3"), prepared.beats, onset, timer
                 )
         with open(ship_path, "rb") as f:
             video = f.read()
@@ -824,6 +848,10 @@ async def _generate_in(
             "lipsyncDelivery": prepared.delivery,
             # Audio V0/V3: the line's language (and romanised Korean flagged), or None.
             "lipsyncLanguage": prepared.language,
+            # Audio V4: where the clip's word times came from, and how far they drifted.
+            "lipsyncTiming": _timing_record(result, fallback_timing, settings.rc3_alignment_enabled),
+            # Audio V4: which fallback shipped ("talking" or "closed_mouth"), None when synced.
+            "lipsyncFallback": fallback_kind,
             # Whether the shipped clip carries the line at all (a failed plain mux strips it).
             "dialogueAudio": "voice" if voiced else "none",
         }
@@ -1032,6 +1060,93 @@ def _transcriber(prepared: Any, on_stt: Any) -> Any:
         return words
 
     return transcribe
+
+
+def _aligner(on_stt: Any) -> Any:
+    """Audio V4: the loop's forced alignment: the known text's word times, or None when the
+    words cannot be matched; booked at the STT rate."""
+
+    async def align(audio: bytes, filename: str, text: str) -> list[dict] | None:
+        from app.services import alignment
+
+        try:
+            found = await alignment.align(audio, text, settings.elevenlabs_api_key, filename=filename)
+        except Exception:
+            logger.warning("[RC3-CLIP] forced alignment failed; keeping STT times", exc_info=True)
+            return None
+        await on_stt(len(audio) / 32000.0)
+        return alignment.fit(found.words, text)
+
+    return align
+
+
+def _line_aligner(prepared: Any, on_stt: Any) -> Any:
+    """Audio V4: ``placed_timing``'s word times for the fallback line, aligned to its text; STT
+    when alignment cannot match."""
+    align = _aligner(on_stt)
+    transcribe = _transcriber(prepared, on_stt)
+
+    async def timed(audio: bytes, filename: str) -> list[dict]:
+        return await align(audio, filename, prepared.text) or await transcribe(audio, filename)
+
+    return timed
+
+
+async def _closed_mouth_raw(
+    raw_path: str | None,
+    closed_renders: set[str],
+    render: Any,
+    submit: VideoSubmitRequest,
+    text: str,
+    before_render: Any,
+) -> str | None:
+    """Audio V4: a render with every mouth closed for the fallback: the shipped raw when it
+    already is one (a refused-audio render), else one more render with the gate, checked against
+    cancel and the plan's cap like a regeneration; None otherwise or when that render fails (the
+    talking fallback stays)."""
+    if raw_path and raw_path in closed_renders:
+        return raw_path
+    if not settings.rc3_closed_mouth_fallback_enabled:
+        return None
+    if await before_render(90):
+        logger.info("[RC3-CLIP] closed-mouth render skipped: the plan's cap is reached")
+        return None
+    try:
+        outcome = await render(90, _without_audio(submit, text))
+    except ClipStopped as stop:
+        if stop.code == CANCELLED:
+            raise
+        logger.warning(f"[RC3-CLIP] closed-mouth render stopped: {stop}")
+        return None
+    except Exception:
+        logger.warning("[RC3-CLIP] closed-mouth render failed; keeping the talking fallback", exc_info=True)
+        return None
+    return outcome.video_path
+
+
+def _onset_errors(result: Any) -> dict[str, Any] | None:
+    """Audio V4 (test 6): the shipped attempt's per-word onset errors, as median and p95 ms."""
+    attempts = (result.report or {}).get("attempts") or []
+    errors = next((a.get("word_errors_ms") for a in reversed(attempts) if a.get("word_errors_ms")), None)
+    if not errors:
+        return None
+    ordered = sorted(abs(e) for e in errors)
+    median = ordered[len(ordered) // 2] if len(ordered) % 2 else (ordered[len(ordered) // 2 - 1] + ordered[len(ordered) // 2]) / 2
+    p95 = ordered[min(len(ordered) - 1, max(0, int(round(0.95 * len(ordered))) - 1))]
+    return {"medianMs": median, "p95Ms": p95, "words": len(ordered)}
+
+
+def _timing_record(result: Any, fallback_timing: list[dict], aligned: bool) -> dict[str, Any] | None:
+    """Audio V4: ``{source, alignmentLoss, onsetErrorMs}``; None when the clip has no timing."""
+    if result.applied and result.dialogue_timing:
+        return {
+            "source": result.timing_source or "stt",
+            "alignmentLoss": result.alignment_loss,
+            "onsetErrorMs": _onset_errors(result),
+        }
+    if fallback_timing:
+        return {"source": "placed-alignment" if aligned else "placed-stt", "alignmentLoss": None, "onsetErrorMs": None}
+    return None
 
 
 def _without_audio(submit: VideoSubmitRequest, spoken_text: str) -> VideoSubmitRequest:

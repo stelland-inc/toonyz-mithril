@@ -36,6 +36,7 @@ from app.core.voice_assignment import (
     voice_for_speaker,
 )
 from app.prompts.rc3_performance_lexicon import tts_tag
+from app.services import alignment
 from app.services.firestore import get_id_converter_service, get_rc3_run_service
 from app.services.s3 import get_video_url, upload_video
 from app.services.stt import transcribe_words
@@ -272,7 +273,7 @@ async def measure_lines(
             )
             line = await v3_line(
                 project_id, found["text"], voice_id, tag, api_key, on_tts, language=language, delivery=delivery,
-                options=v3_options,
+                options=v3_options, align=settings.rc3_alignment_enabled,
             )
         except Exception:
             logger.warning("[RC3-LIPSYNC] could not measure the line of %s", plan_job.get("job_id"), exc_info=True)
@@ -339,7 +340,7 @@ async def prepare(
     try:
         line = await v3_line(
             project_id, text, voice_id, tag, api_key, on_tts, language=language, on_stt=on_stt, delivery=delivery,
-            options=v3_options,
+            options=v3_options, align=settings.rc3_alignment_enabled,
         )
         # R17: the line must fit before anything is paid on Seedance.
         line_sec = max((w["end"] for w in line.words), default=0.0)
@@ -380,6 +381,7 @@ async def v3_line(
     on_stt: Callable[[float], Awaitable[None]] | None = None,
     delivery: rc3_voice_performance.Delivery | None = None,
     options: dict | None = None,
+    align: bool = False,
 ) -> LineAudio:
     """The eleven_v3 line and its transcript (cached). Shared with `trailer_lipsync`.
 
@@ -431,7 +433,35 @@ async def v3_line(
         else:
             words = await transcribe_words(audio, api_key)
         await dialogue_mux.put_tts_v3_transcript(project_id, transcript_key, words)
+    if align and lipsync_warp.word_check(text, words, same_count=False)[0]:
+        # Audio V4: STT above only checks the line said its words; their times come from
+        # aligning the known text (cached beside the transcript). A failed check keeps STT's
+        # words, so the loop's mismatch path still catches a tag read aloud.
+        aligned = await _aligned_line(project_id, cache_hash, audio, text, api_key, on_stt)
+        if aligned is not None:
+            words = aligned
     return LineAudio(audio=audio, words=words)
+
+
+async def _aligned_line(
+    project_id: str, cache_hash: str, audio: bytes, text: str, api_key: str,
+    on_stt: Callable[[float], Awaitable[None]] | None,
+) -> list[dict] | None:
+    key = f"{cache_hash}.align"
+    cached = await dialogue_mux.get_tts_v3_transcript(project_id, key)
+    if cached is not None:
+        return cached
+    try:
+        found = await alignment.align(audio, text, api_key, filename="line.mp3")
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] forced alignment of the line failed; keeping STT times", exc_info=True)
+        return None
+    if on_stt is not None:
+        await on_stt(max((w["end"] for w in found.words), default=0.0))
+    words = alignment.fit(found.words, text)
+    if words is not None:
+        await dialogue_mux.put_tts_v3_transcript(project_id, key, words)
+    return words
 
 
 async def v2_line(

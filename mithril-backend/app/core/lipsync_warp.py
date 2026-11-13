@@ -61,20 +61,23 @@ def _edit_distance(a: str, b: str) -> int:
 # ---------------------------------------------------------------------------
 
 def word_check(
-    spoken_text: str, seed_words: list[dict], cer_max: float = WORD_CER_MAX
+    spoken_text: str, seed_words: list[dict], cer_max: float = WORD_CER_MAX, *, same_count: bool = True
 ) -> tuple[bool, float]:
     """Same word count and character error rate <= `cer_max` (punctuation/spacing removed).
 
     STT mishears the odd syllable (`감히` -> `감이`), so an exact match would regenerate
     good clips. Returns (ok, cer).
+
+    Audio V4: with forced alignment the timing comes from the known text, so STT only has to
+    show the right words: ``same_count=False`` checks the character error rate alone.
     """
     expected = _norm(spoken_text)
     heard = _norm("".join(w["text"] for w in seed_words))
     if not expected:
         return False, 1.0
     cer = _edit_distance(expected, heard) / len(expected)
-    same_count = len(spoken_text.split()) == len(seed_words)
-    return (same_count and cer <= cer_max), round(cer, 4)
+    counted = len(spoken_text.split()) == len(seed_words) or not same_count
+    return (counted and cer <= cer_max), round(cer, 4)
 
 
 # ---------------------------------------------------------------------------
