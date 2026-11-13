@@ -162,6 +162,25 @@ async def test_ready_writes_plan_checks_brief_overlay_and_generation(env):
 
 
 @pytest.mark.asyncio
+async def test_frame_assets_reach_the_clip_references_only_with_the_gate(env, monkeypatch):
+    frame = {**STORYBOARD["frames"][0], "asset_ids": ["A1", "CHAR:LISTENER"]}
+    env.runs.storyboard = {**env.runs.storyboard, "storyboard": {"frames": [frame]}}
+
+    monkeypatch.setattr(handler.settings, "rc3_frame_refs_in_clip_enabled", False)
+    await _process(env, [generation_reply()])
+    assert env.runs.doc["plan"]["jobs"][0]["reference_ids"] == ["A1"]
+    assert env.runs.doc["frameRefExtras"] == {}
+
+    env.runs.doc = {"status": "running", "budgetUsd": 20, "aspectRatio": "16:9", "frameAspectRatio": "16:9"}
+    monkeypatch.setattr(handler.settings, "rc3_frame_refs_in_clip_enabled", True)
+    await _process(env, [generation_reply()])
+    doc = env.runs.doc
+    assert doc["plan"]["jobs"][0]["reference_ids"] == ["A1", "CHAR:LISTENER"]
+    assert doc["frameRefExtras"] == {"SH1": ["CHAR:LISTENER"]} and doc["frameRefDropped"] == {}
+    assert doc["planChecks"] == []
+
+
+@pytest.mark.asyncio
 async def test_short_plan_is_filled_to_the_target_instead_of_failing(env):
     env.runs.run["brief"] = {**env.runs.run["brief"], "target_duration_sec": 10}
     result = await _process(env, [generation_reply()])

@@ -99,10 +99,44 @@ def fill_to_target(
     return lengths, filled
 
 
+def frame_reference_extras(
+    direction: dict[str, Any], frame_assets: dict[str, list[str]]
+) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """``(added, dropped)``: per shot, the frame's assets the shot's own list lacks.
+
+    A direction shot's ``asset_ids`` come from its beats' actors (``link_asset_ids``), so a
+    listener or the person seen in a POV shot has no sheet in the clip, although the storyboard
+    frame drew them (#1004 lets a frame name any direction asset). These extras follow the shot's
+    own assets, up to ``REFERENCE_LIMIT``. The shot's own assets are never trimmed (#999 D7);
+    extras that do not fit are listed in ``dropped``. Shots with nothing to add are left out.
+    """
+    added: dict[str, list[str]] = {}
+    dropped: dict[str, list[str]] = {}
+    for shot in direction.get("shots") or []:
+        shot_id = shot.get("shot_id")
+        refs = list(shot.get("asset_ids") or [])
+        for asset_id in frame_assets.get(shot_id) or []:
+            if not asset_id or asset_id in refs:
+                continue
+            if len(refs) >= REFERENCE_LIMIT:
+                dropped.setdefault(shot_id, []).append(asset_id)
+                continue
+            refs.append(asset_id)
+            added.setdefault(shot_id, []).append(asset_id)
+    return added, dropped
+
+
 def build_plan(
-    script: dict[str, Any], direction: dict[str, Any], lengths: dict[str, int]
+    script: dict[str, Any],
+    direction: dict[str, Any],
+    lengths: dict[str, int],
+    extras: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
-    """One job per shot, in direction order, with ``reference_ids = asset_ids`` (D3, D4)."""
+    """One job per shot, in direction order, with ``reference_ids = asset_ids`` (D3, D4).
+
+    With ``extras`` (from ``frame_reference_extras``) a job also references the frame's
+    assets its shot lacks, after the shot's own.
+    """
     return {
         "script_hash": contracts.digest(script),
         "direction_hash": contracts.digest(direction),
@@ -111,7 +145,8 @@ def build_plan(
                 "job_id": f"VJ-{shot['shot_id']}",
                 "shot_ids": [shot["shot_id"]],
                 "request_duration_sec": lengths[shot["shot_id"]],
-                "reference_ids": list(shot.get("asset_ids") or []),
+                "reference_ids": list(shot.get("asset_ids") or [])
+                + list((extras or {}).get(shot["shot_id"]) or []),
             }
             for shot in direction.get("shots") or []
         ],

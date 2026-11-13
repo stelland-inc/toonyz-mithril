@@ -264,6 +264,11 @@ class Settings(BaseSettings):
     # run. Default OFF (changes generated output); ON in sandbox to measure.
     rc3_line_paragraphs_enabled: bool = False
 
+    # RC3 clip references (batch 1, intent rc3-visible-characters-have-no-sheet): a clip also
+    # references the assets its storyboard frame drew beyond the direction shot's own list
+    # (listeners, POV subjects), up to the reference limit. New plans only. Default OFF.
+    rc3_frame_refs_in_clip_enabled: bool = False
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(

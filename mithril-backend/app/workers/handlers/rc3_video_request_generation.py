@@ -114,7 +114,17 @@ async def process_rc3_video_request(job_id: str) -> dict:
             rc3_video.shot_shares(script, direction),
             brief.get("target_duration_sec"),
         )
-        plan = rc3_video.build_plan(script, direction, lengths)
+        extras: dict[str, list[str]] = {}
+        dropped: dict[str, list[str]] = {}
+        if settings.rc3_frame_refs_in_clip_enabled:
+            # The frame's characters the shot's list lacks (listeners, POV subjects) also go to
+            # the clip, so frame and clip draw from the same sheets.
+            frame_assets = {
+                frame.get("shot_id"): list(frame.get("asset_ids") or [])
+                for frame in (storyboard_doc.get("storyboard") or {}).get("frames") or []
+            }
+            extras, dropped = rc3_video.frame_reference_extras(direction, frame_assets)
+        plan = rc3_video.build_plan(script, direction, lengths, extras)
         plan_errors, waived = rc3_video.plan_errors(
             plan,
             brief,
@@ -134,6 +144,9 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 "targetSec": brief.get("target_duration_sec"),
                 # Shots lengthened to reach the target, with their snapped length before (D3).
                 "lengthsFilled": lengths_filled,
+                # Frame assets added to a shot's clip references, and those over the limit.
+                "frameRefExtras": extras,
+                "frameRefDropped": dropped,
             }
         )
         if plan_errors:

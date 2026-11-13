@@ -128,6 +128,29 @@ def test_plan_has_one_job_per_shot_in_order_with_asset_ids_as_references():
     assert len({j["job_id"] for j in built["jobs"]}) == len(built["jobs"])
 
 
+def test_frame_extras_follow_the_shot_assets_up_to_the_limit():
+    direction = {
+        "shots": [
+            {"shot_id": "SH1", "asset_ids": ["CHAR:A", "BG:L"]},
+            {"shot_id": "SH2", "asset_ids": [f"CHAR:X{i}" for i in range(core.REFERENCE_LIMIT - 1)]},
+            {"shot_id": "SH3", "asset_ids": ["CHAR:A"]},
+        ]
+    }
+    frames = {"SH1": ["CHAR:A", "CHAR:B", "BG:L"], "SH2": ["CHAR:Y", "CHAR:Z"], "SH3": ["CHAR:A"]}
+    added, dropped = core.frame_reference_extras(direction, frames)
+    assert added == {"SH1": ["CHAR:B"], "SH2": ["CHAR:Y"]}  # SH3 adds nothing and is left out
+    assert dropped == {"SH2": ["CHAR:Z"]}  # over the limit: listed, the shot's own kept
+
+
+def test_plan_appends_frame_extras_after_the_shot_assets_and_still_passes():
+    shot = DIRECTION["shots"][0]
+    built = core.build_plan(SCRIPT, DIRECTION, lengths(), {shot["shot_id"]: ["CHAR:LISTENER"]})
+    assert built["jobs"][0]["reference_ids"] == list(shot["asset_ids"]) + ["CHAR:LISTENER"]
+    assert built["direction_hash"] == contracts.digest(DIRECTION)
+    errors, _ = core.plan_errors(built, overlay(), SCRIPT, DIRECTION, "16:9", None)
+    assert not {"REQUIRED_REFERENCE_MISSING", "DUPLICATE_REFERENCE", "REFERENCE_LIMIT"} & set(errors)
+
+
 def test_plan_check_removes_only_the_audio_measurement_code():
     errors, waived = core.plan_errors(plan(), overlay(), SCRIPT, DIRECTION, "16:9", "16:9")
     raw = contracts.check_plan(plan(), overlay(), SCRIPT, DIRECTION, {})
