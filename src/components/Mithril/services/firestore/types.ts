@@ -3524,6 +3524,10 @@ export interface Rc3VideoPlan {
   planChecks: string[];
   /** Batch 2 (warn-only): "OVER_TARGET" when the plan runs more than 15 % over the target. */
   planWarnings?: string[];
+  /** Batch 10: each dialogue shot's measured line, and its length before it was fitted to it. */
+  speechTiming?: Record<string, { lineSec: number; lengthenedFrom: number | null }>;
+  /** Batch 10: shots whose line fits no allowed length (warning SPEECH_DOES_NOT_FIT). */
+  speechTooLong?: string[];
   waived: string[];
   totalSec: number | null;
   targetSec: number | null;

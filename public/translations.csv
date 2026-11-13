@@ -3345,4 +3345,7 @@ rc3_staging_sound,"소리: {where} 배경음 · 음악: {music}",,"Sound: ambien
 rc3_staging_sound_no_music,"없음",,"none"
 rc3_staging_sound_foley,"효과음(목록만): {cues}",,"Foley (listed only): {cues}"
 rc3_video_over_target,"계획 길이 {total}초가 목표 {target}초보다 15% 넘게 깁니다.",,"The plan runs {total} s, more than 15 % over the {target} s target."
+rc3_video_speech_fits,"대사 {line}초 (길이에 맞음)",,"line {line} s (fits)"
+rc3_video_speech_lengthened,"대사 {line}초에 맞춰 {from}초에서 늘림",,"lengthened from {from} s to fit its {line} s line"
+rc3_video_speech_too_long,"대사가 어떤 길이에도 맞지 않습니다: {shots}. 이 샷의 대사는 내레이션으로 깔립니다.",,"These lines fit no clip length: {shots}. Their lines will play as narration."
 rc3_direction_framing_warning,"한 샷 안에 컷이나 두 번째 프레이밍이 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots}",,"These shots still describe a cut or a second framing. Unless they are split, the clip cuts inside: {shots}"

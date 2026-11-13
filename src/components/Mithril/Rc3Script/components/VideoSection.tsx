@@ -312,6 +312,17 @@ function ShotRow({
         <span className="text-xs text-gray-500 dark:text-gray-400">
           {t("rc3_video_length")}: {lengthSec}s
         </span>
+        {plan.speechTiming?.[shotId] && (
+          // Batch 10: the shot was timed to its measured line.
+          <span className="text-xs text-gray-500 dark:text-gray-400" data-testid={`speech-fit-${shotId}`}>
+            {plan.speechTiming[shotId].lengthenedFrom
+              ? interpolate(t("rc3_video_speech_lengthened"), {
+                  line: plan.speechTiming[shotId].lineSec,
+                  from: plan.speechTiming[shotId].lengthenedFrom ?? 0,
+                })
+              : interpolate(t("rc3_video_speech_fits"), { line: plan.speechTiming[shotId].lineSec })}
+          </span>
+        )}
         <span className="text-xs text-gray-500 dark:text-gray-400">{t(CLIP_STATUS_KEYS[status])}</span>
         {busy && <Loader2 className="h-3 w-3 animate-spin" />}
         {stale && (
@@ -771,6 +782,11 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
               </span>
             )}
           </div>
+        )}
+        {plan.planWarnings?.includes("SPEECH_DOES_NOT_FIT") && (
+          <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="plan-speech-too-long">
+            {interpolate(t("rc3_video_speech_too_long"), { shots: (plan.speechTooLong ?? []).join(", ") })}
+          </p>
         )}
         {plan.planWarnings?.includes("OVER_TARGET") && (
           <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="plan-over-target">

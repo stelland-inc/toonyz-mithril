@@ -378,6 +378,24 @@ describe('VideoSection', () => {
     expect(screen.queryByTestId('last-frame-SH2')).toBeNull();
   });
 
+  it('shows how each dialogue shot was timed to its line, and lines that fit nothing (batch 10)', () => {
+    show([
+      plan({
+        speechTiming: { SH1: { lineSec: 6.2, lengthenedFrom: 5 }, SH2: { lineSec: 2.1, lengthenedFrom: null } },
+        speechTooLong: ['SH3'],
+        planWarnings: ['SPEECH_DOES_NOT_FIT'],
+      }),
+    ]);
+    renderSection();
+    expect(screen.getByTestId('speech-fit-SH1').textContent).toBe(
+      interpolate(t('rc3_video_speech_lengthened'), { line: 6.2, from: 5 })
+    );
+    expect(screen.getByTestId('speech-fit-SH2').textContent).toBe(interpolate(t('rc3_video_speech_fits'), { line: 2.1 }));
+    expect(screen.getByTestId('plan-speech-too-long').textContent).toBe(
+      interpolate(t('rc3_video_speech_too_long'), { shots: 'SH3' })
+    );
+  });
+
   it('shows the plan check of a done clip (batch 6)', () => {
     show(
       [plan()],
