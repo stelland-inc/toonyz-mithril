@@ -381,3 +381,84 @@ describe('sheets step: edited prompts and the Korean check (#1010 D5, D8)', () =
   });
 });
 /* eslint-enable mithril/no-raw-hangul */
+
+describe('sheets step: earlier sheets (#1020)', () => {
+  const sheets = sheetsMock as unknown as Record<string, unknown>;
+  const draw = (imageRef: string, description: string | null) => ({
+    imageRef,
+    prompt: null,
+    promptSourceKo: null,
+    promptBasis: null,
+    drawnAt: 1000,
+    references: [],
+    description,
+  });
+  const mina = (extra: Record<string, unknown> = {}) => ({
+    ...sheetRow,
+    kind: 'character',
+    id: 'C_MINA',
+    label: 'Mina',
+    docId: 'p1',
+    imageRef: 'https://cdn/cur.webp',
+    currentDraw: draw('https://cdn/cur.webp', 'a description'),
+    history: [draw('https://cdn/old.webp', 'a description')],
+    ...extra,
+  });
+
+  beforeEach(() => {
+    upstream.value = { ...empty, runs: [run], run };
+    sheetsMock.states = {};
+    vi.clearAllMocks();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ results: [] }) })));
+  });
+  afterEach(() => {
+    delete sheets.rows;
+    delete sheets.restore;
+    delete sheets.restoring;
+    delete sheets.restoreError;
+  });
+
+  it('shows the list under the sheet and restores the clicked entry', () => {
+    const restore = vi.fn();
+    const row = mina();
+    sheets.rows = [row];
+    sheets.restore = restore;
+    sheets.restoring = null;
+    sheets.restoreError = null;
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByTestId('sheet-history-C_MINA')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('sheet-use-C_MINA-https://cdn/old.webp'));
+    expect(restore).toHaveBeenCalledWith(row, row.history[0]);
+    expect(screen.queryByTestId('sheet-current-older-C_MINA')).toBeNull();
+  });
+
+  it('disables the list while any restore saves or the row draws', () => {
+    sheets.rows = [mina()];
+    sheets.restoring = 'background:L_CAFE';
+    wrap(<Rc3SheetsStep />);
+    expect((screen.getByTestId('sheet-use-C_MINA-https://cdn/old.webp') as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    sheets.restoring = null;
+    sheetsMock.states = { 'character:C_MINA': { status: 'generating' } };
+    wrap(<Rc3SheetsStep />);
+    expect((screen.getByTestId('sheet-use-C_MINA-https://cdn/old.webp') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('warns when the current sheet was drawn from an older description (S10)', () => {
+    sheets.rows = [mina({ currentDraw: draw('https://cdn/cur.webp', 'older text') })];
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByTestId('sheet-current-older-C_MINA').textContent).toBe(
+      t('rc3_sheets_history_current_older_text')
+    );
+  });
+
+  it('shows the restore error on its own row only', () => {
+    sheets.rows = [mina(), mina({ id: 'C_JUN', label: 'Jun', docId: 'p2' })];
+    sheets.restoreError = { rowKey: 'character:C_JUN', code: 'sheet_changed' };
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByTestId('sheet-restore-error-C_JUN').textContent).toBe(
+      t('rc3_sheets_restore_error_sheet_changed')
+    );
+    expect(screen.queryByTestId('sheet-restore-error-C_MINA')).toBeNull();
+  });
+});
