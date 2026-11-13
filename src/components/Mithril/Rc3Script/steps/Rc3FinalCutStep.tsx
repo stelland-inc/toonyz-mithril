@@ -78,7 +78,9 @@ function CutRow({ cut }: { cut: Rc3Cut }) {
         <span
           className={cut.jlCuts.mixed ? 'text-gray-600 dark:text-gray-400' : 'text-amber-700 dark:text-amber-300'}
           data-testid={`cut-jl-${cut.id}`}
-          title={cut.jlCuts.overlaps.map((o) => `${o.kind} ${o.after}→${o.before} ${o.sec}s`).join(', ')}
+          title={cut.jlCuts.overlaps
+            .map((o) => `${o.kind} ${o.after}→${o.before} ${o.sec}s${o.captionCarried ? ' +cc' : ''}`)
+            .join(', ')}
         >
           {cut.jlCuts.mixed
             ? interpolate(t('rc3_cut_jl'), {

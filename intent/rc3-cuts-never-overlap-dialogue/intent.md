@@ -32,9 +32,13 @@ Behind a default-off gate (`RC3_JL_CUTS_ENABLED`, with the transitions and scene
    - the PD already trimmed it;
    - either clip has a speed change or no audio;
    - the overlap would be under 0.25 s.
-4. **Show.** The cut records the overlaps and the card counts the J and L cuts.
+4. **Captions go with the line.** The caption of the part laid across is copied onto the other clip at the same moment, so it runs on without a break:
+   - L cut: the end of the speaker's caption shows over the listener;
+   - J cut: the start of the next speaker's caption shows over the end of the shot before.
+
+   A clip captioned as a whole (no timed cues) is left as it is, because timed cues would replace its caption.
+5. **Show.** The cut records the overlaps, each with `captionCarried`, and the card counts the J and L cuts.
 
 ## Out of scope
 
-- **Captions:** they follow the trimmed picture, so the part of a line laid across a boundary has no caption.
 - **J/L cuts across the segment joins of a cut over 20 clips:** the overlap is laid in the final mix, so it works there too, but this is untested.

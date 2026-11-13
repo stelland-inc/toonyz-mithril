@@ -3748,7 +3748,8 @@ export interface Rc3Cut {
   soundBed?: Rc3CutSoundBed;
   /** Batch 18: the J and L cuts made at dialogue boundaries. */
   jlCuts?: {
-    overlaps: { after: string; before: string; kind: 'J' | 'L'; sec: number }[];
+    /** `captionCarried`: the caption of the part laid across went with it. */
+    overlaps: { after: string; before: string; kind: 'J' | 'L'; sec: number; captionCarried?: boolean }[];
     mixed: boolean;
     error: string | null;
   };

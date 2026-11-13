@@ -87,3 +87,39 @@ async def test_the_cut_makes_the_overlaps_and_mixes_them_only_with_the_gate(monk
     cut_env.runs.cut_writes.clear()
     await cut_handler.process_rc3_cut("cut-1234567890")
     assert "jlCuts" not in cut_env.runs.cut()
+
+
+# --- captions carried across (the J/L follow-up) --------------------------------------------
+
+Cue = video_cut.CaptionCue
+
+
+def test_an_l_cut_carries_the_end_of_the_line_onto_the_listener_and_the_caption_runs_on():
+    speaker = clip("a", cues=[Cue(1.0, 4.2, "Run, now!")])
+    clips, _ = jl.apply_overlaps([speaker, clip("b")], SHOTS, [{"after": "SH1", "before": "SH2", "kind": "L", "sec": 1.4}])
+    assert clips[1].cues == [Cue(0.0, 0.6, "Run, now!")]
+    # On the cut's timeline: A shows it from 1.0 to 3.6 s, B (from 3.6 s) until 4.2 s.
+    a_win = video_cut.map_cue_windows(clips[0].cues, 0.0, 3.6, 1.0)
+    b_win = video_cut.map_cue_windows(clips[1].cues, 0.0, 5.0, 1.0)
+    assert [(w.start_sec, w.end_sec) for w in a_win] == [(1.0, 3.6)]
+    assert [(3.6 + w.start_sec, 3.6 + w.end_sec) for w in b_win] == [(3.6, 4.2)]
+
+    trimmed_listener = clip("b", trim_in=0.5, cues=[Cue(2.0, 3.0, "Who?")])
+    overlap = {"after": "SH1", "before": "SH2", "kind": "L", "sec": 1.4}
+    clips, _ = jl.apply_overlaps([speaker, trimmed_listener], SHOTS, [overlap])
+    assert clips[1].cues == [Cue(0.5, 1.1, "Run, now!"), Cue(2.0, 3.0, "Who?")]
+    assert overlap["captionCarried"] is True
+
+
+def test_a_j_cut_carries_the_start_of_the_next_line_onto_the_end_of_the_shot_before():
+    nxt = clip("b", cues=[Cue(0.6, 3.0, "Wait for me")])
+    clips, _ = jl.apply_overlaps([clip("a"), nxt], SHOTS, [{"after": "SH1", "before": "SH2", "kind": "J", "sec": 1.0}])
+    assert clips[0].cues == [Cue(4.6, 5.0, "Wait for me")]
+    assert [(w.start_sec, w.end_sec) for w in video_cut.map_cue_windows(clips[1].cues, 1.0, 5.0, 1.0)] == [(0.0, 2.0)]
+
+
+def test_a_whole_clip_caption_is_never_replaced_by_a_carried_cue():
+    listener = clip("b", caption="(silence)")
+    overlap = {"after": "SH1", "before": "SH2", "kind": "L", "sec": 1.4}
+    clips, _ = jl.apply_overlaps([clip("a", cues=[Cue(1.0, 4.2, "Run!")]), listener], SHOTS, [overlap])
+    assert clips[1].cues == [] and clips[1].caption == "(silence)" and overlap["captionCarried"] is False

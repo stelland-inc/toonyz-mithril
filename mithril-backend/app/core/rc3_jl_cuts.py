@@ -8,6 +8,10 @@ trimmed audio back across the boundary (design §9.5):
   comes in shortly after their line starts; the start of the line plays over the shot before.
 
 A boundary the PD already trimmed, a clip with a speed change or without audio is left alone.
+
+The caption of the part laid across goes with it: the cue is copied onto the other clip at the
+same moment of the cut. A clip with one caption for the whole clip (no timed cues) is not given
+a cue, since timed cues would replace its caption.
 """
 
 from __future__ import annotations
@@ -71,18 +75,49 @@ def plan_overlaps(
     return out
 
 
+def _takes_cues(clip: video_cut.CutClip) -> bool:
+    return bool(clip.cues) or not (clip.caption and clip.caption.strip())
+
+
+def _carried(
+    cues: list[video_cut.CaptionCue], window: tuple[float, float], shift: float
+) -> list[video_cut.CaptionCue]:
+    """The parts of ``cues`` inside ``window`` (source seconds), moved by ``shift`` seconds."""
+    out = []
+    for cue in cues:
+        start, end = max(cue.start_sec, window[0]), min(cue.end_sec, window[1])
+        if end > start and cue.text.strip():
+            out.append(video_cut.CaptionCue(round(start + shift, 3), round(end + shift, 3), cue.text))
+    return out
+
+
 def apply_overlaps(
     clips: list[video_cut.CutClip], shot_ids: list[str], overlaps: list[dict[str, Any]]
 ) -> tuple[list[video_cut.CutClip], list[video_cut.SoundLayer]]:
-    """The clips with the picture trims, and the audio layers that carry the line across."""
+    """The clips with the picture trims and carried captions, and the audio layers that carry
+    the line across. Each overlap gets ``captionCarried`` (a cue was carried with it)."""
     clips = list(clips)
     index = {shot_id: i for i, shot_id in enumerate(shot_ids)}
     for o in overlaps:
         i = index[o["after"]]
+        a, b = clips[i], clips[i + 1]
         if o["kind"] == "L":
-            clips[i] = replace(clips[i], trim_out=clips[i].source_duration - o["sec"])
+            cut_at = a.source_duration - o["sec"]
+            clips[i] = replace(a, trim_out=cut_at)
+            # The speaker's caption after the cut shows over the listener, from the listener's
+            # first kept frame.
+            carried = _carried(a.cues, (cut_at, a.source_duration), (b.trim_in or 0.0) - cut_at)
+            if carried and _takes_cues(b):
+                clips[i + 1] = replace(b, cues=sorted([*b.cues, *carried], key=lambda c: c.start_sec))
+            o["captionCarried"] = bool(carried) and _takes_cues(b)
         else:
-            clips[i + 1] = replace(clips[i + 1], trim_in=o["sec"])
+            clips[i + 1] = replace(b, trim_in=o["sec"])
+            # The new speaker's caption before their picture shows over the end of the shot before.
+            a_end = video_cut.clamp_trim(a.trim_in, a.trim_out, a.source_duration)[1]
+            carried = _carried(b.cues, (0.0, o["sec"]), a_end - o["sec"])
+            if carried and _takes_cues(a):
+                clips[i] = replace(a, cues=sorted([*a.cues, *carried], key=lambda c: c.start_sec))
+            o["captionCarried"] = bool(carried) and _takes_cues(a)
     starts, t = [], 0.0
     for clip in clips:
         starts.append(t)
