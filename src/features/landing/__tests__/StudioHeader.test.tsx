@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // GSAP's ScrollTrigger (registered when motion/Kit is imported) needs matchMedia at
@@ -75,6 +75,25 @@ describe('StudioHeader account entry', () => {
     const trigger = screen.getByRole('button', { name: 'mithril_home_account_menu' });
     expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
     expect(trigger.closest('a')).toBeNull();
+  });
+
+  it('mobile: the menu holds the language switch, while Studio and the avatar stay in the bar', async () => {
+    auth.user = { id: 'u1', email: 'pd@example.test', displayName: 'Narin', role: 'user' };
+    auth.isAuthenticated = true;
+    renderHeader();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'mithril_home_menu_open' }));
+    });
+    const menu = document.getElementById('landing-mobile-menu')!;
+    expect(within(menu).getByRole('group', { name: 'language' })).toBeTruthy();
+    expect(within(menu).queryByRole('link', { name: /mithril_home_footer_studio|mithril_home_nav_sign_in/ })).toBeNull();
+
+    // Outside the menu: the Studio link and the avatar trigger.
+    const bar = menu.closest('header')!;
+    const outside = [...bar.querySelectorAll('a, button')].filter((el) => !menu.contains(el));
+    expect(outside.some((el) => el.getAttribute('href') === '/mithril')).toBe(true);
+    expect(outside.some((el) => el.getAttribute('aria-label') === 'mithril_home_account_menu')).toBe(true);
   });
 
   it('the account menu shows who is signed in and signs out', async () => {
