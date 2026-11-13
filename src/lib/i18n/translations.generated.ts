@@ -3457,14 +3457,19 @@ export const TRANSLATIONS = {
   mithril_projects_more_to_explore: { ko: "더 둘러보기:", en: "More to explore:" },
   mithril_projects_row_prev: { ko: "이전 항목 보기", en: "Scroll back" },
   mithril_projects_row_next: { ko: "다음 항목 보기", en: "Scroll forward" },
-  mithril_projects_watch: { ko: "보기", en: "Watch" },
-  mithril_projects_see_all: { ko: "모두 보기", en: "See all" },
   mithril_app_search_open: { ko: "검색 및 관리", en: "Search and manage" },
   mithril_projects_search_close: { ko: "검색 닫기", en: "Close search" },
   mithril_projects_no_results: { ko: "“{query}”에 대한 결과가 없습니다", en: "No results for “{query}”" },
   mithril_projects_no_results_body: { ko: "다른 이름으로 검색하거나 유형과 진행 상태 필터를 바꿔 보세요.", en: "Try another name, or change the type and progress filters." },
   mithril_projects_all_types: { ko: "모든 유형", en: "All types" },
   mithril_projects_manage_hint: { ko: "검색하거나 필터로 좁혀서 여러 프로젝트를 한 번에 관리하세요.", en: "Search or filter, then manage several projects at once." },
+  mithril_projects_hero_finished: { ko: "완성된 영상", en: "Finished video" },
+  mithril_projects_play: { ko: "재생", en: "Play" },
+  mithril_projects_open_project: { ko: "프로젝트 열기", en: "Open project" },
+  mithril_projects_mute: { ko: "소리 끄기", en: "Mute" },
+  mithril_projects_unmute: { ko: "소리 켜기", en: "Unmute" },
+  mithril_projects_replay: { ko: "다시 재생", en: "Replay" },
+  mithril_projects_duration: { ko: "재생 시간 {time}", en: "Duration {time}" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
