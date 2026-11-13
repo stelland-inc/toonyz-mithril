@@ -223,7 +223,8 @@ async def test_a_draft_is_seeded_from_the_old_cast_then_the_master_then_the_pool
     suwan = await rc3_voices.resolve("p1", "C_SUWAN_YOUNG")
     assert suwan.voice_id == "voice-cast-suwan"
     assert suwan.profile == {"key": "master:C001", "docId": voice_bible.doc_id("master:C001"), "version": 1,
-                             "status": "draft", "model": "eleven_v3", "expressiveness": None}
+                             "status": "draft", "model": "eleven_v3", "expressiveness": None,
+                             "primaryLanguage": "ko", "languageVoices": {}}
     assert store.by_key("master:C001")["source"] == "rc3VoiceCast"
 
     store2 = Store()

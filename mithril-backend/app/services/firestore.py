@@ -6572,6 +6572,39 @@ class Rc3RunService:
         ref, _ = await self.voice_bible_scope(project_id)
         await ref.document(doc_id).update({k: firestore.ArrayUnion(v) for k, v in union.items()})
 
+    # --- Audio V3 (intent rc3-names-and-languages-drift): the pronunciation lexicon --------------
+
+    async def lexicon_ref(self, project_id: str) -> Any:
+        """``series/{s}/pronunciation/lexicon`` in a series, else the project's own."""
+        project = await self.get_project(project_id) or {}
+        series_id = project.get("seriesId") or None
+        root = (
+            self.db.collection("series").document(series_id)
+            if series_id
+            else self.db.collection("projects").document(project_id)
+        )
+        return root.collection("pronunciation").document("lexicon")
+
+    async def get_lexicon(self, project_id: str) -> dict | None:
+        snapshot = await (await self.lexicon_ref(project_id)).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def change_lexicon(self, project_id: str, change: Any) -> dict:
+        """Apply ``change(lexicon or None) -> lexicon`` in a transaction (creating it); return it."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        doc_ref = await self.lexicon_ref(project_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict:
+            snapshot = await doc_ref.get(transaction=transaction)
+            new = change(snapshot.to_dict() if snapshot.exists else None)
+            transaction.set(doc_ref, {**new, "changedAt": SERVER_TIMESTAMP})
+            return new
+
+        return await _txn(transaction)
+
     async def change_voice_profile(self, project_id: str, doc_id: str, change: Any) -> dict:
         """Apply ``change(profile) -> profile`` in a transaction; return the new profile.
 

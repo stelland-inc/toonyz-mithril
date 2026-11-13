@@ -121,6 +121,13 @@ def profile_ref(profile: dict[str, Any]) -> dict[str, Any]:
         "model": voice.get("model"),
         # Audio V2: how far the line's delivery may move this voice.
         "expressiveness": voice.get("expressiveness"),
+        # Audio V3: the character's primary language, and a voice per other language if set.
+        "primaryLanguage": (profile.get("languages") or {}).get("primary"),
+        "languageVoices": {
+            lang: entry.get("voiceId")
+            for lang, entry in (profile.get("languageVoices") or {}).items()
+            if isinstance(entry, dict) and entry.get("voiceId")
+        },
     }
 
 

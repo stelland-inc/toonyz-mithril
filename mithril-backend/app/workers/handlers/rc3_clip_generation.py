@@ -798,6 +798,7 @@ async def _generate_in(
                 media=media,
                 on_tts=book_tts,
                 delay_sec=onset,
+                options=prepared.v2_options,
             )
             if voiced and settings.rc3_audio_fixes_enabled:
                 fallback_timing = await rc3_lipsync.placed_timing(
@@ -821,6 +822,8 @@ async def _generate_in(
             },
             # Audio V2: how the line was directed (tagged text, settings, seed), or None.
             "lipsyncDelivery": prepared.delivery,
+            # Audio V0/V3: the line's language (and romanised Korean flagged), or None.
+            "lipsyncLanguage": prepared.language,
             # Whether the shipped clip carries the line at all (a failed plain mux strips it).
             "dialogueAudio": "voice" if voiced else "none",
         }
@@ -858,6 +861,7 @@ async def _generate_in(
                 tmpdir=tmpdir,
                 media=media,
                 on_tts=book_tts,
+                options=lipsync.v2_options,
             )
             with open(out_path, "rb") as f:
                 video = f.read()

@@ -426,3 +426,82 @@ def designed_reference(profile: dict[str, Any], preview: dict[str, Any]) -> dict
         "approvedBy": None,
         "approvedAt": None,
     }
+
+
+# --- Audio V3 (intent rc3-names-and-languages-drift): a voice and reference samples per language --
+
+MIN_REFERENCE_CHARS = 10
+MAX_REFERENCE_CHARS = 300
+
+
+def with_language_voice(
+    profile: dict[str, Any], lang: str, voice_id: str, *, by: str | None, at: str, reason: str
+) -> dict[str, Any]:
+    """The profile with a voice for one language (the audit's fallback when identity does not hold
+    across languages): a new version, back to draft. Setting the main voice removes the entry."""
+    lang = (lang or "").strip().lower()
+    voice_id = (voice_id or "").strip()
+    if lang not in LANGUAGES:
+        raise Refused("bad_language", f"The language must be one of {', '.join(LANGUAGES)}")
+    if not voice_id:
+        raise Refused("no_voice", "A voice id is required")
+    voices = dict(profile.get("languageVoices") or {})
+    current = (voices.get(lang) or {}).get("voiceId")
+    main = (profile.get("voice") or {}).get("providerVoiceId")
+    if voice_id == main:
+        if not current:
+            raise Refused("same_voice", "This language already uses the main voice")
+        voices.pop(lang)
+        change = f"{lang}: back to the main voice ({reason})"
+    elif voice_id == current:
+        raise Refused("same_voice", "This language already uses this voice")
+    else:
+        voices[lang] = {"voiceId": voice_id, "by": by, "at": at}
+        change = f"{lang}: {reason}"
+    version = int(profile.get("version") or 0) + 1
+    return {
+        **profile,
+        "languageVoices": voices,
+        "version": version,
+        "status": DRAFT,
+        "approvedBy": None,
+        "approvedAt": None,
+        "history": [
+            *(profile.get("history") or []),
+            {"version": version, "voiceId": voice_id, "lang": lang, "model": (profile.get("voice") or {}).get("model"),
+             "origin": ORIGIN_PREMADE, "change": change, "by": by, "at": at},
+        ],
+    }
+
+
+def language_voice(profile: dict[str, Any], lang: str | None) -> str | None:
+    """The voice that speaks ``lang``: its own when set, else the main voice."""
+    own = ((profile.get("languageVoices") or {}).get(lang or "") or {}).get("voiceId")
+    return own or (profile.get("voice") or {}).get("providerVoiceId")
+
+
+def reference_text(text: str | None) -> str:
+    value = " ".join((text or "").split())
+    if not MIN_REFERENCE_CHARS <= len(value) <= MAX_REFERENCE_CHARS:
+        raise Refused("bad_text", f"A reference line is {MIN_REFERENCE_CHARS}-{MAX_REFERENCE_CHARS} characters")
+    return value
+
+
+def with_reference(profile: dict[str, Any], reference: dict[str, Any]) -> dict[str, Any]:
+    """The profile with a new reference sample, replacing the one of the same language and delivery.
+    Not approved yet; no new version (the voice did not change)."""
+    same = (reference.get("lang"), reference.get("delivery"))
+    kept = [r for r in profile.get("references") or [] if (r.get("lang"), r.get("delivery")) != same]
+    return {**profile, "references": [*kept, {**reference, "approvedBy": None, "approvedAt": None}]}
+
+
+def approve_reference(profile: dict[str, Any], asset_key: str, *, by: str, at: str) -> dict[str, Any]:
+    references = profile.get("references") or []
+    if not any(r.get("assetKey") == asset_key for r in references):
+        raise Refused("not_found", "No such reference sample")
+    return {
+        **profile,
+        "references": [
+            {**r, "approvedBy": by, "approvedAt": at} if r.get("assetKey") == asset_key else r for r in references
+        ],
+    }

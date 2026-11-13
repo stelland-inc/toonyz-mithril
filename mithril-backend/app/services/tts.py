@@ -29,6 +29,8 @@ async def synthesize_dialogue(
     *,
     voice_settings: dict | None = None,
     seed: int | None = None,
+    language_code: str | None = None,
+    pronunciation_dictionary_locators: list[dict] | None = None,
 ) -> bytes:
     """Synthesize dialogue to MP3 bytes via ElevenLabs TTS.
 
@@ -46,6 +48,11 @@ async def synthesize_dialogue(
         body["voice_settings"] = voice_settings
     if seed is not None:
         body["seed"] = seed
+    # Audio V3: both only when given (multilingual_v2 takes no language_code; callers know).
+    if language_code:
+        body["language_code"] = language_code
+    if pronunciation_dictionary_locators:
+        body["pronunciation_dictionary_locators"] = pronunciation_dictionary_locators[:3]
     async with distributed_rate_limit("elevenlabs"):
         async with httpx.AsyncClient(timeout=TTS_TIMEOUT_SECONDS) as client:
             # Audio V0: a rate limit, server error or timeout is retried before it fails a line.

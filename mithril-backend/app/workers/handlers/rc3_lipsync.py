@@ -12,6 +12,7 @@ on the ledger (#1014). ``None`` books nothing, as ``trailer_lipsync`` relies on.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from collections.abc import Awaitable, Callable
@@ -19,7 +20,15 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.config import get_settings
-from app.core import dialogue_mux, lipsync_warp, rc3_dialogue, rc3_scene_graph, rc3_voice_performance, speech_language
+from app.core import (
+    dialogue_mux,
+    lipsync_warp,
+    pronunciation,
+    rc3_dialogue,
+    rc3_scene_graph,
+    rc3_voice_performance,
+    speech_language,
+)
 from app.core.voice_assignment import (
     glossary_genders,
     glossary_identities,
@@ -77,6 +86,8 @@ class Prepared:
     voice_profile: dict | None = None
     # Audio V2: the compiled delivery (tagged text, settings, seed), with the performance gate.
     delivery: dict | None = None
+    # Audio V3: TTS options for the v2 reference and fallback line (the pronunciation dictionary).
+    v2_options: dict | None = None
 
 
 @dataclass
@@ -89,6 +100,8 @@ class Skipped:
     # Set for line_too_long: the measured line and the limit it missed, in seconds.
     line_sec: float | None = None
     limit_sec: float | None = None
+    # Audio V3: TTS options for the plain mux line (the pronunciation dictionary).
+    v2_options: dict | None = None
 
 
 def delivery_override(plan_doc: dict[str, Any], plan_job: dict[str, Any]) -> str | None:
@@ -126,6 +139,44 @@ async def cast_voice(project_id: str, speaker: str, gender: str | None, hashed: 
     except Exception:
         logger.warning("[RC3-LIPSYNC] could not cast a series voice for %s", speaker, exc_info=True)
         return hashed
+
+
+async def pronunciation_locators(project_id: str) -> list[dict]:
+    """Audio V3: the series dictionary's last synced version for TTS ([] without the gate, before a
+    sync, or on any error)."""
+    if not get_settings().rc3_voice_language_enabled:
+        return []
+    try:
+        return pronunciation.locators(await get_rc3_run_service().get_lexicon(project_id))
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] could not read the pronunciation lexicon of %s", project_id, exc_info=True)
+        return []
+
+
+async def voice_plan(
+    project_id: str, text: str, voice_id: str, profile: dict | None
+) -> tuple[str, dict | None, dict | None, dict | None]:
+    """Audio V3: ``(voice, language, v3 options, v2 options)`` for a line.
+
+    With the language gate: the line's language (a line with no letters takes the character's
+    primary language; romanised Korean is flagged), the character's voice for that language when
+    the Voice Bible has one, ``language_code`` for a line in one language, and the dictionary for
+    both models. Without it: V0's language with its gate, and no options.
+    """
+    settings = get_settings()
+    if not settings.rc3_voice_language_enabled:
+        return voice_id, (speech_language.detect(text) if settings.rc3_audio_fixes_enabled else None), None, None
+    language = speech_language.resolve_line(text, (profile or {}).get("primaryLanguage"))
+    voice_id = ((profile or {}).get("languageVoices") or {}).get(language.get("primary")) or voice_id
+    locators = await pronunciation_locators(project_id)
+    v3 = {k: v for k, v in (("language_code", speech_language.tts_language_code(language)),
+                             ("dictionaries", locators)) if v}
+    return voice_id, language, v3 or None, ({"dictionaries": locators} if locators else None)
+
+
+def _options_tag(tag: str, options: dict | None) -> str:
+    """The cache tag with V3's options folded in, so a new dictionary version is a new line."""
+    return f"{tag}|{json.dumps(options, sort_keys=True)}" if options else tag
 
 
 def line_delivery(
@@ -212,14 +263,16 @@ async def measure_lines(
                 continue
             voice_id, profile = await choose_voice(project_id, speaker, gender, voice_id)
             fixes = settings.rc3_audio_fixes_enabled
+            # Audio V3: the voice, language and options the clip will use.
+            voice_id, language, v3_options, _ = await voice_plan(project_id, found["text"], voice_id, profile)
             # Audio V2: the same compiled delivery the clip will use, so the clip reuses this line.
             delivery = line_delivery(direction_doc, plan_job, speaker, found["text"], voice_id, profile)
             tag = delivery.key if delivery else lipsync_warp.delivery_tag(
                 None, performance_tag(direction_doc, plan_job, speaker), english=fixes
             )
-            language = speech_language.detect(found["text"]) if fixes else None
             line = await v3_line(
-                project_id, found["text"], voice_id, tag, api_key, on_tts, language=language, delivery=delivery
+                project_id, found["text"], voice_id, tag, api_key, on_tts, language=language, delivery=delivery,
+                options=v3_options,
             )
         except Exception:
             logger.warning("[RC3-LIPSYNC] could not measure the line of %s", plan_job.get("job_id"), exc_info=True)
@@ -273,6 +326,8 @@ async def prepare(
         return Skipped(REASON_NO_KEY)
 
     fixes = settings.rc3_audio_fixes_enabled
+    # Audio V3: the line's language, the character's voice for it, and the TTS options.
+    voice_id, language, v3_options, v2_options = await voice_plan(project_id, text, voice_id, profile)
     # Audio V0: a Korean delivery word becomes the English tag eleven_v3 reads; the line's
     # language goes to STT.
     override = delivery_override(plan_doc, plan_job)
@@ -281,10 +336,10 @@ async def prepare(
     tag = delivery.key if delivery else lipsync_warp.delivery_tag(
         override, performance_tag(direction_doc, plan_job, speaker), english=fixes
     )
-    language = speech_language.detect(text) if fixes else None
     try:
         line = await v3_line(
-            project_id, text, voice_id, tag, api_key, on_tts, language=language, on_stt=on_stt, delivery=delivery
+            project_id, text, voice_id, tag, api_key, on_tts, language=language, on_stt=on_stt, delivery=delivery,
+            options=v3_options,
         )
         # R17: the line must fit before anything is paid on Seedance.
         line_sec = max((w["end"] for w in line.words), default=0.0)
@@ -295,20 +350,21 @@ async def prepare(
                 voice_id,
                 line_sec=line_sec,
                 limit_sec=rc3_dialogue.max_line_sec(duration_sec, settings.lipsync_stretch_max),
+                v2_options=v2_options,
             )
         ref_url = await reference_url(
-            project_id, text, voice_id, api_key, tmpdir, media, on_tts
+            project_id, text, voice_id, api_key, tmpdir, media, on_tts, options=v2_options
         )
     except Exception as exc:
         if is_auth_error(exc):
             logger.error("[RC3-LIPSYNC] ElevenLabs rejected the API key; the clip ships without voice")
             return Skipped(REASON_AUTH_FAILED)
         logger.warning("[RC3-LIPSYNC] prepare failed; shipping the plain mux", exc_info=True)
-        return Skipped(REASON_PREPARE_FAILED, text, voice_id)
+        return Skipped(REASON_PREPARE_FAILED, text, voice_id, v2_options=v2_options)
 
     return Prepared(
         text, speaker, found["beats"], voice_id, tag, line, ref_url, language, profile,
-        delivery.record() if delivery else None,
+        delivery.record() if delivery else None, v2_options,
     )
 
 
@@ -323,6 +379,7 @@ async def v3_line(
     language: dict | None = None,
     on_stt: Callable[[float], Awaitable[None]] | None = None,
     delivery: rc3_voice_performance.Delivery | None = None,
+    options: dict | None = None,
 ) -> LineAudio:
     """The eleven_v3 line and its transcript (cached). Shared with `trailer_lipsync`.
 
@@ -331,20 +388,30 @@ async def v3_line(
 
     `on_tts(character_count)` is called only when audio is freshly synthesized (a cache hit
     costs nothing), so a caller that books credits can do it there.
+
+    Audio V3: ``options`` (``language_code``, ``dictionaries``) go to the request and the cache key.
     """
-    cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_V3_MODEL_ID, tag)
+    cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_V3_MODEL_ID, _options_tag(tag, options))
+    extra = {
+        k: v
+        for k, v in (
+            ("language_code", (options or {}).get("language_code")),
+            ("pronunciation_dictionary_locators", (options or {}).get("dictionaries")),
+        )
+        if v
+    }
     audio = await dialogue_mux.get_tts_v3_cache(project_id, cache_hash)
     if audio is None:
         if delivery is not None:
             spoken = delivery.spoken
             audio = await synthesize_dialogue(
                 spoken, voice_id, api_key, model_id=ELEVENLABS_V3_MODEL_ID,
-                voice_settings=delivery.voice_settings, seed=delivery.seed,
+                voice_settings=delivery.voice_settings, seed=delivery.seed, **extra,
             )
         else:
             spoken = lipsync_warp.tagged_line(tag, text)
             audio = await synthesize_dialogue(
-                spoken, voice_id, api_key, model_id=ELEVENLABS_V3_MODEL_ID
+                spoken, voice_id, api_key, model_id=ELEVENLABS_V3_MODEL_ID, **extra
             )
         if on_tts is not None:
             await on_tts(len(spoken))
@@ -374,11 +441,17 @@ async def v2_line(
     api_key: str,
     dest_path: str,
     on_tts: OnTts | None = None,
+    options: dict | None = None,
 ) -> str:
-    """The plain ``eleven_multilingual_v2`` line at `dest_path`; returns its content hash."""
-    cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_MODEL_ID, "")
+    """The plain ``eleven_multilingual_v2`` line at `dest_path`; returns its content hash.
+
+    Audio V3: ``options["dictionaries"]`` goes to the request and the cache key (v2 takes no
+    ``language_code``)."""
+    cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_MODEL_ID, _options_tag("", options))
     if not await dialogue_mux.try_download_tts_cache(project_id, cache_hash, dest_path):
-        audio = await synthesize_dialogue(text, voice_id, api_key)
+        dictionaries = (options or {}).get("dictionaries")
+        extra = {"pronunciation_dictionary_locators": dictionaries} if dictionaries else {}
+        audio = await synthesize_dialogue(text, voice_id, api_key, **extra)
         if on_tts is not None:
             await on_tts(len(text))
         await dialogue_mux.upload_tts_cache(project_id, cache_hash, audio)
@@ -395,10 +468,12 @@ async def reference_url(
     tmpdir: str,
     media: Media,
     on_tts: OnTts | None = None,
+    *,
+    options: dict | None = None,
 ) -> str:
     """Public URL of the v2 line (D5), padded to Seedance's minimum length when short."""
     path = os.path.join(tmpdir, "reference_v2.mp3")
-    cache_hash = await v2_line(project_id, text, voice_id, api_key, path, on_tts)
+    cache_hash = await v2_line(project_id, text, voice_id, api_key, path, on_tts, options)
     if await media.video_duration(path) >= MIN_REFERENCE_AUDIO_S:
         return get_video_url(dialogue_mux.tts_cache_key(project_id, cache_hash))
     padded = os.path.join(tmpdir, "reference_v2_padded.mp3")
@@ -441,6 +516,7 @@ async def plain_mux(
     media: Media,
     on_tts: OnTts | None = None,
     delay_sec: float = 0.0,
+    options: dict | None = None,
 ) -> bool:
     """Today's mux: the v2 line over the clip. Falls back to the clip with its audio stripped.
 
@@ -451,7 +527,7 @@ async def plain_mux(
     try:
         line_path = os.path.join(tmpdir, "plain_v2.mp3")
         await v2_line(
-            project_id, text, voice_id, get_settings().elevenlabs_api_key, line_path, on_tts
+            project_id, text, voice_id, get_settings().elevenlabs_api_key, line_path, on_tts, options
         )
         await dialogue_mux.mux_cached_audio(raw_path, line_path, out_path, "rc3 plain", delay_sec)
         return True

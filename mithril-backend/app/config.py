@@ -401,6 +401,10 @@ class Settings(BaseSettings):
     # line fields, and the line is voiced with per-sentence tags, bounded settings and a seed
     # compiled from the performance and scene state. Needs RC3_PERFORMANCE_ENABLED.
     rc3_voice_performance_enabled: bool = False
+    # Audio V3 (intent rc3-names-and-languages-drift): each line's language goes to TTS (one
+    # language only), the series pronunciation lexicon is synced to an ElevenLabs dictionary that
+    # every RC3 line uses, and the Voice Bible holds a voice and reference samples per language.
+    rc3_voice_language_enabled: bool = False
 
     # RC3 clip lanes (batch 9, intent rc3-clips-render-one-at-a-time): how many clips of a plan
     # render at once. 1 keeps the one-at-a-time chain. With more, a chained job fills the free
