@@ -61,7 +61,7 @@ export function ProjectBillboard({ project, category, t, language, onOpen, onSet
         >
           <ProjectArtwork project={project} category={category} variant="hero" sizes="100vw" priority onDuration={setDuration} />
         </motion.div>
-        {playable && <BillboardVideo key={project.id} src={project.finalVideoUrl!} t={t} />}
+        {playable && <BillboardVideo key={`${project.id}-video`} src={project.finalVideoUrl!} t={t} />}
         {/* Grade: dark from the left for the copy, dark at the bottom for the next row */}
         <div aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgb(var(--m-canvas)/0.92)_0%,rgb(var(--m-canvas)/0.5)_38%,transparent_70%)]" />
         <div aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(0deg,rgb(var(--m-canvas)/0.95)_0%,rgb(var(--m-canvas)/0.3)_35%,transparent_60%)]" />
