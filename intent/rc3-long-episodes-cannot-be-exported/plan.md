@@ -33,7 +33,13 @@ Frontend
   - 2 segments, joined into a 126.07 s MOV (planned 126.04 s);
   - H.264 1280×720 at 30 fps, AAC;
   - a caption in the second segment drawn on the right clip.
-- **To do:** export the batch 1 episode from the page once the stack runs this branch.
+- **Done, 2026-11-14, from the page (no AI calls), with the stack built from this branch:**
+  - the batch 1 episode's 25 clips exported as cut `e174c8b1`;
+  - "25 clips in 2 render(s)", 125.0 s;
+  - render 12.7 s, 214 s in all (mostly downloading the clips);
+  - H.264 1280×720 at 30 fps, AAC;
+  - the join at 100 s is a clean hard cut;
+  - no black frames.
 
 ## Verification
 
