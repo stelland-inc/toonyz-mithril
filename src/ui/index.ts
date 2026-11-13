@@ -1,0 +1,21 @@
+// Mithril design system — import new UI building blocks from '@/ui'.
+export { cn } from './lib/cn';
+
+export { Avatar } from './primitives/Avatar';
+export { Badge, StatusBadge, type BadgeProps, type ProjectStatus } from './primitives/Badge';
+export { Button, IconButton, buttonVariants, type ButtonProps } from './primitives/Button';
+export { Card, type CardProps } from './primitives/Card';
+export { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from './primitives/Dialog';
+export { Field, Input, Textarea } from './primitives/Field';
+export { FilterTabs, type FilterItem } from './primitives/FilterTabs';
+export { MediaCard } from './primitives/MediaCard';
+export { ProgressBar } from './primitives/ProgressBar';
+export { SectionHeader } from './primitives/SectionHeader';
+export { Skeleton } from './primitives/Skeleton';
+export { Spinner } from './primitives/Spinner';
+export { EmptyState, ErrorState } from './primitives/StateMessage';
+export { StepIndicator, type Step } from './primitives/StepIndicator';
+
+export { MotionProvider } from './motion/MotionProvider';
+export { Reveal, Stagger, StaggerItem } from './motion/Reveal';
+export * from './motion/presets';

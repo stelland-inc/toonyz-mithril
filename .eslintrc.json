@@ -7,7 +7,10 @@
   "overrides": [
     {
       // Issue #756: user-facing copy belongs in public/translations.csv, not in the component.
-      "files": ["src/components/Mithril/**/*.tsx"],
+      "files": [
+        "src/components/Mithril/**/*.tsx",
+        "src/ui/**/*.tsx"
+      ],
       "rules": {
         "mithril/no-raw-hangul": "error"
       }
@@ -26,7 +29,8 @@
         "src/components/Mithril/Studio/**",
         "src/components/Mithril/VideoInpaint/**",
         "src/components/Mithril/VideoToVideo/**",
-        "src/components/Mithril/ProjectListPage.tsx"
+        "src/components/Mithril/ProjectListPage.tsx",
+        "src/ui/preview/**"
       ],
       "rules": {
         "mithril/no-raw-hangul": "off"
