@@ -32,7 +32,7 @@ The spec is folded into this plan.
 | File | Change |
 |------|--------|
 | app/core/rc3_video.py | `IN_FLIGHT`, `busy`, `startable_shots`, `reserved_usd` |
-| app/services/firestore.py | `claim_clips` (transaction over the plan's clips); `create_rc3_clip_job` re-queues nothing for a lane job |
+| app/services/firestore.py | `claim_clips` (transaction over the plan's clips); `create_rc3_clip_job` re-queues nothing for a lane job, and a shot it queues without a job gets `jobId: null`. Without that, a re-queued shot would keep its earlier job's id, look claimed, and hold a lane. |
 | app/models/job.py | `Rc3ClipJobSubmitRequest.lane` |
 | app/workers/handlers/rc3_clip_generation.py | `_lanes`, `_chain_dependencies`, `_start_next` with lanes, `_start_shot`; the fill at start; the reservation in the cap |
 | app/config.py | the two settings |

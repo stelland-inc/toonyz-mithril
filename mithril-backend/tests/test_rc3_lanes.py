@@ -110,3 +110,16 @@ async def test_a_lane_job_queues_no_other_shot(monkeypatch):
     service, _ = route_tests._service(monkeypatch, runs)
     await service.create_rc3_clip_job(route_tests.CLIP_REQUEST.model_copy(update={"lane": True}), "u1")
     assert [s for s, _ in runs.upserts] == ["SH1"]
+
+
+@pytest.mark.asyncio
+async def test_generate_clears_the_old_job_of_a_requeued_shot_so_a_lane_can_take_it(monkeypatch):
+    runs = route_tests._ClipRuns(clips=[{"shotId": "SH1", "status": "done"},
+                                        {"shotId": "SH2", "status": "failed", "jobId": "claim:dead-worker"}])
+    service, _ = route_tests._service(monkeypatch, runs)
+    job = await service.create_rc3_clip_job(route_tests.CLIP_REQUEST, "u1")
+    queued = {shot: fields for shot, fields in runs.upserts}
+    assert queued["SH1"]["jobId"] == job.id and queued["SH2"]["jobId"] is None
+    clips = [{"shotId": "SH1", "status": "queued", "jobId": job.id}, {"shotId": "SH2", "status": "queued", "jobId": None}]
+    plan = {"jobs": PLAN["jobs"][:2]}
+    assert rc3_video.startable_shots(plan, clips, {}, lanes=2) == ["SH2"]

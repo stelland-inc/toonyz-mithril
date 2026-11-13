@@ -2761,14 +2761,15 @@ class JobQueueService:
         await self._job_ref(job.id).set(job.model_dump(mode="json"))
 
         async def queue(order: int, shot_id: str, job_id: str | None) -> None:
+            # Batch 9: a shot queued without a job clears the job id of an earlier run (or a
+            # claim left behind), so a lane can tell a claimed shot from a waiting one.
             fields = {
                 "order": order,
                 "jobKey": jobs[order]["job_id"],
                 "status": "queued",
                 "error": None,
+                "jobId": job_id,
             }
-            if job_id:
-                fields["jobId"] = job_id
             await runs.upsert_clip(
                 *args, request.storyboard_id, request.plan_id, shot_id, fields
             )
