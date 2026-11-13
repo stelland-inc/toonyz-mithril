@@ -20,9 +20,14 @@ from typing import Any
 
 from app.config import get_settings
 from app.core import dialogue_mux, lipsync_warp, rc3_dialogue, rc3_scene_graph
-from app.core.voice_assignment import glossary_genders, voice_for_speaker
+from app.core.voice_assignment import (
+    glossary_genders,
+    glossary_identities,
+    pick_voice,
+    voice_for_speaker,
+)
 from app.prompts.rc3_performance_lexicon import tts_tag
-from app.services.firestore import get_id_converter_service
+from app.services.firestore import get_id_converter_service, get_rc3_run_service
 from app.services.s3 import get_video_url, upload_video
 from app.services.stt import transcribe_words
 from app.services.tts import ELEVENLABS_MODEL_ID, ELEVENLABS_V3_MODEL_ID, synthesize_dialogue
@@ -97,6 +102,26 @@ def performance_tag(direction_doc: dict[str, Any], plan_job: dict[str, Any], spe
     return tts_tag(performance.get("nuance") or performance.get("end_nuance"), performance.get("intensity"))
 
 
+async def cast_voice(project_id: str, speaker: str, gender: str | None, hashed: str) -> str:
+    """Batch 8: the speaker's series voice, cast on first use; the hashed voice on any error.
+
+    The cast is kept per character identity (the glossary entity's name), so age variants share
+    a voice; a new identity gets the first voice of its gender the cast does not use yet.
+    """
+    try:
+        doc = await get_id_converter_service().get_data(project_id)
+        identity = glossary_identities((doc or {}).get("glossary")).get(speaker) or speaker
+        runs = get_rc3_run_service()
+        cast = await runs.list_cast_voices(project_id)
+        if identity in cast:
+            return cast[identity]
+        choice = pick_voice(identity, gender, set(cast.values()))
+        return await runs.claim_cast_voice(project_id, identity, choice, gender)
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] could not cast a series voice for %s", speaker, exc_info=True)
+        return hashed
+
+
 async def speaker_gender(project_id: str, speaker: str) -> str | None:
     """The speaker's gender from the project glossary, or None (fail-open: any error or gap)."""
     try:
@@ -126,9 +151,12 @@ async def prepare(
         return None if found["skip"] == rc3_dialogue.NO_LINE else Skipped(found["skip"])
 
     text, speaker = found["text"], found["speaker"]
-    voice_id = voice_for_speaker(speaker, gender=await speaker_gender(project_id, speaker))
+    gender = await speaker_gender(project_id, speaker)
+    voice_id = voice_for_speaker(speaker, gender=gender)
     if not voice_id:
         return Skipped(REASON_NO_VOICE)
+    if settings.rc3_series_voices_enabled:
+        voice_id = await cast_voice(project_id, speaker, gender, voice_id)
     api_key = settings.elevenlabs_api_key
     if not api_key:
         return Skipped(REASON_NO_KEY)

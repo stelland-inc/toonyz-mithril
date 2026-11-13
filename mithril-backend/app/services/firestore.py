@@ -6400,6 +6400,56 @@ class Rc3RunService:
         snapshot = await self.db.collection("projects").document(project_id).get()
         return snapshot.to_dict() if snapshot.exists else None
 
+    # --- Batch 8 (intent rc3-episodes-forget-the-episode-before) -------------------------------
+
+    async def set_project_rc3_end_state(self, project_id: str, end_state: dict) -> None:
+        """The episode's end state (``rc3EndState``), read by the next episode's script run."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self.db.collection("projects").document(project_id).update(
+            {"rc3EndState": end_state, "updatedAt": SERVER_TIMESTAMP}
+        )
+
+    async def _voice_cast_ref(self, project_id: str) -> Any:
+        """``series/{s}/rc3VoiceCast`` when the project is in a series, else the project's own."""
+        project = await self.get_project(project_id) or {}
+        series_id = project.get("seriesId")
+        if series_id:
+            return self.db.collection("series").document(series_id).collection("rc3VoiceCast")
+        return self.db.collection("projects").document(project_id).collection("rc3VoiceCast")
+
+    async def list_cast_voices(self, project_id: str) -> dict[str, str]:
+        """Identity -> voice id of every cast entry in the project's scope."""
+        ref = await self._voice_cast_ref(project_id)
+        out = {}
+        async for doc in ref.stream():
+            data = doc.to_dict() or {}
+            if data.get("identity") and data.get("voiceId"):
+                out[data["identity"]] = data["voiceId"]
+        return out
+
+    async def claim_cast_voice(self, project_id: str, identity: str, voice_id: str, gender: str | None) -> str:
+        """Cast ``identity`` as ``voice_id`` unless it is cast already; return its voice.
+
+        ``create()`` is atomic, so two clips casting the same identity at once agree.
+        """
+        import hashlib
+
+        from google.api_core.exceptions import AlreadyExists
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        ref = await self._voice_cast_ref(project_id)
+        doc = ref.document(hashlib.sha1(identity.encode("utf-8")).hexdigest())
+        try:
+            await doc.create(
+                {"identity": identity, "voiceId": voice_id, "gender": gender, "projectId": project_id,
+                 "createdAt": SERVER_TIMESTAMP}
+            )
+            return voice_id
+        except AlreadyExists:
+            snapshot = await doc.get()
+            return (snapshot.to_dict() or {}).get("voiceId") or voice_id
+
     async def list_character_props(self, project_id: str) -> list[dict]:
         """Character props (``category == "character"``), each with its doc ``id``. Read only."""
         ref = (

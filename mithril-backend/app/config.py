@@ -348,6 +348,15 @@ class Settings(BaseSettings):
     rc3_sound_effect_usd_per_sec: float = 0.002
     rc3_music_usd_per_sec: float = 0.0025
 
+    # RC3 carry-forward (batch 8, intent rc3-episodes-forget-the-episode-before; needs the scene
+    # graph gate): a completed final cut stores the episode's end state on the project; the next
+    # episode (predecessorId) sends it to 01 as previous_state. Default OFF.
+    rc3_carry_forward_enabled: bool = False
+
+    # RC3 series voices (batch 8): one stored voice per character identity (age variants share
+    # it), kept per series or per project, a new identity taking an unused voice. Default OFF.
+    rc3_series_voices_enabled: bool = False
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(

@@ -23,7 +23,7 @@ import time
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_scene_graph, rc3_sound_plan, video_cut
+from app.core import rc3_episode_state, rc3_scene_graph, rc3_sound_plan, video_cut
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
@@ -281,6 +281,9 @@ async def process_rc3_cut(job_id: str) -> dict:
             }
         )
         await runs.set_project_final_video(job.project_id, url)
+        if get_settings().rc3_carry_forward_enabled and get_settings().rc3_scene_graph_enabled:
+            # Batch 8: what the next episode's 01 receives as previous_state.
+            await _keep_end_state(job, ids, runs)
         await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED, progress=1.0)
         logger.info(
             f"[RC3-CUT] {job.id} done: {len(requested)} clips in {len(render.segments)} render(s), "
@@ -301,6 +304,18 @@ async def process_rc3_cut(job_id: str) -> dict:
         )
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+async def _keep_end_state(job: Any, ids: tuple, runs: Any) -> None:
+    """Batch 8: store the episode's end state on the project; fail-open (logged)."""
+    try:
+        state = rc3_episode_state.episode_end_state(await runs.get_direction(*ids[:3]))
+        if state:
+            await runs.set_project_rc3_end_state(
+                job.project_id, {**state, "runId": ids[1], "directionId": ids[2], "cutJobId": job.id}
+            )
+    except Exception:
+        logger.warning(f"[RC3-CUT] {job.id} could not keep the episode end state", exc_info=True)
 
 
 async def _lay_sound(

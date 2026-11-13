@@ -70,6 +70,25 @@ async def process_rc3_script(job_id: str) -> dict:
         return await fail("internal_error", f"{type(exc).__name__}: {exc}")
 
 
+async def _previous_state(project_id: str) -> tuple[dict[str, Any] | None, str | None]:
+    """Batch 8: the predecessor episode's end state for 01, and the project it came from.
+
+    ``(None, None)`` without the gate, a predecessor or a stored end state; fail-open.
+    """
+    if not (settings.rc3_carry_forward_enabled and settings.rc3_scene_graph_enabled):
+        return None, None
+    try:
+        runs = get_rc3_run_service()
+        predecessor = ((await runs.get_project(project_id)) or {}).get("predecessorId")
+        if not predecessor:
+            return None, None
+        state = ((await runs.get_project(predecessor)) or {}).get("rc3EndState")
+        return (state, predecessor) if state else (None, None)
+    except Exception:
+        logger.warning(f"[RC3-SCRIPT] could not read the previous episode of {project_id}", exc_info=True)
+        return None, None
+
+
 async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: CallRecorder, fail) -> dict:
     """The script job's steps; `process_rc3_script` turns an uncaught exception into a failure."""
     try:
@@ -126,6 +145,9 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             "sourceItemRefs": rc3_script.item_refs_by_paragraph(paragraphs, glossary),
         }
     )
+    previous_state, previous_from = await _previous_state(job.project_id)
+    if previous_from:
+        await recorder.update({"previousStateFrom": previous_from})
 
     provider = get_llm_provider(provider_id)
 
@@ -143,7 +165,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             payload={
                 "brief": brief,
                 "source_bundle": rc3_script.build_source_bundle(paragraphs, glossary),
-                "previous_state": None,
+                "previous_state": previous_state,
             },
         )
         if story_reply["status"] == "blocked":
