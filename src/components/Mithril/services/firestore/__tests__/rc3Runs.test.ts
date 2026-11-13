@@ -25,6 +25,7 @@ import {
   isRc3StoryboardCurrent,
   isRc3DirectionCurrent,
   rc3DirectionSheetChanges,
+  isRc3DirectionSheetsCurrent,
   isRc3ScriptApprovedEarlier,
   isRc3FrameApproved,
   isRc3FrameEntryRestorable,
@@ -58,7 +59,16 @@ import {
   toRc3Direction,
   toRc3Run,
 } from '../rc3Runs';
-import type { Rc3Direction, Rc3Frame, Rc3Run, Rc3Storyboard } from '../types';
+import { restorePatch, restoreStamp } from '../../../Rc3Script/utils/sheetHistory';
+import type {
+  BackgroundDocument,
+  PropDocument,
+  Rc3Direction,
+  Rc3Frame,
+  Rc3Run,
+  Rc3SheetDraw,
+  Rc3Storyboard,
+} from '../types';
 
 const ts = (seconds: number) => ({ seconds }) as unknown as Rc3Run['createdAt'];
 
@@ -758,6 +768,73 @@ describe('rc3DirectionSheetChanges', () => {
 
   it.each(fixture.cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
     expect(rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds)).toEqual(c.expected);
+  });
+});
+
+describe('a restored sheet makes the direction stale (#1020 R4)', () => {
+  const earlier: Rc3SheetDraw = {
+    imageRef: 'https://cdn/old.webp',
+    prompt: 'old prompt',
+    promptSourceKo: null,
+    promptBasis: null,
+    drawnAt: 1000,
+    references: [],
+    description: 'Red hair.',
+  };
+  // The direction was built from the current sheets: its pin holds their stamps.
+  const direction = {
+    assetSources: {
+      C_MINA: { sheetType: 'prop', docId: 'p1' },
+      L_CAFE: { sheetType: 'background', docId: 'b1' },
+    },
+    sheetPin: {
+      C_MINA: { description: 'Red hair.', drawnAt: 2000 },
+      L_CAFE: { description: 'Cafe.', drawnAt: 2000 },
+    },
+  } as unknown as Pick<Rc3Direction, 'assetSources' | 'sheetPin'>;
+  const prop = {
+    id: 'p1',
+    description: 'Red hair.',
+    designSheetImageRef: 'https://cdn/new.webp',
+    sheetDrawnAt: 2000,
+    sheetHistory: [earlier],
+  } as PropDocument;
+  const background = {
+    id: 'b1',
+    name: 'Cafe',
+    description: 'Cafe.',
+    angles: [{ angle: 'medium', imageRef: 'https://cdn/bg-new.webp', prompt: 'bg', sheetDrawnAt: 2000 }],
+    sheetHistory: [{ ...earlier, imageRef: 'https://cdn/bg-old.webp', description: 'Cafe.' }],
+  } as unknown as BackgroundDocument;
+  const docs = (props: PropDocument[], backgrounds: BackgroundDocument[]) => ({ props, backgrounds, loaded: true });
+
+  it('is current before the restore', () => {
+    expect(isRc3DirectionSheetsCurrent(direction, docs([prop], [background]))).toBe(true);
+  });
+
+  it('a restored character sheet changes the pin even though its description did not', () => {
+    const stamp = restoreStamp({ now: 1500, sheetDrawnAt: prop.sheetDrawnAt });
+    const outcome = restorePatch('prop', prop, { entryImageRef: earlier.imageRef, baseImageRef: 'https://cdn/new.webp', stamp });
+    if (!outcome.ok) throw new Error(outcome.code);
+    const restored = { ...prop, ...outcome.patch } as PropDocument;
+    // The client clock was behind: the stamp still moved past the pinned one.
+    expect(restored.sheetDrawnAt).toBe(2001);
+    expect(restored.description).toBe('Red hair.');
+    expect(isRc3DirectionSheetsCurrent(direction, docs([restored], [background]))).toBe(false);
+    expect(rc3DirectionSheetChanges(direction, [restored], [background])).toEqual(['C_MINA']);
+  });
+
+  it('a restored background changes the pin through its medium angle stamp', () => {
+    const stamp = restoreStamp({ now: 5000, sheetDrawnAt: 2000 });
+    const outcome = restorePatch('background', background, {
+      entryImageRef: 'https://cdn/bg-old.webp',
+      baseImageRef: 'https://cdn/bg-new.webp',
+      stamp,
+    });
+    if (!outcome.ok) throw new Error(outcome.code);
+    const restored = { ...background, ...outcome.patch } as BackgroundDocument;
+    expect(isRc3DirectionSheetsCurrent(direction, docs([prop], [restored]))).toBe(false);
+    expect(rc3DirectionSheetChanges(direction, [prop], [restored])).toEqual(['L_CAFE']);
   });
 });
 
