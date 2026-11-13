@@ -255,6 +255,17 @@ describe('ProjectListPage — loading and filters', () => {
     expect((screen.getAllByRole('searchbox')[0] as HTMLInputElement).value).toBe('');
   });
 
+  it('row titles count every project of their type, beyond the cards mounted so far', async () => {
+    const many = Array.from({ length: 30 }, (_, i) => project({ id: `n${i}`, name: `Novel ${i}`, projectType: 'text-to-video' }));
+    listProjects.mockResolvedValue(many);
+    renderPage();
+    await screen.findAllByText('Novel 0');
+    const row = screen.getByRole('region', { name: new RegExp(`^${t('mithril_projects_category_novel')}`) });
+    expect(within(row).getByText('30')).toBeTruthy();
+    // Cards mount in batches of 20 as the row scrolls.
+    expect(within(row).getAllByRole('listitem')).toHaveLength(20);
+  });
+
   it('features a finished video when there is one, with Play', async () => {
     listProjects.mockResolvedValue([...FIXTURES, project({ id: 'p4', name: 'Done Four', projectType: 'webnovel-trailer', finalVideoUrl: 'https://cdn/x.mp4' })]);
     renderPage();

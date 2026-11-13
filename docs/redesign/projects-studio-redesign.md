@@ -431,3 +431,15 @@ view mode as pinned by `ProjectListPage.test.tsx` (now 21 tests, including See a
   the grid no longer re-renders while scrolling. The chips fade, lift and shrink slightly; the type picker grows in
   (width, offset, opacity) beside the progress tabs and only becomes focusable once mostly shown; the toolbar's glass
   and a soft edge under it fade in as it sticks.
+
+## 15. Row counts, hover timing, no hover while scrolling (2026-11-13, product request)
+
+- **Row counts:** each row now holds *every* project of its kind and its title shows that total (it used to show the
+  24 cards a row was capped at, so "Web Novels 24" disagreed with the search chip's 71). Cards mount in batches of
+  20 as the row is scrolled within a screen of its end (`ProjectCarousel`), so large accounts (admins see all
+  projects) stay light.
+- **Hover timing:** opens after 400 ms of resting on a card; closes as soon as the pointer leaves (no delay; a 90 ms
+  exit). Cards without a size (not laid out) never open a preview.
+- **No hover while scrolling:** any scroll (page or row) closes an open preview, drops a pending one, ignores cards
+  that slide under a still cursor, and sets `<html data-scrolling>` so cards drop their hover look (scale, artwork
+  zoom, play mark, actions) until scrolling has been idle for 180 ms. Pinned by `HoverPreview.test.tsx`.

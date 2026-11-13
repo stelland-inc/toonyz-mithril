@@ -230,6 +230,8 @@ export function EmptyBillboard({ t, title, onCreate }: { t: Translate; title: st
 
 /* ───────────────────────────── Rows ───────────────────────────── */
 
+/** Cards mounted per batch in a row (see ProjectCarousel). */
+const ROW_BATCH = 20;
 const ROW_ITEM = 'w-[74vw] shrink-0 snap-start sm:w-[44vw] md:w-[31vw] lg:w-[23.6vw] xl:w-[18.9vw] 2xl:w-[15.7vw]';
 
 /**
@@ -253,12 +255,19 @@ export function ProjectCarousel({
   const reduce = useReducedMotion();
   const scroller = useRef<HTMLUListElement>(null);
   const [edges, setEdges] = useState({ start: true, end: true });
+  // The row holds every project of its kind, but mounts them in batches: the next batch
+  // is added as the row is scrolled to within a screen of its end.
+  const [limit, setLimit] = useState(ROW_BATCH);
+  const shown = projects.slice(0, limit);
+  const more = limit < projects.length;
 
   const measure = useCallback(() => {
     const el = scroller.current;
     if (!el) return;
-    setEdges({ start: el.scrollLeft <= 4, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 4 });
-  }, []);
+    const remaining = el.scrollWidth - (el.scrollLeft + el.clientWidth);
+    if (more && remaining < el.clientWidth) setLimit((current) => Math.min(current + ROW_BATCH, projects.length));
+    setEdges({ start: el.scrollLeft <= 4, end: remaining <= 4 && !more });
+  }, [more, projects.length]);
 
   useEffect(() => {
     measure();
@@ -269,7 +278,7 @@ export function ProjectCarousel({
       el?.removeEventListener('scroll', measure);
       window.removeEventListener('resize', measure);
     };
-  }, [measure, projects.length]);
+  }, [measure, limit]);
 
   const page = (direction: 1 | -1) => {
     const el = scroller.current;
@@ -294,7 +303,7 @@ export function ProjectCarousel({
       </div>
       <div className="group/row relative">
         <ul ref={scroller} className={cn('no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto py-4 scroll-px-4 sm:scroll-px-8 lg:scroll-px-12', GUTTER)}>
-          {projects.map((project) => (
+          {shown.map((project) => (
             <li key={project.id} className={ROW_ITEM}>
               {/* Rows are for picking a project up; selecting happens in "All projects". */}
               <ProjectCard {...itemProps(project)} selectMode={false} selected={false} />
