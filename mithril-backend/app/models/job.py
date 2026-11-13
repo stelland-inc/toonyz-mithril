@@ -2453,7 +2453,6 @@ class AudioExportClip(BaseModel):
     # Dialogue text already resolved to the requested language by the frontend
     # (ClipDocument stores authored Korean in `dialogue`, English in `dialogueEn`).
     dialogue: str | None = None
-    sfxS3Key: str | None = None
 
 
 class AudioExportJobSubmitRequest(BaseModel):
