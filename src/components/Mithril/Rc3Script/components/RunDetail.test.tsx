@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { translate } from '@/lib/i18n';
@@ -107,6 +107,71 @@ describe('RunDetail', () => {
     fireEvent.click(screen.getByText(t('rc3_script_approve')));
     await waitFor(() => expect(screen.getByText(t('rc3_script_approve_failed'))).toBeTruthy());
     expect(screen.getByText(t('rc3_script_approve'))).toBeTruthy();
+  });
+
+  describe('auto-start of direction (#1023)', () => {
+    const fetchMock = vi.fn();
+    beforeEach(() => {
+      fetchMock.mockReset();
+      vi.stubGlobal('fetch', fetchMock);
+    });
+    const renderWithProject = (onApprove = vi.fn().mockResolvedValue(undefined)) => {
+      render(
+        <LanguageProvider>
+          <RunDetail run={readyRun()} onApprove={onApprove} projectId="p1" />
+        </LanguageProvider>
+      );
+      return onApprove;
+    };
+
+    it('says it starts direction, approves, then starts direction once with the run id', async () => {
+      fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ jobId: 'j1' }) });
+      const onApprove = renderWithProject();
+      fireEvent.click(screen.getByText(t('rc3_approve_and_start_direction')));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(onApprove).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0][0]).toBe('/api/rc3-direction/orchestrator/submit');
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+        projectId: 'p1',
+        runId: 'run-1',
+        auto: { trigger: 'script_approval' },
+      });
+    });
+
+    it('keeps the plain label and starts nothing without a project', async () => {
+      const onApprove = renderDetail(readyRun());
+      expect(screen.queryByText(t('rc3_approve_and_start_direction'))).toBeNull();
+      fireEvent.click(screen.getByText(t('rc3_script_approve')));
+      await waitFor(() => expect(onApprove).toHaveBeenCalled());
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('shows the failure line when the start is refused, approval kept', async () => {
+      fetchMock.mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: 'x', code: 'script_not_approved' }) });
+      const onApprove = renderWithProject();
+      fireEvent.click(screen.getByText(t('rc3_approve_and_start_direction')));
+      const msg = await screen.findByRole('alert');
+      expect(msg.textContent).toContain('script_not_approved');
+      expect(onApprove).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(t('rc3_script_approve_failed'))).toBeNull();
+    });
+
+    it('shows no line for already_started / already_exists', async () => {
+      fetchMock.mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: 'x', code: 'already_started' }) });
+      renderWithProject();
+      fireEvent.click(screen.getByText(t('rc3_approve_and_start_direction')));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('starts nothing when saving the approval fails', async () => {
+      const onApprove = renderWithProject(vi.fn().mockRejectedValue(new Error('x')));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      fireEvent.click(screen.getByText(t('rc3_approve_and_start_direction')));
+      await screen.findByText(t('rc3_script_approve_failed'));
+      expect(onApprove).toHaveBeenCalledTimes(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 
   it('never offers approval for a run that is not ready or has no views', () => {
@@ -250,7 +315,7 @@ describe('RunDetail editing (#995)', () => {
       })
     );
     expect(screen.getByText(t('rc3_script_edit_approve_again'))).toBeTruthy();
-    expect(screen.getByText(t('rc3_script_approve'))).toBeTruthy();
+    expect(screen.getByText(t('rc3_approve_and_start_direction'))).toBeTruthy();
     expect(screen.queryByTestId('direction-section')).toBeNull();
   });
 

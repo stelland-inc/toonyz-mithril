@@ -30,6 +30,8 @@ import type {
 } from "../../services/firestore/types";
 import { usePromptReadingTranslation, type PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
 import { useRc3StoryboardEdit } from "../hooks/useRc3StoryboardEdit";
+import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
+import { completesRc3Storyboard, rc3ApproveLabel, rc3AutoPlanCap } from "../utils/autoStart";
 import { useRc3FrameRestore } from "../hooks/useRc3FrameRestore";
 import { StoryboardFrameHistory, type Rc3FrameRestoreApi } from "./StoryboardFrameHistory";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
@@ -126,7 +128,11 @@ interface FrameCardProps {
   reading: PromptReadingTranslation;
   showOriginal: boolean;
   onRedraw: (shotId: string) => void;
-  onApprove: (frame: Rc3Frame) => Promise<void>;
+  onApprove: (frame: Rc3Frame) => Promise<boolean | void>;
+  /** #1023 S9: this approval completes the storyboard and the run has a cap, so it also builds the plan. */
+  approveStartsPlan: boolean;
+  /** The cap shown on the button when `approveStartsPlan`. */
+  planCap: number | null;
 }
 
 function FrameCard({
@@ -144,6 +150,8 @@ function FrameCard({
   showOriginal,
   onRedraw,
   onApprove,
+  approveStartsPlan,
+  planCap,
 }: FrameCardProps) {
   const { t } = useLanguage();
   const [approving, setApproving] = useState(false);
@@ -162,6 +170,11 @@ function FrameCard({
   const canApprove = Boolean(
     frame && frame.status === "done" && frame.imageKey && !approved && !olderText && approver && !stale
   );
+
+  const approveSpec = rc3ApproveLabel("frame", { completesStoryboard: approveStartsPlan, lastBudgetUsd: planCap });
+  const approveLabel = approveSpec.params
+    ? interpolate(t(approveSpec.key), approveSpec.params)
+    : t(approveSpec.key);
 
   const handleApprove = async () => {
     if (!frame) return;
@@ -319,7 +332,7 @@ function FrameCard({
           canApprove && (
             <Button className="h-auto gap-2 px-3 py-1.5 text-sm" onClick={handleApprove} disabled={approving}>
               {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
-              {t("rc3_storyboard_frame_approve")}
+              {approveLabel}
             </Button>
           )
         )}
@@ -384,6 +397,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
   const reading = usePromptReadingTranslation(projectId);
+  const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
 
   useEffect(() => {
     setFrames([]);
@@ -440,8 +454,13 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     if (!response.success) setFrameError(`${shotId}: ${response.error ?? ""}`);
   };
 
+  const planCap = rc3AutoPlanCap(run.lastBudgetUsd);
+
   const handleApprove = async (frame: Rc3Frame) => {
-    if (!approver || !frame.imageKey || !storyboard.storyboardDigest) return;
+    if (!approver || !frame.imageKey || !storyboard.storyboardDigest) return false;
+    clearAutoError();
+    // Decide from the frames on screen plus this one, before the write lands (#1023 S7).
+    const startsPlan = planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, frame.shotId);
     await markRc3FrameApproved(
       projectId,
       run.id,
@@ -452,6 +471,11 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
       storyboard.storyboardDigest,
       approver
     );
+    // The approval is saved; starting the plan is best effort and never undoes it (#1023 R3, R7).
+    if (startsPlan) {
+      await startAuto("plan", { runId: run.id, directionId: direction.id, storyboardId: storyboard.id }, planCap);
+    }
+    return true;
   };
 
   const beatTexts = beatTextById(run.script);
@@ -483,7 +507,21 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
             {t("rc3_storyboard_approved")}
           </span>
         )}
+        {storyboard.autoStart?.approvedBy && (
+          <span className="text-xs text-gray-500 dark:text-gray-400">
+            {interpolate(t("rc3_auto_started_by"), { name: storyboard.autoStart.approvedBy.name })}
+          </span>
+        )}
       </div>
+      {autoError && (
+        <div role="alert" className="text-sm text-red-600 dark:text-red-400">
+          {interpolate(t("rc3_auto_start_failed"), {
+            stage: t("rc3_step_pick_video_plan"),
+            code: autoError.code,
+            step: t("rc3_step_pick_video_plan"),
+          })}
+        </div>
+      )}
 
       {settings && (
         <section className="space-y-0.5 text-sm text-gray-700 dark:text-gray-300">
@@ -560,6 +598,10 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                 showOriginal={showOriginal}
                 onRedraw={handleRedraw}
                 onApprove={handleApprove}
+                approveStartsPlan={
+                  planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, storyboardFrame.shot_id)
+                }
+                planCap={planCap}
               />
             ))}
           </ul>

@@ -189,3 +189,43 @@ describe("RC3 direction proxies: admin forwards", () => {
     });
   });
 });
+
+describe("RC3 direction submit proxy: auto-start (#1023)", () => {
+  const send = (auto?: unknown) => submit(post("/s", { projectId: "p", runId: "r", auto }));
+  const sentBody = () => JSON.parse(mockFetch.mock.calls[0][1].body);
+  const ok = () => backendReturns({ job_id: "j1", status: "pending", created_at: "t" });
+
+  beforeEach(() => mockGetCurrentSession.mockResolvedValue(USER));
+
+  it("forwards auto as { trigger } and nothing else", async () => {
+    ok();
+    await send({ trigger: "script_approval", approvedBy: "spoof" });
+    expect(sentBody().auto).toEqual({ trigger: "script_approval" });
+  });
+
+  it("sends no auto for a manual submit or an unknown trigger", async () => {
+    ok();
+    await send(undefined);
+    expect("auto" in sentBody()).toBe(false);
+    mockFetch.mockReset();
+    ok();
+    await send({ trigger: "nope" });
+    expect("auto" in sentBody()).toBe(false);
+  });
+
+  it.each(["already_started", "already_exists"])(
+    "passes %s through with the existing job id",
+    async (code) => {
+      backendReturns({ detail: { code, message: "nope", jobId: "j9" } }, false, 409);
+      const response = await send({ trigger: "script_approval" });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: "nope", code, jobId: "j9" });
+    }
+  );
+
+  it("keeps a plain string refusal as the error text", async () => {
+    backendReturns({ detail: "Not approved" }, false, 409);
+    const response = await send({ trigger: "script_approval" });
+    expect(await response.json()).toEqual({ error: "Not approved" });
+  });
+});

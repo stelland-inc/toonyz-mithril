@@ -651,6 +651,11 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
           {plan.status === "running" && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
           {t(STATUS_KEYS[plan.status])}
         </span>
+        {plan.autoStart?.approvedBy && (
+          <span className="text-xs text-gray-500 dark:text-gray-400" data-testid="plan-auto-started">
+            {interpolate(t("rc3_auto_started_by"), { name: plan.autoStart.approvedBy.name })}
+          </span>
+        )}
         {!current && (
           <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300" data-testid="plan-stale">
             {t("rc3_video_plan_stale")}

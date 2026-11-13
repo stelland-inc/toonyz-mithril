@@ -34,6 +34,8 @@ import {
   DirectionShotEditor,
   type Rc3DirectionEditApi,
 } from "./DirectionShotEditor";
+import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
+import { rc3ApproveLabel } from "../utils/autoStart";
 import { useRc3DirectionOrchestrator, type Rc3DirectionJobUpdate } from "../hooks/useRc3DirectionOrchestrator";
 import { rc3CallUrl } from "../utils/brief";
 import { StoryboardSection } from "./StoryboardSection";
@@ -236,7 +238,8 @@ interface DirectionDetailProps {
   direction: Rc3Direction;
   run: Rc3Run;
   approver: { id: string; name: string } | null;
-  onApprove: (direction: Rc3Direction) => Promise<void>;
+  /** Resolves `false` when nothing was saved (no approver or digest), so nothing is started. */
+  onApprove: (direction: Rc3Direction) => Promise<boolean | void>;
   /** #1000: live prop and background docs; the direction is stale once a sheet it pinned changes. */
   sheetDocs: Rc3SheetDocsLike;
   /** #991 D5: false when a stepper step hosts this section alone, so it renders no child section. */
@@ -249,6 +252,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const [approveError, setApproveError] = useState<string | null>(null);
   const [storyboards, setStoryboards] = useState<Rc3Storyboard[]>([]);
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
 
   useEffect(() => {
     setStoryboards([]);
@@ -278,8 +282,11 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const handleApprove = async () => {
     setApproving(true);
     setApproveError(null);
+    clearAutoError();
     try {
-      await onApprove(direction);
+      const saved = await onApprove(direction);
+      // The approval is saved; starting the storyboard is best effort and never undoes it (#1023 R2, R7).
+      if (saved !== false) await startAuto("storyboard", { runId: run.id, directionId: direction.id });
     } catch (error) {
       console.error("Failed to approve RC3 direction:", error);
       setApproveError(t("rc3_direction_approve_failed"));
@@ -410,6 +417,12 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
 
           {(direction.edits?.length ?? 0) > 0 && <DirectionEditLog edits={direction.edits ?? []} />}
 
+          {direction.autoStart?.approvedBy && (
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              {interpolate(t("rc3_auto_started_by"), { name: direction.autoStart.approvedBy.name })}
+            </p>
+          )}
+
           <div className="flex flex-wrap items-center gap-3">
             {approvedEarlier && (
               <span className="text-sm font-medium text-amber-700 dark:text-amber-300">
@@ -428,11 +441,20 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
               canApprove && (
                 <Button className="h-auto gap-2 px-4 py-1.5 text-sm" onClick={handleApprove} disabled={approving}>
                   {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
-                  {t("rc3_direction_approve")}
+                  {t(rc3ApproveLabel("direction").key)}
                 </Button>
               )
             )}
             {approveError && <span className="text-sm text-red-600 dark:text-red-400">{approveError}</span>}
+            {autoError && (
+              <span role="alert" className="text-sm text-red-600 dark:text-red-400">
+                {interpolate(t("rc3_auto_start_failed"), {
+                  stage: t("rc3_storyboard_step_title"),
+                  code: autoError.code,
+                  step: t("rc3_step_pick_storyboard"),
+                })}
+              </span>
+            )}
           </div>
         </>
       )}
@@ -537,8 +559,9 @@ export function DirectionSection({ projectId, run, approver, nested = true }: Di
   };
 
   const handleApprove = async (direction: Rc3Direction) => {
-    if (!approver || !direction.directionDigest) return;
+    if (!approver || !direction.directionDigest) return false;
     await markRc3DirectionApproved(projectId, run.id, direction.id, direction.directionDigest, approver);
+    return true;
   };
 
   return (

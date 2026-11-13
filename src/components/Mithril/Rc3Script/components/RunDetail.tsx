@@ -10,6 +10,8 @@ import { isRc3ScriptApproved, isRc3ScriptApprovedEarlier } from "../../services/
 import type { IdConverterEntity, Rc3Call, Rc3Issue, Rc3Run, Rc3RunStatus } from "../../services/firestore/types";
 import { rc3CallUrl } from "../utils/brief";
 import { glossaryGaps } from "../utils/sheets";
+import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
+import { rc3ApproveLabel } from "../utils/autoStart";
 import { GlossaryGaps } from "./GlossaryGaps";
 import { DirectionSection } from "./DirectionSection";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
@@ -75,6 +77,8 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
 
+  const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
+
   const approved = isRc3ScriptApproved(run);
   const approvedEarlier = isRc3ScriptApprovedEarlier(run);
   // Editing needs a ready run (#995 D8); a run that left ready also drops the tab.
@@ -92,8 +96,11 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
   const handleApprove = async () => {
     setApproving(true);
     setApproveError(null);
+    clearAutoError();
     try {
       await onApprove(run);
+      // The approval is saved; starting direction is best effort and never undoes it (#1023 R1, R7).
+      if (projectId) await startAuto("direction", { runId: run.id });
     } catch (error) {
       console.error("Failed to approve RC3 script:", error);
       setApproveError(t("rc3_script_approve_failed"));
@@ -198,7 +205,7 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
               canApprove && (
                 <Button className="h-auto gap-2 px-4 py-1.5 text-sm" onClick={handleApprove} disabled={approving}>
                   {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
-                  {t("rc3_script_approve")}
+                  {t(projectId ? rc3ApproveLabel("script").key : "rc3_script_approve")}
                 </Button>
               )
             )}
@@ -208,6 +215,15 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
               </span>
             )}
             {approveError && <span className="text-sm text-red-600 dark:text-red-400">{approveError}</span>}
+            {autoError && (
+              <span role="alert" className="text-sm text-red-600 dark:text-red-400">
+                {interpolate(t("rc3_auto_start_failed"), {
+                  stage: t("rc3_direction_step_title"),
+                  code: autoError.code,
+                  step: t("rc3_step_pick_direction"),
+                })}
+              </span>
+            )}
           </div>
         </>
       )}

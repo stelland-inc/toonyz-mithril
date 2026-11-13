@@ -328,6 +328,17 @@ describe('VideoSection', () => {
     await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true));
   });
 
+  it('says who approved the last frame when the plan was auto-started, and nothing otherwise (#1023)', () => {
+    show([plan({ autoStart: { trigger: 'storyboard_approval', approvedBy: { id: 'u2', name: 'PD Lee' }, approvedAt: null } })]);
+    renderSection();
+    expect(screen.getByTestId('plan-auto-started').textContent).toContain('PD Lee');
+    cleanup();
+
+    show([plan()]);
+    renderSection();
+    expect(screen.queryByTestId('plan-auto-started')).toBeNull();
+  });
+
   it('Generate is disabled while a clip is in flight or the plan is stale', () => {
     show([plan()], [clip('SH1', { status: 'generating' })]);
     renderSection();

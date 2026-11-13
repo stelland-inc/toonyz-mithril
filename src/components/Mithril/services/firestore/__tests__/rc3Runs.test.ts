@@ -983,3 +983,27 @@ describe('cut docs (#1017 D17)', () => {
     expect(callback.mock.calls[0][0][0]).toMatchObject({ id: 'c1', status: 'completed', leftOut: [] });
   });
 });
+
+describe('auto-start fields (#1023)', () => {
+  const started = {
+    trigger: 'script_approval' as const,
+    approvedBy: { id: 'u1', name: 'Kim' },
+    approvedAt: null,
+  };
+
+  it('old docs load with no cap and no auto-start', () => {
+    expect(toRc3Run('r1', {}).lastBudgetUsd).toBeNull();
+    expect(toRc3Direction('d1', 'r1', {}).autoStart).toBeNull();
+    expect(toRc3Storyboard('s1', 'r1', 'd1', {}).autoStart).toBeNull();
+    expect(toRc3VideoPlan('p1', 'r1', 'd1', 's1', {}).autoStart).toBeNull();
+  });
+
+  it('keeps what the backend wrote', () => {
+    expect(toRc3Run('r1', { lastBudgetUsd: 20 }).lastBudgetUsd).toBe(20);
+    expect(toRc3Direction('d1', 'r1', { autoStart: started }).autoStart).toEqual(started);
+    expect(toRc3Storyboard('s1', 'r1', 'd1', { autoStart: started }).autoStart).toEqual(started);
+    expect(toRc3VideoPlan('p1', 'r1', 'd1', 's1', { autoStart: started }).autoStart).toEqual(
+      started
+    );
+  });
+});

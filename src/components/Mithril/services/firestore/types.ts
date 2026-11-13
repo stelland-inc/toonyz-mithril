@@ -2992,6 +2992,13 @@ export interface Rc3Views {
   scriptDigest: string;
 }
 
+/** What started a doc by itself: the approval that triggered it (#1023). */
+export interface Rc3AutoStart {
+  trigger: 'script_approval' | 'direction_approval' | 'storyboard_approval';
+  approvedBy: { id: string; name: string } | null;
+  approvedAt: Timestamp | null;
+}
+
 export interface Rc3Approval {
   /** The script digest the approver saw. */
   scriptDigest: string;
@@ -3140,6 +3147,8 @@ export interface Rc3Direction {
   error: { stage: string | null; message: string } | null;
   jobId: string;
   createdBy: string;
+  /** Set only when the page auto-started this doc right after an approval (#1023). */
+  autoStart?: Rc3AutoStart | null;
   createdAt: Timestamp | null;
 }
 
@@ -3217,6 +3226,8 @@ export interface Rc3Storyboard {
   error: { stage: string | null; message: string } | null;
   jobId: string;
   createdBy: string;
+  /** Set only when the page auto-started this doc right after an approval (#1023). */
+  autoStart?: Rc3AutoStart | null;
   createdAt: Timestamp | null;
 }
 
@@ -3375,6 +3386,8 @@ export interface Rc3VideoPlan {
   error: { stage: string | null; message: string } | null;
   jobId: string;
   createdBy: string;
+  /** Set only when the page auto-started this doc right after an approval (#1023). */
+  autoStart?: Rc3AutoStart | null;
   createdAt: Timestamp | null;
 }
 
@@ -3544,5 +3557,7 @@ export interface Rc3Run {
   error: { stage: string | null; message: string } | null;
   jobId: string;
   createdBy: string;
+  /** The cost cap of the last video plan submitted on this run; pre-fills and auto-starts the next (#1023). */
+  lastBudgetUsd?: number | null;
   createdAt: Timestamp | null;
 }

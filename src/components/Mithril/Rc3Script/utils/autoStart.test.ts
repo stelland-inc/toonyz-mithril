@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest';
+import { rc3FramePrompt, toRc3Frame, toRc3Storyboard } from '../../services/firestore/rc3Runs';
+import type { Rc3Frame } from '../../services/firestore/types';
+import {
+  completesRc3Storyboard,
+  formatRc3Cap,
+  isSilentAutoStartRefusal,
+  rc3AutoPlanCap,
+  rc3ApproveLabel,
+} from './autoStart';
+
+const shot = (shot_id: string) => ({ shot_id, start_state: `S ${shot_id}`, visual_instruction: 'V' });
+const storyboard = toRc3Storyboard('s1', 'r1', 'd1', {
+  status: 'ready',
+  storyboardDigest: 'sd1',
+  storyboard: { frames: [shot('SH1'), shot('SH2'), shot('SH3')] },
+} as never);
+
+/** A drawn frame whose image came from its current text; `approved` pins the approval to it. */
+function frame(shotId: string, approved: boolean, over: Partial<Rc3Frame> = {}): Rc3Frame {
+  return toRc3Frame(shotId, {
+    status: 'done',
+    prompt: rc3FramePrompt(shot(shotId)),
+    imageKey: `k-${shotId}`,
+    approval: approved
+      ? ({ imageKey: `k-${shotId}`, storyboardDigest: 'sd1', approvedBy: { id: 'u', name: 'U' } } as never)
+      : null,
+    ...over,
+  });
+}
+
+describe('completesRc3Storyboard', () => {
+  it('is true for the last unapproved frame', () => {
+    const frames = [frame('SH1', true), frame('SH2', true), frame('SH3', false)];
+    expect(completesRc3Storyboard(storyboard, frames, 'SH3')).toBe(true);
+  });
+
+  it('is false while another frame is still unapproved', () => {
+    const frames = [frame('SH1', true), frame('SH2', false), frame('SH3', false)];
+    expect(completesRc3Storyboard(storyboard, frames, 'SH3')).toBe(false);
+  });
+
+  it('is false for a frame that is already approved (re-approving a complete storyboard)', () => {
+    const frames = [frame('SH1', true), frame('SH2', true), frame('SH3', true)];
+    expect(completesRc3Storyboard(storyboard, frames, 'SH3')).toBe(false);
+  });
+
+  it('is false when a shot has no frame doc yet', () => {
+    expect(completesRc3Storyboard(storyboard, [frame('SH1', true), frame('SH3', false)], 'SH3')).toBe(false);
+  });
+
+  it('is false for a frame that is not drawn or whose text changed since the draw', () => {
+    const base = [frame('SH1', true), frame('SH2', true)];
+    expect(completesRc3Storyboard(storyboard, [...base, frame('SH3', false, { status: 'drawing' })], 'SH3')).toBe(false);
+    expect(completesRc3Storyboard(storyboard, [...base, frame('SH3', false, { prompt: 'older text' })], 'SH3')).toBe(false);
+  });
+
+  it('is false when an earlier approval no longer matches its image', () => {
+    const stale = frame('SH1', true, { imageKey: 'k-redrawn' });
+    expect(completesRc3Storyboard(storyboard, [stale, frame('SH2', true), frame('SH3', false)], 'SH3')).toBe(false);
+  });
+
+  it('is false for a shot the storyboard does not name, or with no storyboard text', () => {
+    expect(completesRc3Storyboard(storyboard, [frame('SH9', false)], 'SH9')).toBe(false);
+    expect(completesRc3Storyboard(toRc3Storyboard('s2', 'r1', 'd1', {}), [frame('SH1', false)], 'SH1')).toBe(false);
+  });
+});
+
+describe('rc3ApproveLabel', () => {
+  it('says what a script and a direction approval start', () => {
+    expect(rc3ApproveLabel('script')).toEqual({ key: 'rc3_approve_and_start_direction' });
+    expect(rc3ApproveLabel('direction')).toEqual({ key: 'rc3_approve_and_make_storyboard' });
+  });
+
+  it('names the cap on the frame that completes the storyboard', () => {
+    expect(rc3ApproveLabel('frame', { completesStoryboard: true, lastBudgetUsd: 20 })).toEqual({
+      key: 'rc3_approve_and_build_plan',
+      params: { cap: '20' },
+    });
+  });
+
+  it('keeps the plain frame label for other frames and for runs without a cap', () => {
+    const plain = { key: 'rc3_storyboard_frame_approve' };
+    expect(rc3ApproveLabel('frame', { completesStoryboard: false, lastBudgetUsd: 20 })).toEqual(plain);
+    expect(rc3ApproveLabel('frame', { completesStoryboard: true, lastBudgetUsd: null })).toEqual(plain);
+    expect(rc3ApproveLabel('frame', { completesStoryboard: true })).toEqual(plain);
+    expect(rc3ApproveLabel('frame', { completesStoryboard: true, lastBudgetUsd: 0 })).toEqual(plain);
+    expect(rc3ApproveLabel('frame')).toEqual(plain);
+  });
+});
+
+describe('cap helpers', () => {
+  it('formats the cap the way the PD would type it', () => {
+    expect(formatRc3Cap(20)).toBe('20');
+    expect(formatRc3Cap(7.5)).toBe('7.5');
+    expect(formatRc3Cap(0.125)).toBe('0.13');
+  });
+
+  it('returns a cap only when it is a positive number', () => {
+    expect(rc3AutoPlanCap(12.5)).toBe(12.5);
+    for (const none of [null, undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(rc3AutoPlanCap(none)).toBeNull();
+    }
+  });
+});
+
+describe('isSilentAutoStartRefusal', () => {
+  it('is silent only for the two duplicate codes', () => {
+    expect(isSilentAutoStartRefusal('already_started')).toBe(true);
+    expect(isSilentAutoStartRefusal('already_exists')).toBe(true);
+    for (const code of ['script_changed', 'budget_unset', 'direction_not_approved', '', null, undefined]) {
+      expect(isSilentAutoStartRefusal(code)).toBe(false);
+    }
+  });
+});
