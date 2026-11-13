@@ -3131,7 +3131,22 @@ export interface Rc3StagingViolation {
   message: string;
 }
 
+/** Batch 4: how one character in frame performs in a shot. */
+export interface Rc3StagingPerformance {
+  entity_id: string;
+  role: string;
+  intent: string;
+  nuance: string;
+  start_nuance: string;
+  end_nuance: string;
+  intensity: number;
+  gaze: string;
+  reacts_to: string | null;
+}
+
 export interface Rc3StagingEvent {
+  /** Batch 4: low, mid or high. */
+  salience?: 'low' | 'mid' | 'high';
   verb: string;
   actor: string;
   target: string | null;
@@ -3171,6 +3186,8 @@ export interface Rc3StagingReply {
       camera: { size: string; angle: string; move: string; toward: string };
       in_frame: { entity_id: string; screen: string; depth: string }[];
       events: Rc3StagingEvent[];
+      /** Batch 4: present when the performance gate was on. */
+      performances?: Rc3StagingPerformance[];
     }[];
   };
 }

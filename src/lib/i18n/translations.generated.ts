@@ -3323,6 +3323,7 @@ export const TRANSLATIONS = {
   rc3_staging_continuity: { ko: "연속성 점검", en: "Continuity checks" },
   rc3_storyboard_waiting_previous_shot: { ko: "앞 샷이 그려지면 이어서 그립니다", en: "Drawn after the previous shot" },
   rc3_storyboard_drawn_after: { ko: "{shot} 다음으로 이어서 그림", en: "Drawn following {shot}" },
+  rc3_staging_reacts_to: { ko: "반응:", en: "reacts to" },
   rc3_video_over_target: { ko: "계획 길이 {total}초가 목표 {target}초보다 15% 넘게 깁니다.", en: "The plan runs {total} s, more than 15 % over the {target} s target." },
   rc3_direction_framing_warning: { ko: "한 샷 안에 컷이나 두 번째 프레이밍이 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots}", en: "These shots still describe a cut or a second framing. Unless they are split, the clip cuts inside: {shots}" },
 } as const;

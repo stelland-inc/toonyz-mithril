@@ -94,6 +94,29 @@ describe('StagingPanel (batch 3)', () => {
     );
   });
 
+  it('lists each performance with its shift, intent and what it reacts to (batch 4)', () => {
+    const withPerf: Rc3SceneGraphEntry = JSON.parse(JSON.stringify(entry));
+    withPerf.graph!.scene.shots[0].performances = [
+      {
+        entity_id: 'C_NARIN', role: 'actor', intent: 'get out before she is late', nuance: 'fear.panic',
+        start_nuance: 'cognition.realisation', end_nuance: 'fear.panic', intensity: 4, gaze: 'front_door', reacts_to: null,
+      },
+    ];
+    withPerf.graph!.scene.shots[1].performances = [
+      {
+        entity_id: 'C_NARIN', role: 'reactor', intent: '', nuance: 'surprise.shock',
+        start_nuance: 'surprise.shock', end_nuance: 'surprise.shock', intensity: 3, gaze: '', reacts_to: 'S03_SH010#0',
+      },
+    ];
+    show(direction({ sceneGraphs: { S03: withPerf } }));
+    expect(screen.getByTestId('staging-perf-S03_SH010').textContent).toBe(
+      'Narin: cognition.realisation → fear.panic (4) — get out before she is late'
+    );
+    expect(screen.getByTestId('staging-perf-S03_SH020').textContent).toBe(
+      `Narin: surprise.shock (3) [${t('rc3_staging_reacts_to')} S03_SH010#0]`
+    );
+  });
+
   it('renders nothing without scene graphs', () => {
     const { container } = show(direction({ sceneGraphs: undefined }));
     expect(container.textContent).toBe('');

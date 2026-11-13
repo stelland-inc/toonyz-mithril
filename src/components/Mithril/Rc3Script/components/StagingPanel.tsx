@@ -78,6 +78,20 @@ function SceneStaging({ sceneId, entry }: { sceneId: string; entry: Rc3SceneGrap
                   {" "}— {t("rc3_staging_changes")}: {shot.events.map((e) => eventLine(e, name)).join("; ")}
                 </>
               )}
+              {shot.performances && shot.performances.length > 0 && (
+                <ul className="mt-0.5 space-y-0.5 pl-4 text-gray-600 dark:text-gray-400" data-testid={`staging-perf-${shot.shot_id}`}>
+                  {shot.performances.map((p) => (
+                    <li key={p.entity_id}>
+                      {name(p.entity_id)}:{" "}
+                      <span className="font-mono">
+                        {p.start_nuance === p.end_nuance ? p.end_nuance : `${p.start_nuance} → ${p.end_nuance}`} ({p.intensity})
+                      </span>
+                      {p.intent ? ` — ${p.intent}` : ""}
+                      {p.reacts_to ? ` [${t("rc3_staging_reacts_to")} ${p.reacts_to}]` : ""}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </li>
           ))}
         </ul>
