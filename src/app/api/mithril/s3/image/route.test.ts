@@ -73,6 +73,37 @@ describe("POST /api/mithril/s3/image", () => {
     expect(json.s3Key).toBe("mithril/pr/props/p1/reference.webp");
   });
 
+  it("keeps the fixed angle key for a background without a drawId", async () => {
+    const { json } = await upload({ projectId: "pr", base64: "AAAA", imageType: "background", bgId: "b1", angle: "medium" });
+    expect(json.s3Key).toBe("mithril/pr/backgrounds/b1/medium.webp");
+  });
+
+  it("keys a background by draw when drawId is given", async () => {
+    const { json } = await upload({
+      projectId: "pr",
+      base64: "AAAA",
+      imageType: "background",
+      bgId: "b1",
+      angle: "medium",
+      drawId: "Ab3_x-9QzK",
+    });
+    expect(json.s3Key).toBe("mithril/pr/backgrounds/b1/medium_Ab3_x-9QzK.webp");
+    expect(putInput().Key).toBe("mithril/pr/backgrounds/b1/medium_Ab3_x-9QzK.webp");
+  });
+
+  it.each([["../x"], [""], ["a/b"]])("rejects the drawId %j", async (drawId) => {
+    const { status } = await upload({
+      projectId: "pr",
+      base64: "AAAA",
+      imageType: "background",
+      bgId: "b1",
+      angle: "medium",
+      drawId,
+    });
+    expect(status).toBe(400);
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("rejects a referenceId that could escape the prop folder", async () => {
     const { status } = await upload({
       projectId: "pr",
