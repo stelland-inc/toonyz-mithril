@@ -2,7 +2,7 @@
 
 import { Trash2 } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import CopyProjectModal from '@/components/Mithril/CopyProjectModal';
 import RenameProjectModal from '@/components/Mithril/RenameProjectModal';
 import { MithrilAuthContext } from '@/components/Mithril/auth/MithrilAuthContext';
@@ -11,7 +11,7 @@ import type { ProjectType } from '@/components/Mithril/config/projectTypes';
 import type { ProjectMetadata } from '@/components/Mithril/services/firestore';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { ProjectsView, type ProgressFilter, type SortKey, type ViewMode } from '@/features/projects/ProjectsView';
-import { isCompleted, toDate } from '@/features/projects/projectDisplay';
+import { CATEGORY_UI, isCompleted, toDate } from '@/features/projects/projectDisplay';
 import { ConfirmDialog } from '@/ui';
 
 /**
@@ -36,6 +36,10 @@ const FIXTURES: ProjectMetadata[] = [
   fixture('p6', 'Original IP: Night Market', 'ip-to-video', 2, 9 * 24 * HOUR),
   fixture('p7', 'A very long project name that keeps going to test truncation in cards and rows', 'text-to-video', 35, 14 * 24 * HOUR),
   fixture('p8', '손님', 'text-to-video-rc3', 41, 30 * 24 * HOUR, { thumbnailRef: '/samples/thumbnails/손님.jpg' }),
+  fixture('p9', 'Webtoon pilot — Episode 2', 'webtoon-to-video', 6, 33 * 24 * HOUR, { thumbnailRef: '/samples/thumbnails/webtoon-sample.jpg' }),
+  fixture('p10', 'Manga short: The Last Train', 'manga-to-video', 4, 35 * 24 * HOUR, { thumbnailRef: '/samples/thumbnails/manga-sample.jpg' }),
+  fixture('p11', 'Novel teaser — Chapter 12', 'webnovel-trailer', 8, 40 * 24 * HOUR, { thumbnailRef: '/samples/thumbnails/novel-bg.jpg', finalVideoUrl: '/z.mp4' }),
+  fixture('p12', 'IP sizzle reel', 'ip-to-video', 2, 44 * 24 * HOUR, { thumbnailRef: '/samples/thumbnails/ip-sample.jpg' }),
 ];
 
 const TABS: TypeCategory[] = ['webnovel-trailer', 'novel-to-video', 'webtoon-to-video', 'manga-to-video', 'ip-to-video'];
@@ -49,7 +53,7 @@ export default function ProjectsPreview() {
   const [category, setCategory] = useState<TypeCategory | null>(null);
   const [progress, setProgress] = useState<ProgressFilter>('all');
   const [sort, setSort] = useState<SortKey>('updated');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(params.get('q') ?? '');
   const [viewMode, setViewMode] = useState<ViewMode>(params.get('view') === 'list' ? 'list' : 'grid');
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -64,12 +68,18 @@ export default function ProjectsPreview() {
     if (c) countByCategory[c] = (countByCategory[c] ?? 0) + 1;
   });
   const categoryProjects = category ? projects.filter((p) => TYPE_CATEGORY_MAP[p.projectType] === category) : projects;
-  const completed = categoryProjects.filter(isCompleted).length;
+  const searchScope = query.trim() ? categoryProjects.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase())) : categoryProjects;
+  const completed = searchScope.filter(isCompleted).length;
   let visible = categoryProjects;
   if (progress !== 'all') visible = visible.filter((p) => isCompleted(p) === (progress === 'completed'));
   if (query.trim()) visible = visible.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()));
   if (sort === 'created') visible = [...visible].sort((a, b) => (toDate(b.createdAt)?.getTime() ?? 0) - (toDate(a.createdAt)?.getTime() ?? 0));
   if (sort === 'name') visible = [...visible].sort((a, b) => a.name.localeCompare(b.name));
+
+  // Fixture dates are relative to "now", which differs between the server render and the
+  // browser; render on the client only (the real page also loads its list after mount).
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   const auth = {
     user: { id: 'preview', email: 'creator@example.com', role: params.get('admin') ? 'admin' : 'user', displayName: 'Preview Creator' },
@@ -82,6 +92,8 @@ export default function ProjectsPreview() {
     refreshSession: async () => {},
   } as React.ContextType<typeof MithrilAuthContext>;
 
+  if (!mounted) return <div className="min-h-screen bg-canvas" />;
+
   return (
     <MithrilAuthContext.Provider value={auth}>
       <ProjectsView
@@ -92,12 +104,24 @@ export default function ProjectsPreview() {
           loading: state === 'loading',
           loadError: state === 'error',
           onRetry: () => {},
+          featured: categoryProjects[0] ?? null,
+          rows: [
+            { id: 'continue', title: t('mithril_projects_row_continue'), projects: categoryProjects.filter((p) => !isCompleted(p)) },
+            { id: 'completed', title: t('mithril_projects_row_completed'), projects: categoryProjects.filter(isCompleted) },
+            ...(category
+              ? []
+              : TABS.map((c) => ({ id: c, title: t(CATEGORY_UI[c].labelKey), projects: projects.filter((p) => TYPE_CATEGORY_MAP[p.projectType] === c) }))),
+          ].filter((row) => row.projects.length > 0),
+          categoryOf: (p) => TYPE_CATEGORY_MAP[p.projectType],
+          searchCounts: Object.fromEntries(
+            TABS.map((c) => [c, projects.filter((p) => TYPE_CATEGORY_MAP[p.projectType] === c && p.name.toLowerCase().includes(query.trim().toLowerCase())).length]),
+          ) as Record<TypeCategory, number>,
           tabCategories: TABS,
           countByCategory,
           selectedCategory: category,
           onCategorySelect: setCategory,
           progress,
-          progressCounts: { all: categoryProjects.length, 'in-progress': categoryProjects.length - completed, completed },
+          progressCounts: { all: searchScope.length, 'in-progress': searchScope.length - completed, completed },
           onProgressChange: setProgress,
           sort,
           onSortChange: setSort,
