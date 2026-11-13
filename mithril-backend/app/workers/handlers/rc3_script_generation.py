@@ -86,9 +86,11 @@ async def _previous_state(project_id: str) -> tuple[dict[str, Any] | None, str |
         if not state:
             return None, None
         # Batch 14: the facts a PD approved in the previous episode's ledger; batch 16: in every
-        # other episode of the series when the project has one.
-        series = await runs.list_series_ledger(project_id)
-        facts = rc3_ledger.approved_facts(series or await runs.list_ledger(predecessor))
+        # other episode of the series when the project has one; W0: in the earlier ones only,
+        # without scene-scoped facts.
+        fixes = settings.rc3_continuity_fixes_enabled
+        series = await (runs.list_earlier_ledger if fixes else runs.list_series_ledger)(project_id)
+        facts = rc3_ledger.approved_facts(series or await runs.list_ledger(predecessor), lasting_only=fixes)
         return ({**state, "approvedFacts": facts} if facts else state), predecessor
     except Exception:
         logger.warning(f"[RC3-SCRIPT] could not read the previous episode of {project_id}", exc_info=True)

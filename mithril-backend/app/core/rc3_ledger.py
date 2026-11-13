@@ -71,13 +71,17 @@ def proposals_from_graphs(
     return out
 
 
-def approved_facts(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The approved entries as compact facts for the next episode's ``previous_state``."""
+def approved_facts(entries: list[dict[str, Any]], lasting_only: bool = False) -> list[dict[str, Any]]:
+    """The approved entries as compact facts for the next episode's ``previous_state``.
+
+    ``lasting_only`` (W0): a scene-scoped fact (an occasion outfit) reverts with its scene, so it
+    is not carried to another episode (series model §4 rule 3).
+    """
     return [
         {k: e.get(k) for k in ("entryId", "projectId", "entityId", "name", "attribute", "value", "scope", "validFrom")
          if k in e}
         for e in entries
-        if e.get("status") == "approved"
+        if e.get("status") == "approved" and not (lasting_only and e.get("scope") == "scene")
     ]
 
 

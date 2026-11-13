@@ -63,13 +63,35 @@ async def _source_paragraphs(run: dict[str, Any]) -> list[dict[str, str]]:
 async def _ledger_conflicts(
     project_id: str, direction: dict[str, Any], scene_graphs: dict[str, Any] | None
 ) -> list[dict[str, Any]]:
-    """Batch 16: approved series facts this staging disagrees with; fail-open ([])."""
+    """Batch 16: approved series facts this staging disagrees with; fail-open ([]).
+
+    W0: with the continuity fixes, only the earlier episodes' facts, without scene-scoped ones.
+    """
     try:
-        facts = rc3_ledger.approved_facts(await get_rc3_run_service().list_series_ledger(project_id))
+        runs = get_rc3_run_service()
+        fixes = settings.rc3_continuity_fixes_enabled
+        entries = await (runs.list_earlier_ledger if fixes else runs.list_series_ledger)(project_id)
+        facts = rc3_ledger.approved_facts(entries, lasting_only=fixes)
         return rc3_ledger.contradictions(facts, direction, scene_graphs) if facts else []
     except Exception:
         logger.warning(f"[RC3-DIRECTION] could not check the series ledger for {project_id}", exc_info=True)
         return []
+
+
+async def _opening_state(project_id: str) -> dict[str, Any] | None:
+    """W0: the first scene's ``previous_state``: the previous episode's end state with the
+    approved facts, the same state RC3 01 receives. None without the gates or a predecessor;
+    fail-open."""
+    if not settings.rc3_continuity_fixes_enabled:
+        return None
+    try:
+        from app.workers.handlers.rc3_script_generation import _previous_state
+
+        state, _ = await _previous_state(project_id)
+        return state
+    except Exception:
+        logger.warning(f"[RC3-DIRECTION] could not read the previous episode of {project_id}", exc_info=True)
+        return None
 
 
 async def _stage(
@@ -81,6 +103,7 @@ async def _stage(
     provider_id: str,
     model: str,
     api_key: str,
+    opening_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc."""
     # Batches 4-5: the same call also writes performances, event salience and transitions;
@@ -117,6 +140,8 @@ async def _stage(
         paragraphs=paragraphs,
         call_pass=call_pass,
         model={"provider": provider_id, "model": model},
+        opening_state=opening_state,
+        with_time=settings.rc3_continuity_fixes_enabled,
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
     if settings.rc3_sound_bed_enabled:
@@ -230,6 +255,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
+                opening_state=await _opening_state(job.project_id),
             )
             if settings.rc3_carry_forward_enabled:
                 staging_fields["ledgerConflicts"] = await _ledger_conflicts(

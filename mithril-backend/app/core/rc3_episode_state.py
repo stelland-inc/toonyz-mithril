@@ -23,8 +23,17 @@ def _clean(text: str | None) -> str:
     return (text or "").strip().rstrip(".")
 
 
-def end_state_from_graphs(direction: dict[str, Any] | None, scene_graphs: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The end state, or None when no scene has a usable graph."""
+def end_state_from_graphs(
+    direction: dict[str, Any] | None,
+    scene_graphs: dict[str, Any] | None,
+    script: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """The end state, or None when no scene has a usable graph.
+
+    ``script`` (W0): each place also gets ``locationRef``, the script's ``location_ref`` of the
+    scene where it was last seen, beside the zone description.
+    """
+    places = {s.get("scene_id"): s.get("location_ref") for s in script.get("scenes") or []} if script else None
     order: list[str] = []
     for shot in (direction or {}).get("shots") or []:
         if shot.get("scene_id") not in order:
@@ -53,6 +62,8 @@ def end_state_from_graphs(direction: dict[str, Any] | None, scene_graphs: dict[s
                 "condition": _clean(c["condition"]),
                 "holding": [_clean(end["props"][p]["description"]) or p for p in c["holding"] if p in end["props"]],
             }
+            if places is not None:
+                characters[entity_id]["locationRef"] = places.get(scene_id)
         for prop_id, p in end["props"].items():
             props[prop_id] = {
                 "propId": prop_id,
@@ -61,7 +72,11 @@ def end_state_from_graphs(direction: dict[str, Any] | None, scene_graphs: dict[s
                 "place": zones.get(p["zone"]) or "",
                 "lastScene": scene_id,
             }
+            if places is not None:
+                props[prop_id]["locationRef"] = places.get(scene_id)
         last_scene = {"sceneId": scene_id, "place": next(iter(zones.values()), ""), "time": time}
+        if places is not None:
+            last_scene["locationRef"] = places.get(scene_id)
     if last_scene is None:
         return None
     return {
@@ -73,9 +88,11 @@ def end_state_from_graphs(direction: dict[str, Any] | None, scene_graphs: dict[s
     }
 
 
-def episode_end_state(direction_doc: dict[str, Any] | None) -> dict[str, Any] | None:
+def episode_end_state(
+    direction_doc: dict[str, Any] | None, script: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
     """The end state from a current direction doc, or None (no graphs, stale, or all failed)."""
     if not sg.graph_is_current(direction_doc):
         return None
     doc = direction_doc or {}
-    return end_state_from_graphs(doc.get("direction"), doc.get("sceneGraphs"))
+    return end_state_from_graphs(doc.get("direction"), doc.get("sceneGraphs"), script)

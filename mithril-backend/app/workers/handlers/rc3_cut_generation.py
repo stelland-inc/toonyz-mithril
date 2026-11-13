@@ -465,12 +465,22 @@ async def _master(output_path: str, tmpdir: str) -> dict[str, Any]:
         return {"error": f"{type(exc).__name__}: {exc}"[:300]}
 
 
+async def _script_of_run(runs: Any, ids: tuple) -> dict[str, Any] | None:
+    """W0: the run's script, for the end state's ``locationRef``; fail-open (None)."""
+    try:
+        return ((await runs.get_run(*ids[:2])) or {}).get("script")
+    except Exception:
+        logger.warning(f"[RC3-CUT] could not read the script of run {ids[1]}", exc_info=True)
+        return None
+
+
 async def _keep_end_state(job: Any, ids: tuple, runs: Any) -> None:
     """Batch 8: store the episode's end state on the project; batch 14: propose the ledger
     entries its scene graphs imply. Fail-open (logged)."""
     try:
         direction_doc = await runs.get_direction(*ids[:3])
-        state = rc3_episode_state.episode_end_state(direction_doc)
+        script = await _script_of_run(runs, ids) if get_settings().rc3_continuity_fixes_enabled else None
+        state = rc3_episode_state.episode_end_state(direction_doc, script)
         if state:
             await runs.set_project_rc3_end_state(
                 job.project_id, {**state, "runId": ids[1], "directionId": ids[2], "cutJobId": job.id}

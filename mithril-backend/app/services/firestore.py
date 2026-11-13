@@ -6530,6 +6530,36 @@ class Rc3RunService:
                 out.extend({**entry, "projectId": doc.id} for entry in await self.list_ledger(doc.id))
         return out
 
+    async def earlier_projects(self, project_id: str, limit: int = 200) -> list[str]:
+        """W0: the projects before this one in its series, nearest first, by ``predecessorId``.
+
+        Stops at a cycle, a missing project, a project in another series, or ``limit`` hops; []
+        without a series. Until episodes have an order (W1), the chain is the only order known.
+        """
+        project = await self.get_project(project_id) or {}
+        series_id = project.get("seriesId")
+        if not series_id:
+            return []
+        out: list[str] = []
+        seen = {project_id}
+        current = project.get("predecessorId")
+        while current and current not in seen and len(out) < limit:
+            doc = await self.get_project(current)
+            if not doc or doc.get("seriesId") != series_id:
+                break
+            out.append(current)
+            seen.add(current)
+            current = doc.get("predecessorId")
+        return out
+
+    async def list_earlier_ledger(self, project_id: str) -> list[dict]:
+        """W0: the ledger entries of the earlier episodes only, each with its ``projectId``; a
+        later episode's facts never reach an earlier one."""
+        out: list[dict] = []
+        for earlier in await self.earlier_projects(project_id):
+            out.extend({**entry, "projectId": earlier} for entry in await self.list_ledger(earlier))
+        return out
+
     async def _voice_cast_ref(self, project_id: str) -> Any:
         """``series/{s}/rc3VoiceCast`` when the project is in a series, else the project's own."""
         project = await self.get_project(project_id) or {}

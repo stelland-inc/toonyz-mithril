@@ -395,6 +395,8 @@ async def _check_clip(
             direction_doc, shot_id, speaker,
             # Audio V7: the vocal layer is timed by the same event questions as Foley.
             timing=settings.rc3_foley_enabled or settings.rc3_vocal_layer_enabled,
+            # W0: whether each character's visible condition shows.
+            conditions=settings.rc3_continuity_fixes_enabled,
         )
         if not items:
             return None
@@ -596,7 +598,9 @@ async def _generate_in(
     else:
         sent_prompt = bound["sent_prompt"]
     staging = (
-        rc3_scene_graph.staging_for_shot(direction_doc, shot_id, {})
+        rc3_scene_graph.staging_for_shot(
+            direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled
+        )
         if settings.rc3_scene_graph_enabled
         else None
     )

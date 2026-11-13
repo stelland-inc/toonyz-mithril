@@ -384,6 +384,11 @@ class Settings(BaseSettings):
     # graph gate): a completed final cut stores the episode's end state on the project; the next
     # episode (predecessorId) sends it to 01 as previous_state. Default OFF.
     rc3_carry_forward_enabled: bool = False
+    # W0 (intent rc3-continuity-leaks-between-episodes; story world audit §9): series facts from
+    # earlier episodes only, no scene-scoped facts carried, the first scene staged from the previous
+    # episode, the script's time of day sent to staging, props and their condition in STAGING,
+    # condition questions in the vision checks, and the end state's location_ref. Default OFF.
+    rc3_continuity_fixes_enabled: bool = False
 
     # RC3 series voices (batch 8): one stored voice per character identity (age variants share
     # it), kept per series or per project, a new identity taking an unused voice. Default OFF.

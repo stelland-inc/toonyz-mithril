@@ -75,8 +75,13 @@ def cast_names(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, 
     return sg.names_for_shot(direction_doc, shot_id)
 
 
-def keyframe_checklist(direction_doc: dict[str, Any] | None, shot_id: str) -> list[dict[str, Any]] | None:
-    """Questions for a shot's keyframe from the state at the start of the shot, or None."""
+def keyframe_checklist(
+    direction_doc: dict[str, Any] | None, shot_id: str, conditions: bool = False
+) -> list[dict[str, Any]] | None:
+    """Questions for a shot's keyframe from the state at the start of the shot, or None.
+
+    ``conditions`` (W0): each character in frame with a visible condition gets a question.
+    """
     from app.prompts.rc3_performance_lexicon import describe
 
     found = _locate(direction_doc, shot_id)
@@ -127,6 +132,12 @@ def keyframe_checklist(direction_doc: dict[str, Any] | None, shot_id: str) -> li
         for prop_id in c["holding"]:
             prop = _clean(name(prop_id))
             items.append(_item("holding", SOFT, f"Is {who} holding {prop}?", "yes", f"redraw with {who} holding {prop}"))
+        if conditions and c["condition"].strip():
+            condition = _clean(c["condition"])
+            items.append(
+                _item("condition", SOFT, f"Does {who} visibly show this condition: {condition}?", "yes",
+                      f"redraw; {who} should visibly show: {condition}")
+            )
     for entity_id, c in state["characters"].items():
         if c["present"] and entity_id not in frame_ids:
             who = name(entity_id)
@@ -157,9 +168,16 @@ def keyframe_checklist(direction_doc: dict[str, Any] | None, shot_id: str) -> li
 
 
 def clip_checklist(
-    direction_doc: dict[str, Any] | None, shot_id: str, speaker: str | None = None, timing: bool = False
+    direction_doc: dict[str, Any] | None,
+    shot_id: str,
+    speaker: str | None = None,
+    timing: bool = False,
+    conditions: bool = False,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's clip from the change across the shot, or None.
+
+    ``conditions`` (W0): a visible condition is asked about, at the end of the clip when the
+    shot changes it, else throughout.
 
     ``speaker`` (audio design §6, by eye): the entity whose line the clip speaks. Their mouth
     should move and nobody else's; with no speaker, no mouth should move.
@@ -224,6 +242,15 @@ def clip_checklist(
                 _item("holding", SOFT, f"At the end of the clip, is {who} holding {prop}?", "yes" if holds else "no",
                       f"regenerate; {who} {'still holds' if holds else 'no longer holds'} {prop} at the end")
             )
+        if conditions and after["condition"].strip():
+            condition = _clean(after["condition"])
+            if after["condition"] != before["condition"]:
+                question = f"At the end of the clip, does {who} visibly show this condition: {condition}?"
+                fix = f"regenerate; {who} ends the shot showing: {condition}"
+            else:
+                question = f"Does {who} visibly show this condition throughout the clip: {condition}?"
+                fix = f"regenerate from a keyframe where {who} shows: {condition}"
+            items.append(_item("condition", SOFT, question, "yes", fix))
         if after["posture"] != before["posture"]:
             items.append(
                 _item("posture", SOFT, f"At the end of the clip, is {who} {after['posture']}?", "yes",

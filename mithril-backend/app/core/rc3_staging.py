@@ -5,6 +5,9 @@ error-level violations, the pass is asked once to repair them. The scene's end s
 next scene's ``previous_state``, so outfits, props and positions carry across scenes. A failed call
 records its error for that scene and never fails the direction.
 
+W0 (intent rc3-continuity-leaks-between-episodes): the first scene can start from the previous
+episode (``opening_state``), and each scene can carry the script's ``time_context``.
+
 The provider call is injected (``call_pass``), so this module has no I/O of its own.
 """
 
@@ -40,8 +43,10 @@ def staging_payload(
     assets: list[dict[str, Any]],
     paragraphs: list[dict[str, str]],
     previous_state: dict[str, Any] | None,
+    with_time: bool = False,
 ) -> dict[str, Any]:
-    """The user JSON for one scene's staging call."""
+    """The user JSON for one scene's staging call. ``with_time`` (W0) adds the script's
+    ``time_context``, so ``look`` follows the script instead of a guess."""
     beats = scene.get("beats") or []
     used = {scene.get("location_ref")}
     for beat in beats:
@@ -49,15 +54,18 @@ def staging_payload(
     for shot in shots:
         used.update(_entity(a) for a in shot.get("asset_ids") or [])
     refs = {r for beat in beats for r in beat.get("source_refs") or []}
+    staged_scene: dict[str, Any] = {
+        "scene_id": scene.get("scene_id"),
+        "location_ref": scene.get("location_ref"),
+    }
+    if with_time:
+        staged_scene["time_context"] = scene.get("time_context")
+    staged_scene["beats"] = [
+        {k: beat.get(k) for k in ("beat_id", "kind", "actor_refs", "text", "source_refs")}
+        for beat in beats
+    ]
     return {
-        "scene": {
-            "scene_id": scene.get("scene_id"),
-            "location_ref": scene.get("location_ref"),
-            "beats": [
-                {k: beat.get(k) for k in ("beat_id", "kind", "actor_refs", "text", "source_refs")}
-                for beat in beats
-            ],
-        },
+        "scene": staged_scene,
         "shots": [{k: shot.get(k) for k in _SHOT_FIELDS} for shot in shots],
         "assets": [
             {k: a.get(k) for k in ("asset_id", "kind", "entity_ref", "description")}
@@ -77,18 +85,24 @@ async def stage_scenes(
     paragraphs: list[dict[str, str]],
     call_pass: CallPass,
     model: dict[str, Any] | None = None,
+    opening_state: dict[str, Any] | None = None,
+    with_time: bool = False,
 ) -> dict[str, dict[str, Any]]:
-    """``{scene_id: {graph, violations, repaired, error, model}}`` for every scene with shots."""
+    """``{scene_id: {graph, violations, repaired, error, model}}`` for every scene with shots.
+
+    ``opening_state`` (W0) is the first scene's ``previous_state``: the previous episode's end
+    state with its approved facts, as RC3 01 receives it. ``None`` keeps the empty start.
+    """
     shots_by_scene = _shots_by_scene(direction)
     graphs: dict[str, dict[str, Any]] = {}
-    previous: dict[str, Any] | None = None
+    previous: dict[str, Any] | None = opening_state
     for scene in script.get("scenes") or []:
         scene_id = scene.get("scene_id")
         shots = shots_by_scene.get(scene_id) or []
         if not shots:
             continue
         shot_ids = [s.get("shot_id") for s in shots]
-        payload = staging_payload(scene, shots, assets, paragraphs, previous)
+        payload = staging_payload(scene, shots, assets, paragraphs, previous, with_time=with_time)
         entry: dict[str, Any] = {
             "graph": None, "violations": [], "repaired": False, "error": None, "model": model,
         }

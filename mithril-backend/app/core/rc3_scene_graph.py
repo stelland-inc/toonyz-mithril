@@ -354,11 +354,22 @@ def _event_sentence(event: dict[str, Any], names: dict[str, str], scene: dict[st
     return sentences.get(verb, f"{actor} {verb} {target}".strip()) + "."
 
 
-def compile_staging(graph: dict[str, Any] | None, shot_id: str, names: dict[str, str]) -> str | None:
+def _held_text(prop: dict[str, Any], prop_id: str, with_condition: bool) -> str:
+    text = (prop.get("description") or prop_id).rstrip(".")
+    condition = (prop.get("condition") or "").strip().rstrip(".")
+    return f"{text} ({condition})" if with_condition and condition else text
+
+
+def compile_staging(
+    graph: dict[str, Any] | None, shot_id: str, names: dict[str, str], continuity: bool = False
+) -> str | None:
     """The STAGING block for one shot, or None when the graph has no such shot.
 
     Characters are named by the graph's English name, then ``names``, then their id; props by
     their description. Ids are a last resort: an id in an image prompt can be drawn as text.
+
+    ``continuity`` (W0): a held prop is printed with its condition, and props held by nobody in a
+    zone on screen are listed, so a broken sword is drawn broken and a dropped one stays dropped.
     """
     scene = _scene(graph)
     shots = scene.get("shots") or []
@@ -408,9 +419,9 @@ def compile_staging(graph: dict[str, Any] | None, shot_id: str, names: dict[str,
             parts.append(f"wearing {c['outfit'].rstrip('.')}")
         if c["condition"]:
             parts.append(c["condition"].rstrip("."))
-        held = [state["props"][p]["description"] or p for p in c["holding"] if p in state["props"]]
+        held = [_held_text(state["props"][p], p, continuity) for p in c["holding"] if p in state["props"]]
         if held:
-            parts.append("holding " + " and ".join(h.rstrip(".") for h in held))
+            parts.append("holding " + " and ".join(held))
         if entity_id in arriving and not c["present"]:
             parts.append("arriving during the shot")
         lines.append("In frame: " + ", ".join(parts) + ".")
@@ -419,6 +430,19 @@ def compile_staging(graph: dict[str, Any] | None, shot_id: str, names: dict[str,
             zone = (zones.get(c["zone"]) or {}).get("description") if c["zone"] else None
             where = f" ({zone.rstrip('.')})" if zone else ""
             lines.append(f"Not in frame: {_name(entity_id, names)}{where}.")
+    if continuity:
+        view = set(shown_zones) or ({zone_id} if zone_id else set())
+        lying = []
+        for prop_id, p in state["props"].items():
+            if p["holder"] or not p["zone"] or p["zone"] not in view:
+                continue
+            text = (p["description"] or prop_id).rstrip(".")
+            if p["condition"].strip():
+                text += f", {p['condition'].strip().rstrip('.')}"
+            zone = ((zones.get(p["zone"]) or {}).get("description") or "").rstrip(".")
+            lying.append(f"{text} ({zone})" if zone else text)
+        if lying:
+            lines.append("Also in the place: " + "; ".join(lying) + ".")
     events = shot.get("events") or []
     if events:
         lines.append("In this shot: " + " ".join(_event_sentence(e, names, scene) for e in events))
@@ -433,7 +457,9 @@ def graph_is_current(direction_doc: dict[str, Any] | None) -> bool:
     return bool(doc.get("sceneGraphs")) and doc.get("sceneGraphDigest") == doc.get("directionDigest")
 
 
-def staging_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str]) -> str | None:
+def staging_for_shot(
+    direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str], continuity: bool = False
+) -> str | None:
     """The STAGING block for a shot from a current direction doc, or None (missing, stale, failed)."""
     if not graph_is_current(direction_doc):
         return None
@@ -441,7 +467,7 @@ def staging_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, names: 
         graph = (entry or {}).get("graph")
         if not graph or (entry or {}).get("error"):
             continue
-        block = compile_staging(graph, shot_id, names)
+        block = compile_staging(graph, shot_id, names, continuity=continuity)
         if block:
             return block
     return None

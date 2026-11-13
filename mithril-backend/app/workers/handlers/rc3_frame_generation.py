@@ -158,7 +158,9 @@ async def process_rc3_frame(job_id: str) -> dict:
         # Batch 3: the shot's STAGING block goes to the image model only; `prompt` stays the
         # storyboard text, so frame currency (D4) is unchanged.
         staging = (
-            rc3_scene_graph.staging_for_shot(direction_doc, shot_id, {})
+            rc3_scene_graph.staging_for_shot(
+            direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled
+        )
             if settings.rc3_scene_graph_enabled
             else None
         )
@@ -266,7 +268,9 @@ async def _check_frame(
     """Batch 6 (warn-only): check the drawn keyframe against the plan; fail-open."""
     project_id, run_id, _, _, shot_id = ids
     try:
-        items = rc3_visual_qa.keyframe_checklist(direction_doc, shot_id)
+        items = rc3_visual_qa.keyframe_checklist(
+            direction_doc, shot_id, conditions=settings.rc3_continuity_fixes_enabled
+        )
         if not items:
             await write_frame({"visualQa": None})
             return
