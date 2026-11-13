@@ -14,6 +14,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate, type TranslationKey } from "@/lib/i18n";
 import { useGuidedIngest } from "./hooks/useGuidedIngest";
+import { getChapter } from "../services/firestore/chapter";
 import { useGuidedAdaptation } from "./hooks/useGuidedAdaptation";
 import { useGuidedDesign } from "./hooks/useGuidedDesign";
 import { useGuidedStoryboard } from "./hooks/useGuidedStoryboard";
@@ -168,6 +169,19 @@ function QuickstartIngestContent() {
   const [storySettingsOpen, setStorySettingsOpen] = useState(false);
   const [storySettings, setStorySettings] = useState<StorySettingsValue>(DEFAULT_STORY_SETTINGS);
   const [storyUploadType, setStoryUploadType] = useState<StoryUploadType>("novel");
+  // The upload type saved with the project's chapter wins over the default, so a reload keeps it.
+  useEffect(() => {
+    if (!currentProjectId) return;
+    let live = true;
+    getChapter(currentProjectId)
+      .then((chapter) => {
+        if (live && chapter?.uploadType) setStoryUploadType(chapter.uploadType);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [currentProjectId]);
   const [savingStorySettings, setSavingStorySettings] = useState(false);
   const [storySettingsError, setStorySettingsError] = useState<string | null>(null);
   // Stop support is adaptation-only (the only step with a backend cancel).
@@ -191,7 +205,7 @@ function QuickstartIngestContent() {
   useEffect(() => {
     if (!currentProjectId || ingestStartedRef.current) return;
     const key = `mithril_quickstart_text_${currentProjectId}`;
-    let staged: { text: string; fileName: string; numParts?: number } | null = null;
+    let staged: { text: string; fileName: string; numParts?: number; uploadType?: StoryUploadType } | null = null;
     try {
       const raw = sessionStorage.getItem(key);
       staged = raw ? JSON.parse(raw) : null;
@@ -206,7 +220,11 @@ function QuickstartIngestContent() {
     ingestStartedRef.current = true;
     // numParts goes to ingest explicitly: the context's pipeline settings may not
     // have caught up with the story-settings save by the time the split runs.
-    void ingest.run(staged.text, { fileName: staged.fileName, numParts: staged.numParts });
+    void ingest.run(staged.text, {
+      fileName: staged.fileName,
+      numParts: staged.numParts,
+      uploadType: staged.uploadType,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentProjectId, stagedTextVersion]);
 
@@ -485,7 +503,7 @@ function QuickstartIngestContent() {
       try {
         sessionStorage.setItem(
           `mithril_quickstart_text_${currentProjectId}`,
-          JSON.stringify({ text, fileName: storyFileName || "Story text", numParts })
+          JSON.stringify({ text, fileName: storyFileName || "Story text", numParts, uploadType: storyUploadType })
         );
       } catch (error) {
         console.error("Failed to stage the story text:", error);
