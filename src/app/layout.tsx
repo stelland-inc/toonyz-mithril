@@ -63,8 +63,9 @@ export default function RootLayout({ children }: RootLayoutProps) {
             </head>
             <body className="antialiased dark">
                 <GoogleAnalytics />
-                <ToastProvider>
-                    <LanguageProvider>
+                {/* Language outside toasts so the toast layer can speak the page's language. */}
+                <LanguageProvider>
+                    <ToastProvider>
                         <LanguageSetter />
                         <MithrilAuthProvider>
                             <ProjectProvider>
@@ -74,8 +75,8 @@ export default function RootLayout({ children }: RootLayoutProps) {
                                 </div>
                             </ProjectProvider>
                         </MithrilAuthProvider>
-                    </LanguageProvider>
-                </ToastProvider>
+                    </ToastProvider>
+                </LanguageProvider>
             </body>
         </html>
     );
