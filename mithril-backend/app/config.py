@@ -313,6 +313,12 @@ class Settings(BaseSettings):
     # objects, who is where). Scenes still draw in parallel. Default OFF: all frames at once.
     rc3_sequential_keyframes_enabled: bool = False
 
+    # RC3 performance (batch 4, intent rc3-performances-are-generic; needs the scene graph gate):
+    # the staging call also writes a performance for every character in frame and a salience
+    # per event; code checks reactions and emotion jumps and compiles a PERFORMANCE block from
+    # the lexicon into frame and clip prompts. Default OFF.
+    rc3_performance_enabled: bool = False
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(

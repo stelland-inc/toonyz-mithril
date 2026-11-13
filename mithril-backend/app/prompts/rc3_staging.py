@@ -10,6 +10,7 @@ Pure: no I/O beyond reading the schema file next to this module.
 
 from __future__ import annotations
 
+import copy
 import json
 from functools import lru_cache
 from pathlib import Path
@@ -18,6 +19,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from app.prompts.base import PromptTemplate
+from app.prompts.rc3_performance_lexicon import NUANCES, lexicon_text
 from app.prompts.story_adaptation import MODEL_NAME
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "rc3_staging.schema.json"
@@ -64,4 +66,81 @@ def staging_schema_errors(reply: Any) -> list[str]:
     return [
         "SCHEMA:" + str(e.json_path)
         for e in Draft202012Validator(staging_schema()).iter_errors(reply)
+    ]
+
+
+# --- Batch 4: the same pass also writes performances (intent rc3-performances-are-generic) ----
+
+RC3_PERFORMANCE_TEXT = """PERFORMANCE
+For every shot also write performances: one for every character in in_frame, listeners and witnesses included. Nobody on screen is blank.
+- role: actor, speaker, listener, reactor, witness or background.
+- intent: what the character wants or hides in this moment, a short English phrase grounded in the source and their relationships (for example "hide how scared she is by acting tough").
+- nuance, start_nuance, end_nuance: from the nuance list. Start and end show how the expression develops inside the shot (they may be equal). A character's start_nuance follows their end_nuance in their previous shot unless something they saw changes it.
+- intensity: 1 (barely) to 5 (overwhelming).
+- gaze: the id of whom or what they look at, or a direction.
+- reacts_to: "SHOT_ID#N" for the N-th event (0-based) of that shot when the performance reacts to it, else null.
+Give every event a salience: low, mid or high. A high-salience event (someone vanishes, gets hurt, a confession, a threat, a shocking line) needs a reaction from every present character in the same zone, in that shot or the next; if the next shot would not show them, put them in frame.
+Pick the nuance that matches the character's actual intention: a smile is not happiness when they hide something (smile.masking), and laughter at someone's fall can be laugh.sinister rather than laugh.genuine. Different characters react differently to the same event, according to their personality, relationship and what they know.
+Nuances: """ + ", ".join(NUANCES)
+
+
+def _render_performance() -> str:
+    return RC3_STAGING_TEXT + "\n\n" + RC3_PERFORMANCE_TEXT
+
+
+ACTIVE_RC3_STAGING_PERFORMANCE_PROMPT = PromptTemplate(
+    id="rc3_staging_performance",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_performance,
+    _hash_extra=(
+        RC3_STAGING_TEXT,
+        RC3_PERFORMANCE_TEXT,
+        SCHEMA_PATH.read_text(encoding="utf-8"),
+        lexicon_text(),
+    ),
+)
+
+_ROLES = ["actor", "speaker", "listener", "reactor", "witness", "background"]
+
+
+@lru_cache(maxsize=1)
+def performance_schema() -> dict[str, Any]:
+    """The staging schema plus event salience and per-shot performances."""
+    schema = copy.deepcopy(staging_schema())
+    shot = schema["properties"]["scene"]["properties"]["shots"]["items"]
+    event = shot["properties"]["events"]["items"]
+    event["properties"]["salience"] = {"enum": ["low", "mid", "high"]}
+    event["required"] = [*event["required"], "salience"]
+    nuance = {"enum": list(NUANCES)}
+    shot["properties"]["performances"] = {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": [
+                "entity_id", "role", "intent", "nuance", "start_nuance", "end_nuance",
+                "intensity", "gaze", "reacts_to",
+            ],
+            "properties": {
+                "entity_id": {"type": "string"},
+                "role": {"enum": _ROLES},
+                "intent": {"type": "string"},
+                "nuance": nuance,
+                "start_nuance": nuance,
+                "end_nuance": nuance,
+                "intensity": {"type": "integer", "minimum": 1, "maximum": 5},
+                "gaze": {"type": "string"},
+                "reacts_to": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+            },
+        },
+    }
+    shot["required"] = [*shot["required"], "performances"]
+    return schema
+
+
+def performance_schema_errors(reply: Any) -> list[str]:
+    return [
+        "SCHEMA:" + str(e.json_path)
+        for e in Draft202012Validator(performance_schema()).iter_errors(reply)
     ]

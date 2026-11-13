@@ -21,7 +21,10 @@ from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.prompts.rc3_shot_budget import budget_report
 from app.prompts.rc3_staging import (
+    ACTIVE_RC3_STAGING_PERFORMANCE_PROMPT,
     ACTIVE_RC3_STAGING_PROMPT,
+    performance_schema,
+    performance_schema_errors,
     staging_schema,
     staging_schema_errors,
 )
@@ -75,6 +78,8 @@ async def _stage(
     api_key: str,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc."""
+    # Batch 4: the same call also writes performances and event salience.
+    performance = settings.rc3_performance_enabled
     shared = CallRecorder(recorder.s3_prefix, _calls_only(recorder.update), job=recorder.job)
     shared.calls = recorder.calls  # one calls list for 03 and the staging calls
     paragraphs = await _source_paragraphs(run)
@@ -86,13 +91,13 @@ async def _stage(
             provider_id=provider_id,
             model=model,
             api_key=api_key,
-            template=ACTIVE_RC3_STAGING_PROMPT,
+            template=ACTIVE_RC3_STAGING_PERFORMANCE_PROMPT if performance else ACTIVE_RC3_STAGING_PROMPT,
             stage="rc3_staging",
             schema_name="staging",
             file_name=f"03s_staging_{scene_id}_a{attempt}.json",
             payload=payload,
-            schema=staging_schema(),
-            validator=staging_schema_errors,
+            schema=performance_schema() if performance else staging_schema(),
+            validator=performance_schema_errors if performance else staging_schema_errors,
         )
 
     graphs = await rc3_staging.stage_scenes(

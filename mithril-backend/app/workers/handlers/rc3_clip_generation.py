@@ -436,6 +436,11 @@ async def _generate_in(
         if settings.rc3_scene_graph_enabled
         else None
     )
+    if staging and settings.rc3_performance_enabled:
+        # Batch 4: how each character in frame performs, from the lexicon.
+        performance = rc3_scene_graph.performance_for_shot(direction_doc, shot_id, {})
+        if performance:
+            staging = f"{staging}\n\n{performance}"
     if staging:
         # Batch 3: where everyone is, what they wear and hold, and what changes in this shot.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{staging}"

@@ -156,6 +156,11 @@ async def process_rc3_frame(job_id: str) -> dict:
             if settings.rc3_scene_graph_enabled
             else None
         )
+        if staging and settings.rc3_performance_enabled:
+            # Batch 4: how each character in frame performs, from the lexicon.
+            performance = rc3_scene_graph.performance_for_shot(direction_doc, shot_id, {})
+            if performance:
+                staging = f"{staging}\n\n{performance}"
         sent_prompt = f"{request_parts['prompt']}\n\n{staging}" if staging else request_parts["prompt"]
         image_request = ImageGenerateRequest(
             prompt=sent_prompt,

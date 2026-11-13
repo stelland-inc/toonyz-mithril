@@ -290,6 +290,7 @@ def check(
                 out.append(
                     _violation(WARNING, "SIDES_SWAPPED", after.get("shot_id"), f"{x} and {y} swap screen sides from {before.get('shot_id')}")
                 )
+    out.extend(check_performance(graph))
     return out
 
 
@@ -440,6 +441,135 @@ def staging_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, names: 
         if not graph or (entry or {}).get("error"):
             continue
         block = compile_staging(graph, shot_id, names)
+        if block:
+            return block
+    return None
+
+
+# --- Batch 4: performances (intent rc3-performances-are-generic) ----------------------------
+
+
+def _has_performances(graph: dict[str, Any] | None) -> bool:
+    return any("performances" in s for s in _scene(graph).get("shots") or [])
+
+
+def check_performance(graph: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Batch 4 rules: everyone in frame performs, witnesses react, emotions do not jump.
+
+    - ``NO_PERFORMANCE`` (warning): a character in frame with no performance in that shot;
+    - ``MISSING_REACTION`` (error): a high-salience event seen by a present character in the
+      actor's zone gets no performance from them with ``reacts_to`` that event, in that shot or
+      the next;
+    - ``EMOTION_JUMP`` (warning): a start nuance that differs from the character's previous end
+      nuance, with no ``reacts_to`` and no mid- or high-salience event in this shot or the one
+      before.
+    """
+    if not _has_performances(graph):
+        return []
+    shots = _scene(graph).get("shots") or []
+    states, _ = walk(graph)
+    out: list[dict[str, Any]] = []
+    last_end: dict[str, str] = {}
+
+    def perfs_of(index: int) -> dict[str, dict[str, Any]]:
+        if index >= len(shots):
+            return {}
+        return {p.get("entity_id"): p for p in shots[index].get("performances") or []}
+
+    def salient(index: int) -> bool:
+        if index < 0:
+            return False
+        return any(e.get("salience") in ("mid", "high") for e in shots[index].get("events") or [])
+
+    for i, shot in enumerate(shots):
+        shot_id = shot.get("shot_id")
+        perfs = perfs_of(i)
+        state = states[i]
+        for item in shot.get("in_frame") or []:
+            entity_id = item.get("entity_id")
+            if entity_id in state["characters"] and entity_id not in perfs:
+                out.append(_violation(WARNING, "NO_PERFORMANCE", shot_id, f"{entity_id} is in frame with no performance"))
+        following = perfs_of(i + 1)
+        for k, event in enumerate(shot.get("events") or []):
+            if event.get("salience") != "high":
+                continue
+            actor = event.get("actor")
+            zone = (state["characters"].get(actor) or {}).get("zone")
+            key = f"{shot_id}#{k}"
+            for entity_id, c in state["characters"].items():
+                if entity_id == actor or not c["present"] or c["zone"] != zone:
+                    continue
+                reacted = any(
+                    (p or {}).get("reacts_to") == key for p in (perfs.get(entity_id), following.get(entity_id))
+                )
+                if not reacted:
+                    out.append(
+                        _violation(ERROR, "MISSING_REACTION", shot_id, f"{entity_id} sees {actor} {event.get('verb')} ({key}) and does not react")
+                    )
+        for entity_id, p in perfs.items():
+            start = p.get("start_nuance") or p.get("nuance")
+            end = p.get("end_nuance") or p.get("nuance")
+            previous = last_end.get(entity_id)
+            if previous and start and start != previous and not p.get("reacts_to") and not (salient(i) or salient(i - 1)):
+                out.append(
+                    _violation(WARNING, "EMOTION_JUMP", shot_id, f"{entity_id} goes from {previous} to {start} with nothing in between")
+                )
+            if end:
+                last_end[entity_id] = end
+    return out
+
+
+def compile_performance(graph: dict[str, Any] | None, shot_id: str, names: dict[str, str]) -> str | None:
+    """The PERFORMANCE block for one shot from the lexicon, or None without performances."""
+    from app.prompts.rc3_performance_lexicon import contrast, describe
+
+    scene = _scene(graph)
+    shot = next((s for s in scene.get("shots") or [] if s.get("shot_id") == shot_id), None)
+    if not shot or not shot.get("performances"):
+        return None
+    state = initial_state(graph)
+    names = {
+        **{p: v["description"] for p, v in state["props"].items() if v.get("description")},
+        **{z.get("zone_id"): z.get("description") for z in (scene.get("geography") or {}).get("zones") or []},
+        **names,
+        **{c: v["name"] for c, v in state["characters"].items() if v.get("name")},
+    }
+    order = [i.get("entity_id") for i in shot.get("in_frame") or []]
+    perfs = sorted(
+        shot["performances"],
+        key=lambda p: order.index(p.get("entity_id")) if p.get("entity_id") in order else len(order),
+    )
+    lines = ["PERFORMANCE (keep exactly):"]
+    for p in perfs:
+        entity_id = p.get("entity_id")
+        start = p.get("start_nuance") or p.get("nuance")
+        end = p.get("end_nuance") or p.get("nuance")
+        cues = describe(start, p.get("intensity"))
+        if end and end != start:
+            cues += f", shifting to {describe(end, p.get('intensity'))}"
+        parts = [f"{_name(entity_id, names)}: {cues}"]
+        gaze = p.get("gaze")
+        if gaze:
+            parts.append(f"looking at {_name(gaze, names)}")
+        sentence = "; ".join(parts) + "."
+        if p.get("intent"):
+            sentence += f" Intent: {p['intent'].rstrip('.')}."
+        not_cues = contrast(end or start)
+        if not_cues:
+            sentence += f" Not {not_cues}."
+        lines.append(sentence)
+    return "\n".join(lines)
+
+
+def performance_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str]) -> str | None:
+    """The PERFORMANCE block from a current direction doc, or None (missing, stale, failed)."""
+    if not graph_is_current(direction_doc):
+        return None
+    for entry in (direction_doc or {}).get("sceneGraphs", {}).values():
+        graph = (entry or {}).get("graph")
+        if not graph or (entry or {}).get("error"):
+            continue
+        block = compile_performance(graph, shot_id, names)
         if block:
             return block
     return None
