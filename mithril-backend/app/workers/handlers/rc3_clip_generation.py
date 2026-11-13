@@ -363,6 +363,8 @@ async def _generate_in(
         generate_audio=prepared is not None,
         reference_audio_url=prepared.reference_url if prepared else None,
         send_reference_audio=prepared is not None,
+        # The plan chose the length (5/8/10, or any whole 4-10 s with the shot budget gate).
+        exact_duration=True,
     )
     prefix = f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}"
     await upload_json_object(

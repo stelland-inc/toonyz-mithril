@@ -211,6 +211,25 @@ describe('DirectionSection', () => {
     expect(screen.queryByTestId('direction-framing-warning')).toBeNull();
   });
 
+  it('warns when the shot count is outside the target budget, and only then (batch 2)', () => {
+    const budget = { targetSec: 60, low: 10, high: 14, shots: 28, over: true, under: false };
+    showDirections([direction({ shotBudget: budget })]);
+    renderSection();
+    expect(screen.getByTestId('direction-shot-budget').textContent).toBe(
+      interpolate(t('rc3_direction_shot_budget_over'), { shots: 28, target: 60, low: 10, high: 14 })
+    );
+    cleanup();
+    showDirections([direction({ shotBudget: { ...budget, shots: 6, over: false, under: true } })]);
+    renderSection();
+    expect(screen.getByTestId('direction-shot-budget').textContent).toBe(
+      interpolate(t('rc3_direction_shot_budget_under'), { shots: 6, target: 60, low: 10, high: 14 })
+    );
+    cleanup();
+    showDirections([direction({ shotBudget: { ...budget, shots: 12, over: false } })]);
+    renderSection();
+    expect(screen.queryByTestId('direction-shot-budget')).toBeNull();
+  });
+
   it('lists script entities with no sheet, unused and unlinked backgrounds', () => {
     showDirections([
       direction({

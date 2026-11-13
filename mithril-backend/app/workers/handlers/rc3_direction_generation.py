@@ -19,11 +19,9 @@ from app.core import rc3_direction, rc3_script
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
+from app.prompts.rc3_shot_budget import budget_report
 from app.prompts.rc3_shot_rules import multi_framing_shots
-from app.prompts.rc3_templates import (
-    ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT,
-    ACTIVE_RC3_DIRECTION_PROMPT,
-)
+from app.prompts.rc3_templates import direction_template
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.workers.handlers.rc3_calls import (
@@ -108,10 +106,8 @@ async def process_rc3_direction(job_id: str) -> dict:
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                template=(
-                    ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT
-                    if settings.rc3_one_framing_enabled
-                    else ACTIVE_RC3_DIRECTION_PROMPT
+                template=direction_template(
+                    settings.rc3_one_framing_enabled, settings.rc3_shot_budget_enabled
                 ),
                 stage="rc3_direction",
                 schema_name="direction",
@@ -144,6 +140,16 @@ async def process_rc3_direction(job_id: str) -> dict:
                 **(
                     {"framingWarnings": multi_framing_shots(direction)}
                     if settings.rc3_one_framing_enabled
+                    else {}
+                ),
+                # Warn-only (batch 2): the shot count against target / 5 shots, within 15 %.
+                **(
+                    {
+                        "shotBudget": budget_report(
+                            direction, (run.get("brief") or {}).get("target_duration_sec")
+                        )
+                    }
+                    if settings.rc3_shot_budget_enabled
                     else {}
                 ),
             }

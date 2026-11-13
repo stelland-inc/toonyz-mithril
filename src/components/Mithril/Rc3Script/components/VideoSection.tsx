@@ -689,6 +689,11 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
             )}
           </div>
         )}
+        {plan.planWarnings?.includes("OVER_TARGET") && (
+          <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="plan-over-target">
+            {interpolate(t("rc3_video_over_target"), { total: total ?? 0, target: target ?? 0 })}
+          </p>
+        )}
       </section>
 
       {plan.error && (

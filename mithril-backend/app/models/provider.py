@@ -44,6 +44,9 @@ class VideoSubmitRequest(BaseModel):
     # carried but never sent. Only the re-voice path sets this.
     send_reference_audio: bool = False
     model_override: str | None = None  # Override the default provider model
+    # Send `duration` as given when it is a whole second the model accepts (Seedance 2.0: 4-15),
+    # instead of snapping it to the provider grid. RC3 sets it: its plan already chose the length.
+    exact_duration: bool = False
 
 
 class VideoSubmitResult(BaseModel):

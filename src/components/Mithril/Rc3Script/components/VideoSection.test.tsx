@@ -339,6 +339,19 @@ describe('VideoSection', () => {
     expect(screen.queryByTestId('plan-auto-started')).toBeNull();
   });
 
+  it('warns when the plan runs over the target, and only with that warning (batch 2)', () => {
+    show([plan({ totalSec: 140, targetSec: 60, planWarnings: ['OVER_TARGET'] })]);
+    renderSection();
+    expect(screen.getByTestId('plan-over-target').textContent).toBe(
+      interpolate(t('rc3_video_over_target'), { total: 140, target: 60 })
+    );
+    cleanup();
+
+    show([plan()]);
+    renderSection();
+    expect(screen.queryByTestId('plan-over-target')).toBeNull();
+  });
+
   it('Generate is disabled while a clip is in flight or the plan is stale', () => {
     show([plan()], [clip('SH1', { status: 'generating' })]);
     renderSection();

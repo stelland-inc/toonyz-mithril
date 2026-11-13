@@ -3299,6 +3299,9 @@ export const TRANSLATIONS = {
   rc3_review_cancel: { ko: "취소", en: "Cancel" },
   rc3_review_error: { ko: "계속할 수 없음: {message}", en: "Could not continue: {message}" },
   rc3_review_continued: { ko: "{name} 님이 검토를 넘기고 계속함: {reason}", en: "Continued past review by {name}: {reason}" },
+  rc3_direction_shot_budget_over: { ko: "목표 {target}초에 샷이 {shots}개입니다(권장 {low}~{high}개). 클립마다 최소 4초라 영상이 목표보다 길어지고 비용이 늘어납니다. 비트를 묶어 다시 연출하거나 그대로 진행하세요.", en: "{shots} shots for a {target} s target (about {low}–{high} expected). Each clip is at least 4 s, so the video will run long and cost more. Rerun direction to combine beats, or go on as is." },
+  rc3_direction_shot_budget_under: { ko: "목표 {target}초에 샷이 {shots}개뿐입니다(권장 {low}~{high}개). 샷마다 행동이 너무 많을 수 있습니다.", en: "Only {shots} shots for a {target} s target (about {low}–{high} expected). Each shot may carry too many actions." },
+  rc3_video_over_target: { ko: "계획 길이 {total}초가 목표 {target}초보다 15% 넘게 깁니다.", en: "The plan runs {total} s, more than 15 % over the {target} s target." },
   rc3_direction_framing_warning: { ko: "한 샷 안에 컷이나 두 번째 프레이밍이 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots}", en: "These shots still describe a cut or a second framing. Unless they are split, the clip cuts inside: {shots}" },
 } as const;
 

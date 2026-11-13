@@ -37,6 +37,9 @@ SEEDANCE_CONSTRAINTS = ProviderConstraints(
 )
 
 SEEDANCE_MODEL = "dreamina-seedance-2-0-fast-260128"
+# Seedance 2.0 takes any whole second in this range (ModelArk API reference, read 2026-11-13).
+EXACT_DURATION_MIN = 4
+EXACT_DURATION_MAX = 15
 SEEDANCE_MODEL_FULL = "dreamina-seedance-2-0-260128"
 
 
@@ -72,7 +75,11 @@ class SeedanceProvider(VideoProvider):
         if validation_error:
             raise ValueError(validation_error)
 
-        duration = self.map_duration(request.duration)
+        duration = (
+            request.duration
+            if request.exact_duration and EXACT_DURATION_MIN <= request.duration <= EXACT_DURATION_MAX
+            else self.map_duration(request.duration)
+        )
         model = request.model_override or SEEDANCE_MODEL
 
         logger.info(f"[seedance] Submitting job — model={model}, duration={duration}s, ratio={request.aspect_ratio}")

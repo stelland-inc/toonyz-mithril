@@ -3123,10 +3123,21 @@ export interface Rc3ReviewOverride {
   issues: Rc3Issue[];
 }
 
+export interface Rc3ShotBudget {
+  targetSec: number;
+  low: number;
+  high: number;
+  shots: number;
+  over: boolean;
+  under: boolean;
+}
+
 export interface Rc3Direction {
   id: string;
   /** Batch 1 (warn-only): shots whose text still describes a cut or a second framing. */
   framingWarnings?: string[];
+  /** Batch 2 (warn-only): the shot count against the target's budget (target / 5 shots, ±15 %). */
+  shotBudget?: Rc3ShotBudget | null;
   /** Set when the PD continued past the model's review. */
   reviewOverride?: Rc3ReviewOverride | null;
   runId: string;
@@ -3378,6 +3389,8 @@ export interface Rc3VideoPlan {
   brief: Record<string, unknown> | null;
   /** `check_plan` result after the waiver, plus ASPECT_MISMATCH. */
   planChecks: string[];
+  /** Batch 2 (warn-only): "OVER_TARGET" when the plan runs more than 15 % over the target. */
+  planWarnings?: string[];
   waived: string[];
   totalSec: number | null;
   targetSec: number | null;

@@ -21,6 +21,7 @@ from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.prompts.rc3 import contracts
+from app.prompts.rc3_shot_budget import BUDGET_REQUEST_DURATIONS_SEC, over_target
 from app.prompts.rc3_templates import (
     ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_PROMPT,
     ACTIVE_RC3_VIDEO_REQUEST_PROMPT,
@@ -111,11 +112,16 @@ async def process_rc3_video_request(job_id: str) -> dict:
 
         script = run["script"]
         direction = direction_doc["direction"]
-        brief = rc3_video.brief_overlay(run.get("brief"), plan_doc.get("budgetUsd") or 0)
+        # Batch 2 shot budget: any whole 4-10 s instead of the 5/8/10 grid.
+        durations = BUDGET_REQUEST_DURATIONS_SEC if settings.rc3_shot_budget_enabled else None
+        brief = rc3_video.brief_overlay(
+            run.get("brief"), plan_doc.get("budgetUsd") or 0, durations
+        )
         lengths, lengths_filled = rc3_video.fill_to_target(
-            rc3_video.shot_lengths(script, direction),
+            rc3_video.shot_lengths(script, direction, durations),
             rc3_video.shot_shares(script, direction),
             brief.get("target_duration_sec"),
+            durations,
         )
         extras: dict[str, list[str]] = {}
         dropped: dict[str, list[str]] = {}
@@ -137,11 +143,19 @@ async def process_rc3_video_request(job_id: str) -> dict:
             plan_doc.get("frameAspectRatio"),
         )
         total_sec = sum(j["request_duration_sec"] for j in plan["jobs"])
+        # Warn-only (batch 2): the plan runs more than 15 % over the target.
+        plan_warnings = (
+            ["OVER_TARGET"]
+            if settings.rc3_shot_budget_enabled
+            and over_target(total_sec, brief.get("target_duration_sec"))
+            else []
+        )
         await update_plan(
             {
                 "plan": plan,
                 "brief": brief,
                 "planChecks": plan_errors,
+                "planWarnings": plan_warnings,
                 "waived": waived,
                 "totalSec": total_sec,
                 "targetSec": brief.get("target_duration_sec"),

@@ -232,6 +232,32 @@ async def test_without_the_gate_06_gets_no_neighbour_states_or_block(env, monkey
 
 
 @pytest.mark.asyncio
+async def test_shot_budget_gate_allows_four_to_ten_seconds_and_warns_over_target(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "rc3_shot_budget_enabled", True)
+    env.runs.run["brief"] = {**env.runs.run["brief"], "target_duration_sec": 4}
+
+    await _process(env, [generation_reply()])
+
+    doc = env.runs.doc
+    assert doc["brief"]["provider_profile"]["request_durations_sec"] == [4, 5, 6, 7, 8, 9, 10]
+    assert doc["planChecks"] == []
+    # The one shot is still longer than 4 s * 1.15.
+    assert doc["totalSec"] > 4.6 and doc["planWarnings"] == ["OVER_TARGET"]
+
+
+@pytest.mark.asyncio
+async def test_without_the_shot_budget_gate_the_grid_and_no_warning(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "rc3_shot_budget_enabled", False)
+    env.runs.run["brief"] = {**env.runs.run["brief"], "target_duration_sec": 4}
+
+    await _process(env, [generation_reply()])
+
+    doc = env.runs.doc
+    assert doc["brief"]["provider_profile"]["request_durations_sec"] == [5, 8, 10]
+    assert doc["planWarnings"] == []
+
+
+@pytest.mark.asyncio
 async def test_plan_error_stops_before_any_llm_call(env):
     env.runs.doc["frameAspectRatio"] = "9:16"
     result = await _process(env, [])

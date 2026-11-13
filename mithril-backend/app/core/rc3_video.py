@@ -29,26 +29,31 @@ WAIVED = ("AUDIO_MEASUREMENT_MISSING",)
 ASPECT_MISMATCH = "ASPECT_MISMATCH"
 
 
-def seedance_profile() -> dict[str, Any]:
-    """The video model's profile sent to 06 and checked by ``check_plan`` (D2)."""
+def seedance_profile(durations: list[int] | None = None) -> dict[str, Any]:
+    """The video model's profile sent to 06 and checked by ``check_plan`` (D2).
+
+    ``durations`` replaces the 5/8/10 grid (batch 2 shot budget: 4–10 s).
+    """
     return {
         "verified": True,
         "model_id": VIDEO_MODEL_ID,
         "audio_modes": ["external"],
         "resolutions": ["720p"],
-        "request_durations_sec": list(REQUEST_DURATIONS_SEC),
+        "request_durations_sec": list(durations or REQUEST_DURATIONS_SEC),
         "reference_limit": REFERENCE_LIMIT,
         "evidence_ref": EVIDENCE_REF,
     }
 
 
-def brief_overlay(brief: dict[str, Any] | None, budget_usd: float) -> dict[str, Any]:
+def brief_overlay(
+    brief: dict[str, Any] | None, budget_usd: float, durations: list[int] | None = None
+) -> dict[str, Any]:
     """A copy of the run's brief with the video profile and the admin's cap (D2).
 
     The stored brief is never changed; the copy is what the plan saves and 06 reads.
     """
     overlay = copy.deepcopy(brief or {})
-    overlay["provider_profile"] = seedance_profile()
+    overlay["provider_profile"] = seedance_profile(durations)
     overlay["limits"] = {**(overlay.get("limits") or {}), "budget": budget_usd}
     return overlay
 
@@ -67,13 +72,31 @@ def shot_shares(script: dict[str, Any], direction: dict[str, Any]) -> dict[str, 
     return shares
 
 
-def shot_lengths(script: dict[str, Any], direction: dict[str, Any]) -> dict[str, int]:
-    """``request_duration_sec`` per shot: the scene's estimate split equally, snapped (D3)."""
-    return {shot_id: snap_to_grid(share) for shot_id, share in shot_shares(script, direction).items()}
+def _snap(share: float, durations: list[int]) -> int:
+    """Nearest allowed length, ties shorter; a shot with no estimate gets 5 s, as on the grid."""
+    if not share:
+        return 5 if 5 in durations else min(durations)
+    return min(durations, key=lambda d: (abs(d - share), d))
+
+
+def shot_lengths(
+    script: dict[str, Any], direction: dict[str, Any], durations: list[int] | None = None
+) -> dict[str, int]:
+    """``request_duration_sec`` per shot: the scene's estimate split equally, snapped (D3).
+
+    Without ``durations`` this is the 5/8/10 grid; with them (batch 2) the nearest allowed length.
+    """
+    shares = shot_shares(script, direction)
+    if not durations:
+        return {shot_id: snap_to_grid(share) for shot_id, share in shares.items()}
+    return {shot_id: _snap(share, durations) for shot_id, share in shares.items()}
 
 
 def fill_to_target(
-    lengths: dict[str, int], shares: dict[str, float], target: object
+    lengths: dict[str, int],
+    shares: dict[str, float],
+    target: object,
+    durations: list[int] | None = None,
 ) -> tuple[dict[str, int], dict[str, int]]:
     """Lengthen shots one grid step at a time until the total reaches the brief's target (D3).
 
@@ -89,14 +112,15 @@ def fill_to_target(
     if type(target) not in (int, float) or not math.isfinite(target) or target <= 0:  # type: ignore[arg-type]
         return lengths, filled
     order = list(lengths)
-    longest = max(REQUEST_DURATIONS_SEC)
+    grid = sorted(durations or REQUEST_DURATIONS_SEC)
+    longest = max(grid)
     while sum(lengths.values()) < target:
         open_shots = [shot_id for shot_id in order if lengths[shot_id] < longest]
         if not open_shots:
             break
         pick = max(open_shots, key=lambda sid: (shares.get(sid, 0) - lengths[sid], -order.index(sid)))
         filled.setdefault(pick, lengths[pick])
-        lengths[pick] = min(g for g in REQUEST_DURATIONS_SEC if g > lengths[pick])
+        lengths[pick] = min(g for g in grid if g > lengths[pick])
     return lengths, filled
 
 

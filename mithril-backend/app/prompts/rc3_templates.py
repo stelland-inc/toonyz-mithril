@@ -24,6 +24,7 @@ from app.prompts.rc3_language import (
 )
 from app.prompts.rc3_place_ids import RC3_PLACE_ID_RULES
 from app.prompts.rc3_neighbour_rules import RC3_NEIGHBOUR_RULES
+from app.prompts.rc3_shot_budget import RC3_SHOT_BUDGET_RULES
 from app.prompts.rc3_shot_rules import RC3_ONE_FRAMING_RULES
 from app.prompts.story_adaptation import MODEL_NAME
 
@@ -63,6 +64,16 @@ def _render_direction() -> str:
 def _render_direction_one_framing() -> str:
     """Language block, then the one-framing block (batch 1), direction only, behind its gate."""
     return _system_text(DIRECTION_TEXT, DIRECTION) + "\n\n" + RC3_ONE_FRAMING_RULES
+
+
+def _render_direction_budget() -> str:
+    """Language block, then the shot-budget block (batch 2), behind its gate."""
+    return _system_text(DIRECTION_TEXT, DIRECTION) + "\n\n" + RC3_SHOT_BUDGET_RULES
+
+
+def _render_direction_one_framing_budget() -> str:
+    """Both batch blocks: one framing first, then the shot budget that bounds the split."""
+    return _render_direction_one_framing() + "\n\n" + RC3_SHOT_BUDGET_RULES
 
 
 def _render_storyboard() -> str:
@@ -112,6 +123,40 @@ ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT = PromptTemplate(
     _render=_render_direction_one_framing,
     _hash_extra=(COMMON_TEXT, DIRECTION_TEXT, language_lines(DIRECTION), RC3_ONE_FRAMING_RULES),
 )
+# Chosen when RC3_SHOT_BUDGET_ENABLED is on (batch 2), alone or with the one-framing gate.
+ACTIVE_RC3_DIRECTION_BUDGET_PROMPT = PromptTemplate(
+    id="rc3_direction_budget",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_direction_budget,
+    _hash_extra=(COMMON_TEXT, DIRECTION_TEXT, language_lines(DIRECTION), RC3_SHOT_BUDGET_RULES),
+)
+ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT = PromptTemplate(
+    id="rc3_direction_one_framing_budget",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_direction_one_framing_budget,
+    _hash_extra=(
+        COMMON_TEXT,
+        DIRECTION_TEXT,
+        language_lines(DIRECTION),
+        RC3_ONE_FRAMING_RULES,
+        RC3_SHOT_BUDGET_RULES,
+    ),
+)
+
+
+def direction_template(one_framing: bool, shot_budget: bool) -> PromptTemplate:
+    """The 03 template for the batch gates that are on."""
+    if one_framing and shot_budget:
+        return ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT
+    if shot_budget:
+        return ACTIVE_RC3_DIRECTION_BUDGET_PROMPT
+    if one_framing:
+        return ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT
+    return ACTIVE_RC3_DIRECTION_PROMPT
+
+
 ACTIVE_RC3_STORYBOARD_PROMPT = PromptTemplate(
     id="rc3_storyboard",
     version="v2",

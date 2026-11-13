@@ -284,6 +284,12 @@ class Settings(BaseSettings):
     # where the previous shot ended. Default OFF: 06 gets one context with null neighbours, as now.
     rc3_neighbour_context_enabled: bool = False
 
+    # RC3 shot budget (batch 2, intent rc3-shot-count-ignores-target-duration): 03 is asked for
+    # about target / 5 shots (within 15 %), the direction records its count against that budget,
+    # clips may be any whole 4-10 s, and the plan warns OVER_TARGET above target + 15 %. Default
+    # OFF: no budget, the 5/8/10 grid, no warning.
+    rc3_shot_budget_enabled: bool = False
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(
