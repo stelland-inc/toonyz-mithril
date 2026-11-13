@@ -12,6 +12,7 @@ export { MediaCard } from './primitives/MediaCard';
 export { ProgressBar } from './primitives/ProgressBar';
 export { SectionHeader } from './primitives/SectionHeader';
 export { SegmentedControl, type SegmentOption } from './primitives/SegmentedControl';
+export { Select, type SelectGroup, type SelectOption } from './primitives/Select';
 export { Skeleton } from './primitives/Skeleton';
 export { Spinner } from './primitives/Spinner';
 export { EmptyState, ErrorState } from './primitives/StateMessage';
