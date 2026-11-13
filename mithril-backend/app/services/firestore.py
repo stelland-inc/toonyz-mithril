@@ -185,6 +185,18 @@ class Rc3DirectionRefused(Exception):
         super().__init__(message)
 
 
+class Rc3ReviewRefused(Exception):
+    """Raised when the PD can't continue an RC3 document the model marked for review.
+
+    ``reason`` is ``not_found`` (route: 404), or one of ``rc3_review.refusal``'s codes:
+    ``not_in_review``, ``no_result``, ``has_check_errors`` (route: 409).
+    """
+
+    def __init__(self, reason: str, message: str):
+        self.reason = reason
+        super().__init__(message)
+
+
 class Rc3StoryboardRefused(Exception):
     """Raised when an RC3 storyboard or frame job cannot start (#982).
 
@@ -6155,6 +6167,53 @@ class Rc3RunService:
             .collection("videoPlans")
             .document(plan_id)
         )
+
+    async def continue_review(
+        self,
+        kind: str,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str | None,
+        plan_id: str | None,
+        editor: dict,
+        reason: str,
+    ) -> dict:
+        """Continue a document the model marked ``review`` (batch 1, ``rc3_review``).
+
+        Re-reads the doc in a transaction and refuses unless ``rc3_review.refusal`` is ``None``
+        (status ``review``, a result present, no deterministic check errors). Writes status
+        ``ready`` plus ``reviewOverride``. Returns the doc as it was read, so the caller can queue
+        a storyboard's frames.
+        """
+        from datetime import datetime, timezone
+
+        from app.core import rc3_review
+
+        if kind == rc3_review.KIND_DIRECTION:
+            doc_ref = self._direction_ref(project_id, run_id, direction_id)
+        elif kind == rc3_review.KIND_STORYBOARD:
+            doc_ref = self._storyboard_ref(project_id, run_id, direction_id, storyboard_id or "")
+        else:
+            doc_ref = self._video_plan_ref(
+                project_id, run_id, direction_id, storyboard_id or "", plan_id or ""
+            )
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict:
+            snapshot = await doc_ref.get(transaction=transaction)
+            if not snapshot.exists:
+                raise Rc3ReviewRefused("not_found", f"RC3 {kind} not found")
+            doc = snapshot.to_dict() or {}
+            refused = rc3_review.refusal(kind, doc)
+            if refused:
+                raise Rc3ReviewRefused(refused, f"This {kind} can't be continued ({refused})")
+            at = datetime.now(timezone.utc).isoformat()
+            transaction.update(doc_ref, rc3_review.override_fields(doc, editor, reason, at))
+            return doc
+
+        return await _txn(transaction)
 
     async def create_video_plan(
         self,

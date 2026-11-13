@@ -1860,6 +1860,30 @@ class Rc3StoryboardEditResponse(BaseModel):
     edits_appended: int
 
 
+class Rc3ReviewContinueRequest(BaseModel):
+    """Continue an RC3 direction, storyboard or video plan the model marked ``review``.
+
+    ``storyboard_id`` is required for a storyboard or video plan, ``plan_id`` for a video plan.
+    ``editor_name`` is shown on the record; the editor id is always the authenticated user.
+    """
+
+    kind: Literal["direction", "storyboard", "video"]
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str | None = None
+    plan_id: str | None = None
+    editor_name: str | None = None
+    reason: str
+
+
+class Rc3ReviewContinueResponse(BaseModel):
+    kind: str
+    status: str
+    queued_frames: list[str] = Field(default_factory=list)
+    failed_frames: list[str] = Field(default_factory=list)
+
+
 class Rc3AutoStart(BaseModel):
     """Marks a submit as the auto-start that follows a PD approval (#1023 S2).
 

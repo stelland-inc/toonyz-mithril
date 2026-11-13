@@ -269,6 +269,11 @@ class Settings(BaseSettings):
     # (listeners, POV subjects), up to the reference limit. New plans only. Default OFF.
     rc3_frame_refs_in_clip_enabled: bool = False
 
+    # RC3 review override (batch 1, intent rc3-review-is-a-dead-end): the PD may continue a
+    # direction, storyboard or video plan the model marked `review`, with a recorded reason.
+    # Default OFF: the PD reruns the stage, as decided in #982.
+    rc3_review_override_enabled: bool = False
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(
