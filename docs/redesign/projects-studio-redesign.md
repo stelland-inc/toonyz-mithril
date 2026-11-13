@@ -357,3 +357,19 @@ show a check, the header copy is portalled into `mithril-header-stage-rail`.
 
 Not changed: stage screens themselves (they keep their own colours until Phase 3+), `MithrilContext`, routing.
 Credits and Admin pages still use `MithrilHeader` and pick up the new look; moving them to the app shell is Phase 3.
+
+## 11. `/projects` as a catalogue (2026-11-13, product request)
+
+Request: make `/projects` feel like a streaming catalogue and remove the sidebar. Layout changed; behaviour did not.
+
+| Before (Phase 1) | Now |
+|---|---|
+| Sidebar (Projects / Create / Usage / Admin) + bottom tabs on phones | One top bar: logo, project types as sections (Home / Trailer / Novel → Video / …; a "Browse" menu below 1280px), search that opens from its icon (covers the bar on phones), New Project, account menu (Usage, Admin for admins, Expert mode below 1536px, language, sign out). Type sections call the same `handleCategorySelect` (`router.replace('/projects?category=…')`). |
+| Page title, type tabs, toolbar, grid | **Billboard**: the most recently edited project of the selected type (first of `listProjects`' `updatedAt desc` order), full-bleed artwork, Continue (= open, same routing), Project settings, Watch video when it has a final video. Empty view: the same frame inviting New Project. |
+| — | **Rows** (horizontal, arrow paging on wide screens): Continue editing (no final video), Finished videos, and on Home one row per type. Capped at 24; derived from the loaded list, no extra reads. Rows open projects; selecting happens below. |
+| Grid / list with toolbar | **All projects**: the same tools (progress chips, sort, select + bulk delete, grid/list with the same localStorage key). Cards are landscape posters with the name and state on the artwork; a finished project has a direct Watch button. |
+| Search filtered the grid | Typing a search replaces the billboard and rows with **Results for "…"** plus "More to explore" chips (types that have matches; a chip switches the type). Progress counts follow the search. |
+
+Tests: `ProjectListPage.test.tsx` now scopes per-project actions to the "All projects" / results region (the same
+project also appears in the billboard and rows) and adds the billboard's Continue. All routing and service-call
+assertions are unchanged.

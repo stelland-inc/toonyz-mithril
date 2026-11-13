@@ -6,8 +6,8 @@ import { useId, useState, type CSSProperties } from 'react';
 import type { TypeCategory } from '@/components/Mithril/ProjectListPage';
 import type { ProjectMetadata } from '@/components/Mithril/services/firestore';
 import type { Language } from '@/components/Types';
-import { interpolate, type Translate } from '@/lib/i18n';
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Skeleton, Spinner, StatusBadge, cn } from '@/ui';
+import type { Translate } from '@/lib/i18n';
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Skeleton, Spinner, cn } from '@/ui';
 import { CATEGORY_UI, formatDate, formatDateTime, formatRelative, isCompleted, stageLabel, toDate } from './projectDisplay';
 
 export type ProjectItemProps = {
@@ -29,7 +29,21 @@ export type ProjectItemProps = {
 /* ───────────────────────────── Shared pieces ───────────────────────────── */
 
 /** The project's thumbnail, or artwork in its type's colours until it has one. */
-export function ProjectArtwork({ project, category, sizes, compact = false }: { project: ProjectMetadata; category?: TypeCategory; sizes: string; compact?: boolean }) {
+export function ProjectArtwork({
+  project,
+  category,
+  sizes,
+  variant = 'card',
+  priority = false,
+}: {
+  project: ProjectMetadata;
+  category?: TypeCategory;
+  sizes: string;
+  /** `thumb`: list-row thumbnail. `card`: grid and row cards. `hero`: the billboard. */
+  variant?: 'thumb' | 'card' | 'hero';
+  priority?: boolean;
+}) {
+  const compact = variant === 'thumb';
   const [failed, setFailed] = useState(false);
   const ui = category ? CATEGORY_UI[category] : undefined;
   const Icon = ui?.icon;
@@ -43,6 +57,7 @@ export function ProjectArtwork({ project, category, sizes, compact = false }: { 
         fill
         sizes={sizes}
         unoptimized
+        priority={priority}
         onError={() => setFailed(true)}
         className="object-cover transition-transform duration-700 ease-out-expo group-hover:scale-[1.04] motion-reduce:transition-none"
       />
@@ -63,7 +78,12 @@ export function ProjectArtwork({ project, category, sizes, compact = false }: { 
       {/* Fine grid, like a storyboard sheet */}
       <div className="absolute inset-0 opacity-[0.07] [background-image:linear-gradient(rgb(255_255_255)_1px,transparent_1px),linear-gradient(90deg,rgb(255_255_255)_1px,transparent_1px)] [background-size:28px_28px] [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]" />
       {!compact && (
-        <span className="absolute -bottom-6 left-4 select-none font-display text-[7.5rem] font-medium leading-none text-white/[0.09] transition-transform duration-700 ease-out-expo group-hover:-translate-y-1">
+        <span
+          className={cn(
+            'absolute select-none font-display font-medium leading-none text-white/[0.09] transition-transform duration-700 ease-out-expo',
+            variant === 'hero' ? '-bottom-16 right-[6%] text-[clamp(14rem,32vw,30rem)]' : '-bottom-6 left-4 text-[7.5rem] group-hover:-translate-y-1',
+          )}
+        >
           {initial}
         </span>
       )}
@@ -71,7 +91,11 @@ export function ProjectArtwork({ project, category, sizes, compact = false }: { 
         <span
           className={cn(
             'absolute flex items-center justify-center rounded-full border border-white/15 bg-white/[0.08] text-white/85 shadow-[0_8px_32px_-8px_rgb(0_0_0/0.6)] backdrop-blur-md',
-            compact ? 'inset-0 m-auto size-7 [&_svg]:size-3.5' : 'right-4 top-1/2 size-12 -translate-y-1/2 [&_svg]:size-5',
+            compact
+              ? 'inset-0 m-auto size-7 [&_svg]:size-3.5'
+              : variant === 'hero'
+                ? 'right-[8%] top-[22%] size-20 [&_svg]:size-8'
+                : 'right-4 top-1/2 size-12 -translate-y-1/2 [&_svg]:size-5',
           )}
         >
           <Icon />
@@ -182,10 +206,16 @@ function CategoryChip({ category, t, className }: { category?: TypeCategory; t: 
   );
 }
 
-/* ───────────────────────────── Grid card ───────────────────────────── */
+/* ───────────────────────────── Poster card ───────────────────────────── */
 
+/**
+ * Landscape poster: the artwork fills the card, the name and state sit on a scrim at
+ * the bottom. Used in the rows, the "All projects" grid and search results. The whole
+ * card opens the project (or toggles it in select mode); the actions menu and Watch
+ * sit above that hit area.
+ */
 export function ProjectCard(props: ProjectItemProps) {
-  const { project, category, t, language, selectMode, selected, busy, onOpen, onToggleSelect } = props;
+  const { project, category, t, language, selectMode, selected, busy, onOpen, onToggleSelect, onWatch } = props;
   const titleId = useId();
   const metaId = useId();
   const completed = isCompleted(project);
@@ -195,64 +225,74 @@ export function ProjectCard(props: ProjectItemProps) {
   return (
     <article
       className={cn(
-        'group relative isolate flex h-full flex-col overflow-hidden rounded-2xl border bg-surface shadow-card',
-        'transition-[border-color,box-shadow,transform] duration-300 ease-out-expo motion-reduce:transition-none',
-        'hover:-translate-y-1 hover:shadow-[0_28px_56px_-28px_rgb(var(--m-brand)/0.55)] motion-reduce:hover:translate-y-0',
-        selected ? 'border-brand-strong/70 shadow-[0_0_0_1px_rgb(var(--m-brand-strong)/0.5)]' : 'border-line hover:border-line-strong',
+        'group relative isolate aspect-video overflow-hidden rounded-xl border bg-surface shadow-card',
+        'transition-[transform,box-shadow,border-color] duration-300 ease-out-expo motion-reduce:transition-none',
+        'hover:z-10 hover:scale-[1.04] hover:shadow-[0_28px_56px_-20px_rgb(0_0_0/0.85),0_0_0_1px_rgb(var(--m-brand-strong)/0.35)] motion-reduce:hover:scale-100',
+        'focus-within:z-10',
+        selected ? 'border-brand-strong/80 shadow-[0_0_0_2px_rgb(var(--m-brand-strong)/0.55)]' : 'border-white/[0.06]',
       )}
     >
-      <div className="relative aspect-[16/10] overflow-hidden">
-        <ProjectArtwork project={project} category={category} sizes="(min-width: 1536px) 22vw, (min-width: 1280px) 28vw, (min-width: 640px) 45vw, 100vw" />
-        <div aria-hidden className="absolute inset-0 bg-[linear-gradient(180deg,rgb(var(--m-canvas)/0.45)_0%,transparent_30%,transparent_55%,rgb(var(--m-canvas)/0.85)_100%)]" />
+      <ProjectArtwork project={project} category={category} sizes="(min-width: 1536px) 18vw, (min-width: 1024px) 24vw, (min-width: 640px) 45vw, 80vw" />
+      <div aria-hidden className="absolute inset-0 bg-[linear-gradient(180deg,rgb(var(--m-canvas)/0.35)_0%,transparent_28%,transparent_42%,rgb(var(--m-canvas)/0.7)_70%,rgb(var(--m-canvas)/0.96)_100%)]" />
 
-        <div className="pointer-events-none absolute inset-x-3 top-3 flex items-center justify-between gap-2">
-          {selectMode ? (
-            <span className="pointer-events-auto">
-              <SelectCheckbox checked={selected} onChange={onToggleSelect} label={`${t('mithril_projects_select_item')}: ${project.name}`} />
-            </span>
-          ) : (
-            <CategoryChip category={category} t={t} className="bg-canvas/65 text-ink backdrop-blur-md" />
-          )}
-          {!selectMode && (
-            <span className="pointer-events-auto">
-              <ProjectActionsMenu
-                t={t}
-                name={project.name}
-                completed={completed}
-                copying={busy === 'copying'}
-                deleting={busy === 'deleting'}
-                onOpen={props.onOpen}
-                onWatch={props.onWatch}
-                onSettings={props.onSettings}
-                onCopy={props.onCopy}
-                onDelete={props.onDelete}
-                className="border border-white/10 bg-canvas/55 backdrop-blur-md"
-              />
-            </span>
-          )}
-        </div>
-
-        {completed && (
-          <StatusBadge status="completed" surface="overlay" className="absolute bottom-3 left-3">
-            {t('mithril_projects_progress_completed')}
-          </StatusBadge>
+      {/* Top: type or selection, actions */}
+      <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-10 flex items-center justify-between gap-2">
+        {selectMode ? (
+          <span className="pointer-events-auto">
+            <SelectCheckbox checked={selected} onChange={onToggleSelect} label={`${t('mithril_projects_select_item')}: ${project.name}`} />
+          </span>
+        ) : (
+          <CategoryChip category={category} t={t} className="h-6 bg-canvas/60 px-2 text-[11px] text-ink backdrop-blur-md" />
+        )}
+        {!selectMode && (
+          <span className="pointer-events-auto opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+            <ProjectActionsMenu
+              t={t}
+              name={project.name}
+              completed={completed}
+              copying={busy === 'copying'}
+              deleting={busy === 'deleting'}
+              onOpen={props.onOpen}
+              onWatch={props.onWatch}
+              onSettings={props.onSettings}
+              onCopy={props.onCopy}
+              onDelete={props.onDelete}
+              className="border border-white/10 bg-canvas/60 backdrop-blur-md data-[state=open]:opacity-100"
+            />
+          </span>
         )}
       </div>
 
-      <div className="flex flex-1 flex-col gap-2 px-4 pb-4 pt-3.5">
-        <h3 id={titleId} className="line-clamp-1 text-body font-semibold text-ink">
+      {/* Bottom: name, state, edited */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col gap-1.5 p-3 sm:p-3.5">
+        <h3 id={titleId} className="line-clamp-1 text-body font-semibold text-ink [text-shadow:0_1px_12px_rgb(0_0_0/0.6)]">
           {project.name}
         </h3>
-        <p id={metaId} className="mt-auto flex items-center gap-2 text-small text-ink-muted">
-          <span className="inline-flex min-w-0 items-center gap-1.5">
-            <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', completed ? 'bg-status-completed' : 'bg-brand-strong')} />
-            <span className="truncate">{stage}</span>
-          </span>
-          <span aria-hidden className="text-ink-subtle">·</span>
-          <time dateTime={edited?.toISOString()} title={formatDateTime(edited, language)} className="shrink-0 text-ink-subtle">
-            {interpolate(t('mithril_projects_edited'), { time: formatRelative(edited, language) })}
+        <div id={metaId} className="flex min-w-0 items-center gap-2 text-[12px]">
+          {completed ? (
+            <span className="inline-flex shrink-0 overflow-hidden rounded-md font-semibold">
+              <span className="bg-status-completed px-1.5 py-0.5 text-canvas">{t('mithril_projects_progress_completed')}</span>
+              {!selectMode && (
+                <button
+                  type="button"
+                  onClick={onWatch}
+                  className="pointer-events-auto relative z-10 inline-flex items-center gap-1 bg-white px-1.5 py-0.5 text-canvas outline-none transition-colors hover:bg-white/85 focus-visible:ring-2 focus-visible:ring-brand-strong"
+                >
+                  <Play className="size-3" fill="currentColor" aria-hidden />
+                  {t('mithril_projects_watch')}
+                </button>
+              )}
+            </span>
+          ) : (
+            <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md bg-white/[0.12] px-1.5 py-0.5 font-medium text-ink backdrop-blur-md">
+              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-brand-strong" />
+              <span className="truncate">{stage}</span>
+            </span>
+          )}
+          <time dateTime={edited?.toISOString()} title={formatDateTime(edited, language)} className="ml-auto shrink-0 text-ink-muted">
+            {formatRelative(edited, language)}
           </time>
-        </p>
+        </div>
       </div>
 
       {/* One full-card hit area. In select mode it toggles the selection (the checkbox is the accessible control). */}
@@ -263,9 +303,9 @@ export function ProjectCard(props: ProjectItemProps) {
         aria-describedby={selectMode ? undefined : metaId}
         aria-hidden={selectMode || undefined}
         tabIndex={selectMode ? -1 : undefined}
-        className="absolute inset-0 z-[5] rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/80 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+        className="absolute inset-0 z-[5] rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-strong/90"
       />
-      <BusyVeil busy={busy} t={t} rounded="rounded-2xl" />
+      <BusyVeil busy={busy} t={t} rounded="rounded-xl" />
     </article>
   );
 }
@@ -308,7 +348,7 @@ export function ProjectRow(props: ProjectItemProps) {
       <div className="flex items-center gap-3">
         {selectMode && <SelectCheckbox checked={selected} onChange={onToggleSelect} label={`${t('mithril_projects_select_item')}: ${project.name}`} />}
         <div className="relative h-10 w-16 shrink-0 overflow-hidden rounded-lg border border-line">
-          <ProjectArtwork project={project} category={category} sizes="64px" compact />
+          <ProjectArtwork project={project} category={category} sizes="64px" variant="thumb" />
         </div>
       </div>
 
@@ -374,15 +414,9 @@ export function ProjectRow(props: ProjectItemProps) {
 
 export function ProjectGridSkeleton() {
   return (
-    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-      {Array.from({ length: 8 }, (_, i) => (
-        <div key={i} className="overflow-hidden rounded-2xl border border-line bg-surface">
-          <Skeleton className="aspect-[16/10] rounded-none" />
-          <div className="space-y-2.5 p-4">
-            <Skeleton className="h-4 w-2/3 rounded-md" />
-            <Skeleton className="h-3 w-1/2 rounded-md" />
-          </div>
-        </div>
+    <div className="grid grid-cols-1 gap-x-3 gap-y-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+      {Array.from({ length: 10 }, (_, i) => (
+        <Skeleton key={i} className="aspect-video rounded-xl" />
       ))}
     </div>
   );

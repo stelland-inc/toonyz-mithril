@@ -25,8 +25,8 @@ import { useToast } from '@/hooks/use-toast';
 import { interpolate } from '@/lib/i18n';
 import { ConfirmDialog } from '@/ui';
 import type { ProjectItemProps } from '@/features/projects/ProjectItems';
-import { ProjectsView, type ProgressFilter, type SortKey, type ViewMode } from '@/features/projects/ProjectsView';
-import { isCompleted, toDate } from '@/features/projects/projectDisplay';
+import { ProjectsView, type ProgressFilter, type ProjectsRow, type SortKey, type ViewMode } from '@/features/projects/ProjectsView';
+import { CATEGORY_UI, isCompleted, toDate } from '@/features/projects/projectDisplay';
 
 export type TypeCategory = 'novel-to-video' | 'manga-to-video' | 'webtoon-to-video' | 'webnovel-trailer' | 'manga-to-webtoon' | 'video-to-video' | 'ip-to-video';
 const VIEW_MODE_KEY = 'mithril_projects_view_mode';
@@ -219,10 +219,13 @@ export default function ProjectListPage() {
     return projects.filter((p) => TYPE_CATEGORY_MAP[p.projectType] === selectedCategory);
   }, [projects, selectedCategory]);
 
+  // Counts for the progress chips: within the selected type and the current search.
   const progressCounts = useMemo(() => {
-    const completed = categoryProjects.filter(isCompleted).length;
-    return { all: categoryProjects.length, 'in-progress': categoryProjects.length - completed, completed };
-  }, [categoryProjects]);
+    const q = query.trim().toLocaleLowerCase();
+    const scope = q ? categoryProjects.filter((p) => (p.name ?? '').toLocaleLowerCase().includes(q)) : categoryProjects;
+    const completed = scope.filter(isCompleted).length;
+    return { all: scope.length, 'in-progress': scope.length - completed, completed };
+  }, [categoryProjects, query]);
 
   // What is on screen: type tab → progress chip → search → sort. "Last edited" keeps
   // the order listProjects returns (updatedAt desc, new copies first).
@@ -239,6 +242,38 @@ export default function ProjectListPage() {
     }
     return list;
   }, [categoryProjects, progress, query, sort, language]);
+
+  // The browse layout, derived from the loaded list (no extra reads): the most recently
+  // edited project large, then rows of in-progress and finished ones, and on Home one row
+  // per type. Rows are capped; "All projects" below lists everything.
+  const ROW_LIMIT = 24;
+  const featured = categoryProjects[0] ?? null;
+  const rows = useMemo(() => {
+    const out: ProjectsRow[] = [];
+    const inProgress = categoryProjects.filter((p) => !isCompleted(p));
+    const finished = categoryProjects.filter(isCompleted);
+    if (inProgress.length > 0) out.push({ id: 'continue', title: t('mithril_projects_row_continue'), projects: inProgress.slice(0, ROW_LIMIT) });
+    if (finished.length > 0) out.push({ id: 'completed', title: t('mithril_projects_row_completed'), projects: finished.slice(0, ROW_LIMIT) });
+    if (!selectedCategory) {
+      for (const cat of TAB_CATEGORY_ORDER) {
+        const list = projects.filter((p) => TYPE_CATEGORY_MAP[p.projectType] === cat);
+        if (list.length > 0) out.push({ id: cat, title: t(CATEGORY_UI[cat].labelKey), projects: list.slice(0, ROW_LIMIT) });
+      }
+    }
+    return out;
+  }, [categoryProjects, projects, selectedCategory, t]);
+
+  // Search matches per type, across all types (the "More to explore" chips).
+  const searchCounts = useMemo(() => {
+    const counts = Object.fromEntries(CATEGORY_ORDER.map((c) => [c, 0])) as Record<TypeCategory, number>;
+    const q = query.trim().toLocaleLowerCase();
+    if (!q) return counts;
+    projects.forEach((p) => {
+      const cat = TYPE_CATEGORY_MAP[p.projectType];
+      if (cat && (p.name ?? '').toLocaleLowerCase().includes(q)) counts[cat]++;
+    });
+    return counts;
+  }, [projects, query]);
 
   // New Project opens the 4-way source picker (novel / webtoon / manga / IP) that
   // /mithril/video shows before anything else; the choice there decides where the
@@ -448,6 +483,10 @@ export default function ProjectListPage() {
         loading,
         loadError,
         onRetry: () => void loadProjects(),
+        featured,
+        rows,
+        categoryOf: (project) => TYPE_CATEGORY_MAP[project.projectType],
+        searchCounts,
         tabCategories: TAB_CATEGORY_ORDER,
         countByCategory: projectCountByCategory,
         selectedCategory,

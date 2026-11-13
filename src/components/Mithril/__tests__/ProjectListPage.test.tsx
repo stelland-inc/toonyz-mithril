@@ -9,7 +9,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
-import { translate, type TranslationKey } from '@/lib/i18n';
+import { interpolate, translate, type TranslationKey } from '@/lib/i18n';
 import type { ProjectMetadata } from '../services/firestore';
 
 // Radix menus measure with ResizeObserver; motion and the dialog read matchMedia.
@@ -119,29 +119,40 @@ const FIXTURES = [
   project({ id: 'p3', name: 'Webtoon Three', projectType: 'webtoon-to-video', currentStage: 2 }),
 ];
 
-/** How the page is laid out. Only this object changes when the markup does. */
+/**
+ * How the page is laid out. Only this object changes when the markup does. Projects show
+ * up several times (the featured billboard, the rows, "All projects"); everything that
+ * acts on one project goes through the "All projects" section (or the search results).
+ */
 const ui = {
+  library(query?: string) {
+    const name = query ? interpolate(t('mithril_projects_results_for'), { query }) : t('mithril_projects_all');
+    return screen.getByRole('region', { name });
+  },
   async loaded() {
-    await screen.findByText('Novel One');
+    await screen.findAllByText('Novel One');
   },
   /** Opens a project the way a person does: by its name. */
   open(name: string) {
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }));
+    fireEvent.click(within(ui.library()).getByRole('button', { name: new RegExp(`^${name}`) }));
   },
   newProject() {
     fireEvent.click(screen.getAllByRole('button', { name: /New Project/ })[0]);
   },
   tab(label: RegExp) {
-    fireEvent.click(within(screen.getByRole('group', { name: t('mithril_projects_filter_type') })).getByRole('button', { name: label }));
+    fireEvent.click(within(screen.getByRole('navigation', { name: t('mithril_projects_filter_type') })).getByRole('button', { name: label }));
   },
   view(mode: 'list' | 'grid') {
-    fireEvent.click(screen.getByRole('button', { name: t(mode === 'grid' ? 'mithril_projects_view_grid' : 'mithril_projects_view_list') }));
+    fireEvent.click(within(ui.library()).getByRole('button', { name: t(mode === 'grid' ? 'mithril_projects_view_grid' : 'mithril_projects_view_list') }));
   },
-  async action(name: string, item: 'copy' | 'delete') {
-    const trigger = screen.getByRole('button', { name: `${t('mithril_projects_actions')}: ${name}` });
+  async openMenu(name: string, scope: HTMLElement = ui.library()) {
+    const trigger = within(scope).getByRole('button', { name: `${t('mithril_projects_actions')}: ${name}` });
     await act(async () => {
       fireEvent.keyDown(trigger, { key: 'Enter' });
     });
+  },
+  async action(name: string, item: 'copy' | 'delete') {
+    await ui.openMenu(name);
     const label = t(item === 'copy' ? 'mithril_projects_action_copy' : 'mithril_projects_action_delete');
     fireEvent.click(await screen.findByRole('menuitem', { name: label }));
   },
@@ -150,20 +161,24 @@ const ui = {
     fireEvent.click(within(dialog).getByRole('button', { name: t('mithril_projects_delete_confirm') }));
   },
   selectMode() {
-    fireEvent.click(screen.getByRole('button', { name: t('mithril_projects_select') }));
+    fireEvent.click(within(ui.library()).getByRole('button', { name: t('mithril_projects_select') }));
   },
   check(name: string) {
-    fireEvent.click(screen.getByRole('checkbox', { name: `${t('mithril_projects_select_item')}: ${name}` }));
+    fireEvent.click(ui.checkbox(name));
   },
   bulkDelete() {
-    fireEvent.click(screen.getByRole('button', { name: t('mithril_projects_delete_selected') }));
+    fireEvent.click(within(ui.library()).getByRole('button', { name: t('mithril_projects_delete_selected') }));
   },
   checkbox(name: string) {
-    return screen.getByRole('checkbox', { name: `${t('mithril_projects_select_item')}: ${name}` }) as HTMLInputElement;
+    return within(ui.library()).getByRole('checkbox', { name: `${t('mithril_projects_select_item')}: ${name}` }) as HTMLInputElement;
   },
   isView(mode: 'list' | 'grid') {
     const label = t(mode === 'grid' ? 'mithril_projects_view_grid' : 'mithril_projects_view_list');
-    return screen.getByRole('button', { name: label }).getAttribute('aria-pressed') === 'true';
+    return within(ui.library()).getByRole('button', { name: label }).getAttribute('aria-pressed') === 'true';
+  },
+  /** Anywhere on the page (billboard, rows or the list). */
+  shown(name: string) {
+    return screen.queryAllByText(name).length > 0;
   },
 };
 
@@ -194,21 +209,28 @@ describe('ProjectListPage — loading and filters', () => {
     renderPage();
     await ui.loaded();
     expect(listProjects).toHaveBeenCalledWith({ id: 'u1', role: 'user' });
-    expect(screen.getByText('Trailer Two')).toBeTruthy();
-    expect(screen.getByText('Webtoon Three')).toBeTruthy();
+    expect(within(ui.library()).getByText('Trailer Two')).toBeTruthy();
+    expect(within(ui.library()).getByText('Webtoon Three')).toBeTruthy();
+  });
+
+  it('features the most recently edited project and offers to continue it', async () => {
+    renderPage();
+    await ui.loaded();
+    fireEvent.click(screen.getByRole('button', { name: t('mithril_projects_hero_continue') }));
+    expect(push).toHaveBeenCalledWith('/mithril?project=p1&stage=3');
   });
 
   it('starts on the category in ?category= and ignores an unknown one', async () => {
     search = new URLSearchParams('category=webnovel-trailer');
     renderPage();
-    await screen.findByText('Trailer Two');
-    expect(screen.queryByText('Novel One')).toBeNull();
+    await screen.findAllByText('Trailer Two');
+    expect(ui.shown('Novel One')).toBe(false);
     cleanup();
 
     search = new URLSearchParams('category=nope');
     renderPage();
     await ui.loaded();
-    expect(screen.getByText('Trailer Two')).toBeTruthy();
+    expect(ui.shown('Trailer Two')).toBe(true);
   });
 
   it('writes the chosen type tab to the URL with router.replace', async () => {
@@ -217,8 +239,8 @@ describe('ProjectListPage — loading and filters', () => {
     ui.tab(new RegExp(t('mithril_projects_category_novel')));
     expect(replace).toHaveBeenLastCalledWith('/projects?category=novel-to-video');
     // Filtered-out cards leave with a short exit animation.
-    await waitFor(() => expect(screen.queryByText('Trailer Two')).toBeNull());
-    ui.tab(new RegExp(t('mithril_projects_filter_all')));
+    await waitFor(() => expect(ui.shown('Trailer Two')).toBe(false));
+    ui.tab(new RegExp(t('mithril_projects_nav_home')));
     expect(replace).toHaveBeenLastCalledWith('/projects');
   });
 
@@ -279,7 +301,7 @@ describe('ProjectListPage — navigation', () => {
 
     search = new URLSearchParams('category=webnovel-trailer');
     renderPage();
-    await screen.findByText('Trailer Two');
+    await screen.findAllByText('Trailer Two');
     ui.newProject();
     expect(push).toHaveBeenLastCalledWith('/mithril/new-project?category=webnovel-trailer');
   });
@@ -295,7 +317,7 @@ describe('ProjectListPage — delete', () => {
     await waitFor(() => expect(deleteProject).toHaveBeenCalledWith('p1', { id: 'u1', role: 'user' }));
     expect(clearAllProjectFiles).toHaveBeenCalledWith('p1');
     expect(clearAllProjectFiles.mock.invocationCallOrder[0]).toBeLessThan(deleteProject.mock.invocationCallOrder[0]);
-    await waitFor(() => expect(screen.queryByText('Novel One')).toBeNull());
+    await waitFor(() => expect(ui.shown('Novel One')).toBe(false));
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'success' }));
   });
 
@@ -317,7 +339,7 @@ describe('ProjectListPage — delete', () => {
     await ui.action('Novel One', 'delete');
     await ui.confirmDelete();
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' })));
-    expect(screen.getByText('Novel One')).toBeTruthy();
+    expect(ui.shown('Novel One')).toBe(true);
   });
 });
 
@@ -327,7 +349,7 @@ describe('ProjectListPage — copy', () => {
     await ui.loaded();
     await ui.action('Novel One', 'copy');
     fireEvent.click(screen.getByRole('button', { name: 'confirm-copy' }));
-    await screen.findByText('Copied');
+    await screen.findAllByText('Copied');
     expect(copyProject).toHaveBeenCalledWith('p1', 'Copied', { id: 'u1', role: 'user' });
     expect(copyAllProjectFiles).toHaveBeenCalledWith('p1', 'p9');
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'success' }));
@@ -343,7 +365,7 @@ describe('ProjectListPage — copy', () => {
     await waitFor(() => expect(deleteProject).toHaveBeenCalledWith('p9', { id: 'u1', role: 'user' }));
     expect(clearAllProjectFiles).toHaveBeenCalledWith('p9');
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }));
-    expect(screen.queryByText('Copied')).toBeNull();
+    expect(ui.shown('Copied')).toBe(false);
   });
 });
 
@@ -364,8 +386,8 @@ describe('ProjectListPage — bulk delete', () => {
     });
     await waitFor(() => expect(deleteProject).toHaveBeenCalledTimes(2));
     expect(deleteProject.mock.calls.map((c) => c[0])).toEqual(['p1', 'p3']);
-    await waitFor(() => expect(screen.queryByText('Novel One')).toBeNull());
-    expect(screen.getByText('Webtoon Three')).toBeTruthy();
+    await waitFor(() => expect(ui.shown('Novel One')).toBe(false));
+    expect(ui.shown('Webtoon Three')).toBe(true);
     expect(ui.checkbox('Webtoon Three').checked).toBe(true);
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }));
   });
@@ -375,12 +397,14 @@ describe('ProjectListPage — display-only filters', () => {
   it('filters by name from the search box and from ?q=', async () => {
     search = new URLSearchParams('q=trail');
     renderPage();
-    await screen.findByText('Trailer Two');
-    await waitFor(() => expect(screen.queryByText('Novel One')).toBeNull());
+    await screen.findAllByText('Trailer Two');
+    // Searching replaces the billboard and rows with the results.
+    expect(within(ui.library('trail')).getByText('Trailer Two')).toBeTruthy();
+    await waitFor(() => expect(ui.shown('Novel One')).toBe(false));
 
     fireEvent.change(screen.getAllByRole('searchbox')[0], { target: { value: 'webtoon' } });
-    await screen.findByText('Webtoon Three');
-    await waitFor(() => expect(screen.queryByText('Trailer Two')).toBeNull());
+    await screen.findAllByText('Webtoon Three');
+    await waitFor(() => expect(ui.shown('Trailer Two')).toBe(false));
     expect(listProjects).toHaveBeenCalledTimes(1);
   });
 
@@ -389,17 +413,14 @@ describe('ProjectListPage — display-only filters', () => {
     renderPage();
     await ui.loaded();
     fireEvent.click(
-      within(screen.getByRole('group', { name: t('mithril_projects_filter_progress') })).getByRole('button', {
+      within(within(ui.library()).getByRole('group', { name: t('mithril_projects_filter_progress') })).getByRole('button', {
         name: new RegExp(t('mithril_projects_progress_completed')),
       }),
     );
-    await waitFor(() => expect(screen.queryByText('Novel One')).toBeNull());
-    expect(screen.getByText('Done Four')).toBeTruthy();
+    await waitFor(() => expect(within(ui.library()).queryByText('Novel One')).toBeNull());
+    expect(within(ui.library()).getByText('Done Four')).toBeTruthy();
 
-    const trigger = screen.getByRole('button', { name: `${t('mithril_projects_actions')}: Done Four` });
-    await act(async () => {
-      fireEvent.keyDown(trigger, { key: 'Enter' });
-    });
+    await ui.openMenu('Done Four');
     fireEvent.click(await screen.findByRole('menuitem', { name: t('mithril_projects_action_watch') }));
     expect(push).toHaveBeenCalledWith('/mithril/export?projectId=p4');
   });
@@ -407,10 +428,7 @@ describe('ProjectListPage — display-only filters', () => {
   it('offers Watch only for projects with a final video', async () => {
     renderPage();
     await ui.loaded();
-    const trigger = screen.getByRole('button', { name: `${t('mithril_projects_actions')}: Novel One` });
-    await act(async () => {
-      fireEvent.keyDown(trigger, { key: 'Enter' });
-    });
+    await ui.openMenu('Novel One');
     await screen.findByRole('menuitem', { name: t('mithril_projects_action_copy') });
     expect(screen.queryByRole('menuitem', { name: t('mithril_projects_action_watch') })).toBeNull();
   });
