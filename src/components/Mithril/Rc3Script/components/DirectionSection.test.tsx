@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
 import type { Rc3Direction, Rc3Run } from '../../services/firestore/types';
@@ -155,6 +155,30 @@ describe('DirectionSection', () => {
     fireEvent.click(screen.getByText(t('rc3_direction_run')));
 
     await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+  });
+
+  it('after Run, the new direction arriving later is shown, and each tab selects its own (comparison-run report)', async () => {
+    let emit: (d: Rc3Direction[]) => void = () => {};
+    mockSubscribe.mockImplementation((_p: string, _r: string, cb: (d: Rc3Direction[]) => void) => {
+      emit = cb;
+      cb([direction({ id: 'dir-1', jobId: 'dir-1' })]);
+      return () => {};
+    });
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'dir-2' });
+    renderSection();
+    const second = direction({
+      id: 'dir-2', jobId: 'dir-2', direction: { shots: [{ ...shot, shot_id: 'SH2' }] } as Rc3Direction['direction'],
+    });
+
+    fireEvent.click(screen.getByText(t('rc3_direction_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    act(() => emit([direction({ id: 'dir-1', jobId: 'dir-1' }), second]));
+    await waitFor(() => expect(screen.getByTestId('shot-SH2')).toBeTruthy());
+
+    fireEvent.click(screen.getByText('#1'));
+    expect(screen.getByTestId('shot-SH1')).toBeTruthy();
+    fireEvent.click(screen.getByText('#2'));
+    expect(screen.getByTestId('shot-SH2')).toBeTruthy();
   });
 
   it('shows the submit error from the proxy', async () => {
